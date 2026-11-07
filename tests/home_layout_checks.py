@@ -117,6 +117,9 @@ def run_home_layout_checks(page, context, url, report, checks):
         checks.append('Scrolling the Home categories folds the hero wall into one row and gives the categories its room; programmatic scrolling never folds it and scrolling up at the top unfolds it')
         tab.locator('.roster-toggle').click()
         assert tab.locator('.roster-content').is_hidden()
+        # The toggle saves its state and later checks share this context, so leave Heroes open as they expect.
+        tab.locator('.roster-toggle').click()
+        assert tab.locator('.roster-content').is_visible()
         assert not errors, errors
         checks.append('A full 54-hero Home keeps complete portrait rows, costumes and categories separated at all four card sizes in both themes; short windows scroll and Heroes still collapses')
     finally:
