@@ -8,19 +8,19 @@ assigned to references, and the game texture is left exactly as it is.
 HOW IT SHIPS. Both halves are built while the material is staged (material.stage_material), so a
 custom texture is only ever in a mod together with the material that uses it:
 
-  1. The texture package. The slot's current game texture is the template. The user's image is
-     injected into a copy of it — inject_texture keeps the template's pixel format, sRGB and
-     compression settings and texture group, so a normal-map slot gets a normal-map texture — and
-     the copy is renamed: its top-level export takes the new asset name and it is staged at the new
+  1. The texture package. The slot's current game texture is the usual template. A slot backed
+     by a DXT1 cubemap uses a BC6H template for its new HDR cubemap. For 2D textures, injection
+     keeps the slot's pixel format, sRGB, compression settings and texture group. The copy's
+     top-level export takes the new asset name and it is staged at the new
      package path. The cooked package name comes from that staging path (create_mod_iostore), as for
      every other staged asset; the export name is what the material's import resolves against.
      The rename is a to_json -> mutate -> from_json pass over the injected asset that keeps the
      injected .ubulk/.uptnl, the same pass texture.set_texture_group uses for the texture group,
      and the result must decode to exactly the pixels the injected package does (_verify_rename).
   2. The material. Two imports are appended — a Package import naming the new package and a
-     Texture2D import whose outer is that package, both cloned from the slot's current pair exactly
+     texture import whose outer is that package, both cloned from the slot's current pair exactly
      as meshgraft does for mesh material slots — and the slot's TextureParameterValue is pointed at
-     the new Texture2D import.
+     the new texture import.
 
 WHERE IT LIVES. Images are stored content-addressed in <project>/.atelier/custom_textures/: inside
 .atelier so the edit-list walker never mistakes one for a texture edit, and inside the project so
@@ -31,7 +31,7 @@ drops them; unreferenced images are pruned the next time an assignment changes.
 WHERE THE NEW PACKAGE GOES. Defaults to /Game/Marvel/Atelier/Custom/<key>/<T_name>, where <key>
 hashes the material and slot. Users may choose a folder in /Game/Marvel/ and asset name. Explicit
 locations are validated against the game, project assets and other slot assignments on save and
-export. Two slots must never share a package: each is encoded in its own slot's format.
+export. Each slot has its own texture package.
 """
 import hashlib
 import base64
@@ -57,6 +57,7 @@ _STORE = os.path.join(".atelier", "custom_textures")
 _FILE_RE = re.compile(r"^[0-9a-f]{20}\.png$")
 _HDR_FILE_RE = re.compile(r"^[0-9a-f]{20}\.dds$")
 _NAME_RE = re.compile(r"[A-Za-z0-9_]{1,62}")
+_DXT1_HDR_TEMPLATE = 'Environment/Common/LightingRes/X20_Hdri/T_Lighthdr_004'
 MIN_SIDE, MAX_SIDE = 4, 8192
 _lock = threading.Lock()
 
@@ -229,6 +230,23 @@ def _normalized_png(data):
     return out.getvalue(), (w, h)
 
 
+def _hdr_slot_template(base, scratch):
+    """Resolve a cooked HDR template for both assignment and export of a material slot."""
+    from atelier.handlers import hdr_texture
+
+    doc = hdr_texture.document(base, scratch)
+    if (hdr_texture.texture_class(doc) == 'TextureCube' and
+            (doc['Exports'][0].get('PlatformData') or {}).get('PixelFormat') == 'PF_DXT1'):
+        from atelier.handlers.texture import ensure_work_base
+
+        base = ensure_work_base(_DXT1_HDR_TEMPLATE)
+        if not base:
+            raise ValueError('The game’s BC6H template for DXT1 cubemap slots could not be extracted.')
+        doc = hdr_texture.document(base, scratch / 'bc6h')
+    original, _, _ = hdr_texture.read_cooked(doc, base)
+    return base, doc, original
+
+
 def assign(material_game_rel, slot, filename, data, template_game_rel, project_dir=None, *, name=None, folder=None, texture_class=None):
     """Store the user's image and assign it to one slot of one material. Returns public()."""
     project_dir = project_dir or get_import_root()
@@ -246,8 +264,7 @@ def assign(material_game_rel, slot, filename, data, template_game_rel, project_d
         base = ensure_work_base(template_game_rel)
         if not base: raise ValueError('The cubemap template could not be extracted.')
         with tempfile.TemporaryDirectory(prefix='hdr-slot-') as scratch:
-            doc = hdr_texture.document(base, Path(scratch)/'template')
-            original, _, _ = hdr_texture.read_cooked(doc, base)
+            _, _, original = _hdr_slot_template(base, Path(scratch)/'template')
             cube = hdr_texture.prepare(data, filename, original.format, len(original.mips), Path(scratch)/'prepare')
             png, size = hdr_texture.preview_png(cube, Path(scratch)/'preview'), (cube.size, cube.size)
             hdr_data = hdr_texture.write_dds(cube)
@@ -476,19 +493,20 @@ def repair_export_tail(uasset, scratch):
 
 
 def build_texture(scratch, template_game_rel, png, new_game_rel):
-    """Encode `png` as a new texture package. Returns its files, all named after the new asset."""
+    """Encode a slot image as a new texture package. Returns the new asset's files."""
     from atelier.handlers.texture import ensure_work_base, missing_reason
     name = new_game_rel.rsplit("/", 1)[-1]
     work = ensure_work_base(template_game_rel)
     if not work or not os.path.isfile(work + ".uasset"):
         raise RuntimeError(missing_reason(template_game_rel, "texture"))
+    template_name = os.path.basename(template_game_rel)
     parts = new_game_rel.split("/")
     injected = os.path.join(scratch, "inject", *parts) + ".uasset"
     os.makedirs(os.path.dirname(injected), exist_ok=True)
     from atelier.handlers import hdr_texture
     if hdr_texture.candidate(work):
-        doc = hdr_texture.document(work, Path(scratch)/'hdr-template')
-        original, _, _ = hdr_texture.read_cooked(doc, work)
+        work, doc, original = _hdr_slot_template(work, Path(scratch)/'hdr-template')
+        template_name = doc['Exports'][0]['ObjectName']
         cube = hdr_texture.prepare(Path(png).read_bytes(), Path(png).name, original.format,
                                    len(original.mips), Path(scratch)/'hdr-prepare')
         hdr_texture.inject(work, injected, cube, Path(scratch)/'hdr-inject', doc=doc)
@@ -506,7 +524,7 @@ def build_texture(scratch, template_game_rel, png, new_game_rel):
     with open(jp, encoding="utf-8-sig") as f:
         doc = json.load(f)
     trim = _duplicate_none_bytes(doc, injected)
-    rename_package(doc, os.path.basename(template_game_rel), name, GAME_PREFIX + new_game_rel)
+    rename_package(doc, template_name, name, GAME_PREFIX + new_game_rel)
     opaque=_preserve_export_bytes(doc,injected,trim_tail=trim)
     with open(jp, "w", encoding="utf-8") as f:
         json.dump(doc, f)
