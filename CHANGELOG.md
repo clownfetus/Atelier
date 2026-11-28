@@ -5,6 +5,49 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+- **Edit sounds and voice lines.** Open **Audio & Voice Studio** from the
+  Menu or **Ctrl+K**. Browse sound banks and streamed audio, tag clips with
+  subtitles and import replacements. Trim, fade and adjust the level before
+  saving an edit to the Mod tray. To preview compressed originals or match
+  their loudness, add the optional vgmstream decoder to `Tools/audio`. Test
+  audio replacements in game after exporting.
+
+- **Build your saved profiles in one go.** Open **Review mod** and choose
+  **Build all profiles** to save a separate build for each selection profile.
+  Turn on **Write release kit** for ZIP archives and a README.
+
+- **Test one installed mod at a time.** Open **Mods** beside
+  **Launch game** to enable or disable a mod. **Clean Test** pauses the other
+  mods and puts their files back when you finish. **Game patch radar** helps
+  you see which exported assets may need another look after a game update.
+
+- **Inspect a model before exporting.** Browse animations, pause on a frame
+  and use **Pre-flight mesh QA** to check the mesh and compare its original
+  silhouette. Model Studio adds surface detail, map lighting and studio
+  plinths. The **Vision lens** in Model Studio and VFX Motionboard lets you
+  preview how your colours read with different kinds of colour vision.
+
+- **Show your edits side by side.** In **Showcase**, compare the original
+  costume with your edit. **Capture** adds a WebM turntable and a PNG spec
+  sheet. The VFX Motionboard adds a polar reticle, an onion-skin ribbon and
+  a clearer comparison view.
+
+- **Spend less time switching between editors.** Texture previews refresh
+  when you save an edit in an external editor. Preview UI textures in a
+  **HUD frame**, try **Looks & themes** in the costume workspace, and see
+  which colour parameter a Project Palette swatch will change. Shared
+  material textures can be copied before you edit them.
+
+- **Use your HDR cubemap in more material slots.** **Use my HDR cubemap**
+  now works with DXT1 cubemap slots, including Cloak & Dagger’s gameplay
+  reflection slot. Atelier builds a separate HDR texture for the edited
+  material. Check the result in a match after exporting.
+
+- **Find controls where you need them.** The Mod tray puts selection controls
+  with **Review mod** and shows the mix of included assets. Library folders
+  show where you have edits. Model Studio can hide its side panels, and
+  motion sounds remain optional under **Settings → Behaviour & motion**.
+
 ## 1.2.8 — 2026-11-28
 
 - **Library.** Sharper hero and costume thumbnails on high-DPI screens,

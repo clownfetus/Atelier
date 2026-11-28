@@ -154,6 +154,7 @@
 
   const state = {
     catalog: null,
+    catalogError: '',
     loadingCatalog: false,
     category: 'all',
     query: '',
@@ -506,33 +507,42 @@
   }
 
   // ── API Actions ────────────────────────────────────────────────────────────
-  async function loadCatalog(force = false) {
-    if (state.loadingCatalog && !force) return;
+  async function loadCatalog({ refreshClips = false } = {}) {
+    if (state.loadingCatalog) return;
+    state.catalogError = '';
     state.loadingCatalog = true;
+    updateToolBadge();
     renderBrowser();
     try {
       const res = await fetchApi('/api/audio/catalog');
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Could not scan audio banks.');
       state.catalog = data;
-      updateToolBadge();
-      if (state.openBanks.size === 0 && data.banks?.length) {
-        // Auto-expand the first bank for immediate delight so the studio never looks empty.
-        const first = data.banks[0];
-        state.openBanks.add(first.bank_rel);
-        loadBankClips(first.bank_rel);
+      const banks = data.banks || [];
+      const bankRels = new Set(banks.map(bank => bank.bank_rel));
+      if (refreshClips) state.clipsByBank = {};
+      for (const bankRel of state.openBanks) {
+        if (!bankRels.has(bankRel)) state.openBanks.delete(bankRel);
+      }
+      if (state.openBanks.size === 0 && banks.length) state.openBanks.add(banks[0].bank_rel);
+      for (const bankRel of state.openBanks) {
+        if (!state.clipsByBank[bankRel]) loadBankClips(bankRel);
       }
     } catch (err) {
-      setStatus(err.message);
+      state.catalogError = err.message;
     } finally {
       state.loadingCatalog = false;
+      updateToolBadge();
       renderBrowser();
     }
   }
 
   async function loadBankClips(bankRel, force = false) {
     if (!bankRel) return;
-    if (!force && state.clipsByBank[bankRel]) return;
+    if (!force && (state.clipsByBank[bankRel] || state.loadingBanks.has(bankRel))) {
+      renderBrowser();
+      return;
+    }
     state.loadingBanks.add(bankRel);
     renderBrowser();
     try {
@@ -622,7 +632,7 @@
       setStatus('Saved to Mod tray — exports automatically in your mod .pak.');
       notify('Audio edit saved to Mod tray', 'success');
       if (state.clip?.bank_rel) await loadBankClips(state.clip.bank_rel, true);
-      await loadCatalog(true);
+      await loadCatalog();
       window.loadSidebar?.();
       renderStage();
     } catch (err) {
@@ -652,7 +662,7 @@
       state.pendingFileName = '';
       state.pendingWave = null;
       if (state.clip.bank_rel) await loadBankClips(state.clip.bank_rel, true);
-      await loadCatalog(true);
+      await loadCatalog();
       window.loadSidebar?.();
       await selectClip(state.clip.game_rel);
       notify('Audio clip restored to original', 'success');
@@ -755,7 +765,7 @@
           </div>
         </div>
         <div class="as-head-actions">
-          <span class="as-tool-pill" id="as-tool-pill" title="Works out of the box with zero Wwise setup"><span class="as-tool-dot" aria-hidden="true"></span><span id="as-tool-label">Built-in PCM · Ready</span></span>
+          <span class="as-tool-pill" id="as-tool-pill"><span class="as-tool-dot" aria-hidden="true"></span><span id="as-tool-label">Checking audio tools…</span></span>
           <button type="button" class="btn" id="as-import-subs-btn" title="Import a JSON, CSV or TSV subtitle mapping sheet"><i data-lucide="folder-open" size="14"></i> Import subtitles</button>
           <input type="file" id="as-import-subs-input" accept=".json,.csv,.tsv,.txt" hidden>
           <button type="button" class="sb-clear" id="as-refresh-btn" title="Refresh audio catalogue" aria-label="Refresh audio catalogue"><i data-lucide="refresh-cw" size="15"></i></button>
@@ -767,7 +777,7 @@
           <div class="as-browser-top">
             <div class="as-search-wrap">
               <i data-lucide="search" size="14"></i>
-              <input id="as-search-input" type="search" placeholder="Search hero, bank, ID or subtitle…" aria-label="Search audio banks and subtitles" autocomplete="off" spellcheck="false">
+              <input id="as-search-input" type="search" placeholder="Search hero, bank, ID or subtitle…" aria-label="Search audio banks and subtitles" autocomplete="off" spellcheck="false" autofocus>
             </div>
             <div class="as-cats" id="as-cats" role="group" aria-label="Audio categories">
               <button type="button" class="as-cat-pill" data-cat="all" aria-pressed="true">All</button>
@@ -792,10 +802,7 @@
     document.body.append(dlg);
 
     dlg.querySelector('#as-close-btn').addEventListener('click', close);
-    dlg.querySelector('#as-refresh-btn').addEventListener('click', () => {
-      state.clipsByBank = {};
-      loadCatalog(true);
-    });
+    dlg.querySelector('#as-refresh-btn').addEventListener('click', () => loadCatalog({ refreshClips: true }));
     dlg.querySelector('#as-import-subs-btn').addEventListener('click', () => {
       dlg.querySelector('#as-import-subs-input').click();
     });
@@ -842,10 +849,16 @@
   }
 
   function updateToolBadge() {
-    if (!dlg || !state.catalog) return;
-    const tools = state.catalog.tools || {};
+    if (!dlg) return;
     const label = dlg.querySelector('#as-tool-label');
     const pill = dlg.querySelector('#as-tool-pill');
+    pill.classList.toggle('is-ready', !!state.catalog);
+    if (!state.catalog) {
+      label.textContent = state.loadingCatalog ? 'Checking audio tools…' : 'Audio tools unavailable';
+      pill.removeAttribute('title');
+      return;
+    }
+    const tools = state.catalog.tools || {};
     if (tools.has_vgmstream && tools.has_wav2wem) {
       label.textContent = 'Vorbis & preview ready';
       pill.title = 'Full Wwise Vorbis encoding and compressed audio preview are active automatically.';
@@ -867,7 +880,8 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'as-clip-row';
-    btn.setAttribute('aria-selected', String(isSelected));
+    btn.dataset.audioClip = clip.game_rel;
+    if (isSelected) btn.setAttribute('aria-current', 'true');
     const top = document.createElement('span');
     top.className = 'as-clip-row-top';
     if (clip.edited) {
@@ -899,7 +913,29 @@
   function renderBrowser() {
     if (!dlg) return;
     const list = dlg.querySelector('#as-browser-list');
+    const focused = list.contains(document.activeElement) ? document.activeElement : null;
+    const clip = focused?.dataset.audioClip;
+    const bank = focused?.dataset.audioBank;
+    const scrollTop = list.scrollTop;
     list.replaceChildren();
+    renderBrowserList(list);
+    list.scrollTop = scrollTop;
+
+    if (clip || bank) {
+      const attribute = clip ? 'data-audio-clip' : 'data-audio-bank';
+      list.querySelector(`[${attribute}="${CSS.escape(clip || bank)}"]`)?.focus({ preventScroll: true });
+    }
+  }
+
+  function renderBrowserList(list) {
+    if (state.catalogError) {
+      const error = document.createElement('div');
+      error.className = 'as-browser-empty';
+      error.setAttribute('role', 'status');
+      error.textContent = `${state.catalogError} Use Refresh audio catalogue to try again.`;
+      list.append(error);
+      if (!state.catalog) return;
+    }
 
     if (state.loadingCatalog && !state.catalog) {
       const loading = document.createElement('div');
@@ -973,6 +1009,7 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'as-bank-btn';
+      btn.dataset.audioBank = bank.bank_rel;
       btn.setAttribute('aria-expanded', String(isOpen));
       btn.innerHTML = `
         <span class="as-bank-title">
@@ -1414,13 +1451,13 @@
     const dialog = ensureDialog();
     if (!dialog.open) dialog.showModal();
     renderStage();
-    await loadCatalog(!state.catalog);
+    await loadCatalog();
   }
 
   async function openClip(gameRel) {
     const dialog = ensureDialog();
     if (!dialog.open) dialog.showModal();
-    await loadCatalog(!state.catalog);
+    await loadCatalog();
     const parts = String(gameRel || '').replace(/\\/g, '/').split('/');
     if (parts.length >= 4 && parts[0].toLowerCase() === 'audio' && parts[1].toLowerCase() === 'banks') {
       const bankStem = parts[2].toLowerCase();

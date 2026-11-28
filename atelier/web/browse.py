@@ -188,8 +188,13 @@ def _classify_file(name, rel_path=""):
     return "other"
 
 def project_file_type(game_rel):
-    """Use the saved type for additions and game naming conventions for older edits."""
-    return recorded_file_type(game_rel) or _classify_file(os.path.basename(game_rel))
+    """Prefer recorded addition types and audio edit sidecars to game naming conventions."""
+    added_type = recorded_file_type(game_rel)
+    if added_type:
+        return added_type
+    if os.path.isfile(project_base(game_rel) + ".audio.json"):
+        return "audio"
+    return _classify_file(os.path.basename(game_rel))
 
 def _label_folder(rel_path, folder_name):
     """Return display label for folder_name found at rel_path under Marvel/Content/Marvel/."""

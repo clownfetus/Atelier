@@ -126,39 +126,6 @@
     });
   }
 
-  // Warning glyph formed: two-step amber knock.
-  function warning() {
-    return playVoice('warning', 0.22, (ctx, time, out) => {
-      out.gain.value = 0.34;
-      const sources = [];
-      for (const [freq, delay] of [[420, 0], [365, 0.095]]) {
-        const osc = ctx.createOscillator(), gain = ctx.createGain();
-        osc.type = 'triangle'; osc.frequency.value = freq;
-        gain.gain.setValueAtTime(0.0001, time + delay); gain.gain.exponentialRampToValueAtTime(0.38, time + delay + 0.005); gain.gain.exponentialRampToValueAtTime(0.0001, time + delay + 0.085);
-        osc.connect(gain).connect(out); osc.start(time + delay); osc.stop(time + delay + 0.095);
-        sources.push(osc);
-      }
-      return sources;
-    });
-  }
-
-  // Error glyph clamped: damped minor-second stop.
-  function error() {
-    return playVoice('error', 0.22, (ctx, time, out) => {
-      out.gain.value = 0.38;
-      const sources = [];
-      for (const freq of [196, 148]) {
-        const osc = ctx.createOscillator(), gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freq, time); osc.frequency.exponentialRampToValueAtTime(freq * 0.78, time + 0.12);
-        gain.gain.setValueAtTime(0.0001, time); gain.gain.exponentialRampToValueAtTime(0.45, time + 0.004); gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.14);
-        osc.connect(gain).connect(out); osc.start(time); osc.stop(time + 0.15);
-        sources.push(osc);
-      }
-      return sources;
-    });
-  }
-
   function sync(){const control=document.getElementById('settings-foley');if(control)control.checked=enabled;}
   document.addEventListener('DOMContentLoaded',()=>{sync();document.getElementById('settings-foley')?.addEventListener('change',event=>{enabled=event.target.checked;try{localStorage.setItem('atelier.foley',enabled?'1':'0');}catch(_){}if(!enabled)stop();});});
   window.addEventListener('storage',event=>{if(event.key==='atelier.foley'){enabled=event.newValue==='1';sync();}});
@@ -166,5 +133,5 @@
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
   AtelierMotionPolicy.query().addEventListener('change',()=>{if(!allowed())stop();});
   window.addEventListener('pagehide',()=>{stop();context?.close().catch(()=>{});context=null;});
-  window.AtelierFoley=Object.freeze({click,seat,texture,mesh,material,warning,error,enabled:()=>enabled});
+  window.AtelierFoley=Object.freeze({click,seat,texture,mesh,material,enabled:()=>enabled});
 })();

@@ -12,14 +12,17 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 5px;
   position: relative;
-  width: 30px;
+  width: auto;
   height: 36px;
-  padding: 0;
+  padding: 0 9px;
+  min-width: 0;
+}
+#launch-game:not([hidden]) + #mods-drawer-btn {
   margin-left: -1px;
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
-  min-width: 0;
 }
 #mods-drawer-btn svg {
   width: 15px;
@@ -58,6 +61,7 @@
   overflow: hidden;
 }
 #mods-drawer-panel[hidden] { display: none; }
+#mods-drawer-panel:focus { outline: none; }
 
 .md-header {
   display: flex;
@@ -136,6 +140,7 @@
   justify-content: space-between;
   gap: 12px;
 }
+.md-sandbox[hidden] { display: none; }
 .md-sandbox.is-active {
   border-color: color-mix(in srgb, var(--status-warning) 55%, var(--border));
   background: color-mix(in srgb, var(--status-warning) 9%, var(--bg));
@@ -160,6 +165,13 @@
   min-height: 30px;
   padding: 4px 10px;
   font-size: var(--studio-text-detail);
+}
+.md-sandbox .btn[aria-disabled="true"],
+.md-row .switch input[aria-disabled="true"] {
+  cursor: wait;
+}
+.md-row .switch input:disabled {
+  cursor: not-allowed;
 }
 
 .md-search-wrap {

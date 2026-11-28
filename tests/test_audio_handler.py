@@ -3,10 +3,12 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
-from atelier import legacy_pak
+from atelier import config, legacy_pak
+from atelier.handlers import texture
 from atelier.handlers import audio, audio_dsp, audio_subtitles, wwise_bnk, wwise_pak, wwise_wem
 
 
@@ -128,6 +130,15 @@ class AudioHandlerEndToEndTests(unittest.TestCase):
             self.assertEqual(new_info["sample_rate"], 48000)
             self.assertEqual(new_info["channels"], 2)
             self.assertAlmostEqual(new_info["duration"], 0.25, places=2)
+
+            # Exercise the same staging and publication entry point as Export Review.
+            with config.project_context(str(proj)), patch.object(config, "PAKS", str(paks)), \
+                    patch.object(texture, "_CACHE", str(root / "cache")):
+                published = texture.build_mod("VoiceTest", [], [], str(out_dir), audio_items=[ult["game_rel"]])
+            self.assertTrue(published["ok"], published)
+            artifact = out_dir / "VoiceTest_9999999_P.pak"
+            self.assertEqual([Path(path) for path in published["artifacts"]], [artifact])
+            self.assertEqual(legacy_pak.check(str(artifact)), (names, None))
 
 
 if __name__ == "__main__":

@@ -590,7 +590,6 @@
       if (!this.isCat()) this.colourTo(CAT, 200); // back to their own colours first
       if (!await this.assemble({...OUT.warning, contact: W}, W, tk)) return; // dot down, stem on the dot, tile on top
       this.formed = true;
-      if (this.modeNow === 'full') window.AtelierFoley?.warning?.();
       this.colourTo(all(this.view.status().warning), 200);
       // Catch the balance: a few decaying sways, the tile lagging the stem.
       const sway = t => 5 * Math.exp(-2.4 * t) * Math.sin(2 * Math.PI * 1.3 * t);
@@ -629,7 +628,6 @@
       if (!await this.assemble({...OUT.error, contact: open}, open, tk)) return; // bar down, bar across, disc pins them
       if (!await this.tweenTo(X, 150, E.out, tk)) return; // clamp shut
       this.formed = true;
-      if (this.modeNow === 'full') window.AtelierFoley?.error?.();
       await Promise.all([this.frameTo('error-formed'), this.colourTo(all(this.view.status().error), 200)]);
     }
 

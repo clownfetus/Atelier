@@ -1151,8 +1151,8 @@ _build_lock = threading.Lock()  # legacy staging helpers still share scratch fil
 
 
 def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=None, vfx_items=None,
-              world_items=None, text_items=None, mesh_items=None, audio_items=None, asset_opts=None,
-              allow_unsafe_world=False):
+              world_items=None, text_items=None, mesh_items=None, asset_opts=None,
+              allow_unsafe_world=False, *, audio_items=None):
     """Build privately, validate every container, then publish with rollback.
 
     Keep legacy return fields and filenames. `artifacts` additionally names ALL files,
@@ -1181,14 +1181,14 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
                                    allow_unsafe_world=allow_unsafe_world, audio_items=audio_items)
         if not result.get("ok"):
             return result
-        paks = list(dict.fromkeys([result["pak"]] + result.get("world_mods", []) + result.get("audio_mods", [])))
+        audio_paks = result.get("audio_mods", [])
+        paks = dict.fromkeys([result["pak"], *result.get("world_mods", []), *audio_paks])
         sources = []
         for pak in paks:
-            cfiles = container_files(pak[:-4])
-            if cfiles:
-                sources.extend(cfiles)
-            elif os.path.isfile(pak):
-                sources.append(pak)
+            if pak in audio_paks:
+                sources.append(pak)  # Wwise edits are loose PAKs without IoStore companions.
+            else:
+                sources.extend(container_files(pak[:-4]))
         jobs.begin_publication()
         result["artifacts"] = publish_files(sources, out_dir)
         result["pak"] = os.path.join(os.path.abspath(out_dir), os.path.basename(result["pak"]))

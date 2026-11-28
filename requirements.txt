@@ -6,6 +6,7 @@ numpy==2.5.4
 scipy==1.18.1
 wasmtime==49.0.0
 cryptography==50.0.2
+blake3==1.0.11
 pywebview==6.2.1
 cffi==2.1.1
 pycparser==3.11

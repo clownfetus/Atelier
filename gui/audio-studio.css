@@ -82,8 +82,9 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--status-success, #34c759);
+  background: var(--muted);
 }
+.as-tool-pill.is-ready .as-tool-dot { background: var(--status-success, #34c759); }
 
 /* ── Two-pane workbench ─────────────────────────────────────────────────────── */
 .as-workbench {
@@ -119,7 +120,7 @@
   display: flex;
   align-items: center;
 }
-.as-search-wrap i {
+.as-search-wrap :is(i, svg) {
   position: absolute;
   left: 10px;
   color: var(--muted);
@@ -251,7 +252,7 @@
   cursor: pointer;
 }
 .as-clip-row:hover { background: var(--bg2); }
-.as-clip-row[aria-selected="true"] {
+.as-clip-row[aria-current="true"] {
   background: var(--bg2);
   border-color: var(--acc);
 }
@@ -297,6 +298,7 @@
   gap: 14px;
   background: var(--bg2);
 }
+.as-stage > * { flex-shrink: 0; }
 .as-empty-stage {
   margin: auto;
   max-width: 420px;
@@ -692,3 +694,4 @@
   gap: 8px;
   flex-shrink: 0;
 }
+#audio-studio-dialog #as-reset-btn[hidden] { display: none; }

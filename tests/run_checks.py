@@ -63,6 +63,7 @@ def main():
                 shutil.copytree(ROOT / "docs" / "review", checkout / "docs" / "review")
             env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
             env['ATELIER_CHECK_SOURCE_ROOT'] = str(ROOT)
+            env['PYTHONPATH'] = str(checkout)
             env.pop("MR_TOOLS", None)
             env.pop("ATELIER_DATA_DIR", None)
             started = time.monotonic()

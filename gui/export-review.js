@@ -365,19 +365,21 @@
     button('Refresh review', callbacks.refresh).id = 'export-review-refresh';
     const profileCount = (snapshot.profiles || []).length;
     if (callbacks.batchExport && profileCount >= 2) {
+      body.append(el('p', 'Profile variants are saved separately in the export folder.', 'export-review-summary'));
       const batchBtn = button(`Build all profiles (${profileCount})`, () => {
-        current.snapshot.releaseKit = includeReleaseKit;
-        const reviewed = current.snapshot;
+        const reviewed = Object.freeze({...current.snapshot, releaseKit: includeReleaseKit, copyToMods: false, batch: true});
+        current.snapshot = reviewed;
         current.retry = () => callbacks.batchExport(reviewed); current.retry();
       });
       batchBtn.id = 'export-review-batch';
-      batchBtn.title = 'Build every saved selection profile into separate mod files';
     }
-    button(exportLabel(snapshot.copyToMods), () => {
-      current.snapshot.releaseKit = includeReleaseKit;
-      const reviewed = current.snapshot;
+    const build = button(exportLabel(snapshot.copyToMods), () => {
+      const reviewed = Object.freeze({...current.snapshot, releaseKit: includeReleaseKit});
+      current.snapshot = reviewed;
       current.retry = () => callbacks.confirm(reviewed); current.retry();
-    }, true).id = 'export-review-confirm';
+    }, true);
+    build.id = 'export-review-confirm';
+    build.disabled = !snapshot.included.length;
   }
 
   function resultMessage(text) {
@@ -615,8 +617,13 @@
     },
     start(snapshot) {
       if (current?.snapshot !== snapshot) return;
-      busy = true; reset('Building mod…', 'busy'); metadata(snapshot);
-      body.append(el('p', snapshot.copyToMods ? 'Building the selected saved edits, then checking for conflicts in your mods folder.' : 'Building the selected saved edits in the export folder.'));
+      busy = true;
+      reset(snapshot.batch ? 'Building profile variants…' : 'Building mod…', 'busy');
+      metadata(snapshot);
+      const message = snapshot.batch ? 'Building each saved selection profile in the export folder.'
+        : snapshot.copyToMods ? 'Building the selected saved edits, then checking for conflicts in your mods folder.'
+        : 'Building the selected saved edits in the export folder.';
+      body.append(el('p', message));
       body.append(el('p', 'This operation has no percentage estimate. You can hide this window; the build will continue.'));
       const stage = el('p', 'Starting…'); stage.id = 'export-job-stage'; stage.setAttribute('role','status'); body.append(stage);
       const cancel = button('Cancel export', async () => {

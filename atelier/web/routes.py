@@ -3254,9 +3254,6 @@ def _split_export_items(items):
     by_type = {kind: [] for kind in _browse_mod.LISTED_FILE_TYPES}
     by_type["audio"] = []
     for game_rel in items:
-        if (game_rel or "").replace("\\", "/").lower().startswith("audio/") or os.path.isfile(project_base(game_rel) + ".audio.json"):
-            by_type["audio"].append(game_rel)
-            continue
         kind = _browse_mod.project_file_type(game_rel)
         by_type.get(kind, by_type["texture"]).append(game_rel)
     mat_items = [{"game_rel": gr, "colors": {}, "scalars": {}} for gr in by_type["material"]]
@@ -3750,8 +3747,8 @@ def _batch_export_payload(body, job=None):
     plan = release_kit.plan_profile_variants(profiles, items, base_name, body.get("profiles"))
     if not plan:
         return {"ok": False, "error": "No matching selection profiles found."}
-    out_dir = ASSETS_MODS
-    os.makedirs(out_dir, exist_ok=True)
+    os.makedirs(ASSETS_MODS, exist_ok=True)
+    out_dir = tempfile.mkdtemp(prefix=f"{base_name[:64]}_Profiles-", dir=ASSETS_MODS)
     asset_opts = _project_meta.get_asset_opts(root)
     allow_unsafe_world = bool(body.get("allow_unsafe_world"))
     built_variants = []
@@ -3846,7 +3843,7 @@ globals().update(_routes_mods.register(
     app,
     get_mods_folder,
     game_running_fn=_window_game._game_running,
-    state_path=os.path.join(_CACHE, "clean_test_state.json"),
+    state_path=os.path.join(_c.DATA_ROOT, "_state", "clean_test_state.json"),
     open_folder_fn=hostos.open_path,
     push_sse=_push_sse,
 ))
@@ -3977,6 +3974,7 @@ def shutdown(timeout=15):
     _thumb_executor.shutdown(wait=False, cancel_futures=True)
     _observer.stop()
     _observer.join(timeout=5)
+    _png_handler.cancel_pending()
     from atelier.tools import _shutdown
     _shutdown()
     return True

@@ -10,8 +10,16 @@
   let state = null;
   let filterText = '';
   let busy = false;
+  let refreshVersion = 0;
 
-  const currentModName = () => (document.getElementById('mod-name-input')?.value || '').trim();
+  const currentModName = () => document.getElementById('mod-name-input')?.value.trim()
+    || window.atelierProject?.() || '';
+
+  const triggerLabel = document.createElement('span');
+  triggerLabel.textContent = 'Mods';
+  trigger.prepend(triggerLabel);
+  trigger.removeAttribute('aria-haspopup');
+  trigger.setAttribute('aria-controls', 'mods-drawer-panel');
 
   function formatBytes(bytes) {
     if (!bytes || bytes < 1024) return `${bytes || 0} B`;
@@ -22,40 +30,45 @@
   function updateDot(cleanTest) {
     const dot = trigger.querySelector('.mods-clean-dot');
     if (dot) dot.hidden = !cleanTest?.active;
-    trigger.title = cleanTest?.active
-      ? `Installed mods (Clean-test active: ${cleanTest.paused_ids?.length || 0} paused)`
-      : 'Installed mods & clean-test mode';
+    trigger.title = cleanTest?.active ? 'Installed mods · Clean Test active' : 'Installed mods';
+    trigger.setAttribute('aria-label', `Mods${cleanTest?.active ? ' (Clean Test active)' : ''}`);
   }
 
   function ensurePanel() {
     if (panel) return panel;
     panel = document.createElement('section');
     panel.id = 'mods-drawer-panel';
-    panel.setAttribute('aria-label', 'Installed mods');
+    panel.setAttribute('aria-labelledby', 'md-title');
+    panel.tabIndex = -1;
     panel.hidden = true;
     panel.innerHTML =
       '<div class="md-header">' +
-        '<div class="md-title-wrap"><h2 class="md-title">Installed mods</h2><span class="md-count" id="md-count"></span></div>' +
+        '<div class="md-title-wrap"><h2 class="md-title" id="md-title">Installed mods</h2><span class="md-count" id="md-count"></span></div>' +
         '<div class="md-head-actions">' +
           '<button type="button" class="md-icon-btn" id="md-refresh" title="Refresh installed mods" aria-label="Refresh installed mods"><i data-lucide="refresh-cw" size="14"></i></button>' +
           '<button type="button" class="md-icon-btn" id="md-open-folder" title="Open mods folder" aria-label="Open mods folder"><i data-lucide="folder-open" size="14"></i></button>' +
         '</div>' +
       '</div>' +
       '<div class="md-notice" id="md-notice" role="status" hidden></div>' +
+      '<div class="md-notice" id="md-error" role="alert" hidden></div>' +
       '<div class="md-sandbox" id="md-sandbox" hidden></div>' +
       '<div class="md-search-wrap" id="md-search-wrap" hidden>' +
         '<input type="search" class="md-search" id="md-search" placeholder="Filter installed mods…" aria-label="Filter installed mods">' +
       '</div>' +
       '<div class="md-list" id="md-list"></div>';
-    document.body.append(panel);
+    trigger.after(panel);
     window.lucide?.createIcons({ nodes: [panel] });
 
-    panel.querySelector('#md-refresh').addEventListener('click', () => refresh());
+    panel.querySelector('#md-refresh').addEventListener('click', () => {
+      showError('');
+      refresh();
+    });
     panel.querySelector('#md-open-folder').addEventListener('click', async () => {
+      showError('');
       try {
         const res = await fetch('/api/mods/open_folder', { method: 'POST' }).then(r => r.json());
-        if (!res.ok) window.toast?.(res.error || 'Could not open the mods folder.', 'warning');
-      } catch (err) { window.toast?.(err.message, 'error'); }
+        if (!res.ok) throw new Error(res.error || 'Could not open the mods folder.');
+      } catch (err) { showError(err.message); }
     });
     panel.querySelector('#md-search').addEventListener('input', event => {
       filterText = event.target.value.trim().toLowerCase();
@@ -64,71 +77,70 @@
     return panel;
   }
 
+  function showError(message) {
+    const notice = panel.querySelector('#md-error');
+    notice.hidden = !message;
+    notice.textContent = message;
+  }
+
   function positionPanel() {
     if (!panel) return;
     const rect = trigger.getBoundingClientRect();
-    const right = Math.max(12, window.innerWidth - rect.right);
+    const right = Math.max(12, Math.min(window.innerWidth - rect.right, window.innerWidth - panel.offsetWidth - 12));
     panel.style.top = `${Math.round(rect.bottom + 6)}px`;
     panel.style.right = `${Math.round(right)}px`;
   }
 
   async function refresh() {
     ensurePanel();
+    const version = ++refreshVersion;
     const list = panel.querySelector('#md-list');
     if (!state) list.innerHTML = '<div class="md-empty">Checking installed mods…</div>';
     try {
       const q = new URLSearchParams({ current_mod: currentModName() });
-      const data = await fetch(`/api/mods/installed?${q}`).then(r => r.json());
+      const response = await fetch(`/api/mods/installed?${q}`);
+      const data = await response.json();
+      if (version !== refreshVersion) return;
+      if (!response.ok || !data.ok) throw new Error(data.error || 'Could not read the mods folder.');
       state = data;
       updateDot(data.clean_test);
       render();
     } catch (err) {
-      list.innerHTML = `<div class="md-empty">Could not read your mods folder: ${err.message}</div>`;
+      if (version !== refreshVersion) return;
+      if (list.contains(document.activeElement)) panel.focus({ preventScroll: true });
+      state = null;
+      panel.querySelector('#md-count').textContent = '';
+      for (const id of ['md-notice', 'md-sandbox', 'md-search-wrap']) panel.querySelector(`#${id}`).hidden = true;
+      list.replaceChildren();
+      showError(err.message);
     }
   }
 
-  async function toggleOne(modId, enabled) {
+  async function updateMods(path, body, failure, success) {
     if (busy) return;
     busy = true;
+    showError('');
+    render();
     try {
-      const res = await fetch('/api/mods/toggle', {
+      const res = await fetch(path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: modId, enabled }),
+        body: JSON.stringify(body),
       }).then(r => r.json());
-      if (!res.ok) {
-        window.toast?.(res.error || 'Could not switch that mod.', 'warning', 5000);
-      }
+      if (!res.ok) throw new Error(res.error || failure);
+      if (success) window.toast?.(success(res), 'success', 4000);
     } catch (err) {
-      window.toast?.(err.message, 'error', 5000);
+      showError(err.message);
     } finally {
       busy = false;
       await refresh();
     }
   }
 
-  async function toggleCleanTest(enable) {
-    if (busy) return;
-    busy = true;
-    try {
-      const res = await fetch('/api/mods/clean_test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enable, keep_mod: currentModName() }),
-      }).then(r => r.json());
-      if (!res.ok) {
-        window.toast?.(res.error || 'Could not update clean-test mode.', 'warning', 5000);
-      } else if (enable) {
-        window.toast?.(`Clean-test active · ${res.paused || 0} other mod${res.paused === 1 ? '' : 's'} paused`, 'success', 4000);
-      } else {
-        window.toast?.(`Restored ${res.restored || 0} paused mod${res.restored === 1 ? '' : 's'}`, 'success', 4000);
-      }
-    } catch (err) {
-      window.toast?.(err.message, 'error', 5000);
-    } finally {
-      busy = false;
-      await refresh();
-    }
+  function toggleCleanTest(enable, keepMod = '') {
+    updateMods('/api/mods/clean_test', { enable, keep_mod: keepMod }, 'Could not update Clean Test.', res => enable
+      ? `Clean Test active · ${res.paused} mod${res.paused === 1 ? '' : 's'} paused`
+      : 'Restored the previous mod setup.');
   }
 
   function render() {
@@ -138,10 +150,19 @@
     const sandbox = panel.querySelector('#md-sandbox');
     const searchWrap = panel.querySelector('#md-search-wrap');
     const list = panel.querySelector('#md-list');
+    const focused = document.activeElement;
+    const actionFocused = sandbox.contains(focused);
+    const modFocused = list.contains(focused) ? focused.dataset.modId : null;
+    let focusTarget = null;
+    const restoreFocus = () => {
+      if (open && focused !== document.activeElement && (actionFocused || modFocused)) {
+        (focusTarget && !focusTarget.disabled ? focusTarget : panel).focus({ preventScroll: true });
+      }
+    };
 
     countEl.textContent = state.configured ? `${state.enabled_count} of ${state.total_count} active` : 'Not set';
     notice.hidden = !state.game_running;
-    if (state.game_running) notice.textContent = 'Close Marvel Rivals before switching installed mods.';
+    if (state.game_running) notice.textContent = 'Close Marvel Rivals, then refresh to switch installed mods.';
 
     if (!state.configured || !state.exists) {
       sandbox.hidden = true;
@@ -159,12 +180,14 @@
       btn.addEventListener('click', () => { closeDrawer(); window.openPaths?.(); });
       empty.append(btn);
       list.append(empty);
+      restoreFocus();
       return;
     }
 
     const clean = state.clean_test;
     const mods = state.mods || [];
-    sandbox.hidden = mods.length < 2 && !clean?.active;
+    const current = mods.find(mod => mod.is_current);
+    sandbox.hidden = !clean?.active && !mods.some(mod => mod.enabled && mod !== current);
     sandbox.classList.toggle('is-active', !!clean?.active);
     sandbox.replaceChildren();
     if (!sandbox.hidden) {
@@ -175,27 +198,30 @@
       const action = document.createElement('button');
       action.type = 'button';
       action.className = clean?.active ? 'btn primary' : 'btn';
-      action.disabled = !!state.game_running || busy;
+      action.disabled = !!state.game_running;
+      action.setAttribute('aria-disabled', String(busy));
+      if (actionFocused) focusTarget = action;
       if (clean?.active) {
         const pausedCount = (clean.paused_ids || []).length;
-        title.textContent = 'Clean-test mode active';
-        sub.textContent = `${pausedCount} other mod${pausedCount === 1 ? '' : 's'} paused${clean.keep_mod ? ` · testing ${clean.keep_mod}` : ''}.`;
-        action.textContent = 'Restore all';
+        title.textContent = clean.pending ? 'Clean Test was interrupted' : 'Clean Test active';
+        sub.textContent = clean.pending
+          ? 'Restore your previous setup before trying again.'
+          : `${pausedCount} mod${pausedCount === 1 ? '' : 's'} paused${clean.keep_mod ? ` · testing ${clean.keep_mod}` : ''}. Restore your setup to switch individual mods.`;
+        action.textContent = 'Restore setup';
         action.addEventListener('click', () => toggleCleanTest(false));
       } else {
-        const modLabel = currentModName();
-        title.textContent = 'Test this mod alone';
-        sub.textContent = modLabel
-          ? `Pauses other mods so you can test ${modLabel}, then restores them in one click.`
-          : 'Temporarily pauses other enabled mods, then restores them in one click.';
-        action.textContent = 'Pause others';
-        action.addEventListener('click', () => toggleCleanTest(true));
+        title.textContent = current ? 'Test this mod on its own' : 'Test with mods paused';
+        sub.textContent = current
+          ? `Temporarily keeps only ${current.name} enabled. Restore your previous setup when finished.`
+          : 'Temporarily pauses enabled mods. Restore your previous setup when finished.';
+        action.textContent = current ? 'Pause other mods' : 'Pause mods';
+        action.addEventListener('click', () => toggleCleanTest(true, current?.id));
       }
       copy.append(title, sub);
       sandbox.append(copy, action);
     }
 
-    searchWrap.hidden = mods.length < 6;
+    searchWrap.hidden = mods.length < 6 && !filterText;
     const visible = filterText
       ? mods.filter(m => m.name.toLowerCase().includes(filterText) || (m.folder || '').toLowerCase().includes(filterText))
       : mods;
@@ -206,6 +232,7 @@
       empty.className = 'md-empty';
       empty.textContent = mods.length ? 'No installed mods match that filter.' : 'No mods found in your ~mods folder yet.';
       list.append(empty);
+      restoreFocus();
       return;
     }
 
@@ -230,7 +257,8 @@
       }
       const sub = document.createElement('span');
       sub.className = 'md-sub';
-      sub.textContent = `${mod.kind} · ${formatBytes(mod.size_bytes)}${mod.folder ? ` · ${mod.folder}` : ''}`;
+      sub.textContent = `${mod.kind} · ${formatBytes(mod.size_bytes)}${mod.folder ? ` · ${mod.folder}` : ''}${mod.partial ? ' · Partly enabled' : ''}`;
+      sub.title = sub.textContent;
       meta.append(nameLine, sub);
 
       const sw = document.createElement('label');
@@ -239,9 +267,14 @@
       const input = document.createElement('input');
       input.type = 'checkbox';
       input.checked = !!mod.enabled;
-      input.disabled = !!state.game_running || busy;
-      input.setAttribute('aria-label', `${mod.enabled ? 'Disable' : 'Enable'} ${mod.name}`);
-      input.addEventListener('change', () => toggleOne(mod.id, input.checked));
+      input.disabled = !!state.game_running || !!clean?.active;
+      input.dataset.modId = mod.id;
+      input.setAttribute('role', 'switch');
+      input.setAttribute('aria-label', mod.folder ? `${mod.name} in ${mod.folder}` : mod.name);
+      input.setAttribute('aria-disabled', String(busy || input.disabled));
+      input.addEventListener('click', event => { if (busy) event.preventDefault(); });
+      input.addEventListener('change', () => updateMods('/api/mods/toggle', { id: mod.id, enabled: input.checked }, 'Could not switch that mod.'));
+      if (modFocused === mod.id) focusTarget = input;
       const track = document.createElement('span');
       track.className = 'switch-track';
       sw.append(input, track);
@@ -249,6 +282,7 @@
       row.append(meta, sw);
       list.append(row);
     }
+    restoreFocus();
   }
 
   function openDrawer() {
@@ -256,8 +290,10 @@
     if (open) return;
     open = true;
     trigger.setAttribute('aria-expanded', 'true');
-    positionPanel();
     panel.hidden = false;
+    panel.inert = false;
+    positionPanel();
+    panel.focus({ preventScroll: true });
     window.AtelierMotion?.unfold?.(panel, 'top');
     refresh();
   }
@@ -266,6 +302,7 @@
     if (!open || !panel) return;
     open = false;
     trigger.setAttribute('aria-expanded', 'false');
+    panel.inert = true;
     if (window.AtelierMotion?.fold) {
       window.AtelierMotion.fold(panel, 'top', () => { if (!open) panel.hidden = true; });
     } else {
@@ -280,22 +317,30 @@
 
   document.addEventListener('click', event => {
     if (!open || !panel) return;
-    if (panel.contains(event.target) || trigger.contains(event.target)) return;
+    const path = event.composedPath();
+    if (path.includes(panel) || path.includes(trigger)) return;
     closeDrawer();
   });
 
   document.addEventListener('keydown', event => {
-    if (open && event.key === 'Escape') {
+    if (open && !event.defaultPrevented && event.key === 'Escape') {
       event.preventDefault();
       closeDrawer();
       trigger.focus();
     }
   });
 
+  document.addEventListener('focusin', event => {
+    if (open && !panel.contains(event.target) && !trigger.contains(event.target)) closeDrawer();
+  });
+
   window.addEventListener('resize', () => { if (open) positionPanel(); });
 
   // Quietly check clean-test badge on load so the dot stays visible across restarts.
-  fetch('/api/mods/installed').then(r => r.json()).then(d => updateDot(d?.clean_test)).catch(() => {});
+  updateDot(null);
+  fetch('/api/mods/installed').then(r => r.json()).then(d => {
+    if (!refreshVersion) updateDot(d?.clean_test);
+  }).catch(() => {});
 
   window.AtelierModsDrawer = Object.freeze({ open: openDrawer, close: closeDrawer, refresh });
 })();

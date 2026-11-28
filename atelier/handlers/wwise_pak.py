@@ -14,22 +14,33 @@ from pathlib import Path
 import struct
 import zlib
 
+from blake3 import blake3
+
 import io_lib
 from atelier import legacy_pak
 
 _MAGIC = 0x5A6F12E1
 _PAK_VERSION_11 = 11
 _COMPRESSION_NAMES_COUNT = 5
+_DELETED_ENTRY = -(1 << 31)
 
 
 def _fnv1a_64_path_hash(path_str: str, seed: int) -> int:
     """UE5 FNV1a-64 lowercase UTF-16LE path hash used in PathHashIndex."""
-    h = (0xCBF29CE484222325 ^ (seed & 0xFFFFFFFFFFFFFFFF)) & 0xFFFFFFFFFFFFFFFF
+    h = (0xCBF29CE484222325 + seed) & 0xFFFFFFFFFFFFFFFF
     raw = path_str.lower().encode("utf-16-le")
     for b in raw:
         h ^= b
         h = (h * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
     return h
+
+
+def _rivals_encryption_limit(mount: str, name: str) -> int:
+    # Rivals hashes the mounted, lowercase path to determine how much of a file is encrypted.
+    # https://github.com/FabianFG/CUE4Parse/blob/master/CUE4Parse/GameTypes/Misc/UE4/Paks/PartialEncryptionPakFileReader.cs
+    path = (mount.removeprefix("../../../") + name).lower().encode("utf-8")
+    value = int.from_bytes(blake3(struct.pack("<I", 0x44332211) + path).digest(length=8), "little")
+    return (63 * (value % 61) + 319) & ~63
 
 
 def _pack_fstring(text: str) -> bytes:
@@ -57,7 +68,11 @@ def _decode_encoded_entry(encoded: bytes, offset: int) -> dict:
     comp_method = (flags >> 23) & 0x3F
     is_encrypted = bool((flags >> 22) & 1)
     comp_blocks_count = (flags >> 6) & 0xFFFF
-    comp_block_size = (flags & 0x3F) << 11
+    block_size_code = flags & 0x3F
+    if block_size_code == 0x3F:
+        comp_block_size, pos = _read_u32(encoded, pos)
+    else:
+        comp_block_size = block_size_code << 11
 
     if flags & (1 << 31):
         data_offset, pos = _read_u32(encoded, pos)
@@ -77,19 +92,19 @@ def _decode_encoded_entry(encoded: bytes, offset: int) -> dict:
     else:
         comp_size = uncomp_size
 
-    if comp_blocks_count == 1 and not is_encrypted:
+    if comp_blocks_count == 1:
         comp_block_size = uncomp_size
 
     blocks = []
     if comp_method != 0:
-        if comp_blocks_count == 1:
+        if comp_blocks_count == 1 and not is_encrypted:
             blocks.append((0, comp_size))
         else:
             cur = 0
             for _ in range(comp_blocks_count):
                 blk_sz, pos = _read_u32(encoded, pos)
                 blocks.append((cur, cur + blk_sz))
-                cur += blk_sz
+                cur += legacy_pak._align(blk_sz) if is_encrypted else blk_sz
 
     return {
         "offset": data_offset,
@@ -193,6 +208,8 @@ class PakReader:
                 for _ in range(dir_reader.i32()):
                     fname = dir_reader.fstring()
                     entry_loc = dir_reader.i32()
+                    if entry_loc == _DELETED_ENTRY:
+                        continue
                     rel = (folder + fname).lstrip("/")
                     self.entries[rel] = entry_loc
 
@@ -207,6 +224,19 @@ class PakReader:
     @property
     def names(self) -> list[str]:
         return list(self.entries.keys())
+
+    def _read_payload_chunk(self, stream, size: int, encrypted_remaining: int | None) -> bytes:
+        # None represents standard UE encryption of the entire chunk. Rivals can leave a plain suffix.
+        encrypted_size = legacy_pak._align(size)
+        if encrypted_remaining is not None:
+            encrypted_size = min(encrypted_size, encrypted_remaining)
+        read_size = max(size, encrypted_size)
+        payload = stream.read(read_size)
+        if len(payload) != read_size:
+            raise legacy_pak.PakError("The pak file payload is truncated.")
+        if encrypted_size:
+            payload = legacy_pak._CIPHERS[self.cipher](payload[:encrypted_size]) + payload[encrypted_size:]
+        return payload[:size]
 
     def read_file(self, name: str) -> bytes:
         clean = name.lstrip("/")
@@ -228,14 +258,14 @@ class PakReader:
             if 0 <= meta["comp_method"] < len(self.compression_methods)
             else "None"
         ).lower()
+        encrypted_limit = 0
+        if meta["encrypted"]:
+            encrypted_limit = _rivals_encryption_limit(self.mount, clean) if self.cipher == "swapped" else None
 
         with open(self.path, "rb") as stream:
             if meta["comp_method"] == 0 or method_name == "none":
                 stream.seek(meta["offset"] + hdr_size)
-                raw_len = legacy_pak._align(meta["comp_size"]) if meta["encrypted"] else meta["comp_size"]
-                raw = stream.read(raw_len)
-                if meta["encrypted"]:
-                    raw = legacy_pak._CIPHERS[self.cipher](raw)
+                raw = self._read_payload_chunk(stream, meta["comp_size"], encrypted_limit)
                 return raw[:meta["uncomp_size"]]
 
             out = bytearray()
@@ -245,11 +275,8 @@ class PakReader:
                 b_len = b_end - b_start
                 # In UE5 encoded entries, block offsets are relative to the entry's file header end.
                 stream.seek(meta["offset"] + hdr_size + b_start)
-                read_len = legacy_pak._align(b_len) if meta["encrypted"] else b_len
-                chunk = stream.read(read_len)
-                if meta["encrypted"]:
-                    chunk = legacy_pak._CIPHERS[self.cipher](chunk)
-                chunk = chunk[:b_len]
+                encrypted_remaining = None if encrypted_limit is None else max(0, encrypted_limit - b_start)
+                chunk = self._read_payload_chunk(stream, b_len, encrypted_remaining)
                 want = min(block_uncomp, remaining)
                 if method_name == "zlib":
                     out.extend(zlib.decompress(chunk))
@@ -316,6 +343,7 @@ def write_loose_pak(out_pak: str | Path, files: dict[str, bytes], *, mount: str 
         phi_buf.extend(struct.pack("<i", len(path_hashes)))
         for ph, loc in path_hashes:
             phi_buf.extend(struct.pack("<Qi", ph, loc))
+        phi_buf.extend(struct.pack("<I", 0))
         stream.write(phi_buf)
         phi_hash = hashlib.sha1(phi_buf).digest()
 

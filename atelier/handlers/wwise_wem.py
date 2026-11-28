@@ -262,8 +262,8 @@ def decode_wem_to_wav(wem_bytes: bytes, *, tools_dir: str | Path | None = None) 
     vgm = _find_audio_tool("vgmstream-cli", tools_dir)
     if not vgm:
         raise RuntimeError(
-            f"This clip uses {info['codec']}. Install Atelier's audio tools (vgmstream-cli) "
-            "via Settings → Tools to preview compressed game audio."
+            f"This clip uses {info['codec']}. Add vgmstream-cli to Atelier’s Tools/audio folder "
+            "to preview the original or match its loudness."
         )
     with tempfile.TemporaryDirectory(prefix="atelier-wem-dec-") as tmp:
         src = Path(tmp) / "in.wem"

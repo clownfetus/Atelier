@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import re
 
-from atelier.storage import atomic_json
+from atelier.storage import atomic_json, publication_scope
 
 _ACTIVE_EXTS = (".pak", ".utoc", ".ucas")
 _DISABLED_MAP = (
@@ -47,44 +47,39 @@ def _norm_mod_stem(name: str) -> str:
     return stem
 
 
-def _load_clean_test_state(state_path: str | Path | None) -> dict | None:
-    if not state_path:
-        return None
-    p = Path(state_path)
-    if not p.is_file():
-        return None
+def _load_clean_test_state(state_path: Path, *, strict: bool = False) -> dict | None:
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and data.get("active") and isinstance(data.get("paused_ids"), list):
+        data = json.loads(state_path.read_text(encoding="utf-8"))
+        if (isinstance(data, dict) and data.get("active") and isinstance(data.get("paused_ids"), list)
+                and all(isinstance(mod_id, str) for mod_id in data["paused_ids"])):
             return data
-    except Exception:
-        pass
+        raise ValueError("Invalid clean-test state")
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        if strict:
+            raise RuntimeError("Could not read the saved Clean Test session.") from exc
     return None
 
 
-def _save_clean_test_state(state_path: str | Path | None, state: dict | None):
-    if not state_path:
-        return
-    p = Path(state_path)
+def _public_clean_test_state(state_path: Path) -> dict | None:
+    state = _load_clean_test_state(state_path)
     if state is None:
-        try:
-            p.unlink(missing_ok=True)
-        except OSError:
-            pass
-        return
-    atomic_json(p, state)
+        return None
+    return {key: state[key] for key in ("active", "pending", "keep_mod", "keep_id", "paused_ids") if key in state}
 
 
 def scan_installed_mods(mods_dir: str | Path, *, current_mod_name: str = "", state_path: str | Path | None = None) -> dict:
     """List installed mod bundles in ``mods_dir`` without unpacking containers."""
     root = Path(mods_dir)
+    state_file = Path(state_path) if state_path else root / ".atelier-clean-test.json"
     if not mods_dir or not root.is_dir():
         return {
             "ok": True,
             "mods": [],
             "enabled_count": 0,
             "total_count": 0,
-            "clean_test": _load_clean_test_state(state_path),
+            "clean_test": _public_clean_test_state(state_file) if state_path else None,
             "mods_folder": str(mods_dir or ""),
             "exists": False,
         }
@@ -155,7 +150,7 @@ def scan_installed_mods(mods_dir: str | Path, *, current_mod_name: str = "", sta
         "mods": mods,
         "enabled_count": enabled_count,
         "total_count": len(mods),
-        "clean_test": _load_clean_test_state(state_path),
+        "clean_test": _public_clean_test_state(state_file),
         "mods_folder": str(root).replace("\\", "/"),
         "exists": True,
     }
@@ -192,8 +187,7 @@ def _collect_bundle_files(mods_dir: Path, mod_id: str) -> list[tuple[Path, str, 
     return found
 
 
-def _rename_bundle(files: list[tuple[Path, str, bool]], enable: bool):
-    """Atomically enable or disable every file in a bundle, rolling back on error."""
+def _plan_bundle_renames(files: list[tuple[Path, str, bool]], enable: bool):
     plan: list[tuple[Path, Path]] = []
     for path, base_ext, currently_enabled in files:
         if enable == currently_enabled:
@@ -206,22 +200,36 @@ def _rename_bundle(files: list[tuple[Path, str, bool]], enable: bool):
             dest = path.with_name(f"{stem}{ext}")
         else:
             dest = path.with_name(f"{path.name}.disabled")
-        if dest.exists():
-            raise FileExistsError(f"Cannot rename {path.name}: {dest.name} already exists.")
         plan.append((path, dest))
+    return plan
 
+
+def _check_rename_destinations(plan):
+    destinations = set()
+    for src, dst in plan:
+        if os.path.lexists(dst) or dst in destinations:
+            raise FileExistsError(f"Cannot rename {src.name}: {dst.name} already exists.")
+        destinations.add(dst)
+
+
+def _rename_files(plan: list[tuple[Path, Path]]):
+    """Apply a rename plan, rolling back moves that completed before an error."""
+    _check_rename_destinations(plan)
     done: list[tuple[Path, Path]] = []
     try:
         for src, dst in plan:
+            if os.path.lexists(dst):
+                raise FileExistsError(f"Cannot rename {src.name}: {dst.name} already exists.")
             os.rename(src, dst)
             done.append((src, dst))
-    except OSError as exc:
+    except OSError:
         for src, dst in reversed(done):
             try:
-                os.rename(dst, src)
+                if not os.path.lexists(src):
+                    os.rename(dst, src)
             except OSError:
                 pass
-        raise OSError(f"Could not update {src.name} (file may be in use): {exc}") from exc
+        raise
 
 
 def toggle_mod(
@@ -232,16 +240,83 @@ def toggle_mod(
     game_running_check=None,
 ) -> dict:
     """Enable or disable a single installed mod bundle."""
-    if callable(game_running_check) and game_running_check():
-        raise RuntimeError("Close Marvel Rivals before enabling or disabling installed mods.")
     root = Path(mods_dir)
     if not mods_dir or not root.is_dir():
         raise FileNotFoundError("Mods folder is not configured or does not exist.")
-    files = _collect_bundle_files(root, mod_id)
-    if not files:
-        raise FileNotFoundError(f"Mod '{mod_id}' was not found in your mods folder.")
-    _rename_bundle(files, bool(enabled))
-    return {"ok": True, "id": mod_id, "enabled": bool(enabled), "files_updated": len(files)}
+    if callable(game_running_check) and game_running_check():
+        raise RuntimeError("Close Marvel Rivals before enabling or disabling installed mods.")
+    with publication_scope(root):
+        files = _collect_bundle_files(root, mod_id)
+        if not files:
+            raise FileNotFoundError(f"Mod '{mod_id}' was not found in your mods folder.")
+        _rename_files(_plan_bundle_renames(files, bool(enabled)))
+        return {"ok": True, "id": mod_id, "enabled": bool(enabled), "files_updated": len(files)}
+
+
+def _file_identity(path: Path) -> list[int]:
+    info = path.stat()
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns]
+
+
+def _journal_path(root: Path, relative: str) -> Path:
+    if not isinstance(relative, str) or any(char in relative for char in "\\:\0"):
+        raise ValueError("Invalid path in the saved Clean Test session.")
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") or part.startswith(".atelier-publish-") for part in parts):
+        raise ValueError("Invalid path in the saved Clean Test session.")
+    path = root.joinpath(*parts)
+    if path.resolve() != path:
+        raise ValueError("A path in the saved Clean Test session has moved or is a link.")
+    return path
+
+
+def _journal_entry(root: Path, original: Path, during_test: Path, *, applied: bool = False):
+    before, after = (path.relative_to(root).as_posix() for path in (original, during_test))
+    _journal_path(root, before)
+    _journal_path(root, after)
+    return {"before": before, "during_test": after, "identity": _file_identity(during_test if applied else original)}
+
+
+def _restore_clean_test(root: Path, state_path: Path, state: dict) -> dict:
+    if "root" not in state and "renames" not in state:
+        # Older versions only recorded bundles. Their own pause suffix was `.disabled`.
+        renames = []
+        for mod_id in state["paused_ids"]:
+            for path, _, enabled in _collect_bundle_files(root, mod_id):
+                if not enabled and path.name.endswith(".disabled"):
+                    original = path.with_name(path.name[:-len(".disabled")])
+                    renames.append(_journal_entry(root, original, path, applied=True))
+        state.update(root=str(root), renames=renames)
+        atomic_json(state_path, state)
+    if not isinstance(state.get("renames"), list):
+        raise ValueError("Invalid rename records in the saved Clean Test session.")
+
+    plan = []
+    for record in reversed(state["renames"]):
+        if not isinstance(record, dict):
+            raise ValueError("Invalid rename record in the saved Clean Test session.")
+        original = _journal_path(root, record.get("before"))
+        during_test = _journal_path(root, record.get("during_test"))
+        original_mod = _split_mod_filename(original.name)
+        during_mod = _split_mod_filename(during_test.name)
+        if (original.parent != during_test.parent or not original_mod or not during_mod
+                or original_mod[:2] != during_mod[:2] or original_mod[2] == during_mod[2]
+                or (original_mod[2] and during_test.name != f"{original.name}.disabled")):
+            raise ValueError("Invalid mod file pair in the saved Clean Test session.")
+
+        if os.path.lexists(during_test):
+            if os.path.lexists(original):
+                raise FileExistsError(f"Cannot restore {original.name}: that file already exists. "
+                                      "Move the conflicting file out of the mods folder, then try again.")
+            if _file_identity(during_test) != record.get("identity"):
+                raise FileExistsError(f"Cannot restore {original.name}: {during_test.name} has changed since Clean Test started.")
+            plan.append((during_test, original))
+        elif not original.is_file() or _file_identity(original) != record.get("identity"):
+            raise FileNotFoundError(f"Cannot restore {original.name}: the original mod file could not be found.")
+
+    _rename_files(plan)
+    state_path.unlink(missing_ok=True)
+    return {"ok": True, "active": False, "restored": len(state["paused_ids"])}
 
 
 def set_clean_test(
@@ -253,75 +328,66 @@ def set_clean_test(
     game_running_check=None,
 ) -> dict:
     """Pause every other installed mod for clean testing, or restore the paused set."""
-    if callable(game_running_check) and game_running_check():
-        raise RuntimeError("Close Marvel Rivals before changing clean-test mode.")
     root = Path(mods_dir)
     if not mods_dir or not root.is_dir():
         raise FileNotFoundError("Mods folder is not configured or does not exist.")
+    if callable(game_running_check) and game_running_check():
+        raise RuntimeError("Close Marvel Rivals before changing clean-test mode.")
+    root = root.resolve()
+    state_file = Path(state_path) if state_path else root / ".atelier-clean-test.json"
 
-    existing_state = _load_clean_test_state(state_path)
+    with publication_scope(root):
+        existing_state = _load_clean_test_state(state_file, strict=True)
+        if existing_state and ("root" in existing_state or "renames" in existing_state):
+            saved_root = existing_state.get("root")
+            if not isinstance(saved_root, str) or Path(saved_root) != root:
+                raise RuntimeError("Clean Test started in a different mods folder. Select that folder in Settings before restoring.")
 
-    if not enable:
-        if not existing_state:
+        if not enable:
+            if existing_state:
+                return _restore_clean_test(root, state_file, existing_state)
             return {"ok": True, "active": False, "restored": 0}
-        restored = 0
-        errors = []
-        for mod_id in existing_state.get("paused_ids") or []:
-            try:
-                files = _collect_bundle_files(root, mod_id)
-                if files:
-                    _rename_bundle(files, True)
-                    restored += 1
-            except Exception as exc:
-                errors.append(f"{mod_id}: {exc}")
-        _save_clean_test_state(state_path, None)
-        return {"ok": True, "active": False, "restored": restored, "warnings": errors}
+        if existing_state:
+            if existing_state.get("pending"):
+                raise RuntimeError("Restore the previous mod setup before starting Clean Test again.")
+            return {"ok": True, "active": True, "paused": len(existing_state["paused_ids"]),
+                    "keep_mod": existing_state.get("keep_mod", "")}
 
-    if existing_state:
-        return {"ok": True, "active": True, "paused": len(existing_state.get("paused_ids") or []),
-                "keep_mod": existing_state.get("keep_mod", "")}
+        mods = scan_installed_mods(root, current_mod_name=keep_mod, state_path=state_file)["mods"]
+        target_norm = _norm_mod_stem(keep_mod)
+        keep_entry = next((m for m in mods if m["id"].casefold() == (keep_mod or "").casefold()), None)
+        if keep_entry is None and target_norm:
+            keep_entry = next((m for m in mods if _norm_mod_stem(m["name"]) == target_norm), None)
 
-    listing = scan_installed_mods(root, current_mod_name=keep_mod, state_path=state_path)
-    mods = listing["mods"]
-    target_norm = _norm_mod_stem(keep_mod)
-    keep_entry = next((m for m in mods if m["id"].casefold() == (keep_mod or "").casefold()), None)
-    if keep_entry is None and target_norm:
-        keep_entry = next((m for m in mods if _norm_mod_stem(m["name"]) == target_norm), None)
-
-    to_pause = [m for m in mods if m["enabled"] and (keep_entry is None or m["id"] != keep_entry["id"])]
-    paused_ids: list[str] = []
-    re_enabled_keep = False
-    try:
+        keep_id = keep_entry["id"] if keep_entry else ""
+        paused_ids = [m["id"] for m in mods if m["enabled"] and m["id"] != keep_id]
+        plan = []
         if keep_entry and not keep_entry["enabled"]:
-            _rename_bundle(_collect_bundle_files(root, keep_entry["id"]), True)
-            re_enabled_keep = True
-        for mod in to_pause:
-            _rename_bundle(_collect_bundle_files(root, mod["id"]), False)
-            paused_ids.append(mod["id"])
-    except Exception:
-        for mod_id in reversed(paused_ids):
+            plan.extend(_plan_bundle_renames(_collect_bundle_files(root, keep_id), True))
+        for mod_id in paused_ids:
+            plan.extend(_plan_bundle_renames(_collect_bundle_files(root, mod_id), False))
+        _check_rename_destinations(plan)
+        state = {
+            "active": True,
+            "pending": True,
+            "root": str(root),
+            "keep_mod": keep_entry["name"] if keep_entry else "",
+            "keep_id": keep_id,
+            "paused_ids": paused_ids,
+            "renames": [_journal_entry(root, src, dst) for src, dst in plan],
+        }
+        atomic_json(state_file, state)
+        try:
+            _rename_files(plan)
+            state["pending"] = False
+            atomic_json(state_file, state)
+        except OSError:
+            # Keep the journal when rollback could not finish so Restore can be retried.
             try:
-                _rename_bundle(_collect_bundle_files(root, mod_id), True)
-            except Exception:
+                _restore_clean_test(root, state_file, state)
+            except (OSError, ValueError):
                 pass
-        if re_enabled_keep and keep_entry:
-            try:
-                _rename_bundle(_collect_bundle_files(root, keep_entry["id"]), False)
-            except Exception:
-                pass
-        raise
+            raise
 
-    state = {
-        "active": True,
-        "keep_mod": keep_entry["name"] if keep_entry else (keep_mod or ""),
-        "keep_id": keep_entry["id"] if keep_entry else "",
-        "paused_ids": paused_ids,
-    }
-    _save_clean_test_state(state_path, state)
-    return {
-        "ok": True,
-        "active": True,
-        "paused": len(paused_ids),
-        "keep_mod": state["keep_mod"],
-        "keep_found": keep_entry is not None,
-    }
+        return {"ok": True, "active": True, "paused": len(paused_ids),
+                "keep_mod": state["keep_mod"], "keep_found": keep_entry is not None}

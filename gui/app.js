@@ -3797,7 +3797,7 @@ function renderSidebar() {
   const compEl = document.getElementById('tray-composition');
   if (compEl && window.AtelierMotion?.compositionStrip) {
     const included = all.filter(i => i.selected);
-    window.AtelierMotion.compositionStrip(compEl, included.length ? included : all, { compact: true });
+    window.AtelierMotion.compositionStrip(compEl, included, { compact: true });
   }
   window.AtelierCatalogueArt?.tray(all);
   window.AtelierSMapsUI?.update(all);
@@ -3954,7 +3954,7 @@ function updateInstallBtn() {
   document.getElementById("tray-menu-btn").hidden = !_activeProjectName;
   document.getElementById("tray-include-all").textContent = sel === edited ? "Exclude all" : "Include all";
   document.getElementById("project-chip-count").textContent = edited ? `${edited} edited` : "";
-  document.getElementById("install-btn").disabled = sel === 0 || _exportRunningCount > 0 || _exportReviewChecking;
+  document.getElementById("install-btn").disabled = edited === 0 || _exportRunningCount > 0 || _exportReviewChecking;
   if (!_modsFolderSet) _copyToMods = false;
 }
 
@@ -4035,6 +4035,12 @@ async function _runInstall(modName, exportable, skipped, copyToMods, project = _
   }
 }
 
+function _exportBlockReason(item) {
+  if (!item.game_rel) return "Missing game asset path";
+  if (!_exportTypes.has(item.file_type)) return "Unsupported export type: " + (item.file_type || "unknown");
+  return "";
+}
+
 function _captureExportReview() {
   const items = Object.values(sidebarData).map(item => ({...item}));
   const modName = document.getElementById("mod-name-input").value.trim() || _activeProjectName || "ModFilename";
@@ -4042,8 +4048,7 @@ function _captureExportReview() {
   const copyToMods = _copyToMods && !!modsPath;
   const included = [], excluded = [];
   for (const item of items) {
-    const reason = !item.selected ? "Not selected" : !item.game_rel ? "Missing game asset path" :
-      !_exportTypes.has(item.file_type) ? "Unsupported export type: " + (item.file_type || "unknown") : "";
+    const reason = item.selected ? _exportBlockReason(item) : "Not selected";
     if (reason) excluded.push(Object.freeze({...item, reason}));
     else included.push(Object.freeze(item));
   }
@@ -4173,8 +4178,12 @@ async function _skinSwapperOffer(snapshot) {
 }
 
 async function _runBatchProfileExport(snapshot) {
-  if (_blockExportForDrafts(snapshot)) return;
-  const allExportable = Object.values(sidebarData).filter(i => i && i.game_rel && _exportBlockReason(i) === "");
+  if (_exportRunningCount || _exportReviewChecking || _blockExportForDrafts(snapshot)) return;
+  if (!_exportReviewCurrent(snapshot)) {
+    window.AtelierExportReview?.notice("The project or its edits changed. Refresh the review before exporting.");
+    return;
+  }
+  const allExportable = [...snapshot.included, ...snapshot.excluded.filter(i => !i.selected && !_exportBlockReason(i))];
   if (!allExportable.length) {
     window.AtelierExportReview?.notice("No exportable project edits are available.");
     return;
@@ -4196,19 +4205,22 @@ async function _runBatchProfileExport(snapshot) {
 async function doInstallMod() {
   if (_exportRunningCount || _exportReviewChecking) return;
   if (_blockExportForDrafts()) return;
-  if (!Object.values(sidebarData).some(i => i.selected)) {
-    window.AtelierExportReview?.notice("No assets are selected. Close this review and select the changes to export.");
+  const snapshot = _captureExportReview();
+  if (!window.AtelierExportReview) {
+    if (snapshot.included.length) await _confirmExportReview(snapshot);
     return;
   }
-  const snapshot = _captureExportReview();
-  if (!snapshot.included.length) { toast("Nothing exportable selected", "info"); return; }
-  if (!window.AtelierExportReview) { await _confirmExportReview(snapshot); return; }
+  let profiles = [];
   try {
-    const profRes = await api("/api/project/profiles", { project: snapshot.project });
-    snapshot.profiles = Object.keys(profRes?.profiles || {});
-  } catch (_) { snapshot.profiles = []; }
+    const result = await api("/api/project/profiles", { project: snapshot.project });
+    profiles = Object.keys(result?.profiles || {});
+  } catch (_) {}
+  if (!snapshot.included.length && profiles.length < 2) {
+    toast("Include an edit in the Mod tray before exporting.", "info");
+    return;
+  }
   const swapper = await _skinSwapperOffer(snapshot);
-  window.AtelierExportReview.open(snapshot, {
+  window.AtelierExportReview.open(Object.freeze({...snapshot, profiles: Object.freeze(profiles)}), {
     confirm: reviewed => _confirmExportReview(reviewed),
     batchExport: reviewed => _runBatchProfileExport(reviewed),
     refresh: doInstallMod, settings: openPaths,

@@ -80,13 +80,13 @@ class AddedAssets(unittest.TestCase):
 
         # These names resemble other Unreal asset types. Only the verified source class counts.
         names = {'texture': 'Paint_st', 'material': 'Cloth', 'mesh': 'MI_Shape'}
-        paths = {kind: self.add(kind, name, exact_name=True)['game_rel'] for kind, name in names.items()}
-        self.assertEqual(paths, {kind: 'MyAssets/' + name for kind, name in names.items()})
+        paths = {kind: self.add(kind, name, exact_name=True, folder='Audio/Custom')['game_rel'] for kind, name in names.items()}
+        self.assertEqual(paths, {kind: 'Audio/Custom/' + name for kind, name in names.items()})
         self.assertEqual({row['file_type']: row['game_rel'] for row in B.all_imported()}, paths)
-        self.assertEqual({row['file_type']: row['game_rel'] for row in B.browse_dispatch('MyAssets')}, paths)
+        self.assertEqual({row['file_type']: row['game_rel'] for row in B.browse_dispatch('Audio/Custom')}, paths)
         self.assertEqual(_split_export_items(list(paths.values())),
                          ([paths['texture']], [{'game_rel': paths['material'], 'colors': {}, 'scalars': {}}],
-                          [], [], [], [], [paths['mesh']]))
+                          [], [], [], [], [paths['mesh']], []))
         self.assertTrue(M.is_material(paths['material']))
         self.assertFalse(M.is_material(paths['mesh']))
         with patch('atelier.tools.uat', self.tool):

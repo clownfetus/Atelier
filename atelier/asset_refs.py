@@ -182,10 +182,10 @@ def find_references(game_rel: str, *, deep: bool = False, cache_dirs: list[Path]
             affected_skins = costumes
             hero_label = costumes[0]["hero_name"] if costumes else f"Hero {hero_id}"
             count = len(costumes)
-            summary = (
-                f"Shared across {count} {hero_label} costume{'s' if count != 1 else ''}. "
-                "Editing it directly changes every costume that uses this bucket."
-            )
+            if count:
+                summary = f"Up to {count} {hero_label} costume{'s' if count != 1 else ''} may use this shared asset."
+            else:
+                summary = f"This asset is in a shared {hero_label} folder. Check where it is used before editing."
     elif len(parts) >= 2 and (parts[0].lower() in ("vfx", "materials", "textures", "environment") or any(_SHARED_SEGMENT_RE.search(p) for p in parts[:-1])):
         is_shared = True
         scope = "global_shared"

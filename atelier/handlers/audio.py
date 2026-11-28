@@ -631,19 +631,23 @@ def build_audio_pak(
             )
             prefer_vorbis = bool(dsp.get("prefer_vorbis", True)) and wem_info["format_tag"] == 0xFFFF
             wem_out, codec_used = wwise_wem.encode_wav_to_wem(proc_wav, prefer_vorbis=prefer_vorbis, tools_dir=tools_dir)
-            mount = src.get("mount") or mount
+            mount_dir = (src.get("mount") or mount).removeprefix(mount).strip("/")
 
             if src["kind"] == "bank":
-                bkey = src["bank_rel"].casefold()
-                grp = bank_groups.setdefault(bkey, {
+                payload_path = f"{mount_dir}/{src['bank_rel']}".lstrip("/")
+                grp = bank_groups.setdefault(payload_path.casefold(), {
                     "bank_rel": src["bank_rel"],
                     "pak_path": src["pak_path"],
+                    "payload_path": payload_path,
                     "replacements": {},
+                    "labels": {},
                 })
-                grp["replacements"][int(src["media_id"])] = wem_out
-                applied.append(f"audio:{src['bank_stem']}/{src['media_id']} ({codec_used})")
+                media_id = int(src["media_id"])
+                grp["replacements"][media_id] = wem_out
+                grp["labels"][media_id] = f"audio:{src['bank_stem']}/{src['media_id']} ({codec_used})"
             else:
-                pak_payloads[src["pak_entry"]] = wem_out
+                payload_path = f"{mount_dir}/{src['pak_entry']}".lstrip("/")
+                pak_payloads[payload_path] = wem_out
                 applied.append(f"audio:{src['media_id']} ({codec_used})")
         except Exception as exc:
             skipped.append(f"{os.path.basename(gr)}: {exc}")
@@ -653,7 +657,8 @@ def build_audio_pak(
         try:
             orig_bnk = wwise_pak.PakReader(grp["pak_path"]).read_file(grp["bank_rel"])
             repacked = wwise_bnk.repack_bnk(orig_bnk, grp["replacements"])
-            pak_payloads[grp["bank_rel"]] = repacked
+            pak_payloads[grp["payload_path"]] = repacked
+            applied.extend(grp["labels"].values())
         except Exception as exc:
             skipped.append(f"{grp['bank_rel']}: repack failed ({exc})")
 
