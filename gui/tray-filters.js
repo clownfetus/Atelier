@@ -23,6 +23,9 @@
   let profilesOverlay = null;
   let profilesOpener = null;
   let profilesSession = null;
+  let knownProfileCount = 0;
+  let profileRequest = null;
+  let profileRevision = 0;
 
   function itemType(item) {
     const ft = item?.file_type || 'other';
@@ -240,10 +243,32 @@
     return profilesOverlay;
   }
 
+  function fetchProfiles(project) {
+    if (profileRequest?.project === project) return profileRequest.promise;
+    const request = {project};
+    request.promise = window.atelierFetch('/api/project/profiles', {}, project)
+      .then(res => res.json()).finally(() => { if (profileRequest === request) profileRequest = null; });
+    profileRequest = request;
+    return request.promise;
+  }
+
+  async function refreshProfileCount(project) {
+    const revision = ++profileRevision;
+    try {
+      const data = await fetchProfiles(project);
+      if (project !== activeProject || revision !== profileRevision || !data.ok) return;
+      knownProfileCount = Object.keys(data.profiles || {}).length;
+      window.updateInstallBtn?.();
+    } catch (_) { /* The single-build controls remain usable. */ }
+  }
+
   function renderProfiles(profiles, session) {
     const list = profilesOverlay.querySelector('#profiles-list');
     const status = profilesOverlay.querySelector('#profiles-status');
     const entries = Object.entries(profiles || {});
+    ++profileRevision;
+    knownProfileCount = entries.length;
+    window.updateInstallBtn?.();
     list.replaceChildren();
     status.textContent = entries.length ? `${entries.length} saved profile${entries.length === 1 ? '' : 's'}` : '';
     if (!entries.length) {
@@ -325,8 +350,7 @@
     root.classList.add('active');
     input.focus();
     try {
-      const res = await window.atelierFetch('/api/project/profiles', {}, project);
-      const data = await res.json();
+      const data = await fetchProfiles(project);
       if (!isCurrentProfiles(session)) return;
       if (!data.ok) throw new Error(data.error || 'Could not load selection profiles.');
       renderProfiles(data.profiles || {}, session);
@@ -358,6 +382,8 @@
       if (profilesSession && profilesSession.project !== next) closeProfiles();
       if (next !== activeProject) {
         activeProject = next;
+        knownProfileCount = 0;
+        if (next) refreshProfileCount(next);
         query = '';
         type = 'all';
         hero = '';
@@ -378,5 +404,6 @@
     selectedHero: () => hero,
     openProfiles,
     closeProfiles,
+    profileCount: () => knownProfileCount,
   });
 })();

@@ -93,13 +93,6 @@
     return `${mins}:${String(whole).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
   }
 
-  function formatSize(bytes) {
-    const n = Number(bytes) || 0;
-    if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-    if (n >= 1024) return `${Math.round(n / 1024)} KB`;
-    return `${n} B`;
-  }
-
   function filterClips(clips, rawQuery) {
     const terms = String(rawQuery || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) return clips || [];
@@ -109,6 +102,10 @@
     });
   }
 
+  function bankKey(bank) {
+    return bank?.bank_id || bank?.bank_rel || '';
+  }
+
   function filterBanks(banks, rawQuery, category, clipsByBank = {}) {
     const terms = String(rawQuery || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
     return (banks || []).filter(b => {
@@ -116,9 +113,9 @@
         if (b.category !== category) return false;
       }
       if (!terms.length) return true;
-      const bankHay = `${b.stem || ''} ${b.group_label || ''} ${b.hero_id || ''} ${b.bank_rel || ''}`.toLowerCase();
+      const bankHay = [b.stem, b.group_label, b.hero_id, b.locale, b.source_folder || b.bank_rel].join(' ').toLowerCase();
       if (terms.every(t => bankHay.includes(t))) return true;
-      const loaded = clipsByBank[b.bank_rel];
+      const loaded = clipsByBank[bankKey(b)];
       if (loaded && loaded.length) {
         return filterClips(loaded, rawQuery).length > 0;
       }
@@ -134,7 +131,6 @@
       peaksFromChannels,
       uint8ToBase64,
       formatTime,
-      formatSize,
       filterClips,
       filterBanks,
     };
@@ -519,12 +515,12 @@
       if (!res.ok || !data.ok) throw new Error(data.error || 'Could not scan audio banks.');
       state.catalog = data;
       const banks = data.banks || [];
-      const bankRels = new Set(banks.map(bank => bank.bank_rel));
+      const bankRels = new Set(banks.map(bankKey));
       if (refreshClips) state.clipsByBank = {};
       for (const bankRel of state.openBanks) {
         if (!bankRels.has(bankRel)) state.openBanks.delete(bankRel);
       }
-      if (state.openBanks.size === 0 && banks.length) state.openBanks.add(banks[0].bank_rel);
+      if (state.openBanks.size === 0 && banks.length) state.openBanks.add(bankKey(banks[0]));
       for (const bankRel of state.openBanks) {
         if (!state.clipsByBank[bankRel]) loadBankClips(bankRel);
       }
@@ -631,7 +627,8 @@
       }
       setStatus('Saved to Mod tray — exports automatically in your mod .pak.');
       notify('Audio edit saved to Mod tray', 'success');
-      if (state.clip?.bank_rel) await loadBankClips(state.clip.bank_rel, true);
+      const savedBank = bankKey(state.clip);
+      if (savedBank) await loadBankClips(savedBank, true);
       await loadCatalog();
       window.loadSidebar?.();
       renderStage();
@@ -661,7 +658,8 @@
       state.pendingWavBytes = null;
       state.pendingFileName = '';
       state.pendingWave = null;
-      if (state.clip.bank_rel) await loadBankClips(state.clip.bank_rel, true);
+      const resetBank = bankKey(state.clip);
+      if (resetBank) await loadBankClips(resetBank, true);
       await loadCatalog();
       window.loadSidebar?.();
       await selectClip(state.clip.game_rel);
@@ -681,6 +679,7 @@
         method: 'POST',
         body: JSON.stringify({
           media_id: state.clip.media_id,
+          game_rel: state.clip.game_rel,
           subtitle: subtitle || '',
           label: label || '',
           event: state.clip.event || '',
@@ -693,7 +692,7 @@
       state.clip.subtitle_source = subtitle ? 'custom' : '';
       state.subEditorOpen = false;
       // Update cached bank clip label/subtitle immediately so left pane stays in sync.
-      const bankClips = state.clipsByBank[state.clip.bank_rel];
+      const bankClips = state.clipsByBank[bankKey(state.clip)];
       if (bankClips) {
         const hit = bankClips.find(c => c.game_rel === state.clip.game_rel);
         if (hit) {
@@ -900,6 +899,7 @@
     const sub = document.createElement('span');
     sub.className = 'as-clip-sub';
     const metaBits = [`#${clip.media_id}`];
+    if (clip.locale) metaBits.push(clip.locale);
     if (clip.duration) metaBits.push(`${Number(clip.duration).toFixed(2)}s`);
     if (clip.codec && clip.codec !== 'Unknown') metaBits.push(clip.codec);
     else if (clip.bank_stem) metaBits.push(clip.bank_stem);
@@ -979,7 +979,7 @@
     const streams = (state.catalog.streams || []).filter(s => {
       if (state.category !== 'all' && s.category !== state.category) return false;
       if (!state.query.trim()) return true;
-      const hay = `${s.media_id} ${s.group_label} ${s.pak_entry}`.toLowerCase();
+      const hay = [s.media_id, s.group_label, s.locale, s.source_folder || s.pak_entry].join(' ').toLowerCase();
       return state.query.trim().toLowerCase().split(/\s+/).every(t => hay.includes(t));
     });
 
@@ -1002,14 +1002,16 @@
     }
 
     for (const bank of banks.slice(0, 120)) {
-      const isOpen = state.openBanks.has(bank.bank_rel);
+      const id = bankKey(bank);
+      const isOpen = state.openBanks.has(id);
       const card = document.createElement('div');
       card.className = 'as-bank' + (isOpen ? ' is-open' : '');
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'as-bank-btn';
-      btn.dataset.audioBank = bank.bank_rel;
+      btn.dataset.audioBank = id;
+      btn.title = bank.source_path || bank.bank_rel;
       btn.setAttribute('aria-expanded', String(isOpen));
       btn.innerHTML = `
         <span class="as-bank-title">
@@ -1019,16 +1021,16 @@
         <i data-lucide="chevron-down" size="14" class="as-bank-chev"></i>
       `;
       btn.querySelector('.as-bank-name').textContent = bank.group_label || bank.stem;
-      const clips = state.clipsByBank[bank.bank_rel];
+      const clips = state.clipsByBank[id];
       btn.querySelector('.as-bank-meta').textContent =
-        `${bank.stem} · ${clips ? `${clips.length} clips` : formatSize(bank.size)}`;
+        [bank.stem, bank.locale || bank.source_folder, clips ? `${clips.length} clips` : ''].filter(Boolean).join(' · ');
       btn.addEventListener('click', () => {
-        if (state.openBanks.has(bank.bank_rel)) {
-          state.openBanks.delete(bank.bank_rel);
+        if (state.openBanks.has(id)) {
+          state.openBanks.delete(id);
           renderBrowser();
         } else {
-          state.openBanks.add(bank.bank_rel);
-          loadBankClips(bank.bank_rel);
+          state.openBanks.add(id);
+          loadBankClips(id);
         }
       });
       card.append(btn);
@@ -1036,7 +1038,7 @@
       if (isOpen) {
         const body = document.createElement('div');
         body.className = 'as-bank-clips';
-        if (state.loadingBanks.has(bank.bank_rel) && !clips) {
+        if (state.loadingBanks.has(id) && !clips) {
           const msg = document.createElement('div');
           msg.className = 'as-clip-sub';
           msg.style.padding = '6px 8px';
@@ -1074,6 +1076,7 @@
           {
             game_rel: s.game_rel,
             media_id: s.media_id,
+            locale: s.locale || s.source_folder,
             label: `${s.group_label} · #${s.media_id}`,
             edited: editedSet.has(s.game_rel),
           },
@@ -1186,7 +1189,8 @@
       </div>
     `;
     head.querySelector('.as-clip-crumb').textContent =
-      [clip.group_label, clip.bank_stem || 'Stream', `#${clip.media_id}`].filter(Boolean).join(' · ');
+      [clip.group_label, clip.bank_stem || 'Stream', clip.locale || clip.source_folder, `#${clip.media_id}`]
+        .filter(Boolean).join(' · ');
     head.querySelector('.as-clip-heading').textContent =
       clip.label || (clip.subtitle ? clip.subtitle.slice(0, 48) : `Clip #${clip.media_id}`);
     const specs = head.querySelector('.as-specs');

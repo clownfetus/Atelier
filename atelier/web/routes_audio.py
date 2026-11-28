@@ -11,13 +11,17 @@ def register(app, get_import_root):
         response.content_type = 'application/json'
         try:
             cat = audio.scan_audio_catalog()
-            edited = audio._edited_map(get_import_root())
+            edited = audio._edited_map(get_import_root(), catalog=cat)
             edited_items = [
                 {
                     'game_rel': m.get('game_rel', ''),
                     'media_id': str(m.get('media_id', '')),
                     'bank_rel': m.get('bank_rel', ''),
+                    'bank_id': m.get('bank_id', ''),
                     'bank_stem': m.get('bank_stem', ''),
+                    'stream_id': m.get('stream_id', ''),
+                    'source_folder': m.get('source_folder', ''),
+                    'locale': m.get('locale', ''),
                     'hero_id': m.get('hero_id', ''),
                     'group_label': m.get('group_label', ''),
                     'label': m.get('label', ''),
@@ -114,6 +118,7 @@ def register(app, get_import_root):
         try:
             return json.dumps(audio.save_custom_subtitle(
                 body.get('media_id', ''),
+                game_rel=body.get('game_rel'),
                 subtitle=body.get('subtitle', ''),
                 label=body.get('label', ''),
                 event=body.get('event', ''),

@@ -6,11 +6,11 @@ The app, installers and update checker identify each release by its full number,
 ## Unreleased
 
 - **Edit sounds and voice lines.** Open **Audio & Voice Studio** from the
-  Menu or **Ctrl+K**. Browse sound banks and streamed audio, tag clips with
-  subtitles and import replacements. Trim, fade and adjust the level before
-  saving an edit to the Mod tray. To preview compressed originals or match
-  their loudness, add the optional vgmstream decoder to `Tools/audio`. Test
-  audio replacements in game after exporting.
+  Menu or **Ctrl+K**. Browse sound banks by language, find streamed audio,
+  tag clips with subtitles and import replacements. Trim, fade and adjust
+  the level before saving an edit to the Mod tray. Add the optional
+  vgmstream decoder to `Tools/audio` to preview compressed originals or
+  match their loudness. Test audio replacements in game after exporting.
 
 - **Build your saved profiles in one go.** Open **Review mod** and choose
   **Build all profiles** to save a separate build for each selection profile.

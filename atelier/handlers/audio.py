@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import threading
 
@@ -21,6 +22,7 @@ from atelier.handlers import audio_dsp, audio_subtitles, wwise_bnk, wwise_pak, w
 from atelier.storage import atomic_json
 
 _HERO_ID_RE = re.compile(r"(?<!\d)(10\d{2})(?!\d)")
+_LOCALE_FOLDER_RE = re.compile(r"[^()]+\([A-Za-z]{2}\)")
 _CACHE_LOCK = threading.Lock()
 _CATALOG_CACHE = {"key": None, "data": None}
 _SUB_CACHE = {"key": None, "index": None}
@@ -81,10 +83,32 @@ def _pak_sig(paks: list[Path]) -> str:
     for p in paks:
         try:
             st = p.stat()
-            parts.append(f"{p.name}:{st.st_size}:{st.st_mtime_ns}")
+            parts.append(f"{p.resolve()}:{st.st_size}:{st.st_mtime_ns}")
         except OSError:
             pass
     return "|".join(parts)
+
+
+def _mounted_path(mount: str, entry: str) -> str:
+    mount_dir = mount.replace("\\", "/").removeprefix("../../../").strip("/")
+    entry = entry.replace("\\", "/").lstrip("/")
+    return posixpath.normpath(f"/{mount_dir}/{entry}").lstrip("/")
+
+
+def _describe_source(kind: str, source_path: str) -> dict:
+    source_folder = source_path.rpartition("/")[0]
+    locale = next((part for part in reversed(source_folder.split("/")) if _LOCALE_FOLDER_RE.fullmatch(part)), "")
+    digest = hashlib.sha256(source_path.casefold().encode("utf-8")).hexdigest()[:32]
+    return {
+        f"{kind}_id": f"{kind}-{digest}",
+        "source_path": source_path,
+        "source_folder": source_folder,
+        "locale": locale,
+    }
+
+
+def _source_fields(item: dict) -> dict:
+    return {key: item[key] for key in ("bank_id", "stream_id", "source_path", "source_folder", "locale") if key in item}
 
 
 def load_custom_subtitles(project_dir: str | Path | None = None) -> dict[str, dict]:
@@ -102,30 +126,45 @@ def load_custom_subtitles(project_dir: str | Path | None = None) -> dict[str, di
     return merged
 
 
-def save_custom_subtitle(media_id: str, *, subtitle: str = "", label: str = "", event: str = "", project_dir: str | Path | None = None) -> dict:
-    sid = str(media_id or "").replace(".wem", "").strip()
-    if not sid:
-        raise ValueError("Missing audio media ID.")
+def _save_subtitle_override(key: str, subtitle: str, label: str, event: str | None, project_dir: str | Path | None) -> dict:
     root = Path(project_dir or config.get_import_root())
     path = root / _CUSTOM_SUBS_FILE
-    existing = {}
-    if path.is_file():
-        try:
-            existing = json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            existing = {}
-    if not isinstance(existing, dict):
-        existing = {}
+    existing = _read_edit_metadata(path) or {}
+    previous = existing.get(key)
+    if event is None and isinstance(previous, dict):
+        event = previous.get("event")
     entry = {
         "subtitle": str(subtitle or "").strip()[:400],
         "label": str(label or "").strip()[:120],
         "event": str(event or "").strip()[:120],
     }
     if not any(entry.values()):
-        existing.pop(sid, None)
+        existing.pop(key, None)
     else:
-        existing[sid] = entry
+        existing[key] = entry
     atomic_json(path, existing)
+    return entry
+
+
+def save_custom_subtitle(
+    media_id: str,
+    *,
+    game_rel: str | None = None,
+    subtitle: str = "",
+    label: str = "",
+    event: str = "",
+    paks_dir: str | Path | None = None,
+    project_dir: str | Path | None = None,
+) -> dict:
+    if game_rel:
+        source = _locate_clip(game_rel, paks_dir, project_dir)
+        game_rel, sid = source["game_rel"], source["media_id"]
+    else:
+        sid = str(media_id or "").replace(".wem", "").strip()
+        if not sid:
+            raise ValueError("Missing audio media ID.")
+    key = game_rel.casefold() if game_rel else sid
+    entry = _save_subtitle_override(key, subtitle, label, event, project_dir)
     return {"ok": True, "media_id": sid, **entry}
 
 
@@ -169,13 +208,15 @@ def scan_audio_catalog(paks_dir: str | Path | None = None) -> dict:
             # Skip non-readable or IoStore stub paks silently (IoStore .pak stubs often have 0 loose entries).
             continue
         for entry_name in reader.names:
-            low = entry_name.replace("\\", "/").lower()
+            entry_name = entry_name.replace("\\", "/")
+            low = entry_name.casefold()
             if low.endswith(".bnk"):
-                stem = entry_name.replace("\\", "/").rsplit("/", 1)[-1][:-4]
-                cat, hid, group_label = _classify_bank(entry_name)
-                key = low
-                banks[key] = {
-                    "bank_rel": entry_name.replace("\\", "/"),
+                stem = posixpath.basename(entry_name)[:-4]
+                source_path = _mounted_path(reader.mount, entry_name)
+                cat, hid, group_label = _classify_bank(source_path)
+                banks[source_path.casefold()] = {
+                    **_describe_source("bank", source_path),
+                    "bank_rel": entry_name,
                     "stem": stem,
                     "pak_path": str(pak_path),
                     "pak_name": pak_path.name,
@@ -185,11 +226,14 @@ def scan_audio_catalog(paks_dir: str | Path | None = None) -> dict:
                     "group_label": group_label,
                 }
             elif low.endswith(".wem"):
-                stem = entry_name.replace("\\", "/").rsplit("/", 1)[-1][:-4]
-                cat, hid, group_label = _classify_bank(entry_name)
-                streams[low] = {
-                    "game_rel": f"Audio/Streams/{stem}",
-                    "pak_entry": entry_name.replace("\\", "/"),
+                stem = posixpath.basename(entry_name)[:-4]
+                source_path = _mounted_path(reader.mount, entry_name)
+                cat, hid, group_label = _classify_bank(source_path)
+                source = _describe_source("stream", source_path)
+                streams[source_path.casefold()] = {
+                    **source,
+                    "game_rel": f"Audio/Streams/{source['stream_id']}",
+                    "pak_entry": entry_name,
                     "media_id": stem,
                     "pak_path": str(pak_path),
                     "pak_name": pak_path.name,
@@ -264,12 +308,32 @@ def subtitle_index(paks_dir: str | Path | None = None, project_dir: str | Path |
     return audio_subtitles.SubtitleIndex(base_locres, base_bank_info, load_custom_subtitles(project_dir))
 
 
+def _clip_subtitle(index: audio_subtitles.SubtitleIndex, game_rel: str, media_id: int | str, saved: dict | None) -> dict:
+    fallback = index.resolve(media_id)
+    exact = index.overrides.get(game_rel.casefold())
+    if isinstance(exact, dict):
+        return {**fallback, **exact, "source": "custom"}
+    return {
+        **fallback,
+        "subtitle": (saved or {}).get("subtitle") or fallback["subtitle"],
+        "label": (saved or {}).get("label") or fallback["label"],
+    }
+
+
 def _project_audio_paths(game_rel: str, project_dir: str | Path | None = None) -> tuple[Path, Path]:
     base = config.project_base(game_rel, str(project_dir) if project_dir else None)
     return Path(base + ".audio.json"), Path(base + ".wav")
 
 
-def _edited_map(project_dir: str | Path | None = None) -> dict[str, dict]:
+def _read_edit_metadata(path: Path) -> dict | None:
+    try:
+        meta = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return meta if isinstance(meta, dict) and meta else None
+
+
+def _edited_map(project_dir: str | Path | None = None, *, catalog: dict | None = None) -> dict[str, dict]:
     root = Path(project_dir or config.get_import_root())
     out: dict[str, dict] = {}
     if not root.is_dir():
@@ -279,38 +343,91 @@ def _edited_map(project_dir: str | Path | None = None) -> dict[str, dict]:
         for fname in files:
             if not fname.endswith(".audio.json"):
                 continue
-            fpath = Path(dirpath) / fname
-            try:
-                meta = json.loads(fpath.read_text(encoding="utf-8"))
-                gr = meta.get("game_rel")
-                if gr:
-                    out[gr.casefold()] = meta
-            except Exception:
+            meta = _read_edit_metadata(Path(dirpath) / fname)
+            if not meta or not isinstance(gr := meta.get("game_rel"), str) or not gr:
                 continue
+            route = gr
+            if catalog is not None:
+                try:
+                    _, item, media_id, route, _ = _find_clip_source(gr, catalog, meta)
+                    meta = {**meta, **_source_fields(item), "game_rel": route, "media_id": media_id}
+                except (LookupError, ValueError):
+                    pass
+            # Prefer a canonical sidecar if a project already contains both versions of an edit.
+            if route.casefold() not in out or gr.casefold() == route.casefold():
+                out[route.casefold()] = meta
     return out
 
 
-def audio_game_rel_for_bank_clip(bank_stem: str, media_id: int | str) -> str:
-    return f"Audio/Banks/{bank_stem}/{media_id}"
+def audio_game_rel_for_bank_clip(bank_id: str, media_id: int | str) -> str:
+    return f"Audio/Banks/{bank_id}/{media_id}"
+
+
+def _select_source(matches: list[dict], label: str) -> dict:
+    if not matches:
+        raise LookupError(f"{label} was not found in your game paks.")
+    if len(matches) != 1:
+        raise LookupError(f"{label} matches multiple files. Select the exact source in Audio Studio.")
+    return matches[0]
+
+
+def _find_clip_source(game_rel: str, catalog: dict, saved_meta: dict | None) -> tuple[str, dict, str, str, str]:
+    parts = config.validate_game_rel(game_rel)
+    section = [part.casefold() for part in parts[:2]]
+    if len(parts) == 4 and section == ["audio", "banks"]:
+        kind, items = "bank", catalog["banks"]
+        alias_field, entry_field = "stem", "bank_rel"
+        media_id = str(int(parts[3]))
+    elif len(parts) == 3 and section == ["audio", "streams"]:
+        kind, items = "stream", catalog["streams"]
+        alias_field, entry_field = "media_id", "pak_entry"
+        media_id = ""
+    else:
+        raise ValueError(f"Unrecognised audio asset path: {game_rel}")
+
+    key = parts[2].casefold()
+    matches = [item for item in items if item[f"{kind}_id"] == key]
+    if not matches:
+        matches = [item for item in items if item[alias_field].casefold() == key]
+        if saved_meta:
+            saved_path = saved_meta.get("source_path")
+            saved_entry = saved_meta.get(entry_field)
+            if isinstance(saved_path, str) and saved_path:
+                matches = [item for item in matches if item["source_path"].casefold() == saved_path.casefold()]
+            elif isinstance(saved_entry, str) and saved_entry:
+                mount = saved_meta.get("mount")
+                if isinstance(mount, str) and mount:
+                    path = _mounted_path(mount, saved_entry).casefold()
+                    matches = [item for item in matches if item["source_path"].casefold() == path]
+                else:
+                    entry = saved_entry.replace("\\", "/").lstrip("/").casefold()
+                    matches = [item for item in matches if item[entry_field].casefold() == entry]
+    item = _select_source(matches, f"Audio source '{parts[2]}'")
+    if kind == "bank":
+        canonical = audio_game_rel_for_bank_clip(item["bank_id"], media_id)
+        legacy = audio_game_rel_for_bank_clip(item["stem"], media_id)
+        return kind, item, media_id, canonical, legacy
+    return kind, item, item["media_id"], item["game_rel"], f"Audio/Streams/{item['media_id']}"
 
 
 def list_bank_clips(bank_rel: str, *, paks_dir: str | Path | None = None, project_dir: str | Path | None = None) -> dict:
     """List every embedded ``.wem`` clip in a SoundBank with codec, duration, subtitle & edit status."""
     cat = scan_audio_catalog(paks_dir)
-    low = (bank_rel or "").replace("\\", "/").lower()
-    bank = next((b for b in cat["banks"] if b["bank_rel"].lower() == low or b["stem"].lower() == low), None)
-    if bank is None:
-        raise LookupError(f"SoundBank '{bank_rel}' was not found in your game paks.")
+    low = (bank_rel or "").replace("\\", "/").lstrip("/").casefold()
+    matches = [b for b in cat["banks"] if low in (b["bank_id"], b["source_path"].casefold())]
+    if not matches:
+        matches = [b for b in cat["banks"] if low in (b["bank_rel"].casefold(), b["stem"].casefold())]
+    bank = _select_source(matches, f"SoundBank '{bank_rel}'")
 
     bnk_bytes = wwise_pak.PakReader(bank["pak_path"]).read_file(bank["bank_rel"])
     parsed = wwise_bnk.parse_bnk(bnk_bytes)
     subs = subtitle_index(paks_dir, project_dir)
-    edited = _edited_map(project_dir)
+    edited = _edited_map(project_dir, catalog=cat)
 
     clips = []
     for entry in parsed["media"]:
         mid = entry["media_id"]
-        gr = audio_game_rel_for_bank_clip(bank["stem"], mid)
+        gr = audio_game_rel_for_bank_clip(bank["bank_id"], mid)
         wem_info = {"codec": "Unknown", "duration": 0.0, "sample_rate": 48000, "channels": 2}
         if entry["valid"]:
             try:
@@ -318,9 +435,10 @@ def list_bank_clips(bank_rel: str, *, paks_dir: str | Path | None = None, projec
                 wem_info = wwise_wem.inspect_wem(wem_bytes)
             except Exception:
                 pass
-        sub_info = subs.resolve(mid)
         ed = edited.get(gr.casefold())
+        sub_info = _clip_subtitle(subs, gr, mid, ed)
         clips.append({
+            **_source_fields(bank),
             "game_rel": gr,
             "media_id": str(mid),
             "bank_rel": bank["bank_rel"],
@@ -332,8 +450,8 @@ def list_bank_clips(bank_rel: str, *, paks_dir: str | Path | None = None, projec
             "duration": wem_info.get("duration", 0.0),
             "sample_rate": wem_info.get("sample_rate", 48000),
             "channels": wem_info.get("channels", 2),
-            "subtitle": (ed or {}).get("subtitle") or sub_info.get("subtitle", ""),
-            "label": (ed or {}).get("label") or sub_info.get("label", ""),
+            "subtitle": sub_info.get("subtitle", ""),
+            "label": sub_info.get("label", ""),
             "event": sub_info.get("event", ""),
             "subtitle_source": sub_info.get("source", ""),
             "edited": ed is not None,
@@ -347,66 +465,52 @@ def list_bank_clips(bank_rel: str, *, paks_dir: str | Path | None = None, projec
     }
 
 
+def _locate_clip(game_rel: str, paks_dir: str | Path | None, project_dir: str | Path | None) -> dict:
+    requested = "/".join(config.validate_game_rel(game_rel))
+    requested_meta = _read_edit_metadata(_project_audio_paths(requested, project_dir)[0])
+    catalog = scan_audio_catalog(paks_dir)
+    kind, item, media_id, canonical, legacy = _find_clip_source(requested, catalog, requested_meta)
+    meta_path, wav_path = _project_audio_paths(canonical, project_dir)
+    saved_meta = requested_meta if requested == canonical else _read_edit_metadata(meta_path)
+    storage_rel = canonical
+    if saved_meta is None:
+        if requested.casefold() != canonical.casefold():
+            legacy = requested
+        legacy_paths = _project_audio_paths(legacy, project_dir)
+        legacy_meta = requested_meta if legacy == requested else _read_edit_metadata(legacy_paths[0])
+        if legacy_meta:
+            try:
+                _, _, _, legacy_target, _ = _find_clip_source(legacy, catalog, legacy_meta)
+            except LookupError:
+                legacy_target = None
+            if legacy_target == canonical:
+                storage_rel = legacy
+                meta_path, wav_path = legacy_paths
+                saved_meta = legacy_meta
+
+    return {
+        **item,
+        "kind": kind,
+        "game_rel": canonical,
+        "media_id": media_id,
+        "bank_stem": item.get("stem", ""),
+        "saved_meta": saved_meta,
+        "meta_path": meta_path,
+        "wav_path": wav_path,
+        "storage_rel": storage_rel,
+    }
+
+
 def _resolve_clip_source(game_rel: str, *, paks_dir: str | Path | None = None, project_dir: str | Path | None = None) -> dict:
     """Locate original ``.wem`` bytes and target metadata for ``game_rel``."""
-    config.validate_game_rel(game_rel)
-    norm = game_rel.replace("\\", "/").strip("/")
-    meta_path, wav_path = _project_audio_paths(norm, project_dir)
-    saved_meta = None
-    if meta_path.is_file():
-        try:
-            saved_meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        except Exception:
-            saved_meta = None
-
-    cat = scan_audio_catalog(paks_dir)
-    parts = norm.split("/")
-    if len(parts) >= 4 and parts[0].lower() == "audio" and parts[1].lower() == "banks":
-        bank_stem, raw_mid = parts[2], parts[3]
-        bank = next((b for b in cat["banks"] if b["stem"].casefold() == bank_stem.casefold()), None)
-        if bank is None and saved_meta and saved_meta.get("bank_rel"):
-            bank = next((b for b in cat["banks"] if b["bank_rel"].casefold() == saved_meta["bank_rel"].casefold()), None)
-        if bank is None:
-            raise LookupError(f"SoundBank '{bank_stem}' not found in game files.")
-        mid = int(raw_mid)
-        bnk_bytes = wwise_pak.PakReader(bank["pak_path"]).read_file(bank["bank_rel"])
-        wem_bytes = wwise_bnk.extract_wem(bnk_bytes, mid)
-        return {
-            "kind": "bank",
-            "game_rel": norm,
-            "media_id": str(mid),
-            "bank_rel": bank["bank_rel"],
-            "bank_stem": bank["stem"],
-            "pak_path": bank["pak_path"],
-            "mount": bank["mount"],
-            "hero_id": bank["hero_id"],
-            "group_label": bank["group_label"],
-            "wem_bytes": wem_bytes,
-            "saved_meta": saved_meta,
-            "wav_path": wav_path,
-        }
-
-    if len(parts) >= 3 and parts[0].lower() == "audio" and parts[1].lower() == "streams":
-        mid = parts[2]
-        stream = next((s for s in cat["streams"] if s["media_id"].casefold() == mid.casefold()), None)
-        if stream is None:
-            raise LookupError(f"Audio stream '{mid}' not found in game files.")
-        wem_bytes = wwise_pak.PakReader(stream["pak_path"]).read_file(stream["pak_entry"])
-        return {
-            "kind": "stream",
-            "game_rel": norm,
-            "media_id": str(mid),
-            "pak_entry": stream["pak_entry"],
-            "pak_path": stream["pak_path"],
-            "mount": stream["mount"],
-            "hero_id": stream["hero_id"],
-            "group_label": stream["group_label"],
-            "wem_bytes": wem_bytes,
-            "saved_meta": saved_meta,
-            "wav_path": wav_path,
-        }
-
-    raise ValueError(f"Unrecognised audio asset path: {game_rel}")
+    source = _locate_clip(game_rel, paks_dir, project_dir)
+    reader = wwise_pak.PakReader(source["pak_path"])
+    if source["kind"] == "bank":
+        bank = reader.read_file(source["bank_rel"])
+        source["wem_bytes"] = wwise_bnk.extract_wem(bank, int(source["media_id"]))
+    else:
+        source["wem_bytes"] = reader.read_file(source["pak_entry"])
+    return source
 
 
 def _decode_original_wav_cached(wem_bytes: bytes, *, tools_dir: str | Path | None = None) -> bytes:
@@ -428,7 +532,8 @@ def inspect_clip(game_rel: str, *, paks_dir: str | Path | None = None, project_d
     src = _resolve_clip_source(game_rel, paks_dir=paks_dir, project_dir=project_dir)
     wem_info = wwise_wem.inspect_wem(src["wem_bytes"])
     subs = subtitle_index(paks_dir, project_dir)
-    sub_info = subs.resolve(src["media_id"])
+    saved = src["saved_meta"]
+    sub_info = _clip_subtitle(subs, src["game_rel"], src["media_id"], saved)
 
     orig_wave = None
     orig_error = ""
@@ -439,7 +544,6 @@ def inspect_clip(game_rel: str, *, paks_dir: str | Path | None = None, project_d
         orig_error = str(exc)
 
     edited_wave = None
-    saved = src["saved_meta"]
     dsp_settings = {**DEFAULT_DSP, **((saved or {}).get("dsp") or {})}
     if saved and src["wav_path"].is_file():
         try:
@@ -461,6 +565,7 @@ def inspect_clip(game_rel: str, *, paks_dir: str | Path | None = None, project_d
             pass
 
     return {
+        **_source_fields(src),
         "ok": True,
         "game_rel": src["game_rel"],
         "media_id": src["media_id"],
@@ -475,8 +580,8 @@ def inspect_clip(game_rel: str, *, paks_dir: str | Path | None = None, project_d
         "edited": bool(saved and src["wav_path"].is_file()),
         "edited_wave": edited_wave,
         "dsp": dsp_settings,
-        "subtitle": (saved or {}).get("subtitle") or sub_info.get("subtitle", ""),
-        "label": (saved or {}).get("label") or sub_info.get("label", ""),
+        "subtitle": sub_info.get("subtitle", ""),
+        "label": sub_info.get("label", ""),
         "event": sub_info.get("event", ""),
         "subtitle_source": sub_info.get("source", ""),
         "tools": wwise_wem.audio_tools_status(tools_dir),
@@ -526,7 +631,7 @@ def save_audio_edit(
 ) -> dict:
     """Save an uploaded replacement WAV and DSP recipe for an audio clip into the active project."""
     src = _resolve_clip_source(game_rel, paks_dir=paks_dir, project_dir=project_dir)
-    meta_path, wav_path = _project_audio_paths(src["game_rel"], project_dir)
+    meta_path, wav_path = src["meta_path"], src["wav_path"]
     meta_path.parent.mkdir(parents=True, exist_ok=True)
 
     raw_wav = wav_bytes
@@ -547,8 +652,9 @@ def save_audio_edit(
         **(dsp or {}),
     }
     meta = {
+        **_source_fields(src),
         "version": 1,
-        "game_rel": src["game_rel"],
+        "game_rel": src["storage_rel"],
         "kind": src["kind"],
         "media_id": src["media_id"],
         "bank_rel": src.get("bank_rel", ""),
@@ -571,13 +677,18 @@ def save_audio_edit(
     }
     atomic_json(meta_path, meta)
     if meta["label"] or meta["subtitle"]:
-        save_custom_subtitle(src["media_id"], subtitle=meta["subtitle"], label=meta["label"], project_dir=project_dir)
+        _save_subtitle_override(src["game_rel"].casefold(), meta["subtitle"], meta["label"], None, project_dir)
     return {"ok": True, "game_rel": src["game_rel"], "meta": meta}
 
 
-def reset_audio_edit(game_rel: str, *, project_dir: str | Path | None = None) -> dict:
-    config.validate_game_rel(game_rel)
-    meta_path, wav_path = _project_audio_paths(game_rel, project_dir)
+def reset_audio_edit(game_rel: str, *, paks_dir: str | Path | None = None, project_dir: str | Path | None = None) -> dict:
+    try:
+        source = _locate_clip(game_rel, paks_dir, project_dir)
+    except LookupError:
+        meta_path, wav_path = _project_audio_paths(game_rel, project_dir)
+    else:
+        meta_path, wav_path = source["meta_path"], source["wav_path"]
+        game_rel = source["game_rel"]
     for p in (meta_path, wav_path):
         try:
             p.unlink(missing_ok=True)
@@ -631,10 +742,9 @@ def build_audio_pak(
             )
             prefer_vorbis = bool(dsp.get("prefer_vorbis", True)) and wem_info["format_tag"] == 0xFFFF
             wem_out, codec_used = wwise_wem.encode_wav_to_wem(proc_wav, prefer_vorbis=prefer_vorbis, tools_dir=tools_dir)
-            mount_dir = (src.get("mount") or mount).removeprefix(mount).strip("/")
+            payload_path = src["source_path"]
 
             if src["kind"] == "bank":
-                payload_path = f"{mount_dir}/{src['bank_rel']}".lstrip("/")
                 grp = bank_groups.setdefault(payload_path.casefold(), {
                     "bank_rel": src["bank_rel"],
                     "pak_path": src["pak_path"],
@@ -646,7 +756,6 @@ def build_audio_pak(
                 grp["replacements"][media_id] = wem_out
                 grp["labels"][media_id] = f"audio:{src['bank_stem']}/{src['media_id']} ({codec_used})"
             else:
-                payload_path = f"{mount_dir}/{src['pak_entry']}".lstrip("/")
                 pak_payloads[payload_path] = wem_out
                 applied.append(f"audio:{src['media_id']} ({codec_used})")
         except Exception as exc:

@@ -523,10 +523,12 @@ def all_imported(game_rel=None):
                         am = json.load(af)
                     if am.get("hero_id"):
                         cid = str(am["hero_id"])
+                    name = am.get("label") or str(am.get("media_id") or name)
                     audio_extra = {
                         "audio_label": am.get("label") or "",
                         "audio_subtitle": am.get("subtitle") or "",
                         "audio_bank": am.get("bank_stem") or "",
+                        "audio_locale": am.get("locale") or "",
                     }
                 except Exception:
                     pass

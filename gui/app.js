@@ -3460,6 +3460,7 @@ function sbSubLabel(item) {
     const bits = [];
     if (item.char_name) bits.push(item.char_name);
     else if (item.audio_bank) bits.push(item.audio_bank);
+    if (item.audio_locale) bits.push(item.audio_locale);
     if (item.audio_subtitle) bits.push(`“${item.audio_subtitle}”`);
     else if (item.audio_label) bits.push(item.audio_label);
     if (bits.length) return bits.join(" · ");
@@ -3954,7 +3955,8 @@ function updateInstallBtn() {
   document.getElementById("tray-menu-btn").hidden = !_activeProjectName;
   document.getElementById("tray-include-all").textContent = sel === edited ? "Exclude all" : "Include all";
   document.getElementById("project-chip-count").textContent = edited ? `${edited} edited` : "";
-  document.getElementById("install-btn").disabled = edited === 0 || _exportRunningCount > 0 || _exportReviewChecking;
+  const batchAvailable = edited > 0 && (window.AtelierTrayFilters?.profileCount?.() || 0) >= 2;
+  document.getElementById("install-btn").disabled = (!sel && !batchAvailable) || _exportRunningCount > 0 || _exportReviewChecking;
   if (!_modsFolderSet) _copyToMods = false;
 }
 

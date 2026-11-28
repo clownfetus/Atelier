@@ -64,6 +64,14 @@ const banks = [
 assert.equal(studio.filterBanks(banks, 'darkchylde', 'all', { 'b1.bnk': clips }).length, 1);
 assert.equal(studio.filterBanks(banks, '', 'ui', {}).length, 1);
 
+const localised = [
+  { bank_id: 'bank-en', bank_rel: 'voices.bnk', stem: 'Voices', locale: 'English (US)' },
+  { bank_id: 'bank-ja', bank_rel: 'voices.bnk', stem: 'Voices', locale: 'Japanese (JP)' },
+];
+assert.deepEqual(studio.filterBanks(localised, 'japanese', 'all', {}), [localised[1]]);
+assert.deepEqual(studio.filterBanks(localised, 'darkchylde', 'all', { 'bank-en': clips }), [localised[0]]);
+
+
 console.log(JSON.stringify({ ok: true }));
 """
         proc = subprocess.run(

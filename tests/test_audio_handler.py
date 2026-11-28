@@ -1,4 +1,5 @@
 """End-to-end tests for Audio & Voice Line Studio handler (scan, subtitles, DSP save, BNK repack, pak export)."""
+import json
 from pathlib import Path
 import struct
 import tempfile
@@ -60,6 +61,90 @@ def _synthetic_bnk(media: dict[int, bytes]) -> bytes:
 
 
 class AudioHandlerEndToEndTests(unittest.TestCase):
+    def test_localised_audio_keeps_exact_sources_through_preview_and_export(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(config, "_CACHE", tmp):
+            root = Path(tmp)
+            paks, project = root / "Paks", root / "Project"
+            en = "Marvel/Content/Audio/English(US)"
+            ja = "Marvel/Content/Audio/Japanese(JP)"
+            wem_en_old, wem_ja, wem_en = [
+                wwise_wem.encode_wav_to_wem_pcm(_sine_wav(freq=freq)) for freq in (330, 440, 550)
+            ]
+            wwise_pak.write_loose_pak(paks / "audio.pak", {
+                f"{en}/Voice.bnk": _synthetic_bnk({42: wem_en_old}),
+                f"{ja}/Voice.bnk": _synthetic_bnk({42: wem_ja}),
+                f"{en}/42.wem": wem_en_old,
+                f"{ja}/42.wem": wem_ja,
+            })
+            initial = audio.scan_audio_catalog(paks)
+            bank_ids = {bank["locale"]: bank["bank_id"] for bank in initial["banks"]}
+            stream_ids = {stream["locale"]: stream["stream_id"] for stream in initial["streams"]}
+            wwise_pak.write_loose_pak(paks / "audio_P.pak", {
+                "Audio/English(US)/Voice.bnk": _synthetic_bnk({42: wem_en}),
+                "Audio/English(US)/42.wem": wem_en,
+            }, mount="../../../Marvel/Content/")
+            cat = audio.scan_audio_catalog(paks)
+            self.assertEqual({bank["locale"]: bank["bank_id"] for bank in cat["banks"]}, bank_ids)
+            self.assertEqual({stream["locale"]: stream["stream_id"] for stream in cat["streams"]}, stream_ids)
+            self.assertEqual(len(cat["banks"]), 2)
+            self.assertEqual(len(cat["streams"]), 2)
+
+            options = {"paks_dir": paks, "project_dir": project}
+            clips = {locale: audio.list_bank_clips(key, **options)["clips"][0] for locale, key in bank_ids.items()}
+            for locale, original in (("English(US)", wem_en), ("Japanese(JP)", wem_ja)):
+                stream = next(s for s in cat["streams"] if s["locale"] == locale)
+                for item in (clips[locale], stream):
+                    self.assertEqual(audio.clip_wav_bytes(item["game_rel"], **options),
+                                     wwise_wem.decode_wem_to_wav(original))
+            self.assertNotEqual(clips["English(US)"]["game_rel"], clips["Japanese(JP)"]["game_rel"])
+            with self.assertRaises(LookupError):
+                audio.clip_wav_bytes("Audio/Banks/Voice/42", **options)
+            with self.assertRaises(LookupError):
+                audio.clip_wav_bytes("Audio/Streams/42", **options)
+
+            audio.import_subtitles("media_id,subtitle\n42,Community caption\n", "community.csv", project)
+            en_game_rel = clips["English(US)"]["game_rel"]
+            audio.save_custom_subtitle("42", game_rel=en_game_rel, subtitle="English-only note", **options)
+            self.assertEqual(audio.inspect_clip(en_game_rel, **options)["subtitle"], "English-only note")
+            self.assertEqual(audio.inspect_clip(clips["Japanese(JP)"]["game_rel"], **options)["subtitle"],
+                             "Community caption")
+
+            output = root / "Audio_P.pak"
+            edits = {}
+            for item, hz in zip([*clips.values(), *cat["streams"]], (600, 700, 800, 900), strict=True):
+                wav = _sine_wav(freq=hz)
+                dsp = {"match_lufs": False, "fade_out_ms": 0}
+                audio.save_audio_edit(item["game_rel"], wav_bytes=wav, dsp=dsp, **options)
+                edits[item["source_path"]] = audio.clip_wav_bytes(item["game_rel"], version="edited", **options)
+            result = audio.build_audio_pak([i["game_rel"] for i in [*clips.values(), *cat["streams"]]], output, **options)
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(len(result["applied"]), 4)
+            reader = wwise_pak.PakReader(output)
+            self.assertEqual(set(reader.names), set(edits))
+            for path, edited_wav in edits.items():
+                packed = reader.read_file(path)
+                wem = wwise_bnk.extract_wem(packed, 42) if path.endswith(".bnk") else packed
+                self.assertEqual(wwise_wem.decode_wem_to_wav(wem), edited_wav)
+
+            legacy = "Audio/Banks/Voice/42"
+            audio.reset_audio_edit(en_game_rel, **options)
+            legacy_base = Path(config.project_base(legacy, str(project)))
+            legacy_base.parent.mkdir(parents=True)
+            edit_wav = _sine_wav(freq=990)
+            legacy_base.with_suffix(".wav").write_bytes(edit_wav)
+            legacy_base.with_suffix(".audio.json").write_text(json.dumps({
+                "game_rel": legacy, "bank_rel": "Audio/English(US)/Voice.bnk",
+                "mount": "../../../Marvel/Content/", "dsp": {"match_lufs": False},
+            }), encoding="utf-8")
+            self.assertEqual(audio.clip_wav_bytes(legacy, **options), wwise_wem.decode_wem_to_wav(wem_en))
+            self.assertTrue(audio.inspect_clip(en_game_rel, **options)["edited"])
+            self.assertIn(en_game_rel.casefold(), audio._edited_map(project, catalog=cat))
+            self.assertEqual(audio.clip_wav_bytes(en_game_rel, version="edited", **options),
+                             audio.clip_wav_bytes(legacy, version="edited", **options))
+            audio.reset_audio_edit(en_game_rel, **options)
+            self.assertFalse(legacy_base.with_suffix(".audio.json").exists())
+            self.assertTrue(audio.inspect_clip(clips["Japanese(JP)"]["game_rel"], **options)["edited"])
+
     def test_scan_subtitle_resolution_save_and_pak_export(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
