@@ -100,7 +100,7 @@
   font-size: 10px;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--studio-label-tracking);
   border: 1px solid var(--border);
   background: var(--bg3);
   color: var(--text);

@@ -58,4 +58,57 @@ class NativePrerequisites(unittest.TestCase):
             with patch.object(hostos,'_wine',return_value='fixture-wine'):
                 C.check_prereqs()
 
+class GalactaPrerequisites(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix='atelier-galacta-prereqs-')
+        self.addCleanup(temp.cleanup)
+        game = Path(temp.name) / 'Marvel'
+        self.paks = game / 'Content' / 'Paks'
+        self.plugins = game / 'Binaries' / 'Win64' / 'Plugins'
+        self.paks.mkdir(parents=True)
+        self.plugins.mkdir(parents=True)
+        (self.paks / 'global.utoc').write_bytes(b'fixture stock toc')
+        (self.paks / 'pakchunkCharacter-Windows.sig').write_bytes(b'fixture stock signature')
+
+    def warnings(self):
+        with patch.object(C, 'PAKS', str(self.paks)), patch.object(C, '_prereq_issues', return_value=[]), \
+                patch('atelier.index.index_warnings', return_value=[]):
+            result = C.get_prereq_status()
+        self.assertTrue(result['ok'])
+        self.assertTrue(all(issue['level'] == 'warning' for issue in result['issues']))
+        return [issue['message'] for issue in result['issues']]
+
+    def install_galacta(self):
+        for ext in ('.PAK', '.ucas', '.utoc'):
+            (self.paks / ('!ProjectGalacta_9999999_P' + ext)).write_bytes(b'fixture')
+
+    def test_stock_pak_files_do_not_count_as_either_prerequisite(self):
+        warnings = self.warnings()
+        self.assertEqual(len(warnings), 2)
+        self.assertTrue(any('Project Galacta' in msg and 'Paks folder' in msg for msg in warnings))
+        self.assertTrue(any('UTOC bypass' in msg for msg in warnings))
+
+    def test_reports_missing_bypass_even_with_galacta_installed(self):
+        self.install_galacta()
+        (self.plugins / 'MarvelRivalsUTOCSignatureBypass.asi').write_bytes(b'fixture')
+        warnings = self.warnings()
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('UTOC bypass', warnings[0])
+
+    def test_detects_both_and_rechecks_incomplete_galacta(self):
+        self.install_galacta()
+        (self.plugins / 'MarvelRivalsUTOCSignatureBypass.ASI').write_bytes(b'fixture')
+        (self.plugins.parent / 'DSOUND.DLL').write_bytes(b'fixture')
+        self.assertEqual(self.warnings(), [])
+        missing = self.paks / '!ProjectGalacta_9999999_P.utoc'
+        missing.unlink()
+        warnings = self.warnings()
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('Project Galacta', warnings[0])
+
+    def test_only_warns_for_a_configured_paks_folder(self):
+        self.paks = self.paks / 'not-configured'
+        self.assertEqual(self.warnings(), [])
+
+
 if __name__=='__main__':unittest.main()

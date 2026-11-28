@@ -5,6 +5,10 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+- **Check your Project Galacta setup.** Atelier warns when the configured
+  game install is missing the Project Galacta packages or standard UTOC
+  bypass files.
+
 - **Edit sounds and voice lines.** Open **Audio & Voice Studio** from the
   Menu or **Ctrl+K**. Browse sound banks by language, find streamed audio,
   tag clips with subtitles and import replacements. Trim, fade and adjust

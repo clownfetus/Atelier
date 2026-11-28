@@ -473,8 +473,47 @@ def check_prereqs(need_tool=True):
     if errors:
         raise RuntimeError("\n".join(errors))
 
+def _nonempty_install_files(folder):
+    try:
+        with os.scandir(folder) as entries:
+            return {entry.name.casefold() for entry in entries
+                    if entry.is_file() and entry.stat().st_size}
+    except OSError:
+        return set()
+
+
+def _galacta_install_issues(paks):
+    """Check the documented install layout without opening packages or plugins."""
+    if not paks:
+        return []
+    paks = os.path.realpath(paks)
+    files = _nonempty_install_files(paks)
+    if not any(name.endswith((".pak", ".utoc")) for name in files):
+        return []
+
+    issues = []
+    galacta = any(
+        re.fullmatch(r"!?projectgalacta(?:_\d+)?_p\.pak", name)
+        and all(name[:-4] + ext in files for ext in (".ucas", ".utoc"))
+        for name in files
+    )
+    if not galacta:
+        issues.append(("warning", "Project Galacta is missing or incomplete in the configured Paks folder. "
+                       "Skin Swapper and Skin VFX need it in game."))
+
+    win64 = os.path.join(os.path.dirname(os.path.dirname(paks)), "Binaries", "Win64")
+    binaries = _nonempty_install_files(win64)
+    plugins = _nonempty_install_files(os.path.join(win64, "plugins"))
+    if not _hostos.IS_WINDOWS:
+        plugins |= _nonempty_install_files(os.path.join(win64, "Plugins"))
+    if "dsound.dll" not in binaries or "marvelrivalsutocsignaturebypass.asi" not in plugins | binaries:
+        issues.append(("warning", "The standard UTOC bypass files were not detected in the game folder. "
+                       "Check the setup before using Project Galacta in game."))
+    return issues
+
+
 def get_prereq_status():
-    issues = _prereq_issues(need_tool=True)
+    issues = _prereq_issues(need_tool=True) + _galacta_install_issues(PAKS)
     # Containers that failed to read are reported here too. Never force a build — if the index
     # has not been built yet this is simply empty, and the browse path reports it instead.
     try:

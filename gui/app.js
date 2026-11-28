@@ -4465,7 +4465,8 @@ async function checkPrereqs() {
     if (!res.issues || !res.issues.length) return;
     res.issues.forEach(issue => {
       const isError = issue.level === "error";
-      toast(issue.message, isError ? "warning" : "info", isError ? 10000 : 6000);
+      const isWarning = isError || issue.level === "warning";
+      toast(issue.message, isWarning ? "warning" : "info", isWarning ? 10000 : 6000);
     });
   } catch (e) {}
 }
