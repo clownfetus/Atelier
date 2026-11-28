@@ -25,12 +25,18 @@
 .assembly-geometry .assembly-number::before,
 .assembly-textures .assembly-number::before,
 #assembly-material-context > .assembly-eyebrow::before {
-  content:''; display:inline-block; width:6px; height:6px; border-radius:50%; flex:none;
+  content:''; display:inline-block; width:10px; height:10px; flex:none;
 }
-.assembly-geometry .assembly-number::before { background:var(--atelier-mesh); }
-.assembly-textures .assembly-number::before { background:var(--atelier-texture); }
+.assembly-geometry .assembly-number::before {
+  background:var(--atelier-mesh);
+  clip-path:polygon(24% 6%,54% 6%,92% 94%,60% 94%,50% 72%,56% 52%,44% 40%);
+}
+.assembly-textures .assembly-number::before {
+  background:var(--atelier-texture);
+  clip-path:polygon(30% 8%,82% 8%,82% 38%,64% 50%,82% 62%,82% 92%,20% 92%,20% 28%,30% 28%);
+}
 #assembly-material-context > .assembly-eyebrow { display:inline-flex; align-items:center; gap:6px; }
-#assembly-material-context > .assembly-eyebrow::before { background:var(--atelier-material); }
+#assembly-material-context > .assembly-eyebrow::before { background:var(--atelier-material); border-radius:50%; }
 #viewport-box .assembly-icon { flex:none; width:var(--studio-control-height); padding:0; border:0; background:transparent; color:var(--muted); margin-left:auto; }
 .assembly-geometry-content { display:flex;flex-direction:column;min-height:0;overflow:hidden;flex:1;padding:0 12px 16px; }
 .assembly-geometry-content > * { flex-shrink:0; }
@@ -91,10 +97,16 @@
 .assembly-stage-selection > * { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .assembly-stage-selection strong { color:var(--text); font-weight:600; flex-shrink:0; max-width:40%; padding:3px 7px; border-radius:var(--studio-shape-xs); background:var(--vp-selected); }
 .assembly-trail-node { display:inline-flex; align-items:center; gap:6px; min-width:0; }
-.assembly-trail-node::before { content:''; width:6px; height:6px; border-radius:50%; flex:none; }
-.assembly-trail-node[data-piece="mesh"]::before { background:var(--atelier-mesh); }
-.assembly-trail-node[data-piece="material"]::before { background:var(--atelier-material); }
-.assembly-trail-node[data-piece="texture"]::before { background:var(--atelier-texture); }
+.assembly-trail-node::before { content:''; width:9px; height:9px; flex:none; }
+.assembly-trail-node[data-piece="mesh"]::before {
+  background:var(--atelier-mesh);
+  clip-path:polygon(24% 6%,54% 6%,92% 94%,60% 94%,50% 72%,56% 52%,44% 40%);
+}
+.assembly-trail-node[data-piece="material"]::before { background:var(--atelier-material); border-radius:50%; }
+.assembly-trail-node[data-piece="texture"]::before {
+  background:var(--atelier-texture);
+  clip-path:polygon(30% 8%,82% 8%,82% 38%,64% 50%,82% 62%,82% 92%,20% 92%,20% 28%,30% 28%);
+}
 .assembly-connection-arrow { color:var(--acc); flex:none; opacity:.65; }
 /* The link draws out from the part to its panels (280ms), holds, then retracts into them (190ms). It sits at
    65% ink the whole time and never fades (P4b.7). */

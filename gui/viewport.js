@@ -295,7 +295,7 @@ function init() {
       }
       soloSnapshot = soloTarget = null;
       selectedMaterial = null;
-    },{automatic:true}).then(rememberWorkspace);
+    },{automatic:true}).then(() => { rememberWorkspace(); inspection?.weightedSettle?.(); });
     $('viewport-model-menu').open = false;
   });
   $('viewport-blender-btn').addEventListener('click', editInBlender);
@@ -1785,6 +1785,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null) {
     buildObjectPanel();
     refreshBlenderBtn();
     frameCamera();
+    inspection?.weightedSettle?.(2.6);
     setViewportLoaderState('ready');
     destroyViewportLoader();
     $('viewport-loading').style.display = 'none';

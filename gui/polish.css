@@ -62,7 +62,10 @@
    new one rises from the bottom edge. No fade and no faint copy. */
 .rolling-change { animation:digit-in 200ms var(--studio-easing-unfold) both; }
 .rolling-change::before { content:attr(data-previous); position:absolute; left:0; top:-100%; }
+.rolling-change.rolling-down { animation-name:digit-in-down; }
+.rolling-change.rolling-down::before { top:100%; }
 @keyframes digit-in { from {transform:translateY(100%);} to {transform:none;} }
+@keyframes digit-in-down { from {transform:translateY(-100%);} to {transform:none;} }
 .rolling-count { overflow:hidden; }
 .polish-ghost { position:fixed !important; z-index:calc(var(--studio-layer-toast) + 10); pointer-events:none !important; max-width:none !important; max-height:none !important; }
 .polish-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:24px; color:var(--muted); text-align:center; }

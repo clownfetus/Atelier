@@ -21,7 +21,7 @@
     const previous = views.get(owner) || {}, groups = editor.groups, keys = groups.map(D.key);
     const automatic = D.assignments(groups);
     const state = {time: previous.time || 0, playing: false, speed: previous.speed || 1,
-      duration: previous.duration || 2, loop: previous.loop !== false, arrangement: previous.arrangement || 'burst', compare: 'edited',
+      duration: previous.duration || 2, loop: previous.loop !== false, arrangement: previous.arrangement || 'burst', reticle: previous.reticle !== false, compare: 'edited',
       order: [...(previous.order || []).filter(key => keys.includes(key)), ...keys.filter(key => !(previous.order || []).includes(key))],
       hidden: new Set(previous.hidden || []), solo: previous.solo || '', selected: keys.includes(previous.selected) ? previous.selected : keys[0],
       point: previous.point || 0, channel: previous.channel || 0, maps: {...automatic.values, ...(previous.maps || {})}, query: '', filter: 'all'};
@@ -38,7 +38,7 @@
       </div>
       <div class="mb-workspace">
         <section class="mb-stage-panel" aria-label="Particle proxy preview">
-          <div class="mb-stage-heading"><span>Particle proxies</span><label>Arrangement <select id="mb-arrangement"><option value="burst">Burst</option><option value="trail">Trail</option><option value="smoke">Smoke</option><option value="continuous">Continuous</option></select></label></div>
+          <div class="mb-stage-heading"><span>Particle proxies</span><div class="mb-stage-controls"><button id="mb-reticle" type="button" aria-pressed="true" title="Toggle polar calibration reticle">Reticle</button><label>Arrangement <select id="mb-arrangement"><option value="burst">Burst</option><option value="trail">Trail</option><option value="smoke">Smoke</option><option value="continuous">Continuous</option><option value="ribbon">Ribbon (onion-skin)</option></select></label></div></div>
           <div class="mb-stage"><canvas id="mb-canvas" tabindex="0" aria-label="Artistic particle proxy preview; Space plays or pauses"></canvas><span class="mb-stage-badge">2D PROXY · NOT UNREAL RENDERING</span><div id="mb-stage-prompt" class="mb-stage-prompt" hidden><span id="mb-stage-prompt-text"></span><button id="mb-stage-bind" type="button">Preview selected track</button></div><span id="mb-preview-caption"></span></div>
           <p class="mb-preview-note">Artistic proxy: curves are sampled over a simulated lifetime. Layouts and motion are preview choices; ambiguous tracks stay unassigned.</p>
         </section>
@@ -68,6 +68,7 @@
         </section>
       </div>`;
     host.append(root);
+    window.AtelierMotion?.detent?.attach?.(root.querySelector('.mb-compare'), 'button');
     const get = id => root.querySelector('#' + id);
     const canvas = get('mb-canvas'), context = canvas.getContext('2d');
     const overlay = host.closest('.overlay');
@@ -82,7 +83,7 @@
     function remember() {
       views.delete(owner);
       views.set(owner, {time: state.time, speed: state.speed, duration: state.duration, loop: state.loop,
-        arrangement: state.arrangement, order: state.order.slice(), hidden: [...state.hidden], solo: state.solo,
+        arrangement: state.arrangement, reticle: state.reticle, order: state.order.slice(), hidden: [...state.hidden], solo: state.solo,
         selected: state.selected, point: state.point, channel: state.channel, maps: {...state.maps}});
       if (views.size > 16) views.delete(views.keys().next().value);
     }
@@ -191,15 +192,25 @@
       const idx = byKey.get(key).i;
       let defs = '';
       if (group.channels === 4) {
-        const maximum = Math.max(1, ...group.stops.flatMap(stop => stop.slice(0, 3)));
-        const stops = group.stops.map((s, i) => '<stop offset="' + (group.stops.length === 1 ? 0 : i / (group.stops.length - 1) * 100) + '%" stop-color="rgb(' + s.slice(0, 3).map(v => Math.round(D.clamp(v / maximum) * 255)).join(',') + ')" stop-opacity="' + D.clamp(s[3]) + '"/>').join('');
-        defs += '<linearGradient id="mb-grad-' + idx + '">' + stops + '</linearGradient>';
+        const makeStops = list => {
+          const maximum = Math.max(1, ...list.flatMap(stop => stop.slice(0, 3)));
+          return list.map((s, i) => '<stop offset="' + (list.length === 1 ? 0 : i / (list.length - 1) * 100) + '%" stop-color="rgb(' + s.slice(0, 3).map(v => Math.round(D.clamp(v / maximum) * 255)).join(',') + ')" stop-opacity="' + D.clamp(s[3]) + '"/>').join('');
+        };
+        defs += '<linearGradient id="mb-grad-' + idx + '">' + makeStops(group.stops) + '</linearGradient>';
+        if (state.compare === 'compare' && reference?.length) {
+          defs += '<linearGradient id="mb-grad-orig-' + idx + '">' + makeStops(reference) + '</linearGradient>';
+        }
       }
       const areaColor = group.channels === 1 ? 'var(--acc)' : colors[selectedChannel];
       defs += '<linearGradient id="mb-area-' + idx + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + areaColor + '" stop-opacity="0.22"/><stop offset="100%" stop-color="' + areaColor + '" stop-opacity="0"/></linearGradient>';
       svg += '<defs>' + defs + '</defs>';
       if (group.channels === 4) {
-        svg += '<rect x="10" y="2" width="980" height="8" rx="2" fill="url(#mb-grad-' + idx + ')"/>';
+        if (state.compare === 'compare' && reference?.length) {
+          svg += '<rect x="10" y="1" width="980" height="4" rx="1" fill="url(#mb-grad-orig-' + idx + ')"/>';
+          svg += '<rect x="10" y="6" width="980" height="4" rx="1" fill="url(#mb-grad-' + idx + ')"/>';
+        } else {
+          svg += '<rect x="10" y="2" width="980" height="8" rx="2" fill="url(#mb-grad-' + idx + ')"/>';
+        }
       }
       if (state.compare !== 'original') {
         const areaD = path(D.edited(group), selectedChannel, bounds);
@@ -325,17 +336,90 @@
     }
     function paintSide(x, width, height, mode) {
       const style = getComputedStyle(root), muted = style.getPropertyValue('--muted').trim(), ink = style.getPropertyValue('--text').trim();
+      const border = style.getPropertyValue('--border').trim(), acc = style.getPropertyValue('--acc').trim() || ink;
+      const mono = style.getPropertyValue('--studio-mono').trim() || 'monospace';
       context.save(); context.beginPath(); context.rect(x, 0, width, height); context.clip();
-      context.strokeStyle = style.getPropertyValue('--border').trim(); context.lineWidth = 1;
-      for (let gx = 24; gx < width; gx += 36) for (let gy = 24; gy < height; gy += 36) { context.fillStyle = context.strokeStyle; context.fillRect(x + gx, gy, 1, 1); }
       const cx = x + width * .5, cy = height * .53;
-      context.globalAlpha = .45; context.beginPath(); context.moveTo(cx - 10, cy); context.lineTo(cx + 10, cy); context.moveTo(cx, cy - 10); context.lineTo(cx, cy + 10); context.stroke(); context.globalAlpha = 1;
+      const scopeR = Math.max(24, Math.min(width * .38, height * .36));
+      if (state.reticle) {
+        // Calibrated Polar Scope Reticle: 0.5 / 1.0 rings + cardinal and 45° hairlines.
+        context.strokeStyle = border; context.lineWidth = 1;
+        context.globalAlpha = .72;
+        for (const frac of [.5, 1]) {
+          context.beginPath(); context.arc(cx, cy, scopeR * frac, 0, Math.PI * 2); context.stroke();
+        }
+        context.globalAlpha = .42;
+        for (let deg = 0; deg < 180; deg += 45) {
+          const rad = deg * Math.PI / 180;
+          context.beginPath();
+          context.moveTo(cx - Math.cos(rad) * (scopeR + 10), cy - Math.sin(rad) * (scopeR + 10));
+          context.lineTo(cx + Math.cos(rad) * (scopeR + 10), cy + Math.sin(rad) * (scopeR + 10));
+          context.stroke();
+        }
+        context.globalAlpha = .78;
+        context.fillStyle = muted; context.font = '10px ' + mono;
+        const diag = Math.SQRT1_2;
+        context.fillText('0.5', cx + scopeR * .5 * diag + 3, cy - scopeR * .5 * diag - 2);
+        context.fillText('1.0', cx + scopeR * diag + 3, cy - scopeR * diag - 2);
+        context.globalAlpha = 1;
+      } else {
+        context.strokeStyle = border; context.lineWidth = 1;
+        for (let gx = 24; gx < width; gx += 36) for (let gy = 24; gy < height; gy += 36) { context.fillStyle = context.strokeStyle; context.fillRect(x + gx, gy, 1, 1); }
+        context.globalAlpha = .45; context.beginPath(); context.moveTo(cx - 10, cy); context.lineTo(cx + 10, cy); context.moveTo(cx, cy - 10); context.lineTo(cx, cy + 10); context.stroke(); context.globalAlpha = 1;
+      }
       const global = proxyInputs(state.time, mode), rate = global.rate;
       const rangeSamples=g=>[...g.stops,...(D.original(g)||[])];
       const maxRate = rate ? Math.max(1e-12, ...rangeSamples(rate.group).map(stop => Math.max(0, stop[0]))) : 1;
       const scaleMax = global.scale ? Math.max(1e-12, ...rangeSamples(global.scale.group).flatMap(stop => stop.map(v => Math.max(0, v)))) : 1;
-      const count = rate ? Math.round(76 * D.clamp(rate.sample[0] / maxRate)) : 56;
       const scale = Math.min(width / 650, height / 330, 1.3);
+      if (state.arrangement === 'ribbon') {
+        // Onion-skin lifetime ribbon: 10 discrete lifetime samples (t = 0 → 1) along an arc simultaneously.
+        const samples = 10, activeIdx = Math.round(D.clamp(state.time) * (samples - 1));
+        const arcX = k => x + width * (.14 + (k / (samples - 1)) * .72);
+        const arcY = k => cy + Math.sin(((k / (samples - 1)) - .5) * Math.PI) * -height * .16 + height * .08;
+        context.save();
+        context.strokeStyle = border; context.lineWidth = 1.25; context.setLineDash([4, 4]);
+        context.beginPath();
+        for (let k = 0; k < samples; k++) {
+          const px = arcX(k), py = arcY(k);
+          if (k === 0) context.moveTo(px, py); else context.lineTo(px, py);
+        }
+        context.stroke();
+        context.restore();
+        for (let k = 0; k < samples; k++) {
+          const t = k / (samples - 1), inputs = proxyInputs(t, mode);
+          const color = inputs.color?.sample || (inputs.emission?.sample.length >= 3 ? inputs.emission.sample : null);
+          const opacity = inputs.opacity?.sample;
+          const alpha = D.clamp(opacity ? (opacity.length === 4 ? opacity[3] : opacity[0]) : (color?.length === 4 ? color[3] : 1));
+          const intensity = inputs.emission?.sample;
+          const energy = intensity ? Math.max(0, ...(intensity.length >= 3 ? intensity.slice(0, 3) : intensity)) : 1;
+          const size = inputs.scale;
+          const sx = size ? D.clamp(size.sample[0] / scaleMax, 0.25, 2) : 1;
+          const sy = size ? D.clamp((size.sample[1] ?? size.sample[0]) / scaleMax, 0.25, 2) : 1;
+          let pigment = ink;
+          if (color) { const peak = Math.max(1, ...color.slice(0, 3)); pigment = 'rgb(' + color.slice(0, 3).map(v => Math.round(D.clamp(v / peak) * 255)).join(',') + ')'; }
+          const px = arcX(k), py = arcY(k), radius = (11 + (k === activeIdx ? 2 : 0)) * scale;
+          context.save(); context.translate(px, py); context.scale(sx, sy);
+          context.globalAlpha = Math.max(.14, alpha * Math.min(1, energy));
+          if (intensity) { context.shadowColor = pigment; context.shadowBlur = Math.min(18, energy * 4) * scale; }
+          context.fillStyle = pigment;
+          context.beginPath(); context.arc(0, 0, radius, 0, Math.PI * 2); context.fill();
+          context.restore();
+          if (k === activeIdx) {
+            context.save();
+            context.strokeStyle = acc; context.lineWidth = 2;
+            context.beginPath(); context.arc(px, py, radius * Math.max(sx, sy) + 5, 0, Math.PI * 2); context.stroke();
+            context.fillStyle = ink; context.font = '600 10px ' + mono;
+            context.fillText('t=' + t.toFixed(2), px - 16, py - radius * Math.max(sx, sy) - 9);
+            context.restore();
+          }
+        }
+        context.fillStyle = muted; context.font = '11px ' + (style.getPropertyValue('--studio-font').trim() || 'sans-serif');
+        context.fillText(mode === 'original' ? 'GAME ORIGINAL · RIBBON' : 'EDITED LUT · RIBBON', x + 16, 24);
+        context.restore();
+        return;
+      }
+      const count = rate ? Math.round(76 * D.clamp(rate.sample[0] / maxRate)) : 56;
       for (let i = 0; i < count; i++) {
         const seed = Math.sin((i + 1) * 127.1) * 43758.5453, rand = seed - Math.floor(seed);
         const age = state.arrangement === 'burst' ? state.time : (state.time + i / Math.max(count, 1)) % 1;
@@ -433,6 +517,11 @@
     on(get('mb-speed'), 'change', event => { state.speed = Number(event.target.value); });
     on(get('mb-duration'), 'change', event => { const value = Number(event.target.value); if (value >= .1 && value <= 60) state.duration = value; else event.target.value = state.duration; updateTime(true); });
     on(get('mb-arrangement'), 'change', event => { state.arrangement = event.target.value; schedule(); });
+    on(get('mb-reticle'), 'click', () => {
+      state.reticle = !state.reticle;
+      get('mb-reticle').setAttribute('aria-pressed', String(state.reticle));
+      schedule();
+    });
     on(get('mb-scrub'), 'input', event => seek(Number(event.target.value)));
     on(get('mb-point'), 'input', event => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1) choose(state.selected, value - 1); });
     on(get('mb-channel'), 'change', event => choose(state.selected, state.point, Number(event.target.value)));
@@ -463,6 +552,7 @@
     const theme = new MutationObserver(schedule); theme.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'style']});
     on(document, 'visibilitychange', visibilityChanged);
     get('mb-speed').value = state.speed; get('mb-duration').value = state.duration; get('mb-loop').checked = state.loop; get('mb-arrangement').value = state.arrangement;
+    get('mb-reticle').setAttribute('aria-pressed', String(state.reticle));
     const originalsAvailable = groups.every(g => D.original(g));
     if (!originalsAvailable) root.querySelectorAll('[data-mb-compare]:not([data-mb-compare="edited"])').forEach(button => { button.disabled = true; button.title = 'Original LUT samples are unavailable'; });
     get('mb-unsupported').textContent = (editor.unsupportedExports?.length || 0) + ' exports have no supported LUT. ' + (editor.unmatchedEdits || 0) + ' saved edit groups are unavailable and are preserved; restore the entire effect to clear them.';

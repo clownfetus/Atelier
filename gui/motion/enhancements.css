@@ -1,0 +1,439 @@
+/* Atelier visual & motion language enhancements (Motion v2 compliant).
+   Strict adherence: opaque marks (no fades/blends), surface-matched halos,
+   Full / Calm / Off + prefers-reduced-motion tiers, zero resting timers. */
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   01 · Micro-Mechanical Folder Emblems
+   Targets canonical inline SVGs via data-emblem / .folder-icon without
+   mutating generated SVG markup (locked by tests/category_icon_checks.py).
+   ═══════════════════════════════════════════════════════════════════════════ */
+@media (hover: hover) {
+  :root[data-motion-mode="full"] .card .card-thumb svg[data-emblem],
+  :root[data-motion-mode="full"] .card .card-thumb svg.folder-icon,
+  :root[data-motion-mode="full"] .card .card-thumb svg[data-emblem] > *,
+  :root[data-motion-mode="full"] .card .card-thumb svg.folder-icon > *,
+  :root[data-motion-mode="calm"] .card .card-thumb svg[data-emblem],
+  :root[data-motion-mode="calm"] .card .card-thumb svg.folder-icon,
+  :root[data-motion-mode="calm"] .card .card-thumb svg[data-emblem] > *,
+  :root[data-motion-mode="calm"] .card .card-thumb svg.folder-icon > * {
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: transform var(--studio-motion-normal, 220ms) var(--studio-easing-register, cubic-bezier(0.22, 1, 0.36, 1));
+  }
+
+  /* Texture tile: crisp print-registration drop + subtle settle */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="texture-folder-icon"] > path {
+    animation: at-emb-register 320ms var(--studio-easing-register, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  }
+  :root[data-motion-mode="calm"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="texture-folder-icon"] > path {
+    transform: translateY(-1px);
+  }
+
+  /* Mesh block: weighted pivot rock around base */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="mesh-folder-icon"] > path {
+    transform-origin: 55% 88%;
+    animation: at-emb-weighted 380ms var(--studio-easing-weighted, cubic-bezier(0.32, 0.72, 0, 1)) both;
+  }
+  :root[data-motion-mode="calm"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="mesh-folder-icon"] > path {
+    transform-origin: 55% 88%;
+    transform: rotate(-2deg);
+  }
+
+  /* Material copper disc: elastic micro-pop + opaque clipped inner-rim shine sweep */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="material-folder-icon"] > circle {
+    animation: at-emb-elastic 360ms var(--studio-easing-elastic, cubic-bezier(0.34, 1.4, 0.64, 1)) both;
+  }
+  :root[data-motion-mode="calm"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="material-folder-icon"] > circle {
+    transform: scale(1.03);
+  }
+  :root[data-motion-mode="full"] .card .card-thumb:has(svg[data-emblem="material-folder-icon"]) {
+    position: relative;
+  }
+  :root[data-motion-mode="full"] .card .card-thumb:has(svg[data-emblem="material-folder-icon"])::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 62%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    pointer-events: none;
+    visibility: hidden;
+    background: linear-gradient(
+      115deg,
+      transparent 0%,
+      transparent 38%,
+      #f0bea6 38.5%,
+      #f0bea6 54%,
+      transparent 54.5%,
+      transparent 100%
+    );
+    background-size: 260% 100%;
+    background-position: 140% 0;
+    background-repeat: no-repeat;
+  }
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb:has(svg[data-emblem="material-folder-icon"])::after {
+    visibility: visible;
+    animation: at-emb-copper-shine 420ms var(--studio-easing-register, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  }
+
+  /* Character: head lifts 1.4px, shoulders ground cleanly */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="char-icon"] > circle {
+    transform: translateY(-1.4px);
+  }
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="char-icon"] > path {
+    transform: translateY(0.4px);
+  }
+  :root[data-motion-mode="calm"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="char-icon"] > circle {
+    transform: translateY(-0.8px);
+  }
+
+  /* UI: 3-pane layout step */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="ui-folder-icon"] > path:nth-child(1) {
+    transform: translateX(-0.9px);
+  }
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="ui-folder-icon"] > path:nth-child(2) {
+    transform: translate(0.9px, -0.7px);
+    transition-delay: 25ms;
+  }
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="ui-folder-icon"] > path:nth-child(3) {
+    transform: translate(0.9px, 0.7px);
+    transition-delay: 50ms;
+  }
+  :root[data-motion-mode="calm"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="ui-folder-icon"] > path:nth-child(2) {
+    transform: translateY(-0.6px);
+  }
+
+  /* VFX: 4-point star rotates gently, satellite dot glides along its arc */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="vfx-folder-icon"] > path {
+    transform: rotate(12deg);
+  }
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="vfx-folder-icon"] > circle {
+    transform: translate(1.2px, -1.2px) scale(1.08);
+    transition-timing-function: var(--studio-easing-elastic, cubic-bezier(0.34, 1.4, 0.64, 1));
+  }
+  :root[data-motion-mode="calm"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="vfx-folder-icon"] > circle {
+    transform: translate(0.7px, -0.7px);
+  }
+
+  /* Nameplates: disc glides toward its carved card pocket */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="nameplate-folder-icon"] > circle {
+    transform: translateX(1.3px);
+  }
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="nameplate-folder-icon"] > path {
+    transform: translateX(-0.4px);
+  }
+  :root[data-motion-mode="calm"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="nameplate-folder-icon"] > circle {
+    transform: translateX(0.8px);
+  }
+
+  /* Plugins: twin prongs seat down toward body */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="plugin-folder-icon"] > path:nth-child(1),
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="plugin-folder-icon"] > path:nth-child(2) {
+    transform: translateY(1.2px);
+  }
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="plugin-folder-icon"] > path:nth-child(4) {
+    transform: translateY(-0.5px);
+  }
+  :root[data-motion-mode="calm"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="plugin-folder-icon"] > path:nth-child(1),
+  :root[data-motion-mode="calm"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="plugin-folder-icon"] > path:nth-child(2) {
+    transform: translateY(0.7px);
+  }
+
+  /* Maps: 3-panel tri-fold accordion flex */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="map-folder-icon"] > path:nth-child(1) {
+    transform: translate(-0.8px, -0.5px);
+  }
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="map-folder-icon"] > path:nth-child(2) {
+    transform: translateY(0.7px);
+  }
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="map-folder-icon"] > path:nth-child(3) {
+    transform: translate(0.8px, -0.5px);
+  }
+
+  /* Weapons: blade advances along 45 deg axis while pommel counter-balances */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="weapon-folder-icon"] > path:nth-child(1) {
+    transform: translate(1.1px, -1.1px);
+  }
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="weapon-folder-icon"] > path:nth-child(3) {
+    transform: translate(-0.7px, 0.7px);
+  }
+
+  /* Text: crossbar settles crisp */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="text-folder-icon"] > path:nth-child(1) {
+    transform: translateY(-0.8px);
+  }
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="text-folder-icon"] > path:nth-child(2) {
+    transform: translateY(0.5px);
+  }
+
+  /* Blueprint: pediment lifts slightly off foundation */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="blueprint-folder-icon"] > path:nth-child(1) {
+    transform: translateY(-1.1px);
+  }
+
+  /* Ability: bolt tilts forward along charge axis */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="ability-folder-icon"] > path {
+    transform: translate(0.7px, -0.7px) rotate(-3deg);
+  }
+
+  /* Data: 3 stacked discs separate subtly */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="data-folder-icon"] > path:nth-child(1) {
+    transform: translateY(-1.1px);
+  }
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="data-folder-icon"] > path:nth-child(3) {
+    transform: translateY(0.8px);
+  }
+
+  /* Environment: pine tiers rise gently */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="environment-folder-icon"] > path:nth-child(1) {
+    transform: translateY(-1.1px);
+  }
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="environment-folder-icon"] > path:nth-child(2) {
+    transform: translateY(-0.5px);
+  }
+
+  /* Language: speech bubbles step apart */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="language-folder-icon"] > path:nth-child(1) {
+    transform: translate(-0.8px, -0.6px);
+  }
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg[data-emblem="language-folder-icon"] > path:nth-child(2) {
+    transform: translate(0.8px, 0.6px);
+  }
+
+  /* Plain folder: front flap tips subtly forward while tab anchors */
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg.folder-icon > path:nth-child(1) {
+    transform: translateY(-0.6px);
+  }
+  :root[data-motion-mode="full"] .card:is(:hover, :focus-visible) .card-thumb svg.folder-icon > path:nth-child(2) {
+    transform-origin: 50% 95%;
+    transform: skewX(-4deg) translateY(0.4px);
+  }
+  :root[data-motion-mode="calm"] .card:is(:hover, :focus-visible) .card-thumb svg.folder-icon > path:nth-child(1) {
+    transform: translateY(-0.5px);
+  }
+}
+
+@keyframes at-emb-register {
+  0%   { transform: translateY(0); }
+  45%  { transform: translateY(-1.8px); }
+  100% { transform: translateY(-0.4px); }
+}
+@keyframes at-emb-weighted {
+  0%   { transform: rotate(0deg); }
+  48%  { transform: rotate(-4.5deg); }
+  78%  { transform: rotate(1.2deg); }
+  100% { transform: rotate(-1.5deg); }
+}
+@keyframes at-emb-elastic {
+  0%   { transform: scale(1); }
+  55%  { transform: scale(1.06); }
+  100% { transform: scale(1.03); }
+}
+@keyframes at-emb-copper-shine {
+  0%   { background-position: 140% 0; }
+  100% { background-position: -60% 0; }
+}
+
+:root[data-motion-mode="off"] .card .card-thumb svg,
+:root[data-motion-mode="off"] .card .card-thumb svg > *,
+:root[data-motion="reduce"] .card .card-thumb svg,
+:root[data-motion="reduce"] .card .card-thumb svg > * {
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
+}
+:root[data-motion-mode="off"] .card .card-thumb::after,
+:root[data-motion="reduce"] .card .card-thumb::after {
+  display: none !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   02 · Gait-Matched Studio Physics (Register Flash & Elastic Swatch Arc)
+   ═══════════════════════════════════════════════════════════════════════════ */
+.at-register-host {
+  position: relative;
+}
+.at-register-flash {
+  position: absolute;
+  inset: 6px;
+  pointer-events: none;
+  z-index: 6;
+}
+.at-register-tick {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-color: var(--atelier-texture);
+  border-style: solid;
+  border-width: 0;
+}
+.at-register-tick.tl { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; }
+.at-register-tick.tr { top: 0; right: 0; border-top-width: 2px; border-right-width: 2px; }
+.at-register-tick.bl { bottom: 0; left: 0; border-bottom-width: 2px; border-left-width: 2px; }
+.at-register-tick.br { bottom: 0; right: 0; border-bottom-width: 2px; border-right-width: 2px; }
+
+.at-elastic-token {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--glyph-halo, var(--bg));
+  pointer-events: none;
+  z-index: calc(var(--studio-layer-overlay, 900) + 60);
+  will-change: transform;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   04a · Physical Detent Plates (Shared FLIP Backing Pill)
+   ═══════════════════════════════════════════════════════════════════════════ */
+.at-detent-host {
+  position: relative;
+  isolation: isolate;
+}
+.at-detent-plate {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: var(--studio-shape-xs, 4px);
+  background: var(--acc);
+  will-change: transform, width, height;
+}
+.at-detent-host > :not(.at-detent-plate) {
+  position: relative;
+  z-index: 1;
+}
+/* When a segmented container is managed by a detent plate, the active button's
+   own fill stays transparent so the sliding opaque plate provides the fill. */
+.at-detent-host.is-detent-active > button[aria-current="page"],
+.at-detent-host.is-detent-active > button[aria-pressed="true"],
+.at-detent-host.is-detent-active > button.active {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+#app-pages.at-detent-host.is-detent-active .at-detent-plate {
+  border-radius: var(--studio-shape-small, 6px);
+  background: var(--bg3);
+  border: 1px solid var(--border2);
+}
+#viewport-inspect-tools .vp-segment.at-detent-host.is-detent-active .at-detent-plate,
+.mb-compare.at-detent-host.is-detent-active .at-detent-plate {
+  background: var(--acc);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   06 · Canonical Micro Piece Silhouettes, Mod Composition Strip & Subtree Pips
+   ═══════════════════════════════════════════════════════════════════════════ */
+.at-micro-piece {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+}
+.at-micro-piece[data-piece="texture"]  { color: var(--atelier-texture); }
+.at-micro-piece[data-piece="mesh"]     { color: var(--atelier-mesh); }
+.at-micro-piece[data-piece="material"] { color: var(--atelier-material); }
+.at-micro-piece[data-piece="vfx"],
+.at-micro-piece[data-piece="curve"]    { color: var(--studio-emblem-vfx, var(--acc)); }
+.at-micro-piece[data-piece="other"]    { color: var(--muted); }
+
+/* Mod Composition Strip — flat opaque segments separated by 2px halo gaps */
+.mod-comp-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 2px;
+}
+.mod-comp-strip[hidden] {
+  display: none !important;
+}
+.mod-comp-bar {
+  display: flex;
+  align-items: stretch;
+  height: 6px;
+  gap: 2px;
+  background: var(--glyph-halo, var(--bg2));
+  border-radius: var(--studio-shape-xs, 4px);
+  overflow: hidden;
+}
+.mod-comp-seg {
+  min-width: 6px;
+  height: 100%;
+  transition: flex-grow var(--studio-motion-normal, 220ms) var(--studio-easing-register, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.mod-comp-seg[data-piece="texture"]  { background: var(--atelier-texture); }
+.mod-comp-seg[data-piece="mesh"]     { background: var(--atelier-mesh); }
+.mod-comp-seg[data-piece="material"] { background: var(--atelier-material); }
+.mod-comp-seg[data-piece="vfx"]      { background: var(--studio-emblem-vfx, var(--acc)); }
+.mod-comp-seg[data-piece="other"]    { background: var(--muted); }
+
+.mod-comp-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-family: var(--studio-mono);
+  font-size: var(--studio-text-micro, 11px);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.mod-comp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.mod-comp-chip strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+#tray-composition {
+  padding: 6px 12px 4px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg2);
+  --glyph-halo: var(--bg2);
+}
+
+.export-review-comp {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--studio-shape-small);
+  background: var(--bg);
+  --glyph-halo: var(--bg);
+}
+
+/* Library Folder Edited-Subtree Pips — absolute overlay so .card-icon stays 76% */
+.card-subtree-pips {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border-radius: var(--studio-shape-xs, 4px);
+  background: var(--bg2);
+  border: 1px solid var(--border2);
+  font-family: var(--studio-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  pointer-events: none;
+}
+.card-subtree-pips .at-micro-piece {
+  width: 9px;
+  height: 9px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .at-detent-plate,
+  .mod-comp-seg {
+    transition: none !important;
+  }
+}

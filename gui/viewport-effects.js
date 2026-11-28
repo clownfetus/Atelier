@@ -4,15 +4,61 @@ import * as THREE from 'three';
 export function createViewportFloor() {
   const floor = new THREE.Group();
   const vertexShader = `varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
+  const isLightTheme = () => document.documentElement.dataset.theme === 'light';
+  const gridUniforms = {
+    uFloorMode: { value: 0 }, // 0 = grid, 1 = polar drafting plinth, 2 = cyclorama studio cove
+    uLight: { value: isLightTheme() ? 1.0 : 0.0 },
+  };
   const grid = new THREE.Mesh(new THREE.PlaneGeometry(1200,1200), new THREE.ShaderMaterial({
-    transparent:true, depthWrite:false, toneMapped:false, vertexShader,
-    fragmentShader:`varying vec2 vUv;void main(){
-      vec2 p=vUv*60.,edge=abs(fract(p-.5)-.5)/max(fwidth(p),vec2(.001));
-      float line=1.-min(min(edge.x,edge.y),1.);
-      float fade=1.-smoothstep(.12,.49,length(vUv-.5));
-      gl_FragColor=vec4(.27,.36,.46,line*fade*.35);
-      #include <colorspace_fragment>
-    }`,
+    transparent:true, depthWrite:false, toneMapped:false, uniforms: gridUniforms, vertexShader,
+    fragmentShader:`
+      varying vec2 vUv;
+      uniform float uFloorMode;
+      uniform float uLight;
+      void main(){
+        vec2 c = (vUv - 0.5) * 2.0;
+        float r = length(c);
+        if (uFloorMode < 0.5) {
+          vec2 p = vUv * 60.0;
+          vec2 edge = abs(fract(p - 0.5) - 0.5) / max(fwidth(p), vec2(0.001));
+          float line = 1.0 - min(min(edge.x, edge.y), 1.0);
+          float fade = 1.0 - smoothstep(0.24, 0.98, r);
+          vec3 col = mix(vec3(0.27, 0.36, 0.46), vec3(0.32, 0.38, 0.48), uLight);
+          gl_FragColor = vec4(col, line * fade * mix(0.35, 0.28, uLight));
+        } else if (uFloorMode < 1.5) {
+          // Polar Drafting Plinth: concentric compass rings + 15°/45° azimuth ticks + copper calibration rim.
+          float radialScale = r * 7.5;
+          float ringEdge = abs(fract(radialScale) - 0.5) / max(fwidth(radialScale), 0.002);
+          float rings = 1.0 - clamp(ringEdge * 1.4, 0.0, 1.0);
+          float outerRim = 1.0 - smoothstep(0.0, max(fwidth(r) * 2.4, 0.006), abs(r - 0.48));
+          float angle = atan(c.y, c.x);
+          float deg45 = abs(fract(angle / (3.14159265 * 0.25) + 0.5) - 0.5) / max(fwidth(angle / (3.14159265 * 0.25)), 0.002);
+          float spokes45 = (1.0 - clamp(deg45 * 1.5, 0.0, 1.0)) * smoothstep(0.08, 0.14, r) * (1.0 - smoothstep(0.47, 0.50, r));
+          float deg15 = abs(fract(angle / (3.14159265 / 12.0) + 0.5) - 0.5) / max(fwidth(angle / (3.14159265 / 12.0)), 0.002);
+          float ticks15 = (1.0 - clamp(deg15 * 1.6, 0.0, 1.0)) * smoothstep(0.41, 0.43, r) * (1.0 - smoothstep(0.47, 0.49, r));
+          float discFill = (1.0 - smoothstep(0.475, 0.495, r)) * mix(0.16, 0.08, uLight);
+          float fade = 1.0 - smoothstep(0.46, 0.85, r);
+          vec3 guide = mix(vec3(0.42, 0.49, 0.60), vec3(0.32, 0.36, 0.44), uLight);
+          vec3 copper = mix(vec3(0.92, 0.60, 0.45), vec3(0.84, 0.36, 0.12), uLight);
+          vec3 base = mix(vec3(0.11, 0.12, 0.14), vec3(0.86, 0.87, 0.90), uLight);
+          float lineMask = clamp(rings * fade * 0.42 + spokes45 * 0.48 + ticks15 * 0.6, 0.0, 1.0);
+          vec3 col = mix(base, guide, lineMask);
+          col = mix(col, copper, outerRim * 0.9);
+          float alpha = clamp(discFill + lineMask * 0.62 + outerRim * 0.78, 0.0, 0.92);
+          gl_FragColor = vec4(col, alpha);
+        } else {
+          // Seamless Studio Cyclorama Cove: clean infinity floor matte with crisp perimeter hairline.
+          float cove = 1.0 - smoothstep(0.05, 0.92, r);
+          float rim = 1.0 - smoothstep(0.0, max(fwidth(r) * 2.2, 0.005), abs(r - 0.56));
+          vec3 centerCol = mix(vec3(0.20, 0.22, 0.27), vec3(0.93, 0.94, 0.96), uLight);
+          vec3 edgeCol = mix(vec3(0.10, 0.11, 0.14), vec3(0.84, 0.85, 0.89), uLight);
+          vec3 col = mix(edgeCol, centerCol, cove);
+          col = mix(col, mix(vec3(0.42, 0.48, 0.58), vec3(0.55, 0.58, 0.65), uLight), rim * 0.45);
+          float alpha = clamp(cove * mix(0.68, 0.58, uLight) + rim * 0.35, 0.0, 0.85);
+          gl_FragColor = vec4(col, alpha);
+        }
+        #include <colorspace_fragment>
+      }`,
   }));
   grid.rotation.x=-Math.PI/2; floor.add(grid);
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(150,100), new THREE.ShaderMaterial({
@@ -20,6 +66,14 @@ export function createViewportFloor() {
     fragmentShader:`varying vec2 vUv;void main(){float a=1.-smoothstep(.03,.5,length(vUv-.5));gl_FragColor=vec4(0.,0.,0.,a*a*.36);}`,
   }));
   shadow.rotation.x=-Math.PI/2; shadow.position.y=.05; floor.add(shadow);
+  let modeName = 'grid';
+  const modeMap = { grid: 0, polar: 1, cyc: 2 };
+  floor.userData.setMode = mode => {
+    modeName = mode in modeMap ? mode : 'grid';
+    gridUniforms.uFloorMode.value = modeMap[modeName];
+  };
+  floor.userData.getMode = () => modeName;
+  floor.userData.syncTheme = () => { gridUniforms.uLight.value = isLightTheme() ? 1.0 : 0.0; };
   floor.userData.dispose=()=>floor.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
   return floor;
 }
@@ -73,24 +127,35 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     if(emissiveOnly)display.color.multiplyScalar(source.emissiveIntensity||0);
     if(state.map!==source.map) {
       state.uniforms.atelierPreviousMap.value=state.map||source.map;
-      state.mapStart=state.map&&source.map?now:now-150;state.map=source.map;
+      state.mapStart=state.map&&source.map?now:now-220;state.map=source.map;
     }
-    state.uniforms.atelierMapMix.value=instant||reduced.matches||document.hidden||display.map!==source.map?1:Math.min(1,(now-state.mapStart)/150);
+    const wipeRaw = instant||reduced.matches||document.hidden||display.map!==source.map?1:Math.min(1,(now-state.mapStart)/220);
+    // Register ease-out for the zero-blend drafting wipe.
+    state.uniforms.atelierMapMix.value = wipeRaw >= 1 ? 1 : 1 - Math.pow(1 - wipeRaw, 3);
     if(state.uniforms.atelierMapMix.value===1)state.uniforms.atelierPreviousMap.value=source.map;
     if(!configured.has(display)) {
-      configured.add(display);display.customProgramCacheKey=()=> 'atelier-color-transition-v1';
+      configured.add(display);display.customProgramCacheKey=()=> 'atelier-color-wipe-v2';
       display.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,state.uniforms);
-        shader.fragmentShader='uniform sampler2D atelierPreviousMap;\nuniform float atelierMapMix;\n'+shader.fragmentShader;
+        shader.vertexShader = 'varying float vAtelierWipe;\n' + shader.vertexShader.replace(
+          '#include <project_vertex>',
+          '#include <project_vertex>\nvAtelierWipe = clamp(1.0 - (gl_Position.y / max(gl_Position.w, 0.0001) * 0.5 + 0.5), 0.0, 1.0);',
+        );
+        shader.fragmentShader='uniform sampler2D atelierPreviousMap;\nuniform float atelierMapMix;\nvarying float vAtelierWipe;\n'+shader.fragmentShader;
         shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',THREE.ShaderChunk.map_fragment.replace(
           'diffuseColor *= sampledDiffuseColor;',
-          'diffuseColor *= mix(texture2D(atelierPreviousMap,vMapUv),sampledDiffuseColor,atelierMapMix);'));
+          'vec4 atelierPrev = texture2D(atelierPreviousMap, vMapUv);\n' +
+          'float atelierEdge = step(vAtelierWipe, atelierMapMix);\n' +
+          'vec4 atelierChosen = mix(atelierPrev, sampledDiffuseColor, atelierEdge);\n' +
+          'float atelierCrest = (atelierMapMix > 0.005 && atelierMapMix < 0.995) ? step(abs(vAtelierWipe - atelierMapMix), 0.008) : 0.0;\n' +
+          'atelierChosen.rgb = mix(atelierChosen.rgb, vec3(0.92, 0.60, 0.45), atelierCrest * 0.85);\n' +
+          'diffuseColor *= atelierChosen;'));
       };
     }
   }
   function retireTexture(texture) {
     if(!texture)return;clearTimeout(retired.get(texture));
-    retired.set(texture,setTimeout(()=>{texture.dispose();retired.delete(texture);},220));
+    retired.set(texture,setTimeout(()=>{texture.dispose();retired.delete(texture);},300));
   }
   function withMaterials(convert,draw) {
     const restore=[],floorVisible=grid.visible;grid.visible=false;

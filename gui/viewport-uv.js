@@ -114,6 +114,7 @@ export function createUVInspector(api) {
         <label class="vp-uv-field">Zoom<select id="viewport-uv-zoom"><option value="1">Fit</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label></div>
       <label class="vp-uv-opacity">Overlay opacity <output id="viewport-uv-opacity-value">80%</output><input id="viewport-uv-opacity" type="range" min="0" max="100" value="80" title="Preview opacity; exported UV lines are opaque"></label>
       <p id="viewport-uv-point" class="vp-uv-coordinate"></p>
+      <p id="viewport-uv-hover" class="vp-uv-coordinate" hidden></p>
       <p id="viewport-uv-status" role="status" aria-live="polite"></p>
       <div id="viewport-uv-scroll" tabindex="0" aria-label="Texture with mesh UV wireframe. Scroll to pan when zoomed."><div id="viewport-uv-sheet" hidden><canvas id="viewport-uv-image" aria-label="Source texture"></canvas><canvas id="viewport-uv-wire" aria-label="Mesh UV wireframe"></canvas></div></div>
       <p id="viewport-uv-resolution"></p>
@@ -121,7 +122,7 @@ export function createUVInspector(api) {
       <p class="vp-uv-note">Exports white UV lines on transparency at the source image’s exact resolution. The texture and click marker are excluded.</p>
       <p id="viewport-uv-mapping-note" class="vp-uv-note"></p>
     </div>`;
-  let surface = null, info = null, sources = [], image = null, objectURL = null, layout = null;
+  let surface = null, info = null, sources = [], image = null, objectURL = null, layout = null, hoverPoint = null;
   let revision = 0, controller = null, exporting = false, previewFrame = 0;
   const imageCanvas = $('viewport-uv-image'), wireCanvas = $('viewport-uv-wire');
   const sourceSelect = $('viewport-uv-source'), channelSelect = $('viewport-uv-channel');
@@ -153,10 +154,12 @@ export function createUVInspector(api) {
     $('viewport-uv-sheet').hidden = true;
   }
   function clear() {
-    revision++; controller?.abort(); controller = null; surface = info = layout = null; sources = [];
+    revision++; controller?.abort(); controller = null; surface = info = layout = hoverPoint = null; sources = [];
+    api.onUvHover?.(null);
     cancelAnimationFrame(previewFrame); releaseImage();
     sourceSelect.replaceChildren(); channelSelect.replaceChildren();
-    for (const id of ['viewport-uv-source-path','viewport-uv-point','viewport-uv-resolution','viewport-uv-status','viewport-uv-mapping-note']) $(id).textContent = '';
+    for (const id of ['viewport-uv-source-path','viewport-uv-point','viewport-uv-hover','viewport-uv-resolution','viewport-uv-status','viewport-uv-mapping-note']) $(id).textContent = '';
+    $('viewport-uv-hover').hidden = true;
     $('viewport-uv-empty').hidden = false; $('viewport-uv-content').hidden = true; $('viewport-uv-export').disabled = true;
   }
   function render() {
@@ -178,6 +181,24 @@ export function createUVInspector(api) {
         const x = layout.point.u*wireCanvas.width, y = (layout.flipY ? 1-layout.point.v : layout.point.v)*wireCanvas.height;
         wire.strokeStyle = '#000'; wire.lineWidth = 4; wire.beginPath(); wire.arc(x,y,5*scale,0,Math.PI*2); wire.stroke();
         wire.strokeStyle = '#ffcf45'; wire.lineWidth = 2; wire.stroke();
+      }
+      if (hoverPoint) {
+        const hx = hoverPoint.u * wireCanvas.width;
+        const hy = (layout.flipY ? 1 - hoverPoint.v : hoverPoint.v) * wireCanvas.height;
+        const arm = 10 * scale;
+        wire.save();
+        wire.strokeStyle = '#141518'; wire.lineWidth = 3 * scale;
+        wire.beginPath();
+        wire.moveTo(hx - arm, hy); wire.lineTo(hx + arm, hy);
+        wire.moveTo(hx, hy - arm); wire.lineTo(hx, hy + arm);
+        wire.stroke();
+        wire.strokeStyle = '#eb9a72'; wire.lineWidth = 1.5 * scale;
+        wire.beginPath();
+        wire.moveTo(hx - arm, hy); wire.lineTo(hx + arm, hy);
+        wire.moveTo(hx, hy - arm); wire.lineTo(hx, hy + arm);
+        wire.stroke();
+        wire.strokeRect(hx - 3.5 * scale, hy - 3.5 * scale, 7 * scale, 7 * scale);
+        wire.restore();
       }
     }
   }
@@ -284,6 +305,43 @@ export function createUVInspector(api) {
       canvas.width = canvas.height = 1; exporting = false; refreshExport();
     }
   }
+  function setHoverPoint(point) {
+    hoverPoint = point;
+    const label = $('viewport-uv-hover');
+    if (point) {
+      const channel = Number(channelSelect.value) || 0;
+      label.textContent = `Loupe UV${channel}: U ${point.u.toFixed(4)} · V ${point.v.toFixed(4)}`;
+      label.hidden = false;
+    } else {
+      label.textContent = '';
+      label.hidden = true;
+    }
+    scheduleRender();
+  }
+  function hover(hit) {
+    if (!surface || !layout || !hit || hit.object !== surface.object || hit.name !== surface.name) {
+      if (hoverPoint) setHoverPoint(null);
+      return;
+    }
+    const point = uvPoint(hit, Number(channelSelect.value));
+    setHoverPoint(point);
+  }
+  wireCanvas.style.pointerEvents = 'auto';
+  wireCanvas.style.cursor = 'crosshair';
+  wireCanvas.addEventListener('pointermove', event => {
+    if (!layout || !surface) return;
+    const rect = wireCanvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const u = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const rawV = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+    const v = layout.flipY ? 1 - rawV : rawV;
+    setHoverPoint({ u, v });
+    api.onUvHover?.({ u, v, layout, surface });
+  });
+  wireCanvas.addEventListener('pointerleave', () => {
+    if (hoverPoint) setHoverPoint(null);
+    api.onUvHover?.(null);
+  });
   sourceSelect.addEventListener('change',loadSource);
   channelSelect.addEventListener('change',() => { if (image) revision++; updateLayout(); });
   $('viewport-uv-zoom').addEventListener('change',render);
@@ -293,5 +351,5 @@ export function createUVInspector(api) {
   wireCanvas.style.opacity = '.8';
   $('viewport-uv-export').addEventListener('click',exportLayout);
   new ResizeObserver(scheduleRender).observe($('viewport-uv-scroll'));
-  return {select,clear};
+  return {select,clear,hover};
 }

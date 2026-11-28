@@ -102,7 +102,10 @@
           <input id="cmd-input" type="search" role="combobox" aria-expanded="true" aria-controls="cmd-list" aria-autocomplete="list" placeholder="Type a command or edited asset…" aria-label="Search commands" autocomplete="off" spellcheck="false">
           <span class="cmd-kbd">Esc</span>
         </div>
-        <div class="cmd-list" id="cmd-list" role="listbox" aria-label="Commands"></div>
+        <div class="cmd-body">
+          <div class="cmd-list" id="cmd-list" role="listbox" aria-label="Commands"></div>
+          <aside class="cmd-preview" id="cmd-preview" aria-label="Asset preview" hidden></aside>
+        </div>
         <div class="cmd-footer" aria-hidden="true">
           <span><kbd class="cmd-kbd">↑↓</kbd> Navigate</span>
           <span><kbd class="cmd-kbd">↵</kbd> Run</span>
@@ -139,6 +142,91 @@
     return cmdOverlay;
   }
 
+  function updateRail(selected) {
+    const list = cmdOverlay?.querySelector('#cmd-list');
+    const rail = list?.querySelector('.cmd-rail');
+    if (!list || !rail) return;
+    if (!selected) {
+      rail.hidden = true;
+      list.classList.remove('has-rail');
+      return;
+    }
+    list.classList.add('has-rail');
+    rail.hidden = false;
+    rail.style.height = `${Math.max(16, selected.offsetHeight - 8)}px`;
+    rail.style.transform = `translateY(${selected.offsetTop + 4}px)`;
+  }
+
+  function updatePreview(cmd) {
+    const modal = cmdOverlay?.querySelector('.cmd-modal');
+    const pane = cmdOverlay?.querySelector('#cmd-preview');
+    if (!modal || !pane) return;
+    const asset = cmd?.asset;
+    if (!asset) {
+      pane.hidden = true;
+      pane.replaceChildren();
+      modal.classList.remove('has-preview');
+      return;
+    }
+    const wasHidden = pane.hidden;
+    pane.hidden = false;
+    modal.classList.add('has-preview');
+    pane.replaceChildren();
+
+    const typeRow = document.createElement('div');
+    typeRow.className = 'cmd-preview-type';
+    if (window.AtelierMotion?.microPiece) {
+      typeRow.append(window.AtelierMotion.microPiece(asset.file_type, 11));
+    }
+    const typeLabel = document.createElement('span');
+    typeLabel.textContent = (asset.file_type || 'asset').toUpperCase();
+    typeRow.append(typeLabel);
+
+    const stage = document.createElement('div');
+    stage.className = 'cmd-preview-stage';
+    const colors = asset.ui_preview?.colors;
+    if (Array.isArray(colors) && colors.length) {
+      const strip = document.createElement('div');
+      strip.className = 'cmd-preview-swatches';
+      for (const c of colors.slice(0, 6)) {
+        if (!Array.isArray(c) || c.length < 3) continue;
+        const max = Math.max(1, c[0], c[1], c[2]);
+        const hex = '#' + c.slice(0, 3).map(v => Math.max(0, Math.min(255, Math.round((v / max) * 255))).toString(16).padStart(2, '0')).join('');
+        const chip = document.createElement('span');
+        chip.style.background = hex;
+        strip.append(chip);
+      }
+      if (strip.childElementCount) stage.append(strip);
+    } else if (asset.file_type === 'texture' && asset.token && asset.game_rel) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = `/api/preview?token=${encodeURIComponent(asset.token)}&game_rel=${encodeURIComponent(asset.game_rel)}`;
+      stage.append(img);
+    } else {
+      const chip = window.AtelierCatalogueArt?.identityChip(asset);
+      if (chip) stage.append(chip);
+      else if (window.AtelierMotion?.microPiece) stage.append(window.AtelierMotion.microPiece(asset.file_type, 44));
+    }
+
+    const title = document.createElement('p');
+    title.className = 'cmd-preview-title';
+    title.textContent = asset.name || asset.game_rel || 'Asset';
+
+    const meta = document.createElement('div');
+    meta.className = 'cmd-preview-meta';
+    const parts = [asset.char_name, asset.skin_name, asset.selected === false ? 'Excluded from build' : 'Included in build'].filter(Boolean);
+    meta.textContent = parts.join(' · ');
+
+    const path = document.createElement('div');
+    path.className = 'cmd-preview-path';
+    path.textContent = asset.game_rel || '';
+
+    pane.append(typeRow, stage, title, meta, path);
+    if (wasHidden && window.AtelierMotion?.unfold && window.AtelierMotionPolicy?.allows(1) !== false) {
+      try { window.AtelierMotion.unfold(pane, 'left'); } catch (_) {}
+    }
+  }
+
   function syncActive() {
     const buttons = [...cmdOverlay.querySelectorAll('.cmd-item')];
     buttons.forEach((btn, idx) => {
@@ -152,6 +240,8 @@
       input.setAttribute('aria-activedescendant', selected.id);
       selected.scrollIntoView({ block: 'nearest' });
     } else input.removeAttribute('aria-activedescendant');
+    updateRail(selected || null);
+    updatePreview(filtered[activeIndex] || null);
   }
 
   function renderCommands(rawQuery = '') {
@@ -167,6 +257,11 @@
       : all.filter(cmd => cmd.group !== 'Mod tray assets').concat(all.filter(cmd => cmd.group === 'Mod tray assets').slice(0, 8));
     activeIndex = 0;
     list.replaceChildren();
+    const rail = document.createElement('span');
+    rail.className = 'cmd-rail';
+    rail.setAttribute('aria-hidden', 'true');
+    rail.hidden = true;
+    list.append(rail);
     if (!filtered.length) {
       const empty = document.createElement('div');
       empty.className = 'cmd-empty';
@@ -198,7 +293,15 @@
         const chip = window.AtelierCatalogueArt?.identityChip(cmd.asset);
         if (chip) {
           chip.classList.add('cmd-item-art');
+          const img = chip.tagName === 'IMG' ? chip : chip.querySelector?.('img');
+          if (img && window.AtelierMotion?.microPiece) {
+            img.addEventListener('error', () => {
+              lead.replaceChildren(window.AtelierMotion.microPiece(cmd.asset.file_type, 11));
+            }, { once: true });
+          }
           lead.append(chip);
+        } else if (window.AtelierMotion?.microPiece) {
+          lead.append(window.AtelierMotion.microPiece(cmd.asset.file_type, 11));
         } else {
           const dot = document.createElement('span');
           dot.className = 'cmd-item-dot';

@@ -41,13 +41,18 @@
     if (!host) return;
     const text = String(value), previous = host.textContent;
     if (text === previous) return;
+    const prevNum = parseFloat(previous?.match(/-?\d+(?:\.\d+)?/)?.[0] ?? '');
+    const nextNum = parseFloat(text.match(/-?\d+(?:\.\d+)?/)?.[0] ?? '');
+    const rollingDown = Number.isFinite(prevNum) && Number.isFinite(nextNum) && nextNum < prevNum;
     host.replaceChildren(); host.classList.add('rolling-count');
     [...text].forEach((digit,index) => {
       if (!/\d/.test(digit)) { host.append(document.createTextNode(digit)); return; }
       const slot = document.createElement('span'); slot.className = 'rolling-digit'; slot.textContent = digit;
       if (previous && previous[index] !== digit && /\d/.test(previous[index] || '')) {
-        slot.dataset.previous = previous[index]; slot.classList.add('rolling-change');
-        setTimeout(() => { delete slot.dataset.previous; slot.classList.remove('rolling-change'); }, 220);
+        slot.dataset.previous = previous[index];
+        slot.classList.add('rolling-change');
+        if (rollingDown) slot.classList.add('rolling-down');
+        setTimeout(() => { delete slot.dataset.previous; slot.classList.remove('rolling-change', 'rolling-down'); }, 220);
       }
       host.append(slot);
     });
@@ -153,8 +158,10 @@
       }
     }
     let done = false;
+    const foleyTimer = squash ? setTimeout(() => window.AtelierFoley?.seat?.(), lead + 80) : 0;
     const dispose = () => {
       if (done) return; done = true;
+      clearTimeout(foleyTimer);
       for (const animation of animations) animation.cancel();
       row.style.overflow = ''; seating.delete(row); drains.delete(dispose);
     };
@@ -206,6 +213,8 @@
     const fade = () => {
       clearTimeout(timer); image.removeEventListener('error', done);
       if (!old.isConnected) return;
+      window.AtelierMotion?.registerFlash?.(parent);
+      window.AtelierFoley?.texture?.();
       try { old.animate([{clipPath:'inset(0 0 0 0)'},{clipPath:'inset(100% 0 0 0)'}],{duration:AtelierMotion.unfoldMs||280,easing:AtelierMotion.ease?.unfold||'cubic-bezier(.16,1,.3,1)',fill:'forwards'}).finished.catch(()=>{}).finally(()=>old.remove()); }
       catch (_) { old.remove(); }
     };
