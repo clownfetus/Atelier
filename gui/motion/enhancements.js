@@ -1,0 +1,584 @@
+// Shared visual & motion language enhancements for Atelier (Motion v2).
+// Provides:
+//   - AtelierMotion.microPiece(type, size)        Canonical piece SVG silhouettes (#06)
+//   - AtelierMotion.compositionStrip(items, opts) Live Mod Composition Strip (#06)
+//   - AtelierMotion.detent.attach(...)            Physical FLIP detent plates (#04a)
+//   - AtelierMotion.registerFlash(container)      Tile · Register 4-corner flash (#02)
+//   - AtelierMotion.elasticSwatch(from, to, hex)  Disc · Elastic swatch arc (#02)
+//   - AtelierMotion.composeSpecSheet(opts)        Brand-Bible Spec Sheet PNG (#09)
+(() => {
+  'use strict';
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  const PIECE_SHAPES = Object.freeze({
+    texture: '<path d="M5 1.5h7.2v4.3a2.4 2.4 0 0 0 0 4.4V14.5H3.8V4.2h1.2z"/>',
+    mesh: '<path d="M4.2 1.2h4.2l5.8 13.6H9.6l-1.3-3.1a2.2 2.2 0 0 0 0-3.4z"/>',
+    material: '<circle cx="8" cy="8" r="6.2"/>',
+    vfx: '<path d="M7.1 2.2l1.6 4.2 4.2 1.6-4.2 1.6-1.6 4.2-1.6-4.2-4.2-1.6 4.2-1.6z"/><circle cx="12.7" cy="3.3" r="1.8"/>',
+    other: '<rect x="3" y="3" width="10" height="10" rx="2"/>',
+  });
+
+  function normalisePieceType(raw) {
+    const t = String(raw || '').toLowerCase();
+    if (t === 'texture' || t === 'textures') return 'texture';
+    if (t === 'mesh' || t === 'meshes' || t === 'geometry') return 'mesh';
+    if (t === 'material' || t === 'materials') return 'material';
+    if (t === 'vfx' || t === 'curve' || t === 'curves') return 'vfx';
+    return 'other';
+  }
+
+  function microPiece(type, size = 10) {
+    const kind = normalisePieceType(type);
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('fill', 'currentColor');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    svg.setAttribute('class', 'at-micro-piece');
+    svg.dataset.piece = kind;
+    svg.innerHTML = PIECE_SHAPES[kind];
+    return svg;
+  }
+
+  function countPieces(items) {
+    const counts = { texture: 0, mesh: 0, material: 0, vfx: 0, other: 0 };
+    for (const item of items || []) {
+      const k = normalisePieceType(item?.file_type);
+      counts[k] += 1;
+    }
+    return counts;
+  }
+
+  const PIECE_META = [
+    ['texture', 'texture', 'textures'],
+    ['mesh', 'mesh', 'meshes'],
+    ['material', 'material', 'materials'],
+    ['vfx', 'VFX', 'VFX'],
+    ['other', 'other', 'other'],
+  ];
+
+  function renderCompositionStrip(host, items, { compact = false, showEmpty = false } = {}) {
+    if (!host) return;
+    const list = Array.isArray(items) ? items : [];
+    const counts = countPieces(list);
+    const total = list.length;
+    host.classList.add('mod-comp-strip');
+    if (!total && !showEmpty) {
+      host.hidden = true;
+      host.replaceChildren();
+      return;
+    }
+    host.hidden = false;
+    const bar = document.createElement('div');
+    bar.className = 'mod-comp-bar';
+    bar.setAttribute('aria-hidden', 'true');
+    const legend = document.createElement('div');
+    legend.className = 'mod-comp-legend';
+    const summaryParts = [];
+    for (const [key, singular, plural] of PIECE_META) {
+      const n = counts[key];
+      if (!n) continue;
+      const seg = document.createElement('span');
+      seg.className = 'mod-comp-seg';
+      seg.dataset.piece = key;
+      seg.style.flexGrow = String(n);
+      seg.style.flexBasis = '0';
+      bar.append(seg);
+
+      const chip = document.createElement('span');
+      chip.className = 'mod-comp-chip';
+      chip.append(microPiece(key, compact ? 9 : 10));
+      const num = document.createElement('strong');
+      num.textContent = String(n);
+      chip.append(num);
+      if (!compact) {
+        const lbl = document.createElement('span');
+        lbl.textContent = n === 1 ? singular : plural;
+        chip.append(lbl);
+      }
+      legend.append(chip);
+      summaryParts.push(`${n} ${n === 1 ? singular : plural}`);
+    }
+    host.setAttribute('aria-label', summaryParts.length ? `Mod composition: ${summaryParts.join(', ')}` : 'Mod composition: empty');
+    host.replaceChildren(bar, legend);
+  }
+
+  function motionMode() {
+    if (window.AtelierMotionPolicy?.mode) return window.AtelierMotionPolicy.mode();
+    return document.documentElement.dataset.motionMode || 'full';
+  }
+
+  function reducedMotion() {
+    if (motionMode() === 'off') return true;
+    return !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  }
+
+  // ── 04a · Physical Detent Plates ──────────────────────────────────────────
+  const attachedDetents = new WeakMap();
+
+  function attachDetent(container, itemSelector = 'button', isActive = null) {
+    if (!container || attachedDetents.has(container)) return attachedDetents.get(container) || null;
+    const activeFn = isActive || (el =>
+      el.getAttribute('aria-current') === 'page' ||
+      el.getAttribute('aria-pressed') === 'true' ||
+      el.classList.contains('active') ||
+      el.classList.contains('is-active')
+    );
+    container.classList.add('at-detent-host');
+    const plate = document.createElement('span');
+    plate.className = 'at-detent-plate';
+    plate.setAttribute('aria-hidden', 'true');
+    plate.hidden = true;
+    container.prepend(plate);
+
+    let lastTarget = null;
+    let lastRect = null;
+    let anim = null;
+    let rafId = 0;
+
+    function measureTarget(target) {
+      const cRect = container.getBoundingClientRect();
+      const tRect = target.getBoundingClientRect();
+      if (!cRect.width || !tRect.width) return null;
+      return {
+        x: tRect.left - cRect.left - container.clientLeft + container.scrollLeft,
+        y: tRect.top - cRect.top - container.clientTop + container.scrollTop,
+        w: tRect.width,
+        h: tRect.height,
+      };
+    }
+
+    function sync(animate = true) {
+      const items = [...container.querySelectorAll(itemSelector)].filter(el => el.parentElement === container && !el.hidden);
+      const target = items.find(activeFn) || null;
+      if (!target) {
+        if (!plate.hidden) plate.hidden = true;
+        if (container.classList.contains('is-detent-active')) container.classList.remove('is-detent-active');
+        lastTarget = null;
+        lastRect = null;
+        return;
+      }
+      const next = measureTarget(target);
+      if (!next) return;
+      if (plate.hidden) plate.hidden = false;
+      if (!container.classList.contains('is-detent-active')) container.classList.add('is-detent-active');
+      const mode = motionMode();
+      const shouldAnimate = animate && lastRect && lastTarget && lastTarget !== target && !reducedMotion() && typeof plate.animate === 'function';
+      if (anim) { try { anim.cancel(); } catch (_) {} anim = null; }
+      plate.style.width = `${next.w}px`;
+      plate.style.height = `${next.h}px`;
+      plate.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
+
+      if (shouldAnimate) {
+        const dx = next.x - lastRect.x;
+        const dy = next.y - lastRect.y;
+        const recoilX = mode === 'full' ? Math.sign(dx) * Math.min(2.2, Math.abs(dx) * 0.03) : 0;
+        const recoilY = mode === 'full' ? Math.sign(dy) * Math.min(1.5, Math.abs(dy) * 0.03) : 0;
+        const dur = mode === 'full' ? 210 : 140;
+        const frames = mode === 'full'
+          ? [
+              { transform: `translate3d(${lastRect.x}px, ${lastRect.y}px, 0)`, width: `${lastRect.w}px`, height: `${lastRect.h}px` },
+              { transform: `translate3d(${next.x + recoilX}px, ${next.y + recoilY}px, 0)`, width: `${next.w}px`, height: `${next.h}px`, offset: 0.78 },
+              { transform: `translate3d(${next.x}px, ${next.y}px, 0)`, width: `${next.w}px`, height: `${next.h}px` },
+            ]
+          : [
+              { transform: `translate3d(${lastRect.x}px, ${lastRect.y}px, 0)`, width: `${lastRect.w}px`, height: `${lastRect.h}px` },
+              { transform: `translate3d(${next.x}px, ${next.y}px, 0)`, width: `${next.w}px`, height: `${next.h}px` },
+            ];
+        anim = plate.animate(frames, {
+          duration: dur,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        });
+        anim.onfinish = () => { anim = null; };
+      }
+      lastTarget = target;
+      lastRect = next;
+    }
+
+    function scheduleSync(animate = true) {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => { rafId = 0; sync(animate); });
+    }
+
+    const mo = new MutationObserver(records => {
+      if (records.some(r => r.target !== plate && r.target !== container)) scheduleSync(true);
+    });
+    mo.observe(container, { attributes: true, subtree: true, attributeFilter: ['aria-current', 'aria-pressed', 'class', 'hidden'] });
+    let ro = null;
+    if (typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(() => scheduleSync(false));
+      ro.observe(container);
+    }
+    const api = {
+      sync,
+      destroy() {
+        if (rafId) cancelAnimationFrame(rafId);
+        mo.disconnect();
+        ro?.disconnect();
+        if (anim) try { anim.cancel(); } catch (_) {}
+        plate.remove();
+        container.classList.remove('at-detent-host', 'is-detent-active');
+        attachedDetents.delete(container);
+      },
+    };
+    attachedDetents.set(container, api);
+    scheduleSync(false);
+    return api;
+  }
+
+  // ── 02 · Tile · Register 4-Corner Print Flash ─────────────────────────────
+  function registerFlash(container) {
+    if (!container || reducedMotion()) return;
+    const mode = motionMode();
+    if (mode === 'off') return;
+    container.classList.add('at-register-host');
+    container.querySelectorAll(':scope > .at-register-flash').forEach(n => n.remove());
+    const overlay = document.createElement('div');
+    overlay.className = 'at-register-flash';
+    overlay.setAttribute('aria-hidden', 'true');
+    for (const pos of ['tl', 'tr', 'bl', 'br']) {
+      const tick = document.createElement('span');
+      tick.className = `at-register-tick ${pos}`;
+      overlay.append(tick);
+    }
+    container.append(overlay);
+    if (typeof overlay.animate === 'function') {
+      const dist = mode === 'full' ? 6 : 3;
+      const dur = mode === 'full' ? 280 : 180;
+      const anim = overlay.animate([
+        { transform: `scale(1.03) translateY(-${dist}px)` },
+        { transform: 'scale(1) translateY(0)', offset: 0.45 },
+        { transform: 'scale(1) translateY(0)' },
+      ], {
+        duration: dur,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      });
+      anim.onfinish = () => overlay.remove();
+    } else {
+      setTimeout(() => overlay.remove(), 220);
+    }
+  }
+
+  // ── 02 · Disc · Elastic Swatch Arc ────────────────────────────────────────
+  function elasticSwatch(fromEl, toEl, hex) {
+    if (!fromEl || !toEl || !hex) return;
+    window.AtelierFoley?.material?.();
+    if (reducedMotion()) return;
+    const mode = motionMode();
+    if (mode === 'off') return;
+    const a = fromEl.getBoundingClientRect();
+    const b = toEl.getBoundingClientRect();
+    if (!a.width || !b.width) return;
+
+    const token = document.createElement('span');
+    token.className = 'at-elastic-token';
+    token.style.background = hex;
+    token.setAttribute('aria-hidden', 'true');
+    document.body.append(token);
+
+    const sx = a.left + a.width / 2 - 9;
+    const sy = a.top + a.height / 2 - 9;
+    const ex = b.left + b.width / 2 - 9;
+    const ey = b.top + b.height / 2 - 9;
+    const mx = (sx + ex) / 2;
+    const my = Math.min(sy, ey) - Math.min(64, Math.max(22, Math.hypot(ex - sx, ey - sy) * 0.22));
+    const angle = Math.atan2(ey - sy, ex - sx) * (180 / Math.PI);
+
+    if (typeof token.animate !== 'function') {
+      token.remove();
+      return;
+    }
+    const frames = mode === 'full'
+      ? [
+          { transform: `translate3d(${sx}px, ${sy}px, 0) scale(0.95)` },
+          { transform: `translate3d(${mx}px, ${my}px, 0) rotate(${angle.toFixed(1)}deg) scale(1.18, 0.84)`, offset: 0.48 },
+          { transform: `translate3d(${ex}px, ${ey}px, 0) scale(0.86, 1.14)`, offset: 0.84 },
+          { transform: `translate3d(${ex}px, ${ey}px, 0) scale(1.04, 0.96)`, offset: 0.93 },
+          { transform: `translate3d(${ex}px, ${ey}px, 0) scale(0.6)` },
+        ]
+      : [
+          { transform: `translate3d(${sx}px, ${sy}px, 0) scale(0.95)` },
+          { transform: `translate3d(${ex}px, ${ey}px, 0) scale(0.75)` },
+        ];
+    const anim = token.animate(frames, {
+      duration: mode === 'full' ? 320 : 180,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    });
+    anim.onfinish = () => token.remove();
+  }
+
+  // ── 09 · Brand-Bible "Spec Sheet" Mod Export Card (1200×675 PNG) ──────────
+  function composeSpecSheet({
+    title = 'Atelier Mod',
+    subtitle = '',
+    plate = null,
+    heroCanvas = null,
+    heroImage = null,
+    swatches = [],
+    counts = null,
+    meta = '',
+  } = {}) {
+    const W = 1200, H = 675;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    const isLight = plate ? plate === 'paper' : document.documentElement.dataset.theme === 'light';
+
+    const bg = isLight ? '#F7F7F8' : '#1A1B1E';
+    const panelBg = isLight ? '#EFEFF2' : '#242529';
+    const stageBg = isLight ? '#E6E7EC' : '#131417';
+    const ink = isLight ? '#141518' : '#F2F3F5';
+    const muted = isLight ? '#555A64' : '#9AA0AB';
+    const rule = isLight ? '#D4D6DC' : '#353841';
+    const cTex = isLight ? '#5182CD' : '#4F80CC';
+    const cMesh = isLight ? '#3A8F7A' : '#45AB91';
+    const cMat = isLight ? '#D75B1E' : '#EB9A72';
+    const cVfx = isLight ? '#A95199' : '#D98BCB';
+
+    // Base drafting plate
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Outer drafting frame & corner registration ticks
+    ctx.strokeStyle = rule;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(24.5, 24.5, W - 49, H - 49);
+    ctx.strokeStyle = muted;
+    ctx.lineWidth = 1.5;
+    const ticks = [[24, 24, 1, 1], [W - 24, 24, -1, 1], [24, H - 24, 1, -1], [W - 24, H - 24, -1, -1]];
+    for (const [x, y, dx, dy] of ticks) {
+      ctx.beginPath();
+      ctx.moveTo(x, y + dy * 14);
+      ctx.lineTo(x, y);
+      ctx.lineTo(x + dx * 14, y);
+      ctx.stroke();
+    }
+
+    // Left hero render stage (720×555)
+    const sx = 48, sy = 48, sw = 716, sh = 579;
+    ctx.fillStyle = stageBg;
+    ctx.fillRect(sx, sy, sw, sh);
+    ctx.strokeStyle = rule;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(sx + 0.5, sy + 0.5, sw - 1, sh - 1);
+
+    // Subtle drafting crosshairs inside stage
+    ctx.strokeStyle = isLight ? 'rgba(20,21,24,0.06)' : 'rgba(242,243,245,0.05)';
+    ctx.beginPath();
+    ctx.moveTo(sx + sw / 2, sy + 16);
+    ctx.lineTo(sx + sw / 2, sy + sh - 16);
+    ctx.moveTo(sx + 16, sy + sh / 2);
+    ctx.lineTo(sx + sw - 16, sy + sh / 2);
+    ctx.stroke();
+
+    const source = heroCanvas || heroImage;
+    if (source && (source.width || source.naturalWidth)) {
+      const iw = source.width || source.naturalWidth;
+      const ih = source.height || source.naturalHeight;
+      const scale = Math.min((sw - 16) / iw, (sh - 16) / ih);
+      const dw = iw * scale, dh = ih * scale;
+      ctx.drawImage(source, sx + (sw - dw) / 2, sy + (sh - dh) / 2, dw, dh);
+    } else {
+      // Fallback architectural emblem composition when generated without 3D canvas
+      const cx = sx + sw / 2, cy = sy + sh / 2;
+      ctx.strokeStyle = rule;
+      ctx.lineWidth = 1;
+      for (const r of [90, 150, 210]) {
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+      }
+      // Three-piece Atelier emblem scaled cleanly at centre
+      ctx.save();
+      ctx.translate(cx - 56, cy - 44);
+      ctx.scale(5.2, 5.2);
+      ctx.fillStyle = cTex;
+      ctx.fill(new Path2D('M5 1.5h7.2v4.3a2.4 2.4 0 0 0 0 4.4V14.5H3.8V4.2h1.2z'));
+      ctx.translate(6.6, 0);
+      ctx.fillStyle = cMesh;
+      ctx.fill(new Path2D('M4.2 1.2h4.2l5.8 13.6H9.6l-1.3-3.1a2.2 2.2 0 0 0 0-3.4z'));
+      ctx.fillStyle = cMat;
+      ctx.beginPath(); ctx.arc(4.8, 10.6, 2.75, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    // Stage corner stamp
+    ctx.fillStyle = panelBg;
+    ctx.fillRect(sx + 12, sy + 12, 118, 22);
+    ctx.strokeStyle = rule;
+    ctx.strokeRect(sx + 12.5, sy + 12.5, 117, 21);
+    ctx.fillStyle = muted;
+    ctx.font = '600 10px "Fragment Mono", ui-monospace, monospace';
+    ctx.fillText('SPEC PLATE 01', sx + 22, sy + 27);
+
+    // Right column specification panel
+    const rx = 796, rw = W - rx - 48;
+
+    // Eyebrow + date/meta
+    ctx.fillStyle = cMat;
+    ctx.font = '600 11px "Fragment Mono", ui-monospace, monospace';
+    ctx.fillText('ATELIER · SPECIFICATION SHEET', rx, 66);
+
+    // Title (clipped cleanly to column)
+    ctx.fillStyle = ink;
+    ctx.font = '700 32px "Inter Display", "Inter", system-ui, sans-serif';
+    const titleLines = wrapText(ctx, String(title || 'Atelier Mod'), rw, 2);
+    let ty = 112;
+    for (const line of titleLines) {
+      ctx.fillText(line, rx, ty);
+      ty += 38;
+    }
+
+    if (subtitle) {
+      ctx.fillStyle = muted;
+      ctx.font = '500 14px "Inter", system-ui, sans-serif';
+      const subLines = wrapText(ctx, String(subtitle), rw, 2);
+      for (const line of subLines) {
+        ctx.fillText(line, rx, ty + 4);
+        ty += 20;
+      }
+    }
+
+    // Divider
+    const div1 = Math.max(ty + 18, 196);
+    ctx.fillStyle = rule;
+    ctx.fillRect(rx, div1, rw, 1);
+
+    // Palette section
+    const palY = div1 + 26;
+    ctx.fillStyle = muted;
+    ctx.font = '600 11px "Fragment Mono", ui-monospace, monospace';
+    ctx.fillText('COLOUR PALETTE', rx, palY);
+
+    const uniqueSwatches = [...new Set((swatches || [])
+      .map(s => String(s || '').trim().toUpperCase())
+      .filter(s => /^#[0-9A-F]{6}$/.test(s)))].slice(0, 8);
+    const chipList = uniqueSwatches.length ? uniqueSwatches : [cTex, cMesh, cMat];
+    const cols = 4;
+    const chipGap = 10;
+    const chipW = Math.floor((rw - chipGap * (cols - 1)) / cols);
+    chipList.forEach((hex, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const cx = rx + col * (chipW + chipGap);
+      const cy = palY + 14 + row * 68;
+      ctx.fillStyle = panelBg;
+      ctx.fillRect(cx, cy, chipW, 58);
+      ctx.strokeStyle = rule;
+      ctx.strokeRect(cx + 0.5, cy + 0.5, chipW - 1, 57);
+      ctx.fillStyle = hex;
+      ctx.fillRect(cx + 6, cy + 6, chipW - 12, 28);
+      ctx.fillStyle = ink;
+      ctx.font = '500 10px "Fragment Mono", ui-monospace, monospace';
+      ctx.fillText(hex, cx + 6, cy + 49);
+    });
+
+    // Mod Composition Strip section
+    const compY = palY + 14 + Math.ceil(chipList.length / cols) * 68 + 20;
+    ctx.fillStyle = rule;
+    ctx.fillRect(rx, compY - 12, rw, 1);
+    ctx.fillStyle = muted;
+    ctx.font = '600 11px "Fragment Mono", ui-monospace, monospace';
+    ctx.fillText('MOD COMPOSITION', rx, compY + 10);
+
+    const c = counts || { texture: 1, mesh: 1, material: 1, vfx: 0, other: 0 };
+    const entries = [
+      ['texture', c.texture || 0, cTex, 'TEX'],
+      ['mesh', c.mesh || 0, cMesh, 'MSH'],
+      ['material', c.material || 0, cMat, 'MAT'],
+      ['vfx', c.vfx || 0, cVfx, 'VFX'],
+    ].filter(([, n]) => n > 0);
+    const totalCount = entries.reduce((sum, [, n]) => sum + n, 0) || 1;
+    const barY = compY + 24;
+    const gap = 3;
+    const availW = rw - Math.max(0, entries.length - 1) * gap;
+    let bx = rx;
+    for (const [, n, col] of entries) {
+      const segW = Math.max(12, Math.round((n / totalCount) * availW));
+      ctx.fillStyle = col;
+      ctx.fillRect(bx, barY, segW, 10);
+      bx += segW + gap;
+    }
+
+    let lx = rx;
+    ctx.font = '600 11px "Fragment Mono", ui-monospace, monospace';
+    for (const [, n, col, label] of entries) {
+      ctx.fillStyle = col;
+      ctx.fillRect(lx, barY + 20, 8, 8);
+      ctx.fillStyle = ink;
+      const text = `${n} ${label}`;
+      ctx.fillText(text, lx + 12, barY + 28);
+      lx += ctx.measureText(text).width + 26;
+    }
+
+    // Footer brand mark + metadata
+    const footY = H - 56;
+    ctx.fillStyle = rule;
+    ctx.fillRect(rx, footY - 24, rw, 1);
+
+    // Canonical 3-piece mini mark
+    ctx.save();
+    ctx.translate(rx, footY - 10);
+    ctx.scale(1.4, 1.4);
+    ctx.fillStyle = cTex;
+    ctx.fill(new Path2D('M2 1h5v3a1.8 1.8 0 0 0 0 3.6V11H1.2V3.2H2z'));
+    ctx.translate(5.5, 0);
+    ctx.fillStyle = cMesh;
+    ctx.fill(new Path2D('M1.5 1h3l4.2 10H5.5l-.9-2.2a1.7 1.7 0 0 0 0-2.6z'));
+    ctx.fillStyle = cMat;
+    ctx.beginPath(); ctx.arc(1.8, 8.2, 2.2, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = ink;
+    ctx.font = '700 13px "Inter Display", "Inter", system-ui, sans-serif';
+    ctx.fillText('ATELIER', rx + 28, footY + 4);
+
+    const stamp = meta || new Date().toISOString().slice(0, 10);
+    ctx.fillStyle = muted;
+    ctx.font = '500 11px "Fragment Mono", ui-monospace, monospace';
+    const mw = ctx.measureText(stamp).width;
+    ctx.fillText(stamp, rx + rw - mw, footY + 4);
+
+    return canvas;
+  }
+
+  function wrapText(ctx, text, maxW, maxLines) {
+    const words = text.split(/\s+/).filter(Boolean);
+    const lines = [];
+    let current = '';
+    for (const word of words) {
+      const test = current ? `${current} ${word}` : word;
+      if (ctx.measureText(test).width <= maxW || !current) {
+        current = test;
+      } else {
+        lines.push(current);
+        current = word;
+        if (lines.length === maxLines - 1) break;
+      }
+    }
+    if (current) lines.push(current);
+    return lines.slice(0, maxLines);
+  }
+
+  // Auto-attach physical detent plates to top-level segmented controls on ready.
+  function initDetents() {
+    const appPages = document.getElementById('app-pages');
+    if (appPages) attachDetent(appPages, 'button');
+    document.querySelectorAll('#viewport-inspect-tools .vp-segment').forEach(seg => attachDetent(seg, 'button'));
+    document.querySelectorAll('.mb-compare').forEach(seg => attachDetent(seg, 'button'));
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initDetents);
+  else initDetents();
+
+  window.AtelierMotion = Object.assign(window.AtelierMotion || {}, {
+    microPiece,
+    countPieces,
+    compositionStrip: renderCompositionStrip,
+    detent: Object.freeze({ attach: attachDetent }),
+    registerFlash,
+    elasticSwatch,
+    composeSpecSheet,
+  });
+})();

@@ -557,6 +557,8 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null) {
   }) || null;
   _gridThumbs = thumbnails;
 
+  const _editedItems = Object.values(sidebarData || {});
+
   filtered.forEach(card => {
     const el = document.createElement("button");
     el._libraryCard = card;
@@ -627,6 +629,8 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null) {
       editing.className = 'card-editing-badge'; editing.textContent = 'Edited';
       thumb.appendChild(editing);
       el.title += '\nIn your edit list';
+    } else {
+      _applySubtreePips(card, thumb, _editedItems);
     }
     if (card.type === 'asset') {
       const badge = document.createElement('span'); badge.className = 'card-type-badge'; badge.setAttribute('aria-hidden','true');
@@ -3698,6 +3702,38 @@ function _rememberProjectCardMeta(projectName, items) {
   try { localStorage.setItem(_PROJ_CARD_META_KEY, JSON.stringify(all)); } catch (_) {}
 }
 
+function _applySubtreePips(card, thumb, editedItems) {
+  thumb.querySelector(':scope > .card-subtree-pips')?.remove();
+  if (card.imported || card.type !== 'folder' || !card.rel_path || !editedItems.length || !window.AtelierMotion?.microPiece) return;
+  const prefix = card.rel_path.replace(/\/+$/, '').toLowerCase() + '/';
+  const matches = editedItems.filter(it => String(it?.game_rel || '').toLowerCase().startsWith(prefix));
+  if (!matches.length) return;
+  const pips = document.createElement('span');
+  pips.className = 'card-subtree-pips';
+  pips.setAttribute('aria-hidden', 'true');
+  const seen = new Set();
+  for (const m of matches) {
+    const k = m.file_type === 'curve' ? 'vfx' : (m.file_type || 'other');
+    if (!seen.has(k) && seen.size < 3) {
+      seen.add(k);
+      pips.appendChild(window.AtelierMotion.microPiece(k, 9));
+    }
+  }
+  const num = document.createElement('span');
+  num.textContent = String(matches.length);
+  pips.appendChild(num);
+  thumb.appendChild(pips);
+}
+
+function _refreshGridSubtreePips(editedItems) {
+  const area = document.getElementById('grid-area');
+  if (!area) return;
+  for (const el of area.querySelectorAll('.card')) {
+    const card = el._libraryCard, thumb = el.querySelector(':scope > .card-thumb');
+    if (card && thumb) _applySubtreePips(card, thumb, editedItems);
+  }
+}
+
 function renderSidebar() {
   window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project:_activeProjectName}}));
   const sidebarItems = Object.values(sidebarData);
@@ -3716,6 +3752,12 @@ function renderSidebar() {
   window.AtelierEmptyAssetsUI?.dispose();
   list.innerHTML = "";
   const all = Object.values(sidebarData);
+  _refreshGridSubtreePips(all);
+  const compEl = document.getElementById('tray-composition');
+  if (compEl && window.AtelierMotion?.compositionStrip) {
+    const included = all.filter(i => i.selected);
+    window.AtelierMotion.compositionStrip(compEl, included.length ? included : all, { compact: true });
+  }
   window.AtelierCatalogueArt?.tray(all);
   window.AtelierSMapsUI?.update(all);
   const q     = _libraryQuery().toLowerCase();

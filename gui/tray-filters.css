@@ -58,16 +58,27 @@
 .tray-type-pill[data-type="vfx"]::before,
 .tray-type-pill[data-type="curve"]::before {
   content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
+  width: 9px;
+  height: 9px;
   flex: none;
 }
-.tray-type-pill[data-type="texture"]::before { background: var(--atelier-texture); }
-.tray-type-pill[data-type="material"]::before { background: var(--atelier-material); }
-.tray-type-pill[data-type="mesh"]::before { background: var(--atelier-mesh); }
+.tray-type-pill[data-type="texture"]::before {
+  background: var(--atelier-texture);
+  clip-path: polygon(30% 8%, 82% 8%, 82% 38%, 64% 50%, 82% 62%, 82% 92%, 20% 92%, 20% 28%, 30% 28%);
+}
+.tray-type-pill[data-type="material"]::before {
+  background: var(--atelier-material);
+  border-radius: 50%;
+}
+.tray-type-pill[data-type="mesh"]::before {
+  background: var(--atelier-mesh);
+  clip-path: polygon(24% 6%, 54% 6%, 92% 94%, 60% 94%, 50% 72%, 56% 52%, 44% 40%);
+}
 .tray-type-pill[data-type="vfx"]::before,
-.tray-type-pill[data-type="curve"]::before { background: var(--studio-emblem-vfx, var(--acc)); }
+.tray-type-pill[data-type="curve"]::before {
+  background: var(--studio-emblem-vfx, var(--acc));
+  clip-path: polygon(50% 4%, 62% 38%, 96% 50%, 62% 62%, 50% 96%, 38% 62%, 4% 50%, 38% 38%);
+}
 
 .tray-type-pill:hover {
   background: var(--bg3);

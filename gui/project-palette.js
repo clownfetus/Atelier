@@ -186,6 +186,13 @@
     save(state.colours.filter(c => c !== hex), project, state);
   }
 
+  function findActiveSwatchTarget(host) {
+    const scope = host.closest('.modal, #viewport-materials, #mat-overlay, #body') || document;
+    const focused = document.activeElement;
+    if (focused && scope.contains(focused) && focused.matches?.('input[type="color"], .vp-hex')) return focused;
+    return scope.querySelector('.mat-row.is-active input[type="color"], .vp-color-field.is-active input[type="color"], input[type="color"]') || null;
+  }
+
   function renderMount(entry) {
     if (!entry.host.isConnected) {
       mounts.delete(entry);
@@ -220,8 +227,11 @@
         chip.title = `Apply ${hex.toUpperCase()}`;
         chip.setAttribute('aria-label', `Apply colour ${hex.toUpperCase()}`);
         chip.addEventListener('click', () => {
-          if (typeof onPick === 'function') onPick(hex);
-          else if (navigator.clipboard?.writeText) {
+          const target = findActiveSwatchTarget(host);
+          if (typeof onPick === 'function') {
+            if (target) window.AtelierMotion?.elasticSwatch?.(chip, target, hex);
+            onPick(hex);
+          } else if (navigator.clipboard?.writeText) {
             navigator.clipboard.writeText(hex.toUpperCase()).catch(() => {});
             window.toast?.(`Copied ${hex.toUpperCase()}`, 'info', 2000);
           }
@@ -334,6 +344,8 @@
             chip.addEventListener('click', event => {
               if (event.shiftKey) { add(hex); return; }
               if (typeof onPick === 'function') {
+                const target = findActiveSwatchTarget(host);
+                if (target) window.AtelierMotion?.elasticSwatch?.(chip, target, hex);
                 onPick(hex);
                 renderMount(entry);
               } else if (navigator.clipboard?.writeText) {

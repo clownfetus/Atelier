@@ -344,6 +344,11 @@
     if (swapper) { renderSkinSwapper(offer, note); return; }
     count.textContent = snapshot.included.length + ' of ' + (snapshot.included.length + snapshot.excluded.length) + ' included';
     count.hidden = false;
+    if (snapshot.included.length && window.AtelierMotion?.compositionStrip) {
+      const comp = el('div', undefined, 'export-review-comp');
+      window.AtelierMotion.compositionStrip(comp, snapshot.included);
+      body.append(comp);
+    }
     body.append(el('p', 'Only saved project edits are included.', 'export-review-summary'));
     list('Included changes', snapshot.included, assetRow, true);
     list('Excluded changes', snapshot.excluded, assetRow, true);
@@ -490,6 +495,11 @@
     } else if (result.kept_export) {
       body.append(resultMessage('The files are saved in the export folder.'));
     }
+    if (built && snapshot.included.length && window.AtelierMotion?.compositionStrip) {
+      const comp = el('div', undefined, 'export-review-comp');
+      window.AtelierMotion.compositionStrip(comp, snapshot.included);
+      body.append(comp);
+    }
     const paths = [
       ['Exported file', result.pak_path],
       ['Installed to', result.installed_dir],
@@ -534,6 +544,34 @@
     }
     button('Close', hide);
     if (built) button('Show exported files', callbacks.reveal).id = 'export-review-reveal';
+    if (built && window.AtelierMotion?.composeSpecSheet) {
+      const specBtn = button('Save spec sheet', () => {
+        const swatches = [...(window.AtelierProjectPalette?.colours?.() || [])];
+        for (const item of snapshot.included || []) {
+          for (const c of item.ui_preview?.colors || []) {
+            if (!Array.isArray(c) || c.length < 3) continue;
+            const peak = Math.max(1, c[0], c[1], c[2]);
+            swatches.push('#' + c.slice(0, 3).map(v => Math.max(0, Math.min(255, Math.round((v / peak) * 255))).toString(16).padStart(2, '0')).join(''));
+          }
+        }
+        const counts = window.AtelierMotion.countPieces(snapshot.included || []);
+        const canvas = window.AtelierMotion.composeSpecSheet({
+          title: snapshot.modName || snapshot.project || 'Atelier Mod',
+          subtitle: `${snapshot.project || 'Default project'} · ${snapshot.included.length} ${snapshot.included.length === 1 ? 'edit' : 'edits'}`,
+          swatches,
+          counts,
+        });
+        canvas.toBlob(blob => {
+          if (!blob) return;
+          const url = URL.createObjectURL(blob), anchor = document.createElement('a');
+          anchor.href = url;
+          anchor.download = (snapshot.modName || 'atelier-mod').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 80) + '-spec-sheet.png';
+          anchor.click();
+          setTimeout(() => URL.revokeObjectURL(url), 15000);
+        }, 'image/png');
+      });
+      specBtn.id = 'export-review-spec-sheet';
+    }
     if (!result.ok || result.need_mods_folder) button('Settings', () => { hide(); callbacks.settings(); });
     button('Review current selection', callbacks.refresh).id = 'export-review-refresh';
     if (!result.ok) button('Retry export', current.retry || (() => callbacks.confirm(snapshot)), true).id = 'export-review-retry';

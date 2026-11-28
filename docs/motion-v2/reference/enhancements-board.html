@@ -1,0 +1,3733 @@
+<!DOCTYPE html>
+<html lang="en-GB" data-theme="dark" data-motion-mode="full">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atelier — Visual &amp; Motion Enhancements Board</title>
+<style>
+@font-face {
+  font-family: 'Inter';
+  src: url('../../../gui/vendor/inter/InterVariable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Fragment Mono';
+  src: url('../../../gui/vendor/fragment-mono/FragmentMono-Latin.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ── Canonical Atelier Design Tokens (SPEC §2 & gui/tokens.css) ── */
+:root {
+  color-scheme: dark;
+  --atelier-texture: #4F80CC;
+  --atelier-mesh: #45AB91;
+  --atelier-material: #EB9A72;
+  --atelier-shine: #F0BEA6;
+  --atelier-character: #62B6CC;
+  --atelier-ui: #AA98E8;
+  --atelier-vfx: #D98BCB;
+  --atelier-charcoal: #0D151F;
+  --atelier-paper: #F4F6F8;
+
+  --bg: #0D151F;
+  --bg-lowest: #0A1018;
+  --bg2: #172331;
+  --bg-container: #1C2936;
+  --bg3: #212E3B;
+  --bg-highest: #2A3847;
+  --border: #24323F;
+  --border2: #778BA3;
+  --text: #F4F6F8;
+  --muted: #B4C0CE;
+  --guide: #778BA3;
+  --acc: #F4F6F8;
+  --on-acc: #0D151F;
+  --glyph-halo: var(--bg2);
+
+  --status-complete: #B6EBA8;
+  --status-warning: #E6C35C;
+  --status-error: #EC6A86;
+
+  --emblem-texture: #4F80CC;
+  --emblem-mesh: #45AB91;
+  --emblem-material: #EB9A72;
+  --emblem-character: #62B6CC;
+  --emblem-ui: #AA98E8;
+  --emblem-vfx: #D98BCB;
+  --emblem-neutral: #778BA3;
+
+  --font: 'Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'Fragment Mono', 'Cascadia Code', ui-monospace, monospace;
+  --tracking: .09em;
+
+  --shape-xs: 4px;
+  --shape-sm: 6px;
+  --shape-md: 8px;
+  --shape-lg: 12px;
+
+  --elev-card: 0 1px 2px rgb(0 0 0 / 45%);
+  --elev-menu: 0 8px 24px rgb(0 0 0 / 48%);
+
+  /* SPEC §4.9 Curves */
+  --ease-move: cubic-bezier(.65, 0, .35, 1);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --ease-windup: cubic-bezier(.45, 0, .55, 1);
+  --ease-heavy: cubic-bezier(.6, 0, .95, .55);
+  --ease-snap: cubic-bezier(.9, 0, 1, .5);
+  --ease-recoil: cubic-bezier(.2, .9, .4, 1);
+  --ease-punch-back: cubic-bezier(.3, 1.6, .5, 1);
+  --ease-exit: cubic-bezier(.3, 0, 1, 1);
+
+  --t-fast: 120ms;
+  --t-std: 200ms;
+  --t-unfold: 280ms;
+  --t-fold: 190ms;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #F4F6F8;
+  --bg-lowest: #FFFFFF;
+  --bg2: #FFFFFF;
+  --bg-container: #EEF1F4;
+  --bg3: #E6EAEF;
+  --bg-highest: #DDE3EA;
+  --border: #DDE3EA;
+  --border2: #6A7C90;
+  --text: #0D151F;
+  --muted: #4E5F73;
+  --guide: #6A7C90;
+  --acc: #0D151F;
+  --on-acc: #F4F6F8;
+
+  --status-complete: #337136;
+  --status-warning: #7A6013;
+  --status-error: #C5193E;
+
+  --emblem-texture: #5182CD;
+  --emblem-mesh: #3A8F7A;
+  --emblem-material: #D75B1E;
+  --emblem-character: #267E96;
+  --emblem-ui: #755CB4;
+  --emblem-vfx: #A95199;
+  --emblem-neutral: #6A7C90;
+
+  --elev-card: 0 1px 2px rgb(20 24 30 / 8%);
+  --elev-menu: 0 8px 24px rgb(20 24 30 / 16%);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+:root[data-motion-mode="off"] { scroll-behavior: auto; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 400 14px/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+}
+:root[data-theme="dark"] body {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' opacity='.018' filter='url(%23n)' d='M0 0h120v120H0z'/%3E%3C/svg%3E");
+}
+
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+
+.eyebrow {
+  font: 600 11px/1.3 var(--font);
+  letter-spacing: var(--tracking);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.mono { font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* ── Sticky Top Header ── */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: color-mix(in srgb, var(--bg2) 94%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+.topbar-inner {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-right: 6px;
+}
+.brand-mark { width: 42px; height: 28px; display: block; flex: none; }
+.brand-wordmark { height: 11px; width: auto; display: block; color: var(--text); }
+.topbar-sep { width: 1px; height: 22px; background: var(--border); flex: none; }
+.topbar-tag {
+  font: 500 12px/1 var(--font);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.topbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+.nav-strip {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 0 20px 8px;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.nav-strip::-webkit-scrollbar { display: none; }
+.nav-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: var(--shape-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  text-decoration: none;
+  font: 500 12px/1.2 var(--font);
+  transition: background-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out);
+}
+.nav-pill:hover { background: var(--bg3); color: var(--text); }
+.nav-pill.is-active { background: var(--bg3); color: var(--text); border-color: var(--border); font-weight: 600; }
+.nav-pill .num { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.nav-pill .vote-dot {
+  width: 6px; height: 6px; border-radius: 50%; display: none;
+}
+.nav-pill[data-vote="approve"] .vote-dot { display: inline-block; background: var(--status-complete); }
+.nav-pill[data-vote="tweak"] .vote-dot { display: inline-block; background: var(--status-warning); }
+.nav-pill[data-vote="skip"] .vote-dot { display: inline-block; background: var(--status-error); }
+
+/* ── Buttons & Detent Segmented Controls ── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--shape-sm);
+  border: 1px solid var(--border);
+  background: var(--bg2);
+  color: var(--text);
+  font: 500 12.5px/1 var(--font);
+  transition: background-color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out);
+}
+.btn:hover:not(:disabled) { background: var(--bg3); border-color: var(--border2); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.primary { background: var(--acc); color: var(--on-acc); border-color: var(--acc); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { filter: brightness(.92); }
+.btn[aria-pressed="true"] { background: var(--bg-highest); border-color: var(--acc); font-weight: 600; }
+.btn.sm { min-height: 28px; padding: 0 9px; font-size: 12px; }
+
+/* Physical Detent Segmented Control (#04 shared primitive!) */
+.detent-group {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--shape-sm);
+  isolation: isolate;
+}
+.detent-plate {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  height: calc(100% - 4px);
+  border-radius: var(--shape-xs);
+  background: var(--bg3);
+  border: 1px solid color-mix(in srgb, var(--border2) 38%, transparent);
+  box-shadow: var(--elev-card);
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform, width;
+}
+.detent-group.is-solid .detent-plate {
+  background: var(--acc);
+  border-color: var(--acc);
+}
+.detent-group button {
+  position: relative;
+  z-index: 1;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--shape-xs);
+  background: transparent;
+  color: var(--muted);
+  font: 500 12px/1 var(--font);
+  white-space: nowrap;
+  transition: color var(--t-fast) var(--ease-out);
+}
+.detent-group button:hover { color: var(--text); }
+.detent-group button[aria-pressed="true"] { color: var(--text); font-weight: 600; }
+.detent-group.is-solid button[aria-pressed="true"] { color: var(--on-acc); }
+
+/* ── Page Container & Intro ── */
+.page {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 28px 20px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.hero-intro {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+.hero-intro h1 {
+  font: 600 clamp(24px, 3vw, 34px)/1.12 var(--font);
+  margin-top: 6px;
+}
+.hero-intro p {
+  color: var(--muted);
+  max-width: 68ch;
+  margin-top: 8px;
+}
+.invariant-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.inv-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--shape-xs);
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* ── Prototype Section Card ── */
+.proto-card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: var(--shape-md);
+  box-shadow: var(--elev-card);
+  overflow: hidden;
+  scroll-margin-top: 102px;
+  --studio-piece: var(--guide);
+}
+.proto-card[data-accent="texture"] { --studio-piece: var(--atelier-texture); --studio-hue: 256; }
+.proto-card[data-accent="mesh"] { --studio-piece: var(--atelier-mesh); --studio-hue: 169; }
+.proto-card[data-accent="material"] { --studio-piece: var(--atelier-material); --studio-hue: 45; }
+.proto-card[data-accent="vfx"] { --studio-piece: var(--atelier-vfx); --studio-hue: 326.5; }
+.proto-card[data-accent="neutral"] { --studio-piece: var(--guide); }
+
+.proto-card[data-accent]:not([data-accent="neutral"]) {
+  border-top: 3px solid var(--studio-piece);
+}
+.proto-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-container);
+  flex-wrap: wrap;
+}
+.proto-card[data-accent]:not([data-accent="neutral"]) .proto-head {
+  background: color-mix(in srgb, var(--studio-piece) 9%, var(--bg-container));
+}
+.proto-title-wrap { min-width: 0; flex: 1 1 360px; }
+.proto-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 11px/1.2 var(--font);
+  letter-spacing: var(--tracking);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.proto-card h2 {
+  font: 600 19px/1.25 var(--font);
+  margin-top: 4px;
+}
+.proto-desc {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 4px;
+  max-width: 78ch;
+}
+.proto-vote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.vote-btn {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--shape-xs);
+  border: 1px solid var(--border);
+  background: var(--bg2);
+  color: var(--muted);
+  font: 500 11.5px/1 var(--font);
+  transition: all var(--t-fast) var(--ease-out);
+}
+.vote-btn:hover { color: var(--text); border-color: var(--border2); }
+.vote-btn[data-v="approve"][aria-pressed="true"] {
+  background: color-mix(in srgb, var(--status-complete) 18%, var(--bg2));
+  border-color: var(--status-complete);
+  color: var(--status-complete);
+  font-weight: 600;
+}
+.vote-btn[data-v="tweak"][aria-pressed="true"] {
+  background: color-mix(in srgb, var(--status-warning) 18%, var(--bg2));
+  border-color: var(--status-warning);
+  color: var(--status-warning);
+  font-weight: 600;
+}
+.vote-btn[data-v="skip"][aria-pressed="true"] {
+  background: color-mix(in srgb, var(--status-error) 18%, var(--bg2));
+  border-color: var(--status-error);
+  color: var(--status-error);
+  font-weight: 600;
+}
+.proto-body {
+  padding: 18px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.proto-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.proto-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.proto-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+.proto-note-input {
+  flex: 1 1 240px;
+  max-width: 440px;
+  min-height: 28px;
+  padding: 4px 9px;
+  border-radius: var(--shape-xs);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+}
+
+/* ── Micro Piece Silhouettes (#06) ── */
+.micro-piece {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  vertical-align: middle;
+}
+.micro-piece svg { display: block; width: 100%; height: 100%; }
+
+/* ═══════════════════════════════════════════════════════════════
+   01 · MICRO-MECHANICAL FOLDER EMBLEMS
+   ═══════════════════════════════════════════════════════════════ */
+.emblem-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--demo-card-w, 148px), 1fr));
+  gap: 10px;
+}
+.folder-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--shape-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  text-align: left;
+  transition: background-color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out);
+}
+.folder-card:hover, .folder-card:focus-visible, .folder-card.is-demo-active {
+  background: var(--bg3);
+  border-color: var(--border2);
+}
+.folder-thumb {
+  position: relative;
+  aspect-ratio: 1.12;
+  border-radius: var(--shape-sm);
+  background: var(--bg2);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+.folder-thumb svg {
+  width: 68%;
+  height: 68%;
+  overflow: visible;
+}
+.folder-card-name {
+  font: 500 13px/1.25 var(--font);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.folder-card-sub {
+  font: 400 11px/1.2 var(--mono);
+  color: var(--muted);
+}
+.emblem-grid.inspect-gaps .folder-thumb svg path,
+.emblem-grid.inspect-gaps .folder-thumb svg circle {
+  stroke: var(--status-warning);
+  stroke-width: 0.45;
+  stroke-dasharray: 1 0.8;
+}
+
+/* Micro-mechanical animations (Full motion only; Calm = subtle 50% or static; Off = still) */
+.folder-thumb svg .ep {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 240ms var(--ease-out);
+}
+:root[data-motion-mode="off"] .folder-thumb svg .ep { transition: none !important; animation: none !important; }
+:root[data-motion-mode="calm"] .folder-thumb svg .ep { transition-duration: 280ms; }
+
+/* Textures: Register micro-drop */
+:root[data-motion-mode="full"] .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-texture .ep-0 {
+  animation: em-register 380ms linear forwards;
+}
+@keyframes em-register {
+  0%   { transform: translate(0, 0); animation-timing-function: var(--ease-out); }
+  45%  { transform: translate(0.7px, -1.5px); animation-timing-function: linear; }
+  68%  { transform: translate(0.7px, -1.5px); animation-timing-function: var(--ease-snap); }
+  100% { transform: translate(0, 0); }
+}
+
+/* Meshes: Weighted rock on trailing bottom corner */
+:root[data-motion-mode="full"] .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-mesh .ep-0 {
+  transform-origin: 35% 95%;
+  animation: em-weighted 460ms linear forwards;
+}
+@keyframes em-weighted {
+  0%   { transform: rotate(0deg) translateX(0); animation-timing-function: var(--ease-windup); }
+  28%  { transform: rotate(-3.4deg) translateX(-0.6px); animation-timing-function: var(--ease-heavy); }
+  66%  { transform: rotate(2.4deg) translateX(0.4px); animation-timing-function: var(--ease-out); }
+  100% { transform: rotate(0deg) translateX(0); }
+}
+
+/* Materials: Opaque copper shine band sweeps across inner rim (SPEC §4.7) */
+.em-material .mat-shine-bar {
+  transform: translateX(-26px);
+  transition: none;
+}
+:root:not([data-motion-mode="off"]) .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-material .mat-shine-bar {
+  animation: em-mat-shine 540ms var(--ease-move) forwards;
+}
+@keyframes em-mat-shine {
+  0%   { transform: translateX(-24px); }
+  100% { transform: translateX(26px); }
+}
+
+/* VFX: satellite disc glides along concentric arc */
+:root[data-motion-mode="full"] .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-vfx .ep-1 {
+  transform: translate(1.2px, -1.2px) scale(1.06);
+}
+:root[data-motion-mode="full"] .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-vfx .ep-0 {
+  transform: rotate(-4deg);
+}
+:root[data-motion-mode="calm"] .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-vfx .ep-1 {
+  transform: translate(0.6px, -0.6px);
+}
+
+/* Nameplates: disc slides along concentric pocket */
+:root:not([data-motion-mode="off"]) .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-nameplate .ep-0 {
+  transform: translateX(-1.3px);
+}
+:root[data-motion-mode="full"] .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-nameplate .ep-1 {
+  transform: translateX(0.7px);
+}
+
+/* Characters: head lifts off concentric neck bite */
+:root:not([data-motion-mode="off"]) .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-char .ep-0 {
+  transform: translateY(-1.4px);
+}
+
+/* UI: 3 layout panels step apart cleanly */
+:root[data-motion-mode="full"] .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-ui .ep-0 { transform: translateX(-0.9px); }
+:root[data-motion-mode="full"] .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-ui .ep-1 { transform: translate(0.9px, -0.8px); }
+:root[data-motion-mode="full"] .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-ui .ep-2 { transform: translate(0.9px, 0.8px); }
+
+/* Plugins: prongs seat slightly down into plug body */
+:root:not([data-motion-mode="off"]) .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-plugin .ep-0,
+:root:not([data-motion-mode="off"]) .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-plugin .ep-1 {
+  transform: translateY(1.2px);
+}
+:root[data-motion-mode="full"] .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-plugin .ep-3 {
+  transform: translateY(-0.8px);
+}
+
+/* Maps: 3-panel accordion flex */
+:root[data-motion-mode="full"] .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-map .ep-0 { transform: translate(-0.8px, 0.7px); }
+:root[data-motion-mode="full"] .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-map .ep-1 { transform: translateY(-0.8px); }
+:root[data-motion-mode="full"] .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-map .ep-2 { transform: translate(0.8px, 0.7px); }
+
+/* Weapons: blade slides slightly along 45° axis */
+:root[data-motion-mode="full"] .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-weapon .ep-0 { transform: translate(1px, -1px); }
+:root[data-motion-mode="full"] .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-weapon .ep-2 { transform: translate(-0.7px, 0.7px); }
+
+/* Plain folder: front flap tips (SPEC §3.5) */
+:root:not([data-motion-mode="off"]) .folder-card:is(:hover,:focus-visible,.is-demo-active) .em-folder .ep-1 {
+  transform-origin: 50% 100%;
+  transform: skewX(-6deg) scaleY(0.94);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   02 · GAIT-MATCHED STUDIO PHYSICS
+   ═══════════════════════════════════════════════════════════════ */
+.gait-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 980px) { .gait-grid { grid-template-columns: 1fr; } }
+.gait-panel {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--shape-sm);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.gait-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  border-top: 3px solid var(--gait-col);
+  background: color-mix(in srgb, var(--gait-col) 10%, var(--bg2));
+}
+.gait-panel-head strong { font-size: 13px; display: inline-flex; align-items: center; gap: 7px; }
+.gait-panel-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+}
+
+/* Texture Register plate */
+.reg-stage {
+  position: relative;
+  height: 170px;
+  border-radius: var(--shape-sm);
+  background: var(--bg-lowest);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.reg-plate {
+  position: relative;
+  width: 134px;
+  height: 134px;
+  border-radius: var(--shape-sm);
+  overflow: hidden;
+  border: 1px solid var(--border2);
+}
+.reg-plate canvas { display: block; width: 100%; height: 100%; }
+.reg-marks {
+  position: absolute;
+  inset: 10px;
+  pointer-events: none;
+  opacity: 0;
+}
+.reg-marks.is-flashing { opacity: 1; }
+.reg-marks span {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-color: var(--atelier-texture);
+  border-style: solid;
+  border-width: 0;
+}
+.reg-marks span:nth-child(1) { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; }
+.reg-marks span:nth-child(2) { top: 0; right: 0; border-top-width: 2px; border-right-width: 2px; }
+.reg-marks span:nth-child(3) { bottom: 0; left: 0; border-bottom-width: 2px; border-left-width: 2px; }
+.reg-marks span:nth-child(4) { bottom: 0; right: 0; border-bottom-width: 2px; border-right-width: 2px; }
+
+/* Mesh Weighted turntable */
+.mesh-stage {
+  position: relative;
+  height: 170px;
+  border-radius: var(--shape-sm);
+  background: radial-gradient(ellipse at 50% 65%, color-mix(in srgb, var(--atelier-mesh) 10%, var(--bg2)), var(--bg-lowest));
+  border: 1px solid var(--border);
+  overflow: hidden;
+  cursor: grab;
+}
+.mesh-stage:active { cursor: grabbing; }
+.mesh-stage canvas { display: block; width: 100%; height: 100%; }
+.mesh-angle-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  padding: 2px 6px;
+  border-radius: var(--shape-xs);
+  background: color-mix(in srgb, var(--bg2) 88%, transparent);
+  border: 1px solid var(--border);
+  font: 400 11px/1.2 var(--mono);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+/* Material Elastic Swatch */
+.mat-gait-stage {
+  position: relative;
+  min-height: 170px;
+  border-radius: var(--shape-sm);
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  overflow: hidden;
+}
+.mat-target-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--shape-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.mat-well {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--shape-sm);
+  border: 1px solid var(--border2);
+  overflow: hidden;
+  flex: none;
+  background: #4F80CC;
+}
+.mat-well-wipe {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.harmony-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.harmony-chip {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--bg2);
+  box-shadow: 0 0 0 1px var(--border2);
+  cursor: pointer;
+  transition: transform var(--t-fast) var(--ease-out);
+}
+.harmony-chip:hover { transform: scale(1.1); }
+.elastic-token {
+  position: fixed;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 9999;
+  box-shadow: 0 0 0 2px var(--bg2);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   03 & 07 · WEBGL 3D STAGES (WIPE + PLINTHS + UV LOUPE)
+   ═══════════════════════════════════════════════════════════════ */
+.split-3d {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 1fr);
+  gap: 14px;
+}
+@media (max-width: 900px) { .split-3d { grid-template-columns: 1fr; } }
+.gl-box {
+  position: relative;
+  height: 340px;
+  border-radius: var(--shape-sm);
+  border: 1px solid var(--border);
+  background: #141B24;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+}
+.gl-box:active { cursor: grabbing; }
+.gl-box canvas { display: block; width: 100%; height: 100%; }
+.gl-hud-tl, .gl-hud-tr, .gl-hud-bl, .gl-hud-br {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.gl-hud-tl { top: 10px; left: 10px; pointer-events: auto; }
+.gl-hud-tr { top: 10px; right: 10px; pointer-events: auto; }
+.gl-hud-bl { bottom: 10px; left: 10px; }
+.gl-hud-br { bottom: 10px; right: 10px; }
+.hud-chip {
+  padding: 4px 8px;
+  border-radius: var(--shape-xs);
+  background: color-mix(in srgb, var(--bg2) 90%, transparent);
+  border: 1px solid var(--border);
+  font: 500 11.5px/1.2 var(--mono);
+  color: var(--text);
+}
+.side-panel {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--shape-sm);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* UV Loupe Canvas (#07) */
+.uv-box {
+  position: relative;
+  height: 340px;
+  border-radius: var(--shape-sm);
+  border: 1px solid var(--border);
+  background-color: var(--bg-lowest);
+  background-image: conic-gradient(var(--border) 25%, transparent 0 50%, var(--border) 0 75%, transparent 0);
+  background-size: 16px 16px;
+  overflow: hidden;
+  cursor: crosshair;
+}
+.uv-box canvas { display: block; width: 100%; height: 100%; }
+
+/* ═══════════════════════════════════════════════════════════════
+   04 · DETENT PLATES, GLIDING CMD PALETTE & ROLLING DIGITS
+   ═══════════════════════════════════════════════════════════════ */
+.chrome-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 14px;
+}
+@media (max-width: 960px) { .chrome-grid { grid-template-columns: 1fr; } }
+
+.cmd-mock {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 176px;
+  border: 1px solid var(--border);
+  border-radius: var(--shape-sm);
+  background: var(--bg);
+  overflow: hidden;
+  min-height: 244px;
+}
+@media (max-width: 600px) { .cmd-mock { grid-template-columns: 1fr; } }
+.cmd-mock-list {
+  position: relative;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cmd-rail {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 3px;
+  height: 34px;
+  border-radius: 2px;
+  background: var(--acc);
+  pointer-events: none;
+  z-index: 2;
+  will-change: transform, height;
+}
+.cmd-mock-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 10px 7px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--shape-xs);
+  background: transparent;
+  text-align: left;
+  transition: background-color var(--t-fast) var(--ease-out);
+}
+.cmd-mock-row.is-active {
+  background: var(--bg3);
+  border-color: var(--border);
+}
+.cmd-mock-row strong { font-size: 12.5px; font-weight: 500; display: block; }
+.cmd-mock-row small { font: 400 11px/1.2 var(--mono); color: var(--muted); display: block; }
+.cmd-mock-preview {
+  border-left: 1px solid var(--border);
+  background: var(--bg2);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+.cmd-preview-swatch {
+  height: 92px;
+  border-radius: var(--shape-sm);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.cmd-preview-swatch canvas { width: 100%; height: 100%; display: block; }
+
+/* Directional Rolling Digits */
+.digit-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.digit-box {
+  padding: 12px;
+  border-radius: var(--shape-sm);
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.digit-readout {
+  font: 600 28px/1.15 var(--mono);
+  display: inline-flex;
+  overflow: hidden;
+  height: 1.15em;
+}
+.r-digit {
+  display: inline-block;
+  position: relative;
+  height: 1.15em;
+  line-height: 1.15em;
+}
+.r-digit.roll-up { animation: rollUp 220ms var(--ease-out) both; }
+.r-digit.roll-up::before { content: attr(data-prev); position: absolute; left: 0; top: -100%; }
+.r-digit.roll-down { animation: rollDown 220ms var(--ease-out) both; }
+.r-digit.roll-down::before { content: attr(data-prev); position: absolute; left: 0; top: 100%; }
+@keyframes rollUp { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes rollDown { from { transform: translateY(-100%); } to { transform: none; } }
+:root[data-motion-mode="off"] .r-digit { animation: none !important; }
+
+/* ═══════════════════════════════════════════════════════════════
+   05 · PROCEDURAL FOLEY PALETTE
+   ═══════════════════════════════════════════════════════════════ */
+.foley-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(240px, 1fr);
+  gap: 14px;
+}
+@media (max-width: 860px) { .foley-grid { grid-template-columns: 1fr; } }
+.foley-pads {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px;
+}
+.foley-pad {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 11px 12px;
+  border-radius: var(--shape-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  text-align: left;
+  transition: background-color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out);
+}
+.foley-pad:hover { background: var(--bg3); border-color: var(--border2); }
+.foley-pad.is-fired { border-color: var(--pad-col, var(--acc)); background: color-mix(in srgb, var(--pad-col, var(--acc)) 14%, var(--bg)); }
+.foley-pad strong { font-size: 13px; display: inline-flex; align-items: center; gap: 7px; }
+.foley-pad small { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+.scope-box {
+  background: var(--bg-lowest);
+  border: 1px solid var(--border);
+  border-radius: var(--shape-sm);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#foley-scope { width: 100%; height: 112px; display: block; border-radius: var(--shape-xs); background: var(--bg); }
+
+/* Live Tray Seat Demo inside #05 and #06 */
+.tray-demo-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--shape-sm);
+  border: 1px solid var(--border);
+  background: var(--bg2);
+  overflow: hidden;
+}
+.tray-demo-row::after {
+  content: '';
+  position: absolute;
+  top: 0; right: 0;
+  width: 9px; height: 9px;
+  background: var(--row-piece, var(--acc));
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+.tray-demo-thumb {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--shape-xs);
+  display: grid;
+  place-items: center;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  flex: none;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   06 · PIECE SILHOUETTES, COMPOSITION STRIP & SUBTREE PIPS
+   ═══════════════════════════════════════════════════════════════ */
+.comp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 900px) { .comp-grid { grid-template-columns: 1fr; } }
+.comp-bar {
+  display: flex;
+  height: 10px;
+  border-radius: var(--shape-xs);
+  background: var(--bg-lowest);
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.comp-seg {
+  height: 100%;
+  border-radius: 2px;
+  transition: flex-grow 320ms var(--ease-move);
+}
+:root[data-motion-mode="off"] .comp-seg { transition: none; }
+.compare-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rail-sample {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--shape-sm);
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  flex-wrap: wrap;
+}
+.generic-dot {
+  width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none;
+}
+.subtree-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.subtree-pips {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: var(--shape-xs);
+  background: color-mix(in srgb, var(--bg2) 94%, transparent);
+  border: 1px solid var(--border);
+  font: 600 10.5px/1 var(--mono);
+  color: var(--text);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   08 · VFX MOTIONBOARD OPTICAL INSTRUMENT
+   ═══════════════════════════════════════════════════════════════ */
+.vfx-shell {
+  border: 1px solid var(--border);
+  border-radius: var(--shape-sm);
+  overflow: hidden;
+  background: var(--bg);
+}
+.vfx-stage-wrap {
+  position: relative;
+  height: 220px;
+  background: radial-gradient(ellipse 68% 64% at 50% 52%, color-mix(in srgb, var(--bg2) 60%, var(--bg-lowest)), var(--bg-lowest));
+  border-bottom: 1px solid var(--border);
+}
+#vfx-canvas { display: block; width: 100%; height: 100%; }
+.vfx-track-wrap {
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lut-ribbon {
+  height: 16px;
+  border-radius: var(--shape-xs);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  position: relative;
+}
+.lut-ribbon canvas { display: block; width: 100%; height: 100%; }
+.vfx-curve-wrap {
+  position: relative;
+  height: 108px;
+  border-radius: var(--shape-xs);
+  border: 1px solid var(--border);
+  background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), var(--border) calc(25% - 1px) 25%), var(--bg2);
+  user-select: none;
+  touch-action: none;
+}
+#vfx-curve-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+/* ═══════════════════════════════════════════════════════════════
+   09 · BRAND-BIBLE SPEC SHEET EXPORT CARD
+   ═══════════════════════════════════════════════════════════════ */
+.spec-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(250px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 960px) { .spec-layout { grid-template-columns: 1fr; } }
+.spec-preview-wrap {
+  border-radius: var(--shape-sm);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  background: var(--bg-lowest);
+}
+#spec-canvas { display: block; width: 100%; height: auto; }
+.field-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.field-row label { font-size: 11.5px; color: var(--muted); font-weight: 500; }
+.field-row input[type="text"] {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: var(--shape-xs);
+  border: 1px solid var(--border);
+  background: var(--bg2);
+  color: var(--text);
+  font-size: 13px;
+}
+.swatch-edit-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.swatch-edit-row input[type="color"] {
+  width: 34px;
+  height: 30px;
+  padding: 2px;
+  border-radius: var(--shape-xs);
+  border: 1px solid var(--border2);
+  background: var(--bg2);
+  cursor: pointer;
+}
+
+/* ── Toast notification (Unfold/Fold, zero fade!) ── */
+#board-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 500;
+  padding: 10px 14px;
+  border-radius: var(--shape-sm);
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--status-complete);
+  box-shadow: var(--elev-menu);
+  font-size: 13px;
+  display: none;
+}
+#board-toast.is-open { display: block; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-lockup" aria-label="Atelier">
+      <svg class="brand-mark" viewBox="0 0 395.23 260" aria-hidden="true">
+        <path fill="#4F80CC" d="M57.50 0.00L178.36 0.00L183.68 0.40L187.60 1.66L190.24 3.91L191.68 7.26L192.04 10.80L191.75 15.16L184.41 74.28L182.86 79.66L179.73 84.31L174.33 88.29L165.07 93.73L156.22 101.27L148.39 111.04L142.28 122.98L138.66 136.82L138.00 146.64L139.54 159.97L143.82 172.68L150.66 184.22L159.95 194.30L164.09 200.12L166.15 206.95L165.91 214.08L162.87 224.31L157.32 234.78L148.86 244.70L138.37 252.44L126.39 257.59L110.00 260.00L49.50 260.00L35.68 259.06L23.48 255.88L12.81 249.33L5.46 239.51L1.09 225.29L0.00 210.50L0.00 57.50L0.93 50.25L4.09 45.98L8.96 44.29L13.50 44.00L34.55 44.00L39.66 43.34L42.65 41.09L43.90 36.87L44.00 13.50L44.93 6.25L48.09 1.98L52.96 0.29Z"/>
+        <path fill="#45AB91" d="M221.29 0.00L262.44 0.00L275.30 0.62L286.49 3.00L296.00 8.08L303.62 16.31L309.68 27.18L312.58 33.94L391.89 232.23L394.66 241.04L395.23 246.66L393.89 252.37L390.16 256.43L384.00 258.94L373.09 260.00L297.54 260.00L290.66 259.41L285.73 257.30L281.88 253.11L279.47 248.89L254.37 199.30L252.61 193.68L253.02 186.64L255.41 181.26L261.24 170.22L264.82 158.26L266.00 146.73L264.92 134.29L261.11 121.47L255.22 110.39L209.25 19.60L206.45 12.40L206.11 7.50L208.60 3.03L213.61 0.75Z"/>
+        <circle fill="#EB9A72" cx="202.0" cy="146.0" r="50.0"/>
+      </svg>
+      <svg class="brand-wordmark" viewBox="0 0 9265 1490" aria-hidden="true">
+        <path fill="currentColor" d="M13 1490H297L565 707C610 570 655 427 711 239C767 427 811 570 855 707L1116 1490H1407L877 0H545Z M1491.28 229H1955.28V1490H2220.28V229H2682.28V0H1491.28Z M3078.56 1490H4113.56V1261H3342.56V846H4055.56V621H3342.56V229H4113.56V0H3078.56Z M4529.84 1490H5484.84V1261H4793.84V0H4529.84Z M6145.12 0H5881.12V1490H6145.12Z M6618.4 1490H7653.4V1261H6882.4V846H7595.4V621H6882.4V229H7653.4V0H6618.4Z M8069.68 1490H8333.68V948H8633.68C8636.68 948 8638.68 948 8640.68 948L8920.68 1490H9211.68L8900.68 900C9077.68 828 9183.68 679 9183.68 476C9183.68 184 8978.68 0 8650.68 0H8069.68ZM8333.68 730V224H8635.68C8813.68 224 8923.68 321 8923.68 476C8923.68 632 8813.68 730 8637.68 730Z"/>
+        <circle fill="#EB9A72" cx="710.0" cy="1065.3" r="175.8"/>
+      </svg>
+    </div>
+    <span class="topbar-sep"></span>
+    <span class="topbar-tag">Visual &amp; Motion Enhancements Board · 9 Interactive Prototypes</span>
+
+    <div class="topbar-controls">
+      <div class="detent-group" data-detent="theme" role="group" aria-label="Theme">
+        <span class="detent-plate" aria-hidden="true"></span>
+        <button type="button" data-theme-set="dark" aria-pressed="true">Charcoal</button>
+        <button type="button" data-theme-set="light" aria-pressed="false">Paper</button>
+      </div>
+
+      <div class="detent-group" data-detent="motion" role="group" aria-label="Motion policy">
+        <span class="detent-plate" aria-hidden="true"></span>
+        <button type="button" data-motion-set="full" aria-pressed="true">Full</button>
+        <button type="button" data-motion-set="calm" aria-pressed="false">Calm</button>
+        <button type="button" data-motion-set="off" aria-pressed="false">Off</button>
+      </div>
+
+      <button type="button" class="btn sm" id="global-sound-btn" aria-pressed="false">Sounds: Off</button>
+      <button type="button" class="btn sm primary" id="copy-review-btn">Copy review (<span id="vote-tally">0/9</span>)</button>
+    </div>
+  </div>
+
+  <nav class="nav-strip" id="quick-nav" aria-label="Jump to prototype">
+    <a class="nav-pill is-active" href="#p1" data-for="p1"><span class="num">01</span>Emblems<span class="vote-dot"></span></a>
+    <a class="nav-pill" href="#p2" data-for="p2"><span class="num">02</span>Studio Gaits<span class="vote-dot"></span></a>
+    <a class="nav-pill" href="#p3" data-for="p3"><span class="num">03</span>3D Zero-Blend Wipe<span class="vote-dot"></span></a>
+    <a class="nav-pill" href="#p4" data-for="p4"><span class="num">04</span>Detents &amp; Ctrl+K<span class="vote-dot"></span></a>
+    <a class="nav-pill" href="#p5" data-for="p5"><span class="num">05</span>Foley Palette<span class="vote-dot"></span></a>
+    <a class="nav-pill" href="#p6" data-for="p6"><span class="num">06</span>Micro Pieces &amp; Tray<span class="vote-dot"></span></a>
+    <a class="nav-pill" href="#p7" data-for="p7"><span class="num">07</span>Plinths &amp; UV Loupe<span class="vote-dot"></span></a>
+    <a class="nav-pill" href="#p8" data-for="p8"><span class="num">08</span>VFX Optical Scope<span class="vote-dot"></span></a>
+    <a class="nav-pill" href="#p9" data-for="p9"><span class="num">09</span>Spec Sheet Card<span class="vote-dot"></span></a>
+  </nav>
+</header>
+
+<main class="page">
+  <section class="hero-intro">
+    <div>
+      <span class="eyebrow">Atelier · Branch: atelier_motion_design_enhancements</span>
+      <h1>Workshop Physics &amp; Visual Instruments</h1>
+      <p>Every concept below is live and interactive. Toggle <strong>Charcoal / Paper</strong> and <strong>Full / Calm / Off</strong> in the top bar at any time to verify contrast, halos, and reduced-motion fallbacks. Vote on each card and copy your taste-call summary when ready.</p>
+    </div>
+    <div class="invariant-strip" aria-label="Motion v2 invariants respected">
+      <span class="inv-chip"><span class="micro-piece" data-mp="texture"></span>Opaque pieces · Zero blends</span>
+      <span class="inv-chip"><span class="micro-piece" data-mp="mesh"></span>Exact halo &amp; gap clearance</span>
+      <span class="inv-chip"><span class="micro-piece" data-mp="material"></span>The A stays earned</span>
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       01 · MICRO-MECHANICAL FOLDER EMBLEMS
+       ═══════════════════════════════════════════════════════════════ -->
+  <article class="proto-card" id="p1" data-accent="neutral">
+    <div class="proto-head">
+      <div class="proto-title-wrap">
+        <span class="proto-kicker">01 · Motion Language · Library</span>
+        <h2>Micro-Mechanical Folder Emblems</h2>
+        <p class="proto-desc">All canonical folder emblems in <code>folder-emblems.js</code> are already discrete opaque pieces with concentric bites. Hover, focus, or trigger the row to feel each emblem's 1–2 px workshop gesture.</p>
+      </div>
+      <div class="proto-vote" data-pid="p1"></div>
+    </div>
+    <div class="proto-body">
+      <div class="proto-toolbar">
+        <div class="proto-toolbar-group">
+          <button type="button" class="btn primary sm" id="p1-trigger-all">Ripple All Emblems</button>
+          <button type="button" class="btn sm" id="p1-gaps" aria-pressed="false">Inspect Piece Outlines</button>
+        </div>
+        <div class="detent-group" data-detent="p1-size" role="group" aria-label="Card size">
+          <span class="detent-plate" aria-hidden="true"></span>
+          <button type="button" data-card-w="122" aria-pressed="false">Compact</button>
+          <button type="button" data-card-w="148" aria-pressed="true">Standard</button>
+          <button type="button" data-card-w="188" aria-pressed="false">Large</button>
+        </div>
+      </div>
+      <div class="emblem-grid" id="p1-grid"></div>
+      <div class="proto-foot">
+        <span>Invariants: zero fades, zero morphing into A / ! / X, honours Full / Calm / Off.</span>
+        <input class="proto-note-input" data-note-for="p1" type="text" placeholder="Taste note for 01…">
+      </div>
+    </div>
+  </article>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       02 · GAIT-MATCHED STUDIO PHYSICS
+       ═══════════════════════════════════════════════════════════════ -->
+  <article class="proto-card" id="p2" data-accent="material">
+    <div class="proto-head">
+      <div class="proto-title-wrap">
+        <span class="proto-kicker">02 · Motion Language · Editors</span>
+        <h2>Gait-Matched Studio Physics (Tile · Mesh · Disc)</h2>
+        <p class="proto-desc">SPEC §4.1 gave each piece a distinct physical gait inside the status glyph. Here those three gaits escape into their own editors: Register for textures, Weighted for meshes, Elastic for materials.</p>
+      </div>
+      <div class="proto-vote" data-pid="p2"></div>
+    </div>
+    <div class="proto-body">
+      <div class="gait-grid">
+        <!-- Tile: Register -->
+        <section class="gait-panel" style="--gait-col:var(--atelier-texture)">
+          <div class="gait-panel-head">
+            <strong><span class="micro-piece" data-mp="texture"></span>Tile · Register</strong>
+            <span class="mono" style="color:var(--muted)">out → 70ms hold → snap</span>
+          </div>
+          <div class="gait-panel-body">
+            <div class="reg-stage" id="p2-reg-stage">
+              <div class="reg-marks" id="p2-reg-marks" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+              <div class="reg-plate" id="p2-reg-plate"><canvas id="p2-reg-canvas" width="268" height="268"></canvas></div>
+            </div>
+            <div class="proto-toolbar-group">
+              <button type="button" class="btn sm primary" id="p2-tex-swap">Swap Texture</button>
+              <span class="mono" id="p2-tex-label" style="color:var(--muted)">T_1029001_Diffuse</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Mesh: Weighted -->
+        <section class="gait-panel" style="--gait-col:var(--atelier-mesh)">
+          <div class="gait-panel-head">
+            <strong><span class="micro-piece" data-mp="mesh"></span>Mesh · Weighted</strong>
+            <span class="mono" style="color:var(--muted)">windup → heavy → settle</span>
+          </div>
+          <div class="gait-panel-body">
+            <div class="mesh-stage" id="p2-mesh-stage" title="Drag to orbit — yields immediately">
+              <canvas id="p2-mesh-canvas" width="380" height="220"></canvas>
+              <span class="mesh-angle-badge" id="p2-mesh-badge">Soulsword · 0.0°</span>
+            </div>
+            <div class="proto-toolbar-group">
+              <button type="button" class="btn sm primary" id="p2-mesh-switch">Switch Form</button>
+              <button type="button" class="btn sm" id="p2-mesh-blender">Blender Return</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Material: Elastic -->
+        <section class="gait-panel" style="--gait-col:var(--atelier-material)">
+          <div class="gait-panel-head">
+            <strong><span class="micro-piece" data-mp="material"></span>Disc · Elastic</strong>
+            <span class="mono" style="color:var(--muted)">16% stretch → 0.88×1.12 squash</span>
+          </div>
+          <div class="gait-panel-body">
+            <div class="mat-gait-stage" id="p2-mat-stage">
+              <div class="mat-target-row">
+                <div class="mat-well" id="p2-mat-well"><div class="mat-well-wipe" id="p2-mat-wipe"></div></div>
+                <div style="min-width:0">
+                  <strong style="display:block;font-size:12.5px">EmissiveAccentTint</strong>
+                  <span class="mono" id="p2-mat-hex" style="color:var(--muted)">#4F80CC · intensity 1.4</span>
+                </div>
+              </div>
+              <div>
+                <span class="eyebrow" style="display:block;margin-bottom:7px">Colour harmonies — click to snap</span>
+                <div class="harmony-row" id="p2-harmonies"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="proto-foot">
+        <span>Artwork &amp; colour accuracy untouched; camera momentum yields instantly to pointer input.</span>
+        <input class="proto-note-input" data-note-for="p2" type="text" placeholder="Taste note for 02…">
+      </div>
+    </div>
+  </article>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       03 · ZERO-BLEND 3D TEXTURE WIPE (REAL WEBGL SHADER)
+       ═══════════════════════════════════════════════════════════════ -->
+  <article class="proto-card" id="p3" data-accent="texture">
+    <div class="proto-head">
+      <div class="proto-title-wrap">
+        <span class="proto-kicker">03 · Motion Language · Model Studio WebGL</span>
+        <h2>Zero-Blend 3D Texture Wipe</h2>
+        <p class="proto-desc">Compare the current 150 ms alpha blend in <code>viewport-effects.js</code> against an opaque hard-edge GLSL drafting wipe so every pixel on the 3D model is 100% Original or 100% Edited — aligning 3D with P4b.7.</p>
+      </div>
+      <div class="proto-vote" data-pid="p3"></div>
+    </div>
+    <div class="proto-body">
+      <div class="proto-toolbar">
+        <div class="proto-toolbar-group">
+          <div class="detent-group" data-detent="p3-mode" role="group" aria-label="Wipe mode">
+            <span class="detent-plate" aria-hidden="true"></span>
+            <button type="button" data-wipe-mode="mix" aria-pressed="false">Old: Alpha Mix</button>
+            <button type="button" data-wipe-mode="vertical" aria-pressed="true">New: Vertical Drafting Wipe</button>
+            <button type="button" data-wipe-mode="diagonal" aria-pressed="false">New: Diagonal Blade</button>
+          </div>
+          <button type="button" class="btn sm" id="p3-slow" aria-pressed="false">Slow-Mo (0.3×)</button>
+        </div>
+        <div class="proto-toolbar-group">
+          <button type="button" class="btn sm primary" id="p3-toggle-edit">Flip Edited ↔ Original</button>
+          <button type="button" class="btn sm" id="p3-cycle-chroma">Cycle Dye Chroma</button>
+        </div>
+      </div>
+
+      <div class="split-3d">
+        <div class="gl-box" id="p3-gl-box">
+          <canvas id="p3-canvas"></canvas>
+          <div class="gl-hud-tl">
+            <span class="hud-chip" id="p3-state-chip">EDITED · Crimson / Teal</span>
+          </div>
+          <div class="gl-hud-bl">
+            <span class="hud-chip" style="color:var(--muted)">Drag to orbit · Real WebGL shader</span>
+          </div>
+        </div>
+        <aside class="side-panel">
+          <span class="eyebrow">Shader comparison</span>
+          <p style="font-size:13px;color:var(--muted)">Turn on <strong>Slow-Mo (0.3×)</strong> and switch between <em>Old: Alpha Mix</em> and <em>New: Vertical Drafting Wipe</em> while flipping Edited ↔ Original.</p>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px">
+            <div class="rail-sample" style="justify-content:space-between">
+              <span class="mono">Current mix()</span>
+              <span style="color:var(--status-warning);font-size:12px">50/50 ghost frame</span>
+            </div>
+            <div class="rail-sample" style="justify-content:space-between">
+              <span class="mono">Hard step() wipe</span>
+              <span style="color:var(--status-complete);font-size:12px">100% opaque pixels</span>
+            </div>
+          </div>
+          <div style="margin-top:auto">
+            <span class="eyebrow" style="display:block;margin-bottom:6px">Edge hairline</span>
+            <div class="detent-group" data-detent="p3-edge" role="group">
+              <span class="detent-plate" aria-hidden="true"></span>
+              <button type="button" data-wipe-edge="1" aria-pressed="true">Crisp 1px Crest</button>
+              <button type="button" data-wipe-edge="0" aria-pressed="false">Pure Cut Only</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+      <div class="proto-foot">
+        <span>Pure fragment shader in <code>viewport-effects.js</code>; zero extra texture uploads.</span>
+        <input class="proto-note-input" data-note-for="p3" type="text" placeholder="Taste note for 03…">
+      </div>
+    </div>
+  </article>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       04 · PHYSICAL DETENT PLATES, GLIDING RAIL & ROLLING DIGITS
+       ═══════════════════════════════════════════════════════════════ -->
+  <article class="proto-card" id="p4" data-accent="neutral">
+    <div class="proto-head">
+      <div class="proto-title-wrap">
+        <span class="proto-kicker">04 · Motion Language · Shell &amp; Controls</span>
+        <h2>Physical Detent Plates, Gliding Ctrl+K Rail &amp; Directional Digits</h2>
+        <p class="proto-desc">Replacing flat instant colour swaps with machined FLIP backing plates, a continuous selection rail with an Unfolding preview pane in Command Palette, and direction-aware rolling digits.</p>
+      </div>
+      <div class="proto-vote" data-pid="p4"></div>
+    </div>
+    <div class="proto-body">
+      <div class="chrome-grid">
+        <!-- Left: Detents + Directional Digits -->
+        <div class="side-panel">
+          <span class="eyebrow">A · Physical Detent Plates (click to test)</span>
+          <div style="display:flex;flex-direction:column;gap:10px;align-items:flex-start">
+            <div class="detent-group" data-detent="d-pages" role="group">
+              <span class="detent-plate" aria-hidden="true"></span>
+              <button type="button" aria-pressed="true">Library</button>
+              <button type="button" aria-pressed="false">Workspace</button>
+            </div>
+            <div class="detent-group is-solid" data-detent="d-studio" role="group">
+              <span class="detent-plate" aria-hidden="true"></span>
+              <button type="button" aria-pressed="false">Inspect</button>
+              <button type="button" aria-pressed="true">Assembly</button>
+              <button type="button" aria-pressed="false">Showcase</button>
+            </div>
+            <div class="detent-group" data-detent="d-format" role="group">
+              <span class="detent-plate" aria-hidden="true"></span>
+              <button type="button" aria-pressed="true">Hex</button>
+              <button type="button" aria-pressed="false">0–255</button>
+              <button type="button" aria-pressed="false">Float</button>
+            </div>
+          </div>
+
+          <span class="eyebrow" style="margin-top:8px">B · Directional Rolling Digits</span>
+          <div class="digit-compare">
+            <div class="digit-box">
+              <span class="eyebrow">Current (always up)</span>
+              <div class="digit-readout" id="p4-count-old">12</div>
+            </div>
+            <div class="digit-box">
+              <span class="eyebrow">New (up ↑ / down ↓)</span>
+              <div class="digit-readout" id="p4-count-new">12</div>
+            </div>
+          </div>
+          <div class="proto-toolbar-group">
+            <button type="button" class="btn sm" data-delta="-5">−5</button>
+            <button type="button" class="btn sm" data-delta="-1">−1</button>
+            <button type="button" class="btn sm primary" data-delta="1">+1</button>
+            <button type="button" class="btn sm" data-delta="5">+5</button>
+          </div>
+        </div>
+
+        <!-- Right: Gliding Command Palette -->
+        <div class="side-panel">
+          <div class="proto-toolbar">
+            <span class="eyebrow">C · Command Palette — Gliding Rail + Unfolding Preview</span>
+            <span class="mono" style="color:var(--muted)">Hover or ↑ / ↓</span>
+          </div>
+          <div class="cmd-mock" id="p4-cmd" tabindex="0">
+            <div class="cmd-mock-list" id="p4-cmd-list">
+              <div class="cmd-rail" id="p4-cmd-rail" aria-hidden="true"></div>
+            </div>
+            <div class="cmd-mock-preview" id="p4-cmd-preview">
+              <div class="cmd-preview-swatch"><canvas id="p4-preview-canvas" width="220" height="140"></canvas></div>
+              <strong id="p4-prev-title" style="font-size:12.5px">Magik Weapon</strong>
+              <span class="mono" id="p4-prev-meta" style="color:var(--muted);font-size:11px">MI_1029001_Weapons_02</span>
+              <span style="font-size:11.5px;color:var(--muted)" id="p4-prev-detail">1 visible section · 4 textures</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="proto-foot">
+        <span>Uses existing <code>move</code> + <code>recoil</code> curves; Calm drops overshoot, Off cuts instantaneously.</span>
+        <input class="proto-note-input" data-note-for="p4" type="text" placeholder="Taste note for 04…">
+      </div>
+    </div>
+  </article>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       05 · PROCEDURAL FOLEY PALETTE
+       ═══════════════════════════════════════════════════════════════ -->
+  <article class="proto-card" id="p5" data-accent="neutral">
+    <div class="proto-head">
+      <div class="proto-title-wrap">
+        <span class="proto-kicker">05 · Motion Language · Acoustic Identity</span>
+        <h2>Material-Matched Procedural Foley Palette</h2>
+        <p class="proto-desc">Zero audio files — 100% Web Audio synthesis extending <code>foley.js</code>. Click any pad below to audition the sound alongside a live waveform scope (clicking a pad enables audio automatically inside this lab).</p>
+      </div>
+      <div class="proto-vote" data-pid="p5"></div>
+    </div>
+    <div class="proto-body">
+      <div class="foley-grid">
+        <div class="foley-pads" id="p5-pads"></div>
+        <div class="scope-box">
+          <div class="proto-toolbar">
+            <span class="eyebrow">Live Synth Scope</span>
+            <label class="mono" style="display:inline-flex;align-items:center;gap:6px;color:var(--muted)">
+              Gain <input type="range" id="p5-gain" min="0.1" max="1" step="0.05" value="0.55" style="width:74px">
+            </label>
+          </div>
+          <canvas id="foley-scope" width="320" height="120"></canvas>
+          <div id="p5-seat-host" style="margin-top:4px">
+            <div class="tray-demo-row" id="p5-seat-row" style="--row-piece:var(--atelier-material)">
+              <div class="tray-demo-thumb"><span class="micro-piece" data-mp="material"></span></div>
+              <div style="min-width:0;flex:1">
+                <strong style="font-size:12px;display:block">MI_1029001_Weapons_02</strong>
+                <span class="mono" style="color:var(--muted);font-size:11px">Magik / Amethyst Armor</span>
+              </div>
+              <button type="button" class="btn sm" id="p5-test-seat">Replay Seat + Sound</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="proto-foot">
+        <span>Opt-in only, off by default, Full motion only; respects document visibility &amp; debounce rules.</span>
+        <input class="proto-note-input" data-note-for="p5" type="text" placeholder="Taste note for 05…">
+      </div>
+    </div>
+  </article>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       06 · MICRO PIECE SILHOUETTES, COMPOSITION STRIP & SUBTREE PIPS
+       ═══════════════════════════════════════════════════════════════ -->
+  <article class="proto-card" id="p6" data-accent="mesh">
+    <div class="proto-head">
+      <div class="proto-title-wrap">
+        <span class="proto-kicker">06 · Visual System · Assembly, Tray &amp; Library</span>
+        <h2>Micro Piece Silhouettes, Mod Composition Strip &amp; Edited-Subtree Pips</h2>
+        <p class="proto-desc">In Atelier's grammar, only Material is a circle. Replacing generic 6 px dots with canonical piece silhouettes clarifies asset types instantly — and powers a live Mod Composition Strip and folder edit map.</p>
+      </div>
+      <div class="proto-vote" data-pid="p6"></div>
+    </div>
+    <div class="proto-body">
+      <div class="comp-grid">
+        <!-- Left: Before/After Dots vs Silhouettes + Subtree Pips -->
+        <div class="side-panel">
+          <span class="eyebrow">A · Assembly Trail &amp; Filter Pills (Before → After)</span>
+          <div class="compare-pair">
+            <div class="rail-sample">
+              <span class="eyebrow" style="width:52px">Before</span>
+              <span class="generic-dot" style="background:var(--atelier-mesh)"></span><span>Magik Weapon</span>
+              <span style="color:var(--muted)">→</span>
+              <span class="generic-dot" style="background:var(--atelier-material)"></span><span class="mono">MI_Weapons_02</span>
+              <span style="color:var(--muted)">→</span>
+              <span class="generic-dot" style="background:var(--atelier-texture)"></span><span>4 textures</span>
+            </div>
+            <div class="rail-sample" style="border-color:var(--border2)">
+              <span class="eyebrow" style="width:52px;color:var(--text)">After</span>
+              <span class="micro-piece" data-mp="mesh"></span><span>Magik Weapon</span>
+              <span style="color:var(--muted)">→</span>
+              <span class="micro-piece" data-mp="material"></span><span class="mono">MI_Weapons_02</span>
+              <span style="color:var(--muted)">→</span>
+              <span class="micro-piece" data-mp="texture"></span><span>4 textures</span>
+            </div>
+          </div>
+
+          <span class="eyebrow" style="margin-top:6px">B · Library Edited-Subtree Pips (click folders to toggle edits)</span>
+          <div class="subtree-cards" id="p6-subtrees"></div>
+        </div>
+
+        <!-- Right: Interactive Mod Composition Strip -->
+        <div class="side-panel">
+          <div class="proto-toolbar">
+            <span class="eyebrow">C · Live Mod Composition Strip</span>
+            <span class="mono" id="p6-comp-summary" style="color:var(--muted)"></span>
+          </div>
+          <div class="comp-bar" id="p6-comp-bar" aria-label="Mod asset composition"></div>
+          <div class="proto-toolbar-group">
+            <button type="button" class="btn sm" data-add-piece="texture"><span class="micro-piece" data-mp="texture"></span>+ Texture</button>
+            <button type="button" class="btn sm" data-add-piece="mesh"><span class="micro-piece" data-mp="mesh"></span>+ Mesh</button>
+            <button type="button" class="btn sm" data-add-piece="material"><span class="micro-piece" data-mp="material"></span>+ Material</button>
+            <button type="button" class="btn sm" data-add-piece="vfx"><span class="micro-piece" data-mp="vfx"></span>+ VFX</button>
+            <button type="button" class="btn sm" id="p6-reset-tray" style="margin-left:auto">Reset</button>
+          </div>
+          <div id="p6-tray-list" style="display:flex;flex-direction:column;gap:6px;max-height:175px;overflow:auto"></div>
+        </div>
+      </div>
+      <div class="proto-foot">
+        <span>Flat opaque piece colours separated by 2 px halo gaps — zero gradients, zero extra weight.</span>
+        <input class="proto-note-input" data-note-for="p6" type="text" placeholder="Taste note for 06…">
+      </div>
+    </div>
+  </article>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       07 · PROCEDURAL GLSL STUDIO PLINTHS & 3D ↔ 2D UV LOUPE
+       ═══════════════════════════════════════════════════════════════ -->
+  <article class="proto-card" id="p7" data-accent="mesh">
+    <div class="proto-head">
+      <div class="proto-title-wrap">
+        <span class="proto-kicker">07 · Visual Instruments · Assembly &amp; UV X-Ray</span>
+        <h2>Procedural GLSL Studio Plinths &amp; Live 3D ↔ 2D UV Registration Loupe</h2>
+        <p class="proto-desc">Switch floor shaders in pure GLSL (zero texture uploads) and hover either the 3D model or the 2D UV map to see bidirectional live UV registration across both views.</p>
+      </div>
+      <div class="proto-vote" data-pid="p7"></div>
+    </div>
+    <div class="proto-body">
+      <div class="proto-toolbar">
+        <div class="detent-group" data-detent="p7-floor" role="group" aria-label="Stage floor">
+          <span class="detent-plate" aria-hidden="true"></span>
+          <button type="button" data-floor="grid" aria-pressed="false">Standard Grid</button>
+          <button type="button" data-floor="polar" aria-pressed="true">Polar Drafting Plinth</button>
+          <button type="button" data-floor="cyc" aria-pressed="false">Cyclorama Cove</button>
+        </div>
+        <span class="mono" id="p7-uv-readout" style="color:var(--muted)">Hover 3D model or UV map to inspect coordinates</span>
+      </div>
+
+      <div class="split-3d">
+        <div class="gl-box" id="p7-gl-box">
+          <canvas id="p7-gl-canvas"></canvas>
+          <div class="gl-hud-tl"><span class="hud-chip" id="p7-floor-chip">PLINTH · 0° azimuth</span></div>
+          <div class="gl-hud-bl"><span class="hud-chip" style="color:var(--muted)">Drag to orbit · Hover mesh for UV sync</span></div>
+        </div>
+        <div class="uv-box" id="p7-uv-box">
+          <canvas id="p7-uv-canvas"></canvas>
+          <div class="gl-hud-tl"><span class="hud-chip">UV0 · 4 islands</span></div>
+          <div class="gl-hud-bl"><span class="hud-chip" id="p7-island-chip" style="color:var(--muted)">Hover island → highlights 3D</span></div>
+        </div>
+      </div>
+      <div class="proto-foot">
+        <span>Pure GLSL floor + ray-hit UV projection; safe for WebView2 GPU budgets.</span>
+        <input class="proto-note-input" data-note-for="p7" type="text" placeholder="Taste note for 07…">
+      </div>
+    </div>
+  </article>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       08 · VFX MOTIONBOARD OPTICAL INSTRUMENT
+       ═══════════════════════════════════════════════════════════════ -->
+  <article class="proto-card" id="p8" data-accent="vfx">
+    <div class="proto-head">
+      <div class="proto-title-wrap">
+        <span class="proto-kicker">08 · Visual Instruments · VFX Motionboard</span>
+        <h2>Optical Polar Scope, Onion-Skin Ribbon &amp; Split LUT Strip</h2>
+        <p class="proto-desc">Turns the dark proxy canvas into a calibrated optical instrument. Switch to <strong>Ribbon (Onion-Skin)</strong> and drag any keyframe on the curve below to inspect the entire effect lifetime without hitting Play.</p>
+      </div>
+      <div class="proto-vote" data-pid="p8"></div>
+    </div>
+    <div class="proto-body">
+      <div class="proto-toolbar">
+        <div class="proto-toolbar-group">
+          <div class="detent-group" data-detent="p8-arr" role="group" aria-label="Arrangement">
+            <span class="detent-plate" aria-hidden="true"></span>
+            <button type="button" data-arr="ribbon" aria-pressed="true">Ribbon (Onion-Skin)</button>
+            <button type="button" data-arr="burst" aria-pressed="false">Burst</button>
+            <button type="button" data-arr="trail" aria-pressed="false">Trail</button>
+          </div>
+          <button type="button" class="btn sm" id="p8-reticle" aria-pressed="true">Polar Reticle: On</button>
+          <button type="button" class="btn sm" id="p8-play" aria-pressed="false">Play</button>
+        </div>
+        <div class="detent-group" data-detent="p8-cmp" role="group" aria-label="Comparison">
+          <span class="detent-plate" aria-hidden="true"></span>
+          <button type="button" data-cmp="edited" aria-pressed="true">Edited</button>
+          <button type="button" data-cmp="original" aria-pressed="false">Original</button>
+          <button type="button" data-cmp="compare" aria-pressed="false">Compare Split</button>
+        </div>
+      </div>
+
+      <div class="vfx-shell">
+        <div class="vfx-stage-wrap">
+          <canvas id="vfx-canvas"></canvas>
+          <div class="gl-hud-tl"><span class="hud-chip" id="p8-badge">RIBBON · 10 LIFETIME FRAMES</span></div>
+          <div class="gl-hud-tr"><span class="hud-chip mono" id="p8-time">t = 0.35</span></div>
+        </div>
+        <div class="vfx-track-wrap">
+          <div class="proto-toolbar">
+            <span class="eyebrow">Inline LUT Colour Strip <span id="p8-lut-mode" style="color:var(--text)">(Edited)</span></span>
+            <div class="detent-group" data-detent="p8-ch" role="group" aria-label="Channel">
+              <span class="detent-plate" aria-hidden="true"></span>
+              <button type="button" data-ch="0" aria-pressed="true" style="color:#EC6A86">R</button>
+              <button type="button" data-ch="1" aria-pressed="false" style="color:#45AB91">G</button>
+              <button type="button" data-ch="2" aria-pressed="false" style="color:#4F80CC">B</button>
+              <button type="button" data-ch="3" aria-pressed="false">Scale</button>
+            </div>
+          </div>
+          <div class="lut-ribbon"><canvas id="p8-lut-canvas" width="900" height="24"></canvas></div>
+          <div class="vfx-curve-wrap" id="p8-curve-wrap">
+            <svg id="vfx-curve-svg" viewBox="0 0 1000 120" preserveAspectRatio="none"></svg>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px">
+            <span class="mono" style="color:var(--muted)">Scrub</span>
+            <input type="range" id="p8-scrub" min="0" max="1" step="0.005" value="0.35" style="flex:1">
+            <button type="button" class="btn sm" id="p8-reset">Reset Curve</button>
+          </div>
+        </div>
+      </div>
+      <div class="proto-foot">
+        <span>Drag stops vertically to edit curves live; Compare splits the LUT ribbon opaque top/bottom.</span>
+        <input class="proto-note-input" data-note-for="p8" type="text" placeholder="Taste note for 08…">
+      </div>
+    </div>
+  </article>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       09 · BRAND-BIBLE SPEC SHEET EXPORT CARD
+       ═══════════════════════════════════════════════════════════════ -->
+  <article class="proto-card" id="p9" data-accent="material">
+    <div class="proto-head">
+      <div class="proto-title-wrap">
+        <span class="proto-kicker">09 · Visual System · Showcase &amp; Export Review</span>
+        <h2>Brand-Bible "Spec Sheet" Mod Export Card</h2>
+        <p class="proto-desc">One-click publication cover art generated directly on Canvas from Showcase &amp; Export Review — framing the 3D render on a Charcoal or Paper drafting plate with edited palette chips, hex codes, piece counts, and the canonical Atelier mark.</p>
+      </div>
+      <div class="proto-vote" data-pid="p9"></div>
+    </div>
+    <div class="proto-body">
+      <div class="spec-layout">
+        <div class="spec-preview-wrap">
+          <canvas id="spec-canvas" width="1200" height="675"></canvas>
+        </div>
+        <aside class="side-panel">
+          <div class="field-row">
+            <label>Plate finish</label>
+            <div class="detent-group" data-detent="p9-plate" role="group">
+              <span class="detent-plate" aria-hidden="true"></span>
+              <button type="button" data-plate="charcoal" aria-pressed="true">Charcoal</button>
+              <button type="button" data-plate="paper" aria-pressed="false">Paper</button>
+            </div>
+          </div>
+          <div class="field-row">
+            <label>Layout</label>
+            <div class="detent-group" data-detent="p9-layout" role="group">
+              <span class="detent-plate" aria-hidden="true"></span>
+              <button type="button" data-layout="hero" aria-pressed="true">Hero Plate</button>
+              <button type="button" data-layout="split" aria-pressed="false">Before / After</button>
+            </div>
+          </div>
+          <div class="field-row">
+            <label for="p9-title">Mod title</label>
+            <input type="text" id="p9-title" value="Crimson Soulsword Rework">
+          </div>
+          <div class="field-row">
+            <label for="p9-sub">Hero &amp; costume</label>
+            <input type="text" id="p9-sub" value="Magik · Amethyst Armor">
+          </div>
+          <div class="field-row">
+            <label>Edited palette chips</label>
+            <div class="swatch-edit-row">
+              <input type="color" id="p9-c0" value="#D94A58" title="Primary dye">
+              <input type="color" id="p9-c1" value="#45AB91" title="Emissive accent">
+              <input type="color" id="p9-c2" value="#1D2634" title="Armour base">
+              <input type="color" id="p9-c3" value="#EB9A72" title="Trim metallic">
+            </div>
+          </div>
+          <div class="proto-toolbar-group" style="margin-top:4px">
+            <button type="button" class="btn primary" id="p9-download" style="width:100%">Download 1200×675 PNG</button>
+          </div>
+        </aside>
+      </div>
+      <div class="proto-foot">
+        <span>Zero external assets; rendered straight from the viewport buffer + project palette JSON.</span>
+        <input class="proto-note-input" data-note-for="p9" type="text" placeholder="Taste note for 09…">
+      </div>
+    </div>
+  </article>
+</main>
+
+<div id="board-toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ═══════════════════════════════════════════════════════════════
+  // 0 · SHARED STATE, CURVES, MICRO PIECES & DETENT PLATES
+  // ═══════════════════════════════════════════════════════════════
+  const state = {
+    theme: 'dark',
+    motion: 'full',
+    sound: false,
+    votes: {},
+    notes: {},
+  };
+
+  const CURVES = {
+    move: 'cubic-bezier(.65, 0, .35, 1)',
+    out: 'cubic-bezier(.16, 1, .3, 1)',
+    windup: 'cubic-bezier(.45, 0, .55, 1)',
+    heavy: 'cubic-bezier(.6, 0, .95, .55)',
+    snap: 'cubic-bezier(.9, 0, 1, .5)',
+    recoil: 'cubic-bezier(.2, .9, .4, 1)',
+    punchBack: 'cubic-bezier(.3, 1.6, .5, 1)',
+    exit: 'cubic-bezier(.3, 0, 1, 1)',
+  };
+
+  const allows = tier => state.motion === 'full' ? true : state.motion === 'calm' ? tier <= 1 : false;
+
+  // Canonical Atelier piece SVG snippets (24x24 viewBox, from gui/folder-emblems.js)
+  const MICRO_PIECES = {
+    texture: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="var(--atelier-texture)" d="M8.89 1.50L19.00 1.52L19.54 1.73L19.75 2.22L19.11 7.68L18.48 8.54L17.18 9.38L16.23 10.47L15.62 11.78L15.39 13.20L15.57 14.63L16.13 15.96L17.04 17.08L17.65 18.12L17.50 19.35L16.41 21.13L14.64 22.25L13.13 22.50L7.20 22.44L5.28 21.64L4.37 19.92L4.24 18.50L4.26 5.86L4.69 5.15L5.33 5.05L7.30 5.04L7.74 4.70L7.82 2.22L8.30 1.58Z"/></svg>`,
+    mesh: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="var(--atelier-mesh)" d="M5.29 1.00L9.95 1.06L11.61 1.68L12.97 3.77L19.92 21.24L19.89 22.35L19.25 22.85L18.42 22.99L11.33 22.98L10.41 22.42L8.01 17.68L7.95 16.89L8.77 15.12L9.06 13.64L8.40 10.73L4.10 2.26L4.04 1.49L4.45 1.12Z"/></svg>`,
+    material: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle fill="var(--atelier-material)" cx="12" cy="12" r="10"/></svg>`,
+    vfx: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="var(--atelier-vfx)" d="M10.00 4.98L10.49 4.57L11.09 4.79L13.37 10.49L18.92 12.65L19.24 13.20L18.92 13.75L13.31 15.97L11.15 21.52L10.60 21.84L10.05 21.52L7.83 15.91L2.28 13.75L1.96 13.20L2.28 12.65L7.89 10.43Z"/><circle fill="var(--atelier-vfx)" cx="19" cy="5" r="2.9"/></svg>`,
+  };
+  function hydrateMicroPieces(root = document) {
+    root.querySelectorAll('.micro-piece[data-mp]').forEach(el => {
+      el.innerHTML = MICRO_PIECES[el.dataset.mp] || '';
+    });
+  }
+  hydrateMicroPieces();
+
+  // Toast helper (Unfold/Fold — zero fade!)
+  let toastTimer = 0;
+  function showToast(msg) {
+    const el = document.getElementById('board-toast');
+    clearTimeout(toastTimer);
+    el.textContent = msg;
+    el.classList.add('is-open');
+    if (allows(1)) {
+      el.animate(
+        [{ clipPath: 'inset(100% -24px 0 -24px)', translate: '0 6px' }, { clipPath: 'inset(-24px)', translate: '0 0' }],
+        { duration: 280, easing: CURVES.out }
+      );
+    }
+    toastTimer = setTimeout(() => {
+      if (allows(1)) {
+        const a = el.animate(
+          [{ clipPath: 'inset(-24px)', translate: '0 0' }, { clipPath: 'inset(100% -24px 0 -24px)', translate: '0 6px' }],
+          { duration: 190, easing: CURVES.exit }
+        );
+        a.finished.then(() => el.classList.remove('is-open'), () => {});
+      } else {
+        el.classList.remove('is-open');
+      }
+    }, 2200);
+  }
+
+  // Physical Detent Plate controller (Shared across topbar & all cards!)
+  const detentMap = new Map();
+  function syncDetent(group, animate = true) {
+    const plate = group.querySelector('.detent-plate');
+    const active = group.querySelector('button[aria-pressed="true"]');
+    if (!plate || !active) return;
+    const gRect = group.getBoundingClientRect();
+    const aRect = active.getBoundingClientRect();
+    const x = aRect.left - gRect.left - 2;
+    const w = aRect.width;
+    const prev = detentMap.get(group);
+    detentMap.set(group, { x, w });
+
+    if (!animate || !prev || !allows(1)) {
+      plate.getAnimations().forEach(a => a.cancel());
+      plate.style.width = w + 'px';
+      plate.style.transform = `translateX(${x}px)`;
+      return;
+    }
+    plate.getAnimations().forEach(a => a.cancel());
+    const dir = Math.sign(x - prev.x);
+    const over = allows(2) ? dir * 2.2 : 0;
+    const frames = allows(2)
+      ? [
+          { transform: `translateX(${prev.x}px)`, width: prev.w + 'px', easing: CURVES.move },
+          { offset: 0.72, transform: `translateX(${x + over}px)`, width: w + 'px', easing: CURVES.recoil },
+          { transform: `translateX(${x}px)`, width: w + 'px' },
+        ]
+      : [
+          { transform: `translateX(${prev.x}px)`, width: prev.w + 'px' },
+          { transform: `translateX(${x}px)`, width: w + 'px' },
+        ];
+    plate.style.width = w + 'px';
+    plate.style.transform = `translateX(${x}px)`;
+    plate.animate(frames, { duration: allows(2) ? 260 : 180, easing: allows(2) ? 'linear' : CURVES.move });
+  }
+  function initDetents() {
+    document.querySelectorAll('.detent-group').forEach(group => {
+      group.addEventListener('click', e => {
+        const btn = e.target.closest('button');
+        if (!btn || !group.contains(btn)) return;
+        group.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+        syncDetent(group, true);
+      });
+      syncDetent(group, false);
+    });
+    window.addEventListener('resize', () => {
+      document.querySelectorAll('.detent-group').forEach(g => syncDetent(g, false));
+    });
+  }
+
+  // ── Global Controls & Vote Bar ──
+  document.querySelectorAll('[data-theme-set]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.theme = btn.dataset.themeSet;
+      document.documentElement.dataset.theme = state.theme;
+      window.dispatchEvent(new CustomEvent('board:theme', { detail: state.theme }));
+    });
+  });
+  document.querySelectorAll('[data-motion-set]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.motion = btn.dataset.motionSet;
+      document.documentElement.dataset.motionMode = state.motion;
+      window.dispatchEvent(new CustomEvent('board:motion', { detail: state.motion }));
+    });
+  });
+  const globalSoundBtn = document.getElementById('global-sound-btn');
+  globalSoundBtn.addEventListener('click', () => {
+    state.sound = !state.sound;
+    globalSoundBtn.setAttribute('aria-pressed', String(state.sound));
+    globalSoundBtn.textContent = state.sound ? 'Sounds: On' : 'Sounds: Off';
+    if (state.sound) Foley.play('seat', true);
+  });
+
+  // Per-card Taste Call voting
+  const VOTE_LABELS = [['approve', 'Approve'], ['tweak', 'Tweak'], ['skip', 'Skip']];
+  document.querySelectorAll('.proto-vote').forEach(box => {
+    const pid = box.dataset.pid;
+    for (const [val, label] of VOTE_LABELS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'vote-btn';
+      b.dataset.v = val;
+      b.setAttribute('aria-pressed', 'false');
+      b.textContent = label;
+      b.addEventListener('click', () => {
+        const next = state.votes[pid] === val ? '' : val;
+        if (next) state.votes[pid] = next; else delete state.votes[pid];
+        box.querySelectorAll('.vote-btn').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.v === next)));
+        const pill = document.querySelector(`.nav-pill[data-for="${pid}"]`);
+        if (pill) { if (next) pill.dataset.vote = next; else delete pill.dataset.vote; }
+        document.getElementById('vote-tally').textContent = `${Object.keys(state.votes).length}/9`;
+        if (state.sound && next === 'approve') Foley.play('seat');
+      });
+      box.append(b);
+    }
+  });
+  document.querySelectorAll('[data-note-for]').forEach(inp => {
+    inp.addEventListener('input', () => { state.notes[inp.dataset.noteFor] = inp.value.trim(); });
+  });
+  document.getElementById('copy-review-btn').addEventListener('click', async () => {
+    const titles = {
+      p1: '01 Micro-Mechanical Folder Emblems',
+      p2: '02 Gait-Matched Studio Physics',
+      p3: '03 Zero-Blend 3D Texture Wipe',
+      p4: '04 Physical Detent Plates, Ctrl+K Rail & Directional Digits',
+      p5: '05 Material-Matched Procedural Foley Palette',
+      p6: '06 Micro Piece Silhouettes, Composition Strip & Subtree Pips',
+      p7: '07 Procedural GLSL Plinths & 3D↔2D UV Loupe',
+      p8: '08 VFX Motionboard Optical Scope & Split LUT',
+      p9: '09 Brand-Bible Spec Sheet Export Card',
+    };
+    const lines = ['# Atelier Visual & Motion Board — Taste Calls', ''];
+    for (const [id, title] of Object.entries(titles)) {
+      const v = (state.votes[id] || 'unreviewed').toUpperCase();
+      const n = state.notes[id] ? ` — ${state.notes[id]}` : '';
+      lines.push(`- [${v}] ${title}${n}`);
+    }
+    const text = lines.join('\n');
+    try { await navigator.clipboard.writeText(text); showToast('Review notes copied to clipboard.'); }
+    catch (_) { prompt('Copy your review notes:', text); }
+  });
+
+  // Scroll spy for nav pills + keyboard shortcuts
+  const sections = [...document.querySelectorAll('.proto-card')];
+  const spy = new IntersectionObserver(entries => {
+    for (const e of entries) {
+      if (e.isIntersecting) {
+        document.querySelectorAll('.nav-pill').forEach(a => a.classList.toggle('is-active', a.dataset.for === e.target.id));
+      }
+    }
+  }, { rootMargin: '-25% 0px -65% 0px' });
+  sections.forEach(s => spy.observe(s));
+
+  // ═══════════════════════════════════════════════════════════════
+  // 05 · PROCEDURAL WEB AUDIO FOLEY SYNTHESIZER (Used globally too)
+  // ═══════════════════════════════════════════════════════════════
+  const Foley = (() => {
+    let ctx = null, analyser = null, master = null;
+    function ensure() {
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        ctx = new AC();
+        master = ctx.createGain();
+        master.gain.value = 0.55;
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 1024;
+        master.connect(analyser);
+        analyser.connect(ctx.destination);
+      }
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      return ctx;
+    }
+    function setGain(v) { if (master) master.gain.value = v; }
+    function noiseBurst(c, start, dur, freq, q, gainVal, expPow = 4) {
+      const buf = c.createBuffer(1, Math.ceil(c.sampleRate * dur), c.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, expPow);
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      const flt = c.createBiquadFilter();
+      flt.type = 'bandpass'; flt.frequency.value = freq; flt.Q.value = q;
+      const g = c.createGain(); g.gain.value = gainVal;
+      src.connect(flt).connect(g).connect(master);
+      src.start(start);
+    }
+    function tone(c, start, type, f0, f1, dur, peak, atk = 0.004) {
+      const osc = c.createOscillator(), g = c.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f0, start);
+      if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(f1, start + dur * 0.75);
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.exponentialRampToValueAtTime(peak, start + atk);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(g).connect(master);
+      osc.start(start);
+      osc.stop(start + dur + 0.02);
+    }
+    function play(kind, force = false) {
+      if (!force && (!state.sound || state.motion !== 'full')) return;
+      const c = ensure();
+      if (!c) return;
+      const t = c.currentTime;
+      if (kind === 'complete') {
+        // Exact SPEC §6 baseline
+        noiseBurst(c, t, 0.03, 3200, 1.2, 0.9, 4);
+        tone(c, t, 'sine', 180, 70, 0.16, 0.85, 0.004);
+        tone(c, t + 0.16, 'triangle', 880, 880, 0.5, 0.18, 0.01);
+        tone(c, t + 0.24, 'triangle', 1318.5, 1318.5, 0.5, 0.18, 0.01);
+      } else if (kind === 'seat') {
+        noiseBurst(c, t, 0.018, 3800, 1.8, 0.55, 5);
+        tone(c, t, 'sine', 240, 115, 0.065, 0.35, 0.002);
+      } else if (kind === 'texture') {
+        // Cardstock slide + register snap
+        noiseBurst(c, t, 0.045, 2200, 2.2, 0.28, 2);
+        noiseBurst(c, t + 0.055, 0.016, 4600, 2.0, 0.65, 5);
+      } else if (kind === 'mesh') {
+        // Weighted matte ceramic/slate settle
+        noiseBurst(c, t, 0.028, 900, 1.4, 0.4, 3);
+        tone(c, t, 'sine', 135, 58, 0.13, 0.65, 0.003);
+        tone(c, t + 0.075, 'sine', 96, 68, 0.07, 0.22, 0.003);
+      } else if (kind === 'material') {
+        // Brushed copper disc ping
+        tone(c, t, 'sine', 1046.5, 1046.5, 0.26, 0.2, 0.004);
+        tone(c, t, 'triangle', 1567.98, 1567.98, 0.18, 0.09, 0.003);
+        noiseBurst(c, t, 0.014, 5200, 3.0, 0.22, 4);
+      } else if (kind === 'warning') {
+        // Soft damped 1.3 Hz wooden teeter knock
+        tone(c, t, 'triangle', 420, 310, 0.09, 0.28, 0.003);
+        tone(c, t + 0.19, 'triangle', 370, 285, 0.08, 0.18, 0.003);
+      } else if (kind === 'error') {
+        // Dry muted cross-latch clack (no harsh buzzer)
+        noiseBurst(c, t, 0.02, 1600, 2.4, 0.5, 4);
+        tone(c, t, 'triangle', 190, 130, 0.07, 0.35, 0.002);
+        noiseBurst(c, t + 0.06, 0.024, 1200, 2.0, 0.55, 4);
+        tone(c, t + 0.06, 'triangle', 150, 95, 0.09, 0.38, 0.002);
+      }
+    }
+    return { play, setGain, getAnalyser: () => analyser };
+  })();
+
+  // ═══════════════════════════════════════════════════════════════
+  // 01 · MICRO-MECHANICAL FOLDER EMBLEMS
+  // ═══════════════════════════════════════════════════════════════
+  const EMBLEMS = [
+    {
+      id: 'texture', name: 'Textures', sub: 'Register micro-drop', colour: 'var(--emblem-texture)',
+      parts: [`<path class="ep ep-0" d="M8.89 1.50L19.00 1.52L19.54 1.73L19.75 2.22L19.11 7.68L18.48 8.54L17.18 9.38L16.23 10.47L15.62 11.78L15.39 13.20L15.57 14.63L16.13 15.96L17.04 17.08L17.65 18.12L17.50 19.35L16.41 21.13L14.64 22.25L13.13 22.50L7.20 22.44L5.28 21.64L4.37 19.92L4.24 18.50L4.26 5.86L4.69 5.15L5.33 5.05L7.30 5.04L7.74 4.70L7.82 2.22L8.30 1.58Z"/>`]
+    },
+    {
+      id: 'mesh', name: 'Meshes', sub: 'Weighted corner rock', colour: 'var(--emblem-mesh)',
+      parts: [`<path class="ep ep-0" d="M5.29 1.00L9.95 1.06L11.61 1.68L12.97 3.77L19.92 21.24L19.89 22.35L19.25 22.85L18.42 22.99L11.33 22.98L10.41 22.42L8.01 17.68L7.95 16.89L8.77 15.12L9.06 13.64L8.40 10.73L4.10 2.26L4.04 1.49L4.45 1.12Z"/>`]
+    },
+    {
+      id: 'material', name: 'Materials', sub: 'Inner-rim shine sweep', colour: 'var(--emblem-material)',
+      parts: [
+        `<defs><clipPath id="mat-em-clip"><circle cx="12" cy="12" r="8.2"/></clipPath></defs>`,
+        `<circle class="ep ep-0" cx="12" cy="12" r="10"/>`,
+        `<g clip-path="url(#mat-em-clip)"><g class="mat-shine-bar" transform="rotate(25 12 12)"><rect x="8.5" y="-2" width="4.4" height="28" fill="var(--atelier-shine)"/><rect x="14.4" y="-2" width="1.6" height="28" fill="var(--atelier-shine)"/></g></g>`
+      ]
+    },
+    {
+      id: 'char', name: 'Characters', sub: 'Head lifts off bite', colour: 'var(--emblem-character)',
+      parts: [
+        `<circle class="ep ep-0" cx="12.00" cy="6.60" r="4.80"/>`,
+        `<path class="ep ep-1" d="M5.97 13.45L6.52 12.61L7.38 12.10L8.04 12.00L8.95 12.00L10.43 12.60L12.00 12.80L13.57 12.60L15.05 12.00L15.96 12.00L16.93 12.23L17.70 12.86L18.03 13.45L20.75 20.93L20.84 21.46L20.48 22.45L19.57 22.98L4.70 23.00L3.71 22.64L3.18 21.73L3.25 20.93Z"/>`
+      ]
+    },
+    {
+      id: 'ui', name: 'UI', sub: '3-pane step & re-seat', colour: 'var(--emblem-ui)',
+      parts: [
+        `<path class="ep ep-0" d="M2 4.48Q2 2.5 3.98 2.5H7.22Q9.2 2.5 9.2 4.48V19.52Q9.2 21.5 7.22 21.5H3.98Q2 21.5 2 19.52Z"/>`,
+        `<path class="ep ep-1" d="M10.6 4.48Q10.6 2.5 12.58 2.5H20.02Q22 2.5 22 4.48V7.52Q22 9.5 20.02 9.5H12.58Q10.6 9.5 10.6 7.52Z"/>`,
+        `<path class="ep ep-2" d="M10.6 12.88Q10.6 10.9 12.58 10.9H20.02Q22 10.9 22 12.88V19.52Q22 21.5 20.02 21.5H12.58Q10.6 21.5 10.6 19.52Z"/>`
+      ]
+    },
+    {
+      id: 'vfx', name: 'VFX', sub: 'Satellite arc glide', colour: 'var(--emblem-vfx)',
+      parts: [
+        `<path class="ep ep-0" d="M10.00 4.98L10.49 4.57L11.09 4.79L13.37 10.49L18.92 12.65L19.24 13.20L18.92 13.75L13.31 15.97L11.15 21.52L10.60 21.84L10.05 21.52L7.83 15.91L2.28 13.75L1.96 13.20L2.28 12.65L7.89 10.43Z"/>`,
+        `<circle class="ep ep-1" cx="19.00" cy="5.00" r="2.90"/>`
+      ]
+    },
+    {
+      id: 'nameplate', name: 'Nameplates', sub: 'Disc glides in slot', colour: 'var(--emblem-neutral)',
+      parts: [
+        `<circle class="ep ep-0" cx="6.60" cy="12.00" r="4.80"/>`,
+        `<path class="ep ep-1" d="M10.07 6.87Q9.79 6.55 10.18 6.50H20.52Q22.5 6.5 22.5 8.48V15.52Q22.5 17.5 20.52 17.5H10.18Q9.79 17.45 10.18 17.06A6.2 6.2 0 0 0 10.18 6.94Z"/>`
+      ]
+    },
+    {
+      id: 'plugin', name: 'Plugins', sub: 'Prongs seat into body', colour: 'var(--emblem-neutral)',
+      parts: [
+        `<rect class="ep ep-0" x="7.5" y="1.5" width="2.8" height="5.7" rx="1"/>`,
+        `<rect class="ep ep-1" x="13.7" y="1.5" width="2.8" height="5.7" rx="1"/>`,
+        `<path class="ep ep-2" d="M4.5 10.52Q4.5 8.6 6.42 8.6H17.58Q19.5 8.6 19.5 10.52V11.91Q19.5 12.6 19.11 13.16L16.16 17.45Q15.37 18.4 14.34 18.4H9.66Q8.63 18.4 7.84 17.45L4.89 13.16Q4.5 12.6 4.5 11.91Z"/>`,
+        `<rect class="ep ep-3" x="10.2" y="19.8" width="3.6" height="3.2" rx="1"/>`
+      ]
+    },
+    {
+      id: 'map', name: 'Maps', sub: '3-panel accordion flex', colour: 'var(--emblem-neutral)',
+      parts: [
+        `<path class="ep ep-0" d="M1.5 6.44Q1.5 5.4 2.33 5.07L5.89 3.23Q7.3 2.9 7.3 4.09V17.56Q7.3 18.5 6.47 18.93L2.91 20.77Q1.5 21.1 1.5 19.91Z"/>`,
+        `<path class="ep ep-1" d="M8.7 4.07Q8.7 2.8 10.13 3.15L14.4 5.09Q15.3 5.5 15.3 6.49V19.93Q15.3 21.2 13.87 20.85L9.6 18.91Q8.7 18.5 8.7 17.51Z"/>`,
+        `<path class="ep ep-2" d="M16.7 6.44Q16.7 5.4 17.53 5.07L21.09 3.23Q22.5 2.9 22.5 4.09V17.56Q22.5 18.5 21.67 18.93L18.11 20.77Q16.7 21.1 16.7 19.91Z"/>`
+      ]
+    },
+    {
+      id: 'weapon', name: 'Weapons', sub: '45° axis shift', colour: 'var(--emblem-neutral)',
+      parts: [
+        `<path class="ep ep-0" d="M20.30 2.42Q21.6 2.4 21.58 3.70L21.14 6.60Q21 7.1 20.71 7.45L12.64 15.52Q11.6 16.2 10.68 15.52L8.48 13.32Q7.8 12.4 8.48 11.36L16.55 3.29Q17 2.9 17.40 2.86Z"/>`,
+        `<path class="ep ep-1" d="M2.83 11.23Q3.6 10.6 4.51 11.23L12.77 19.49Q13.4 20.4 12.77 21.17L12.30 21.64Q11.5 22.2 10.62 21.64L2.36 13.38Q1.8 12.5 2.36 11.70Z"/>`,
+        `<path class="ep ep-2" d="M3.43 18.01Q4.3 17.4 5.11 18.01L5.99 18.89Q6.6 19.7 5.99 20.57L4.31 22.24Q3.5 22.8 2.63 22.24L1.76 21.37Q1.2 20.5 1.76 19.69Z"/>`
+      ]
+    },
+    {
+      id: 'folder', name: 'Other Folders', sub: 'Front flap tip (SPEC §3.5)', colour: 'var(--emblem-neutral)',
+      parts: [
+        `<path class="ep ep-0" d="M2 4.58Q2 3 3.58 3H8.47Q9.3 3 9.72 3.52L11.69 5.48Q11.86 5.6 12.06 5.6H20.42Q22 5.6 22 7.42Q22 9 20.42 9H3.58Q2 9 2 7.42Z"/>`,
+        `<path class="ep ep-1" d="M2 12.38Q2 10.4 3.98 10.4H19.92Q21.9 10.4 21.7 12.46L20.67 19.65Q20.4 21.5 18.53 21.5H3.98Q2 21.5 2 19.52Z"/>`
+      ]
+    },
+  ];
+
+  const p1Grid = document.getElementById('p1-grid');
+  EMBLEMS.forEach(item => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'folder-card';
+    btn.innerHTML = `
+      <div class="folder-thumb" style="color:${item.colour}">
+        <svg class="em-${item.id}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${item.parts.join('')}</svg>
+      </div>
+      <div class="folder-card-name">${item.name}</div>
+      <div class="folder-card-sub">${item.sub}</div>`;
+    p1Grid.append(btn);
+  });
+  document.getElementById('p1-trigger-all').addEventListener('click', () => {
+    const cards = [...p1Grid.querySelectorAll('.folder-card')];
+    cards.forEach((c, i) => {
+      c.classList.remove('is-demo-active');
+      void c.offsetWidth;
+      setTimeout(() => {
+        c.classList.add('is-demo-active');
+        setTimeout(() => c.classList.remove('is-demo-active'), 680);
+      }, i * 55);
+    });
+  });
+  document.getElementById('p1-gaps').addEventListener('click', e => {
+    const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+    e.currentTarget.setAttribute('aria-pressed', String(on));
+    p1Grid.classList.toggle('inspect-gaps', on);
+  });
+  document.querySelectorAll('[data-card-w]').forEach(b => {
+    b.addEventListener('click', () => p1Grid.style.setProperty('--demo-card-w', b.dataset.cardW + 'px'));
+  });
+
+  // ═══════════════════════════════════════════════════════════════
+  // 02 · GAIT-MATCHED STUDIO PHYSICS
+  // ═══════════════════════════════════════════════════════════════
+  // A · Texture Register
+  const p2TexSamples = [
+    { name: 'T_1029001_Diffuse', bg: '#1D2735', c1: '#4F80CC', c2: '#EB9A72', c3: '#F4F6F8' },
+    { name: 'T_1029001_PackedMask', bg: '#2B1E28', c1: '#F48B6B', c2: '#F2DC6D', c3: '#68D1B5' },
+    { name: 'T_1029001_Normal', bg: '#6C73DF', c1: '#8697FF', c2: '#55B3D4', c3: '#B686F0' },
+  ];
+  let p2TexIdx = 0;
+  function drawSampleTex(canvas, spec) {
+    const ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
+    ctx.fillStyle = spec.bg; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = spec.c1;
+    ctx.beginPath(); ctx.moveTo(20, 24); ctx.lineTo(148, 24); ctx.lineTo(124, 152); ctx.lineTo(20, 152); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = spec.c2;
+    ctx.fillRect(160, 24, 88, 96);
+    ctx.beginPath(); ctx.arc(204, 198, 42, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = spec.c3;
+    ctx.fillRect(28, 174, 108, 20);
+    ctx.fillRect(28, 206, 76, 16);
+    ctx.strokeStyle = 'rgb(255 255 255 / 22%)'; ctx.lineWidth = 2;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+  }
+  const p2RegCanvas = document.getElementById('p2-reg-canvas');
+  drawSampleTex(p2RegCanvas, p2TexSamples[0]);
+  document.getElementById('p2-tex-swap').addEventListener('click', () => {
+    p2TexIdx = (p2TexIdx + 1) % p2TexSamples.length;
+    const spec = p2TexSamples[p2TexIdx];
+    document.getElementById('p2-tex-label').textContent = spec.name;
+    drawSampleTex(p2RegCanvas, spec);
+    Foley.play('texture');
+    const plate = document.getElementById('p2-reg-plate');
+    const marks = document.getElementById('p2-reg-marks');
+    plate.getAnimations().forEach(a => a.cancel());
+    if (!allows(1)) return;
+    if (allows(2)) {
+      marks.classList.add('is-flashing');
+      const a = plate.animate([
+        { clipPath: 'inset(0 0 100% 0)', transform: 'translate(8px, -10px)', easing: CURVES.out },
+        { offset: 0.52, clipPath: 'inset(0 0 0 0)', transform: 'translate(6px, -6px)', easing: 'linear' },
+        { offset: 0.72, clipPath: 'inset(0 0 0 0)', transform: 'translate(6px, -6px)', easing: CURVES.snap },
+        { clipPath: 'inset(0 0 0 0)', transform: 'translate(0, 0)' },
+      ], { duration: 420 });
+      a.finished.finally(() => marks.classList.remove('is-flashing'));
+    } else {
+      plate.animate([{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0)' }], { duration: 240, easing: CURVES.out });
+    }
+  });
+
+  // B · Mesh Weighted Turntable (2.5D crisp wireframe/faceted preview)
+  const p2MeshCanvas = document.getElementById('p2-mesh-canvas');
+  const p2MeshCtx = p2MeshCanvas.getContext('2d');
+  const p2MeshBadge = document.getElementById('p2-mesh-badge');
+  const MESH_FORMS = [
+    { name: 'Soulsword', col: '#45AB91', accent: '#EB9A72', kind: 'sword' },
+    { name: 'Darkchylde', col: '#AA98E8', accent: '#EC6A86', kind: 'crown' },
+  ];
+  let p2Form = 0, meshYaw = 0.45, meshVel = 0, meshRock = 0, meshAnim = null, meshDragging = false, meshLastX = 0;
+  function drawWeightedMesh() {
+    const w = p2MeshCanvas.width, h = p2MeshCanvas.height, c = p2MeshCtx;
+    c.clearRect(0, 0, w, h);
+    const form = MESH_FORMS[p2Form];
+    const cx = w / 2, cy = h / 2 + 12;
+    // Turntable ring
+    c.strokeStyle = 'rgba(119,139,163,0.35)'; c.lineWidth = 1.5;
+    c.beginPath(); c.ellipse(cx, cy + 54, 92, 22, 0, 0, Math.PI * 2); c.stroke();
+    for (let i = 0; i < 12; i++) {
+      const a = meshYaw + (i / 12) * Math.PI * 2;
+      c.fillStyle = i % 3 === 0 ? form.col : 'rgba(119,139,163,0.45)';
+      c.fillRect(cx + Math.cos(a) * 86 - 1.5, cy + 54 + Math.sin(a) * 20 - 1.5, 3, 3);
+    }
+    // 3D projected sculptural mesh
+    c.save();
+    c.translate(cx, cy + 44);
+    c.rotate(meshRock * Math.PI / 180);
+    c.translate(0, -44);
+    const pts = form.kind === 'sword'
+      ? [[0,-68,0],[24,-20,14],[0,-20,-18],[-24,-20,14],[14,42,10],[-14,42,10],[0,42,-14],[0,62,0]]
+      : [[0,-66,0],[34,-34,12],[18,-8,22],[-18,-8,22],[-34,-34,12],[26,38,14],[-26,38,14],[0,56,-16]];
+    const faces = form.kind === 'sword'
+      ? [[0,1,3],[0,2,1],[0,3,2],[1,4,5,3],[2,6,4,1],[3,5,6,2],[4,7,5],[6,7,4]]
+      : [[0,1,2],[0,2,3],[0,3,4],[1,5,2],[2,5,6,3],[3,6,4],[5,7,6]];
+    const cos = Math.cos(meshYaw), sin = Math.sin(meshYaw);
+    const proj = pts.map(([x,y,z]) => {
+      const rx = x * cos - z * sin, rz = x * sin + z * cos;
+      const sc = 1 + rz / 420;
+      return [rx * sc, y * sc, rz];
+    });
+    const sorted = faces.map((f, idx) => {
+      const avgZ = f.reduce((s, i) => s + proj[i][2], 0) / f.length;
+      return { f, avgZ, idx };
+    }).sort((a, b) => a.avgZ - b.avgZ);
+    for (const { f, avgZ, idx } of sorted) {
+      c.beginPath();
+      f.forEach((i, k) => k ? c.lineTo(proj[i][0], proj[i][1]) : c.moveTo(proj[i][0], proj[i][1]));
+      c.closePath();
+      const shade = 0.55 + Math.max(-0.3, Math.min(0.45, avgZ / 45));
+      c.fillStyle = idx % 3 === 0 ? form.accent : form.col;
+      c.globalAlpha = Math.max(0.42, Math.min(1, shade));
+      c.fill();
+      c.globalAlpha = 1;
+      c.strokeStyle = 'rgba(13,21,31,0.75)'; c.lineWidth = 1.5;
+      c.stroke();
+    }
+    c.restore();
+    const deg = (((meshYaw * 180 / Math.PI) % 360) + 360) % 360;
+    p2MeshBadge.textContent = `${form.name} · ${deg.toFixed(0)}°`;
+  }
+  function runWeightedSettle(fromYaw, deltaYaw) {
+    if (meshAnim) cancelAnimationFrame(meshAnim);
+    if (!allows(1)) { meshYaw = fromYaw + deltaYaw; meshRock = 0; drawWeightedMesh(); return; }
+    const start = performance.now(), dur = allows(2) ? 620 : 280;
+    const step = now => {
+      const p = Math.min(1, (now - start) / dur);
+      if (allows(2)) {
+        if (p < 0.18) {
+          const u = p / 0.18;
+          meshRock = -3.6 * Math.sin(u * Math.PI * 0.5);
+          meshYaw = fromYaw - 0.06 * u;
+        } else if (p < 0.72) {
+          const u = (p - 0.18) / 0.54;
+          const ease = 1 - Math.pow(1 - u, 3);
+          meshRock = -3.6 * (1 - Math.min(1, u * 2.5));
+          meshYaw = fromYaw - 0.06 + (deltaYaw + 0.12) * ease;
+        } else {
+          const u = (p - 0.72) / 0.28;
+          meshRock = 2.4 * Math.sin(u * Math.PI);
+          meshYaw = fromYaw + deltaYaw + 0.06 * Math.cos(u * Math.PI * 0.5) * (1 - u);
+        }
+      } else {
+        meshRock = 0;
+        meshYaw = fromYaw + deltaYaw * (1 - Math.pow(1 - p, 3));
+      }
+      drawWeightedMesh();
+      if (p < 1) meshAnim = requestAnimationFrame(step);
+      else { meshRock = 0; meshYaw = fromYaw + deltaYaw; drawWeightedMesh(); meshAnim = null; }
+    };
+    meshAnim = requestAnimationFrame(step);
+  }
+  drawWeightedMesh();
+  document.getElementById('p2-mesh-switch').addEventListener('click', () => {
+    p2Form = (p2Form + 1) % MESH_FORMS.length;
+    Foley.play('mesh');
+    runWeightedSettle(meshYaw, 0.85);
+  });
+  document.getElementById('p2-mesh-blender').addEventListener('click', () => {
+    Foley.play('mesh');
+    runWeightedSettle(meshYaw, -0.55);
+  });
+  const p2MeshStage = document.getElementById('p2-mesh-stage');
+  p2MeshStage.addEventListener('pointerdown', e => {
+    if (meshAnim) { cancelAnimationFrame(meshAnim); meshAnim = null; meshRock = 0; }
+    meshDragging = true; meshLastX = e.clientX; p2MeshStage.setPointerCapture(e.pointerId);
+  });
+  p2MeshStage.addEventListener('pointermove', e => {
+    if (!meshDragging) return;
+    meshYaw += (e.clientX - meshLastX) * 0.014;
+    meshLastX = e.clientX;
+    drawWeightedMesh();
+  });
+  p2MeshStage.addEventListener('pointerup', () => { meshDragging = false; });
+
+  // C · Material Elastic Swatch Arc
+  const HARMONIES = ['#EB9A72', '#45AB91', '#4F80CC', '#D98BCB', '#E6C35C', '#EC6A86'];
+  const p2Harm = document.getElementById('p2-harmonies');
+  const p2Well = document.getElementById('p2-mat-well');
+  const p2Wipe = document.getElementById('p2-mat-wipe');
+  const p2Hex = document.getElementById('p2-mat-hex');
+  let p2CurrentHex = '#4F80CC';
+  HARMONIES.forEach(hex => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'harmony-chip';
+    chip.style.background = hex;
+    chip.title = hex;
+    chip.addEventListener('click', () => {
+      const oldHex = p2CurrentHex;
+      p2CurrentHex = hex;
+      p2Hex.textContent = `${hex} · intensity 1.4`;
+      Foley.play('material');
+      const applyWipe = () => {
+        p2Well.style.background = hex;
+        if (allows(1)) {
+          p2Wipe.style.background = oldHex;
+          p2Wipe.animate([{ clipPath: 'inset(0 0 0 0)' }, { clipPath: 'inset(0 0 0 100%)' }], { duration: 150, easing: CURVES.out })
+            .finished.finally(() => { p2Wipe.style.background = 'transparent'; });
+        }
+      };
+      if (!allows(2)) { applyWipe(); return; }
+      const from = chip.getBoundingClientRect(), to = p2Well.getBoundingClientRect();
+      const fx = from.left + from.width / 2, fy = from.top + from.height / 2;
+      const tx = to.left + to.width / 2, ty = to.top + to.height / 2;
+      const token = document.createElement('span');
+      token.className = 'elastic-token';
+      token.style.background = hex;
+      token.style.left = (fx - 9) + 'px'; token.style.top = (fy - 9) + 'px';
+      document.body.append(token);
+      const dx = tx - fx, dy = ty - fy, cx = dx * 0.5, cy = dy * 0.5 - 36;
+      const frames = Array.from({ length: 11 }, (_, i) => {
+        const t = i / 10, u = 1 - t;
+        const x = 2 * u * t * cx + t * t * dx, y = 2 * u * t * cy + t * t * dy;
+        const vx = 2 * (1 - 2 * t) * cx + 2 * t * dx, vy = 2 * (1 - 2 * t) * cy + 2 * t * dy;
+        const ang = Math.atan2(vy, vx) * 180 / Math.PI;
+        const spd = Math.sin(Math.PI * t);
+        const sx = 1 + 0.16 * spd, sy = 1 / sx;
+        return { offset: t, transform: `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${ang.toFixed(1)}deg) scale(${sx.toFixed(3)},${sy.toFixed(3)})` };
+      });
+      const a = token.animate(frames, { duration: 310, easing: CURVES.move });
+      a.finished.finally(() => {
+        token.remove();
+        applyWipe();
+        p2Well.animate(
+          [{ transform: 'scale(0.88, 1.12)' }, { transform: 'scale(1, 1)' }],
+          { duration: 280, easing: CURVES.punchBack }
+        );
+      });
+    });
+    p2Harm.append(chip);
+  });
+
+  // ═══════════════════════════════════════════════════════════════
+  // TINY SHARED WEBGL HELPER (Powers both #03 and #07 — zero deps!)
+  // ═══════════════════════════════════════════════════════════════
+  function mat4Perspective(fov, aspect, near, far) {
+    const f = 1 / Math.tan(fov / 2), nf = 1 / (near - far);
+    return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+  }
+  function mat4LookAt(eye, ctr, up) {
+    const sub = (a,b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+    const norm = v => { const l = Math.hypot(...v)||1; return [v[0]/l,v[1]/l,v[2]/l]; };
+    const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+    const dot = (a,b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+    const z = norm(sub(eye, ctr)), x = norm(cross(up, z)), y = cross(z, x);
+    return new Float32Array([
+      x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0,
+      -dot(x,eye), -dot(y,eye), -dot(z,eye), 1
+    ]);
+  }
+  function compileProgram(gl, vsSrc, fsSrc) {
+    const mk = (t, s) => {
+      const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(sh));
+      return sh;
+    };
+    const p = gl.createProgram();
+    gl.attachShader(p, mk(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(p);
+    return p;
+  }
+
+  // Build stylized multi-part armour bust + blade geometry with clean UV islands [0..1]
+  function buildHeroMesh() {
+    const pos = [], nrm = [], uv = [], island = [];
+    function pushBox(cx, cy, cz, sx, sy, sz, u0, v0, u1, v1, isl, rotZ = 0) {
+      const c = Math.cos(rotZ), s = Math.sin(rotZ);
+      const tf = (x, y, z) => [cx + x*c - y*s, cy + x*s + y*c, cz + z];
+      const tfn = (x, y, z) => [x*c - y*s, x*s + y*c, z];
+      const hx = sx/2, hy = sy/2, hz = sz/2;
+      const faces = [
+        { n:[0,0,1],  v:[[-hx,-hy,hz],[hx,-hy,hz],[hx,hy,hz],[-hx,hy,hz]] },
+        { n:[0,0,-1], v:[[hx,-hy,-hz],[-hx,-hy,-hz],[-hx,hy,-hz],[hx,hy,-hz]] },
+        { n:[1,0,0],  v:[[hx,-hy,hz],[hx,-hy,-hz],[hx,hy,-hz],[hx,hy,hz]] },
+        { n:[-1,0,0], v:[[-hx,-hy,-hz],[-hx,-hy,hz],[-hx,hy,hz],[-hx,hy,-hz]] },
+        { n:[0,1,0],  v:[[-hx,hy,hz],[hx,hy,hz],[hx,hy,-hz],[-hx,hy,-hz]] },
+        { n:[0,-1,0], v:[[-hx,-hy,-hz],[hx,-hy,-hz],[hx,-hy,hz],[-hx,-hy,hz]] },
+      ];
+      const fuv = [[u0,v0],[u1,v0],[u1,v1],[u0,v1]];
+      for (const f of faces) {
+        const nn = tfn(...f.n);
+        for (const i of [0,1,2, 0,2,3]) {
+          pos.push(...tf(...f.v[i]));
+          nrm.push(...nn);
+          uv.push(...fuv[i]);
+          island.push(isl);
+        }
+      }
+    }
+    // 0: Torso armour plate (UV island 0: top-left)
+    pushBox(0, 1.05, 0, 0.88, 1.05, 0.46, 0.06, 0.54, 0.46, 0.94, 0);
+    // Lower waist & legs base (part of island 0)
+    pushBox(-0.22, 0.28, 0, 0.28, 0.56, 0.32, 0.08, 0.55, 0.26, 0.72, 0);
+    pushBox( 0.22, 0.28, 0, 0.28, 0.56, 0.32, 0.27, 0.55, 0.44, 0.72, 0);
+    // 1: Shoulder pauldrons & helm crest (UV island 1: top-right)
+    pushBox(-0.62, 1.44, 0.02, 0.38, 0.34, 0.48, 0.54, 0.54, 0.94, 0.94, 1, 0.22);
+    pushBox( 0.62, 1.44, 0.02, 0.38, 0.34, 0.48, 0.54, 0.54, 0.94, 0.94, 1, -0.22);
+    pushBox(0, 1.82, 0.02, 0.42, 0.44, 0.42, 0.60, 0.62, 0.88, 0.88, 1);
+    // 2: Soulsword blade slung diagonally (UV island 2: bottom-left)
+    pushBox(0.76, 1.02, 0.26, 0.22, 1.72, 0.09, 0.06, 0.06, 0.46, 0.46, 2, -0.32);
+    // 3: Chest emissive emblem core (UV island 3: bottom-right)
+    pushBox(0, 1.24, 0.25, 0.34, 0.34, 0.08, 0.54, 0.06, 0.94, 0.46, 3, 0.785);
+    return { pos: new Float32Array(pos), nrm: new Float32Array(nrm), uv: new Float32Array(uv), isl: new Float32Array(island), count: pos.length / 3 };
+  }
+
+  function makeProceduralTexture(gl, palette) {
+    const c = document.createElement('canvas'); c.width = c.height = 512;
+    const x = c.getContext('2d');
+    x.fillStyle = palette.base; x.fillRect(0, 0, 512, 512);
+    // Island 0 (Torso, top-left in UV -> bottom-left in canvas flip)
+    const drawIsland = (rx, ry, rw, rh, bg, stripe, trim) => {
+      x.fillStyle = bg; x.fillRect(rx, ry, rw, rh);
+      x.fillStyle = stripe;
+      for (let i = 0; i < 4; i++) x.fillRect(rx + 12, ry + 18 + i * 44, rw - 24, 16);
+      x.strokeStyle = trim; x.lineWidth = 8; x.strokeRect(rx + 6, ry + 6, rw - 12, rh - 12);
+    };
+    drawIsland(20, 20, 220, 220, palette.torso, palette.stripe, palette.trim);
+    drawIsland(270, 20, 220, 220, palette.pauldron, palette.trim, palette.accent);
+    drawIsland(20, 270, 220, 220, palette.blade, palette.accent, palette.trim);
+    drawIsland(270, 270, 220, 220, palette.core, palette.accent, '#FFFFFF');
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+
+  // ═══════════════════════════════════════════════════════════════
+  // 03 · ZERO-BLEND 3D TEXTURE WIPE (WEBGL)
+  // ═══════════════════════════════════════════════════════════════
+  (() => {
+    const box = document.getElementById('p3-gl-box');
+    const canvas = document.getElementById('p3-canvas');
+    const gl = canvas.getContext('webgl', { antialias: true });
+    if (!gl) return;
+    const mesh = buildHeroMesh();
+
+    const prog = compileProgram(gl, `
+      attribute vec3 aPos, aNrm; attribute vec2 aUv;
+      uniform mat4 uProj, uView;
+      varying vec3 vNrm, vWorld; varying vec2 vUv, vClip;
+      void main() {
+        vNrm = aNrm; vWorld = aPos; vUv = aUv;
+        vec4 p = uProj * uView * vec4(aPos, 1.0);
+        vClip = p.xy / p.w * 0.5 + 0.5;
+        gl_Position = p;
+      }
+    `, `
+      precision mediump float;
+      varying vec3 vNrm, vWorld; varying vec2 vUv, vClip;
+      uniform sampler2D uPrev, uNext;
+      uniform float uMix, uEdge;
+      uniform int uMode;
+      void main() {
+        vec3 a = texture2D(uPrev, vUv).rgb;
+        vec3 b = texture2D(uNext, vUv).rgb;
+        vec3 albedo;
+        float crest = 0.0;
+        if (uMode == 0) {
+          albedo = mix(a, b, uMix);
+        } else {
+          float coord = uMode == 1 ? (1.0 - clamp(vWorld.y / 2.2, 0.0, 1.0)) : ((vClip.x * 0.72 + (1.0 - vClip.y) * 0.28));
+          float cut = step(coord, uMix);
+          albedo = mix(a, b, cut);
+          if (uEdge > 0.5 && uMix > 0.005 && uMix < 0.995) {
+            crest = 1.0 - smoothstep(0.0, 0.016, abs(coord - uMix));
+          }
+        }
+        vec3 L1 = normalize(vec3(0.6, 0.85, 0.7));
+        vec3 L2 = normalize(vec3(-0.7, 0.3, -0.5));
+        vec3 N = normalize(vNrm);
+        float diff = max(dot(N, L1), 0.0) * 0.78 + max(dot(N, L2), 0.0) * 0.28 + 0.24;
+        vec3 col = albedo * diff + vec3(0.95, 0.97, 1.0) * crest * 0.85;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `);
+
+    const CHROMAS = [
+      { label: 'ORIGINAL · Amethyst / Gold', base:'#231E30', torso:'#2A2438', stripe:'#4C3C68', trim:'#E6B84C', pauldron:'#312842', blade:'#EBC15A', accent:'#F4D37B', core:'#E6B84C' },
+      { label: 'EDITED · Crimson / Teal',    base:'#1E242E', torso:'#2D1C24', stripe:'#C93B4E', trim:'#45AB91', pauldron:'#381E28', blade:'#45AB91', accent:'#6FE0C2', core:'#EC6A86' },
+      { label: 'EDITED · Glacial / Copper',  base:'#182430', torso:'#1E344A', stripe:'#4F80CC', trim:'#EB9A72', pauldron:'#233C54', blade:'#EB9A72', accent:'#F4C3A8', core:'#62B6CC' },
+    ];
+    const texs = CHROMAS.map(p => makeProceduralTexture(gl, p));
+    const bufPos = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bufPos); gl.bufferData(gl.ARRAY_BUFFER, mesh.pos, gl.STATIC_DRAW);
+    const bufNrm = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bufNrm); gl.bufferData(gl.ARRAY_BUFFER, mesh.nrm, gl.STATIC_DRAW);
+    const bufUv  = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bufUv);  gl.bufferData(gl.ARRAY_BUFFER, mesh.uv,  gl.STATIC_DRAW);
+
+    let yaw = 0.42, pitch = 0.24, dragging = false, lx = 0, ly = 0;
+    let prevTex = 0, nextTex = 1, mixT = 1, wipeStart = 0, wipeMode = 1, slowMo = false, showEdge = 1;
+    let editedIdx = 1;
+
+    function triggerWipe(toIdx) {
+      if (toIdx === nextTex) return;
+      prevTex = nextTex; nextTex = toIdx;
+      document.getElementById('p3-state-chip').textContent = CHROMAS[nextTex].label;
+      Foley.play('texture');
+      if (!allows(1)) { mixT = 1; return; }
+      mixT = 0; wipeStart = performance.now();
+    }
+    document.getElementById('p3-toggle-edit').addEventListener('click', () => {
+      triggerWipe(nextTex === 0 ? editedIdx : 0);
+    });
+    document.getElementById('p3-cycle-chroma').addEventListener('click', () => {
+      editedIdx = editedIdx === 1 ? 2 : 1;
+      triggerWipe(editedIdx);
+    });
+    document.querySelectorAll('[data-wipe-mode]').forEach(b => {
+      b.addEventListener('click', () => {
+        wipeMode = b.dataset.wipeMode === 'mix' ? 0 : b.dataset.wipeMode === 'vertical' ? 1 : 2;
+        triggerWipe(nextTex === 0 ? editedIdx : 0);
+      });
+    });
+    document.querySelectorAll('[data-wipe-edge]').forEach(b => {
+      b.addEventListener('click', () => { showEdge = Number(b.dataset.wipeEdge); });
+    });
+    document.getElementById('p3-slow').addEventListener('click', e => {
+      slowMo = !slowMo;
+      e.currentTarget.setAttribute('aria-pressed', String(slowMo));
+    });
+
+    box.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; box.setPointerCapture(e.pointerId); });
+    box.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      yaw += (e.clientX - lx) * 0.01; pitch = Math.max(-0.3, Math.min(0.9, pitch + (e.clientY - ly) * 0.008));
+      lx = e.clientX; ly = e.clientY;
+    });
+    box.addEventListener('pointerup', () => { dragging = false; });
+
+    function render(now) {
+      const dpr = Math.min(2, devicePixelRatio || 1);
+      const cw = Math.max(1, Math.round(box.clientWidth * dpr)), ch = Math.max(1, Math.round(box.clientHeight * dpr));
+      if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+      gl.viewport(0, 0, cw, ch);
+      const bg = state.theme === 'light' ? [0.89, 0.91, 0.93] : [0.08, 0.11, 0.15];
+      gl.clearColor(bg[0], bg[1], bg[2], 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST);
+
+      if (mixT < 1) {
+        const dur = (wipeMode === 0 ? 180 : 380) * (slowMo ? 3.3 : 1);
+        const p = Math.min(1, (now - wipeStart) / dur);
+        mixT = 1 - Math.pow(1 - p, 2.2);
+      }
+
+      gl.useProgram(prog);
+      const proj = mat4Perspective(0.75, cw / ch, 0.1, 30);
+      const dist = 3.7;
+      const eye = [Math.sin(yaw) * Math.cos(pitch) * dist, 1.05 + Math.sin(pitch) * dist * 0.7, Math.cos(yaw) * Math.cos(pitch) * dist];
+      const view = mat4LookAt(eye, [0, 1.0, 0], [0, 1, 0]);
+      gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uProj'), false, proj);
+      gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uView'), false, view);
+      gl.uniform1f(gl.getUniformLocation(prog, 'uMix'), mixT);
+      gl.uniform1f(gl.getUniformLocation(prog, 'uEdge'), showEdge);
+      gl.uniform1i(gl.getUniformLocation(prog, 'uMode'), wipeMode);
+
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texs[prevTex]);
+      gl.uniform1i(gl.getUniformLocation(prog, 'uPrev'), 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texs[nextTex]);
+      gl.uniform1i(gl.getUniformLocation(prog, 'uNext'), 1);
+
+      const bindAttr = (buf, name, size) => {
+        const loc = gl.getAttribLocation(prog, name);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+      };
+      bindAttr(bufPos, 'aPos', 3); bindAttr(bufNrm, 'aNrm', 3); bindAttr(bufUv, 'aUv', 2);
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      requestAnimationFrame(render);
+    }
+    requestAnimationFrame(render);
+  })();
+
+  // ═══════════════════════════════════════════════════════════════
+  // 04 · GLIDING CTRL+K RAIL & DIRECTIONAL ROLLING DIGITS
+  // ═══════════════════════════════════════════════════════════════
+  (() => {
+    let val = 12;
+    const oldEl = document.getElementById('p4-count-old');
+    const newEl = document.getElementById('p4-count-new');
+    function renderCount(host, prev, next, directional) {
+      const sPrev = String(prev).padStart(String(next).length, ' ');
+      const sNext = String(next);
+      const goingDown = directional && next < prev;
+      host.replaceChildren();
+      [...sNext].forEach((ch, idx) => {
+        const span = document.createElement('span');
+        span.className = 'r-digit';
+        span.textContent = ch;
+        const pCh = sPrev[idx];
+        if (pCh && pCh !== ch && /\d/.test(pCh) && allows(1)) {
+          span.dataset.prev = pCh;
+          span.classList.add(goingDown ? 'roll-down' : 'roll-up');
+        }
+        host.append(span);
+      });
+    }
+    document.querySelectorAll('[data-delta]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const prev = val;
+        val = Math.max(0, Math.min(999, val + Number(btn.dataset.delta)));
+        renderCount(oldEl, prev, val, false);
+        renderCount(newEl, prev, val, true);
+        if (state.sound) Foley.play('seat');
+      });
+    });
+
+    // Gliding Command Palette
+    const CMD_ITEMS = [
+      { type: 'material', title: 'MI_1029001_Weapons_02', sub: 'Magik · Amethyst Armor', detail: '1 visible section · 4 textures', col: '#EB9A72', bg: '#261D1A' },
+      { type: 'texture',  title: 'T_1029001_Body_D',      sub: '2048×2048 · BaseColor',  detail: 'Edited in project · 14m ago',    col: '#4F80CC', bg: '#182332' },
+      { type: 'mesh',     title: 'SK_10290_1029100',      sub: 'SkeletalMesh · 12 slots', detail: '8,921 tris · Blender linked',   col: '#45AB91', bg: '#162825' },
+      { type: 'vfx',      title: 'NS_104441_Release_04',  sub: 'Niagara · Soulsword aura', detail: '3 colour LUT curves bound',    col: '#D98BCB', bg: '#271A26' },
+    ];
+    const list = document.getElementById('p4-cmd-list');
+    const rail = document.getElementById('p4-cmd-rail');
+    const prevCanvas = document.getElementById('p4-preview-canvas');
+    const prevPane = document.getElementById('p4-cmd-preview');
+    let activeIdx = 0;
+
+    function drawCmdPreview(item) {
+      const c = prevCanvas.getContext('2d'), w = prevCanvas.width, h = prevCanvas.height;
+      c.fillStyle = item.bg; c.fillRect(0, 0, w, h);
+      c.fillStyle = item.col;
+      if (item.type === 'material') { c.beginPath(); c.arc(w/2, h/2, 34, 0, Math.PI*2); c.fill(); }
+      else if (item.type === 'texture') { c.fillRect(46, 22, 128, 96); c.fillStyle = '#F4F6F8'; c.fillRect(58, 34, 48, 22); }
+      else if (item.type === 'mesh') { c.beginPath(); c.moveTo(w/2, 18); c.lineTo(w/2+48, 118); c.lineTo(w/2-48, 118); c.closePath(); c.fill(); }
+      else { for (let i = 0; i < 6; i++) { c.beginPath(); c.arc(36 + i*28, h/2 + Math.sin(i)*18, 6 + i*2, 0, Math.PI*2); c.fill(); } }
+    }
+    function selectCmd(idx, anim = true) {
+      activeIdx = (idx + CMD_ITEMS.length) % CMD_ITEMS.length;
+      const rows = [...list.querySelectorAll('.cmd-mock-row')];
+      rows.forEach((r, i) => r.classList.toggle('is-active', i === activeIdx));
+      const row = rows[activeIdx];
+      const y = row.offsetTop + 4, h = row.offsetHeight - 8;
+      if (anim && allows(1)) {
+        rail.animate(
+          [{ transform: rail.style.transform || `translateY(${y}px)` }, { transform: `translateY(${y}px)` }],
+          { duration: allows(2) ? 180 : 120, easing: CURVES.out }
+        );
+      }
+      rail.style.transform = `translateY(${y}px)`;
+      rail.style.height = h + 'px';
+      const item = CMD_ITEMS[activeIdx];
+      document.getElementById('p4-prev-title').textContent = item.title;
+      document.getElementById('p4-prev-meta').textContent = item.sub;
+      document.getElementById('p4-prev-detail').textContent = item.detail;
+      drawCmdPreview(item);
+      if (anim && allows(1)) {
+        prevPane.animate(
+          [{ clipPath: 'inset(0 100% 0 0)', translate: '-6px 0' }, { clipPath: 'inset(0 0 0 0)', translate: '0 0' }],
+          { duration: 220, easing: CURVES.out }
+        );
+      }
+    }
+    CMD_ITEMS.forEach((item, i) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'cmd-mock-row';
+      b.innerHTML = `<span class="micro-piece" data-mp="${item.type}"></span><div><strong>${item.title}</strong><small>${item.sub}</small></div>`;
+      b.addEventListener('pointerenter', () => { if (activeIdx !== i) selectCmd(i, true); });
+      b.addEventListener('click', () => { selectCmd(i, true); Foley.play('seat'); });
+      list.append(b);
+    });
+    hydrateMicroPieces(list);
+    selectCmd(0, false);
+    document.getElementById('p4-cmd').addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); selectCmd(activeIdx + 1, true); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); selectCmd(activeIdx - 1, true); }
+    });
+  })();
+
+  // ═══════════════════════════════════════════════════════════════
+  // 05 · FOLEY SOUNDBOARD & LIVE WAVEFORM SCOPE
+  // ═══════════════════════════════════════════════════════════════
+  (() => {
+    const PADS = [
+      { id: 'complete', name: 'Complete · A Click', desc: 'SPEC §6 baseline: noise tick + 180→70 Hz thump + A5/E6 chime', col: 'var(--status-complete)' },
+      { id: 'seat',     name: 'Tray · Seat Detent', desc: 'Miniature click timed to seat() lead + 80 ms impact',           col: 'var(--acc)' },
+      { id: 'texture',  name: 'Texture · Register', desc: 'Dry cardstock bandpass slip + 4.6 kHz registration snap',       col: 'var(--atelier-texture)' },
+      { id: 'mesh',     name: 'Mesh · Weighted',    desc: 'Low muted slate/ceramic thud (135→58 Hz) + settle tap',         col: 'var(--atelier-mesh)' },
+      { id: 'material', name: 'Material · Copper',  desc: 'Warm brushed-copper harmonic ping (C6 + G6) + fine glint',       col: 'var(--atelier-material)' },
+      { id: 'warning',  name: 'Warning · Teeter',   desc: 'Soft damped wooden double-tap matching 1.3 Hz sway',            col: 'var(--status-warning)' },
+      { id: 'error',    name: 'Error · Cross Latch',desc: 'Dry muted dual-tap clack — zero harsh buzzer',                  col: 'var(--status-error)' },
+    ];
+    const grid = document.getElementById('p5-pads');
+    PADS.forEach(p => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'foley-pad'; b.style.setProperty('--pad-col', p.col);
+      b.innerHTML = `<strong><span class="generic-dot" style="background:${p.col}"></span>${p.name}</strong><small>${p.desc}</small>`;
+      b.addEventListener('click', () => {
+        Foley.play(p.id, true);
+        b.classList.add('is-fired');
+        setTimeout(() => b.classList.remove('is-fired'), 260);
+      });
+      grid.append(b);
+    });
+    document.getElementById('p5-gain').addEventListener('input', e => Foley.setGain(Number(e.target.value)));
+
+    // Sync seat() demo with seat detent foley
+    document.getElementById('p5-test-seat').addEventListener('click', () => {
+      const row = document.getElementById('p5-seat-row');
+      const thumb = row.querySelector('.tray-demo-thumb');
+      if (!allows(1)) { Foley.play('seat', true); return; }
+      thumb.animate([
+        { transform: 'translateX(-110px)', easing: CURVES.move },
+        { offset: 0.50, transform: 'translateX(-10px)', easing: CURVES.out },
+        { offset: 0.64, transform: 'translateX(0)', easing: CURVES.snap },
+        { offset: 0.74, transform: 'translateX(3px)', easing: CURVES.recoil },
+        { offset: 0.88, transform: 'translateX(1px)', easing: CURVES.windup },
+        { transform: 'none' },
+      ], { duration: 760 });
+      setTimeout(() => {
+        Foley.play('seat', true);
+        if (allows(2)) thumb.animate([{ transform: 'scale(.88, 1.12)' }, { transform: 'none' }], { duration: 280, easing: CURVES.punchBack });
+      }, 540);
+    });
+
+    // Live Oscilloscope
+    const scope = document.getElementById('foley-scope');
+    const sctx = scope.getContext('2d');
+    const buf = new Uint8Array(512);
+    function drawScope() {
+      const w = scope.width, h = scope.height;
+      sctx.clearRect(0, 0, w, h);
+      sctx.strokeStyle = 'rgba(119,139,163,0.22)'; sctx.lineWidth = 1;
+      sctx.beginPath(); sctx.moveTo(0, h / 2); sctx.lineTo(w, h / 2); sctx.stroke();
+      const an = Foley.getAnalyser();
+      sctx.strokeStyle = '#EB9A72'; sctx.lineWidth = 2;
+      sctx.beginPath();
+      if (an) {
+        an.getByteTimeDomainData(buf);
+        for (let i = 0; i < buf.length; i++) {
+          const x = (i / (buf.length - 1)) * w;
+          const y = h / 2 + ((buf[i] - 128) / 128) * (h * 0.44);
+          i ? sctx.lineTo(x, y) : sctx.moveTo(x, y);
+        }
+      } else {
+        sctx.moveTo(0, h / 2); sctx.lineTo(w, h / 2);
+      }
+      sctx.stroke();
+      requestAnimationFrame(drawScope);
+    }
+    requestAnimationFrame(drawScope);
+  })();
+
+  // ═══════════════════════════════════════════════════════════════
+  // 06 · MOD COMPOSITION STRIP & SUBTREE PIPS
+  // ═══════════════════════════════════════════════════════════════
+  (() => {
+    const PIECE_META = {
+      texture:  { label: 'Texture',  col: 'var(--atelier-texture)',  sample: 'T_1029001_Body_D' },
+      mesh:     { label: 'Mesh',     col: 'var(--atelier-mesh)',     sample: 'SK_10290_Weapons_02' },
+      material: { label: 'Material', col: 'var(--atelier-material)', sample: 'MI_1029001_Equip_01' },
+      vfx:      { label: 'VFX',      col: 'var(--atelier-vfx)',      sample: 'NS_104441_Release_04' },
+    };
+    let trayItems = [
+      { id: 1, type: 'texture',  name: 'T_1029001_Body_D',    on: true },
+      { id: 2, type: 'texture',  name: 'T_1029001_Sword_D',   on: true },
+      { id: 3, type: 'material', name: 'MI_1029001_Equip_01', on: true },
+      { id: 4, type: 'mesh',     name: 'SK_10290_Weapons_02', on: true },
+    ];
+    let nextId = 5;
+    const bar = document.getElementById('p6-comp-bar');
+    const list = document.getElementById('p6-tray-list');
+    const summary = document.getElementById('p6-comp-summary');
+
+    function renderTray(freshId = null) {
+      const counts = { texture: 0, mesh: 0, material: 0, vfx: 0 };
+      trayItems.filter(i => i.on).forEach(i => counts[i.type]++);
+      bar.replaceChildren();
+      const parts = [];
+      for (const t of ['texture', 'mesh', 'material', 'vfx']) {
+        if (!counts[t]) continue;
+        const seg = document.createElement('div');
+        seg.className = 'comp-seg';
+        seg.style.flexGrow = String(counts[t]);
+        seg.style.background = PIECE_META[t].col;
+        seg.title = `${counts[t]} ${PIECE_META[t].label}`;
+        bar.append(seg);
+        parts.push(`${counts[t]} ${PIECE_META[t].label.toLowerCase()}${counts[t] > 1 ? 's' : ''}`);
+      }
+      summary.textContent = parts.length ? parts.join(' · ') : 'No assets included';
+
+      list.replaceChildren();
+      trayItems.forEach(item => {
+        const row = document.createElement('div');
+        row.className = 'tray-demo-row';
+        row.style.setProperty('--row-piece', PIECE_META[item.type].col);
+        row.style.opacity = item.on ? '1' : '0.5';
+        row.innerHTML = `
+          <div class="tray-demo-thumb"><span class="micro-piece" data-mp="${item.type}"></span></div>
+          <span class="mono" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${item.name}</span>
+          <input type="checkbox" ${item.on ? 'checked' : ''} aria-label="Include ${item.name}">
+          <button type="button" class="btn sm" aria-label="Remove">×</button>`;
+        row.querySelector('input').addEventListener('change', e => {
+          item.on = e.target.checked;
+          renderTray();
+          Foley.play('seat');
+        });
+        row.querySelector('button').addEventListener('click', () => {
+          if (allows(1)) {
+            row.animate([{ clipPath: 'inset(0)', translate: '0 0' }, { clipPath: 'inset(0 100% 0 0)', translate: '-6px 0' }], { duration: 190, easing: CURVES.exit })
+              .finished.finally(() => { trayItems = trayItems.filter(x => x.id !== item.id); renderTray(); });
+          } else {
+            trayItems = trayItems.filter(x => x.id !== item.id); renderTray();
+          }
+        });
+        list.append(row);
+        if (freshId === item.id && allows(1)) {
+          row.animate([{ clipPath: 'inset(0 100% 0 0)', translate: '-14px 0' }, { clipPath: 'inset(0)', translate: '0 0' }], { duration: 280, easing: CURVES.out });
+        }
+      });
+      hydrateMicroPieces(list);
+    }
+    document.querySelectorAll('[data-add-piece]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const t = btn.dataset.addPiece, id = nextId++;
+        trayItems.unshift({ id, type: t, name: `${PIECE_META[t].sample}_${id}`, on: true });
+        Foley.play(t === 'vfx' ? 'seat' : t);
+        renderTray(id);
+      });
+    });
+    document.getElementById('p6-reset-tray').addEventListener('click', () => {
+      trayItems = [
+        { id: 1, type: 'texture',  name: 'T_1029001_Body_D',    on: true },
+        { id: 2, type: 'texture',  name: 'T_1029001_Sword_D',   on: true },
+        { id: 3, type: 'material', name: 'MI_1029001_Equip_01', on: true },
+        { id: 4, type: 'mesh',     name: 'SK_10290_Weapons_02', on: true },
+      ];
+      renderTray();
+    });
+    renderTray();
+
+    // Library Edited-Subtree Pips
+    const SUBTREES = [
+      { name: 'Characters', emblem: EMBLEMS[3], edits: ['texture', 'mesh', 'material'], count: 6, active: true },
+      { name: 'Textures',   emblem: EMBLEMS[0], edits: ['texture'], count: 3, active: true },
+      { name: 'VFX',        emblem: EMBLEMS[5], edits: ['vfx', 'material'], count: 2, active: false },
+    ];
+    const subHost = document.getElementById('p6-subtrees');
+    function renderSubtrees() {
+      subHost.replaceChildren();
+      SUBTREES.forEach(s => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'folder-card';
+        const pips = s.active
+          ? `<span class="subtree-pips">${s.edits.map(e => `<span class="micro-piece" style="width:10px;height:10px" data-mp="${e}"></span>`).join('')}<span>${s.count}</span></span>`
+          : '';
+        b.innerHTML = `
+          <div class="folder-thumb" style="color:${s.emblem.colour}">
+            ${pips}
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${s.emblem.parts.join('')}</svg>
+          </div>
+          <div class="folder-card-name">${s.name}</div>
+          <div class="folder-card-sub">${s.active ? s.count + ' edited inside' : 'Unedited'}</div>`;
+        b.addEventListener('click', () => { s.active = !s.active; renderSubtrees(); });
+        subHost.append(b);
+      });
+      hydrateMicroPieces(subHost);
+    }
+    renderSubtrees();
+  })();
+
+  // ═══════════════════════════════════════════════════════════════
+  // 07 · PROCEDURAL GLSL STUDIO PLINTHS & 3D ↔ 2D UV LOUPE
+  // ═══════════════════════════════════════════════════════════════
+  (() => {
+    const glBox = document.getElementById('p7-gl-box');
+    const glCanvas = document.getElementById('p7-gl-canvas');
+    const uvBox = document.getElementById('p7-uv-box');
+    const uvCanvas = document.getElementById('p7-uv-canvas');
+    const gl = glCanvas.getContext('webgl', { antialias: true, preserveDrawingBuffer: true });
+    if (!gl) return;
+
+    const mesh = buildHeroMesh();
+    const ISLANDS = [
+      { id: 0, name: 'Torso Plate',       rect: [0.06, 0.54, 0.40, 0.40], col: '#4F80CC' },
+      { id: 1, name: 'Pauldrons & Helm',  rect: [0.54, 0.54, 0.40, 0.40], col: '#45AB91' },
+      { id: 2, name: 'Soulsword Blade',   rect: [0.06, 0.06, 0.40, 0.40], col: '#EB9A72' },
+      { id: 3, name: 'Emblem Core',       rect: [0.54, 0.06, 0.40, 0.40], col: '#D98BCB' },
+    ];
+
+    // Floor geometry (large quad at y=0)
+    const floorPos = new Float32Array([-6,0,-6, 6,0,-6, 6,0,6, -6,0,-6, 6,0,6, -6,0,6]);
+    const floorUv  = new Float32Array([0,0, 1,0, 1,1, 0,0, 1,1, 0,1]);
+
+    const floorProg = compileProgram(gl, `
+      attribute vec3 aPos; attribute vec2 aUv;
+      uniform mat4 uProj, uView;
+      varying vec2 vUv; varying vec3 vWorld;
+      void main() { vUv = aUv; vWorld = aPos; gl_Position = uProj * uView * vec4(aPos, 1.0); }
+    `, `
+      precision mediump float;
+      varying vec2 vUv; varying vec3 vWorld;
+      uniform int uFloor;
+      uniform float uLight;
+      void main() {
+        vec2 p = vWorld.xz;
+        float r = length(p);
+        vec3 base = uLight > 0.5 ? vec3(0.90, 0.92, 0.94) : vec3(0.08, 0.11, 0.16);
+        vec3 lineCol = uLight > 0.5 ? vec3(0.42, 0.49, 0.56) : vec3(0.47, 0.55, 0.64);
+        vec3 copper = vec3(0.92, 0.60, 0.45);
+        float shadow = exp(-r * r * 1.35) * (uLight > 0.5 ? 0.16 : 0.45);
+        vec3 col = base * (1.0 - shadow);
+
+        if (uFloor == 0) {
+          // Standard square grid
+          vec2 g = abs(fract(p * 1.5 - 0.5) - 0.5);
+          float ln = 1.0 - smoothstep(0.0, 0.035, min(g.x, g.y));
+          float fade = 1.0 - smoothstep(1.2, 4.6, r);
+          col = mix(col, lineCol, ln * fade * 0.45);
+        } else if (uFloor == 1) {
+          // Polar Drafting Plinth (concentric dial + 15°/45° azimuth ticks)
+          float ring1 = 1.0 - smoothstep(0.0, 0.022, abs(r - 1.15));
+          float ring2 = 1.0 - smoothstep(0.0, 0.018, abs(r - 1.85));
+          float ring3 = 1.0 - smoothstep(0.0, 0.014, abs(r - 2.60));
+          float ang = atan(p.y, p.x);
+          float deg15 = abs(fract(ang / 0.261799 + 0.5) - 0.5);
+          float deg45 = abs(fract(ang / 0.785398 + 0.5) - 0.5);
+          float tick15 = (1.0 - smoothstep(0.0, 0.05, deg15)) * step(1.05, r) * step(r, 1.25);
+          float tick45 = (1.0 - smoothstep(0.0, 0.025, deg45)) * step(1.15, r) * step(r, 2.60);
+          float plinth = step(r, 1.15) * (uLight > 0.5 ? 0.04 : 0.09);
+          col += plinth;
+          col = mix(col, copper, ring1 * 0.85);
+          col = mix(col, lineCol, clamp((ring2 * 0.55 + ring3 * 0.35 + tick15 * 0.75 + tick45 * 0.4), 0.0, 1.0));
+        } else {
+          // Seamless Cyclorama Cove
+          float cove = smoothstep(0.5, 4.5, r);
+          vec3 top = uLight > 0.5 ? vec3(0.95, 0.96, 0.98) : vec3(0.14, 0.19, 0.25);
+          col = mix(col, top, cove * 0.85);
+          float glow = exp(-r * r * 0.6) * (uLight > 0.5 ? 0.05 : 0.12);
+          col += vec3(glow);
+        }
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `);
+
+    const meshProg = compileProgram(gl, `
+      attribute vec3 aPos, aNrm; attribute vec2 aUv; attribute float aIsl;
+      uniform mat4 uProj, uView;
+      varying vec3 vNrm; varying vec2 vUv; varying float vIsl;
+      void main() { vNrm = aNrm; vUv = aUv; vIsl = aIsl; gl_Position = uProj * uView * vec4(aPos, 1.0); }
+    `, `
+      precision mediump float;
+      varying vec3 vNrm; varying vec2 vUv; varying float vIsl;
+      uniform sampler2D uTex;
+      uniform vec2 uHoverUv;
+      uniform float uHoverActive, uHoverIsl;
+      void main() {
+        vec3 base = texture2D(uTex, vUv).rgb;
+        vec3 L = normalize(vec3(0.6, 0.9, 0.7));
+        float d = max(dot(normalize(vNrm), L), 0.0) * 0.75 + 0.32;
+        vec3 col = base * d;
+        if (uHoverActive > 0.5) {
+          if (abs(vIsl - uHoverIsl) < 0.2) col = mix(col, vec3(0.96, 0.97, 0.99), 0.16);
+          float dist = length(vUv - uHoverUv);
+          float ring = 1.0 - smoothstep(0.012, 0.020, abs(dist - 0.045));
+          float dotC = 1.0 - smoothstep(0.010, 0.016, dist);
+          col = mix(col, vec3(0.95, 0.97, 1.0), clamp(ring + dotC, 0.0, 1.0));
+        }
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `);
+
+    // UV Picking shader (encodes U, V, island+1 into RGB for instant exact 3D→2D hover!)
+    const pickProg = compileProgram(gl, `
+      attribute vec3 aPos; attribute vec2 aUv; attribute float aIsl;
+      uniform mat4 uProj, uView;
+      varying vec2 vUv; varying float vIsl;
+      void main() { vUv = aUv; vIsl = aIsl; gl_Position = uProj * uView * vec4(aPos, 1.0); }
+    `, `
+      precision mediump float;
+      varying vec2 vUv; varying float vIsl;
+      void main() { gl_FragColor = vec4(vUv.x, vUv.y, (vIsl + 1.0) / 10.0, 1.0); }
+    `);
+
+    const tex = makeProceduralTexture(gl, {
+      base:'#1C2430', torso:'#2B3F5E', stripe:'#4F80CC', trim:'#EB9A72', pauldron:'#244943', blade:'#45AB91', accent:'#F4F6F8', core:'#D98BCB'
+    });
+    const mkBuf = arr => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW); return b; };
+    const bPos = mkBuf(mesh.pos), bNrm = mkBuf(mesh.nrm), bUv = mkBuf(mesh.uv), bIsl = mkBuf(mesh.isl);
+    const bFPos = mkBuf(floorPos), bFUv = mkBuf(floorUv);
+
+    // Offscreen pick FBO
+    const pickFbo = gl.createFramebuffer(), pickTex = gl.createTexture(), pickRb = gl.createRenderbuffer();
+    const PW = 256, PH = 256;
+    gl.bindTexture(gl.TEXTURE_2D, pickTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, PW, PH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, pickRb);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, PW, PH);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, pickFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pickTex, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, pickRb);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    let yaw = 0.55, pitch = 0.34, dragging = false, lx = 0, ly = 0, floorMode = 1;
+    let hoverUv = null, hoverIsl = -1, pickPixel = new Uint8Array(4);
+
+    document.querySelectorAll('[data-floor]').forEach(b => {
+      b.addEventListener('click', () => {
+        floorMode = b.dataset.floor === 'grid' ? 0 : b.dataset.floor === 'polar' ? 1 : 2;
+      });
+    });
+
+    function drawUvMap() {
+      const dpr = Math.min(2, devicePixelRatio || 1);
+      const cw = Math.max(1, Math.round(uvBox.clientWidth * dpr)), ch = Math.max(1, Math.round(uvBox.clientHeight * dpr));
+      if (uvCanvas.width !== cw || uvCanvas.height !== ch) { uvCanvas.width = cw; uvCanvas.height = ch; }
+      const c = uvCanvas.getContext('2d');
+      c.clearRect(0, 0, cw, ch);
+      const pad = 22 * dpr, size = Math.min(cw, ch) - pad * 2;
+      const ox = (cw - size) / 2, oy = (ch - size) / 2;
+
+      // UV border box
+      c.strokeStyle = 'rgba(119,139,163,0.4)'; c.lineWidth = 1 * dpr;
+      c.strokeRect(ox, oy, size, size);
+
+      ISLANDS.forEach(isl => {
+        const [u, v, uw, vh] = isl.rect;
+        const x = ox + u * size, y = oy + (1 - v - vh) * size, w = uw * size, h = vh * size;
+        const active = hoverIsl === isl.id;
+        c.fillStyle = isl.col;
+        c.globalAlpha = active ? 0.42 : 0.24;
+        c.fillRect(x, y, w, h);
+        c.globalAlpha = 1;
+        // Wireframe triangles
+        c.strokeStyle = active ? '#F4F6F8' : isl.col;
+        c.lineWidth = (active ? 2 : 1.2) * dpr;
+        c.strokeRect(x, y, w, h);
+        c.beginPath();
+        c.moveTo(x, y); c.lineTo(x + w, y + h);
+        c.moveTo(x + w/2, y); c.lineTo(x + w/2, y + h);
+        c.moveTo(x, y + h/2); c.lineTo(x + w, y + h/2);
+        c.stroke();
+        c.fillStyle = state.theme === 'light' ? '#0D151F' : '#F4F6F8';
+        c.font = `600 ${11 * dpr}px Inter, system-ui, sans-serif`;
+        c.fillText(isl.name, x + 7 * dpr, y + 17 * dpr);
+      });
+
+      if (hoverUv) {
+        const px = ox + hoverUv[0] * size, py = oy + (1 - hoverUv[1]) * size;
+        c.strokeStyle = '#F4F6F8'; c.lineWidth = 1.4 * dpr;
+        // Opaque crosshair lines + registration box
+        c.beginPath();
+        c.moveTo(ox, py); c.lineTo(ox + size, py);
+        c.moveTo(px, oy); c.lineTo(px, oy + size);
+        c.stroke();
+        c.fillStyle = '#0D151F';
+        c.beginPath(); c.arc(px, py, 6.5 * dpr, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = '#EB9A72'; c.lineWidth = 2.2 * dpr;
+        c.beginPath(); c.arc(px, py, 5.5 * dpr, 0, Math.PI * 2); c.stroke();
+      }
+    }
+
+    function updateReadout() {
+      const ro = document.getElementById('p7-uv-readout');
+      const chip = document.getElementById('p7-island-chip');
+      if (hoverUv && hoverIsl >= 0) {
+        const isl = ISLANDS[hoverIsl];
+        ro.textContent = `U: ${hoverUv[0].toFixed(3)} · V: ${hoverUv[1].toFixed(3)} · ${isl.name}`;
+        chip.textContent = `Linked · ${isl.name}`;
+        chip.style.color = 'var(--status-complete)';
+      } else {
+        ro.textContent = 'Hover 3D model or UV map to inspect coordinates';
+        chip.textContent = 'Hover island → highlights 3D';
+        chip.style.color = 'var(--muted)';
+      }
+    }
+
+    glBox.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; glBox.setPointerCapture(e.pointerId); });
+    glBox.addEventListener('pointermove', e => {
+      if (dragging) {
+        yaw += (e.clientX - lx) * 0.01; pitch = Math.max(0.08, Math.min(1.05, pitch + (e.clientY - ly) * 0.008));
+        lx = e.clientX; ly = e.clientY;
+        return;
+      }
+      // Sample pick buffer
+      const r = glBox.getBoundingClientRect();
+      const nx = (e.clientX - r.left) / r.width, ny = 1 - (e.clientY - r.top) / r.height;
+      const proj = mat4Perspective(0.75, r.width / r.height, 0.1, 30);
+      const dist = 3.85;
+      const eye = [Math.sin(yaw) * Math.cos(pitch) * dist, 1.0 + Math.sin(pitch) * dist * 0.72, Math.cos(yaw) * Math.cos(pitch) * dist];
+      const view = mat4LookAt(eye, [0, 0.95, 0], [0, 1, 0]);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, pickFbo);
+      gl.viewport(0, 0, PW, PH);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST);
+      gl.useProgram(pickProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(pickProg, 'uProj'), false, proj);
+      gl.uniformMatrix4fv(gl.getUniformLocation(pickProg, 'uView'), false, view);
+      const bindP = (b, n, sz) => { const loc = gl.getAttribLocation(pickProg, n); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, sz, gl.FLOAT, false, 0, 0); };
+      bindP(bPos, 'aPos', 3); bindP(bUv, 'aUv', 2); bindP(bIsl, 'aIsl', 1);
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      gl.readPixels(Math.floor(nx * (PW - 1)), Math.floor(ny * (PH - 1)), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pickPixel);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (pickPixel[3] > 0 && pickPixel[2] > 0) {
+        hoverUv = [pickPixel[0] / 255, pickPixel[1] / 255];
+        hoverIsl = Math.max(0, Math.min(3, Math.round((pickPixel[2] / 255) * 10 - 1)));
+      } else {
+        hoverUv = null; hoverIsl = -1;
+      }
+      updateReadout();
+      drawUvMap();
+    });
+    glBox.addEventListener('pointerup', () => { dragging = false; });
+    glBox.addEventListener('pointerleave', () => { hoverUv = null; hoverIsl = -1; updateReadout(); drawUvMap(); });
+
+    uvBox.addEventListener('pointermove', e => {
+      const r = uvBox.getBoundingClientRect();
+      const pad = 22, size = Math.min(r.width, r.height) - pad * 2;
+      const ox = (r.width - size) / 2, oy = (r.height - size) / 2;
+      const u = (e.clientX - r.left - ox) / size, v = 1 - (e.clientY - r.top - oy) / size;
+      if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
+        hoverUv = [u, v];
+        const hit = ISLANDS.find(i => u >= i.rect[0] && u <= i.rect[0]+i.rect[2] && v >= i.rect[1] && v <= i.rect[1]+i.rect[3]);
+        hoverIsl = hit ? hit.id : -1;
+      } else { hoverUv = null; hoverIsl = -1; }
+      updateReadout();
+      drawUvMap();
+    });
+    uvBox.addEventListener('pointerleave', () => { hoverUv = null; hoverIsl = -1; updateReadout(); drawUvMap(); });
+
+    function render() {
+      const dpr = Math.min(2, devicePixelRatio || 1);
+      const cw = Math.max(1, Math.round(glBox.clientWidth * dpr)), ch = Math.max(1, Math.round(glBox.clientHeight * dpr));
+      if (glCanvas.width !== cw || glCanvas.height !== ch) { glCanvas.width = cw; glCanvas.height = ch; drawUvMap(); }
+      gl.viewport(0, 0, cw, ch);
+      const isLight = state.theme === 'light';
+      const bg = isLight ? [0.92, 0.94, 0.96] : [0.08, 0.11, 0.16];
+      gl.clearColor(bg[0], bg[1], bg[2], 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST);
+
+      const proj = mat4Perspective(0.75, cw / ch, 0.1, 30);
+      const dist = 3.85;
+      const eye = [Math.sin(yaw) * Math.cos(pitch) * dist, 1.0 + Math.sin(pitch) * dist * 0.72, Math.cos(yaw) * Math.cos(pitch) * dist];
+      const view = mat4LookAt(eye, [0, 0.95, 0], [0, 1, 0]);
+
+      // Floor
+      gl.useProgram(floorProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(floorProg, 'uProj'), false, proj);
+      gl.uniformMatrix4fv(gl.getUniformLocation(floorProg, 'uView'), false, view);
+      gl.uniform1i(gl.getUniformLocation(floorProg, 'uFloor'), floorMode);
+      gl.uniform1f(gl.getUniformLocation(floorProg, 'uLight'), isLight ? 1 : 0);
+      const bf = (b, n, sz) => { const loc = gl.getAttribLocation(floorProg, n); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, sz, gl.FLOAT, false, 0, 0); };
+      bf(bFPos, 'aPos', 3); bf(bFUv, 'aUv', 2);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+      // Mesh
+      gl.useProgram(meshProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(meshProg, 'uProj'), false, proj);
+      gl.uniformMatrix4fv(gl.getUniformLocation(meshProg, 'uView'), false, view);
+      gl.uniform2f(gl.getUniformLocation(meshProg, 'uHoverUv'), hoverUv ? hoverUv[0] : -1, hoverUv ? hoverUv[1] : -1);
+      gl.uniform1f(gl.getUniformLocation(meshProg, 'uHoverActive'), hoverUv ? 1 : 0);
+      gl.uniform1f(gl.getUniformLocation(meshProg, 'uHoverIsl'), hoverIsl);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.uniform1i(gl.getUniformLocation(meshProg, 'uTex'), 0);
+      const bm = (b, n, sz) => { const loc = gl.getAttribLocation(meshProg, n); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, sz, gl.FLOAT, false, 0, 0); };
+      bm(bPos, 'aPos', 3); bm(bNrm, 'aNrm', 3); bm(bUv, 'aUv', 2); bm(bIsl, 'aIsl', 1);
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+
+      const deg = (((yaw * 180 / Math.PI) % 360) + 360) % 360;
+      const modeName = floorMode === 0 ? 'GRID' : floorMode === 1 ? 'POLAR PLINTH' : 'CYCLORAMA';
+      document.getElementById('p7-floor-chip').textContent = `${modeName} · ${deg.toFixed(0)}°`;
+      requestAnimationFrame(render);
+    }
+    window.addEventListener('board:theme', drawUvMap);
+    drawUvMap();
+    requestAnimationFrame(render);
+  })();
+
+  // ═══════════════════════════════════════════════════════════════
+  // 08 · VFX MOTIONBOARD OPTICAL INSTRUMENT
+  // ═══════════════════════════════════════════════════════════════
+  (() => {
+    const ORIG = [
+      [0.35, 0.52, 0.96, 0.35],
+      [0.42, 0.72, 0.92, 0.78],
+      [0.62, 0.56, 0.94, 0.92],
+      [0.78, 0.42, 0.85, 0.65],
+      [0.24, 0.18, 0.45, 0.18],
+    ];
+    let stops = [
+      [0.95, 0.85, 0.48, 0.38],
+      [0.94, 0.54, 0.36, 0.84],
+      [0.88, 0.38, 0.58, 0.96],
+      [0.54, 0.34, 0.86, 0.62],
+      [0.22, 0.38, 0.64, 0.15],
+    ];
+    let arrangement = 'ribbon', reticle = true, compare = 'edited', activeCh = 0, playing = false, playT = 0.35;
+    const vfxCanvas = document.getElementById('vfx-canvas');
+    const lutCanvas = document.getElementById('p8-lut-canvas');
+    const svg = document.getElementById('vfx-curve-svg');
+    const wrap = document.getElementById('p8-curve-wrap');
+    const CH_COLS = ['#EC6A86', '#45AB91', '#4F80CC', '#B4C0CE'];
+
+    function sample(arr, t) {
+      const f = Math.max(0, Math.min(1, t)) * (arr.length - 1);
+      const i = Math.min(arr.length - 2, Math.floor(f)), u = f - i;
+      return arr[i].map((v, k) => v + (arr[i + 1][k] - v) * u);
+    }
+    function rgbStr(v) {
+      return `rgb(${Math.round(v[0]*255)}, ${Math.round(v[1]*255)}, ${Math.round(v[2]*255)})`;
+    }
+
+    function drawLut() {
+      const c = lutCanvas.getContext('2d'), w = lutCanvas.width, h = lutCanvas.height;
+      const drawStrip = (arr, y, sh) => {
+        for (let x = 0; x < w; x += 2) {
+          c.fillStyle = rgbStr(sample(arr, x / (w - 1)));
+          c.fillRect(x, y, 2, sh);
+        }
+      };
+      if (compare === 'compare') {
+        drawStrip(ORIG, 0, h / 2 - 1);
+        c.fillStyle = '#0D151F'; c.fillRect(0, h / 2 - 1, w, 2);
+        drawStrip(stops, h / 2 + 1, h / 2 - 1);
+      } else {
+        drawStrip(compare === 'original' ? ORIG : stops, 0, h);
+      }
+      // Playhead notch
+      c.fillStyle = '#F4F6F8';
+      c.fillRect(playT * w - 1.5, 0, 3, h);
+    }
+
+    function drawCurve() {
+      const ns = 'http://www.w3.org/2000/svg';
+      svg.replaceChildren();
+      const mk = (tag, attrs) => {
+        const el = document.createElementNS(ns, tag);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+        svg.append(el); return el;
+      };
+      // Faint inactive channels + reference line
+      for (let ch = 0; ch < 4; ch++) {
+        const pts = (compare === 'original' ? ORIG : stops).map((s, i) => `${(i / 4) * 960 + 20},${(1 - s[ch]) * 96 + 12}`).join(' ');
+        mk('polyline', { fill: 'none', stroke: CH_COLS[ch], 'stroke-width': ch === activeCh ? 2.4 : 1.1, opacity: ch === activeCh ? 1 : 0.35, points: pts });
+      }
+      if (compare === 'compare') {
+        const rpts = ORIG.map((s, i) => `${(i / 4) * 960 + 20},${(1 - s[activeCh]) * 96 + 12}`).join(' ');
+        mk('polyline', { fill: 'none', stroke: CH_COLS[activeCh], 'stroke-width': 1.4, 'stroke-dasharray': '5 4', opacity: 0.65, points: rpts });
+      }
+      // Playhead line
+      const px = 20 + playT * 960;
+      mk('line', { x1: px, y1: 0, x2: px, y2: 120, stroke: 'var(--acc)', 'stroke-width': 1.2, opacity: 0.85 });
+      // Interactive stops
+      const activeArr = compare === 'original' ? ORIG : stops;
+      activeArr.forEach((s, i) => {
+        const cx = 20 + (i / 4) * 960, cy = (1 - s[activeCh]) * 96 + 12;
+        const dot = mk('circle', { cx, cy, r: 7, fill: 'var(--bg2)', stroke: CH_COLS[activeCh], 'stroke-width': 2.5, style: 'cursor:ns-resize' });
+        dot.dataset.stop = String(i);
+      });
+    }
+
+    function drawStage() {
+      const dpr = Math.min(2, devicePixelRatio || 1);
+      const w = Math.max(1, Math.round(vfxCanvas.parentElement.clientWidth * dpr));
+      const h = Math.max(1, Math.round(vfxCanvas.parentElement.clientHeight * dpr));
+      if (vfxCanvas.width !== w || vfxCanvas.height !== h) { vfxCanvas.width = w; vfxCanvas.height = h; }
+      const c = vfxCanvas.getContext('2d');
+      c.clearRect(0, 0, w, h);
+      const cx = w / 2, cy = h / 2;
+
+      // Calibrated Polar Scope Reticle
+      if (reticle) {
+        const maxR = Math.min(w * 0.34, h * 0.45);
+        c.strokeStyle = 'rgba(119,139,163,0.22)'; c.lineWidth = 1 * dpr;
+        for (let i = 1; i <= 4; i++) {
+          c.beginPath(); c.arc(cx, cy, maxR * (i / 4), 0, Math.PI * 2); c.stroke();
+        }
+        for (let a = 0; a < 8; a++) {
+          const rad = (a * Math.PI) / 4;
+          c.beginPath();
+          c.moveTo(cx + Math.cos(rad) * 14 * dpr, cy + Math.sin(rad) * 14 * dpr);
+          c.lineTo(cx + Math.cos(rad) * (maxR + 10 * dpr), cy + Math.sin(rad) * (maxR + 10 * dpr));
+          c.stroke();
+        }
+        c.fillStyle = 'rgba(180,192,206,0.5)';
+        c.font = `${9.5 * dpr}px "Fragment Mono", monospace`;
+        [['0.5', 0.5], ['1.0', 1.0]].forEach(([lbl, frac]) => {
+          const rr = maxR * frac;
+          c.fillText(lbl, cx + rr * 0.707 + 4 * dpr, cy - rr * 0.707 - 3 * dpr);
+        });
+      }
+
+      const activeArr = compare === 'original' ? ORIG : stops;
+      const drawProxy = (arr, yOff = 0, label = '') => {
+        if (arrangement === 'ribbon') {
+          const N = 10;
+          const span = Math.min(w * 0.78, 620 * dpr);
+          // Spine arc
+          c.strokeStyle = 'rgba(180,192,206,0.24)'; c.lineWidth = 1.2 * dpr;
+          c.beginPath();
+          for (let i = 0; i < N; i++) {
+            const u = i / (N - 1);
+            const x = cx - span / 2 + u * span;
+            const y = cy + yOff - Math.sin(u * Math.PI) * 34 * dpr;
+            i ? c.lineTo(x, y) : c.moveTo(x, y);
+          }
+          c.stroke();
+          for (let i = 0; i < N; i++) {
+            const u = i / (N - 1);
+            const v = sample(arr, u);
+            const x = cx - span / 2 + u * span;
+            const y = cy + yOff - Math.sin(u * Math.PI) * 34 * dpr;
+            const rad = (7 + v[3] * 20) * dpr;
+            const isNear = Math.abs(u - playT) < 0.06;
+            c.fillStyle = rgbStr(v);
+            c.beginPath(); c.arc(x, y, rad, 0, Math.PI * 2); c.fill();
+            if (isNear) {
+              c.strokeStyle = '#F4F6F8'; c.lineWidth = 2 * dpr;
+              c.beginPath(); c.arc(x, y, rad + 4 * dpr, 0, Math.PI * 2); c.stroke();
+            }
+          }
+        } else {
+          const N = arrangement === 'burst' ? 14 : 9;
+          for (let i = 0; i < N; i++) {
+            const age = (playT + i * 0.07) % 1;
+            const v = sample(arr, age);
+            const ang = (i / N) * Math.PI * 2;
+            const x = arrangement === 'burst' ? cx + Math.cos(ang) * age * h * 0.36 : cx - w * 0.28 + age * w * 0.56;
+            const y = arrangement === 'burst' ? cy + yOff + Math.sin(ang) * age * h * 0.36 : cy + yOff + Math.sin(age * 6 + i) * 18 * dpr;
+            const rad = (5 + v[3] * 18) * dpr;
+            c.fillStyle = rgbStr(v);
+            c.beginPath(); c.arc(x, y, rad, 0, Math.PI * 2); c.fill();
+          }
+        }
+        if (label) {
+          c.fillStyle = 'rgba(244,246,248,0.6)';
+          c.font = `600 ${10 * dpr}px "Fragment Mono", monospace`;
+          c.fillText(label, 14 * dpr, cy + yOff - 28 * dpr);
+        }
+      };
+
+      if (compare === 'compare') {
+        drawProxy(ORIG, -38 * dpr, 'ORIGINAL');
+        drawProxy(stops, 44 * dpr, 'EDITED');
+      } else {
+        drawProxy(activeArr, 0, '');
+      }
+      document.getElementById('p8-time').textContent = `t = ${playT.toFixed(2)}`;
+    }
+
+    function refreshAll() { drawLut(); drawCurve(); drawStage(); }
+
+    // Drag stops vertically
+    let draggingStop = -1;
+    wrap.addEventListener('pointerdown', e => {
+      if (compare === 'original') return;
+      const t = e.target.closest('[data-stop]');
+      if (!t) return;
+      draggingStop = Number(t.dataset.stop);
+      wrap.setPointerCapture(e.pointerId);
+    });
+    wrap.addEventListener('pointermove', e => {
+      if (draggingStop < 0) return;
+      const r = wrap.getBoundingClientRect();
+      const v = Math.max(0.02, Math.min(1, 1 - (e.clientY - r.top - 10) / (r.height - 20)));
+      stops[draggingStop][activeCh] = v;
+      refreshAll();
+    });
+    wrap.addEventListener('pointerup', () => { draggingStop = -1; });
+
+    document.querySelectorAll('[data-arr]').forEach(b => b.addEventListener('click', () => {
+      arrangement = b.dataset.arr;
+      document.getElementById('p8-badge').textContent = arrangement === 'ribbon' ? 'RIBBON · 10 LIFETIME FRAMES' : `${arrangement.toUpperCase()} PROXY`;
+      refreshAll();
+    }));
+    document.querySelectorAll('[data-cmp]').forEach(b => b.addEventListener('click', () => {
+      compare = b.dataset.cmp;
+      document.getElementById('p8-lut-mode').textContent = compare === 'compare' ? '(Top: Original / Bottom: Edited)' : `(${compare[0].toUpperCase()+compare.slice(1)})`;
+      refreshAll();
+    }));
+    document.querySelectorAll('[data-ch]').forEach(b => b.addEventListener('click', () => {
+      activeCh = Number(b.dataset.ch); refreshAll();
+    }));
+    document.getElementById('p8-reticle').addEventListener('click', e => {
+      reticle = !reticle; e.currentTarget.setAttribute('aria-pressed', String(reticle));
+      e.currentTarget.textContent = reticle ? 'Polar Reticle: On' : 'Polar Reticle: Off';
+      refreshAll();
+    });
+    document.getElementById('p8-scrub').addEventListener('input', e => {
+      playT = Number(e.target.value); refreshAll();
+    });
+    document.getElementById('p8-reset').addEventListener('click', () => {
+      stops = [[0.95,0.85,0.48,0.38],[0.94,0.54,0.36,0.84],[0.88,0.38,0.58,0.96],[0.54,0.34,0.86,0.62],[0.22,0.38,0.64,0.15]];
+      refreshAll();
+    });
+    const playBtn = document.getElementById('p8-play');
+    let lastTs = 0;
+    function tickVfx(ts) {
+      if (!playing) return;
+      if (lastTs) {
+        playT = (playT + (ts - lastTs) / 2200) % 1;
+        document.getElementById('p8-scrub').value = String(playT);
+        refreshAll();
+      }
+      lastTs = ts;
+      requestAnimationFrame(tickVfx);
+    }
+    playBtn.addEventListener('click', () => {
+      playing = !playing; lastTs = 0;
+      playBtn.setAttribute('aria-pressed', String(playing));
+      playBtn.textContent = playing ? 'Pause' : 'Play';
+      if (playing) requestAnimationFrame(tickVfx);
+    });
+    refreshAll();
+    window.addEventListener('resize', drawStage);
+  })();
+
+  // ═══════════════════════════════════════════════════════════════
+  // 09 · BRAND-BIBLE SPEC SHEET EXPORT CARD
+  // ═══════════════════════════════════════════════════════════════
+  (() => {
+    const canvas = document.getElementById('spec-canvas');
+    const c = canvas.getContext('2d');
+    let plate = 'charcoal', layout = 'hero';
+
+    function drawStylizedHero(x, y, w, h, pal, label) {
+      c.save();
+      c.beginPath(); c.rect(x, y, w, h); c.clip();
+      const grad = c.createRadialGradient(x + w*0.5, y + h*0.36, 10, x + w*0.5, y + h*0.5, Math.max(w, h)*0.72);
+      grad.addColorStop(0, pal.stageHi); grad.addColorStop(1, pal.stageLo);
+      c.fillStyle = grad; c.fillRect(x, y, w, h);
+      // Plinth ring + soft grounding shadow
+      c.fillStyle = 'rgba(0,0,0,0.34)';
+      c.beginPath(); c.ellipse(x + w*0.5, y + h*0.84, w*0.24, h*0.045, 0, 0, Math.PI*2); c.fill();
+      c.strokeStyle = 'rgba(235,154,114,0.6)'; c.lineWidth = 2;
+      c.beginPath(); c.ellipse(x + w*0.5, y + h*0.84, w*0.30, h*0.06, 0, 0, Math.PI*2); c.stroke();
+      // Stylized geometric character silhouette + legs + sword in chosen colours
+      const cx = x + w*0.5, cy = y + h*0.48;
+      // Legs grounded onto plinth
+      c.fillStyle = pal.c2;
+      c.fillRect(cx - 34, cy + 54, 24, 152);
+      c.fillRect(cx + 10, cy + 54, 24, 152);
+      c.fillStyle = pal.c3;
+      c.fillRect(cx - 36, cy + 148, 28, 12);
+      c.fillRect(cx + 8, cy + 148, 28, 12);
+      // Cape / back silhouette
+      c.fillStyle = pal.c2;
+      c.beginPath(); c.moveTo(cx - 58, cy - 60); c.lineTo(cx + 58, cy - 60); c.lineTo(cx + 84, cy + 132); c.lineTo(cx - 84, cy + 132); c.closePath(); c.fill();
+      // Torso & shoulder armour
+      c.fillStyle = pal.c0;
+      c.beginPath(); c.moveTo(cx - 66, cy - 52); c.lineTo(cx + 66, cy - 52); c.lineTo(cx + 42, cy + 56); c.lineTo(cx - 42, cy + 56); c.closePath(); c.fill();
+      // Trim & helm
+      c.fillStyle = pal.c3;
+      c.fillRect(cx - 24, cy - 118, 48, 50);
+      c.fillRect(cx - 72, cy - 58, 34, 24);
+      c.fillRect(cx + 38, cy - 58, 34, 24);
+      // Emissive Soulsword blade
+      c.save(); c.translate(cx + 58, cy + 6); c.rotate(-0.32);
+      c.fillStyle = pal.c1; c.fillRect(-16, -135, 32, 235);
+      c.fillStyle = '#F4F6F8'; c.fillRect(-3, -125, 6, 200);
+      c.restore();
+      // Chest core diamond
+      c.fillStyle = pal.c1;
+      c.beginPath(); c.moveTo(cx, cy - 30); c.lineTo(cx + 18, cy - 12); c.lineTo(cx, cy + 6); c.lineTo(cx - 18, cy - 12); c.closePath(); c.fill();
+
+      if (label) {
+        c.fillStyle = 'rgba(13,21,31,0.78)';
+        c.fillRect(x + 14, y + 14, 96, 26);
+        c.fillStyle = '#F4F6F8';
+        c.font = '600 12px "Fragment Mono", monospace';
+        c.fillText(label, x + 24, y + 31);
+      }
+      c.restore();
+    }
+
+    function drawAtelierMark(ox, oy, scale) {
+      c.save(); c.translate(ox, oy); c.scale(scale, scale);
+      c.fillStyle = '#4F80CC';
+      c.beginPath(); c.roundRect(0, 44, 152, 216, 28); c.fill();
+      c.fillRect(44, 0, 128, 88);
+      c.fillStyle = '#45AB91';
+      c.beginPath(); c.moveTo(212, 0); c.lineTo(298, 0); c.lineTo(390, 260); c.lineTo(286, 260); c.closePath(); c.fill();
+      c.fillStyle = plate === 'charcoal' ? '#0D151F' : '#F4F6F8';
+      c.beginPath(); c.arc(202, 146, 64, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#EB9A72';
+      c.beginPath(); c.arc(202, 146, 50, 0, Math.PI * 2); c.fill();
+      c.restore();
+    }
+
+    function renderSpec() {
+      const W = canvas.width, H = canvas.height;
+      const dark = plate === 'charcoal';
+      const bg = dark ? '#0D151F' : '#F4F6F8';
+      const panel = dark ? '#172331' : '#FFFFFF';
+      const rule = dark ? '#24323F' : '#DDE3EA';
+      const fg = dark ? '#F4F6F8' : '#0D151F';
+      const muted = dark ? '#B4C0CE' : '#4E5F73';
+
+      const title = document.getElementById('p9-title').value || 'Untitled Mod';
+      const sub = document.getElementById('p9-sub').value || 'Marvel Rivals';
+      const cols = [0,1,2,3].map(i => document.getElementById(`p9-c${i}`).value.toUpperCase());
+
+      c.fillStyle = bg; c.fillRect(0, 0, W, H);
+      // Drafting border & corner registration ticks
+      c.strokeStyle = rule; c.lineWidth = 2; c.strokeRect(24, 24, W - 48, H - 48);
+      c.strokeStyle = dark ? '#778BA3' : '#6A7C90'; c.lineWidth = 2;
+      for (const [tx, ty, dx, dy] of [[24,24,14,14],[W-24,24,-14,14],[24,H-24,14,-14],[W-24,H-24,-14,-14]]) {
+        c.beginPath(); c.moveTo(tx, ty + dy); c.lineTo(tx, ty); c.lineTo(tx + dx, ty); c.stroke();
+      }
+
+      // Left visual stage (720 x 540)
+      const sx = 48, sy = 48, sw = 680, sh = H - 96;
+      const editedPal = { c0: cols[0], c1: cols[1], c2: cols[2], c3: cols[3], stageHi: '#273242', stageLo: '#10161F' };
+      const origPal = { c0: '#352B49', c1: '#E6B84C', c2: '#1C1826', c3: '#C8A559', stageHi: '#242030', stageLo: '#0F0D16' };
+      if (layout === 'hero') {
+        drawStylizedHero(sx, sy, sw, sh, editedPal, 'EDITED');
+      } else {
+        drawStylizedHero(sx, sy, sw / 2 - 4, sh, origPal, 'ORIGINAL');
+        drawStylizedHero(sx + sw / 2 + 4, sy, sw / 2 - 4, sh, editedPal, 'EDITED');
+      }
+      c.strokeStyle = rule; c.lineWidth = 2; c.strokeRect(sx, sy, sw, sh);
+
+      // Right spec column
+      const rx = sx + sw + 34, rw = W - rx - 48;
+      c.fillStyle = muted;
+      c.font = '600 13px Inter, system-ui, sans-serif';
+      c.fillText('ATELIER MOD SPEC SHEET', rx, 76);
+
+      c.fillStyle = fg;
+      c.font = '600 34px Inter, system-ui, sans-serif';
+      const words = title.split(' ');
+      let line = '', ty = 122;
+      for (const w of words) {
+        const test = line ? line + ' ' + w : w;
+        if (c.measureText(test).width > rw && line) { c.fillText(line, rx, ty); line = w; ty += 40; }
+        else line = test;
+      }
+      c.fillText(line, rx, ty);
+
+      c.fillStyle = muted;
+      c.font = '500 17px Inter, system-ui, sans-serif';
+      c.fillText(sub, rx, ty + 32);
+
+      // Divider
+      const dy1 = ty + 58;
+      c.fillStyle = rule; c.fillRect(rx, dy1, rw, 1);
+
+      // Edited Palette Swatches
+      c.fillStyle = muted;
+      c.font = '600 12px Inter, system-ui, sans-serif';
+      c.fillText('EDITED PALETTE', rx, dy1 + 32);
+      const swW = (rw - 24) / 4;
+      cols.forEach((hex, i) => {
+        const bx = rx + i * (swW + 8), by = dy1 + 48;
+        c.fillStyle = hex; c.fillRect(bx, by, swW, 56);
+        c.strokeStyle = rule; c.strokeRect(bx, by, swW, 56);
+        c.fillStyle = panel; c.fillRect(bx, by + 56, swW, 28);
+        c.strokeRect(bx, by + 56, swW, 28);
+        c.fillStyle = fg;
+        c.font = '400 12px "Fragment Mono", monospace';
+        c.fillText(hex, bx + 8, by + 74);
+      });
+
+      // Piece Composition Bar
+      const cy1 = dy1 + 172;
+      c.fillStyle = muted;
+      c.font = '600 12px Inter, system-ui, sans-serif';
+      c.fillText('MOD COMPOSITION · 7 ASSETS', rx, cy1);
+      const barY = cy1 + 16, barH = 12;
+      const segs = [['#4F80CC', 4/7], ['#45AB91', 1/7], ['#EB9A72', 2/7]];
+      let bx = rx;
+      segs.forEach(([col, frac]) => {
+        const w = (rw - 8) * frac;
+        c.fillStyle = col; c.fillRect(bx, barY, w, barH);
+        bx += w + 4;
+      });
+      c.fillStyle = fg;
+      c.font = '400 13px "Fragment Mono", monospace';
+      c.fillText('4 Textures · 1 Mesh · 2 Materials', rx, barY + 36);
+
+      // Footer with canonical Atelier mark
+      const fy = H - 96;
+      c.fillStyle = rule; c.fillRect(rx, fy - 18, rw, 1);
+      drawAtelierMark(rx, fy, 0.14);
+      c.fillStyle = fg;
+      c.font = '600 16px Inter, system-ui, sans-serif';
+      c.fillText('ATELIER', rx + 68, fy + 24);
+      c.fillStyle = muted;
+      c.font = '400 12px "Fragment Mono", monospace';
+      c.fillText('Built with Atelier 1.2', rx + rw - 165, fy + 23);
+    }
+
+    document.querySelectorAll('[data-plate]').forEach(b => b.addEventListener('click', () => { plate = b.dataset.plate; renderSpec(); }));
+    document.querySelectorAll('[data-layout]').forEach(b => b.addEventListener('click', () => { layout = b.dataset.layout; renderSpec(); }));
+    ['p9-title', 'p9-sub', 'p9-c0', 'p9-c1', 'p9-c2', 'p9-c3'].forEach(id => document.getElementById(id).addEventListener('input', renderSpec));
+    document.getElementById('p9-download').addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.download = 'atelier-spec-sheet.png';
+      a.href = canvas.toDataURL('image/png');
+      a.click();
+      Foley.play('complete');
+      showToast('Exported atelier-spec-sheet.png (1200×675).');
+    });
+    renderSpec();
+  })();
+
+  // Initialize detent plates once fonts/layout settle
+  requestAnimationFrame(() => initDetents());
+})();
+</script>
+</body>
+</html>
