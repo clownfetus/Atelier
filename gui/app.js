@@ -866,7 +866,7 @@ async function _checkBlenderReady() {
 async function meshBlendExtract(game_rel, name, force = false) {
   if (!(await _checkBlenderReady())) return;
   const projectTextures = _store.get('atelier.blenderProjectTextures') !== '0';
-  if (projectTextures && !force && !(await _confirmAction(`Extracting "${name}" will add its textures to this project for painting in Blender. You can turn this off in Settings → Behavior.\n\nContinue?`, 'Edit in Blender?', 'Extract', 'default')))
+  if (projectTextures && !force && !(await _confirmAction(`Extracting "${name}" will add its textures to this project for painting in Blender. You can turn this off in Settings → Behaviour & motion.\n\nContinue?`, 'Edit in Blender?', 'Extract', 'default')))
     return;
   const t = toastSpinner(`Preparing ${name} for Blender…`);
   setStatus(`Preparing ${name} for Blender…`);
@@ -1540,6 +1540,7 @@ function _dyeOffHtml(m) {
         <span class="switch"><input type="checkbox" ${on ? "checked" : ""}
               onchange="matDyeOff(this.checked)"><span class="switch-track"></span></span>
         Paint the texture directly — turn this skin's dyeing off
+        <span class="mat-immediate-tag">Saves immediately</span>
       </label>
       <div class="opt-help">The dye system recolours the shared diffuse, so an edit you paint into
         <b>BaseColor</b> is overpainted by the Region colours above and only shows on parts the mask
@@ -1588,7 +1589,7 @@ function _matTexturesHtml(m, expanded) {
   const used = slots.filter(s => custom[s]).length;
   const open = expanded.get("Textures") ?? (!m.colors?.length && !m.scalars?.length);
   let h = `<details class="mat-parameter-group mat-textures" data-mat-group="Textures" ${open ? "open" : ""}>
-    <summary>Texture slots<span>${used ? `${used} of ${slots.length} using your images` : slots.length}</span></summary>
+    <summary>Texture slots<span>${used ? `${used} of ${slots.length} using your images` : slots.length}</span><span class="mat-immediate-tag">Saves immediately</span></summary>
     <p class="mat-texture-help">Give a slot your own image and it ships as a <b>new texture</b> that only this
       material uses. The game texture stays as it is, so other skins that share it don't change. For 2D slots,
       Atelier keeps the slot's texture format and each side must be a power of two, such as 1024 or 2048.</p>`;
@@ -1768,14 +1769,14 @@ function matColourParameterHtml(c, i, expanded, label = "") {
     <input class="mat-num" id="min${i}" type="number" step="0.05" value="${+c.inten.toFixed(3)}" oninput="matInten(${i},this.value,0)">
     <span class="mat-tag mat-alpha-label">${label ? "Alpha" : "A"}</span>
     <input class="mat-num" id="matalpha${i}" type="number" step="0.01" value="${+c.rgba[3].toFixed(3)}" oninput="matAlpha(${i},this.value)">`;
-  return `<div class="mat-parameter${label ? " mat-colour-card" : ""}" id="matrow${i}" data-param-name="${_matEscape((label ? label + " " : "") + c.name).toLowerCase()}" data-color-index="${i}">
+  return `<div class="mat-parameter${label ? " mat-colour-card" : ""}" id="matrow${i}" data-param-name="${_matEscape((label ? label + " " : "") + c.name).toLowerCase()}" data-color-index="${i}" onclick="_setMatActiveColor(${i})">
     <div class="mat-row">
       <label for="mathx${i}" title="${name}">${label || name}<span class="mat-changed" aria-hidden="true"></span></label>
-      <span class="mat-color-well${splitCls}" id="matwell${i}" style="--mat-rgb:${hex};--mat-alpha-pct:${alphaPct}"><input type="color" id="matsw${i}" value="${hex}" onfocus="matActiveColorIndex=${i}" oninput="matColor(${i},this.value)"></span>
+      <span class="mat-color-well${splitCls}" id="matwell${i}" style="--mat-rgb:${hex};--mat-alpha-pct:${alphaPct}"><input type="color" id="matsw${i}" value="${hex}" onfocus="_setMatActiveColor(${i})" oninput="matColor(${i},this.value)"></span>
       <input class="mat-hex" id="mathx${i}" type="text" spellcheck="false"
         title="Type or paste a colour — ${COLOR_LABELS[_colorMode]}"
         value="${fmtColor01(c.rgba[0] / Math.max(c.inten, 1e-6), c.rgba[1] / Math.max(c.inten, 1e-6), c.rgba[2] / Math.max(c.inten, 1e-6))}"
-        onfocus="matActiveColorIndex=${i}"
+        onfocus="_setMatActiveColor(${i})"
         onchange="matColorText(${i},this)">
       ${label ? "" : levels}
     </div>
@@ -1822,6 +1823,21 @@ function matColourGroupsHtml(colors, expanded) {
 }
 
 let matActiveColorIndex = 0;
+
+function _syncMatActiveColorHighlight() {
+  const body = document.getElementById("mat-body");
+  if (!body) return;
+  body.querySelectorAll(".mat-parameter.is-palette-target").forEach(el => el.classList.remove("is-palette-target"));
+  const row = document.getElementById("matrow" + matActiveColorIndex);
+  if (row) row.classList.add("is-palette-target");
+}
+
+function _setMatActiveColor(i) {
+  const changed = matActiveColorIndex !== i;
+  matActiveColorIndex = i;
+  _syncMatActiveColorHighlight();
+  if (changed) window.AtelierProjectPalette?.refresh?.();
+}
 
 function applyMatFilter() {
   if (!matEditor) return;
@@ -1965,6 +1981,7 @@ function renderMatEditor() {
   reset.title = "Replace the project's saved material with original game values";
   _matRefreshDirty();
   if (matActiveColorIndex >= m.colors.length) matActiveColorIndex = 0;
+  _syncMatActiveColorHighlight();
   window.AtelierProjectPalette?.mount(document.getElementById("mat-project-palette"), {
     onPick: hex => {
       if (!matEditor?.colors?.length) return;
@@ -1976,6 +1993,10 @@ function renderMatEditor() {
     getCurrentHex: () => {
       const c = matEditor?.colors?.[Math.min(Math.max(0, matActiveColorIndex), (matEditor?.colors?.length || 1) - 1)];
       return c ? _rgbHex(c.rgba[0], c.rgba[1], c.rgba[2], c.inten) : "";
+    },
+    getTargetLabel: () => {
+      const c = matEditor?.colors?.[Math.min(Math.max(0, matActiveColorIndex), (matEditor?.colors?.length || 1) - 1)];
+      return c?.name || "";
     },
     getArtworkPath: () => matEditor?.game_rel || "",
   });
@@ -1989,7 +2010,7 @@ function bodyMaterialBusy(busy) {
 
 function materialReplacementHtml(m, expanded) {
   return `<details id="mat-replacement" class="mat-parameter-group" data-mat-group="Replacement" ${expanded.get("Replacement") ? "open" : ""}>
-    <summary>Replace material<span>${m.materialSource ? "Using another material" : m.materialParent ? "Custom parent" : "Game material"}</span></summary>
+    <summary>Replace material<span>${m.materialSource ? "Using another material" : m.materialParent ? "Custom parent" : "Game material"}</span><span class="mat-immediate-tag">Saves immediately</span></summary>
     <div class="mat-replacement-body">
       <p>${m.materialSource ? `Source: <code>${_matEscape(m.materialSource)}</code>` : m.materialParent ? "This asset keeps its own material with a different parent." : "This asset uses its original game material."}</p>
       ${m.materialParent ? `<p>Parent override: <code>${_matEscape(m.materialParent)}</code></p>` : ""}
@@ -2097,7 +2118,7 @@ function _matSyncRow(i, except) {
 }
 
 function matColor(i, hex, historyKey = "color:" + i) {
-  matActiveColorIndex = i;
+  _setMatActiveColor(i);
   const c = matEditor.colors[i], n = Math.max(c.inten, 1e-6);
   c.rgba[0] = parseInt(hex.substr(1, 2), 16) / 255 * n;
   c.rgba[1] = parseInt(hex.substr(3, 2), 16) / 255 * n;
@@ -2108,7 +2129,7 @@ function matColor(i, hex, historyKey = "color:" + i) {
 }
 
 function matColorText(i, el) {
-  matActiveColorIndex = i;
+  _setMatActiveColor(i);
   const rgb = parseColor01(el.value);
   if (!rgb) { el.classList.add("bad"); return; }          // leave what they typed so it can be fixed
   const c = matEditor.colors[i], n = Math.max(c.inten, 1e-6);
@@ -2119,14 +2140,14 @@ function matColorText(i, el) {
   dyeRefresh();
 }
 function matInten(i, v, fromRange) {
-  matActiveColorIndex = i;
+  _setMatActiveColor(i);
   const c = matEditor.colors[i], o = Math.max(c.inten, 1e-6), nv = parseFloat(v) || 0;
   c.rgba[0] = c.rgba[0] / o * nv; c.rgba[1] = c.rgba[1] / o * nv; c.rgba[2] = c.rgba[2] / o * nv; c.inten = nv;
   _matSyncRow(i, (fromRange ? "mir" : "min") + i);
   _matHistoryRecord("inten:" + i);
   dyeRefresh();
 }
-function matAlpha(i, v) { matActiveColorIndex = i; matEditor.colors[i].rgba[3] = parseFloat(v) || 0; _matUpdateWell(i); _matRefreshDirty(); _matHistoryRecord("alpha:" + i); if (matEditor?.changedOnly) applyMatFilter(); dyeRefresh(); }
+function matAlpha(i, v) { _setMatActiveColor(i); matEditor.colors[i].rgba[3] = parseFloat(v) || 0; _matUpdateWell(i); _matRefreshDirty(); _matHistoryRecord("alpha:" + i); if (matEditor?.changedOnly) applyMatFilter(); dyeRefresh(); }
 function matScalar(i, v, fromRange) {
   matEditor.scalars[i].value = parseFloat(v) || 0;
   const other = document.getElementById((fromRange ? "msn" : "msr") + i); if (other) other.value = v;
@@ -2295,9 +2316,11 @@ window.addEventListener("beforeunload", event => {
 window.addEventListener("keydown", event => {
   if (event.defaultPrevented || !document.getElementById("material-overlay").classList.contains("active")) return;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-    event.preventDefault(); saveMaterial();
+    event.preventDefault(); event.stopPropagation(); saveMaterial();
   } else if (event.key === "Escape") {
-    event.preventDefault(); closeMaterialEditor();
+    const ov = document.getElementById("material-overlay");
+    if (CSS.supports("selector(select:open)") && ov.querySelector("select:open")) return;
+    event.preventDefault(); event.stopPropagation(); closeMaterialEditor();
   }
 });
 
@@ -2659,6 +2682,16 @@ document.getElementById("curve-reset").addEventListener("click", resetCurve);
 document.getElementById("curve-close").addEventListener("click", closeCurveEditor);
 document.getElementById("curve-overlay").addEventListener("click", e => {
   if (e.target.id === "curve-overlay") closeCurveEditor();
+});
+document.getElementById("curve-overlay").addEventListener("keydown", event => {
+  if (event.defaultPrevented) return;
+  const ov = document.getElementById("curve-overlay");
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+    event.preventDefault(); event.stopPropagation(); saveCurve();
+  } else if (event.key === "Escape") {
+    if (CSS.supports("selector(select:open)") && ov.querySelector("select:open")) return;
+    event.preventDefault(); event.stopPropagation(); closeCurveEditor();
+  }
 });
 
 // ── Niagara VFX editor (color-curve group recolor) ────────────────────────────
@@ -3090,8 +3123,16 @@ document.getElementById("import-all-btn").addEventListener("click", () => {
   document.getElementById("confirm-all-overlay").classList.add("active");
 });
 
-document.getElementById("confirm-all-cancel").addEventListener("click", () => {
+function _closeConfirmAll() {
   document.getElementById("confirm-all-overlay").classList.remove("active");
+}
+document.getElementById("confirm-all-cancel").addEventListener("click", _closeConfirmAll);
+document.getElementById("confirm-all-overlay").addEventListener("click", e => {
+  if (e.target.id === "confirm-all-overlay") _closeConfirmAll();
+});
+document.getElementById("confirm-all-overlay").addEventListener("keydown", e => {
+  if (e.defaultPrevented || e.key !== "Escape") return;
+  e.preventDefault(); e.stopPropagation(); _closeConfirmAll();
 });
 
 document.getElementById("confirm-all-ok").addEventListener("click", async () => {
@@ -3763,7 +3804,7 @@ function renderSidebar() {
   const q     = _libraryQuery().toLowerCase();
   const items = window.AtelierTrayFilters ? window.AtelierTrayFilters.filter(all, q)
     : (q ? all.filter(i => AtelierLibraryTools.matches(i, q)) : all);
-  window.AtelierTrayFilters?.updateControls(all, items);
+  window.AtelierTrayFilters?.updateControls(all, items, q);
   if (!all.length) {
     list.innerHTML = '<div class="sidebar-empty"><i data-lucide="package" size="36"></i><strong>Your Mod tray is empty</strong><span>Choose an asset in the library to start editing. Your changes will appear here.</span></div>';
     lucide.createIcons({ nodes: [list] });
@@ -3772,7 +3813,8 @@ function renderSidebar() {
     return;
   }
   if (!items.length) {
-    list.innerHTML = '<div style="padding:24px 16px;font-size:12px;color:var(--muted)">No Mod tray assets match the filter.</div>';
+    list.innerHTML = '<div class="tray-empty-filtered"><span>No Mod tray assets match the filter.</span><button type="button" class="btn tray-empty-clear">Clear filter</button></div>';
+    list.querySelector('.tray-empty-clear')?.addEventListener('click', () => window.AtelierTrayFilters?.clear?.());
     updateInstallBtn();
     return;
   }
@@ -4198,10 +4240,18 @@ async function doInstallMod() {
   });
 }
 
-document.getElementById("confirm-overwrite-cancel").addEventListener("click", () => {
+function _cancelOverwriteConfirm() {
   document.getElementById("confirm-overwrite-overlay").classList.remove("active");
   _pendingOverwriteConfirm?.cancel?.();
   _pendingOverwriteConfirm = null;
+}
+document.getElementById("confirm-overwrite-cancel").addEventListener("click", _cancelOverwriteConfirm);
+document.getElementById("confirm-overwrite-overlay").addEventListener("click", e => {
+  if (e.target.id === "confirm-overwrite-overlay") _cancelOverwriteConfirm();
+});
+document.getElementById("confirm-overwrite-overlay").addEventListener("keydown", e => {
+  if (e.defaultPrevented || e.key !== "Escape") return;
+  e.preventDefault(); e.stopPropagation(); _cancelOverwriteConfirm();
 });
 document.getElementById("confirm-overwrite-ok").addEventListener("click", async () => {
   document.getElementById("confirm-overwrite-overlay").classList.remove("active");
@@ -4217,6 +4267,13 @@ document.getElementById("tray-include-all").addEventListener("click", toggleSele
 // with Undo, same export review. It never keeps a list of its own.
 window.AtelierModTray = {
   items: () => Object.values(sidebarData).map(item => ({...item})),
+  toggleSelected: token => {
+    const item = sidebarData[token];
+    if (!item) return;
+    item.selected = !item.selected;
+    renderSidebar();
+    saveSelection();
+  },
   // Resolves true once the edit has left the project (the user can still cancel the confirm).
   restore: async token => {
     const project = _activeProjectName;
@@ -4544,8 +4601,26 @@ function _applySetupMode() {
   _setupPresent(setup => setup?.mode(paths));
 }
 
+let _setupInitialPaths = null;
+function _readSetupPathsSnapshot() {
+  return {
+    path: document.getElementById("setup-path")?.value.trim() || "",
+    aes: document.getElementById("setup-aes")?.value.trim() || "",
+    usmap: document.getElementById("setup-usmap")?.value.trim() || "",
+    mods: document.getElementById("setup-mods")?.value.trim() || "",
+    blender: document.getElementById("setup-blender")?.value.trim() || "",
+    editor: document.getElementById("setup-image-editor")?.value.trim() || "",
+  };
+}
+function _setupPathsDirty() {
+  if (!_setupInitialPaths) return false;
+  const cur = _readSetupPathsSnapshot();
+  return Object.keys(_setupInitialPaths).some(k => cur[k] !== _setupInitialPaths[k]);
+}
+
 async function openPaths({field, onSave, opener = document.activeElement} = {}) {
   _pathsMode = true;
+  _setupInitialPaths = null;
   _pathsSession = {opener, onSave};
   _resetSaveBtn();
   document.getElementById('setup-save').disabled = true;
@@ -4569,6 +4644,7 @@ async function openPaths({field, onSave, opener = document.activeElement} = {}) 
     document.getElementById("setup-blender").value  = statusRes.blender_prefill || "";
     document.getElementById("setup-image-editor").value = statusRes.image_editor || "";
     _imageEditorName = statusRes.image_editor_name || "";
+    _setupInitialPaths = _readSetupPathsSnapshot();
   } catch (e) {}
   _setSetupLoading(false, outcome, revision);
   if (revision !== _setupLoadingRevision || !_setupOverlay.classList.contains('active')) return;
@@ -4739,10 +4815,21 @@ async function validateSetup() {
   const modsBad  = modsStatus === "invalid";
   const blenderOk  = blenderStatus === "ok";
   const blenderBad = blenderStatus === "invalid" || blenderStatus === "missing";
+  const editorBad  = editorStatus === "invalid" || editorStatus === "missing";
+  const pathsDirty = _pathsMode && _setupPathsDirty();
+  if (_pathsMode) {
+    const cancelBtn = document.getElementById("setup-cancel");
+    if (cancelBtn) cancelBtn.textContent = pathsDirty ? "Cancel" : "Close";
+  }
+  window.AtelierSettingsTabs?.setTabError('paths', pakBad || usmapBad || keyBad || (pakOk && usmapOk && !key) || blenderBad || editorBad);
+  window.AtelierSettingsTabs?.setTabError('export', modsBad);
 
   if (pakOk && usmapOk && keyOk && !modsBad) {
     el.className = "ok";
-    el.innerHTML = '<i data-lucide="check-circle" size="13"></i> All valid';
+    const okMsg = !_pathsMode ? "All valid"
+      : pathsDirty ? "All valid · Unsaved path changes"
+      : "All valid · Display preferences apply immediately";
+    el.innerHTML = `<i data-lucide="check-circle" size="13"></i> ${okMsg}`;
     saveBtn.disabled = false;
   } else {
     saveBtn.disabled = true;
@@ -5036,9 +5123,19 @@ function _ctxShow(e, items) {
       _ctxMenu.appendChild(d);
       continue;
     }
+    if (item.heading) {
+      const h = document.createElement("div");
+      h.className = "ctx-heading";
+      h.setAttribute("role", "presentation");
+      h.textContent = item.heading;
+      _ctxMenu.appendChild(h);
+      continue;
+    }
     const el = document.createElement("button");
     el.className = "ctx-item" + (item.danger ? " danger" : "");
-    el.innerHTML = `<i data-lucide="${item.icon}" size="13"></i><span>${item.label}</span>`;
+    if (item.title) el.title = item.title;
+    el.innerHTML = `<i data-lucide="${item.icon}" size="13"></i><span>${item.label}</span>`
+      + (item.shortcut ? `<span class="ctx-shortcut">${item.shortcut}</span>` : "");
     el.addEventListener("click", ev => { ev.stopPropagation(); _ctxHide(); item.action(); });
     _ctxMenu.appendChild(el);
   }
@@ -5199,7 +5296,27 @@ for(const name of ['dragenter','dragover','dragleave','drop'])document.getElemen
   event.preventDefault();
   if(!item.imported){
     event.dataTransfer.dropEffect='none';
-    if(name==='drop')toast('Edit this texture first, then drop an image to replace it.','info');
+    if(name==='drop'){
+      const file=event.dataTransfer.files[0];
+      const notice=toast('Edit this texture first, then drop an image to replace it.','info',file&&_isImageFile(file)?8000:4500);
+      if(file&&_isImageFile(file)){
+        const project=_activeProjectName;
+        const btn=document.createElement('button');
+        btn.type='button';
+        btn.className='btn toast-undo';
+        btn.textContent='Edit & replace';
+        btn.addEventListener('click',async ev=>{
+          ev.stopPropagation();
+          notice.remove();
+          if(project!==_activeProjectName)return;
+          await editAsset({game_rel:item.game_rel,name:item.name||item.label||item.game_rel.split('/').pop(),file_type:'texture',skin_id:item.skin_id||skinIdFromPath(item.game_rel)});
+          if(project!==_activeProjectName)return;
+          if(await _confirmAction(`Replace "${item.label}" with ${file.name}?`,'Replace texture?','Replace'))
+            await replaceTextureFromFile(file,item.game_rel,project);
+        });
+        notice.append(btn);
+      }
+    }
     return;
   }
   if(name==='dragenter'||name==='dragover'){target.classList.add('texture-drop-target');event.dataTransfer.dropEffect='copy';}
@@ -5437,6 +5554,16 @@ document.getElementById("texopt-cancel").addEventListener("click", closeTexOpts)
 document.getElementById("texopt-close").addEventListener("click", closeTexOpts);
 document.getElementById("texopt-overlay").addEventListener("click", e => {
   if (e.target.id === "texopt-overlay") closeTexOpts();
+});
+document.getElementById("texopt-overlay").addEventListener("keydown", event => {
+  if (event.defaultPrevented) return;
+  const ov = document.getElementById("texopt-overlay");
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+    event.preventDefault(); event.stopPropagation(); saveTexOpts();
+  } else if (event.key === "Escape") {
+    if (CSS.supports("selector(select:open)") && ov.querySelector("select:open")) return;
+    event.preventDefault(); event.stopPropagation(); closeTexOpts();
+  }
 });
 
 // ── USMAP update check ────────────────────────────────────────────────────────
@@ -6245,20 +6372,24 @@ document.getElementById("menu-btn").addEventListener("click", e => {
   _ctxShow(
     { preventDefault: () => {}, stopPropagation: () => e.stopPropagation(), clientX: rect.left, clientY: rect.bottom + 4 },
     [
+      { heading: "Project" },
       { icon: "folder-open", label: "My projects", action: openProjectPicker },
       { icon: "rotate-ccw", label: "Recently deleted…", action: () => window.AtelierTrash?.open() },
       { icon: "refresh-cw", label: "Refresh view", action: () => renderGrid().then(() => toast("Refreshed view", "success")) },
       { icon: "folder-search", label: "Show in Explorer", action: () => { projectFetch("/api/open_projects_folder"); toast("Explorer opened", "success"); } },
       { icon: "package-open", label: "Open export folder", action: () => { projectFetch("/api/open_export_folder"); toast("Export folder opened", "success"); } },
       "sep",
-      { icon: "scan-box", label: "Open a mod…", action: () => window.AtelierModOpen?.open() },
-      { icon: "wrench", label: "Repatch a mod…", action: () => openRepatcher() },
+      { heading: "Mod tools" },
+      { icon: "scan-box", label: "Open a mod…", title: "Inspect a .pak mod or import it into an Atelier project", action: () => window.AtelierModOpen?.open() },
+      { icon: "wrench", label: "Repatch a mod…", title: "Port an older or broken mod to the current game patch", action: () => openRepatcher() },
       { icon: "shield-alert", label: "Game patch radar…", action: () => window.AtelierPatchRadar?.open() },
       { icon: "folder-audio", label: "Audio & Voice Studio…", action: () => window.AtelierAudioStudio?.open() },
       { icon: "binary", label: "Shader Studio…", action: () => openShaderStudio() },
+      "sep",
+      { heading: "Atelier" },
       { icon: "sliders-horizontal", label: "Settings…", action: () => openPaths() },
-      { icon: "search", label: "Command palette…", action: () => window.AtelierCommands?.openPalette() },
-      { icon: "list", label: "Keyboard shortcuts…", action: () => window.AtelierCommands?.openShortcuts() },
+      { icon: "search", label: "Command palette…", shortcut: "Ctrl+K", action: () => window.AtelierCommands?.openPalette() },
+      { icon: "list", label: "Keyboard shortcuts…", shortcut: "?", action: () => window.AtelierCommands?.openShortcuts() },
       { icon: "sparkles", label: "What’s new…", action: () => window.AtelierChangelog?.show() },
       { icon: "circle-help", label: "Help and info", action: () => { window.open("https://github.com/clownfetus/Atelier#usage", "_blank"); toast("Browser tab opened", "info"); } },
       "sep",
@@ -6267,8 +6398,16 @@ document.getElementById("menu-btn").addEventListener("click", e => {
   );
 });
 
-document.getElementById("reset-cancel").addEventListener("click", () => {
+function _closeResetOverlay() {
   document.getElementById("reset-overlay").classList.remove("active");
+}
+document.getElementById("reset-cancel").addEventListener("click", _closeResetOverlay);
+document.getElementById("reset-overlay").addEventListener("click", e => {
+  if (e.target.id === "reset-overlay") _closeResetOverlay();
+});
+document.getElementById("reset-overlay").addEventListener("keydown", e => {
+  if (e.defaultPrevented || e.key !== "Escape") return;
+  e.preventDefault(); e.stopPropagation(); _closeResetOverlay();
 });
 
 // Repatcher lives in gui/repatcher.js.
@@ -6458,6 +6597,19 @@ async function closeWorldEditor(force = false) {
   return true;
 }
 document.getElementById("world-close").addEventListener("click", closeWorldEditor);
+document.getElementById("world-overlay").addEventListener("click", e => {
+  if (e.target.id === "world-overlay") closeWorldEditor();
+});
+document.getElementById("world-overlay").addEventListener("keydown", event => {
+  if (event.defaultPrevented) return;
+  const ov = document.getElementById("world-overlay");
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+    event.preventDefault(); event.stopPropagation(); document.getElementById("world-save").click();
+  } else if (event.key === "Escape") {
+    if (CSS.supports("selector(select:open)") && ov.querySelector("select:open")) return;
+    event.preventDefault(); event.stopPropagation(); closeWorldEditor();
+  }
+});
 
 document.getElementById("world-save").addEventListener("click", async () => {
   if (!worldEditor) return;
@@ -6578,6 +6730,19 @@ async function closeTextEditor(force = false) {
   return true;
 }
 document.getElementById("text-close").addEventListener("click", closeTextEditor);
+document.getElementById("text-overlay").addEventListener("click", e => {
+  if (e.target.id === "text-overlay") closeTextEditor();
+});
+document.getElementById("text-overlay").addEventListener("keydown", event => {
+  if (event.defaultPrevented) return;
+  const ov = document.getElementById("text-overlay");
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+    event.preventDefault(); event.stopPropagation(); document.getElementById("text-save").click();
+  } else if (event.key === "Escape") {
+    if (CSS.supports("selector(select:open)") && ov.querySelector("select:open")) return;
+    event.preventDefault(); event.stopPropagation(); closeTextEditor();
+  }
+});
 
 document.getElementById("text-save").addEventListener("click", async () => {
   if (!textEditor) return;

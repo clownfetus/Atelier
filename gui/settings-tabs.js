@@ -53,6 +53,11 @@
     el?.scrollIntoView({ block: 'nearest' });
   }
 
+  function setTabError(tabId, hasError) {
+    const btn = document.getElementById(`settings-tab-${tabId}`);
+    if (btn) btn.classList.toggle('has-error', !!hasError);
+  }
+
   function init() {
     const nav = bar();
     if (!nav) return;
@@ -94,5 +99,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();
 
-  window.AtelierSettingsTabs = Object.freeze({ select, revealField, current: () => active });
+  window.AtelierSettingsTabs = Object.freeze({ select, revealField, setTabError, current: () => active });
 })();

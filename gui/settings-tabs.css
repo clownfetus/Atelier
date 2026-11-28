@@ -45,6 +45,29 @@
   box-shadow: var(--studio-elevation-card);
 }
 
+.settings-tab.has-error::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--status-error, var(--red));
+  vertical-align: middle;
+}
+
+.setup-section-badge {
+  font-size: var(--studio-text-micro);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+#setup-overlay[data-setup-page] .setup-section-badge {
+  display: none;
+}
+
 #setup-dialog[data-settings-tab="appearance"] .setup-body > :not([data-settings-group="appearance"]),
 #setup-dialog[data-settings-tab="paths"] .setup-body > :not([data-settings-group="paths"]),
 #setup-dialog[data-settings-tab="export"] .setup-body > :not([data-settings-group="export"]),

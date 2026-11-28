@@ -89,7 +89,7 @@
     if (target instanceof HTMLElement && (target.isContentEditable || target.matches('input:not([type]), input[type="text"], input[type="search"], textarea'))) {
       return;
     }
-    if (document.querySelector('dialog[open], #ctx-menu.open')) return;
+    if (document.querySelector('dialog[open], #ctx-menu.active')) return;
     const overlay = window.AtelierModal?.topOverlay();
     if (!overlay?.contains(target)) return;
     const handler = registry.get(overlay.id);

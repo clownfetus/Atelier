@@ -25,10 +25,10 @@
     {
       title: 'Editors',
       items: [
-        ['Save material, VFX or bulk edits', 'Ctrl+S'],
+        ['Save changes in active editor', 'Ctrl+S'],
         ['Undo parameter edit', 'Ctrl+Z'],
         ['Redo parameter edit', 'Ctrl+Shift+Z'],
-        ['Dismiss supported dialogs and previews', 'Escape'],
+        ['Dismiss open dialog or preview', 'Escape'],
       ],
     },
     {

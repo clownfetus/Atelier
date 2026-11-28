@@ -76,7 +76,7 @@
     <div id="search-results" role="listbox" aria-label="Search results" hidden></div>
   </div>
   <div class="launch-split">
-    <button class="menu-btn" id="launch-game" type="button" aria-disabled="true" title="Launch Marvel Rivals from the desktop app">
+    <button class="menu-btn" id="launch-game" type="button" aria-disabled="true" title="Launch Marvel Rivals from the desktop app" hidden>
       <span class="launch-game-play" aria-hidden="true"></span>
       <i data-lucide="check-circle" size="16"></i>
       <span id="launch-game-label" aria-live="polite">Launch game</span>
@@ -177,11 +177,10 @@
         <i data-lucide="package" size="16"></i>
         <span>Mod tray</span>
       </div>
-      <button class="btn" id="tray-menu-btn" type="button" aria-label="Mod tray actions" title="Mod tray actions" hidden><span aria-hidden="true">…</span></button>
       <div id="tray-selection" hidden>
-        <span>Saved edits</span>
         <button class="btn" id="tray-include-all" type="button">Include all</button>
       </div>
+      <button class="btn" id="tray-menu-btn" type="button" aria-label="Mod tray actions" title="Mod tray actions" hidden><span aria-hidden="true">…</span></button>
     </div>
     <div id="tray-composition" class="mod-comp-strip" hidden aria-label="Mod composition"></div>
     <div class="mod-tray-tools">
@@ -204,9 +203,11 @@
     <div id="tray-progress" aria-label="Asset preparation" aria-live="polite"></div>
     <div id="sidebar-list"></div>
     <div id="sidebar-footer">
-      <label class="field-label" for="mod-name-input">Mod filename</label>
+      <div class="sidebar-footer-head">
+        <label class="field-label" for="mod-name-input">Mod filename</label>
+        <span id="sel-count" role="status" hidden><span id="sel-count-value">0</span><span id="sel-count-total"> of 0 included</span></span>
+      </div>
       <input id="mod-name-input" type="text" placeholder="ModFilename" maxlength="80">
-      <span id="sel-count" role="status" hidden><span id="sel-count-value">0</span><span id="sel-count-total"> of 0 included</span></span>
       <button class="btn primary" id="install-btn" title="Review which edits to export and where to put the mod" disabled>
         <span class="export-feedback-slot" aria-hidden="true">
           <i data-lucide="hard-drive-download" size="20" class="export-feedback-fallback"></i>
@@ -302,7 +303,6 @@
 <div class="overlay" id="viewport-overlay">
   <div id="viewport-box" role="dialog" aria-modal="true" aria-labelledby="viewport-title">
     <div id="viewport-head">
-      <button class="vp-icon-button" id="viewport-back" title="Return to library" aria-label="Return to library"><i data-lucide="arrow-left" size="21"></i></button>
       <div class="vp-workspace-identity"><span class="vp-workspace-label"><i data-lucide="box" size="15"></i><span id="viewport-workspace-label">Model Studio</span></span><h2><img id="viewport-hero-logo" class="hero-emblem" alt="" hidden><span id="viewport-title">3D Preview</span></h2></div>
       <div id="viewport-view-actions" role="group" aria-label="View options">
         <button id="viewport-panels" type="button" aria-expanded="true" aria-controls="assembly-geometry viewport-materials assembly-textures">Hide panels</button>
@@ -331,6 +331,7 @@
         <div id="viewport-tools" role="group" aria-label="Studio settings">
           <details id="viewport-model-menu" class="vp-menu"><summary><i data-lucide="layers" size="17"></i><span id="viewport-model-label">Model</span><i data-lucide="chevron-down" size="14"></i></summary><div class="vp-popover">
             <h3>Model</h3>
+            <div class="vp-popover-group">Mesh &amp; parts</div>
             <label class="vp-setting">Preview mesh<select id="viewport-model-choice" aria-label="Preview mesh"></select></label>
             <p id="viewport-model-hint">Preview one mesh at a time, or combine parts below.</p>
             <details id="viewport-obj-section"><summary>Body parts &amp; weapons <span id="viewport-obj-count"></span></summary>
@@ -338,6 +339,7 @@
               <div id="viewport-obj-list"></div>
             </details>
             <div id="viewport-chroma-row" style="display:none"><label for="viewport-chroma">Material set</label><select id="viewport-chroma"></select></div>
+            <div class="vp-popover-group vp-popover-group--sep">Blender &amp; export</div>
             <button id="viewport-mesh-edit" title="Add this model to the edit list and choose a replacement"><i data-lucide="plus" size="16"></i> Add to edit list</button>
             <button id="viewport-blender-send" disabled title="Send the visible body and held weapons into a running Blender session with Atelier Live Bridge enabled"><i data-lucide="arrow-right" size="16"></i> Send to Blender (live)</button>
             <details class="vp-blender-help"><summary>Set up live Blender</summary><p>Requires Blender 4.2 or newer. <a href="/api/blender_extension" download="Atelier-Live-Bridge.zip">Download Atelier Live Bridge</a>, then in Blender open Preferences → Add-ons → Install from Disk and choose the ZIP. Enable it and keep Blender open. Live send adds to the open scene; save your Blender file to keep the result.</p></details>
@@ -675,7 +677,7 @@
     </div>
     <div id="settings-tabs" class="settings-tabs" role="tablist" aria-label="Settings sections"></div>
     <div class="setup-body">
-      <div class="setup-section" data-settings-group="appearance">Appearance</div>
+      <div class="setup-section" data-settings-group="appearance"><span>Appearance</span><span class="setup-section-badge">Applies immediately</span></div>
       <div class="setup-field" data-settings-group="appearance">
         <label class="setup-label" for="settings-theme">Appearance</label>
         <select id="settings-theme" class="setup-input" data-theme-picker>
@@ -713,7 +715,7 @@
         Hero and skin data and artwork from <a href="https://psylocke.gg/" target="_blank" rel="noopener">Psylocke.gg</a>,
         with additional artwork from <a href="https://rivalskins.com/heroes/" target="_blank" rel="noopener">RivalSkins</a>.
       </p>
-      <div class="setup-section" data-settings-group="paths">Paths</div>
+      <div class="setup-section" data-settings-group="paths"><span>Paths</span><span class="setup-section-badge">Requires Save</span></div>
       <div class="setup-field" data-settings-group="paths">
         <div class="setup-label">
           <span>Path to your MarvelRivals install</span>
@@ -748,7 +750,7 @@
           <button class="btn" id="setup-image-editor-browse"><i data-lucide="folder" size="14"></i> Browse…</button>
         </div>
       </div>
-      <div class="setup-section" data-settings-group="paths">AES Keys</div>
+      <div class="setup-section" data-settings-group="paths"><span>AES Keys</span><span class="setup-section-badge">Requires Save</span></div>
       <div class="setup-field" data-settings-group="paths">
         <div class="setup-label">
           <span>Main AES key</span>
@@ -759,7 +761,7 @@
           <button class="btn" id="setup-paste-key"><i data-lucide="clipboard" size="14"></i> Paste</button>
         </div>
       </div>
-      <div class="setup-section" id="setup-export-section" style="display:none" data-settings-group="export">Export</div>
+      <div class="setup-section" id="setup-export-section" style="display:none" data-settings-group="export"><span>Export</span><span class="setup-section-badge">Requires Save</span></div>
       <div class="setup-field" id="setup-mods-row" style="display:none" data-settings-group="export">
         <label class="setup-label" for="setup-mods">Mods folder</label>
         <div class="setup-row">
@@ -782,7 +784,7 @@
           <button type="button" class="btn" id="tools-repair">Repair</button>
         </div>
       </div>
-      <div class="setup-section" data-settings-group="behaviour">Behaviour</div>
+      <div class="setup-section" data-settings-group="behaviour"><span>Behaviour</span><span class="setup-section-badge">Applies immediately</span></div>
       <div class="setup-field" data-settings-group="behaviour"><label class="toggle-row"><span class="switch"><input type="checkbox" id="settings-home-heroes" checked><span class="switch-track"></span></span>Open Heroes on Home by default</label><p class="setup-note">You can open or close the character roster on Home at any time.</p></div>
       <div class="setup-field" data-settings-group="behaviour"><label class="setup-label" for="settings-density">Density</label><select id="settings-density" class="setup-input"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></div>
       <div class="setup-field" data-settings-group="behaviour"><label class="setup-label" for="settings-motion">Motion</label><select id="settings-motion" class="setup-input"><option value="full">Full</option><option value="calm">Calm</option><option value="off">Off</option></select></div>
@@ -957,19 +959,19 @@
   <div class="modal repatch-modal" role="dialog" aria-modal="true" aria-labelledby="repatch-title">
     <div class="shader-head">
       <h2 id="repatch-title"><i data-lucide="wrench" size="18" style="color:var(--acc)"></i> Repatch a mod</h2>
-      <span class="muted">port a broken mod to the current patch</span>
+      <span class="muted">Port an older or broken mod to the current game patch</span>
       <button class="sb-clear" id="repatch-close" title="Close"><i data-lucide="x" size="16"></i></button>
     </div>
     <div class="repatch-body">
-      <div class="muted" style="line-height:1.55;font-size:12px">
-        Decodes the mod's assets and re-applies them onto current-patch vanilla, so a mod broken by a
-        game update works again. Materials + textures supported.
-      </div>
+      <p class="repatch-desc">
+        Decodes the mod's assets and re-applies them onto current-patch vanilla so a mod broken by a
+        game update works again (materials and textures). To inspect or edit a working mod instead, use <strong>Open a mod</strong> in the menu.
+      </p>
       <button class="btn" id="repatch-pick"><i data-lucide="folder-open" size="14"></i> Choose mod…</button>
       <div id="repatch-file" class="repatch-file-pill"></div>
       <div id="repatch-lockrow" style="display:none">
-        <label class="muted" style="font-size:12px"><i data-lucide="folder-security" size="12"></i> This mod is password-protected — enter its password:</label>
-        <input id="repatch-unlock" class="setup-input repatch-field" type="password" placeholder="mod password" style="margin-top:4px">
+        <label class="repatch-lock-label" for="repatch-unlock"><i data-lucide="folder-security" size="12"></i> This mod is password-protected — enter its password:</label>
+        <input id="repatch-unlock" class="setup-input repatch-field" type="password" placeholder="Mod password">
       </div>
       <label class="repatch-option">
         <input type="checkbox" id="repatch-stage">

@@ -206,7 +206,7 @@
     const activeHero = window.AtelierTrayFilters?.selectedHero?.() || '';
     const signature = JSON.stringify([...heroes].map(([id, entry]) => [id, entry.name, [...entry.skins].sort()]));
     if (host.dataset.heroes === signature) {
-      host.querySelectorAll('.tray-hero-chip').forEach(btn => {
+      host.querySelectorAll('button.tray-hero-chip').forEach(btn => {
         btn.setAttribute('aria-pressed', String(!!activeHero && btn.dataset.heroId === activeHero));
       });
       return;
@@ -215,13 +215,18 @@
     host.classList.toggle('is-single-hero', heroes.size === 1);
     const token = ++trayBannerToken;
     for (const [id, entry] of heroes) {
-      const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'tray-hero-chip';
+      const single = heroes.size === 1;
+      const chip = document.createElement(single ? 'div' : 'button');
+      if (!single) chip.type = 'button';
+      chip.className = 'tray-hero-chip' + (single ? ' is-static' : '');
       chip.dataset.heroId = id;
-      chip.setAttribute('aria-pressed', String(!!activeHero && activeHero === id));
-      chip.title = `Filter Mod tray by ${entry.name}`;
+      if (!single) {
+        chip.setAttribute('aria-pressed', String(!!activeHero && activeHero === id));
+        chip.title = `Filter Mod tray by ${entry.name}`;
+      }
       const art = heroChip(id), label = document.createElement('span'); label.textContent = entry.name;
       if (art) chip.append(art); chip.append(label);
-      chip.addEventListener('click', () => window.AtelierTrayFilters?.toggleHero(id));
+      if (!single) chip.addEventListener('click', () => window.AtelierTrayFilters?.toggleHero(id));
       host.append(chip);
       if (heroes.size === 1 && /^\d{4}$/.test(id)) {
         const singleSkin = entry.skins.size === 1 ? [...entry.skins][0] : '';

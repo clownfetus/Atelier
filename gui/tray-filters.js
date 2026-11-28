@@ -18,6 +18,7 @@
   let query = '';
   let type = 'all';
   let hero = '';
+  let lastLibraryQuery = '';
   let activeProject = '';
   let profilesOverlay = null;
   let profilesOpener = null;
@@ -33,12 +34,22 @@
   }
 
   function clear() {
+    const hadLib = !!lastLibraryQuery;
     query = '';
     type = 'all';
     hero = '';
+    lastLibraryQuery = '';
     const input = document.getElementById('tray-search');
     if (input) input.value = '';
     syncHeroChips();
+    if (hadLib && window.AtelierSearch?.scope?.() === 'folder') {
+      const searchInput = document.getElementById('search-input');
+      if (searchInput && searchInput.value) {
+        searchInput.value = '';
+        searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
+    }
     window.renderSidebar?.();
   }
 
@@ -49,7 +60,7 @@
   }
 
   function syncHeroChips() {
-    document.querySelectorAll('#mod-tray-heroes .tray-hero-chip').forEach(btn => {
+    document.querySelectorAll('#mod-tray-heroes button.tray-hero-chip').forEach(btn => {
       btn.setAttribute('aria-pressed', String(!!hero && btn.dataset.heroId === hero));
     });
   }
@@ -74,14 +85,19 @@
     return result;
   }
 
-  function updateControls(allItems, visibleItems) {
+  function updateControls(allItems, visibleItems, libraryQuery = '') {
     const bar = document.getElementById('tray-filter-bar');
     if (!bar) return;
-    if (allItems.length < 2 && !hasActiveFilter()) {
+    const libQ = String(libraryQuery || '').trim();
+    lastLibraryQuery = libQ;
+    const filtered = hasActiveFilter() || !!libQ;
+    if (allItems.length < 2 && !filtered) {
       bar.hidden = true;
       return;
     }
     bar.hidden = false;
+    const searchRow = bar.querySelector('.tray-search-row');
+    if (searchRow) searchRow.hidden = allItems.length < 2 && !hasActiveFilter();
     const pills = bar.querySelector('.tray-type-pills');
     const types = new Set(allItems.map(itemType));
     if (pills) {
@@ -116,12 +132,11 @@
     }
     const summary = bar.querySelector('.tray-filter-summary');
     if (summary) {
-      const filtered = hasActiveFilter();
       summary.hidden = !filtered;
       if (filtered) {
         summary.replaceChildren();
         const span = document.createElement('span');
-        span.textContent = `Showing ${visibleItems.length} of ${allItems.length}`;
+        span.textContent = `Showing ${visibleItems.length} of ${allItems.length}` + (libQ ? ' (Library filter)' : '');
         const inc = document.createElement('button');
         inc.type = 'button'; inc.className = 'tray-filter-link'; inc.textContent = 'Include shown';
         inc.addEventListener('click', () => setShownSelection(visibleItems, true));

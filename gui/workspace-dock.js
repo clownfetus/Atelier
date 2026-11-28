@@ -69,6 +69,12 @@
     li.dataset.token = item.token; li.dataset.gameRel = item.game_rel;
     li.dataset.savedVersion = String(item.mtime || '');
     li.dataset.slotVersion = version(item);
+    const check = document.createElement('input');
+    check.type = 'checkbox'; check.className = 'workspace-slot-check';
+    check.checked = !!item.selected;
+    check.title = item.selected ? 'Included in mod — untick to leave out' : 'Left out of mod — tick to include';
+    check.setAttribute('aria-label', `Include ${label(item)} in mod`);
+    check.onchange = () => tray()?.toggleSelected?.(item.token);
     const text = document.createElement('span'); text.className = 'workspace-slot-text';
     const name = document.createElement('strong'); name.textContent = label(item);
     const sub = document.createElement('span');
@@ -78,7 +84,7 @@
     restore.className = 'at-btn at-btn--quiet workspace-restore'; restore.type = 'button'; restore.textContent = 'Restore';
     restore.setAttribute('aria-label', `Restore ${label(item)} to the original`);
     restore.onclick = () => restoreSlot(item);
-    li.append(visual(item), text, restore);
+    li.append(check, visual(item), text, restore);
     return li;
   }
 
@@ -124,13 +130,13 @@
     $('workspace-dock').classList.toggle('empty', !items.length);
     $('workspace-dock-status').textContent = !items.length ? 'Save a colour change and it collects here.'
       : included === items.length ? 'Everything here goes into your mod.'
-      : `${included} of ${items.length} go into your mod. Choose which in Library’s Mod tray.`;
+      : `${included} of ${items.length} go into your mod. Untick edits below to leave them out.`;
     $('workspace-review').disabled = !included;
     if (animate) {
       for (const [token, entry] of previous) if (!items.some(item => item.token === token))
         departures.push(window.AtelierPolish?.foldAway(entry.row, entry.rect, $('workspace')) || (() => {}));
       for (const {row, fresh} of added) window.AtelierPolish?.seat(row, fresh, {
-        thumb: row.querySelector('.workspace-slot-visual'), parts: row.querySelectorAll('.workspace-slot-text, .workspace-restore'), horizontal: true,
+        thumb: row.querySelector('.workspace-slot-visual'), parts: row.querySelectorAll('.workspace-slot-check, .workspace-slot-text, .workspace-restore'), horizontal: true,
       });
     }
   }

@@ -42,6 +42,7 @@
     const bridge = window.pywebview?.api;
     if (api || !bridge?.game_status || !bridge.launch_game) return;
     api = bridge;
+    button.hidden = false;
     show('checking');
     refresh();
   }
