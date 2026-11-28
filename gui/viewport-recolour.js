@@ -167,7 +167,11 @@ export function createViewportRecolour(api) {
   const eligible = info => !!textureOf(info) && !info.dyeable && !info.eye_preview && !info.texture_urls?.basecolor;
 
   function refreshPreviewLabel() {
-    if (panel) panel.previewLabel.textContent = preview?.name === panel.name ? 'Preview only' : '';
+    if (panel) {
+      const active = preview?.name === panel.name;
+      panel.previewLabel.textContent = active ? 'Preview only' : '';
+      panel.previewLabel.title = active ? 'Preview only — click Apply recolour (or press Ctrl+S) to save to your mod.' : '';
+    }
     api.previewChanged?.();
   }
 
@@ -209,7 +213,7 @@ export function createViewportRecolour(api) {
       preview = {name, texture};
       api.retint(name);
       refreshPreviewLabel();
-      if (panel?.name === name && !panel.apply.disabled) panel.status.textContent = '';
+      if (panel?.name === name && !panel.apply.disabled) panel.status.textContent = 'Preview active — click Apply recolour (or Ctrl+S) to save.';
     } catch (error) {
       if (ticket === revision && panel?.name === name && !panel.apply.disabled) panel.status.textContent = error.message;
     }

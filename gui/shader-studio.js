@@ -223,6 +223,17 @@
 
   _shEl("shader-build-btn")?.addEventListener("click", startShaderBuild);
   _shEl("shader-close")?.addEventListener("click", closeShaderStudio);
+  const _shOverlay = _shEl("shader-overlay");
+  _shOverlay?.addEventListener("click", event => {
+    if (event.target === _shOverlay) closeShaderStudio();
+  });
+  _shOverlay?.addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.key !== "Escape") return;
+    if (CSS.supports("selector(select:open)") && _shOverlay.querySelector("select:open")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeShaderStudio();
+  });
   ["shader-lib", "shader-freq"].forEach(id =>
     _shEl(id)?.addEventListener("change", () => { _sh.page = 0; loadShaderList(); }));
   _shEl("shader-q")?.addEventListener("input", () => {

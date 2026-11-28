@@ -22,7 +22,7 @@
 #app-pages button:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
 #app-pages button:disabled { opacity:.45; cursor:default; }
 body[data-page=workspace] #searchbar { display:none; }
-body[data-page=workspace] #launch-game { margin-left:auto; }
+body[data-page=workspace] .topbar-navigation { margin-right:auto; }
 #workspace { flex:1; min-height:0; display:flex; flex-direction:column; padding:26px 26px 26px; gap:16px; overflow:auto; background:var(--surface); color:var(--text); font:var(--type-body); }
 #workspace[hidden], #body[hidden] { display:none; }
 .workspace-heading { display:flex; align-items:center; justify-content:space-between; flex:none; gap:16px; }
@@ -40,6 +40,11 @@ body[data-page=workspace] #launch-game { margin-left:auto; }
 .workspace-steps small { margin-top:2px; font:400 12px/1.4 var(--font-ui); }
 .workspace-steps [aria-current=step] { color:var(--text); }
 .workspace-steps [aria-current=step] > span { background:var(--drop); border-color:var(--drop); color:var(--on-drop); }
+#workspace.is-editing { padding-block:14px 18px; gap:10px; }
+#workspace.is-editing .workspace-heading p { display:none; }
+#workspace.is-editing .workspace-steps { gap:16px; padding:6px 14px; }
+#workspace.is-editing .workspace-steps li > span { width:22px; height:22px; font-size:11px; }
+#workspace.is-editing .workspace-steps small { display:none; }
 #workspace-stage { flex:1; min-height:500px; display:flex; }
 #workspace-stage[hidden], #workspace-choice[hidden] { display:none; }
 .workspace-opening { padding:26px; border:1px solid var(--line); border-radius:var(--studio-shape-medium); background:var(--surface-panel); }
@@ -86,7 +91,7 @@ body[data-page=workspace] #launch-game { margin-left:auto; }
 #workspace #viewport-box { --bg2:var(--surface-panel); --bg3:var(--surface); --text:var(--md-sys-color-on-surface); --muted:var(--text-muted); --acc:var(--drop-text); --border:var(--line); --border2:var(--line); --vp-selected:var(--drop-wash); --vp-hover:var(--surface-sunk); --vp-stage-top:var(--md-sys-color-surface-container); --vp-stage-bottom:var(--md-sys-color-surface-container-highest); width:100%; height:100%; min-height:500px; border:1px solid var(--line); border-radius:var(--studio-shape-medium); box-shadow:none; font-family:var(--font-ui); }
 :root[data-theme=dark] #workspace #viewport-box { --vp-stage-top:var(--md-sys-color-surface-container); --vp-stage-bottom:var(--md-sys-color-surface-container-lowest); }
 #workspace #viewport-head { min-height:60px; padding:10px 16px; }
-#workspace :is(#viewport-close,#viewport-back,#viewport-expand,.vp-workspace-label) { display:none; }
+#workspace :is(#viewport-close,#viewport-expand,.vp-workspace-label) { display:none; }
 /* Workspace exposes colour editing and comparison. The full model tools are in Library. */
 #workspace :is(#viewport-view-actions,.vp-uv-toggle,#viewport-skin-card,#viewport-mesh-edit,#viewport-blender-send,#viewport-blender-btn,.vp-blender-help,.vp-source-name,.vp-material-edit,.vp-mat-dl,#viewport-wireframe,#viewport-regions) { display:none; }
 #workspace #viewport-playback:has(#viewport-play:disabled) { display:none; }
@@ -102,8 +107,9 @@ body[data-page=workspace] #launch-game { margin-left:auto; }
 #workspace-review { min-height:40px; white-space:nowrap; }
 #workspace-dock-list { display:flex; gap:10px; margin:0; padding:2px 2px 4px; list-style:none; overflow-x:auto; }
 #workspace-dock.empty #workspace-dock-list { display:none; }
-.workspace-slot { flex:0 0 260px; display:flex; align-items:center; gap:10px; min-height:56px; padding:10px 10px 10px 10px; background:var(--surface); border:1px solid var(--line); border-radius:var(--studio-shape-small); transition:border-color var(--studio-motion-fast) var(--studio-easing); }
+.workspace-slot { flex:0 0 260px; min-width:0; max-width:260px; display:flex; align-items:center; gap:8px; min-height:56px; padding:10px 10px 10px 10px; background:var(--surface); border:1px solid var(--line); border-radius:var(--studio-shape-small); transition:border-color var(--studio-motion-fast) var(--studio-easing); }
 .workspace-slot:hover { border-color:var(--border2); }
+.workspace-slot-check { flex:none; width:15px; height:15px; margin:0; accent-color:var(--drop); cursor:pointer; }
 .workspace-slot--left-out { opacity:.6; }
 .workspace-slot-visual { flex:none; display:flex; align-items:center; gap:4px; min-width:40px; color:var(--text-muted); font-size:11px; }
 .workspace-slot-art { display:flex; align-items:center; gap:4px; }

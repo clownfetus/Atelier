@@ -185,7 +185,7 @@
     } catch (error) { message(error.message, true); }
     finally {
       stopMotion();
-      busy = false; controls.forEach((node, i) => node.disabled = disabled[i]); submit.textContent = 'Add asset';
+      busy = false; controls.forEach((node, i) => node.disabled = disabled[i]); submit.textContent = 'Add custom asset';
       closeButton.textContent = 'Cancel';
       if (overlay.classList.contains('active')) submit.focus();
     }

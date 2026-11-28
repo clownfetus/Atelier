@@ -19,6 +19,24 @@
   white-space: nowrap;
 }
 
+.project-palette-target {
+  font-size: var(--studio-text-micro);
+  color: var(--muted);
+  padding: 2px 7px;
+  border-radius: var(--studio-shape-xs);
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-palette-target strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .project-palette-swatches {
   display: flex;
   align-items: center;

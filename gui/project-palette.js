@@ -191,7 +191,7 @@
       mounts.delete(entry);
       return;
     }
-    const { host, onPick, getCurrentHex, getArtworkPath } = entry;
+    const { host, onPick, getCurrentHex, getArtworkPath, getTargetLabel } = entry;
     const project = activeProject(), state = projects.get(project);
     const colours = state?.colours || [];
     host.className = 'project-palette-bar';
@@ -200,6 +200,18 @@
     const label = document.createElement('span');
     label.className = 'project-palette-label';
     label.textContent = 'Project palette';
+
+    const targetName = typeof getTargetLabel === 'function' ? String(getTargetLabel() || '').trim() : '';
+    let targetBadge = null;
+    if (targetName) {
+      targetBadge = document.createElement('span');
+      targetBadge.className = 'project-palette-target';
+      targetBadge.title = `Clicking a swatch applies it to ${targetName}`;
+      targetBadge.innerHTML = 'Applies to ';
+      const strong = document.createElement('strong');
+      strong.textContent = targetName;
+      targetBadge.append(strong);
+    }
 
     const list = document.createElement('div');
     list.className = 'project-palette-swatches';
@@ -291,7 +303,8 @@
     });
     actions.append(addBtn);
 
-    host.append(label, list, actions);
+    if (targetBadge) host.append(label, targetBadge, list, actions);
+    else host.append(label, list, actions);
 
     if (entry.harmoniesOpen) {
       const panel = document.createElement('div');
@@ -362,12 +375,12 @@
     for (const entry of [...mounts]) renderMount(entry);
   }
 
-  function mount(host, { onPick, getCurrentHex, getArtworkPath } = {}) {
+  function mount(host, { onPick, getCurrentHex, getArtworkPath, getTargetLabel } = {}) {
     if (!host) return;
     for (const existing of [...mounts]) {
       if (existing.host === host || !existing.host.isConnected) mounts.delete(existing);
     }
-    const entry = { host, onPick, getCurrentHex, getArtworkPath, harmoniesOpen: false };
+    const entry = { host, onPick, getCurrentHex, getArtworkPath, getTargetLabel, harmoniesOpen: false };
     mounts.add(entry);
     const project = activeProject();
     renderMount(entry);
@@ -383,5 +396,5 @@
     if (mounts.size) load(project);
   });
 
-  window.AtelierProjectPalette = Object.freeze({ load, add, remove, mount, colours: () => [...(projects.get(activeProject())?.colours || [])] });
+  window.AtelierProjectPalette = Object.freeze({ load, add, remove, mount, refresh: renderAll, colours: () => [...(projects.get(activeProject())?.colours || [])] });
 })();

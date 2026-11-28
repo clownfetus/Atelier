@@ -32,8 +32,22 @@
     container.append(details);
   }
 
-  document.getElementById("repatch-close")?.addEventListener("click", () =>
-    document.getElementById("repatch-overlay").classList.remove("active"));
+  function closeRepatcher() {
+    document.getElementById("repatch-overlay")?.classList.remove("active");
+  }
+
+  document.getElementById("repatch-close")?.addEventListener("click", closeRepatcher);
+  const _repatchOverlay = document.getElementById("repatch-overlay");
+  _repatchOverlay?.addEventListener("click", event => {
+    if (event.target === _repatchOverlay) closeRepatcher();
+  });
+  _repatchOverlay?.addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.key !== "Escape") return;
+    if (CSS.supports("selector(select:open)") && _repatchOverlay.querySelector("select:open")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeRepatcher();
+  });
 
   document.getElementById("repatch-pick")?.addEventListener("click", async () => {
     const r = await api("/api/pick_mod_file", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });

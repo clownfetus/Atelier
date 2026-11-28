@@ -78,7 +78,9 @@
 .vp-menu:not([open])::details-content { transition:content-visibility var(--studio-motion-fold) allow-discrete; }
 :root[data-motion=reduce] .vp-menu::details-content { transition:none; }
 @media (prefers-reduced-motion:reduce) { .vp-menu::details-content { transition:none; } }
-.vp-popover h3 { margin:0 0 16px; font-size:var(--studio-text-body); font-weight:600; }
+.vp-popover h3 { margin:0 0 12px; font-size:var(--studio-text-body); font-weight:600; }
+.vp-popover-group { font-size:var(--studio-text-micro); font-weight:600; text-transform:uppercase; letter-spacing:var(--studio-label-tracking); color:var(--muted); margin:4px 0 8px; }
+.vp-popover-group--sep { margin-top:16px; padding-top:12px; border-top:1px solid var(--border); }
 .vp-popover p { color:var(--muted); font-size:var(--studio-text-detail); line-height:1.6; margin:12px 0; }
 #viewport-model-menu .vp-setting { flex-direction:column;align-items:stretch;gap:8px; }
 #viewport-box #viewport-model-choice, #viewport-box #viewport-chroma { width:100%;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }

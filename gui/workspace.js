@@ -59,6 +59,7 @@
     document.querySelector('.workspace-steps').hidden=!!state;
     if(!state)return;
     $('workspace-stage').hidden=$('workspace-choice').hidden=$('workspace-choose').hidden=true;
+    $('workspace').classList.remove('is-editing');
     $('workspace-retry').hidden=state!=='error';
     $('workspace-opening-status').textContent=state==='error'
       ? 'Could not open your saved workspace. Try again, or return to Library.'
@@ -86,6 +87,7 @@
     creating=false; choosing=false; page('workspace');
     $('project-overlay').classList.remove('active');
     $('workspace-choice').hidden=true; $('workspace-stage').hidden=false; $('workspace-choose').hidden=false;
+    $('workspace').classList.add('is-editing');
     window.AtelierViewport.mount($('workspace-stage'));
   }
   async function library({closed=false}={}) {
@@ -93,6 +95,7 @@
     if(!closed && await window.AtelierViewport?.close({navigate:false})===false)return false;
     session++; choosing=false; creating=false;
     opening();
+    $('workspace').classList.remove('is-editing');
     window.AtelierViewport?.mount(null);
     $('project-overlay').classList.remove('active'); page('library');
     $('search-input').focus();
@@ -130,6 +133,7 @@
     const ticket=++session; creating=fresh; choosing=true; page('workspace');
     $('project-overlay').classList.remove('active');
     $('workspace-stage').hidden=true; $('workspace-choice').hidden=false; $('workspace-choose').hidden=true;
+    $('workspace').classList.remove('is-editing');
     $('workspace-search').value=''; $('workspace-heroes').replaceChildren(); $('workspace-costumes').replaceChildren();
     $('workspace-choice-status').textContent='Loading heroes…';
     try {

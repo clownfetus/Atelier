@@ -63,8 +63,7 @@ For Linux, use the [AppImage update steps](LINUX.md#install-and-update).
    **Edit this asset**, then right-click the imported texture and select
    **Replace with Image** or open it in your image editor.
 4. Select the edits you want under **Mod tray** and enter a mod filename.
-   Enable **Copy to ~mods/** to copy the mod to your configured mods folder.
-5. Click **Build mod**, review the included assets and destination, then confirm.
+5. Click **Review mod**, choose whether to install into your configured mods folder (**Copy to ~mods/**) under Destination, review the included assets, then confirm.
 
 Open **Activity** to see progress, results and warnings, or cancel work before
 files are written to their final destination. Interrupted jobs are recorded
@@ -93,7 +92,7 @@ save a poster or turntable. Returning to **Inspect** restores the editable view.
   are outside the scene export.
 - **Edit in Blender** opens a project mesh for changes you can bring back into
   the mod. To pack its newly decoded textures into the scene instead of adding
-  project edits, turn off **Menu → Settings → Behavior → Add model textures to
+  project edits, turn off **Menu → Settings → Behaviour & motion → Add model textures to
   the project when opening in Blender**.
 
 Use the section eye controls to save which parts are hidden in the exported
@@ -135,7 +134,7 @@ readback has been verified. Check the appearance in game after export.
 
 ### Add an asset at a custom path
 
-Click **Add asset** beside **Process S maps** in the Mod tray. Choose Texture,
+Click **Add custom asset…** in the Mod tray. Choose Texture,
 Mesh or Material, give it a name and select or type the destination folder.
 The dialog shows the final `/Game/Marvel/…` path before saving.
 
@@ -151,7 +150,7 @@ asset from a material or mesh.
 
 ### HDR cubemaps
 
-Choose a game **TextureCube** as the template in **Add asset**, or import a
+Choose a game **TextureCube** as the template in **Add custom asset…**, or import a
 supported game TextureCube and choose **Replace with Image** from its context
 menu. Supply a Radiance `.hdr` as a 2:1 panorama or a horizontal or vertical
 strip of six square faces. Six-face HDR `.dds` files can also retain their
@@ -205,7 +204,7 @@ Swapper. Add the resulting mod in the Companion App.
    own BLEND, FBX, GLB or PSK file. Select it under **Mod tray**.
 2. Set the mod filename. It becomes the Galacta folder name and accepts letters,
    digits and underscores.
-3. Click **Build mod** and choose **Skin Swapper mod (Project Galacta)**. Enter
+3. Click **Review mod** and choose **Skin Swapper mod (Project Galacta)**. Enter
    the skin name and author. Atelier takes the hero, skin and form from the mesh.
    Multi-form mesh names supply their ShapeID. Without one, Atelier uses form 0.
 4. Click **Build Skin Swapper mod**, then add the mod in the Companion App.

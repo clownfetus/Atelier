@@ -283,7 +283,6 @@ function init() {
     if(index>=0 && await canLeave())window.AtelierMeshEdit?.add(meshMeta[index]);
   });
   $('viewport-mat-reset').addEventListener('click', revertEdits);
-  $('viewport-back').addEventListener('click', close);
   $('viewport-material-search').addEventListener('input', filterMaterials);
   $('viewport-model-choice').addEventListener('change', event => {
     const value = event.target.value;
@@ -1566,9 +1565,12 @@ function pendingColourCount() {
 function refreshViewportEditStatus(count = pendingColourCount()) {
   const hint = $('viewport-unsaved');
   const texturePreview = selectedMaterial && recolour.previewing() === selectedMaterial;
-  hint.classList.toggle('is-dirty', count > 0);
+  hint.classList.toggle('is-dirty', count > 0 || !!texturePreview);
   const message = count ? `${count} unsaved change${count === 1 ? '' : 's'}`
     : texturePreview ? 'Texture preview' : 'All changes saved';
+  hint.title = texturePreview && !count
+    ? 'Texture recolour is preview-only — click Apply recolour (or press Ctrl+S) to save it to your mod.'
+    : '';
   if (hint.textContent !== message) hint.textContent = message;
 }
 
@@ -1899,6 +1901,20 @@ $('viewport-close').addEventListener('click', close);
 $('viewport-overlay').addEventListener('click', e => { if (e.target.id === 'viewport-overlay') close(); });
 window.addEventListener('keydown', e => {
   if (e.defaultPrevented || !$('viewport-overlay').classList.contains('active')) return;
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
+    const saveBtn = $('viewport-mat-save');
+    const applyBtn = $('viewport-material-editor')?.querySelector('.vp-recolour-apply:not(:disabled)');
+    if (!saveBtn.disabled) {
+      e.preventDefault(); e.stopPropagation();
+      saveEdits();
+      return;
+    }
+    if (applyBtn) {
+      e.preventDefault(); e.stopPropagation();
+      applyBtn.click();
+      return;
+    }
+  }
   if (e.key === 'Escape') {
     e.preventDefault();
     const menu = document.querySelector('#viewport-box .vp-menu[open]');

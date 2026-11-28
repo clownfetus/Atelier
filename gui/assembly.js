@@ -295,6 +295,7 @@ export function createAssemblyView(api) {
     const signature = JSON.stringify([project, selected, sources, owners, texturesCollapsed]);
     $('assembly-texture-count').textContent = sources.length ? String(sources.length) : '';
     $('assembly-texture-context').textContent = trusted ? leaf(info.game_rel) : '';
+    $('assembly-textures')?.classList.toggle('is-empty', !sources.length);
     if (signature === shelfSignature && !force) { renderTextureActions(); return; }
     shelfSignature = signature; clearThumbnailWork();
     const cards = $('assembly-texture-cards'); cards.replaceChildren();
