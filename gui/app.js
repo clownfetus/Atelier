@@ -1586,9 +1586,8 @@ function _matTexturesHtml(m, expanded) {
   let h = `<details class="mat-parameter-group mat-textures" data-mat-group="Textures" ${open ? "open" : ""}>
     <summary>Texture slots<span>${used ? `${used} of ${slots.length} using your images` : slots.length}</span></summary>
     <p class="mat-texture-help">Give a slot your own image and it ships as a <b>new texture</b> that only this
-      material uses. The game texture stays as it is, so other skins that share it don't change. Your image is
-      encoded like the game texture in that slot (a normal map stays a normal map), and each side must be a
-      power of two, such as 1024 or 2048.</p>`;
+      material uses. The game texture stays as it is, so other skins that share it don't change. For 2D slots,
+      Atelier keeps the slot's texture format and each side must be a power of two, such as 1024 or 2048.</p>`;
   slots.forEach((slot, i) => {
     const own = custom[slot], cls = (m.textureClasses || {})[slot] || "Texture2D", is2d = cls === "Texture2D", isCube = cls === 'TextureCube';
     const thumb = own

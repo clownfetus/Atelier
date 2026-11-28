@@ -160,7 +160,8 @@ authored mips. Use face order **+X, −X, +Y, −Y, +Z, −Z** for strips.
 The template keeps its TextureCube type and FloatRGBA or BC6H format. Atelier
 stores the HDR payload as DDS and shows a tone-mapped PNG preview. Open a
 material’s **Texture slots** and choose **Use my HDR cubemap…** to assign it to a
-reflection slot, then build the mod normally.
+reflection slot, then build the mod normally. When the slot uses a DXT1 game
+cubemap, Atelier builds a new BC6H cubemap for your HDR image.
 
 Faces are limited to 2048 pixels, and image inputs to 32 megapixels and 512 MB.
 This supports complete inline UE5 cubemaps. HDR Texture2D, EXR, virtual textures

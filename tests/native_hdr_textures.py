@@ -119,8 +119,26 @@ def main():
         assert expected[gr].size == 8
         assert H.float_faces(expected[gr], report/'panorama-float')[..., :3].min() > 15
         tex_items = list(expected)
-        material_gr = 'Characters/1028/1028001/Materials/Lobby/MI_1028001_Equip_01'
+        gameplay_gr = 'Characters/1025/1025002/Materials/10250/MI_1025002_10250_Equip_03'
+        gameplay_cube = 'Characters/1025/1025002/Textures/10250/T_Common_GemRefraction_07'
         slot = 'CubeMap_Tex'
+        gameplay_doc = json.loads(Path(M.mat_json(gameplay_gr)).read_text(encoding='utf-8-sig'))
+        assert M.texture_slots(gameplay_doc)[slot]['game_rel'] == gameplay_cube
+        gameplay_base = T.ensure_work_base(gameplay_cube)
+        assert gameplay_base, 'Could not extract the stock gameplay cubemap'
+        stock_format = H.document(gameplay_base, report/'gameplay-original')['Exports'][0]['PlatformData']['PixelFormat']
+        assert stock_format == 'PF_DXT1'
+        gameplay_assignment = CT.assign(gameplay_gr, slot, 'Gameplay.hdr', radiance(pixels().reshape(48,8,4)),
+                                        gameplay_cube, texture_class='TextureCube')
+        gameplay_custom = gameplay_assignment[slot]['game_rel']
+        gameplay_record = CT.assignments(gameplay_gr)[slot]
+        gameplay_hdr = H.read_dds((Path(CT.store_dir())/gameplay_record['hdr_file']).read_bytes())
+        assert gameplay_hdr.format == 'PF_BC6H'
+        gameplay_values = H.float_faces(gameplay_hdr, report/'gameplay-float')[..., :3].mean(axis=(1,2,3))
+        np.testing.assert_allclose(gameplay_values, [2,4,6,8,10,12], rtol=.03, atol=.15)
+        expected[gameplay_custom] = gameplay_hdr
+
+        material_gr = 'Characters/1028/1028001/Materials/Lobby/MI_1028001_Equip_01'
         material_path = Path(M.mat_json(material_gr)); material_before = material_path.read_bytes()
         assignment = CT.assign(material_gr, slot, 'Sky.hdr', radiance(pixels().reshape(48,8,4)),
                                 'Characters/1028/1028001/Textures/T_CubeCity', name='HDR_Sky',
@@ -135,14 +153,19 @@ def main():
         blank_doc = H.document(str(blank_base), report/'blank-json')
         blank = H.read_cooked(blank_doc, str(blank_base))[0]
         assert H.float_faces(blank, report/'blank-float')[..., :3].max() == 0
-        built = T.build_mod('AtelierHDRCheck', tex_items, [{'game_rel': material_gr}], str(report/'exported'), asset_opts=opts)
+        material_textures = {material_gr: custom_gr, gameplay_gr: gameplay_custom}
+        built = T.build_mod('AtelierHDRCheck', tex_items, [{'game_rel': gr} for gr in material_textures],
+                            str(report/'exported'), asset_opts=opts)
         assert built.get('ok') and not built.get('skipped'), 'HDR mod packing failed'
         readback = report/'readback-paks'; readback.mkdir()
         for file in built['artifacts']: shutil.copy2(file, readback/Path(file).name)
         for file in paks.glob('global.*'): shutil.copy2(file, readback/file.name)
         unpacked = report/'unpacked'
-        proc = tools.uat(['extract_iostore_legacy', str(readback), str(unpacked), '--filter', 'T_'])
+        stock_name = Path(gameplay_cube).name
+        filter_names = {Path(gr).name for gr in expected} | {stock_name}
+        proc = tools.uat(['extract_iostore_legacy', str(readback), str(unpacked), '--filter', *sorted(filter_names)])
         assert proc.returncode == 0, 'Native container extraction failed'
+        assert not list(unpacked.rglob(stock_name+'.uasset')), 'The stock gameplay cube must not ship'
         paths = [path for path in unpacked.rglob('*.uasset') if any(str(path).replace('\\','/').endswith(gr+'.uasset') for gr in expected)]
         assert len(paths) == len(expected), paths
         for path in paths:
@@ -151,14 +174,16 @@ def main():
             assert H.read_cooked(doc, str(path.with_suffix('')))[0] == expected[gr]
         result['checks'].append('Actual IoStore mod readback preserves TextureCube class, format, face ordering and every authored mip byte')
         engine, inputs = engine_probe(report, Path(config.TOOLS), args.dotnet, readback,
-                                      config.USMAP, config.get_aes_key(), [*expected, material_gr], material_slots=[slot])
+                                      config.USMAP, config.get_aes_key(), [*expected, *material_textures], material_slots=[slot])
         for asset in engine['results']:
-            if asset['asset'] == material_gr:
-                reference = asset['textures'][0]
-                assert reference['texture_class'] == 'TextureCube' and reference['path'].split('.')[0] == '/Game/Marvel/'+custom_gr
+            if asset['asset'] in material_textures:
+                gr = material_textures[asset['asset']]
+                assert asset['textures'] == [{'slot': slot, 'texture_class': 'TextureCube',
+                                               'path': '/Game/Marvel/'+gr+'.'+gr.rsplit('/', 1)[-1]}]
                 continue
             cube = expected[asset['asset']]
             assert asset['texture_class'] == 'UTextureCube' and asset['slices'] == 6
+            assert asset['format'] == cube.format
             assert len(asset['mips']) == len(cube.mips)
             for actual, faces in zip(asset['mips'], cube.mips):
                 assert actual['face_sha256'] == [hashlib.sha256(face).hexdigest() for face in faces]
@@ -166,6 +191,7 @@ def main():
             if '/BC6H/' in asset['asset']: assert asset['group'] == 'TEXTUREGROUP_UI'
         assert material_path.read_bytes() == material_before
         result['checks'].append('HDR panorama projection, blanking and texture group overrides preserve cube structure; a real Ultron reflection slot references its new TextureCube with the source material unchanged')
+        result['checks'].append('Cloak & Dagger’s DXT1 gameplay slot links to a new BC6H cubemap with HDR values and leaves the original cube out of the mod')
         result['engine'] = engine; result['build_inputs'] = inputs
         result['checks'].append('Independent pinned CUE4Parse reads the complete mod as six-slice UTextureCube assets without serialization warnings; every face hash matches')
     assert before == {p.name: [p.stat().st_size, p.stat().st_mtime_ns] for p in paks.iterdir() if p.is_file()}
