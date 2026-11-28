@@ -363,7 +363,7 @@
     }
     button('Cancel', hide);
     button('Refresh review', callbacks.refresh).id = 'export-review-refresh';
-    const profileCount = (snapshot.profiles || []).length;
+    const profileCount = snapshot.profileCount || 0;
     if (callbacks.batchExport && profileCount >= 2) {
       body.append(el('p', 'Profile variants are saved separately in the export folder.', 'export-review-summary'));
       const batchBtn = button(`Build all profiles (${profileCount})`, () => {

@@ -404,6 +404,6 @@
     selectedHero: () => hero,
     openProfiles,
     closeProfiles,
-    profileCount: () => knownProfileCount,
+    profileCount: project => project === activeProject ? knownProfileCount : 0,
   });
 })();

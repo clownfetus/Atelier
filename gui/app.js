@@ -3955,7 +3955,7 @@ function updateInstallBtn() {
   document.getElementById("tray-menu-btn").hidden = !_activeProjectName;
   document.getElementById("tray-include-all").textContent = sel === edited ? "Exclude all" : "Include all";
   document.getElementById("project-chip-count").textContent = edited ? `${edited} edited` : "";
-  const batchAvailable = edited > 0 && (window.AtelierTrayFilters?.profileCount?.() || 0) >= 2;
+  const batchAvailable = edited > 0 && (window.AtelierTrayFilters?.profileCount(_activeProjectName) || 0) >= 2;
   document.getElementById("install-btn").disabled = (!sel && !batchAvailable) || _exportRunningCount > 0 || _exportReviewChecking;
   if (!_modsFolderSet) _copyToMods = false;
 }
@@ -4212,17 +4212,13 @@ async function doInstallMod() {
     if (snapshot.included.length) await _confirmExportReview(snapshot);
     return;
   }
-  let profiles = [];
-  try {
-    const result = await api("/api/project/profiles", { project: snapshot.project });
-    profiles = Object.keys(result?.profiles || {});
-  } catch (_) {}
-  if (!snapshot.included.length && profiles.length < 2) {
+  const profileCount = window.AtelierTrayFilters?.profileCount(snapshot.project) || 0;
+  if (!snapshot.included.length && profileCount < 2) {
     toast("Include an edit in the Mod tray before exporting.", "info");
     return;
   }
   const swapper = await _skinSwapperOffer(snapshot);
-  window.AtelierExportReview.open(Object.freeze({...snapshot, profiles: Object.freeze(profiles)}), {
+  window.AtelierExportReview.open(Object.freeze({...snapshot, profileCount}), {
     confirm: reviewed => _confirmExportReview(reviewed),
     batchExport: reviewed => _runBatchProfileExport(reviewed),
     refresh: doInstallMod, settings: openPaths,

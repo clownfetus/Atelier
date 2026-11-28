@@ -51,7 +51,8 @@ def run_export_review_checks(page, context, url, report, checks):
           sidebarData = {
             material: {name:'MI_Body', display_name:'Body material', game_rel:'Characters/Fixture/MI_Body', file_type:'material', selected:true},
             texture: {name:'Body texture <img src=x>', game_rel:'Characters/Fixture/T_Body', file_type:'texture', selected:true},
-            audio: {name:'Sound', game_rel:'Audio/Sound', file_type:'audio', selected:true},
+            audio: {name:'Voice line', game_rel:'Audio/Banks/bank-fixture/42', file_type:'audio', selected:true},
+            blueprint: {name:'Fixture blueprint', game_rel:'Blueprints/BP_Fixture', file_type:'blueprint', selected:true},
             mesh: {name:'Mesh', game_rel:'Characters/Fixture/SK_Body', file_type:'mesh', selected:false}
           };
           document.getElementById('mod-name-input').value = 'Review fixture';
@@ -104,12 +105,13 @@ def run_export_review_checks(page, context, url, report, checks):
         destination.select_option('install')
         assert confirm.inner_text() == 'Export and install'
         assert 'D:/Fixture/mods' in overlay.inner_text()
-        assert 'Included changes · 2' in overlay.inner_text()
+        assert 'Included changes · 3' in overlay.inner_text()
         assert 'Excluded changes · 2' in overlay.inner_text()
-        assert 'Unsupported export type: audio' in overlay.inner_text()
+        assert 'Unsupported export type: blueprint' in overlay.inner_text()
         assert 'Not selected' in overlay.inner_text()
-        assert overlay.get_by_text('2 of 4 included', exact=True).is_visible()
+        assert overlay.get_by_text('3 of 5 included', exact=True).is_visible()
         assert overlay.get_by_text('Body material', exact=True).is_visible()
+        assert overlay.get_by_text('Voice line', exact=True).is_visible()
         assert 'Characters/Fixture/MI_Body' in overlay.inner_text()
         assert 'Password' not in overlay.inner_text()  # exports can no longer be locked
         assert overlay.locator('img').count() == 0
@@ -152,7 +154,7 @@ def run_export_review_checks(page, context, url, report, checks):
         review.locator('#export-review-confirm').click()
         assert 'changed. Refresh the review' in overlay.inner_text()
         assert not installs and not conflicts
-        review.evaluate("_activeProjectName = 'Review Ω'; sidebarData.texture.selected = false")
+        review.evaluate("_activeProjectName = 'Review Ω'; sidebarData.texture.selected = false; sidebarData.audio.selected = false")
         review.locator('#export-review-confirm').click()
         assert not installs
         review.locator('#export-review-refresh').click()
@@ -285,7 +287,7 @@ def run_export_review_checks(page, context, url, report, checks):
         review.wait_for_selector('#export-review-retry')
         assert 'Your project edits are preserved' in overlay.inner_text()
         assert review.locator('#install-btn').is_enabled()
-        assert len(review.evaluate('Object.keys(sidebarData)')) == 4
+        assert set(review.evaluate('Object.keys(sidebarData)')) == {'material', 'texture', 'audio', 'blueprint', 'mesh'}
         assert not errors, errors
         checks.append('Destination/network failures preserve edits and a persistent manual retry without submitting unreviewed or automatic builds')
 
