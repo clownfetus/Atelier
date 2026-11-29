@@ -416,7 +416,7 @@
   #viewport-box .vp-popover { width:260px;max-height:min(54vh,var(--vp-popover-room,650px)); }
 }
 @media (max-width: 600px) {
-  #viewport-head { gap:4px; padding-inline:6px; }
+  #viewport-box #viewport-head { gap:4px; padding-inline:6px; }
   .vp-workspace-identity { flex:1; }
   #viewport-head .sb-clear, #viewport-head .vp-icon-button { width:32px; }
   #viewport-box .vp-segment button { min-width:0; padding-inline:8px; }

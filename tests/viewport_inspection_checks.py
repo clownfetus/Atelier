@@ -227,7 +227,16 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
                 expect(menu.locator('.vp-popover')).to_be_in_viewport(ratio=.99)
                 tab.keyboard.press('Escape')
                 expect(menu.locator('summary').first).to_be_focused()
-        checks.append('Model Studio keeps Close and its scrollable menus inside very short viewports')
+        # System fallback fonts give the header actions different intrinsic widths.
+        fallback = tab.add_style_tag(
+            content='#viewport-box #viewport-head button { font-family: monospace; letter-spacing: .75px; }')
+        try:
+            for selector in ('#viewport-panels', '#viewport-showcase', '#viewport-mat-save',
+                             '#viewport-expand', '#viewport-close'):
+                expect(tab.locator(selector)).to_be_in_viewport(ratio=.99)
+        finally:
+            fallback.evaluate('el => el.remove()')
+        checks.append('Model Studio keeps Close and its scrollable menus inside very short viewports with both default and wider fallback fonts')
         tab.set_viewport_size({'width':1400,'height':900})
         models(); tab.locator('#viewport-obj-section > summary').click()
         tab.locator('.vp-solo').first.click()
