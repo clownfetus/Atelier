@@ -160,7 +160,7 @@ class Assembly(unittest.TestCase):
                    'source_commit': self.commit, 'selection': 'full', 'suites': ['full', 'workspace']}
         for name in ('windows', 'linux'):
             self.write(self.artifacts / f'release-{name}-reports/backend/results.json', backend)
-            self.write(self.artifacts / f'release-{name}-reports/browser/results.json', browser)
+            self.write(self.artifacts / f'release-browser-{name}/results.json', browser)
         self.write(self.artifacts / 'release-windows-reports/frozen/results.json', browser)
         self.write(self.artifacts / 'release-linux-reports/appimage/results.json',
                    {'ok': True, 'appimage_sha256': P.digest(self.image), 'previous_appimage_sha256': 'e' * 64})
@@ -231,13 +231,24 @@ class Assembly(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Update package differs'):
             self.assemble()
 
-    def test_focused_report_cannot_replace_full_required_coverage(self):
-        report = self.artifacts / 'release-windows-reports/browser/results.json'
-        data = json.loads(report.read_bytes())
-        data.update(selection='ui', suites=['updates', 'workspace'])
-        self.write(report, data)
-        with self.assertRaisesRegex(ValueError, 'browser gate'):
-            self.assemble()
+    def test_full_browser_reports_are_required_for_both_platforms(self):
+        mismatches = (
+            {'selection': 'ui', 'suites': ['updates', 'workspace']},
+            {'source_commit': '0' * 40},
+        )
+        for platform in ('windows', 'linux'):
+            with self.subTest(platform=platform):
+                report = self.artifacts / f'release-browser-{platform}/results.json'
+                original = json.loads(report.read_bytes())
+                report.unlink()
+                with self.assertRaises(FileNotFoundError) as missing:
+                    self.assemble()
+                self.assertEqual(Path(missing.exception.filename), report)
+                for mismatch in mismatches:
+                    self.write(report, original | mismatch)
+                    with self.assertRaisesRegex(ValueError, platform + ' browser gate'):
+                        self.assemble()
+                self.write(report, original)
 
     def test_reused_backend_report_must_match_this_source_commit(self):
         report = self.artifacts / 'release-windows-reports/backend/results.json'

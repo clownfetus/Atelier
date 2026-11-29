@@ -45,7 +45,7 @@ def assemble(artifacts, output, context, private_key):
     checks = {'windows_frozen': frozen}
     for name, folder in [('windows', reports), ('linux', artifacts / 'release-linux-reports')]:
         backend = read(folder / 'backend/results.json')
-        browser = read(folder / 'browser/results.json')
+        browser = read(artifacts / f'release-browser-{name}/results.json')
         if not backend.get('results') or any(row['exit_code'] for row in backend['results']):
             raise ValueError(name + ' backend gate failed.')
         if backend.get('source_commit') != commit:
