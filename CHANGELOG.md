@@ -5,6 +5,10 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+- Bug fixes.
+
+<!-- atelier:include-release 1.2.9 -->
+
 ## 1.2.9 — 2026-11-28
 
 - **Check your Project Galacta setup.** Atelier warns when the configured
