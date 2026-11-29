@@ -103,6 +103,66 @@ jobs:
           path: _release
           if-no-files-found: error
 
+  browser:
+    name: Browser checks (${{ matrix.os }})
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            platform: windows
+          - os: ubuntu-24.04
+            platform: linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.prepare.outputs.source_commit }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-inputs
+          path: _release
+      - name: Use the prepared version and changelog
+        run: |
+          Copy-Item _release/version version
+          Copy-Item _release/CHANGELOG.md CHANGELOG.md
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install Linux Python build dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libgirepository-2.0-dev libcairo2-dev gir1.2-webkit2-4.1
+      - name: Create the browser test virtual environment
+        run: |
+          python -m venv .venv
+          $bin = if ($IsWindows) { '.venv/Scripts' } else { '.venv/bin' }
+          (Resolve-Path -LiteralPath $bin).Path >> $env:GITHUB_PATH
+      - run: python -m pip install -r requirements-dev.txt
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - run: python scripts/release_browser_checks.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: release-browser-${{ matrix.platform }}
+          path: reports/browser
+          if-no-files-found: error
+
   windows:
     needs: prepare
     if: needs.prepare.outputs.release == 'true'
@@ -141,7 +201,6 @@ jobs:
           "$PWD/.venv/Scripts" >> $env:GITHUB_PATH
       - run: python -m playwright install chromium
       - run: python scripts/release_checks.py
-      - run: python scripts/release_browser_checks.py
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         id: native
         with:
@@ -205,7 +264,6 @@ jobs:
           name: release-windows-reports
           path: |
             reports/backend
-            reports/browser
             reports/frozen
             reports/patch/results.json
             reports/native-tools
@@ -282,7 +340,6 @@ jobs:
       - run: .venv/bin/python -m pip install -r requirements-dev.txt
       - run: .venv/bin/python -m playwright install --with-deps chromium
       - run: .venv/bin/python scripts/release_checks.py
-      - run: .venv/bin/python scripts/release_browser_checks.py
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         id: native
         with:
@@ -333,7 +390,6 @@ jobs:
           name: release-linux-reports
           path: |
             reports/backend
-            reports/browser
             reports/appimage/*.json
             reports/appimage/*.jsonl
             reports/appimage/*.png
@@ -341,10 +397,10 @@ jobs:
             reports/appimage/*.txt
 
   bundle:
-    needs: [prepare, windows, linux, installer]
+    needs: [prepare, windows, linux, browser, installer]
     if: >-
       always() && needs.prepare.result == 'success' && needs.windows.result == 'success' &&
-      needs.linux.result == 'success' &&
+      needs.linux.result == 'success' && needs.browser.result == 'success' &&
       (needs.installer.result == 'success' || needs.installer.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
