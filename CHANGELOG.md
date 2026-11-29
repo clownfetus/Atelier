@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.11 — 2026-11-29
+
 - Fixed project thumbnails covering buttons, the effects list getting clipped
   in Model Viewer, and controls getting cut off in short windows.
 - Fixed **Game patch radar** missing assets already saved in a project.
