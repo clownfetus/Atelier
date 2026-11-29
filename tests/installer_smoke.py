@@ -168,6 +168,7 @@ def execute_checks(args, report, result, journal):
     if result['previous_installer_sha256'] != args.previous_sha256.lower():
         raise RuntimeError('Previous installer does not match the required SHA-256')
     manifest_files = payload['files']
+    alternate_executable = payload.get('alternate_executable_sha256')
     if not isinstance(manifest_files, list) or not manifest_files:
         raise RuntimeError('Payload manifest must contain files')
     seen = set()
@@ -182,7 +183,9 @@ def execute_checks(args, report, result, journal):
         if len(checksum) != 64 or any(char not in '0123456789abcdefABCDEF' for char in checksum):
             raise RuntimeError(f'Invalid payload SHA-256: {name}')
         seen.add(name.casefold())
-    result['payload_files_expected'] = len(manifest_files)
+    result['payload_files_expected'] = sum(
+        not (alternate_executable and item['path'] == 'Atelier.update.json') for item in manifest_files
+    )
     for port in (args.app_port, args.debug_port):
         with socket.socket() as sock:
             # A refused connection can time out under the runner firewall.
@@ -317,19 +320,33 @@ ConvertTo-Json -InputObject $items -Compress
         assert (target / 'unins000.exe').is_file()
         verify_shortcuts(target, label)
 
+    def runtime_dir(target):
+        alternate = alternate_executable and digest(target / 'Atelier.exe') == alternate_executable.lower()
+        return target / ('_internal-alt' if alternate else '_internal')
+
     def verify_payload(target, preserve_seed=False):
         checked = 0
-        expected = len(manifest_files)
+        runtime = runtime_dir(target)
+        if alternate_executable:
+            assert not (target / 'Atelier.update.json').exists(), 'Installer retained the portable inventory'
         for item in manifest_files:
             if preserve_seed and item['path'] == 'Tools/MarvelRivalsCharacterIDs.md':
-                expected -= 1
                 continue
-            path = (target / item['path']).resolve(strict=True)
+            if alternate_executable and item['path'] == 'Atelier.update.json':
+                continue
+            expected = item['sha256'].lower()
+            relative = PurePosixPath(item['path'])
+            if relative.parts[0] == '_internal':
+                path = runtime.joinpath(*relative.parts[1:])
+            else:
+                path = target / relative
+            if item['path'] == 'Atelier.exe' and runtime.name == '_internal-alt':
+                expected = alternate_executable.lower()
+            path = path.resolve(strict=True)
             if not path.is_relative_to(target.resolve()):
                 raise RuntimeError('Payload path escaped the installation directory')
-            assert digest(path) == item['sha256'].lower(), item['path']
+            assert digest(path) == expected, item['path']
             checked += 1
-        assert checked == expected
         journal('payload-verified', target=str(target), files=checked, preserved_seed=preserve_seed)
         return checked
 
@@ -350,6 +367,7 @@ ConvertTo-Json -InputObject $items -Compress
         remaining = [item['path'] for item in manifest_files
                      if item['path'] != 'Tools/MarvelRivalsCharacterIDs.md' and (target / item['path']).exists()]
         assert not remaining, 'Uninstall retained program payload: ' + ', '.join(remaining)
+        assert not (target / '_internal-alt').exists(), 'Uninstall retained the alternate runtime'
         verify_shortcuts(target, label, installed=False)
         journal('uninstalled-payload-verified', step=label, removed_files=len(manifest_files) - sum(
             item['path'] == 'Tools/MarvelRivalsCharacterIDs.md' for item in manifest_files))
@@ -491,9 +509,10 @@ ConvertTo-Json -InputObject $items -Compress
             page.reload(wait_until='domcontentloaded')
             page.wait_for_function("document.querySelectorAll('#grid-area .card').length === 4 && document.documentElement.dataset.theme === 'dark'")
             # Historical manifests can still exercise installers from before this feature.
-            has_changelog = (upgrade / '_internal/gui/changelog.js').is_file()
+            upgraded_runtime = runtime_dir(upgrade)
+            has_changelog = (upgraded_runtime / 'gui/changelog.js').is_file()
             if has_changelog:
-                expected_version = (upgrade / '_internal/version').read_text().strip()
+                expected_version = (upgraded_runtime / 'version').read_text().strip()
                 page.wait_for_selector('#changelog-overlay.active')
                 assert page.locator('#changelog-version').inner_text() == 'Atelier ' + expected_version
                 assert page.locator('.changelog-release h3').first.inner_text() == expected_version
@@ -517,6 +536,8 @@ ConvertTo-Json -InputObject $items -Compress
                      'Same-version reinstall did not close its previous native window')
             browser.close()
             result['reinstall_payload_files_verified'] = verify_payload(upgrade, preserve_seed=True)
+            if alternate_executable:
+                assert runtime_dir(upgrade) != upgraded_runtime, 'Reinstall did not stage in the other runtime directory'
             for name, content in protected.items():
                 assert (upgrade / name).read_bytes() == content, 'Reinstall changed user data: ' + name
             browser, page = connect(pw)
@@ -538,7 +559,7 @@ ConvertTo-Json -InputObject $items -Compress
             page.screenshot(path=str(report / 'reinstalled-first-launch.png'))
             assert not result['page_errors'], result['page_errors']
             result['checks'].append('Same-version reinstall preserves synthetic user files and browser preferences')
-            patch_canary = upgrade / '_internal/gui/later-patch-canary.js'
+            patch_canary = runtime_dir(upgrade) / 'gui/later-patch-canary.js'
             patch_canary.write_text('// Added after installation by an app patch', encoding='utf-8')
             uninstall(upgrade, 'upgrade-uninstall')
             assert not patch_canary.exists(), 'Uninstall left an application file introduced by a patch'

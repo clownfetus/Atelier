@@ -1,6 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 from pathlib import Path
+import shutil
 import sys
 
 # This spec lives in packaging/; every path below is relative to the repository root.
@@ -124,9 +125,8 @@ if sys.platform.startswith('linux'):
     a.datas = [d for d in a.datas if not Path(d[0]).as_posix().startswith(_SYSTEM_GUI_DATA)]
 pyz = PYZ(a.pure)
 
-# Keep Windows file properties in sync with the UI and installer version.
-windows_version = None
-if sys.platform == 'win32':
+def windows_version_info(runtime_slot):
+    # Setup reads the file-version build component to find the runtime in use.
     from PyInstaller.utils.win32.versioninfo import (
         VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable,
         StringStruct, VarFileInfo, VarStruct,
@@ -135,8 +135,8 @@ if sys.platform == 'win32':
     numbers = tuple(int(part) for part in application_version.split('.'))
     if len(numbers) != 3 or any(not 0 <= number <= 99 for number in numbers):
         raise ValueError('Application version must be N.N.N with 1-2 digit numbers')
-    windows_version = VSVersionInfo(
-        ffi=FixedFileInfo(filevers=(*numbers, 0), prodvers=(*numbers, 0),
+    return VSVersionInfo(
+        ffi=FixedFileInfo(filevers=(*numbers, runtime_slot), prodvers=(*numbers, 0),
                           mask=0x3f, flags=0, OS=0x40004, fileType=1,
                           subtype=0, date=(0, 0)),
         kids=[StringFileInfo([StringTable('040904B0', [
@@ -150,27 +150,24 @@ if sys.platform == 'win32':
         ])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])],
     )
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    [],
-    exclude_binaries=True,
-    name='Atelier',
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=False,
-    upx_exclude=[],
-    runtime_tmpdir=None,
-    console=False,
-    disable_windowed_traceback=False,
-    argv_emulation=False,
-    target_arch=None,
-    codesign_identity=None,
-    entitlements_file=None,
-    icon=str(ROOT / 'icon.ico'),
-    version=windows_version,
-)
+def build_exe(name, runtime_dir, runtime_slot=0):
+    return EXE(
+        pyz,
+        a.scripts,
+        [],
+        exclude_binaries=True,
+        name=name,
+        debug=False,
+        strip=False,
+        upx=False,
+        console=False,
+        contents_directory=runtime_dir,
+        icon=str(ROOT / 'icon.ico'),
+        version=windows_version_info(runtime_slot) if sys.platform == 'win32' else None,
+    )
+
+
+exe = build_exe('Atelier', '_internal')
 
 coll = COLLECT(
     exe,
@@ -181,3 +178,9 @@ coll = COLLECT(
     upx_exclude=[],
     name='Atelier',
 )
+
+if sys.platform == 'win32':
+    # The installer embeds this second entry point with the same runtime files.
+    # Keep it outside the portable bundle and signed file-update inventory.
+    alt_exe = build_exe('AtelierInstallerAlt', '_internal-alt', runtime_slot=1)
+    shutil.copyfile(alt_exe.name, Path(DISTPATH) / 'AtelierInstallerAlt.exe')
