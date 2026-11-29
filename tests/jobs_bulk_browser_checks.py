@@ -30,11 +30,15 @@ def check_import_receipt(tab, checks):
 
     with patch.object(R, 'extract_many'), patch.object(R, 'decode_flat', side_effect=decode), \
          patch.object(R, '_push_sse', side_effect=skip_completion):
-        tab.evaluate("""() => {
-          pendingImportAll = [{game_rel:'Fixture/T_Import', name:'T_Import'}];
-          document.getElementById('confirm-all-ok').click();
-        }""")
         try:
+            # Let Playwright finish routing the request before waiting on the worker.
+            with tab.expect_response('**/api/import_all') as submitted:
+                tab.evaluate("""() => {
+                  pendingImportAll = [{game_rel:'Fixture/T_Import', name:'T_Import'}];
+                  document.getElementById('confirm-all-ok').click();
+                }""")
+            receipt = submitted.value.json()
+            assert submitted.value.ok and receipt.get('job_id'), receipt
             assert decoding.wait(5), 'Import fixture never started decoding'
             tab.evaluate("""() => {
               const {id, project} = importing;
