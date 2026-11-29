@@ -37,7 +37,8 @@ window.galleryAudit = {
   bindings() {
     return Object.fromEntries(Object.entries(matsByName).map(([key, materials]) => [key,
       materials.map(m => ({visible: m.visible, colour: Boolean(m.map), emission: Boolean(m.emissiveMap),
-        opacity_map: Boolean(m.alphaMap), opacity: m.opacity, transparent: m.transparent}))]));
+        opacity_map: Boolean(m.alphaMap), opacity: m.opacity, transparent: m.transparent,
+        effects: Object.keys(m.translucentMaps || {}).filter(name => m.translucentMaps[name])}))]));
   }
 };"""
 

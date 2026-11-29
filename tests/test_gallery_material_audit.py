@@ -44,13 +44,16 @@ class GalleryMaterialAuditTests(unittest.TestCase):
 
     def test_runtime_failure_needs_a_visible_member_and_a_planned_binding(self):
         row = {'mesh': 'Mesh', 'index': 1, 'preview': {
-            'bindings': {'colour': 'Base', 'opacity': 'Mask'}, 'findings': [],
+            'bindings': {'colour': 'Base', 'opacity': 'Mask', 'effect flipbook': 'Atlas', 'effect flow': 'Noise'},
+            'findings': [],
         }}
         capture = {'mesh': 'Mesh', 'runtime': {'Mesh::1': [
-            {'visible': False, 'colour': True}, {'visible': True, 'opacity_map': True},
+            {'visible': False, 'colour': True, 'effects': ['flipbook']},
+            {'visible': True, 'opacity_map': True, 'effects': ['flow']},
         ]}}
         check_rendered_bindings([row], [capture])
-        self.assertEqual([item['code'] for item in row['preview']['findings']], ['render-colour-unbound'])
+        self.assertEqual([item['code'] for item in row['preview']['findings']],
+                         ['render-colour-unbound', 'render-flipbook-unbound'])
 
 
 if __name__ == '__main__':

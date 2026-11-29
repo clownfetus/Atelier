@@ -113,6 +113,12 @@ def check_rendered_bindings(rows, captures):
                     'code': 'render-' + role + '-unbound', 'level': 'missing',
                     'label': f'The representative render did not bind its selected {role} texture',
                 })
+        for role in expected:
+            if role.startswith('effect ') and not any(role[7:] in material.get('effects', ()) for material in visible):
+                row['preview']['findings'].append({
+                    'code': 'render-' + role[7:].lower() + '-unbound', 'level': 'missing',
+                    'label': f'The representative render did not bind its selected {role} texture',
+                })
 
 
 def group_materials(rows):

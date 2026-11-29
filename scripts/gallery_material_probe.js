@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   applyEyeOverlay, applySurface, characterSurfaceDetails, cosmicSurface, eyeShadowLayer, hairShadowSources,
-  previewOpacityMap, surfaceScalar, textureRoles,
+  previewOpacityMap, surfaceScalar, textureRoles, translucentPreview,
 } from '/static/viewport-materials.js';
 import { galleryShade } from '/static/viewport-gallery.js';
 
@@ -26,7 +26,7 @@ function inspect(row, shadow) {
   const textures = new Map(Object.entries(info.textures || {}).map(([name, path]) => [canonical(name), path]));
   const names = [...textures.keys()];
   const roles = textureRoles(info), detail = characterSurfaceDetails(info, roles);
-  const cosmic = cosmicSurface(info), opacityMap = previewOpacityMap(info, roles);
+  const cosmic = cosmicSurface(info), opacityMap = previewOpacityMap(info, roles), translucent = translucentPreview(info);
   const shade = galleryShade(info);
   const material = new THREE.MeshStandardMaterial();
   applySurface(material, info);
@@ -52,6 +52,11 @@ function inspect(row, shadow) {
   }
   if (info.eye_preview) features.push('composited eye');
   if (cosmic) features.push('cosmic');
+  for (const [name, path] of Object.entries(translucent?.maps || {})) bindings[`effect ${name}`] = path;
+  if (translucent?.capeMask) features.push('cape mask');
+  if (translucent?.maps.flow) features.push('animated flow');
+  if (translucent?.sequence) features.push('flipbook');
+  if (translucent?.optics) features.push('glass optics');
   if (detail.hair) features.push('hair');
   if (shade?.glassOpacity !== undefined) features.push('thin glass');
   if (eyeShadowLayer(info)) features.push('procedural eye shadow');
@@ -83,6 +88,8 @@ function inspect(row, shadow) {
   }
   if (cosmic) {
     finding('cosmic-approximation', 'review', 'Cosmic preview approximates the Unreal projection, refraction and layered star effects');
+  } else if (translucent?.maps.flow) {
+    finding('flow-approximation', 'review', 'Animated flow uses the authored inputs with simplified Unreal layer blending');
   } else if (/(?:scroll|flipbook|uvspeed|flow|worlduv)/i.test(names.join(' ')) && /translucent|additive/i.test(surface.blend_mode || '')) {
     finding('procedural-uv', 'review', 'Translucent graph contains UV motion inputs that require visual review');
   }

@@ -10,7 +10,7 @@ import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor } from './viewport-effects.js';
 import { galleryShade } from './viewport-gallery.js';
-import { textureRoles, cosmicSurface, characterSurfaceDetails, applyPreviewOrm, previewOpacityMap, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { textureRoles, cosmicSurface, characterSurfaceDetails, applyPreviewOrm, previewOpacityMap, translucentPreview, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
@@ -225,7 +225,7 @@ function clearLiveDyes() {
 
 function trimTextureCache() {
   const used = new Set(Object.values(matsByName).flatMap(ms => ms.flatMap(m => [m.map, m.emissiveMap, m.alphaMap, m.normalMap, m.aoMap, m.roughnessMap, m.metalnessMap,
-    m.gallerySpecularMap, m.galleryHairMap, m.galleryHairShift, m.galleryHairNoise])));
+    m.gallerySpecularMap, m.galleryHairMap, m.galleryHairShift, m.galleryHairNoise, ...Object.values(m.translucentMaps || {})])));
   for (const tex of baselineMaps.values()) used.add(tex);
   for (const [key, tex] of texCache) {
     if (texCache.size <= 64) break;
@@ -291,15 +291,20 @@ function previewBaseIdx(info, colors = info.colors) {
   return pickBaseIdx(colors);
 }
 
-function previewTextureUrl(info, role, path) {
-  const url = info.texture_urls?.[role];
-  if (url || !info.texture_sources?.length) return url;
+function previewTextureUrl(info, role, path, param) {
+  const url = info.texture_roles?.[role] === path && info.texture_urls?.[role];
+  if (url || !info.texture_sources?.length) return url || undefined;
   const cosmic = cosmicSurface(info);
-  if (!cosmic) return undefined;
-  const param = role === 'basecolor' && path === cosmic.base ? cosmic.baseParam
-    : role === 'emissive' && path === cosmic.galaxy ? 'xktex2' : null;
+  param ||= role === 'basecolor' && path === cosmic?.base ? cosmic?.baseParam
+    : role === 'emissive' && path === cosmic?.galaxy ? 'xktex2' : null;
   return param ? info.texture_sources.find(source => source.custom
     && source.slot.toLowerCase().replace(/[^a-z0-9]/g, '') === param)?.url : undefined;
+}
+
+function translucentTextures(info) {
+  const effect = translucentPreview(info);
+  return Object.entries(effect?.maps || {}).map(([name, path]) => [path, translucentTextureSlot(name),
+    previewTextureUrl(info, null, path, effect.params[name])]);
 }
 
 // The emissive glow is Emissive-mask-texture × EmissiveColor param × EmissiveStrength scalar — a
@@ -960,6 +965,7 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
   // but once the user edits one its stamp changes → we refetch and show the edit.
   ver = ver || '0';
   const gen = generation, matGen = materialGeneration;
+  const effectKey = slot.startsWith('translucent:') ? slot.split(':')[1] : null;
   const textureKind = slot === 'emissiveMap' ? 'map' : slot;
   const key = viewportProject + ':' + textureKind + ':' + (url || texGameRel) + '@' + ver;
   let tex = texCache.get(key);
@@ -969,7 +975,8 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
     if(!pending) {
       const load=materialLoad;
       pending=(async()=>{
-        const limit = ['normalMap', 'aoMap', 'roughnessMap', 'gallerySpecularMap', 'galleryHairMap', 'galleryHairShift', 'galleryHairNoise'].includes(slot) ? '&max_dim=1024' : '';
+        const limit = effectKey === 'flipbook' ? '&max_dim=2048'
+          : effectKey || ['normalMap', 'aoMap', 'roughnessMap', 'gallerySpecularMap', 'galleryHairMap', 'galleryHairShift', 'galleryHairNoise'].includes(slot) ? '&max_dim=1024' : '';
         const decoded=await materialTexture(url || `/api/texture_png?game_rel=${encodeURIComponent(texGameRel)}&v=${encodeURIComponent(ver)}${limit}`,load);
         if(gen!==generation || matGen!==materialGeneration){decoded.dispose();return null;}
         const prepared = preparePreviewTexture(decoded, slot, renderer);
@@ -989,8 +996,9 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
   const live = slot === 'map' ? liveDyeTextures.get(name) : null;
   for (const m of mats) {
     if (slot === 'roughnessMap') applyPreviewOrm(m, tex, matData[name]);
+    else if (effectKey) m.translucentMaps = {...m.translucentMaps, [effectKey]: tex};
     else m[slot] = live || tex;
-    m.needsUpdate = true;
+    if (!effectKey) m.needsUpdate = true;
   }
   if (slot === 'map') baselineMaps.set(name, tex);
   retint(name);   // re-derive colour/emissive now that the map exists
@@ -1306,6 +1314,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
     for (const material of matsByName[name] || []) {
       material.visible=!info.hidden;applySurface(material,info);
       material.map=null;material.emissiveMap=null;material.alphaMap=null;
+      material.translucentMaps = null;
       if (material.normalMap?.userData.surfaceDetail) material.normalMap = null;
       if (material.aoMap?.userData.surfaceDetail) material.aoMap = null;
       material.gallerySpecularMap = null;
@@ -1335,8 +1344,10 @@ async function loadMaterialSet(skinId, load, additions=null) {
     }
     if (roles.emissive) texJobs.push(applyMatTexture(name, roles.emissive, 'emissiveMap', ver[roles.emissive], previewTextureUrl(info, 'emissive', roles.emissive)));
     const mask = previewOpacityMap(info, roles);
-    if (mask.path) texJobs.push(applyMatTexture(name, mask.path, 'alphaMap', ver[mask.path], urls[mask.role]));
-    if (detail.normal) texJobs.push(applyMatTexture(name, detail.normal, 'normalMap', ver[detail.normal], urls.normal));
+    if (mask.path) texJobs.push(applyMatTexture(name, mask.path, 'alphaMap', ver[mask.path], previewTextureUrl(info, mask.role, mask.path, mask.param)));
+    if (detail.normal) texJobs.push(applyMatTexture(name, detail.normal, 'normalMap', ver[detail.normal],
+      previewTextureUrl(info, 'normal', detail.normal, translucentPreview(info)?.normal === detail.normal ? 'nmtex02' : null)));
+    for (const [path, slot, url] of translucentTextures(info)) texJobs.push(applyMatTexture(name, path, slot, ver[path], url));
     if (detail.orm) texJobs.push(applyMatTexture(name, detail.orm, 'roughnessMap', ver[detail.orm], urls.orm));
     if (detail.specular) texJobs.push(applyMatTexture(name, detail.specular, 'gallerySpecularMap', ver[detail.specular], urls.specular));
     if (detail.anisotropy) texJobs.push(applyMatTexture(name, detail.anisotropy, 'galleryHairMap', ver[detail.anisotropy], urls.anisotropy));
@@ -2161,10 +2172,11 @@ async function hotReloadTexture(gameRel, ver, project) {
       updatedSlot = true;
     }
     const mask = previewOpacityMap(info, roles);
-    for (const [path, slot, url] of [[mask.path, 'alphaMap', urls[mask.role]], [detail.normal, 'normalMap', urls.normal],
+    for (const [path, slot, url] of [[mask.path, 'alphaMap', previewTextureUrl(info, mask.role, mask.path, mask.param)],
+      [detail.normal, 'normalMap', detail.normal && previewTextureUrl(info, 'normal', detail.normal, translucentPreview(info)?.normal === detail.normal ? 'nmtex02' : null)],
       [detail.orm, 'roughnessMap', urls.orm], [detail.specular, 'gallerySpecularMap', urls.specular],
       [detail.anisotropy, 'galleryHairMap', urls.anisotropy], [detail.shift, 'galleryHairShift', urls.anisotropy_rotation],
-      [detail.noise, 'galleryHairNoise', urls.anisotropy_noise], [shadow?.path, 'aoMap', shadow?.url]]) {
+      [detail.noise, 'galleryHairNoise', urls.anisotropy_noise], [shadow?.path, 'aoMap', shadow?.url], ...translucentTextures(info)]) {
       if (!matches(path)) continue;
       info.tex_ver = {...(info.tex_ver || {}), [path]: stamp};
       jobs.push(applyMatTexture(name, path, slot, stamp, url));

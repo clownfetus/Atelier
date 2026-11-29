@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { applyHairShadowShader, hairShadowShaderKey } from './viewport-materials.js';
 import { createGalleryShading } from './viewport-gallery.js';
+import { createTranslucentShading } from './viewport-translucency.js';
 
 // Display effects own their GPU resources and never modify project assets.
 export function createViewportFloor() {
@@ -82,6 +83,7 @@ export function createViewportFloor() {
 
 export function createViewportEffects({renderer,scene,camera,modelRoot,grid,reduced}) {
   const gallery = createGalleryShading();
+  const translucent = createTranslucentShading();
   const colors=new Map(), configured=new WeakSet(), cosmicUVs=new WeakMap(), retired=new Map();
   let bloom=null, bloomEnabled=false;
   const outlines = new Map();
@@ -133,6 +135,7 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
       display.needsUpdate = true;
     }
     const now=performance.now(), emissive=source.emissive||new THREE.Color(0);
+    translucent.update(display, source, reduced.matches || instant ? 0 : now / 1000);
     let state=colors.get(source);
     if(!state) {
       state={color:source.color.clone(),emissive:emissive.clone(),fromColor:source.color.clone(),fromEmissive:emissive.clone(),
@@ -158,11 +161,12 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     state.uniforms.atelierMapMix.value = wipeRaw >= 1 ? 1 : 1 - Math.pow(1 - wipeRaw, 3);
     if(state.uniforms.atelierMapMix.value===1)state.uniforms.atelierPreviousMap.value=source.map;
     if(!configured.has(display)) {
-      configured.add(display);display.customProgramCacheKey=()=> `atelier-color-wipe-v2:${hairShadowShaderKey(display)}:${gallery.flags(display)}:${cosmicUVs.has(display)}`;
+      configured.add(display);display.customProgramCacheKey=()=> `atelier-color-wipe-v2:${hairShadowShaderKey(display)}:${gallery.flags(display)}:${cosmicUVs.has(display)}:${translucent.flags(display)}`;
       display.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,state.uniforms);
         applyHairShadowShader(shader, display);
         gallery.compile(shader, display);
+        translucent.compile(shader, display);
         const nebula = cosmicUVs.get(display);
         if (nebula) {
           shader.uniforms.atelierCosmicUV = nebula;
@@ -215,6 +219,42 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
         return outlined ? outlineFor(source) : invisible;
       },()=>renderer.render(scene,camera));
     } finally {renderer.autoClear=clear;if(geometry)geometry.setDrawRange(range.start,range.count);}
+  }
+  function renderGallery(drawScene, reticle) {
+    const opaque = new Set(), translucent = new Set();
+    modelRoot.traverseVisible(mesh => {
+      if (!mesh.isMesh) return;
+      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        if (material.visible) (material.transparent ? translucent : opaque).add(material);
+      }
+    });
+    if (!translucent.size || !opaque.size) {
+      drawScene();
+      if (opaque.size) drawOutline(null, null, true);
+      return;
+    }
+    const clear = renderer.autoClear, floorVisible = grid.visible, background = scene.background;
+    const reticleVisible = reticle?.visible;
+    try {
+      for (const material of translucent) material.visible = false;
+      drawScene();
+      scene.background = null;
+      if (reticle) reticle.visible = false;
+      drawOutline(null, null, true);
+      for (const material of translucent) material.visible = true;
+      for (const material of opaque) material.visible = false;
+      // Composite translucent sections against the same opaque depth and ink.
+      renderer.autoClear = false;
+      grid.visible = false;
+      renderer.render(scene, camera);
+    } finally {
+      for (const material of opaque) material.visible = true;
+      for (const material of translucent) material.visible = true;
+      if (reticle) reticle.visible = reticleVisible;
+      renderer.autoClear = clear;
+      scene.background = background;
+      grid.visible = floorVisible;
+    }
   }
   const quadVertex=`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`;
   function makeBloom() {
@@ -269,7 +309,7 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
   function clear(){colors.clear();for(const outline of outlines.values())outline.dispose();outlines.clear();for(const [texture,timer]of retired){clearTimeout(timer);texture.dispose();}retired.clear();releaseBloom();}
   function destroy(){clear();invisible.dispose();grid.userData.dispose?.();}
   window.addEventListener('pagehide',destroy,{once:true});
-  return {tint,retireTexture,drawOutline,drawBloom,clear,setBloom:value=>{bloomEnabled=value;if(!value)releaseBloom();},
+  return {tint,retireTexture,drawOutline,renderGallery,drawBloom,clear,setBloom:value=>{bloomEnabled=value;if(!value)releaseBloom();},
     configureHairColour:material=>{
       material.onBeforeCompile = shader => applyHairShadowShader(shader, material);
       material.customProgramCacheKey = () => hairShadowShaderKey(material);

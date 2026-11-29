@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createViewportEffects } from './viewport-effects.js';
 import { createGalleryStage } from './viewport-gallery-stage.js';
-import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, hairShadowSources, preparePreviewTexture } from './viewport-materials.js';
+import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, translucentPreview, translucentTextureSlot, hairShadowSources, preparePreviewTexture } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
 const directions = {perspective:[.32,.10,1], front:[0,0,1], back:[0,0,-1], left:[-1,0,0], right:[1,0,0], top:[0,1,0]};
@@ -493,6 +493,7 @@ export function createViewportInspection(api) {
       if (stamp !== revision) throw new DOMException('Preview changed', 'AbortError');
       const tex = result.textures || {}, roles=api.textureRoles(result);
       const detail = characterSurfaceDetails(result, roles);
+      const effectMaps = Object.entries(translucentPreview(result)?.maps || {});
       const layers = await Promise.allSettled([
         result.eye_preview
         ? loadTexture(`/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&original=1`, stamp)
@@ -507,11 +508,13 @@ export function createViewportInspection(api) {
         originalMap(detail.anisotropy, 'galleryHairMap', '&max_dim=1024'),
         originalMap(detail.shift, 'galleryHairShift', '&max_dim=1024'),
         originalMap(detail.noise, 'galleryHairNoise', '&max_dim=1024'),
+        ...effectMaps.map(([key, path]) => originalMap(path, translucentTextureSlot(key), key === 'flipbook' ? '&max_dim=2048' : '&max_dim=1024')),
       ]);
       if (stamp !== revision) return;
       const requiredFailure = layers.slice(0, 3).find(layer => layer.status === 'rejected');
       if (requiredFailure) throw requiredFailure.reason;
-      const [map, emissiveMap, alphaMap, normalMap, aoMap, orm, specular, hair, shift, noise] = layers.map(layer => layer.value ?? null);
+      const [map, emissiveMap, alphaMap, normalMap, aoMap, orm, specular, hair, shift, noise, ...effectTextures] = layers.map(layer => layer.value ?? null);
+      const translucentMaps = Object.fromEntries(effectMaps.map(([key], index) => [key, effectTextures[index]]));
       for (const material of materials) {
         const original = material.clone(); original.map = map; original.emissiveMap = emissiveMap;original.alphaMap=alphaMap;
         if (normalMap || material.normalMap?.userData.surfaceDetail) original.normalMap = normalMap;
@@ -520,6 +523,7 @@ export function createViewportInspection(api) {
         original.galleryHairMap = hair;
         original.galleryHairShift = shift;
         original.galleryHairNoise = noise;
+        original.translucentMaps = translucentMaps;
         if (orm) applyPreviewOrm(original, orm, result);
         else if (material.roughnessMap?.userData.surfaceDetail) {
           original.roughnessMap = original.metalnessMap = null;
@@ -646,9 +650,10 @@ export function createViewportInspection(api) {
       const previousClear = renderer.autoClear;
       try {
         if (!canonical && gameBackdrop() && gameStage.render(renderer)) renderer.autoClear = false;
-        renderer.render(scene, camera);
+        if (lighting === 'hero-gallery' && !canonical && !(regions && !showcase)) {
+          effects.renderGallery(() => renderer.render(scene, camera), uvMarker);
+        } else renderer.render(scene, camera);
       } finally { renderer.autoClear = previousClear; }
-      if (lighting === 'hero-gallery' && !canonical && !(regions && !showcase)) effects.drawOutline(null, null, true);
       if (!canonical && lighting !== 'flat' && !(regions && !showcase)) effects.drawBloom();
     }
     finally { for (const [mesh, material] of restore) mesh.material = material;grid.visible=gridVisible; }
