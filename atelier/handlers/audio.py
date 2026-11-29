@@ -19,7 +19,7 @@ import tempfile
 import threading
 
 from atelier import config, jobs
-from atelier.handlers import audio_dsp, audio_subtitles, skinnames, wwise_bnk, wwise_events, wwise_pak, wwise_wem
+from atelier.handlers import audio_dsp, audio_labels, audio_subtitles, skinnames, wwise_bnk, wwise_events, wwise_pak, wwise_wem
 from atelier.inflight import key_lock
 from atelier.storage import atomic_json
 
@@ -347,21 +347,27 @@ def subtitle_index(paks_dir: str | Path | None = None, project_dir: str | Path |
 
 
 def _clip_subtitle(index: audio_subtitles.SubtitleIndex, game_rel: str, media_id: int | str,
-                   saved: dict | None, event_names: list[str]) -> dict:
+                   saved: dict | None, event_names: list[str], sheet_label: str = "") -> dict:
     primary = next(iter(event_names), "")
     fallback = index.resolve(media_id, event_hint=primary)
+    custom_label = fallback["label"] if fallback["source"] == "custom" else ""
     if primary:
         fallback["label"] = fallback["label"] or primary
         fallback["event"] = fallback["event"] or primary
         fallback["source"] = fallback["source"] or "game_event"
     exact = index.overrides.get(game_rel.casefold())
     if isinstance(exact, dict):
-        return {**fallback, **exact, "source": "custom"}
-    return {
-        **fallback,
-        "subtitle": (saved or {}).get("subtitle") or fallback["subtitle"],
-        "label": (saved or {}).get("label") or fallback["label"],
-    }
+        resolved = {**fallback, **exact, "source": "custom"}
+    else:
+        resolved = {
+            **fallback,
+            "subtitle": (saved or {}).get("subtitle") or fallback["subtitle"],
+            "label": (saved or {}).get("label") or fallback["label"],
+        }
+    personal_label = (exact or {}).get("label") or (saved or {}).get("label") or custom_label
+    if sheet_label and not personal_label:
+        resolved.update(label=sheet_label, label_source="sheet")
+    return resolved
 
 
 def _project_audio_paths(game_rel: str, project_dir: str | Path | None = None) -> tuple[Path, Path]:
@@ -470,6 +476,7 @@ def list_bank_clips(bank_rel: str, *, paks_dir: str | Path | None = None, projec
     data = next((chunk.payload for chunk in chunks if chunk.tag == b"DATA"), b"")
     events = wwise_events.clip_names(chunks, parsed["version"], paks_dir=paks_dir, loose_names=cat["event_assets"])
     subs = subtitle_index(paks_dir, project_dir)
+    sheet = audio_labels.load()
     edited = _edited_map(project_dir, catalog=cat)
 
     clips = []
@@ -486,7 +493,8 @@ def list_bank_clips(bank_rel: str, *, paks_dir: str | Path | None = None, projec
                 pass
         ed = edited.get(gr.casefold())
         event_names = events.get(mid, [])
-        sub_info = _clip_subtitle(subs, gr, mid, ed, event_names)
+        label = audio_labels.label_for(sheet, bank["stem"], mid, event_names) if entry["valid"] else ""
+        sub_info = _clip_subtitle(subs, gr, mid, ed, event_names, label)
         clips.append({
             **_source_fields(bank),
             "game_rel": gr,
@@ -502,6 +510,7 @@ def list_bank_clips(bank_rel: str, *, paks_dir: str | Path | None = None, projec
             "channels": wem_info.get("channels", 2),
             "subtitle": sub_info.get("subtitle", ""),
             "label": sub_info.get("label", ""),
+            "label_source": sub_info.get("label_source", ""),
             "event": sub_info.get("event", ""),
             "event_names": event_names,
             "subtitle_source": sub_info.get("source", ""),
@@ -600,7 +609,12 @@ def inspect_clip(game_rel: str, *, paks_dir: str | Path | None = None, project_d
     subs = subtitle_index(paks_dir, project_dir)
     saved = src["saved_meta"]
     event_names = src.get("event_names", [])
-    sub_info = _clip_subtitle(subs, src["game_rel"], src["media_id"], saved, event_names)
+    sheet = audio_labels.load()
+    label = audio_labels.label_for(sheet, src["bank_stem"], src["media_id"], event_names)
+    if label and src["kind"] == "stream":
+        streams = scan_audio_catalog(paks_dir)["streams"]
+        label = audio_labels.labels_for_streams(sheet, streams).get(src["media_id"], "")
+    sub_info = _clip_subtitle(subs, src["game_rel"], src["media_id"], saved, event_names, label)
 
     orig_wave = None
     orig_error = ""
@@ -649,6 +663,7 @@ def inspect_clip(game_rel: str, *, paks_dir: str | Path | None = None, project_d
         "dsp": dsp_settings,
         "subtitle": sub_info.get("subtitle", ""),
         "label": sub_info.get("label", ""),
+        "label_source": sub_info.get("label_source", ""),
         "event": sub_info.get("event", ""),
         "event_names": event_names,
         "subtitle_source": sub_info.get("source", ""),

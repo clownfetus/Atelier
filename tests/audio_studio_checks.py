@@ -242,10 +242,40 @@ def run_audio_studio_checks(context, url, checks):
                       'keeps Play legible, and ignores a delayed clip or replacement from an earlier selection')
         _check_clip_writes(tab, studio, english_row, japanese_row, clips['bank-en'], sample.getvalue(), checks)
         _check_subtitle_search(tab, studio, english_row, checks)
+        _check_sheet_labels(tab, studio, english_row, clips['bank-en'], sample.getvalue(), checks)
         _check_project_context(tab, studio, english_row, checks)
     finally:
         tab.close()
 
+
+
+def _check_sheet_labels(tab, studio, english_row, clip, wav_bytes, checks):
+    saved = dict(clip)
+    clip['event_names'] = ['vo_fixture_ult_play']
+    english_row.click()
+    studio.get_by_role('heading', name='English voices clip').wait_for()
+    studio.locator('#as-file-input').set_input_files({'name': 'sheet-test.wav', 'mimeType': 'audio/wav', 'buffer': wav_bytes})
+    studio.get_by_text('Replacement ready: sheet-test.wav', exact=False).wait_for()
+
+    def load(route):
+        clip.update(label='Community ultimate', label_source='sheet')
+        route.fulfill(json={'ok': True, 'labels': 1, 'cached': False})
+
+    url = '**/api/audio/labels/sheet'
+    tab.route(url, load)
+    try:
+        with tab.expect_request(url) as request:
+            studio.get_by_role('button', name='Load sheet labels', exact=True).click()
+        assert request.value.method == 'POST'
+        heading = studio.get_by_role('heading', name='Community ultimate')
+        heading.wait_for()
+        assert 'vo_fixture_ult_play' in heading.get_attribute('title')
+        assert 'sheet-test.wav' in studio.locator('.as-drop-title').inner_text()
+        checks.append('Loading sheet labels updates the selected clip and retains its staged replacement')
+    finally:
+        clip.clear()
+        clip.update(saved)
+        tab.unroute(url, load)
 
 
 def _check_subtitle_search(tab, studio, english_row, checks):

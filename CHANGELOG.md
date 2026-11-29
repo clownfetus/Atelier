@@ -9,6 +9,8 @@ The app, installers and update checker identify each release by its full number,
   by hero, costume and bank type. It shows Wwise event names when they resolve
   from the installed game. The bundled decoder previews compressed originals
   and enables loudness matching on Windows and Linux.
+  Use **Load sheet labels** to add matching community descriptions for game
+  clips and streamed audio. Atelier keeps them available offline.
 - **Recolour widgets and effects in batches.** Browse Widget Blueprints in the
   Library, find editable colours, and review changes before saving them to the
   Mod tray. Turn on **Preserve intensity** to retain each colour’s original peak

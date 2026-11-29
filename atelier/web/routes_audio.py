@@ -2,7 +2,7 @@
 import json
 from bottle import request, response
 
-from atelier.handlers import audio
+from atelier.handlers import audio, audio_labels
 
 
 def register(app, get_import_root):
@@ -12,6 +12,12 @@ def register(app, get_import_root):
         try:
             cat = audio.scan_audio_catalog()
             edited = audio._edited_map(get_import_root(), catalog=cat)
+            streams = cat['streams']
+            sheet = audio_labels.load()
+            loose_labels = audio_labels.labels_for_streams(sheet, streams)
+            if loose_labels:
+                streams = [{**stream, 'label': loose_labels[stream['media_id']], 'label_source': 'sheet'}
+                           if stream['media_id'] in loose_labels else stream for stream in streams]
             edited_items = [
                 {
                     'game_rel': m.get('game_rel', ''),
@@ -32,7 +38,7 @@ def register(app, get_import_root):
             return json.dumps({
                 'ok': True,
                 'banks': cat['banks'],
-                'streams': cat['streams'],
+                'streams': streams,
                 'edited_count': len(edited_items),
                 'edited_rels': [m['game_rel'] for m in edited_items],
                 'edited_items': edited_items,
@@ -54,6 +60,15 @@ def register(app, get_import_root):
             return json.dumps({'ok': False, 'error': str(exc)})
         except Exception as exc:
             response.status = 500
+            return json.dumps({'ok': False, 'error': str(exc)})
+
+    @app.post('/api/audio/labels/sheet')
+    def api_audio_sheet_labels():
+        response.content_type = 'application/json'
+        try:
+            return json.dumps({'ok': True, **audio_labels.refresh()})
+        except ValueError as exc:
+            response.status = 502
             return json.dumps({'ok': False, 'error': str(exc)})
 
     @app.get('/api/audio/clip')
@@ -157,6 +172,7 @@ def register(app, get_import_root):
     return {
         'api_audio_catalog': api_audio_catalog,
         'api_audio_bank': api_audio_bank,
+        'api_audio_sheet_labels': api_audio_sheet_labels,
         'api_audio_clip': api_audio_clip,
         'api_audio_wav': api_audio_wav,
         'api_audio_save': api_audio_save,

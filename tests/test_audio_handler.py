@@ -91,6 +91,13 @@ class AudioHandlerEndToEndTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(config, "_CACHE", tmp):
             root = Path(tmp)
             paks, project = root / "Paks", root / "Project"
+            (root / "audio-sheet-labels.json").write_text(json.dumps({
+                "version": 1,
+                "banks": {
+                    "bnk_sfx_1048301": {"42": [["sfx_1048301_q_loop_play", "Ultimate activation"]]},
+                    "bnk_sfx_1048001": {"43": [["", "Different costume"]]},
+                },
+            }), encoding="utf-8")
             wem = wwise_wem.encode_wav_to_wem_pcm(_sine_wav())
             hierarchy = struct.pack("<IBIIB", 1, 4, 5, 2945269550, 0)
             bank = _synthetic_bnk({42: wem, 43: wem}) + wwise_bnk.serialize_chunks([
@@ -110,8 +117,13 @@ class AudioHandlerEndToEndTests(unittest.TestCase):
                 detail = audio.inspect_clip(first["game_rel"], **options)
                 self.assertEqual(first["event"], "SFX_1048301_Q_Loop_Play")
                 self.assertEqual(first["event_names"], ["SFX_1048301_Q_Loop_Play", "SFX_1048301_Q_Play"])
-                self.assertEqual(detail["label"], first["event"])
+                self.assertEqual(first["label"], "Ultimate activation")
+                self.assertEqual(detail["label"], first["label"])
+                self.assertEqual(detail["label_source"], "sheet")
                 self.assertEqual(second["label"], "")
+                audio.save_custom_subtitle(42, game_rel=first["game_rel"], subtitle="My subtitle", **options)
+                subtitled = audio.inspect_clip(first["game_rel"], **options)
+                self.assertEqual((subtitled["label"], subtitled["subtitle"]), ("Ultimate activation", "My subtitle"))
                 audio.save_custom_subtitle(42, game_rel=first["game_rel"], label="My ultimate note", **options)
                 edited = audio.inspect_clip(first["game_rel"], **options)
                 self.assertEqual(edited["label"], "My ultimate note")
