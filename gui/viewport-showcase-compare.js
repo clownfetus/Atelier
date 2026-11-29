@@ -118,9 +118,12 @@ export function createShowcaseDuo({
       }
 
       const matData = materials()?.data || {};
-      const byName = new Map();
+      const byName = new Map(), byCookedSlot = new Map();
       for (const [slotName, info] of Object.entries(matData)) {
         byName.set(slotName.toLowerCase(), info);
+        if (info.mesh_game_rel === rel && Number.isInteger(info.slot_index) && info.slot_index >= 0) {
+          byCookedSlot.set(info.slot_index, info);
+        }
       }
 
       const texTasks = [];
@@ -143,8 +146,11 @@ export function createShowcaseDuo({
         const slotList = Array.isArray(node.material) ? node.material : [node.material];
         const nextMats = slotList.map(origMat => {
           const index = gltf.parser?.associations?.get(origMat)?.materials;
-          const name = (gltf.parser?.json?.materials?.[index]?.name || origMat?.name || '').toLowerCase();
-          const original = name ? surfaces?.get(name) : surfaces?.get(index);
+          const definition = gltf.parser?.json?.materials?.[index];
+          const name = (definition?.name ?? origMat?.name ?? '').toLowerCase();
+          const slot = definition?.extras?.atelier_slot_index;
+          const hasCookedSlot = Number.isInteger(slot);
+          const original = surfaces?.get(hasCookedSlot ? slot : name || index);
           if (original) {
             const material = original.clone();
             material.gallerySpecularMap = original.gallerySpecularMap;
@@ -155,7 +161,8 @@ export function createShowcaseDuo({
             origMat.dispose();
             return material;
           }
-          const info = byName.get(name);
+          const info = hasCookedSlot ? byCookedSlot.get(slot) : byName.get(name);
+          if (hasCookedSlot && !info) return origMat;
           const std = new THREE.MeshStandardMaterial({
             color: 0xffffff,
             roughness: 0.55,

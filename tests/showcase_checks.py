@@ -211,6 +211,41 @@ window.__showcase={
         assert tab.evaluate('__showcase.comparisonHair()') == {'masked':True, 'shadow':True}
         assert not errors, errors
         checks.append('Showcase side-by-side uses the original hair mask and authored RGB shadow on the left model')
+
+        duplicate_model = comparison_model()
+        duplicate_model['materials'] = [
+            {'name': 'MI_Hair_01', 'extras': {'atelier_slot_index': slot}}
+            for slot in (3, 0, -1)
+        ]
+        primitives = duplicate_model['meshes'][0]['primitives']
+        primitive = primitives[0]
+        primitives[:] = [dict(primitive, material=index) for index in range(3)]
+        tab.unroute('**/api/model_gltf?*')
+        tab.route('**/api/model_gltf?*', lambda route: route.fulfill(json=duplicate_model))
+        clips = tab.evaluate("""async () => {
+          const THREE = await import('three');
+          const {GLTFLoader} = await import('three/addons/loaders/GLTFLoader.js');
+          const {createShowcaseDuo} = await import('/static/viewport-showcase-compare.js');
+          const modelRoot = new THREE.Group();
+          const first = new THREE.MeshStandardMaterial({alphaTest: .61});
+          const second = new THREE.MeshStandardMaterial({alphaTest: .23});
+          const comparison = createShowcaseDuo({THREE, GLTFLoader, modelRoot,
+            objects: () => [], primaryMeshRel: () => 'Characters/Fixture/Body',
+            materials: () => ({data: {}}), hasShadowUV: () => false,
+            originalSurfaces: async () => new Map([[3, first], [0, second], ['mi_hair_01', second]]),
+          });
+          const clips = [];
+          try {
+            if (!await comparison.toggle()) throw new Error('Comparison fixture did not load');
+            modelRoot.traverse(node => { if (node.isMesh) clips.push(node.material.alphaTest); });
+          } finally {
+            comparison.clear(); first.dispose(); second.dispose();
+          }
+          return clips;
+        }""")
+        assert clips == [.61, .23, 0], clips
+        assert not errors, errors
+        checks.append('Showcase keeps duplicate-named originals distinct by cooked slot and retains unmapped materials')
     finally:
         if stored is not None:tab.evaluate("values=>{for(const [key,value] of Object.entries(values)){if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}}",stored)
         tab.close()

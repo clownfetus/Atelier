@@ -15,6 +15,7 @@ The app, installers and update checker identify each release by its full number,
 - Added adjustable interface scale, **Copy asset path**, and refinements to
   audio preview, audio mod tools and batch colour editing. Audio search
   now includes community sheet labels.
+- Preview installed Hero Gallery stages and authored materials in Model Studio.
 
 <!-- atelier:include-release 1.2.9 -->
 

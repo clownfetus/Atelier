@@ -1,19 +1,21 @@
-function readImage(layer, signal) {
-  if (!layer?.texture || signal.aborted) return Promise.resolve(null);
+async function readImage(layer, request) {
+  if (!layer?.texture || request.signal.aborted) return null;
   const query = new URLSearchParams({game_rel: layer.texture, original: '1', max_dim: '1536'});
-  return new Promise(resolve => {
-    const image = new Image();
-    image.decoding = 'async';
-    const settle = result => { signal.removeEventListener('abort', cancel); resolve(result); };
-    const cancel = () => { image.removeAttribute('src'); settle(null); };
-    signal.addEventListener('abort', cancel, {once: true});
-    image.onload = () => {
-      try { settle(prepareImage(image, layer)); }
-      catch { settle(null); }
-    };
-    image.onerror = () => settle(null);
-    image.src = `/api/texture_png?${query}`;
-  });
+  try {
+    const reply = await request.fetch('/api/texture_png?' + query);
+    if (!reply.ok) return null;
+    const url = URL.createObjectURL(await reply.blob());
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      return request.signal.aborted ? null : prepareImage(image, layer);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } catch {
+    return null;
+  }
 }
 
 function prepareImage(image, layer) {
@@ -46,7 +48,7 @@ function drawLayer(ctx, layer, x, y, width, height, cover = false) {
   ctx.globalAlpha = 1;
 }
 
-export function createGalleryStage(element, changed, reduced) {
+export function createGalleryStage(element, changed, reduced, beginLoad) {
   let skin = '', shape = '0', request = null, stage = null, canvas = null, scene = null;
 
   function draw(ctx, width, height) {
@@ -87,7 +89,7 @@ export function createGalleryStage(element, changed, reduced) {
     if (skin === nextSkin && shape === nextShape) return;
     skin = nextSkin;
     shape = nextShape;
-    request?.abort();
+    request?.cancel();
     request = null;
     scene?.dispose();
     scene = null;
@@ -97,15 +99,15 @@ export function createGalleryStage(element, changed, reduced) {
     stage = null;
     redraw();
     if (!skin) return;
-    const active = new AbortController();
+    const active = beginLoad();
     request = active;
-    fetch(`/api/gallery_stage?skin_id=${encodeURIComponent(skin)}`, {signal: active.signal})
+    active.fetch(`/api/gallery_stage?skin_id=${encodeURIComponent(skin)}`)
       .then(res => res.ok ? res.json() : null)
       .then(async result => {
         if (!result?.ok || active.signal.aborted || !Object.keys(result.stage || {}).length) return;
         const loaded = {...result.stage};
         const layers = [loaded.art, loaded.floor, loaded.emblem, loaded.emblem_light].filter(Boolean);
-        await Promise.all(layers.map(async layer => { layer.image = await readImage(layer, active.signal); }));
+        await Promise.all(layers.map(async layer => { layer.image = await readImage(layer, active); }));
         if (active.signal.aborted) return;
         stage = loaded;
         redraw();
@@ -113,12 +115,12 @@ export function createGalleryStage(element, changed, reduced) {
       })
       .catch(() => {});
     const query = new URLSearchParams({skin_id: skin, shape});
-    fetch('/api/gallery_scene?' + query, {signal: active.signal})
+    active.fetch('/api/gallery_scene?' + query)
       .then(response => response.ok ? response.json() : null)
       .then(async result => {
         if (!result?.ok || active.signal.aborted) return;
         const {loadGalleryScene} = await import('./viewport-gallery-scene.js');
-        const loaded = await loadGalleryScene(result.bundle, active.signal, reduced);
+        const loaded = await loadGalleryScene(result.bundle, active, reduced);
         if (active.signal.aborted) { loaded?.dispose(); return; }
         if (!loaded) return;
         scene = loaded;

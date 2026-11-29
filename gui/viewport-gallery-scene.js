@@ -64,7 +64,7 @@ function makeCamera(bundle, scene, nodes) {
   return {camera, source};
 }
 
-export async function loadGalleryScene(bundle, signal, reduced) {
+export async function loadGalleryScene(bundle, {fetch, signal}, reduced) {
   if (bundle?.schema !== 1 || !Object.keys(bundle.materials || {}).length) return null;
   const scene = new THREE.Scene();
   const objects = addNodes(scene, bundle.world.nodes);
@@ -81,7 +81,7 @@ export async function loadGalleryScene(bundle, signal, reduced) {
     if (!images.has(path)) {
       const query = new URLSearchParams({game_rel: path, original: '1', max_dim: '2048'});
       images.set(path, (async () => {
-        const response = await fetch('/api/texture_png?' + query, {signal});
+        const response = await fetch('/api/texture_png?' + query);
         if (!response.ok) throw new Error('Stage texture unavailable');
         return createImageBitmap(await response.blob(), {premultiplyAlpha: 'none', colorSpaceConversion: 'none'});
       })());
@@ -131,7 +131,7 @@ export async function loadGalleryScene(bundle, signal, reduced) {
         return new THREE.Mesh(geometry, []);
       }
       const query = new URLSearchParams({game_rel: path, original: '1'});
-      const response = await fetch('/api/model_gltf?' + query, {signal});
+      const response = await fetch('/api/model_gltf?' + query);
       if (!response.ok) throw new Error('Stage mesh unavailable');
       const {scene: mesh} = await loader.parseAsync(await response.arrayBuffer(), '');
       mesh.traverse(child => {

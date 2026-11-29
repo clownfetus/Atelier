@@ -11,7 +11,7 @@ export function createViewportInspection(api) {
   const {renderer, scene, camera, controls, grid, modelRoot, lights} = api;
   let view = 'perspective', fitOnResize = true, wireframe = false, showGrid = true;
   let gameGrid = false;
-  const gameStage = createGalleryStage($('viewport-stage'), refresh, () => reducedMotion.matches);
+  const gameStage = createGalleryStage($('viewport-stage'), refresh, () => reducedMotion.matches, api.beginGalleryLoad);
   const gameBackdrop = () => $('viewport-backdrop').value === 'game';
   const syncGameStage = () => {
     if (!gameBackdrop()) return gameStage.use('');

@@ -162,6 +162,24 @@ const projectUrl = url => url + (url.includes('?') ? '&' : '?') + '_project=' + 
 const projectFetch = (url, opts = {}, project = viewportProject) =>
   window.atelierFetch ? window.atelierFetch(url, opts, project) : fetch(url, opts);
 
+function cancelPreviewRequest(load) {
+  projectFetch('/api/viewport_cancel', {method:'POST', keepalive:true,
+    headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:load.id})}, load.project).catch(() => {});
+}
+
+function beginGalleryLoad() {
+  const load = {id:crypto.randomUUID(), project:viewportProject};
+  const controller = new AbortController();
+  return {
+    signal:controller.signal,
+    fetch: url => projectFetch(url, {signal:controller.signal, headers:{'X-Atelier-Preview':load.id}}, load.project),
+    cancel() {
+      controller.abort();
+      cancelPreviewRequest(load);
+    },
+  };
+}
+
 function cancelMaterialLoad() {
   const load = materialLoad;
   materialLoad = null;
@@ -172,9 +190,7 @@ function cancelMaterialLoad() {
   for (const timer of Object.values(_dyeMeshTimer)) clearTimeout(timer);
   load.controller.abort();
   load.spinner?.remove();
-  // A separate request also stops native work already accepted by the backend.
-  projectFetch('/api/viewport_cancel', {method:'POST', keepalive:true,
-    headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:load.id})}, load.project).catch(() => {});
+  cancelPreviewRequest(load);
 }
 
 function materialFetch(url, options = {}, load = materialLoad) {
@@ -362,6 +378,7 @@ function init() {
     },
     materials:() => ({data:matData, byName:matsByName, edited}),
     context:()=>({project:viewportProject,skin:currentSkin||meshSkin}),
+    beginGalleryLoad,
     fetch:(url, options) => materialFetch(url, options), texture:materialTexture, url:projectUrl, hex:linToHex,
     tintOriginal, textureRoles, applySurface, pickMaterial, label:materialLabel, notify:note, resize:onResize,
     ready:()=>!modelLoading && !materialTask && !animation.loading() && !saving && !visibilityBusy.size, refreshEdits:refreshFoot,
@@ -547,7 +564,7 @@ function clearModel() {
   modelLoading=false;
   if (modelLoad) {
     const load=modelLoad;modelLoad=null;
-    projectFetch('/api/viewport_cancel',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({id:load.id})},load.project).catch(()=>{});
+    cancelPreviewRequest(load);
   }
   cancelMaterialLoad();
   animation?.reset(); lastFrame = 0;

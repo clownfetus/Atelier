@@ -200,6 +200,13 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
                            scalars=[{'name':'ExtraSpecularRoughness','value':.25}])
     body_material['colors'].append({'name':'ExtraSpecularTint','rgba':[1,.85,0,1]})
     tab.route('**/api/skin_materials', lambda route: route.fulfill(json={'ok':True,'materials':materials}))
+    gallery_loads = {}
+    def record_gallery_load(request):
+        url = urlsplit(request.url)
+        texture = parse_qs(url.query).get('game_rel', [''])[0]
+        if url.path in ('/api/gallery_stage', '/api/gallery_scene') or texture == 'FixtureHairSceneMotion':
+            gallery_loads[url.path] = request.headers.get('x-atelier-preview')
+    tab.on('request', record_gallery_load)
     stage_requests = []
     def game_stage(route):
         stage_requests.append(parse_qs(urlsplit(route.request.url).query)['skin_id'][0])
@@ -306,10 +313,16 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         tab.evaluate('__inspection.hairPixels()')
         assert tab.evaluate('__inspection.galleryHairContour()') == [True,False], 'The ink pass must leave hair cutouts clear'
         assert not errors, errors
-        tab.locator('#viewport-lighting').select_option('studio',force=True)
+        preview_id = gallery_loads.get('/api/gallery_scene')
+        assert preview_id and gallery_loads == {
+            '/api/gallery_scene': preview_id, '/api/gallery_stage': preview_id, '/api/texture_png': preview_id,
+        }, gallery_loads
+        with tab.expect_request(lambda request: urlsplit(request.url).path == '/api/viewport_cancel'
+                                and request.post_data_json == {'id': preview_id}):
+            tab.locator('#viewport-lighting').select_option('studio',force=True)
         expect(tab.locator('.vp-game-backdrop')).to_have_count(0)
         assert tab.locator('#viewport-stage').get_attribute('data-game-scene') is None
-        checks.append('Hero Gallery loads and disposes the selected skin scene, animated material, backdrop and emblem')
+        checks.append('Hero Gallery loads the selected scene and cancels its archive requests when leaving')
         checks.append('Edited and Original render authored hair masks, DirectX normal strength and the second UV shadow texture')
         assert tab.evaluate("__inspection.canon('MI_1029001_10290_Body')===__inspection.canon('MI_1029100_10290_Body') && __inspection.canon('MI_1029001_10290_Body')!==__inspection.canon('MI_1029001_10291_Body')")
         assert tab.locator('#viewport-material-editor').is_hidden()
