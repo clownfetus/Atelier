@@ -1,9 +1,26 @@
-"""Unit tests for Game Patch Radar baseline recording and diffing (atelier/patch_radar.py)."""
+"""Tests for Game Patch Radar baseline recording, diffing and project routes."""
+import atexit
+import io
+import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+from wsgiref.util import setup_testing_defaults
 
-from atelier import patch_radar
+data = tempfile.TemporaryDirectory(prefix="atelier-patch-radar-")
+os.environ["ATELIER_DATA_DIR"] = data.name
+
+from atelier import config, patch_radar
+from atelier.web import routes
+
+
+@atexit.register
+def cleanup():
+    routes._observer.stop()
+    routes._observer.join()
+    data.cleanup()
 
 
 class PatchRadarTests(unittest.TestCase):
@@ -64,6 +81,53 @@ class PatchRadarTests(unittest.TestCase):
             self.assertEqual({c["name"] for c in after["changed"]}, {"MI_Patched", "SK_UpdatedInPlace"})
             self.assertEqual([r["name"] for r in after["removed"]], ["T_Removed_D"])
             self.assertTrue(all(c["risk"] == "high" for c in after["changed"]))
+
+
+class PatchRadarRouteTests(unittest.TestCase):
+    def call(self, path, method="GET"):
+        env = {}
+        setup_testing_defaults(env)
+        payload = b"{}" if method == "POST" else b""
+        env.update(
+            REQUEST_METHOD=method,
+            PATH_INFO=path,
+            CONTENT_TYPE="application/json",
+            CONTENT_LENGTH=str(len(payload)),
+            HTTP_X_ATELIER_PROJECT="Radar",
+            **{"wsgi.input": io.BytesIO(payload)},
+        )
+        statuses = []
+        result = routes.app(env, lambda status, *_: statuses.append(status))
+        body = json.loads(b"".join(result))
+        self.assertEqual(statuses, ["200 OK"], body)
+        self.assertTrue(body["ok"], body)
+        return body
+
+    def test_scan_and_record_baseline_for_project_imports(self):
+        project = Path(config.PROJECTS_ROOT, "Radar")
+        asset = "UI/Textures/T_Radar_D"
+        imported = project / (asset + ".png")
+        imported.parent.mkdir(parents=True)
+        imported.write_bytes(b"project texture")
+        paks = Path(data.name, "Paks")
+        paks.mkdir()
+        container = paks / "pakchunk0-Windows.utoc"
+        container.write_bytes(b"original")
+        index = [(asset + ".uasset", container.name, "Marvel/Content/Marvel/")]
+
+        with patch.object(config, "PAKS", str(paks)), patch("atelier.index.ensure_index", return_value=index):
+            before = self.call("/api/patch_radar")
+            self.assertFalse(before["has_baseline"])
+            self.assertEqual(before["unchanged_count"], 1)
+
+            saved = self.call("/api/patch_radar/baseline", method="POST")
+            self.assertEqual(saved["tracked_count"], 1)
+            self.assertEqual(set(patch_radar.load_baseline(project)["targets"]), {asset})
+
+            container.write_bytes(b"game patch with a different size")
+            after = self.call("/api/patch_radar")
+            self.assertTrue(after["has_baseline"])
+            self.assertEqual([item["game_rel"] for item in after["changed"]], [asset])
 
 
 if __name__ == "__main__":

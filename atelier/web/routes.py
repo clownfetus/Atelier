@@ -3852,9 +3852,12 @@ from atelier.web import routes_refs as _routes_refs
 globals().update(_routes_refs.register(app))
 
 def _list_project_game_rels(root):
+    with _c.project_context(root):
+        items = all_imported()
+
     rels = []
     seen = set()
-    for item in _discover_imported_files(root):
+    for item in items:
         gr = item.get("game_rel")
         if gr and gr not in seen:
             seen.add(gr)
