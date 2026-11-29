@@ -700,3 +700,46 @@
   flex-shrink: 0;
 }
 #audio-studio-dialog #as-reset-btn[hidden] { display: none; }
+
+.as-compact-nav, .as-compact-transport:empty { display: none; }
+
+@media (max-width: 780px) and (max-height: 540px), (max-height: 350px) {
+  #audio-studio-dialog { width: min(1060px, calc(100vw - 16px)); height: calc(100vh - 16px); }
+  .as-head, .as-foot { padding: 4px 8px; gap: 6px; }
+  .as-head-icon, .as-head-sub { display: none; }
+  .as-head-actions { flex-shrink: 1; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+  .as-compact-nav {
+    display: flex;
+    gap: 4px;
+    padding: 3px 8px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .as-compact-nav .btn { min-height: 28px; padding: 2px 8px; }
+  .as-compact-nav .btn[aria-pressed="true"] { background: var(--md-sys-color-primary-container); }
+  .as-workbench { display: flex; }
+  .as-workbench > * { flex: 1; min-width: 0; }
+  [data-compact-pane="browse"] .as-stage,
+  [data-compact-pane="editor"] .as-browser { display: none; }
+  .as-browser { border: 0; }
+  .as-browser-top, .as-stage { padding: 6px 8px; }
+  .as-browser-top, .as-stage { gap: 6px; }
+  .as-browser { overflow-y: auto; }
+  .as-browser-list { min-height: 48px; }
+  .as-compact-transport { flex-shrink: 0; }
+  .as-compact-transport .as-transport { padding: 3px 8px; gap: 4px; }
+}
+
+@media (max-height: 300px) {
+  .as-head h2 { font-size: 14px; }
+  .as-head-actions { flex-shrink: 0; flex-wrap: nowrap; }
+  .as-head-actions .btn, .as-foot-actions .btn { min-height: 28px; padding: 2px 6px; }
+  .as-tool-pill { padding: 5px; }
+  #as-tool-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

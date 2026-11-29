@@ -1,5 +1,6 @@
 """Export review/recovery contracts; all builds and file-manager actions are intercepted."""
 from urllib.parse import quote
+from playwright.sync_api import expect
 
 
 def run_export_review_checks(page, context, url, report, checks):
@@ -178,6 +179,14 @@ def run_export_review_checks(page, context, url, report, checks):
         action_box = overlay.locator('.export-review-actions').bounding_box()
         assert action_box['y'] >= 0 and action_box['y'] + action_box['height'] <= 640
         review.screenshot(path=str(report / 'working-export-compact.png'))
+        review.set_viewport_size({'width': 429, 'height': 225})
+        expect(overlay.get_by_role('button', name='Hide', exact=True)).to_be_in_viewport(ratio=1)
+        overlay.get_by_role('button', name='Hide', exact=True).click()
+        expect(review.locator('#install-btn')).to_be_in_viewport(ratio=1)
+        expect(review.locator('#export-last-result')).to_be_in_viewport(ratio=1)
+        review.locator('#export-last-result').click()
+        expect(overlay.locator('.export-review-stage')).to_be_in_viewport()
+        checks.append('The export dialog and Mod tray keep Hide, Review mod and View export progress reachable in short windows')
         review.set_viewport_size({'width': 1400, 'height': 900})
         review.keyboard.press('Escape')
         overlay.wait_for(state='hidden')

@@ -50,7 +50,7 @@
   right: 16px;
   z-index: var(--studio-layer-menu);
   width: min(392px, calc(100vw - 24px));
-  max-height: min(72vh, 560px);
+  max-height: min(72vh, 560px, var(--mods-drawer-room, 72vh));
   display: flex;
   flex-direction: column;
   background: var(--bg2);
@@ -199,6 +199,10 @@
   padding: 4px 12px 12px;
   display: grid;
   gap: 4px;
+}
+@media (max-height: 540px) {
+  #mods-drawer-panel { overflow-y: auto; }
+  .md-list { flex: none; overflow: visible; }
 }
 .md-row {
   display: flex;

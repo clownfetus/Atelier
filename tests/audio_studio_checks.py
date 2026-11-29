@@ -4,6 +4,7 @@ import io
 import re
 import wave
 from urllib.parse import parse_qs, unquote, urlsplit
+from playwright.sync_api import expect
 
 
 def run_audio_studio_checks(context, url, checks):
@@ -153,6 +154,19 @@ def run_audio_studio_checks(context, url, checks):
         original.click()
         play = studio.get_by_role('button', name='Play', exact=True)
         assert play.is_enabled()
+        for width, height in ((536, 281), (715, 375), (429, 225)):
+            tab.set_viewport_size({'width': width, 'height': height})
+            expect(play).to_be_in_viewport(ratio=1)
+            expect(studio.get_by_role('button', name='Save edit')).to_be_in_viewport(ratio=1)
+            expect(studio.get_by_role('button', name='Close Audio Studio')).to_be_in_viewport(ratio=1)
+            studio.get_by_role('button', name='Browse sounds').click()
+            expect(studio.get_by_role('searchbox')).to_be_in_viewport(ratio=1)
+            studio.get_by_role('button', name='Clip editor').click()
+            expect(play).to_be_in_viewport(ratio=1)
+            studio.locator('.as-dropzone').scroll_into_view_if_needed()
+            expect(studio.locator('.as-dropzone')).to_be_in_viewport()
+        tab.set_viewport_size({'width': 1024, 'height': 600})
+        checks.append('Short Audio Studio windows keep playback and Save edit visible and switch between the bank browser and clip editor')
         play_contrast = play.evaluate("""button => {
             const ink = getComputedStyle(button.querySelector('span')).color;
             const icon = getComputedStyle(button.querySelector('path')).fill;

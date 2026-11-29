@@ -400,6 +400,7 @@ for (const menu of document.querySelectorAll('#viewport-box .vp-menu')) {
   menu.addEventListener('toggle', () => {
     if (!menu.open) return;
     for (const other of document.querySelectorAll('#viewport-box .vp-menu[open]')) if (other !== menu) other.open = false;
+    fitViewportMenu(menu);
   });
 }
 document.addEventListener('pointerdown', event => {
@@ -408,6 +409,8 @@ document.addEventListener('pointerdown', event => {
 });
 
 function onResize() {
+  const menu = $('viewport-box').querySelector('.vp-menu[open]');
+  if (menu) fitViewportMenu(menu);
   if (!renderer) return;
   if (inspection?.capturing()) return;
   const c = $('viewport-canvas');
@@ -419,6 +422,12 @@ function onResize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   inspection?.resized();
+}
+
+function fitViewportMenu(menu) {
+  const bottom = Math.min(window.innerHeight, $('viewport-box').getBoundingClientRect().bottom);
+  const room = bottom - menu.querySelector('summary').getBoundingClientRect().bottom - 16;
+  menu.style.setProperty('--vp-popover-room', `${Math.max(0, Math.floor(room))}px`);
 }
 
 function animate() {

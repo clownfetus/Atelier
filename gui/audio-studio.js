@@ -651,6 +651,7 @@
     state.subEditorOpen = false;
     state.subSearchOpen = false;
     state.subSearchHits = [];
+    setCompactPane('editor', true);
     renderBrowser();
     renderStage();
     try {
@@ -855,6 +856,28 @@
   }
 
   // ── DOM Rendering ──────────────────────────────────────────────────────────
+  let compactLayout;
+
+  function setCompactPane(pane, focus = false) {
+    if (!dlg) return;
+    dlg.dataset.compactPane = pane;
+    for (const button of dlg.querySelectorAll('[data-as-pane]')) {
+      const selected = button.dataset.asPane === pane;
+      button.setAttribute('aria-pressed', String(selected));
+      if (selected && focus && compactLayout.matches) button.focus({preventScroll: true});
+    }
+    if (pane === 'editor' && dlg.open) requestAnimationFrame(drawWaveform);
+  }
+
+  function placeTransport() {
+    const transport = dlg.querySelector('.as-transport');
+    const target = dlg.querySelector(compactLayout.matches ? '.as-compact-transport' : '.as-wave-card');
+    if (!target || !transport || transport.parentElement === target) return;
+    const focused = transport.contains(document.activeElement) ? document.activeElement : null;
+    target.append(transport);
+    focused?.focus({preventScroll: true});
+  }
+
   function ensureDialog() {
     if (dlg) return dlg;
     dlg = document.createElement('dialog');
@@ -877,8 +900,12 @@
           <button type="button" class="sb-clear" id="as-close-btn" title="Close" aria-label="Close Audio Studio"><i data-lucide="x" size="16"></i></button>
         </div>
       </header>
+      <div class="as-compact-nav" role="group" aria-label="Audio Studio panels">
+        <button class="btn" type="button" data-as-pane="browse" aria-controls="as-browser" aria-pressed="true">Browse sounds</button>
+        <button class="btn" type="button" data-as-pane="editor" aria-controls="as-stage" aria-pressed="false">Clip editor</button>
+      </div>
       <div class="as-workbench">
-        <aside class="as-browser" aria-label="SoundBank and voice line browser">
+        <aside class="as-browser" id="as-browser" aria-label="SoundBank and voice line browser">
           <div class="as-browser-top">
             <div class="as-search-wrap">
               <i data-lucide="search" size="14"></i>
@@ -896,6 +923,7 @@
         </aside>
         <section class="as-stage" id="as-stage" aria-label="Clip waveform and mix editor"></section>
       </div>
+      <div class="as-compact-transport"></div>
       <footer class="as-foot">
         <span class="as-status" id="as-status" role="status"></span>
         <div class="as-foot-actions">
@@ -905,6 +933,13 @@
       </footer>
     `;
     document.body.append(dlg);
+    compactLayout = matchMedia('(max-width: 780px) and (max-height: 540px), (max-height: 350px)');
+    compactLayout.addEventListener('change', placeTransport);
+    setCompactPane('browse');
+    dlg.querySelector('.as-compact-nav').addEventListener('click', event => {
+      const button = event.target.closest('[data-as-pane]');
+      if (button) setCompactPane(button.dataset.asPane);
+    });
 
     dlg.querySelector('#as-close-btn').addEventListener('click', close);
     dlg.querySelector('#as-refresh-btn').addEventListener('click', () => loadCatalog({ refreshClips: true }));
@@ -960,7 +995,7 @@
     pill.classList.toggle('is-ready', !!state.catalog);
     if (!state.catalog) {
       label.textContent = state.loadingCatalog ? 'Checking audio tools…' : 'Audio tools unavailable';
-      pill.removeAttribute('title');
+      pill.title = label.textContent;
       return;
     }
     const tools = state.catalog.tools || {};
@@ -1271,6 +1306,7 @@
   function renderStage() {
     if (!dlg) return;
     const stage = dlg.querySelector('#as-stage');
+    dlg.querySelector('.as-compact-transport').replaceChildren();
     stage.replaceChildren();
     renderFooterButtons();
 
@@ -1568,6 +1604,7 @@
     stage.append(mix);
 
     if (window.lucide) window.lucide.createIcons({ nodes: [stage] });
+    placeTransport();
     if (state.subSearchOpen) renderSubtitleSearchResults();
     updateTransportReadout();
     requestAnimationFrame(drawWaveform);
@@ -1577,7 +1614,10 @@
   async function open() {
     const dialog = ensureDialog();
     syncProject();
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {
+      setCompactPane('browse');
+      dialog.showModal();
+    }
     renderStage();
     await loadCatalog();
   }

@@ -67,7 +67,7 @@
 .vp-menu { position:relative; }
 #viewport-box .vp-menu > summary { display:flex; align-items:center; justify-content:center; gap:8px; list-style:none; user-select:none; white-space:nowrap; }
 #viewport-box summary::-webkit-details-marker { display:none; }
-.vp-popover { position:absolute; z-index:12; top:calc(100% + 10px); right:0; width:292px; padding:24px; border:1px solid var(--border2); border-radius:var(--studio-shape-medium); background:var(--bg2); box-shadow:0 12px 40px #0003; max-height:min(66vh,650px); overflow:auto; }
+.vp-popover { position:absolute; z-index:12; top:calc(100% + 10px); right:0; width:292px; padding:24px; border:1px solid var(--border2); border-radius:var(--studio-shape-medium); background:var(--bg2); box-shadow:0 12px 40px #0003; max-height:min(66vh,650px,var(--vp-popover-room,650px)); overflow:auto; }
 /* Model Studio's menus unfold downwards from under their buttons and fold back up into them (P4b.7).
    The details content stays painted while the panel folds; Off and reduced motion cut. */
 @keyframes vp-popover-unfold { from { clip-path:inset(0 -56px 100% -56px); translate:0 -6px; } to { clip-path:inset(-56px); translate:0 0; } }
@@ -421,7 +421,19 @@
   #viewport-status { flex-basis:100%;max-width:100%;text-align:left;font-size:var(--studio-text-micro); }
   #viewport-animation { max-width:170px; }
   #viewport-tools,#viewport-inspect-tools { top:12px; }
-  #viewport-box .vp-popover { width:260px;max-height:54vh; }
+  #viewport-box .vp-popover { width:260px;max-height:min(54vh,var(--vp-popover-room,650px)); }
+}
+@media (max-width: 600px) {
+  #viewport-head { gap:4px; padding-inline:6px; }
+  .vp-workspace-identity { flex:1; }
+  #viewport-head .sb-clear, #viewport-head .vp-icon-button { width:32px; }
+  #viewport-box .vp-segment button { min-width:0; padding-inline:8px; }
+}
+@media (max-width: 720px) and (max-height: 480px) {
+  #viewport-box:not(.is-assembly) #viewport-head { min-height:44px; padding-block:4px; }
+  #viewport-box:not(.is-assembly) #viewport-foot { min-height:42px; padding-block:4px; gap:4px; }
+  #viewport-box:not(.is-assembly) #viewport-stage { min-height:0; }
+  #viewport-box .vp-menu > .vp-popover { padding:8px 10px; }
 }
 /* Skin identity (viewport-identity.js). The skin colour is decoration only: it rings the costume
    icon, draws a line under the header and lights the card. Every control keeps the theme's inks. */

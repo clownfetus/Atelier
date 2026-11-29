@@ -1,4 +1,6 @@
 """Exercise appearance through Settings and first-run setup in real Chromium."""
+from playwright.sync_api import expect
+
 from design_checks import assert_theme_tokens, measure_contrast
 
 
@@ -284,6 +286,62 @@ def run_appearance_checks(page, context, url, report, checks):
             assert tab.locator('#menu-btn').evaluate('(el)=>el===document.activeElement')
             tab.screenshot(path=str(report / f'appearance-workspace-{mode}.png'), animations='disabled')
         checks.append('Themed tooltips preserve title/accessibility text and Escape; right-aligned menus remain onscreen and return keyboard focus')
+        desktop_size = tab.viewport_size
+        tab.set_viewport_size({'width': 429, 'height': 225})
+        tab.locator('#menu-btn').click()
+        menu = tab.locator('#ctx-menu')
+        expect(menu).to_be_in_viewport(ratio=1)
+        tab.keyboard.press('End')
+        expect(menu.locator('button').last).to_be_focused()
+        expect(menu.locator('button').last).to_be_in_viewport(ratio=1)
+        tab.keyboard.press('Escape')
+        expect(tab.locator('#menu-btn')).to_be_focused()
+        mods = [{'id': str(i), 'name': f'Fixture mod {i}', 'kind': 'PAK', 'enabled': True} for i in range(12)]
+        tab.route('**/api/mods/installed?*', lambda route: route.fulfill(json={
+            'ok': True, 'configured': True, 'exists': True, 'enabled_count': len(mods),
+            'total_count': len(mods), 'mods': mods,
+        }))
+        tab.locator('#mods-drawer-btn').click()
+        drawer = tab.locator('#mods-drawer-panel')
+        last_mod = drawer.get_by_role('switch', name='Fixture mod 11').locator('..')
+        last_mod.scroll_into_view_if_needed()
+        expect(drawer).to_be_in_viewport(ratio=1)
+        expect(last_mod).to_be_in_viewport(ratio=1)
+        tab.keyboard.press('Escape')
+        expect(tab.locator('#mods-drawer-btn')).to_be_focused()
+        tab.locator('#job-activity').click()
+        expect(tab.locator('#job-close')).to_be_in_viewport(ratio=1)
+        tab.locator('#job-close').click()
+        tab.keyboard.press('Control+k')
+        command = tab.locator('#command-overlay input')
+        command.fill('audio')
+        expect(tab.locator('#command-overlay').get_by_text('Audio & Voice Studio…')).to_be_in_viewport(ratio=1)
+        tab.keyboard.press('Escape')
+        tab.keyboard.press('?')
+        expect(tab.locator('#shortcuts-overlay .shortcuts-modal')).to_be_in_viewport(ratio=1)
+        tab.keyboard.press('Escape')
+        settings()
+        tab.locator('#settings-tab-appearance').click()
+        tab.locator('#settings-theme').scroll_into_view_if_needed()
+        expect(tab.locator('#settings-theme')).to_be_in_viewport(ratio=1)
+        tab.locator('#setup-close').click()
+        tab.route('**/api/shaders/status', lambda route: route.fulfill(json={
+            'ok': True, 'tools_ok': True, 'db_ready': True,
+            'libraries': [{'name': 'Fixture', 'short': 'Fixture', 'total': 1}],
+        }))
+        tab.route('**/api/shaders/list?*', lambda route: route.fulfill(json={
+            'ok': True, 'total': 1, 'rows': [
+                {'lib': 'Fixture', 'idx': 1, 'freq': 3, 'freq_name': 'Pixel', 'hash': 'abcdef', 'size': 1024},
+            ],
+        }))
+        tab.evaluate('openShaderStudio()')
+        tab.locator('#shader-list .shader-row').wait_for()
+        expect(tab.locator('#shader-q')).to_be_in_viewport(ratio=1)
+        tab.locator('#shader-detail-empty').scroll_into_view_if_needed()
+        expect(tab.locator('#shader-detail-empty')).to_be_in_viewport(ratio=1)
+        tab.locator('#shader-close').click()
+        tab.set_viewport_size(desktop_size)
+        checks.append('Short windows keep the app menu, Installed mods, Activity, Command Palette, shortcuts, Settings and Shader Studio reachable')
 
         # First run asks only for what the check couldn't find; appearance lives in Settings.
         setup = context.new_page()

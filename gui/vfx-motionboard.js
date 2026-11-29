@@ -33,16 +33,23 @@
     const rows = new Map(), mapSelects = new Map(), colors = ['#df5759', '#459d68', '#5e8fe8', '#a890c8'];
     const on = (node, name, fn, options = {}) => node.addEventListener(name, fn, {signal: abort.signal, ...options});
     root.innerHTML = `
-      <div class="mb-toolbar"><div class="mb-identity"><span class="mb-kicker">VFX Motionboard</span><span id="mb-dirty" role="status"></span></div>
-        <div class="mb-compare" role="group" aria-label="Preview comparison"><button type="button" data-mb-compare="edited" aria-pressed="true">Edited</button><button type="button" data-mb-compare="original" aria-pressed="false">Original</button><button type="button" data-mb-compare="compare" aria-pressed="false">Compare</button></div>
+      <div class="mb-controls">
+        <div class="mb-toolbar"><div class="mb-identity"><span class="mb-kicker">VFX Motionboard</span><span id="mb-dirty" role="status"></span></div>
+          <div class="mb-compare" role="group" aria-label="Preview comparison"><button type="button" data-mb-compare="edited" aria-pressed="true">Edited</button><button type="button" data-mb-compare="original" aria-pressed="false">Original</button><button type="button" data-mb-compare="compare" aria-pressed="false">Compare</button></div>
+        </div>
+        <div class="mb-compact-nav" role="group" aria-label="Motionboard panels">
+          <button type="button" data-mb-pane="timeline" aria-controls="mb-timeline-panel" aria-pressed="true">Timeline</button>
+          <button type="button" data-mb-pane="properties" aria-controls="mb-inspector" aria-pressed="false">Track properties</button>
+          <button type="button" data-mb-pane="preview" aria-controls="mb-stage-panel" aria-pressed="false">Preview</button>
+        </div>
       </div>
-      <div class="mb-workspace">
-        <section class="mb-stage-panel" aria-label="Particle proxy preview">
+      <div class="mb-workspace" data-pane="timeline">
+        <section class="mb-stage-panel" id="mb-stage-panel" aria-label="Particle proxy preview">
           <div class="mb-stage-heading"><span>Particle proxies</span><div class="mb-stage-controls"><button id="mb-reticle" type="button" aria-pressed="true" title="Toggle polar calibration reticle">Reticle</button><label>Arrangement <select id="mb-arrangement"><option value="burst">Burst</option><option value="trail">Trail</option><option value="smoke">Smoke</option><option value="continuous">Continuous</option><option value="ribbon">Ribbon (onion-skin)</option></select></label></div></div>
           <div class="mb-stage"><canvas id="mb-canvas" tabindex="0" aria-label="Artistic particle proxy preview; Space plays or pauses"></canvas><span class="mb-stage-badge">2D PROXY · NOT UNREAL RENDERING</span><div id="mb-stage-prompt" class="mb-stage-prompt" hidden><span id="mb-stage-prompt-text"></span><button id="mb-stage-bind" type="button">Preview selected track</button></div><span id="mb-preview-caption"></span></div>
           <p class="mb-preview-note">Artistic proxy: curves are sampled over a simulated lifetime. Layouts and motion are preview choices; ambiguous tracks stay unassigned.</p>
         </section>
-        <aside class="mb-inspector" aria-label="Track properties">
+        <aside class="mb-inspector" id="mb-inspector" aria-label="Track properties">
           <div class="mb-inspector-heading"><span class="mb-kicker">Selected track</span><h3 id="mb-track-name"></h3><span id="mb-binding-badge" class="mb-binding-badge"></span></div>
           <div class="mb-point-navigation"><label>Point <input id="mb-point" type="number" min="1" step="1"></label><span id="mb-point-time"></span></div>
           <div class="mb-field"><span>Component</span><div class="mb-channel-wrap"><select id="mb-channel" class="mb-channel-native" aria-label="Component" tabindex="-1"></select><div id="mb-channel-pills" class="mb-channel-pills" role="group" aria-label="Component"></div></div></div>
@@ -54,7 +61,7 @@
           <details class="mb-details"><summary>Gradient & numeric controls</summary><label class="mb-all-controls"><input id="mb-all-controls" type="checkbox"> Show every track’s controls</label><div id="mb-legacy-controls"></div></details>
           <details class="mb-details"><summary>Source & limits</summary><div id="mb-source"></div><p>Editing points are uniformly spaced LUT stops. Their times cannot move; export rebuilds the native sample count with linear interpolation. Authored Niagara keys, tangents and full simulation are unavailable.</p><p>Proxy size and density share a scale across original and edited data. Negative size/rates and opacity are clamped for display; HDR colour is normalized. Source values are retained.</p><p id="mb-unsupported"></p></details>
         </aside>
-        <section class="mb-timeline-panel" aria-label="Synchronised LUT timeline">
+        <section class="mb-timeline-panel" id="mb-timeline-panel" aria-label="Synchronised LUT timeline">
           <div class="mb-transport"><div class="mb-play-buttons"><button id="mb-back" type="button" title="Previous preview frame" aria-label="Previous preview frame">‹</button><button id="mb-play" type="button" aria-pressed="false">Play</button><button id="mb-forward" type="button" title="Next preview frame" aria-label="Next preview frame">›</button></div>
             <label class="mb-loop"><input id="mb-loop" type="checkbox" checked> Loop</label>
             <label>Speed <select id="mb-speed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
@@ -68,6 +75,15 @@
         </section>
       </div>`;
     host.append(root);
+    const workspace = root.querySelector('.mb-workspace');
+    const compactNav = root.querySelector('.mb-compact-nav');
+    on(compactNav, 'click', event => {
+      const button = event.target.closest('[data-mb-pane]');
+      if (!button || button.dataset.mbPane === workspace.dataset.pane) return;
+      workspace.dataset.pane = button.dataset.mbPane;
+      for (const option of compactNav.querySelectorAll('button')) option.setAttribute('aria-pressed', String(option === button));
+      workspace.scrollTop = 0;
+    });
     window.AtelierMotion?.detent?.attach?.(root.querySelector('.mb-compare'), 'button');
     const get = id => root.querySelector('#' + id);
     const canvas = get('mb-canvas'), context = canvas.getContext('2d');
