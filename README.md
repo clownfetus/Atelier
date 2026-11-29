@@ -6,76 +6,100 @@
 
 <p align="center">
   <strong>Make your own Marvel Rivals mods.</strong><br>
-  Recolour a costume, swap a weapon model or change the colour of an effect.
-  Atelier lets you preview your edits in 3D and build a mod you can install.
+  Recolour a costume, replace a texture, edit a mesh in Blender, or change a
+  sound or effect. Preview your changes in Atelier and build a mod you can install.
 </p>
 
 <p align="center">
   <strong><a href="https://github.com/clownfetus/Atelier/releases/latest">Download for Windows or Linux</a></strong>
-  · <a href="#quick-start">Quick start</a>
-  · <a href="docs/USER_GUIDE.md">User guide</a>
+  · <a href="#build-your-first-mod">Build your first mod</a>
+  · <a href="#learn-to-mod">Browse the guides</a>
 </p>
 
-![Atelier’s Assembly View showing Magik holding her Soulsword, with the sword’s material and textures selected](images/readme-model-studio.png)
-
-<a name="features"></a>
-
-## What you can do
-
-- **Find a costume or part by name.** Browse heroes and their costumes, or search
-  the game’s assets for the piece you want to change.
-- **Give a costume a new look.** Recolour individual parts, adjust how a surface
-  catches the light, or import a texture you painted in your image editor.
-- **See your edits in 3D.** Rotate the model under different lighting and drag a
-  slider between the original and edited textures. Save a poster or a rotating
-  preview from Showcase.
-- **Reshape a character or weapon.** Send a model and its textures to Blender,
-  bring the edited model back into Atelier, or import a replacement model.
-- **Edit effects on a timeline.** Set how colours change over time for supported
-  effects. Apply the same change to several materials or effects in one go.
-- **Build a mod you can install.** Choose which edits to package, review the
-  output and copy the finished mod to your game’s mods folder from Atelier.
-
-![The Skin VFX editor showing a Niagara system and its attachment point on Magik’s costume](images/readme-skin-vfx.png)
+![Magik in Assembly View with her Soulsword selected and its material and texture slots visible](images/readme-model-studio.png)
 
 <a name="installation"></a>
 
 ## Quick start
 
-1. Open the [latest release](https://github.com/clownfetus/Atelier/releases/latest).
-   Under **Assets**, choose `AtelierSetup.exe` for Windows or the x86-64
-   AppImage for Linux. Run the Windows installer or follow the
-   [Linux setup guide](docs/LINUX.md#install-and-update).
-2. Launch Atelier, select your Marvel Rivals installation and follow the setup
-   wizard.
-3. <a name="basic-workflow"></a>Create a project, find an asset and make an edit.
-4. Select the edits to include in the **Mod tray**, then choose **Build mod**.
-   Review the contents and destination before confirming.
-
 <a name="get-marvelrivals-path"></a>
+
+1. Under **Assets** on the [latest release](https://github.com/clownfetus/Atelier/releases/latest),
+   download `AtelierSetup.exe` for Windows or the x86-64 AppImage for Linux.
+   Run the installer or follow the [Linux setup guide](docs/LINUX.md#install-and-update).
+2. Open Atelier and follow the setup wizard. In Steam, right-click **Marvel
+   Rivals → Manage → Browse local files** to find your game folder.
+3. Follow [Build your first mod](#build-your-first-mod) to make an edit and export it.
+
 <a name="help"></a>
 
-To find your game folder in Steam, right-click **Marvel Rivals → Manage → Browse
-local files**. If Atelier asks for an unlock key or mapping file, follow the
+If setup asks for the game’s unlock key or mapping file, follow the
 [first-run setup guide](docs/USER_GUIDE.md#first-run-setup).
 
+<a name="basic-workflow"></a>
+
+## Build your first mod
+
+Start with one colour change. Open a costume in Model Studio, select a surface
+and use **Recolour texture**. Check your edit with **Compare**, save it, then
+open **Review mod** from the **Mod tray** to build it.
+
+[**Follow the illustrated recolour tutorial**](docs/tutorials/first-recolour.md)
+
+![Model Studio comparison showing the original texture and the recolour side by side](images/readme/first-recolour-compare.png)
+
 <a name="tutorials"></a>
+<a name="guides-and-support"></a>
 
-## Guides and support
+## Learn to mod
 
-- [User guide](docs/USER_GUIDE.md) for step-by-step help with setup, editing
-  and building mods.
-- <a name="model-studio-and-showcase"></a>[Preview and edit models](docs/USER_GUIDE.md#model-studio-and-showcase)
-  · [Blender setup](docs/BLENDER.md#send-to-blender-or-export-a-portable-scene)
-- <a name="add-an-asset-at-a-custom-path"></a>[Add your own assets](docs/USER_GUIDE.md#add-an-asset-at-a-custom-path)
-  · <a name="replace-a-material"></a>[Replace a material](docs/USER_GUIDE.md#replace-a-material)
-- <a name="hdr-cubemaps"></a>[Import HDR cubemaps](docs/USER_GUIDE.md#hdr-cubemaps)
-  · <a name="process-s-maps"></a>[Process S maps](docs/USER_GUIDE.md#process-s-maps)
-  · <a name="skin-swapper-mods"></a>[Export for Skin Swapper](docs/USER_GUIDE.md#skin-swapper-mods)
-- [Author Skin VFX attachments](docs/USER_GUIDE.md#skin-vfx-attachments)
-- <a name="updates"></a>[Update Atelier](docs/USER_GUIDE.md#updates)
-  · [Latest release notes](https://github.com/clownfetus/Atelier/releases/latest)
-  · [Changelog](CHANGELOG.md)
+| If you want to… | Follow this guide |
+| --- | --- |
+| Make your first mod | [Recolour a costume and build a mod](docs/tutorials/first-recolour.md) |
+| Use your own artwork | [Replace a texture with your own image](docs/USER_GUIDE.md#replace-a-texture-with-your-own-image) |
+| Change the shape of a costume or weapon | [Edit a mesh in Blender](docs/BLENDER.md#edit-a-mesh-for-a-mod) |
+| Change the colour of a supported effect | [Edit effects with VFX Motionboard](docs/USER_GUIDE.md#batch-edits-and-effects) |
+| Replace a sound or voice line | [Find and edit game audio](docs/USER_GUIDE.md#game-audio) |
+| Build for Project Galacta | <a name="skin-swapper-mods"></a>[Export for Skin Swapper](docs/USER_GUIDE.md#skin-swapper-mods) or [attach a Skin VFX effect](docs/USER_GUIDE.md#skin-vfx-attachments) |
+
+<a name="add-an-asset-at-a-custom-path"></a>
+<a name="replace-a-material"></a>
+<a name="hdr-cubemaps"></a>
+<a name="process-s-maps"></a>
+
+The [user guide](docs/USER_GUIDE.md) also covers
+[adding custom assets](docs/USER_GUIDE.md#add-an-asset-at-a-custom-path),
+[replacing materials](docs/USER_GUIDE.md#replace-a-material),
+[importing HDR cubemaps](docs/USER_GUIDE.md#hdr-cubemaps) and
+[processing S maps](docs/USER_GUIDE.md#process-s-maps).
+
+<a name="features"></a>
+
+## What you can do
+
+- **Find the right asset.** Browse heroes and costumes in the **Library**, search
+  by name or path, and narrow the results to the current folder.
+- **Inspect and recolour in 3D.** Select a part to see which material and
+  textures it uses. Compare your edit with the original, then use **Showcase**
+  to save a poster or turntable. <a name="model-studio-and-showcase"></a>[Model Studio and Showcase](docs/USER_GUIDE.md#model-studio-and-showcase)
+- **Work in Blender.** Send a costume and its visible weapons to an open
+  Blender scene, save a portable `.blend` with packed textures, or edit a mesh
+  and bring it back into your mod. [Blender setup](docs/BLENDER.md#send-to-blender-or-export-a-portable-scene)
+- **Edit effects on a timeline.** Preview colour tracks for supported Niagara
+  effects or review a colour change across a batch of assets. [Batch edits and effects](docs/USER_GUIDE.md#batch-edits-and-effects)
+- **Replace game audio.** Find a clip by hero, event or subtitle, listen to the
+  original, and trim, fade or match the loudness of your replacement. [Audio & Voice Studio](docs/USER_GUIDE.md#game-audio)
+- **Choose what goes into your mod.** Include the edits you want in the
+  **Mod tray**, review the output and choose whether to copy it to your game’s
+  mods folder. [Build and export](docs/tutorials/first-recolour.md#build-and-find-your-mod)
+
+![Audio & Voice Studio with a selected clip, its waveform and replacement controls](images/readme/audio-studio.png)
+
+## Support
+
+- <a name="updates"></a>[Update Atelier](docs/USER_GUIDE.md#updates) ·
+  [Latest release notes](https://github.com/clownfetus/Atelier/releases/latest) ·
+  [Changelog](CHANGELOG.md)
 - [Report an issue](https://github.com/clownfetus/Atelier/issues) with your
   Atelier version, operating system and steps to reproduce the problem.
 

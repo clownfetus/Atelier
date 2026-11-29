@@ -3,9 +3,9 @@
 [Project overview](../README.md) · [Download Atelier](https://github.com/clownfetus/Atelier/releases/latest)
 
 - [First-run setup](#first-run-setup) and [updates](#updates)
-- [Build your first mod](#build-your-first-mod)
+- [Recolour your first costume](tutorials/first-recolour.md) and [build your first mod](#build-your-first-mod)
 - [Preview and edit models](#model-studio-and-showcase) and [work in Blender](BLENDER.md#send-to-blender-or-export-a-portable-scene)
-- [Edit textures and materials](#textures-and-materials)
+- [Edit textures and materials](#textures-and-materials) and [replace a texture with your own image](#replace-a-texture-with-your-own-image)
 - [Find and edit game audio](#game-audio)
 - [Edit effects and materials in batches](#batch-edits-and-effects)
 - [Export for Project Galacta’s Skin Swapper](#skin-swapper-mods)
@@ -25,7 +25,7 @@ notice. On Linux, choose the x86-64 AppImage and follow the [Linux setup guide](
    current ones in the wizard. You can update them later in **Menu → Settings**.
    See [AES key help on Discord](https://discord.com/channels/1419106202511609958/1485413590310584374/1485417747834863616)
    and [USMAP mapping files from SpaceHost](https://spacedepot.github.io/SpaceHost/).
-3. Set your mods folder in **Menu → Settings** to enable **Copy to ~mods/**.
+3. Set your mods folder in **Menu → Settings** to enable **Export and install**.
    Under **Paths**, you can also choose your preferred image editor and set the
    Blender executable for portable export and per-mesh editing.
 
@@ -65,6 +65,9 @@ For Linux, use the [AppImage update steps](LINUX.md#install-and-update).
 
 ## Build your first mod
 
+Follow [Recolour your first costume](tutorials/first-recolour.md) for an
+illustrated walkthrough from choosing a costume to exporting a mod.
+
 1. Create or open a project using the project button beside the Atelier logo.
 2. Find a hero or costume in the **Library**. **Everywhere** searches heroes,
    costumes, folders and assets. **This folder** filters the current folder.
@@ -73,7 +76,8 @@ For Linux, use the [AppImage update steps](LINUX.md#install-and-update).
    **Edit this asset**, then right-click the imported texture and select
    **Replace with Image** or open it in your image editor.
 4. Select the edits you want under **Mod tray** and enter a mod filename.
-5. Click **Review mod**, choose whether to install into your configured mods folder (**Copy to ~mods/**) under Destination, review the included assets, then confirm.
+5. Click **Review mod** and check the included assets. Under **Destination**,
+   choose **Export only** or **Export and install**, then confirm.
 
 Open **Activity** to see progress, results and warnings, or cancel work before
 files are written to their final destination. Interrupted jobs are recorded
@@ -114,6 +118,14 @@ weight adjustments.
 [Set up Blender and the Live Bridge](BLENDER.md#send-to-blender-or-export-a-portable-scene)
 
 ## Textures and materials
+
+### Replace a texture with your own image
+
+In the **Library**, find the game texture you want to replace. Right-click it
+and choose **Edit this asset** to add it to your project. Right-click the
+imported texture and choose **Replace with Image**, then select your edited
+image. Reopen the model in **Model Studio** to check the result, then select
+the texture in the **Mod tray** and choose **Review mod**.
 
 ### Material parameters
 
@@ -294,5 +306,7 @@ Use **Export setup** to save a `GalactaVFX_*.json` file in the game's
 `%LOCALAPPDATA%\Marvel\Saved\GalactaVFX`. Build it under **Skin VFX** in the
 Galacta Companion App, then scan and write to game from **Manifest**. Use
 **Open setup** to edit files from Atelier and VFX Lab for the costume you have open.
+
+![Skin VFX editor with a Niagara system and its attachment point selected on Magik’s costume](../images/readme-skin-vfx.png)
 
 [Project Galacta Skin VFX guide](https://projectgalacta.dev/docs/skin-vfx/)
