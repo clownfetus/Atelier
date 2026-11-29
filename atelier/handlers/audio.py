@@ -48,6 +48,7 @@ _CHARACTER_BANK_TYPES = {"diaplay", "display", "sfx", "vo"}
 _CACHE_LOCK = threading.Lock()
 _CATALOG_CACHE = {"key": None, "data": None}
 _SUB_CACHE = {"key": None, "index": None}
+_SHEET_CLIP_CACHE = {"catalogue": None, "sheet": None, "result": None}
 _CUSTOM_SUBS_FILE = os.path.join(".atelier", "audio_subtitles.json")
 
 DEFAULT_DSP = {
@@ -546,6 +547,68 @@ def list_bank_clips(bank_rel: str, *, paks_dir: str | Path | None = None, projec
         "clips": clips,
         "tools": wwise_wem.audio_tools_status(),
     }
+
+
+def list_sheet_clips(*, paks_dir: str | Path | None = None) -> dict:
+    """Resolve workbook labels to exact installed audio sources without decoding clips."""
+    sheet = audio_labels.load()
+    if not sheet:
+        return {"clips": [], "has_labels": False, "skipped_banks": 0}
+    catalogue = scan_audio_catalog(paks_dir)
+    with key_lock("audio-sheet-clips"):
+        if _SHEET_CLIP_CACHE["catalogue"] is catalogue and _SHEET_CLIP_CACHE["sheet"] == sheet:
+            return _SHEET_CLIP_CACHE["result"]
+        result = _match_sheet_clips(catalogue, sheet, paks_dir)
+        if not result["skipped_banks"]:
+            _SHEET_CLIP_CACHE.update(catalogue=catalogue, sheet=sheet, result=result)
+        return result
+
+
+def _match_sheet_clips(catalogue, sheet, paks_dir):
+    clips, readers = [], {}
+    subtitles = None
+    skipped_banks = 0
+    for bank in catalogue["banks"]:
+        entries = sheet.get(bank["stem"].casefold())
+        if not entries:
+            continue
+        try:
+            path = bank["pak_path"]
+            if path not in readers:
+                readers[path] = wwise_pak.PakReader(path)
+            chunks = wwise_bnk.parse_chunks(readers[path].read_file(bank["bank_rel"]))
+            parsed = wwise_bnk.describe_chunks(chunks)
+        except (LookupError, OSError, ValueError):
+            skipped_banks += 1
+            continue
+        events = None
+        for item in parsed["media"]:
+            media_id = str(item["media_id"])
+            if not item["valid"] or media_id not in entries:
+                continue
+            # Event-qualified rows use the same matching rules as the normal bank browser.
+            if any(event for event, _ in entries[media_id]):
+                if subtitles is None:
+                    subtitles = subtitle_index(paks_dir)
+                if events is None:
+                    events = wwise_events.clip_names(chunks, parsed["version"], paks_dir=paks_dir,
+                                                     loose_names=catalogue["event_assets"])
+                names = _clip_events(subtitles, item["media_id"], events.get(item["media_id"]))
+            else:
+                names = []
+            label = audio_labels.label_for(sheet, bank["stem"], media_id, names)
+            if label:
+                clips.append({"game_rel": audio_game_rel_for_bank_clip(bank["bank_id"], media_id),
+                              "media_id": media_id, "group_label": bank["group_label"], "locale": bank["locale"],
+                              "bank_stem": bank["stem"], "label": label, "label_source": "sheet", "event_names": names})
+
+    streams = catalogue["streams"]
+    loose_labels = audio_labels.labels_for_streams(sheet, streams)
+    for stream in streams:
+        if label := loose_labels.get(stream["media_id"]):
+            clips.append({**{key: stream[key] for key in ("game_rel", "media_id", "locale", "group_label")},
+                          "label": label, "label_source": "sheet"})
+    return {"clips": clips, "has_labels": True, "skipped_banks": skipped_banks}
 
 
 def _locate_clip(game_rel: str, paks_dir: str | Path | None, project_dir: str | Path | None) -> dict:

@@ -300,6 +300,34 @@ def run_audio_studio_checks(context, url, checks):
         _check_test_download(tab, studio, japanese_row, checks)
         _check_audio_mod_tools(tab, studio, checks)
         _check_project_context(tab, studio, english_row, checks)
+        listed = [
+            {**clips['bank-en'], 'label': 'Community melee swing', 'label_source': 'sheet'},
+            {**clips['bank-ja'], 'label': 'Community Japanese line', 'label_source': 'sheet'},
+            {**english_stream, 'label': 'Community title music', 'label_source': 'sheet'},
+        ]
+        listed.extend({'game_rel': f'Audio/Streams/fixture-{index}', 'media_id': str(index),
+                       'label': f'Extra sound {index}', 'label_source': 'sheet'} for index in range(100))
+        tab.route('**/api/audio/labels/clips', lambda route: route.fulfill(
+            json={'ok': True, 'clips': listed, 'has_labels': True, 'skipped_banks': 0}))
+        tab.evaluate('AtelierAudioStudio.open()')
+        language.select_option(label='English')
+        search = studio.get_by_role('searchbox')
+        search.fill('')
+        studio.get_by_role('button', name='Sheet labels', exact=True).click(timeout=2000)
+        expect(studio.get_by_text('Community melee swing', exact=True)).to_be_visible()
+        expect(studio.get_by_text('Community title music', exact=True)).to_be_visible()
+        expect(studio.get_by_text('Community Japanese line', exact=True)).to_have_count(0)
+        expect(studio.locator('.as-bank')).to_have_count(0)
+        studio.get_by_role('button', name='Show 2 more clips', exact=True).click()
+        expect(studio.get_by_text('Extra sound 99', exact=True)).to_be_visible()
+        search.fill('English swing')
+        expect(studio.locator('.as-clip-row')).to_have_count(1)
+        studio.get_by_text('Community melee swing', exact=True).click()
+        expect(studio.get_by_role('heading', name='English voices clip')).to_be_visible()
+        search.fill('')
+        language.select_option(label='All languages')
+        expect(studio.get_by_text('Community Japanese line', exact=True)).to_be_visible()
+        checks.append('Sheet labels browses unopened banks and loose streams, searches labels and opens the exact clip')
     finally:
         tab.close()
 
@@ -388,7 +416,7 @@ def _check_sheet_labels(tab, studio, english_row, clip, wav_bytes, checks):
     tab.route(url, load)
     try:
         with tab.expect_request(url) as request:
-            studio.get_by_role('button', name='Load sheet labels', exact=True).click()
+            studio.get_by_role('button', name='Refresh audio catalogue and sheet labels', exact=True).click(timeout=2000)
         assert request.value.method == 'POST' and request.value.post_data_json == {'initial': False}
         heading = studio.get_by_role('heading', name='Community ultimate')
         heading.wait_for()

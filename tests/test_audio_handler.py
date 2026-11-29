@@ -62,6 +62,30 @@ def _synthetic_bnk(media: dict[int, bytes]) -> bytes:
 
 
 class AudioHandlerEndToEndTests(unittest.TestCase):
+    def test_sheet_browser_lists_only_exact_installed_bank_and_stream_matches(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(config, "_CACHE", tmp):
+            root = Path(tmp)
+            paks = root / "Paks"
+            wem = wwise_wem.encode_wav_to_wem_pcm(_sine_wav())
+            wwise_pak.write_loose_pak(paks / "audio.pak", {
+                "WwiseAudio/English(US)/bnk_vo_1048001.bnk": _synthetic_bnk({42: wem}),
+                "WwiseAudio/Japanese(JP)/bnk_vo_1048001.bnk": _synthetic_bnk({42: wem}),
+                "WwiseAudio/50.wem": wem,
+                "WwiseAudio/English(US)/51.wem": wem,
+                "WwiseAudio/Japanese(JP)/51.wem": wem,
+            })
+            (root / "audio-sheet-labels.json").write_text(json.dumps({"version": 1, "banks": {
+                "bnk_vo_1048001": {"42": [["", "Voice line"]], "99": [["", "Missing clip"]]},
+                "": {"50": [["", "Music"]], "51": [["", "Ambiguous stream"]]},
+            }}), encoding="utf-8")
+
+            result = audio.list_sheet_clips(paks_dir=paks)
+            self.assertEqual({(clip["label"], clip["locale"]) for clip in result["clips"]}, {
+                ("Voice line", "English(US)"), ("Voice line", "Japanese(JP)"), ("Music", ""),
+            })
+            self.assertEqual(len({clip["game_rel"] for clip in result["clips"]}), 3)
+            self.assertTrue(all(clip["label_source"] == "sheet" for clip in result["clips"]))
+
     def test_prefetch_preview_uses_the_exact_language_stream(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(config, "_CACHE", tmp):
             paks = Path(tmp) / "Paks"
@@ -137,6 +161,9 @@ class AudioHandlerEndToEndTests(unittest.TestCase):
                 self.assertEqual(first["label"], "Ultimate activation")
                 self.assertEqual(detail["label"], first["label"])
                 self.assertEqual(detail["label_source"], "sheet")
+                indexed = audio.list_sheet_clips(paks_dir=paks)["clips"]
+                self.assertEqual([(clip["game_rel"], clip["label"]) for clip in indexed],
+                                 [(first["game_rel"], "Ultimate activation")])
                 self.assertEqual(second["label"], "")
                 audio.save_custom_subtitle(42, game_rel=first["game_rel"], subtitle="My subtitle", **options)
                 subtitled = audio.inspect_clip(first["game_rel"], **options)

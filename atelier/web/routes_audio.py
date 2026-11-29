@@ -121,6 +121,15 @@ def register(app, get_import_root):
             response.status = 502
             return json.dumps({'ok': False, 'error': str(exc)})
 
+    @app.get('/api/audio/labels/clips')
+    def api_audio_sheet_clips():
+        response.content_type = 'application/json'
+        try:
+            return json.dumps({'ok': True, **audio.list_sheet_clips()})
+        except (LookupError, OSError, ValueError):
+            response.status = 500
+            return json.dumps({'ok': False, 'error': 'Could not find clips with sheet labels.'})
+
     @app.get('/api/audio/clip')
     def api_audio_clip():
         response.content_type = 'application/json'

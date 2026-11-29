@@ -106,7 +106,8 @@
   }
 
   function clipMatches(clip, terms) {
-    const text = [clip.media_id, clip.subtitle, clip.label, clip.voice_category, clip.event, clip.codec, ...(clip.event_names || [])]
+    const text = [clip.media_id, clip.subtitle, clip.label, clip.group_label, clip.bank_stem, clip.locale,
+      clip.voice_category, clip.event, clip.codec, ...(clip.event_names || [])]
       .join(' ').toLowerCase();
     return terms.every(term => text.includes(term));
   }
@@ -161,6 +162,7 @@
   );
   const notify = (msg, kind = 'info', ms = 3200) => window.toast?.(msg, kind, ms);
   const BANK_PAGE_SIZE = 120;
+  const SHEET_PAGE_SIZE = 100;
 
   const PLAY_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5L4 2.5z"/></svg>';
   const PAUSE_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="2.5" width="3.5" height="11" rx="0.8"/><rect x="9" y="2.5" width="3.5" height="11" rx="0.8"/></svg>';
@@ -169,6 +171,8 @@
   let audioEl = null;
   let rafId = 0;
   let catalogTask = null;
+  let initialSheetLoad;
+  let sheetClipTask = null;
   let clipRevision = 0;
   let dropRevision = 0;
   let subtitleSearchRevision = 0;
@@ -182,6 +186,9 @@
     language: 'english',
     query: '',
     visibleBanks: BANK_PAGE_SIZE,
+    visibleSheetClips: SHEET_PAGE_SIZE,
+    sheetResults: null,
+    sheetError: '',
     openBanks: new Set(),
     clipsByBank: {},
     loadingBanks: new Map(),
@@ -896,15 +903,26 @@
       button.setAttribute('aria-busy', 'true');
     }
     try {
-      const response = await fetchApi('/api/audio/labels/sheet', {
-        method: 'POST',
-        body: JSON.stringify({ initial }),
-      }, '');
-      const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error(data.error || 'Could not load sheet labels.');
-      if (initial && (data.cached || !data.labels)) return;
-      if (button) {
-        notify(data.cached ? `Using ${data.labels} saved sheet entries` : `Loaded ${data.labels} sheet entries`, 'success');
+      try {
+        const response = await fetchApi('/api/audio/labels/sheet', {
+          method: 'POST',
+          body: JSON.stringify({ initial }),
+        }, '');
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error(data.error || 'Could not load sheet labels.');
+        if (initial && (data.cached || !data.labels)) return;
+        if (button) {
+          notify(data.cached ? `Using ${data.labels} saved sheet entries` : `Loaded ${data.labels} sheet entries`, 'success');
+        }
+      } catch (err) {
+        if (initial) return;
+        if (dlg?.open) notify(err.message, 'warning', 5000);
+      }
+      if (!initial) {
+        sheetClipTask = null;
+        state.sheetResults = null;
+        state.sheetError = '';
+        if (state.category === 'sheet') void loadSheetClips();
       }
       if (!dlg?.open) return;
       await catalogTask?.promise;
@@ -930,6 +948,29 @@
       if (button) {
         button.disabled = false;
         button.removeAttribute('aria-busy');
+      }
+    }
+  }
+
+  async function loadSheetClips() {
+    if (sheetClipTask || state.sheetResults) return;
+    const task = sheetClipTask = {};
+    state.sheetError = '';
+    renderBrowser();
+    try {
+      await initialSheetLoad;
+      await catalogTask?.promise;
+      if (sheetClipTask !== task) return;
+      const response = await fetchApi('/api/audio/labels/clips', {}, '');
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || 'Could not find clips with sheet labels.');
+      if (sheetClipTask === task) state.sheetResults = data;
+    } catch (err) {
+      if (sheetClipTask === task) state.sheetError = err.message;
+    } finally {
+      if (sheetClipTask === task) {
+        sheetClipTask = null;
+        renderBrowser();
       }
     }
   }
@@ -975,7 +1016,7 @@
           <span class="as-tool-pill" id="as-tool-pill"><span class="as-tool-dot" aria-hidden="true"></span><span id="as-tool-label">Checking audio tools…</span></span>
           <button type="button" class="btn" id="as-import-subs-btn" title="Import a JSON, CSV or TSV subtitle mapping sheet"><i data-lucide="folder-open" size="14"></i> Import subtitles</button>
           <input type="file" id="as-import-subs-input" accept=".json,.csv,.tsv,.txt" hidden>
-          <button type="button" class="sb-clear" id="as-refresh-btn" title="Refresh audio catalogue" aria-label="Refresh audio catalogue"><i data-lucide="refresh-cw" size="15"></i></button>
+          <button type="button" class="sb-clear" id="as-refresh-btn" title="Refresh audio catalogue and sheet labels" aria-label="Refresh audio catalogue and sheet labels"><i data-lucide="refresh-cw" size="15"></i></button>
           <button type="button" class="sb-clear" id="as-close-btn" title="Close" aria-label="Close Audio Studio"><i data-lucide="x" size="16"></i></button>
         </div>
       </header>
@@ -991,7 +1032,7 @@
                 <i data-lucide="search" size="14"></i>
                 <input id="as-search-input" type="search" placeholder="Search audio…" aria-label="Search audio banks and subtitles" autocomplete="off" spellcheck="false" autofocus>
               </div>
-              <button type="button" class="btn" id="as-sheet-labels-btn" title="Load descriptions from the Marvel Rivals audio spreadsheet">Load sheet labels</button>
+              <button type="button" class="btn as-cat-pill" data-cat="sheet" aria-pressed="false" title="Browse clips with community spreadsheet labels">Sheet labels</button>
             </div>
             <div class="as-cats" id="as-cats" role="group" aria-label="Audio categories">
               <button type="button" class="as-cat-pill" data-cat="all" aria-pressed="true">All</button>
@@ -1035,8 +1076,7 @@
     });
 
     dlg.querySelector('#as-close-btn').addEventListener('click', close);
-    dlg.querySelector('#as-refresh-btn').addEventListener('click', () => loadCatalog({ refreshClips: true }));
-    dlg.querySelector('#as-sheet-labels-btn').addEventListener('click', e => loadSheetLabels(e.currentTarget));
+    dlg.querySelector('#as-refresh-btn').addEventListener('click', e => loadSheetLabels(e.currentTarget));
     dlg.querySelector('#as-import-subs-btn').addEventListener('click', () => {
       dlg.querySelector('#as-import-subs-input').click();
     });
@@ -1048,13 +1088,16 @@
     dlg.querySelector('#as-search-input').addEventListener('input', e => {
       state.query = e.target.value;
       state.visibleBanks = BANK_PAGE_SIZE;
+      state.visibleSheetClips = SHEET_PAGE_SIZE;
       renderBrowser();
     });
-    dlg.querySelector('#as-cats').addEventListener('click', e => {
+    dlg.querySelector('.as-browser-top').addEventListener('click', e => {
       const btn = e.target.closest('.as-cat-pill');
       if (!btn) return;
-      setCategory(btn.dataset.cat || 'all');
+      const category = btn.dataset.cat === 'sheet' && state.category === 'sheet' ? 'all' : btn.dataset.cat;
+      setCategory(category);
       renderBrowser();
+      if (category === 'sheet') void loadSheetClips();
     });
     dlg.querySelector('#as-language-select').addEventListener('change', e => setLanguage(e.target.value));
     dlg.querySelector('#as-save-btn').addEventListener('click', saveCurrentClip);
@@ -1114,7 +1157,7 @@
     }
   }
 
-  function renderClipRow(clip, isSelected) {
+  function renderClipRow(clip, isSelected, showSource = false) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'as-clip-row';
@@ -1148,6 +1191,7 @@
     const sub = document.createElement('span');
     sub.className = 'as-clip-sub';
     const metaBits = [`#${clip.media_id}`];
+    if (showSource && clip.group_label) metaBits.unshift(clip.group_label);
     if (clip.voice_category) metaBits.push(clip.voice_category);
     if (clip.locale) metaBits.push(clip.locale);
     if (clip.duration) metaBits.push(`${Number(clip.duration).toFixed(2)}s`);
@@ -1180,6 +1224,7 @@
   function setCategory(category) {
     state.category = category;
     state.visibleBanks = BANK_PAGE_SIZE;
+    state.visibleSheetClips = SHEET_PAGE_SIZE;
     dlg.querySelectorAll('.as-cat-pill').forEach(button =>
       button.setAttribute('aria-pressed', String(button.dataset.cat === category)));
   }
@@ -1187,6 +1232,7 @@
   function setLanguage(language) {
     state.language = language;
     state.visibleBanks = BANK_PAGE_SIZE;
+    state.visibleSheetClips = SHEET_PAGE_SIZE;
     dlg.querySelector('#as-language-select').value = language;
     renderBrowser();
   }
@@ -1200,7 +1246,51 @@
     return filterBanks(banks, state.query, state.category, state.clipsByBank);
   }
 
+  function renderSheetClips(list) {
+    const results = state.sheetResults;
+    const matches = filterClips((results?.clips || []).filter(matchesLanguage), state.query);
+    if (matches.length) {
+      const heading = document.createElement('div');
+      heading.className = 'as-group-label';
+      heading.textContent = `Clips with sheet labels (${matches.length})`;
+      list.append(heading);
+      const edited = new Set(state.catalog?.edited_rels || []);
+      for (const clip of matches.slice(0, state.visibleSheetClips)) {
+        list.append(renderClipRow({ ...clip, edited: edited.has(clip.game_rel) }, clip.game_rel === state.selectedGameRel, true));
+      }
+      const next = matches[state.visibleSheetClips];
+      if (next) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'btn as-more-banks';
+        more.textContent = `Show ${Math.min(SHEET_PAGE_SIZE, matches.length - state.visibleSheetClips)} more clips`;
+        more.addEventListener('click', () => {
+          state.visibleSheetClips += SHEET_PAGE_SIZE;
+          renderBrowser();
+          list.querySelector(`[data-audio-clip="${CSS.escape(next.game_rel)}"]`)?.focus();
+        });
+        list.append(more);
+      }
+    }
+    if (!matches.length || results?.skipped_banks) {
+      const status = document.createElement('div');
+      status.className = 'as-browser-empty';
+      status.setAttribute('role', 'status');
+      if (state.sheetError) status.textContent = `${state.sheetError} Use Refresh to try again.`;
+      else if (!results) status.textContent = 'Finding clips with sheet labels…';
+      else if (!results.has_labels) status.textContent = 'No sheet labels loaded. Use Refresh to try again.';
+      else if (results.skipped_banks) status.textContent = 'Some SoundBanks could not be read. Use Refresh to try again.';
+      else if (!results.clips.length) status.textContent = 'No clips in your game files match the sheet labels.';
+      else status.textContent = 'No sheet-labelled clips match your filters.';
+      list.append(status);
+    }
+  }
+
   function renderBrowserList(list) {
+    if (state.category === 'sheet') {
+      renderSheetClips(list);
+      return;
+    }
     if (state.catalogError) {
       const error = document.createElement('div');
       error.className = 'as-browser-empty';
@@ -1853,5 +1943,5 @@
     filterClips,
     filterBanks,
   });
-  void loadSheetLabels();
+  initialSheetLoad = loadSheetLabels();
 })();
