@@ -177,7 +177,11 @@ def _patch_hirc_media_sizes(hirc_payload: bytes, old_sizes: dict[int, int], new_
 def repack_bnk(
     data: bytes, replacements: dict[int, bytes], *, hirc_payload: bytes | None = None,
 ) -> bytes:
-    """Replace one or more embedded ``.wem`` streams in ``data`` and return a valid repacked ``.bnk``."""
+    """Replace embedded WEM streams and return the rebuilt bank.
+
+    A caller supplying hirc_payload is responsible for updating its media
+    references, including their sizes.
+    """
     if not replacements:
         return data
     chunks = parse_chunks(data)

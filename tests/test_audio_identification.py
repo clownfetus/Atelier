@@ -186,6 +186,20 @@ class AudioIdentificationTests(unittest.TestCase):
         self.assertEqual(hirc[94:138], playlist[44:])
         self.assertIn("loose", instructions)
 
+    def test_numbering_a_sound_leaves_an_unrelated_music_playlist_unchanged(self):
+        from atelier.handlers.audio_tests import _rewrite_hirc
+
+        sound = _sound(1001, 42, len(self.media[42]))
+        loose = SOURCE.pack(VORBIS, 2, 99, 0, 1)
+        playlist = struct.pack("<I", 1) + struct.pack("<IIIdddd", 0, 42, 0, 0.0, 0.0, 0.0, 2500.0)
+        track = _node(11, struct.pack("<IBI", 2000, 0, 1) + loose + playlist)
+        hirc = struct.pack("<I", 2) + sound + track
+
+        rewritten, streams = _rewrite_hirc(hirc, {42: (self.media[42], 50.0)})
+
+        self.assertTrue(rewritten.endswith(track))
+        self.assertEqual(streams, {99})
+
     def test_unknown_hirc_version_is_rejected_before_creating_a_mod(self):
         wwise_pak.write_loose_pak(self.paks / "z_patch_P.pak", {
             JAPANESE: _bank(self.media, self.nodes, version=146),

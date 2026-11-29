@@ -67,7 +67,8 @@ def _rewrite_hirc(payload: bytes, markers: dict[int, tuple[bytes, float]]) -> tu
         if offset + _SOURCE.size > end:
             raise ValueError("SoundBank playback metadata has a truncated media source.")
         plugin, source_type, media_id, _, flags = _SOURCE.unpack_from(payload, offset)
-        if media_id in markers:
+        changed = media_id in markers
+        if changed:
             if plugin not in (_PCM, _VORBIS) or source_type not in (_DATA, _PREFETCH):
                 raise ValueError(f"Media ID {media_id} uses an unsupported source type or codec for identification tests.")
             # A prefetched Vorbis WEM stores only a prefix in DATA and streams its rest
@@ -75,18 +76,18 @@ def _rewrite_hirc(payload: bytes, markers: dict[int, tuple[bytes, float]]) -> tu
             _SOURCE.pack_into(patched, offset, _PCM, _DATA, media_id,
                               len(markers[media_id][0]), flags & ~_PREFETCH_FLAG)
             handled.add(media_id)
-        elif source_type == _STREAMING and plugin & 0xFFFF == 1 and media_id:
+        elif source_type == _STREAMING and (plugin & 0xFFFF) == 1 and media_id:
             loose.add(media_id)
 
         offset += _SOURCE.size
-        if plugin & 0x0F == 2:
+        if (plugin & 0x0F) == 2:
             # Non-file source plug-ins carry an extra size-prefixed settings block.
             if offset + 4 > end:
                 raise ValueError("SoundBank playback metadata has truncated source settings.")
             offset += 4 + struct.unpack_from("<I", payload, offset)[0]
             if offset > end:
                 raise ValueError("SoundBank playback metadata has truncated source settings.")
-        return offset
+        return offset, media_id if changed else None
 
     (count,) = struct.unpack_from("<I", payload)
     offset = 4
@@ -106,9 +107,13 @@ def _rewrite_hirc(payload: bytes, markers: dict[int, tuple[bytes, float]]) -> tu
                 raise ValueError("SoundBank playback metadata has a truncated music track.")
             (source_count,) = struct.unpack_from("<I", payload, body + 5)
             source_end = body + 9
+            durations = {}
             for _ in range(source_count):
-                source_end = patch_source(source_end, end)
-            _rewrite_music_clips(patched, source_end, end, markers)
+                source_end, media_id = patch_source(source_end, end)
+                if media_id is not None:
+                    durations[media_id] = markers[media_id][1]
+            if durations:
+                _rewrite_music_clips(patched, source_end, end, durations)
         offset = end
 
     missing = markers.keys() - handled
@@ -118,7 +123,7 @@ def _rewrite_hirc(payload: bytes, markers: dict[int, tuple[bytes, float]]) -> tu
     return bytes(patched), loose
 
 
-def _rewrite_music_clips(hirc, offset, end, markers):
+def _rewrite_music_clips(hirc, offset, end, durations):
     if offset + 4 > end:
         raise ValueError("SoundBank playback metadata has a truncated music playlist.")
     (clip_count,) = struct.unpack_from("<I", hirc, offset)
@@ -127,14 +132,14 @@ def _rewrite_music_clips(hirc, offset, end, markers):
         raise ValueError("SoundBank playback metadata has a truncated music playlist.")
     for _ in range(clip_count):
         track_id, media_id, event_id, play_at, begin_trim, _, _ = _TRACK_CLIP.unpack_from(hirc, offset)
-        if media_id in markers:
+        if media_id in durations:
             start = play_at + begin_trim
             if not math.isfinite(start):
                 raise ValueError("SoundBank playback metadata has an invalid music clip start.")
             # Start the short marker where the original clip became audible. Keeping
             # the original source trim can seek past the end of the marker.
             _TRACK_CLIP.pack_into(hirc, offset, track_id, media_id, event_id,
-                                  start, 0.0, 0.0, markers[media_id][1])
+                                  start, 0.0, 0.0, durations[media_id])
         offset += _TRACK_CLIP.size
 
 
@@ -150,7 +155,7 @@ def _instructions(bank, pak_name, *, has_speech, loose_count):
     instructions = [
         "Atelier Audio Studio identification test",
         "",
-        f"SoundBank: {bank['source_path']}",
+        f"SoundBank {bank['source_path']}",
         "",
         f"1. With Marvel Rivals closed, extract {pak_name} into the game's Paks/~mods folder.",
         "2. Disable any other test or installed mod that changes this SoundBank.",
@@ -164,12 +169,16 @@ def _instructions(bank, pak_name, *, has_speech, loose_count):
     if has_speech:
         instructions.append("Numbers are spoken digit by digit. For example, 'one, two' is 12.")
     instructions.extend([
-        "Number assignments follow the order of media entries in the full SoundBank.",
+        "Number assignments follow the order of media entries in the full SoundBank "
+        "and may change after a game update.",
         "This test covers the clips listed for this SoundBank in Audio Studio.",
     ])
     if loose_count:
         instructions.append(f"The bank also references {loose_count} separate loose media ID(s) outside this test.")
-    instructions.append("Other banks or overlapping game sounds can still be audible.")
+    instructions.extend([
+        "Other banks or overlapping game sounds can still be audible.",
+        "Short test markers can change the timing of a sound sequence.",
+    ])
     return "\n".join(instructions) + "\n"
 
 
@@ -187,16 +196,18 @@ def build_bundle(
         raise ValueError("Choose a numbered or silent audio test.")
     if isolate and (media_id is None or mode != "numbered"):
         raise ValueError("Isolation is available for a single numbered test clip.")
-    if media_id is not None and (not isinstance(media_id, (int, str)) or isinstance(media_id, bool)
-                                 or not str(media_id).isascii() or not str(media_id).isdecimal()
-                                 or not 0 < int(media_id) <= 0xFFFFFFFF):
-        raise ValueError("Choose a valid Media ID.")
+    selected = None
+    if media_id is not None:
+        if not isinstance(media_id, (int, str)) or not re.fullmatch(r"[0-9]{1,10}", str(media_id)):
+            raise ValueError("Choose a valid Media ID.")
+        selected = int(media_id)
+        if not 0 < selected <= 0xFFFFFFFF:
+            raise ValueError("Choose a valid Media ID.")
 
     listing = audio.list_bank_clips(bank_rel, paks_dir=paks_dir, project_dir=project_dir)
     bank, clips = listing["bank"], listing["clips"]
     if not clips:
         raise ValueError("This SoundBank has no in-bank clips for identification tests.")
-    selected = int(media_id) if media_id is not None else None
     if selected is not None and all(int(clip["media_id"]) != selected for clip in clips):
         raise LookupError(f"Media ID {selected} is not in the selected SoundBank.")
 

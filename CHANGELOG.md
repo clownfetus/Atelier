@@ -5,22 +5,15 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
-- **Find and preview game audio.** Audio & Voice Studio names character banks
-  by hero, costume and bank type. It shows Wwise event names when they resolve
-  from the installed game. The bundled decoder previews compressed originals
-  and enables loudness matching on Windows and Linux.
-  Atelier loads matching community descriptions in the background on first
-  launch and keeps a copy for offline use. Game voice tables add costume-specific
-  subtitles and categories. Export a numbered or muted test SoundBank with a
-  clip legend to identify audio in the game.
-- **Build audio mods and additions.** Inspect, preview and extract changes from
-  an audio mod, merge two mods, update audio against a game version, organise
-  WEMs, or apply gain and mute. Stage event layers and new hero voice lines in
-  one package. The bundled engine encodes Wwise Vorbis for normal audio exports.
-- **Recolour widgets and effects in batches.** Browse Widget Blueprints in the
-  Library, find editable colours, and review changes before saving them to the
-  Mod tray. Turn on **Preserve intensity** to retain each colour’s original peak
-  RGB value, including HDR values.
+- Fixed project card buttons being blocked by thumbnails, clipped effects in
+  Model Viewer, and controls that fell outside short windows.
+- Fixed Game Patch Radar missing assets stored in projects.
+- Improved Library browsing and search on large asset collections, and lowered
+  texture memory use in supported Showcase comparisons.
+- Added adjustable interface scale, **Copy asset path**, and refinements to
+  audio preview, audio mod tools and batch colour editing.
+
+<!-- atelier:include-release 1.2.9 -->
 
 ## 1.2.10 — 2026-11-29
 
