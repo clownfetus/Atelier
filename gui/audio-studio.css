@@ -171,6 +171,23 @@
   border-color: var(--acc);
   color: var(--md-sys-color-on-primary);
 }
+.as-language {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font: var(--studio-type-detail);
+}
+.as-language select {
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--studio-shape-small);
+  background: var(--bg2);
+  color: var(--text);
+  font: inherit;
+}
+.as-language select:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .as-browser-list {
   flex: 1 1 auto;
   overflow-y: auto;

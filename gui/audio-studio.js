@@ -179,6 +179,7 @@
     catalogError: '',
     loadingCatalog: false,
     category: 'all',
+    language: 'english',
     query: '',
     visibleBanks: BANK_PAGE_SIZE,
     openBanks: new Set(),
@@ -619,7 +620,10 @@
       for (const bankRel of state.openBanks) {
         if (!bankRels.has(bankRel)) state.openBanks.delete(bankRel);
       }
-      if (state.openBanks.size === 0 && banks.length) state.openBanks.add(bankKey(banks[0]));
+      if (state.openBanks.size === 0) {
+        const firstBank = banks.find(matchesLanguage);
+        if (firstBank) state.openBanks.add(bankKey(firstBank));
+      }
       for (const bankRel of state.openBanks) {
         if (!state.clipsByBank[bankRel]) loadBankClips(bankRel, { project });
       }
@@ -996,6 +1000,12 @@
               <button type="button" class="as-cat-pill" data-cat="music" aria-pressed="false">Music</button>
               <button type="button" class="as-cat-pill" data-cat="edited" aria-pressed="false" id="as-cat-edited">Edited</button>
             </div>
+            <label class="as-language" for="as-language-select">Audio language
+              <select id="as-language-select">
+                <option value="english">English</option>
+                <option value="all">All languages</option>
+              </select>
+            </label>
           </div>
           <div class="as-browser-list" id="as-browser-list"></div>
         </aside>
@@ -1046,6 +1056,7 @@
       setCategory(btn.dataset.cat || 'all');
       renderBrowser();
     });
+    dlg.querySelector('#as-language-select').addEventListener('change', e => setLanguage(e.target.value));
     dlg.querySelector('#as-save-btn').addEventListener('click', saveCurrentClip);
     dlg.querySelector('#as-reset-btn').addEventListener('click', resetCurrentClip);
 
@@ -1173,6 +1184,22 @@
       button.setAttribute('aria-pressed', String(button.dataset.cat === category)));
   }
 
+  function setLanguage(language) {
+    state.language = language;
+    state.visibleBanks = BANK_PAGE_SIZE;
+    dlg.querySelector('#as-language-select').value = language;
+    renderBrowser();
+  }
+
+  function matchesLanguage(item) {
+    return state.language === 'all' || !item.locale || /^English(?:\s*\([a-z]{2}\))?$/i.test(item.locale.trim());
+  }
+
+  function matchingBanks() {
+    const banks = (state.catalog?.banks || []).filter(matchesLanguage);
+    return filterBanks(banks, state.query, state.category, state.clipsByBank);
+  }
+
   function renderBrowserList(list) {
     if (state.catalogError) {
       const error = document.createElement('div');
@@ -1199,14 +1226,15 @@
       return;
     }
 
-    // Edited-only view shows all saved project audio edits immediately without opening banks.
+    // Show saved edits without having to open their banks.
     if (state.category === 'edited') {
-      const edited = filterClips(state.catalog.edited_items || [], state.query);
+      const editedItems = state.catalog.edited_items || [];
+      const edited = filterClips(editedItems.filter(matchesLanguage), state.query);
       if (!edited.length) {
         const empty = document.createElement('div');
         empty.className = 'as-browser-empty';
-        empty.textContent = state.query
-          ? 'No edited clips match your search.'
+        empty.textContent = editedItems.length
+          ? 'No edited clips match your filters.'
           : 'No edited audio clips in this project yet. Pick any SoundBank to get started.';
         list.append(empty);
         return;
@@ -1221,8 +1249,9 @@
       return;
     }
 
-    const banks = filterBanks(state.catalog.banks || [], state.query, state.category, state.clipsByBank);
+    const banks = matchingBanks();
     const streams = (state.catalog.streams || []).filter(s => {
+      if (!matchesLanguage(s)) return false;
       if (state.category !== 'all' && s.category !== state.category) return false;
       if (!state.query.trim()) return true;
       const hay = [s.media_id, s.group_label, s.label, s.locale, s.source_folder || s.pak_entry].join(' ').toLowerCase();
@@ -1232,7 +1261,7 @@
     if (!banks.length && !streams.length) {
       const empty = document.createElement('div');
       empty.className = 'as-browser-empty';
-      empty.textContent = state.catalog.banks?.length
+      empty.textContent = state.catalog.banks?.length || state.catalog.streams?.length
         ? 'No SoundBanks or loaded subtitles match your filter.'
         : 'No Wwise SoundBanks (.bnk) were found in your configured Paks folder.';
       list.append(empty);
@@ -1782,19 +1811,18 @@
     const dialog = ensureDialog();
     if (!dialog.open) dialog.showModal();
     const [clip] = await Promise.all([selectClip(gameRel), loadCatalog()]);
-    if (!clip || clip !== state.clip || !dialog.open || clip.kind !== 'bank') return;
+    if (!clip || clip !== state.clip || !dialog.open) return;
     const key = bankKey(clip);
-    const banks = state.catalog?.banks || [];
-    const bankIndex = banks.findIndex(bank => bankKey(bank) === key);
-    if (bankIndex < 0) return;
+    const bank = state.catalog?.banks?.find(bank => bankKey(bank) === key);
+    if (!matchesLanguage(bank || clip)) setLanguage('all');
+    if (clip.kind !== 'bank' || !bank) return;
 
-    const filtered = filterBanks(banks, state.query, state.category, state.clipsByBank);
-    let index = filtered.findIndex(bank => bankKey(bank) === key);
+    let index = matchingBanks().indexOf(bank);
     if (index < 0 || state.category === 'edited') {
       state.query = '';
       dialog.querySelector('#as-search-input').value = '';
       setCategory('all');
-      index = bankIndex;
+      index = matchingBanks().indexOf(bank);
     }
     state.visibleBanks = Math.max(state.visibleBanks, BANK_PAGE_SIZE * (Math.floor(index / BANK_PAGE_SIZE) + 1));
     state.openBanks.add(key);

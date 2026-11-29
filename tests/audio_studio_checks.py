@@ -21,7 +21,7 @@ def run_audio_studio_checks(context, url, checks):
         for i in range(1, 26)
     ]
     english = {**moon, 'bank_id': 'bank-en', 'bank_rel': 'voices.bnk', 'stem': 'Voices',
-               'group_label': 'English voices', 'locale': 'English (US)',
+               'group_label': 'English voices', 'locale': 'English(US)',
                'source_path': 'WwiseAudio/Windows/English(US)/voices.bnk'}
     japanese = {**english, 'bank_id': 'bank-ja', 'group_label': 'Japanese voices',
                 'locale': 'Japanese (JP)', 'source_path': 'WwiseAudio/Windows/Japanese/voices.bnk'}
@@ -46,6 +46,10 @@ def run_audio_studio_checks(context, url, checks):
     legacy_clip = 'Audio/Banks/voices/42'
     stream = {'game_rel': 'Audio/Streams/moon-knight', 'media_id': '1030001',
               'group_label': 'Moon Knight', 'hero_id': '1030', 'category': 'hero'}
+    english_stream = {'game_rel': 'Audio/Streams/voice-en', 'media_id': '2000001',
+                      'group_label': 'English streamed voice', 'locale': 'English (US)'}
+    chinese_stream = {**english_stream, 'game_rel': 'Audio/Streams/voice-cn',
+                      'group_label': 'Chinese streamed voice', 'locale': 'Chinese(CN)'}
     startup_sheets = []
     sheet_ready = False
     sheet_url = '**/api/audio/labels/sheet'
@@ -67,8 +71,10 @@ def run_audio_studio_checks(context, url, checks):
     def hold_startup_sheet(route):
         startup_sheets.append(route)
 
-    tab.route('**/api/audio/catalog', lambda route: route.fulfill(
-        json={'ok': True, 'banks': banks, 'streams': [stream], 'tools': {'vgmstream': True, 'wav2wem': False}}))
+    tab.route('**/api/audio/catalog', lambda route: route.fulfill(json={
+        'ok': True, 'banks': banks, 'streams': [stream, english_stream, chinese_stream],
+        'tools': {'vgmstream': True, 'wav2wem': False},
+    }))
     tab.route('**/api/audio/bank?*', bank_details)
     tab.route('**/api/audio/clip?*', clip_details)
     tab.route(sheet_url, hold_startup_sheet)
@@ -82,6 +88,24 @@ def run_audio_studio_checks(context, url, checks):
         tab.evaluate('() => window.AtelierAudioStudio.open()')
         studio = tab.get_by_role('dialog', name='Audio & Voice Studio')
         studio.get_by_text('Compressed previews ready', exact=True).wait_for(timeout=3000)
+        english_bank = studio.locator('[data-audio-bank="bank-en"]')
+        japanese_bank = studio.locator('[data-audio-bank="bank-ja"]')
+        english_stream_row = studio.locator('[data-audio-clip="Audio/Streams/voice-en"]')
+        chinese_stream_row = studio.locator('[data-audio-clip="Audio/Streams/voice-cn"]')
+        assert japanese_bank.count() == 0, 'Non-English SoundBanks should be hidden by default.'
+        assert chinese_stream_row.count() == 0, 'Non-English streams should be hidden by default.'
+        expect(english_bank).to_be_visible()
+        expect(english_stream_row).to_be_visible()
+        expect(studio.locator('[data-audio-clip="Audio/Streams/moon-knight"]')).to_be_visible()
+        language = studio.get_by_role('combobox', name='Audio language')
+        expect(language).to_have_value('english')
+        language.select_option(label='All languages')
+        expect(japanese_bank).to_be_visible()
+        expect(chinese_stream_row).to_be_visible()
+        language.select_option(label='English')
+        expect(japanese_bank).to_have_count(0)
+        expect(chinese_stream_row).to_have_count(0)
+        checks.append('Audio Studio starts with English and unlocalised audio and can show all languages')
         studio.get_by_text('Fixture dialogue', exact=True).wait_for()
         sheet_ready = True
         startup_sheets.pop().fulfill(json={'ok': True, 'labels': 1, 'cached': False})
@@ -157,12 +181,12 @@ def run_audio_studio_checks(context, url, checks):
             more.click()
         last_bank_reachable = tail.count() == 1
 
-        japanese_bank = studio.locator('[data-audio-bank="bank-ja"]')
         for path in (japanese_clip, legacy_clip):
-            if japanese_bank.get_attribute('aria-expanded') == 'true':
+            if japanese_bank.count() and japanese_bank.get_attribute('aria-expanded') == 'true':
                 japanese_bank.click()
             tab.evaluate('path => AtelierAudioStudio.openClip(path)', path)
             studio.get_by_role('heading', name='Japanese voices clip').wait_for()
+            expect(language).to_have_value('all')
             actual[path] = {
                 'expanded': japanese_bank.get_attribute('aria-expanded') == 'true',
                 'selected': studio.locator(f'[data-audio-clip="{japanese_clip}"][aria-current="true"]').count() == 1,
