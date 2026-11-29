@@ -60,7 +60,8 @@ def preview_inputs(params, read_parent, find_parent):
     if not ancestry:
         return params
     master = current.get('parent', '')
-    resolved_surface = {**surface, 'shader_master': master} if master and not master.lower().startswith('mi_') else surface
+    resolved_surface = ({**surface, 'shader_master': master, 'shader_master_path': current.get('parent_path')}
+                        if master and not master.lower().startswith('mi_') else surface)
     return {**params, 'surface': resolved_surface, 'inherited_colors': inherited_colors, 'inherited_scalars': inherited_scalars,
             'textures': textures, 'texture_classes': texture_classes, 'inherited_textures': texture_owners}
 
@@ -151,6 +152,12 @@ def effect_surface(params, read_parent, find_parent, visited=()):
                 if reason == 'Disabled game effect' and switches and all(value != 0 for value in switches):
                     reason = None
     return {**params, 'surface': {**surface, 'opacity': 0, 'preview_omitted': reason}} if reason else params
+
+
+def preview_surface(params, read_parent, find_named):
+    """Resolve the same game material inputs for Model Studio and read-only audits."""
+    surface = effect_surface(inherited_opacity(params, read_parent, find_named), read_parent, find_named)
+    return eye_layers(preview_inputs(surface, read_parent, find_named), find_named)
 
 
 def eye_image(iris, sclera, params, size=512):

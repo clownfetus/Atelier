@@ -1,0 +1,57 @@
+import unittest
+
+from atelier.handlers.gallery_material_audit import check_rendered_bindings, group_materials, lobby_meshes, used_materials
+
+
+class GalleryMaterialAuditTests(unittest.TestCase):
+    def test_gallery_discovery_keeps_meshes_with_a_nonstandard_skin_suffix(self):
+        prefix = 'Characters/1024/1024305/Meshes/'
+        mount = 'Marvel/Content/Marvel/'
+        entries = [(prefix + name + '.uasset', 'pak.utoc', mount) for name in (
+            'SK_1024_10240305_Lobby', 'SK_1024_1024305_Lobby_PhysicsAsset',
+            'SK_Shell_Lobby', 'SK_1024_1024305',
+        )]
+        self.assertEqual(lobby_meshes('1024', entries), [
+            ('1024305', prefix + 'SK_1024_10240305_Lobby'),
+        ])
+
+    def test_used_slots_retain_each_geometry_input_layout(self):
+        glb = {'materials': [{'name': 'Unused'}, {'name': 'Hair'}], 'meshes': [{'primitives': [
+            {'material': 1, 'attributes': {'TEXCOORD_0': 1, 'TEXCOORD_1': 2}},
+            {'material': 1, 'attributes': {'TEXCOORD_0': 1}},
+        ]}]}
+        used = used_materials(glb)
+        self.assertEqual(list(used), [1])
+        self.assertEqual(used[1]['name'], 'Hair')
+        self.assertEqual(used[1]['geometry'], [['TEXCOORD_0'], ['TEXCOORD_0', 'TEXCOORD_1']])
+
+    def test_group_by_shader_and_input_shape_not_texture_path(self):
+        def row(asset, uv, path):
+            return {'skin': asset, 'slot': 'Hair', 'geometry': [uv],
+                    'material': {'surface': {'parent_path': 'M_Hair', 'blend_mode': 'BLEND_Masked'},
+                                 'textures': {'Base Color': path}, 'texture_classes': {'Base Color': 'Texture2D'}},
+                    'preview': {'bindings': {'base colour': path}, 'findings': []}}
+
+        groups = group_materials([row('skin-a', ['TEXCOORD_0'], 'A'),
+                                  row('skin-b', ['TEXCOORD_0'], 'B'),
+                                  row('skin-c', ['TEXCOORD_0', 'TEXCOORD_1'], 'C')])
+        self.assertEqual(sorted(group['slot_count'] for group in groups), [1, 2])
+        self.assertEqual({group['shader'] for group in groups}, {'M_Hair'})
+        self.assertEqual([group['id'] for group in groups], [group['id'] for group in group_materials([
+            row('skin-c', ['TEXCOORD_0', 'TEXCOORD_1'], 'C'), row('skin-b', ['TEXCOORD_0'], 'B'),
+            row('skin-a', ['TEXCOORD_0'], 'A'),
+        ])])
+
+    def test_runtime_failure_needs_a_visible_member_and_a_planned_binding(self):
+        row = {'mesh': 'Mesh', 'index': 1, 'preview': {
+            'bindings': {'colour': 'Base', 'opacity': 'Mask'}, 'findings': [],
+        }}
+        capture = {'mesh': 'Mesh', 'runtime': {'Mesh::1': [
+            {'visible': False, 'colour': True}, {'visible': True, 'opacity_map': True},
+        ]}}
+        check_rendered_bindings([row], [capture])
+        self.assertEqual([item['code'] for item in row['preview']['findings']], ['render-colour-unbound'])
+
+
+if __name__ == '__main__':
+    unittest.main()

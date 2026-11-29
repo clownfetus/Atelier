@@ -569,15 +569,14 @@ def api_skin_materials():
 
 def _preview_surface(params, original=False):
     from functools import cache
-    from atelier.handlers.material_preview import inherited_opacity, effect_surface, eye_layers, preview_inputs
+    from atelier.handlers.material_preview import preview_surface
     from atelier.index import by_basename
 
     @cache
     def read(path):
         return read_material_original(path) if original else read_material(path, cache_only=True)
 
-    surface = effect_surface(inherited_opacity(params, read, by_basename), read, by_basename)
-    return eye_layers(preview_inputs(surface, read, by_basename), by_basename)
+    return preview_surface(params, read, by_basename)
 
 
 def _viewport_material_payload(gr, params):
