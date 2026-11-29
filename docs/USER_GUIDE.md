@@ -37,8 +37,17 @@ notice. On Linux, choose the x86-64 AppImage and follow the [Linux setup guide](
 </details>
 
 In **Menu → Settings → Appearance**, choose Light, Dark or System mode, select
-a preset or save your own palette. Motion is available in Full, Calm and Off,
-with optional sounds.
+a preset or save your own palette. In the desktop app, **Interface scale** adjusts
+the whole workspace from 75% to 125% and remembers your choice. Press **Ctrl+Plus**
+or **Ctrl+Minus** to adjust it from anywhere, or **Ctrl+0** to return to 100%.
+Use the arrow in the **Mod tray** header to show or hide its tools, filters and
+filename field. Short windows start with these controls collapsed, with
+**Review mod** visible at the bottom of the tray.
+In short windows, Audio & Voice Studio switches between **Browse sounds** and
+**Clip editor** with playback and **Save edit** at the bottom. VFX Motionboard
+lets you switch between **Timeline**, **Track properties** and **Preview** while
+keeping **Save** visible.
+Motion is available in Full, Calm and Off, with optional sounds.
 
 ## Updates
 

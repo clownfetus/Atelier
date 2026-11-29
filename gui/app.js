@@ -5195,12 +5195,16 @@ function _ctxShow(e, items) {
   const anchor = !e.clientX && !e.clientY ? e.currentTarget?.getBoundingClientRect() : null;
   const x = anchor ? anchor.left : e.clientX;
   const y = anchor ? anchor.bottom : e.clientY;
-  _ctxMenu.style.left = x + "px";
-  _ctxMenu.style.top  = y + "px";
   _ctxMenu.classList.add("active");
   const r = _ctxMenu.getBoundingClientRect();
-  if (r.right  > window.innerWidth)  _ctxMenu.style.left = Math.max(4, x - r.width)  + "px";
-  if (r.bottom > window.innerHeight) _ctxMenu.style.top  = Math.max(4, y - r.height) + "px";
+  const inset = 4;
+  const place = (origin, size, limit) => {
+    const end = limit - size - inset;
+    return Math.max(inset, Math.min(origin <= end ? origin : origin - size, end));
+  };
+  _ctxMenu.style.left = place(x, r.width, window.innerWidth) + "px";
+  _ctxMenu.style.top = place(y, r.height, window.innerHeight) + "px";
+  _ctxMenu.scrollTop = 0;
   window.AtelierContinuity?.menu(_ctxMenu, x, y);
   _ctxMenu.querySelector("button")?.focus();
 }
@@ -5232,6 +5236,7 @@ _ctxMenu.addEventListener("keydown", e => {
 
 document.addEventListener("click", _ctxHide);
 document.addEventListener("contextmenu", () => _ctxHide());
+window.addEventListener("resize", _ctxHide);
 
 _ctxFileInput.addEventListener("change", async () => {
   const file = _ctxFileInput.files[0];

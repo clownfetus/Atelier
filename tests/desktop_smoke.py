@@ -15,6 +15,124 @@ from wsgiref.simple_server import make_server, WSGIRequestHandler
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
+def check_interface_scale(page, window):
+    from playwright.sync_api import expect
+
+    edits = [dict(token=f'scale-{i}', name=f'T_Example_{i}_D', file_type='texture',
+                  game_rel=f'Characters/1000/1000001/Textures/T_Example_{i}_D',
+                  char_id='1000', skin_id='1000001', char_name='Fixture hero',
+                  skin_name='Fixture costume', selected=True) for i in range(24)]
+    pattern = '**/api/imported'
+    page.route(pattern, lambda route: route.fulfill(json=edits))
+    window.resize(960, 580)
+    try:
+        page.reload()
+        picker = page.get_by_label('Interface scale', exact=True)
+        page.evaluate('openPaths()')
+        page.locator('#settings-tab-appearance').click()
+        picker.wait_for(timeout=5000)
+        assert picker.input_value() == '100'
+        page.locator('#setup-close').click()
+        page.wait_for_function("document.querySelectorAll('#sidebar-list .sb-item').length === 24")
+        metrics = """() => {
+            const list = document.querySelector('#sidebar-list');
+            const bounds = list.getBoundingClientRect();
+            const body = list.parentElement.getBoundingClientRect();
+            const top = body.height ? Math.max(bounds.top, body.top) : bounds.top;
+            const bottom = Math.min(body.height ? body.bottom : innerHeight, bounds.bottom);
+            const completeRows = [...list.querySelectorAll('.sb-item')].filter(row => {
+                const box = row.getBoundingClientRect();
+                return box.top >= top && box.bottom <= bottom;
+            }).length;
+            return {width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
+                    completeRows, visibleListHeight: Math.max(0, bottom - top)};
+        }"""
+        baseline = page.evaluate(metrics)
+        page.keyboard.press('Control+Minus')
+        page.wait_for_function("localStorage.getItem('atelier.interfaceScale') === '90'")
+        page.evaluate('openPaths()')
+        page.locator('#settings-tab-appearance').click()
+        assert picker.input_value() == '90'
+        picker.select_option('75')
+        page.wait_for_function('dpr => Math.abs(devicePixelRatio / dpr - .75) < .01', arg=baseline['dpr'])
+        page.locator('#setup-close').click()
+        compact = page.evaluate(metrics)
+        assert compact['width'] > baseline['width'] and compact['completeRows'] > baseline['completeRows'], (baseline, compact)
+        expect(page.locator('#install-btn')).to_be_in_viewport(ratio=1)
+
+        # A WebView can keep its zoom across navigations. Reset the host directly
+        # to prove the saved preference is actually reapplied by page startup.
+        assert page.evaluate('pywebview.api.set_window_scale(100)')
+        page.wait_for_function('dpr => Math.abs(devicePixelRatio / dpr - 1) < .01', arg=baseline['dpr'])
+        page.reload()
+        page.wait_for_function('dpr => Math.abs(devicePixelRatio / dpr - .75) < .01', arg=baseline['dpr'])
+        page.evaluate('openPaths()')
+        page.locator('#settings-tab-appearance').click()
+        assert picker.input_value() == '75'
+        picker.select_option('125')
+        page.wait_for_function('dpr => Math.abs(devicePixelRatio / dpr - 1.25) < .01', arg=baseline['dpr'])
+        page.locator('#setup-close').click()
+        page.locator('#search-input').focus()
+        page.keyboard.press('Control+0')
+        page.wait_for_function('dpr => Math.abs(devicePixelRatio / dpr - 1) < .01', arg=baseline['dpr'])
+        page.keyboard.press('Control+Shift+Equal')
+        page.wait_for_function("localStorage.getItem('atelier.interfaceScale') === '110'")
+        page.keyboard.press('Control+0')
+        page.wait_for_function("localStorage.getItem('atelier.interfaceScale') === '100'")
+        window.resize(820, 460)
+        page.wait_for_function('innerHeight <= 430')
+        expect(page.locator('#install-btn')).to_be_in_viewport(ratio=1)
+        controls = page.get_by_role('button', name='Tray controls', exact=True)
+        expect(controls).to_have_attribute('aria-expanded', 'false')
+        expect(page.locator('#mod-name-input')).to_be_hidden()
+        expect(page.locator('#add-asset-open')).to_be_hidden()
+        small = page.evaluate(metrics)
+        page.screenshot(path=str(Path(os.environ['ATELIER_DATA_DIR']) / 'desktop-tray-short.png'), animations='disabled')
+        assert small['completeRows'] >= 1, small
+
+        controls.focus()
+        page.keyboard.press('Enter')
+        expect(controls).to_have_attribute('aria-expanded', 'true')
+        page.locator('#mod-name-input').fill('Compact tray fixture')
+        page.locator('#tray-search').fill('T_Example_1_D')
+        expect(page.locator('#sidebar-list .sb-item')).to_have_count(1)
+        expect(page.locator('#install-btn')).to_be_in_viewport(ratio=1)
+        controls.click()
+        expect(controls).to_have_attribute('aria-expanded', 'false')
+        expect(controls).to_have_accessible_description('Filters active')
+        expect(page.locator('#tray-search')).to_be_hidden()
+        expect(page.locator('#sidebar-list .sb-item')).to_have_count(1)
+        controls.click()
+        expect(page.locator('#mod-name-input')).to_have_value('Compact tray fixture')
+        expect(page.locator('#tray-search')).to_have_value('T_Example_1_D')
+        page.locator('#tray-search').fill('')
+        for _ in range(3):
+            page.keyboard.press('Control+Minus')
+        page.wait_for_function('dpr => Math.abs(devicePixelRatio / dpr - .75) < .01', arg=baseline['dpr'])
+        if controls.get_attribute('aria-expanded') == 'true':
+            controls.click()
+        expect(page.locator('#install-btn')).to_be_in_viewport(ratio=1)
+        page.locator('#install-btn').click(trial=True)
+        short = page.evaluate(metrics)
+        assert short['completeRows'] >= 2, short
+        page.screenshot(path=str(Path(os.environ['ATELIER_DATA_DIR']) / 'desktop-tray-short-75.png'), animations='disabled')
+        page.keyboard.press('Control+0')
+        page.wait_for_function("localStorage.getItem('atelier.interfaceScale') === '100'")
+        for _ in range(2):
+            page.keyboard.press('Control+Equal')
+        page.wait_for_function('dpr => Math.abs(devicePixelRatio / dpr - 1.25) < .01', arg=baseline['dpr'])
+        expect(page.locator('#install-btn')).to_be_in_viewport(ratio=1)
+        page.locator('#install-btn').click(trial=True)
+        page.keyboard.press('Control+0')
+        page.wait_for_function("localStorage.getItem('atelier.interfaceScale') === '100'")
+        return {'default': baseline, 'compact': compact, 'short_window': {'100': small, '75': short}}
+    finally:
+        page.unroute(pattern)
+        window.resize(1400, 900)
+        page.reload()
+        page.wait_for_selector('#grid-area .card')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--fixtures', action='store_true', help='Use synthetic folders in isolated data; no game install required')
@@ -26,7 +144,8 @@ def main():
         with socket.socket() as listener:
             listener.bind(('127.0.0.1', 0))
             debug_port = listener.getsockname()[1]
-        os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = f'--remote-debugging-port={debug_port}'
+        browser_args = os.environ.get('WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', '')
+        os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = f'{browser_args} --remote-debugging-port={debug_port}'.strip()
     print('Loading native desktop dependencies...', flush=True)
     from atelier import config as C
     from atelier.web import routes as R
@@ -274,6 +393,8 @@ def main():
                         page = next(p for p in context.pages if p.url.startswith('http://127.0.0.1:'))
                         page_errors = []
                         page.on('pageerror', lambda error: page_errors.append(str(error)))
+                        if args.fixtures:
+                            result['interface_scale'] = check_interface_scale(page, window)
                         # 30 Micro glyphs in real WebView2, which needs the window shown to draw frames.
                         glyph_cost = page.evaluate("""async()=>{const motion=document.getElementById('settings-motion'),setting=motion.value;motion.value='full';motion.dispatchEvent(new Event('change'));
                           const raf=window.requestAnimationFrame;let sum=0,n=0,max=0;window.requestAnimationFrame=fn=>raf.call(window,t=>{const a=performance.now();fn(t);const d=performance.now()-a;sum+=d;n++;max=Math.max(max,d)});

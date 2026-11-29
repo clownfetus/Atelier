@@ -139,8 +139,15 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 .skin-swapper-form { flex-shrink: 0; color: var(--muted); }
 .skin-swapper-problems { margin: 0; padding: 12px 12px 12px 24px; display: grid; gap: 4px; font-size: var(--studio-text-detail); color: var(--yellow); border-left: 3px solid var(--yellow); background: var(--bg); }
 .skin-swapper-problems[hidden] { display: none; }
-.export-last-result { width: 100%; justify-content: center; font-size: var(--studio-text-detail); }
+.export-last-result { grid-column: 1 / -1; width: 100%; justify-content: center; font-size: var(--studio-text-detail); }
 .export-last-result[hidden] { display: none; }
+@media (max-height: 500px) {
+  #sidebar-footer .export-last-result { width: auto; min-width: 0; padding: 2px 8px; white-space: normal; }
+}
+@media (max-height: 420px) {
+  .export-review-modal:not(.export-review-result) .export-review-content { overflow-y: auto; }
+  .export-review-modal:not(.export-review-result) .export-review-body { flex: none; overflow: visible; }
+}
 .export-review-modal[data-state='success'] {
   --acc:var(--studio-success);
   --border:color-mix(in srgb,var(--studio-success) 48%,var(--md-sys-color-outline-variant));

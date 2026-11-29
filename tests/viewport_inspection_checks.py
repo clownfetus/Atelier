@@ -4,6 +4,7 @@ import base64
 import json
 from pathlib import Path
 from PIL import Image
+from playwright.sync_api import expect
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = r"""
@@ -213,6 +214,20 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
             tab.keyboard.press('Escape')
             tab.screenshot(path=str(report/f'viewer-compact-{width}.png'))
         checks.append('Studio adapts to narrow and short windows with reachable settings and no horizontal overflow')
+        for width, height in ((536, 281), (429, 225)):
+            tab.set_viewport_size({'width': width, 'height': height})
+            # Fractional device pixels can clip a small fraction of a button's border.
+            expect(tab.locator('#viewport-close')).to_be_in_viewport(ratio=.99)
+            tab.locator('#viewport-close').click(trial=True)
+            expect(tab.locator('#viewport-fit')).to_be_in_viewport(ratio=.99)
+            expect(tab.locator('#viewport-canvas')).to_be_in_viewport()
+            for selector in ('#viewport-settings-menu', '#viewport-model-menu'):
+                menu = tab.locator(selector)
+                menu.locator('summary').first.click()
+                expect(menu.locator('.vp-popover')).to_be_in_viewport(ratio=.99)
+                tab.keyboard.press('Escape')
+                expect(menu.locator('summary').first).to_be_focused()
+        checks.append('Model Studio keeps Close and its scrollable menus inside very short viewports')
         tab.set_viewport_size({'width':1400,'height':900})
         models(); tab.locator('#viewport-obj-section > summary').click()
         tab.locator('.vp-solo').first.click()

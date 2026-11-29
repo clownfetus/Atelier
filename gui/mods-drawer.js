@@ -91,8 +91,15 @@
     if (!panel) return;
     const rect = trigger.getBoundingClientRect();
     const right = Math.max(12, Math.min(window.innerWidth - rect.right, window.innerWidth - panel.offsetWidth - 12));
-    panel.style.top = `${Math.round(rect.bottom + 6)}px`;
+    const gap = 6, inset = 8;
+    const below = window.innerHeight - rect.bottom - gap - inset;
+    const above = rect.top - gap - inset;
+    const useAbove = below < 200 && above > below;
+    panel.style.top = useAbove ? 'auto' : `${Math.round(rect.bottom + gap)}px`;
+    panel.style.bottom = useAbove ? `${Math.round(window.innerHeight - rect.top + gap)}px` : 'auto';
     panel.style.right = `${Math.round(right)}px`;
+    panel.style.setProperty('--mods-drawer-room', `${Math.max(0, Math.floor(useAbove ? above : below))}px`);
+    panel.dataset.unfoldEdge = useAbove ? 'bottom' : 'top';
   }
 
   async function refresh() {
@@ -298,7 +305,7 @@
     panel.inert = false;
     positionPanel();
     panel.focus({ preventScroll: true });
-    window.AtelierMotion?.unfold?.(panel, 'top');
+    window.AtelierMotion?.unfold?.(panel, panel.dataset.unfoldEdge);
     refresh();
   }
 
@@ -308,7 +315,7 @@
     trigger.setAttribute('aria-expanded', 'false');
     panel.inert = true;
     if (window.AtelierMotion?.fold) {
-      window.AtelierMotion.fold(panel, 'top', () => { if (!open) panel.hidden = true; });
+      window.AtelierMotion.fold(panel, panel.dataset.unfoldEdge, () => { if (!open) panel.hidden = true; });
     } else {
       panel.hidden = true;
     }

@@ -1,4 +1,5 @@
-"""Mirror appearance into native chrome and a small validated launch-color cache."""
+"""Native window appearance, including the launch-colour cache and page scale."""
+from concurrent.futures import Future
 import json
 import os
 from pathlib import Path
@@ -92,3 +93,43 @@ class WindowTheme:
                     pass
             self._apply(mode, background)
         return {'ok': True}
+
+    def set_window_scale(self, percent):
+        if type(percent) is not int or not 75 <= percent <= 125:
+            return False
+        window = self._window
+        if window is None or window.native is None:
+            return False
+        factor = percent / 100
+        if window.gui.renderer == 'edgechromium':
+            from System import Action
+
+            def apply():
+                view = window.native.webview
+                # Atelier handles the shortcuts and keeps the Settings value in sync.
+                view.CoreWebView2.Settings.IsZoomControlEnabled = False
+                view.ZoomFactor = factor
+
+            window.native.Invoke(Action(apply))
+            return True
+        if window.gui.renderer == 'gtkwebkit2':
+            from gi.repository import GLib
+
+            applied = Future()
+
+            def apply():
+                if applied.set_running_or_notify_cancel():
+                    try:
+                        window.gui.BrowserView.instances[window.uid].webview.set_zoom_level(factor)
+                    except Exception as error:
+                        applied.set_exception(error)
+                    else:
+                        applied.set_result(True)
+                return GLib.SOURCE_REMOVE
+
+            GLib.idle_add(apply)
+            try:
+                return applied.result(timeout=5)
+            except TimeoutError:
+                applied.cancel()
+        return False

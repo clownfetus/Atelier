@@ -64,6 +64,16 @@
   color: var(--muted);
 }
 
+@media (max-height: 420px) {
+  #setup-overlay:not([data-setup-page]) .setup-head,
+  #setup-overlay:not([data-setup-page]) .setup-foot,
+  #setup-overlay:not([data-setup-page]) .settings-tabs { padding: 4px 8px; }
+  .settings-tab { padding: 3px 6px; }
+  #setup-overlay:not([data-setup-page]) .setup-body { padding: 8px; gap: 8px; }
+}
+
+#interface-scale-field[hidden] { display: none; }
+
 #setup-overlay[data-setup-page] .setup-section-badge {
   display: none;
 }

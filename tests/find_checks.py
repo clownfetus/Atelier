@@ -2,6 +2,7 @@
 from io import BytesIO
 import time
 from urllib.parse import parse_qs,urlparse
+from playwright.sync_api import expect
 
 
 def run_find_checks(page,context,url,report,checks):
@@ -22,6 +23,8 @@ def run_find_checks(page,context,url,report,checks):
         q=parse_qs(urlparse(route.request.url).query).get('q',[''])[0]
         if q=='slow':held.append(route);return
         rows=[] if q=='missing' else [{'name':'T_Cafe','game_rel':asset['game_rel'],'type':'texture','parent':'Characters/1029/1029001/Textures'}]
+        if q=='many':
+            rows = [{**rows[0], 'name': f'Fixture result {i}'} for i in range(12)]
         route.fulfill(json={'heroes':[],'skins':[],'folders':[],'assets':rows,'totals':{'heroes':0,'skins':0,'folders':0,'assets':len(rows)}})
     tab.route('**/api/search?*',search)
     tab.route('**/api/skin_meshes?*',lambda route:route.fulfill(json=[] if '1035001' in route.request.url else [{'name':'Body','game_rel':'Characters/1029/1029001/Meshes/SK_Body'}]))
@@ -85,6 +88,15 @@ def run_find_checks(page,context,url,report,checks):
         try:held.pop().fulfill(json={'heroes':[],'skins':[],'folders':[],'assets':[],'totals':{}})
         except Exception:pass # An aborted route can no longer be fulfilled.
         assert tab.locator('#search-results .search-result').count()==1
+        desktop_size = tab.viewport_size
+        tab.set_viewport_size({'width': 429, 'height': 225})
+        field.fill('many')
+        results = tab.locator('#search-results')
+        expect(results.get_by_role('option')).to_have_count(12)
+        expect(results).to_be_in_viewport(ratio=1)
+        field.press('ArrowUp')
+        expect(results.get_by_role('option').last).to_be_in_viewport(ratio=1)
+        tab.set_viewport_size(desktop_size)
         field.press('Escape');tab.locator('#search-scope').click();field.fill('missing')
         assert tab.locator('#grid-area .card').count()==0;tab.wait_for_selector('#search-results',state='hidden',timeout=1000)
         field.fill('cafe');assert tab.locator('#grid-area .card').count()==1
