@@ -23,12 +23,17 @@ def run_material_bulk_checks(page, context, url, report, checks):
     items = [dict(type="asset", file_type="material", name=gr.split("/")[-1], game_rel=gr) for gr in assets]
     items += [dict(type="asset", file_type="curve", name="C_Excluded", game_rel="Fixture/C_Excluded"),
               dict(type="folder", name="Nested", rel_path="Fixture/BulkMaterials/Nested", count=50)]
+    widget_folder = "Fixture/Widgets"
+    widgets = [dict(type="asset", file_type="widget", name=name, game_rel=widget_folder + "/" + name)
+               for name in ("WBP_HUD", "WBP_Menu")]
     tab = context.new_page()
     errors, searches, single_saves = [], [], []
     tab.on("pageerror", lambda error: errors.append(str(error)))
     def browse(route):
+        folder = parse_qs(urlparse(route.request.url).query).get("path", [""])[0]
+        visible = widgets if folder == widget_folder else items
         route.fulfill(json=[{**item, "imported": Path(C.project_base(item["game_rel"], str(project)) + ".json").is_file()}
-                            if item["type"] == "asset" else item for item in items])
+                            if item["type"] == "asset" else item for item in visible])
     def search(route):
         query = parse_qs(urlparse(route.request.url).query)
         searches.append(query)
@@ -155,6 +160,51 @@ def run_material_bulk_checks(page, context, url, report, checks):
             tab.locator("#bulk-close").click()
             tab.wait_for_function("!!matEditor && !document.getElementById('bulk-edit-open').hidden")
             tab.evaluate("closeMaterialEditor(true)")
+
+            tab.wait_for_function("_gridStatus === 'ready'")
+            tab.locator("#bulk-material-open").click()
+            tab.locator("#bulk-operation").select_option("recolor")
+            assert not tab.locator("#bulk-preserve-intensity").is_checked()
+            tab.locator("#bulk-preserve-intensity").check()
+            review()
+            tab.locator("#bulk-preserve-intensity").uncheck()
+            assert tab.locator("#bulk-apply").is_disabled()
+            tab.locator("#bulk-preserve-intensity").check()
+            review()
+            save(3)
+            for gr in assets:
+                rgba = M._mat_params(read(gr))[0][0]["rgba"]
+                assert max(rgba[:3]) == 2.5 and rgba[3] == .375
+            tab.locator("#bulk-close").click()
+            checks.append("The material batch defaults to direct RGB replacement and can preserve distinct HDR peaks and alpha when requested")
+
+            tab.evaluate("path => pushNav({path})", widget_folder)
+            tab.wait_for_function("path => _gridStatus === 'ready' && nav.path === path", arg=widget_folder)
+            tab.locator("#library-type").select_option("widget")
+            tab.locator("#bulk-widget-open").click()
+            assert tab.locator("#bulk-list input").count() == 2
+            tab.locator("#bulk-close").click()
+            tab.get_by_role("button", name="WBP_HUD", exact=True).click()
+            assert tab.locator("#bulk-source").input_value() == "current"
+            assert tab.locator("#bulk-list input").count() == 1
+
+            def widget_preview(route):
+                request = route.request.post_data_json
+                assert request["items"] == [widgets[0]["game_rel"]]
+                assert request["edit"] == {"operation": "find_colours", "property_filter": "colourandopacity"}
+                rgba = [4, 2, .5, .375]
+                colour = {"name": "HUD › ColourAndOpacity", "before": rgba, "after": rgba}
+                route.fulfill(json={"ok": True, "changed_assets": 0, "assets": [{"game_rel": widgets[0]["game_rel"],
+                    "kind": "widget", "changes": 0, "colour_count": 1, "colours": [colour]}]})
+
+            tab.route("**/api/bulk/preview", widget_preview)
+            tab.locator("#bulk-property-filter").fill("colourandopacity")
+            tab.locator("#bulk-preview").click()
+            tab.get_by_text("HUD › ColourAndOpacity", exact=True).wait_for()
+            assert tab.locator("#bulk-apply").is_disabled()
+            assert "Found 1 editable colour" in tab.locator("#bulk-status").text_content()
+            tab.screenshot(path=str(report / "widget-colour-discovery.png"))
+            checks.append("The Library offers a widget-only folder batch and opens a single widget into colour discovery with a property filter and HDR swatch")
             assert not errors, errors
     finally:
         tab.close()

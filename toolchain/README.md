@@ -12,6 +12,7 @@ step) and in CI.
 | **retoc** (container unpack/pack) | upstream [repak-rivals](https://github.com/natimerry/repak-rivals) release, hash-pinned | **yes**: Settings > Tools |
 | **retoc-shaders** (shader dump/extract/patch, Windows) | built from [`native/AtelierShader`](../native/AtelierShader) on pinned upstream retoc-rivals with a pinned Rust (see below) | with app releases |
 | **dxc**, **texconv**, **UAssetGUI** | official releases, hash-pinned (Windows) | with app releases |
+| **vgmstream** (Wwise audio preview) | official [vgmstream r2168](https://github.com/vgmstream/vgmstream/releases/tag/r2168) command-line builds, hash-pinned (Windows and Linux) | with app releases |
 | **Oodle** | as redistributed by repak-rivals, hash-pinned | with app releases |
 | **libooz** (Linux Oodle fallback) | built from [ooz](https://github.com/powzix/ooz) at a pinned commit | with app releases |
 | **character IDs** seed | pinned commit of MarvelRivalsCharacterIDs; the app refreshes it at runtime | runtime |
@@ -33,6 +34,20 @@ are cached under `build/toolchain/`.
 
 `verify` checks every expected file, compares release-sourced files with their pinned hashes, and
 runs each tool's probe (its help must still list the commands Atelier calls).
+
+## Audio preview decoder
+
+Atelier runs vgmstream as a separate process from `Tools/audio/`. Its Windows build loads the
+codec DLLs next to `vgmstream-cli.exe`, including FFmpeg under LGPL-2.1-or-later. Its Linux build
+links the codecs into `vgmstream-cli`, including FFmpeg configured with `--enable-gpl`.
+The decoder, codec and Linux C runtime licence texts ship under `Tools/audio/licenses/`.
+
+The matching Atelier release source ZIP carries the pinned decoder and codec source archives in
+`Atelier-source/third_party/vgmstream/`. The vgmstream source archive includes its Windows
+library build guide (`doc/BUILD-LIB.md`), FFmpeg configuration (`ext_libs/extra/ffmpeg_options.txt`)
+and Linux build recipe (`.github/workflows/cmake-lx.yml` and `cmake/dependencies/`).
+The Linux sources also include the Ubuntu Jammy glibc and Opus packages used by the tagged build.
+[Upstream Linux build log](https://github.com/vgmstream/vgmstream/actions/runs/40216535575/job/121238773139)
 
 ## Patches to UAssetToolRivals
 

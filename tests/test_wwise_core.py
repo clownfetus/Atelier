@@ -1,9 +1,14 @@
 """Unit tests for pure-Python Wwise .bnk parser/repacker and .wem codec engine."""
 from io import BytesIO
+from pathlib import Path
 import struct
+import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
 import wave
 
+from atelier import hostos, jobs
 from atelier.handlers import wwise_bnk, wwise_wem
 
 
@@ -46,6 +51,25 @@ def _make_bnk(media_map: dict[int, bytes], *, include_hirc: bool = True) -> byte
 
 
 class WwiseCoreTests(unittest.TestCase):
+    def test_linux_preview_invokes_the_bundled_native_decoder_without_wine(self):
+        wav = _make_wav()
+        wem = bytearray(wwise_wem.encode_wav_to_wem_pcm(wav))
+        struct.pack_into("<H", wem, 20, 0xFFFF)
+
+        def decode(args, **_):
+            self.assertEqual(args[0], str(decoder))
+            Path(args[args.index("-o") + 1]).write_bytes(wav)
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            decoder = Path(tmp) / "audio" / "vgmstream-cli"
+            decoder.parent.mkdir()
+            decoder.touch()
+            decoder.chmod(0o755)
+            with patch.object(hostos, "IS_WINDOWS", False), patch.object(hostos, "_wine", return_value=None), \
+                    patch.object(jobs, "run_process", side_effect=decode):
+                self.assertEqual(wwise_wem.decode_wem_to_wav(bytes(wem), tools_dir=tmp), wav)
+
     def test_wem_pcm_roundtrip_and_inspect(self):
         wav = _make_wav(frames=2400, rate=48000, channels=2)
         wem, codec = wwise_wem.encode_wav_to_wem(wav, prefer_vorbis=False)

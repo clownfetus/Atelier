@@ -246,6 +246,23 @@ def mesh(game_rel):
     return str(target)
 
 
+def voice_lines(events, *, hero_id, skin_id, locale, paks_dir=None):
+    names = sorted({event for event in events if event})
+    if not names or not available() or (paks_dir is not None and not _same_path(paks_dir, config.PAKS)):
+        return {}
+    lines = {}
+    try:
+        source = _source()
+        for offset in range(0, len(names), 128):
+            data = _request('voice_lines', {'events': names[offset:offset + 128], 'hero': hero_id,
+                                           'costume': skin_id, 'locale': locale}, source)
+            lines.update(data.get('lines') or {})
+    except (OSError, ImportError):
+        # Older native builds and unreadable tables leave the existing subtitle lookup available.
+        pass
+    return lines
+
+
 def mesh_slots(game_rel):
     if not available():
         return None

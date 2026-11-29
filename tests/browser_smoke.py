@@ -168,6 +168,7 @@ def main():
                 '/api/usmap_update_check': {'ok': True},
                 '/api/catalogue/status': {'updating': False, 'portraits': 803},
                 '/api/catalogue/library': {'heroes': []},
+                '/api/audio/labels/sheet': {'ok': True, 'labels': 0, 'cached': False},
             }.get(path)
             if payload is not None:
                 route.fulfill(json=payload)

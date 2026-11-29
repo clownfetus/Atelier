@@ -169,6 +169,22 @@ class InstallerKeepsUserData(unittest.TestCase):
 
 
 class InstallerShipsTools(unittest.TestCase):
+    def test_vgmstream_runtime_and_notices_are_required_on_both_platforms(self):
+        windows_runtime = {
+            'vgmstream-cli.exe', 'avcodec-vgmstream-63.dll', 'avformat-vgmstream-63.dll',
+            'avutil-vgmstream-61.dll', 'libcelt-0061.dll', 'libcelt-0110.dll',
+            'libmpg123-0.dll', 'libspeex-1.dll', 'libvorbis.dll',
+        }
+        for platform, runtime in [('windows', windows_runtime), ('linux', {'vgmstream-cli'})]:
+            with self.subTest(platform=platform):
+                audio = {rel.removeprefix('audio/'): required for rel, required in ST.MANIFEST[platform]
+                         if rel.startswith('audio/')}
+                self.assertEqual({rel for rel in audio if '/' not in rel}, runtime)
+                self.assertIn('licenses/vgmstream-COPYING.txt', audio)
+                self.assertIn('licenses/FFmpeg-LGPL-2.1.txt', audio)
+                self.assertIn('licenses/FFmpeg-GPL-2.0.txt', audio)
+                self.assertTrue(all(audio.values()))
+
     def test_every_windows_manifest_entry_is_in_the_installer(self):
         sources = {field(l, "Source") for l in section("Files")}
         for rel, required in ST.MANIFEST["windows"]:
@@ -239,6 +255,8 @@ class StageTools(unittest.TestCase):
         (tools / "shaders" / "_cache").mkdir(parents=True, exist_ok=True)
         (tools / "shaders" / "_cache" / "s1.bin").write_bytes(b"x")
         (tools / "AtelierNative" / "_cache").mkdir(parents=True, exist_ok=True)
+        (tools / "audio").mkdir(parents=True, exist_ok=True)
+        (tools / "audio" / "wav2wem.exe").write_bytes(b"locally supplied encoder")
         dist = root / "dist" / "Atelier"
         (dist / "_internal").mkdir(parents=True)
         (dist / ("Atelier.exe" if platform == "windows" else "Atelier")).write_bytes(b"x")
@@ -264,10 +282,24 @@ class StageTools(unittest.TestCase):
                 staged = {p.relative_to(dist / "Tools").as_posix() for p in (dist / "Tools").rglob("*")}
                 self.assertNotIn("Mappings", staged)
                 self.assertNotIn("AES_KEY.txt", staged)
+                self.assertNotIn("audio/wav2wem.exe", staged)
                 self.assertFalse(any("_cache" in s for s in staged), staged)
                 for rel, required in ST.MANIFEST[platform]:
                     if required:
                         self.assertIn(rel, staged)
+
+    def test_windows_update_inventory_includes_vgmstream_from_the_stage(self):
+        sys.path.insert(0, str(ROOT))
+        from atelier import update_protocol as protocol
+        with tempfile.TemporaryDirectory() as tmp:
+            tools, dist = self._tree(Path(tmp), 'windows')
+            (dist / '_internal/version').write_text('1.2.11', encoding='utf-8')
+            ST.stage_tools(tools, dist / 'Tools', 'windows')
+            inventory = protocol.make_inventory(dist, '1.2.11', 'a' * 40)
+            managed = {row['path'] for row in inventory['files']}
+            self.assertIn('Tools/audio/vgmstream-cli.exe', managed)
+            self.assertIn('Tools/audio/licenses/vgmstream-COPYING.txt', managed)
+            self.assertFalse(protocol.managed('Tools/audio/wav2wem.exe'))
 
     def test_missing_required_tool_fails(self):
         with tempfile.TemporaryDirectory() as tmp:

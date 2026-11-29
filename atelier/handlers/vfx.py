@@ -520,6 +520,9 @@ def reset_vfx(game_rel):
 def stage_vfx(stage, game_rel, edits=None):
     """Rebuild each edited group's LUT and niagara_edit the asset into the export stage.
     edits: [{export_indices, stops, sample_count, channels}] — defaults to the on-disk sidecar."""
+    from atelier.handlers.widget_colours import is_widget, stage_widget
+    if is_widget(game_rel):
+        return stage_widget(stage, game_rel)
     if is_mpc(game_rel):
         return stage_mpc(stage, game_rel)
     base   = _ensure_extracted(game_rel)

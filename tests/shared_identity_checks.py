@@ -12,7 +12,7 @@ def run_shared_identity_checks(context, url, report, checks):
     errors, writes = [], []
     tab.on('pageerror', lambda error: errors.append(str(error)))
     tab.on('request', lambda request: writes.append(request.url) if request.method not in ('GET', 'HEAD')
-           and urlparse(request.url).path != '/api/prefetch_thumbs' else None)
+           and urlparse(request.url).path not in ('/api/prefetch_thumbs', '/api/audio/labels/sheet') else None)
     tab.route('**/api/prefetch_thumbs', lambda route: route.fulfill(json={'ok': True}))
     hero = {'name': 'Magik', 'path': 'Characters/1029', 'thumbnail': '/api/catalogue/thumbnail/1029',
             'skins': [{'name': 'Infernal Idol', 'path': 'Characters/1029/1029304',

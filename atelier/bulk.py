@@ -1,4 +1,4 @@
-"""Previewed, conflict-checked batch edits for materials, curves, Niagara LUTs and MPCs."""
+"""Previewed, conflict-checked batch edits for materials, VFX, curves and widgets."""
 import copy
 import hashlib
 import json
@@ -13,6 +13,7 @@ import uuid
 
 from atelier import config as C, jobs
 from atelier.handlers import curve as CV, vfx as V, material as M
+from atelier.handlers import widget_colours as W
 from atelier.storage import publish_project_json
 from atelier.properties import mark_changed
 
@@ -64,12 +65,18 @@ def _spec(spec):
     if operation in ("replace_material", "reparent"):
         return {"operation": operation,
                 "source": M._material_path(spec.get("source"), allow_base=operation == "reparent")}
-    if operation not in ("multiply", "recolor"):
+    if operation not in ("multiply", "recolor", "find_colours"):
         raise ValueError("Choose a supported batch operation")
+    query = spec.get("property_filter", "")
+    if not isinstance(query, str) or len(query) > 256:
+        raise ValueError("Enter a Widget Blueprint property filter up to 256 characters")
+    clean = {"operation": operation, "property_filter": query.strip().casefold()}
+    if operation == "find_colours":
+        return clean
     scope = spec.get("scope", "rgb")
     if scope not in ("rgb", "alpha", "all"):
         raise ValueError("Choose RGB, alpha or all values")
-    clean = {"operation": spec["operation"], "scope": scope}
+    clean["scope"] = scope
     if clean["operation"] == "multiply":
         clean["factor"] = _number(spec.get("factor"))
         if abs(clean["factor"]) > 10000:
@@ -77,8 +84,14 @@ def _spec(spec):
     else:
         color = spec.get("color")
         if not isinstance(color, list) or len(color) != 3:
-            raise ValueError("Recolor needs three RGB values")
-        clean.update(color=[_number(v) for v in color], scope="rgb")
+            raise ValueError("Recolouring needs three RGB values")
+        preserve_intensity = spec.get("preserve_intensity", False)
+        if type(preserve_intensity) is not bool:
+            raise ValueError("Preserve intensity must be true or false")
+        color = [_number(v) for v in color]
+        if preserve_intensity and not all(0 <= value <= 1 for value in color):
+            raise ValueError("Choose RGB values between 0 and 1 when preserving intensity")
+        clean.update(color=color, scope="rgb", preserve_intensity=preserve_intensity)
     return clean
 
 
@@ -91,10 +104,16 @@ def _transform(values, spec, color=True, number=_number):
         indices = [3] if len(out) == 4 else []
     else:
         indices = range(len(out))
+    rgb = spec.get("color")
+    if indices and spec.get("preserve_intensity"):
+        # Peak-preserving recolour adapted from Rivals VFX Editor's applyColorToParam.
+        source_peak = max(number(out[i]) for i in indices)
+        target_peak = max(rgb)
+        rgb = [channel / target_peak * source_peak if target_peak else 0.0 for channel in rgb]
     count, sample = 0, None
     for i in indices:
         old = number(out[i])
-        new = spec["color"][i] if spec["operation"] == "recolor" else old * spec["factor"]
+        new = rgb[i] if rgb is not None else old * spec["factor"]
         if not math.isfinite(new):
             raise ValueError("Result exceeds the supported numeric range")
         if new != old:
@@ -138,7 +157,11 @@ def _edit_mpc(document, spec):
         default = V._gn(entry.get("Value"), "DefaultValue")
         color = V._unwrap(default.get("Value")) if default else None
         if color:
-            changed, n, example = _transform([V._f(color.get(k)) for k in "RGBA"], spec)
+            if spec.get("preserve_intensity"):
+                values = [color[k] for k in "RGBA"]
+                changed, n, example = _transform(values, spec, number=_stored_number)
+            else:
+                changed, n, example = _transform([V._f(color.get(k)) for k in "RGBA"], spec)
             if n:
                 mark_changed(entry, default)
                 color.update(dict(zip("RGBA", changed)))
@@ -187,12 +210,12 @@ def _edit_material(document, spec):
     for entry in (M._gn(props, "VectorParameterValues") or {}).get("Value", []):
         name, color = M._mat_pname(entry), M._mat_color(entry)
         if name and color:
-            colors.append({"name": name, "rgba": [color[k] for k in "RGBA"]})
+            colors.append((name, entry, color))
     for entry in (M._gn(props, "ScalarParameterValues") or {}).get("Value", []):
         name, value = M._mat_pname(entry), M._gn(entry["Value"], "ParameterValue")
         if name and value is not None and not isinstance(value.get("Value"), (list, dict)):
             scalars.append({"name": name, "value": value.get("Value")})
-    updated_colors, updated_scalars = {}, {}
+    color_changed, updated_colors, updated_scalars = False, {}, {}
     count, sample = 0, None
     note = None
     if spec["operation"] in ("set_opacity", "set_scalar"):
@@ -208,10 +231,17 @@ def _edit_material(document, spec):
                 count += 1
                 sample = sample or {"before": old, "after": spec["value"]}
     else:
-        for color in colors:
-            changed, n, example = _transform(color["rgba"], spec, number=_stored_number)
+        for name, entry, color in colors:
+            changed, n, example = _transform([color[k] for k in "RGBA"], spec, number=_stored_number)
             if n:
-                updated_colors[color["name"]] = changed
+                if spec.get("preserve_intensity"):
+                    # The same parameter name can be overridden at different layer indices.
+                    # Each stored entry keeps its own peak and unmodified alpha.
+                    mark_changed(entry, M._gn(entry["Value"], "ParameterValue"))
+                    color.update(zip("RGB", changed))
+                else:
+                    updated_colors[name] = changed
+                color_changed = True
                 count += n
                 sample = sample or example
         for scalar in scalars:
@@ -220,22 +250,26 @@ def _edit_material(document, spec):
                 updated_scalars[scalar["name"]] = changed[0]
                 count += n
                 sample = sample or example
-    M._apply_mat_edits(document, updated_colors, updated_scalars)
-    return count, sample, note, bool(updated_colors)
+    if updated_colors or updated_scalars:
+        M._apply_mat_edits(document, updated_colors, updated_scalars)
+    return count, sample, note, color_changed
 
 
 def preview(items, spec):
     if not isinstance(items, list) or not 1 <= len(items) <= MAX_ASSETS:
-        raise ValueError(f"Choose between 1 and {MAX_ASSETS} material/curve/VFX assets")
+        raise ValueError(f"Choose between 1 and {MAX_ASSETS} material, curve, VFX or Widget Blueprint assets")
     items = ["/".join(C.validate_game_rel(gr)) for gr in items]
     if len({gr.casefold() for gr in items}) != len(items):
         raise ValueError("An asset may appear only once in a batch")
     for gr in items:
-        if not CV.is_curve(gr) and not V.is_vfx(gr) and not M.is_material(gr):
-            raise ValueError("Bulk editing supports materials, curves, Niagara VFX and material parameter collections")
+        if not (CV.is_curve(gr) or V.is_vfx(gr) or M.is_material(gr) or W.is_widget(gr)):
+            raise ValueError("Bulk editing supports materials, curves, Niagara VFX, material parameter collections and Widget Blueprints")
     spec = _spec(spec)
     structural = spec["operation"] in ("reparent", "replace_material")
-    if spec["operation"] not in ("multiply", "recolor") and not all(M.is_material(gr) for gr in items):
+    if spec["operation"] == "find_colours":
+        if not all(W.is_widget(gr) for gr in items):
+            raise ValueError("Colour discovery requires a selection containing only Widget Blueprints")
+    elif spec["operation"] not in ("multiply", "recolor") and not all(M.is_material(gr) for gr in items):
         raise ValueError("This operation requires a selection containing only materials")
     root = C.get_import_root()
     changes, rows, clear_options, material_documents, guards = [], [], {}, {}, {}
@@ -258,10 +292,11 @@ def preview(items, spec):
                 target = legacy
             expected = guards[target]
             staged = C.project_base(gr, scratch) + ".json"
-            if expected is not None and not M.is_material(gr):
+            if expected is not None and not (M.is_material(gr) or W.is_widget(gr)):
                 os.makedirs(os.path.dirname(staged), exist_ok=True)
                 shutil.copy2(target, staged)
             note = None
+            detail = {}
             if M.is_material(gr):
                 # Material originals may belong to this project's added assets;
                 # read them in the real context, without importing them for review.
@@ -289,13 +324,26 @@ def preview(items, spec):
                         clear_options[gr] = ("color_inten",)
                 if structural and count:
                     material_documents[gr] = document
+            elif W.is_widget(gr):
+                kind = "widget"
+                try:
+                    document = json.loads(Path(target).read_text(encoding="utf-8-sig")) if expected else {}
+                    transform = None if spec["operation"] == "find_colours" else lambda values: _transform(values, spec)[0]
+                    detail = W.preview(gr, document, transform, spec["property_filter"])
+                    document = detail.pop("document")
+                    count, sample, note = (detail.pop(key) for key in ("changes", "sample", "note"))
+                except (OSError, ValueError, RuntimeError) as error:
+                    count, sample, note = 0, None, str(error)
             else:
                 with C.project_context(scratch):
                     if CV.is_curve(gr):
-                        source = CV.curve_json(gr)
-                        document = json.loads(Path(source).read_text(encoding="utf-8-sig"))
-                        count, sample = _edit_curve(document, spec)
                         kind = "curve"
+                        if spec.get("preserve_intensity"):
+                            count, sample, note = 0, None, "Intensity preservation requires grouped RGB values"
+                        else:
+                            source = CV.curve_json(gr)
+                            document = json.loads(Path(source).read_text(encoding="utf-8-sig"))
+                            count, sample = _edit_curve(document, spec)
                     elif V.is_mpc(gr):
                         source = V.mpc_json(gr)
                         document = json.loads(Path(source).read_text(encoding="utf-8-sig"))
@@ -310,7 +358,7 @@ def preview(items, spec):
             if _hash(target) != expected:
                 raise RuntimeError("An asset changed while reviewing. Review the batch again.")
             rows.append({"game_rel": gr, "kind": kind, "changes": count, "sample": sample,
-                         "global": kind == "mpc", "note": note})
+                         "global": kind == "mpc", "note": note, **detail})
             if count:
                 plan_bytes += len(json.dumps(document, allow_nan=False).encode("utf-8"))
                 relative = Path(target).relative_to(root).as_posix()

@@ -14,6 +14,9 @@ import stat
 import zipfile
 
 SCHEMA = 1
+# Bump when the Windows updater's managed paths expand beyond the previous release's allowlist.
+# Older clients use the signed installer when the runtime ID differs.
+WINDOWS_LAYOUT = 2
 INVENTORY = 'Atelier.update.json'
 FEED = 'Atelier-Update.json'
 SEED = 'Tools/MarvelRivalsCharacterIDs.md'
@@ -73,11 +76,15 @@ def managed(name):
                 'Tools/retoc/retoc-rivals-cli.exe', 'Tools/tools.json', 'Tools/THIRD_PARTY_TOOLS.md'}:
         return True
     return name.startswith(('Tools/AtelierNative/', 'Tools/AtelierMesh/', 'Tools/AtelierAnimation/',
-                            'Tools/AtelierImport/', 'Tools/shaders/licenses/')) or name in {
+                            'Tools/AtelierImport/', 'Tools/shaders/licenses/', 'Tools/audio/licenses/')) or name in {
         'Tools/shaders/retoc-rivals-cli.exe', 'Tools/shaders/build-inputs.json',
         'Tools/shaders/oo2core_9_win64.dll', 'Tools/shaders/dxc.exe',
         'Tools/shaders/dxcompiler.dll', 'Tools/shaders/dxil.dll',
         'Tools/Galacta/GAL_ConfigTemplate.uasset', 'Tools/Galacta/GAL_ConfigTemplate.uexp',
+        'Tools/audio/vgmstream-cli.exe', 'Tools/audio/avcodec-vgmstream-63.dll',
+        'Tools/audio/avformat-vgmstream-63.dll', 'Tools/audio/avutil-vgmstream-61.dll',
+        'Tools/audio/libcelt-0061.dll', 'Tools/audio/libcelt-0110.dll', 'Tools/audio/libmpg123-0.dll',
+        'Tools/audio/libspeex-1.dll', 'Tools/audio/libvorbis.dll',
     }
 
 
@@ -142,7 +149,7 @@ def make_inventory(root, release_version, commit):
                row['path'] not in application_files and not row['path'].startswith(application_data)]
     data = {'schema': SCHEMA, 'platform': 'windows-x64', 'version': release_version,
             'source_commit': commit, 'files': files,
-            'runtime_id': hashlib.sha256(canonical(runtime)).hexdigest()}
+            'runtime_id': hashlib.sha256(canonical({'layout': WINDOWS_LAYOUT, 'files': runtime})).hexdigest()}
     validate_inventory(data)
     atomic_json(root / INVENTORY, data)
     return data

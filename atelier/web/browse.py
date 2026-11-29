@@ -3,6 +3,7 @@ from atelier.added_assets import recorded_file_type
 from atelier.catalogue import catalogue
 from atelier.config import ROOT, get_import_root, project_base, project_base_legacy, project_game_rel, validate_game_rel
 from atelier.handlers import skinnames
+from atelier.handlers.widget_colours import is_widget
 from atelier.index import ensure_index
 from atelier.paths import skin_entries, skin_rel, game_rel_for_skin
 
@@ -153,11 +154,10 @@ def game_rel_from_token(tok):
                 return gr
     return None
 
-# Only these asset kinds are surfaced in the browser. Everything else
-# (blueprints, data tables, …) is hidden.
-LISTED_FILE_TYPES = ("material", "texture", "vfx", "curve", "mesh", "world", "text")
+# Only these asset kinds are surfaced in the browser.
+LISTED_FILE_TYPES = ("material", "texture", "vfx", "curve", "mesh", "world", "text", "widget")
 # Editable non-texture assets persist as <basename>.json in the active project (textures use .png).
-JSON_EDIT_TYPES = ("material", "curve", "vfx", "world", "text")
+JSON_EDIT_TYPES = ("material", "curve", "vfx", "world", "text", "widget")
 
 def _classify_file(name, rel_path=""):
     nl = name.lower()
@@ -168,6 +168,8 @@ def _classify_file(name, rel_path=""):
         return "text"
     if nl.startswith("t_"):
         return "texture"
+    if is_widget(nl):
+        return "widget"
     # MPC_* = MaterialParameterCollection: UE's GLOBAL scalar/vector parameters, which is what a
     # skin's VFX glow colours are driven from (diiea, 1031306 — "global vector parameters"). Handled
     # by the VFX editor, so it rides the "vfx" type through browse/import/export rather than adding
@@ -247,7 +249,7 @@ def _browse_pak_level(rel_path):
     for name_lower in sorted(files):
         name     = files[name_lower]
         ft       = _classify_file(name, rel_path)
-        if ft not in LISTED_FILE_TYPES:        # hide meshes/curves/blueprints/vfx/etc.
+        if ft not in LISTED_FILE_TYPES:
             continue
         gr       = f"{rel_path}/{name}" if rel_path else name
         is_mat   = ft == "material"
@@ -301,7 +303,7 @@ def _browse_skin(skin_id, subpath):
         # By its folder, as every other listing classifies. The asset's own path would make one
         # named "Textures" a texture here, inside a folder _home_content counts as empty.
         ft     = _classify_file(name, subpath)
-        if ft not in LISTED_FILE_TYPES:        # hide meshes/curves/blueprints/vfx/etc.
+        if ft not in LISTED_FILE_TYPES:
             continue
         is_mat   = ft == "material"
         imported = _imported_exists(td["game_rel"], ".blend" if ft == 'mesh' else ".json" if ft in JSON_EDIT_TYPES else ".png")

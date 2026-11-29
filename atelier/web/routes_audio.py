@@ -2,7 +2,7 @@
 import json
 from bottle import request, response
 
-from atelier.handlers import audio
+from atelier.handlers import audio, audio_labels, audio_tests
 
 
 def register(app, get_import_root):
@@ -12,6 +12,12 @@ def register(app, get_import_root):
         try:
             cat = audio.scan_audio_catalog()
             edited = audio._edited_map(get_import_root(), catalog=cat)
+            streams = cat['streams']
+            sheet = audio_labels.load()
+            loose_labels = audio_labels.labels_for_streams(sheet, streams)
+            if loose_labels:
+                streams = [{**stream, 'label': loose_labels[stream['media_id']], 'label_source': 'sheet'}
+                           if stream['media_id'] in loose_labels else stream for stream in streams]
             edited_items = [
                 {
                     'game_rel': m.get('game_rel', ''),
@@ -32,7 +38,7 @@ def register(app, get_import_root):
             return json.dumps({
                 'ok': True,
                 'banks': cat['banks'],
-                'streams': cat['streams'],
+                'streams': streams,
                 'edited_count': len(edited_items),
                 'edited_rels': [m['game_rel'] for m in edited_items],
                 'edited_items': edited_items,
@@ -56,6 +62,17 @@ def register(app, get_import_root):
             response.status = 500
             return json.dumps({'ok': False, 'error': str(exc)})
 
+    @app.post('/api/audio/labels/sheet')
+    def api_audio_sheet_labels():
+        response.content_type = 'application/json'
+        payload = request.json
+        initial = isinstance(payload, dict) and payload.get('initial') is True
+        try:
+            return json.dumps({'ok': True, **audio_labels.refresh(initial=initial)})
+        except ValueError as exc:
+            response.status = 502
+            return json.dumps({'ok': False, 'error': str(exc)})
+
     @app.get('/api/audio/clip')
     def api_audio_clip():
         response.content_type = 'application/json'
@@ -68,6 +85,24 @@ def register(app, get_import_root):
         except Exception as exc:
             response.status = 400
             return json.dumps({'ok': False, 'error': str(exc)})
+
+    @app.post('/api/audio/test-build')
+    def api_audio_test_build():
+        try:
+            body = request.json
+            if not isinstance(body, dict) or not isinstance(body.get('bank_rel'), str):
+                raise ValueError('Choose a soundbank for the test.')
+            payload = audio_tests.build_bundle(
+                body['bank_rel'], media_id=body.get('media_id'), mode=body.get('mode', 'numbered'),
+                isolate=body.get('isolate') is True, project_dir=get_import_root(),
+            )
+            response.content_type = 'application/zip'
+            response.set_header('Content-Disposition', 'attachment; filename="atelier-audio-test.zip"')
+            response.set_header('Cache-Control', 'no-store')
+            return payload
+        except (LookupError, OSError, RuntimeError, ValueError) as exc:
+            response.status = 400
+            return {'ok': False, 'error': str(exc)}
 
     @app.get('/api/audio/wav')
     def api_audio_wav():
@@ -157,6 +192,7 @@ def register(app, get_import_root):
     return {
         'api_audio_catalog': api_audio_catalog,
         'api_audio_bank': api_audio_bank,
+        'api_audio_sheet_labels': api_audio_sheet_labels,
         'api_audio_clip': api_audio_clip,
         'api_audio_wav': api_audio_wav,
         'api_audio_save': api_audio_save,

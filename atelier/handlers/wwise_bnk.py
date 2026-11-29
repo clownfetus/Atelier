@@ -85,7 +85,10 @@ def parse_didx(payload: bytes) -> list[BnkMediaEntry]:
 
 def parse_bnk(data: bytes) -> dict:
     """Parse ``.bnk`` metadata and return header info plus embedded ``.wem`` descriptors."""
-    chunks = parse_chunks(data)
+    return describe_chunks(parse_chunks(data))
+
+
+def describe_chunks(chunks: list[BnkChunk]) -> dict:
     by_tag = {c.tag: c.payload for c in chunks}
     header = parse_bkhd(by_tag[b"BKHD"])
     entries = parse_didx(by_tag[b"DIDX"]) if b"DIDX" in by_tag else []
@@ -110,7 +113,10 @@ def parse_bnk(data: bytes) -> dict:
 
 def extract_wem(data: bytes, media_id: int) -> bytes:
     """Extract one embedded ``.wem`` stream by numeric ``media_id`` from a ``.bnk`` buffer."""
-    chunks = parse_chunks(data)
+    return extract_media(parse_chunks(data), media_id)
+
+
+def extract_media(chunks: list[BnkChunk], media_id: int) -> bytes:
     by_tag = {c.tag: c.payload for c in chunks}
     if b"DIDX" not in by_tag or b"DATA" not in by_tag:
         raise BnkError("This SoundBank contains no embedded DIDX/DATA media.")
@@ -168,7 +174,9 @@ def _patch_hirc_media_sizes(hirc_payload: bytes, old_sizes: dict[int, int], new_
     return bytes(out)
 
 
-def repack_bnk(data: bytes, replacements: dict[int, bytes]) -> bytes:
+def repack_bnk(
+    data: bytes, replacements: dict[int, bytes], *, hirc_payload: bytes | None = None,
+) -> bytes:
     """Replace one or more embedded ``.wem`` streams in ``data`` and return a valid repacked ``.bnk``."""
     if not replacements:
         return data
@@ -216,7 +224,10 @@ def repack_bnk(data: bytes, replacements: dict[int, bytes]) -> bytes:
         elif ch.tag == b"DATA":
             rebuilt.append(BnkChunk(b"DATA", bytes(new_data)))
         elif ch.tag == b"HIRC":
-            rebuilt.append(BnkChunk(b"HIRC", _patch_hirc_media_sizes(ch.payload, old_sizes, new_sizes)))
+            payload = hirc_payload
+            if payload is None:
+                payload = _patch_hirc_media_sizes(ch.payload, old_sizes, new_sizes)
+            rebuilt.append(BnkChunk(b"HIRC", payload))
         else:
             rebuilt.append(ch)
     return serialize_chunks(rebuilt)

@@ -49,14 +49,17 @@ class WemError(ValueError):
 
 def _find_audio_tool(stem: str, tools_dir: str | Path | None = None) -> str | None:
     root = Path(tools_dir) if tools_dir else Path(config.TOOLS)
-    names = (f"{stem}.exe", stem) if hostos.IS_WINDOWS else (stem, f"{stem}.exe")
-    for sub in ("audio", ""):
-        base = root / sub if sub else root
-        for name in names:
-            cand = base / name
-            if cand.is_file():
-                return str(cand)
+    for base in (root / "audio", root):
+        if tool := hostos.installed_tool(base / f"{stem}.exe"):
+            return tool
+        if hostos.IS_WINDOWS and (base / stem).is_file():
+            return str(base / stem)
     return None
+
+
+def _launcher(path: str) -> str:
+    # hostos resolves the .exe convention to the sibling native binary on Linux.
+    return path if hostos.IS_WINDOWS or path.lower().endswith(".exe") else path + ".exe"
 
 
 def audio_tools_status(tools_dir: str | Path | None = None) -> dict:
@@ -147,10 +150,11 @@ def inspect_wem(data: bytes) -> dict:
     }
 
 
-def encode_wav_to_wem_pcm(wav_bytes: bytes) -> bytes:
+def encode_wav_to_wem_pcm(wav_bytes: bytes, *, compact: bool = False) -> bytes:
     """Wrap standard PCM WAV bytes into a valid Wwise RIFF PCM (0xFFFE) ``.wem`` container.
 
-    Works completely offline with zero external tools. Accepts 16-bit PCM WAV input.
+    Accepts 16-bit PCM WAV input. With compact=True, write Wwise's native
+    24-byte format with a packed AkChannelConfig for modern game runtimes.
     """
     try:
         with wave.open(BytesIO(wav_bytes), "rb") as wf:
@@ -170,42 +174,13 @@ def encode_wav_to_wem_pcm(wav_bytes: bytes) -> bytes:
     avg_bytes_per_sec = sample_rate * block_align
     channel_mask = _CHANNEL_MASKS.get(channels, (1 << channels) - 1)
 
-    # Wwise WAVEFORMATEXTENSIBLE (24-byte compact Wwise PCM layout: fmt tag 0xFFFE, cbSize 6,
-    # validBitsPerSample=16, dwChannelMask=u32) — standard across Wwise 2019–2024 runtimes.
-    fmt_body = struct.pack(
-        "<HHIIHHHHHI",
-        0xFFFE,              # wFormatTag = WAVE_FORMAT_EXTENSIBLE (Wwise PCM)
-        channels,            # nChannels
-        sample_rate,         # nSamplesPerSec
-        avg_bytes_per_sec,   # nAvgBytesPerSec
-        block_align,         # nBlockAlign
-        16,                  # wBitsPerSample
-        6,                   # cbSize (Wwise compact extensible: 2 + 4 bytes)
-        16,                  # wValidBitsPerSample (0 in some, 16 explicit)
-        0,                   # reserved / padding alignment
-        channel_mask,        # dwChannelMask (wait: compact Wwise uses 24-byte fmt!)
-    )
-    # Use the exact 40-byte standard WAVEFORMATEXTENSIBLE so BOTH Wwise AND vgmstream/Windows parse it!
-    fmt_body = struct.pack(
-        "<HHIIHHHHHI",
-        0xFFFE,
-        channels,
-        sample_rate,
-        avg_bytes_per_sec,
-        block_align,
-        16,
-        22,                  # cbSize = 22 bytes (standard WAVEFORMATEXTENSIBLE)
-        16,                  # wValidBitsPerSample
-        0,                   # placeholder replaced below
-        0,
-    )
-    fmt_body = (
-        struct.pack("<HHIIHHHH", 0xFFFE, channels, sample_rate, avg_bytes_per_sec, block_align, 16, 22, 16)
-        + struct.pack("<I", channel_mask)
-        + _PCM_SUBFORMAT_GUID
-    )
+    fmt_base = struct.pack("<HHIIHH", 0xFFFE, channels, sample_rate, avg_bytes_per_sec, block_align, 16)
+    if compact:
+        channel_config = channels | (1 << 8) | (channel_mask << 12)
+        fmt_body = fmt_base + struct.pack("<HHI", 6, 16, channel_config)
+    else:
+        fmt_body = fmt_base + struct.pack("<HHI", 22, 16, channel_mask) + _PCM_SUBFORMAT_GUID
 
-    # JUNK chunk aligns data payload cleanly (Wwise standard 16-byte alignment).
     body = bytearray()
     body.extend(b"WAVE")
     body.extend(b"fmt ")
@@ -262,14 +237,14 @@ def decode_wem_to_wav(wem_bytes: bytes, *, tools_dir: str | Path | None = None) 
     vgm = _find_audio_tool("vgmstream-cli", tools_dir)
     if not vgm:
         raise RuntimeError(
-            f"This clip uses {info['codec']}. Add vgmstream-cli to Atelier’s Tools/audio folder "
-            "to preview the original or match its loudness."
+            f"Atelier’s bundled decoder is unavailable for this {info['codec']} clip. "
+            "Reinstall Atelier to restore compressed audio previews and loudness matching."
         )
     with tempfile.TemporaryDirectory(prefix="atelier-wem-dec-") as tmp:
         src = Path(tmp) / "in.wem"
         dst = Path(tmp) / "out.wav"
         src.write_bytes(wem_bytes)
-        res = hostos.run_exe([vgm, "-o", str(dst), str(src)], capture_output=True, text=True, timeout=60)
+        res = hostos.run_exe([_launcher(vgm), "-o", str(dst), str(src)], capture_output=True, text=True, timeout=60)
         if res.returncode != 0 or not dst.is_file():
             detail = (res.stderr or res.stdout or "vgmstream failed").strip()[-400:]
             raise RuntimeError(f"Could not decode {info['codec']} preview: {detail}")
@@ -297,7 +272,7 @@ def encode_wav_to_wem(
                 src.write_bytes(wav_bytes)
                 q = max(-1.0, min(10.0, float(quality)))
                 res = hostos.run_exe(
-                    [w2w, str(src), "-o", str(dst), "-q", f"{q:g}"],
+                    [_launcher(w2w), str(src), "-o", str(dst), "-q", f"{q:g}"],
                     capture_output=True,
                     text=True,
                     timeout=120,

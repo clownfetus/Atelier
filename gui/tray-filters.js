@@ -9,6 +9,7 @@
     mesh: 'Meshes',
     vfx: 'VFX',
     curve: 'Curves',
+    widget: 'Widgets',
     text: 'Text',
     world: 'Worlds',
     audio: 'Audio',

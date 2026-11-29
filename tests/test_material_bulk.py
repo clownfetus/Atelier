@@ -132,6 +132,24 @@ class MaterialBulkTests(unittest.TestCase):
         B.apply(result["preview_id"])
         self.assertEqual(M._mat_params(self.read(A))[0][0]["rgba"], [0, .1, .2, .375])
 
+    def test_recolour_can_preserve_per_parameter_rgb_peak_including_hdr(self):
+        self.write(A)
+        document = material(OTHER)
+        colors = M._gn(M._ex_props(document["Exports"][0]), "VectorParameterValues")["Value"]
+        M._mat_color(colors[0]).update(R=.25, G=.0625, B=0.0, A=.625)
+        self.write(OTHER, document)
+        result = self.review([A, OTHER], "recolor", color=[.5, .25, 0], preserve_intensity=True)
+        self.assertEqual([row["sample"] for row in result["assets"]],
+                         [{"before": .25, "after": 2.5}, {"before": .0625, "after": .125}])
+        B.apply(result["preview_id"])
+        self.assertEqual(M._mat_params(self.read(A))[0][0]["rgba"], [2.5, 1.25, 0, .375])
+        self.assertEqual(M._mat_params(self.read(OTHER))[0][0]["rgba"], [.25, .125, 0, .625])
+        result = self.review([A], "recolor", color=[0, 0, 0], preserve_intensity=True)
+        B.apply(result["preview_id"])
+        self.assertEqual(M._mat_params(self.read(A))[0][0]["rgba"], [0, 0, 0, .375])
+        result = self.review([A], "recolor", color=[0, 0, 1], preserve_intensity=True)
+        self.assertEqual(result["changed_assets"], 0)
+
     def test_native_signed_zero_strings_are_read_without_changing_unselected_values(self):
         document = material(A, opacity=0)
         props = M._ex_props(document["Exports"][0])

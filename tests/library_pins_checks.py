@@ -19,7 +19,8 @@ def run_library_pins_checks(page, context, url, report, checks):
     pins_page = context.new_page()
     errors, writes = [], []
     pins_page.on('pageerror', lambda error: errors.append(str(error)))
-    pins_page.on('request', lambda request: writes.append(request.url) if request.method != 'GET' else None)
+    pins_page.on('request', lambda request: writes.append(request.url) if request.method != 'GET'
+                 and urlparse(request.url).path != '/api/audio/labels/sheet' else None)
 
     def browse_fixture(route):
         path = parse_qs(urlparse(route.request.url).query).get('path', [''])[0]

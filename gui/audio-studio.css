@@ -66,6 +66,7 @@
   gap: 8px;
   flex-shrink: 0;
 }
+
 .as-tool-pill {
   display: inline-flex;
   align-items: center;
@@ -114,6 +115,12 @@
   display: grid;
   gap: 8px;
   flex-shrink: 0;
+}
+.as-search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
 }
 .as-search-wrap {
   position: relative;
@@ -395,6 +402,18 @@
   background: var(--bg);
   display: grid;
   gap: 8px;
+}
+.as-test-tools > summary {
+  cursor: pointer;
+  font: var(--studio-type-detail);
+  font-weight: 600;
+}
+.as-test-controls {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
 .as-subtitle-top {
   display: flex;

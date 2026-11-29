@@ -6,6 +6,7 @@
 - [Build your first mod](#build-your-first-mod)
 - [Preview and edit models](#model-studio-and-showcase) and [work in Blender](BLENDER.md#send-to-blender-or-export-a-portable-scene)
 - [Edit textures and materials](#textures-and-materials)
+- [Find and edit game audio](#game-audio)
 - [Edit effects and materials in batches](#batch-edits-and-effects)
 - [Export for Project Galacta’s Skin Swapper](#skin-swapper-mods)
 - [Author Skin VFX attachments](#skin-vfx-attachments)
@@ -185,6 +186,29 @@ Processed S maps appear in the Mod tray. **Activity** lists pairings and
 skipped paths. Original S inputs and a batch record are kept in
 `.atelier/s-map-backups/`. If publication fails, Atelier rolls back the batch.
 
+## Game audio
+
+Open **Audio & Voice Studio** from the app menu or search for it with **Ctrl+K**.
+Search soundbanks by hero, costume, type or language. Open a bank to see its
+clips, then search the list by Wwise event name, subtitle, category or media ID.
+When the game’s voice table identifies a line, Audio Studio shows its subtitle
+and category for that costume and bank language. Use **Edit note** to add a
+searchable project label or override the subtitle.
+
+Atelier downloads community descriptions in the background on first launch and
+saves them for offline use. **Load sheet labels** refreshes the saved copy.
+Labels saved in your project take priority. [Community audio spreadsheet](https://docs.google.com/spreadsheets/d/14gbnE0TD2O4e8zrn2jSJm9HsNl5vWxFYWm4ZsndQJlA/edit?gid=880348355#gid=880348355)
+
+Open **In-game test** on a bank clip to number the bank or the chosen clip,
+isolate it, or mute it for a test. **Download test package** saves a ZIP with
+the test `.pak` and a legend that maps the spoken numbers to clips. Use the
+included instructions to install and remove the test. You can also copy the
+clip’s media ID and event name from this panel.
+
+Select a clip to preview the original, then drop in a replacement. Use trim,
+fade and gain to adjust it, or match its loudness to the original. Save the
+replacement to the Mod tray and build it from **Review mod**.
+
 ## Batch edits and effects
 
 Use **Bulk VFX / curves** to preview a multiplier or RGB replacement across
@@ -195,6 +219,15 @@ every material that uses them. Save the reviewed batch, then export it.
 **VFX Motionboard** shows the colour tracks for supported Niagara effects on a
 timeline with playback and comparison. Use **Bulk edit materials** to change
 the same parameters across up to 1,000 materials at once.
+
+Filter the Library by **Widget Blueprints**. Open a widget or choose **Bulk edit
+widgets** in a folder. Use **Find colours** to inspect its editable properties,
+and use **Property filter** to match a name or path. Choose **Replace RGB** or
+**Multiply values**, then **Review batch** and **Save reviewed edits**.
+
+With **Replace RGB**, enable **Preserve intensity** to keep each colour’s
+original peak RGB value when applying a new colour. This also preserves HDR
+values above 1 where the asset stores RGB together.
 
 ## Skin Swapper mods
 

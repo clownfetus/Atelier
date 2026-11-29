@@ -14,3 +14,11 @@ when redistributing them.
 Atelier's adapter preserves existing icon aliases while using the Material Symbols
 paths. Adapted animation artwork and its provenance are documented separately in
 the [motion inventory](../motion/README.md).
+
+## Adapted colour editing logic
+
+Atelier's batch RGB intensity option and Widget Blueprint colour discovery adapt
+parts of Rivals VFX Editor by Saturn at revision `dd77e123f11f7c6a147eaad9b6b157b8e78fa1a1`.
+See [colour transforms](https://github.com/0xSaturno/rivals-vfx-editor/blob/dd77e123f11f7c6a147eaad9b6b157b8e78fa1a1/RVFXE/src/utils/color.ts),
+[property discovery](https://github.com/0xSaturno/rivals-vfx-editor/blob/dd77e123f11f7c6a147eaad9b6b157b8e78fa1a1/RVFXE/src/services/colorParser.ts)
+and the [MIT licence](rivals-vfx-editor/LICENSE).

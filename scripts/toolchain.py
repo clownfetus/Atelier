@@ -65,22 +65,20 @@ def applies(entry: dict, platform: str) -> bool:
     return platform in assets or "any" in assets or entry.get("kind") == "build"
 
 
-def asset_for(entry: dict, platform: str) -> dict | None:
+def assets_for(entry: dict, platform: str) -> list[dict]:
     assets = entry.get("assets") or {}
-    return assets.get(platform) or assets.get("any")
+    primary = assets.get(platform) or assets.get("any")
+    if not primary:
+        return []
+    return [primary, *(notice for notice in entry.get("notices", [])
+                       if platform in notice.get("platforms", RID))]
 
 
 def expected_files(entry: dict, platform: str) -> list[str]:
     """Paths (relative to Tools/) this tool must provide on `platform`."""
     if entry["kind"] == "build":
         return list((entry.get("files") or {}).get(platform, []))
-    asset = asset_for(entry, platform)
-    if not asset:
-        return []
-    if "extract" in asset:
-        return [m["to"] for m in asset["extract"].values()]
-    targets = asset["to"]
-    return list(targets) if isinstance(targets, list) else [targets]
+    return [rel for asset in assets_for(entry, platform) for rel, _sha, _executable in asset_files(asset)]
 
 
 # ----------------------------------------------------------------------------------- downloads
@@ -95,14 +93,24 @@ def download(url: str, sha256: str | None) -> Path:
 
 
 def fetch_tool(entry: dict, platform: str, dest: Path) -> list[str]:
-    asset = asset_for(entry, platform)
-    if not asset:
-        return []
-    files = materialize(asset, download(asset["url"], asset["sha256"]))
-    executable = {rel: x for rel, _sha, x in asset_files(asset)}
-    for rel, data in files.items():
-        place(data, dest, rel, executable.get(rel, False))
-    return list(files)
+    payload = {}
+    for asset in assets_for(entry, platform):
+        files = materialize(asset, download(asset["url"], asset["sha256"]))
+        for rel, _sha, executable in asset_files(asset):
+            payload[rel] = (files[rel], executable)
+    for rel, (data, executable) in payload.items():
+        place(data, dest, rel, executable)
+    return list(payload)
+
+
+def corresponding_sources(lock: dict) -> list[tuple[Path, str]]:
+    """Fetch the sources for redistributed binaries before assembling a release."""
+    files = []
+    for entry in lock["tools"]:
+        for source in [*entry.get("notices", []), *entry.get("source_archives", [])]:
+            path = download(source["url"], source["sha256"])
+            files.append((path, f"Atelier-source/third_party/{entry['name']}/{source['name']}"))
+    return files
 
 
 RECORD = "tools.json"
@@ -350,11 +358,8 @@ def cmd_verify(lock: dict, platform: str, dest: Path, run_probes: bool = True, o
             if not entry.get("optional"):
                 problems.append(f"{entry['name']}: missing {', '.join(missing)}")
             continue
-        asset = asset_for(entry, platform) if entry["kind"] == "release" else None
-        if asset:
-            pinned = ({spec["to"]: spec["sha256"] for spec in asset["extract"].values()} if "extract" in asset
-                      else {t: asset["sha256"] for t in (asset["to"] if isinstance(asset["to"], list) else [asset["to"]])})
-            for rel, sha in pinned.items():
+        for asset in assets_for(entry, platform):
+            for rel, sha, _executable in asset_files(asset):
                 if sha256_file(dest / rel) != sha:
                     problems.append(f"{entry['name']}: {rel} does not match the lock")
         for rel, sha in (entry.get("reproducible") or {}).items():

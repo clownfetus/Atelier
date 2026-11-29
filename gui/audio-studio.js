@@ -99,14 +99,26 @@
 
   function termsOutsideBank(bank, terms) {
     if (!terms.length) return terms;
-    const text = [bank.stem, bank.group_label, bank.hero_id, bank.locale, bank.source_folder || bank.bank_rel]
+    const text = [bank.stem, bank.group_label, bank.bank_type, bank.hero_id, bank.skin_id, bank.locale,
+      bank.source_folder || bank.bank_rel]
       .join(' ').toLowerCase();
     return terms.filter(term => !text.includes(term));
   }
 
   function clipMatches(clip, terms) {
-    const text = [clip.media_id, clip.subtitle, clip.label, clip.event, clip.codec].join(' ').toLowerCase();
+    const text = [clip.media_id, clip.subtitle, clip.label, clip.voice_category, clip.event, clip.codec, ...(clip.event_names || [])]
+      .join(' ').toLowerCase();
     return terms.every(term => text.includes(term));
+  }
+
+  function labelContext(clip) {
+    return [clip.label_source === 'sheet' ? 'Community spreadsheet label' : '', ...(clip.event_names || [])]
+      .filter(Boolean).join('\n');
+  }
+
+  function displayClipHeading(heading, clip) {
+    heading.textContent = clip.label || (clip.subtitle ? clip.subtitle.slice(0, 48) : `Clip #${clip.media_id}`);
+    heading.title = labelContext(clip);
   }
 
   function filterClips(clips, rawQuery, bank) {
@@ -593,7 +605,10 @@
       state.catalog = data;
       const banks = data.banks || [];
       const bankRels = new Set(banks.map(bankKey));
-      if (refreshClips) state.clipsByBank = {};
+      if (refreshClips) {
+        state.clipsByBank = {};
+        state.loadingBanks.clear();
+      }
       for (const bankRel of state.openBanks) {
         if (!bankRels.has(bankRel)) state.openBanks.delete(bankRel);
       }
@@ -698,8 +713,8 @@
       const payload = {
         game_rel: clip.game_rel,
         dsp: submittedDsp,
-        label: clip.label || '',
-        subtitle: clip.subtitle || '',
+        label: clip.label_source === 'sheet' ? undefined : clip.label || '',
+        subtitle: clip.subtitle_source === 'hero_voice' ? undefined : clip.subtitle || '',
       };
       if (submittedWav) {
         payload.wav_b64 = uint8ToBase64(submittedWav);
@@ -776,13 +791,15 @@
   async function saveSubtitleNote(subtitle, label) {
     const { clip, project, current, sameProject } = clipContext();
     if (!clip || !sameProject()) return;
+    const gameSubtitle = clip.subtitle_source === 'hero_voice' ? clip.subtitle : '';
+    const customSubtitle = subtitle === gameSubtitle ? '' : subtitle;
     try {
       const res = await fetchApi('/api/audio/subtitle', {
         method: 'POST',
         body: JSON.stringify({
           media_id: clip.media_id,
           game_rel: clip.game_rel,
-          subtitle: subtitle || '',
+          subtitle: customSubtitle || '',
           label: label || '',
           event: clip.event || '',
         }),
@@ -790,7 +807,13 @@
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save subtitle.');
       if (!sameProject()) return;
-      const note = { subtitle: subtitle || '', label: label || '', subtitle_source: subtitle ? 'custom' : '' };
+      const sheetLabel = !label && clip.label_source === 'sheet';
+      const note = {
+        subtitle: customSubtitle || gameSubtitle,
+        label: sheetLabel ? clip.label : label || '',
+        subtitle_source: customSubtitle ? 'custom' : gameSubtitle ? 'hero_voice' : '',
+        label_source: sheetLabel ? 'sheet' : '',
+      };
       // Update cached bank clip label/subtitle immediately so left pane stays in sync.
       const bankClips = state.clipsByBank[bankKey(clip)];
       const hit = bankClips?.find(c => c.game_rel === clip.game_rel);
@@ -854,6 +877,51 @@
     }
   }
 
+  async function loadSheetLabels(button) {
+    const initial = !button;
+    if (button) {
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+    }
+    try {
+      const response = await fetchApi('/api/audio/labels/sheet', {
+        method: 'POST',
+        body: JSON.stringify({ initial }),
+      }, '');
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || 'Could not load sheet labels.');
+      if (initial && (data.cached || !data.labels)) return;
+      if (button) {
+        notify(data.cached ? `Using ${data.labels} saved sheet entries` : `Loaded ${data.labels} sheet entries`, 'success');
+      }
+      if (!dlg?.open) return;
+      await catalogTask?.promise;
+      const project = window.atelierProject?.();
+      const active = () => dlg?.open && project === window.atelierProject?.();
+      if (!active()) return;
+      await loadCatalog({ refreshClips: true, project });
+
+      const clip = state.clip;
+      if (!active() || !clip) return;
+      const { label, label_source: labelSource } = clip;
+      const clipResponse = await fetchApi(`/api/audio/clip?game_rel=${encodeURIComponent(clip.game_rel)}`, {}, project);
+      const detail = await clipResponse.json();
+      if (active() && state.clip === clip && clip.label === label && clip.label_source === labelSource &&
+          clipResponse.ok && detail.ok) {
+        Object.assign(clip, { label: detail.label, label_source: detail.label_source });
+        const heading = dlg.querySelector('.as-clip-heading');
+        if (heading) displayClipHeading(heading, clip);
+      }
+    } catch (err) {
+      if (button && dlg?.open) notify(err.message, 'warning', 5000);
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+      }
+    }
+  }
+
   // ── DOM Rendering ──────────────────────────────────────────────────────────
   function ensureDialog() {
     if (dlg) return dlg;
@@ -880,9 +948,12 @@
       <div class="as-workbench">
         <aside class="as-browser" aria-label="SoundBank and voice line browser">
           <div class="as-browser-top">
-            <div class="as-search-wrap">
-              <i data-lucide="search" size="14"></i>
-              <input id="as-search-input" type="search" placeholder="Search hero, bank, ID or subtitle…" aria-label="Search audio banks and subtitles" autocomplete="off" spellcheck="false" autofocus>
+            <div class="as-search-row">
+              <div class="as-search-wrap">
+                <i data-lucide="search" size="14"></i>
+                <input id="as-search-input" type="search" placeholder="Search audio…" aria-label="Search audio banks and subtitles" autocomplete="off" spellcheck="false" autofocus>
+              </div>
+              <button type="button" class="btn" id="as-sheet-labels-btn" title="Load descriptions from the Marvel Rivals audio spreadsheet">Load sheet labels</button>
             </div>
             <div class="as-cats" id="as-cats" role="group" aria-label="Audio categories">
               <button type="button" class="as-cat-pill" data-cat="all" aria-pressed="true">All</button>
@@ -908,6 +979,7 @@
 
     dlg.querySelector('#as-close-btn').addEventListener('click', close);
     dlg.querySelector('#as-refresh-btn').addEventListener('click', () => loadCatalog({ refreshClips: true }));
+    dlg.querySelector('#as-sheet-labels-btn').addEventListener('click', e => loadSheetLabels(e.currentTarget));
     dlg.querySelector('#as-import-subs-btn').addEventListener('click', () => {
       dlg.querySelector('#as-import-subs-input').click();
     });
@@ -964,10 +1036,13 @@
       return;
     }
     const tools = state.catalog.tools || {};
-    if (tools.has_vgmstream && tools.has_wav2wem) {
+    if (tools.vgmstream && tools.wav2wem) {
       label.textContent = 'Vorbis & preview ready';
       pill.title = 'Full Wwise Vorbis encoding and compressed audio preview are active automatically.';
-    } else if (tools.has_wav2wem) {
+    } else if (tools.vgmstream) {
+      label.textContent = 'Compressed previews ready';
+      pill.title = 'Preview compressed originals and match their loudness. Replacements use the built-in PCM encoder.';
+    } else if (tools.wav2wem) {
       label.textContent = 'Vorbis encoder ready';
       pill.title = 'Zero-setup Wwise Vorbis encoding is active; PCM clips preview directly.';
     } else {
@@ -986,6 +1061,7 @@
     btn.type = 'button';
     btn.className = 'as-clip-row';
     btn.dataset.audioClip = clip.game_rel;
+    btn.title = labelContext(clip);
     if (isSelected) btn.setAttribute('aria-current', 'true');
     const top = document.createElement('span');
     top.className = 'as-clip-row-top';
@@ -995,23 +1071,33 @@
       dot.title = 'Edited in this project';
       top.append(dot);
     }
+    const sheetLabel = clip.label_source === 'sheet' && clip.label;
+    const quoteAsTitle = clip.subtitle && !sheetLabel;
     const title = document.createElement('span');
-    title.className = 'as-clip-title' + (clip.subtitle ? ' is-quote' : '');
-    title.textContent = clip.subtitle
+    title.className = 'as-clip-title' + (quoteAsTitle ? ' is-quote' : '');
+    title.textContent = quoteAsTitle
       ? `“${clip.subtitle}”`
       : (clip.label || `Clip #${clip.media_id}`);
     top.append(title);
+    btn.append(top);
+    if (sheetLabel && clip.subtitle) {
+      const quote = document.createElement('span');
+      quote.className = 'as-clip-title is-quote';
+      quote.textContent = `“${clip.subtitle}”`;
+      btn.append(quote);
+    }
 
     const sub = document.createElement('span');
     sub.className = 'as-clip-sub';
     const metaBits = [`#${clip.media_id}`];
+    if (clip.voice_category) metaBits.push(clip.voice_category);
     if (clip.locale) metaBits.push(clip.locale);
     if (clip.duration) metaBits.push(`${Number(clip.duration).toFixed(2)}s`);
     if (clip.codec && clip.codec !== 'Unknown') metaBits.push(clip.codec);
     else if (clip.bank_stem) metaBits.push(clip.bank_stem);
     sub.textContent = metaBits.join(' · ');
 
-    btn.append(top, sub);
+    btn.append(sub);
     btn.addEventListener('click', () => selectClip(clip.game_rel));
     return btn;
   }
@@ -1092,7 +1178,7 @@
     const streams = (state.catalog.streams || []).filter(s => {
       if (state.category !== 'all' && s.category !== state.category) return false;
       if (!state.query.trim()) return true;
-      const hay = [s.media_id, s.group_label, s.locale, s.source_folder || s.pak_entry].join(' ').toLowerCase();
+      const hay = [s.media_id, s.group_label, s.label, s.locale, s.source_folder || s.pak_entry].join(' ').toLowerCase();
       return state.query.trim().toLowerCase().split(/\s+/).every(t => hay.includes(t));
     });
 
@@ -1124,7 +1210,7 @@
       btn.type = 'button';
       btn.className = 'as-bank-btn';
       btn.dataset.audioBank = id;
-      btn.title = bank.source_path || bank.bank_rel;
+      btn.title = [bank.group_label, bank.source_path || bank.bank_rel].filter(Boolean).join('\n');
       btn.setAttribute('aria-expanded', String(isOpen));
       btn.innerHTML = `
         <span class="as-bank-title">
@@ -1136,7 +1222,8 @@
       btn.querySelector('.as-bank-name').textContent = bank.group_label || bank.stem;
       const clips = state.clipsByBank[id];
       btn.querySelector('.as-bank-meta').textContent =
-        [bank.stem, bank.locale || bank.source_folder, clips ? `${clips.length} clips` : ''].filter(Boolean).join(' · ');
+        [bank.bank_type, bank.locale || bank.source_folder, bank.stem, clips ? `${clips.length} clips` : '']
+          .filter(Boolean).join(' · ');
       btn.addEventListener('click', () => {
         if (state.openBanks.has(id)) {
           state.openBanks.delete(id);
@@ -1204,7 +1291,8 @@
             game_rel: s.game_rel,
             media_id: s.media_id,
             locale: s.locale || s.source_folder,
-            label: `${s.group_label} · #${s.media_id}`,
+            label: s.label || `${s.group_label} · #${s.media_id}`,
+            label_source: s.label_source,
             edited: editedSet.has(s.game_rel),
           },
           s.game_rel === state.selectedGameRel,
@@ -1249,7 +1337,7 @@
       linkBtn.className = 'btn';
       linkBtn.textContent = 'Link';
       linkBtn.addEventListener('click', () => {
-        saveSubtitleNote(hit.text, state.clip?.label || '');
+        saveSubtitleNote(hit.text, state.clip?.label_source === 'sheet' ? '' : state.clip?.label || '');
       });
       row.append(copy, linkBtn);
       host.append(row);
@@ -1266,6 +1354,61 @@
       resetBtn.hidden = !(state.clip && state.clip.edited);
       resetBtn.disabled = state.saving;
     }
+  }
+
+  function renderTestTools(clip) {
+    const details = document.createElement('details');
+    details.className = 'as-subtitle-card as-test-tools';
+    details.innerHTML = `
+      <summary>In-game test</summary>
+      <div class="as-test-controls">
+        <label class="as-field">Test scope
+          <select>
+            <option value="bank">Number the whole SoundBank</option>
+            <option value="clip">Number this clip</option>
+            <option value="isolate">Number this clip and mute the rest</option>
+            <option value="silent">Mute this clip</option>
+          </select>
+        </label>
+        <button type="button" class="btn as-test-download">Download test package</button>
+        <button type="button" class="btn as-test-copy">Copy clip reference</button>
+      </div>`;
+    details.querySelector('.as-test-copy').addEventListener('click', async () => {
+      const event = clip.event || clip.event_names?.[0];
+      try {
+        await navigator.clipboard.writeText(event ? `${clip.media_id}-${event}` : String(clip.media_id));
+        notify('Copied clip reference', 'success');
+      } catch (_) {
+        notify('Could not copy the clip reference.', 'warning');
+      }
+    });
+    const button = details.querySelector('.as-test-download');
+    button.addEventListener('click', async () => {
+      const scope = details.querySelector('select').value;
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      try {
+        const response = await fetchApi('/api/audio/test-build', {
+          method: 'POST',
+          body: JSON.stringify({ bank_rel: bankKey(clip), media_id: scope === 'bank' ? null : clip.media_id,
+            mode: scope === 'silent' ? 'silent' : 'numbered', isolate: scope === 'isolate' }),
+        });
+        if (!response.ok) throw new Error((await response.json()).error || 'Could not build the audio test.');
+        const url = URL.createObjectURL(await response.blob());
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'atelier-audio-test.zip';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        notify('Audio test package downloaded', 'success');
+      } catch (error) {
+        notify(error.message || 'Could not build the audio test.', 'warning', 5000);
+      } finally {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+      }
+    });
+    return details;
   }
 
   function renderStage() {
@@ -1318,14 +1461,14 @@
     head.querySelector('.as-clip-crumb').textContent =
       [clip.group_label, clip.bank_stem || 'Stream', clip.locale || clip.source_folder, `#${clip.media_id}`]
         .filter(Boolean).join(' · ');
-    head.querySelector('.as-clip-heading').textContent =
-      clip.label || (clip.subtitle ? clip.subtitle.slice(0, 48) : `Clip #${clip.media_id}`);
+    displayClipHeading(head.querySelector('.as-clip-heading'), clip);
     const specs = head.querySelector('.as-specs');
     const specList = [
       wem.codec || 'WEM',
       wem.sample_rate ? `${Math.round(wem.sample_rate / 1000)} kHz` : '',
       wem.channels === 1 ? 'Mono' : wem.channels ? `${wem.channels} ch` : '',
       wem.duration ? `${Number(wem.duration).toFixed(2)}s` : '',
+      clip.voice_category,
     ].filter(Boolean);
     for (const text of specList) {
       const chip = document.createElement('span');
@@ -1351,7 +1494,7 @@
     const subCard = document.createElement('section');
     subCard.className = 'as-subtitle-card';
     subCard.setAttribute('aria-label', 'Associated subtitle');
-    const srcLabel = clip.subtitle_source === 'soundbanks_info' || clip.subtitle_source === 'locres'
+    const srcLabel = ['soundbanks_info', 'locres', 'hero_voice'].includes(clip.subtitle_source)
       ? 'From game subtitles'
       : clip.subtitle_source === 'custom'
         ? 'Custom note'
@@ -1395,7 +1538,7 @@
           <button type="button" class="btn" id="as-cancel-sub-btn">Cancel</button>
         </div>
       `;
-      ed.querySelector('#as-label-input').value = clip.label || '';
+      ed.querySelector('#as-label-input').value = clip.label_source === 'sheet' ? '' : clip.label || '';
       ed.querySelector('#as-subtitle-input').value = clip.subtitle || '';
       ed.querySelector('#as-save-sub-btn').addEventListener('click', () => {
         saveSubtitleNote(
@@ -1470,6 +1613,7 @@
       seekToFraction((e.clientX - r.left) / Math.max(1, r.width));
     });
     stage.append(waveCard);
+    if (clip.kind === 'bank' && bankKey(clip)) stage.append(renderTestTools(clip));
 
     // 4. Universal Dropzone (WAV / MP3 / OGG / FLAC / M4A)
     const drop = document.createElement('div');
@@ -1629,4 +1773,5 @@
     filterClips,
     filterBanks,
   });
+  void loadSheetLabels();
 })();

@@ -1,6 +1,7 @@
 """Real update archives, signatures, preservation, failure recovery and handoff."""
 import base64
 import copy
+import hashlib
 import io
 import json
 import os
@@ -41,6 +42,7 @@ class UpdateFixtures(unittest.TestCase):
         self.canaries = {'assets/projects/My project/keep.txt': b'project', 'mr_config.json': b'configuration',
                          '_webview/preferences': b'theme', 'Tools/Mappings/current.usmap': b'mapping',
                          'Tools/AES_KEY.txt': b'private key', 'Tools/shaders/custom-note.txt': b'custom tool note',
+                         'Tools/audio/wav2wem.exe': b'locally supplied audio encoder',
                          P.SEED: b'user updated seed'}
         for name, data in self.canaries.items():
             self.write(self.install, name, data)
@@ -310,6 +312,23 @@ class ClientTests(UpdateFixtures):
         release = {'tag_name': 'v1.1.4', 'assets': list(assets.values())}
         with patch.object(U, 'read_json', return_value=release), patch.object(sys, 'frozen', False, create=True):
             self.assertEqual(client.check(), {'available': True, 'tag': 'v1.1.4', 'manual': True})
+
+    def test_old_inventory_layout_uses_the_signed_installer(self):
+        runtime = [row for row in self.base['files'] if row['path'] == '_internal/python312.dll']
+        legacy = self.base | {'runtime_id': hashlib.sha256(P.canonical(runtime)).hexdigest()}
+        P.atomic_json(self.install / P.INVENTORY, legacy)
+        installer = self.write(self.root, 'AtelierSetup.exe', b'verified setup')
+        self.feed['platforms']['windows-x64']['installer'] = P.file_record(installer)
+        self.envelope = P.sign_feed(self.feed, self.secret, 'fixture')
+        client = self.client()
+        assets = self.offer(client)
+        assets[installer.name] = {'name': installer.name, 'size': installer.stat().st_size,
+                                  'browser_download_url': 'https://github.com/clownfetus/Atelier/releases/download/v1.1.4/AtelierSetup.exe'}
+        release = {'tag_name': 'v1.1.4', 'assets': list(assets.values())}
+        with patch.object(U, 'read_json', side_effect=[release, self.envelope]), \
+             patch.object(sys, 'frozen', True, create=True):
+            self.assertEqual(client.check(), {'available': True, 'tag': 'v1.1.4', 'installer': True})
+        self.assertEqual(client.offer['installer_descriptor'], P.file_record(installer))
 
     def test_signature_failure_does_not_silently_launch_an_installer(self):
         client = self.client()
