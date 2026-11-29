@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createViewportEffects } from './viewport-effects.js';
+import { isHairSlot, hasShadowUV, hairTextureRoles, hairShadowSources, preparePreviewTexture } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
 const directions = {perspective:[.32,.10,1], front:[0,0,1], back:[0,0,-1], left:[-1,0,0], right:[1,0,0], top:[0,1,0]};
@@ -182,6 +183,23 @@ export function createViewportInspection(api) {
           materials: () => api.materials(),
           textureRoles: api.textureRoles,
           applySurface: api.applySurface,
+          hasShadowUV,
+          originalHair: async rel => {
+            const {data, byName} = api.materials();
+            const shadows = hairShadowSources(data);
+            const hair = Object.entries(data).filter(([name, info]) =>
+              (!info.mesh_game_rel || info.mesh_game_rel === rel) && (isHairSlot(info) || shadows.has(name)));
+            if (!hair.length) return null;
+            await loadOriginals();
+            return new Map(hair.flatMap(([name, info]) => {
+              const source = byName[name]?.[0];
+              const material = originals.get(source);
+              if (!material) return [];
+              const slots = [[(info.slot_name || name).toLowerCase(), material]];
+              if (Number.isInteger(info.slot_index)) slots.push([info.slot_index, material]);
+              return slots;
+            }));
+          },
           loadTexture: url => api.texture(url),
           renderer,
           fetchTexture: api.fetch,
@@ -417,13 +435,11 @@ export function createViewportInspection(api) {
     $('viewport-comparison').hidden = mode !== 'wipe';
   }
 
-  async function loadTexture(url, stamp, original = true) {
+  async function loadTexture(url, stamp, original = true, slot = 'map') {
     if (stamp !== revision) throw new DOMException('Preview changed', 'AbortError');
-    const texture = await api.texture(url);
-    if (stamp !== revision) { texture.dispose(); throw Error('Preview changed'); }
-    texture.colorSpace = THREE.SRGBColorSpace; texture.flipY = false;
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const decoded = await api.texture(url);
+    if (stamp !== revision) { decoded.dispose(); throw Error('Preview changed'); }
+    const texture = preparePreviewTexture(decoded, slot, renderer);
     textures.add(texture);
     if (original) originalTextures.add(texture);
     return texture;
@@ -432,6 +448,25 @@ export function createViewportInspection(api) {
   async function loadOriginals() {
     if (originalPromise) return originalPromise;
     const stamp = revision, {data, byName} = api.materials();
+    const reads = new Map(Object.keys(byName).filter(name => data[name]?.game_rel).map(name => {
+      const {game_rel, mesh_game_rel, slot_name} = data[name];
+      const read = api.fetch(`/api/material_original?game_rel=${encodeURIComponent(game_rel)}`).then(r => r.json())
+        .then(result => {
+          if (!result.ok) throw Error(result.error || 'Original material unavailable');
+          return {...result, mesh_game_rel, slot_name};
+        });
+      return [name, read];
+    }));
+    const originalShadows = Promise.allSettled(Array.from(reads, async ([name, read]) => [name, await read]))
+      .then(results => hairShadowSources(Object.fromEntries(results.filter(read => read.status === 'fulfilled').map(read => read.value))));
+    const textureReads = new Map();
+    const originalMap = (rel, slot, limit = '') => {
+      if (!rel) return null;
+      const key = `${slot}:${rel}`;
+      if (!textureReads.has(key)) textureReads.set(key,
+        loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(rel)}&original=1${limit}`, stamp, true, slot));
+      return textureReads.get(key);
+    };
     const jobs = Object.entries(byName).map(async ([name, materials]) => {
       const info = data[name];
       if (!info?.game_rel) {
@@ -439,21 +474,29 @@ export function createViewportInspection(api) {
         for (const material of materials) originals.set(material,material.clone());
         return;
       }
-      const result = await api.fetch(`/api/material_original?game_rel=${encodeURIComponent(info.game_rel)}`).then(r => r.json());
+      const [result, shadows] = await Promise.all([reads.get(name), originalShadows]);
       if (stamp !== revision) throw new DOMException('Preview changed', 'AbortError');
-      if (!result.ok) throw Error(result.error || 'Original material unavailable');
       const tex = result.textures || {}, roles=api.textureRoles(result);
-      const map = result.eye_preview
-        ? await loadTexture(`/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&original=1`, stamp)
+      const hair = hairTextureRoles(result, roles);
+      const editedHair = hairTextureRoles(info);
+      const layers = await Promise.allSettled([
+        result.eye_preview
+        ? loadTexture(`/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&original=1`, stamp)
         : tex.DyeingTexture
-        ? await loadTexture(`/api/dye_texture?game_rel=${encodeURIComponent(info.game_rel)}&original=1`, stamp)
-        : roles.basecolor ? await loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(roles.basecolor)}&original=1`, stamp) : null;
-      const emissiveMap = roles.emissive ? await loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(roles.emissive)}&original=1`, stamp) : null;
-      const alphaMap=roles.opacity ? await loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(roles.opacity)}&original=1`,stamp) : null;
-      if(alphaMap)alphaMap.colorSpace=THREE.NoColorSpace;
+        ? loadTexture(`/api/dye_texture?game_rel=${encodeURIComponent(info.game_rel)}&original=1`, stamp)
+        : originalMap(roles.basecolor, 'map'),
+        originalMap(roles.emissive, 'emissiveMap'), originalMap(roles.opacity, 'alphaMap'),
+        originalMap(hair.normal, 'normalMap', '&max_dim=1024'),
+        originalMap(shadows.get(name)?.path, 'aoMap', '&max_dim=1024'),
+      ]);
       if (stamp !== revision) return;
+      const requiredFailure = layers.slice(0, 3).find(layer => layer.status === 'rejected');
+      if (requiredFailure) throw requiredFailure.reason;
+      const [map, emissiveMap, alphaMap, normalMap, aoMap] = layers.map(layer => layer.value ?? null);
       for (const material of materials) {
         const original = material.clone(); original.map = map; original.emissiveMap = emissiveMap;original.alphaMap=alphaMap;
+        if (hair.normal || editedHair.normal) original.normalMap = normalMap;
+        if (aoMap || material.aoMap?.userData.hairDetail) original.aoMap = aoMap;
         api.applySurface(original,result);
         api.tintOriginal(original, result);
         originals.get(material)?.dispose(); originals.set(material, original);
@@ -514,7 +557,7 @@ export function createViewportInspection(api) {
   // also select the shader variant, so a display copy compiled before its source's maps arrived
   // must be rebuilt: otherwise a late black emissive mask leaves the whole part glowing white.
   const variantSlots=['map','alphaMap','emissiveMap','normalMap','bumpMap','aoMap','lightMap','roughnessMap','metalnessMap','displacementMap','specularMap','gradientMap'];
-  const shaderVariant=m=>variantSlots.map(key=>m[key]?1:0).join('')+[m.side,m.transparent,m.blending,m.vertexColors,m.flatShading,m.alphaHash,m.premultipliedAlpha,m.toneMapped].join();
+  const shaderVariant=m=>variantSlots.map(key=>m[key]?`${m[key].channel}:${m[key].format}`:'-').join('/')+[m.side,m.transparent,m.blending,m.vertexColors,m.flatShading,m.alphaHash,m.premultipliedAlpha,m.toneMapped,m.aoMap?.userData.hairDetail,m.userData.hasShadowUV].join();
   function displayMaterial(source, original, showcase,comic=false) {
     if (!source.visible) return source;
     const base = original ? originals.get(source) || source : source;
@@ -523,6 +566,7 @@ export function createViewportInspection(api) {
     let pair = variants.get(base);
     if (!pair) {
       pair = {standard:base.clone(), flat:new THREE.MeshBasicMaterial(),toon:new THREE.MeshToonMaterial({gradientMap:toonGradient})}; variants.set(base, pair);
+      effects.configureHairColour(pair.toon);
     }
     if(comic){
       const toon=pair.toon,oldMap=toon.map,oldAlpha=toon.alphaTest,variant=shaderVariant(toon);
@@ -530,6 +574,7 @@ export function createViewportInspection(api) {
       for(const key of ['map','alphaMap','emissiveMap','normalMap','bumpMap','aoMap','displacementMap'])toon[key]=base[key]||null;
       for(const key of ['side','transparent','opacity','alphaTest','depthWrite','depthTest','blending','emissiveIntensity','normalMapType','bumpScale','aoMapIntensity','displacementScale','displacementBias'])if(base[key]!==undefined)toon[key]=base[key];
       if(base.normalScale)toon.normalScale.copy(base.normalScale);toon.wireframe=false;toon.clippingPlanes=null;toon.visible=source.visible;
+      toon.userData.hasShadowUV = base.userData.hasShadowUV;
       if(oldMap!==toon.map||oldAlpha!==toon.alphaTest||variant!==shaderVariant(toon))toon.needsUpdate=true;
       return toon;
     }
@@ -541,6 +586,8 @@ export function createViewportInspection(api) {
       if (lighting === 'emissive' && !overlay) material.color.multiplyScalar(base.emissiveIntensity || 0);
       material.side = base.side; material.transparent = base.transparent; material.opacity = base.opacity;
       material.alphaTest = base.alphaTest; material.alphaMap = base.alphaMap; material.depthWrite = base.depthWrite;
+      material.aoMap = !overlay && lighting === 'flat' && base.aoMap?.userData.hairDetail ? base.aoMap : null;
+      material.userData.hasShadowUV = base.userData.hasShadowUV;
       material.toneMapped = lighting === 'emissive' && !overlay;
     } else material.copy(base);
     material.wireframe = !showcase && wireframe;material.visible=source.visible;
@@ -573,16 +620,17 @@ export function createViewportInspection(api) {
     showcase ||= comic;
     if (!captured) { updateCamera(); updateAxes(); }
     if (!captured) window.AtelierMotion?.viewportPoster?.frame(assetsLoading);
+    const originalFor = material => originals.get(material);
     if (comparison !== 'wipe' || showcase) {
       renderPass(!showcase && comparison === 'original', showcase,comic,canonical);
-      if (!showcase) effects.drawOutline(related || hovered);
+      if (!showcase) effects.drawOutline(related || hovered, comparison === 'original' ? originalFor : null);
       return;
     }
     const size = renderer.getSize(new THREE.Vector2());
     const divider = Math.round(size.x * Number($('viewport-wipe-range').value) / 100);
     renderer.setScissorTest(true);
     try {
-      renderer.setScissor(0, 0, divider, size.y); renderPass(true); effects.drawOutline(related || hovered);
+      renderer.setScissor(0, 0, divider, size.y); renderPass(true); effects.drawOutline(related || hovered, originalFor);
       renderer.setScissor(divider, 0, size.x - divider, size.y); renderPass(false); effects.drawOutline(related || hovered);
     } finally { renderer.setScissorTest(false); }
   }
@@ -1098,6 +1146,7 @@ export function createViewportInspection(api) {
 
   function clearMaterials() {
     clearUV();
+    showcaseDuo?.clear();
     effects.clear(); finishCamera(false);
     revision++; requestedMode++;
     for (const pair of variants.values()) { pair.standard.dispose(); pair.flat.dispose();pair.toon.dispose(); }

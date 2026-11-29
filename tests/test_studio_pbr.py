@@ -11,6 +11,43 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class StudioPbrTests(unittest.TestCase):
+    def test_hair_shadow_follows_shared_maps_on_the_same_mesh(self):
+        script = """
+            import { registerHooks } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            registerHooks({resolve(name, context, nextResolve) {
+                return name === 'three'
+                    ? {url: pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit: true}
+                    : nextResolve(name, context);
+            }});
+            const { hairShadowSources } = await import('./gui/viewport-materials.js');
+            const make = (parent, blend_mode, extras = {}, mesh_game_rel = 'head') => ({
+                mesh_game_rel, surface: {parent, blend_mode},
+                textures: {BaseColor:'Colour', OpacityMask:'Mask', ...extras},
+            });
+            const solid = make('M_Common_Hair', 'BLEND_Masked', {'ShadowColor (UV1)':'Shadow1'});
+            solid.texture_urls = {ao:'/edited-shadow'};
+            solid.tex_ver = {Shadow1:'edit-2'};
+            const edge = make('M_Common_Translucent_Lobby','BLEND_TranslucentGreyTransmittance');
+            const other = make('M_Common_Hair','BLEND_Masked', {'ShadowColor(UV1)':'Shadow2'}, 'other mesh');
+            const ambiguous = make('M_Common_Hair','BLEND_Masked', {'ShadowColor(UV1)':'Shadow3'}, 'other mesh');
+            const result = hairShadowSources?.({solid, edge, other, ambiguous,
+                isolated: {...edge, mesh_game_rel:'other mesh'},
+                separate: {...edge, textures:{...edge.textures, BaseColor:'Painted wisps'}},
+                cape: make('M_Common_Body','BLEND_Masked'),
+            });
+            console.log(JSON.stringify(Object.fromEntries(result || [])));
+        """
+        proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
+                              capture_output=True, text=True, check=True)
+        sources = json.loads(proc.stdout)
+        expected = {"path": "Shadow1", "url": "/edited-shadow", "version": "edit-2"}
+        self.assertEqual(sources.get("solid"), expected)
+        self.assertEqual(sources.get("edge"), expected)
+        self.assertEqual(sources.get("other", {}).get("path"), "Shadow2")
+        self.assertEqual(sources.get("ambiguous", {}).get("path"), "Shadow3")
+        self.assertTrue({"isolated", "separate", "cape"}.isdisjoint(sources))
+
     def test_texture_roles_detects_normal_and_orm_by_name_and_suffix(self):
         script = """
             import { registerHooks } from 'node:module';
@@ -37,7 +74,8 @@ class StudioPbrTests(unittest.TestCase):
                 Slot1: 'Characters/1029/1029001/Textures/T_Sword_ORM',
               },
             });
-            console.log(JSON.stringify({ r1, r2 }));
+            const hair = textureRoles({textures:{OpacityMask:'Characters/1064/1064300/Textures/T_1064300_Hair_M'}});
+            console.log(JSON.stringify({ r1, r2, hair }));
         """
         proc = subprocess.run(
             ["node", "--input-type=module", "-e", script],
@@ -52,6 +90,7 @@ class StudioPbrTests(unittest.TestCase):
         self.assertEqual(data["r1"]["orm"], "Characters/1060/1060501/Textures/T_Body_M")
         self.assertEqual(data["r2"]["normal"], "Characters/1029/1029001/Textures/T_Sword_Normal")
         self.assertEqual(data["r2"]["orm"], "Characters/1029/1029001/Textures/T_Sword_ORM")
+        self.assertEqual(data["hair"], {"opacity": "Characters/1064/1064300/Textures/T_1064300_Hair_M"})
 
     def test_scaled_texture_png_downscales_large_maps_and_skips_small_ones(self):
         from atelier.web import routes

@@ -122,7 +122,7 @@ const start=source.indexOf('const variantSlots='),end=source.indexOf('// Showcas
 assert.ok(start>=0 && end>start);
 const displayMaterial=new Function('THREE','originals','overlays','variants','toonGradient','effects',
   "let lighting='studio',regions=false,wireframe=false;"+source.slice(start,end)+';return displayMaterial;')(
-  THREE,new Map(),new Map(),new Map(),null,{tint:()=>{}});
+  THREE,new Map(),new Map(),new Map(),null,{tint:()=>{},configureHairColour:()=>{}});
 // Venom's parts carry a white emissive colour masked by a black emissive texture that loads late.
 const part=new THREE.MeshStandardMaterial();part.emissive.set(0xffffff);part.emissiveIntensity=1.2;
 let shown=displayMaterial(part,false,false);const compiled=shown.version;

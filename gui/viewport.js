@@ -9,7 +9,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor } from './viewport-effects.js';
-import { textureRoles, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { textureRoles, hairTextureRoles, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
@@ -109,6 +109,8 @@ async function applyPbrDetail(enabled) {
     const mats = matsByName[name] || [];
     if (!mats.length) continue;
     const roles = textureRoles(info);
+    const hair = hairTextureRoles(info, roles);
+    if (hair.normal && mats.some(m => m.normalMap?.userData.hairDetail)) count++;
     const ver = info.tex_ver || {};
     const loadMap = async (texRel, kind) => {
       const url = `/api/texture_png?game_rel=${encodeURIComponent(texRel)}&v=${encodeURIComponent(ver[texRel] || '0')}&max_dim=1024`;
@@ -137,11 +139,11 @@ async function applyPbrDetail(enabled) {
       }
       count++;
     };
-    if (roles.normal) jobs.push(loadMap(roles.normal, 'normal').catch(() => {}));
+    if (roles.normal && !hair.normal) jobs.push(loadMap(roles.normal, 'normal').catch(() => {}));
     if (roles.orm) jobs.push(loadMap(roles.orm, 'orm').catch(() => {}));
   }
   if (!jobs.length) {
-    note('No Normal or ORM maps were listed on this model.', 'info');
+    note(count ? 'Hair surface detail is already active.' : 'No Normal or ORM maps were listed on this model.', 'info');
     return;
   }
   const status = $('viewport-status');
@@ -220,7 +222,7 @@ function clearLiveDyes() {
 }
 
 function trimTextureCache() {
-  const used = new Set(Object.values(matsByName).flatMap(ms => ms.flatMap(m => [m.map, m.emissiveMap, m.alphaMap])));
+  const used = new Set(Object.values(matsByName).flatMap(ms => ms.flatMap(m => [m.map, m.emissiveMap, m.alphaMap, m.normalMap, m.aoMap])));
   for (const tex of baselineMaps.values()) used.add(tex);
   for (const [key, tex] of texCache) {
     if (texCache.size <= 64) break;
@@ -902,8 +904,10 @@ function collectMats(root, meta, parser) {
   root.traverse(o => {
     if (!o.isMesh) return;
     o.frustumCulled = false;
+    const shadowUV = hasShadowUV(o.geometry);
     for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
       if (!Object.values(matsByName).some(ms=>ms.includes(m))) prepMaterial(m,meta,parser);
+      if (!shadowUV) m.userData.hasShadowUV = false;
     }
   });
 }
@@ -931,7 +935,8 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
   // but once the user edits one its stamp changes → we refetch and show the edit.
   ver = ver || '0';
   const gen = generation, matGen = materialGeneration;
-  const key = viewportProject + ':' + (slot==='alphaMap'?'data:':'color:') + (url || texGameRel) + '@' + ver;
+  const textureKind = slot === 'emissiveMap' ? 'map' : slot;
+  const key = viewportProject + ':' + textureKind + ':' + (url || texGameRel) + '@' + ver;
   let tex = texCache.get(key);
   if (!tex) {
     const pendingKey=gen+':'+matGen+':'+key;
@@ -939,14 +944,12 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
     if(!pending) {
       const load=materialLoad;
       pending=(async()=>{
-        const decoded=await materialTexture(url || `/api/texture_png?game_rel=${encodeURIComponent(texGameRel)}&v=${encodeURIComponent(ver)}`,load);
+        const limit = slot === 'normalMap' || slot === 'aoMap' ? '&max_dim=1024' : '';
+        const decoded=await materialTexture(url || `/api/texture_png?game_rel=${encodeURIComponent(texGameRel)}&v=${encodeURIComponent(ver)}${limit}`,load);
         if(gen!==generation || matGen!==materialGeneration){decoded.dispose();return null;}
-        decoded.colorSpace = slot === 'alphaMap' ? THREE.NoColorSpace : THREE.SRGBColorSpace;
-        decoded.flipY = false;
-        decoded.wrapS = decoded.wrapT = THREE.RepeatWrapping;
-        if(renderer)decoded.anisotropy=renderer.capabilities.getMaxAnisotropy();
-        texCache.set(key,decoded);
-        return decoded;
+        const prepared = preparePreviewTexture(decoded, slot, renderer);
+        texCache.set(key,prepared);
+        return prepared;
       })().finally(()=>texPending.delete(pendingKey));
       texPending.set(pendingKey,pending);
     }
@@ -1256,12 +1259,14 @@ async function loadMaterialSet(skinId, load, additions=null) {
   const slotCanon = {};                                  // canonical slot name -> real slot name
   for (const s of Object.keys(matsByName)) slotCanon[_canonName(s)] = s;
   const resolveSlot = mn => (matsByName[mn] ? mn : slotCanon[_canonName(mn)] || null);
-  let matched = 0;
-  const texJobs = [];
+  const matched = {};
   for (const [matName, info] of Object.entries(res.materials)) {
     const name = resolveSlot(matName);
-    if (!name || !slots.includes(name)) continue;
-    matched++;
+    if (name && slots.includes(name)) matched[name] = info;
+  }
+  const hairShadows = hairShadowSources({...matData, ...matched});
+  const texJobs = [];
+  for (const [name, info] of Object.entries(matched)) {
     info.baseIdx = info.eye_preview ? -1 : pickBaseIdx(info.colors);
     info.emiIdx  = pickEmissiveIdx(info.colors);
     matData[name] = info;
@@ -1270,10 +1275,13 @@ async function loadMaterialSet(skinId, load, additions=null) {
     for (const material of matsByName[name] || []) {
       material.visible=!info.hidden;applySurface(material,info);
       material.map=null;material.emissiveMap=null;material.alphaMap=null;
+      if (material.normalMap?.userData.hairDetail) material.normalMap = null;
+      if (material.aoMap?.userData.hairDetail) material.aoMap = null;
     }
     retint(name);
     const tex = info.textures || {};
     const roles=textureRoles(info);
+    const hair = hairTextureRoles(info, roles);
     const ver = info.tex_ver || {};
     const urls = info.texture_urls || {};
     // Dyeing materials (CHROMAS): the skin's colour lives in the MI's "Region N" params applied
@@ -1290,6 +1298,9 @@ async function loadMaterialSet(skinId, load, additions=null) {
     }
     if (roles.emissive) texJobs.push(applyMatTexture(name, roles.emissive, 'emissiveMap', ver[roles.emissive], urls.emissive));
     if (roles.opacity) texJobs.push(applyMatTexture(name, roles.opacity, 'alphaMap', ver[roles.opacity], urls.opacity));
+    if (hair.normal) texJobs.push(applyMatTexture(name, hair.normal, 'normalMap', ver[hair.normal], urls.normal));
+    const shadow = hairShadows.get(name);
+    if (shadow) texJobs.push(applyMatTexture(name, shadow.path, 'aoMap', shadow.version, shadow.url));
   }
   selectedMaterial = pendingSelection;
   buildPanel();   // parameters are ready; textures may still be in flight
@@ -1299,7 +1310,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
     // Materials are matched to the mesh by NAME (glTF slot == MI name). A chroma authored with
     // different MI names matches nothing — say so instead of failing silently, since the picker
     // makes that a normal thing for the user to hit.
-    if (gen === generation && matGen === materialGeneration && !matched) {
+    if (gen === generation && matGen === materialGeneration && !Object.keys(matched).length) {
       $('viewport-status').textContent = (chromaSkin && chromaSkin !== meshSkin)
         ? `${chromaSkin}: no materials match this mesh's slot names`
         : 'no materials matched';
@@ -2076,10 +2087,13 @@ async function hotReloadTexture(gameRel, ver, project) {
   if (!target) return false;
   const stamp = String(ver || Date.now());
   const jobs = [];
+  const hairShadows = hairShadowSources(matData);
   for (const [name, info] of Object.entries(matData)) {
     if (!info || !info.game_rel) continue;
     const tex = info.textures || {};
     const roles = textureRoles(info);
+    const hair = hairTextureRoles(info, roles);
+    const shadow = hairShadows.get(name);
     const urls = info.texture_urls || {};
     const matches = candidate => Boolean(candidate) && _normRel(candidate) === target;
     let updatedSlot = false;
@@ -2103,9 +2117,10 @@ async function hotReloadTexture(gameRel, ver, project) {
       jobs.push(applyMatTexture(name, roles.emissive, 'emissiveMap', stamp, urls.emissive));
       updatedSlot = true;
     }
-    if (matches(roles.opacity)) {
-      info.tex_ver = {...(info.tex_ver || {}), [roles.opacity]: stamp};
-      jobs.push(applyMatTexture(name, roles.opacity, 'alphaMap', stamp, urls.opacity));
+    for (const [path, slot, url] of [[roles.opacity, 'alphaMap', urls.opacity], [hair.normal, 'normalMap', urls.normal], [shadow?.path, 'aoMap', shadow?.url]]) {
+      if (!matches(path)) continue;
+      info.tex_ver = {...(info.tex_ver || {}), [path]: stamp};
+      jobs.push(applyMatTexture(name, path, slot, stamp, url));
       updatedSlot = true;
     }
     if (!updatedSlot && Object.values(tex).some(matches)) {

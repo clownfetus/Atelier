@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyHairShadowShader, hairShadowShaderKey } from './viewport-materials.js';
 
 // Display effects own their GPU resources and never modify project assets.
 export function createViewportFloor() {
@@ -81,31 +82,39 @@ export function createViewportFloor() {
 export function createViewportEffects({renderer,scene,camera,modelRoot,grid,reduced}) {
   const colors=new Map(), configured=new WeakSet(), retired=new Map();
   let bloom=null, bloomEnabled=false;
-  const outline=new THREE.ShaderMaterial({
-    uniforms:{accent:{value:new THREE.Color('#98b7e2')},resolution:{value:new THREE.Vector2(1,1)}},
-    side:THREE.BackSide,depthWrite:false,toneMapped:false,
-    vertexShader:`
-      #include <common>
-      #include <morphtarget_pars_vertex>
-      #include <skinning_pars_vertex>
-      uniform vec2 resolution;
-      void main(){
-        #include <beginnormal_vertex>
-        #include <morphnormal_vertex>
-        #include <skinbase_vertex>
-        #include <skinnormal_vertex>
-        #include <begin_vertex>
-        #include <morphtarget_vertex>
-        #include <skinning_vertex>
-        vec4 p=projectionMatrix*modelViewMatrix*vec4(transformed,1.);
-        vec2 n=(projectionMatrix*vec4(normalize(normalMatrix*objectNormal),0.)).xy;
-        if(length(n)>.0001)p.xy+=normalize(n)*3.5/resolution*p.w;
-        gl_Position=p;
-      }`,
-    fragmentShader:`uniform vec3 accent;void main(){gl_FragColor=vec4(accent,1.);
-      #include <colorspace_fragment>
-    }`,
-  });
+  const outlines = new Map();
+  const outlineResolution = {value: new THREE.Vector2(1, 1)};
+  const outlineColour = new THREE.Color();
+
+  function outlineFor(source) {
+    let outline = outlines.get(source);
+    if (!outline) {
+      // Use the standard map and alpha-map chunks so hair cards, lashes and
+      // other cutouts keep the same UVs and opacity when highlighted.
+      outline = new THREE.MeshBasicMaterial({side: THREE.BackSide, depthWrite: false, toneMapped: false, fog: false});
+      outline.onBeforeCompile = shader => {
+        shader.uniforms.atelierOutlineSize = outlineResolution;
+        shader.vertexShader = 'uniform vec2 atelierOutlineSize;\n' + shader.vertexShader
+          .replace('#if defined ( USE_ENVMAP ) || defined ( USE_SKINNING )', '#if 1')
+          .replace('#include <project_vertex>', `#include <project_vertex>
+            vec2 outward = (projectionMatrix * vec4(normalize(normalMatrix * objectNormal), 0.0)).xy;
+            if (length(outward) > .0001) gl_Position.xy += normalize(outward) * 3.5 / atelierOutlineSize * gl_Position.w;`);
+        shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment
+          .replace('diffuseColor *= sampledDiffuseColor;', 'diffuseColor.a *= sampledDiffuseColor.a;'));
+      };
+      outlines.set(source, outline);
+    }
+    const hasCutout = source.alphaTest > 0 || source.transparent || source.alphaHash;
+    const map = hasCutout ? source.map : null;
+    const alphaMap = hasCutout ? source.alphaMap : null;
+    if (outline.map !== map || outline.alphaMap !== alphaMap) outline.needsUpdate = true;
+    outline.map = map;
+    outline.alphaMap = alphaMap;
+    outline.alphaTest = hasCutout ? source.alphaTest || .06 : 0;
+    outline.opacity = source.opacity;
+    outline.color.copy(outlineColour);
+    return outline;
+  }
   const invisible=new THREE.MeshBasicMaterial({visible:false});
   function tint(display, source, instant=false, emissiveOnly=false) {
     const now=performance.now(), emissive=source.emissive||new THREE.Color(0);
@@ -134,9 +143,10 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     state.uniforms.atelierMapMix.value = wipeRaw >= 1 ? 1 : 1 - Math.pow(1 - wipeRaw, 3);
     if(state.uniforms.atelierMapMix.value===1)state.uniforms.atelierPreviousMap.value=source.map;
     if(!configured.has(display)) {
-      configured.add(display);display.customProgramCacheKey=()=> 'atelier-color-wipe-v2';
+      configured.add(display);display.customProgramCacheKey=()=> `atelier-color-wipe-v2:${hairShadowShaderKey(display)}`;
       display.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,state.uniforms);
+        applyHairShadowShader(shader, display);
         shader.vertexShader = 'varying float vAtelierWipe;\n' + shader.vertexShader.replace(
           '#include <project_vertex>',
           '#include <project_vertex>\nvAtelierWipe = clamp(1.0 - (gl_Position.y / max(gl_Position.w, 0.0001) * 0.5 + 0.5), 0.0, 1.0);',
@@ -163,17 +173,17 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     modelRoot.traverse(mesh=>{if(mesh.isMesh){restore.push([mesh,mesh.material]);mesh.material=Array.isArray(mesh.material)?mesh.material.map(m=>shown(m,mesh)):shown(mesh.material,mesh);}});
     try{draw();}finally{for(const [mesh,material]of restore)mesh.material=material;grid.visible=floorVisible;}
   }
-  function drawOutline(selection) {
+  function drawOutline(selection, originalFor = null) {
     if(!selection)return;
     const names = selection.names || (selection instanceof Set ? selection : new Set([selection]));
     const section=selection.section, geometry=section?.object?.geometry;
     const range=geometry ? {...geometry.drawRange} : null;
-    outline.uniforms.accent.value.set(getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()||'#98b7e2');
-    renderer.getSize(outline.uniforms.resolution.value);
+    outlineColour.set(getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()||'#98b7e2');
+    renderer.getSize(outlineResolution.value);
     const clear=renderer.autoClear;renderer.autoClear=false;
     try {
       if(geometry)geometry.setDrawRange(section.start,section.end-section.start);
-      withMaterials((m,mesh)=>names.has(m.name)&&(!section||mesh===section.object)?outline:invisible,()=>renderer.render(scene,camera));
+      withMaterials((m,mesh)=>names.has(m.name)&&(!section||mesh===section.object)?outlineFor(originalFor?.(m) || m):invisible,()=>renderer.render(scene,camera));
     } finally {renderer.autoClear=clear;if(geometry)geometry.setDrawRange(range.start,range.count);}
   }
   const quadVertex=`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`;
@@ -226,10 +236,14 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     }finally{renderer.setRenderTarget(saved.target);renderer.setScissor(saved.scissor);renderer.setScissorTest(saved.test);
       renderer.setClearColor(saved.color,saved.alpha);renderer.autoClear=saved.clear;}
   }
-  function clear(){colors.clear();for(const [texture,timer]of retired){clearTimeout(timer);texture.dispose();}retired.clear();releaseBloom();}
-  function destroy(){clear();outline.dispose();invisible.dispose();grid.userData.dispose?.();}
+  function clear(){colors.clear();for(const outline of outlines.values())outline.dispose();outlines.clear();for(const [texture,timer]of retired){clearTimeout(timer);texture.dispose();}retired.clear();releaseBloom();}
+  function destroy(){clear();invisible.dispose();grid.userData.dispose?.();}
   window.addEventListener('pagehide',destroy,{once:true});
   return {tint,retireTexture,drawOutline,drawBloom,clear,setBloom:value=>{bloomEnabled=value;if(!value)releaseBloom();},
+    configureHairColour:material=>{
+      material.onBeforeCompile = shader => applyHairShadowShader(shader, material);
+      material.customProgramCacheKey = () => hairShadowShaderKey(material);
+    },
     state:()=>({bloom:bloomEnabled,targets:bloom?.targets.length||0,tweens:colors.size,
       colors:[...colors].map(([source,state])=>({name:source.name,target:source.color.toArray(),shown:state.color.toArray(),mapMix:state.uniforms.atelierMapMix.value}))})};
 }
