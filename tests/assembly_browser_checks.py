@@ -157,10 +157,20 @@ def run_assembly_checks(context, url, report, checks):
         tab.wait_for_function("[...document.querySelectorAll('.assembly-texture-preview img')].some(img=>img.complete&&img.naturalWidth)")
         checks.append('Assembly raycasting selects the actual surface, exact material and four bound texture slots; same-named assets stay separate')
         assert not effects_reads
-        tab.locator('#assembly-effects > summary').click(); tab.get_by_role('button', name='Inspect references', exact=True).click()
+        geometry_tab = tab.get_by_role('tab', name='Geometry', exact=True)
+        effects_tab = tab.get_by_role('tab', name='Effects', exact=True)
+        assert effects_tab.is_visible(), 'Effects must be reachable from the sidebar header'
+        geometry_tab.press('ArrowRight')
+        assert effects_tab.get_attribute('aria-selected') == 'true'
+        assert search.is_hidden()
+        assert not effects_reads, 'Switching tabs must not read package references'
+        tab.get_by_role('button', name='Inspect references', exact=True).click()
         tab.wait_for_selector('#assembly-effect-content p',state='visible')
         assert len(effects_reads) == 1
         tab.wait_for_function("document.getElementById('assembly-effect-content').textContent.includes('No direct VFX')")
+        effects_tab.press('ArrowLeft')
+        assert geometry_tab.get_attribute('aria-selected') == 'true'
+        assert search.is_visible()
         checks.append('Effects inspect references on demand and explain missing reverse references')
         before = tab.evaluate('__assembly.orbitAndOpen()')
         tab.wait_for_selector('#material-overlay.active')
@@ -202,6 +212,10 @@ def run_assembly_checks(context, url, report, checks):
         assert 'Torso fixture' in tab.locator('#viewport-uv-mesh').inner_text()
         tab.locator('#viewport-uv-toggle').click()
         before = tab.evaluate('__assembly.state()')
+        model_actions = tab.locator('.assembly-model-actions')
+        assert tab.get_by_role('button', name='Replace model', exact=True).is_hidden()
+        model_actions.get_by_text('Model actions', exact=True).click()
+        assert model_actions.get_by_role('button', name='Edit in Blender', exact=True).is_visible()
         tab.get_by_role('button',name='Replace model',exact=True).click()
         tab.wait_for_selector('#mesh-edit-overlay.active')
         tab.locator('#mesh-edit-overlay').get_by_role('button',name='Close',exact=True).click()
@@ -217,16 +231,23 @@ def run_assembly_checks(context, url, report, checks):
         tab.locator('#assembly-geometry-collapse').click()
         tab.set_viewport_size({'width':800,'height':768})
         tab.wait_for_function("document.getElementById('viewport-canvas').clientWidth > 300")
-        assert tab.locator('#assembly-geometry-reopen').is_hidden()
+        reopen = tab.get_by_role('button', name='Geometry & Effects', exact=True)
+        assert tab.locator('#assembly-geometry').is_hidden()
+        reopen.click()
+        effects_tab.click()
+        assert tab.get_by_role('tabpanel', name='Effects', exact=True).is_visible()
+        geometry_tab.click()
+        tab.locator('#assembly-geometry-collapse').click()
+        assert reopen.get_attribute('aria-expanded') == 'false'
+        assert reopen.evaluate('el=>el===document.activeElement')
         tab.set_viewport_size({'width':1600,'height':1000})
-        assert tab.locator('#assembly-geometry-reopen').is_visible()
-        tab.locator('#assembly-geometry-reopen').click()
+        reopen.click()
         tab.locator('#assembly-textures-collapse').click(); assert tab.locator('#assembly-texture-cards').is_hidden()
         tab.locator('#assembly-textures-collapse').click()
         handle = tab.get_by_role('separator',name='Resize material panel'); handle.focus(); handle.press('ArrowLeft')
         assert int(handle.get_attribute('aria-valuenow')) > 292
         assert handle.evaluate('el=>getComputedStyle(el).outlineWidth') == '2px'
-        checks.append('Collapsed Geometry leaves the model visible when the window narrows, and panels resize from the keyboard')
+        checks.append('Geometry and Effects open over the model at narrow widths, and panels resize from the keyboard at desktop widths')
         texture_card = tab.locator('.assembly-texture-card[data-slot="BaseColor"]')
         texture_card.click(button='right')
         with tab.expect_response('**/api/open_with?*'):
@@ -251,7 +272,7 @@ def run_assembly_checks(context, url, report, checks):
         tab.screenshot(path=str(report/'assembly-light-1024.png'))
         assert tab.locator('#viewport-box').evaluate('el=>el.scrollWidth<=el.clientWidth+2')
         assert tab.locator('#viewport-body').evaluate('el=>el.scrollWidth<=el.clientWidth+2')
-        assert tab.locator('.assembly-geometry-actions button').evaluate_all('buttons=>buttons.every(button=>{const r=button.getBoundingClientRect(),panel=button.closest("#assembly-geometry-selection").getBoundingClientRect();return r.top>=panel.top&&r.bottom<=panel.bottom;})'), 'Compact geometry actions must remain visible'
+        assert tab.locator('.assembly-geometry-actions > button, .assembly-model-actions > summary').evaluate_all('controls=>controls.every(control=>{const r=control.getBoundingClientRect(),panel=control.closest(".assembly-sidebar-content").getBoundingClientRect();return r.top>=panel.top&&r.bottom<=panel.bottom;})'), 'Compact geometry actions must remain visible'
         assert tab.locator('#assembly-geometry').evaluate('el=>el.getBoundingClientRect().width<190'), 'Compact panel widths must override theme defaults'
         tab.locator('#viewport-showcase').click()
         assert tab.locator('#viewport-stage').evaluate('el=>el.classList.contains("vp-showcase")')
@@ -259,6 +280,35 @@ def run_assembly_checks(context, url, report, checks):
         tab.locator('#viewport-showcase').click()
         assert tab.locator('#viewport-uv-toggle').is_enabled() and tab.locator('.assembly-section').first.is_visible()
         checks.append('Assembly supports light/dark and reduced motion, fits 1024px, and keeps the editing layout when toggling Showcase')
+
+        effects = [{'name':f'NS_AssemblyFixture_LongEffectName_{i:02d}',
+                    'game_rel':f'VFX/NS_AssemblyFixture_{i:02d}', 'sources':[MESH]} for i in range(1, 31)]
+        tab.route('**/api/assembly_references', lambda route: route.fulfill(json={'ok':True,'effects':effects,
+            'warnings':[],'scope':'Direct package references.'}))
+        tab.route('**/api/vfx_params?*', lambda route: route.fulfill(json={'ok':True,'kind':'mpc'}))
+        tab.set_viewport_size({'width':1024,'height':510})
+        before = tab.evaluate('__assembly.state()')
+        effects_tab.click()
+        effect_panel = tab.get_by_role('tabpanel', name='Effects', exact=True)
+        effect_panel.get_by_role('button', name='Inspect references', exact=True).click()
+        last_effect = effect_panel.get_by_role('button', name=effects[-1]['name'], exact=True)
+        last_effect.wait_for()
+        assert effect_panel.evaluate('el=>el.scrollHeight>el.clientHeight && el.scrollWidth<=el.clientWidth')
+        last_effect.focus()
+        assert last_effect.evaluate('''el=>{
+          const button=el.getBoundingClientRect(),panel=el.closest('[role="tabpanel"]').getBoundingClientRect();
+          return button.top>=panel.top && button.bottom<=panel.bottom && panel.bottom<=innerHeight;
+        }'''), 'Keyboard focus must bring even the last effect fully into view'
+        tab.locator('#assembly-geometry').screenshot(path=str(report/'assembly-effects-short.png'))
+        last_effect.press('Enter')
+        tab.wait_for_selector('#vfx-overlay.active')
+        assert tab.locator('#vfx-sub').inner_text() == effects[-1]['game_rel']
+        tab.locator('#vfx-close').click()
+        tab.wait_for_selector('#viewport-overlay.active')
+        assert effects_tab.get_attribute('aria-selected') == 'true'
+        geometry_tab.click()
+        assert tab.evaluate('__assembly.state().surface') == before['surface']
+        checks.append('A long Effects list wraps, scrolls and opens its last VFX from the keyboard in a 1024×510 window')
         assert not errors,errors
     except Exception:
         (report/'assembly-failure.json').write_text(json.dumps({'state':tab.evaluate('__assembly.state()'),'errors':errors},indent=2))

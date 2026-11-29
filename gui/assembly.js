@@ -20,25 +20,35 @@ export function createAssemblyView(api) {
   let query = '', effectsKey = '', effectsRequest = null, effectResults = new Map(), materialFocus = false;
   let thumbnails = new Map(), thumbPending = new Map(), thumbQueue = [], thumbReaders = 0, thumbGeneration = 0;
   let imageObserver = null, shelfSignature = '', syncFrame = 0, linkTimer = 0;
-  let geometryCollapsed = false, texturesCollapsed = false, resizeState = null;
+  let geometryCollapsed = false, compactSidebarOpen = false, texturesCollapsed = false, resizeState = null;
   let lastGeometrySection = null;
+  const compactSidebar = matchMedia('(max-width:850px)');
   const geometry = make('aside', null, 'assembly-geometry'); geometry.id = 'assembly-geometry';
-  geometry.setAttribute('aria-label', 'Assembly geometry');
+  geometry.setAttribute('aria-label', 'Geometry and effects');
   geometry.innerHTML = `
-    <div class="assembly-panel-head"><span class="assembly-number">01</span><h3>Geometry</h3><button id="assembly-geometry-collapse" class="assembly-icon" aria-label="Collapse geometry" aria-expanded="true"><i data-lucide="chevron-left" size="16"></i></button></div>
-    <div class="assembly-geometry-content">
+    <div class="assembly-sidebar-head">
+      <div class="assembly-sidebar-tabs" role="tablist" aria-label="Model sidebar">
+        <button id="assembly-geometry-tab" type="button" role="tab" aria-selected="true" aria-controls="assembly-geometry-content">Geometry</button>
+        <button id="assembly-effects-tab" type="button" role="tab" aria-selected="false" aria-controls="assembly-effects" tabindex="-1">Effects</button>
+      </div>
+      <button id="assembly-geometry-collapse" class="assembly-icon" type="button" aria-label="Collapse model sidebar"><i data-lucide="chevron-left" size="16" aria-hidden="true"></i></button>
+    </div>
+    <div id="assembly-geometry-content" class="assembly-sidebar-content assembly-geometry-content" role="tabpanel" aria-labelledby="assembly-geometry-tab">
       <div class="assembly-project"><i data-lucide="folder" size="14"></i><span id="assembly-project"></span></div>
       <label class="assembly-search"><i data-lucide="search" size="15"></i><input id="assembly-search" type="search" placeholder="Find a part" aria-label="Find a surface or material"></label>
       <div class="assembly-list-heading"><span>Visible surfaces</span><span id="assembly-section-count"></span></div>
       <div id="assembly-sections" role="group" aria-label="Mesh sections"></div>
       <div id="assembly-geometry-selection"></div>
-      <details id="assembly-effects"><summary><i data-lucide="sparkles" size="16"></i> Effects <span id="assembly-effect-count"></span></summary><div id="assembly-effect-content"></div></details>
       <p class="assembly-footnote">Select a surface to follow its material and texture bindings.</p>
-    </div>`;
+    </div>
+    <div id="assembly-effects" class="assembly-sidebar-content" role="tabpanel" aria-labelledby="assembly-effects-tab" tabindex="0" hidden><div id="assembly-effect-content"></div></div>`;
   const geometryResize = make('div', null, 'assembly-resize assembly-geometry-resize');
   geometryResize.setAttribute('role', 'separator'); geometryResize.tabIndex = 0;
   geometryResize.setAttribute('aria-label', 'Resize geometry panel'); geometryResize.setAttribute('aria-orientation', 'vertical');
   geometry.append(geometryResize); body.prepend(geometry);
+  const geometryContent = $('assembly-geometry-content'), effectsPanel = $('assembly-effects');
+  const geometryTab = $('assembly-geometry-tab'), effectsTab = $('assembly-effects-tab');
+  const sidebarTabs = [geometryTab, effectsTab];
 
   const shelf = make('section', null, 'assembly-textures'); shelf.id = 'assembly-textures';
   shelf.setAttribute('aria-label', 'Connected textures');
@@ -60,8 +70,8 @@ export function createAssemblyView(api) {
   links.innerHTML = '<g mask="url(#assembly-link-mask)"><path/><path/><circle r="4"/></g>' +
     '<defs><mask id="assembly-link-mask" maskUnits="userSpaceOnUse"><path pathLength="1"/><path pathLength="1"/></mask></defs>';
   stage.append(links);
-  const focusPanel = make('button', 'Geometry', 'assembly-geometry-reopen'); focusPanel.id = 'assembly-geometry-reopen';
-  focusPanel.setAttribute('aria-label', 'Expand geometry panel'); stage.append(focusPanel);
+  const focusPanel = make('button', 'Geometry & Effects', 'assembly-geometry-reopen'); focusPanel.id = 'assembly-geometry-reopen';
+  focusPanel.type = 'button'; focusPanel.setAttribute('aria-controls', geometry.id); stage.append(focusPanel);
 
   function button(label, action, cls = '') {
     const control = make('button', label, cls); control.type = 'button'; control.addEventListener('click', action); return control;
@@ -88,6 +98,7 @@ export function createAssemblyView(api) {
   }
 
   function renderGeometry() {
+    if (geometryContent.hidden) return;
     const {data, selected, project} = api.state();
     $('assembly-project').textContent = project || 'Current project';
     $('assembly-section-count').textContent = String(sections.length);
@@ -123,25 +134,27 @@ export function createAssemblyView(api) {
     if (!list.childElementCount) list.append(make('p', query ? 'No matching surfaces.' : 'Surfaces appear as the model loads.', 'assembly-empty'));
     list.scrollTop = scroll;
     const detail = $('assembly-geometry-selection');
-    const expanded = detail.dataset.material === selected && detail.querySelector('details')?.open;
-    detail.replaceChildren(); detail.dataset.material = selected || '';
+    const sameSurface = detail.dataset.section === picked?.id;
+    const propertiesOpen = sameSurface && detail.querySelector('.assembly-geometry-properties')?.open;
+    const actionsOpen = sameSurface && detail.querySelector('.assembly-model-actions')?.open;
+    detail.replaceChildren(); detail.dataset.section = picked?.id || '';
     if (!picked || !selected) { lastGeometrySection = null; return; }
     const info = data[selected];
-    detail.append(make('span', 'Selected surface', 'assembly-eyebrow'), make('strong', api.label(selected)));
+    const heading = make('div', null, 'assembly-selected-surface');
+    heading.append(make('strong', api.label(selected)));
+    const eye = verifiedBinding(info) ? api.sectionControl(selected) : null;
+    if (eye) heading.append(eye);
+    detail.append(heading);
     const dl = make('dl', null, 'assembly-properties');
     const values = [['Surface', String(sections.indexOf(picked)+1)], ['Mesh part', picked.object.name || 'Unnamed primitive'],
       ['Geometry group', String(picked.groupIndex+1)], ['Triangles', picked.triangles.toLocaleString()],
       ['Material slot', Number.isInteger(info?.slot_index) ? String(info.slot_index) : info?.shared_slots ? `${info.shared_slots.length} shared slots` : 'Unverified']];
     for (const [label, value] of values) dl.append(make('dt', label), make('dd', value));
-    const properties = make('details', null, 'assembly-geometry-properties'); properties.open = !!expanded;
+    const properties = make('details', null, 'assembly-geometry-properties'); properties.open = !!propertiesOpen;
     const slot = Number.isInteger(info?.slot_index) ? `Slot ${info.slot_index}` : info?.shared_slots ? 'Shared slots' : 'Unverified slot';
-    properties.append(make('summary', `${slot} · ${picked.triangles.toLocaleString()} triangles`), dl);
-    detail.append(properties, chip(ownership(picked.mesh_game_rel), !!projectRecord(picked.mesh_game_rel)));
-    if (verifiedBinding(info)) {
-      const visibility = make('div', null, 'assembly-visibility');
-      const eye = api.sectionControl(selected);
-      if (eye) {visibility.append(make('span', 'Export visibility'), eye);detail.append(visibility);}
-    }
+    properties.append(make('summary', `${slot} · ${picked.triangles.toLocaleString()} triangles`), dl,
+      chip(ownership(picked.mesh_game_rel), !!projectRecord(picked.mesh_game_rel)));
+    detail.append(properties);
     const actions = make('div', null, 'assembly-geometry-actions');
     const uv = button('Inspect UVs', () => api.uv(surface || picked));
     const uvToggle = $('viewport-uv-toggle');
@@ -149,16 +162,19 @@ export function createAssemblyView(api) {
     if (uvToggle.disabled) uv.title = uvToggle.title;
     const blender = button('Edit in Blender', () => api.blender(picked.mesh_game_rel));
     const replace = button('Replace model', () => api.replaceMesh(picked.mesh_game_rel));
-    actions.append(uv, blender, replace); detail.append(actions);
+    const modelActions = make('details', null, 'assembly-model-actions'); modelActions.open = !!actionsOpen;
+    const edits = make('div', null, 'assembly-model-edits'); edits.append(blender, replace);
+    modelActions.append(make('summary', 'Model actions'), edits);
+    actions.append(uv, modelActions); detail.append(actions);
 
     // The selected-surface controls take room from the list. Reveal the chosen row after they have been laid out.
     const row = list.querySelector('.assembly-section[aria-pressed="true"]');
-    if (row && picked.id !== lastGeometrySection) {
+    if (row && list.clientHeight && picked.id !== lastGeometrySection) {
       const region = list.getBoundingClientRect(), bounds = row.getBoundingClientRect();
       if (bounds.top < region.top) list.scrollTop -= region.top - bounds.top;
       else if (bounds.bottom > region.bottom) list.scrollTop += bounds.bottom - region.bottom;
     }
-    lastGeometrySection = row ? picked.id : null;
+    lastGeometrySection = row && list.clientHeight ? picked.id : null;
   }
 
   function canEditCandidate(info) {
@@ -386,17 +402,22 @@ export function createAssemblyView(api) {
   function renderEffects() {
     const section = currentSection(), info = selectedInfo();
     const key = JSON.stringify([api.state().project, section?.mesh_game_rel, verifiedBinding(info) ? info.game_rel : null]);
-    if (key !== effectsKey) { effectsRequest?.abort(); effectsRequest = null; effectsKey = key; }
-    const host = $('assembly-effect-content'); host.replaceChildren(); $('assembly-effect-count').textContent = '';
+    if (key !== effectsKey) { effectsRequest?.abort(); effectsRequest = null; effectsKey = key; effectsPanel.scrollTop = 0; }
+    if (effectsPanel.hidden) return;
+    const scroll = effectsPanel.scrollTop;
+    const host = $('assembly-effect-content'); host.replaceChildren();
     const result = effectResults.get(key);
     if (result) {
-      $('assembly-effect-count').textContent = String(result.effects.length);
+      const count = result.effects.length;
+      if (count) host.append(make('p', `${count} VFX reference${count === 1 ? '' : 's'}`, 'assembly-effect-count'));
       for (const effect of result.effects) {
         const open = button(effect.name, () => api.effect(effect)); open.title = `${effect.game_rel}\nReferenced by ${effect.sources.join(', ')}`; host.append(open);
       }
       if (!result.effects.length) host.append(make('p', 'No direct VFX references found for this selection.', 'assembly-empty'));
       for (const warning of result.warnings) host.append(referenceWarning(warning));
-      host.append(make('p', result.scope, 'assembly-empty')); return;
+      host.append(make('p', result.scope, 'assembly-empty'));
+      effectsPanel.scrollTop = scroll;
+      return;
     }
     host.append(make('p', 'Inspect the selected mesh and material’s package references. Effects that refer to a material from another asset are not indexed.', 'assembly-empty'));
     const inspect = button(effectsRequest ? 'Reading references…' : 'Inspect references', async () => {
@@ -443,19 +464,46 @@ export function createAssemblyView(api) {
     window.AtelierIcons?.createIcons({nodes:[geometry, context]});
   }
   function schedule() { if (!active || syncFrame) return; syncFrame = requestAnimationFrame(() => { syncFrame = 0; sync(); }); }
+  function selectSidebarTab(tab) {
+    for (const control of sidebarTabs) {
+      const selected = control === tab;
+      control.setAttribute('aria-selected', String(selected));
+      control.tabIndex = selected ? 0 : -1;
+      $(control.getAttribute('aria-controls')).hidden = !selected;
+    }
+    schedule();
+  }
+  for (const tab of sidebarTabs) tab.addEventListener('click', () => selectSidebarTab(tab));
+  geometry.querySelector('[role="tablist"]').addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' || (event.key !== 'End' && event.target === effectsTab) ? geometryTab : effectsTab;
+    selectSidebarTab(next); next.focus();
+  });
   function layout() {
+    const sidebarExpanded = compactSidebar.matches ? compactSidebarOpen : !geometryCollapsed;
     box.classList.toggle('assembly-geometry-collapsed', geometryCollapsed);
+    box.classList.toggle('assembly-sidebar-open', compactSidebarOpen);
     box.classList.toggle('assembly-textures-collapsed', texturesCollapsed);
-    $('assembly-geometry-collapse').setAttribute('aria-expanded', String(!geometryCollapsed));
+    focusPanel.setAttribute('aria-expanded', String(sidebarExpanded));
     $('assembly-textures-collapse').setAttribute('aria-expanded', String(!texturesCollapsed));
     $('assembly-textures-collapse').setAttribute('aria-label', `${texturesCollapsed ? 'Expand' : 'Collapse'} textures`);
     geometryResize.setAttribute('aria-valuenow', Math.round(geometry.getBoundingClientRect().width));
     resourceResize.setAttribute('aria-valuenow', Math.round($('viewport-materials').getBoundingClientRect().width));
     api.resize();
   }
+  compactSidebar.addEventListener('change', () => { compactSidebarOpen = false; if (active) layout(); });
   $('assembly-search').addEventListener('input', event => { query = event.target.value.toLowerCase().trim(); renderGeometry(); updateRelationships(); });
-  $('assembly-geometry-collapse').addEventListener('click', () => { geometryCollapsed = true; layout(); });
-  focusPanel.addEventListener('click', () => { geometryCollapsed = false; layout(); });
+  $('assembly-geometry-collapse').addEventListener('click', () => {
+    if (compactSidebar.matches) compactSidebarOpen = false;
+    else geometryCollapsed = true;
+    layout(); focusPanel.focus();
+  });
+  focusPanel.addEventListener('click', () => {
+    if (compactSidebar.matches) compactSidebarOpen = true;
+    else geometryCollapsed = false;
+    layout(); schedule(); sidebarTabs.find(tab => tab.tabIndex === 0)?.focus();
+  });
   $('assembly-textures-collapse').addEventListener('click', () => { texturesCollapsed = !texturesCollapsed; layout(); renderTextures(true); });
   function mountResize(handle, property, minimum, maximum, direction) {
     const set = value => { const clamped = Math.round(Math.max(minimum, Math.min(maximum, value))); box.style.setProperty(property, `${clamped}px`); handle.setAttribute('aria-valuenow', clamped); api.resize(); };
@@ -495,6 +543,8 @@ export function createAssemblyView(api) {
   function reset() {
     surface = texture = null; materialFocus = false; lastMaterial = null; sections = []; effectsKey = ''; effectResults.clear();
     candidateMaterial = null;
+    compactSidebarOpen = false;
+    selectSidebarTab(geometryTab);
     setPanelsVisible(true);
     materialBrowse.setAttribute('aria-expanded', 'false');
     effectsRequest?.abort(); effectsRequest = null; query = ''; $('assembly-search').value = '';
