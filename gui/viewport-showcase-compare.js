@@ -150,6 +150,7 @@ export function createShowcaseDuo({
             material.gallerySpecularMap = original.gallerySpecularMap;
             material.galleryHairMap = original.galleryHairMap;
             material.galleryHairShift = original.galleryHairShift;
+            material.galleryHairNoise = original.galleryHairNoise;
             material.userData.hasShadowUV = hasShadowUV(node.geometry);
             origMat.dispose();
             return material;

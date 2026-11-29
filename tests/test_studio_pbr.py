@@ -11,6 +11,51 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class StudioPbrTests(unittest.TestCase):
+    def test_gallery_hair_uses_noise_or_direction_without_a_brightness_texture(self):
+        script = """
+            import { registerHooks } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            registerHooks({resolve(name, context, nextResolve) {
+                return name === 'three'
+                    ? {url: pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit: true}
+                    : nextResolve(name, context);
+            }});
+            const { MeshStandardMaterial, Texture } = await import('three');
+            const { createGalleryShading, galleryShade } = await import('./gui/viewport-gallery.js');
+            const { characterSurfaceDetails } = await import('./gui/viewport-materials.js');
+            const masked = {surface:{parent:'M_Character_Hair_VFX', blend_mode:'BLEND_Masked'},
+                scalars:[{name:'Anisotropy Direction',value:-.9},{name:'SpecularLimit',value:.18}],
+                textures:{Normal:'StrandsN',SpecularShift:'Shift',AnisotropyNoise:'Noise'}};
+            const directional = {...masked, textures:{Normal:'StrandsN',SpecularShift:'Shift'}};
+            const gallery = createGalleryShading();
+            function check(info, noise = false) {
+                const shade = galleryShade(info);
+                const material = new MeshStandardMaterial();
+                if (noise) material.galleryHairNoise = new Texture();
+                material.galleryHairShift = new Texture();
+                gallery.update(material, shade);
+                const shader = {vertexShader:'#include <uv_vertex>', fragmentShader:'#include <lights_physical_pars_fragment>', uniforms:{}};
+                gallery.compile(shader, material);
+                return {hair:shader.fragmentShader.includes('vec3 strand ='), noise:shader.fragmentShader.includes('texture2D(atelierHairNoise'),
+                    brightness:shader.fragmentShader.includes('texture2D(atelierHairMap'), limit:shade?.hair?.limit ?? null};
+            }
+            console.log(JSON.stringify({role:characterSurfaceDetails(masked).noise, masked:check(masked,true), directional:check(directional),
+                customRole:characterSurfaceDetails({...masked,slot_name:'MI_Asset_Hair_01',surface:{parent:'M_Asset_Custom'}}).noise,
+                disabled:check({...directional,scalars:[{name:'SpecularLimit',value:0}]}),
+                basic:check({...directional,scalars:[]}),
+                card:check({...masked,surface:{parent:'M_Common_Translucent_Lobby',blend_mode:'BLEND_TranslucentGreyTransmittance'}})}));
+        """
+        proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
+                              capture_output=True, text=True, check=True)
+        data = json.loads(proc.stdout)
+        self.assertEqual(data.get('role'), 'Noise')
+        self.assertEqual(data.get('customRole'), 'Noise')
+        self.assertEqual(data['masked'], {'hair': True, 'noise': True, 'brightness': False, 'limit': .18})
+        self.assertEqual(data['directional'], {'hair': True, 'noise': False, 'brightness': False, 'limit': .18})
+        self.assertTrue(data['basic']['hair'])
+        self.assertFalse(data['disabled']['hair'])
+        self.assertFalse(data['card']['hair'])
+
     def test_procedural_eye_shadow_keeps_the_iris_visible(self):
         script = """
             import { registerHooks } from 'node:module';

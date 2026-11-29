@@ -43,7 +43,7 @@ _ROLE_ALIASES = {
     "opacitytexture": "opacity", "alphamap": "opacity", "alphamask": "opacity",
     "shadowcoloruv1": "ao", "ambientocclusion": "ao", "aomap": "ao",
     "speculartexture": "specular", "specularmap": "specular",
-    "anisotropybrightness": "anisotropy", "specularshift": "anisotropy_rotation",
+    "anisotropybrightness": "anisotropy", "anisotropynoise": "anisotropy_noise", "specularshift": "anisotropy_rotation",
     "dyeingtexture": "dye", "sclerabasecolor": "sclera", "irisbasecolor": "iris",
     "irisbaseao": "iris_ao", "irisheight": "iris_height", "highlightmask": "highlight",
 }

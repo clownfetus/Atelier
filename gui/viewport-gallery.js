@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { surfaceScalar } from './viewport-materials.js';
+import { characterSurfaceDetails, surfaceScalar } from './viewport-materials.js';
 
 export function galleryShade(info, edits = {}) {
   const surface = info.surface || {};
@@ -21,9 +21,12 @@ export function galleryShade(info, edits = {}) {
   const roughness = surfaceScalar(info, 'extraspecularroughness');
   const specular = tint?.length === 3 && tint.every(Number.isFinite) && roughness !== undefined
     ? {tint, roughness: THREE.MathUtils.clamp(roughness, .0525, 1)} : null;
-  const limit = surfaceScalar(info, 'specularlimit');
-  const hair = limit > 0 && surfaceScalar(info, 'anisotropydirection') !== undefined ? {
-    limit, direction: surfaceScalar(info, 'anisotropydirection'),
+  const details = characterSurfaceDetails(info);
+  const hasStrands = details.hair && Boolean(details.normal || details.anisotropy || details.noise);
+  const direction = surfaceScalar(info, 'anisotropydirection');
+  const limit = surfaceScalar(info, 'specularlimit') ?? (hasStrands ? .028 : 0);
+  const hair = limit > 0 && (hasStrands || direction !== undefined) ? {
+    limit, direction: direction ?? -.87,
     shift: surfaceScalar(info, 'extraspecularshift') ?? 0,
     shiftPower: surfaceScalar(info, 'specularshiftpower') ?? 0,
     roughness: THREE.MathUtils.clamp(surfaceScalar(info, 'roughnesspower') ?? .6, 0, 1),
@@ -40,12 +43,16 @@ export function createGalleryShading() {
   function update(material, shade) {
     let state = states.get(material);
     const specular = shade?.specular && material.gallerySpecularMap ? material.gallerySpecularMap : null;
-    const hair = shade?.hair && material.galleryHairMap ? material.galleryHairMap : null;
-    const shift = hair && material.galleryHairShift ? material.galleryHairShift : null;
-    const hairUV1 = Boolean(hair) && material.userData.hasShadowUV !== false;
-    const flags = `${Boolean(shade?.bands)}:${Boolean(specular)}:${shade?.glassOpacity !== undefined}:${Boolean(hair)}:${Boolean(shift)}:${hairUV1}`;
+    const hair = Boolean(shade?.hair);
+    const brightness = hair ? material.galleryHairMap ?? null : null;
+    const shift = hair ? material.galleryHairShift ?? null : null;
+    const noise = hair ? material.galleryHairNoise ?? null : null;
+    const hairUV1 = Boolean(brightness) && material.userData.hasShadowUV !== false;
+    const flags = [Boolean(shade?.bands), Boolean(specular), shade?.glassOpacity !== undefined,
+      hair, Boolean(brightness), Boolean(shift), Boolean(noise), hairUV1].join(':');
     if ((!shade && !state) || (state?.flags === flags && state.shade === shade && state.uniforms.atelierExtraSpecularMap.value === specular &&
-        state.uniforms.atelierHairMap.value === hair && state.uniforms.atelierHairShift.value === shift)) return;
+        state.uniforms.atelierHairMap.value === brightness && state.uniforms.atelierHairShift.value === shift &&
+        state.uniforms.atelierHairNoise.value === noise)) return;
     if (!state) {
       state = {shade: null, uniforms: {
         atelierShadeBands: {value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()]},
@@ -54,7 +61,7 @@ export function createGalleryShading() {
         atelierExtraSpecularTint: {value: new THREE.Vector3()},
         atelierExtraSpecularRoughness: {value: .4},
         atelierGlassOpacity: {value: 1},
-        atelierHairMap: {value: null}, atelierHairShift: {value: null},
+        atelierHairMap: {value: null}, atelierHairShift: {value: null}, atelierHairNoise: {value: null},
         atelierHairShine: {value: new THREE.Vector4()}, atelierHairRoughness: {value: .6},
       }};
       states.set(material, state);
@@ -64,8 +71,9 @@ export function createGalleryShading() {
     state.shade = shade;
     state.hairUV1 = hairUV1;
     state.uniforms.atelierExtraSpecularMap.value = specular;
-    state.uniforms.atelierHairMap.value = hair;
+    state.uniforms.atelierHairMap.value = brightness;
     state.uniforms.atelierHairShift.value = shift;
+    state.uniforms.atelierHairNoise.value = noise;
     if (!shade) return;
     if (shade.bands) state.uniforms.atelierShadeBands.value.forEach((v, i) => v.fromArray(shade.bands[i]));
     if (shade.softness) state.uniforms.atelierShadeSoftness.value.fromArray(shade.softness);
@@ -76,7 +84,8 @@ export function createGalleryShading() {
     }
     if (hair) {
       const {direction, shift: offset, shiftPower, limit, roughness} = shade.hair;
-      state.uniforms.atelierHairShine.value.set(direction, offset, shiftPower, limit);
+      // Compress high limits so the sheen preserves the strand colour at bright angles.
+      state.uniforms.atelierHairShine.value.set(direction, offset, shiftPower, limit / (1 + 4 * limit));
       state.uniforms.atelierHairRoughness.value = roughness;
     }
   }
@@ -111,7 +120,7 @@ export function createGalleryShading() {
        reflectedLight.directDiffuse += diffuseLight * BRDF_Lambert( material.diffuseContribution );`);
     }
     const specular = state.uniforms.atelierExtraSpecularMap.value;
-    const hair = state.uniforms.atelierHairMap.value;
+    const hair = state.shade.hair;
     if (specular || hair) {
       declarations += 'varying vec2 vAtelierSpecularUv;\n';
       shader.vertexShader = 'varying vec2 vAtelierSpecularUv;\n' + shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvAtelierSpecularUv = uv;');
@@ -128,11 +137,19 @@ export function createGalleryShading() {
          reflectedLight.directSpecular += irradiance * BRDF_GGX_Multiscatter(directLight.direction, geometryViewDir, geometryNormal, coat);`);
     }
     if (hair) {
+      const brightness = state.uniforms.atelierHairMap.value;
       const shift = state.uniforms.atelierHairShift.value;
-      declarations += 'uniform sampler2D atelierHairMap;\nuniform vec4 atelierHairShine;\nuniform float atelierHairRoughness;\nvarying vec2 vAtelierHairUv;\n';
+      const noise = state.uniforms.atelierHairNoise.value;
+      declarations += 'uniform vec4 atelierHairShine;\nuniform float atelierHairRoughness;\n';
       if (shift) declarations += 'uniform sampler2D atelierHairShift;\n';
-      shader.vertexShader = 'varying vec2 vAtelierHairUv;\n' + shader.vertexShader.replace('#include <uv_vertex>',
-        `#include <uv_vertex>\n${state.hairUV1 ? '#ifdef USE_UV1\nvAtelierHairUv = uv1;\n#else\nvAtelierHairUv = uv;\n#endif' : 'vAtelierHairUv = uv;'}`);
+      if (noise) declarations += 'uniform sampler2D atelierHairNoise;\n';
+      if (brightness && state.hairUV1) {
+        declarations += 'varying vec2 vAtelierHairUv;\n';
+        shader.vertexShader = 'varying vec2 vAtelierHairUv;\n' + shader.vertexShader.replace('#include <uv_vertex>',
+          '#include <uv_vertex>\n#ifdef USE_UV1\nvAtelierHairUv = uv1;\n#else\nvAtelierHairUv = uv;\n#endif');
+      }
+      if (brightness) declarations += 'uniform sampler2D atelierHairMap;\n';
+      const coverage = brightness ? `texture2D(atelierHairMap, ${state.hairUV1 ? 'vAtelierHairUv' : 'vAtelierSpecularUv'}).r` : '.55';
       physical = physical.replace(highlight,
         `$&
          vec2 du = dFdx(vAtelierSpecularUv), dv = dFdy(vAtelierSpecularUv);
@@ -142,16 +159,17 @@ export function createGalleryShading() {
          vec3 strand = alongV + alongU * atelierHairShine.x * .36;
          if (dot(strand, strand) > 1e-12) {
            vec3 halfDir = normalize(directLight.direction + geometryViewDir);
+           float strandNoise = ${noise ? 'texture2D(atelierHairNoise, vAtelierSpecularUv).r' : '.5'};
            float shift = atelierHairShine.y ${shift ? '+ (texture2D(atelierHairShift, vAtelierSpecularUv).r - .5) * atelierHairShine.z' : ''};
-           float angle = dot(normalize(strand), halfDir) + shift;
+           float angle = dot(normalize(strand), halfDir) + shift + (strandNoise - .5) * .12;
            float sheen = pow(max(0.0, 1.0 - angle * angle), mix(32.0, 7.0, atelierHairRoughness));
            vec3 colour = sqrt(max(material.diffuseColor, vec3(0.0))) * .85 + vec3(.045);
            reflectedLight.directSpecular += directLight.color * colour * sheen * sqrt(dotNL)
-             * texture2D(atelierHairMap, vAtelierHairUv).r * atelierHairShine.w * 5.0;
+             * ${coverage} * mix(.68, 1.32, strandNoise) * atelierHairShine.w * 5.0;
          }`);
     }
     shader.fragmentShader = declarations + shader.fragmentShader.replace('#include <lights_physical_pars_fragment>', physical);
   }
 
-  return {update, compile, flags: material => states.get(material)?.flags || 'false:false:false:false:false:false'};
+  return {update, compile, flags: material => states.get(material)?.flags || 'false:false:false:false:false:false:false:false'};
 }

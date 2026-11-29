@@ -51,6 +51,22 @@ window.__inspection = {
       return {transparent, visible:selected !== frame()};
     } finally { inspection.setRelated(null); hair.alphaMap=previous; mask.dispose(); }
   },
+  galleryHairContour() {
+    const hair = matsByName.MI_Hair_01[0];
+    let mesh, slot;
+    modelRoot.traverse(part => {
+      const index = [].concat(part.material).indexOf(hair);
+      if (index >= 0) { mesh = part; slot = index; }
+    });
+    const visible = [];
+    const render = renderer.render;
+    renderer.render = function (...args) {
+      visible.push([].concat(mesh.material)[slot].visible);
+      return render.apply(this, args);
+    };
+    try { inspection.render(); return visible.slice(0, 2); }
+    finally { renderer.render = render; }
+  },
   tint:rgb=>Object.values(matsByName).flat()[0].color.setRGB(...rgb),
   glow:value=>{for(const m of Object.values(matsByName).flat()){m.emissive.setRGB(value,value*.3,value*.05);m.emissiveIntensity=1;}},
   swapMap:color=>{const m=Object.values(matsByName).flat()[0],t=new THREE.DataTexture(new Uint8Array([...color,255]),1,1);t.needsUpdate=true;
@@ -154,7 +170,7 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
     edge = dict(surface={'parent':'M_Common_Translucent_Lobby','blend_mode':'BLEND_TranslucentGreyTransmittance'},
                 textures={'BaseColor':'FixtureHairBase','OpacityMask':'FixtureHairMask'})
     materials['MI_Hair_01'].update(hair)
-    hair['textures'].update(AnisotropyBrightness='FixtureHairShine', SpecularShift='FixtureHairShift')
+    hair['textures'].update(AnisotropyBrightness='FixtureHairShine', AnisotropyNoise='FixtureHairNoise', SpecularShift='FixtureHairShift')
     materials['MI_Hair_02'].update(edge)
     body_material = materials['MI_Body']
     body_material.update(surface={'parent':'M_Common_Skin','blend_mode':'BLEND_Opaque'},
@@ -179,7 +195,7 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
     tab.route('**/api/dye_overlay?*', lambda route: route.fulfill(body=overlay.getvalue(),content_type='image/png'))
     tab.route('**/api/dye_texture?*', lambda route: route.fulfill(body=overlay.getvalue(),content_type='image/png'))
     hair_images = {}
-    for name, colour in [('Normal',(164,100,0)),('Shadow',(32,130,230)),('ShadowOriginal',(230,60,24)),('Base',(255,255,255)),('Mask',(255,255,255)),('Specular',(60,80,110)),('Shine',(180,180,180)),('Shift',(125,125,125))]:
+    for name, colour in [('Normal',(164,100,0)),('Shadow',(32,130,230)),('ShadowOriginal',(230,60,24)),('Base',(255,255,255)),('Mask',(255,255,255)),('Specular',(60,80,110)),('Shine',(180,180,180)),('Noise',(150,150,150)),('Shift',(125,125,125))]:
         data = BytesIO(); Image.new('RGB',(16,16),colour).save(data,'PNG')
         hair_images['FixtureHair'+name] = data.getvalue()
     def hair_texture(route):
@@ -220,6 +236,7 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         assert all(b > r+14 for r,g,b in pixels), f'Both mapped hair and companion cards must retain the RGB shadow colour: {pixels}'
         tab.locator('#viewport-lighting').select_option('hero-gallery',force=True)
         tab.evaluate('__inspection.hairPixels()')
+        assert tab.evaluate('__inspection.galleryHairContour()') == [True,False], 'The ink pass must leave hair cutouts clear'
         assert not errors, errors
         tab.locator('#viewport-lighting').select_option('studio',force=True)
         checks.append('Edited and Original render authored hair masks, DirectX normal strength and the second UV shadow texture')

@@ -8,6 +8,7 @@ const aliases = {
   ao:['shadowcoloruv1'],
   specular:['speculartexture','specularmap'],
   anisotropy:['anisotropybrightness'],
+  anisotropy_noise:['anisotropynoise'],
   anisotropy_rotation:['specularshift'],
   highlight:['highlightmask'],
   orm:['orm','ormmap','rma','rmamap','arm','mra','roughnessmetallic','metallicroughness','metallicmap','roughnessmap','maskmap','m','s'],
@@ -30,8 +31,8 @@ export function surfaceScalar(info, name) {
 
 export function characterSurfaceDetails(info, roles = textureRoles(info)) {
   const hair = hairTextureRoles(info, roles);
-  if (hair.normal || hair.ao || usesHairMaster(info)) return {normal: hair.normal,
-    anisotropy: roles.anisotropy, shift: roles.anisotropy_rotation};
+  if (hair.normal || hair.ao || usesHairMaster(info)) return {hair: true, normal: hair.normal,
+    anisotropy: roles.anisotropy, noise: roles.anisotropy_noise, shift: roles.anisotropy_rotation};
   const master = info.surface?.shader_master || info.surface?.parent || '';
   if (/(?:^|_)glass(?:_|$)/i.test(master)) return {normal: roles.normal};
   if (!/(?:^|_)(?:skin|body|fluff)(?:_|$)/i.test(master) || /translucent|additive/i.test(info.surface?.blend_mode || '')) return {};
@@ -51,7 +52,9 @@ export function applyPreviewOrm(material, texture, info) {
 function usesHairMaster(info) {
   if (/(?:^|_)hair(?:_|$)/i.test(info.surface?.shader_master || info.surface?.parent || '')) return true;
   const names = Object.keys(info.textures || {}).map(canonical);
-  return names.includes('shadowcoloruv1') && (names.includes('specularshift') || isHairSlot(info));
+  const shadow = names.includes('shadowcoloruv1');
+  const strands = ['anisotropybrightness', 'anisotropynoise', 'specularshift'].some(name => names.includes(name));
+  return isHairSlot(info) ? shadow || strands : shadow && strands;
 }
 
 export function isHairSlot(info) {
@@ -224,6 +227,8 @@ export function applyEmissive(material, info, rgb) {
 }
 
 export function applySurface(material, info) {
+  const details = characterSurfaceDetails(info);
+  material.userData.hairSurface = Boolean(details.hair);
   const surface=info.surface;
   if (!surface) return;
   material.transparent=/translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
@@ -232,7 +237,7 @@ export function applySurface(material, info) {
   material.depthWrite=!material.transparent;
   material.side=surface.two_sided ? THREE.DoubleSide : THREE.FrontSide;
   material.blending=/additive/i.test(surface.blend_mode || '') ? THREE.AdditiveBlending : THREE.NormalBlending;
-  if (characterSurfaceDetails(info).normal) {
+  if (details.normal) {
     const strength = surfaceScalar(info, 'normalintensity');
     const scale = Number.isFinite(strength) ? Math.max(0, strength) : 1;
     material.normalScale.set(scale, -scale); // DirectX green channel convention

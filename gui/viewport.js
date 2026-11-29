@@ -225,7 +225,7 @@ function clearLiveDyes() {
 
 function trimTextureCache() {
   const used = new Set(Object.values(matsByName).flatMap(ms => ms.flatMap(m => [m.map, m.emissiveMap, m.alphaMap, m.normalMap, m.aoMap, m.roughnessMap, m.metalnessMap,
-    m.gallerySpecularMap, m.galleryHairMap, m.galleryHairShift])));
+    m.gallerySpecularMap, m.galleryHairMap, m.galleryHairShift, m.galleryHairNoise])));
   for (const tex of baselineMaps.values()) used.add(tex);
   for (const [key, tex] of texCache) {
     if (texCache.size <= 64) break;
@@ -952,7 +952,7 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
     if(!pending) {
       const load=materialLoad;
       pending=(async()=>{
-        const limit = ['normalMap', 'aoMap', 'roughnessMap', 'gallerySpecularMap', 'galleryHairMap', 'galleryHairShift'].includes(slot) ? '&max_dim=1024' : '';
+        const limit = ['normalMap', 'aoMap', 'roughnessMap', 'gallerySpecularMap', 'galleryHairMap', 'galleryHairShift', 'galleryHairNoise'].includes(slot) ? '&max_dim=1024' : '';
         const decoded=await materialTexture(url || `/api/texture_png?game_rel=${encodeURIComponent(texGameRel)}&v=${encodeURIComponent(ver)}${limit}`,load);
         if(gen!==generation || matGen!==materialGeneration){decoded.dispose();return null;}
         const prepared = preparePreviewTexture(decoded, slot, renderer);
@@ -1292,7 +1292,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
       if (material.normalMap?.userData.surfaceDetail) material.normalMap = null;
       if (material.aoMap?.userData.surfaceDetail) material.aoMap = null;
       material.gallerySpecularMap = null;
-      material.galleryHairMap = material.galleryHairShift = null;
+      material.galleryHairMap = material.galleryHairShift = material.galleryHairNoise = null;
       if (material.roughnessMap?.userData.surfaceDetail) {
         material.roughnessMap = material.metalnessMap = null;
         material.roughness = .85; material.metalness = 0;
@@ -1324,6 +1324,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
     if (detail.specular) texJobs.push(applyMatTexture(name, detail.specular, 'gallerySpecularMap', ver[detail.specular], urls.specular));
     if (detail.anisotropy) texJobs.push(applyMatTexture(name, detail.anisotropy, 'galleryHairMap', ver[detail.anisotropy], urls.anisotropy));
     if (detail.shift) texJobs.push(applyMatTexture(name, detail.shift, 'galleryHairShift', ver[detail.shift], urls.anisotropy_rotation));
+    if (detail.noise) texJobs.push(applyMatTexture(name, detail.noise, 'galleryHairNoise', ver[detail.noise], urls.anisotropy_noise));
     const shadow = hairShadows.get(name);
     if (shadow) texJobs.push(applyMatTexture(name, shadow.path, 'aoMap', shadow.version, shadow.url));
   }
@@ -2145,7 +2146,8 @@ async function hotReloadTexture(gameRel, ver, project) {
     const mask = previewOpacityMap(info, roles);
     for (const [path, slot, url] of [[mask.path, 'alphaMap', urls[mask.role]], [detail.normal, 'normalMap', urls.normal],
       [detail.orm, 'roughnessMap', urls.orm], [detail.specular, 'gallerySpecularMap', urls.specular],
-      [detail.anisotropy, 'galleryHairMap', urls.anisotropy], [detail.shift, 'galleryHairShift', urls.anisotropy_rotation], [shadow?.path, 'aoMap', shadow?.url]]) {
+      [detail.anisotropy, 'galleryHairMap', urls.anisotropy], [detail.shift, 'galleryHairShift', urls.anisotropy_rotation],
+      [detail.noise, 'galleryHairNoise', urls.anisotropy_noise], [shadow?.path, 'aoMap', shadow?.url]]) {
       if (!matches(path)) continue;
       info.tex_ver = {...(info.tex_ver || {}), [path]: stamp};
       jobs.push(applyMatTexture(name, path, slot, stamp, url));

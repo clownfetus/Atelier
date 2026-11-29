@@ -190,7 +190,7 @@ export function createViewportInspection(api) {
             const surfaces = Object.entries(data).filter(([name, info]) => {
               if (info.mesh_game_rel && info.mesh_game_rel !== rel) return false;
               const detail = characterSurfaceDetails(info);
-              return detail.normal || detail.orm || info.eye_preview || eyeShadowLayer(info) ||
+              return detail.hair || detail.normal || detail.orm || info.eye_preview || eyeShadowLayer(info) ||
                 previewOpacityMap(info).role === 'highlight' || isHairSlot(info) || shadows.has(name);
             });
             if (!surfaces.length) return null;
@@ -495,11 +495,12 @@ export function createViewportInspection(api) {
         originalMap(detail.specular, 'gallerySpecularMap', '&max_dim=1024'),
         originalMap(detail.anisotropy, 'galleryHairMap', '&max_dim=1024'),
         originalMap(detail.shift, 'galleryHairShift', '&max_dim=1024'),
+        originalMap(detail.noise, 'galleryHairNoise', '&max_dim=1024'),
       ]);
       if (stamp !== revision) return;
       const requiredFailure = layers.slice(0, 3).find(layer => layer.status === 'rejected');
       if (requiredFailure) throw requiredFailure.reason;
-      const [map, emissiveMap, alphaMap, normalMap, aoMap, orm, specular, hair, shift] = layers.map(layer => layer.value ?? null);
+      const [map, emissiveMap, alphaMap, normalMap, aoMap, orm, specular, hair, shift, noise] = layers.map(layer => layer.value ?? null);
       for (const material of materials) {
         const original = material.clone(); original.map = map; original.emissiveMap = emissiveMap;original.alphaMap=alphaMap;
         if (normalMap || material.normalMap?.userData.surfaceDetail) original.normalMap = normalMap;
@@ -507,6 +508,7 @@ export function createViewportInspection(api) {
         original.gallerySpecularMap = specular;
         original.galleryHairMap = hair;
         original.galleryHairShift = shift;
+        original.galleryHairNoise = noise;
         if (orm) applyPreviewOrm(original, orm, result);
         else if (material.roughnessMap?.userData.surfaceDetail) {
           original.roughnessMap = original.metalnessMap = null;
@@ -609,6 +611,7 @@ export function createViewportInspection(api) {
       material.gallerySpecularMap = lighting === 'hero-gallery' ? base.gallerySpecularMap : null;
       material.galleryHairMap = lighting === 'hero-gallery' ? base.galleryHairMap : null;
       material.galleryHairShift = lighting === 'hero-gallery' ? base.galleryHairShift : null;
+      material.galleryHairNoise = lighting === 'hero-gallery' ? base.galleryHairNoise : null;
     }
     material.wireframe = !showcase && wireframe;material.visible=source.visible;
     // Tween disposable display colors in linear space, preserving exact saved values.

@@ -192,7 +192,9 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
       if(geometry)geometry.setDrawRange(section.start,section.end-section.start);
       withMaterials((m,mesh)=>{
         const source = originalFor?.(m) || m;
-        const outlined = contour ? !source.transparent : names.has(m.name) && (!section || mesh === section.object);
+        // Expanding masked hair cards inks their interior cutouts as well as the visible edge.
+        const outlined = contour ? !source.transparent && !(source.userData.hairSurface && source.alphaTest > 0)
+          : names.has(m.name) && (!section || mesh === section.object);
         return outlined ? outlineFor(source) : invisible;
       },()=>renderer.render(scene,camera));
     } finally {renderer.autoClear=clear;if(geometry)geometry.setDrawRange(range.start,range.count);}
