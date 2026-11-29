@@ -143,7 +143,7 @@ class PreviewAnimation(unittest.TestCase):
         native = [{'index': 0, 'slot': 'MI_Equip_03', 'mi': material, 'via': 'imports'},
                   {'index': 1, 'slot': 'MI_Equip_03_1', 'mi': material, 'via': 'imports'}]
         requested = [{'key': f'body::{index}', 'name': name, 'material_index': index} for index, name in enumerate(preview)]
-        with patch.object(import_server, 'mesh_slots', return_value=native):
+        with patch.object(import_server, 'mesh_material_layout', return_value=(native, None)):
             bindings = meshstudio.preview_bindings('Characters/1036/1036803/Meshes/SK_Body', requested)
         self.assertEqual([(b.get('slot_index'), b.get('game_rel'), b.get('mapping_error')) for b in bindings],
                          [(0, material, None), (1, material, None)])

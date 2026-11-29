@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { applyHairShadowShader, hairShadowShaderKey } from './viewport-materials.js';
+import { applyEyeShadowShader, applyHairShadowShader, hairShadowShaderKey } from './viewport-materials.js';
 import { createGalleryShading } from './viewport-gallery.js';
 import { createTranslucentShading } from './viewport-translucency.js';
 
@@ -85,6 +85,7 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
   const gallery = createGalleryShading();
   const translucent = createTranslucentShading();
   const colors=new Map(), configured=new WeakSet(), cosmicUVs=new WeakMap(), retired=new Map();
+  const eyeShadows = new WeakMap();
   let bloom=null, bloomEnabled=false;
   const outlines = new Map();
   const outlineResolution = {value: new THREE.Vector2(1, 1)};
@@ -124,6 +125,21 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
   const invisible=new THREE.MeshBasicMaterial({visible:false});
   function tint(display, source, instant=false, emissiveOnly=false, useGallery=false) {
     gallery.update(display, useGallery ? source.userData.galleryShade : null);
+    const eyelid = source.userData.eyeShadowHeight;
+    let shadowUniforms = eyeShadows.get(display);
+    if (eyelid) {
+      if (!shadowUniforms) {
+        shadowUniforms = {
+          atelierEyeShadowGradient:{value:new THREE.Vector4()}, atelierEyeShadowReverse:{value:1}, atelierEyeShadowActive:{value:0},
+        };
+        eyeShadows.set(display, shadowUniforms);
+        display.needsUpdate = true;
+      }
+      shadowUniforms.atelierEyeShadowGradient.value.fromArray(eyelid);
+      shadowUniforms.atelierEyeShadowReverse.value = eyelid[4];
+    }
+    // Keep the uniform objects registered when the material switches to a mask and back.
+    if (shadowUniforms) shadowUniforms.atelierEyeShadowActive.value = eyelid ? 1 : 0;
     const cosmicUV = display.isMeshStandardMaterial && source.userData.cosmicUV;
     if (cosmicUV) {
       if (!cosmicUVs.has(display)) {
@@ -161,12 +177,16 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     state.uniforms.atelierMapMix.value = wipeRaw >= 1 ? 1 : 1 - Math.pow(1 - wipeRaw, 3);
     if(state.uniforms.atelierMapMix.value===1)state.uniforms.atelierPreviousMap.value=source.map;
     if(!configured.has(display)) {
-      configured.add(display);display.customProgramCacheKey=()=> `atelier-color-wipe-v2:${hairShadowShaderKey(display)}:${gallery.flags(display)}:${cosmicUVs.has(display)}:${translucent.flags(display)}`;
+      configured.add(display);
+      display.customProgramCacheKey=()=> ['atelier-color-wipe-v2', hairShadowShaderKey(display), gallery.flags(display),
+        cosmicUVs.has(display), translucent.flags(display), eyeShadows.has(display)].join(':');
       display.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,state.uniforms);
         applyHairShadowShader(shader, display);
         gallery.compile(shader, display);
         translucent.compile(shader, display);
+        const eyeShadow = eyeShadows.get(display);
+        if (eyeShadow) applyEyeShadowShader(shader, eyeShadow);
         const nebula = cosmicUVs.get(display);
         if (nebula) {
           shader.uniforms.atelierCosmicUV = nebula;

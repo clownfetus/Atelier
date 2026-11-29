@@ -40,6 +40,7 @@ window.galleryAudit = {
         opacity_map: Boolean(m.alphaMap), opacity: m.opacity, transparent: m.transparent,
         normal: Boolean(m.normalMap), orm: Boolean(m.roughnessMap && m.metalnessMap),
         extra_specular: Boolean(m.gallerySpecularMap && m.userData.galleryShade?.specular),
+        material_path: matData[key]?.game_rel || null, cooked_slot_index: matData[key]?.slot_index ?? null,
         effects: Object.keys(m.translucentMaps || {}).filter(name => m.translucentMaps[name])}))]));
   }
 };"""

@@ -1,6 +1,59 @@
 import * as THREE from 'three';
+import { flowRibbonLayers } from './viewport-ribbon.js';
 
-function proceduralLayers(kind, has) {
+function proceduralLayers(kind, has, maps) {
+  if (kind === 'stdAdv' && has('advBase') && has('advDetail') && Object.keys(maps).every(has)) {
+    const read = (sampler, uv, movement) => `texture2D(atelier_${sampler}, atelierAdvCoords(${uv}, ${movement}))`;
+    return {
+      declarations: `
+        vec2 atelierAdvCoords(vec3 transform, vec4 movement) {
+          vec2 tiled = (vAtelierFxUV - .5) * transform.xy;
+          float sine = sin(transform.z), cosine = cos(transform.z);
+          return mat2(cosine, sine, -sine, cosine) * tiled + .5 + movement.xy * atelierFxTime + movement.zw;
+        }
+        float atelierAdvStep(float density, vec3 stage) {
+          float threshold = 1. - stage.x;
+          return smoothstep(threshold - stage.y, threshold + stage.y, density) * step(.001, stage.x);
+        }
+      `,
+      surface: `
+        vec2 baseUV = atelierAdvCoords(atelierAdvBaseUV, atelierAdvBaseMotion);
+        baseUV.x += (vAtelierFxUV.y - .5) * atelierAdvWarp.w;
+        ${has('advWarp') ? `
+          float warp = pow(${read('advWarp', 'atelierAdvWarpUV', 'atelierAdvWarpMotion')}.r, atelierAdvWarp.y) - .5;
+          ${has('advWarpMask') ? `warp *= ${read('advWarpMask', 'atelierAdvWarpMaskUV', 'atelierAdvWarpMaskMotion')}.r;` : ''}
+          baseUV += vec2(warp, -warp) * atelierAdvWarp.x;
+        ` : ''}
+        vec4 primary = texture2D(atelier_advBase, baseUV);
+        vec4 secondary = ${read('advDetail', 'atelierAdvDetailUV', 'atelierAdvDetailMotion')};
+        float firstLayer = pow(primary.r, atelierAdvLayer.x) * primary.a * atelierAdvLayer.y;
+        float secondLayer = pow(secondary.r, atelierAdvLayer.z) * secondary.a * atelierAdvLayer.w;
+        ${has('advDetailMask') ? `secondLayer *= ${read('advDetailMask', 'atelierAdvDetailMaskUV', 'atelierAdvDetailMaskMotion')}.r;` : ''}
+        float density = clamp(firstLayer * mix(1., .45 + .55 * min(secondLayer, 1.), min(atelierAdvLayer.w, 1.)), 0., 1.);
+        float mask = ${has('advMask') ? read('advMask', 'atelierAdvMaskUV', 'atelierAdvMaskMotion') + '.r' : '1.0'};
+        float progress = atelierAdvDissolve.x;
+        vec2 dissolveAxis = vec2(cos(atelierAdvDissolve.w), sin(atelierAdvDissolve.w));
+        float direction = clamp(.5 + dot(fract(vAtelierFxUV) - .5, dissolveAxis), 0., 1.);
+        float dissolveSample = ${has('advDissolve') ? read('advDissolve', 'atelierAdvDissolveUV', 'atelierAdvDissolveMotion') + '.r' : 'primary.r'};
+        dissolveSample = mix(direction, dissolveSample, atelierAdvDissolve.z);
+        ${has('advDissolveNoise') ? `dissolveSample += (${read('advDissolveNoise', 'atelierAdvDissolveNoiseUV', 'atelierAdvDissolveNoiseMotion')}.r - .5)
+          * atelierAdvWarp.z;` : ''}
+        float feather = .08 + .25 / atelierAdvDissolve.y;
+        float remaining = mix(1., smoothstep(progress - feather, progress + feather, dissolveSample), smoothstep(0., .25, progress))
+          * (1. - smoothstep(.92, 1., progress));
+        float firstStep = atelierAdvStep(density, atelierAdvFirstStep);
+        float secondStep = atelierAdvStep(density, atelierAdvSecondStep);
+        float thirdStep = atelierAdvStep(density, atelierAdvThirdStep);
+        vec3 tint = mix(atelierAdvBaseTint, atelierAdvFirstTint, firstStep);
+        tint = mix(mix(tint, atelierAdvSecondTint, secondStep), atelierAdvThirdTint, thirdStep);
+        float stepAlpha = mix(1., atelierAdvFirstStep.z, firstStep);
+        stepAlpha = mix(mix(stepAlpha, atelierAdvSecondStep.z, secondStep), atelierAdvThirdStep.z, thirdStep);
+        diffuseColor.rgb = atelierAdvBaseTint * atelierAdvSurface.y;
+        diffuseColor.a *= min(1., density * 1.65) * mask * remaining * stepAlpha * atelierAdvSurface.x;
+      `,
+      emission: 'totalEmissiveRadiance += tint * atelierAdvSurface.z * mix(.55, 1., density);',
+    };
+  }
   if (kind === 'zombieCloak' && has('cloakCoverage') && has('cloakSmoke')) {
     return {
       surface: `
@@ -146,8 +199,9 @@ export function createTranslucentShading() {
     const maps = source.translucentMaps;
     const previous = states.get(material);
     if ((!effect && !previous) || (previous?.effect === effect && previous.maps === maps)) return;
-    const keys = effect ? Object.keys(effect.maps).filter(name => maps?.[name]).sort() : [];
-    const flags = effect ? JSON.stringify([effect.cloak, effect.optics, effect.fireOnly, effect.kind, keys]) : '';
+    const mapNames = effect ? Object.keys(effect.maps).sort() : [];
+    const keys = mapNames.filter(name => maps?.[name]);
+    const flags = effect ? JSON.stringify([effect.cloak, effect.optics, effect.fireOnly, effect.kind, mapNames, keys]) : '';
     if ((previous?.flags || '') !== flags) material.needsUpdate = true;
     const uniforms = previous?.uniforms || {atelierFxTime: time};
     const set = (name, value) => { (uniforms[name] ||= {}).value = value; };
@@ -177,12 +231,14 @@ export function createTranslucentShading() {
     const has = name => keys.includes(name);
     let declarations = `varying vec2 vAtelierFxUV;\nuniform float atelierFxTime;\n${keys
       .map(name => `uniform sampler2D atelier_${name};`).join('\n')}\n`;
-    let surface = '', emission = '';
+    let surface = '', emission = '', vertexDeclarations = '', vertexUV = '';
     if (effect.kind) {
       for (const [name, value] of Object.entries(effect.uniforms)) {
         declarations += `uniform ${Array.isArray(value) ? `vec${value.length}` : 'float'} ${name};\n`;
       }
-      const layers = proceduralLayers(effect.kind, has);
+      const layers = flowRibbonLayers(effect.kind, has, effect.maps) || proceduralLayers(effect.kind, has, effect.maps);
+      vertexDeclarations = layers.vertexDeclarations || '';
+      vertexUV = layers.vertexUV || '';
       declarations += layers.declarations || '';
       ({surface, emission} = layers);
     }
@@ -248,8 +304,8 @@ export function createTranslucentShading() {
         * (.4 + flame.r * 2.) * ${effect.fireOnly ? '1.0' : 'flame.a * fireMask'} * atelierFlipbook.w;\n`;
     } else if (effect.fireOnly) surface += 'diffuseColor.a = 0.0;\n';
     Object.assign(shader.uniforms, state.uniforms);
-    shader.vertexShader = 'varying vec2 vAtelierFxUV;\n' + shader.vertexShader.replace(
-      '#include <uv_vertex>', '#include <uv_vertex>\nvAtelierFxUV = uv;');
+    shader.vertexShader = 'varying vec2 vAtelierFxUV;\n' + vertexDeclarations + shader.vertexShader.replace(
+      '#include <uv_vertex>', `#include <uv_vertex>\nvAtelierFxUV = uv;\n${vertexUV}`);
     shader.fragmentShader = declarations + shader.fragmentShader
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${surface}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${emission}`);

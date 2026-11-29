@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { flowRibbonPreview } from './viewport-ribbon.js';
 
 const aliases = {
   basecolor:['basecolor','base','diffuse','albedo','basecolormap','basecolortexture','diffusemap'],
@@ -47,7 +48,7 @@ export function cosmicSurface(info) {
   return {base, baseParam, galaxy, cloak: baseParam === 'basetex' && Boolean(base) && /translucent/i.test(info.surface?.blend_mode || '')};
 }
 
-function proceduralTranslucency(master, textures, scalar, colour) {
+function proceduralTranslucency(master, textures, scalar, colour, effectPreview) {
   const uv = name => {
     const values = colour(name, []);
     return [values[0] ?? 1, values[1] ?? 1, values[2] ?? 0, values[3] ?? 0];
@@ -57,6 +58,55 @@ function proceduralTranslucency(master, textures, scalar, colour) {
     maps: Object.fromEntries(Object.entries(params).filter(([, param]) => textures.has(param))
       .map(([name, param]) => [name, textures.get(param)])),
   });
+  if (effectPreview === 'stdAdv' && master.toLowerCase() === 'm_stdadv') {
+    const transform = name => {
+      const [x, y, angle = 0] = uv(name);
+      return [x, y, THREE.MathUtils.degToRad(angle)];
+    };
+    const movement = name => {
+      const [x = 0, y = 0, u = 0, v = 0] = colour(name, []);
+      return [x, y, u, v];
+    };
+    const step = (name, fallback) => [THREE.MathUtils.clamp(scalar(name) ?? fallback, 0, 1),
+      Math.max(.01, scalar(name + 'smooth') ?? .15), THREE.MathUtils.clamp(scalar(name + 'alpha') ?? 1, 0, 1)];
+    const tint = (name, fallback) => colour(name, fallback).slice(0, 3).map(value => Math.max(0, value));
+    const lineTint = tint('linercolor01', [1, 1, 1]);
+    const peak = Math.max(1, ...lineTint);
+    const baseTint = tint('basecolor', lineTint.map(value => value / peak));
+    const firstTint = tint('step1color', baseTint);
+    return procedural('stdAdv', {
+      advBase: 'basetexture1', advDetail: 'basetexture2', advMask: 'mask', advDetailMask: 'mask02',
+      advWarp: 'basenoisetex01', advWarpMask: 'basenoisetex02',
+      advDissolve: 'dissolve01', advDissolveNoise: 'dissolve01noisemasktex',
+    }, {
+      atelierAdvBaseUV: transform('uvtilebase01'), atelierAdvBaseMotion: movement('uvspeedoffsetbase01'),
+      atelierAdvDetailUV: transform('uvtilebase02'), atelierAdvDetailMotion: movement('uvspeedoffsetbase02'),
+      atelierAdvMaskUV: transform('uvtilingrmask'), atelierAdvMaskMotion: movement('uvsomask'),
+      atelierAdvDetailMaskUV: transform('uvtilingrmask02'), atelierAdvDetailMaskMotion: movement('uvsomask02'),
+      atelierAdvWarpUV: transform('base01noiseuvr'), atelierAdvWarpMotion: movement('base01noiseuvs'),
+      atelierAdvWarpMaskUV: transform('base01noisemask2uvr'), atelierAdvWarpMaskMotion: movement('base01noisemask2uvs'),
+      atelierAdvDissolveUV: transform('uvtilingrdissolve01'), atelierAdvDissolveMotion: movement('uvsodissolve01'),
+      atelierAdvDissolveNoiseUV: transform('dissolve01noisemaskuvr'),
+      atelierAdvDissolveNoiseMotion: movement('dissolve01noisemaskuvs'),
+      atelierAdvLayer: [Math.max(.01, scalar('base01power') ?? 1), Math.max(0, scalar('base01strength') ?? 1),
+        Math.max(.01, scalar('base02power') ?? 1), Math.max(0, scalar('base02strength') ?? 1)],
+      atelierAdvWarp: [scalar('basenoise01strength') ?? 0, Math.max(.01, scalar('basenoise01power') ?? 1),
+        scalar('dissolve01noisemaskstrength') ?? 0, scalar('shearuv') ?? 0],
+      atelierAdvDissolve: [THREE.MathUtils.clamp(scalar('dissolve') ?? 0, 0, 1),
+        Math.max(1, scalar('edgesharpness') ?? 5),
+        THREE.MathUtils.clamp(scalar('uvdissolvedirmasklerp') ?? 1, 0, 1),
+        2 * Math.PI * (scalar('uvdissolvedirrotator') ?? 0)],
+      atelierAdvSurface: [THREE.MathUtils.clamp(scalar('alpha') ?? 1, 0, 1),
+        Math.max(0, scalar('basecolorstrength') ?? .2), Math.max(0, scalar('emissivecolorstrength') ?? 1)],
+      atelierAdvBaseTint: baseTint,
+      atelierAdvFirstTint: firstTint,
+      atelierAdvSecondTint: tint('step2color', firstTint),
+      atelierAdvThirdTint: tint('step3color', firstTint),
+      atelierAdvFirstStep: step('step1', 1), atelierAdvSecondStep: step('step2', 0), atelierAdvThirdStep: step('step3', 0),
+    });
+  }
+  const ribbon = flowRibbonPreview(master, textures, scalar, colour, procedural);
+  if (ribbon) return ribbon;
   if (/^m_zombieskin_(?:18_002|19_004)$/i.test(master) && textures.has('maintex') && textures.has('masktex')) {
     return procedural('zombieCloak', {cloakCoverage: 'masktex', cloakSmoke: 'maintex'}, {
       atelierSmokeUV: uv('mainuvs'),
@@ -163,7 +213,7 @@ export function translucentPreview(info) {
   const scalar = name => surfaceScalar(info, name);
   const colour = (name, fallback) => surfaceColour(info, name) || fallback;
   const master = surface.shader_master || surface.parent || '';
-  const procedural = proceduralTranslucency(master, textures, scalar, colour);
+  const procedural = proceduralTranslucency(master, textures, scalar, colour, surface.effect_preview);
   if (procedural) return procedural;
   // The two-sided flow cloak and the colour-textured cape expose different masks.
   const cloak = textures.has('1tex') && textures.has('colortex') && textures.has('colorflowtex');
@@ -293,16 +343,43 @@ export function previewOpacityMap(info, roles = textureRoles(info)) {
 }
 
 export function applyEyeOverlay(material, info) {
+  delete material.userData.eyeShadowHeight;
   if (!material.transparent) return;
   if (eyeShadowLayer(info)) {
     material.color.setHex(0x0b0710);
     const heightOpacity = surfaceScalar(info, 'heighttotalopacity');
-    // The procedural height fade has no texture. Represent its coverage with a soft tint.
     material.opacity = heightOpacity === undefined ? (info.surface?.opacity ?? 1) * .48 : THREE.MathUtils.clamp(heightOpacity, 0, 1) * .25;
+    const master = info.surface?.shader_master || info.surface?.parent || '';
+    if (/^m_common_fakeeyeshadow$/i.test(master) && !Object.values(info.textures || {}).some(Boolean) && !previewOpacityMap(info).path) {
+      const low = surfaceScalar(info, 'heightrangemin') ?? 0;
+      const high = surfaceScalar(info, 'heightrangemax') ?? 1;
+      if (low < high) material.userData.eyeShadowHeight = [low, high,
+        Math.max(.05, surfaceScalar(info, 'heightlinearpower') ?? 1),
+        THREE.MathUtils.clamp(surfaceScalar(info, 'heightuselineargradient') ?? 0, 0, 1),
+        THREE.MathUtils.clamp(surfaceScalar(info, 'reverseheight') ?? 1, 0, 1)];
+    }
   } else if (previewOpacityMap(info).role === 'highlight') {
     material.color.setHex(0xfcf8ff);
     material.opacity = THREE.MathUtils.clamp(surfaceScalar(info, 'opacityhighlight'), 0, 1);
   }
+}
+
+export function applyEyeShadowShader(shader, uniforms) {
+  Object.assign(shader.uniforms, uniforms);
+  // The eyelid strip uses UV0.y from the upper lash to the free lower edge.
+  shader.vertexShader = 'varying float vAtelierEyeHeight;\n' + shader.vertexShader.replace(
+    '#include <uv_vertex>', '#include <uv_vertex>\nvAtelierEyeHeight = uv.y;');
+  shader.fragmentShader = `varying float vAtelierEyeHeight;
+    uniform vec4 atelierEyeShadowGradient;
+    uniform float atelierEyeShadowReverse;
+    uniform float atelierEyeShadowActive;
+  ` + shader.fragmentShader.replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
+    float eyelidHeight = mix(vAtelierEyeHeight, 1.0 - vAtelierEyeHeight, atelierEyeShadowReverse);
+    float falloff = clamp((eyelidHeight - atelierEyeShadowGradient.x) /
+      (atelierEyeShadowGradient.y - atelierEyeShadowGradient.x), 0.0, 1.0);
+    float feather = mix(smoothstep(0.0, 1.0, falloff), falloff, atelierEyeShadowGradient.w);
+    diffuseColor.a *= mix(1.0, pow(feather, atelierEyeShadowGradient.z), atelierEyeShadowActive);
+  `);
 }
 
 export function textureRoles(info) {
@@ -416,8 +493,8 @@ export function preparePreviewTexture(texture, slot, renderer) {
   const usesColour = ['map', 'emissiveMap', 'aoMap', 'gallerySpecularMap', translucentTextureSlot('matcap'),
     translucentTextureSlot('reflection'), translucentTextureSlot('hologramColour')].includes(slot);
   texture.colorSpace = usesColour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  if (slot === translucentTextureSlot('flipbook')) {
-    // Atlas mip levels can mix adjacent frames even if the UV stays in the tile.
+  if (slot === translucentTextureSlot('flipbook') || slot === 'eyeEmissiveMap') {
+    // Local texture regions must keep a clean border at every distance.
     texture.generateMipmaps = false;
     texture.minFilter = THREE.LinearFilter;
   }
@@ -425,7 +502,7 @@ export function preparePreviewTexture(texture, slot, renderer) {
   if (['normalMap', 'roughnessMap', 'gallerySpecularMap', 'aoMap'].includes(slot)) texture.userData.surfaceDetail = true;
   texture.channel = slot === 'aoMap' ? 1 : 0;
   texture.flipY = false;
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.wrapS = texture.wrapT = slot === 'eyeEmissiveMap' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   if (renderer) texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
   texture.needsUpdate = true;
   return texture;

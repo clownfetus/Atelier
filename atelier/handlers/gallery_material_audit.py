@@ -40,17 +40,24 @@ def used_materials(document):
                 layouts[index].add(tuple(sorted(name for name in attributes
                                                 if name.startswith(('TEXCOORD_', 'COLOR_'))
                                                 or name in ('NORMAL', 'TANGENT'))))
-    return {index: {'name': materials[index].get('name', ''),
-                    'geometry': [list(layout) for layout in sorted(layouts[index])],
-                    'gltf_base': 'baseColorTexture' in materials[index].get('pbrMetallicRoughness', {})}
-            for index in sorted(layouts)}
+    used = {}
+    for index in sorted(layouts):
+        material = materials[index]
+        slot = {'name': material.get('name', ''), 'geometry': [list(layout) for layout in sorted(layouts[index])],
+                'gltf_base': 'baseColorTexture' in material.get('pbrMetallicRoughness', {})}
+        extras = material.get('extras')
+        cooked = extras.get('atelier_slot_index') if isinstance(extras, dict) else None
+        if type(cooked) is int and cooked >= -1:
+            slot['cooked_slot_index'] = cooked
+        used[index] = slot
+    return used
 
 
 def collect_materials(meshes, log):
     """Read original material instances and follow the same cooked-slot binding as the viewer."""
     from atelier import import_server
     from atelier.handlers.material import read_material_original
-    from atelier.handlers.material_preview import eye_material, preview_surface
+    from atelier.handlers.material_preview import eye_emission, eye_material, preview_surface
     from atelier.handlers.meshmat import texture_role
     from atelier.handlers.meshstudio import preview_bindings
     from atelier.index import by_basename
@@ -64,14 +71,16 @@ def collect_materials(meshes, log):
         for name, texture in params.get('textures', {}).items():
             if role := texture_role(name):
                 roles.setdefault(role, texture)
-        return {**params, 'texture_roles': roles, 'eye_preview': eye_material(params)}
+        return {**params, 'texture_roles': roles, 'eye_preview': eye_material(params),
+                'eye_emission': eye_emission(params)}
 
     rows, errors = [], []
     for skin, mesh in meshes:
         log(f'Reading {mesh}')
         try:
             slots = used_materials(_glb_document(import_server.mesh(mesh)))
-            requests = [{'key': str(index), 'name': slot['name'], 'material_index': index}
+            requests = [{'key': str(index), 'name': slot['name'], 'material_index': index,
+                         **({'cooked_slot_index': slot['cooked_slot_index']} if 'cooked_slot_index' in slot else {})}
                         for index, slot in slots.items()]
             bindings = {int(binding['key']): binding for binding in preview_bindings(mesh, requests)}
         except (OSError, ValueError, RuntimeError, KeyError, struct.error) as error:
@@ -82,6 +91,7 @@ def collect_materials(meshes, log):
             path = binding.get('game_rel')
             row = {'skin': skin, 'mesh': mesh, 'index': index, 'slot': slot['name'],
                    'geometry': slot['geometry'], 'material_path': path,
+                   'cooked_slot_index': binding.get('slot_index'),
                    'gltf_base': slot['gltf_base'], 'material': {},
                    'empty_slot': binding.get('mapping_via') == 'empty',
                    'rim_shell': bool(re.search(r'(?:^|_)rim(?:light)?(?:_|$)', slot['name'], re.I))}
@@ -108,6 +118,12 @@ def check_rendered_bindings(rows, captures):
         if not visible:
             continue
         expected = row['preview']['bindings']
+        if ('authored iris emission' in row['preview'].get('features', ()) and
+                not any(material.get('emission') for material in visible)):
+            row['preview']['findings'].append({
+                'code': 'render-iris-emission-unbound', 'level': 'missing',
+                'label': 'The representative render did not bind its generated iris emission mask',
+            })
         for role, texture in (('colour', 'colour'), ('emission', 'emission'), ('opacity', 'opacity_map'),
                               ('normal', 'normal'), ('orm', 'orm'), ('extra specular', 'extra_specular')):
             if role in expected and not any(material.get(texture) for material in visible):
@@ -148,7 +164,7 @@ def group_materials(rows):
             'geometry': geometry, 'opacity': opacity, 'features': flags, 'two_sided': signature[2],
             'bindings': sorted(preview['bindings']), 'members': [], 'findings': {}, 'priority': 0,
         })
-        member = {name: row.get(name) for name in ('skin', 'mesh', 'index', 'slot', 'material_path', 'read_error')}
+        member = {name: row.get(name) for name in ('skin', 'mesh', 'index', 'slot', 'material_path', 'read_error', 'cooked_slot_index')}
         member['findings'] = [finding['code'] for finding in preview['findings']]
         if preview.get('unindexed_paths'):
             member['unindexed_paths'] = preview['unindexed_paths']

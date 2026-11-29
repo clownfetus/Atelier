@@ -582,7 +582,7 @@ def _preview_surface(params, original=False):
 def _viewport_material_payload(gr, params):
     import hashlib
     from atelier.handlers.meshmat import texture_role
-    from atelier.handlers.material_preview import eye_material
+    from atelier.handlers.material_preview import eye_emission, eye_material
     params = _preview_surface(params)
     texs = params.get('textures', {}) or {}
     roles, texture_urls, texture_sources = {}, {}, []
@@ -613,7 +613,8 @@ def _viewport_material_payload(gr, params):
     return {'game_rel': gr, 'token': token(gr) if gr else None, **params, 'texture_roles': roles, 'texture_urls': texture_urls,
             'texture_sources': texture_sources,
             'tex_ver': versions, 'dyeable': dyeable,
-            'dye_ver': _dye_version(gr, texs) if dyeable else '0', 'eye_preview': eye, 'eye_ver': eye_version}
+            'dye_ver': _dye_version(gr, texs) if dyeable else '0', 'eye_preview': eye, 'eye_ver': eye_version,
+            'eye_emission': eye and eye_emission(params)}
 
 
 @app.post('/api/assembly_references')
@@ -975,7 +976,7 @@ def api_texture_recolour_save():
 @app.get('/api/eye_texture')
 @app.post('/api/eye_preview')
 def api_eye_texture():
-    from atelier.handlers.material_preview import eye_image, eye_material
+    from atelier.handlers.material_preview import eye_emission, eye_emissive_mask, eye_image, eye_material
     from PIL import Image
     import hashlib
     body = (request.json or {}) if request.method == 'POST' else {}
@@ -984,11 +985,14 @@ def api_eye_texture():
         return {'ok': False, 'error': 'Invalid eye preview request'}
     gr = body.get('game_rel') or request.query.get('game_rel', '')
     original = request.query.get('original') == '1'
+    emissive = request.query.get('layer') == 'emissive'
     try:
         _c.validate_game_rel(gr)
         params = _preview_surface(read_material_original(gr) if original else read_material(gr, cache_only=True), original=original)
         if not eye_material(params):
             raise ValueError('This material has no iris and sclera colour layers')
+        if emissive and not eye_emission(params):
+            raise ValueError('This material has no iris emission')
         overrides = {} if original else body.get('overrides') or {}
         if not isinstance(overrides, dict) or len(overrides) > 256:
             raise ValueError('Invalid eye colour overrides')
@@ -1001,21 +1005,26 @@ def api_eye_texture():
                 colors.append({**color, 'rgba': rgba})
             params = {**params, 'colors': colors}
         images = []
-        for slot in ('IrisBaseColor', 'ScleraBaseColor'):
-            path = None if original else _custom_tex.image_path(params.get('inherited_textures', {}).get(slot, gr), slot)
-            path = path or _texture_png(params['textures'][slot], original=original)
-            if not path or not os.path.isfile(path):
-                raise ValueError('An eye colour texture is unavailable')
-            images.append(path)
+        if not emissive:
+            for slot in ('IrisBaseColor', 'ScleraBaseColor'):
+                path = None if original else _custom_tex.image_path(params.get('inherited_textures', {}).get(slot, gr), slot)
+                path = path or _texture_png(params['textures'][slot], original=original)
+                if not path or not os.path.isfile(path):
+                    raise ValueError('An eye colour texture is unavailable')
+                images.append(path)
         stamp = [(os.path.realpath(path), os.stat(path).st_mtime_ns, os.path.getsize(path)) for path in images]
         shade = [params.get(key, []) for key in ('colors', 'scalars', 'inherited_colors', 'inherited_scalars')]
-        identity = hashlib.sha256(json.dumps(['eye-v3', stamp, shade], sort_keys=True).encode()).hexdigest()
+        recipe = 'eye-emissive-v1' if emissive else 'eye-v3'
+        identity = hashlib.sha256(json.dumps([recipe, stamp, shade], sort_keys=True).encode()).hexdigest()
         directory = os.path.join(CACHE_3DVIEW, 'eyes')
         os.makedirs(directory, exist_ok=True)
         target = os.path.join(directory, identity + '.png')
         if not os.path.isfile(target):
-            with Image.open(images[0]) as iris, Image.open(images[1]) as sclera:
-                image = eye_image(iris, sclera, params)
+            if emissive:
+                image = eye_emissive_mask(params)
+            else:
+                with Image.open(images[0]) as iris, Image.open(images[1]) as sclera:
+                    image = eye_image(iris, sclera, params)
             with tempfile.TemporaryDirectory(prefix='.eye-', dir=directory) as scratch:
                 temporary = os.path.join(scratch, 'eye.png')
                 image.save(temporary, 'PNG')
@@ -2386,9 +2395,10 @@ def api_material_original():
     if not gr:
         return json.dumps({"ok": False, "error": "missing game_rel"})
     try:
-        from atelier.handlers.material_preview import eye_material
+        from atelier.handlers.material_preview import eye_emission, eye_material
         params = _preview_surface(read_material_original(gr), original=True)
-        return json.dumps({"ok": True, "game_rel": gr, **params, 'eye_preview': eye_material(params)})
+        return json.dumps({"ok": True, "game_rel": gr, **params, 'eye_preview': eye_material(params),
+                           'eye_emission': eye_emission(params)})
     except Exception as e:
         return json.dumps({"ok": False, "error": str(e)})
 

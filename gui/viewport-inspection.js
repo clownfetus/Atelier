@@ -494,13 +494,16 @@ export function createViewportInspection(api) {
       const tex = result.textures || {}, roles=api.textureRoles(result);
       const detail = characterSurfaceDetails(result, roles);
       const effectMaps = Object.entries(translucentPreview(result)?.maps || {});
+      const eyeUrl = `/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&original=1`;
+      const emissive = roles.emissive ? originalMap(roles.emissive, 'emissiveMap')
+        : result.eye_emission ? loadTexture(eyeUrl + '&layer=emissive', stamp, true, 'eyeEmissiveMap') : null;
       const layers = await Promise.allSettled([
         result.eye_preview
-        ? loadTexture(`/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&original=1`, stamp)
+        ? loadTexture(eyeUrl, stamp)
         : tex.DyeingTexture && !result.inherited_textures?.DyeingTexture
         ? loadTexture(`/api/dye_texture?game_rel=${encodeURIComponent(info.game_rel)}&original=1`, stamp)
         : originalMap(roles.basecolor, 'map'),
-        originalMap(roles.emissive, 'emissiveMap'), originalMap(previewOpacityMap(result, roles).path, 'alphaMap'),
+        emissive, originalMap(previewOpacityMap(result, roles).path, 'alphaMap'),
         originalMap(detail.normal, 'normalMap', '&max_dim=1024'),
         originalMap(shadows.get(name)?.path, 'aoMap', '&max_dim=1024'),
         originalMap(detail.orm, 'roughnessMap', '&max_dim=1024'),

@@ -915,14 +915,20 @@ function prepMaterial(m, meta, parser) {
   m.vertexColors = false;
   m.needsUpdate = true;
   const index=parser?.associations?.get(m)?.materials;
-  const sourceName=parser?.json?.materials?.[index]?.name || m.name || '';
+  const definition=parser?.json?.materials?.[index];
+  const sourceName=definition?.name ?? m.name ?? '';
   m.userData.slotName=sourceName;
   const nm=meta?.game_rel && Number.isInteger(index) ? `${meta.game_rel}::${index}` : sourceName;
   m.name=nm;
   if (meta?.game_rel && Number.isInteger(index)) {
     let binding=meshSlots.find(item=>item.game_rel===meta.game_rel);
     if (!binding) {binding={game_rel:meta.game_rel,slots:[]};meshSlots.push(binding);}
-    if (!binding.slots.some(slot=>slot.key===nm)) binding.slots.push({key:nm,name:sourceName,material_index:index});
+    if (!binding.slots.some(slot=>slot.key===nm)) {
+      const slot = {key:nm,name:sourceName,material_index:index};
+      const cooked = definition?.extras?.atelier_slot_index;
+      if (Number.isInteger(cooked) && cooked >= -1) slot.cooked_slot_index = cooked;
+      binding.slots.push(slot);
+    }
   }
   if (nm) (matsByName[nm] || (matsByName[nm] = [])).push(m);
 }
@@ -967,6 +973,7 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
   ver = ver || '0';
   const gen = generation, matGen = materialGeneration;
   const effectKey = slot.startsWith('translucent:') ? slot.split(':')[1] : null;
+  const materialSlot = slot === 'eyeEmissiveMap' ? 'emissiveMap' : slot;
   const textureKind = slot === 'emissiveMap' ? 'map' : slot;
   const key = viewportProject + ':' + textureKind + ':' + (url || texGameRel) + '@' + ver;
   let tex = texCache.get(key);
@@ -998,7 +1005,7 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
   for (const m of mats) {
     if (slot === 'roughnessMap') applyPreviewOrm(m, tex, matData[name]);
     else if (effectKey) m.translucentMaps = {...m.translucentMaps, [effectKey]: tex};
-    else m[slot] = live || tex;
+    else m[materialSlot] = live || tex;
     if (!effectKey) m.needsUpdate = true;
   }
   if (slot === 'map') baselineMaps.set(name, tex);
@@ -1335,8 +1342,10 @@ async function loadMaterialSet(skinId, load, additions=null) {
     // through the ColorID mask, NOT in the diffuse — every chroma of a skin shares one diffuse, so
     // loading BaseColor renders them all identically. Ask for the server-side composite instead.
     if (info.eye_preview) {
-      texJobs.push(applyMatTexture(name, tex.ScleraBaseColor, 'map', info.eye_ver,
-        `/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&v=${info.eye_ver}`));
+      const eyeUrl = `/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&v=${info.eye_ver}`;
+      texJobs.push(applyMatTexture(name, tex.ScleraBaseColor, 'map', info.eye_ver, eyeUrl));
+      if (info.eye_emission && !roles.emissive) texJobs.push(applyMatTexture(name, tex.IrisBaseColor,
+        'eyeEmissiveMap', info.eye_ver, eyeUrl + '&layer=emissive'));
     } else if (info.dyeable) {
       texJobs.push(applyMatTexture(name, tex.BaseColor || info.game_rel, 'map', info.dye_ver || '0',
         `/api/dye_texture?game_rel=${encodeURIComponent(info.game_rel)}&v=${encodeURIComponent(info.dye_ver || '0')}`));

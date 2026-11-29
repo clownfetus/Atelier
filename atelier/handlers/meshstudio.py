@@ -217,7 +217,7 @@ def preview_bindings(game_rel, requested):
            for item in requested):
         raise ValueError('Invalid model material identity')
     from atelier import import_server
-    native_slots = import_server.mesh_slots(game_rel)
+    native_slots, emitted = import_server.mesh_material_layout(game_rel) or (None, None)
     slots = native_slots or cooked_slots(game_rel)
     by_slot, by_asset = {}, {}
     for slot in slots:
@@ -242,13 +242,29 @@ def preview_bindings(game_rel, requested):
     out = []
     for item in requested:
         name = item['name']
-        folded = name.casefold()
-        candidates = by_slot.get(folded) or by_asset.get(folded, ())
-        if native_slots and len(candidates) > 1 and name_counts[folded] == 1:
-            remaining = [slot for slot in native_candidates[folded]
-                         if native_names.get(slot['index'], {folded}) == {folded}]
-            if len(remaining) == 1 and remaining[0] in candidates and remaining[0] in by_asset.get(folded, ()):
-                candidates = remaining
+        if 'cooked_slot_index' in item:
+            # Renderer supplies the extra carried by this exact GLB material.
+            # A stale or foreign GLB must not bind through the name heuristic.
+            index, cooked = item.get('material_index'), item['cooked_slot_index']
+            indexed = emitted is not None and type(index) is int and 0 <= index < len(emitted)
+            entry = emitted[index] if indexed else None
+            if indexed and entry is None and type(cooked) is int and cooked == -1:
+                out.append({'key': item['key'], 'slot_name': name, 'mesh_game_rel': game_rel,
+                            'game_rel': None, 'mapping_via': 'empty'})
+                continue
+            if not entry or type(cooked) is not int or entry['slot_index'] != cooked or entry['name'] != name:
+                out.append({'key': item['key'], 'slot_name': name, 'mesh_game_rel': game_rel,
+                            'mapping_error': 'The preview material identity does not match the exported mesh.'})
+                continue
+            candidates = [slots[cooked]]
+        else:
+            folded = name.casefold()
+            candidates = by_slot.get(folded) or by_asset.get(folded, ())
+            if native_slots and len(candidates) > 1 and name_counts[folded] == 1:
+                remaining = [slot for slot in native_candidates[folded]
+                             if native_names.get(slot['index'], {folded}) == {folded}]
+                if len(remaining) == 1 and remaining[0] in candidates and remaining[0] in by_asset.get(folded, ()):
+                    candidates = remaining
         # Repeated labels can only use the glTF index if the complete ordered list
         # matches every cooked slot. Otherwise an eye toggle would edit arbitrary geometry.
         if len(candidates) > 1 and len(requested) == len(slots) and all(
@@ -318,7 +334,7 @@ def material_bindings(skin_id, meshes):
         except Exception as exc:
             bindings = []
             for item in requested:
-                matches = candidates.get(canon(item['name']), [])
+                matches = [] if 'cooked_slot_index' in item else candidates.get(canon(item['name']), [])
                 bindings.append({'key': item['key'], 'slot_name': item['name'], 'mesh_game_rel': gr,
                                  'game_rel': matches[0] if len(matches) == 1 else None,
                                  'mapping_error': 'Cooked section mapping unavailable: ' + str(exc)})

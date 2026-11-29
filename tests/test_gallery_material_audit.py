@@ -25,6 +25,18 @@ class GalleryMaterialAuditTests(unittest.TestCase):
         self.assertEqual(used[1]['name'], 'Hair')
         self.assertEqual(used[1]['geometry'], [['TEXCOORD_0'], ['TEXCOORD_0', 'TEXCOORD_1']])
 
+    def test_used_slots_keep_native_identities_for_equal_display_names(self):
+        glb = {'materials': [
+            {'name': 'FoxTail', 'extras': {'atelier_slot_index': 6}},
+            {'name': 'FoxTail', 'extras': {'atelier_slot_index': 3}},
+            {'name': 'Legacy', 'extras': 'Unstructured extras'},
+            {'name': 'No slot', 'extras': {'atelier_slot_index': -1}},
+        ], 'meshes': [{'primitives': [{'material': index} for index in range(4)]}]}
+        used = used_materials(glb)
+        self.assertEqual([used[index]['cooked_slot_index'] for index in (0, 1)], [6, 3])
+        self.assertNotIn('cooked_slot_index', used[2])
+        self.assertEqual(used[3]['cooked_slot_index'], -1)
+
     def test_group_by_shader_and_input_shape_not_texture_path(self):
         def row(asset, uv, path):
             return {'skin': asset, 'slot': 'Hair', 'geometry': [uv],
@@ -54,6 +66,13 @@ class GalleryMaterialAuditTests(unittest.TestCase):
         check_rendered_bindings([row], [capture])
         self.assertEqual([item['code'] for item in row['preview']['findings']],
                          ['render-colour-unbound', 'render-flipbook-unbound'])
+
+    def test_runtime_checks_generated_iris_emission_without_a_texture_package(self):
+        row = {'mesh': 'Body', 'index': 3, 'preview': {'features': ['authored iris emission'],
+               'bindings': {}, 'findings': []}}
+        capture = {'mesh': 'Body', 'runtime': {'Body::3': [{'visible': True, 'emission': False}]}}
+        check_rendered_bindings([row], [capture])
+        self.assertEqual([item['code'] for item in row['preview']['findings']], ['render-iris-emission-unbound'])
 
 
 if __name__ == '__main__':
