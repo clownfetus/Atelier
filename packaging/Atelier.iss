@@ -19,6 +19,9 @@
 #if !FileExists(AddBackslash(SourcePath) + "..\dist\Atelier\Tools\AtelierNative\oo2core_9_win64.dll")
   #error Required tool missing: Tools\AtelierNative\oo2core_9_win64.dll. Run scripts/build.py
 #endif
+#if !FileExists(AddBackslash(SourcePath) + "..\dist\Atelier\Tools\AtelierAudioTools\AtelierAudioTools.exe")
+  #error Required tool missing: Tools\AtelierAudioTools\AtelierAudioTools.exe. Run scripts/build.py
+#endif
 #if !FileExists(AddBackslash(SourcePath) + "..\dist\Atelier\Tools\retoc\retoc-rivals-cli.exe")
   #error Required tool missing: Tools\retoc\retoc-rivals-cli.exe. Run scripts/build.py
 #endif
@@ -137,6 +140,8 @@ Source: "dist\Atelier\Tools\UAssetTool.exe"; DestDir: "{app}\Tools"; Flags: igno
 Source: "dist\Atelier\Tools\AtelierNative\AtelierNative.exe"; DestDir: "{app}\Tools\AtelierNative"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\AtelierNative\CUE4Parse-Natives.dll"; DestDir: "{app}\Tools\AtelierNative"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\AtelierNative\oo2core_9_win64.dll"; DestDir: "{app}\Tools\AtelierNative"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\AtelierAudioTools\AtelierAudioTools.exe"; DestDir: "{app}\Tools\AtelierAudioTools"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\AtelierAudioTools\licenses\*"; DestDir: "{app}\Tools\AtelierAudioTools\licenses"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\retoc\retoc-rivals-cli.exe"; DestDir: "{app}\Tools\retoc"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\shaders\retoc-rivals-cli.exe"; DestDir: "{app}\Tools\shaders"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\shaders\build-inputs.json"; DestDir: "{app}\Tools\shaders"; Flags: ignoreversion

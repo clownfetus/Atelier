@@ -1,0 +1,87 @@
+diff --git a/src/UAssetTool/UAssetTool.csproj b/src/UAssetTool/UAssetTool.csproj
+--- a/src/UAssetTool/UAssetTool.csproj
++++ b/src/UAssetTool/UAssetTool.csproj
+@@ -21,11 +21,22 @@
+   <ItemGroup>
+     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+     <PackageReference Include="Blake3" Version="3.0.2" />
++    <PackageReference Include="K4os.Compression.LZ4" Version="1.3.8" />
++  </ItemGroup>
++
++  <PropertyGroup Condition="'$(AtelierAudioTools)' == 'true'">
++    <DefineConstants>$(DefineConstants);ATELIER_AUDIO_TOOLS</DefineConstants>
++  </PropertyGroup>
++
++  <ItemGroup Condition="'$(AtelierAudioTools)' == 'true'">
++    <Compile Remove="Texture/**/*.cs" />
++  </ItemGroup>
++
++  <ItemGroup Condition="'$(AtelierAudioTools)' != 'true'">
+     <PackageReference Include="SixLabors.ImageSharp" Version="3.1.7" />
+     <PackageReference Include="BCnEncoder.Net" Version="2.2.1" />
+     <PackageReference Include="BCnEncoder.Net.ImageSharp" Version="1.1.2" />
+     <PackageReference Include="Pfim" Version="0.11.3" />
+-    <PackageReference Include="K4os.Compression.LZ4" Version="1.3.8" />
+   </ItemGroup>
+ 
+   <ItemGroup>
+diff --git a/src/UAssetTool/Program.cs b/src/UAssetTool/Program.cs
+--- a/src/UAssetTool/Program.cs
++++ b/src/UAssetTool/Program.cs
+@@ -81,10 +81,12 @@
+                 "niagara_edit" => CliNiagaraEdit(args),
+                 "niagara_audit" => CliNiagaraAudit(args),
+                 "skeletal_mesh_info" => CliSkeletalMeshInfo(args),
++#if !ATELIER_AUDIO_TOOLS
+                 "inject_texture" => CliInjectTexture(args),
+                 "extract_texture" => CliExtractTexture(args),
+                 "batch_inject_texture" => CliBatchInjectTexture(args),
+                 "batch_extract_texture" => CliBatchExtractTexture(args),
++#endif
+                 "parse_locres" => CliParseLocres(args),
+                 "version" or "--version" or "-v" => CliVersion(),
+                 "help" or "--help" or "-h" => CliHelp(),
+@@ -167,6 +169,7 @@
+         Console.WriteLine("    to_json <path> [usmap] [output_dir]     - Convert uasset to JSON (file or directory)");
+         Console.WriteLine("      Options: --compact                    - CUE4Parse-style compact output (read-only)");
+         Console.WriteLine("    from_json <path> <output> [usmap]       - Convert JSON back to uasset (file or directory)");
++#if !ATELIER_AUDIO_TOOLS
+         Console.WriteLine("    inject_texture <base> <image> <output>  - Inject PNG/TGA/DDS into texture uasset");
+         Console.WriteLine("      Options: --no-mips                    - Mode A: single inline mip (default: Mode B mip chain + .ubulk/.uptnl)");
+         Console.WriteLine("               --usmap <path>               - Path to usmap (pixel format preserved from base)");
+@@ -181,6 +184,7 @@
+         Console.WriteLine("      Extracts all Texture2D .uasset files in directory to images");
+         Console.WriteLine("      Options: --format PNG|TGA|DDS|BMP     - Output format (default: PNG)");
+         Console.WriteLine("               --usmap <path>               - Path to usmap file");
++#endif
+         Console.WriteLine();
+         Console.WriteLine("  Mod Creation (Legacy -> IoStore):");
+         Console.WriteLine("    create_mod_iostore <output> <inputs...>  - Convert legacy assets and create IoStore bundle (add --hybrid to embed non-Unreal files in the companion PAK)");
+@@ -2808,8 +2812,10 @@
+                 "clone_mod_iostore" => CloneModIoStoreJson(request.FilePath, request.OutputPath),
+                 "inspect_zen" => InspectZenJson(request.FilePath),
+                 "parse_locres" => ParseLocresJson(request.FilePath, request.FilePaths),
++#if !ATELIER_AUDIO_TOOLS
+                 "extract_texture_png" => ExtractTextureToPngJson(request.FilePath, request.OutputPath, request.UsmapPath, request.MipIndex, request.Format),
+                 "batch_extract_texture_png" => BatchExtractTexturePngJson(request.FilePaths, request.OutputPath, request.UsmapPath, request.MipIndex, request.Format, request.Parallel, request.BasePath),
++#endif
+                 
+                 _ => new UAssetResponse { Success = false, Message = $"Unknown action: {request.Action}" }
+             };
+@@ -8354,6 +8360,7 @@
+         }
+     }
+     
++#if !ATELIER_AUDIO_TOOLS
+     private static int CliInjectTexture(string[] args)
+     {
+         if (args.Length < 4)
+@@ -8847,6 +8854,8 @@
+             _ => Texture.TextureOutputFormat.PNG
+         };
+     }
++
++#endif
+ 
+     #endregion
+ 

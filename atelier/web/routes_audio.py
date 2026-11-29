@@ -1,11 +1,59 @@
 """Audio & Voice Line Studio routes (catalog, bank clips, waveform, WAV streaming, save/reset, subtitles)."""
 import json
-from bottle import request, response
+from bottle import request, response, static_file
 
-from atelier.handlers import audio, audio_labels, audio_tests
+from atelier.handlers import audio, audio_labels, audio_tests, audio_tools, wwise_wem
 
 
 def register(app, get_import_root):
+    @app.post('/api/audio/wem/decode')
+    def api_audio_wem_decode():
+        try:
+            wav = wwise_wem.decode_wem_to_wav(request.body.read())
+        except (OSError, RuntimeError, ValueError) as exc:
+            response.status = 400
+            return {'ok': False, 'error': str(exc)}
+        response.content_type = 'audio/wav'
+        response.set_header('Cache-Control', 'no-store')
+        return wav
+
+    @app.post('/api/audio/tools/run')
+    def api_audio_tools_run():
+        try:
+            if request.content_type.lower().startswith('multipart/form-data'):
+                action = request.forms.getunicode('action')
+                options = json.loads(request.forms.getunicode('options') or '{}')
+                uploads = {name: request.files.getall(name) for name in request.files}
+            else:
+                body = request.json
+                if not isinstance(body, dict):
+                    raise ValueError('Choose an audio tools operation.')
+                action = body.get('action')
+                options = body.get('options', {})
+                uploads = {}
+            return audio_tools.run(action, options, uploads, project_dir=get_import_root())
+        except (LookupError, OSError, RuntimeError, TypeError, ValueError) as exc:
+            response.status = 400
+            return {'ok': False, 'error': str(exc)}
+
+    @app.get('/api/audio/tools/download/<token>')
+    def api_audio_tools_download(token):
+        try:
+            path = audio_tools.download_path(token)
+        except ValueError as exc:
+            response.status = 404
+            return {'ok': False, 'error': str(exc)}
+        return static_file(path.name, root=str(path.parent), mimetype='application/zip', download='atelier-audio-tools.zip')
+
+    @app.get('/api/audio/tools/preview/<token>/<track>')
+    def api_audio_tools_preview(token, track):
+        try:
+            path = audio_tools.preview_path(token, track)
+        except ValueError as exc:
+            response.status = 404
+            return {'ok': False, 'error': str(exc)}
+        return static_file(path.name, root=str(path.parent), mimetype='audio/wav')
+
     @app.get('/api/audio/catalog')
     def api_audio_catalog():
         response.content_type = 'application/json'

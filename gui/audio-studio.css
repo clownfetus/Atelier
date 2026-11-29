@@ -719,3 +719,61 @@
   flex-shrink: 0;
 }
 #audio-studio-dialog #as-reset-btn[hidden] { display: none; }
+.audio-tools-dialog {
+  width: min(640px, calc(100vw - 28px));
+  max-height: calc(100dvh - 32px);
+  padding: 18px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--studio-shape-small);
+  background: var(--bg);
+  color: var(--text);
+}
+.audio-tools-dialog header,
+.audio-tool-nav {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.audio-tools-dialog h2 {
+  margin: 0;
+  font: var(--studio-type-title);
+}
+.audio-tool-nav .as-field { flex: 1 1 210px; }
+.audio-tool-form,
+.audio-tool-results {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+.audio-tool-form .as-field,
+.audio-tool-results .as-field { width: 100%; }
+.audio-tools-dialog :is(select, textarea) {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  color: var(--text);
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: var(--studio-shape-xs);
+  font-size: var(--studio-text-detail);
+}
+.audio-tools-dialog :is(p, audio) { max-width: 100%; }
+.audio-tools-dialog p { margin: 0; }
+.audio-tool-status { padding: 10px 0 6px; }
+.audio-tool-status:empty { display: none; }
+.audio-tool-results a { text-decoration: none; }
+.audio-tool-additions:not(:empty) { margin-top: 14px; }
+.audio-tool-additions h3 { margin: 0; font: var(--studio-type-title); }
+.audio-tool-draft {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}

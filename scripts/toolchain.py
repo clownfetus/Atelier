@@ -108,7 +108,15 @@ def corresponding_sources(lock: dict) -> list[tuple[Path, str]]:
     files = []
     for entry in lock["tools"]:
         for source in [*entry.get("notices", []), *entry.get("source_archives", [])]:
-            path = download(source["url"], source["sha256"])
+            if git_source := source.get("git_source"):
+                pin = lock["sources"][git_source]
+                checkout_path = checkout(pin, git_source, include_submodules=False)
+                path = CACHE / "source-archives" / source["name"]
+                path.parent.mkdir(parents=True, exist_ok=True)
+                run(["git", "archive", "--format=zip", f"--prefix={path.stem}/", "--output", path,
+                     pin["commit"], *source.get("paths", [])], cwd=checkout_path)
+            else:
+                path = download(source["url"], source["sha256"])
             files.append((path, f"Atelier-source/third_party/{entry['name']}/{source['name']}"))
     return files
 
@@ -156,11 +164,19 @@ def run(cmd: list[str], **kw) -> None:
     subprocess.run([str(c) for c in cmd], check=True, **kw)
 
 
-def checkout(source: dict, name: str) -> Path:
+def checkout(source: dict, name: str, *, include_submodules=True) -> Path:
     """A clean checkout of `source` at its pinned commit (cached by commit), patches applied."""
-    patches = sorted((ROOT / source["patches"]).glob("*.patch")) if source.get("patches") else []
-    stamp = hashlib.sha256(b"".join(p.read_bytes() for p in patches)).hexdigest()[:12] if patches else "clean"
-    path = CACHE / "src" / f"{name}-{source['commit'][:12]}-{stamp}"
+    patch_folders = {}
+    if source.get("patches") and include_submodules:
+        patch_folders["."] = source["patches"]
+    if include_submodules:
+        patch_folders.update(source.get("submodule_patches", {}))
+    patches = [(subdir, patch) for subdir, folder in sorted(patch_folders.items())
+               for patch in sorted((ROOT / folder).glob("*.patch"))]
+    stamp = hashlib.sha256(b"".join(patch.read_bytes() for _, patch in patches)).hexdigest()[:12] if patches else "clean"
+    submodules = source.get("submodules", []) if include_submodules else []
+    suffix = "-source" if not include_submodules and (source.get("submodules") or source.get("patches")) else ""
+    path = CACHE / "src" / f"{name}-{source['commit'][:12]}-{stamp}{suffix}"
     if (path / ".atelier-ready").exists():
         return path
     if path.exists():
@@ -169,10 +185,11 @@ def checkout(source: dict, name: str) -> Path:
     run(["git", "init", "-q"], cwd=path)
     run(["git", "-c", "core.autocrlf=false", "fetch", "-q", "--depth", "1", source["repo"], source["commit"]], cwd=path)
     run(["git", "-c", "core.autocrlf=false", "checkout", "-q", "FETCH_HEAD"], cwd=path)
-    for sub in source.get("submodules", []):
-        run(["git", "submodule", "update", "-q", "--init", "--recursive", "--depth", "1", sub], cwd=path)
-    for patch in patches:
-        run(["git", "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", str(patch)], cwd=path)
+    for sub in submodules:
+        run(["git", "-c", "core.autocrlf=false", "submodule", "update",
+             "-q", "--init", "--recursive", "--depth", "1", sub], cwd=path)
+    for subdir, patch in patches:
+        run(["git", "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", str(patch)], cwd=path / subdir)
     (path / ".atelier-ready").write_text(source["commit"])
     return path
 
@@ -251,6 +268,37 @@ def build_atelier_native(lock: dict, platform: str, dest: Path) -> None:
     build_cmake_library(src / "CUE4Parse-Natives", platform, out, "CUE4Parse-Natives")
 
 
+def build_atelier_audio_tools(lock: dict, platform: str, dest: Path) -> None:
+    from package_audio_tool_licences import write_dotnet_notices
+
+    src = checkout(lock["sources"]["xzoundwave"], "xzoundwave")
+    uasset = src / "vendor" / "UAssetToolRivals"
+    expected = lock["sources"]["uassettool"]["commit"]
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=uasset, text=True).strip()
+    if revision != expected:
+        raise ToolchainError(f"XzoundWave's UAssetToolRivals submodule is at {revision}, expected {expected}")
+    project = ROOT / "native" / "AtelierAudioTools" / "AtelierAudioTools.csproj"
+    name = "AtelierAudioTools.exe" if platform == "windows" else "AtelierAudioTools"
+    with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+        staged = Path(tmp)
+        dotnet_publish(project, platform, staged, f"-p:XzoundWaveSource={src}", "-p:AtelierAudioTools=true")
+        notices = staged / "licenses"
+        notices.mkdir()
+        for source_file, notice_name in (
+            (src / "LICENSE", "XzoundWave-LICENSE.txt"),
+            (src / "THIRD-PARTY-NOTICES.md", "XzoundWave-THIRD-PARTY-NOTICES.md"),
+            (uasset / "LICENSE", "UAssetToolRivals-LICENSE.txt"),
+            (uasset / "NOTICE.md", "UAssetToolRivals-NOTICE.md"),
+        ):
+            shutil.copy2(source_file, notices / notice_name)
+        write_dotnet_notices(project.parent / "obj" / "project.assets.json",
+                             RID[platform], notices / "DOTNET-NOTICES.txt")
+        target = dest / "AtelierAudioTools"
+        target.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(staged / name, target / name)
+        shutil.copytree(notices, target / "licenses", dirs_exist_ok=True)
+
+
 def build_uassettool(lock: dict, platform: str, dest: Path) -> None:
     src = checkout(lock["sources"]["uassettool"], "uassettool")
     with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
@@ -302,7 +350,8 @@ def build_atelier_shader(lock: dict, platform: str, dest: Path) -> None:
                 shutil.copy2(item, target)
 
 
-BUILDERS = {"atelier-native": build_atelier_native, "uassettool": build_uassettool, "ooz": build_ooz,
+BUILDERS = {"atelier-native": build_atelier_native, "atelier-audio-tools": build_atelier_audio_tools,
+            "uassettool": build_uassettool, "ooz": build_ooz,
             "atelier-shader": build_atelier_shader}
 
 

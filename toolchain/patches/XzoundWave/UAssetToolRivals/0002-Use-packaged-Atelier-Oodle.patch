@@ -1,0 +1,40 @@
+diff --git a/src/UAssetTool/IoStore/OodleCompression.cs b/src/UAssetTool/IoStore/OodleCompression.cs
+--- a/src/UAssetTool/IoStore/OodleCompression.cs
++++ b/src/UAssetTool/IoStore/OodleCompression.cs
+@@ -114,9 +114,11 @@
+                 string fullPath = _libraryPath ?? Path.Combine(AppContext.BaseDirectory, platformLib);
+                 if (NativeLibrary.TryLoad(fullPath, out IntPtr handle))
+                     return handle;
++#if !ATELIER_AUDIO_TOOLS
+                 // Try system paths
+                 if (NativeLibrary.TryLoad(platformLib, assembly, searchPath, out handle))
+                     return handle;
++#endif
+             }
+             return IntPtr.Zero;
+         });
+@@ -193,6 +195,15 @@
+             {
+                 RegisterResolver();
+ 
++#if ATELIER_AUDIO_TOOLS
++                // The private companion uses the same pinned library as the Atelier import pipeline.
++                string? libPath = Environment.GetEnvironmentVariable("ATELIER_AUDIO_OODLE");
++                if (string.IsNullOrWhiteSpace(libPath) || !Path.IsPathFullyQualified(libPath) || !IsOodleValid(libPath))
++                {
++                    Console.Error.WriteLine("[Oodle] Atelier did not supply its bundled library.");
++                    return;
++                }
++#else
+                 string libName = GetPlatformLibraryName();
+ 
+                 // Check if library exists and is valid
+@@ -216,6 +227,8 @@
+                     }
+                 }
+ 
++#endif
++
+                 // Try to load and test
+                 if (libPath != null)
+                 {

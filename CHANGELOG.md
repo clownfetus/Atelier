@@ -13,6 +13,10 @@ The app, installers and update checker identify each release by its full number,
   launch and keeps a copy for offline use. Game voice tables add costume-specific
   subtitles and categories. Export a numbered or muted test SoundBank with a
   clip legend to identify audio in the game.
+- **Build audio mods and additions.** Inspect, preview and extract changes from
+  an audio mod, merge two mods, update audio against a game version, organise
+  WEMs, or apply gain and mute. Stage event layers and new hero voice lines in
+  one package. The bundled engine encodes Wwise Vorbis for normal audio exports.
 - **Recolour widgets and effects in batches.** Browse Widget Blueprints in the
   Library, find editable colours, and review changes before saving them to the
   Mod tray. Turn on **Preserve intensity** to retain each colour’s original peak
