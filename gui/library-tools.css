@@ -58,6 +58,15 @@
   font: var(--studio-type-label);
 }
 .asset-card-wrap { position: relative; display: flex; flex: 0 0 var(--card-w); width: var(--card-w); }
+#grid-area:has(> .library-window) { overflow-anchor: none; scrollbar-gutter: stable; }
+.grid.library-window { position: relative; display: block; }
+.library-window-row {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--studio-space-3);
+}
 .library-preview-button { position: absolute; top: 16px; left: 16px; z-index: 1; width: 26px; height: 26px; padding: 4px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: var(--studio-shape-small); background: var(--md-sys-color-surface-container-lowest); color: var(--text); cursor: pointer; opacity: 0; pointer-events: none; }
 .asset-card-wrap:hover .library-preview-button, .asset-card-wrap:focus-within .library-preview-button,
 .folder-card-wrap:hover .library-preview-button, .folder-card-wrap:focus-within .library-preview-button { opacity: 1; pointer-events: auto; }

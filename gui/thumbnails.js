@@ -37,7 +37,8 @@
       ? 'device-pixel-content-box' : 'content-box';
     let destroyed = false, timer = null, checking = false, deadline = 0;
     const usesArtwork = entry => entry.card.thumbnail && !entry.card.imported;
-    const remaining = () => [...entries.values()].filter(e => !usesArtwork(e) && !e.loaded && !e.failed);
+    const needsPreview = entry => !usesArtwork(entry) && !entry.loaded && !entry.failed;
+    const remaining = () => [...entries.values()].filter(e => e.queued && needsPreview(e));
 
     function fail(entry, message = 'Preview unavailable — right-click to retry') {
       if (destroyed || entry.loaded) return;
@@ -74,7 +75,7 @@
 
     function attach(card, img, thumb) {
       const entry = {card, img, thumb, loaded: false, failed: false,
-        reading: false, cacheAttempt: false, imageTimer: null, fallback: null};
+        reading: false, cacheAttempt: false, queued: false, imageTimer: null, fallback: null};
       entries.set(card.game_rel, entry);
       thumb.dataset.previewState = 'loading';
       img.style.display = 'none';
@@ -98,6 +99,15 @@
         // A cache miss while queued is recovered by ready/status, not treated as failure yet.
       };
       load(entry);
+    }
+
+    function detach(img) {
+      portraitSizes.unobserve(img);
+      const path = img.dataset.gameRel, entry = entries.get(path);
+      if (entry?.img !== img) return;
+      clearTimeout(entry.imageTimer);
+      entries.delete(path);
+      requeued.delete(path);
     }
 
     async function post(path, payload) {
@@ -158,17 +168,21 @@
       } finally { checking = false; schedule(); }
     }
 
-    async function start(retry = false) {
-      if (destroyed || !remaining().length) return;
+    async function start(retry = false, paths = null) {
+      if (destroyed) return;
+      const candidates = paths ? paths.map(path => entries.get(path)).filter(Boolean) : [...entries.values()];
+      const batch = candidates.filter(entry => !entry.queued && needsPreview(entry));
+      if (!batch.length) return;
+      for (const entry of batch) entry.queued = true;
       deadline = Date.now() + 180000;
       try {
         const status = await post('/api/prefetch_thumbs', {
-          game_rels: remaining().map(e => e.card.game_rel), ...(retry ? {retry: true} : {})});
+          game_rels: batch.map(e => e.card.game_rel), ...(retry ? {retry: true} : {})});
         if (destroyed) return;
         if (!status?.ok) throw Error('Thumbnail request unavailable');
         apply(status);
       } catch (_) {
-        if (!destroyed) remaining().forEach(e => load(e, true));
+        if (!destroyed) batch.filter(e => entries.get(e.card.game_rel) === e && needsPreview(e)).forEach(e => load(e, true));
       }
       schedule();
     }
@@ -197,7 +211,7 @@
       });
       entries.clear();
     }
-    return {attach, observePortrait, start, handleEvent, reconcile: check, destroy};
+    return {attach, detach, observePortrait, start, handleEvent, reconcile: check, destroy};
   }
   window.AtelierThumbnails = Object.freeze({create});
 })();

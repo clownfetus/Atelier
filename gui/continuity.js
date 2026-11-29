@@ -180,19 +180,23 @@
     const source = cardFor(to);
     const sourceLabel = source?.querySelector('.card-name');
     const banner = document.getElementById('library-hero');
+    const gridSurface = () => {
+      const grid = document.querySelector('#grid-area > .grid');
+      return grid?.classList.contains('library-window') ? grid.parentElement : grid;
+    };
     document.documentElement.dataset.libraryDirection = direction;
     // The banner enters and leaves on its own. Morphing the square card portrait into the wide
     // story art zoomed and stretched two different pictures into each other.
     return transition(update, name => {
-      name(document.querySelector('#grid-area > .grid'), 'atelier-grid');
+      name(gridSurface(), 'atelier-grid');
       name(direction === 'back' ? document.querySelector('#breadcrumbs > :last-child') : sourceLabel, 'atelier-folder-name');
       name(banner, 'atelier-banner');
     }, name => {
-      name(document.querySelector('#grid-area > .grid'), 'atelier-grid');
+      name(gridSurface(), 'atelier-grid');
       name(direction === 'back' ? cardFor(from)?.querySelector('.card-name') : sourceLabel && document.querySelector('#breadcrumbs > :last-child'), 'atelier-folder-name');
       name(banner, 'atelier-banner');
     }, () => {
-      const grid = document.querySelector('#grid-area > .grid');
+      const grid = gridSurface();
       // Without view transitions the new grid still opens out of the side you're travelling from (P4b.7).
       const back = direction === 'back';
       animate(grid, [{clipPath: back ? 'inset(0 100% 0 0)' : 'inset(0 0 0 100%)', translate: `${back ? -6 : 6}px 0`}, {clipPath: 'inset(0)', translate: '0 0'}],
