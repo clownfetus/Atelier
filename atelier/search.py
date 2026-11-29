@@ -1,15 +1,31 @@
 """Grouped, accent-insensitive search over one immutable index generation."""
 import os
+from pathlib import Path
 import threading
+from typing import NamedTuple
 import unicodedata
 
 from atelier import index
+from atelier.config import _CACHE
 from atelier.identity import identity_tokens
+from atelier.search_trigrams import TrigramIndex
 
 _lock = threading.Lock()
-_generation = None
 _table = None
-_catalogue_for = None
+_TRIGRAM_MIN_ROWS = 20_000
+_trigram_lock = threading.Lock()
+_trigram_wanted = None
+_trigram_ready = None
+_trigram_worker = None
+
+
+class _SearchTable(NamedTuple):
+    assets: list
+    asset_text: list
+    folders: list
+    folder_text: list
+    entries: list
+    catalogue_data: dict
 
 
 def normalize(value):
@@ -18,12 +34,15 @@ def normalize(value):
 
 
 def _table_for(entries, catalogue_data):
-    global _generation, _table, _catalogue_for
-    if _generation is entries and _catalogue_for is catalogue_data and _table is not None:
-        return _table
+    global _table
+    table = _table
+    if table is not None and table.entries is entries and table.catalogue_data is catalogue_data:
+        return table
     with _lock:
-        if _generation is entries and _catalogue_for is catalogue_data and _table is not None:
-            return _table
+        table = _table
+        if table is not None and table.entries is entries and table.catalogue_data is catalogue_data:
+            return table
+        from atelier.catalogue import catalogue
         from atelier.web.browse import _classify_file, LISTED_FILE_TYPES
         assets, haystacks, folders = [], [], {}
         names = {key:normalize(entry.get('name') or '') for key,entry in catalogue_data.get('entries',{}).items()}
@@ -45,8 +64,10 @@ def _table_for(entries, catalogue_data):
             # Hundreds of assets share a folder; retain one parent string rather than one per row.
             assets.append((gr, kind, folders.get(parent, ''))); haystacks.append(text(gr))
         folder_rows = sorted(folders)
-        table = (assets, haystacks, folder_rows, [text(path) for path in folder_rows])
-        _generation, _table, _catalogue_for = entries, table, catalogue_data
+        table = _SearchTable(assets, haystacks, folder_rows, [text(path) for path in folder_rows], entries, catalogue_data)
+        # A request can wait here while another request installs a newer catalogue or game index.
+        if index._INDEX is entries and catalogue.data is catalogue_data:
+            _table = table
         return table
 
 
@@ -57,6 +78,52 @@ def _matches(haystacks, terms):
     for term in terms[1:]:
         matches = [i for i in matches if term in haystacks[i]]
     return matches
+
+
+def _warm_trigrams():
+    global _trigram_ready, _trigram_worker
+    while True:
+        with _trigram_lock:
+            wanted = _trigram_wanted
+            previous, _trigram_ready = _trigram_ready, None
+        if previous is not None:
+            previous[1].close()
+
+        def is_current():
+            with _trigram_lock:
+                return _trigram_wanted is wanted and _table is wanted
+
+        accelerator = None
+        if len(wanted.asset_text) + len(wanted.folder_text) >= _TRIGRAM_MIN_ROWS:
+            accelerator = TrigramIndex.build((wanted.asset_text, wanted.folder_text),
+                                             Path(_CACHE) / 'search-trigrams.cache', is_current)
+        with _trigram_lock:
+            if _trigram_wanted is wanted:
+                if accelerator is not None:
+                    _trigram_ready = (wanted, accelerator)
+                _trigram_worker = None
+                return
+        if accelerator is not None:
+            accelerator.close()
+
+
+def _accelerator_for(table):
+    global _trigram_wanted, _trigram_worker
+    with _trigram_lock:
+        if _table is not table:
+            return None
+        if _trigram_wanted is not table:
+            _trigram_wanted = table
+            enough_rows = len(table.asset_text) + len(table.folder_text) >= _TRIGRAM_MIN_ROWS
+            if _trigram_worker is None and (_trigram_ready is not None or enough_rows):
+                _trigram_worker = threading.Thread(target=_warm_trigrams, name='search-trigrams', daemon=True)
+                try:
+                    _trigram_worker.start()
+                except RuntimeError:
+                    _trigram_worker = None
+        if _trigram_ready is not None and _trigram_ready[0] is table:
+            return _trigram_ready[1]
+        return None
 
 
 def search(query, limit=50):
@@ -76,7 +143,8 @@ def search(query, limit=50):
     with catalogue.lock:
         catalogue_data = catalogue.data
         entries = dict(catalogue_data.get('entries', {}))
-    assets, haystacks, folders, folder_text = _table_for(index.ensure_index(), catalogue_data)
+    table = _table_for(index.ensure_index(), catalogue_data)
+    accelerator = _accelerator_for(table)
     for key, entry in entries.items():
         if entry.get('kind') not in ('hero','skin'):
             continue
@@ -88,12 +156,17 @@ def search(query, limit=50):
             totals[kind] += 1
             if len(groups[kind]) < min(limit,8):
                 groups[kind].append({'name':entry.get('name') or key, 'id':key, 'path':path})
-    found = _matches(folder_text, terms)
-    totals['folders'] = len(found)
-    groups['folders'] = [catalogue.decorate({'type': 'folder', 'name':os.path.basename(folders[i]),
-                                           'path':folders[i]}) for i in found[:min(limit,8)]]
-    found = _matches(haystacks, terms)
-    totals['assets'] = len(found)
-    groups['assets'] = [catalogue.decorate({'name':os.path.basename(assets[i][0]), 'game_rel':assets[i][0],
-                         'type':assets[i][1], 'parent':assets[i][2]}) for i in found[:limit]]
+    rows = (table.asset_text, table.folder_text)
+    matched_assets, matched_folders = accelerator.matches(rows, terms) if accelerator else (None, None)
+    if matched_folders is None:
+        matched_folders = _matches(table.folder_text, terms)
+    if matched_assets is None:
+        matched_assets = _matches(table.asset_text, terms)
+    totals['folders'] = len(matched_folders)
+    groups['folders'] = [catalogue.decorate({'type': 'folder', 'name': os.path.basename(table.folders[i]),
+                                           'path': table.folders[i]}) for i in matched_folders[:min(limit, 8)]]
+    totals['assets'] = len(matched_assets)
+    groups['assets'] = [catalogue.decorate({'name': os.path.basename(path), 'game_rel': path,
+                                          'type': kind, 'parent': parent})
+                        for path, kind, parent in (table.assets[i] for i in matched_assets[:limit])]
     return {**groups,'totals':totals,'building':False}

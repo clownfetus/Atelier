@@ -84,6 +84,7 @@
     size.addEventListener('change', () => {
       if (!sizes.has(+size.value)) return;
       prefs.size = +size.value; explorer.style.setProperty('--card-w', `${prefs.size}px`); persist();
+      document.querySelector('#grid-area > .grid')?._libraryWindow?.resize();
     });
     order.addEventListener('change', () => {
       if (!sorts.has(order.value)) return;
@@ -108,7 +109,9 @@
     button.dataset.libraryPath = card.rel_path || card.game_rel || card.label;
     button.tabIndex = -1;
     button.addEventListener('focus', () => {
-      button.closest('.grid')?.querySelectorAll('button.card').forEach(el => { el.tabIndex = el === button ? 0 : -1; });
+      const grid = button.closest('.grid');
+      grid?._libraryWindow?.rememberFocus(button);
+      grid?.querySelectorAll('button.card').forEach(el => { el.tabIndex = el === button ? 0 : -1; });
     });
     if (!supportsPreview(card)) return wrapper;
     button.setAttribute('aria-keyshortcuts', 'Space P');
@@ -141,7 +144,9 @@
       event.preventDefault(); callbacks.preview?.(card, button); return;
     }
     if (event.key === 'Backspace') { event.preventDefault(); callbacks.parent?.(); return; }
-    const buttons = [...button.closest('.grid').querySelectorAll('button.card')];
+    const grid = button.closest('.grid');
+    if (grid._libraryWindow?.moveFocus(event.key, button)) { event.preventDefault(); return; }
+    const buttons = [...grid.querySelectorAll('button.card')];
     const index = buttons.indexOf(button), rect = button.getBoundingClientRect();
     let target;
     if (event.key === 'Home') target = buttons[0];

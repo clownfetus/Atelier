@@ -1,6 +1,21 @@
 """Toon display restoration, client-only cards and opt-in audio with synthetic geometry."""
+from base64 import b64encode
 from pathlib import Path
 from io import BytesIO
+from struct import pack
+
+
+def comparison_model():
+    data = pack('<15f', -.5, 0, 0, .5, 0, 0, 0, 1, 0, 0, 0, 1, 0, .5, 1)
+    return {
+        'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': [0]}],
+        'nodes': [{'mesh': 0}], 'materials': [{'name': 'MI_Body'}],
+        'meshes': [{'primitives': [{'attributes': {'POSITION': 0, 'TEXCOORD_0': 1}, 'material': 0}]}],
+        'buffers': [{'byteLength': len(data), 'uri': 'data:application/octet-stream;base64,' + b64encode(data).decode('ascii')}],
+        'bufferViews': [{'buffer': 0, 'byteLength': 36}, {'buffer': 0, 'byteOffset': 36, 'byteLength': 24}],
+        'accessors': [{'bufferView': 0, 'componentType': 5126, 'count': 3, 'type': 'VEC3', 'min': [-.5, 0, 0], 'max': [.5, 1, 0]},
+                      {'bufferView': 1, 'componentType': 5126, 'count': 3, 'type': 'VEC2'}],
+    }
 
 
 def run_showcase_checks(page,context,url,report,checks):
@@ -18,6 +33,8 @@ window.__showcase={
   restored(){return this.refs.every(([mesh,material])=>mesh.material===material);},
   poster:()=>inspection.cardPoster(),
   failedPoster(){const native=renderer.render;renderer.render=()=>{throw Error('Fixture renderer failure');};try{inspection.cardPoster();return false;}catch(_){return this.restored();}finally{renderer.render=native;}},
+  supportsBlocks:()=>renderer.extensions.has('WEBGL_compressed_texture_s3tc_srgb'),
+  comparisonMap(){let map=null;modelRoot.getObjectByName('__atelier_showcase_duo__')?.traverse(node=>{map||=node.material?.map;});return map;},
 };
 """
     tab.route('**/static/viewport.js',lambda route:route.fulfill(body=source,content_type='text/javascript'))
@@ -130,6 +147,43 @@ window.__showcase={
         assert tab.locator('#viewport-box.is-assembly').is_visible()
         assert not writes and not errors,(writes,errors)
         checks.append('Showcase is session presentation only. Reopening returns to Assembly and captures preserve the camera and editable source materials')
+
+        from atelier.preview_texture import wrap_colour_mips
+        blocks = wrap_colour_mips(4, 4, 'DXT1', (pack('<HHI', 0xf800, 0, 0),))
+        path = 'Characters/1029/1029001/Textures/T_Body_D'
+        material_route = '**/api/skin_materials'
+        tab.unroute(material_route)
+        tab.route(material_route, lambda route: route.fulfill(json={'ok': True, 'materials': {
+            'MI_Body': {'game_rel': 'Characters/1029/1029001/Materials/MI_Body', 'colors': [],
+                        'scalars': [], 'textures': {'BaseColor': path}},
+        }}))
+        tab.route('**/api/model_gltf?*', lambda route: route.fulfill(json=comparison_model()))
+        tab.route('**/api/texture_png?*', lambda route: route.fulfill(body=art, content_type='image/png'))
+        attempts = []
+        def compressed(route):
+            attempts.append(route.request.url)
+            if len(attempts) == 1:
+                route.fulfill(body=blocks, content_type='image/ktx2')
+            else:
+                route.fulfill(status=204)
+        tab.route('**/api/showcase_texture_ktx2?*', compressed)
+        tab.evaluate("AtelierViewport.open('1029001','Comparison fixture')")
+        tab.wait_for_function("document.getElementById('viewport-loading').style.display==='none' && document.querySelector('.vp-mat')")
+        tab.locator('#viewport-showcase').click()
+        tab.locator('#viewport-settings-menu > summary').click()
+        duo = tab.locator('#viewport-showcase-duo')
+        supported = tab.evaluate('__showcase.supportsBlocks()')
+        for compressed_expected in (supported, False):
+            duo.click()
+            tab.wait_for_function("document.getElementById('viewport-showcase-duo').textContent==='Single model'")
+            assert tab.evaluate('!!__showcase.comparisonMap()'), errors
+            assert tab.evaluate('!!__showcase.comparisonMap().isCompressedTexture') is compressed_expected
+            tab.evaluate("window.duoTextureDisposed = false; __showcase.comparisonMap().addEventListener('dispose', () => window.duoTextureDisposed = true)")
+            duo.click()
+            tab.wait_for_function('window.duoTextureDisposed && !__showcase.comparisonMap()')
+        assert len(attempts) == (2 if supported else 0), attempts
+        assert not errors, errors
+        checks.append('Showcase comparison loads original KTX2 maps on supported GPUs, uses PNG when blocks are unavailable and disposes both on close')
     finally:
         if stored is not None:tab.evaluate("values=>{for(const [key,value] of Object.entries(values)){if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}}",stored)
         tab.close()

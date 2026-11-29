@@ -183,6 +183,8 @@ export function createViewportInspection(api) {
           textureRoles: api.textureRoles,
           applySurface: api.applySurface,
           loadTexture: url => api.texture(url),
+          renderer,
+          fetchTexture: api.fetch,
           frame: (instant, preserve) => frame(instant, preserve),
           notify: (msg, kind) => api.notify?.(msg, kind),
           onChanged: syncShowcaseDuoUI,

@@ -275,6 +275,7 @@ async function openRosterSkin(skin) {
 
 function pushNav(newNav, {focusPath = '__first__'} = {}) {
   const direction = nav.path && (!newNav.path || nav.path.startsWith(newNav.path + '/')) ? 'back' : 'forward';
+  rememberLibraryPosition();
   AtelierLibraryTools.closePreview();
   AtelierLibraryTools.resetFilters(false);
   history = history.slice(0, histIdx + 1);
@@ -295,24 +296,28 @@ function updateNavBtns() {
 
 document.getElementById("btn-back").addEventListener("click", () => {
   if (histIdx <= 0) return;
+  rememberLibraryPosition();
   AtelierLibraryTools.closePreview();
   AtelierLibraryTools.resetFilters(false);
   histIdx--;
   nav = { ...history[histIdx] };
   document.getElementById("search-input").value = "";
   updateNavBtns();
-  renderGrid('__first__', 'back');
+  const position = history[histIdx].position;
+  renderGrid(position?.focusPath || '__first__', 'back', position);
   renderSidebar();
 });
 document.getElementById("btn-forward").addEventListener("click", () => {
   if (histIdx >= history.length - 1) return;
+  rememberLibraryPosition();
   AtelierLibraryTools.closePreview();
   AtelierLibraryTools.resetFilters(false);
   histIdx++;
   nav = { ...history[histIdx] };
   document.getElementById("search-input").value = "";
   updateNavBtns();
-  renderGrid('__first__', 'forward');
+  const position = history[histIdx].position;
+  renderGrid(position?.focusPath || '__first__', 'forward', position);
   renderSidebar();
 });
 
@@ -418,6 +423,7 @@ function _makeCard(item) {
 
 let _gridRequest = 0;
 let _gridThumbs = null;
+let _gridWindow = null;
 let _gridStatus = 'ready';
 let _gridRenderedPath = '';
 const libraryLoading = document.querySelector('#grid-area > .library-loading');
@@ -433,7 +439,18 @@ function renderLibraryBanner(path) {
 function showLibraryLoading(area) {
   if (!area.querySelector('.library-loading')) area.replaceChildren(libraryLoading.cloneNode(true));
 }
-async function renderGrid(focusPath = null, direction = 'forward') {
+function rememberLibraryPosition() {
+  if (_gridStatus === 'ready' && _gridRenderedPath === nav.path) {
+    history[histIdx].position = _gridWindow?.capture();
+  }
+}
+function releaseGrid() {
+  _gridWindow?.destroy();
+  _gridWindow = null;
+  _gridThumbs?.destroy();
+  _gridThumbs = null;
+}
+async function renderGrid(focusPath = null, direction = 'forward', savedPosition = null) {
   window.AtelierSearch?.reset();
   const requestId = ++_gridRequest, project = _activeProjectName, path = nav.path || '';
   _gridStatus = 'loading';
@@ -442,8 +459,8 @@ async function renderGrid(focusPath = null, direction = 'forward') {
     document.getElementById('bulk-material-open').hidden = true;
     document.getElementById('bulk-widget-open').hidden = true;
   }
-  _gridThumbs?.destroy();
-  _gridThumbs = null;
+  const position = savedPosition ?? (_gridRenderedPath === path ? _gridWindow?.capture() : null);
+  releaseGrid();
   renderHomePins();
   const area = document.getElementById("grid-area");
   const current = () => requestId === _gridRequest && project === _activeProjectName;
@@ -483,7 +500,7 @@ async function renderGrid(focusPath = null, direction = 'forward') {
         openSkin: openRosterSkin,
         continue:(item,kind)=>kind==='studio'&&item.skin_id?window.AtelierViewport?.open(item.skin_id,item.skin_name):handleImportedFileAction({...item,file_type:kind==='studio'?item.file_type:kind}),
       });
-      buildGrid(data.map(_makeCard), false, focusElsewhere ? null : focusPath);
+      buildGrid(data.map(_makeCard), false, focusElsewhere ? null : focusPath, position);
       _gridStatus = 'ready';
       renderBreadcrumbs();
       _gridRenderedPath = path;
@@ -518,9 +535,9 @@ function renderHomePins() {
   });
 }
 
-function buildGrid(cards, retryThumbs = false, navigationFocus = null) {
-  _gridThumbs?.destroy();
-  _gridThumbs = null;
+function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosition = null) {
+  const position = savedPosition ?? _gridWindow?.capture();
+  releaseGrid();
   renderHomePins();
   const area = document.getElementById("grid-area");
   area.classList.toggle('home-categories',!nav.path);
@@ -565,9 +582,7 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null) {
   }) || null;
   _gridThumbs = thumbnails;
 
-  const _editedItems = Object.values(sidebarData || {});
-
-  filtered.forEach(card => {
+  function drawCard(card) {
     const el = document.createElement("button");
     el._libraryCard = card;
     el.className = "card" + (card.imported ? " imported" : "");
@@ -637,8 +652,8 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null) {
       editing.className = 'card-editing-badge'; editing.textContent = 'Edited';
       thumb.appendChild(editing);
       el.title += '\nIn your edit list';
-    } else {
-      _applySubtreePips(card, thumb, _editedItems);
+    } else if (card.type === 'folder') {
+      _applySubtreePips(card, thumb, Object.values(sidebarData));
     }
     if (card.type === 'asset') {
       const badge = document.createElement('span'); badge.className = 'card-type-badge'; badge.setAttribute('aria-hidden','true');
@@ -655,14 +670,29 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null) {
       el.addEventListener("contextmenu", e => _ctxShow(e, _ctxItemsCard(card)));
     }
     const wrapper = window.AtelierLibraryPins?.decorate(card, el) || el;
-    grid.appendChild(AtelierLibraryTools.decorate(card, el, wrapper));
-  });
+    return AtelierLibraryTools.decorate(card, el, wrapper);
+  }
 
-  area.innerHTML = "";
-  area.appendChild(grid);
-  lucide.createIcons({ nodes: [grid] });
-  AtelierLibraryTools.ready(grid, focusPath);
-  thumbnails?.start(retryThumbs);
+  if (nav.path && filtered.length > 120 && window.AtelierLibraryWindow) {
+    area.replaceChildren(grid);
+    _gridWindow = AtelierLibraryWindow.mount({area, grid, cards: filtered, drawCard, position, focusPath,
+      forgetCard(root) {
+        for (const img of root.querySelectorAll('img')) {
+          thumbnails?.detach(img);
+          img.onload = img.onerror = null;
+          img.removeAttribute('src');
+        }
+      },
+      onVisible: visible => thumbnails?.start(retryThumbs, visible.map(card => card.game_rel)),
+    });
+  } else {
+    for (const card of filtered) grid.append(drawCard(card));
+    area.replaceChildren(grid);
+    lucide.createIcons({nodes: [grid]});
+    AtelierLibraryTools.ready(grid, focusPath);
+    if (position) area.scrollTop = position.offset;
+    thumbnails?.start(retryThumbs);
+  }
 }
 
 // An edited material has no preview, so its saved colours fill the thumb as flat diagonal bands.
@@ -677,6 +707,8 @@ function _refreshEditedSwatches(gameRel, colors) {
   const swatches = [...new Set(colors.map(([r, g, b]) => _rgbHex(r, g, b, Math.max(r, g, b, 1))))].slice(0, 6);
   const item = allItems.find(row => row.game_rel === gameRel);
   if (item) item.swatches = swatches;
+  const pending = _gridWindow?.card(gameRel);
+  if (pending) pending.swatches = swatches;
   const card = [...document.querySelectorAll('#grid-area .card')].find(node => node._libraryCard?.game_rel === gameRel);
   if (!card || !swatches.length) return;
   card._libraryCard.swatches = swatches;
@@ -689,6 +721,7 @@ function updateImportedCard(gameRel, record) {
   if (!item || !record) return;
   Object.assign(item, {imported:true, token:record.token});
   delete item.thumbnail;
+  if (_gridWindow) { buildGrid(allItems.map(_makeCard)); return; }
   const area = document.getElementById('grid-area'), grid = area.querySelector('.grid');
   if (!grid) return;
   const button = [...grid.querySelectorAll('.card')].find(node => node._libraryCard?.game_rel === gameRel);
@@ -798,7 +831,9 @@ AtelierLibraryTools.init({
 window.AtelierSearch?.init({changed:applyLibraryView, open:async (group,item)=>{
   if(group==='assets') {
     await pushNav({path:item.parent},{focusPath:item.game_rel});
-    [...document.querySelectorAll('#grid-area .card')].find(card=>card.dataset.libraryPath===item.game_rel)?.focus();
+    if (!_gridWindow?.focusPath(item.game_rel)) {
+      [...document.querySelectorAll('#grid-area .card')].find(card=>card.dataset.libraryPath===item.game_rel)?.focus();
+    }
   } else await pushNav({path:item.path});
 }});
 document.getElementById("search-input").addEventListener("input", () => {
@@ -3338,7 +3373,7 @@ function connectSSE() {
     try { handleSSE(await api(`/api/import_status?import_id=${encodeURIComponent(run.id)}`, {project: run.project})); } catch (_) {}
   };
 }
-window.addEventListener("pagehide", () => { _eventSource?.close(); _eventSource = null; _gridThumbs?.destroy(); });
+window.addEventListener("pagehide", () => { _eventSource?.close(); _eventSource = null; releaseGrid(); });
 
 function refreshEditedTexture(gameRel, tok, animate = true, ver = '', project = '') {
   if (!gameRel) return;

@@ -314,6 +314,73 @@ def run_library_workflow_checks(page, context, url, report, checks):
         assert target.locator('#empty-state').inner_text() == 'Folder unavailable'
         target.evaluate('api = librarySavedApi')
         checks.append('Folder entry and parent navigation preserve keyboard focus; loading/error filters cannot resurrect stale cards')
+
+        path = 'Large folder'
+        large = [dict(type='asset', name=f'Texture {i:04}', file_type='texture',
+                      rel_path=f'{path}/T_{i:04}', game_rel=f'{path}/T_{i:04}')
+                 for i in range(600)]
+        thumbnail_requests = set()
+
+        def track_thumbnails(request):
+            parts = urlsplit(request.url)
+            if parts.path == '/api/thumb':
+                game_rel = parse_qs(parts.query).get('game_rel', [''])[0]
+                if game_rel.startswith(path + '/'):
+                    thumbnail_requests.add(game_rel)
+
+        target.on('request', track_thumbnails)
+        target.route('**/api/browse?*', lambda r: r.fulfill(json=large if
+                     parse_qs(urlsplit(r.request.url).query).get('path') == [path] else fixtures))
+        target.locator('#library-sort').select_option('name')
+        target.evaluate('path => pushNav({path})', path)
+        grid = target.locator('#grid-area')
+        last = cards.filter(has_text='Texture 0599')
+        mounted = cards.count()
+        assert 0 < mounted < 100, mounted
+        assert 0 < len(thumbnail_requests) < 100, len(thumbnail_requests)
+        assert target.evaluate('_shownTextures().length') == 600
+        cards.first.focus()
+        target.keyboard.press('End')
+        assert last.evaluate('card => document.activeElement === card')
+        end_offset = grid.evaluate('element => element.scrollTop')
+        assert end_offset > 1000
+        assert cards.count() < 100
+        target.keyboard.press('Space')
+        assert target.locator('#library-preview-title').inner_text() == 'Texture 0599'
+        target.keyboard.press('Escape')
+        target.wait_for_function('document.activeElement?.dataset.libraryPath?.endsWith("T_0599")')
+        target.evaluate("pushNav({path: 'Another folder'})")
+        target.locator('#btn-back').click()
+        target.wait_for_function("nav.path === 'Large folder' && _gridStatus === 'ready'")
+        assert last.evaluate('card => document.activeElement === card')
+        assert abs(grid.evaluate('element => element.scrollTop') - end_offset) < 2
+        target.keyboard.press('ArrowUp')
+        assert target.evaluate('document.activeElement?.dataset.libraryPath?.startsWith("Large folder/T_05")')
+        assert not last.evaluate('card => document.activeElement === card')
+        target.keyboard.press('Home')
+        assert cards.first.evaluate('card => card === document.activeElement && card.textContent.includes("0000")')
+        grid.evaluate('element => { element.scrollTop = element.scrollHeight / 2; }')
+        middle = cards.filter(has_text='Texture 0300')
+        middle.wait_for()
+        target.locator('#library-size').select_option('196')
+        target.wait_for_function("document.querySelector('#grid-area .card').offsetWidth === 196")
+        assert cards.count() < 100
+        assert grid.evaluate('element => element.scrollTop / element.scrollHeight') > .4
+
+        target.evaluate("pushNav({path: 'Another folder'})")
+        target.route('**/api/search?*', lambda r: r.fulfill(json={
+            'heroes': [], 'skins': [], 'folders': [], 'totals': {'assets': 1},
+            'assets': [dict(name='Texture 0599', type='texture', game_rel=large[-1]['game_rel'], parent=path)],
+        }))
+        if target.locator('#search-scope').inner_text() != 'Everywhere':
+            target.locator('#search-scope').click()
+        search.fill('0599')
+        target.wait_for_selector('#search-results .search-result')
+        search.press('ArrowDown')
+        search.press('Enter')
+        target.wait_for_function('document.activeElement?.dataset.libraryPath?.endsWith("T_0599")')
+        assert last.evaluate('card => card.getBoundingClientRect().bottom <= card.closest("#grid-area").getBoundingClientRect().bottom + 1')
+        checks.append(f'Large Library mounted {mounted} of 600 cards initially and preserved full bulk targets, keyboard focus and scroll')
         assert not errors, errors
     finally:
         if not target.is_closed():

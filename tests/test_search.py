@@ -1,12 +1,15 @@
 """Search normalization, caps, generation invalidation and the full-index query budget."""
 import atexit
+from contextlib import closing
 import io
 import json
 import os
 from pathlib import Path
+import sqlite3
 import statistics
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -82,10 +85,103 @@ class Search(unittest.TestCase):
         self.assertTrue(status[0].startswith('200'))
         self.assertEqual(result['totals']['assets'],75);self.assertEqual(len(result['assets']),2)
 
+    def wait_for_trigrams(self):
+        worker = getattr(S, '_trigram_worker', None)
+        if worker is not None:
+            worker.join(30)
+            self.assertFalse(worker.is_alive())
+
+    def test_trigrams_preserve_exact_substrings_order_and_totals(self):
+        indexed = I._INDEX + [
+            ('Effects/T_abc_bcd.uasset', 'fixture', 'mount'),
+            ('Effects/T_abcd.uasset', 'fixture', 'mount'),
+            ('Effects/T_a"b_Café.uasset', 'fixture', 'mount'),
+        ]
+        queries = ('1029001 CAFÉ_7', 'abcd', 'a"b', 'Ø不存在', 't_ éclair')
+        with patch.object(I, '_INDEX', indexed), patch.object(S, '_TRIGRAM_MIN_ROWS', 0):
+            with patch.object(S, '_accelerator_for', return_value=None):
+                expected = {query: S.search(query, 2) for query in queries}
+            S.search('café')
+            self.wait_for_trigrams()
+            with patch.object(S, '_matches', side_effect=AssertionError('Selective queries should use the index')):
+                self.assertEqual({query: S.search(query, 2) for query in queries}, expected)
+        self.assertEqual(expected['abcd']['totals']['assets'], 1)
+        self.assertEqual(expected['1029001 CAFÉ_7']['totals']['assets'], 6)
+
+    def test_superseded_index_build_yields_to_latest_generation(self):
+        from atelier import search_trigrams as trigrams
+
+        started, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        original_build = trigrams.TrigramIndex.build
+        builds = []
+
+        def delay_first_build(*args, **kwargs):
+            builds.append(None)
+            if len(builds) == 1:
+                started.set()
+                release.wait(10)
+            return original_build(*args, **kwargs)
+
+        with (patch.object(S, '_TRIGRAM_MIN_ROWS', 0),
+              patch.object(trigrams.TrigramIndex, 'build', side_effect=delay_first_build)):
+            self.assertEqual(S.search('café')['totals']['assets'], 75)
+            try:
+                self.assertTrue(started.wait(5))
+                with patch.object(I, '_INDEX', [('Other/T_New_Name.uasset', 'fixture', 'mount')]):
+                    self.assertEqual(S.search('café')['totals']['assets'], 0)
+                    self.assertEqual(S.search('new name')['totals']['assets'], 1)
+                    release.set()
+                    self.wait_for_trigrams()
+                    with patch.object(S, '_matches', side_effect=AssertionError('The newest index should be ready')):
+                        self.assertEqual(S.search('new name')['totals']['assets'], 1)
+            finally:
+                release.set()
+                self.wait_for_trigrams()
+        self.assertEqual(len(builds), 2)
+
+    def test_short_broad_and_unavailable_index_still_scan(self):
+        from atelier import search_trigrams as trigrams
+
+        with patch.object(S, '_TRIGRAM_MIN_ROWS', 0):
+            S.search('café')
+            self.wait_for_trigrams()
+            with patch.object(trigrams, '_CANDIDATE_LIMIT', 10), patch.object(S, '_matches', wraps=S._matches) as scan:
+                self.assertEqual(S.search('café')['totals']['assets'], 75)
+                self.assertEqual(S.search('t_')['totals']['assets'], 75)
+                self.assertTrue(scan.called)
+
+            with (patch.object(I, '_INDEX', [('Other/T_Next.uasset', 'fixture', 'mount')]),
+                  patch.object(trigrams.sqlite3, 'connect', side_effect=sqlite3.OperationalError('FTS unavailable'))):
+                self.assertEqual(S.search('next')['totals']['assets'], 1)
+                self.wait_for_trigrams()
+                self.assertEqual(S.search('next')['totals']['assets'], 1)
+
+    @unittest.skipUnless(hasattr(sqlite3.Connection, 'serialize'), 'SQLite serialisation is optional')
+    def test_persisted_index_matches_row_content_and_recovers_after_damage(self):
+        from atelier import search_trigrams as trigrams
+
+        filename = Path(data.name) / 'test-search-restarts'
+        rows = (['start', 'repeated term'], ['folder term'])
+        with closing(trigrams.TrigramIndex.build(rows, filename, lambda: True)) as fts:
+            self.assertEqual(fts.matches(rows, ('term',)), ([1], [0]))
+        self.assertTrue(filename.is_file())
+        with patch.object(trigrams, '_populate', side_effect=AssertionError('Unchanged rows should reuse the cache')):
+            with closing(trigrams.TrigramIndex.build(rows, filename, lambda: True)) as restored:
+                self.assertEqual(restored.matches(rows, ('term',)), ([1], [0]))
+
+        changed_rows = (['repeated term', 'start'], ['other'])
+        with closing(trigrams.TrigramIndex.build(changed_rows, filename, lambda: True)) as changed:
+            self.assertEqual(changed.matches(changed_rows, ('term',)), ([0], []))
+        filename.write_bytes(b'damaged cache')
+        with closing(trigrams.TrigramIndex.build(rows, filename, lambda: True)) as recovered:
+            self.assertEqual(recovered.matches(rows, ('term',)), ([1], [0]))
+
     def test_full_index_cached_query_budget(self):
         entries=[(f'Characters/{1000+i%50}/{1000000+i%700}/Textures/T_Asset_{i:06d}.uasset','fixture','mount') for i in range(550000)]
         with patch.object(I,'_INDEX',entries):
             S.search('warm')
+            self.wait_for_trigrams()
             timings=[]
             for query in ('1234','9876','3456','5432','6789'):
                 start=time.perf_counter();result=S.search(query);timings.append((time.perf_counter()-start)*1000)

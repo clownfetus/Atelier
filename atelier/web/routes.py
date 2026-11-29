@@ -803,6 +803,45 @@ def api_texture_png():
     response.status = 404
     return b""
 
+
+_showcase_texture_slots = threading.BoundedSemaphore(2)
+
+
+@app.get("/api/showcase_texture_ktx2")
+def api_showcase_texture_ktx2():
+    """Original costume colour mips for GPU-compressed Showcase comparison."""
+    from atelier.added_assets import source_base
+    from atelier.handlers.texture import _tex_info
+    from atelier.preview_texture import read_colour_mips, wrap_colour_mips
+
+    game_rel = request.query.get("game_rel", "")
+    families = set(request.query.get("formats", "").split(",")) & {"s3tc", "bptc"}
+    response.set_header('Cache-Control', 'no-store')
+    parts = _c.validate_game_rel(game_rel)
+    if not families or parts[0].casefold() != 'characters' or source_base(game_rel):
+        response.status = 404
+        return b""
+    if not _showcase_texture_slots.acquire(blocking=False):
+        response.status = 503
+        return b""
+    try:
+        base = ensure_work_base(game_rel, prefer_exact=True)
+        if base:
+            width, height, fmt = _tex_info(base)
+            mip_chain = read_colour_mips(base, width, height, fmt, families)
+            jobs.checkpoint()
+            if mip_chain:
+                width, height, levels = mip_chain
+                response.content_type = 'image/ktx2'
+                return wrap_colour_mips(width, height, fmt, levels)
+    except OSError:
+        # PNG recovery handles absent or changing container sidecars.
+        pass
+    finally:
+        _showcase_texture_slots.release()
+    response.status = 404
+    return b""
+
 # ── texture recolour (bake a colour into a part's base-colour map) ─────────────
 
 def _recolour_state(gr):

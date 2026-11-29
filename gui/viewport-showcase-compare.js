@@ -3,6 +3,7 @@
  *   1. Side-by-side Original vs Edited two-model comparison inside Showcase
  *   2. Client-side WebM turntable video capture (Discord / Nexus ready)
  */
+import {createComparisonTextures, createCompressedTextureLoader} from './showcase-texture.js';
 
 export function computeDuoOffsets(boxWidth, minGap = 0.28) {
   const safeWidth = Number.isFinite(boxWidth) && boxWidth > 0 ? boxWidth : 1.0;
@@ -32,15 +33,18 @@ export function createShowcaseDuo({
   textureRoles,
   applySurface,
   loadTexture,
+  renderer,
+  fetchTexture,
   frame,
   notify,
   onChanged,
 }) {
   const loader = new GLTFLoader();
+  const loadCompressed = createCompressedTextureLoader(renderer, fetchTexture);
   let active = false;
   let loading = false;
   let duoGroup = null;
-  let ownedTextures = [];
+  let comparisonTextures = null;
   const savedPositions = new Map();
 
   function restoreEditedPositions() {
@@ -68,8 +72,8 @@ export function createShowcaseDuo({
       mats.forEach(m => m.dispose?.());
       duoGroup = null;
     }
-    for (const tex of ownedTextures) tex.dispose?.();
-    ownedTextures = [];
+    comparisonTextures?.close();
+    comparisonTextures = null;
     onChanged?.();
   }
 
@@ -82,6 +86,11 @@ export function createShowcaseDuo({
     clear();
     active = true;
     loading = true;
+    const textures = createComparisonTextures(
+      path => loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(path)}&original=1`),
+      loadCompressed,
+    );
+    comparisonTextures = textures;
     onChanged?.();
 
     const visibleObjects = (objects() || []).filter(o => o?.root?.visible);
@@ -95,8 +104,12 @@ export function createShowcaseDuo({
 
     try {
       const gltf = await loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(rel)}&original=1`);
-      if (!active) {
-        gltf.scene.traverse(n => { if (n.isMesh) { n.geometry?.dispose?.(); n.material?.dispose?.(); } });
+      if (comparisonTextures !== textures) {
+        gltf.scene.traverse(n => {
+          if (!n.isMesh) return;
+          n.geometry?.dispose?.();
+          for (const material of Array.isArray(n.material) ? n.material : [n.material]) material?.dispose?.();
+        });
         return false;
       }
 
@@ -107,6 +120,20 @@ export function createShowcaseDuo({
       }
 
       const texTasks = [];
+      function loadColourMap(path, material, slot) {
+        if (!path || !loadTexture) return;
+        texTasks.push(textures.load(path, tex => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.flipY = false;
+          tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+          material[slot] = tex;
+          if (slot === 'emissiveMap') {
+            material.emissive.setHex(0xffffff);
+            material.emissiveIntensity = 1;
+          }
+          material.needsUpdate = true;
+        }));
+      }
       gltf.scene.traverse(node => {
         if (!node.isMesh) return;
         const slotList = Array.isArray(node.material) ? node.material : [node.material];
@@ -122,38 +149,8 @@ export function createShowcaseDuo({
           if (info) {
             applySurface?.(std, info);
             const roles = textureRoles?.(info) || {};
-            if (roles.basecolor && loadTexture) {
-              texTasks.push(
-                loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(roles.basecolor)}&original=1`)
-                  .then(tex => {
-                    if (!active) { tex.dispose(); return; }
-                    tex.colorSpace = THREE.SRGBColorSpace;
-                    tex.flipY = false;
-                    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-                    ownedTextures.push(tex);
-                    std.map = tex;
-                    std.needsUpdate = true;
-                  })
-                  .catch(() => {})
-              );
-            }
-            if (roles.emissive && loadTexture) {
-              texTasks.push(
-                loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(roles.emissive)}&original=1`)
-                  .then(tex => {
-                    if (!active) { tex.dispose(); return; }
-                    tex.colorSpace = THREE.SRGBColorSpace;
-                    tex.flipY = false;
-                    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-                    ownedTextures.push(tex);
-                    std.emissiveMap = tex;
-                    std.emissive.setHex(0xffffff);
-                    std.emissiveIntensity = 1;
-                    std.needsUpdate = true;
-                  })
-                  .catch(() => {})
-              );
-            }
+            loadColourMap(roles.basecolor, std, 'map');
+            loadColourMap(roles.emissive, std, 'emissiveMap');
           }
           origMat?.dispose?.();
           return std;
@@ -172,13 +169,14 @@ export function createShowcaseDuo({
       duoGroup.position.x = originalX;
       modelRoot.add(duoGroup);
       await Promise.allSettled(texTasks);
-      if (!active) { clear(); return false; }
+      if (comparisonTextures !== textures) return false;
       loading = false;
       frame?.(true, true);
       onChanged?.();
       notify?.('Side-by-side comparison ready (Original left · Edited right)', 'success');
       return true;
     } catch (error) {
+      if (comparisonTextures !== textures) return false;
       clear();
       notify?.(`Side-by-side comparison unavailable: ${error.message}`, 'warning');
       return false;
