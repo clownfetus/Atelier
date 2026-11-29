@@ -19,6 +19,13 @@ Use the release instructions and workflow from the source being verified. Read t
 - For a run in progress, use `gh run watch <run-id> --exit-status`. If it fails, start with `gh run view <run-id> --log-failed`. For backend, browser, or packaged-app failures, use `release-windows-reports` or `release-linux-reports`. For installer failures, use `release-installer-<runner>`. For updater handoff failures, use `in-app-update-<runner>` and check the `results.json`, error, and transaction journal files that were produced.
 - A green workflow can produce a draft or a verify-only bundle. Check the prepare and publication steps for an automatic run that selected no work or was superseded by a newer commit. For verify-only, the final artifact is the expected result. For a requested draft or stable release, check the publication step and the actual GitHub release state.
 
+## Spot-check changed workflows
+
+Choose the checks that cover the change. Use configured, isolated app data and a fresh report directory for native tests. [Development guide](../../../docs/DEVELOPMENT.md)
+
+- **Model Studio.** Load the same representative real skin with **Surface detail (PBR)** off and on. Keep the camera and lighting fixed when comparing material or texture changes. For changes shared by both workspaces, check Assembly View too. Use the native viewer smoke test with `--source --design-checks` for source or `--exe <Atelier.exe>` for a packaged candidate. Capture the changed state and note any missing fixture. [Native viewer smoke test](../../../tests/native_viewer_smoke.py)
+- **Mod export.** Build a small fixture into a disposable destination and read the cooked assets back with Atelier’s native tools. Check that the expected paths and edits survived readback. Use the texture smoke test for texture changes and the native model workflow for mesh changes. Record the asset and container files, readback result, and any observed in-game result. [Texture export smoke test](../../../tests/native_smoke.py) · [Native mesh workflows](../../../tests/native_model_workflows.py)
+
 ## Verify public delivery
 
 - Inspect `gh release view <tag> --json tagName,isDraft,isPrerelease,assets,url`. For a latest-stable request, also compare with the release returned without a tag. Check the expected asset list against the final receipt and signed feed, including `AtelierSetup.exe`, the Windows portable ZIP, and the Linux AppImage. Test those download URLs without authentication.
