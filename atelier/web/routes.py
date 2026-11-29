@@ -788,9 +788,9 @@ def _scaled_texture_png(png_path: str, max_dim: int) -> str:
 @app.get('/api/gallery_stage')
 def api_gallery_stage():
     from functools import cache
-    from atelier.handlers.gallery_stage import lobby_environment, theme_assets, stage_recipe
+    from atelier.handlers.gallery_stage import theme_assets, stage_recipe
     from atelier.handlers.material_preview import preview_inputs
-    from atelier.index import by_basename, index_lookup, prefix_entries
+    from atelier.index import by_basename, prefix_entries
 
     skin = request.query.get('skin_id', '')
     if not re.fullmatch(r'[0-9]{7}', skin):
@@ -802,9 +802,28 @@ def api_gallery_stage():
     read = cache(read_material_original)
     assets = theme_assets(skin, entries)
     stage = stage_recipe(assets, lambda path: preview_inputs(read(path), read, by_basename))
-    index = index_lookup()
-    stage.update(lobby_environment(skin, lambda path: (path + '.uasset').casefold() in index))
     return {'ok': True, 'stage': stage}
+
+
+@app.get('/api/gallery_scene')
+def api_gallery_scene():
+    from atelier.handlers.gallery_scene import installed_bundle
+
+    skin = request.query.get('skin_id', '')
+    shape = request.query.get('shape', '0')
+    if not re.fullmatch(r'[0-9]{7}', skin) or not re.fullmatch(r'[0-9]{1,3}', shape):
+        response.status = 400
+        return {'ok': False}
+    try:
+        bundle = installed_bundle(skin, shape)
+    except (OSError, RuntimeError, ValueError, KeyError) as error:
+        print(f'[gallery_scene] {skin}/{shape}: {type(error).__name__}', file=sys.stderr, flush=True)
+        response.status = 503
+        return {'ok': False}
+    if bundle is None:
+        response.status = 404
+        return {'ok': False}
+    return {'ok': True, 'bundle': bundle}
 
 
 @app.get("/api/texture_png")

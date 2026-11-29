@@ -11,9 +11,14 @@ export function createViewportInspection(api) {
   const {renderer, scene, camera, controls, grid, modelRoot, lights} = api;
   let view = 'perspective', fitOnResize = true, wireframe = false, showGrid = true;
   let gameGrid = false;
-  const gameStage = createGalleryStage($('viewport-stage'), refresh);
+  const gameStage = createGalleryStage($('viewport-stage'), refresh, () => reducedMotion.matches);
   const gameBackdrop = () => $('viewport-backdrop').value === 'game';
-  const syncGameStage = () => gameStage.use(gameBackdrop() ? api.context?.()?.skin || '' : '');
+  const syncGameStage = () => {
+    if (!gameBackdrop()) return gameStage.use('');
+    const mesh = api.primaryMeshRel?.() || '';
+    const shape = /(?:^|\/)SK_\d{4}(\d)_\d{7}(?:_|$)/i.exec(mesh)?.[1] || '0';
+    gameStage.use(api.context?.()?.skin || '', shape);
+  };
   let lighting = 'studio', comparison = 'edited', regions = false, hovered = null;
   let revision = 0, requestedMode = 0, originalPromise = null, regionPromise = null, capture = null;
   const originals = new Map(), overlays = new Map(), variants = new Map(), textures = new Set();
@@ -638,7 +643,11 @@ export function createViewportInspection(api) {
       const shown = m => m.userData?.heldDuplicate ? replacedCopy : !m.visible ? m : displayMaterial(m, original, showcase,toon);
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(shown) : shown(mesh.material);
     });
-      renderer.render(scene, camera);
+      const previousClear = renderer.autoClear;
+      try {
+        if (!canonical && gameBackdrop() && gameStage.render(renderer)) renderer.autoClear = false;
+        renderer.render(scene, camera);
+      } finally { renderer.autoClear = previousClear; }
       if (lighting === 'hero-gallery' && !canonical && !(regions && !showcase)) effects.drawOutline(null, null, true);
       if (!canonical && lighting !== 'flat' && !(regions && !showcase)) effects.drawBloom();
     }

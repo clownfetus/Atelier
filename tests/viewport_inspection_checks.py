@@ -61,11 +61,18 @@ window.__inspection = {
     const visible = [];
     const render = renderer.render;
     renderer.render = function (...args) {
-      visible.push([].concat(mesh.material)[slot].visible);
+      if (args[0] === scene) visible.push([].concat(mesh.material)[slot].visible);
       return render.apply(this, args);
     };
     try { inspection.render(); return visible.slice(0, 2); }
     finally { renderer.render = render; }
+  },
+  stagePixel() {
+    inspection.render();
+    const gl=renderer.getContext(), pixel=new Uint8Array(4);
+    gl.readPixels(Math.floor(gl.drawingBufferWidth*.08), Math.floor(gl.drawingBufferHeight*.08),
+      1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    return [...pixel];
   },
   tint:rgb=>Object.values(matsByName).flat()[0].color.setRGB(...rgb),
   glow:value=>{for(const m of Object.values(matsByName).flat()){m.emissive.setRGB(value,value*.3,value*.05);m.emissiveIntensity=1;}},
@@ -184,6 +191,24 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         route.fulfill(json={'ok': True, 'stage': {'top': '#49462e', 'bottom': '#121f32',
             'emblem': {'texture': 'FixtureHairMask', 'channel': 'red', 'color': '#e2a500'}}})
     tab.route('**/api/gallery_stage?*', game_stage)
+    scene_requests = []
+    def game_scene(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        scene_requests.append((query['skin_id'][0], query['shape'][0]))
+        route.fulfill(json={'ok': True, 'bundle': {
+            'schema': 1, 'level': 'Maps/Lobby/TestStage',
+            'world': {
+                'nodes': {
+                    '1': {'mesh': '/Engine/BasicShapes/Plane', 'visible': True, 'materials': ['Plate'],
+                          'location': [0, -300, 0], 'rotation': [0, 0, 90], 'scale': [20, 20, 1]},
+                    '2': {'location': [0, 500, 0], 'rotation': [0, -90, 0]},
+                },
+                'cameras': [{'node': '2', 'fov': 60, 'aspect': 1.6}],
+            },
+            'materials': {'Plate': {'texture': 'FixtureHairSceneMotion', 'two_sided': True,
+                                    'uv_tile': [1, 1], 'uv_motion': [.4, 0, 0, 0]}},
+        }})
+    tab.route('**/api/gallery_scene?*', game_scene)
     unmapped_reads=[]
     def original_material(route):
         if 'game_rel=null' in route.request.url:
@@ -204,6 +229,11 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
     for name, colour in [('Normal',(164,100,0)),('Shadow',(32,130,230)),('ShadowOriginal',(230,60,24)),('Base',(255,255,255)),('Mask',(255,255,255)),('Specular',(60,80,110)),('Shine',(180,180,180)),('Noise',(150,150,150)),('Shift',(125,125,125))]:
         data = BytesIO(); Image.new('RGB',(16,16),colour).save(data,'PNG')
         hair_images['FixtureHair'+name] = data.getvalue()
+    motion_image = Image.new('RGB', (32, 16), (230, 60, 24))
+    motion_image.paste((30, 50, 220), (16, 0, 32, 16))
+    motion_png = BytesIO()
+    motion_image.save(motion_png, 'PNG')
+    hair_images['FixtureHairSceneMotion'] = motion_png.getvalue()
     def hair_texture(route):
         path = parse_qs(urlsplit(route.request.url).query)['game_rel'][0]
         body = hair_images[path]
@@ -245,12 +275,20 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         expect(tab.locator('.vp-game-backdrop')).to_be_visible()
         assert stage_requests == ['1029001']
         assert tab.locator('.vp-game-backdrop').evaluate('el => el.getContext("2d").getImageData(el.width/2, el.height/2, 1, 1).data[0]') > 200
+        expect(tab.locator('#viewport-stage')).to_have_attribute('data-game-scene', 'Maps/Lobby/TestStage')
+        expect(tab.locator('#viewport-stage')).to_have_attribute('data-game-scene-meshes', '1')
+        expect(tab.locator('#viewport-stage')).to_have_attribute('data-game-scene-motion', '1')
+        assert scene_requests == [('1029001', '0')]
+        stage_pixel = tab.evaluate('__inspection.stagePixel()')
+        assert max(stage_pixel[0], stage_pixel[2]) >= 120 and stage_pixel[3] == 255, stage_pixel
+        tab.wait_for_function('r => Math.abs(__inspection.stagePixel()[0] - r) > 60', arg=stage_pixel[0], timeout=5000)
         tab.evaluate('__inspection.hairPixels()')
         assert tab.evaluate('__inspection.galleryHairContour()') == [True,False], 'The ink pass must leave hair cutouts clear'
         assert not errors, errors
         tab.locator('#viewport-lighting').select_option('studio',force=True)
         expect(tab.locator('.vp-game-backdrop')).to_have_count(0)
-        checks.append('Hero Gallery loads and composites the selected skin game backdrop and emblem')
+        assert tab.locator('#viewport-stage').get_attribute('data-game-scene') is None
+        checks.append('Hero Gallery loads and disposes the selected skin scene, animated material, backdrop and emblem')
         checks.append('Edited and Original render authored hair masks, DirectX normal strength and the second UV shadow texture')
         assert tab.evaluate("__inspection.canon('MI_1029001_10290_Body')===__inspection.canon('MI_1029100_10290_Body') && __inspection.canon('MI_1029001_10290_Body')!==__inspection.canon('MI_1029001_10291_Body')")
         assert tab.locator('#viewport-material-editor').is_hidden()

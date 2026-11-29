@@ -17,14 +17,12 @@ function readImage(layer, signal) {
 }
 
 function prepareImage(image, layer) {
-  if (!layer.channel && !layer.crop) return image;
+  if (!layer.channel) return image;
   const canvas = document.createElement('canvas');
-  const [x, y, w, h] = layer.crop || [0, 0, 1, 1];
-  canvas.width = Math.max(1, Math.round(image.naturalWidth * w));
-  canvas.height = Math.max(1, Math.round(image.naturalHeight * h));
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
   const ctx = canvas.getContext('2d', {willReadFrequently: true});
-  ctx.drawImage(image, x * image.naturalWidth, y * image.naturalHeight, canvas.width, canvas.height,
-    0, 0, canvas.width, canvas.height);
+  ctx.drawImage(image, 0, 0);
   if (layer.channel === 'red') {
     const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
     for (let i = 0; i < pixels.data.length; i += 4) pixels.data[i + 3] *= pixels.data[i] / 255;
@@ -34,18 +32,6 @@ function prepareImage(image, layer) {
     ctx.globalCompositeOperation = 'source-in';
     ctx.fillStyle = layer.color;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-  }
-  if (layer.feather) {
-    ctx.globalCompositeOperation = 'destination-in';
-    for (const [endX, endY] of [[canvas.width, 0], [0, canvas.height]]) {
-      const edges = ctx.createLinearGradient(0, 0, endX, endY);
-      edges.addColorStop(0, 'transparent');
-      edges.addColorStop(layer.feather, 'black');
-      edges.addColorStop(1 - layer.feather, 'black');
-      edges.addColorStop(1, 'transparent');
-      ctx.fillStyle = edges;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-    }
   }
   return canvas;
 }
@@ -60,8 +46,8 @@ function drawLayer(ctx, layer, x, y, width, height, cover = false) {
   ctx.globalAlpha = 1;
 }
 
-export function createGalleryStage(element, changed) {
-  let skin = '', request = null, stage = null, canvas = null;
+export function createGalleryStage(element, changed, reduced) {
+  let skin = '', shape = '0', request = null, stage = null, canvas = null, scene = null;
 
   function draw(ctx, width, height) {
     if (!stage) return false;
@@ -71,11 +57,7 @@ export function createGalleryStage(element, changed) {
     ctx.fillStyle = wall;
     ctx.fillRect(0, 0, width, height);
     drawLayer(ctx, stage.art, 0, 0, width, height, true);
-    for (const layer of stage.environment || []) {
-      const [x, y, w, h] = layer.bounds;
-      drawLayer(ctx, layer, x * width, y * height, w * width, h * height, layer.cover);
-    }
-    if (stage.floor?.color && !stage.environment?.length) {
+    if (stage.floor?.color) {
       const floor = ctx.createLinearGradient(0, height * .69, 0, height);
       floor.addColorStop(0, `${stage.floor.color}00`);
       floor.addColorStop(1, stage.floor.color);
@@ -101,11 +83,17 @@ export function createGalleryStage(element, changed) {
     draw(canvas.getContext('2d'), canvas.width, canvas.height);
   }
 
-  function use(nextSkin) {
-    if (skin === nextSkin) return;
+  function use(nextSkin, nextShape = '0') {
+    if (skin === nextSkin && shape === nextShape) return;
     skin = nextSkin;
+    shape = nextShape;
     request?.abort();
     request = null;
+    scene?.dispose();
+    scene = null;
+    delete element.dataset.gameScene;
+    delete element.dataset.gameSceneMeshes;
+    delete element.dataset.gameSceneMotion;
     stage = null;
     redraw();
     if (!skin) return;
@@ -116,17 +104,39 @@ export function createGalleryStage(element, changed) {
       .then(async result => {
         if (!result?.ok || active.signal.aborted || !Object.keys(result.stage || {}).length) return;
         const loaded = {...result.stage};
-        const layers = [loaded.art, loaded.floor, loaded.emblem, loaded.emblem_light, ...(loaded.environment || [])].filter(Boolean);
+        const layers = [loaded.art, loaded.floor, loaded.emblem, loaded.emblem_light].filter(Boolean);
         await Promise.all(layers.map(async layer => { layer.image = await readImage(layer, active.signal); }));
         if (active.signal.aborted) return;
-        if (loaded.environment) loaded.environment = loaded.environment[0]?.image
-          ? loaded.environment.filter(layer => layer.image) : [];
         stage = loaded;
+        redraw();
+        changed();
+      })
+      .catch(() => {});
+    const query = new URLSearchParams({skin_id: skin, shape});
+    fetch('/api/gallery_scene?' + query, {signal: active.signal})
+      .then(response => response.ok ? response.json() : null)
+      .then(async result => {
+        if (!result?.ok || active.signal.aborted) return;
+        const {loadGalleryScene} = await import('./viewport-gallery-scene.js');
+        const loaded = await loadGalleryScene(result.bundle, active.signal, reduced);
+        if (active.signal.aborted) { loaded?.dispose(); return; }
+        if (!loaded) return;
+        scene = loaded;
+        element.dataset.gameScene = scene.level;
+        element.dataset.gameSceneMeshes = String(scene.ready);
+        element.dataset.gameSceneMotion = String(scene.moving);
         redraw();
         changed();
       })
       .catch(() => {});
   }
 
-  return {use, draw, redraw};
+  function render(renderer) {
+    if (!scene) return false;
+    scene.render(renderer, renderer.domElement.width, renderer.domElement.height);
+    renderer.clearDepth();
+    return true;
+  }
+
+  return {use, draw, redraw, render};
 }

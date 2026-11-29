@@ -1,6 +1,6 @@
 import unittest
 
-from atelier.handlers.gallery_stage import lobby_environment, theme_assets, stage_recipe
+from atelier.handlers.gallery_stage import theme_assets, stage_recipe
 
 
 THEME = 'UI/Materials/HeroDetail/2014/2014001/'
@@ -8,15 +8,6 @@ HERO = THEME + 'Logo/1033/'
 
 
 class GalleryStageTests(unittest.TestCase):
-    def test_legendary_stage_requires_its_authored_base_plate(self):
-        base = 'Environment/Lobby/2048/2048001405/Texture/T_2048001405_Tex_14'
-        self.assertEqual(lobby_environment('1059503', lambda _: False), {})
-        result = lobby_environment('1059503', lambda path: path in (base, base.removesuffix('Tex_14') + 'BG_6'))
-        self.assertEqual(result['level'], 'Maps/Lobby/2048/Lobby_2048001405')
-        self.assertEqual(result['environment'][0]['texture'], base)
-        self.assertEqual(len(result['environment']), 2)
-        self.assertEqual(lobby_environment('1059502', lambda _: True), {})
-
     def test_costume_overrides_hero_emblem_and_keeps_its_own_theme(self):
         paths = [THEME + 'MI_Background_2014001401.uasset', THEME + 'MI_Floor_2014001401.uasset',
                  HERO + 'MI_MeshMat_2014001401_1033logo.uasset', HERO + 'MI_MeshMat_20141033503logo.uasset',

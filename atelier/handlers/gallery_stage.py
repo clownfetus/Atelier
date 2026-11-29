@@ -8,42 +8,6 @@ _THEMES = 'UI/Materials/HeroDetail/'
 _COMMON_THEME = _THEMES + '2014/2014001/'
 _LOGO = re.compile(r'MI_MeshMat_(?P<identity>[\d_]+?)(?P<layer>logo1|logo|bg)\.uasset$', re.I)
 
-# The skin IDs are verified against the lobby level's own costume references.
-# Layer bounds place the original texture cards in a fixed viewport composition.
-_ENVIRONMENTS = {
-    '1059503': ('2048001405', (
-        ('Tex_14', (0, 0, 1, 1)),
-        ('Tex_2', (.05, .65, .90, .35)),
-        ('BG_8', (-.06, -.06, .47, .73)),
-        ('BG_3', (.72, -.06, .32, .61)),
-        ('BG_6', (-.04, .46, .67, .57)),
-        ('BG_1', (.43, .45, .61, .57)),
-    ), 'VFX/Textures/Characters/1059/1059503/T_Logo_1059503_46_802_D'),
-}
-
-
-def lobby_environment(skin_id, exists):
-    recipe = _ENVIRONMENTS.get(skin_id)
-    if not recipe:
-        return {}
-    level, layout, mark = recipe
-    stem = f'Environment/Lobby/{level[:4]}/{level}/Texture/T_{level}_'
-    if not exists(stem + layout[0][0]):
-        return {}
-    result = {'level': f'Maps/Lobby/{level[:4]}/Lobby_{level}', 'environment': [
-        {'texture': stem + name, 'bounds': rect, 'cover': index == 0}
-        for index, (name, rect) in enumerate(layout) if exists(stem + name)
-    ]}
-    for layer in result['environment']:
-        if layer['texture'] == stem + 'Tex_2':
-            # The floor plane samples the sand region of a shared, packed texture.
-            layer.update(crop=(.21, .625, .51, .235), feather=.16)
-    if exists(mark):
-        result['emblem'] = {'texture': mark, 'opacity': .88}
-        result['emblem_light'] = None
-    return result
-
-
 def theme_assets(skin_id, entries):
     """Prefer exact costume art and use the hero's common-stage set for other costumes."""
     hero = skin_id[:4]
