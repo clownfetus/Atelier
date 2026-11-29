@@ -408,6 +408,7 @@ function _makeCard(item) {
     swatches:  item.swatches,
     game_rel:  item.game_rel,
     rel_path:  item.rel_path,
+    asset_path: item.asset_path,
     onClick:   () => handleAssetClick(item),
   };
 }
@@ -5376,6 +5377,33 @@ async function revertImported(item) {
   } catch (error) { progress.resolve(`Could not restore original: ${error.message}`, 'error'); }
 }
 
+async function copyLibraryAssetPath(path) {
+  try {
+    await navigator.clipboard.writeText(path);
+  } catch {
+    const previous = document.activeElement;
+    const field = document.createElement('textarea');
+    field.value = path;
+    field.readOnly = true;
+    field.tabIndex = -1;
+    field.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+    document.body.append(field);
+    field.select();
+    let copied = false;
+    try { copied = document.execCommand('copy'); }
+    catch { /* The embedded browser may deny clipboard access. */ }
+    finally {
+      field.remove();
+      previous?.focus({preventScroll: true});
+    }
+    if (!copied) {
+      toast('Could not copy the asset path.', 'warning');
+      return;
+    }
+  }
+  toast('Asset path copied.', 'success');
+}
+
 function _ctxItemsCard(card) {
   const items = [];
   if (AtelierLibraryTools.supportsPreview(card)) items.push({icon: card.file_type === 'mesh' ? 'box' : 'search',
@@ -5388,6 +5416,10 @@ function _ctxItemsCard(card) {
     });
     return items;
   }
+  if (card.asset_path) items.push({
+    icon: 'copy', label: 'Copy asset path',
+    action: () => copyLibraryAssetPath(card.asset_path),
+  });
   if (card.file_type === 'texture' && card.game_rel) {
     items.push(textureEditorMenuItem(card));
     items.push(explorerMenuItem(card));

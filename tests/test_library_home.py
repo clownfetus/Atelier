@@ -55,6 +55,21 @@ class LibraryHome(unittest.TestCase):
         self.added.return_value = [{'type': 'folder', 'name': 'My assets', 'label': 'My assets', 'rel_path': 'My assets'}]
         self.assertIn('My assets', self.folders())
 
+    def test_asset_paths_preserve_the_indexed_mount_and_casing(self):
+        self.entries.extend([
+            ('UI/Textures/T_Same.uasset', 'fixture.utoc', 'Marvel/Content/Marvel/'),
+            ('Marvel_LQ/UI/Textures/T_Same.uasset', 'fixture.utoc', 'Marvel/Content/Marvel_LQ/'),
+            ('Plugins/MarvelGAS/UI/Textures/T_Same.uasset', 'fixture.utoc', 'Marvel/Plugins/MarvelGAS/Content/'),
+        ])
+        for folder, expected in (
+            ('ui/textures', 'Marvel/Content/Marvel/UI/Textures/T_Same.uasset'),
+            ('Marvel_LQ/UI/Textures', 'Marvel/Content/Marvel_LQ/UI/Textures/T_Same.uasset'),
+            ('Plugins/MarvelGAS/UI/Textures', 'Marvel/Plugins/MarvelGAS/Content/UI/Textures/T_Same.uasset'),
+        ):
+            with self.subTest(folder=folder):
+                item = next(row for row in B.browse_dispatch(folder) if row['name'] == 'T_Same')
+                self.assertEqual(item['asset_path'], expected)
+
     def test_a_rebuilt_index_updates_home_content(self):
         self.assertNotIn('Helpers', self.folders())
         self.entries = self.entries + [('Helpers/T_Preview.uasset', 'fixture.utoc', 'Marvel/Content/Marvel/')]
@@ -72,6 +87,19 @@ class LibraryHome(unittest.TestCase):
                  ('../../../Marvel/Content/Marvel/Maps/FixtureMap/Lighting.umap', None)]):
             self.assertIn('Maps', self.folders())
             self.assertEqual(self.folders('Maps'), {'Maps/FixtureMap'})
+            [item] = B.browse_dispatch('Maps/FixtureMap')
+            self.assertEqual(item['asset_path'], 'Marvel/Content/Marvel/Maps/FixtureMap/Lighting.umap')
+
+    def test_stringtable_paths_preserve_the_original_plugin_mount(self):
+        from atelier.handlers import text
+        with patch.object(text, '_STS', None), \
+             patch.object(text, 'dir_glob', return_value=['fixture.utoc']), \
+             patch.object(text.io_lib, 'parse_toc', return_value=object()), \
+             patch.object(text.io_lib, 'parse_dir_index', return_value=[
+                 ('../../../Marvel/Plugins/MarvelGAS/Content/Data/StringTable/Fixture_ST.uasset', None)]):
+            [item] = B.browse_dispatch('Text')
+            self.assertEqual(item['asset_path'],
+                             'Marvel/Plugins/MarvelGAS/Content/Data/StringTable/Fixture_ST.uasset')
 
 
 SKIN = 'Characters/1029/1029001'
@@ -198,7 +226,8 @@ class EmptyFolders(unittest.TestCase):
     def test_an_added_asset_keeps_its_folders_and_is_listed(self):
         self.add('UI/Blueprints/T_New')
         self.assertIn('Blueprints', self.names('UI'))
-        self.assertIn('T_New', {item['name'] for item in B.browse_dispatch('UI/Blueprints')})
+        assets = {item['name']: item for item in B.browse_dispatch('UI/Blueprints')}
+        self.assertEqual(assets['T_New']['asset_path'], 'Marvel/Content/Marvel/UI/Blueprints/T_New.uasset')
         self.add('MyAssets/Sub/T_Own')
         self.assertIn('MyAssets', self.names())
         self.assertEqual(self.names('MyAssets'), {'Sub'})
