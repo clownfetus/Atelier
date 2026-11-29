@@ -276,8 +276,8 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         assert tab.locator('#viewport-axes line').count()==3
         axes=tab.locator('#viewport-axes').inner_html()
         settings()
-        tab.locator('#viewport-view').select_option('right');tab.wait_for_timeout(80)
-        assert axes != tab.locator('#viewport-axes').inner_html()
+        tab.locator('#viewport-view').select_option('right')
+        tab.wait_for_function("before => document.getElementById('viewport-axes').innerHTML !== before", arg=axes)
         tab.locator('#viewport-view').select_option('perspective')
         tab.evaluate('__inspection.tint([.1,.8,.2])')
         tab.wait_for_function('__inspection.presentation().colors.some(c=>c.name==="MI_Body" && c.shown[1]>.2 && c.shown[1]<.8)')
