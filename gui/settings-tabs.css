@@ -64,6 +64,8 @@
   color: var(--muted);
 }
 
+#interface-scale-field[hidden] { display: none; }
+
 #setup-overlay[data-setup-page] .setup-section-badge {
   display: none;
 }
