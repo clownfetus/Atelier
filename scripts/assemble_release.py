@@ -11,6 +11,8 @@ import subprocess
 import sys
 import zipfile
 
+import toolchain
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from atelier import update_protocol as protocol
@@ -89,6 +91,7 @@ def assemble(artifacts, output, context, private_key):
     with zipfile.ZipFile(windows / metadata['full']['name']) as archive:
         if json.loads(archive.read('Atelier/' + protocol.INVENTORY)) != inventory:
             raise ValueError('Portable inventory differs from its published baseline.')
+    corresponding_sources = toolchain.corresponding_sources(toolchain.load_lock(ROOT / 'toolchain/tools.lock.json'))
     output.mkdir(parents=True, exist_ok=False)
     assets = [installer, image, windows / f'Atelier-Windows-{release_version}-inventory.json',
               windows / metadata['full']['name'], *[windows / row['name'] for row in metadata['patches']]]
@@ -109,6 +112,8 @@ def assemble(artifacts, output, context, private_key):
             archive.writestr('Atelier-source/' + member.filename, original.read(member))
         for name in ('version', 'CHANGELOG.md'):
             archive.writestr('Atelier-source/' + name, (ROOT / name).read_bytes())
+        for path, name in corresponding_sources:
+            archive.write(path, name, compress_type=zipfile.ZIP_STORED)
     raw_source.unlink()
     verification = {'schema': 1, 'version': release_version, 'source_commit': commit,
                     'generated_source_metadata': ['version', 'CHANGELOG.md'],

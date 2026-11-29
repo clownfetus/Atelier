@@ -60,7 +60,7 @@ def run_audio_studio_checks(context, url, checks):
         route.fulfill(json=clips[key])
 
     tab.route('**/api/audio/catalog', lambda route: route.fulfill(
-        json={'ok': True, 'banks': banks, 'streams': [stream], 'tools': {}}))
+        json={'ok': True, 'banks': banks, 'streams': [stream], 'tools': {'vgmstream': True, 'wav2wem': False}}))
     tab.route('**/api/audio/bank?*', bank_details)
     tab.route('**/api/audio/clip?*', clip_details)
     try:
@@ -70,6 +70,7 @@ def run_audio_studio_checks(context, url, checks):
         tab.wait_for_function("document.documentElement.dataset.theme === 'dark'")
         tab.evaluate('() => window.AtelierAudioStudio.open()')
         studio = tab.get_by_role('dialog', name='Audio & Voice Studio')
+        studio.get_by_text('Compressed previews ready', exact=True).wait_for(timeout=3000)
 
         tab.set_viewport_size({'width': 740, 'height': 580})
         instructions = studio.locator('.as-empty-stage p')

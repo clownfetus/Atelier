@@ -43,6 +43,9 @@
 #if !FileExists(AddBackslash(SourcePath) + "..\dist\Atelier\Tools\UAssetGUI.exe")
   #error Required tool missing: Tools\UAssetGUI.exe. Run scripts/build.py
 #endif
+#if !FileExists(AddBackslash(SourcePath) + "..\dist\Atelier\Tools\audio\vgmstream-cli.exe")
+  #error Required tool missing: Tools\audio\vgmstream-cli.exe. Run scripts/build.py
+#endif
 #if !FileExists(AddBackslash(SourcePath) + "..\dist\Atelier\Tools\MarvelRivalsCharacterIDs.md")
   #error Required tool missing: Tools\MarvelRivalsCharacterIDs.md. Run scripts/build.py
 #endif
@@ -144,6 +147,16 @@ Source: "dist\Atelier\Tools\shaders\dxcompiler.dll"; DestDir: "{app}\Tools\shade
 Source: "dist\Atelier\Tools\shaders\dxil.dll"; DestDir: "{app}\Tools\shaders"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\texconv.exe"; DestDir: "{app}\Tools"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\UAssetGUI.exe"; DestDir: "{app}\Tools"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\audio\vgmstream-cli.exe"; DestDir: "{app}\Tools\audio"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\audio\avcodec-vgmstream-63.dll"; DestDir: "{app}\Tools\audio"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\audio\avformat-vgmstream-63.dll"; DestDir: "{app}\Tools\audio"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\audio\avutil-vgmstream-61.dll"; DestDir: "{app}\Tools\audio"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\audio\libcelt-0061.dll"; DestDir: "{app}\Tools\audio"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\audio\libcelt-0110.dll"; DestDir: "{app}\Tools\audio"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\audio\libmpg123-0.dll"; DestDir: "{app}\Tools\audio"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\audio\libspeex-1.dll"; DestDir: "{app}\Tools\audio"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\audio\libvorbis.dll"; DestDir: "{app}\Tools\audio"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\audio\licenses\*"; DestDir: "{app}\Tools\audio\licenses"; Flags: ignoreversion
 ; Versions of the shipped tools, for the in-app tool updater (Settings > Tools).
 Source: "dist\Atelier\Tools\tools.json"; DestDir: "{app}\Tools"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\THIRD_PARTY_TOOLS.md"; DestDir: "{app}\Tools"; Flags: ignoreversion

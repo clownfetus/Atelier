@@ -3261,7 +3261,7 @@ def _split_export_items(items):
         by_type.get(kind, by_type["texture"]).append(game_rel)
     mat_items = [{"game_rel": gr, "colors": {}, "scalars": {}} for gr in by_type["material"]]
     curve_items = [{"game_rel": gr, "edits": {}} for gr in by_type["curve"]]
-    return (by_type["texture"], mat_items, curve_items, by_type["vfx"],
+    return (by_type["texture"], mat_items, curve_items, by_type["vfx"] + by_type["widget"],
             by_type["world"], by_type["text"], by_type["mesh"], by_type["audio"])
 
 def _install_to_mods(mod_name, export_dir, artifacts=None, *, destination=None):

@@ -50,18 +50,20 @@ assert.equal(studio.formatTime(65.42), '1:05.42');
 
 // 4. Subtitle-aware clip and bank filters
 const clips = [
-  { media_id: '111', subtitle: 'BEHOLD, DARKCHYLDE!', label: 'Ultimate', codec: 'Vorbis' },
+  { media_id: '111', subtitle: 'BEHOLD, DARKCHYLDE!', label: 'Ultimate', codec: 'Vorbis', event_names: ['sfx_magik_ult_play'] },
   { media_id: '222', subtitle: 'Time to swing!', label: 'Movement', codec: 'PCM' },
 ];
 assert.equal(studio.filterClips(clips, 'darkchylde').length, 1);
 assert.equal(studio.filterClips(clips, '222 pcm').length, 1);
+assert.equal(studio.filterClips(clips, 'sfx_magik_ult').length, 1);
 assert.equal(studio.filterClips(clips, 'missing').length, 0);
 
 const banks = [
-  { bank_rel: 'b1.bnk', stem: 'Hero_1029_VO', group_label: 'Magik (1029)', hero_id: '1029', category: 'hero' },
+  { bank_rel: 'b1.bnk', stem: 'Hero_1029_VO', group_label: 'Magik (1029)', bank_type: 'Voice lines', hero_id: '1029', category: 'hero' },
   { bank_rel: 'b2.bnk', stem: 'UI_Announcer', group_label: 'UI & Announcer', hero_id: '', category: 'ui' },
 ];
 assert.deepEqual(studio.filterBanks(banks, 'magik', 'hero'), [banks[0]]);
+assert.deepEqual(studio.filterBanks(banks, 'magik voice lines', 'hero'), [banks[0]]);
 assert.equal(studio.filterBanks(banks, 'darkchylde', 'all', { 'b1.bnk': clips }).length, 1);
 assert.equal(studio.filterBanks(banks, '', 'ui', {}).length, 1);
 

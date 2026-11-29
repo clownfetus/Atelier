@@ -85,7 +85,10 @@ def parse_didx(payload: bytes) -> list[BnkMediaEntry]:
 
 def parse_bnk(data: bytes) -> dict:
     """Parse ``.bnk`` metadata and return header info plus embedded ``.wem`` descriptors."""
-    chunks = parse_chunks(data)
+    return describe_chunks(parse_chunks(data))
+
+
+def describe_chunks(chunks: list[BnkChunk]) -> dict:
     by_tag = {c.tag: c.payload for c in chunks}
     header = parse_bkhd(by_tag[b"BKHD"])
     entries = parse_didx(by_tag[b"DIDX"]) if b"DIDX" in by_tag else []
@@ -110,7 +113,10 @@ def parse_bnk(data: bytes) -> dict:
 
 def extract_wem(data: bytes, media_id: int) -> bytes:
     """Extract one embedded ``.wem`` stream by numeric ``media_id`` from a ``.bnk`` buffer."""
-    chunks = parse_chunks(data)
+    return extract_media(parse_chunks(data), media_id)
+
+
+def extract_media(chunks: list[BnkChunk], media_id: int) -> bytes:
     by_tag = {c.tag: c.payload for c in chunks}
     if b"DIDX" not in by_tag or b"DATA" not in by_tag:
         raise BnkError("This SoundBank contains no embedded DIDX/DATA media.")

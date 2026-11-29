@@ -99,13 +99,15 @@
 
   function termsOutsideBank(bank, terms) {
     if (!terms.length) return terms;
-    const text = [bank.stem, bank.group_label, bank.hero_id, bank.locale, bank.source_folder || bank.bank_rel]
+    const text = [bank.stem, bank.group_label, bank.bank_type, bank.hero_id, bank.skin_id, bank.locale,
+      bank.source_folder || bank.bank_rel]
       .join(' ').toLowerCase();
     return terms.filter(term => !text.includes(term));
   }
 
   function clipMatches(clip, terms) {
-    const text = [clip.media_id, clip.subtitle, clip.label, clip.event, clip.codec].join(' ').toLowerCase();
+    const text = [clip.media_id, clip.subtitle, clip.label, clip.event, clip.codec, ...(clip.event_names || [])]
+      .join(' ').toLowerCase();
     return terms.every(term => text.includes(term));
   }
 
@@ -964,10 +966,13 @@
       return;
     }
     const tools = state.catalog.tools || {};
-    if (tools.has_vgmstream && tools.has_wav2wem) {
+    if (tools.vgmstream && tools.wav2wem) {
       label.textContent = 'Vorbis & preview ready';
       pill.title = 'Full Wwise Vorbis encoding and compressed audio preview are active automatically.';
-    } else if (tools.has_wav2wem) {
+    } else if (tools.vgmstream) {
+      label.textContent = 'Compressed previews ready';
+      pill.title = 'Preview compressed originals and match their loudness. Replacements use the built-in PCM encoder.';
+    } else if (tools.wav2wem) {
       label.textContent = 'Vorbis encoder ready';
       pill.title = 'Zero-setup Wwise Vorbis encoding is active; PCM clips preview directly.';
     } else {
@@ -986,6 +991,7 @@
     btn.type = 'button';
     btn.className = 'as-clip-row';
     btn.dataset.audioClip = clip.game_rel;
+    if (clip.event_names?.length) btn.title = clip.event_names.join('\n');
     if (isSelected) btn.setAttribute('aria-current', 'true');
     const top = document.createElement('span');
     top.className = 'as-clip-row-top';
@@ -1124,7 +1130,7 @@
       btn.type = 'button';
       btn.className = 'as-bank-btn';
       btn.dataset.audioBank = id;
-      btn.title = bank.source_path || bank.bank_rel;
+      btn.title = [bank.group_label, bank.source_path || bank.bank_rel].filter(Boolean).join('\n');
       btn.setAttribute('aria-expanded', String(isOpen));
       btn.innerHTML = `
         <span class="as-bank-title">
@@ -1136,7 +1142,8 @@
       btn.querySelector('.as-bank-name').textContent = bank.group_label || bank.stem;
       const clips = state.clipsByBank[id];
       btn.querySelector('.as-bank-meta').textContent =
-        [bank.stem, bank.locale || bank.source_folder, clips ? `${clips.length} clips` : ''].filter(Boolean).join(' · ');
+        [bank.bank_type, bank.locale || bank.source_folder, bank.stem, clips ? `${clips.length} clips` : '']
+          .filter(Boolean).join(' · ');
       btn.addEventListener('click', () => {
         if (state.openBanks.has(id)) {
           state.openBanks.delete(id);
@@ -1320,6 +1327,7 @@
         .filter(Boolean).join(' · ');
     head.querySelector('.as-clip-heading').textContent =
       clip.label || (clip.subtitle ? clip.subtitle.slice(0, 48) : `Clip #${clip.media_id}`);
+    if (clip.event_names?.length) head.querySelector('.as-clip-heading').title = clip.event_names.join('\n');
     const specs = head.querySelector('.as-specs');
     const specList = [
       wem.codec || 'WEM',

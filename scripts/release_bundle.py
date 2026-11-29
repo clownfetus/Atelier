@@ -2,6 +2,7 @@
 import argparse,hashlib,json,os,shutil,subprocess,zipfile
 from pathlib import Path
 import release_screenshots
+import toolchain
 from verify_portable import verify as verify_portable
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -79,6 +80,7 @@ def main():
                  f'tests/fixtures/installer/release-{version}-inputs.json']
     changed=subprocess.check_output(['git','status','--porcelain','--untracked-files=all','--',*input_paths],cwd=ROOT,text=True)
     if changed.strip():raise RuntimeError('Release inputs differ from committed HEAD; commit before packaging')
+    corresponding_sources = toolchain.corresponding_sources(toolchain.load_lock(ROOT / 'toolchain/tools.lock.json'))
     out.mkdir(parents=True)
     for path in [installer,linux,portable]:shutil.copy2(path,out/path.name)
     for name,path in copy_paths.items():shutil.copy2(path,out/name)
@@ -86,6 +88,9 @@ def main():
     release_screenshots.archive(ROOT,version,screenshots)
     source=out/f'Atelier-{version}-source.zip'
     subprocess.run(['git','archive','--format=zip','--prefix=Atelier-source/','--output',str(source),commit],cwd=ROOT,check=True)
+    with zipfile.ZipFile(source, 'a') as archive:
+        for path, name in corresponding_sources:
+            archive.write(path, name, compress_type=zipfile.ZIP_STORED)
     with zipfile.ZipFile(source) as archive:
         if archive.testzip():raise RuntimeError('Source archive failed integrity verification')
     assets=[out/installer.name,out/linux.name,out/portable.name,source,screenshots,

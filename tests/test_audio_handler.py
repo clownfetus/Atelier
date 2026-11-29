@@ -2,14 +2,15 @@
 import json
 from pathlib import Path
 import struct
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import numpy as np
 
-from atelier import config, legacy_pak
-from atelier.handlers import texture
+from atelier import config, hostos, legacy_pak
+from atelier.handlers import skinnames, texture
 from atelier.handlers import audio, audio_dsp, audio_subtitles, wwise_bnk, wwise_pak, wwise_wem
 
 
@@ -61,6 +62,61 @@ def _synthetic_bnk(media: dict[int, bytes]) -> bytes:
 
 
 class AudioHandlerEndToEndTests(unittest.TestCase):
+    def test_character_banks_are_named_from_costume_ids_and_keep_their_locale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed = root / "heroes.md"
+            seed.write_text("| 1048 | Psylocke | 1048301 | Fleeting Butterfly |\n", encoding="utf-8")
+            paks = root / "Paks"
+            bnk = _synthetic_bnk({})
+            wwise_pak.write_loose_pak(paks / "audio.pak", {
+                "Marvel/Content/WwiseAudio/bnk_sfx_1048301.bnk": bnk,
+                "Marvel/Content/WwiseAudio/Japanese(JP)/bnk_vo_1048301.bnk": bnk,
+                "Marvel/Content/WwiseAudio/bnk_amb_asgard_common.bnk": bnk,
+            })
+            with patch.object(skinnames, "_md_path", return_value=str(seed)):
+                banks = {bank["stem"]: bank for bank in audio.scan_audio_catalog(paks)["banks"]}
+
+            sfx = banks["bnk_sfx_1048301"]
+            self.assertEqual((sfx["category"], sfx["hero_id"], sfx.get("skin_id")), ("hero", "1048", "1048301"))
+            self.assertEqual(sfx["group_label"], "Psylocke · Fleeting Butterfly")
+            self.assertEqual(sfx["bank_type"], "Sound effects")
+            voice = banks["bnk_vo_1048301"]
+            self.assertEqual(voice["bank_type"], "Voice lines")
+            self.assertEqual(voice["locale"], "Japanese(JP)")
+            ambience = banks["bnk_amb_asgard_common"]
+            self.assertEqual((ambience["category"], ambience["group_label"]), ("music", "Asgard Common"))
+
+    def test_shipped_event_names_label_bank_clips_and_their_detail_view(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(config, "_CACHE", tmp):
+            root = Path(tmp)
+            paks, project = root / "Paks", root / "Project"
+            wem = wwise_wem.encode_wav_to_wem_pcm(_sine_wav())
+            hierarchy = struct.pack("<IBIIB", 1, 4, 5, 2945269550, 0)
+            bank = _synthetic_bnk({42: wem, 43: wem}) + wwise_bnk.serialize_chunks([
+                wwise_bnk.BnkChunk(b"HIRC", hierarchy),
+            ])
+            wwise_pak.write_loose_pak(paks / "audio.pak", {
+                "Marvel/Content/WwiseAudio/bnk_sfx_1048301.bnk": bank,
+                "Marvel/Content/Marvel/Wwise/Assets/Events/SFX_1048301_Q_Loop_Play.uasset": b"",
+                "Marvel/Content/Marvel/Wwise/Assets/Events/SFX_1048301_Q_Play.uasset": b"",
+                "Marvel/Content/Marvel/Animation/SFX_1048301_Extra_Play.uasset": b"",
+            })
+            result = subprocess.CompletedProcess([], 0, '{"42":[2945269550,1182905989],"43":[400519380]}', "")
+            with patch.object(hostos, "installed_tool", return_value="AtelierNative.exe"), \
+                    patch.object(hostos, "run_exe", return_value=result):
+                options = {"paks_dir": paks, "project_dir": project}
+                first, second = audio.list_bank_clips("bnk_sfx_1048301", **options)["clips"]
+                detail = audio.inspect_clip(first["game_rel"], **options)
+                self.assertEqual(first["event"], "SFX_1048301_Q_Loop_Play")
+                self.assertEqual(first["event_names"], ["SFX_1048301_Q_Loop_Play", "SFX_1048301_Q_Play"])
+                self.assertEqual(detail["label"], first["event"])
+                self.assertEqual(second["label"], "")
+                audio.save_custom_subtitle(42, game_rel=first["game_rel"], label="My ultimate note", **options)
+                edited = audio.inspect_clip(first["game_rel"], **options)
+                self.assertEqual(edited["label"], "My ultimate note")
+                self.assertEqual(edited["event_names"], first["event_names"])
+
     def test_localised_audio_keeps_exact_sources_through_preview_and_export(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(config, "_CACHE", tmp):
             root = Path(tmp)

@@ -15,14 +15,36 @@ import os
 from pathlib import Path
 import posixpath
 import re
+import tempfile
 import threading
 
 from atelier import config, jobs
-from atelier.handlers import audio_dsp, audio_subtitles, wwise_bnk, wwise_pak, wwise_wem
+from atelier.handlers import audio_dsp, audio_subtitles, skinnames, wwise_bnk, wwise_events, wwise_pak, wwise_wem
+from atelier.inflight import key_lock
 from atelier.storage import atomic_json
 
 _HERO_ID_RE = re.compile(r"(?<!\d)(10\d{2})(?!\d)")
+_COSTUME_ID_RE = re.compile(r"(?<!\d)(\d{7})(?!\d)")
 _LOCALE_FOLDER_RE = re.compile(r"[^()]+\([A-Za-z]{2}\)")
+_BANK_TYPES = {
+    "amb": ("music", "Ambience"),
+    "announcer": ("ui", "Announcer"),
+    "bgm": ("music", "Music"),
+    "cutscene": ("other", "Cinematics"),
+    "diaplay": ("other", "Display audio"),
+    "display": ("other", "Display audio"),
+    "hud": ("ui", "Interface"),
+    "level": ("music", "Maps"),
+    "map": ("music", "Maps"),
+    "mus": ("music", "Music"),
+    "music": ("music", "Music"),
+    "npc": ("other", "Non-player characters"),
+    "scene": ("music", "Maps"),
+    "sfx": ("other", "Sound effects"),
+    "ui": ("ui", "Interface"),
+    "vo": ("other", "Voice lines"),
+}
+_CHARACTER_BANK_TYPES = {"diaplay", "display", "sfx", "vo"}
 _CACHE_LOCK = threading.Lock()
 _CATALOG_CACHE = {"key": None, "data": None}
 _SUB_CACHE = {"key": None, "index": None}
@@ -39,34 +61,49 @@ DEFAULT_DSP = {
 }
 
 
-def _hero_name(hero_id: str) -> str:
-    if not hero_id:
-        return ""
-    try:
-        from atelier.handlers import skinnames
-        fn = getattr(skinnames, "char_name", None)
-        if callable(fn):
-            name = fn(hero_id)
-            if name:
-                return name
-    except Exception:
-        pass
-    return f"Hero {hero_id}"
+def _bank_labels(stem: str, source_path: str) -> dict:
+    # The game's character banks are usually <type>_<seven-digit costume ID>.
+    # Event costumes may have another ID earlier in the name, so use the last one.
+    parts = stem.split("_")
+    if parts[0].casefold() == "bnk":
+        parts = parts[1:]
+    family = next((part.casefold() for part in parts[:2] if part.casefold() in _BANK_TYPES), "")
+    category, bank_type = _BANK_TYPES.get(family, ("other", ""))
+    candidates = _COSTUME_ID_RE.findall(stem)
+    skin_id = candidates[-1] if candidates else ""
+    hero_id = skin_id[:4]
+    hero = skinnames.char_name(hero_id) if hero_id else None
+    if not hero and (family not in _CHARACTER_BANK_TYPES or not hero_id.startswith("10")):
+        skin_id, hero_id = "", ""
+        legacy = _HERO_ID_RE.search(stem) or _HERO_ID_RE.search(source_path.rpartition("/")[0])
+        if legacy:
+            hero_id = legacy.group()
+            hero = skinnames.char_name(hero_id)
+
+    if hero_id:
+        hero = hero or f"Hero {hero_id}"
+        costume = (skinnames.skin_name(skin_id) or skin_id) if skin_id else ""
+        label = f"{hero} · {costume}" if costume and costume.casefold() != hero.casefold() else hero
+        return {"category": "hero", "hero_id": hero_id, "skin_id": skin_id,
+                "group_label": label, "bank_type": bank_type}
+
+    label_parts = [part for part in parts if part.casefold() != family]
+    label = " ".join(label_parts).title() or bank_type or stem
+    return {"category": category, "hero_id": "", "skin_id": "",
+            "group_label": label, "bank_type": bank_type}
 
 
-def _classify_bank(path_str: str) -> tuple[str, str, str]:
-    """Return ``(category, hero_id, hero_label)`` for a Wwise bank or stream path."""
-    low = path_str.replace("\\", "/").lower()
-    base = low.rsplit("/", 1)[-1]
-    m = _HERO_ID_RE.search(base) or _HERO_ID_RE.search(low)
-    if m:
-        hid = m.group(1)
-        return "hero", hid, _hero_name(hid)
-    if any(tok in low for tok in ("ui", "announcer", "battle_ui", "hud", "kill", "ko_", "system")):
-        return "ui", "", "UI & Announcer"
-    if any(tok in low for tok in ("music", "bgm", "mvp", "lobby", "map", "ambient", "env")):
-        return "music", "", "Music & Maps"
-    return "other", "", "Other banks"
+def _stream_group(source_path: str) -> tuple[str, str, str]:
+    directory = source_path.rpartition("/")[0]
+    hero = _HERO_ID_RE.search(directory)
+    if hero:
+        hero_id = hero.group()
+        return "hero", hero_id, skinnames.char_name(hero_id) or f"Hero {hero_id}"
+    for part in re.split(r"[/_]", directory.casefold()):
+        category, label = _BANK_TYPES.get(part, ("other", ""))
+        if category != "other":
+            return category, "", label
+    return "other", "", "Streamed media"
 
 
 def _pak_files(paks_dir: str | Path | None = None) -> list[Path]:
@@ -199,6 +236,7 @@ def scan_audio_catalog(paks_dir: str | Path | None = None) -> dict:
     streams: dict[str, dict] = {}
     info_files: list[dict] = []
     locres_files: list[dict] = []
+    event_assets: set[str] = set()
     warnings: list[str] = []
 
     for pak_path in paks:
@@ -213,22 +251,19 @@ def scan_audio_catalog(paks_dir: str | Path | None = None) -> dict:
             if low.endswith(".bnk"):
                 stem = posixpath.basename(entry_name)[:-4]
                 source_path = _mounted_path(reader.mount, entry_name)
-                cat, hid, group_label = _classify_bank(source_path)
                 banks[source_path.casefold()] = {
                     **_describe_source("bank", source_path),
+                    **_bank_labels(stem, source_path),
                     "bank_rel": entry_name,
                     "stem": stem,
                     "pak_path": str(pak_path),
                     "pak_name": pak_path.name,
                     "mount": reader.mount,
-                    "category": cat,
-                    "hero_id": hid,
-                    "group_label": group_label,
                 }
             elif low.endswith(".wem"):
                 stem = posixpath.basename(entry_name)[:-4]
                 source_path = _mounted_path(reader.mount, entry_name)
-                cat, hid, group_label = _classify_bank(source_path)
+                cat, hid, group_label = _stream_group(source_path)
                 source = _describe_source("stream", source_path)
                 streams[source_path.casefold()] = {
                     **source,
@@ -246,6 +281,8 @@ def scan_audio_catalog(paks_dir: str | Path | None = None) -> dict:
                 info_files.append({"pak_path": str(pak_path), "entry": entry_name})
             elif low.endswith(".locres"):
                 locres_files.append({"pak_path": str(pak_path), "entry": entry_name})
+            elif low.endswith(".uasset") and (event_name := wwise_events.asset_name(_mounted_path(reader.mount, entry_name))):
+                event_assets.add(event_name)
 
     bank_list = sorted(banks.values(), key=lambda b: (b["category"] != "hero", b["group_label"].casefold(), b["stem"].casefold()))
     stream_list = sorted(streams.values(), key=lambda s: (s["category"] != "hero", s["group_label"].casefold(), s["media_id"].casefold()))
@@ -255,6 +292,7 @@ def scan_audio_catalog(paks_dir: str | Path | None = None) -> dict:
         "streams": stream_list,
         "info_files": info_files,
         "locres_files": locres_files,
+        "event_assets": tuple(sorted(event_assets)),
         "warnings": warnings,
         "tools": wwise_wem.audio_tools_status(),
     }
@@ -308,8 +346,14 @@ def subtitle_index(paks_dir: str | Path | None = None, project_dir: str | Path |
     return audio_subtitles.SubtitleIndex(base_locres, base_bank_info, load_custom_subtitles(project_dir))
 
 
-def _clip_subtitle(index: audio_subtitles.SubtitleIndex, game_rel: str, media_id: int | str, saved: dict | None) -> dict:
-    fallback = index.resolve(media_id)
+def _clip_subtitle(index: audio_subtitles.SubtitleIndex, game_rel: str, media_id: int | str,
+                   saved: dict | None, event_names: list[str]) -> dict:
+    primary = next(iter(event_names), "")
+    fallback = index.resolve(media_id, event_hint=primary)
+    if primary:
+        fallback["label"] = fallback["label"] or primary
+        fallback["event"] = fallback["event"] or primary
+        fallback["source"] = fallback["source"] or "game_event"
     exact = index.overrides.get(game_rel.casefold())
     if isinstance(exact, dict):
         return {**fallback, **exact, "source": "custom"}
@@ -350,7 +394,8 @@ def _edited_map(project_dir: str | Path | None = None, *, catalog: dict | None =
             if catalog is not None:
                 try:
                     _, item, media_id, route, _ = _find_clip_source(gr, catalog, meta)
-                    meta = {**meta, **_source_fields(item), "game_rel": route, "media_id": media_id}
+                    meta = {**meta, **_source_fields(item), "game_rel": route, "media_id": media_id,
+                            "hero_id": item["hero_id"], "group_label": item["group_label"]}
                 except (LookupError, ValueError):
                     pass
             # Prefer a canonical sidecar if a project already contains both versions of an edit.
@@ -420,7 +465,10 @@ def list_bank_clips(bank_rel: str, *, paks_dir: str | Path | None = None, projec
     bank = _select_source(matches, f"SoundBank '{bank_rel}'")
 
     bnk_bytes = wwise_pak.PakReader(bank["pak_path"]).read_file(bank["bank_rel"])
-    parsed = wwise_bnk.parse_bnk(bnk_bytes)
+    chunks = wwise_bnk.parse_chunks(bnk_bytes)
+    parsed = wwise_bnk.describe_chunks(chunks)
+    data = next((chunk.payload for chunk in chunks if chunk.tag == b"DATA"), b"")
+    events = wwise_events.clip_names(chunks, parsed["version"], paks_dir=paks_dir, loose_names=cat["event_assets"])
     subs = subtitle_index(paks_dir, project_dir)
     edited = _edited_map(project_dir, catalog=cat)
 
@@ -431,12 +479,14 @@ def list_bank_clips(bank_rel: str, *, paks_dir: str | Path | None = None, projec
         wem_info = {"codec": "Unknown", "duration": 0.0, "sample_rate": 48000, "channels": 2}
         if entry["valid"]:
             try:
-                wem_bytes = wwise_bnk.extract_wem(bnk_bytes, mid)
+                offset = entry["offset"]
+                wem_bytes = data[offset:offset + entry["size"]]
                 wem_info = wwise_wem.inspect_wem(wem_bytes)
             except Exception:
                 pass
         ed = edited.get(gr.casefold())
-        sub_info = _clip_subtitle(subs, gr, mid, ed)
+        event_names = events.get(mid, [])
+        sub_info = _clip_subtitle(subs, gr, mid, ed, event_names)
         clips.append({
             **_source_fields(bank),
             "game_rel": gr,
@@ -453,6 +503,7 @@ def list_bank_clips(bank_rel: str, *, paks_dir: str | Path | None = None, projec
             "subtitle": sub_info.get("subtitle", ""),
             "label": sub_info.get("label", ""),
             "event": sub_info.get("event", ""),
+            "event_names": event_names,
             "subtitle_source": sub_info.get("source", ""),
             "edited": ed is not None,
         })
@@ -501,13 +552,22 @@ def _locate_clip(game_rel: str, paks_dir: str | Path | None, project_dir: str | 
     }
 
 
-def _resolve_clip_source(game_rel: str, *, paks_dir: str | Path | None = None, project_dir: str | Path | None = None) -> dict:
+def _resolve_clip_source(game_rel: str, *, paks_dir: str | Path | None = None,
+                         project_dir: str | Path | None = None, include_events: bool = False) -> dict:
     """Locate original ``.wem`` bytes and target metadata for ``game_rel``."""
     source = _locate_clip(game_rel, paks_dir, project_dir)
     reader = wwise_pak.PakReader(source["pak_path"])
     if source["kind"] == "bank":
         bank = reader.read_file(source["bank_rel"])
-        source["wem_bytes"] = wwise_bnk.extract_wem(bank, int(source["media_id"]))
+        media_id = int(source["media_id"])
+        chunks = wwise_bnk.parse_chunks(bank)
+        source["wem_bytes"] = wwise_bnk.extract_media(chunks, media_id)
+        if include_events:
+            catalog = scan_audio_catalog(paks_dir)
+            version = wwise_bnk.parse_bkhd(chunks[0].payload)["version"]
+            event_names = wwise_events.clip_names(chunks, version, paks_dir=paks_dir,
+                                                 loose_names=catalog["event_assets"])
+            source["event_names"] = event_names.get(media_id, [])
     else:
         source["wem_bytes"] = reader.read_file(source["pak_entry"])
     return source
@@ -518,22 +578,29 @@ def _decode_original_wav_cached(wem_bytes: bytes, *, tools_dir: str | Path | Non
     cache_dir = Path(config._CACHE) / "audio_preview"
     cache_dir.mkdir(parents=True, exist_ok=True)
     cached = cache_dir / f"{digest}.wav"
-    if cached.is_file():
-        return cached.read_bytes()
-    wav_bytes = wwise_wem.decode_wem_to_wav(wem_bytes, tools_dir=tools_dir)
-    tmp = cached.with_suffix(".wav.tmp")
-    tmp.write_bytes(wav_bytes)
-    os.replace(tmp, cached)
-    return wav_bytes
+    with key_lock(cached):
+        if cached.is_file():
+            return cached.read_bytes()
+        wav_bytes = wwise_wem.decode_wem_to_wav(wem_bytes, tools_dir=tools_dir)
+        fd, name = tempfile.mkstemp(dir=cache_dir, suffix=".wav.tmp")
+        tmp = Path(name)
+        try:
+            with os.fdopen(fd, "wb") as temp:
+                temp.write(wav_bytes)
+            os.replace(tmp, cached)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return wav_bytes
 
 
 def inspect_clip(game_rel: str, *, paks_dir: str | Path | None = None, project_dir: str | Path | None = None, tools_dir: str | Path | None = None) -> dict:
     """Return full studio metadata, original & edited waveform envelopes, subtitle, and DSP settings."""
-    src = _resolve_clip_source(game_rel, paks_dir=paks_dir, project_dir=project_dir)
+    src = _resolve_clip_source(game_rel, paks_dir=paks_dir, project_dir=project_dir, include_events=True)
     wem_info = wwise_wem.inspect_wem(src["wem_bytes"])
     subs = subtitle_index(paks_dir, project_dir)
     saved = src["saved_meta"]
-    sub_info = _clip_subtitle(subs, src["game_rel"], src["media_id"], saved)
+    event_names = src.get("event_names", [])
+    sub_info = _clip_subtitle(subs, src["game_rel"], src["media_id"], saved, event_names)
 
     orig_wave = None
     orig_error = ""
@@ -583,6 +650,7 @@ def inspect_clip(game_rel: str, *, paks_dir: str | Path | None = None, project_d
         "subtitle": sub_info.get("subtitle", ""),
         "label": sub_info.get("label", ""),
         "event": sub_info.get("event", ""),
+        "event_names": event_names,
         "subtitle_source": sub_info.get("source", ""),
         "tools": wwise_wem.audio_tools_status(tools_dir),
     }

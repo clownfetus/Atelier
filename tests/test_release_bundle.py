@@ -32,6 +32,7 @@ class ReleaseIntegrity(unittest.TestCase):
         self.write('version', self.version)
         self.write('gui/app.js', 'fixture interface')
         self.write('atelier/config.py', '# fixture source')
+        self.write('toolchain/tools.lock.json', {'tools': []})
         self.write('docs/release-1.1.1.md', '# Atelier 1.1.1\nRelease fixture\n')
         self.write('docs/discord-1.1.1.md', '**Atelier 1.1.1**\nDiscord fixture\n')
         self.write('tests/fixtures/installer/release-1.1.1-inputs.json',

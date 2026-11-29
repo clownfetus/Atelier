@@ -49,14 +49,17 @@ class WemError(ValueError):
 
 def _find_audio_tool(stem: str, tools_dir: str | Path | None = None) -> str | None:
     root = Path(tools_dir) if tools_dir else Path(config.TOOLS)
-    names = (f"{stem}.exe", stem) if hostos.IS_WINDOWS else (stem, f"{stem}.exe")
-    for sub in ("audio", ""):
-        base = root / sub if sub else root
-        for name in names:
-            cand = base / name
-            if cand.is_file():
-                return str(cand)
+    for base in (root / "audio", root):
+        if tool := hostos.installed_tool(base / f"{stem}.exe"):
+            return tool
+        if hostos.IS_WINDOWS and (base / stem).is_file():
+            return str(base / stem)
     return None
+
+
+def _launcher(path: str) -> str:
+    # hostos resolves the .exe convention to the sibling native binary on Linux.
+    return path if hostos.IS_WINDOWS or path.lower().endswith(".exe") else path + ".exe"
 
 
 def audio_tools_status(tools_dir: str | Path | None = None) -> dict:
@@ -262,14 +265,14 @@ def decode_wem_to_wav(wem_bytes: bytes, *, tools_dir: str | Path | None = None) 
     vgm = _find_audio_tool("vgmstream-cli", tools_dir)
     if not vgm:
         raise RuntimeError(
-            f"This clip uses {info['codec']}. Add vgmstream-cli to Atelier’s Tools/audio folder "
-            "to preview the original or match its loudness."
+            f"Atelier’s bundled decoder is unavailable for this {info['codec']} clip. "
+            "Reinstall Atelier to restore compressed audio previews and loudness matching."
         )
     with tempfile.TemporaryDirectory(prefix="atelier-wem-dec-") as tmp:
         src = Path(tmp) / "in.wem"
         dst = Path(tmp) / "out.wav"
         src.write_bytes(wem_bytes)
-        res = hostos.run_exe([vgm, "-o", str(dst), str(src)], capture_output=True, text=True, timeout=60)
+        res = hostos.run_exe([_launcher(vgm), "-o", str(dst), str(src)], capture_output=True, text=True, timeout=60)
         if res.returncode != 0 or not dst.is_file():
             detail = (res.stderr or res.stdout or "vgmstream failed").strip()[-400:]
             raise RuntimeError(f"Could not decode {info['codec']} preview: {detail}")
@@ -297,7 +300,7 @@ def encode_wav_to_wem(
                 src.write_bytes(wav_bytes)
                 q = max(-1.0, min(10.0, float(quality)))
                 res = hostos.run_exe(
-                    [w2w, str(src), "-o", str(dst), "-q", f"{q:g}"],
+                    [_launcher(w2w), str(src), "-o", str(dst), "-q", f"{q:g}"],
                     capture_output=True,
                     text=True,
                     timeout=120,

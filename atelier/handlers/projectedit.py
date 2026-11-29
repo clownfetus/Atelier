@@ -36,6 +36,8 @@ def revert(game_rel):
                 if not decoded: raise RuntimeError('Could not decode the original texture; your edit is unchanged')
             elif kind in ('world', 'text'):
                 atomic_json(str(source), {kind+'_edits': {}})
+            elif kind == 'widget':
+                atomic_json(str(source), {'widget_edits': []})
             elif kind == 'vfx' and not os.path.basename(game_rel).lower().startswith('mpc_'):
                 atomic_json(str(source), {'vfx_edits': []})
             elif kind in ('material', 'curve', 'vfx'):

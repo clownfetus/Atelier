@@ -41,6 +41,7 @@ const ASSET_HANDLERS = {
   mesh:     { import_endpoint: null,                   preview: false, icon: "scan-box"     },
   curve:    { import_endpoint: "/api/curve_params",    preview: false, icon: "spline"       },
   text:     { import_endpoint: "/api/text_params",     preview: false, icon: "type-outline" },
+  widget:   { import_endpoint: null,                   preview: false, icon: "swatch-book" },
   audio:    { import_endpoint: null,                   preview: false, icon: "folder-audio" },
 };
 function handlerFor(ft) { return ASSET_HANDLERS[ft] || { import_endpoint: "/api/import", preview: false, icon: "file-question" }; }
@@ -52,6 +53,7 @@ const ASSET_ICON_CLS = {
   mesh:     "mesh-icon",
   curve:    "curve-icon",
   text:     "text-icon",
+  widget:   "widget-icon",
   audio:    "audio-icon",
 };
 function assetIconCls(ft) { return ASSET_ICON_CLS[ft] || "unhandled-icon"; }
@@ -68,6 +70,7 @@ const ICON_CLS_TO_LUCIDE = {
   "mesh-icon":            "scan-box",
   "curve-icon":           "spline",
   "text-icon":            "type-outline",
+  "widget-icon":          "swatch-book",
   "audio-icon":           "folder-audio",
   "unhandled-icon":       "file-question",
 };
@@ -434,7 +437,10 @@ async function renderGrid(focusPath = null, direction = 'forward') {
   const requestId = ++_gridRequest, project = _activeProjectName, path = nav.path || '';
   _gridStatus = 'loading';
   allItems = [];
-  if (_gridRenderedPath !== path) document.getElementById('bulk-material-open').hidden = true;
+  if (_gridRenderedPath !== path) {
+    document.getElementById('bulk-material-open').hidden = true;
+    document.getElementById('bulk-widget-open').hidden = true;
+  }
   _gridThumbs?.destroy();
   _gridThumbs = null;
   renderHomePins();
@@ -521,6 +527,7 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null) {
   const focusPath = navigationFocus || (area.contains(document.activeElement) ? document.activeElement.closest('.card')?.dataset.libraryPath : null);
   const filtered = AtelierLibraryTools.sort(AtelierLibraryTools.filter(cards, q), {home: !nav.path});
   document.getElementById('bulk-material-open').hidden = !filtered.some(card => card.file_type === 'material' && card.game_rel);
+  document.getElementById('bulk-widget-open').hidden = !filtered.some(card => card.file_type === 'widget' && card.game_rel);
   const narrowed = !!q || AtelierLibraryTools.hasFilters();
   const countLabel = `${filtered.length} ${filtered.length === 1 ? "item" : "items"}${narrowed ? ` of ${cards.length}` : ""}`;
   if (window.AtelierPolish) window.AtelierPolish.count(document.getElementById('library-count'), countLabel);
@@ -837,6 +844,9 @@ function handleImportedFileAction(item) {
     case "text":
       openTextEditor(item);
       return;
+    case "widget":
+      _openWidgetBatch(item);
+      return;
     case "mesh":
       window.AtelierMeshEdit?.open(item);
       return;
@@ -914,6 +924,7 @@ async function openBlend(game_rel) {
 }
 
 function handleAssetClick(item) {
+  if (item.file_type === 'widget') { _openWidgetBatch(item); return; }
   if ((item.file_type || "") === "mesh") {
     if (window.AtelierViewport) window.AtelierViewport.openMesh(item.game_rel, item.name, skinIdFromPath(nav.path));
     else toast("3D viewport failed to load", "warning");
@@ -932,6 +943,7 @@ function handleAssetClick(item) {
 const _editsInFlight = new Set();   // a second click on the same asset while it loads does nothing
 const _assetOperationKey = (gameRel, project = _activeProjectName) => JSON.stringify([project, gameRel]);
 async function editAsset(item) {
+  if (item.file_type === 'widget') { _openWidgetBatch(item); return; }
   const project = _activeProjectName;
   const key = _assetOperationKey(item.game_rel, project);
   if (_editsInFlight.has(key)) return;
@@ -3221,14 +3233,23 @@ function _bulkEditsReady() {
   }
   return true;
 }
-function _bulkMaterialSelection() {
-  const eligible = item => item.file_type === 'material' && item.game_rel;
+function _bulkTypeSelection(type) {
+  const eligible = item => item.file_type === type && item.game_rel;
   return {edited: Object.values(sidebarData).filter(item => item.selected && eligible(item)),
     folder: AtelierLibraryTools.filter(allItems.map(_makeCard), _libraryQuery().toLowerCase()).filter(eligible)};
 }
+function _openWidgetBatch(widget = null) {
+  if (!_bulkEditsReady()) return;
+  const selection = _bulkTypeSelection('widget');
+  if (widget) selection.current = [widget];
+  window.AtelierBulkEdit.open(selection, _activeProjectName, {kind:'widget', source:widget ? 'current' : 'folder'});
+}
 document.getElementById('bulk-material-open').addEventListener('click', () => {
   if (!_bulkEditsReady() || _gridStatus !== 'ready') return;
-  window.AtelierBulkEdit.open(_bulkMaterialSelection(), _activeProjectName, {kind:'material', source:'folder'});
+  window.AtelierBulkEdit.open(_bulkTypeSelection('material'), _activeProjectName, {kind:'material', source:'folder'});
+});
+document.getElementById('bulk-widget-open').addEventListener('click', () => {
+  if (_gridStatus === 'ready') _openWidgetBatch();
 });
 document.getElementById('bulk-edit-open').addEventListener('click', () => {
   if (!_bulkEditorKind || !_bulkEditsReady()) return;
@@ -3236,7 +3257,7 @@ document.getElementById('bulk-edit-open').addEventListener('click', () => {
     toast('Save or reset this file’s changes before bulk editing.', 'warning'); return;
   }
   if (_bulkEditorKind === 'material') {
-    const selection = _bulkMaterialSelection();
+    const selection = _bulkTypeSelection('material');
     if (!selection.edited.some(item => item.game_rel === matEditor.game_rel))
       selection.edited.unshift({name:matEditor.name, game_rel:matEditor.game_rel, file_type:'material'});
     window.AtelierBulkEdit.open(selection, _activeProjectName, {kind:'material'}); return;
@@ -3960,7 +3981,7 @@ function _flushSelection(project) {
 
 let _exportRunningCount = 0;
 let _exportReviewChecking = false;
-const _exportTypes = new Set(["texture", "material", "curve", "vfx", "world", "text", "mesh", "audio"]);
+const _exportTypes = new Set(["texture", "material", "curve", "vfx", "world", "text", "mesh", "audio", "widget"]);
 
 function updateInstallBtn() {
   const items = Object.values(sidebarData);

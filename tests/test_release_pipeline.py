@@ -22,6 +22,7 @@ import assemble_release as A
 import prepare_release as R
 import verify_update_results as V
 import release_check_scope as S
+import toolchain as TC
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -124,6 +125,11 @@ class Assembly(unittest.TestCase):
         self.write(self.root / 'update_keys.json', self.keys)
         self.write(self.root / 'version', b'1.1.3\n')
         self.write(self.root / 'CHANGELOG.md', b'# Changelog\n\n## 1.1.3\n\nPrevious release\n')
+        self.external_source = self.root.parent / 'decoder-source.tar.gz'
+        self.write(self.external_source, b'corresponding source fixture')
+        self.write(self.root / 'toolchain/tools.lock.json', {'tools': [{'name': 'decoder', 'source_archives': [
+            {'name': self.external_source.name, 'url': self.external_source.as_uri(),
+             'sha256': P.digest(self.external_source)}]}]})
         subprocess.run(['git', 'init', '-q', str(self.root)], check=True, capture_output=True)
         subprocess.run(['git', 'add', '.'], cwd=self.root, check=True, capture_output=True)
         subprocess.run(['git', '-c', 'user.name=Update tests', '-c', 'user.email=tests@example.invalid',
@@ -170,7 +176,7 @@ class Assembly(unittest.TestCase):
         path.write_bytes(P.canonical(value) if isinstance(value, dict) else value)
 
     def assemble(self):
-        with patch.object(A, 'ROOT', self.root):
+        with patch.object(A, 'ROOT', self.root), patch.object(TC, 'CACHE', self.root.parent / 'toolchain-cache'):
             A.assemble(self.artifacts, self.output, self.context, self.secret)
 
     def test_complete_release_has_verified_signed_updates_and_matching_source_metadata(self):
@@ -187,6 +193,15 @@ class Assembly(unittest.TestCase):
         with zipfile.ZipFile(self.output / 'Atelier-1.1.4-source.zip') as archive:
             self.assertEqual(archive.read('Atelier-source/version'), b'1.1.4\n')
             self.assertIn(b'Fixture improvement', archive.read('Atelier-source/CHANGELOG.md'))
+            member = 'Atelier-source/third_party/decoder/decoder-source.tar.gz'
+            self.assertIn(member, archive.namelist())
+            self.assertEqual(archive.read(member), self.external_source.read_bytes())
+
+    def test_unverified_corresponding_source_prevents_release_assembly(self):
+        self.external_source.write_bytes(b'unexpected source bytes')
+        with self.assertRaisesRegex(RuntimeError, 'Hash mismatch'):
+            self.assemble()
+        self.assertFalse(self.output.exists())
 
     def test_tampered_installer_prevents_assembly(self):
         self.write(self.windows / 'AtelierSetup.exe', b'tampered')
