@@ -1,81 +1,108 @@
-<p align="center">
-  <img src="gui/brand/atelier-mark.svg" alt="" width="108" height="71">
-</p>
-
-<h1 align="center">Atelier</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="gui/brand/atelier-wordmark.svg">
+    <img src="gui/brand/atelier-wordmark-ink.svg" width="210" alt="Atelier">
+  </picture>
+</h1>
 
 <p align="center">
   <strong>Make your own Marvel Rivals mods.</strong><br>
-  Recolour a costume, swap a weapon model or change the colour of an effect.
-  Atelier lets you preview your edits in 3D and build a mod you can install.
+  Recolour a costume, edit a mesh, or change a sound or effect.<br>
+  See the edit in Atelier, then package it for the game.
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/clownfetus/Atelier/releases/latest">Download for Windows or Linux</a></strong>
-  · <a href="#quick-start">Quick start</a>
-  · <a href="docs/USER_GUIDE.md">User guide</a>
+  <strong><a href="https://github.com/clownfetus/Atelier/releases/latest">Download Atelier</a></strong><br>
+  <a href="#build-your-first-mod">Build your first mod</a>
+  &nbsp;·&nbsp; <a href="#learn-to-mod">Browse the guides</a>
 </p>
 
-![Atelier’s Assembly View showing Magik holding her Soulsword, with the sword’s material and textures selected](images/readme-model-studio.png)
+![Magik in black armour holding a teal Soulsword](images/readme/showcase-hero.png)
 
-<a name="features"></a>
+*The finished recolour in Atelier’s Showcase.*
 
-## What you can do
-
-- **Find a costume or part by name.** Browse heroes and their costumes, or search
-  the game’s assets for the piece you want to change.
-- **Give a costume a new look.** Recolour individual parts, adjust how a surface
-  catches the light, or import a texture you painted in your image editor.
-- **See your edits in 3D.** Rotate the model under different lighting and drag a
-  slider between the original and edited textures. Save a poster or a rotating
-  preview from Showcase.
-- **Reshape a character or weapon.** Send a model and its textures to Blender,
-  bring the edited model back into Atelier, or import a replacement model.
-- **Edit effects on a timeline.** Set how colours change over time for supported
-  effects. Apply the same change to several materials or effects in one go.
-- **Build a mod you can install.** Choose which edits to package, review the
-  output and copy the finished mod to your game’s mods folder from Atelier.
-
-![The Skin VFX editor showing a Niagara system and its attachment point on Magik’s costume](images/readme-skin-vfx.png)
-
+<a name="quick-start"></a>
 <a name="installation"></a>
+<a name="basic-workflow"></a>
 
-## Quick start
+## Build your first mod
 
-1. Open the [latest release](https://github.com/clownfetus/Atelier/releases/latest).
-   Under **Assets**, choose `AtelierSetup.exe` for Windows or the x86-64
-   AppImage for Linux. Run the Windows installer or follow the
-   [Linux setup guide](docs/LINUX.md#install-and-update).
-2. Launch Atelier, select your Marvel Rivals installation and follow the setup
-   wizard.
-3. <a name="basic-workflow"></a>Create a project, find an asset and make an edit.
-4. Select the edits to include in the **Mod tray**, then choose **Build mod**.
-   Review the contents and destination before confirming.
+Turn Magik’s Soulsword from gold to teal. You’ll change one texture in Model
+Studio, compare it with the original, then export it from the Mod tray.
 
-<a name="get-marvelrivals-path"></a>
-<a name="help"></a>
-
-To find your game folder in Steam, right-click **Marvel Rivals → Manage → Browse
-local files**. If Atelier asks for an unlock key or mapping file, follow the
-[first-run setup guide](docs/USER_GUIDE.md#first-run-setup).
+1. **Install Atelier.** Get `AtelierSetup.exe` under [release assets](https://github.com/clownfetus/Atelier/releases/latest) for Windows, or follow the
+   [Linux AppImage setup guide](docs/LINUX.md#install-and-update).
+2. <a name="get-marvelrivals-path"></a>**Set up your game folder.** Open Atelier and follow the setup wizard. In
+   Steam, right-click **Marvel Rivals → Manage → Browse local files** to find
+   your installation. <a name="help"></a>
+   The [first-run guide](docs/USER_GUIDE.md#first-run-setup) covers unlock keys
+   and mapping files.
+3. **Make and export the recolour.**
+   [Follow the illustrated tutorial](docs/tutorials/first-recolour.md).
 
 <a name="tutorials"></a>
+<a name="guides-and-support"></a>
 
-## Guides and support
+## Learn to mod
 
-- [User guide](docs/USER_GUIDE.md) for step-by-step help with setup, editing
-  and building mods.
-- <a name="model-studio-and-showcase"></a>[Preview and edit models](docs/USER_GUIDE.md#model-studio-and-showcase)
-  · [Blender setup](docs/BLENDER.md#send-to-blender-or-export-a-portable-scene)
-- <a name="add-an-asset-at-a-custom-path"></a>[Add your own assets](docs/USER_GUIDE.md#add-an-asset-at-a-custom-path)
-  · <a name="replace-a-material"></a>[Replace a material](docs/USER_GUIDE.md#replace-a-material)
-- <a name="hdr-cubemaps"></a>[Import HDR cubemaps](docs/USER_GUIDE.md#hdr-cubemaps)
-  · <a name="process-s-maps"></a>[Process S maps](docs/USER_GUIDE.md#process-s-maps)
-  · <a name="skin-swapper-mods"></a>[Export for Skin Swapper](docs/USER_GUIDE.md#skin-swapper-mods)
-- [Author Skin VFX attachments](docs/USER_GUIDE.md#skin-vfx-attachments)
-- <a name="updates"></a>[Update Atelier](docs/USER_GUIDE.md#updates)
-  · [Latest release notes](https://github.com/clownfetus/Atelier/releases/latest)
-  · [Changelog](CHANGELOG.md)
+- **Textures and materials.** [Replace a texture with your own image](docs/USER_GUIDE.md#replace-a-texture-with-your-own-image)
+  or <a name="replace-a-material"></a>[replace a material](docs/USER_GUIDE.md#replace-a-material).
+- **Models.** [Send a costume to Blender](docs/BLENDER.md#send-to-blender-or-export-a-portable-scene)
+  or [edit a mesh for a mod](docs/BLENDER.md#edit-a-mesh-for-a-mod).
+- **Effects and audio.** [Change an effect’s colour](docs/USER_GUIDE.md#batch-edits-and-effects)
+  or [find and replace a sound](docs/USER_GUIDE.md#game-audio).
+- **Project Galacta.** <a name="skin-swapper-mods"></a>[Export for Skin Swapper](docs/USER_GUIDE.md#skin-swapper-mods)
+  or [attach an effect to a costume](docs/USER_GUIDE.md#skin-vfx-attachments).
+
+The [full user guide](docs/USER_GUIDE.md) also covers
+<a name="add-an-asset-at-a-custom-path"></a>[adding assets at custom paths](docs/USER_GUIDE.md#add-an-asset-at-a-custom-path),
+<a name="hdr-cubemaps"></a>[importing HDR cubemaps](docs/USER_GUIDE.md#hdr-cubemaps) and
+<a name="process-s-maps"></a>[processing S maps](docs/USER_GUIDE.md#process-s-maps).
+
+<a name="features"></a>
+<a name="what-you-can-do"></a>
+
+## See Atelier at work
+
+### Find the asset you want to change
+
+Browse heroes and costumes in the **Library** or search by name or game path.
+Open a costume preview to find the surface, material and textures behind a part
+of the model.
+
+![Atelier’s Library showing Magik’s costume cards and the preview button on her default costume](images/readme/first-recolour-costume.png)
+
+<a name="model-studio-and-showcase"></a>
+
+### Check the edit in 3D
+
+Select a surface to recolour its texture or adjust its material. Use **Compare**
+to see the change on the model. Send the visible costume and weapons to Blender,
+save a portable `.blend` with packed textures, or capture a poster or turntable
+in **Showcase**. [Model Studio and Showcase](docs/USER_GUIDE.md#model-studio-and-showcase)
+
+![The Compare divider across Magik’s Soulsword with the original gold on the left and edited teal on the right](images/readme/first-recolour-compare.png)
+
+### Work on sounds and effects
+
+Find a clip by hero, event or subtitle in **Audio & Voice Studio**. Listen to
+the original, then trim, fade or match the loudness of a replacement.
+**VFX Motionboard** lets you see how the colours of supported Niagara effects
+change over time and edit those tracks on a timeline.
+
+![Audio & Voice Studio showing a Magik sound clip, its waveform and the replacement controls](images/readme/audio-studio.png)
+
+### Review and export
+
+Choose the edits you want in the **Mod tray**, check the included assets in
+**Review mod**, and export to a folder or copy the package to your configured
+mods folder. [Build and find your mod](docs/tutorials/first-recolour.md#build-and-find-your-mod)
+
+## Support
+
+- <a name="updates"></a>[Update Atelier](docs/USER_GUIDE.md#updates) ·
+  [Latest release notes](https://github.com/clownfetus/Atelier/releases/latest) ·
+  [Changelog](CHANGELOG.md)
 - [Report an issue](https://github.com/clownfetus/Atelier/issues) with your
   Atelier version, operating system and steps to reproduce the problem.
 
