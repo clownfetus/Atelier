@@ -150,10 +150,11 @@ def inspect_wem(data: bytes) -> dict:
     }
 
 
-def encode_wav_to_wem_pcm(wav_bytes: bytes) -> bytes:
+def encode_wav_to_wem_pcm(wav_bytes: bytes, *, compact: bool = False) -> bytes:
     """Wrap standard PCM WAV bytes into a valid Wwise RIFF PCM (0xFFFE) ``.wem`` container.
 
-    Works completely offline with zero external tools. Accepts 16-bit PCM WAV input.
+    Accepts 16-bit PCM WAV input. With compact=True, write Wwise's native
+    24-byte format with a packed AkChannelConfig for modern game runtimes.
     """
     try:
         with wave.open(BytesIO(wav_bytes), "rb") as wf:
@@ -173,42 +174,13 @@ def encode_wav_to_wem_pcm(wav_bytes: bytes) -> bytes:
     avg_bytes_per_sec = sample_rate * block_align
     channel_mask = _CHANNEL_MASKS.get(channels, (1 << channels) - 1)
 
-    # Wwise WAVEFORMATEXTENSIBLE (24-byte compact Wwise PCM layout: fmt tag 0xFFFE, cbSize 6,
-    # validBitsPerSample=16, dwChannelMask=u32) — standard across Wwise 2019–2024 runtimes.
-    fmt_body = struct.pack(
-        "<HHIIHHHHHI",
-        0xFFFE,              # wFormatTag = WAVE_FORMAT_EXTENSIBLE (Wwise PCM)
-        channels,            # nChannels
-        sample_rate,         # nSamplesPerSec
-        avg_bytes_per_sec,   # nAvgBytesPerSec
-        block_align,         # nBlockAlign
-        16,                  # wBitsPerSample
-        6,                   # cbSize (Wwise compact extensible: 2 + 4 bytes)
-        16,                  # wValidBitsPerSample (0 in some, 16 explicit)
-        0,                   # reserved / padding alignment
-        channel_mask,        # dwChannelMask (wait: compact Wwise uses 24-byte fmt!)
-    )
-    # Use the exact 40-byte standard WAVEFORMATEXTENSIBLE so BOTH Wwise AND vgmstream/Windows parse it!
-    fmt_body = struct.pack(
-        "<HHIIHHHHHI",
-        0xFFFE,
-        channels,
-        sample_rate,
-        avg_bytes_per_sec,
-        block_align,
-        16,
-        22,                  # cbSize = 22 bytes (standard WAVEFORMATEXTENSIBLE)
-        16,                  # wValidBitsPerSample
-        0,                   # placeholder replaced below
-        0,
-    )
-    fmt_body = (
-        struct.pack("<HHIIHHHH", 0xFFFE, channels, sample_rate, avg_bytes_per_sec, block_align, 16, 22, 16)
-        + struct.pack("<I", channel_mask)
-        + _PCM_SUBFORMAT_GUID
-    )
+    fmt_base = struct.pack("<HHIIHH", 0xFFFE, channels, sample_rate, avg_bytes_per_sec, block_align, 16)
+    if compact:
+        channel_config = channels | (1 << 8) | (channel_mask << 12)
+        fmt_body = fmt_base + struct.pack("<HHI", 6, 16, channel_config)
+    else:
+        fmt_body = fmt_base + struct.pack("<HHI", 22, 16, channel_mask) + _PCM_SUBFORMAT_GUID
 
-    # JUNK chunk aligns data payload cleanly (Wwise standard 16-byte alignment).
     body = bytearray()
     body.extend(b"WAVE")
     body.extend(b"fmt ")

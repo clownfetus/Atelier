@@ -60,6 +60,7 @@ static class ImportServer
 sealed class ImportService : IDisposable
 {
     DefaultFileProvider? provider;
+    HeroVoiceLookup? heroVoice;
     string cache = "";
     int requests;
     readonly Dictionary<string, object> materials = new(StringComparer.OrdinalIgnoreCase);
@@ -87,6 +88,10 @@ sealed class ImportService : IDisposable
             "export_mesh" => ExportMesh(request),
             "material" => Material(request.GetProperty("asset").GetString()!),
             "texture" => Texture(request.GetProperty("asset").GetString()!),
+            "voice_lines" => new { lines = (heroVoice ??= new HeroVoiceLookup(provider)).Find(
+                request.GetProperty("events").EnumerateArray().Select(item => item.GetString()!),
+                request.GetProperty("hero").GetString()!, request.GetProperty("costume").GetString()!,
+                request.GetProperty("locale").GetString()!) },
             "stats" => new { pid = Environment.ProcessId, initializations = 1, requests, files = provider.Files.Count,
                 private_bytes = Process.GetCurrentProcess().PrivateMemorySize64, managed_bytes = GC.GetTotalMemory(false) },
             _ => throw new InvalidDataException("Unknown import action")

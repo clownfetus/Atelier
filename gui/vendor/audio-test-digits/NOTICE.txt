@@ -1,0 +1,14 @@
+Free Spoken Digit Dataset (FSDD), version 1.0.10
+Jakobovski and the FSDD contributors. Spoken by Jackson.
+
+The ten files named <digit>_jackson_5.wav are the original recordings
+from this dataset revision:
+https://github.com/Jakobovski/free-spoken-digit-dataset/tree/d6938f9bf1545aa66d8489fc9f1385a7abd64282/recordings
+
+The original recordings and their adaptations in the numbered test
+clips are licensed under Creative Commons Attribution-ShareAlike 4.0
+International:
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Atelier normalises and resamples the recordings, adds short pauses,
+joins digits into spoken numbers, and encodes them as Wwise PCM.

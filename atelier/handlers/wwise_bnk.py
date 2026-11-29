@@ -174,7 +174,9 @@ def _patch_hirc_media_sizes(hirc_payload: bytes, old_sizes: dict[int, int], new_
     return bytes(out)
 
 
-def repack_bnk(data: bytes, replacements: dict[int, bytes]) -> bytes:
+def repack_bnk(
+    data: bytes, replacements: dict[int, bytes], *, hirc_payload: bytes | None = None,
+) -> bytes:
     """Replace one or more embedded ``.wem`` streams in ``data`` and return a valid repacked ``.bnk``."""
     if not replacements:
         return data
@@ -222,7 +224,10 @@ def repack_bnk(data: bytes, replacements: dict[int, bytes]) -> bytes:
         elif ch.tag == b"DATA":
             rebuilt.append(BnkChunk(b"DATA", bytes(new_data)))
         elif ch.tag == b"HIRC":
-            rebuilt.append(BnkChunk(b"HIRC", _patch_hirc_media_sizes(ch.payload, old_sizes, new_sizes)))
+            payload = hirc_payload
+            if payload is None:
+                payload = _patch_hirc_media_sizes(ch.payload, old_sizes, new_sizes)
+            rebuilt.append(BnkChunk(b"HIRC", payload))
         else:
             rebuilt.append(ch)
     return serialize_chunks(rebuilt)

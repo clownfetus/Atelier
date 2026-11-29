@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from atelier import config, hostos, legacy_pak
+from atelier import config, hostos, import_server, legacy_pak
 from atelier.handlers import skinnames, texture
 from atelier.handlers import audio, audio_dsp, audio_subtitles, wwise_bnk, wwise_pak, wwise_wem
 
@@ -212,6 +212,43 @@ class AudioHandlerEndToEndTests(unittest.TestCase):
             audio.reset_audio_edit(en_game_rel, **options)
             self.assertFalse(legacy_base.with_suffix(".audio.json").exists())
             self.assertTrue(audio.inspect_clip(clips["Japanese(JP)"]["game_rel"], **options)["edited"])
+
+    def test_hero_voice_is_costume_specific_and_keeps_the_sheet_label(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(config, "_CACHE", tmp):
+            root = Path(tmp)
+            paks, project = root / "Paks", root / "Project"
+            wem = wwise_wem.encode_wav_to_wem_pcm(_sine_wav())
+            event = "vo_fixture_ult_play"
+            bank_root = "Marvel/Content/WwiseAudio/Japanese(JP)"
+            wwise_pak.write_loose_pak(paks / "audio.pak", {
+                f"{bank_root}/bnk_vo_1048001.bnk": _synthetic_bnk({42: wem}),
+                f"{bank_root}/bnk_vo_1048301.bnk": _synthetic_bnk({42: wem}),
+            })
+            (root / "audio-sheet-labels.json").write_text(json.dumps({
+                "version": 1, "banks": {"bnk_vo_1048301": {"42": [[event, "Community ultimate"]]}},
+            }), encoding="utf-8")
+
+            def voice_lines(events, *, hero_id, skin_id, locale, paks_dir):
+                self.assertEqual({name.casefold() for name in events}, {event})
+                self.assertEqual((hero_id, locale), ("1048", "Japanese(JP)"))
+                return {event: {"subtitle": "Costume dialogue" if skin_id == "1048301" else "Default dialogue",
+                                "category": "Ultimate callout"}}
+
+            with patch.object(audio.wwise_events, "clip_names", return_value={42: [event.upper()]}), \
+                    patch.object(import_server, "voice_lines", side_effect=voice_lines, create=True):
+                options = {"paks_dir": paks, "project_dir": project}
+                costume = audio.list_bank_clips("bnk_vo_1048301", **options)["clips"][0]
+                default = audio.list_bank_clips("bnk_vo_1048001", **options)["clips"][0]
+                self.assertEqual(default["subtitle"], "Default dialogue")
+                for clip in (costume, audio.inspect_clip(costume["game_rel"], **options)):
+                    self.assertEqual(clip["subtitle"], "Costume dialogue")
+                    self.assertEqual(clip["subtitle_source"], "hero_voice")
+                    self.assertEqual(clip["voice_category"], "Ultimate callout")
+                    self.assertEqual((clip["label"], clip["label_source"]), ("Community ultimate", "sheet"))
+                audio.save_custom_subtitle(42, game_rel=costume["game_rel"], subtitle="Project note", **options)
+                noted = audio.inspect_clip(costume["game_rel"], **options)
+                self.assertEqual((noted["subtitle"], noted["subtitle_source"]), ("Project note", "custom"))
+                self.assertEqual((noted["label"], noted["voice_category"]), ("Community ultimate", "Ultimate callout"))
 
     def test_scan_subtitle_resolution_save_and_pak_export(self):
         with tempfile.TemporaryDirectory() as tmp:

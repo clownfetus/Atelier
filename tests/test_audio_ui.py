@@ -50,12 +50,13 @@ assert.equal(studio.formatTime(65.42), '1:05.42');
 
 // 4. Subtitle-aware clip and bank filters
 const clips = [
-  { media_id: '111', subtitle: 'BEHOLD, DARKCHYLDE!', label: 'Ultimate', codec: 'Vorbis', event_names: ['sfx_magik_ult_play'] },
+  { media_id: '111', subtitle: 'BEHOLD, DARKCHYLDE!', label: 'Ultimate', voice_category: 'Cast at allies', codec: 'Vorbis', event_names: ['sfx_magik_ult_play'] },
   { media_id: '222', subtitle: 'Time to swing!', label: 'Movement', codec: 'PCM' },
 ];
 assert.equal(studio.filterClips(clips, 'darkchylde').length, 1);
 assert.equal(studio.filterClips(clips, '222 pcm').length, 1);
 assert.equal(studio.filterClips(clips, 'sfx_magik_ult').length, 1);
+assert.deepEqual(studio.filterClips(clips, 'allies ultimate'), [clips[0]]);
 assert.equal(studio.filterClips(clips, 'missing').length, 0);
 
 const banks = [

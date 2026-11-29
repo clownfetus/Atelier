@@ -190,11 +190,20 @@ skipped paths. Original S inputs and a batch record are kept in
 
 Open **Audio & Voice Studio** from the app menu or search for it with **Ctrl+K**.
 Search soundbanks by hero, costume, type or language. Open a bank to see its
-clips, then search the list by Wwise event name, subtitle or media ID.
+clips, then search the list by Wwise event name, subtitle, category or media ID.
+When the game’s voice table identifies a line, Audio Studio shows its subtitle
+and category for that costume and bank language. Use **Edit note** to add a
+searchable project label or override the subtitle.
 
 Atelier downloads community descriptions in the background on first launch and
 saves them for offline use. **Load sheet labels** refreshes the saved copy.
 Labels saved in your project take priority. [Community audio spreadsheet](https://docs.google.com/spreadsheets/d/14gbnE0TD2O4e8zrn2jSJm9HsNl5vWxFYWm4ZsndQJlA/edit?gid=880348355#gid=880348355)
+
+Open **In-game test** on a bank clip to number the bank or the chosen clip,
+isolate it, or mute it for a test. **Download test package** saves a ZIP with
+the test `.pak` and a legend that maps the spoken numbers to clips. Use the
+included instructions to install and remove the test. You can also copy the
+clip’s media ID and event name from this panel.
 
 Select a clip to preview the original, then drop in a replacement. Use trim,
 fade and gain to adjust it, or match its loudness to the original. Save the

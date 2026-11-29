@@ -2,7 +2,7 @@
 import json
 from bottle import request, response
 
-from atelier.handlers import audio, audio_labels
+from atelier.handlers import audio, audio_labels, audio_tests
 
 
 def register(app, get_import_root):
@@ -85,6 +85,24 @@ def register(app, get_import_root):
         except Exception as exc:
             response.status = 400
             return json.dumps({'ok': False, 'error': str(exc)})
+
+    @app.post('/api/audio/test-build')
+    def api_audio_test_build():
+        try:
+            body = request.json
+            if not isinstance(body, dict) or not isinstance(body.get('bank_rel'), str):
+                raise ValueError('Choose a soundbank for the test.')
+            payload = audio_tests.build_bundle(
+                body['bank_rel'], media_id=body.get('media_id'), mode=body.get('mode', 'numbered'),
+                isolate=body.get('isolate') is True, project_dir=get_import_root(),
+            )
+            response.content_type = 'application/zip'
+            response.set_header('Content-Disposition', 'attachment; filename="atelier-audio-test.zip"')
+            response.set_header('Cache-Control', 'no-store')
+            return payload
+        except (LookupError, OSError, RuntimeError, ValueError) as exc:
+            response.status = 400
+            return {'ok': False, 'error': str(exc)}
 
     @app.get('/api/audio/wav')
     def api_audio_wav():

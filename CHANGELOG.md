@@ -10,7 +10,9 @@ The app, installers and update checker identify each release by its full number,
   from the installed game. The bundled decoder previews compressed originals
   and enables loudness matching on Windows and Linux.
   Atelier loads matching community descriptions in the background on first
-  launch and keeps a copy for offline use.
+  launch and keeps a copy for offline use. Game voice tables add costume-specific
+  subtitles and categories. Export a numbered or muted test SoundBank with a
+  clip legend to identify audio in the game.
 - **Recolour widgets and effects in batches.** Browse Widget Blueprints in the
   Library, find editable colours, and review changes before saving them to the
   Mod tray. Turn on **Preserve intensity** to retain each colour’s original peak

@@ -18,7 +18,7 @@ import re
 import tempfile
 import threading
 
-from atelier import config, jobs
+from atelier import config, import_server, jobs
 from atelier.handlers import audio_dsp, audio_labels, audio_subtitles, skinnames, wwise_bnk, wwise_events, wwise_pak, wwise_wem
 from atelier.inflight import key_lock
 from atelier.storage import atomic_json
@@ -346,25 +346,44 @@ def subtitle_index(paks_dir: str | Path | None = None, project_dir: str | Path |
     return audio_subtitles.SubtitleIndex(base_locres, base_bank_info, load_custom_subtitles(project_dir))
 
 
+def _voice_lines(events, source: dict, paks_dir) -> dict:
+    return import_server.voice_lines(events, hero_id=source.get("hero_id", ""),
+                                    skin_id=source.get("skin_id", ""), locale=source.get("locale", ""),
+                                    paks_dir=paks_dir)
+
+
+def _clip_events(index, media_id, names):
+    if names:
+        return names
+    try:
+        media_id = int(media_id)
+    except (TypeError, ValueError):
+        return []
+    return index.bank_info.get(media_id, {}).get("events") or []
+
+
 def _clip_subtitle(index: audio_subtitles.SubtitleIndex, game_rel: str, media_id: int | str,
-                   saved: dict | None, event_names: list[str], sheet_label: str = "") -> dict:
+                   saved: dict | None, event_names: list[str], sheet_label: str, voice_lines: dict) -> dict:
     primary = next(iter(event_names), "")
+    match = next(((name, voice_lines[name.casefold()]) for name in event_names if name.casefold() in voice_lines), None)
     fallback = index.resolve(media_id, event_hint=primary)
     custom_label = fallback["label"] if fallback["source"] == "custom" else ""
+    if match:
+        event, line = match
+        fallback["voice_category"] = line.get("category", "")
+        if line.get("subtitle") and not (fallback["source"] == "custom" and fallback["subtitle"]):
+            fallback.update(subtitle=line["subtitle"], source="hero_voice", event=event)
     if primary:
         fallback["label"] = fallback["label"] or primary
         fallback["event"] = fallback["event"] or primary
         fallback["source"] = fallback["source"] or "game_event"
-    exact = index.overrides.get(game_rel.casefold())
-    if isinstance(exact, dict):
-        resolved = {**fallback, **exact, "source": "custom"}
-    else:
-        resolved = {
-            **fallback,
-            "subtitle": (saved or {}).get("subtitle") or fallback["subtitle"],
-            "label": (saved or {}).get("label") or fallback["label"],
-        }
-    personal_label = (exact or {}).get("label") or (saved or {}).get("label") or custom_label
+    exact = index.overrides.get(game_rel.casefold()) or {}
+    personal_label = exact.get("label") or (saved or {}).get("label") or custom_label
+    personal_subtitle = exact.get("subtitle") or (saved or {}).get("subtitle")
+    resolved = {**fallback, "label": personal_label or fallback["label"],
+                "event": exact.get("event") or fallback["event"]}
+    if personal_subtitle:
+        resolved.update(subtitle=personal_subtitle, source="custom")
     if sheet_label and not personal_label:
         resolved.update(label=sheet_label, label_source="sheet")
     return resolved
@@ -476,6 +495,9 @@ def list_bank_clips(bank_rel: str, *, paks_dir: str | Path | None = None, projec
     data = next((chunk.payload for chunk in chunks if chunk.tag == b"DATA"), b"")
     events = wwise_events.clip_names(chunks, parsed["version"], paks_dir=paks_dir, loose_names=cat["event_assets"])
     subs = subtitle_index(paks_dir, project_dir)
+    events_by_clip = {entry["media_id"]: _clip_events(subs, entry["media_id"], events.get(entry["media_id"]))
+                      for entry in parsed["media"]}
+    voice_lines = _voice_lines((name for names in events_by_clip.values() for name in names), bank, paks_dir)
     sheet = audio_labels.load()
     edited = _edited_map(project_dir, catalog=cat)
 
@@ -492,9 +514,9 @@ def list_bank_clips(bank_rel: str, *, paks_dir: str | Path | None = None, projec
             except Exception:
                 pass
         ed = edited.get(gr.casefold())
-        event_names = events.get(mid, [])
+        event_names = events_by_clip[mid]
         label = audio_labels.label_for(sheet, bank["stem"], mid, event_names) if entry["valid"] else ""
-        sub_info = _clip_subtitle(subs, gr, mid, ed, event_names, label)
+        sub_info = _clip_subtitle(subs, gr, mid, ed, event_names, label, voice_lines)
         clips.append({
             **_source_fields(bank),
             "game_rel": gr,
@@ -513,6 +535,7 @@ def list_bank_clips(bank_rel: str, *, paks_dir: str | Path | None = None, projec
             "label_source": sub_info.get("label_source", ""),
             "event": sub_info.get("event", ""),
             "event_names": event_names,
+            "voice_category": sub_info.get("voice_category", ""),
             "subtitle_source": sub_info.get("source", ""),
             "edited": ed is not None,
         })
@@ -608,13 +631,14 @@ def inspect_clip(game_rel: str, *, paks_dir: str | Path | None = None, project_d
     wem_info = wwise_wem.inspect_wem(src["wem_bytes"])
     subs = subtitle_index(paks_dir, project_dir)
     saved = src["saved_meta"]
-    event_names = src.get("event_names", [])
+    event_names = _clip_events(subs, src["media_id"], src.get("event_names"))
     sheet = audio_labels.load()
     label = audio_labels.label_for(sheet, src["bank_stem"], src["media_id"], event_names)
     if label and src["kind"] == "stream":
         streams = scan_audio_catalog(paks_dir)["streams"]
         label = audio_labels.labels_for_streams(sheet, streams).get(src["media_id"], "")
-    sub_info = _clip_subtitle(subs, src["game_rel"], src["media_id"], saved, event_names, label)
+    voice_lines = _voice_lines(event_names, src, paks_dir)
+    sub_info = _clip_subtitle(subs, src["game_rel"], src["media_id"], saved, event_names, label, voice_lines)
 
     orig_wave = None
     orig_error = ""
@@ -666,6 +690,7 @@ def inspect_clip(game_rel: str, *, paks_dir: str | Path | None = None, project_d
         "label_source": sub_info.get("label_source", ""),
         "event": sub_info.get("event", ""),
         "event_names": event_names,
+        "voice_category": sub_info.get("voice_category", ""),
         "subtitle_source": sub_info.get("source", ""),
         "tools": wwise_wem.audio_tools_status(tools_dir),
     }

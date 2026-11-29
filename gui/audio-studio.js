@@ -106,7 +106,7 @@
   }
 
   function clipMatches(clip, terms) {
-    const text = [clip.media_id, clip.subtitle, clip.label, clip.event, clip.codec, ...(clip.event_names || [])]
+    const text = [clip.media_id, clip.subtitle, clip.label, clip.voice_category, clip.event, clip.codec, ...(clip.event_names || [])]
       .join(' ').toLowerCase();
     return terms.every(term => text.includes(term));
   }
@@ -714,7 +714,7 @@
         game_rel: clip.game_rel,
         dsp: submittedDsp,
         label: clip.label_source === 'sheet' ? undefined : clip.label || '',
-        subtitle: clip.subtitle || '',
+        subtitle: clip.subtitle_source === 'hero_voice' ? undefined : clip.subtitle || '',
       };
       if (submittedWav) {
         payload.wav_b64 = uint8ToBase64(submittedWav);
@@ -791,13 +791,15 @@
   async function saveSubtitleNote(subtitle, label) {
     const { clip, project, current, sameProject } = clipContext();
     if (!clip || !sameProject()) return;
+    const gameSubtitle = clip.subtitle_source === 'hero_voice' ? clip.subtitle : '';
+    const customSubtitle = subtitle === gameSubtitle ? '' : subtitle;
     try {
       const res = await fetchApi('/api/audio/subtitle', {
         method: 'POST',
         body: JSON.stringify({
           media_id: clip.media_id,
           game_rel: clip.game_rel,
-          subtitle: subtitle || '',
+          subtitle: customSubtitle || '',
           label: label || '',
           event: clip.event || '',
         }),
@@ -807,9 +809,9 @@
       if (!sameProject()) return;
       const sheetLabel = !label && clip.label_source === 'sheet';
       const note = {
-        subtitle: subtitle || '',
+        subtitle: customSubtitle || gameSubtitle,
         label: sheetLabel ? clip.label : label || '',
-        subtitle_source: subtitle ? 'custom' : '',
+        subtitle_source: customSubtitle ? 'custom' : gameSubtitle ? 'hero_voice' : '',
         label_source: sheetLabel ? 'sheet' : '',
       };
       // Update cached bank clip label/subtitle immediately so left pane stays in sync.
@@ -1069,23 +1071,33 @@
       dot.title = 'Edited in this project';
       top.append(dot);
     }
+    const sheetLabel = clip.label_source === 'sheet' && clip.label;
+    const quoteAsTitle = clip.subtitle && !sheetLabel;
     const title = document.createElement('span');
-    title.className = 'as-clip-title' + (clip.subtitle ? ' is-quote' : '');
-    title.textContent = clip.subtitle
+    title.className = 'as-clip-title' + (quoteAsTitle ? ' is-quote' : '');
+    title.textContent = quoteAsTitle
       ? `“${clip.subtitle}”`
       : (clip.label || `Clip #${clip.media_id}`);
     top.append(title);
+    btn.append(top);
+    if (sheetLabel && clip.subtitle) {
+      const quote = document.createElement('span');
+      quote.className = 'as-clip-title is-quote';
+      quote.textContent = `“${clip.subtitle}”`;
+      btn.append(quote);
+    }
 
     const sub = document.createElement('span');
     sub.className = 'as-clip-sub';
     const metaBits = [`#${clip.media_id}`];
+    if (clip.voice_category) metaBits.push(clip.voice_category);
     if (clip.locale) metaBits.push(clip.locale);
     if (clip.duration) metaBits.push(`${Number(clip.duration).toFixed(2)}s`);
     if (clip.codec && clip.codec !== 'Unknown') metaBits.push(clip.codec);
     else if (clip.bank_stem) metaBits.push(clip.bank_stem);
     sub.textContent = metaBits.join(' · ');
 
-    btn.append(top, sub);
+    btn.append(sub);
     btn.addEventListener('click', () => selectClip(clip.game_rel));
     return btn;
   }
@@ -1325,7 +1337,7 @@
       linkBtn.className = 'btn';
       linkBtn.textContent = 'Link';
       linkBtn.addEventListener('click', () => {
-        saveSubtitleNote(hit.text, state.clip?.label || '');
+        saveSubtitleNote(hit.text, state.clip?.label_source === 'sheet' ? '' : state.clip?.label || '');
       });
       row.append(copy, linkBtn);
       host.append(row);
@@ -1342,6 +1354,61 @@
       resetBtn.hidden = !(state.clip && state.clip.edited);
       resetBtn.disabled = state.saving;
     }
+  }
+
+  function renderTestTools(clip) {
+    const details = document.createElement('details');
+    details.className = 'as-subtitle-card as-test-tools';
+    details.innerHTML = `
+      <summary>In-game test</summary>
+      <div class="as-test-controls">
+        <label class="as-field">Test scope
+          <select>
+            <option value="bank">Number the whole SoundBank</option>
+            <option value="clip">Number this clip</option>
+            <option value="isolate">Number this clip and mute the rest</option>
+            <option value="silent">Mute this clip</option>
+          </select>
+        </label>
+        <button type="button" class="btn as-test-download">Download test package</button>
+        <button type="button" class="btn as-test-copy">Copy clip reference</button>
+      </div>`;
+    details.querySelector('.as-test-copy').addEventListener('click', async () => {
+      const event = clip.event || clip.event_names?.[0];
+      try {
+        await navigator.clipboard.writeText(event ? `${clip.media_id}-${event}` : String(clip.media_id));
+        notify('Copied clip reference', 'success');
+      } catch (_) {
+        notify('Could not copy the clip reference.', 'warning');
+      }
+    });
+    const button = details.querySelector('.as-test-download');
+    button.addEventListener('click', async () => {
+      const scope = details.querySelector('select').value;
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      try {
+        const response = await fetchApi('/api/audio/test-build', {
+          method: 'POST',
+          body: JSON.stringify({ bank_rel: bankKey(clip), media_id: scope === 'bank' ? null : clip.media_id,
+            mode: scope === 'silent' ? 'silent' : 'numbered', isolate: scope === 'isolate' }),
+        });
+        if (!response.ok) throw new Error((await response.json()).error || 'Could not build the audio test.');
+        const url = URL.createObjectURL(await response.blob());
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'atelier-audio-test.zip';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        notify('Audio test package downloaded', 'success');
+      } catch (error) {
+        notify(error.message || 'Could not build the audio test.', 'warning', 5000);
+      } finally {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+      }
+    });
+    return details;
   }
 
   function renderStage() {
@@ -1401,6 +1468,7 @@
       wem.sample_rate ? `${Math.round(wem.sample_rate / 1000)} kHz` : '',
       wem.channels === 1 ? 'Mono' : wem.channels ? `${wem.channels} ch` : '',
       wem.duration ? `${Number(wem.duration).toFixed(2)}s` : '',
+      clip.voice_category,
     ].filter(Boolean);
     for (const text of specList) {
       const chip = document.createElement('span');
@@ -1426,7 +1494,7 @@
     const subCard = document.createElement('section');
     subCard.className = 'as-subtitle-card';
     subCard.setAttribute('aria-label', 'Associated subtitle');
-    const srcLabel = clip.subtitle_source === 'soundbanks_info' || clip.subtitle_source === 'locres'
+    const srcLabel = ['soundbanks_info', 'locres', 'hero_voice'].includes(clip.subtitle_source)
       ? 'From game subtitles'
       : clip.subtitle_source === 'custom'
         ? 'Custom note'
@@ -1545,6 +1613,7 @@
       seekToFraction((e.clientX - r.left) / Math.max(1, r.width));
     });
     stage.append(waveCard);
+    if (clip.kind === 'bank' && bankKey(clip)) stage.append(renderTestTools(clip));
 
     // 4. Universal Dropzone (WAV / MP3 / OGG / FLAC / M4A)
     const drop = document.createElement('div');

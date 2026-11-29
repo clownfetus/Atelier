@@ -403,6 +403,18 @@
   display: grid;
   gap: 8px;
 }
+.as-test-tools > summary {
+  cursor: pointer;
+  font: var(--studio-type-detail);
+  font-weight: 600;
+}
+.as-test-controls {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
 .as-subtitle-top {
   display: flex;
   align-items: center;

@@ -259,15 +259,36 @@ def run_audio_studio_checks(context, url, checks):
         _check_clip_writes(tab, studio, english_row, japanese_row, clips['bank-en'], sample.getvalue(), checks)
         _check_subtitle_search(tab, studio, english_row, checks)
         _check_sheet_labels(tab, studio, english_row, clips['bank-en'], sample.getvalue(), checks)
+        _check_test_download(tab, studio, japanese_row, checks)
         _check_project_context(tab, studio, english_row, checks)
     finally:
         tab.close()
 
 
+def _check_test_download(tab, studio, row, checks):
+    row.click()
+    studio.get_by_role('heading', name='Japanese voices clip').wait_for()
+    studio.get_by_text('In-game test', exact=True).click(timeout=2000)
+    studio.get_by_label('Test scope').select_option('isolate')
+    route_url = '**/api/audio/test-build'
+    tab.route(route_url, lambda route: route.fulfill(
+        body=b'PK\x03\x04 fixture', content_type='application/zip'))
+    try:
+        with tab.expect_request(route_url) as request, tab.expect_download() as download:
+            studio.get_by_role('button', name='Download test package').click()
+        assert request.value.post_data_json == {'bank_rel': 'bank-ja', 'media_id': '42',
+                                                 'mode': 'numbered', 'isolate': True}
+        assert download.value.suggested_filename == 'atelier-audio-test.zip'
+        assert studio.get_by_role('heading', name='Japanese voices clip').is_visible()
+    finally:
+        tab.unroute(route_url)
+    checks.append('The in-game test exports a separate download for the exact selected costume and language')
+
 
 def _check_sheet_labels(tab, studio, english_row, clip, wav_bytes, checks):
     saved = dict(clip)
     clip['event_names'] = ['vo_fixture_ult_play']
+    clip.update(subtitle='Costume dialogue', subtitle_source='hero_voice', voice_category='Ultimate callout')
     english_row.click()
     studio.get_by_role('heading', name='English voices clip').wait_for()
     studio.locator('#as-file-input').set_input_files({'name': 'sheet-test.wav', 'mimeType': 'audio/wav', 'buffer': wav_bytes})
@@ -286,6 +307,10 @@ def _check_sheet_labels(tab, studio, english_row, clip, wav_bytes, checks):
         heading = studio.get_by_role('heading', name='Community ultimate')
         heading.wait_for()
         assert 'vo_fixture_ult_play' in heading.get_attribute('title')
+        assert 'Costume dialogue' in studio.locator('.as-subtitle-quote').inner_text()
+        assert 'Ultimate callout' in studio.locator('.as-specs').inner_text()
+        assert 'Community ultimate' in english_row.inner_text()
+        assert 'Costume dialogue' in english_row.inner_text()
         assert 'sheet-test.wav' in studio.locator('.as-drop-title').inner_text()
         checks.append('Loading sheet labels updates the selected clip and retains its staged replacement')
     finally:
