@@ -4,8 +4,8 @@ from atelier.catalogue import catalogue
 from atelier.config import ROOT, get_import_root, project_base, project_base_legacy, project_game_rel, validate_game_rel
 from atelier.handlers import skinnames
 from atelier.handlers.widget_colours import is_widget
-from atelier.index import ensure_index
-from atelier.paths import skin_entries, skin_rel, game_rel_for_skin
+from atelier.index import ensure_index, get_content_prefix, index_lookup, mount_join
+from atelier.paths import skin_entries, skin_rel, game_rel_for_skin, pak_rel
 
 def _imported_exists(game_rel, ext):
     """A project copy exists at the unique subfolder path, or at the legacy flat path (back-compat)."""
@@ -340,7 +340,7 @@ def _browse_maps(path):
         gr = s["game_rel"]
         imported = _imported_exists(gr, ".json")
         out.append({"type": "asset", "file_type": "world", "name": s["sub"], "label": s["sub"],
-                    "rel_path": gr, "game_rel": gr, "imported": imported,
+                    "rel_path": gr, "game_rel": gr, "asset_path": pak_rel(s["path"]), "imported": imported,
                     "token": token(gr) if imported else None})
     return out
 
@@ -370,7 +370,7 @@ def _browse_text(path):
         gr = s["game_rel"]
         imported = _imported_exists(gr, ".json")
         out.append({"type": "asset", "file_type": "text", "name": s["name"], "label": s["name"],
-                    "rel_path": gr, "game_rel": gr, "imported": imported,
+                    "rel_path": gr, "game_rel": gr, "asset_path": s["asset_path"], "imported": imported,
                     "token": token(gr) if imported else None})
     return out
 
@@ -422,8 +422,17 @@ def browse_dispatch(path):
     from atelier.handlers.hdr_texture import project_info as hdr_project_info
     result = [catalogue.decorate(item) for item in items]
     for item in result:
+        game_rel = item.get('game_rel')
+        if game_rel and 'asset_path' not in item:
+            filename = game_rel + '.uasset'
+            indexed = index_lookup().get(filename.lower())
+            if indexed:
+                filename, _, mount = indexed
+            else:
+                mount = get_content_prefix(game_rel)
+            item['asset_path'] = mount_join(mount, filename)
         if item.get('file_type') == 'texture' and item.get('imported'):
-            item.update(hdr_project_info(project_base(item['game_rel'])))
+            item.update(hdr_project_info(project_base(game_rel)))
     return result
 
 # ── kept for backwards compat (CLI / any callers) ────────────────────────────

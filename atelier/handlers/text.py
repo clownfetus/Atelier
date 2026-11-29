@@ -49,10 +49,11 @@ def _enum():
         for p, _ud in entries:
             pl = p.lower()
             if not (pl.endswith(".uasset") and "/data/stringtable/" in pl): continue
-            gr = re.sub(r"^(\.\./)+", "", p.replace("\\", "/"))
-            gr = re.sub(r"^Marvel/Content/Marvel/", "", gr, flags=re.I)[:-7]   # -> Data/StringTable/X
+            asset_path = re.sub(r"^(\.\./)+", "", p.replace("\\", "/"))
+            gr = re.sub(r"^Marvel/Content/Marvel/", "", asset_path, flags=re.I)[:-7]   # -> Data/StringTable/X
             if gr.lower() in seen: continue
-            seen.add(gr.lower()); out.append({"name": os.path.basename(gr), "game_rel": gr})
+            seen.add(gr.lower())
+            out.append({"name": os.path.basename(gr), "game_rel": gr, "asset_path": asset_path})
     _STS = sorted(out, key=lambda x: x["name"].lower())
     return _STS
 
