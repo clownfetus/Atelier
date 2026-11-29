@@ -404,6 +404,7 @@ svg.card-icon.folder-icon { display: block; }
 
 /* ── export sidebar ── */
 #sidebar {
+  container: mod-tray / inline-size;
   width: 300px;
   min-width: 240px;
   max-width: 520px;
@@ -434,6 +435,10 @@ svg.card-icon.folder-icon { display: block; }
   white-space: nowrap;
 }
 .mod-tray-title svg { color: var(--muted); flex: none; }
+@container mod-tray (max-width: 275px) {
+  #sidebar-header { padding-inline: 8px; gap: 4px; }
+  .mod-tray-title svg { display: none; }
+}
 #tray-selection {
   display: inline-flex;
   align-items: center;
@@ -443,7 +448,21 @@ svg.card-icon.folder-icon { display: block; }
   font: var(--studio-type-detail);
 }
 #tray-selection[hidden], #tray-menu-btn[hidden] { display: none; }
-#tray-menu-btn, #tray-include-all { min-height: 28px; padding: 0 8px; font: var(--studio-type-detail); }
+#tray-menu-btn, #tray-include-all, #tray-controls-toggle { min-height: 28px; padding: 0 8px; font: var(--studio-type-detail); }
+#tray-controls-toggle { position: relative; padding-inline: 6px; }
+#tray-controls-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+#tray-controls-toggle[aria-expanded="false"]:has(+ #tray-controls-status:not(:empty))::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.mod-tray-body, #tray-controls, #tray-filename { display: contents; }
+#tray-controls[hidden], #tray-filename[hidden] { display: none; }
 #sel-count { color: var(--text); font: var(--studio-type-detail); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #sel-count[hidden] { display: none; }
 .tray-empty-filtered {
@@ -553,17 +572,15 @@ svg.card-icon.folder-icon { display: block; }
   padding: 12px 14px;
   background: var(--md-sys-color-surface-container-high);
   border-top: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.sidebar-footer-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  justify-content: space-between;
   gap: 8px;
 }
+#tray-filename label { grid-area: 1 / 1; }
+#sel-count { grid-area: 1 / 2; }
 #mod-name-input {
+  grid-area: 2 / 1 / auto / -1;
   width: 100%;
   height: var(--studio-control-height);
   box-sizing: border-box;
@@ -577,7 +594,38 @@ svg.card-icon.folder-icon { display: block; }
 }
 #mod-name-input:focus { outline: none; border-color: var(--blue); }
 #mod-name-input::placeholder { color: var(--muted); font-weight: 500; }
-#install-btn { width: 100%; justify-content: center; }
+#install-btn { grid-column: 1 / -1; width: 100%; justify-content: center; }
+
+@media (max-height: 500px) {
+  #body { padding-block: 6px; }
+  #sidebar-header { padding: 4px 6px; gap: 4px; }
+  .mod-tray-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  #sidebar-list { min-height: 52px; padding-block: 3px; }
+  #tray-controls[hidden] ~ #sidebar-list { min-height: 0; }
+  #sidebar-list .sb-item { padding-block: 4px; }
+  #sidebar-list .sb-thumb { width: 36px; height: 36px; }
+  #sidebar-footer { display: flex; align-items: center; padding: 4px 6px; gap: 6px; }
+  #tray-filename:not([hidden]) { display: block; flex: 1; min-width: 0; }
+  #tray-filename label,
+  #sidebar-footer:has(#tray-filename:not([hidden])) #sel-count {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  #sidebar-footer #mod-name-input { height: 30px; min-height: 30px; padding-inline: 6px; }
+  #install-btn { width: auto; margin-inline-start: auto; padding: 2px 8px; }
+}
+@media (max-height: 260px) {
+  #body, #sidebar-header, #sidebar-footer { padding-block: 2px; }
+}
 
 .toggle-row {
   display: flex;

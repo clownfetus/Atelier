@@ -37,11 +37,15 @@ def check_interface_scale(page, window):
         metrics = """() => {
             const list = document.querySelector('#sidebar-list');
             const bounds = list.getBoundingClientRect();
+            const body = list.parentElement.getBoundingClientRect();
+            const top = body.height ? Math.max(bounds.top, body.top) : bounds.top;
+            const bottom = Math.min(body.height ? body.bottom : innerHeight, bounds.bottom);
             const completeRows = [...list.querySelectorAll('.sb-item')].filter(row => {
                 const box = row.getBoundingClientRect();
-                return box.top >= bounds.top && box.bottom <= bounds.bottom;
+                return box.top >= top && box.bottom <= bottom;
             }).length;
-            return {width: innerWidth, dpr: devicePixelRatio, completeRows};
+            return {width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
+                    completeRows, visibleListHeight: Math.max(0, bottom - top)};
         }"""
         baseline = page.evaluate(metrics)
         page.keyboard.press('Control+Minus')
@@ -68,14 +72,60 @@ def check_interface_scale(page, window):
         picker.select_option('125')
         page.wait_for_function('dpr => Math.abs(devicePixelRatio / dpr - 1.25) < .01', arg=baseline['dpr'])
         page.locator('#setup-close').click()
-        page.locator('#mod-name-input').focus()
+        page.locator('#search-input').focus()
         page.keyboard.press('Control+0')
         page.wait_for_function('dpr => Math.abs(devicePixelRatio / dpr - 1) < .01', arg=baseline['dpr'])
         page.keyboard.press('Control+Shift+Equal')
         page.wait_for_function("localStorage.getItem('atelier.interfaceScale') === '110'")
         page.keyboard.press('Control+0')
         page.wait_for_function("localStorage.getItem('atelier.interfaceScale') === '100'")
-        return {'default': baseline, 'compact': compact}
+        window.resize(820, 460)
+        page.wait_for_function('innerHeight <= 430')
+        expect(page.locator('#install-btn')).to_be_in_viewport(ratio=1)
+        controls = page.get_by_role('button', name='Tray controls', exact=True)
+        expect(controls).to_have_attribute('aria-expanded', 'false')
+        expect(page.locator('#mod-name-input')).to_be_hidden()
+        expect(page.locator('#add-asset-open')).to_be_hidden()
+        small = page.evaluate(metrics)
+        page.screenshot(path=str(Path(os.environ['ATELIER_DATA_DIR']) / 'desktop-tray-short.png'), animations='disabled')
+        assert small['completeRows'] >= 1, small
+
+        controls.focus()
+        page.keyboard.press('Enter')
+        expect(controls).to_have_attribute('aria-expanded', 'true')
+        page.locator('#mod-name-input').fill('Compact tray fixture')
+        page.locator('#tray-search').fill('T_Example_1_D')
+        expect(page.locator('#sidebar-list .sb-item')).to_have_count(1)
+        expect(page.locator('#install-btn')).to_be_in_viewport(ratio=1)
+        controls.click()
+        expect(controls).to_have_attribute('aria-expanded', 'false')
+        expect(controls).to_have_accessible_description('Filters active')
+        expect(page.locator('#tray-search')).to_be_hidden()
+        expect(page.locator('#sidebar-list .sb-item')).to_have_count(1)
+        controls.click()
+        expect(page.locator('#mod-name-input')).to_have_value('Compact tray fixture')
+        expect(page.locator('#tray-search')).to_have_value('T_Example_1_D')
+        page.locator('#tray-search').fill('')
+        for _ in range(3):
+            page.keyboard.press('Control+Minus')
+        page.wait_for_function('dpr => Math.abs(devicePixelRatio / dpr - .75) < .01', arg=baseline['dpr'])
+        if controls.get_attribute('aria-expanded') == 'true':
+            controls.click()
+        expect(page.locator('#install-btn')).to_be_in_viewport(ratio=1)
+        page.locator('#install-btn').click(trial=True)
+        short = page.evaluate(metrics)
+        assert short['completeRows'] >= 2, short
+        page.screenshot(path=str(Path(os.environ['ATELIER_DATA_DIR']) / 'desktop-tray-short-75.png'), animations='disabled')
+        page.keyboard.press('Control+0')
+        page.wait_for_function("localStorage.getItem('atelier.interfaceScale') === '100'")
+        for _ in range(2):
+            page.keyboard.press('Control+Equal')
+        page.wait_for_function('dpr => Math.abs(devicePixelRatio / dpr - 1.25) < .01', arg=baseline['dpr'])
+        expect(page.locator('#install-btn')).to_be_in_viewport(ratio=1)
+        page.locator('#install-btn').click(trial=True)
+        page.keyboard.press('Control+0')
+        page.wait_for_function("localStorage.getItem('atelier.interfaceScale') === '100'")
+        return {'default': baseline, 'compact': compact, 'short_window': {'100': small, '75': short}}
     finally:
         page.unroute(pattern)
         window.resize(1400, 900)
@@ -94,7 +144,8 @@ def main():
         with socket.socket() as listener:
             listener.bind(('127.0.0.1', 0))
             debug_port = listener.getsockname()[1]
-        os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = f'--remote-debugging-port={debug_port}'
+        browser_args = os.environ.get('WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', '')
+        os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = f'{browser_args} --remote-debugging-port={debug_port}'.strip()
     print('Loading native desktop dependencies...', flush=True)
     from atelier import config as C
     from atelier.web import routes as R

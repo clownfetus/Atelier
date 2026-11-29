@@ -39,6 +39,9 @@ In **Menu → Settings → Appearance**, choose Light, Dark or System mode, sele
 a preset or save your own palette. In the desktop app, **Interface scale** adjusts
 the whole workspace from 75% to 125% and remembers your choice. Press **Ctrl+Plus**
 or **Ctrl+Minus** to adjust it from anywhere, or **Ctrl+0** to return to 100%.
+Use the arrow in the **Mod tray** header to show or hide its tools, filters and
+filename field. Short windows start with these controls collapsed, with
+**Review mod** visible at the bottom of the tray.
 Motion is available in Full, Calm and Off, with optional sounds.
 
 ## Updates

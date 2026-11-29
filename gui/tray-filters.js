@@ -94,6 +94,8 @@
     const libQ = String(libraryQuery || '').trim();
     lastLibraryQuery = libQ;
     const filtered = hasActiveFilter() || !!libQ;
+    const status = document.getElementById('tray-controls-status');
+    if (status) status.textContent = filtered ? 'Filters active' : '';
     if (allItems.length < 2 && !filtered) {
       bar.hidden = true;
       return;
@@ -375,6 +377,21 @@
   }
 
   function init() {
+    const toggle = document.getElementById('tray-controls-toggle');
+    if (toggle) {
+      const panels = [document.getElementById('tray-controls'), document.getElementById('tray-filename')];
+      const shortWindow = matchMedia('(max-height: 500px)');
+      const setExpanded = expanded => {
+        if (!expanded && panels.some(panel => panel.contains(document.activeElement))) toggle.focus();
+        toggle.setAttribute('aria-expanded', String(expanded));
+        toggle.title = expanded ? 'Collapse tray controls' : 'Expand tray controls';
+        for (const panel of panels) panel.hidden = !expanded;
+      };
+      const useDefault = () => setExpanded(!shortWindow.matches);
+      toggle.addEventListener('click', () => setExpanded(toggle.getAttribute('aria-expanded') !== 'true'));
+      shortWindow.addEventListener('change', useDefault);
+      useDefault();
+    }
     const input = document.getElementById('tray-search');
     if (input) {
       input.addEventListener('input', () => {
