@@ -1,5 +1,36 @@
 """Recoverable project forms, keyboard selection and interruptible Workspace loading."""
 
+from io import BytesIO
+
+from PIL import Image
+from playwright.sync_api import expect
+
+
+def _check_project_card_artwork(page, checks):
+    png = BytesIO()
+    Image.new('RGB', (32, 32), '#785ca0').save(png, 'PNG')
+    page.route('**/api/catalogue/thumbnail/1029001', lambda route: route.fulfill(
+        body=png.getvalue(), content_type='image/png'))
+    page.evaluate('''() => {
+        const name = 'Costume cover fixture';
+        const meta = _readAllProjectCardMeta();
+        meta[name] = {targets: [{hero: '1029', skin: '1029001'}]};
+        localStorage.setItem(_PROJ_CARD_META_KEY, JSON.stringify(meta));
+        _renderProjectPicker([..._projAll, {name, asset_count: 1, mtime: 1762041600}]);
+    }''')
+    card = page.locator('.proj-card[data-name="Costume cover fixture"]')
+    card.hover()
+    cover = card.locator('.proj-cover-layer img')
+    expect(cover).to_have_js_property('complete', True)
+    assert cover.evaluate('img => img.naturalWidth') > 0
+    for action, dialog in [('rename', 'Rename project'), ('duplicate', 'Duplicate project'), ('delete', 'Delete project?')]:
+        card.hover()
+        card.locator(f'[data-action={action}]').click(timeout=3000)
+        confirmation = page.get_by_role('alertdialog' if action == 'delete' else 'dialog', name=dialog)
+        confirmation.get_by_role('button', name='Cancel').click()
+    page.evaluate('_projRefresh()')
+    checks.append('Rename, Duplicate and Delete can be clicked over loaded costume artwork in the project grid')
+
 
 def run_navigation_checks(context, url, report, checks):
     run_settings_navigation_checks(context, url, checks)
@@ -39,6 +70,7 @@ def run_navigation_checks(context, url, report, checks):
         original = page.evaluate('atelierProject()')
         page.screenshot(path=str(report / '01-library-after.png'), animations='disabled')
         picker()
+        _check_project_card_artwork(page, checks)
         page.locator('#proj-new-btn').click()
         page.locator('#proj-name-input').press('Enter')
         assert page.locator('#proj-name-error').inner_text() == 'Enter a project name.'

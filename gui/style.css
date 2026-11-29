@@ -1184,6 +1184,7 @@ progress:not([value]) { display: none; }
   justify-content: center;
   overflow: hidden;
   position: relative;
+  isolation: isolate; /* Keep artwork layers below the card controls. */
 }
 .proj-thumb .proj-tex-thumb {
   position: absolute; inset: 0;
