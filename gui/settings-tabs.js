@@ -8,6 +8,7 @@
     { id: 'paths', label: 'Paths & keys' },
     { id: 'export', label: 'Export & tools' },
     { id: 'behaviour', label: 'Behaviour & motion' },
+    { id: 'about', label: 'About' },
   ];
 
   let active = 'all';
