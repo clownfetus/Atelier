@@ -91,6 +91,8 @@ WizardSmallImageBackColor=#F4F6F8
 WizardSmallImageBackColorDynamicDark=#0D151F
 PrivilegesRequired=lowest
 CloseApplications=yes
+RestartApplications=no
+SetupMutex=AtelierSetupMutex
 UninstallDisplayIcon={app}\{#AppExeName}
 ; An upgrade keeps the exe's path, so Explorer keeps showing its cached icon; this asks it to
 ; refresh at the end of setup so a redrawn mark reaches existing shortcuts.
@@ -131,9 +133,8 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 ; compile instead of producing an installer without UAssetTool (TRIAGE #39).
 ; Mappings and AES_KEY.txt are game-derived and never ship; the app fetches both on first run.
 [Files]
-Source: "dist\Atelier\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "dist\Atelier\Atelier.update.json"; DestDir: "{app}"; Flags: ignoreversion
-Source: "dist\Atelier\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist\installer-runtime.sha256"; Flags: dontcopy
+Source: "dist\Atelier\_internal\*"; DestDir: "{code:StagedRuntimeDir}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "dist\Atelier\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\Atelier\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "dist\Atelier\Tools\UAssetTool.exe"; DestDir: "{app}\Tools"; Flags: ignoreversion
@@ -171,6 +172,9 @@ Source: "dist\Atelier\Tools\MarvelRivalsCharacterIDs.md"; DestDir: "{app}\Tools"
 ; never committed. Missing either half must fail the build instead of reaching users.
 Source: "dist\Atelier\Tools\Galacta\GAL_ConfigTemplate.uasset"; DestDir: "{app}\Tools\Galacta"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\Galacta\GAL_ConfigTemplate.uexp"; DestDir: "{app}\Tools\Galacta"; Flags: ignoreversion
+; Verify before Setup commits its uninstall log. Activate only after Setup succeeds.
+Source: "dist\Atelier\{#AppExeName}"; DestDir: "{app}"; DestName: "Atelier.next.exe"; Check: UseStandardRuntime; Flags: ignoreversion; AfterInstall: VerifyRuntime
+Source: "dist\AtelierInstallerAlt.exe"; DestDir: "{app}"; DestName: "Atelier.next.exe"; Check: UseAlternateRuntime; Flags: ignoreversion; AfterInstall: VerifyRuntime
 
 ; User data lives beside the exe. These are never installed, never deleted by an upgrade, and
 ; uninsneveruninstall keeps even an uninstall from removing them.
@@ -182,15 +186,10 @@ Name: "{app}\assets\exported"; Flags: uninsneveruninstall
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
 Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
-; Clear stale payload so a removed/renamed .pyd/.dll from an older build can't shadow the new
-; one. [Files] uses ignoreversion, which overwrites everything that still ships but never removes
-; what no longer does -- that gap is what this closes.
-;
 ; THE RULE: only list a folder the installer owns outright and the app never writes to. NEVER
 ; "{app}", "{app}\Tools" or anything under assets\ -- user data lives in {app} (assets\projects,
 ; assets\exported, _cache, mr_config.json, Tools\Mappings, Tools\AES_KEY.txt) and a wipe of a
 ; parent deletes every project the user has ever made. tests/test_packaging.py enforces this list.
-;   _internal                 PyInstaller output, read-only at runtime
 ;   Tools\AtelierNative       built by scripts/toolchain.py, shipped whole
 ;   Tools\retoc               upstream retoc; the in-app tool updater keeps its rollback copy inside
 ;   Tools\AtelierMesh, Tools\AtelierAnimation, Tools\AtelierImport, Tools\retoc-rivals-cli
@@ -198,7 +197,8 @@ Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 ; Tools\shaders is NOT wiped: its files are overwritten by name above, and wiping the folder would
 ; also take anything a user put there. Mappings must never be listed: nothing ships into it.
 [InstallDelete]
-Type: filesandordirs; Name: "{app}\_internal"
+; Installed copies use Setup for later upgrades. The inventory describes the portable ZIP layout.
+Type: files; Name: "{app}\Atelier.update.json"
 Type: filesandordirs; Name: "{app}\Tools\AtelierNative"
 Type: filesandordirs; Name: "{app}\Tools\retoc"
 Type: filesandordirs; Name: "{app}\Tools\AtelierMesh"
@@ -206,15 +206,146 @@ Type: filesandordirs; Name: "{app}\Tools\AtelierAnimation"
 Type: filesandordirs; Name: "{app}\Tools\AtelierImport"
 Type: filesandordirs; Name: "{app}\Tools\retoc-rivals-cli"
 
-; Later in-app patches may add files absent from this installer's original log.
-; _internal is entirely application-owned; all user data stays outside it.
+; Both runtime directories and the atomically installed executable are application-owned.
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{app}\_internal-alt"
+Type: files; Name: "{app}\{#AppExeName}"
 
 [Run]
-Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait postinstall
+Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Check: RuntimeActivated; Flags: nowait postinstall
 
 [Code]
+var
+  StageAlternate, RuntimeVerified, Activated: Boolean;
+
+function AtelierMoveFile(Source, Destination: String; Flags: DWORD): BOOL;
+  external 'MoveFileExW@kernel32.dll stdcall';
+
+function RuntimeDir(Alternate: Boolean): String;
+begin
+  if Alternate then
+    Result := ExpandConstant('{app}\_internal-alt')
+  else
+    Result := ExpandConstant('{app}\_internal');
+end;
+
+function SelectStagedRuntime: String;
+var
+  Executable: String;
+  Major, Minor, Revision, Build: Word;
+begin
+  Result := '';
+  Executable := ExpandConstant('{app}\{#AppExeName}');
+  StageAlternate := FileExists(Executable);
+  if not StageAlternate then Exit;
+  // The executable identifies its own runtime. Legacy builds use _internal.
+  if GetVersionComponents(Executable, Major, Minor, Revision, Build) then
+    StageAlternate := Build <> 1
+  else if DirExists(RuntimeDir(True)) then
+    Result := 'Could not identify the current Atelier runtime. Close Atelier and try the update again.';
+end;
+
+function UseAlternateRuntime: Boolean;
+begin
+  Result := StageAlternate;
+end;
+
+function UseStandardRuntime: Boolean;
+begin
+  Result := not StageAlternate;
+end;
+
+function StagedRuntimeDir(Param: String): String;
+begin
+  Result := RuntimeDir(UseAlternateRuntime);
+end;
+
+function MatchesRuntimeHash(Path, Expected: String): Boolean;
+begin
+  Result := FileExists(Path);
+  if Result then
+    Result := CompareText(GetSHA256OfFile(Path), Expected) = 0;
+end;
+
+procedure VerifyRuntime;
+var
+  Manifest: TArrayOfString;
+  Runtime, Name: String;
+  Index: Integer;
+begin
+  Runtime := StagedRuntimeDir('');
+  ExtractTemporaryFile('installer-runtime.sha256');
+  if not LoadStringsFromFile(ExpandConstant('{tmp}\installer-runtime.sha256'), Manifest) then
+    RaiseException('Could not read the staged runtime manifest.');
+  if GetArrayLength(Manifest) < 3 then
+    RaiseException('The staged runtime manifest is incomplete.');
+  Index := 0;
+  if StageAlternate then Index := 1;
+  if not MatchesRuntimeHash(ExpandConstant('{app}\Atelier.next.exe'), Manifest[Index]) then
+    RaiseException('The staged Atelier executable failed verification.');
+  for Index := 2 to GetArrayLength(Manifest) - 1 do begin
+    Name := Copy(Manifest[Index], 66, MaxInt);
+    StringChangeEx(Name, '/', '\', True);
+    if not MatchesRuntimeHash(AddBackslash(Runtime) + Name, Copy(Manifest[Index], 1, 64)) then
+      RaiseException('A staged runtime file failed verification: ' + Name);
+  end;
+  RuntimeVerified := True;
+end;
+
+procedure ActivateRuntime;
+var
+  PreviousRuntime: String;
+begin
+  // Inno can offer to skip a failed file copy. Never activate an unchecked runtime.
+  if not RuntimeVerified then
+    RaiseException('The staged Atelier runtime could not be verified. Run Setup again.');
+  // Same-directory replacement with MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH.
+  // Inno's ordinary file replacement deletes the destination before renaming.
+  if not AtelierMoveFile(ExpandConstant('{app}\Atelier.next.exe'), ExpandConstant('{app}\{#AppExeName}'), $00000009) then
+    RaiseException('Could not activate the update. Close Atelier and try again.');
+  Activated := True;
+  Log('Activated Atelier with runtime ' + StagedRuntimeDir(''));
+
+  PreviousRuntime := RuntimeDir(not StageAlternate);
+  if DirExists(PreviousRuntime) then
+    if not DelTree(PreviousRuntime, True, True, True) then
+      Log('Could not remove the previous runtime: ' + PreviousRuntime);
+end;
+
+procedure CurStepChanged(Step: TSetupStep);
+begin
+  if Step = ssPostInstall then begin
+    // Setup has saved its uninstall log. It can no longer roll back staged files.
+    try
+      ActivateRuntime;
+    except
+      if not Activated then
+        SuppressibleMsgBox(GetExceptionMessage, mbError, MB_OK, IDOK);
+      Log(GetExceptionMessage);
+    end;
+  end;
+end;
+
+function RuntimeActivated: Boolean;
+begin
+  Result := Activated;
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  Result := 0;
+  if not Activated then Result := 1;
+end;
+
+procedure CurPageChanged(Page: Integer);
+begin
+  if (Page = wpFinished) and not Activated then begin
+    WizardForm.FinishedHeadingLabel.Caption := 'Atelier Setup could not finish';
+    WizardForm.FinishedLabel.Caption := 'Close Atelier and run Setup again to finish the update.';
+  end;
+end;
+
 // Atelier can outlive its window while background work finishes. Track the
 // installed processes first, then ask their main windows to close normally.
 // Wait for process exit before Restart Manager scans the files.
@@ -322,7 +453,7 @@ begin
     end;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function CloseRunningAtelier: String;
 var
   I, Poll: Integer;
   Window: HWND;
@@ -399,4 +530,19 @@ begin
       AtelierCloseHandle(AtelierProcesses[I].Process);
     SetArrayLength(AtelierProcesses, 0);
   end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Staging: String;
+begin
+  Result := SelectStagedRuntime;
+  if Result <> '' then Exit;
+  Result := CloseRunningAtelier;
+  if Result <> '' then Exit;
+  // A retry starts with an empty inactive slot. Never remove the live runtime here.
+  Staging := StagedRuntimeDir('');
+  if DirExists(Staging) then
+    if not DelTree(Staging, True, True, True) then
+      Result := 'Could not clear the staging folder. Close Atelier and try the update again.';
 end;
