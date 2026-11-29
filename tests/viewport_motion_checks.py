@@ -139,11 +139,12 @@ def run_viewport_motion_checks(page, context, url, report, checks):
         close_preview()
         checks.append('Real viewport maps no meshes, failed decoding and failed index requests to truthful static outcomes')
 
-        # Opening from artwork flies it to the stage; it waits behind arriving geometry and leaves with the sweep.
+        # The selected costume's spray sits behind the loader and the arriving geometry.
         from io import BytesIO
         from PIL import Image
         art = BytesIO(); Image.new('RGBA', (96, 96), (210, 160, 60, 255)).save(art, 'PNG'); art = art.getvalue()
         motion_page.route('**/api/catalogue/thumbnail/*', lambda route: route.fulfill(body=art, content_type='image/png'))
+        motion_page.route('**/api/catalogue/spray/1029001', lambda route: route.fulfill(body=art, content_type='image/png'))
 
         def motion_mode(value):
             motion_page.evaluate("value=>{const c=document.getElementById('settings-motion');c.value=value;c.dispatchEvent(new Event('change'));}", value)
@@ -173,15 +174,19 @@ def run_viewport_motion_checks(page, context, url, report, checks):
         motion_mode('full')
         before = motion_page.evaluate('__viewportMotion.state().modelRequests')
         open_from_art('Poster fixture')
-        motion_page.wait_for_function("document.querySelector('.vp-poster-flight') && document.querySelector('.vp-poster')?.style.visibility === 'hidden'")
-        motion_page.wait_for_function("!document.querySelector('.vp-poster-flight') && document.querySelector('.vp-poster')?.style.visibility === ''")
+        motion_page.wait_for_function("document.querySelector('.vp-poster img')?.naturalWidth > 0")
+        assert motion_page.locator('.vp-poster img').get_attribute('src') == '/api/catalogue/spray/1029001'
         layout = motion_page.evaluate("""() => {
-          const poster=document.querySelector('.vp-poster'),slot=document.getElementById('viewport-loading-slot');
-          return {phase:poster.dataset.phase,z:getComputedStyle(poster).zIndex,next:poster.nextElementSibling?.id,
-            clear:slot.getBoundingClientRect().top>=poster.getBoundingClientRect().bottom,
-            marked:document.getElementById('viewport-stage').classList.contains('vp-has-poster')};
+          const poster = document.querySelector('.vp-poster');
+          const spray = poster.querySelector('img').getBoundingClientRect();
+          const loading = document.getElementById('viewport-loading');
+          const stage = loading.getBoundingClientRect();
+          const glyph = document.getElementById('viewport-loading-slot').getBoundingClientRect();
+          return {phase: poster.dataset.phase, behind: poster.parentElement === loading && +getComputedStyle(poster).zIndex < 0,
+            large: Math.min(spray.width, spray.height) >= 0.7 * Math.min(stage.width, stage.height),
+            centred: spray.top <= glyph.top && spray.bottom >= glyph.bottom && spray.left <= glyph.left && spray.right >= glyph.right};
         }""")
-        assert layout == {'phase': 'loading', 'z': '4', 'next': 'viewport-canvas', 'clear': True, 'marked': True}, layout
+        assert layout == {'phase': 'loading', 'behind': True, 'large': True, 'centred': True}, layout
         motion_page.evaluate(f'__viewportMotion.model({before})')
         motion_page.wait_for_function("""() => {
           const poster=document.querySelector('.vp-poster');
@@ -197,15 +202,13 @@ def run_viewport_motion_checks(page, context, url, report, checks):
         settle_materials()
         motion_page.wait_for_function("!document.querySelector('.vp-poster')")
         assert motion_page.evaluate("(n => n.hidden && !n.querySelector('svg,canvas') && !n.querySelector('[data-atelier-motion]'))(document.getElementById('viewport-appearance'))")
-        assert not motion_page.evaluate("document.getElementById('viewport-stage').classList.contains('vp-has-poster')")
         close_preview()
 
         motion_mode('off')
         before = motion_page.evaluate('__viewportMotion.state().modelRequests')
         open_from_art('Still poster fixture')
         motion_page.wait_for_function("document.querySelector('.vp-poster')")
-        assert not motion_page.locator('.vp-poster-flight').count()
-        assert motion_page.evaluate("(p => p.style.visibility === '' && !p.getAnimations().length)(document.querySelector('.vp-poster'))")
+        assert motion_page.evaluate("!document.querySelector('.vp-poster').getAnimations().length")
         motion_page.evaluate(f'__viewportMotion.model({before})')
         settle_materials()
         motion_page.wait_for_function("!document.querySelector('.vp-poster')")
@@ -216,18 +219,18 @@ def run_viewport_motion_checks(page, context, url, report, checks):
         open_from_art('Failed poster fixture')
         motion_page.wait_for_function("document.querySelector('.vp-poster')")
         motion_page.evaluate(f'__viewportMotion.model({before}, true); viewportOpen')
-        motion_page.wait_for_function("!document.querySelector('.vp-poster, .vp-poster-flight')")
+        motion_page.wait_for_function("!document.querySelector('.vp-poster')")
         assert 'Fixture decode failure' in motion_page.locator('#viewport-loading-msg').inner_text()
         close_preview()
         before = motion_page.evaluate('__viewportMotion.state().modelRequests')
         open_from_art('Closed poster fixture')
-        motion_page.wait_for_function("document.querySelector('.vp-poster-flight')")
+        motion_page.wait_for_function("document.querySelector('.vp-poster')")
         close_preview()
-        assert not motion_page.locator('.vp-poster, .vp-poster-flight').count()
+        assert not motion_page.locator('.vp-poster').count()
         motion_page.evaluate(f'__viewportMotion.model({before}); viewportOpen')
         assert not motion_page.locator('.vp-poster').count()
         motion_page.evaluate("document.querySelector('.poster-fixture')?.remove()")
-        checks.append('Opening from costume artwork flies it to the stage above the loader, keeps it behind arriving geometry while the texture loader works in the corner, then folds it away into the stage floor; Off stays still, and failures and closing remove it at once')
+        checks.append('A large costume spray sits behind the model loader and arriving geometry, then folds away; Off stays still, and failures and closing remove the spray')
 
         before = motion_page.evaluate('__viewportMotion.state().modelRequests')
         start_mesh('Old fixture')

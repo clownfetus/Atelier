@@ -338,22 +338,14 @@
 .viewport-loader-slot[data-am-state="error"] > .viewport-loader-fallback { color:var(--status-error); }
 .viewport-loader-fallback svg { width:112px; height:112px; }
 #viewport-loading-motion-host.atelier-glyph { width:100%; height:100%; }
-/* The opened costume's artwork waits on the stage, then folds down into the stage floor once the appearance
-   has loaded (motion/viewport-poster.js, P4b.7). It never fades in or out. */
-/* Costume art is a transparent cut-out, so it stands on the stage with a shadow rather than in a frame. */
-.vp-poster { position:absolute; z-index:4; margin:0; pointer-events:none; filter:drop-shadow(0 14px 28px rgb(0 0 0 / 45%));
-  clip-path:inset(-64px); translate:0 0;
-  transition:opacity var(--studio-motion-standard) var(--studio-easing), filter var(--studio-motion-standard) var(--studio-easing),
-    clip-path var(--studio-motion-fold) var(--studio-easing-exit), translate var(--studio-motion-fold) var(--studio-easing-exit); }
-.vp-poster img { display:block; width:100%; height:100%; object-fit:contain; }
-/* Behind the canvas once geometry arrives, quiet enough for the model to read over it. This dim is how
-   bright the art sits behind the model, not how it arrives or leaves, so it stays. */
-.vp-poster[data-phase=geometry] { z-index:auto; opacity:.38; filter:none; }
-.vp-poster[data-leaving] { clip-path:inset(100% -64px 0 -64px); translate:0 6px; }
-.vp-poster-flight { position:fixed; z-index:calc(var(--studio-layer-workspace) + 10); margin:0; pointer-events:none; object-fit:contain; transform-origin:center;
-  filter:drop-shadow(0 14px 28px rgb(0 0 0 / 45%)); }
-/* The loader moves below the poster. */
-#viewport-stage.vp-has-poster > #viewport-loading { justify-content:flex-end; padding-bottom:84px; }
+/* The spray fills most of the stage behind the loader and folds away once the appearance is ready. */
+.vp-poster { position:absolute; inset:0; display:grid; place-items:center; margin:0; pointer-events:none;
+  opacity:.38; clip-path:inset(0); translate:0 0;
+  transition:clip-path var(--studio-motion-fold) var(--studio-easing-exit), translate var(--studio-motion-fold) var(--studio-easing-exit); }
+.vp-poster img { display:block; width:84%; height:84%; max-width:640px; max-height:640px; object-fit:contain; }
+#viewport-loading > .vp-poster { z-index:-1; opacity:.33; }
+#viewport-loading:has(> .vp-poster) #viewport-loading-msg { text-shadow:0 1px 4px #0d151f; }
+.vp-poster[data-leaving] { clip-path:inset(100% 0 0); translate:0 6px; }
 :root:not([data-motion-mode=full]):not([data-motion-mode=calm]) .vp-poster { transition:none; }
 #viewport-stage:has(#viewport-loading[style*="display: flex"]) > #viewport-inspect-tools,
 #viewport-stage:has(#viewport-loading[style*="display: flex"]) > #viewport-tools { visibility:hidden; }
