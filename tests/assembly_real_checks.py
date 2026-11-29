@@ -245,7 +245,7 @@ def main():
             page.wait_for_function('[...document.querySelectorAll("#viewport-uv-toggle,.assembly-primary")].every(button=>button.getBoundingClientRect().right<=innerWidth)')
             assert page.locator('.assembly-section').count()>=10
             assert page.locator('#assembly-sections').evaluate('list=>list.scrollHeight>list.clientHeight')
-            bounds=page.locator('.assembly-geometry-actions button').evaluate_all('buttons=>buttons.map(button=>{const r=button.getBoundingClientRect(),parent=button.closest("#assembly-geometry-selection").getBoundingClientRect();return {label:button.textContent,top:r.top,bottom:r.bottom,parentTop:parent.top,parentBottom:parent.bottom};})')
+            bounds=page.locator('.assembly-geometry-actions > button, .assembly-model-actions > summary').evaluate_all('controls=>controls.map(control=>{const r=control.getBoundingClientRect(),parent=control.closest(".assembly-sidebar-content").getBoundingClientRect();return {label:control.textContent,top:r.top,bottom:r.bottom,parentTop:parent.top,parentBottom:parent.bottom};})')
             (report/'compact-actions.json').write_text(json.dumps(bounds,indent=2),encoding='utf-8')
             assert all(b['top']>=b['parentTop'] and b['bottom']<=b['parentBottom'] and b['bottom']<768 for b in bounds),bounds
             page.screenshot(path=str(report/'magik-assembly-compact.png'))
