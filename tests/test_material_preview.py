@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 from urllib.parse import urlencode
 from wsgiref.util import setup_testing_defaults
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -67,8 +67,40 @@ class Surface(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'recursive'):
             inherited_opacity(child, lambda _: child, lambda _: ['Common/MI_EyeHighlight'])
 
+    def test_viewport_resolves_effective_material_defaults_without_making_them_editable(self):
+        child = {'colors': [{'name': 'BaseTint', 'rgba': [1, .5, .5, 1]}],
+                 'textures': {'basecolor': 'Costume/Colour'},
+                 'surface': {'parent': 'MI_Costume', 'parent_path': 'Costume/MI_Costume', 'two_sided': True}}
+        parents = {'Costume/MI_Costume': {'colors': [{'name': 'basetint', 'rgba': [1, 1, 1, 1]},
+                                                   {'name': 'MC_Shade_0', 'rgba': [.8, .8, .8, .7]}],
+                                         'surface': {'parent': 'MI_Common', 'parent_path': 'Common/MI_Common'}},
+                   'Common/MI_Common': {'scalars': [{'name': 'NormalIntensity', 'value': .45}],
+                                        'textures': {'BaseColor': 'Common/Colour', 'Normal': 'Common/Normal'},
+                                        'texture_classes': {'Normal': 'Texture2D'},
+                                        'surface': {'parent': 'M_Common_Skin'}}}
+        with patch.object(R, 'read_material', side_effect=lambda path, **_: parents[path]):
+            result = R._preview_surface(child)
+        self.assertEqual(result['surface']['shader_master'], 'M_Common_Skin')
+        self.assertEqual(result['colors'], child['colors'])
+        self.assertEqual(result['inherited_colors'], [{'name': 'MC_Shade_0', 'rgba': [.8, .8, .8, .7]}])
+        self.assertEqual(result['inherited_scalars'], [{'name': 'NormalIntensity', 'value': .45}])
+        self.assertEqual(result['textures'], {'basecolor': 'Costume/Colour', 'Normal': 'Common/Normal'})
+        self.assertEqual(result['inherited_textures'], {'Normal': 'Common/MI_Common'})
+        self.assertEqual(result['texture_classes'], {'Normal': 'Texture2D'})
+        self.assertEqual(child['textures'], {'basecolor': 'Costume/Colour'})
+
 
 class Eyes(unittest.TestCase):
+    def test_pupil_shift_moves_the_pupil_within_the_authored_iris(self):
+        iris = Image.new('RGB', (64, 64), 'purple')
+        ImageDraw.Draw(iris).ellipse((27, 27, 37, 37), fill='black')
+        sclera = Image.new('RGB', (32, 32), 'white')
+        colours = {'scalars': [{'name': 'IrisUVRadius', 'value': .25}, {'name': 'PupilShiftY', 'value': -.5}]}
+        image = eye_image(iris, sclera, colours, 64)
+        self.assertEqual(image.getpixel((32, 24)), (0, 0, 0))
+        self.assertEqual(image.getpixel((32, 32)), (128, 0, 128))
+        self.assertEqual(image.getpixel((32, 12)), (255, 255, 255))
+
     def test_iris_radius_preserves_coloured_centre_and_tinted_sclera(self):
         params = {'scalars': [{'name': 'IrisUVRadius', 'value': .15}],
                   'colors': [{'name': 'ScleraTint', 'rgba': [0, 1, 0, 1]}]}

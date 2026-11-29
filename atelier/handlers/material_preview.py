@@ -6,6 +6,65 @@ import numpy as np
 from PIL import Image
 
 
+def _instance_parent(surface, find_parent):
+    name = surface.get('parent', '')
+    if not name.lower().startswith('mi_'):
+        return None
+    exact = surface.get('parent_path')
+    if exact:
+        return exact
+    matches = list(dict.fromkeys(find_parent(name)))
+    return matches[0] if len(matches) == 1 else None
+
+
+def preview_inputs(params, read_parent, find_parent):
+    """Resolve instance defaults for rendering while retaining child-owned editor fields."""
+    surface = params.get('surface') or {}
+    current = surface
+    ancestry = set()
+    inherited_colors, inherited_scalars = [], []
+    textures = dict(params.get('textures') or {})
+    texture_classes = dict(params.get('texture_classes') or {})
+    texture_owners = {}
+    colours = {row['name'].casefold() for row in params.get('colors', [])}
+    scalars = {row['name'].casefold() for row in params.get('scalars', [])}
+    texture_names = {name.casefold() for name in textures}
+    while len(ancestry) < 16:
+        parent = _instance_parent(current, find_parent)
+        if not parent or parent.casefold() in ancestry:
+            break
+        from atelier import jobs
+        try:
+            record = read_parent(parent)
+        except jobs.Cancelled:
+            raise
+        except (OSError, RuntimeError, ValueError, KeyError):
+            break  # The child can still render its own inputs.
+        ancestry.add(parent.casefold())
+        current = record.get('surface') or {}
+        for key, seen, inherited in (('colors', colours, inherited_colors), ('scalars', scalars, inherited_scalars)):
+            for row in record.get(key, []):
+                name = row['name'].casefold()
+                if name not in seen:
+                    inherited.append(row)
+                    seen.add(name)
+        for name, path in (record.get('textures') or {}).items():
+            if name.casefold() in texture_names:
+                continue
+            texture_names.add(name.casefold())
+            textures[name] = path
+            texture_owners[name] = parent
+            texture_class = (record.get('texture_classes') or {}).get(name)
+            if texture_class:
+                texture_classes[name] = texture_class
+    if not ancestry:
+        return params
+    master = current.get('parent', '')
+    resolved_surface = {**surface, 'shader_master': master} if master and not master.lower().startswith('mi_') else surface
+    return {**params, 'surface': resolved_surface, 'inherited_colors': inherited_colors, 'inherited_scalars': inherited_scalars,
+            'textures': textures, 'texture_classes': texture_classes, 'inherited_textures': texture_owners}
+
+
 def inherited_opacity(params, read_parent, find_parent, visited=()):
     """Resolve a missing opacity parameter through unambiguous MI parents only.
 
@@ -18,13 +77,9 @@ def inherited_opacity(params, read_parent, find_parent, visited=()):
     if any(re.sub(r'[^a-z]', '', scalar.get('name', '').lower()) in ('opacity', 'opacitymultiplier')
            for scalar in params.get('scalars', [])):
         return params
-    name = surface.get('parent', '')
-    if not name.lower().startswith('mi_'):
+    parent = _instance_parent(surface, find_parent)
+    if not parent:
         return params
-    matches = [surface['parent_path']] if surface.get('parent_path') else list(dict.fromkeys(find_parent(name)))
-    if len(matches) != 1:
-        return params
-    parent = matches[0]
     if parent.casefold() in visited or len(visited) >= 16:
         raise ValueError('Material opacity has a recursive parent chain')
     inherited = inherited_opacity(read_parent(parent), read_parent, find_parent, (*visited, parent.casefold()))
@@ -52,7 +107,8 @@ def eye_layers(params, find_texture):
     become the default. Derived layers do not add editable source parameters.
     """
     textures = params.get('textures') or {}
-    parent = (params.get('surface') or {}).get('parent', '')
+    surface = params.get('surface') or {}
+    parent = surface.get('shader_master') or surface.get('parent', '')
     if textures.get('BaseColor') or not re.search(r'(?:^|_)eyes?(?:_|$)', parent, re.I):
         return params
     result, defaults = dict(textures), []
@@ -105,12 +161,16 @@ def eye_image(iris, sclera, params, size=512):
     """
     if type(size) is not int or not 8 <= size <= 1024:
         raise ValueError('Eye preview size must be between 8 and 1024')
-    scalars = {item['name']: item['value'] for item in params.get('scalars', [])}
-    colors = {item['name']: item['rgba'] for item in params.get('colors', [])}
+    scalars = {item['name']: item['value'] for key in ('inherited_scalars', 'scalars') for item in params.get(key, [])}
+    colors = {item['name']: item['rgba'] for key in ('inherited_colors', 'colors') for item in params.get(key, [])}
     radius = scalars.get('IrisUVRadius', .12)
     brightness = scalars.get('IrisBrightness', 1)
+    border = scalars.get('IrisBorderWidth', 0)
+    pupil_scale = scalars.get('PupilScale', 1)
+    shift_x, shift_y = scalars.get('PupilShiftX', 0), scalars.get('PupilShiftY', 0)
     tint = colors.get('ScleraTint', [1, 1, 1, 1])[:3]
-    if not all(isinstance(value, (int, float)) and math.isfinite(value) for value in [radius, brightness, *tint]):
+    if not all(isinstance(value, (int, float)) and math.isfinite(value) for value in
+               [radius, brightness, border, pupil_scale, shift_x, shift_y, *tint]):
         raise ValueError('Eye material contains invalid colour parameters')
     radius = max(0, min(.5, radius))
     def linear(pixels):
@@ -125,13 +185,15 @@ def eye_image(iris, sclera, params, size=512):
     u, v = np.meshgrid(uv, uv)
     # Fit the complete iris image inside its authored small circle. Sampling it
     # with unmodified globe UVs displays just its dark central pupil instead.
-    x = np.clip(((u - .5) / max(2 * radius, 1e-6) + .5) * source.shape[1] - .5, 0, source.shape[1] - 1)
-    y = np.clip(((v - .5) / max(2 * radius, 1e-6) + .5) * source.shape[0] - .5, 0, source.shape[0] - 1)
+    pupil_scale = max(.05, min(pupil_scale, 4))
+    scale = max(2 * radius, 1e-6)
+    x = np.clip((((u - .5) / scale - shift_x * .5) / pupil_scale + .5) * source.shape[1] - .5, 0, source.shape[1] - 1)
+    y = np.clip((((v - .5) / scale - shift_y * .5) / pupil_scale + .5) * source.shape[0] - .5, 0, source.shape[0] - 1)
     x0, y0 = x.astype(int), y.astype(int)
     x1, y1 = np.minimum(x0 + 1, source.shape[1] - 1), np.minimum(y0 + 1, source.shape[0] - 1)
     fx, fy = (x - x0)[..., None], (y - y0)[..., None]
     sample = (source[y0, x0] * (1 - fx) + source[y0, x1] * fx) * (1 - fy) + (source[y1, x0] * (1 - fx) + source[y1, x1] * fx) * fy
-    feather = max(1 / size, .001)
+    feather = max(1 / size, min(border, radius))
     mask = np.clip((radius - np.hypot(u - .5, v - .5)) / feather + .5, 0, 1)[..., None] if radius else np.zeros((size, size, 1))
     pixels = base * (1 - mask) + sample * max(0, brightness) * mask
     return Image.fromarray(np.rint(srgb(pixels) * 255).astype('uint8'), 'RGB')

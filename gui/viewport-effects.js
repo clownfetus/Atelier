@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { applyHairShadowShader, hairShadowShaderKey } from './viewport-materials.js';
+import { createGalleryShading } from './viewport-gallery.js';
 
 // Display effects own their GPU resources and never modify project assets.
 export function createViewportFloor() {
@@ -80,10 +81,12 @@ export function createViewportFloor() {
 }
 
 export function createViewportEffects({renderer,scene,camera,modelRoot,grid,reduced}) {
+  const gallery = createGalleryShading();
   const colors=new Map(), configured=new WeakSet(), retired=new Map();
   let bloom=null, bloomEnabled=false;
   const outlines = new Map();
   const outlineResolution = {value: new THREE.Vector2(1, 1)};
+  const outlineWidth = {value: 3.5};
   const outlineColour = new THREE.Color();
 
   function outlineFor(source) {
@@ -94,11 +97,12 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
       outline = new THREE.MeshBasicMaterial({side: THREE.BackSide, depthWrite: false, toneMapped: false, fog: false});
       outline.onBeforeCompile = shader => {
         shader.uniforms.atelierOutlineSize = outlineResolution;
-        shader.vertexShader = 'uniform vec2 atelierOutlineSize;\n' + shader.vertexShader
+        shader.uniforms.atelierOutlineWidth = outlineWidth;
+        shader.vertexShader = 'uniform vec2 atelierOutlineSize;\nuniform float atelierOutlineWidth;\n' + shader.vertexShader
           .replace('#if defined ( USE_ENVMAP ) || defined ( USE_SKINNING )', '#if 1')
           .replace('#include <project_vertex>', `#include <project_vertex>
             vec2 outward = (projectionMatrix * vec4(normalize(normalMatrix * objectNormal), 0.0)).xy;
-            if (length(outward) > .0001) gl_Position.xy += normalize(outward) * 3.5 / atelierOutlineSize * gl_Position.w;`);
+            if (length(outward) > .0001) gl_Position.xy += normalize(outward) * atelierOutlineWidth / atelierOutlineSize * gl_Position.w;`);
         shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment
           .replace('diffuseColor *= sampledDiffuseColor;', 'diffuseColor.a *= sampledDiffuseColor.a;'));
       };
@@ -116,7 +120,8 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     return outline;
   }
   const invisible=new THREE.MeshBasicMaterial({visible:false});
-  function tint(display, source, instant=false, emissiveOnly=false) {
+  function tint(display, source, instant=false, emissiveOnly=false, useGallery=false) {
+    gallery.update(display, useGallery ? source.userData.galleryShade : null);
     const now=performance.now(), emissive=source.emissive||new THREE.Color(0);
     let state=colors.get(source);
     if(!state) {
@@ -143,10 +148,11 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     state.uniforms.atelierMapMix.value = wipeRaw >= 1 ? 1 : 1 - Math.pow(1 - wipeRaw, 3);
     if(state.uniforms.atelierMapMix.value===1)state.uniforms.atelierPreviousMap.value=source.map;
     if(!configured.has(display)) {
-      configured.add(display);display.customProgramCacheKey=()=> `atelier-color-wipe-v2:${hairShadowShaderKey(display)}`;
+      configured.add(display);display.customProgramCacheKey=()=> `atelier-color-wipe-v2:${hairShadowShaderKey(display)}:${gallery.flags(display)}`;
       display.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,state.uniforms);
         applyHairShadowShader(shader, display);
+        gallery.compile(shader, display);
         shader.vertexShader = 'varying float vAtelierWipe;\n' + shader.vertexShader.replace(
           '#include <project_vertex>',
           '#include <project_vertex>\nvAtelierWipe = clamp(1.0 - (gl_Position.y / max(gl_Position.w, 0.0001) * 0.5 + 0.5), 0.0, 1.0);',
@@ -173,17 +179,22 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     modelRoot.traverse(mesh=>{if(mesh.isMesh){restore.push([mesh,mesh.material]);mesh.material=Array.isArray(mesh.material)?mesh.material.map(m=>shown(m,mesh)):shown(mesh.material,mesh);}});
     try{draw();}finally{for(const [mesh,material]of restore)mesh.material=material;grid.visible=floorVisible;}
   }
-  function drawOutline(selection, originalFor = null) {
-    if(!selection)return;
-    const names = selection.names || (selection instanceof Set ? selection : new Set([selection]));
-    const section=selection.section, geometry=section?.object?.geometry;
+  function drawOutline(selection, originalFor = null, contour = false) {
+    if(!selection && !contour)return;
+    const names = selection?.names || (selection instanceof Set ? selection : new Set([selection]));
+    const section=selection?.section, geometry=section?.object?.geometry;
     const range=geometry ? {...geometry.drawRange} : null;
-    outlineColour.set(getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()||'#98b7e2');
+    outlineColour.set(contour ? '#14121d' : getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()||'#98b7e2');
+    outlineWidth.value = contour ? 2.05 : 3.5;
     renderer.getSize(outlineResolution.value);
     const clear=renderer.autoClear;renderer.autoClear=false;
     try {
       if(geometry)geometry.setDrawRange(section.start,section.end-section.start);
-      withMaterials((m,mesh)=>names.has(m.name)&&(!section||mesh===section.object)?outlineFor(originalFor?.(m) || m):invisible,()=>renderer.render(scene,camera));
+      withMaterials((m,mesh)=>{
+        const source = originalFor?.(m) || m;
+        const outlined = contour ? !source.transparent : names.has(m.name) && (!section || mesh === section.object);
+        return outlined ? outlineFor(source) : invisible;
+      },()=>renderer.render(scene,camera));
     } finally {renderer.autoClear=clear;if(geometry)geometry.setDrawRange(range.start,range.count);}
   }
   const quadVertex=`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`;

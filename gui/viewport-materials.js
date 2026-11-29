@@ -6,6 +6,10 @@ const aliases = {
   opacity:['opacity','opacitymap','opacitymask','opacitytexture','alphamap','alphamask'],
   normal:['normal','normalmap','normaltexture','normaltex','base_normal','basenormal','n'],
   ao:['shadowcoloruv1'],
+  specular:['speculartexture','specularmap'],
+  anisotropy:['anisotropybrightness'],
+  anisotropy_rotation:['specularshift'],
+  highlight:['highlightmask'],
   orm:['orm','ormmap','rma','rmamap','arm','mra','roughnessmetallic','metallicroughness','metallicmap','roughnessmap','maskmap','m','s'],
 };
 
@@ -16,14 +20,69 @@ const pathSuffixRoles = {
 
 const canonical = name => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
+export function surfaceScalar(info, name) {
+  for (const rows of [info.scalars, info.inherited_scalars]) {
+    const value = rows?.find(row => canonical(row.name) === name)?.value;
+    if (Number.isFinite(value)) return value;
+  }
+  return undefined;
+}
+
+export function characterSurfaceDetails(info, roles = textureRoles(info)) {
+  const hair = hairTextureRoles(info, roles);
+  if (hair.normal || hair.ao || usesHairMaster(info)) return {normal: hair.normal,
+    anisotropy: roles.anisotropy, shift: roles.anisotropy_rotation};
+  const master = info.surface?.shader_master || info.surface?.parent || '';
+  if (/(?:^|_)glass(?:_|$)/i.test(master)) return {normal: roles.normal};
+  if (!/(?:^|_)(?:skin|body|fluff)(?:_|$)/i.test(master) || /translucent|additive/i.test(info.surface?.blend_mode || '')) return {};
+  const explicitOrm = Object.entries(info.textures || {}).find(([param]) => /^(?:orm|ormmap|ormtexture|arm)$/.test(canonical(param)))?.[1];
+  const orm = explicitOrm && explicitOrm !== roles.opacity && !/(?:^|\/)T_Common_(?:Linear)?Black$/i.test(explicitOrm) ? explicitOrm : null;
+  return {normal: roles.normal, orm, specular: roles.specular};
+}
+
+export function applyPreviewOrm(material, texture, info) {
+  material.roughnessMap = material.metalnessMap = texture;
+  if (!material.aoMap?.userData.hairDetail) material.aoMap = texture;
+  material.roughness = 1;
+  const metallic = surfaceScalar(info, 'metallic') ?? surfaceScalar(info, 'metailic') ?? 1;
+  material.metalness = THREE.MathUtils.clamp(metallic, 0, 1);
+}
+
 function usesHairMaster(info) {
-  if (/(?:^|_)hair(?:_|$)/i.test(info.surface?.parent || '')) return true;
+  if (/(?:^|_)hair(?:_|$)/i.test(info.surface?.shader_master || info.surface?.parent || '')) return true;
   const names = Object.keys(info.textures || {}).map(canonical);
   return names.includes('shadowcoloruv1') && (names.includes('specularshift') || isHairSlot(info));
 }
 
 export function isHairSlot(info) {
   return /(?:^|_)hair(?:_|\d|$)/i.test(info.slot_name || String(info.game_rel || '').split('/').pop());
+}
+
+export function eyeShadowLayer(info) {
+  const name = info.slot_name || info.game_rel || '';
+  const master = info.surface?.shader_master || info.surface?.parent || '';
+  const textures = textureRoles(info);
+  return /(?:^|_)fakeeyeshadow(?:_|$)/i.test(master) || /(?:^|_)eyes?_?shadow(?:_|$)/i.test(name) || Boolean(textures.opacity &&
+    /(?:^|\/)T_Common_White$/i.test(textures.basecolor || '') && /_eyes?(?:_|\d)/i.test(textures.opacity));
+}
+
+export function previewOpacityMap(info, roles = textureRoles(info)) {
+  const master = info.surface?.shader_master || info.surface?.parent || '';
+  const eyeHighlight = /eyes?_?highlight/i.test(master) && surfaceScalar(info, 'opacityhighlight') !== undefined;
+  return eyeHighlight && roles.highlight ? {path: roles.highlight, role: 'highlight'} : {path: roles.opacity, role: 'opacity'};
+}
+
+export function applyEyeOverlay(material, info) {
+  if (!material.transparent) return;
+  if (eyeShadowLayer(info)) {
+    material.color.setHex(0x0b0710);
+    const heightOpacity = surfaceScalar(info, 'heighttotalopacity');
+    // The procedural height fade has no texture. Represent its coverage with a soft tint.
+    material.opacity = heightOpacity === undefined ? (info.surface?.opacity ?? 1) * .48 : THREE.MathUtils.clamp(heightOpacity, 0, 1) * .25;
+  } else if (previewOpacityMap(info).role === 'highlight') {
+    material.color.setHex(0xfcf8ff);
+    material.opacity = THREE.MathUtils.clamp(surfaceScalar(info, 'opacityhighlight'), 0, 1);
+  }
 }
 
 export function textureRoles(info) {
@@ -127,9 +186,10 @@ export function preparePreviewTexture(texture, slot, renderer) {
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.magFilter = THREE.LinearFilter;
   }
-  const usesColour = slot === 'map' || slot === 'emissiveMap' || slot === 'aoMap';
+  const usesColour = ['map', 'emissiveMap', 'aoMap', 'gallerySpecularMap'].includes(slot);
   texture.colorSpace = usesColour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  if (slot === 'normalMap' || slot === 'aoMap') texture.userData.hairDetail = true;
+  if (slot === 'aoMap') texture.userData.hairDetail = true;
+  if (['normalMap', 'roughnessMap', 'gallerySpecularMap', 'aoMap'].includes(slot)) texture.userData.surfaceDetail = true;
   texture.channel = slot === 'aoMap' ? 1 : 0;
   texture.flipY = false;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
@@ -152,11 +212,12 @@ export function applyEmissive(material, info, rgb) {
   material.emissive.setHex(0x000000);
   material.emissiveIntensity = 0;
   if (!material.emissiveMap) return;
-  const color = rgb ?? info.colors?.[emissiveColorIndex(info.colors)]?.rgba ?? [1, 1, 1];
+  const color = rgb ?? info.colors?.[emissiveColorIndex(info.colors)]?.rgba ??
+    info.inherited_colors?.[emissiveColorIndex(info.inherited_colors)]?.rgba ?? [1, 1, 1];
   material.emissive.setRGB(...color.slice(0, 3).map(value => Math.max(0, value)), THREE.LinearSRGBColorSpace);
   const scalar = info.scalars?.find(scalar => /^emissivestrength$/i.test((scalar.name || '').replace(/[^a-z0-9]/gi, '')))
     ?? info.scalars?.find(scalar => /emiss.*stre|glow.*stre/i.test(scalar.name || ''));
-  const strength = scalar?.value;
+  const strength = scalar?.value ?? surfaceScalar(info, 'emissivestrength');
   // Zero disables emission. A minimum brightness turns unused skin masks into
   // white tattoos, and also brightens effects authored with a small strength.
   material.emissiveIntensity = Number.isFinite(strength) ? Math.max(0, strength) : 1;
@@ -171,8 +232,8 @@ export function applySurface(material, info) {
   material.depthWrite=!material.transparent;
   material.side=surface.two_sided ? THREE.DoubleSide : THREE.FrontSide;
   material.blending=/additive/i.test(surface.blend_mode || '') ? THREE.AdditiveBlending : THREE.NormalBlending;
-  if (hairTextureRoles(info).normal) {
-    const strength = info.scalars?.find(({name}) => canonical(name || '') === 'normalintensity')?.value;
+  if (characterSurfaceDetails(info).normal) {
+    const strength = surfaceScalar(info, 'normalintensity');
     const scale = Number.isFinite(strength) ? Math.max(0, strength) : 1;
     material.normalScale.set(scale, -scale); // DirectX green channel convention
   }

@@ -11,6 +11,55 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class StudioPbrTests(unittest.TestCase):
+    def test_procedural_eye_shadow_keeps_the_iris_visible(self):
+        script = """
+            import { registerHooks } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            registerHooks({resolve(name, context, nextResolve) {
+                return name === 'three'
+                    ? {url: pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit: true}
+                    : nextResolve(name, context);
+            }});
+            const { MeshStandardMaterial } = await import('three');
+            const { applySurface, applyEyeOverlay } = await import('./gui/viewport-materials.js');
+            const material = new MeshStandardMaterial();
+            const info = {surface:{shader_master:'M_Common_FakeEyeShadow', blend_mode:'BLEND_TranslucentGreyTransmittance'},
+                scalars:[{name:'Height - TotalOpacity',value:.945}]};
+            applySurface(material, info);
+            applyEyeOverlay(material, info);
+            console.log(JSON.stringify({opacity:material.opacity, color:material.color.getHex()}));
+        """
+        proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
+                              capture_output=True, text=True, check=True)
+        data = json.loads(proc.stdout)
+        self.assertAlmostEqual(data['opacity'], .945 * .25)
+        self.assertEqual(data['color'], 0x0b0710)
+
+    def test_gallery_shading_uses_authored_colours_and_live_overrides(self):
+        script = """
+            import { registerHooks } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            registerHooks({resolve(name, context, nextResolve) {
+                return name === 'three'
+                    ? {url: pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit: true}
+                    : nextResolve(name, context);
+            }});
+            const { galleryShade } = await import('./gui/viewport-gallery.js').catch(() => ({}));
+            const info = {surface:{parent:'M_Common_Skin'}, colors:[{name:'MC_Shade_1',rgba:[.4,.3,.2,.6]}],
+                inherited_colors:[{name:'MC_Shade_0',rgba:[1,.8,.8,.8]},{name:'MC_Shade_2',rgba:[.2,.2,.3,.2]}]};
+            const shade = galleryShade?.(info, {MC_Shade_1:[.6,.5,.4,.6]});
+            const partial = galleryShade?.({...info, inherited_colors:[]});
+            const stockings = galleryShade?.({colors:[{name:'ExtraSpecularTint',rgba:[1,.85,0,1]}],
+                scalars:[{name:'ExtraSpecularRoughness',value:.25}]});
+            console.log(JSON.stringify({shade, partial, stockings}));
+        """
+        proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
+                              capture_output=True, text=True, check=True)
+        data = json.loads(proc.stdout)
+        self.assertEqual(data.get('shade', {}).get('bands'), [[1, .8, .8, .8], [.6, .5, .4, .6], [.2, .2, .3, .2]])
+        self.assertIsNone(data.get('partial'))
+        self.assertEqual(data.get('stockings', {}).get('specular'), {"tint": [1, .85, 0], "roughness": .25})
+
     def test_hair_shadow_follows_shared_maps_on_the_same_mesh(self):
         script = """
             import { registerHooks } from 'node:module';

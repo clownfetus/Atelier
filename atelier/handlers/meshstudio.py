@@ -21,7 +21,7 @@ _PROP_PATH = re.compile(r"(?:^|/)(?:emote|mvp|bullet\w*|projectile\w*|turret\w*|
 _BODY_FORM_PATH = re.compile(r"/weapons/caption/meshes/", re.I)
 # These ability/body-part rigs live under Weapons but are not held equipment.
 # Keep them selectable; attaching one automatically can dwarf the body and camera.
-_OPTIONAL_WEAPON = re.compile(r"(?:^|_)(?:DevouringSymbiote(?:_Hand)?|SpikedTentacles|Head|Plane\d*)(?:_|$)", re.I)
+_OPTIONAL_WEAPON = re.compile(r"(?:^|_)(?:DevouringSymbiote(?:_Hand)?|SpikedTentacles|Head|Plane\d*|1061\d{3}_Claw(?:01)?)(?:_|$)", re.I)
 # Weapons folders also contain summons, walls, portals and effects. Keep these
 # available for replacement/inspection without putting one into a hand on open.
 _HELD_WEAPON = re.compile(r"weapon|sword|blade|dagger|katana|gun|rifle|pistol|deserteagle|cannon|launcher|hammer|spear|trident|axe|shield|bow|staff|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw|slingshot|(?:^|_)arm$", re.I)

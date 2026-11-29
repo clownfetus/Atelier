@@ -162,6 +162,17 @@ class Studio(unittest.TestCase):
         self.assertEqual({row['name'] for row in rows}, set(names))
         self.assertEqual({row['name'] for row in rows if row['auto_equip']}, set(names[-2:]))
 
+    def test_black_cat_grapple_is_manual_but_ordinary_claws_remain_held(self):
+        paths = ['Characters/1061/1061001/Weapons/Claw/Meshes/SK_WP_1061001_Claw.uasset',
+                 'Characters/1061/1061001/Weapons/Claw01/Meshes/SK_WP_1061001_Claw01.uasset',
+                 'Characters/1061/1061001/Weapons/Parts/Meshes/SK_WP_1061001_Claw_L.uasset',
+                 'Characters/1061/1061001/Weapons/Imported/Meshes/SK_WP_1058001_Claw.uasset']
+        with patch('atelier.paths.skin_entries', return_value=[(path, '') for path in paths]):
+            rows = meshstudio.skin_meshes('1061001')
+        self.assertEqual({row['name']: row['auto_equip'] for row in rows}, {
+            'SK_WP_1061001_Claw': False, 'SK_WP_1061001_Claw01': False,
+            'SK_WP_1061001_Claw_L': False, 'SK_WP_1058001_Claw': True})
+
     def test_import_reference_beats_a_real_but_wrong_same_named_material(self):
         model=type('Model', (), {'materials':[{'slot_name':'MI_Body_01','pkg_idx':-1}]})()
         document={'Imports':[{'OuterIndex':-2,'ObjectName':'MI_Body'}, {'ObjectName':'/Game/Marvel/Characters/1029/1029001/Materials/MI_Body'}]}

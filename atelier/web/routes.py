@@ -568,10 +568,16 @@ def api_skin_materials():
 
 
 def _preview_surface(params, original=False):
-    from atelier.handlers.material_preview import inherited_opacity, effect_surface, eye_layers
+    from functools import cache
+    from atelier.handlers.material_preview import inherited_opacity, effect_surface, eye_layers, preview_inputs
     from atelier.index import by_basename
-    read = read_material_original if original else lambda path: read_material(path, cache_only=True)
-    return eye_layers(effect_surface(inherited_opacity(params, read, by_basename), read, by_basename), by_basename)
+
+    @cache
+    def read(path):
+        return read_material_original(path) if original else read_material(path, cache_only=True)
+
+    surface = effect_surface(inherited_opacity(params, read, by_basename), read, by_basename)
+    return eye_layers(preview_inputs(surface, read, by_basename), by_basename)
 
 
 def _viewport_material_payload(gr, params):
@@ -581,28 +587,30 @@ def _viewport_material_payload(gr, params):
     params = _preview_surface(params)
     texs = params.get('textures', {}) or {}
     roles, texture_urls, texture_sources = {}, {}, []
-    custom = _custom_tex.assignments(gr) if gr else {}
+    owners = params.get('inherited_textures', {})
+    customs = {owner: _custom_tex.assignments(owner) for owner in set(owners.values()) | ({gr} if gr else set())}
     versions = {g: _tex_version(g) for g in texs.values()}
     for name, path in texs.items():
         role = texture_role(name)
-        assignment = custom.get(name)
-        source_path = _custom_tex.package_game_rel(gr, name, assignment['name'], assignment.get('folder')) if assignment else path
+        owner = owners.get(name, gr)
+        assignment = customs.get(owner, {}).get(name)
+        source_path = _custom_tex.package_game_rel(owner, name, assignment['name'], assignment.get('folder')) if assignment else path
         source_url = '/api/material_custom_texture/preview?' + urlencode({
-            'game_rel': gr, 'slot': name, 'v': assignment['file']}) if assignment else '/api/texture_png?' + urlencode({
+            'game_rel': owner, 'slot': name, 'v': assignment['file']}) if assignment else '/api/texture_png?' + urlencode({
                 'game_rel': path, 'v': versions[path]})
         texture_sources.append({'slot': name, 'game_rel': source_path, 'role': role,
                                 'preview_role': role if role and role not in roles else None,
                                 'texture_class': assignment.get('texture_class', 'Texture2D') if assignment else (params.get('texture_classes') or {}).get(name),
                                 'url': source_url, 'custom': bool(assignment),
-                                'inferred': name in params.get('eye_defaults', [])})
+                                'inferred': name in owners or name in params.get('eye_defaults', [])})
         if role and role not in roles:
             roles[role] = path
-            if name in custom:
-                texture_urls[role] = '/api/material_custom_texture/preview?' + urlencode({
-                    'game_rel': gr, 'slot': name, 'v': custom[name]['file']})
-    dyeable = 'DyeingTexture' in texs
+            if assignment:
+                texture_urls[role] = source_url
+    dyeable = 'DyeingTexture' in texs and 'DyeingTexture' not in owners
     eye = eye_material(params)
-    eye_version = hashlib.sha256(json.dumps([versions, params.get('colors'), params.get('scalars'), custom], sort_keys=True).encode()).hexdigest() if eye else '0'
+    eye_version = hashlib.sha256(json.dumps([versions, params.get('colors'), params.get('scalars'),
+        params.get('inherited_colors'), params.get('inherited_scalars'), customs], sort_keys=True).encode()).hexdigest() if eye else '0'
     return {'game_rel': gr, 'token': token(gr) if gr else None, **params, 'texture_roles': roles, 'texture_urls': texture_urls,
             'texture_sources': texture_sources,
             'tex_ver': versions, 'dyeable': dyeable,
@@ -954,13 +962,14 @@ def api_eye_texture():
             params = {**params, 'colors': colors}
         images = []
         for slot in ('IrisBaseColor', 'ScleraBaseColor'):
-            path = None if original else _custom_tex.image_path(gr, slot)
+            path = None if original else _custom_tex.image_path(params.get('inherited_textures', {}).get(slot, gr), slot)
             path = path or _texture_png(params['textures'][slot], original=original)
             if not path or not os.path.isfile(path):
                 raise ValueError('An eye colour texture is unavailable')
             images.append(path)
         stamp = [(os.path.realpath(path), os.stat(path).st_mtime_ns, os.path.getsize(path)) for path in images]
-        identity = hashlib.sha256(json.dumps(['eye-v1', stamp, params.get('colors', []), params.get('scalars', [])], sort_keys=True).encode()).hexdigest()
+        shade = [params.get(key, []) for key in ('colors', 'scalars', 'inherited_colors', 'inherited_scalars')]
+        identity = hashlib.sha256(json.dumps(['eye-v3', stamp, shade], sort_keys=True).encode()).hexdigest()
         directory = os.path.join(CACHE_3DVIEW, 'eyes')
         os.makedirs(directory, exist_ok=True)
         target = os.path.join(directory, identity + '.png')

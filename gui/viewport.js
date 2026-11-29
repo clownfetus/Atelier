@@ -9,7 +9,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor } from './viewport-effects.js';
-import { textureRoles, hairTextureRoles, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { galleryShade } from './viewport-gallery.js';
+import { textureRoles, characterSurfaceDetails, applyPreviewOrm, previewOpacityMap, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
@@ -86,6 +87,7 @@ function clearPbrDetail() {
       if (saved) {
         m.roughness = saved.roughness;
         m.metalness = saved.metalness;
+        pbrMaterialDefaults.delete(m);
       }
       m.needsUpdate = true;
     }
@@ -109,8 +111,8 @@ async function applyPbrDetail(enabled) {
     const mats = matsByName[name] || [];
     if (!mats.length) continue;
     const roles = textureRoles(info);
-    const hair = hairTextureRoles(info, roles);
-    if (hair.normal && mats.some(m => m.normalMap?.userData.hairDetail)) count++;
+    const detail = characterSurfaceDetails(info, roles);
+    if (mats.some(m => m.normalMap?.userData.surfaceDetail || m.roughnessMap?.userData.surfaceDetail)) count++;
     const ver = info.tex_ver || {};
     const loadMap = async (texRel, kind) => {
       const url = `/api/texture_png?game_rel=${encodeURIComponent(texRel)}&v=${encodeURIComponent(ver[texRel] || '0')}&max_dim=1024`;
@@ -139,11 +141,11 @@ async function applyPbrDetail(enabled) {
       }
       count++;
     };
-    if (roles.normal && !hair.normal) jobs.push(loadMap(roles.normal, 'normal').catch(() => {}));
-    if (roles.orm) jobs.push(loadMap(roles.orm, 'orm').catch(() => {}));
+    if (roles.normal && !detail.normal) jobs.push(loadMap(roles.normal, 'normal').catch(() => {}));
+    if (roles.orm && !detail.orm) jobs.push(loadMap(roles.orm, 'orm').catch(() => {}));
   }
   if (!jobs.length) {
-    note(count ? 'Hair surface detail is already active.' : 'No Normal or ORM maps were listed on this model.', 'info');
+    note(count ? 'Authored surface detail is already active.' : 'No Normal or ORM maps were listed on this model.', 'info');
     return;
   }
   const status = $('viewport-status');
@@ -222,7 +224,8 @@ function clearLiveDyes() {
 }
 
 function trimTextureCache() {
-  const used = new Set(Object.values(matsByName).flatMap(ms => ms.flatMap(m => [m.map, m.emissiveMap, m.alphaMap, m.normalMap, m.aoMap])));
+  const used = new Set(Object.values(matsByName).flatMap(ms => ms.flatMap(m => [m.map, m.emissiveMap, m.alphaMap, m.normalMap, m.aoMap, m.roughnessMap, m.metalnessMap,
+    m.gallerySpecularMap, m.galleryHairMap, m.galleryHairShift])));
   for (const tex of baselineMaps.values()) used.add(tex);
   for (const [key, tex] of texCache) {
     if (texCache.size <= 64) break;
@@ -320,6 +323,7 @@ function init() {
   const hemisphere = new THREE.HemisphereLight(0xffffff, 0x404050, .45); scene.add(hemisphere);
   const key  = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(1, 2, 1.5);   scene.add(key);
   const fill = new THREE.DirectionalLight(0xaaccff, 0.5); fill.position.set(-1.5, 0.6, -1); scene.add(fill);
+  const rim = new THREE.DirectionalLight(0xffffff, 0); rim.visible = false; scene.add(rim);
 
   grid = createViewportFloor();
   scene.add(grid);
@@ -328,7 +332,7 @@ function init() {
   scene.add(modelRoot);
   animation = createViewportAnimation({objects:()=>objects.filter(object=>object.root.visible && object.kind !== 'weapon'), fetch:sceneFetch, frame:()=>{if(!preserveAnimationCamera)frameCamera();}, notify:note, changed:()=>inspection?.refresh()});
   inspection = createViewportInspection({renderer, scene, camera, controls, grid, modelRoot,
-    lights:[hemisphere,key,fill], objects:() => objects,
+    lights:[hemisphere,key,fill,rim], objects:() => objects,
     primaryMeshRel:() => {
       const idx = objects.findIndex(o => o.loaded && o.root.visible && o.kind !== 'weapon');
       return meshMeta[idx >= 0 ? idx : 0]?.game_rel || '';
@@ -918,13 +922,17 @@ function retint(name) {
   const d = matData[name]; if (!d) return;
   const chip = [...document.querySelectorAll('.vp-mat')].find(row=>row.dataset.material===name)?.querySelector('.vp-material-chip');
   if (chip) chip.style.background=materialChipColor(name,d);
-  const baseRgb = d.eye_preview ? null : paramRgb(name, d.baseIdx);
+  const baseRgb = d.eye_preview ? null : paramRgb(name, d.baseIdx) || d.inherited_colors?.[pickBaseIdx(d.inherited_colors)]?.rgba;
   const emiRgb  = paramRgb(name, d.emiIdx);
+  const shade = galleryShade(d, edited[name]);
   for (const m of (matsByName[name] || [])) {
     // albedo tint (base colour param, else white over the map / grey placeholder)
     if (baseRgb) m.color.setRGB(baseRgb[0], baseRgb[1], baseRgb[2], THREE.LinearSRGBColorSpace);
     else m.color.setHex(m.map ? 0xffffff : 0xb8b8c0);
     applyEmissive(m, d, emiRgb);
+    applyEyeOverlay(m, d);
+    m.userData ||= {};
+    m.userData.galleryShade = shade;
   }
 }
 
@@ -944,7 +952,7 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
     if(!pending) {
       const load=materialLoad;
       pending=(async()=>{
-        const limit = slot === 'normalMap' || slot === 'aoMap' ? '&max_dim=1024' : '';
+        const limit = ['normalMap', 'aoMap', 'roughnessMap', 'gallerySpecularMap', 'galleryHairMap', 'galleryHairShift'].includes(slot) ? '&max_dim=1024' : '';
         const decoded=await materialTexture(url || `/api/texture_png?game_rel=${encodeURIComponent(texGameRel)}&v=${encodeURIComponent(ver)}${limit}`,load);
         if(gen!==generation || matGen!==materialGeneration){decoded.dispose();return null;}
         const prepared = preparePreviewTexture(decoded, slot, renderer);
@@ -962,7 +970,11 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
   const mats = matsByName[name] || [];
   if (!mats.length) return;   // the current model has no slot of this name (user switched meshes)
   const live = slot === 'map' ? liveDyeTextures.get(name) : null;
-  for (const m of mats) { m[slot] = live || tex; m.needsUpdate = true; }
+  for (const m of mats) {
+    if (slot === 'roughnessMap') applyPreviewOrm(m, tex, matData[name]);
+    else m[slot] = live || tex;
+    m.needsUpdate = true;
+  }
   if (slot === 'map') baselineMaps.set(name, tex);
   retint(name);   // re-derive colour/emissive now that the map exists
   trimTextureCache();
@@ -974,10 +986,12 @@ function frameCamera() {
 }
 
 function tintOriginal(material, data) {
-  const base = data.eye_preview ? null : data.colors?.[pickBaseIdx(data.colors)];
+  const base = data.eye_preview ? null : data.colors?.[pickBaseIdx(data.colors)] || data.inherited_colors?.[pickBaseIdx(data.inherited_colors)];
   if (base) material.color.setRGB(...base.rgba.slice(0,3).map(v=>Math.max(0,v)), THREE.LinearSRGBColorSpace);
   else material.color.setHex(material.map ? 0xffffff : 0xb8b8c0);
   applyEmissive(material, data);
+  applyEyeOverlay(material, data);
+  material.userData.galleryShade = galleryShade(data);
 }
 
 function pickMaterial(name, openEditor = true, surface = null, textureSlot = null) {
@@ -1275,13 +1289,19 @@ async function loadMaterialSet(skinId, load, additions=null) {
     for (const material of matsByName[name] || []) {
       material.visible=!info.hidden;applySurface(material,info);
       material.map=null;material.emissiveMap=null;material.alphaMap=null;
-      if (material.normalMap?.userData.hairDetail) material.normalMap = null;
-      if (material.aoMap?.userData.hairDetail) material.aoMap = null;
+      if (material.normalMap?.userData.surfaceDetail) material.normalMap = null;
+      if (material.aoMap?.userData.surfaceDetail) material.aoMap = null;
+      material.gallerySpecularMap = null;
+      material.galleryHairMap = material.galleryHairShift = null;
+      if (material.roughnessMap?.userData.surfaceDetail) {
+        material.roughnessMap = material.metalnessMap = null;
+        material.roughness = .85; material.metalness = 0;
+      }
     }
     retint(name);
     const tex = info.textures || {};
     const roles=textureRoles(info);
-    const hair = hairTextureRoles(info, roles);
+    const detail = characterSurfaceDetails(info, roles);
     const ver = info.tex_ver || {};
     const urls = info.texture_urls || {};
     // Dyeing materials (CHROMAS): the skin's colour lives in the MI's "Region N" params applied
@@ -1297,8 +1317,13 @@ async function loadMaterialSet(skinId, load, additions=null) {
       texJobs.push(applyMatTexture(name, roles.basecolor, 'map', ver[roles.basecolor], urls.basecolor));
     }
     if (roles.emissive) texJobs.push(applyMatTexture(name, roles.emissive, 'emissiveMap', ver[roles.emissive], urls.emissive));
-    if (roles.opacity) texJobs.push(applyMatTexture(name, roles.opacity, 'alphaMap', ver[roles.opacity], urls.opacity));
-    if (hair.normal) texJobs.push(applyMatTexture(name, hair.normal, 'normalMap', ver[hair.normal], urls.normal));
+    const mask = previewOpacityMap(info, roles);
+    if (mask.path) texJobs.push(applyMatTexture(name, mask.path, 'alphaMap', ver[mask.path], urls[mask.role]));
+    if (detail.normal) texJobs.push(applyMatTexture(name, detail.normal, 'normalMap', ver[detail.normal], urls.normal));
+    if (detail.orm) texJobs.push(applyMatTexture(name, detail.orm, 'roughnessMap', ver[detail.orm], urls.orm));
+    if (detail.specular) texJobs.push(applyMatTexture(name, detail.specular, 'gallerySpecularMap', ver[detail.specular], urls.specular));
+    if (detail.anisotropy) texJobs.push(applyMatTexture(name, detail.anisotropy, 'galleryHairMap', ver[detail.anisotropy], urls.anisotropy));
+    if (detail.shift) texJobs.push(applyMatTexture(name, detail.shift, 'galleryHairShift', ver[detail.shift], urls.anisotropy_rotation));
     const shadow = hairShadows.get(name);
     if (shadow) texJobs.push(applyMatTexture(name, shadow.path, 'aoMap', shadow.version, shadow.url));
   }
@@ -2092,7 +2117,7 @@ async function hotReloadTexture(gameRel, ver, project) {
     if (!info || !info.game_rel) continue;
     const tex = info.textures || {};
     const roles = textureRoles(info);
-    const hair = hairTextureRoles(info, roles);
+    const detail = characterSurfaceDetails(info, roles);
     const shadow = hairShadows.get(name);
     const urls = info.texture_urls || {};
     const matches = candidate => Boolean(candidate) && _normRel(candidate) === target;
@@ -2117,7 +2142,10 @@ async function hotReloadTexture(gameRel, ver, project) {
       jobs.push(applyMatTexture(name, roles.emissive, 'emissiveMap', stamp, urls.emissive));
       updatedSlot = true;
     }
-    for (const [path, slot, url] of [[roles.opacity, 'alphaMap', urls.opacity], [hair.normal, 'normalMap', urls.normal], [shadow?.path, 'aoMap', shadow?.url]]) {
+    const mask = previewOpacityMap(info, roles);
+    for (const [path, slot, url] of [[mask.path, 'alphaMap', urls[mask.role]], [detail.normal, 'normalMap', urls.normal],
+      [detail.orm, 'roughnessMap', urls.orm], [detail.specular, 'gallerySpecularMap', urls.specular],
+      [detail.anisotropy, 'galleryHairMap', urls.anisotropy], [detail.shift, 'galleryHairShift', urls.anisotropy_rotation], [shadow?.path, 'aoMap', shadow?.url]]) {
       if (!matches(path)) continue;
       info.tex_ver = {...(info.tex_ver || {}), [path]: stamp};
       jobs.push(applyMatTexture(name, path, slot, stamp, url));

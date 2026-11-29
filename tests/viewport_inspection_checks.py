@@ -147,11 +147,20 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
     materials['MI_Unmapped']={'game_rel':None,'colors':[],'scalars':[],'textures':{},'mapping_error':'Fixture unknown slot'}
     hair = dict(surface={'parent':'M_Common_Hair','blend_mode':'BLEND_Masked','mask_clip':.25,'two_sided':True},
                 textures={'BaseColor':'FixtureHairBase','Normal':'FixtureHairNormal','ShadowColor(UV1)':'FixtureHairShadow','OpacityMask':'FixtureHairMask'},
-                scalars=[{'name':'NormalIntensity','value':.4}])
+                scalars=[{'name':'NormalIntensity','value':.4},{'name':'SpecularLimit','value':.06},
+                         {'name':'Anisotropy Direction','value':-.87}],
+                inherited_colors=[{'name':f'MC_Shade_{i}','rgba':rgba} for i,rgba in enumerate([
+                    [.85,.8,.7,.8], [.5,.4,.4,.6], [.2,.2,.3,.2]])])
     edge = dict(surface={'parent':'M_Common_Translucent_Lobby','blend_mode':'BLEND_TranslucentGreyTransmittance'},
                 textures={'BaseColor':'FixtureHairBase','OpacityMask':'FixtureHairMask'})
     materials['MI_Hair_01'].update(hair)
+    hair['textures'].update(AnisotropyBrightness='FixtureHairShine', SpecularShift='FixtureHairShift')
     materials['MI_Hair_02'].update(edge)
+    body_material = materials['MI_Body']
+    body_material.update(surface={'parent':'M_Common_Skin','blend_mode':'BLEND_Opaque'},
+                           textures={'SpecularTexture':'FixtureHairSpecular'},
+                           scalars=[{'name':'ExtraSpecularRoughness','value':.25}])
+    body_material['colors'].append({'name':'ExtraSpecularTint','rgba':[1,.85,0,1]})
     tab.route('**/api/skin_materials', lambda route: route.fulfill(json={'ok':True,'materials':materials}))
     unmapped_reads=[]
     def original_material(route):
@@ -170,7 +179,7 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
     tab.route('**/api/dye_overlay?*', lambda route: route.fulfill(body=overlay.getvalue(),content_type='image/png'))
     tab.route('**/api/dye_texture?*', lambda route: route.fulfill(body=overlay.getvalue(),content_type='image/png'))
     hair_images = {}
-    for name, colour in [('Normal',(164,100,0)),('Shadow',(32,130,230)),('ShadowOriginal',(230,60,24)),('Base',(255,255,255)),('Mask',(255,255,255))]:
+    for name, colour in [('Normal',(164,100,0)),('Shadow',(32,130,230)),('ShadowOriginal',(230,60,24)),('Base',(255,255,255)),('Mask',(255,255,255)),('Specular',(60,80,110)),('Shine',(180,180,180)),('Shift',(125,125,125))]:
         data = BytesIO(); Image.new('RGB',(16,16),colour).save(data,'PNG')
         hair_images['FixtureHair'+name] = data.getvalue()
     def hair_texture(route):
@@ -209,6 +218,9 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         tab.evaluate("document.getElementById('viewport-edited').click()")
         pixels = tab.evaluate('__inspection.hairPixels()')
         assert all(b > r+14 for r,g,b in pixels), f'Both mapped hair and companion cards must retain the RGB shadow colour: {pixels}'
+        tab.locator('#viewport-lighting').select_option('hero-gallery',force=True)
+        tab.evaluate('__inspection.hairPixels()')
+        assert not errors, errors
         tab.locator('#viewport-lighting').select_option('studio',force=True)
         checks.append('Edited and Original render authored hair masks, DirectX normal strength and the second UV shadow texture')
         assert tab.evaluate("__inspection.canon('MI_1029001_10290_Body')===__inspection.canon('MI_1029100_10290_Body') && __inspection.canon('MI_1029001_10290_Body')!==__inspection.canon('MI_1029001_10291_Body')")
