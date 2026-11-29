@@ -2120,4 +2120,10 @@ window.addEventListener('atelier:asset-updated', event => {
   if (detail.game_rel) hotReloadTexture(detail.game_rel, detail.ver, detail.project);
 });
 
-window.AtelierViewport = { open, openMesh, close, mount, hasPendingEdits, focusPendingEdits,captureModPoster, reloadMaterials, hotReloadTexture, label:materialLabel };
+function workspaceSkinId() {
+  const overlay = $('viewport-overlay');
+  if (!overlay.matches('.mounted.active') || viewportProject !== (window.atelierProject?.() || '')) return '';
+  return meshSkin || '';
+}
+
+window.AtelierViewport = { open, openMesh, close, mount, hasPendingEdits, focusPendingEdits,captureModPoster, reloadMaterials, hotReloadTexture, workspaceSkinId, label:materialLabel };

@@ -524,8 +524,10 @@
     if (!state?.isTexture || !previewDialog?.open || !gameRel) return false;
     const norm = p => String(p || '').replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
     if (norm(state.path) !== norm(gameRel)) return false;
+    const previewProject = new URL(state.edited.src, document.baseURI).searchParams.get('_project');
+    if (project && previewProject && project !== previewProject) return false;
     const stamp = String(ver || Date.now());
-    const proj = project || new URLSearchParams((state.edited.src.split('?')[1] || '')).get('_project') || '';
+    const proj = project || previewProject;
     const query = new URLSearchParams({ game_rel: state.path, ...(proj ? { _project: proj } : {}), _t: stamp });
     const freshSrc = `/api/preview?${query}`;
     // If preview was opened on an unedited game texture before the external save landed,
@@ -543,8 +545,7 @@
     state.edited.channel = null;
     state.edited.pixelError = false;
     state.edited.reading = false;
-    const captionEl = previewDialog.querySelector('.library-preview-footer span');
-    if (captionEl) captionEl.textContent = 'Edited texture · updated live';
+    state.baseCaption = 'Edited texture · updated live';
     syncPreviewToolbar();
     loadPreviewLayer(state, state.edited, false);
     return true;

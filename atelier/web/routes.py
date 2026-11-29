@@ -2482,8 +2482,10 @@ def api_material_custom_texture_preview():
 
 # ── bulk import (job) ─────────────────────────────────────────────────────────
 
-_job      = {"running": False, "current": 0, "total": 0, "name": "",
-             "done": False, "error": None, "results": []}
+_idle_import = {"running": False, "current": 0, "total": 0, "name": "",
+                "done": False, "error": None, "results": []}
+_job = {**_idle_import, "owner": None, "project": "", "import_id": None}
+_import_results = {}
 _job_lock = threading.Lock()
 _sse_queues: list[queue.Queue] = []
 _sse_lock   = threading.Lock()
@@ -2497,28 +2499,35 @@ def _push_sse(data: dict):
         for q in dead: _sse_queues.remove(q)
 
 
-def _run_import_job(items, project_root=None, release=None):
-    root = project_root or get_import_root()
-    try:
-        with operations.project_use(root, write=True), _c.project_context(root):
-            _run_import_job_in_project(items)
-    finally:
-        if release:
-            release()
+def _finish_import(owner, *, error=None, results=None):
+    with _job_lock:
+        if not _job["running"] or _job["owner"] != owner:
+            return None
+        _job.update(running=False, done=True, name="", error=error, results=results or [])
+        result = {key: value for key, value in _job.items() if key != "owner"}
+        # Keep the last receipt available on reconnect when another project has started.
+        project = result["project"]
+        _import_results.pop(project, None)
+        _import_results[project] = result
+        if len(_import_results) > 40:
+            del _import_results[next(iter(_import_results))]
+    _push_sse(result)
+    return result
 
 
 def _run_import_job_in_project(items):
     """items: [{skin_id, rel_path, game_rel, name}] — extract+decode all via UAssetTool."""
     with _job_lock:
         _job.update(running=True, current=0, total=len(items), name="", done=False, error=None, results=[])
+        event_scope = {"project": _job["project"], "import_id": _job["import_id"]}
     try:
         jobs.progress("Extracting textures…", 0, len(items))
-        _push_sse({"current": 0, "total": len(items), "name": "Extracting from game…", "done": False})
+        _push_sse({**event_scope, "current": 0, "total": len(items), "name": "Extracting from game…", "done": False})
         os.makedirs(get_import_root(), exist_ok=True)
         extract_many([it["game_rel"] for it in items])   # one retoc call per container, or UAT on Windows
         # extract_many records every extracted asset itself.
 
-        _push_sse({"current": 0, "total": len(items), "name": "Decoding…", "done": False})
+        _push_sse({**event_scope, "current": 0, "total": len(items), "name": "Decoding…", "done": False})
         decode_flat([it["game_rel"] for it in items], get_import_root())
 
         results = []; current = 0
@@ -2532,20 +2541,20 @@ def _run_import_job_in_project(items):
                                  "game_rel": it["game_rel"]})
             with _job_lock:
                 _job.update(current=current, name=it["name"])
-            _push_sse({"current": current, "total": len(items), "name": it["name"], "done": False,
+            _push_sse({**event_scope, "current": current, "total": len(items), "name": it["name"], "done": False,
                        "game_rel": it['game_rel'], "ok": os.path.exists(dst_base + '.png')})
     except Exception as e:
-        with _job_lock:
-            _job.update(running=False, done=True, error=str(e))
-        _push_sse({"done": True, "error": str(e), "results": []})
-        return
-
-    with _job_lock:
+        results = []
+        error = str(e)
+    else:
         missing = len(items) - len(results)
         error = f"{missing} texture(s) could not be imported" if missing else None
-        _job.update(running=False, done=True, results=results, error=error)
-    _push_sse({"current": current, "total": len(items), "name": "", "done": True,
-               "results": results, "error": error})
+
+    jobs.begin_publication("Finishing texture import…")
+    # A managed job returns this receipt before its completion callback exposes it to SSE.
+    with _job_lock:
+        result = {key: value for key, value in _job.items() if key != "owner"}
+    return {**result, "running": False, "done": True, "name": "", "error": error, "results": results}
 
 @app.post("/api/import_all")
 def api_import_all():
@@ -2554,55 +2563,49 @@ def api_import_all():
     if not items:
         response.content_type = "application/json"
         return json.dumps({"ok": False, "error": "no items"})
-    if body.get("background"):
-        owner = uuid.uuid4().hex
-        with _job_lock:
-            if _job["running"]:
-                return {"ok": False, "error": "job already running"}
-            _job.update(running=True, current=0, total=len(items), done=False, error=None, results=[], owner=owner)
-        def run(job):
-            try:
-                _run_import_job_in_project(items)
-                with _job_lock:
-                    return {"ok": not _job["error"], **_job}
-            finally:
-                with _job_lock:
-                    if _job["running"] and _job.get("owner") == owner:
-                        _job.update(running=False, done=True, error="Import cancelled; completed assets are retained.")
-                        _push_sse(dict(_job))
-        try:
-            def settled():
-                with _job_lock:
-                    if _job["running"] and _job.get("owner") == owner:
-                        _job.update(running=False, done=True, error="Import cancelled; completed assets are retained.")
-                        _push_sse(dict(_job))
-            return _submit_job("import", "Import textures", run, settled)
-        except BaseException:
-            with _job_lock:
-                _job.update(running=False, done=True)
-            raise
+    owner = uuid.uuid4().hex
+    project = get_active_project_for_request()
+    import_id = body.get("import_id", owner)
+    if not isinstance(import_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", import_id):
+        raise ValueError("Invalid import ID")
     with _job_lock:
         if _job["running"]:
-            response.content_type = "application/json"
-            return json.dumps({"ok": False, "error": "job already running"})
-        root = get_import_root()
-        release = operations.reserve(root)
-        # Claim before starting the thread: a second HTTP request must see it immediately.
-        _job.update(running=True, current=0, total=len(items), done=False, error=None, results=[], owner=None)
+            return {"ok": False, "error": "job already running"}
+        _job.update(_idle_import, running=True, total=len(items), project=project, owner=owner, import_id=import_id)
+
+    result = None
+
+    def run(job):
+        nonlocal result
+        result = _run_import_job_in_project(items)
+        return {"ok": not result["error"], **result}
+
+    def settled():
+        if result is None:
+            _finish_import(owner, error="Import cancelled; completed assets are retained.")
+        else:
+            _finish_import(owner, error=result["error"], results=result["results"])
+
     try:
-        threading.Thread(target=_run_import_job, args=(items, root, release), daemon=True).start()
-    except Exception:
-        release()
-        with _job_lock:
-            _job.update(running=False, done=True, error="Could not start import worker")
+        submitted = _submit_job("import", "Import textures", run, settled)
+    except BaseException:
+        _finish_import(owner, error="Could not start import worker")
         raise
+    if body.get("background"):
+        return submitted
     response.content_type = "application/json"
     return json.dumps({"ok": True, "total": len(items)})
 
 @app.get("/api/import_status")
 def api_import_status():
+    project = get_active_project_for_request()
+    import_id = request.query.get("import_id")
     with _job_lock:
-        snap = dict(_job)
+        active = _job["project"] == project and (not import_id or _job["import_id"] == import_id)
+        snap = _job if active else _import_results.get(project, _idle_import)
+        if import_id and snap.get("import_id") != import_id:
+            snap = _idle_import
+        snap = {key: value for key, value in snap.items() if key != "owner"}
     response.content_type = "application/json"
     return json.dumps(snap)
 
@@ -3734,7 +3737,7 @@ def api_delete_all_imported():
     return json.dumps(_delete_imported([item['game_rel'] for item in items]))
 
 
-def _batch_export_payload(body, job=None):
+def _batch_export_payload(body):
     from atelier import release_kit
     base_name = _mod_stem(body.get("mod_name"))
     items = [g for g in (body.get("items") or []) if isinstance(g, str) and g]
@@ -3747,8 +3750,45 @@ def _batch_export_payload(body, job=None):
     plan = release_kit.plan_profile_variants(profiles, items, base_name, body.get("profiles"))
     if not plan:
         return {"ok": False, "error": "No matching selection profiles found."}
-    os.makedirs(ASSETS_MODS, exist_ok=True)
-    out_dir = tempfile.mkdtemp(prefix=f"{base_name[:64]}_Profiles-", dir=ASSETS_MODS)
+    export_root = os.path.abspath(ASSETS_MODS)
+    os.makedirs(export_root, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f".{base_name[:64]}_Profiles-", dir=export_root) as staged:
+        result = _build_profile_batch(body, root, base_name, items, plan, staged)
+        if not result["ok"]:
+            return result
+        out_dir = os.path.join(export_root, os.path.basename(staged)[1:])
+
+        def published_path(path):
+            return os.path.join(out_dir, os.path.relpath(path, staged)).replace("\\", "/")
+
+        result["pak_path"] = published_path(result["pak_path"])
+        kit = result.get("release_kit")
+        variants = list(result["variants"])
+        if kit:
+            kit["kit_dir"] = published_path(kit["kit_dir"])
+            kit["readme_path"] = published_path(kit["readme_path"])
+            kit["zips"] = [published_path(path) for path in kit["zips"]]
+            variants.extend(kit["variants"])
+        for variant in variants:
+            for key in ("pak_path", "zip_path"):
+                if variant.get(key):
+                    variant[key] = published_path(variant[key])
+            variant["artifacts"] = [published_path(path) for path in variant["artifacts"]]
+
+        jobs.begin_publication("Publishing profile variants…")
+        os.rename(staged, out_dir)
+
+    try:
+        from atelier import patch_radar as _patch_radar
+        _patch_radar.record_baseline(root, items)
+    except Exception:
+        pass
+    return result
+
+
+def _build_profile_batch(body, root, base_name, items, plan, out_dir):
+    from atelier import release_kit
+
     asset_opts = _project_meta.get_asset_opts(root)
     allow_unsafe_world = bool(body.get("allow_unsafe_world"))
     built_variants = []
@@ -3759,19 +3799,19 @@ def _batch_export_payload(body, job=None):
         total = len(plan)
         for idx, spec in enumerate(plan, 1):
             jobs.checkpoint()
-            if job is not None:
-                job.set_stage(f"Building variant {idx}/{total}: {spec['profile']}…")
+            jobs.progress(f"Building variant {idx}/{total}: {spec['profile']}…", idx - 1, total)
             if not spec["items"]:
                 built_variants.append({**spec, "ok": False, "artifacts": [], "applied": [], "skipped": []})
                 all_skipped.append(f"{spec['profile']}: {spec['skipped_reason']}")
                 continue
             tex_items, mat_items, curve_items, vfx_items, world_items, text_items, mesh_items, audio_items = \
                 _split_export_items(spec["items"])
+            variant_dir = os.path.join(out_dir, f"{idx:02d}-{spec['mod_stem'][:48]}")
             res = build_mod(
-                spec["mod_stem"], tex_items, mat_items, out_dir, force=True,
+                spec["mod_stem"], tex_items, mat_items, variant_dir, force=True,
                 curve_items=curve_items, vfx_items=vfx_items, world_items=world_items,
                 text_items=text_items, mesh_items=mesh_items, audio_items=audio_items,
-                asset_opts=asset_opts, allow_unsafe_world=allow_unsafe_world,
+                asset_opts=asset_opts, allow_unsafe_world=allow_unsafe_world, private_output=True,
             )
             ok = bool(res.get("ok") and res.get("pak"))
             pak = res.get("pak")
@@ -3804,13 +3844,9 @@ def _batch_export_payload(body, job=None):
         "applied": all_applied,
         "skipped": all_skipped,
     }
-    if resp["ok"]:
-        try:
-            from atelier import patch_radar as _patch_radar
-            _patch_radar.record_baseline(root, items)
-        except Exception:
-            pass
     if body.get("release_kit") and resp["ok"]:
+        jobs.checkpoint()
+        jobs.progress("Preparing the release kit…", len(plan), len(plan))
         project_name = os.path.basename(root.rstrip("/\\")) or "Project"
         kit_dir = os.path.join(out_dir, f"{base_name}_ReleaseKit")
         resp["release_kit"] = release_kit.write_release_kit(
@@ -3830,7 +3866,7 @@ def _batch_export_payload(body, job=None):
 def _handle_batch_export(body):
     if body.get("background"):
         return _submit_job("export", "Batch export " + _mod_stem(body.get("mod_name")),
-                           lambda job: _batch_export_payload(body, job))
+                           lambda job: _batch_export_payload(body))
     return _batch_export_payload(body)
 
 
@@ -3852,9 +3888,12 @@ from atelier.web import routes_refs as _routes_refs
 globals().update(_routes_refs.register(app))
 
 def _list_project_game_rels(root):
+    with _c.project_context(root):
+        items = all_imported()
+
     rels = []
     seen = set()
-    for item in _discover_imported_files(root):
+    for item in items:
         gr = item.get("game_rel")
         if gr and gr not in seen:
             seen.add(gr)

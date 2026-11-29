@@ -50,9 +50,8 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 .export-review-count { color: var(--text); font: var(--studio-type-body); font-weight: 600; font-variant-numeric: tabular-nums; }
 .export-review-content, .export-review-body { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
 .export-review-stage { position: relative; margin: -8px auto -4px; flex-shrink: 0; }
-/* With the stage in the dialog, long reports scroll inside the body so the outcome
-   heading and the actions stay visible together. */
-.export-review-modal:not(.export-review-result):has(.export-review-stage:not(:empty)) .export-review-body,
+/* Keep the heading and actions visible while long forms and reports scroll. */
+.export-review-modal:not(.export-review-result) .export-review-body,
 .export-review-result .export-review-content { overflow-y: auto; overscroll-behavior: contain; }
 .export-review-stage:empty, .export-review-stage[hidden] { display: none; }
 @media (max-height: 700px) {

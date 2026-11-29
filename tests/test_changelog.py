@@ -111,6 +111,23 @@ class Changelog(unittest.TestCase):
         self.assertFalse(result['available'])
         self.assertEqual([release['version'] for release in result['releases']], ['1.0.0'])
 
+    def test_a_hotfix_can_include_old_notes_even_after_acknowledgement(self):
+        self.version.write_text('1.0.1', encoding='utf-8')
+        (self.root / 'CHANGELOG.md').write_text(
+            NOTES + '\n## 1.0.1 — 19 October 2026\n\n- Bug fixes.\n\n'
+            '<!-- atelier:include-release 1.0.0 -->\n'
+            '<!-- atelier:include-release 2.0.0 -->\n',
+            encoding='utf-8',
+        )
+        for last_seen in ('0.4.1', '1.0.0', '1.0.1'):
+            with self.subTest(last_seen=last_seen):
+                C._save_config(paks='fixture/Paks', changelog_version=last_seen)
+                result = changelog.status(self.version)
+                self.assertEqual(result['available'], last_seen != '1.0.1')
+                self.assertEqual([item['version'] for item in result['releases']], ['1.0.1', '1.0.0'])
+                self.assertEqual(result['releases'][0]['blocks'], [{'type': 'list', 'items': ['Bug fixes.']}])
+                self.assertIn('Material replacement', json.dumps(result['releases'][1]))
+
     def test_versions_compare_numerically_and_accept_equivalent_precision(self):
         C._save_config(paks='fixture/Paks', changelog_version='1.9.0')
         self.version.write_text('1.10.0', encoding='utf-8')

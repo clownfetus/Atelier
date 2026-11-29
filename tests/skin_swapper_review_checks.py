@@ -10,7 +10,7 @@ FORMS = {MESH: 0, CLOAK: 1, DAGGER: 0}
 
 def run_skin_swapper_review_checks(page, context, url, report, checks):
     tab = context.new_page()
-    errors, builds, plans = [], [], []
+    errors, builds, plans, late_plans = [], [], [], []
     status = {'available': True, 'template': True, 'enabled': True, 'reasons': []}
     tab.on('pageerror', lambda error: errors.append(str(error)))
 
@@ -19,7 +19,11 @@ def run_skin_swapper_review_checks(page, context, url, report, checks):
         plans.append(body)
         problems = [] if (body.get('author') or '').strip() else ['Author is required.']
         entries = [{'game_rel': item['game_rel'], 'sculpt': FORMS[item['game_rel']]} for item in body['meshes']]
-        route.fulfill(json={'ok': True, 'entries': entries, 'problems': problems, 'status': status})
+        result = {'ok': True, 'entries': entries, 'problems': problems, 'status': status}
+        if body.get('author') == 'Pending author':
+            late_plans.append((route, result))
+        else:
+            route.fulfill(json=result)
 
     def build(route):
         builds.append(route.request.post_data_json)
@@ -62,6 +66,40 @@ def run_skin_swapper_review_checks(page, context, url, report, checks):
         assert tab.evaluate("[...document.querySelectorAll('#export-review-overlay input')].every(i => !/^\\d{4,7}$/.test(i.value))")
         tab.wait_for_function("document.querySelector('.skin-swapper-problems')?.textContent.includes('Author is required.')")
         assert tab.locator('#export-review-confirm').is_disabled()
+
+        viewport = tab.viewport_size
+        tab.set_viewport_size({'width': 960, 'height': 540})
+        heading = tab.locator('#export-review-title')
+        actions = tab.locator('.export-review-actions')
+        title_box, actions_box = heading.bounding_box(), actions.bounding_box()
+        assert title_box['y'] >= 0 and actions_box['y'] + actions_box['height'] <= 540
+        warning = tab.get_by_text('Author is required.', exact=True)
+        warning.scroll_into_view_if_needed()
+        assert tab.locator('.export-review-body').evaluate('body => body.scrollTop') > 0, 'Export review body did not scroll'
+        warning_box = warning.bounding_box()
+        assert title_box['y'] + title_box['height'] < warning_box['y']
+        assert warning_box['y'] + warning_box['height'] < actions_box['y']
+        assert heading.bounding_box() == title_box and actions.bounding_box() == actions_box
+        tab.set_viewport_size(viewport)
+        checks.append('The Skin Swapper review scrolls to its validation messages in a short window with the heading and export actions in view')
+
+        tab.clock.install(time='2026-01-01T00:00:00Z')
+        tab.clock.pause_at('2026-01-01T00:00:02Z')
+        author = tab.locator('#skin-swapper-author')
+        author.fill('Pending author')
+        with tab.expect_request('**/api/skin_swapper/plan'):
+            tab.clock.run_for(250)
+        author.fill('')
+        pending_route, pending_plan = late_plans.pop()
+        with tab.expect_response('**/api/skin_swapper/plan') as response:
+            pending_route.fulfill(json=pending_plan)
+        assert response.value.json()['problems'] == []
+        tab.clock.run_for(100)
+        assert tab.locator('#export-review-confirm').is_disabled(), 'An old plan accepted the unvalidated author.'
+        assert plans[-1]['author'] == 'Pending author', 'The new plan had already left the debounce.'
+        tab.clock.resume()
+        checks.append('A superseded Skin Swapper plan cannot enable Build while new input waits for validation')
+
         tab.locator('#skin-swapper-author').fill('Tendo')
         tab.wait_for_function("!document.getElementById('export-review-confirm').disabled")
         assert tab.locator('.skin-swapper-mesh select').count() == 0

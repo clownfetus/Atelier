@@ -54,3 +54,38 @@ def run_update_browser_checks(context, url, report, checks):
         checks.append('Rejected downloads show a recoverable error without starting an update')
     finally:
         failed.close()
+
+    slow = context.new_page()
+    status_requests, progress_requests = [], []
+
+    def update_status(route):
+        status_requests.append(route.request)
+        if len(status_requests) == 1:
+            route.fulfill(json={'state': 'ready'})
+        else:
+            route.abort()
+
+    slow.route('**/api/update_check', lambda route: route.fulfill(json={'available': True, 'tag': '9.9.9'}))
+    slow.route('**/api/update_download', lambda route: route.fulfill(json={'ok': True}))
+    slow.route('**/api/update_status', update_status)
+    slow.route('**/api/update_progress', lambda route: progress_requests.append(route))
+    try:
+        slow.goto(url)
+        slow.wait_for_selector('#update-overlay.active')
+        slow.clock.install()
+        with slow.expect_response('**/api/update_status'):
+            slow.locator('#update-now').click()
+        # A verified state has arrived, but the associated progress reply is held.
+        # Crossing several polling intervals must leave that first request in charge.
+        slow.clock.run_for(900)
+        assert len(status_requests) == 1, 'The updater started overlapping status requests.'
+        assert slow.locator('#update-downloading').is_visible()
+        assert len(progress_requests) == 1
+        progress_requests.pop().fulfill(json={'pct': 100, 'bytes': 1024, 'total': 1024})
+        slow.wait_for_selector('#update-ready', state='visible')
+        assert not slow.locator('#update-error').is_visible()
+        checks.append('A delayed progress reply cannot overlap another download status poll or overwrite its outcome')
+    finally:
+        for pending in progress_requests:
+            pending.abort()
+        slow.close()

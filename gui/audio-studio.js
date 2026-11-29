@@ -93,13 +93,27 @@
     return `${mins}:${String(whole).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
   }
 
-  function filterClips(clips, rawQuery) {
-    const terms = String(rawQuery || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  function searchTerms(query) {
+    return String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  }
+
+  function termsOutsideBank(bank, terms) {
+    if (!terms.length) return terms;
+    const text = [bank.stem, bank.group_label, bank.hero_id, bank.locale, bank.source_folder || bank.bank_rel]
+      .join(' ').toLowerCase();
+    return terms.filter(term => !text.includes(term));
+  }
+
+  function clipMatches(clip, terms) {
+    const text = [clip.media_id, clip.subtitle, clip.label, clip.event, clip.codec].join(' ').toLowerCase();
+    return terms.every(term => text.includes(term));
+  }
+
+  function filterClips(clips, rawQuery, bank) {
+    const query = searchTerms(rawQuery);
+    const terms = bank ? termsOutsideBank(bank, query) : query;
     if (!terms.length) return clips || [];
-    return (clips || []).filter(c => {
-      const hay = `${c.media_id || ''} ${c.subtitle || ''} ${c.label || ''} ${c.event || ''} ${c.codec || ''}`.toLowerCase();
-      return terms.every(t => hay.includes(t));
-    });
+    return (clips || []).filter(clip => clipMatches(clip, terms));
   }
 
   function bankKey(bank) {
@@ -107,19 +121,11 @@
   }
 
   function filterBanks(banks, rawQuery, category, clipsByBank = {}) {
-    const terms = String(rawQuery || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return (banks || []).filter(b => {
-      if (category && category !== 'all' && category !== 'edited') {
-        if (b.category !== category) return false;
-      }
-      if (!terms.length) return true;
-      const bankHay = [b.stem, b.group_label, b.hero_id, b.locale, b.source_folder || b.bank_rel].join(' ').toLowerCase();
-      if (terms.every(t => bankHay.includes(t))) return true;
-      const loaded = clipsByBank[bankKey(b)];
-      if (loaded && loaded.length) {
-        return filterClips(loaded, rawQuery).length > 0;
-      }
-      return false;
+    const terms = searchTerms(rawQuery);
+    return (banks || []).filter(bank => {
+      if (category && category !== 'all' && category !== 'edited' && bank.category !== category) return false;
+      const remaining = termsOutsideBank(bank, terms);
+      return !remaining.length || clipsByBank[bankKey(bank)]?.some(clip => clipMatches(clip, remaining));
     });
   }
 
@@ -138,8 +144,11 @@
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
   // ── Browser Studio UI ──────────────────────────────────────────────────────
-  const fetchApi = (path, opts) => (window.atelierFetch ? window.atelierFetch(path, opts) : fetch(path, opts));
+  const fetchApi = (path, opts, project) => (
+    window.atelierFetch ? window.atelierFetch(path, opts, project) : fetch(path, opts)
+  );
   const notify = (msg, kind = 'info', ms = 3200) => window.toast?.(msg, kind, ms);
+  const BANK_PAGE_SIZE = 120;
 
   const PLAY_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5L4 2.5z"/></svg>';
   const PAUSE_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="2.5" width="3.5" height="11" rx="0.8"/><rect x="9" y="2.5" width="3.5" height="11" rx="0.8"/></svg>';
@@ -147,16 +156,22 @@
   let dlg = null;
   let audioEl = null;
   let rafId = 0;
+  let catalogTask = null;
+  let clipRevision = 0;
+  let dropRevision = 0;
+  let subtitleSearchRevision = 0;
 
   const state = {
+    project: null,
     catalog: null,
     catalogError: '',
     loadingCatalog: false,
     category: 'all',
     query: '',
+    visibleBanks: BANK_PAGE_SIZE,
     openBanks: new Set(),
     clipsByBank: {},
-    loadingBanks: new Set(),
+    loadingBanks: new Map(),
     selectedGameRel: '',
     clip: null,
     loadingClip: false,
@@ -176,11 +191,56 @@
     statusText: '',
   };
 
+  function clipContext() {
+    const clip = state.clip;
+    const project = state.project;
+    const revision = clipRevision;
+    const sameProject = () => project === window.atelierProject?.();
+    const current = () => sameProject() && revision === clipRevision && state.clip?.game_rel === clip?.game_rel;
+    return { clip, project, sameProject, current };
+  }
+
+  function syncProject() {
+    const project = window.atelierProject?.();
+    if (state.project === project) return project;
+    state.project = project;
+    ++clipRevision;
+    state.catalog = null;
+    state.catalogError = '';
+    state.loadingCatalog = false;
+    state.openBanks.clear();
+    state.loadingBanks.clear();
+    state.clipsByBank = {};
+    state.visibleBanks = BANK_PAGE_SIZE;
+    state.selectedGameRel = '';
+    state.clip = null;
+    state.loadingClip = false;
+    state.version = 'original';
+    state.dsp = { ...DEFAULT_DSP };
+    state.subEditorOpen = false;
+    state.subSearchOpen = false;
+    state.subSearchQuery = '';
+    state.subSearchHits = [];
+    state.subSearchLoading = false;
+    stopPlayback();
+    clearReplacement();
+    setStatus('');
+    return project;
+  }
+
   function revokePendingUrl() {
     if (state.pendingWavUrl) {
       URL.revokeObjectURL(state.pendingWavUrl);
       state.pendingWavUrl = '';
     }
+  }
+
+  function clearReplacement() {
+    ++dropRevision;
+    revokePendingUrl();
+    state.pendingWavBytes = null;
+    state.pendingFileName = '';
+    state.pendingWave = null;
   }
 
   function stopPlayback() {
@@ -244,7 +304,7 @@
   }
 
   function activeAudioUrl() {
-    if (!state.clip) return '';
+    if (!state.clip || state.project !== window.atelierProject?.()) return '';
     if (state.version === 'edited') {
       if (state.pendingWavUrl) return state.pendingWavUrl;
       if (state.clip.edited) {
@@ -483,10 +543,14 @@
   }
 
   async function handleDroppedFile(file) {
-    if (!state.clip || !file) return;
+    const context = clipContext();
+    if (!context.clip || !context.current() || !file) return;
+    const revision = ++dropRevision;
+    const current = () => revision === dropRevision && context.current();
     setStatus(`Decoding ${file.name}…`);
     try {
       const decoded = await decodeDroppedAudioFile(file);
+      if (!current()) return;
       stopPlayback();
       revokePendingUrl();
       state.pendingWavBytes = decoded.wavBytes;
@@ -497,21 +561,34 @@
       setStatus(`Ready: ${file.name} — audition above, then click Save edit to add to your Mod tray.`);
       renderStage();
     } catch (err) {
+      if (!current()) return;
       setStatus(`Could not load ${file.name}: ${err.message}`);
       notify(`Could not decode ${file.name}: ${err.message}`, 'warning', 5000);
     }
   }
 
   // ── API Actions ────────────────────────────────────────────────────────────
-  async function loadCatalog({ refreshClips = false } = {}) {
-    if (state.loadingCatalog) return;
+  function loadCatalog({ refreshClips = false, project = window.atelierProject?.() } = {}) {
+    if (catalogTask && catalogTask.project === project) return catalogTask.promise;
+    const task = { project };
+    catalogTask = task;
+    task.promise = readCatalog(refreshClips, task).finally(() => {
+      if (catalogTask === task) catalogTask = null;
+    });
+    return task.promise;
+  }
+
+  async function readCatalog(refreshClips, task) {
+    const { project } = task;
+    const current = () => catalogTask === task && project === window.atelierProject?.();
     state.catalogError = '';
     state.loadingCatalog = true;
     updateToolBadge();
     renderBrowser();
     try {
-      const res = await fetchApi('/api/audio/catalog');
+      const res = await fetchApi('/api/audio/catalog', {}, project);
       const data = await res.json();
+      if (!current()) return;
       if (!res.ok || !data.ok) throw new Error(data.error || 'Could not scan audio banks.');
       state.catalog = data;
       const banks = data.banks || [];
@@ -522,46 +599,54 @@
       }
       if (state.openBanks.size === 0 && banks.length) state.openBanks.add(bankKey(banks[0]));
       for (const bankRel of state.openBanks) {
-        if (!state.clipsByBank[bankRel]) loadBankClips(bankRel);
+        if (!state.clipsByBank[bankRel]) loadBankClips(bankRel, { project });
       }
     } catch (err) {
-      state.catalogError = err.message;
+      if (current()) state.catalogError = err.message;
     } finally {
-      state.loadingCatalog = false;
-      updateToolBadge();
-      renderBrowser();
+      if (current()) {
+        state.loadingCatalog = false;
+        updateToolBadge();
+        renderBrowser();
+      }
     }
   }
 
-  async function loadBankClips(bankRel, force = false) {
+  async function loadBankClips(bankRel, { force = false, project = window.atelierProject?.(), reportError = () => true } = {}) {
     if (!bankRel) return;
     if (!force && (state.clipsByBank[bankRel] || state.loadingBanks.has(bankRel))) {
       renderBrowser();
       return;
     }
-    state.loadingBanks.add(bankRel);
+    const load = {};
+    const current = () => state.loadingBanks.get(bankRel) === load && project === window.atelierProject?.();
+    state.loadingBanks.set(bankRel, load);
     renderBrowser();
     try {
-      const res = await fetchApi(`/api/audio/bank?bank_rel=${encodeURIComponent(bankRel)}`);
+      const res = await fetchApi(`/api/audio/bank?bank_rel=${encodeURIComponent(bankRel)}`, {}, project);
       const data = await res.json();
+      if (!current()) return;
       if (!res.ok || !data.ok) throw new Error(data.error || 'Could not read SoundBank.');
       state.clipsByBank[bankRel] = data.clips || [];
     } catch (err) {
-      setStatus(err.message);
+      if (current() && reportError()) setStatus(err.message);
     } finally {
-      state.loadingBanks.delete(bankRel);
-      renderBrowser();
+      if (current()) {
+        state.loadingBanks.delete(bankRel);
+        renderBrowser();
+      }
     }
   }
 
   async function selectClip(gameRel) {
     if (!gameRel) return;
+    const project = syncProject();
+    const revision = ++clipRevision;
+    const current = () => revision === clipRevision && project === window.atelierProject?.();
     stopPlayback();
-    revokePendingUrl();
-    state.pendingWavBytes = null;
-    state.pendingFileName = '';
-    state.pendingWave = null;
+    clearReplacement();
     state.selectedGameRel = gameRel;
+    state.clip = null;
     state.loadingClip = true;
     state.subEditorOpen = false;
     state.subSearchOpen = false;
@@ -569,10 +654,12 @@
     renderBrowser();
     renderStage();
     try {
-      const res = await fetchApi(`/api/audio/clip?game_rel=${encodeURIComponent(gameRel)}`);
+      const res = await fetchApi(`/api/audio/clip?game_rel=${encodeURIComponent(gameRel)}`, {}, project);
       const data = await res.json();
+      if (!current()) return;
       if (!res.ok || !data.ok) throw new Error(data.error || 'Could not inspect audio clip.');
       state.clip = data;
+      state.selectedGameRel = data.game_rel || gameRel;
       state.dsp = { ...DEFAULT_DSP, ...(data.dsp || {}) };
       state.version = data.edited ? 'edited' : 'original';
       setStatus(
@@ -580,61 +667,71 @@
           ? 'Saved in your Mod tray — tweak mix or drop a new file anytime.'
           : 'Drop any WAV, MP3, OGG or FLAC file to replace this clip.',
       );
+      renderBrowser();
+      return data;
     } catch (err) {
-      state.clip = null;
-      setStatus(err.message);
+      if (current()) setStatus(err.message);
     } finally {
-      state.loadingClip = false;
-      renderStage();
+      if (current()) {
+        state.loadingClip = false;
+        renderStage();
+      }
     }
   }
 
   async function saveCurrentClip() {
-    if (!state.clip || state.saving) return;
-    if (!state.pendingWavBytes && !state.clip.edited) {
+    const context = clipContext();
+    const { clip, project, current, sameProject } = context;
+    if (!clip || !sameProject() || state.saving) return;
+    if (!state.pendingWavBytes && !clip.edited) {
       setStatus('Drop or choose a replacement audio file first.');
       notify('Drop or choose a replacement audio file first.', 'info');
       return;
     }
     state.saving = true;
+    const submittedDrop = dropRevision;
+    const submittedDsp = { ...state.dsp };
+    const submittedWav = state.pendingWavBytes;
     renderFooterButtons();
     setStatus('Processing volume matching and saving to Mod tray…');
     try {
       const payload = {
-        game_rel: state.clip.game_rel,
-        dsp: state.dsp,
-        label: state.clip.label || '',
-        subtitle: state.clip.subtitle || '',
+        game_rel: clip.game_rel,
+        dsp: submittedDsp,
+        label: clip.label || '',
+        subtitle: clip.subtitle || '',
       };
-      if (state.pendingWavBytes) {
-        payload.wav_b64 = uint8ToBase64(state.pendingWavBytes);
+      if (submittedWav) {
+        payload.wav_b64 = uint8ToBase64(submittedWav);
       }
       const res = await fetchApi('/api/audio/save', {
         method: 'POST',
         body: JSON.stringify(payload),
-      });
+      }, project);
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Save failed.');
-      stopPlayback();
-      revokePendingUrl();
-      state.pendingWavBytes = null;
-      state.pendingFileName = '';
-      state.pendingWave = null;
-      if (data.clip) {
-        state.clip = data.clip;
-        state.dsp = { ...DEFAULT_DSP, ...(data.clip.dsp || {}) };
-        state.version = 'edited';
+      if (current()) {
+        const newerReplacement = submittedDrop !== dropRevision || submittedWav !== state.pendingWavBytes;
+        const newerMix = Object.keys(submittedDsp).some(key => submittedDsp[key] !== state.dsp[key]);
+        if (!newerReplacement) {
+          stopPlayback();
+          clearReplacement();
+        }
+        if (data.clip) {
+          state.clip = data.clip;
+          if (!newerMix) state.dsp = { ...DEFAULT_DSP, ...(data.clip.dsp || {}) };
+          state.version = 'edited';
+        }
+        setStatus(newerReplacement || newerMix
+          ? 'Submitted audio saved. Newer changes are still in the editor.'
+          : 'Saved to Mod tray — exports automatically in your mod .pak.');
+        renderStage();
       }
-      setStatus('Saved to Mod tray — exports automatically in your mod .pak.');
-      notify('Audio edit saved to Mod tray', 'success');
-      const savedBank = bankKey(state.clip);
-      if (savedBank) await loadBankClips(savedBank, true);
-      await loadCatalog();
-      window.loadSidebar?.();
-      renderStage();
+      if (sameProject()) notify('Audio edit saved to Mod tray', 'success');
+      await refreshClipSources(context);
     } catch (err) {
-      setStatus(`Save error: ${err.message}`);
-      notify(`Could not save audio edit: ${err.message}`, 'warning', 5000);
+      if (current()) setStatus(`Save error: ${err.message}`);
+      if (sameProject()) notify(`Could not save audio edit: ${err.message}`, 'warning', 5000);
     } finally {
       state.saving = false;
       renderFooterButtons();
@@ -642,89 +739,98 @@
   }
 
   async function resetCurrentClip() {
-    if (!state.clip || state.saving) return;
+    const context = clipContext();
+    const { clip, project, current, sameProject } = context;
+    if (!clip || !sameProject() || state.saving) return;
     state.saving = true;
     renderFooterButtons();
     setStatus('Restoring original clip…');
     try {
       const res = await fetchApi('/api/audio/reset', {
         method: 'POST',
-        body: JSON.stringify({ game_rel: state.clip.game_rel }),
-      });
+        body: JSON.stringify({ game_rel: clip.game_rel }),
+      }, project);
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Reset failed.');
-      stopPlayback();
-      revokePendingUrl();
-      state.pendingWavBytes = null;
-      state.pendingFileName = '';
-      state.pendingWave = null;
-      const resetBank = bankKey(state.clip);
-      if (resetBank) await loadBankClips(resetBank, true);
-      await loadCatalog();
-      window.loadSidebar?.();
-      await selectClip(state.clip.game_rel);
-      notify('Audio clip restored to original', 'success');
+      await refreshClipSources(context);
+      if (current()) await selectClip(clip.game_rel);
+      if (sameProject()) notify('Audio clip restored to original', 'success');
     } catch (err) {
-      setStatus(err.message);
+      if (current()) setStatus(err.message);
+      else if (sameProject()) notify(err.message, 'warning');
     } finally {
       state.saving = false;
       renderFooterButtons();
     }
   }
 
+  async function refreshClipSources({ clip, project, current, sameProject }) {
+    if (!sameProject()) return;
+    const bank = bankKey(clip);
+    if (bank) await loadBankClips(bank, { force: true, project, reportError: current });
+    if (!sameProject()) return;
+    await loadCatalog({ project });
+    if (sameProject()) window.loadSidebar?.();
+  }
+
   async function saveSubtitleNote(subtitle, label) {
-    if (!state.clip) return;
+    const { clip, project, current, sameProject } = clipContext();
+    if (!clip || !sameProject()) return;
     try {
       const res = await fetchApi('/api/audio/subtitle', {
         method: 'POST',
         body: JSON.stringify({
-          media_id: state.clip.media_id,
-          game_rel: state.clip.game_rel,
+          media_id: clip.media_id,
+          game_rel: clip.game_rel,
           subtitle: subtitle || '',
           label: label || '',
-          event: state.clip.event || '',
+          event: clip.event || '',
         }),
-      });
+      }, project);
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save subtitle.');
-      state.clip.subtitle = subtitle || '';
-      state.clip.label = label || '';
-      state.clip.subtitle_source = subtitle ? 'custom' : '';
-      state.subEditorOpen = false;
+      if (!sameProject()) return;
+      const note = { subtitle: subtitle || '', label: label || '', subtitle_source: subtitle ? 'custom' : '' };
       // Update cached bank clip label/subtitle immediately so left pane stays in sync.
-      const bankClips = state.clipsByBank[bankKey(state.clip)];
-      if (bankClips) {
-        const hit = bankClips.find(c => c.game_rel === state.clip.game_rel);
-        if (hit) {
-          hit.subtitle = state.clip.subtitle;
-          hit.label = state.clip.label;
-        }
-      }
+      const bankClips = state.clipsByBank[bankKey(clip)];
+      const hit = bankClips?.find(c => c.game_rel === clip.game_rel);
+      if (hit) Object.assign(hit, note);
       renderBrowser();
-      renderStage();
+      if (current()) {
+        Object.assign(state.clip, note);
+        state.subEditorOpen = false;
+        renderStage();
+      }
       notify('Subtitle saved for this clip', 'success');
     } catch (err) {
-      notify(err.message, 'warning');
+      if (sameProject()) notify(err.message, 'warning');
     }
   }
 
-  async function searchHeroSubtitles(query) {
-    if (!state.clip) return;
+  async function searchHeroSubtitles(query, delay = 0) {
+    const { clip, project, current } = clipContext();
+    const revision = ++subtitleSearchRevision;
+    const ownsSearch = () => revision === subtitleSearchRevision && state.subSearchOpen && current();
+    if (!clip || !ownsSearch()) return;
     state.subSearchQuery = query;
     state.subSearchLoading = true;
     renderSubtitleSearchResults();
-    try {
-      const hero = encodeURIComponent(state.clip.hero_id || '');
-      const q = encodeURIComponent(query || '');
-      const res = await fetchApi(`/api/audio/subtitles/search?hero_id=${hero}&q=${q}`);
-      const data = await res.json();
-      state.subSearchHits = data.ok ? (data.lines || []) : [];
-    } catch (_) {
-      state.subSearchHits = [];
-    } finally {
-      state.subSearchLoading = false;
-      renderSubtitleSearchResults();
+    if (delay) {
+      await new Promise(resolve => setTimeout(resolve, delay));
+      if (!ownsSearch()) return;
     }
+    let hits = [];
+    try {
+      const hero = encodeURIComponent(clip.hero_id || '');
+      const q = encodeURIComponent(query);
+      const res = await fetchApi(`/api/audio/subtitles/search?hero_id=${hero}&q=${q}`, {}, project);
+      const data = await res.json();
+      if (res.ok && data.ok) hits = data.lines || [];
+    } catch (_) { /* Search may be retried. */ }
+    if (!ownsSearch()) return;
+    state.subSearchHits = hits;
+    state.subSearchLoading = false;
+    renderSubtitleSearchResults();
   }
 
   async function handleSubtitleImport(file) {
@@ -740,7 +846,7 @@
       notify(`Imported ${data.imported} subtitle entries from ${file.name}`, 'success');
       state.clipsByBank = {};
       for (const bankRel of state.openBanks) {
-        await loadBankClips(bankRel, true);
+        await loadBankClips(bankRel, { force: true });
       }
       if (state.selectedGameRel) await selectClip(state.selectedGameRel);
     } catch (err) {
@@ -780,7 +886,7 @@
             </div>
             <div class="as-cats" id="as-cats" role="group" aria-label="Audio categories">
               <button type="button" class="as-cat-pill" data-cat="all" aria-pressed="true">All</button>
-              <button type="button" class="as-cat-pill" data-cat="heroes" aria-pressed="false">Heroes</button>
+              <button type="button" class="as-cat-pill" data-cat="hero" aria-pressed="false">Heroes</button>
               <button type="button" class="as-cat-pill" data-cat="ui" aria-pressed="false">UI &amp; Announcer</button>
               <button type="button" class="as-cat-pill" data-cat="music" aria-pressed="false">Music</button>
               <button type="button" class="as-cat-pill" data-cat="edited" aria-pressed="false" id="as-cat-edited">Edited</button>
@@ -812,13 +918,13 @@
     });
     dlg.querySelector('#as-search-input').addEventListener('input', e => {
       state.query = e.target.value;
+      state.visibleBanks = BANK_PAGE_SIZE;
       renderBrowser();
     });
     dlg.querySelector('#as-cats').addEventListener('click', e => {
       const btn = e.target.closest('.as-cat-pill');
       if (!btn) return;
-      state.category = btn.dataset.cat || 'all';
-      dlg.querySelectorAll('.as-cat-pill').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+      setCategory(btn.dataset.cat || 'all');
       renderBrowser();
     });
     dlg.querySelector('#as-save-btn').addEventListener('click', saveCurrentClip);
@@ -927,6 +1033,13 @@
     }
   }
 
+  function setCategory(category) {
+    state.category = category;
+    state.visibleBanks = BANK_PAGE_SIZE;
+    dlg.querySelectorAll('.as-cat-pill').forEach(button =>
+      button.setAttribute('aria-pressed', String(button.dataset.cat === category)));
+  }
+
   function renderBrowserList(list) {
     if (state.catalogError) {
       const error = document.createElement('div');
@@ -1001,7 +1114,7 @@
       list.append(head);
     }
 
-    for (const bank of banks.slice(0, 120)) {
+    for (const bank of banks.slice(0, state.visibleBanks)) {
       const id = bankKey(bank);
       const isOpen = state.openBanks.has(id);
       const card = document.createElement('div');
@@ -1045,7 +1158,7 @@
           msg.textContent = 'Reading SoundBank clips…';
           body.append(msg);
         } else {
-          const visibleClips = filterClips(clips || [], state.query);
+          const visibleClips = filterClips(clips, state.query, bank);
           if (!visibleClips.length) {
             const msg = document.createElement('div');
             msg.className = 'as-clip-sub';
@@ -1064,6 +1177,20 @@
         card.append(body);
       }
       list.append(card);
+    }
+
+    const nextBank = banks[state.visibleBanks];
+    if (nextBank) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'btn as-more-banks';
+      more.textContent = `Show ${Math.min(BANK_PAGE_SIZE, banks.length - state.visibleBanks)} more SoundBanks`;
+      more.addEventListener('click', () => {
+        state.visibleBanks += BANK_PAGE_SIZE;
+        renderBrowser();
+        list.querySelector(`[data-audio-bank="${CSS.escape(bankKey(nextBank))}"]`)?.focus();
+      });
+      list.append(more);
     }
 
     if (streams.length) {
@@ -1161,7 +1288,7 @@
       box.innerHTML = `
         <i data-lucide="folder-audio" size="40"></i>
         <h3>Choose a voice line or sound clip</h3>
-        <p>Open any SoundBank on the left to inspect its clips and associated subtitle lines. Drop any <strong>WAV, MP3, OGG or FLAC</strong> file to replace a clip — Atelier automatically matches in-game loudness and packs it cleanly into your mod.</p>
+        <p>Open a SoundBank, then choose a clip to preview or replace it.</p>
       `;
       stage.append(box);
       if (window.lucide) window.lucide.createIcons({ nodes: [box] });
@@ -1295,11 +1422,7 @@
       `;
       const input = drawer.querySelector('#as-sub-search-input');
       input.value = state.subSearchQuery;
-      let timer = 0;
-      input.addEventListener('input', () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => searchHeroSubtitles(input.value), 180);
-      });
+      input.addEventListener('input', () => searchHeroSubtitles(input.value, 180));
       subCard.append(drawer);
     }
     stage.append(subCard);
@@ -1453,6 +1576,7 @@
   // ── Public lifecycle ───────────────────────────────────────────────────────
   async function open() {
     const dialog = ensureDialog();
+    syncProject();
     if (!dialog.open) dialog.showModal();
     renderStage();
     await loadCatalog();
@@ -1461,20 +1585,34 @@
   async function openClip(gameRel) {
     const dialog = ensureDialog();
     if (!dialog.open) dialog.showModal();
-    await loadCatalog();
-    const parts = String(gameRel || '').replace(/\\/g, '/').split('/');
-    if (parts.length >= 4 && parts[0].toLowerCase() === 'audio' && parts[1].toLowerCase() === 'banks') {
-      const bankStem = parts[2].toLowerCase();
-      const bank = (state.catalog?.banks || []).find(b => (b.stem || '').toLowerCase() === bankStem);
-      if (bank) {
-        state.openBanks.add(bank.bank_rel);
-        await loadBankClips(bank.bank_rel);
-      }
+    const [clip] = await Promise.all([selectClip(gameRel), loadCatalog()]);
+    if (!clip || clip !== state.clip || !dialog.open || clip.kind !== 'bank') return;
+    const key = bankKey(clip);
+    const banks = state.catalog?.banks || [];
+    const bankIndex = banks.findIndex(bank => bankKey(bank) === key);
+    if (bankIndex < 0) return;
+
+    const filtered = filterBanks(banks, state.query, state.category, state.clipsByBank);
+    let index = filtered.findIndex(bank => bankKey(bank) === key);
+    if (index < 0 || state.category === 'edited') {
+      state.query = '';
+      dialog.querySelector('#as-search-input').value = '';
+      setCategory('all');
+      index = bankIndex;
     }
-    await selectClip(gameRel);
+    state.visibleBanks = Math.max(state.visibleBanks, BANK_PAGE_SIZE * (Math.floor(index / BANK_PAGE_SIZE) + 1));
+    state.openBanks.add(key);
+    await loadBankClips(key);
+    if (clip === state.clip && dialog.open) {
+      dialog.querySelector(`[data-audio-bank="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function close() {
+    ++clipRevision;
+    ++dropRevision;
+    state.loadingClip = false;
+    state.subSearchOpen = false;
     stopPlayback();
     revokePendingUrl();
     if (dlg?.open) dlg.close();

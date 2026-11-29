@@ -317,9 +317,14 @@
     }, true);
     build.id = 'export-review-confirm'; build.disabled = true;
     let timer = 0, request = 0;
-    function schedule() { clearTimeout(timer); build.disabled = true; timer = setTimeout(check, 250); }
-    async function check() {
-      const id = ++request; let result;
+    function schedule() {
+      clearTimeout(timer);
+      build.disabled = true;
+      const id = ++request;
+      timer = setTimeout(() => check(id), 250);
+    }
+    async function check(id) {
+      let result;
       try { result = await offer.plan(options()); } catch (error) { result = { problems: [error.message] }; }
       if (id !== request || !checks.isConnected) return;
       for (const [gameRel, form] of forms) {
@@ -334,8 +339,40 @@
       checks.hidden = !problems.length;
       build.disabled = problems.length > 0;
     }
-    check();
+    check(++request);
   }
+  function syncBatchExport(profileCount) {
+    const {callbacks} = current;
+    if (!callbacks.batchExport || panel.dataset.state !== 'review' || current.format !== 'standard') return;
+    let batch = actions.querySelector('#export-review-batch');
+    if (profileCount < 2) {
+      if (batch === document.activeElement) actions.querySelector('#export-review-refresh')?.focus();
+      batch?.remove();
+      body.querySelector('#export-review-batch-note')?.remove();
+      return;
+    }
+    const label = `Build all profiles (${profileCount})`;
+    if (batch) {
+      batch.textContent = label;
+      return;
+    }
+    const note = el('p', 'Profile variants are saved separately in the export folder.', 'export-review-summary');
+    note.id = 'export-review-batch-note';
+    body.append(note);
+    batch = button(label, () => {
+      const reviewed = Object.freeze({...current.snapshot, releaseKit: includeReleaseKit, copyToMods: false, batch: true});
+      current.snapshot = reviewed;
+      current.retry = () => callbacks.batchExport(reviewed); current.retry();
+    });
+    batch.id = 'export-review-batch';
+    actions.insertBefore(batch, actions.querySelector('#export-review-confirm'));
+  }
+
+  window.addEventListener('atelier:profile-count', event => {
+    const {project, count} = event.detail;
+    if (current?.snapshot.project === project && window.atelierProject() === project) syncBatchExport(count);
+  });
+
   function renderReview(note) {
     const { snapshot, callbacks } = current; busy = false;
     const offer = callbacks.skinSwapper, swapper = !!offer && current.format === 'skin-swapper';
@@ -363,16 +400,6 @@
     }
     button('Cancel', hide);
     button('Refresh review', callbacks.refresh).id = 'export-review-refresh';
-    const profileCount = snapshot.profileCount || 0;
-    if (callbacks.batchExport && profileCount >= 2) {
-      body.append(el('p', 'Profile variants are saved separately in the export folder.', 'export-review-summary'));
-      const batchBtn = button(`Build all profiles (${profileCount})`, () => {
-        const reviewed = Object.freeze({...current.snapshot, releaseKit: includeReleaseKit, copyToMods: false, batch: true});
-        current.snapshot = reviewed;
-        current.retry = () => callbacks.batchExport(reviewed); current.retry();
-      });
-      batchBtn.id = 'export-review-batch';
-    }
     const build = button(exportLabel(snapshot.copyToMods), () => {
       const reviewed = Object.freeze({...current.snapshot, releaseKit: includeReleaseKit});
       current.snapshot = reviewed;
@@ -380,6 +407,7 @@
     }, true);
     build.id = 'export-review-confirm';
     build.disabled = !snapshot.included.length;
+    syncBatchExport(window.AtelierTrayFilters?.profileCount(snapshot.project) ?? snapshot.profileCount ?? 0);
   }
 
   function resultMessage(text) {

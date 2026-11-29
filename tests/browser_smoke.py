@@ -114,6 +114,7 @@ def main():
     parser.add_argument('--trust-only', action='store_true', help='Check project trash, themed dialogs and guided setup')
     parser.add_argument('--find-only', action='store_true', help='Check global search, roster home and Continue')
     parser.add_argument('--library-only', action='store_true', help='Check search, home pins, filters and keyboard navigation')
+    parser.add_argument('--audio-studio-only', action='store_true', help='Check Audio Studio bank scrolling and filters')
     parser.add_argument('--inks-dial-only', action='store_true', help='Check measured inks, volume dial and moment arbitration')
     parser.add_argument('--surfaces-only',action='store_true',help='Check startup, the index failure notice and the update button')
     parser.add_argument('--working-panels-only', action='store_true', help='Check loading, save/export feedback and active panel borders')
@@ -401,6 +402,15 @@ def main():
                     browser.close()
                     return
 
+                if args.audio_studio_only:
+                    from audio_studio_checks import run_audio_studio_checks
+                    run_audio_studio_checks(context, url, checks)
+                    assert not errors, errors
+                    (report / 'results.json').write_text(json.dumps({'checks': checks, 'page_errors': errors}, indent=2))
+                    for check in checks: print('PASS ' + check)
+                    browser.close()
+                    return
+
                 if args.material_replacement_only:
                     from material_replacement_checks import run_material_replacement_checks
                     from material_workflow_checks import run_material_workflow_checks
@@ -655,6 +665,8 @@ def main():
                 run_export_review_checks(page, context, url, report, checks)
                 from skin_swapper_review_checks import run_skin_swapper_review_checks
                 run_skin_swapper_review_checks(page, context, url, report, checks)
+                from audio_studio_checks import run_audio_studio_checks
+                run_audio_studio_checks(context, url, checks)
                 from review_followup_checks import run_review_followup_checks
                 run_review_followup_checks(context, url, report, checks)
                 from empty_assets_motion_checks import run_empty_assets_motion_checks

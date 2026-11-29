@@ -252,13 +252,19 @@
     return request.promise;
   }
 
+  function setProfileCount(project, count) {
+    if (knownProfileCount === count) return;
+    knownProfileCount = count;
+    window.updateInstallBtn?.();
+    window.dispatchEvent(new CustomEvent('atelier:profile-count', {detail: {project, count}}));
+  }
+
   async function refreshProfileCount(project) {
     const revision = ++profileRevision;
     try {
       const data = await fetchProfiles(project);
       if (project !== activeProject || revision !== profileRevision || !data.ok) return;
-      knownProfileCount = Object.keys(data.profiles || {}).length;
-      window.updateInstallBtn?.();
+      setProfileCount(project, Object.keys(data.profiles || {}).length);
     } catch (_) { /* The single-build controls remain usable. */ }
   }
 
@@ -267,8 +273,7 @@
     const status = profilesOverlay.querySelector('#profiles-status');
     const entries = Object.entries(profiles || {});
     ++profileRevision;
-    knownProfileCount = entries.length;
-    window.updateInstallBtn?.();
+    setProfileCount(session.project, entries.length);
     list.replaceChildren();
     status.textContent = entries.length ? `${entries.length} saved profile${entries.length === 1 ? '' : 's'}` : '';
     if (!entries.length) {

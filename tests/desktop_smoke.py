@@ -185,58 +185,42 @@ def main():
                 })()""")
                 assert motion == {'tier': 'inline', 'states': ['busy', 'success', 'warning', 'error', 'info'], 'clean': True}, motion
                 result['glyph_motion'] = motion
-                # Hidden desktop startup may intentionally skip the logo entrance.
-                # Exercise the component independently, preserving the real fallback.
-                window.evaluate_js("""(() => {
-                  const host = document.createElement('span'); document.body.append(host);
-                  const original = document.querySelector('.studio-brand > img');
-                  const instance = AtelierMotion.logoEntrance.mount(host, {
-                    state:'entering', reducedMotion:'reduce', logoSrc:original.currentSrc || original.src
-                  });
-                  window.__desktopLogoMotion = {host, instance, ready:false, error:''};
-                  instance.ready.then(() => {window.__desktopLogoMotion.ready=true;},
-                    error => {window.__desktopLogoMotion.error=String(error);});
-                })()""")
-                deadline = time.monotonic() + 10
-                while time.monotonic() < deadline:
-                    readiness = window.evaluate_js("({ready:__desktopLogoMotion.ready,error:__desktopLogoMotion.error})")
-                    if readiness['ready'] or readiness['error']:
-                        break
-                    time.sleep(0.05)
-                assert readiness['ready'] and not readiness['error'], readiness
+                # A hidden or motion-off launch keeps the one still logo in the header.
                 logo_motion = window.evaluate_js("""(() => {
-                  const {host, instance} = window.__desktopLogoMotion;
-                  const brand = document.querySelector('.studio-brand');
-                  const marks = [...brand.querySelectorAll(':scope > img, :scope > [data-atelier-motion="glyph"]')]
-                    .filter(el => getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0);
-                  const visibleWidth = marks[0]?.getBoundingClientRect().width;
-                  const result = {width:Math.round(host.getBoundingClientRect().width), state:host.dataset.amState,
-                    opacity:getComputedStyle(host.querySelector('.am-logo-entrance-stage')).opacity,
-                    animations:host.getAnimations({subtree:true}).length,
-                    ready:host.dataset.amReady, visibleMarks:marks.length, visibleWidth:Math.round(visibleWidth),
+                  const preference = document.getElementById('settings-motion');
+                  const previous = preference.value;
+                  preference.value = 'off'; preference.dispatchEvent(new Event('change'));
+                  const host = document.createElement('span');
+                  document.body.append(host);
+                  let completed = 0;
+                  const entrance = AtelierMotion.glyph.entrance(host, {preview:true, onDone:() => completed++});
+                  const marks = [...document.querySelectorAll('.studio-brand > img, .studio-brand > [data-glyph-entrance]')]
+                    .filter(mark => !mark.hidden && getComputedStyle(mark).visibility === 'visible' &&
+                      mark.getBoundingClientRect().width > 0);
+                  const check = {completed, rendered:!!entrance, glyphs:host.childElementCount, visibleMarks:marks.length,
                     startupAPI:typeof AtelierLogoEntranceUI.destroy === 'function'};
-                  instance.destroy(); instance.destroy(); instance.replay();
-                  result.clean = !host.querySelector('svg') && !host.dataset.amState;
-                  host.remove(); delete window.__desktopLogoMotion; return result;
+                  host.remove();
+                  preference.value = previous; preference.dispatchEvent(new Event('change'));
+                  return check;
                 })()""")
-                assert logo_motion == {'width': 49, 'state': 'settled', 'opacity': '1',
-                                       'animations': 0, 'ready': 'true', 'visibleMarks': 1,
-                                       'visibleWidth': 49, 'startupAPI': True, 'clean': True}, logo_motion
+                assert logo_motion == {'completed': 1, 'rendered': False, 'glyphs': 0, 'visibleMarks': 1,
+                                       'startupAPI': True}, logo_motion
                 result['logo_entrance'] = logo_motion
                 empty_motion = window.evaluate_js("""(() => {
-                  const host = document.createElement('div'); document.body.append(host);
-                  const instance = AtelierMotion.emptyAssets.mount(host, {state:'entering', reducedMotion:'reduce'});
-                  instance.replay(); instance.setState('settled');
-                  const result = {width:Math.round(host.getBoundingClientRect().width), state:host.dataset.amState,
-                    hidden:host.querySelector('svg').getAttribute('aria-hidden'),
+                  const wrapper = document.createElement('div');
+                  document.body.append(wrapper);
+                  const instance = AtelierEmptyGlyph.mount(wrapper);
+                  const host = wrapper.querySelector('.empty-state-glyph');
+                  const check = {state:host.dataset.glyphState, hidden:host.getAttribute('aria-hidden'),
                     animations:host.getAnimations({subtree:true}).length,
                     sidebarAPI:typeof AtelierEmptyAssetsUI.confirmed === 'function'};
-                  instance.destroy(); instance.destroy(); instance.replay();
-                  result.clean = !host.querySelector('svg') && !host.dataset.amState;
-                  host.remove(); return result;
+                  instance.destroy(); instance.destroy();
+                  check.clean = !wrapper.children.length;
+                  wrapper.remove();
+                  return check;
                 })()""")
-                assert empty_motion == {'width': 112, 'state': 'settled', 'hidden': 'true',
-                                        'animations': 0, 'sidebarAPI': True, 'clean': True}, empty_motion
+                assert empty_motion == {'state': 'info', 'hidden': 'true', 'animations': 0,
+                                        'sidebarAPI': True, 'clean': True}, empty_motion
                 result['empty_assets_motion'] = empty_motion
                 polish = window.evaluate_js("""(() => {
                   const motion=document.getElementById('settings-motion');motion.value='off';motion.dispatchEvent(new Event('change'));
@@ -247,8 +231,8 @@ def main():
                   const repeated=document.querySelector('.toast-repeat')?.textContent==='×2';
                   document.getElementById('toast-area').replaceChildren();
                   const host=document.createElement('div');document.body.append(host);
-                  const instance=AtelierMotion.polish.mount(host,{frames:[{opacity:0},{opacity:1}],state:'playing'});
-                  const staticMotion=host.getAnimations().length===0;instance.destroy();instance.destroy();host.remove();
+                  const instance=AtelierMotion.glyph.mount(host,{state:'busy',size:24});
+                  const staticMotion=AtelierMotionPolicy.mode()==='off' && host.getAnimations({subtree:true}).length===0;instance.destroy();instance.destroy();host.remove();
                   AtelierPolish.importStart([{name:'A',game_rel:'A'},{name:'B',game_rel:'B'}]);
                   AtelierPolish.importProgress({game_rel:'A',ok:true});AtelierPolish.importProgress({game_rel:'B',ok:false});
                   const segments=document.querySelectorAll('#import-segments [data-state=done]').length===1 && document.querySelectorAll('#import-segments [data-state=failed]').length===1;

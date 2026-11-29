@@ -2,61 +2,96 @@
 (() => {
   'use strict';
 
-  const _sh = { page: 0, total: 0, sel: null, busy: false, poll: null };
+  const _sh = { page: 0, total: 0, cur: null, session: 0, listRevision: 0, poll: null };
   const _FREQ_CLASS = { 0: "vtx", 3: "pix", 5: "cmp" };
   let _shQTimer = null;
 
   function _shEl(id) { return document.getElementById(id); }
 
+  const buildTitle = _shEl("shader-build-title")?.textContent || "";
+
   async function openShaderStudio() {
-    _shEl("shader-overlay").classList.add("active");
-    lucide.createIcons({ nodes: [_shEl("shader-overlay")] });
-    await refreshShaderStatus();
+    const overlay = _shEl("shader-overlay");
+    if (overlay.classList.contains("active")) return;
+    const session = ++_sh.session;
+    overlay.classList.add("active");
+    lucide.createIcons({ nodes: [overlay] });
+    await refreshShaderStatus(session);
   }
 
   function closeShaderStudio() {
-    if (_sh.poll) { clearInterval(_sh.poll); _sh.poll = null; }
+    ++_sh.session;
+    ++_sh.listRevision;
+    clearTimeout(_sh.poll);
+    clearTimeout(_shQTimer);
     _shEl("shader-overlay").classList.remove("active");
+    _shEl("shader-build").style.display = "none";
+    _shEl("shader-browser").style.display = "none";
+    clearShaderSelection();
   }
 
-  async function refreshShaderStatus() {
-    let st;
-    try { st = await api("/api/shaders/status"); }
-    catch (e) { toast("Shader status failed: " + e.message, "warning"); return; }
-    if (!st.ok || !st.tools_ok) {
-      _shEl("shader-build").style.display = "flex";
-      _shEl("shader-browser").style.display = "none";
-      _shEl("shader-build-title").textContent = "Shader tools not found.";
-      _shEl("shader-build-btn").style.display = "none";
-      _shEl("shader-build-err").style.display = "flex";
-      _shEl("shader-build-err").textContent = "Expected retoc + dxc under Tools/shaders.";
-      return;
-    }
-    if (st.db_ready) { showShaderBrowser(st.libraries || []); }
-    else { _shEl("shader-build").style.display = "flex"; _shEl("shader-browser").style.display = "none"; }
-  }
-
-  async function startShaderBuild() {
+  function showShaderBuildProgress(build) {
     _shEl("shader-build-btn").style.display = "none";
     _shEl("shader-build-err").style.display = "none";
     _shEl("shader-build-prog").style.display = "block";
-    _shEl("shader-bar-fill").style.setProperty("--progress", "0");
-    _shEl("shader-build-msg").textContent = "Starting…";
-    try { await api("/api/shaders/build", { method: "POST" }); }
-    catch (e) { _shBuildError(e.message); return; }
-    _sh.poll = setInterval(async () => {
-      let st; try { st = await api("/api/shaders/status"); } catch { return; }
-      const b = st.build || {};
-      if (b.error) { clearInterval(_sh.poll); _sh.poll = null; _shBuildError(b.error); return; }
-      _shEl("shader-bar-fill").style.setProperty("--progress", Math.max(0, Math.min(100, b.pct || 0)) / 100);
-      _shEl("shader-build-msg").textContent =
-        (b.phase || "Working…") + (b.count ? `  (${b.count.toLocaleString()} shaders)` : "");
-      if (st.db_ready && b.done) {
-        clearInterval(_sh.poll); _sh.poll = null;
-        toast("Shader index built", "success");
-        showShaderBrowser(st.libraries || []);
-      }
-    }, 1200);
+    _shEl("shader-bar-fill").style.setProperty("--progress", Math.max(0, Math.min(100, build.pct || 0)) / 100);
+    _shEl("shader-build-msg").textContent =
+      (build.phase || "Working…") + (build.count ? `  (${build.count.toLocaleString()} shaders)` : "");
+  }
+
+  function pollShaderBuild(session) {
+    _sh.poll = setTimeout(() => refreshShaderStatus(session, true), 1200);
+  }
+
+  async function refreshShaderStatus(session, watching = false) {
+    let st;
+    try { st = await api("/api/shaders/status"); }
+    catch (e) {
+      if (session !== _sh.session) return;
+      if (watching) pollShaderBuild(session);
+      else toast("Shader status failed: " + e.message, "warning");
+      return;
+    }
+    if (session !== _sh.session) return;
+    const build = st.build || {};
+    if (st.ok && st.tools_ok && st.db_ready && !build.running && !build.error) {
+      if (watching && build.done) toast("Shader index built", "success");
+      showShaderBrowser(st.libraries || []);
+      return;
+    }
+
+    _shEl("shader-browser").style.display = "none";
+    _shEl("shader-build").style.display = "flex";
+    _shEl("shader-build-title").textContent = buildTitle;
+    _shEl("shader-build-err").style.display = "none";
+    _shEl("shader-build-prog").style.display = "none";
+    _shEl("shader-build-btn").style.display = "";
+    if (!st.ok || !st.tools_ok) {
+      _shEl("shader-build-title").textContent = "Shader tools not found.";
+      _shEl("shader-build-btn").style.display = "none";
+      _shEl("shader-build-err").style.display = "flex";
+      _shEl("shader-build-err").textContent = st.error || "Expected retoc + dxc under Tools/shaders.";
+    } else if (build.running) {
+      showShaderBuildProgress(build);
+      pollShaderBuild(session);
+    } else if (build.error) {
+      _shBuildError(build.error);
+    }
+  }
+
+  async function startShaderBuild() {
+    const session = _sh.session;
+    showShaderBuildProgress({phase: "Starting…"});
+    try {
+      const result = await api("/api/shaders/build", {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: "{}",
+      });
+      if (session !== _sh.session) return;
+      if (!result.ok) throw new Error(result.error || "Couldn’t start the build.");
+      pollShaderBuild(session);
+    } catch (e) {
+      if (session === _sh.session) _shBuildError(e.message);
+    }
   }
 
   function _shBuildError(msg) {
@@ -78,18 +113,44 @@
     loadShaderList();
   }
 
+  function clearShaderSelection() {
+    _sh.cur = null;
+    _shEl("shader-detail-empty").style.display = "";
+    _shEl("shader-detail-content").style.display = "none";
+  }
+
+  function prepareShaderList() {
+    clearShaderSelection();
+    _shEl("shader-prev").disabled = _shEl("shader-next").disabled = true;
+    _shEl("shader-list").innerHTML = `<div class="shader-loading"><div class="spinner"></div></div>`;
+    return ++_sh.listRevision;
+  }
+
   async function loadShaderList() {
+    clearTimeout(_shQTimer);
+    const revision = prepareShaderList();
     const lib = _shEl("shader-lib").value;
     const freq = _shEl("shader-freq").value;
     const q = _shEl("shader-q").value.trim();
     const list = _shEl("shader-list");
-    list.innerHTML = `<div class="shader-loading"><div class="spinner"></div></div>`;
+    const page = _sh.page;
     let res;
     try {
       res = await api(`/api/shaders/list?lib=${encodeURIComponent(lib)}&freq=${freq}` +
-                      `&q=${encodeURIComponent(q)}&page=${_sh.page}&page_size=200`);
-    } catch (e) { list.innerHTML = `<div class="muted" style="padding:16px">Error: ${e.message}</div>`; return; }
-    if (!res.ok) { list.innerHTML = `<div class="muted" style="padding:16px">${res.error}</div>`; return; }
+                      `&q=${encodeURIComponent(q)}&page=${page}&page_size=200`);
+    } catch (e) {
+      res = {ok: false, error: e.message};
+    }
+    if (revision !== _sh.listRevision) return;
+    if (!res.ok) {
+      const error = document.createElement("div");
+      error.className = "muted";
+      error.style.padding = "16px";
+      error.textContent = res.error || "Couldn’t load the shader list.";
+      list.replaceChildren(error);
+      _shEl("shader-prev").disabled = page === 0;
+      return;
+    }
     _sh.total = res.total;
     if (!res.rows.length) { list.innerHTML = `<div class="muted" style="padding:16px">No shaders match.</div>`; }
     else {
@@ -136,17 +197,25 @@
   async function selectShader(el) {
     document.querySelectorAll(".shader-row.sel").forEach(r => r.classList.remove("sel"));
     el.classList.add("sel");
-    _sh.cur = { lib: el.dataset.lib, idx: el.dataset.idx, raw: "" };
+    const shader = { lib: el.dataset.lib, idx: el.dataset.idx, raw: "" };
+    _sh.cur = shader;
     _shEl("shader-detail-empty").style.display = "none";
     _shEl("shader-detail-content").style.display = "block";
     _shEl("shader-meta").innerHTML = `<div class="shader-loading"><div class="spinner"></div><span>Extracting & disassembling…</span></div>`;
     _shEl("shader-disasm").textContent = "";
     let res;
-    try { res = await api(`/api/shaders/disasm?lib=${encodeURIComponent(el.dataset.lib)}&idx=${el.dataset.idx}`); }
-    catch (e) { _shEl("shader-meta").innerHTML = `<div class="warning">${e.message}</div>`; return; }
-    if (!res.ok) { _shEl("shader-meta").innerHTML = `<div class="warning">${res.error}</div>`; return; }
+    try { res = await api(`/api/shaders/disasm?lib=${encodeURIComponent(shader.lib)}&idx=${shader.idx}`); }
+    catch (e) { res = {ok: false, error: e.message}; }
+    if (_sh.cur !== shader) return;
+    if (!res.ok) {
+      const error = document.createElement("div");
+      error.className = "warning";
+      error.textContent = res.error || "Couldn’t disassemble the shader.";
+      _shEl("shader-meta").replaceChildren(error);
+      return;
+    }
     const m = res.meta || {};
-    _sh.cur.raw = res.disasm || "";
+    shader.raw = res.disasm || "";
     _shEl("shader-meta").innerHTML =
       `<div class="sh-meta-row">
          <b>${_esc(m.stage || "Shader")}</b>
@@ -157,14 +226,14 @@
     const copyBtn = _shEl("shader-copy-dxil");
     copyBtn?.addEventListener("click", async () => {
       try {
-        await navigator.clipboard.writeText(_sh.cur?.raw || "");
+        await navigator.clipboard.writeText(shader.raw);
         toast("DXIL copied to clipboard", "success", 2200);
       } catch (_) {
         toast("Could not copy DXIL", "warning", 2500);
       }
     });
     lucide.createIcons({ nodes: [_shEl("shader-meta")] });
-    renderHighlightedDxil(_shEl("shader-disasm"), _sh.cur.raw);
+    renderHighlightedDxil(_shEl("shader-disasm"), shader.raw);
     renderShaderProps(res.properties || {});
     _shSelectTab("props");
   }
@@ -237,6 +306,7 @@
   ["shader-lib", "shader-freq"].forEach(id =>
     _shEl(id)?.addEventListener("change", () => { _sh.page = 0; loadShaderList(); }));
   _shEl("shader-q")?.addEventListener("input", () => {
+    prepareShaderList();
     clearTimeout(_shQTimer);
     _shQTimer = setTimeout(() => { _sh.page = 0; loadShaderList(); }, 250);
   });

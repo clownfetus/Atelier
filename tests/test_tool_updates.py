@@ -85,6 +85,35 @@ class ToolUpdates(unittest.TestCase):
         self.assertEqual(self.exe.read_bytes(), b"tool v1 payload")
         self.assertFalse((self.tools / ".staging" / "retoc").exists())
 
+    def test_failed_install_removes_new_targets_and_restores_replaced_files(self):
+        added = self.exe.with_name("companion.dat")
+        last = self.exe.with_name("last.dat")
+        last.write_bytes(b"old last")
+        archive = Path(self.tmp.name) / "multi-file.zip"
+        contents = [(self.exe.name, NEW), (added.name, b"new companion"), (last.name, b"new last")]
+        with zipfile.ZipFile(archive, "w") as package:
+            for name, payload in contents:
+                package.writestr(name, payload)
+        entry = {"name": "retoc", "version": "2.0", "assets": {U.PLATFORM: {
+            "url": archive.as_uri(), "sha256": sha(archive.read_bytes()),
+            "extract": {name: {"to": f"retoc/{name}", "sha256": sha(payload)} for name, payload in contents},
+        }}}
+        replace = os.replace
+
+        def fail_last(source, destination):
+            if Path(destination) == last and ".staging" in Path(source).parts:
+                raise PermissionError("last target is locked")
+            return replace(source, destination)
+
+        with patch.object(U.os, "replace", side_effect=fail_last), self.assertRaisesRegex(PermissionError, "last target"):
+            U.install("retoc", entry)
+
+        self.assertEqual(self.exe.read_bytes(), b"tool v1 payload")
+        self.assertEqual(last.read_bytes(), b"old last")
+        self.assertFalse(added.exists())
+        self.assertEqual(self.row()["version"], "1.0")
+        self.assertFalse((self.tools / ".staging" / "retoc").exists())
+
     def test_rollback_restores_what_the_update_replaced(self):
         U.update_all()
         U.rollback("retoc")

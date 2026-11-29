@@ -320,9 +320,11 @@
   background: var(--bg3);
   border: 1px solid var(--border2);
 }
-#viewport-inspect-tools .vp-segment.at-detent-host.is-detent-active .at-detent-plate,
-.mb-compare.at-detent-host.is-detent-active .at-detent-plate {
+#viewport-inspect-tools .vp-segment.at-detent-host.is-detent-active .at-detent-plate {
   background: var(--acc);
+}
+.mb-compare.at-detent-host.is-detent-active .at-detent-plate {
+  background: var(--md-sys-color-primary-container);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

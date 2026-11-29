@@ -1152,11 +1152,12 @@ _build_lock = threading.Lock()  # legacy staging helpers still share scratch fil
 
 def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=None, vfx_items=None,
               world_items=None, text_items=None, mesh_items=None, asset_opts=None,
-              allow_unsafe_world=False, *, audio_items=None):
+              allow_unsafe_world=False, *, audio_items=None, private_output=False):
     """Build privately, validate every container, then publish with rollback.
 
     Keep legacy return fields and filenames. `artifacts` additionally names ALL files,
     including separate world containers when combining is unavailable.
+    Profile batches use private output because they publish together after all builds.
     """
     from atelier import jobs
     jobs.checkpoint()
@@ -1189,7 +1190,9 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
                 sources.append(pak)  # Wwise edits are loose PAKs without IoStore companions.
             else:
                 sources.extend(container_files(pak[:-4]))
-        jobs.begin_publication()
+        jobs.checkpoint()
+        if not private_output:
+            jobs.begin_publication()
         result["artifacts"] = publish_files(sources, out_dir)
         result["pak"] = os.path.join(os.path.abspath(out_dir), os.path.basename(result["pak"]))
         result["world_mods"] = [os.path.join(os.path.abspath(out_dir), os.path.basename(p))

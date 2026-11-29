@@ -8,8 +8,8 @@ tray: one that overrides a game asset becomes an ordinary edit of it, and one th
 becomes an added asset at the same path. Everything else is read only for now, with its JSON
 available to save.
 
-A read is cached per mod file (path, size and modification time, plus the mapping file it was decoded
-with), so reopening a mod is instant and adding its assets reuses the decoded files. Only add_to_tray
+A read is cached by the selected file, the loose containers beside it and the mapping file used to
+decode it. Reopening an unchanged mod and adding its assets reuse the decoded files. Only add_to_tray
 writes the project, and it runs as a project job like any other import.
 """
 import contextvars
@@ -54,11 +54,25 @@ WHERE_LABELS = {'mod': 'in this mod', 'game': 'in the game', 'missing': 'not fou
 
 # ── cache ────────────────────────────────────────────────────────────────────────────────────────
 
+def _loose_containers(source):
+    stem = os.path.splitext(source)[0]
+    return [stem + ext for ext in _CONTAINERS if os.path.isfile(stem + ext)]
+
+
 def mod_key(path):
-    """A read's identity: the file, its size and time, and the mapping file it is decoded with."""
+    """Include the same loose companions that the unpacker will copy."""
     st = os.stat(path)
-    seed = '\n'.join((str(VERSION), os.path.normcase(os.path.realpath(path)), str(st.st_size),
-                      str(st.st_mtime_ns), str(config.USMAP or '')))
+    parts = [str(VERSION), os.path.normcase(os.path.realpath(path)), str(st.st_size),
+             str(st.st_mtime_ns), str(config.USMAP or '')]
+    if os.path.splitext(path)[1].lower() != '.zip':
+        selected = os.path.normcase(os.path.abspath(path))
+        for companion in _loose_containers(path):
+            if os.path.normcase(os.path.abspath(companion)) == selected:
+                continue
+            info = os.stat(companion)
+            parts.extend((os.path.normcase(companion), str(info.st_dev), str(info.st_ino),
+                          str(info.st_size), str(info.st_mtime_ns), str(info.st_ctime_ns)))
+    seed = '\n'.join(parts)
     return hashlib.sha256(seed.encode('utf-8')).hexdigest()[:24]
 
 
@@ -124,12 +138,10 @@ def _copy_containers(source, src):
                     shutil.copyfileobj(data, out, 1024 * 1024)
                 found.append(target)
     else:
-        stem = source.rsplit('.', 1)[0]
-        for ext in _CONTAINERS:
-            if os.path.isfile(stem + ext):
-                target = os.path.join(src, os.path.basename(stem) + ext)
-                shutil.copyfile(stem + ext, target)
-                found.append(target)
+        for container in _loose_containers(source):
+            target = os.path.join(src, os.path.basename(container))
+            shutil.copyfile(container, target)
+            found.append(target)
     return found
 
 

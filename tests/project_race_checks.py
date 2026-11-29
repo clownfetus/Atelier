@@ -5,6 +5,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 def run_project_race_checks(context, url, report, checks):
     _dock_project_switch(context, url, checks)
     _selection_rename(context, url, checks)
+    _tray_read_failure(context, url, checks)
+    _theme_review_lifecycle(context, url, checks)
 
 
 def _dock_project_switch(context, url, checks):
@@ -122,4 +124,112 @@ def _selection_rename(context, url, checks):
         assert not errors, errors
         checks.append('Rename and Duplicate flush pending build selections first; failed saves keep the form retryable and copied/renamed projects retain inclusion state')
     finally:
+        page.close()
+
+
+def _tray_read_failure(context, url, checks):
+    page = context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    asset = dict(token='tray-fixture', name='T_Existing', game_rel='Fixture/T_Existing', file_type='texture',
+                 selected=True, mtime=1)
+    try:
+        page.route('**/api/imported', lambda route: route.fulfill(json=[asset]))
+        page.goto(url)
+        row = page.locator('#sidebar-list [data-token=tray-fixture]')
+        row.wait_for()
+        page.unroute('**/api/imported')
+        page.route('**/api/imported', lambda route: route.fulfill(status=400, json={
+            'ok': False, 'error': 'Project not found.'}))
+        page.evaluate('() => loadSidebar()')
+        assert row.is_visible() and not errors, errors
+        page.unroute('**/api/imported')
+        page.route('**/api/imported', lambda route: route.fulfill(json=[]))
+        page.evaluate('() => loadSidebar()')
+        assert row.count() == 0
+        checks.append('A failed Mod tray read preserves the last successful list and allows the next read to recover')
+    finally:
+        page.close()
+
+
+def _theme_review_lifecycle(context, url, checks):
+    from playwright.sync_api import expect
+    from workspace_checks import HOOK, ROOT
+
+    page = context.new_page()
+    original = None
+    applied = []
+    material = 'Characters/1064/1064300/Materials/MI_Body'
+    target = {'game_rel': material, 'name': 'MI_Body', 'file_type': 'material', 'group': 'Costume materials',
+              'checked': True, 'shared': False}
+    proposal = {'ok': True, 'targets': [target]}
+    page.route('**/static/viewport.js', lambda route: route.fulfill(
+        body=(ROOT / 'gui/viewport.js').read_text(encoding='utf-8') + HOOK, content_type='text/javascript'))
+    page.route('**/api/project/workspace', lambda route: route.fulfill(json={'ok': True, 'workspace': {
+        'skin_id': '1064300', 'title': 'Jubilee / Vampy Jammies'}}))
+    page.route('**/api/skin_meshes?*', lambda route: route.fulfill(json=[
+        {'name': 'Body', 'game_rel': 'Characters/1064/1064300/Meshes/SK_1064_1064300'}]))
+    page.route('**/api/idle_animations?*', lambda route: route.fulfill(json={'ok': True, 'animations': []}))
+    page.route('**/api/skin_materials', lambda route: route.fulfill(json={'ok': True, 'materials': {}}))
+    page.route('**/api/themes/propose', lambda route: route.fulfill(json=proposal))
+
+    def capture_apply(route):
+        applied.append(route.request.post_data_json)
+        route.fulfill(json={'ok': True, 'applied_count': 1})
+
+    page.route('**/api/themes/apply', capture_apply)
+    try:
+        page.goto(url)
+        page.wait_for_selector('#grid-area .card')
+        original = page.evaluate('atelierProject()')
+        other = 'Smoke B' if original != 'Smoke B' else 'Smoke A'
+        page.locator('#page-workspace').click()
+        page.wait_for_function("window.__workspace?.state().skin === '1064300'")
+        with page.expect_response('**/api/themes/propose') as opened:
+            page.locator('#workspace-themes').click()
+        assert opened.value.request.post_data_json['skin_id'] == '1064300'
+        apply = page.locator('#ht-apply')
+        expect(apply).to_be_enabled()
+        page.locator('#ht-cancel').click()
+        page.locator('#hero-theme-dialog').wait_for(state='hidden')
+
+        page.evaluate("""() => {
+          const fetch = window.atelierFetch;
+          window.pendingThemeProposals = [];
+          window.atelierFetch = (path, options, project) => path === '/api/themes/propose'
+            ? new Promise(resolve => window.pendingThemeProposals.push({project, resolve}))
+            : fetch(path, options, project);
+        }""")
+        page.locator('#workspace-themes').click()
+        page.wait_for_function('window.pendingThemeProposals.length === 1')
+        expect(apply).to_be_disabled()
+        page.locator('#ht-cancel').click()
+        page.locator('#hero-theme-dialog').wait_for(state='hidden')
+        page.locator('#workspace-advanced').click()
+        page.wait_for_function("document.body.dataset.page === 'library'")
+        page.evaluate('name => _selectProject(name)', other)
+        page.evaluate('() => { window.AtelierHeroThemes.open(); }')
+        page.wait_for_function('window.pendingThemeProposals.length === 2')
+        assert page.evaluate('window.pendingThemeProposals.map(p => p.project)') == [original, other]
+        expect(apply).to_be_disabled()
+        assert not applied
+
+        page.evaluate("""async proposal => {
+          window.pendingThemeProposals[0].resolve(new Response(JSON.stringify(proposal)));
+          await new Promise(requestAnimationFrame);
+        }""", proposal)
+        assert page.locator('#ht-targets input').count() == 0
+        expect(apply).to_be_disabled()
+
+        page.evaluate("""() => {
+          const error = {ok: false, error: 'The proposal could not be loaded.'};
+          window.pendingThemeProposals[1].resolve(new Response(JSON.stringify(error), {status: 400}));
+        }""")
+        expect(page.locator('#ht-status')).to_have_text('The proposal could not be loaded.')
+        expect(apply).to_be_disabled()
+        assert not applied
+        checks.append('Looks and themes uses the open costume and rejects old targets while a new project is loading')
+    finally:
+        if original and page.evaluate('atelierProject()') != original:
+            page.evaluate('name => _selectProject(name)', original)
         page.close()

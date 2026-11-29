@@ -4,6 +4,8 @@ import re
 
 from atelier import config
 
+_INCLUDE_RELEASE = re.compile(r'(?m)^<!-- atelier:include-release (\d+(?:\.\d+){1,3}) -->[ \t]*$')
+
 
 def _version(value):
     if not isinstance(value, str) or not re.fullmatch(r'\d+(?:\.\d+){1,3}', value):
@@ -44,12 +46,15 @@ def _blocks(lines):
 
 
 def release_notes(version_file, current, previous=None):
-    """Include skipped releases, but never Unreleased or a version newer than this build."""
+    """Show the current notes, skipped versions and any older notes they explicitly include."""
     try:
         source = Path(version_file).with_name('CHANGELOG.md').read_text(encoding='utf-8')
     except OSError:
         source = ''
-    releases = []
+    current_number = _version(current)
+    previous_number = _version(previous)
+    included = {current_number}
+    candidates = []
     for section in re.split(r'(?m)^##\s+', source)[1:]:
         heading, _, body = section.partition('\n')
         match = re.fullmatch(r'(\d+(?:\.\d+){1,3})(?:\s+[—–-]\s+(.+))?', heading.strip())
@@ -57,14 +62,16 @@ def release_notes(version_file, current, previous=None):
             continue
         version, date = match.groups()
         number = _version(version)
-        if number > _version(current):
+        if number > current_number:
             continue
-        if previous is None and number != _version(current):
-            continue
-        if previous is not None and number <= _version(previous):
-            continue
-        releases.append({'version': version, 'date': date or '', 'blocks': _blocks(body.splitlines())})
-    releases.sort(key=lambda release: _version(release['version']), reverse=True)
+        if number == current_number:
+            included.update(_version(value) for value in _INCLUDE_RELEASE.findall(body))
+        candidates.append((number, version, date or '', body))
+    releases = [
+        {'version': version, 'date': date, 'blocks': _blocks(_INCLUDE_RELEASE.sub('', body).splitlines())}
+        for number, version, date, body in sorted(candidates, reverse=True)
+        if number in included or (previous_number is not None and number > previous_number)
+    ]
     if not releases or releases[0]['version'] != current:
         releases.insert(0, {'version': current, 'date': '', 'blocks': [{
             'type': 'paragraph',

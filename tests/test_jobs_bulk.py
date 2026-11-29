@@ -222,6 +222,37 @@ class Cases(unittest.TestCase):
             finish.set()
         self.wait(record)
 
+    def test_cancellation_cannot_replace_a_terminal_result_before_cleanup(self):
+        terminal = threading.Event()
+        proceed = threading.Event()
+        manager = self.manager
+        original_lock = manager.lock
+
+        class PauseAfterTerminalWrite:
+            def __enter__(self):
+                original_lock.acquire()
+
+            def __exit__(self, *_):
+                worker = threading.current_thread()
+                completed = any(job.thread is worker and job.record['state'] == 'succeeded'
+                                for job in manager.live.values())
+                original_lock.release()
+                if completed and not terminal.is_set():
+                    terminal.set()
+                    proceed.wait(5)
+
+        manager.lock = PauseAfterTerminalWrite()
+        record = self.submit(lambda job: {'ok': True, 'value': 'finished'})
+        try:
+            self.assertTrue(terminal.wait(2))
+            self.assertFalse(manager.cancel(record['id'], 'A'))
+        finally:
+            proceed.set()
+        finished = self.wait(record)
+        self.assertEqual(finished['state'], 'succeeded')
+        self.assertFalse(finished['can_cancel'])
+        self.assertEqual(finished['result']['value'], 'finished')
+
     def test_native_timeout_releases_reservation_and_does_not_publish(self):
         def work(job):
             J.run_process([sys.executable, "-c", "import time;time.sleep(5)"], timeout=.1)
@@ -369,6 +400,88 @@ class Cases(unittest.TestCase):
             code,_=call('/api/jobs/'+result['id'],method='GET',project='B')
             self.assertEqual(code,400)
 
+    def submit_batch_export(self, build_variant, *, release_kit=False):
+        from contextlib import ExitStack
+
+        project_root = str(self.project.parent)
+        self.batch_output = self.root / 'exported'
+        R._project_meta.save_profile(self.project, 'First', [], 'First')
+        R._project_meta.save_profile(self.project, 'Second', [], 'Second')
+        changes = self.enterContext(ExitStack())
+        changes.enter_context(patch.multiple(R, PROJECTS_ROOT=project_root, ASSETS_MODS=str(self.batch_output)))
+        changes.enter_context(patch.multiple(C, PROJECTS_ROOT=project_root))
+        changes.enter_context(patch.object(J, '_instance', self.manager))
+        changes.enter_context(patch.object(T, '_build_mod_staged', side_effect=build_variant))
+        code, result = call('/api/project/export_batch', {
+            'background': True, 'mod_name': 'Test', 'items': ['UI/T_Edit'], 'release_kit': release_kit,
+        })
+        self.assertEqual(code, 200)
+        self.assertIn('job', result)
+        return result['job']
+
+    def build_profile_fixture(self, name, texture_items, material_items, out_dir, *args, **kwargs):
+        base = Path(out_dir, name + '_9999999_P')
+        for extension in ('.pak', '.utoc', '.ucas'):
+            base.with_suffix(extension).write_bytes(name.encode())
+        return {'ok': True, 'pak': str(base.with_suffix('.pak')), 'applied': [name]}
+
+    def test_background_batch_builds_all_variants_and_returns_published_paths(self):
+        record = self.submit_batch_export(self.build_profile_fixture, release_kit=True)
+        result = self.wait(record)
+        self.assertEqual(result['state'], 'succeeded', result['error'])
+        built = result['result']
+        self.assertEqual(built['built_count'], 2)
+        self.assertEqual([Path(row['pak_path']).read_bytes() for row in built['variants']], [b'First', b'Second'])
+        folder, = self.batch_output.iterdir()
+        self.assertFalse(folder.name.startswith('.'))
+        self.assertEqual(Path(built['pak_path']).parent.parent, folder)
+        self.assertEqual([Path(path).name for path in built['release_kit']['zips']], ['First.zip', 'Second.zip'])
+        self.assertTrue(all(Path(path).is_file() for path in built['release_kit']['zips']))
+        for row in built['release_kit']['variants']:
+            self.assertTrue(Path(row['zip_path']).is_file())
+            self.assertTrue(all(Path(path).is_file() for path in row['artifacts']))
+
+    def test_standalone_worlds_belong_to_each_batch_variant_and_release_zip(self):
+        from zipfile import ZipFile
+
+        def build_world(name, texture_items, material_items, out_dir, *args, **kwargs):
+            base = Path(out_dir, 'World_9999999_P')
+            for extension in ('.pak', '.utoc', '.ucas'):
+                base.with_suffix(extension).write_bytes(name.encode())
+            pak = str(base.with_suffix('.pak'))
+            return {'ok': True, 'pak': pak, 'world_mods': [pak], 'applied': [name]}
+
+        result = self.wait(self.submit_batch_export(build_world, release_kit=True))
+        self.assertEqual(result['state'], 'succeeded', result['error'])
+        built = result['result']
+        for row in built['release_kit']['variants']:
+            expected = row['profile'].encode()
+            self.assertTrue(all(Path(path).read_bytes() == expected for path in row['artifacts']))
+            with ZipFile(row['zip_path']) as archive:
+                self.assertTrue(all(archive.read(path) == expected for path in archive.namelist()))
+
+    def test_cancel_during_second_variant_discards_the_unpublished_batch(self):
+        second = threading.Event()
+        resume = threading.Event()
+        self.addCleanup(resume.set)
+
+        def build_variant(name, *args, **kwargs):
+            if name == 'Second':
+                second.set()
+                if not resume.wait(5):
+                    raise TimeoutError('Test did not release the second variant')
+                J.checkpoint()
+            return self.build_profile_fixture(name, *args, **kwargs)
+
+        record = self.submit_batch_export(build_variant)
+        try:
+            self.assertTrue(second.wait(2), self.manager.snapshot(record['id'], 'A'))
+            self.assertTrue(self.manager.cancel(record['id'], 'A'))
+        finally:
+            resume.set()
+        self.assertEqual(self.wait(record)['state'], 'cancelled')
+        self.assertEqual(list(self.batch_output.iterdir()), [])
+
     def test_queued_import_can_cancel_without_waiting_for_project_writer(self):
         project_root=str(self.project.parent)
         R._job.update(running=False,done=False,results=[],error=None,owner=None)
@@ -389,6 +502,100 @@ class Cases(unittest.TestCase):
                 code,retry=call('/api/import_all',{'background':True,'items':[{'game_rel':'UI/T_A','name':'T_A'}]})
                 self.assertEqual(code,200)
                 self.assertEqual(self.wait(retry['job'])['state'],'succeeded')
+
+    def test_bulk_import_keeps_its_result_and_reconnect_status_when_another_project_starts(self):
+        project_root = str(self.project.parent)
+        (self.project.parent / 'B').mkdir()
+        resume_second_project = threading.Event()
+        second_project_claimed = threading.Event()
+        events = []
+        second = {}
+        body_a = {'background': True, 'import_id': 'run-a', 'items': [{'game_rel': 'UI/T_A', 'name': 'T_A'}]}
+        body_b = {'background': True, 'import_id': 'run-b', 'items': [{'game_rel': 'UI/T_B', 'name': 'T_B'}]}
+
+        def decode(items, root):
+            if Path(root).name == 'B' and not resume_second_project.wait(5):
+                raise TimeoutError('Test did not release the second project')
+            for game_rel in items:
+                path = Path(C.project_base(game_rel, root) + '.png')
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'decoded')
+
+        def emit(event):
+            events.append(event)
+            if event.get('done') and any(row['game_rel'] == 'UI/T_A' for row in event.get('results', [])):
+                second['status'], second['response'] = call('/api/import_all', body_b, project='B')
+                second_project_claimed.set()
+
+        R._job.update(running=False, done=False, results=[], error=None, owner=None)
+        with patch.object(C, 'PROJECTS_ROOT', project_root), patch.object(R, 'PROJECTS_ROOT', project_root), \
+             patch.object(J, '_instance', self.manager), patch.object(R, '_push_sse', side_effect=emit), \
+             patch.object(R, 'extract_many'), patch.object(R, 'decode_flat', side_effect=decode):
+            code, first = call('/api/import_all', body_a)
+            self.assertEqual(code, 200)
+            try:
+                self.assertTrue(second_project_claimed.wait(2))
+                self.assertEqual(second['status'], 200)
+                finished = self.wait(first['job'])
+                self.assertEqual([row['game_rel'] for row in finished['result']['results']], ['UI/T_A'])
+                _, status_a = call('/api/import_status', method='GET')
+                _, status_b = call('/api/import_status', method='GET', project='B')
+                self.assertEqual((status_a['project'], status_a['import_id'], status_a['done']), ('A', 'run-a', True))
+                self.assertEqual((status_b['project'], status_b['import_id'], status_b['running']), ('B', 'run-b', True))
+            finally:
+                resume_second_project.set()
+                if second.get('response', {}).get('job'):
+                    second_id = second['response']['job_id']
+                    worker = self.manager.live.get(second_id)
+                    if worker:
+                        worker.thread.join(2)
+
+        self.assertTrue(events)
+        self.assertTrue(all(event['import_id'] == f"run-{event['project'].lower()}" for event in events))
+
+    def test_shutdown_drains_legacy_import_while_preserving_the_immediate_response_and_events(self):
+        project_root = str(self.project.parent)
+        started = threading.Event()
+        release = threading.Event()
+        completed = threading.Event()
+        events = []
+        texture = self.project / 'UI' / 'T_Legacy.png'
+
+        def decode(_items, _root):
+            started.set()
+            if not release.wait(5):
+                raise TimeoutError('Test did not release the legacy import')
+            J.checkpoint()
+            texture.parent.mkdir(parents=True)
+            texture.write_bytes(b'decoded')
+
+        def emit(event):
+            events.append(event)
+            if event.get('done'):
+                completed.set()
+
+        R._job.update(running=False, done=False, results=[], error=None, owner=None)
+        with patch.object(C, 'PROJECTS_ROOT', project_root), patch.object(R, 'PROJECTS_ROOT', project_root), \
+             patch.object(J, '_instance', self.manager), patch.object(R, '_push_sse', side_effect=emit), \
+             patch.object(R, 'extract_many'), patch.object(R, 'decode_flat', side_effect=decode):
+            code, reply = call('/api/import_all', {'items': [{'game_rel': 'UI/T_Legacy', 'name': 'T_Legacy'}]})
+            self.assertEqual((code, reply), (200, {'ok': True, 'total': 1}))
+            try:
+                self.assertTrue(started.wait(2))
+                # Desktop shutdown uses this result to decide when it can tear down native tools.
+                self.assertFalse(J.shutdown(0))
+            finally:
+                release.set()
+                self.assertTrue(completed.wait(2))
+            self.assertTrue(J.shutdown(2))
+            _, status = call('/api/import_status', method='GET')
+
+        self.assertFalse(texture.exists())
+        self.assertEqual(self.manager.list('A')[0]['state'], 'cancelled')
+        self.assertTrue(any(not event['done'] for event in events))
+        self.assertTrue(status['done'])
+        self.assertIn('cancelled', status['error'].lower())
+        self.assertEqual(events[-1], status)
 
     def test_import_retry_preserves_existing_painted_png(self):
         import atelier.asset_cache as AC

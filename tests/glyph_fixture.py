@@ -59,14 +59,14 @@ window.__mount = (size, options) => {
 </script></html>"""
 
 
-def open_glyph_page(context, url, clock=False, motion='full'):
+def open_glyph_page(context, url, clock=False, motion='full', *, init_script=''):
     """A new tab on the fixture page. Returns (tab, errors)."""
     tab = context.new_page()
     errors = []
     tab.on('pageerror', lambda error: errors.append(str(error)))
     if clock:
         tab.add_init_script(CLOCK)
-    tab.add_init_script(POLICY + f"window.__motion = {motion!r};")
+    tab.add_init_script(POLICY + f"window.__motion = {motion!r};\n" + init_script)
     fixture = url.rstrip('/') + '/__glyph_fixture'
     tab.route(fixture, lambda route: route.fulfill(content_type='text/html', body=PAGE))
     tab.goto(fixture)

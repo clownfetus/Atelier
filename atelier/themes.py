@@ -163,8 +163,10 @@ def delete_custom_look(project_dir: str | Path, look_id: str) -> list[dict]:
 
 def classify_param_role(param_name: str) -> str:
     """Map a UE5 material colour parameter name to a semantic theme swatch role."""
-    n = re.sub(r"[^a-z0-9]+", "", str(param_name or "").lower())
-    if any(tok in n for tok in ("emiss", "glow", "energy", "light", "beam", "neon", "flame", "fire", "spark", "rim")):
+    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(param_name or "")).lower()
+    n = re.sub(r"[^a-z0-9]+", "", words)
+    rim = re.search(r"(?:^|[^a-z0-9])rim", words)
+    if rim or any(tok in n for tok in ("emiss", "glow", "energy", "light", "beam", "neon", "flame", "fire", "spark")):
         return "energy"
     if any(tok in n for tok in ("region5", "region6", "region7", "accent", "trim", "metal", "gold", "stripe", "detail", "edge", "line")):
         return "accent"
@@ -317,11 +319,8 @@ def apply_theme(project_dir: str | Path, targets: list[dict], theme: dict) -> di
                 if not color_edits:
                     skipped.append(f"{rel.rsplit('/', 1)[-1]}: no themeable colour parameters")
                     continue
-                res = M.save_material(rel, color_edits, {})
-                if res.get("ok"):
-                    applied.append({"game_rel": rel, "file_type": "material", "params_changed": len(color_edits)})
-                else:
-                    skipped.append(f"{rel.rsplit('/', 1)[-1]}: {res.get('error', 'save failed')}")
+                M.save_material(rel, color_edits, {})
+                applied.append({"game_rel": rel, "file_type": "material", "params_changed": len(color_edits)})
             except Exception as exc:
                 skipped.append(f"{rel.rsplit('/', 1)[-1]}: {exc}")
         elif ft in ("vfx", "curve"):
@@ -331,13 +330,14 @@ def apply_theme(project_dir: str | Path, targets: list[dict], theme: dict) -> di
         try:
             spec = {"operation": "recolor", "color": srgb_hex_to_linear(clean_theme["energy"]), "scope": "rgb"}
             plan = bulk.preview(vfx_and_curves, spec)
-            plan_id = plan.get("plan_id")
-            if plan_id:
-                res = bulk.apply(plan_id)
-                for row in res.get("applied") or []:
-                    applied.append({"game_rel": row, "file_type": infer_file_type(row), "params_changed": 1})
-                for row in res.get("skipped") or []:
-                    skipped.append(str(row))
+            result = bulk.apply(plan["preview_id"])
+            for row in result["assets"]:
+                rel = row["game_rel"]
+                if row["changes"]:
+                    kind = "curve" if row["kind"] == "curve" else "vfx"
+                    applied.append({"game_rel": rel, "file_type": kind, "params_changed": row["changes"]})
+                else:
+                    skipped.append(f"{rel.rsplit('/', 1)[-1]}: no themeable colour values changed")
         except Exception as exc:
             skipped.append(f"VFX/Curves: {exc}")
 
