@@ -62,6 +62,23 @@ def run_skin_swapper_review_checks(page, context, url, report, checks):
         assert tab.evaluate("[...document.querySelectorAll('#export-review-overlay input')].every(i => !/^\\d{4,7}$/.test(i.value))")
         tab.wait_for_function("document.querySelector('.skin-swapper-problems')?.textContent.includes('Author is required.')")
         assert tab.locator('#export-review-confirm').is_disabled()
+
+        viewport = tab.viewport_size
+        tab.set_viewport_size({'width': 960, 'height': 540})
+        heading = tab.locator('#export-review-title')
+        actions = tab.locator('.export-review-actions')
+        title_box, actions_box = heading.bounding_box(), actions.bounding_box()
+        assert title_box['y'] >= 0 and actions_box['y'] + actions_box['height'] <= 540
+        warning = tab.get_by_text('Author is required.', exact=True)
+        warning.scroll_into_view_if_needed()
+        assert tab.locator('.export-review-body').evaluate('body => body.scrollTop') > 0, 'Export review body did not scroll'
+        warning_box = warning.bounding_box()
+        assert title_box['y'] + title_box['height'] < warning_box['y']
+        assert warning_box['y'] + warning_box['height'] < actions_box['y']
+        assert heading.bounding_box() == title_box and actions.bounding_box() == actions_box
+        tab.set_viewport_size(viewport)
+        checks.append('The Skin Swapper review scrolls to its validation messages in a short window with the heading and export actions in view')
+
         tab.locator('#skin-swapper-author').fill('Tendo')
         tab.wait_for_function("!document.getElementById('export-review-confirm').disabled")
         assert tab.locator('.skin-swapper-mesh select').count() == 0

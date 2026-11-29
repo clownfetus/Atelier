@@ -58,9 +58,10 @@ assert.equal(studio.filterClips(clips, '222 pcm').length, 1);
 assert.equal(studio.filterClips(clips, 'missing').length, 0);
 
 const banks = [
-  { bank_rel: 'b1.bnk', stem: 'Hero_1029_VO', group_label: 'Magik (1029)', hero_id: '1029', category: 'heroes' },
+  { bank_rel: 'b1.bnk', stem: 'Hero_1029_VO', group_label: 'Magik (1029)', hero_id: '1029', category: 'hero' },
   { bank_rel: 'b2.bnk', stem: 'UI_Announcer', group_label: 'UI & Announcer', hero_id: '', category: 'ui' },
 ];
+assert.deepEqual(studio.filterBanks(banks, 'magik', 'hero'), [banks[0]]);
 assert.equal(studio.filterBanks(banks, 'darkchylde', 'all', { 'b1.bnk': clips }).length, 1);
 assert.equal(studio.filterBanks(banks, '', 'ui', {}).length, 1);
 

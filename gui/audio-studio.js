@@ -780,7 +780,7 @@
             </div>
             <div class="as-cats" id="as-cats" role="group" aria-label="Audio categories">
               <button type="button" class="as-cat-pill" data-cat="all" aria-pressed="true">All</button>
-              <button type="button" class="as-cat-pill" data-cat="heroes" aria-pressed="false">Heroes</button>
+              <button type="button" class="as-cat-pill" data-cat="hero" aria-pressed="false">Heroes</button>
               <button type="button" class="as-cat-pill" data-cat="ui" aria-pressed="false">UI &amp; Announcer</button>
               <button type="button" class="as-cat-pill" data-cat="music" aria-pressed="false">Music</button>
               <button type="button" class="as-cat-pill" data-cat="edited" aria-pressed="false" id="as-cat-edited">Edited</button>
