@@ -274,9 +274,57 @@ def run_audio_studio_checks(context, url, checks):
         _check_subtitle_search(tab, studio, english_row, checks)
         _check_sheet_labels(tab, studio, english_row, clips['bank-en'], sample.getvalue(), checks)
         _check_test_download(tab, studio, japanese_row, checks)
+        _check_audio_mod_tools(tab, studio, checks)
         _check_project_context(tab, studio, english_row, checks)
     finally:
         tab.close()
+
+
+def _check_audio_mod_tools(tab, studio, checks):
+    studio.get_by_role('button', name='Audio mod tools').click()
+    tools = tab.get_by_role('dialog', name='Audio mod tools')
+    route_url = '**/api/audio/tools/run'
+    requests = []
+
+    def run(route):
+        requests.append(route.request)
+        if route.request.headers.get('content-type') == 'application/json':
+            body = route.request.post_data_json
+            assert body['action'] == 'layer_targets'
+            assert body['options']['media_id'] == 42
+            route.fulfill(json={'ok': True, 'result': {'bank_path': 'WwiseAudio/Windows/Japanese/voices.bnk',
+                           'targets': [{'event_id': 7, 'event_name': 'Voice event', 'template_id': 8}]}})
+            return
+        route.fulfill(json={'ok': True, 'result': {'collisions': [{'path': 'fixture'}]},
+                            'download': {'id': 'test-output', 'name': 'atelier-audio-merge.zip'}})
+
+    tab.route(route_url, run)
+    try:
+        tools.get_by_label('Workflow').select_option('merge')
+        tools.get_by_label('Priority mod').set_input_files(
+            {'name': 'first.pak', 'mimeType': 'application/octet-stream', 'buffer': b'first'})
+        tools.get_by_label('Second mod').set_input_files(
+            {'name': 'second.pak', 'mimeType': 'application/octet-stream', 'buffer': b'second'})
+        tools.get_by_role('button', name='Merge', exact=True).click()
+        tools.get_by_text('1 overlap', exact=True).wait_for()
+        link = tools.get_by_role('link', name='Download results')
+        assert link.get_attribute('href') == '/api/audio/tools/download/test-output'
+        assert requests[0].method == 'POST'
+        assert 'multipart/form-data' in requests[0].headers['content-type']
+        assert 'priority' in requests[0].post_data and 'secondary' in requests[0].post_data
+        tools.get_by_label('Workflow').select_option('layer')
+        tools.get_by_role('button', name='Find events for this clip').click()
+        tools.get_by_label('Playback event').select_option('7')
+        tools.get_by_label('Audio to add').set_input_files(
+            {'name': 'layer.wav', 'mimeType': 'audio/wav', 'buffer': b'fixture'})
+        tools.get_by_role('button', name='Add layer to package').click()
+        tools.get_by_role('button', name='Build audio package').click()
+        tools.get_by_role('link', name='Download results').wait_for()
+        assert 'stage_authoring' in requests[-1].post_data and 'audio_0' in requests[-1].post_data
+    finally:
+        tab.unroute(route_url, run)
+        tools.get_by_role('button', name='Close', exact=True).click()
+    checks.append('Audio mod tools merges uploaded containers and builds a staged event layer inside Atelier')
 
 
 def _check_test_download(tab, studio, row, checks):

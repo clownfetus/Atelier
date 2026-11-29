@@ -108,6 +108,39 @@ class ReleasePlanning(unittest.TestCase):
                 R.prepare('1.1.4', previous)
 
 
+class CorrespondingSources(unittest.TestCase):
+    def test_git_source_archive_uses_the_exact_pin_and_excludes_unused_resources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / 'upstream'
+            source.mkdir()
+            for name, content in [('Logic/Engine.cs', 'original code'), ('LICENSE', 'licence'),
+                                  ('vendor/voices.wav', 'unused recording')]:
+                path = source / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding='utf-8')
+            subprocess.run(['git', 'init', '-q', str(source)], check=True)
+            subprocess.run(['git', '-C', str(source), 'add', '.'], check=True)
+            git_commit = ['git', '-C', str(source), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                          'commit', '-qm']
+            subprocess.run([*git_commit, 'original'], check=True)
+            commit = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
+            (source / 'Logic/Engine.cs').write_text('new revision', encoding='utf-8')
+            subprocess.run(['git', '-C', str(source), 'add', '.'], check=True)
+            subprocess.run([*git_commit, 'later revision'], check=True)
+            lock = {'sources': {'upstream': {'repo': source.as_posix(), 'commit': commit}},
+                    'tools': [{'name': 'companion', 'source_archives': [
+                        {'name': 'companion-source.zip', 'git_source': 'upstream', 'paths': ['LICENSE', 'Logic']},
+                    ]}]}
+            with patch.object(TC, 'CACHE', root / 'toolchain'):
+                (archive_path, release_path), = TC.corresponding_sources(lock)
+            self.assertEqual(release_path, 'Atelier-source/third_party/companion/companion-source.zip')
+            with zipfile.ZipFile(archive_path) as archive:
+                self.assertEqual(sorted(name for name in archive.namelist() if not name.endswith('/')),
+                                 ['companion-source/LICENSE', 'companion-source/Logic/Engine.cs'])
+                self.assertEqual(archive.read('companion-source/Logic/Engine.cs'), b'original code')
+
+
 class Assembly(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='atelier-release-pipeline-')

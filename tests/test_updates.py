@@ -85,6 +85,22 @@ class UpdateFixtures(unittest.TestCase):
 
 
 class PackageTests(UpdateFixtures):
+    def test_update_inventories_the_audio_companion_but_refuses_local_files_in_that_folder(self):
+        paths = [
+            'Tools/AtelierAudioTools/AtelierAudioTools.exe',
+            'Tools/AtelierAudioTools/licenses/XzoundWave-LICENSE.txt',
+        ]
+        for path in paths:
+            self.write(self.new, path, b'bundled companion file')
+        inventory = P.make_inventory(self.new, '1.1.4', 'b' * 40)
+        self.assertTrue(set(paths).issubset(row['path'] for row in inventory['files']))
+        previous_files = [row for row in self.base['files'] if row['path'] == '_internal/python312.dll']
+        old_runtime = hashlib.sha256(P.canonical({'layout': 2, 'files': previous_files})).hexdigest()
+        self.assertNotEqual(inventory['runtime_id'], old_runtime)
+        self.write(self.new, 'Tools/AtelierAudioTools/preferences.json', b'user settings')
+        with self.assertRaisesRegex(ValueError, 'Unmanaged data'):
+            P.make_inventory(self.new, '1.1.4', 'b' * 40)
+
     def test_patch_contains_only_changed_application_files(self):
         with zipfile.ZipFile(self.package) as archive:
             self.assertEqual(set(archive.namelist()), {'patch.json', 'payload/Atelier.exe',

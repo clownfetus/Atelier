@@ -27,6 +27,19 @@
       "commit": "e6c985eac480275348976dcc6e8729c1de1bef40",
       "license": "MIT OR Apache-2.0",
       "note": "Fetched as a hash-pinned archive by scripts/build_shader_tool.py; exact inputs (with repak-rivals, Rust and llvm-mingw) are in native/AtelierShader/build.lock.json."
+    },
+    "xzoundwave": {
+      "repo": "https://github.com/X-zant/XzoundWave-Rivals-Sound-Toolkit",
+      "commit": "1387f5f76b450ccd094ff6f39a025022bf7d9f22",
+      "submodules": [
+        "vendor/UAssetToolRivals"
+      ],
+      "patches": "toolchain/patches/XzoundWave",
+      "license": "MIT (own code)",
+      "note": "Only XzoundCore and XzoundLogic are referenced. The pinned GPL-3.0 UAssetToolRivals submodule uses the same upstream commit as the separate UAssetTool program.",
+      "submodule_patches": {
+        "vendor/UAssetToolRivals": "toolchain/patches/XzoundWave/UAssetToolRivals"
+      }
     }
   },
   "tools": [
@@ -60,6 +73,61 @@
       },
       "license": "GPL-3.0 (Atelier) with CUE4Parse under Apache-2.0",
       "source": "native/AtelierNative in this repository; CUE4Parse at the commit above"
+    },
+    {
+      "name": "AtelierAudioTools",
+      "kind": "build",
+      "builder": "atelier-audio-tools",
+      "platforms": [
+        "windows",
+        "linux"
+      ],
+      "version": "1",
+      "description": "Private Audio Studio companion for Wwise Vorbis encoding and audio mods",
+      "files": {
+        "windows": [
+          "AtelierAudioTools/AtelierAudioTools.exe",
+          "AtelierAudioTools/licenses/XzoundWave-LICENSE.txt",
+          "AtelierAudioTools/licenses/XzoundWave-THIRD-PARTY-NOTICES.md",
+          "AtelierAudioTools/licenses/UAssetToolRivals-LICENSE.txt",
+          "AtelierAudioTools/licenses/UAssetToolRivals-NOTICE.md",
+          "AtelierAudioTools/licenses/DOTNET-NOTICES.txt"
+        ],
+        "linux": [
+          "AtelierAudioTools/AtelierAudioTools",
+          "AtelierAudioTools/licenses/XzoundWave-LICENSE.txt",
+          "AtelierAudioTools/licenses/XzoundWave-THIRD-PARTY-NOTICES.md",
+          "AtelierAudioTools/licenses/UAssetToolRivals-LICENSE.txt",
+          "AtelierAudioTools/licenses/UAssetToolRivals-NOTICE.md",
+          "AtelierAudioTools/licenses/DOTNET-NOTICES.txt"
+        ]
+      },
+      "probe": {
+        "args": [
+          "version"
+        ],
+        "expect": [
+          "AtelierAudioTools 1"
+        ]
+      },
+      "license": "GPL-3.0 (Atelier and UAssetToolRivals); XzoundWave own code under MIT",
+      "source": "native/AtelierAudioTools and the pinned XzoundWave engine and UAssetToolRivals sources in the matching Atelier source ZIP",
+      "source_archives": [
+        {
+          "name": "XzoundWave-1387f5f76b45.zip",
+          "git_source": "xzoundwave",
+          "paths": [
+            "LICENSE",
+            "THIRD-PARTY-NOTICES.md",
+            "XzoundCore",
+            "XzoundLogic"
+          ]
+        },
+        {
+          "name": "UAssetToolRivals-deb6f32fef1f.zip",
+          "git_source": "uassettool"
+        }
+      ]
     },
     {
       "name": "UAssetTool",

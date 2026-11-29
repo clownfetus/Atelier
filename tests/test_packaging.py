@@ -185,6 +185,19 @@ class InstallerShipsTools(unittest.TestCase):
                 self.assertIn('licenses/FFmpeg-GPL-2.0.txt', audio)
                 self.assertTrue(all(audio.values()))
 
+    def test_audio_companion_and_licences_are_required_on_windows_and_linux(self):
+        for platform, binary in [('windows', 'AtelierAudioTools.exe'), ('linux', 'AtelierAudioTools')]:
+            with self.subTest(platform=platform):
+                base = 'AtelierAudioTools/'
+                manifest = dict(ST.MANIFEST[platform])
+                for name in (binary, 'licenses/XzoundWave-LICENSE.txt',
+                             'licenses/XzoundWave-THIRD-PARTY-NOTICES.md',
+                             'licenses/UAssetToolRivals-LICENSE.txt',
+                             'licenses/UAssetToolRivals-NOTICE.md', 'licenses/DOTNET-NOTICES.txt'):
+                    self.assertTrue(manifest.get(base + name), name)
+                if platform == 'linux':
+                    self.assertIn(base + binary, ST.EXECUTABLES[platform])
+
     def test_every_windows_manifest_entry_is_in_the_installer(self):
         sources = {field(l, "Source") for l in section("Files")}
         for rel, required in ST.MANIFEST["windows"]:

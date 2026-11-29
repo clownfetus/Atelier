@@ -1,0 +1,29 @@
+diff --git a/XzoundLogic/GameSession.cs b/XzoundLogic/GameSession.cs
+index fc514af..08cc255 100644
+--- a/XzoundLogic/GameSession.cs
++++ b/XzoundLogic/GameSession.cs
+@@ -225,9 +225,23 @@ public sealed class GameSession
+         Provider = new DefaultFileProvider(s.PaksDir, SearchOption.TopDirectoryOnly,
+                                           new VersionContainer(EGame.GAME_MarvelRivals),
+                                           StringComparer.OrdinalIgnoreCase);
+-        Provider.Initialize();
++        // Match Atelier's vanilla import provider: do not mount the separate mod loader.
++        foreach (var file in new DirectoryInfo(s.PaksDir).EnumerateFiles("*", SearchOption.TopDirectoryOnly))
++            if ((file.Extension.Equals(".pak", StringComparison.OrdinalIgnoreCase)
++                 || file.Extension.Equals(".utoc", StringComparison.OrdinalIgnoreCase))
++                && !Path.GetFileNameWithoutExtension(file.Name).Equals("!projectgalacta_9999999_p", StringComparison.OrdinalIgnoreCase))
++                Provider.RegisterVfs(file);
+         Provider.SubmitKey(new FGuid(), new FAesKey(s.AesKey));
+ 
++        // Resolve both ordinary files and IoStore package IDs in the game's patch order.
++        var files = new Dictionary<string, GameFile>(StringComparer.OrdinalIgnoreCase);
++        foreach (var archive in Provider.MountedVfs.OrderBy(archive => archive.ReadOrder)
++                     .ThenBy(archive => archive.Name, StringComparer.OrdinalIgnoreCase))
++            foreach (var (path, file) in archive.Files)
++                files[path] = file;
++        Provider.Files.Clear();
++        Provider.Files.AddFiles(files);
++
+         if (!string.IsNullOrWhiteSpace(s.UsmapPath) && File.Exists(s.UsmapPath))
+             Provider.MappingsContainer = new FileUsmapTypeMappingsProvider(s.UsmapPath);
+ 

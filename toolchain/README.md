@@ -8,6 +8,7 @@ step) and in CI.
 | Tool | How it is sourced | Updated in the field? |
 |---|---|---|
 | **AtelierNative** (mesh export, idle animations, persistent imports, mod readback check) | built from [`native/AtelierNative`](../native/AtelierNative) against CUE4Parse at a pinned commit; CUE4Parse-Natives built from the same commit | with app releases |
+| **AtelierAudioTools** (Audio Studio Vorbis and audio mod builds) | built for Windows and Linux from [the companion](../native/AtelierAudioTools) and the pinned XzoundWave engine | with app releases |
 | **UAssetTool** | built from [UAssetToolRivals](https://github.com/X-zant/UAssetToolRivals) at a pinned commit + [`patches/UAssetToolRivals`](patches/UAssetToolRivals) | with app releases |
 | **retoc** (container unpack/pack) | upstream [repak-rivals](https://github.com/natimerry/repak-rivals) release, hash-pinned | **yes**: Settings > Tools |
 | **retoc-shaders** (shader dump/extract/patch, Windows) | built from [`native/AtelierShader`](../native/AtelierShader) on pinned upstream retoc-rivals with a pinned Rust (see below) | with app releases |
@@ -34,6 +35,34 @@ are cached under `build/toolchain/`.
 
 `verify` checks every expected file, compares release-sourced files with their pinned hashes, and
 runs each tool's probe (its help must still list the commands Atelier calls).
+
+## Audio Studio companion
+
+AtelierAudioTools uses the same .NET 10 SDK as the other native tools. It is published
+as a self-contained executable under `Tools/AtelierAudioTools` on both platforms.
+Atelier supplies the paths to its packaged vgmstream and Oodle tools when launching
+the companion.
+
+The lock pins XzoundWave's open-source engine and its UAssetToolRivals submodule.
+The build applies the patches in [`patches/XzoundWave`](patches/XzoundWave).
+`AtelierAudioTools=true` selects the separate decoder and omits XzoundWave's spoken
+number recordings. The companion version of UAssetToolRivals contains its asset
+reading and packing code. The standalone UAssetTool entry has its own build recipe
+and the complete texture commands.
+
+The companion ships with its licence and the pinned upstream and .NET notices under
+`Tools/AtelierAudioTools/licenses/`. XzoundWave's own code is MIT licensed. Atelier
+and UAssetToolRivals are GPL-3.0 licensed. The matching Atelier release source ZIP
+includes both upstream source archives under `Atelier-source/third_party/AtelierAudioTools/`
+and the Atelier patches in this directory. The XzoundWave archive contains the source
+for `XzoundCore` and `XzoundLogic`, including the licensed aoTuV codebooks. To rebuild
+from those archives, extract UAssetToolRivals into the engine's `vendor/UAssetToolRivals`
+folder, apply the engine and submodule patches in numerical order, and publish
+`native/AtelierAudioTools/AtelierAudioTools.csproj` with `XzoundWaveSource` pointing
+to the resulting engine tree and `AtelierAudioTools=true`.
+
+To add the companion to an existing development tools folder, run
+`python scripts/toolchain.py install --dest Tools --only AtelierAudioTools`.
 
 ## Audio preview decoder
 

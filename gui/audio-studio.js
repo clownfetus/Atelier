@@ -528,7 +528,14 @@
 
   // ── Seamless browser-native decoding (WAV / MP3 / OGG / FLAC / M4A) ────────
   async function decodeDroppedAudioFile(file) {
-    const rawBuf = await file.arrayBuffer();
+    let rawBuf = await file.arrayBuffer();
+    if (/\.wem$/i.test(file.name)) {
+      const response = await fetchApi('/api/audio/wem/decode', {
+        method: 'POST', body: rawBuf, headers: { 'Content-Type': 'application/octet-stream' },
+      });
+      if (!response.ok) throw new Error((await response.json()).error || 'Could not decode the WEM.');
+      rawBuf = await response.arrayBuffer();
+    }
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (AudioCtx) {
       const ctx = new AudioCtx();
@@ -998,6 +1005,7 @@
       <footer class="as-foot">
         <span class="as-status" id="as-status" role="status"></span>
         <div class="as-foot-actions">
+          <button type="button" class="btn" id="as-audio-mod-tools">Audio mod tools</button>
           <button type="button" class="btn" id="as-reset-btn" hidden><i data-lucide="rotate-ccw" size="13"></i> Reset to original</button>
           <button type="button" class="btn primary" id="as-save-btn" disabled><i data-lucide="save" size="13"></i> Save edit</button>
         </div>
@@ -1010,6 +1018,10 @@
     dlg.querySelector('.as-compact-nav').addEventListener('click', event => {
       const button = event.target.closest('[data-as-pane]');
       if (button) setCompactPane(button.dataset.asPane);
+    });
+    dlg.querySelector('#as-audio-mod-tools').addEventListener('click', () => {
+      stopPlayback();
+      window.AtelierAudioTools.open(state.clip);
     });
 
     dlg.querySelector('#as-close-btn').addEventListener('click', close);
@@ -1659,10 +1671,10 @@
     drop.innerHTML = `
       <div class="as-drop-copy">
         <span class="as-drop-title"></span>
-        <span class="as-drop-hint">Accepts WAV, MP3, OGG, FLAC or M4A — converted automatically, no FFmpeg or Wwise setup needed.</span>
+        <span class="as-drop-hint">Accepts WAV, WEM, MP3, OGG, FLAC or M4A and converts them automatically.</span>
       </div>
       <span class="btn"><i data-lucide="arrow-up-from-line" size="13"></i> Choose file…</span>
-      <input type="file" id="as-file-input" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a" hidden>
+      <input type="file" id="as-file-input" accept="audio/*,.wav,.wem,.mp3,.ogg,.flac,.m4a" hidden>
     `;
     drop.querySelector('.as-drop-title').textContent = state.pendingFileName
       ? `Replacement ready: ${state.pendingFileName} (drop another to swap)`
