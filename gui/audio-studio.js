@@ -922,9 +922,9 @@
         sheetClipTask = null;
         state.sheetResults = null;
         state.sheetError = '';
-        if (state.category === 'sheet') void loadSheetClips();
       }
       if (!dlg?.open) return;
+      if (!initial) void loadSheetClips();
       await catalogTask?.promise;
       const project = window.atelierProject?.();
       const active = () => dlg?.open && project === window.atelierProject?.();
@@ -1090,6 +1090,7 @@
       state.visibleBanks = BANK_PAGE_SIZE;
       state.visibleSheetClips = SHEET_PAGE_SIZE;
       renderBrowser();
+      if (state.query.trim()) void loadSheetClips();
     });
     dlg.querySelector('.as-browser-top').addEventListener('click', e => {
       const btn = e.target.closest('.as-cat-pill');
@@ -1247,16 +1248,26 @@
   }
 
   function renderSheetClips(list) {
+    const category = state.category;
+    const browsing = category === 'sheet';
+    if (!browsing && !state.query.trim()) return false;
     const results = state.sheetResults;
-    const matches = filterClips((results?.clips || []).filter(matchesLanguage), state.query);
+    const edited = new Set(state.catalog?.edited_rels || []);
+    const visible = new Set(Array.from(list.querySelectorAll('[data-audio-clip]'), row => row.dataset.audioClip));
+    const candidates = (results?.clips || []).filter(clip => {
+      if (visible.has(clip.game_rel) || !matchesLanguage(clip)) return false;
+      if (category === 'edited') return edited.has(clip.game_rel);
+      return browsing || category === 'all' || clip.category === category;
+    });
+    const matches = filterClips(candidates, state.query);
+    const section = document.createDocumentFragment();
     if (matches.length) {
       const heading = document.createElement('div');
       heading.className = 'as-group-label';
       heading.textContent = `Clips with sheet labels (${matches.length})`;
-      list.append(heading);
-      const edited = new Set(state.catalog?.edited_rels || []);
+      section.append(heading);
       for (const clip of matches.slice(0, state.visibleSheetClips)) {
-        list.append(renderClipRow({ ...clip, edited: edited.has(clip.game_rel) }, clip.game_rel === state.selectedGameRel, true));
+        section.append(renderClipRow({ ...clip, edited: edited.has(clip.game_rel) }, clip.game_rel === state.selectedGameRel, true));
       }
       const next = matches[state.visibleSheetClips];
       if (next) {
@@ -1269,21 +1280,25 @@
           renderBrowser();
           list.querySelector(`[data-audio-clip="${CSS.escape(next.game_rel)}"]`)?.focus();
         });
-        list.append(more);
+        section.append(more);
       }
     }
-    if (!matches.length || results?.skipped_banks) {
+    const showStatus = browsing ? !matches.length || results?.skipped_banks : sheetClipTask || state.sheetError;
+    if (showStatus) {
       const status = document.createElement('div');
       status.className = 'as-browser-empty';
       status.setAttribute('role', 'status');
       if (state.sheetError) status.textContent = `${state.sheetError} Use Refresh to try again.`;
-      else if (!results) status.textContent = 'Finding clips with sheet labels…';
+      else if (!results) status.textContent = browsing ? 'Finding clips with sheet labels…' : 'Searching sheet labels…';
       else if (!results.has_labels) status.textContent = 'No sheet labels loaded. Use Refresh to try again.';
       else if (results.skipped_banks) status.textContent = 'Some SoundBanks could not be read. Use Refresh to try again.';
       else if (!results.clips.length) status.textContent = 'No clips in your game files match the sheet labels.';
       else status.textContent = 'No sheet-labelled clips match your filters.';
-      list.append(status);
+      section.append(status);
     }
+    if (!section.childNodes.length) return false;
+    list.prepend(section);
+    return true;
   }
 
   function renderBrowserList(list) {
@@ -1321,6 +1336,7 @@
       const editedItems = state.catalog.edited_items || [];
       const edited = filterClips(editedItems.filter(matchesLanguage), state.query);
       if (!edited.length) {
+        if (renderSheetClips(list)) return;
         const empty = document.createElement('div');
         empty.className = 'as-browser-empty';
         empty.textContent = editedItems.length
@@ -1336,6 +1352,7 @@
       for (const item of edited) {
         list.append(renderClipRow({ ...item, edited: true }, item.game_rel === state.selectedGameRel));
       }
+      renderSheetClips(list);
       return;
     }
 
@@ -1349,6 +1366,7 @@
     });
 
     if (!banks.length && !streams.length) {
+      if (renderSheetClips(list)) return;
       const empty = document.createElement('div');
       empty.className = 'as-browser-empty';
       empty.textContent = state.catalog.banks?.length || state.catalog.streams?.length
@@ -1466,6 +1484,7 @@
       }
     }
 
+    renderSheetClips(list);
     if (window.lucide) window.lucide.createIcons({ nodes: [list] });
   }
 
@@ -1894,7 +1913,9 @@
       dialog.showModal();
     }
     renderStage();
-    await loadCatalog();
+    const catalogue = loadCatalog();
+    void loadSheetClips();
+    await catalogue;
   }
 
   async function openClip(gameRel) {

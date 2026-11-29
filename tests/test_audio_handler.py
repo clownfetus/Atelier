@@ -85,6 +85,9 @@ class AudioHandlerEndToEndTests(unittest.TestCase):
             })
             self.assertEqual(len({clip["game_rel"] for clip in result["clips"]}), 3)
             self.assertTrue(all(clip["label_source"] == "sheet" for clip in result["clips"]))
+            self.assertEqual({(clip["label"], clip["category"]) for clip in result["clips"]}, {
+                ("Voice line", "hero"), ("Music", "other"),
+            })
 
     def test_prefetch_preview_uses_the_exact_language_stream(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(config, "_CACHE", tmp):

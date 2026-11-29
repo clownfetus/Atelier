@@ -47,9 +47,18 @@ def run_audio_studio_checks(context, url, checks):
     stream = {'game_rel': 'Audio/Streams/moon-knight', 'media_id': '1030001',
               'group_label': 'Moon Knight', 'hero_id': '1030', 'category': 'hero'}
     english_stream = {'game_rel': 'Audio/Streams/voice-en', 'media_id': '2000001',
-                      'group_label': 'English streamed voice', 'locale': 'English (US)'}
+                      'group_label': 'English streamed voice', 'locale': 'English (US)',
+                      'label': 'Community title music', 'label_source': 'sheet', 'category': 'music'}
     chinese_stream = {**english_stream, 'game_rel': 'Audio/Streams/voice-cn',
-                      'group_label': 'Chinese streamed voice', 'locale': 'Chinese(CN)'}
+                      'group_label': 'Chinese streamed voice', 'locale': 'Chinese(CN)',
+                      'label': 'Chinese streamed voice', 'label_source': ''}
+    listed = [
+        {**clips['bank-en'], 'label': 'Community melee swing', 'label_source': 'sheet'},
+        {**clips['bank-ja'], 'label': 'Community Japanese line', 'label_source': 'sheet'},
+        english_stream,
+    ]
+    listed.extend({'game_rel': f'Audio/Streams/fixture-{index}', 'media_id': str(index),
+                   'label': f'Extra sound {index}', 'label_source': 'sheet'} for index in range(100))
     startup_sheets = []
     sheet_ready = False
     sheet_url = '**/api/audio/labels/sheet'
@@ -77,6 +86,8 @@ def run_audio_studio_checks(context, url, checks):
     }))
     tab.route('**/api/audio/bank?*', bank_details)
     tab.route('**/api/audio/clip?*', clip_details)
+    tab.route('**/api/audio/labels/clips', lambda route: route.fulfill(
+        json={'ok': True, 'clips': listed, 'has_labels': True, 'skipped_banks': 0}))
     tab.route(sheet_url, hold_startup_sheet)
     try:
         with tab.expect_request(sheet_url, timeout=5000) as startup:
@@ -300,20 +311,27 @@ def run_audio_studio_checks(context, url, checks):
         _check_test_download(tab, studio, japanese_row, checks)
         _check_audio_mod_tools(tab, studio, checks)
         _check_project_context(tab, studio, english_row, checks)
-        listed = [
-            {**clips['bank-en'], 'label': 'Community melee swing', 'label_source': 'sheet'},
-            {**clips['bank-ja'], 'label': 'Community Japanese line', 'label_source': 'sheet'},
-            {**english_stream, 'label': 'Community title music', 'label_source': 'sheet'},
-        ]
-        listed.extend({'game_rel': f'Audio/Streams/fixture-{index}', 'media_id': str(index),
-                       'label': f'Extra sound {index}', 'label_source': 'sheet'} for index in range(100))
-        tab.route('**/api/audio/labels/clips', lambda route: route.fulfill(
-            json={'ok': True, 'clips': listed, 'has_labels': True, 'skipped_banks': 0}))
         tab.evaluate('AtelierAudioStudio.open()')
         language.select_option(label='English')
         search = studio.get_by_role('searchbox')
+        sheet_filter = studio.get_by_role('button', name='Sheet labels', exact=True)
+        expect(sheet_filter).to_have_attribute('aria-pressed', 'false')
+        expect(english_bank).to_have_attribute('aria-expanded', 'false')
+        search.fill('melee swing')
+        row = studio.get_by_text('Community melee swing', exact=True)
+        expect(row).to_be_visible(timeout=2000)
+        row.click()
+        expect(studio.get_by_role('heading', name='English voices clip')).to_be_visible()
+        search.fill('community')
+        expect(studio.get_by_text('Community Japanese line', exact=True)).to_have_count(0)
+        expect(studio.get_by_text('Community title music', exact=True)).to_have_count(1)
+        studio.get_by_role('button', name='Heroes').click()
+        expect(studio.get_by_text('Community title music', exact=True)).to_have_count(0)
+        expect(row).to_be_visible()
+        studio.get_by_role('button', name='All', exact=True).click()
+        checks.append('Normal audio search finds sheet labels in closed banks and respects language, category and visible matches')
         search.fill('')
-        studio.get_by_role('button', name='Sheet labels', exact=True).click(timeout=2000)
+        sheet_filter.click(timeout=2000)
         expect(studio.get_by_text('Community melee swing', exact=True)).to_be_visible()
         expect(studio.get_by_text('Community title music', exact=True)).to_be_visible()
         expect(studio.get_by_text('Community Japanese line', exact=True)).to_have_count(0)

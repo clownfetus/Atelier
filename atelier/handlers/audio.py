@@ -600,13 +600,14 @@ def _match_sheet_clips(catalogue, sheet, paks_dir):
             if label:
                 clips.append({"game_rel": audio_game_rel_for_bank_clip(bank["bank_id"], media_id),
                               "media_id": media_id, "group_label": bank["group_label"], "locale": bank["locale"],
+                              "category": bank["category"],
                               "bank_stem": bank["stem"], "label": label, "label_source": "sheet", "event_names": names})
 
     streams = catalogue["streams"]
     loose_labels = audio_labels.labels_for_streams(sheet, streams)
     for stream in streams:
         if label := loose_labels.get(stream["media_id"]):
-            clips.append({**{key: stream[key] for key in ("game_rel", "media_id", "locale", "group_label")},
+            clips.append({**{key: stream[key] for key in ("game_rel", "media_id", "locale", "group_label", "category")},
                           "label": label, "label_source": "sheet"})
     return {"clips": clips, "has_labels": True, "skipped_banks": skipped_banks}
 
