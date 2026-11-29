@@ -5,6 +5,7 @@
     "cue4parse": {
       "repo": "https://github.com/FabianFG/CUE4Parse",
       "commit": "ea85cf20d8df53556f399c5fabc2befb46b65d0d",
+      "patches": "toolchain/patches/CUE4Parse",
       "submodules": [
         "CUE4Parse-Natives/ACL/external/acl"
       ],

@@ -3,6 +3,7 @@ from io import BytesIO
 import base64
 import json
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from PIL import Image
 from playwright.sync_api import expect
 
@@ -12,6 +13,82 @@ window.__inspection = {
   decoded:[],
   frame:frameCamera, pick:pickMaterial,
   presentation:()=>inspection.presentationState(),
+  hairSurface() {
+    const draw=renderer.render;
+    let surface;
+    renderer.render = function(world,view) {
+      const hair=modelRoot.children[0]?.children.find(part=>part.material?.name==='MI_Hair_01')?.material;
+      if (hair) surface={mask:!!hair.alphaMap, clip:hair.alphaTest, packed:hair.normalMap?.format === THREE.RGFormat,
+        normalScale:hair.normalMap ? hair.normalScale.toArray() : null, shadowUV:hair.aoMap?.channel};
+      return draw.call(this,world,view);
+    };
+    try { inspection.render(); return surface; } finally { renderer.render=draw; }
+  },
+  hairPixels() {
+    inspection.render();
+    const gl = renderer.getContext();
+    return ['MI_Hair_01','MI_Hair_02'].map(name => {
+      const part = modelRoot.children[0].children.find(node=>node.material?.name===name);
+      const point = part.getWorldPosition(new THREE.Vector3()).project(camera);
+      const pixel = new Uint8Array(4);
+      gl.readPixels(Math.floor((point.x+1)*gl.drawingBufferWidth/2), Math.floor((point.y+1)*gl.drawingBufferHeight/2),
+        1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+      return Array.from(pixel.slice(0,3));
+    });
+  },
+  hairOutline() {
+    const hair=matsByName.MI_Hair_01[0], previous=hair.alphaMap;
+    const mask=new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1); mask.needsUpdate=true;
+    hair.alphaMap=mask;
+    const frame=()=>{inspection.render(); return renderer.domElement.toDataURL();};
+    try {
+      const unselected=frame();
+      inspection.setRelated(new Set([hair.name]));
+      const transparent = frame() !== unselected;
+      hair.alphaMap = previous;
+      const selected = frame();
+      inspection.setRelated(null);
+      return {transparent, visible:selected !== frame()};
+    } finally { inspection.setRelated(null); hair.alphaMap=previous; mask.dispose(); }
+  },
+  galleryHairContour() {
+    const hair = matsByName.MI_Hair_01[0];
+    let mesh, slot;
+    modelRoot.traverse(part => {
+      const index = [].concat(part.material).indexOf(hair);
+      if (index >= 0) { mesh = part; slot = index; }
+    });
+    const visible = [];
+    const render = renderer.render;
+    renderer.render = function (...args) {
+      if (args[0] === scene) visible.push([].concat(mesh.material)[slot].visible);
+      return render.apply(this, args);
+    };
+    try { inspection.render(); return visible.slice(0, 2); }
+    finally { renderer.render = render; }
+  },
+  stagePixel() {
+    inspection.render();
+    const gl=renderer.getContext(), pixel=new Uint8Array(4);
+    gl.readPixels(Math.floor(gl.drawingBufferWidth*.08), Math.floor(gl.drawingBufferHeight*.08),
+      1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    return [...pixel];
+  },
+  cosmicInputs() {
+    const textures = {BaseTex:'Fabric', XKTex2:'Universe', XKTexMask:'Stars'};
+    const info = {textures, surface:{blend_mode:'BLEND_TranslucentGreyTransmittance', opacity:.95, two_sided:true},
+      scalars:[{name:'Overall Alpha',value:.85},{name:'Star Lght Power',value:2}]};
+    const material = new THREE.MeshStandardMaterial();
+    applySurface(material, info);
+    material.emissiveMap = new THREE.Texture();
+    applyEmissive(material, info);
+    const result = {roles:textureRoles(info), opacity:material.opacity, depthWrite:material.depthWrite,
+      glow:material.emissiveIntensity, unrelated:textureRoles({textures:{BaseTex:'Fabric'}}).basecolor || null,
+      jewels:textureRoles({textures:{BGTex:'OrbStars', XKTex2:'Universe', XKTexMask:'Stars'}})};
+    material.emissiveMap.dispose();
+    material.dispose();
+    return result;
+  },
   tint:rgb=>Object.values(matsByName).flat()[0].color.setRGB(...rgb),
   glow:value=>{for(const m of Object.values(matsByName).flat()){m.emissive.setRGB(value,value*.3,value*.05);m.emissiveIntensity=1;}},
   swapMap:color=>{const m=Object.values(matsByName).flat()[0],t=new THREE.DataTexture(new Uint8Array([...color,255]),1,1);t.needsUpdate=true;
@@ -54,7 +131,10 @@ loader.loadAsync = async url=>{
   const mesh=new THREE.Mesh(geometry,material); mesh.position.y=cape?1:1.5; group.add(mesh);
   if(!cape) for(const index of [1,2]) {
     const hair=new THREE.MeshStandardMaterial({color:0x444444});hair.name='MI_Hair_0'+index;
-    const part=new THREE.Mesh(new THREE.BoxGeometry(.1,.1,.1),hair);part.position.set(index*.1,2.8,0);group.add(part);
+    const part=new THREE.Mesh(new THREE.BoxGeometry(.1,.1,.1),hair);part.position.set(index*.1,2.8,.57);group.add(part);
+    const uv=part.geometry.getAttribute('uv').clone();
+    if(index===2)uv.array.fill(0);
+    part.geometry.setAttribute('uv1',uv);
   }
   if(!cape) {
     const map=new THREE.DataTexture(new Uint8Array([20,80,160,255]),1,1);map.needsUpdate=true;
@@ -103,13 +183,55 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
     materials = {name:dict(game_rel='Characters/1029/1029001/Materials/'+name,
         mapping_via='imports', colors=[dict(name='Tint',rgba=[.6,.2,.15,1])],scalars=[],textures={},dyeable=name=='MI_Body') for name in ('MI_Body','MI_Cape','MI_Hair_01','MI_Hair_02')}
     materials['MI_Unmapped']={'game_rel':None,'colors':[],'scalars':[],'textures':{},'mapping_error':'Fixture unknown slot'}
+    hair = dict(surface={'parent':'M_Common_Hair','blend_mode':'BLEND_Masked','mask_clip':.25,'two_sided':True},
+                textures={'BaseColor':'FixtureHairBase','Normal':'FixtureHairNormal','ShadowColor(UV1)':'FixtureHairShadow','OpacityMask':'FixtureHairMask'},
+                scalars=[{'name':'NormalIntensity','value':.4},{'name':'SpecularLimit','value':.06},
+                         {'name':'Anisotropy Direction','value':-.87}],
+                inherited_colors=[{'name':f'MC_Shade_{i}','rgba':rgba} for i,rgba in enumerate([
+                    [.85,.8,.7,.8], [.5,.4,.4,.6], [.2,.2,.3,.2]])])
+    edge = dict(surface={'parent':'M_Common_Translucent_Lobby','blend_mode':'BLEND_TranslucentGreyTransmittance'},
+                textures={'BaseColor':'FixtureHairBase','OpacityMask':'FixtureHairMask'})
+    materials['MI_Hair_01'].update(hair)
+    hair['textures'].update(AnisotropyBrightness='FixtureHairShine', AnisotropyNoise='FixtureHairNoise', SpecularShift='FixtureHairShift')
+    materials['MI_Hair_02'].update(edge)
+    body_material = materials['MI_Body']
+    body_material.update(surface={'parent':'M_Common_Skin','blend_mode':'BLEND_Opaque'},
+                           textures={'SpecularTexture':'FixtureHairSpecular'},
+                           scalars=[{'name':'ExtraSpecularRoughness','value':.25}])
+    body_material['colors'].append({'name':'ExtraSpecularTint','rgba':[1,.85,0,1]})
     tab.route('**/api/skin_materials', lambda route: route.fulfill(json={'ok':True,'materials':materials}))
+    stage_requests = []
+    def game_stage(route):
+        stage_requests.append(parse_qs(urlsplit(route.request.url).query)['skin_id'][0])
+        route.fulfill(json={'ok': True, 'stage': {'top': '#49462e', 'bottom': '#121f32',
+            'emblem': {'texture': 'FixtureHairMask', 'channel': 'red', 'color': '#e2a500'}}})
+    tab.route('**/api/gallery_stage?*', game_stage)
+    scene_requests = []
+    def game_scene(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        scene_requests.append((query['skin_id'][0], query['shape'][0]))
+        route.fulfill(json={'ok': True, 'bundle': {
+            'schema': 1, 'level': 'Maps/Lobby/TestStage',
+            'world': {
+                'nodes': {
+                    '1': {'mesh': '/Engine/BasicShapes/Plane', 'visible': True, 'materials': ['Plate'],
+                          'location': [0, -300, 0], 'rotation': [0, 0, 90], 'scale': [20, 20, 1]},
+                    '2': {'location': [0, 500, 0], 'rotation': [0, -90, 0]},
+                },
+                'cameras': [{'node': '2', 'fov': 60, 'aspect': 1.6}],
+            },
+            'materials': {'Plate': {'texture': 'FixtureHairSceneMotion', 'two_sided': True,
+                                    'uv_tile': [1, 1], 'uv_motion': [.4, 0, 0, 0]}},
+        }})
+    tab.route('**/api/gallery_scene?*', game_scene)
     unmapped_reads=[]
     def original_material(route):
         if 'game_rel=null' in route.request.url:
             unmapped_reads.append(route.request.url)
             return route.fulfill(json={'ok':False,'error':'Unknown slots have no material asset'})
-        route.fulfill(json={'ok':True,'colors':[{'name':'Tint','rgba':[.05,.4,.8,1]}],'scalars':[],'textures':{}})
+        original_hair = {**hair, 'textures':{**hair['textures'], 'ShadowColor(UV1)':'FixtureHairShadowOriginal'}}
+        return route.fulfill(json={'ok':True,'colors':[{'name':'Tint','rgba':[.05,.4,.8,1]}],'scalars':[],'textures':{},
+                                   **(original_hair if 'MI_Hair_01' in route.request.url else edge if 'MI_Hair_02' in route.request.url else {})})
     tab.route('**/api/material_original?*', original_material)
     tab.route('**/api/material_params?*', lambda route: route.fulfill(json={'ok':True,
         'colors':[{'name':'Tint','rgba':[.6,.2,.15,1]}],'scalars':[]}))
@@ -118,6 +240,20 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
     overlay = BytesIO(); Image.new('RGB',(64,64),(50,173,230)).save(overlay,'PNG')
     tab.route('**/api/dye_overlay?*', lambda route: route.fulfill(body=overlay.getvalue(),content_type='image/png'))
     tab.route('**/api/dye_texture?*', lambda route: route.fulfill(body=overlay.getvalue(),content_type='image/png'))
+    hair_images = {}
+    for name, colour in [('Normal',(164,100,0)),('Shadow',(32,130,230)),('ShadowOriginal',(230,60,24)),('Base',(255,255,255)),('Mask',(255,255,255)),('Specular',(60,80,110)),('Shine',(180,180,180)),('Noise',(150,150,150)),('Shift',(125,125,125))]:
+        data = BytesIO(); Image.new('RGB',(16,16),colour).save(data,'PNG')
+        hair_images['FixtureHair'+name] = data.getvalue()
+    motion_image = Image.new('RGB', (32, 16), (230, 60, 24))
+    motion_image.paste((30, 50, 220), (16, 0, 32, 16))
+    motion_png = BytesIO()
+    motion_image.save(motion_png, 'PNG')
+    hair_images['FixtureHairSceneMotion'] = motion_png.getvalue()
+    def hair_texture(route):
+        path = parse_qs(urlsplit(route.request.url).query)['game_rel'][0]
+        body = hair_images[path]
+        route.fulfill(body=body,content_type='image/png')
+    tab.route('**/api/texture_png?*FixtureHair*', hair_texture)
     try:
         tab.emulate_media(reduced_motion='no-preference')
         tab.goto(url); tab.wait_for_function('window.__inspection && window.atelierProject?.()')
@@ -136,6 +272,45 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         assert tab.evaluate('__inspection.state().loaded') == [True,False]
         assert len(tab.evaluate('__inspection.decoded'))==1,'Hidden forms must not delay the first material batch'
         assert tab.evaluate('__inspection.state().unmappedMap'),'An unmapped section must retain its decoded texture'
+        expect(tab.locator('#viewport-status')).to_have_text('Materials ready',timeout=15000)
+        cosmic = tab.evaluate('__inspection.cosmicInputs()')
+        assert cosmic['roles'] == {'basecolor':'Fabric', 'emissive':'Universe'}, cosmic
+        assert abs(cosmic['opacity'] - .8075) < 1e-6 and not cosmic['depthWrite'] and cosmic['glow'] > 0, cosmic
+        assert cosmic['unrelated'] is None, cosmic
+        assert cosmic['jewels'] == {'basecolor':'OrbStars', 'emissive':'Universe'}, cosmic
+        checks.append('Cosmic materials read the authored nebula and fabric, with independent cape opacity')
+        assert tab.evaluate('__inspection.hairOutline()') == {'transparent':False, 'visible':True}, 'The outline must follow visible strands and skip masked pixels'
+        expected_hair = {'mask':True,'clip':.25,'packed':True,'normalScale':[.4,-.4],'shadowUV':1}
+        assert tab.evaluate('__inspection.hairSurface()') == expected_hair, 'Studio must use the hair normal strength and its second-UV shadow texture by default'
+        tab.evaluate("document.getElementById('viewport-original').click()")
+        expect(tab.locator('#viewport-original')).to_have_attribute('aria-pressed','true')
+        assert tab.evaluate('__inspection.hairSurface()') == expected_hair, 'Original hair must get the same surface treatment'
+        tab.locator('#viewport-lighting').select_option('flat',force=True)
+        pixels = tab.evaluate('__inspection.hairPixels()')
+        assert all(r > b+12 for r,g,b in pixels), f'Original hair must use the original shadow colour on both sections: {pixels}'
+        tab.evaluate("document.getElementById('viewport-edited').click()")
+        pixels = tab.evaluate('__inspection.hairPixels()')
+        assert all(b > r+14 for r,g,b in pixels), f'Both mapped hair and companion cards must retain the RGB shadow colour: {pixels}'
+        tab.locator('#viewport-lighting').select_option('hero-gallery',force=True)
+        expect(tab.locator('#viewport-backdrop')).to_have_value('game')
+        expect(tab.locator('.vp-game-backdrop')).to_be_visible()
+        assert stage_requests == ['1029001']
+        assert tab.locator('.vp-game-backdrop').evaluate('el => el.getContext("2d").getImageData(el.width/2, el.height/2, 1, 1).data[0]') > 200
+        expect(tab.locator('#viewport-stage')).to_have_attribute('data-game-scene', 'Maps/Lobby/TestStage')
+        expect(tab.locator('#viewport-stage')).to_have_attribute('data-game-scene-meshes', '1')
+        expect(tab.locator('#viewport-stage')).to_have_attribute('data-game-scene-motion', '1')
+        assert scene_requests == [('1029001', '0')]
+        stage_pixel = tab.evaluate('__inspection.stagePixel()')
+        assert max(stage_pixel[0], stage_pixel[2]) >= 120 and stage_pixel[3] == 255, stage_pixel
+        tab.wait_for_function('r => Math.abs(__inspection.stagePixel()[0] - r) > 60', arg=stage_pixel[0], timeout=5000)
+        tab.evaluate('__inspection.hairPixels()')
+        assert tab.evaluate('__inspection.galleryHairContour()') == [True,False], 'The ink pass must leave hair cutouts clear'
+        assert not errors, errors
+        tab.locator('#viewport-lighting').select_option('studio',force=True)
+        expect(tab.locator('.vp-game-backdrop')).to_have_count(0)
+        assert tab.locator('#viewport-stage').get_attribute('data-game-scene') is None
+        checks.append('Hero Gallery loads and disposes the selected skin scene, animated material, backdrop and emblem')
+        checks.append('Edited and Original render authored hair masks, DirectX normal strength and the second UV shadow texture')
         assert tab.evaluate("__inspection.canon('MI_1029001_10290_Body')===__inspection.canon('MI_1029100_10290_Body') && __inspection.canon('MI_1029001_10290_Body')!==__inspection.canon('MI_1029001_10291_Body')")
         assert tab.locator('#viewport-material-editor').is_hidden()
         assert not tab.locator('#viewport-box input[type=color]:visible').count()

@@ -568,45 +568,53 @@ def api_skin_materials():
 
 
 def _preview_surface(params, original=False):
-    from atelier.handlers.material_preview import inherited_opacity, effect_surface, eye_layers
+    from functools import cache
+    from atelier.handlers.material_preview import preview_surface
     from atelier.index import by_basename
-    read = read_material_original if original else lambda path: read_material(path, cache_only=True)
-    return eye_layers(effect_surface(inherited_opacity(params, read, by_basename), read, by_basename), by_basename)
+
+    @cache
+    def read(path):
+        return read_material_original(path) if original else read_material(path, cache_only=True)
+
+    return preview_surface(params, read, by_basename)
 
 
 def _viewport_material_payload(gr, params):
     import hashlib
     from atelier.handlers.meshmat import texture_role
-    from atelier.handlers.material_preview import eye_material
+    from atelier.handlers.material_preview import eye_emission, eye_material
     params = _preview_surface(params)
     texs = params.get('textures', {}) or {}
     roles, texture_urls, texture_sources = {}, {}, []
-    custom = _custom_tex.assignments(gr) if gr else {}
+    owners = params.get('inherited_textures', {})
+    customs = {owner: _custom_tex.assignments(owner) for owner in set(owners.values()) | ({gr} if gr else set())}
     versions = {g: _tex_version(g) for g in texs.values()}
     for name, path in texs.items():
         role = texture_role(name)
-        assignment = custom.get(name)
-        source_path = _custom_tex.package_game_rel(gr, name, assignment['name'], assignment.get('folder')) if assignment else path
+        owner = owners.get(name, gr)
+        assignment = customs.get(owner, {}).get(name)
+        source_path = _custom_tex.package_game_rel(owner, name, assignment['name'], assignment.get('folder')) if assignment else path
         source_url = '/api/material_custom_texture/preview?' + urlencode({
-            'game_rel': gr, 'slot': name, 'v': assignment['file']}) if assignment else '/api/texture_png?' + urlencode({
+            'game_rel': owner, 'slot': name, 'v': assignment['file']}) if assignment else '/api/texture_png?' + urlencode({
                 'game_rel': path, 'v': versions[path]})
         texture_sources.append({'slot': name, 'game_rel': source_path, 'role': role,
                                 'preview_role': role if role and role not in roles else None,
                                 'texture_class': assignment.get('texture_class', 'Texture2D') if assignment else (params.get('texture_classes') or {}).get(name),
                                 'url': source_url, 'custom': bool(assignment),
-                                'inferred': name in params.get('eye_defaults', [])})
+                                'inferred': name in owners or name in params.get('eye_defaults', [])})
         if role and role not in roles:
             roles[role] = path
-            if name in custom:
-                texture_urls[role] = '/api/material_custom_texture/preview?' + urlencode({
-                    'game_rel': gr, 'slot': name, 'v': custom[name]['file']})
-    dyeable = 'DyeingTexture' in texs
+            if assignment:
+                texture_urls[role] = source_url
+    dyeable = 'DyeingTexture' in texs and 'DyeingTexture' not in owners
     eye = eye_material(params)
-    eye_version = hashlib.sha256(json.dumps([versions, params.get('colors'), params.get('scalars'), custom], sort_keys=True).encode()).hexdigest() if eye else '0'
+    eye_version = hashlib.sha256(json.dumps([versions, params.get('colors'), params.get('scalars'),
+        params.get('inherited_colors'), params.get('inherited_scalars'), customs], sort_keys=True).encode()).hexdigest() if eye else '0'
     return {'game_rel': gr, 'token': token(gr) if gr else None, **params, 'texture_roles': roles, 'texture_urls': texture_urls,
             'texture_sources': texture_sources,
             'tex_ver': versions, 'dyeable': dyeable,
-            'dye_ver': _dye_version(gr, texs) if dyeable else '0', 'eye_preview': eye, 'eye_ver': eye_version}
+            'dye_ver': _dye_version(gr, texs) if dyeable else '0', 'eye_preview': eye, 'eye_ver': eye_version,
+            'eye_emission': eye and eye_emission(params)}
 
 
 @app.post('/api/assembly_references')
@@ -777,6 +785,47 @@ def _scaled_texture_png(png_path: str, max_dim: int) -> str:
         return target
 
 
+@app.get('/api/gallery_stage')
+def api_gallery_stage():
+    from functools import cache
+    from atelier.handlers.gallery_stage import theme_assets, stage_recipe
+    from atelier.handlers.material_preview import preview_inputs
+    from atelier.index import by_basename, prefix_entries
+
+    skin = request.query.get('skin_id', '')
+    if not re.fullmatch(r'[0-9]{7}', skin):
+        response.status = 400
+        return {'ok': False}
+
+    entries = (path for path, _, mount in prefix_entries('UI/Materials/HeroDetail/')
+               if mount.casefold() == 'marvel/content/marvel/' and path.casefold().endswith('.uasset'))
+    read = cache(read_material_original)
+    assets = theme_assets(skin, entries)
+    stage = stage_recipe(assets, lambda path: preview_inputs(read(path), read, by_basename))
+    return {'ok': True, 'stage': stage}
+
+
+@app.get('/api/gallery_scene')
+def api_gallery_scene():
+    from atelier.handlers.gallery_scene import installed_bundle
+
+    skin = request.query.get('skin_id', '')
+    shape = request.query.get('shape', '0')
+    if not re.fullmatch(r'[0-9]{7}', skin) or not re.fullmatch(r'[0-9]{1,3}', shape):
+        response.status = 400
+        return {'ok': False}
+    try:
+        bundle = installed_bundle(skin, shape)
+    except (OSError, RuntimeError, ValueError, KeyError) as error:
+        print(f'[gallery_scene] {skin}/{shape}: {type(error).__name__}', file=sys.stderr, flush=True)
+        response.status = 503
+        return {'ok': False}
+    if bundle is None:
+        response.status = 404
+        return {'ok': False}
+    return {'ok': True, 'bundle': bundle}
+
+
 @app.get("/api/texture_png")
 def api_texture_png():
     """Decode a texture game_rel to PNG and serve it (for the viewport to apply as a mesh map)."""
@@ -927,7 +976,7 @@ def api_texture_recolour_save():
 @app.get('/api/eye_texture')
 @app.post('/api/eye_preview')
 def api_eye_texture():
-    from atelier.handlers.material_preview import eye_image, eye_material
+    from atelier.handlers.material_preview import eye_emission, eye_emissive_mask, eye_image, eye_material
     from PIL import Image
     import hashlib
     body = (request.json or {}) if request.method == 'POST' else {}
@@ -936,11 +985,14 @@ def api_eye_texture():
         return {'ok': False, 'error': 'Invalid eye preview request'}
     gr = body.get('game_rel') or request.query.get('game_rel', '')
     original = request.query.get('original') == '1'
+    emissive = request.query.get('layer') == 'emissive'
     try:
         _c.validate_game_rel(gr)
         params = _preview_surface(read_material_original(gr) if original else read_material(gr, cache_only=True), original=original)
         if not eye_material(params):
             raise ValueError('This material has no iris and sclera colour layers')
+        if emissive and not eye_emission(params):
+            raise ValueError('This material has no iris emission')
         overrides = {} if original else body.get('overrides') or {}
         if not isinstance(overrides, dict) or len(overrides) > 256:
             raise ValueError('Invalid eye colour overrides')
@@ -953,20 +1005,26 @@ def api_eye_texture():
                 colors.append({**color, 'rgba': rgba})
             params = {**params, 'colors': colors}
         images = []
-        for slot in ('IrisBaseColor', 'ScleraBaseColor'):
-            path = None if original else _custom_tex.image_path(gr, slot)
-            path = path or _texture_png(params['textures'][slot], original=original)
-            if not path or not os.path.isfile(path):
-                raise ValueError('An eye colour texture is unavailable')
-            images.append(path)
+        if not emissive:
+            for slot in ('IrisBaseColor', 'ScleraBaseColor'):
+                path = None if original else _custom_tex.image_path(params.get('inherited_textures', {}).get(slot, gr), slot)
+                path = path or _texture_png(params['textures'][slot], original=original)
+                if not path or not os.path.isfile(path):
+                    raise ValueError('An eye colour texture is unavailable')
+                images.append(path)
         stamp = [(os.path.realpath(path), os.stat(path).st_mtime_ns, os.path.getsize(path)) for path in images]
-        identity = hashlib.sha256(json.dumps(['eye-v1', stamp, params.get('colors', []), params.get('scalars', [])], sort_keys=True).encode()).hexdigest()
+        shade = [params.get(key, []) for key in ('colors', 'scalars', 'inherited_colors', 'inherited_scalars')]
+        recipe = 'eye-emissive-v1' if emissive else 'eye-v3'
+        identity = hashlib.sha256(json.dumps([recipe, stamp, shade], sort_keys=True).encode()).hexdigest()
         directory = os.path.join(CACHE_3DVIEW, 'eyes')
         os.makedirs(directory, exist_ok=True)
         target = os.path.join(directory, identity + '.png')
         if not os.path.isfile(target):
-            with Image.open(images[0]) as iris, Image.open(images[1]) as sclera:
-                image = eye_image(iris, sclera, params)
+            if emissive:
+                image = eye_emissive_mask(params)
+            else:
+                with Image.open(images[0]) as iris, Image.open(images[1]) as sclera:
+                    image = eye_image(iris, sclera, params)
             with tempfile.TemporaryDirectory(prefix='.eye-', dir=directory) as scratch:
                 temporary = os.path.join(scratch, 'eye.png')
                 image.save(temporary, 'PNG')
@@ -2337,9 +2395,10 @@ def api_material_original():
     if not gr:
         return json.dumps({"ok": False, "error": "missing game_rel"})
     try:
-        from atelier.handlers.material_preview import eye_material
+        from atelier.handlers.material_preview import eye_emission, eye_material
         params = _preview_surface(read_material_original(gr), original=True)
-        return json.dumps({"ok": True, "game_rel": gr, **params, 'eye_preview': eye_material(params)})
+        return json.dumps({"ok": True, "game_rel": gr, **params, 'eye_preview': eye_material(params),
+                           'eye_emission': eye_emission(params)})
     except Exception as e:
         return json.dumps({"ok": False, "error": str(e)})
 

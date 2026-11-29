@@ -195,6 +195,17 @@ class Studio(unittest.TestCase):
         self.assertEqual({row['name'] for row in rows}, set(names))
         self.assertEqual({row['name'] for row in rows if row['auto_equip']}, set(names[-2:]))
 
+    def test_black_cat_grapple_is_manual_but_ordinary_claws_remain_held(self):
+        paths = ['Characters/1061/1061001/Weapons/Claw/Meshes/SK_WP_1061001_Claw.uasset',
+                 'Characters/1061/1061001/Weapons/Claw01/Meshes/SK_WP_1061001_Claw01.uasset',
+                 'Characters/1061/1061001/Weapons/Parts/Meshes/SK_WP_1061001_Claw_L.uasset',
+                 'Characters/1061/1061001/Weapons/Imported/Meshes/SK_WP_1058001_Claw.uasset']
+        with patch('atelier.paths.skin_entries', return_value=[(path, '') for path in paths]):
+            rows = meshstudio.skin_meshes('1061001')
+        self.assertEqual({row['name']: row['auto_equip'] for row in rows}, {
+            'SK_WP_1061001_Claw': False, 'SK_WP_1061001_Claw01': False,
+            'SK_WP_1061001_Claw_L': False, 'SK_WP_1058001_Claw': True})
+
     def test_import_reference_beats_a_real_but_wrong_same_named_material(self):
         model=type('Model', (), {'materials':[{'slot_name':'MI_Body_01','pkg_idx':-1}]})()
         document={'Imports':[{'OuterIndex':-2,'ObjectName':'MI_Body'}, {'ObjectName':'/Game/Marvel/Characters/1029/1029001/Materials/MI_Body'}]}
@@ -202,6 +213,14 @@ class Studio(unittest.TestCase):
             result=meshmat.resolve_mesh_materials(self.gr,model,'fixture')
         self.assertEqual(result[0]['mi'],'Characters/1029/1029001/Materials/MI_Body')
         self.assertEqual(result[0]['via'],'imports')
+
+    def test_cooked_null_material_skips_lookup_by_slot_name(self):
+        model = type('Model', (), {'materials': [{'slot_name': 'MI_Facial_BS', 'pkg_idx': 0}]})()
+        with patch.object(meshmat, '_index_candidates', return_value=['Characters/Other/MI_Facial_BS']) as lookup:
+            binding = meshmat.resolve_mesh_materials(self.gr, model)[0]
+        self.assertIsNone(binding['mi'])
+        self.assertEqual(binding['via'], 'empty')
+        lookup.assert_not_called()
 
     def test_preview_maps_actual_material_name_back_to_different_slot_label(self):
         slots=[{**self.slots[0],'slot':'MI_Body_01'}]
@@ -256,6 +275,77 @@ class Studio(unittest.TestCase):
         with patch.object(meshstudio,'cooked_slots',return_value=slots):
             out=meshstudio.preview_bindings(self.gr,[{'key':'body::0','name':'MI_Body','material_index':0}])
         self.assertIn('mapping_error',out[0]);self.assertNotIn('game_rel',out[0])
+
+    def test_native_duplicate_label_resolves_when_other_slot_emits_its_asset_name(self):
+        from atelier import import_server
+        slots = [self.slots[0], {**self.slots[0], 'index': 1, 'mi': 'Characters/Test/MI_Cape'},
+                 {'index': 2, 'slot': 'MI_Trim', 'mi': 'Characters/Test/MI_Trim', 'via': 'imports'}]
+        requested = [{'key': 'cape', 'name': 'MI_Cape', 'material_index': 0},
+                     {'key': 'body', 'name': 'MI_Body', 'material_index': 1}]
+        with patch.object(import_server, 'mesh_material_layout', return_value=(slots, None)):
+            bindings = meshstudio.preview_bindings(self.gr, requested)
+            ambiguous = meshstudio.preview_bindings(self.gr, requested[1:])
+        self.assertEqual([binding.get('slot_index') for binding in bindings], [1, 0])
+        self.assertEqual([binding.get('game_rel') for binding in bindings], [slots[1]['mi'], slots[0]['mi']])
+        self.assertIn('mapping_error', ambiguous[0])
+
+    def test_native_duplicate_label_stays_ambiguous_if_a_material_name_is_also_an_alias(self):
+        from atelier import import_server
+        slots = [{**self.slots[0], 'mi': 'Characters/Test/MI_Kit'},
+                 {**self.slots[0], 'index': 1, 'mi': 'Characters/Test/MI_Cape'},
+                 {**self.slots[0], 'index': 2, 'slot': 'MI_Kit'}]
+        requested = [{'key': n, 'name': n} for n in ('MI_Body', 'MI_Kit', 'MI_Cape')]
+        with patch.object(import_server, 'mesh_material_layout', return_value=(slots, None)):
+            bindings = meshstudio.preview_bindings(self.gr, requested)
+        self.assertIn('mapping_error', bindings[0])
+
+    def test_native_glb_identity_resolves_duplicate_names_without_using_request_order(self):
+        from atelier import import_server
+        slots = [self.slots[0], {**self.slots[0], 'index': 1, 'mi': 'Characters/Other/Materials/MI_Body'}]
+        emitted = [None] * 8
+        emitted[7] = {'name': 'MI_Body', 'slot_index': 0}
+        emitted[3] = {'name': 'MI_Body', 'slot_index': 1}
+        requested = [{'key': 'right', 'name': 'MI_Body', 'material_index': 3, 'cooked_slot_index': 1},
+                     {'key': 'left', 'name': 'MI_Body', 'material_index': 7, 'cooked_slot_index': 0}]
+        with patch.object(import_server, 'mesh_material_layout', return_value=(slots, emitted)):
+            bindings = meshstudio.preview_bindings(self.gr, requested)
+        self.assertEqual([binding['slot_index'] for binding in bindings], [1, 0])
+        self.assertEqual([binding['game_rel'] for binding in bindings], [slots[1]['mi'], slots[0]['mi']])
+
+    def test_invalid_native_identity_does_not_fall_back_to_an_unrelated_name_match(self):
+        from atelier import import_server
+        slots = [self.slots[0]]
+        emitted = [None] * 7 + [{'name': 'MI_Body', 'slot_index': 0}]
+        request = {'key': 'body', 'name': 'MI_Body', 'material_index': 7, 'cooked_slot_index': 1}
+        with patch.object(import_server, 'mesh_material_layout', return_value=(slots, emitted)):
+            invalid = meshstudio.preview_bindings(self.gr, [request])[0]
+            legacy = meshstudio.preview_bindings(self.gr, [{k: v for k, v in request.items() if k != 'cooked_slot_index'}])[0]
+        self.assertIn('mapping_error', invalid)
+        self.assertNotIn('game_rel', invalid)
+        self.assertEqual(legacy['game_rel'], slots[0]['mi'])
+
+    def test_certified_empty_native_slot_does_not_bind_by_name(self):
+        from atelier import import_server
+        empty = {'index': 1, 'slot': 'MI_Body', 'mi': None, 'via': 'empty'}
+        emitted = [None] * 3 + [{'name': 'MI_Body', 'slot_index': 1}]
+        request = {'key': 'empty', 'name': 'MI_Body', 'material_index': 3, 'cooked_slot_index': 1}
+        with patch.object(import_server, 'mesh_material_layout', return_value=([self.slots[0], empty], emitted)):
+            result = meshstudio.preview_bindings(self.gr, [request])[0]
+        self.assertEqual(result['slot_index'], 1)
+        self.assertIsNone(result['game_rel'])
+        self.assertEqual(result['mapping_via'], 'empty')
+
+    def test_native_no_slot_marker_requires_a_matching_empty_sidecar_entry(self):
+        from atelier import import_server
+        req = {'key': 'empty', 'name': 'MI_Body', 'material_index': 0, 'cooked_slot_index': -1}
+        with patch.object(import_server, 'mesh_material_layout', return_value=(self.slots, [None])):
+            empty = meshstudio.preview_bindings(self.gr, [req])[0]
+        self.assertIsNone(empty['game_rel'])
+        self.assertNotIn('slot_index', empty)
+        self.assertEqual(empty['mapping_via'], 'empty')
+        with patch.object(import_server, 'mesh_material_layout', return_value=(self.slots, None)):
+            legacy = meshstudio.preview_bindings(self.gr, [req])[0]
+        self.assertIn('mapping_error', legacy)
 
     def test_complete_ordered_duplicate_slots_keep_individual_visibility_targets(self):
         slots=[self.slots[0],{**self.slots[0],'index':1}]

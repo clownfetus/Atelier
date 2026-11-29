@@ -32,6 +32,8 @@ export function createShowcaseDuo({
   materials,
   textureRoles,
   applySurface,
+  hasShadowUV,
+  originalSurfaces,
   loadTexture,
   renderer,
   fetchTexture,
@@ -103,7 +105,9 @@ export function createShowcaseDuo({
     const { originalX, editedX } = computeDuoOffsets(width);
 
     try {
+      const surfaceRead = originalSurfaces?.(rel).catch(() => null);
       const gltf = await loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(rel)}&original=1`);
+      const surfaces = await surfaceRead;
       if (comparisonTextures !== textures) {
         gltf.scene.traverse(n => {
           if (!n.isMesh) return;
@@ -138,7 +142,19 @@ export function createShowcaseDuo({
         if (!node.isMesh) return;
         const slotList = Array.isArray(node.material) ? node.material : [node.material];
         const nextMats = slotList.map(origMat => {
-          const name = (origMat?.name || '').toLowerCase();
+          const index = gltf.parser?.associations?.get(origMat)?.materials;
+          const name = (gltf.parser?.json?.materials?.[index]?.name || origMat?.name || '').toLowerCase();
+          const original = name ? surfaces?.get(name) : surfaces?.get(index);
+          if (original) {
+            const material = original.clone();
+            material.gallerySpecularMap = original.gallerySpecularMap;
+            material.galleryHairMap = original.galleryHairMap;
+            material.galleryHairShift = original.galleryHairShift;
+            material.galleryHairNoise = original.galleryHairNoise;
+            material.userData.hasShadowUV = hasShadowUV(node.geometry);
+            origMat.dispose();
+            return material;
+          }
           const info = byName.get(name);
           const std = new THREE.MeshStandardMaterial({
             color: 0xffffff,

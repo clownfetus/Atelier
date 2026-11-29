@@ -1,0 +1,170 @@
+"""Focused Chromium regressions for Gallery translucency and compositing."""
+
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+from audit_gallery_materials import browser_session
+
+
+def check(page, base):
+    page.goto(base + '/__audit')
+    page.evaluate("""async () => {
+      const THREE = await import('three');
+      const {createViewportEffects} = await import('/static/viewport-effects.js');
+      const {applySurface, previewOpacityMap, translucentPreview} = await import('/static/viewport-materials.js');
+      const {createTranslucentShading} = await import('/static/viewport-translucency.js');
+      function expect(condition, message) { if (!condition) throw Error(message); }
+      const scene = new THREE.Scene(), root = new THREE.Group(), floor = new THREE.Group();
+      const solid = new THREE.MeshStandardMaterial(), sheer = new THREE.MeshStandardMaterial({transparent:true});
+      const disabled = new THREE.MeshStandardMaterial({visible:false, transparent:true});
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(), [solid, sheer, disabled]);
+      root.add(mesh); scene.add(root, floor);
+      const phases = [];
+      const renderer = {autoClear:true, getSize: size => size.set(100,100), render: () => {
+        phases.push([mesh.material.map(m => m.visible ? m.side === THREE.BackSide ? 'outline'
+          : m.transparent ? 'sheer' : 'solid' : null).filter(Boolean).join(','), renderer.autoClear, floor.visible]);
+      }};
+      const effects = createViewportEffects({renderer, scene, modelRoot:root, grid:floor, reduced:{matches:true}});
+      effects.renderGallery(() => renderer.render());
+      expect(JSON.stringify(phases) === JSON.stringify([['solid',true,true], ['outline',false,false], ['sheer',false,false]]),
+        `Wrong pass order: ${JSON.stringify(phases)}`);
+      expect(solid.visible && sheer.visible && !disabled.visible && renderer.autoClear && floor.visible, 'Visibility or clear state leaked');
+      phases.length = 0;
+      sheer.visible = false;
+      effects.renderGallery(() => renderer.render());
+      expect(phases.length === 2, 'Opaque models need no extra pass');
+
+      const surface = {blend_mode:'BLEND_TranslucentGreyTransmittance', opacity:1};
+      const cape = {surface, textures:{CapeMask:'cape-alpha', BaseColor:'cloth', FX_FlowTex:'flow', FX_FlowMask:'flowMask'}};
+      expect(previewOpacityMap(cape).path === 'cape-alpha' && translucentPreview(cape).maps.flow === 'flow', 'Cape inputs not resolved');
+      const cloak = {surface, textures:{'1Tex':'cloak-alpha', ColorTex:'cloak-colour', ColorFlow_Tex:'noise'}};
+      applySurface(sheer, cloak);
+      expect(previewOpacityMap(cloak).path === 'cloak-alpha' && sheer.translucency.maps.flowMask === 'cloak-colour', 'Cloak graph not recognised');
+      const fire = {surface, textures:{SequencesTex:'atlas', Dissolve01:'mask'}, scalars:[
+        {name:'USequences',value:5}, {name:'VSequences',value:5}, {name:'BP_PlaySpeed', value:2}]};
+      const sequence = translucentPreview(fire);
+      expect(sequence.sequence[0] === 5 && sequence.sequence[1] === 5 && sequence.sequence[2] === 2
+        && sequence.maps.flipbook === 'atlas' && sequence.maps.flipbookMask === 'mask', 'Flipbook layout or maps missing');
+      expect(!translucentPreview({...fire, surface:{...surface,blend_mode:'BLEND_Opaque'}}), 'Opaque graph changed');
+      expect(!translucentPreview({...fire, scalars:[]}), 'Unverified atlas grid should preserve the existing material');
+      const glass = {surface:{...surface,shader_master:'M_CrystalBall_Glass'},
+        textures:{'Matcap - Tex':'sphere', FakeReflection_2d:'reflection', HighlightMask:'highlight'}};
+      const optics = translucentPreview(glass);
+      expect(optics.maps.matcap === 'sphere' && optics.maps.reflection === 'reflection' && optics.maps.highlight === 'highlight', 'Glass maps missing');
+      const simple = translucentPreview({...glass, surface:{...surface,shader_master:'M_SimpleGlass'},
+        textures:{HighlightMask:'highlight', FakeReflection_2d:'reflection'}});
+      expect(simple?.maps.reflection === 'reflection' && simple.maps.highlight === 'highlight', 'Shared SimpleGlass maps missing');
+      expect(!translucentPreview({...glass, surface:{...surface,shader_master:'M_SimpleGlass_EyesHighLight'},
+        textures:{HighlightMask:'highlight', FakeReflection:'cubemap'}}), 'Eye overlay should retain its existing behaviour');
+
+      const shader = createTranslucentShading(), material = new THREE.MeshStandardMaterial();
+      const atlas = (left, right) => {
+        const pixels = new Uint8Array([255, 255, 255, left, 255, 255, 255, right]);
+        const texture = new THREE.DataTexture(pixels, 2, 1);
+        texture.needsUpdate = true;
+        return texture;
+      };
+      applySurface(material, {surface, textures:{SequencesTex:'atlas'}, scalars:[
+        {name:'USequences',value:2}, {name:'VSequences',value:1}],
+        colors:[{name:'Step2Color',rgba:[0,1,0,1]}]});
+      const originalAtlas = atlas(0, 255), editedAtlas = atlas(0, 0);
+      material.customProgramCacheKey = () => shader.flags(material);
+      material.onBeforeCompile = program => shader.compile(program, material);
+      const webgl = new THREE.WebGLRenderer({alpha:true});
+      const target = new THREE.WebGLRenderTarget(16, 16);
+      webgl.setRenderTarget(target);
+      const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 10);
+      camera.position.z = 2;
+      const picture = new THREE.Scene(), plane = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+      picture.add(plane);
+      const pixelAt = (seconds, x = 8, y = 8) => {
+        shader.update(material, material, seconds);
+        webgl.render(picture, camera);
+        const pixel = new Uint8Array(4);
+        webgl.readRenderTargetPixels(target, x, y, 1, 1, pixel);
+        return pixel;
+      };
+      expect(pixelAt(.75)[3] === 0, 'Fire geometry stays hidden until the atlas arrives');
+      material.translucentMaps = {flipbook:originalAtlas};
+      expect(pixelAt(0)[3] === 0, 'The first atlas frame must leave the background transparent');
+      const flame = pixelAt(.75);
+      expect(flame[1] > 200 && flame[3] > 240, `The second frame must emit green: ${flame}`);
+      material.translucentMaps = {flipbook:editedAtlas};
+      expect(pixelAt(.75)[3] === 0, 'Changing the atlas must update the active shader sampler');
+      const sequenceEffect = material.translucency;
+      material.translucency = null;
+      pixelAt(.75);
+      material.translucency = sequenceEffect;
+      material.translucentMaps = {flipbook:originalAtlas};
+      expect(pixelAt(.75)[3] > 240, 'Returning to the flipbook must refresh the cached shader sampler');
+
+      const black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+      black.needsUpdate = true;
+      const smoke = {surface:{...surface, parent:'M_ZombieSkin_19_004'}, textures:{MainTex:'smoke', MaskTex:'coverage'}};
+      expect(!translucentPreview({...smoke, surface:{...surface, parent:'M_Other'}}), 'Unrelated MainTex and MaskTex graph changed');
+      applySurface(material, smoke);
+      expect(pixelAt(0)[3] === 0, 'Smoke geometry must stay hidden while its textures load');
+      material.translucentMaps = {cloakSmoke:originalAtlas, cloakCoverage:black};
+      expect(pixelAt(0)[3] === 0, 'Smoke must respect its authored coverage mask');
+      material.translucentMaps = {cloakSmoke:originalAtlas, cloakCoverage:originalAtlas};
+      expect(pixelAt(0)[3] > 240, 'Replacing the smoke coverage texture must refresh the active sampler');
+
+      const galaxy = {surface:{...surface, parent:'M_1018801_Body_4_001'},
+        textures:{GalaxyTex1:'cloud', GalaxyTex2:'haze', GalaxyMask:'coverage', StarTex3:'stars'}};
+      expect(translucentPreview(galaxy)?.maps.galaxyStars === 'stars', 'Galaxy overlay must bind its authored stars');
+      applySurface(material, galaxy);
+      material.translucentMaps = {galaxyCloud:originalAtlas, galaxyHaze:originalAtlas, galaxyStars:originalAtlas, galaxyCoverage:originalAtlas};
+      const nebula = pixelAt(0);
+      expect(nebula[2] > nebula[0] && nebula[3] > 0 && nebula[3] < 255, `Galaxy overlay should emit through translucent coverage: ${nebula}`);
+
+      const portal = {surface:{...surface, parent:'M_Common_BlackHole_Curve'},
+        textures:{Curve:'atlas', 'Break - Texture':'break', 'Warp - Texture':'warp'},
+        scalars:[{name:'MainRing - Radius', value:.326}, {name:'MainRing - Width', value:.055}]};
+      const ring = translucentPreview(portal);
+      expect(ring?.maps.ringBreak === 'break' && ring.maps.ringWarp === 'warp' && !ring.maps.curve, 'Portal should use its 2D warp and break textures');
+      applySurface(material, portal);
+      material.translucentMaps = null;
+      const core = pixelAt(0), edge = pixelAt(0, 13, 8);
+      expect(core[3] > 240 && edge[2] > core[2] && pixelAt(0, 0, 0)[3] === 0, 'Portal should draw a dark core and luminous ring inside the disc');
+
+      const hologram = {surface:{...surface, shader_master:'M_1034503_Weapon03'},
+        textures:{BaseColorTex:'paint', FadeTex:'fade', HexMaskTex:'hex', MaskTex01:'energy'}};
+      expect(translucentPreview(hologram)?.maps.hologramEnergy === 'energy', 'Hologram must bind the highlight layer');
+      applySurface(material, hologram);
+      material.translucentMaps = {hologramColour:black, hologramFade:black, hologramHex:black, hologramEnergy:black};
+      expect(pixelAt(0)[3] === 0, 'Black placeholders in a hologram companion layer must be transparent');
+      material.translucentMaps = {...material.translucentMaps, hologramEnergy:originalAtlas};
+      expect(pixelAt(0)[2] > 180 && pixelAt(0)[3] > 200, 'Hologram energy must show through an otherwise transparent layer');
+      applySurface(material, {...hologram, scalars:[{name:'DissolveProcess', value:1}]});
+      expect(pixelAt(0)[3] === 0, 'Fully dissolved holograms must stay hidden');
+
+      const trail = {surface:{...surface, parent:'M_1025301_SelfEffect_4_001'},
+        textures:{BaseTexture1:'ribbon', BaseTexture2:'detail', Mask:'opacity', Dissolve01:'noise'},
+        scalars:[{name:'Dissolve', value:.625}]};
+      expect(translucentPreview(trail)?.maps.trailDissolve === 'noise', 'Ribbon graph must bind its dissolve texture');
+      applySurface(material, trail);
+      material.translucentMaps = {trailBase:editedAtlas, trailDetail:originalAtlas, trailMask:originalAtlas, trailDissolve:originalAtlas};
+      expect(pixelAt(0)[3] === 0, 'Ribbon alpha must keep transparent texels clear');
+      material.translucentMaps = {...material.translucentMaps, trailBase:originalAtlas};
+      expect(pixelAt(0)[3] > 220, 'Ribbon should appear through its authored coverage');
+      material.translucentMaps = {...material.translucentMaps, trailDissolve:black};
+      expect(pixelAt(0)[3] === 0, 'Dissolve noise should soften ribbon coverage');
+      const trailSmoke = {surface:{...surface, parent:'M_1025301_SelfEffect_4_002'},
+        textures:{'01_Tex01':'noise', MaskTex:'opacity'}};
+      expect(translucentPreview(trailSmoke)?.maps.trailBase === 'noise', 'Smoke graph must bind its primary noise');
+      expect(!translucentPreview({...trailSmoke, surface:{...trailSmoke.surface, blend_mode:'BLEND_Masked'}}),
+        'The masked trail variant keeps its existing blend path');
+
+      black.dispose(); originalAtlas.dispose(); editedAtlas.dispose(); material.dispose(); plane.geometry.dispose(); target.dispose(); webgl.dispose();
+    }""")
+
+
+if __name__ == '__main__':
+    from atelier import import_server
+    try:
+        with browser_session() as (page, base):
+            check(page, base)
+        print('Gallery translucency browser checks passed')
+    finally:
+        import_server.shutdown()

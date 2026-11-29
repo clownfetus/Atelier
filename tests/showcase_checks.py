@@ -35,6 +35,11 @@ window.__showcase={
   failedPoster(){const native=renderer.render;renderer.render=()=>{throw Error('Fixture renderer failure');};try{inspection.cardPoster();return false;}catch(_){return this.restored();}finally{renderer.render=native;}},
   supportsBlocks:()=>renderer.extensions.has('WEBGL_compressed_texture_s3tc_srgb'),
   comparisonMap(){let map=null;modelRoot.getObjectByName('__atelier_showcase_duo__')?.traverse(node=>{map||=node.material?.map;});return map;},
+  comparisonHair(){
+    let hair;
+    modelRoot.getObjectByName('__atelier_showcase_duo__')?.traverse(node=>{if(node.isMesh)hair=node.material;});
+    return {masked: !!hair?.alphaMap && hair.alphaTest === .25, shadow: !!hair?.aoMap?.userData.hairDetail};
+  },
 };
 """
     tab.route('**/static/viewport.js',lambda route:route.fulfill(body=source,content_type='text/javascript'))
@@ -184,6 +189,28 @@ window.__showcase={
         assert len(attempts) == (2 if supported else 0), attempts
         assert not errors, errors
         checks.append('Showcase comparison loads original KTX2 maps on supported GPUs, uses PNG when blocks are unavailable and disposes both on close')
+
+        hair_model = comparison_model()
+        hair_model['materials'][0]['name'] = 'MI_Hair_01'
+        hair = {'game_rel': 'Characters/Fixture/MI_Hair_01', 'colors': [], 'scalars': [],
+                'surface': {'parent': 'M_Common_Hair', 'blend_mode': 'BLEND_Masked', 'mask_clip': .25},
+                'textures': {'BaseColor': path, 'OpacityMask': 'Characters/Fixture/T_Hair_M',
+                             'ShadowColor(UV1)': 'Characters/Fixture/T_Hair_AO'}}
+        tab.unroute(material_route)
+        tab.route(material_route, lambda route: route.fulfill(json={'ok': True, 'materials': {'MI_Hair_01': hair}}))
+        tab.route('**/api/material_original?*', lambda route: route.fulfill(json={'ok': True, **hair}))
+        tab.unroute('**/api/model_gltf?*')
+        tab.route('**/api/model_gltf?*', lambda route: route.fulfill(json=hair_model))
+        tab.evaluate("AtelierViewport.open('1029001','Hair comparison fixture')")
+        tab.wait_for_function("document.getElementById('viewport-status').textContent==='Materials ready'")
+        tab.locator('#viewport-showcase').click()
+        if not tab.locator('#viewport-settings-menu').evaluate('el=>el.open'):
+            tab.locator('#viewport-settings-menu > summary').click()
+        duo.click()
+        tab.wait_for_function("document.getElementById('viewport-showcase-duo').textContent==='Single model'")
+        assert tab.evaluate('__showcase.comparisonHair()') == {'masked':True, 'shadow':True}
+        assert not errors, errors
+        checks.append('Showcase side-by-side uses the original hair mask and authored RGB shadow on the left model')
     finally:
         if stored is not None:tab.evaluate("values=>{for(const [key,value] of Object.entries(values)){if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}}",stored)
         tab.close()

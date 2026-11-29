@@ -190,6 +190,23 @@ class PersistentImports(unittest.TestCase):
         with config.project_context(str(project)):S.material('Characters/Test/MI_Body')
         self.assertFalse(list(project.iterdir()))
 
+    def test_mesh_slots_validates_emitted_material_indices(self):
+        game_rel = 'Characters/Test/SK_Body'
+        S.mesh(game_rel)
+        meta = S._target(S._source()[1], 'meshes', S._asset(game_rel), '.json')
+        data = json.loads(meta.read_text(encoding='utf-8'))
+        data['gltf_materials'] = [None, {'name': 'MI_Body', 'slot_index': 0}, {'name': 'MI_Body', 'slot_index': 0}]
+        meta.write_text(json.dumps(data), encoding='utf-8')
+        slots, emitted = S.mesh_material_layout(game_rel)
+        self.assertEqual(emitted, data['gltf_materials'])
+        self.assertEqual(slots, S.mesh_slots(game_rel))
+        for invalid in (-1, True, 1):
+            with self.subTest(slot_index=invalid):
+                data['gltf_materials'][1]['slot_index'] = invalid
+                meta.write_text(json.dumps(data), encoding='utf-8')
+                with self.assertRaises(S.ImportError):
+                    S.mesh_slots(game_rel)
+
     def test_empty_child_reads_are_held_per_reader_and_never_published(self):
         asset='Characters/Test/MI_Inherits'
         target=S._target(S._source()[1],'materials',S._asset(asset),'.json')

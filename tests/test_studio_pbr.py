@@ -11,6 +11,137 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class StudioPbrTests(unittest.TestCase):
+    def test_gallery_hair_uses_noise_or_direction_without_a_brightness_texture(self):
+        script = """
+            import { registerHooks } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            registerHooks({resolve(name, context, nextResolve) {
+                return name === 'three'
+                    ? {url: pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit: true}
+                    : nextResolve(name, context);
+            }});
+            const { MeshStandardMaterial, Texture } = await import('three');
+            const { createGalleryShading, galleryShade } = await import('./gui/viewport-gallery.js');
+            const { characterSurfaceDetails } = await import('./gui/viewport-materials.js');
+            const masked = {surface:{parent:'M_Character_Hair_VFX', blend_mode:'BLEND_Masked'},
+                scalars:[{name:'Anisotropy Direction',value:-.9},{name:'SpecularLimit',value:.18}],
+                textures:{Normal:'StrandsN',SpecularShift:'Shift',AnisotropyNoise:'Noise'}};
+            const directional = {...masked, textures:{Normal:'StrandsN',SpecularShift:'Shift'}};
+            const gallery = createGalleryShading();
+            function check(info, noise = false) {
+                const shade = galleryShade(info);
+                const material = new MeshStandardMaterial();
+                if (noise) material.galleryHairNoise = new Texture();
+                material.galleryHairShift = new Texture();
+                gallery.update(material, shade);
+                const shader = {vertexShader:'#include <uv_vertex>', fragmentShader:'#include <lights_physical_pars_fragment>', uniforms:{}};
+                gallery.compile(shader, material);
+                return {hair:shader.fragmentShader.includes('vec3 strand ='), noise:shader.fragmentShader.includes('texture2D(atelierHairNoise'),
+                    brightness:shader.fragmentShader.includes('texture2D(atelierHairMap'), limit:shade?.hair?.limit ?? null};
+            }
+            console.log(JSON.stringify({role:characterSurfaceDetails(masked).noise, masked:check(masked,true), directional:check(directional),
+                customRole:characterSurfaceDetails({...masked,slot_name:'MI_Asset_Hair_01',surface:{parent:'M_Asset_Custom'}}).noise,
+                disabled:check({...directional,scalars:[{name:'SpecularLimit',value:0}]}),
+                basic:check({...directional,scalars:[]}),
+                card:check({...masked,surface:{parent:'M_Common_Translucent_Lobby',blend_mode:'BLEND_TranslucentGreyTransmittance'}})}));
+        """
+        proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
+                              capture_output=True, text=True, check=True)
+        data = json.loads(proc.stdout)
+        self.assertEqual(data.get('role'), 'Noise')
+        self.assertEqual(data.get('customRole'), 'Noise')
+        self.assertEqual(data['masked'], {'hair': True, 'noise': True, 'brightness': False, 'limit': .18})
+        self.assertEqual(data['directional'], {'hair': True, 'noise': False, 'brightness': False, 'limit': .18})
+        self.assertTrue(data['basic']['hair'])
+        self.assertFalse(data['disabled']['hair'])
+        self.assertFalse(data['card']['hair'])
+
+    def test_procedural_eye_shadow_keeps_the_iris_visible(self):
+        script = """
+            import { registerHooks } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            registerHooks({resolve(name, context, nextResolve) {
+                return name === 'three'
+                    ? {url: pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit: true}
+                    : nextResolve(name, context);
+            }});
+            const { MeshStandardMaterial } = await import('three');
+            const { applySurface, applyEyeOverlay } = await import('./gui/viewport-materials.js');
+            const material = new MeshStandardMaterial();
+            const info = {surface:{shader_master:'M_Common_FakeEyeShadow', blend_mode:'BLEND_TranslucentGreyTransmittance'},
+                scalars:[{name:'Height - TotalOpacity',value:.945}]};
+            applySurface(material, info);
+            applyEyeOverlay(material, info);
+            console.log(JSON.stringify({opacity:material.opacity, color:material.color.getHex()}));
+        """
+        proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
+                              capture_output=True, text=True, check=True)
+        data = json.loads(proc.stdout)
+        self.assertAlmostEqual(data['opacity'], .945 * .25)
+        self.assertEqual(data['color'], 0x0b0710)
+
+    def test_gallery_shading_uses_authored_colours_and_live_overrides(self):
+        script = """
+            import { registerHooks } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            registerHooks({resolve(name, context, nextResolve) {
+                return name === 'three'
+                    ? {url: pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit: true}
+                    : nextResolve(name, context);
+            }});
+            const { galleryShade } = await import('./gui/viewport-gallery.js').catch(() => ({}));
+            const info = {surface:{parent:'M_Common_Skin'}, colors:[{name:'MC_Shade_1',rgba:[.4,.3,.2,.6]}],
+                inherited_colors:[{name:'MC_Shade_0',rgba:[1,.8,.8,.8]},{name:'MC_Shade_2',rgba:[.2,.2,.3,.2]}]};
+            const shade = galleryShade?.(info, {MC_Shade_1:[.6,.5,.4,.6]});
+            const partial = galleryShade?.({...info, inherited_colors:[]});
+            const stockings = galleryShade?.({colors:[{name:'ExtraSpecularTint',rgba:[1,.85,0,1]}],
+                scalars:[{name:'ExtraSpecularRoughness',value:.25}]});
+            console.log(JSON.stringify({shade, partial, stockings}));
+        """
+        proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
+                              capture_output=True, text=True, check=True)
+        data = json.loads(proc.stdout)
+        self.assertEqual(data.get('shade', {}).get('bands'), [[1, .8, .8, .8], [.6, .5, .4, .6], [.2, .2, .3, .2]])
+        self.assertIsNone(data.get('partial'))
+        self.assertEqual(data.get('stockings', {}).get('specular'), {"tint": [1, .85, 0], "roughness": .25})
+
+    def test_hair_shadow_follows_shared_maps_on_the_same_mesh(self):
+        script = """
+            import { registerHooks } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            registerHooks({resolve(name, context, nextResolve) {
+                return name === 'three'
+                    ? {url: pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit: true}
+                    : nextResolve(name, context);
+            }});
+            const { hairShadowSources } = await import('./gui/viewport-materials.js');
+            const make = (parent, blend_mode, extras = {}, mesh_game_rel = 'head') => ({
+                mesh_game_rel, surface: {parent, blend_mode},
+                textures: {BaseColor:'Colour', OpacityMask:'Mask', ...extras},
+            });
+            const solid = make('M_Common_Hair', 'BLEND_Masked', {'ShadowColor (UV1)':'Shadow1'});
+            solid.texture_urls = {ao:'/edited-shadow'};
+            solid.tex_ver = {Shadow1:'edit-2'};
+            const edge = make('M_Common_Translucent_Lobby','BLEND_TranslucentGreyTransmittance');
+            const other = make('M_Common_Hair','BLEND_Masked', {'ShadowColor(UV1)':'Shadow2'}, 'other mesh');
+            const ambiguous = make('M_Common_Hair','BLEND_Masked', {'ShadowColor(UV1)':'Shadow3'}, 'other mesh');
+            const result = hairShadowSources?.({solid, edge, other, ambiguous,
+                isolated: {...edge, mesh_game_rel:'other mesh'},
+                separate: {...edge, textures:{...edge.textures, BaseColor:'Painted wisps'}},
+                cape: make('M_Common_Body','BLEND_Masked'),
+            });
+            console.log(JSON.stringify(Object.fromEntries(result || [])));
+        """
+        proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
+                              capture_output=True, text=True, check=True)
+        sources = json.loads(proc.stdout)
+        expected = {"path": "Shadow1", "url": "/edited-shadow", "version": "edit-2"}
+        self.assertEqual(sources.get("solid"), expected)
+        self.assertEqual(sources.get("edge"), expected)
+        self.assertEqual(sources.get("other", {}).get("path"), "Shadow2")
+        self.assertEqual(sources.get("ambiguous", {}).get("path"), "Shadow3")
+        self.assertTrue({"isolated", "separate", "cape"}.isdisjoint(sources))
+
     def test_texture_roles_detects_normal_and_orm_by_name_and_suffix(self):
         script = """
             import { registerHooks } from 'node:module';
@@ -37,7 +168,8 @@ class StudioPbrTests(unittest.TestCase):
                 Slot1: 'Characters/1029/1029001/Textures/T_Sword_ORM',
               },
             });
-            console.log(JSON.stringify({ r1, r2 }));
+            const hair = textureRoles({textures:{OpacityMask:'Characters/1064/1064300/Textures/T_1064300_Hair_M'}});
+            console.log(JSON.stringify({ r1, r2, hair }));
         """
         proc = subprocess.run(
             ["node", "--input-type=module", "-e", script],
@@ -52,6 +184,7 @@ class StudioPbrTests(unittest.TestCase):
         self.assertEqual(data["r1"]["orm"], "Characters/1060/1060501/Textures/T_Body_M")
         self.assertEqual(data["r2"]["normal"], "Characters/1029/1029001/Textures/T_Sword_Normal")
         self.assertEqual(data["r2"]["orm"], "Characters/1029/1029001/Textures/T_Sword_ORM")
+        self.assertEqual(data["hair"], {"opacity": "Characters/1064/1064300/Textures/T_1064300_Hair_M"})
 
     def test_scaled_texture_png_downscales_large_maps_and_skips_small_ones(self):
         from atelier.web import routes

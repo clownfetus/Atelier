@@ -43,7 +43,7 @@ _ROLE_ALIASES = {
     "opacitytexture": "opacity", "alphamap": "opacity", "alphamask": "opacity",
     "shadowcoloruv1": "ao", "ambientocclusion": "ao", "aomap": "ao",
     "speculartexture": "specular", "specularmap": "specular",
-    "anisotropybrightness": "anisotropy", "specularshift": "anisotropy_rotation",
+    "anisotropybrightness": "anisotropy", "anisotropynoise": "anisotropy_noise", "specularshift": "anisotropy_rotation",
     "dyeingtexture": "dye", "sclerabasecolor": "sclera", "irisbasecolor": "iris",
     "irisbaseao": "iris_ao", "irisheight": "iris_height", "highlightmask": "highlight",
 }
@@ -139,19 +139,21 @@ def resolve_mesh_materials(mesh_game_rel, mesh, work_base=None):
     'MI_1029304_10290_Eye02' at MI_1029304_10290_Eyes_02, and slot 'MI_1029001_Magik_Weapon'
     at MI_1029304_10290_Weapon -- while a name search for the body slot finds a real asset of
     exactly that name sitting in a Lobby/ subfolder, i.e. the wrong material, silently. Names
-    are only trusted where the import walk yields nothing."""
+    are only trusted where the import walk yields nothing. A null package index
+    marks an intentionally empty slot and excludes name lookup."""
     d = _mesh_json(mesh_game_rel, work_base) if work_base else None
     out = []
     for m in mesh.materials:
         slot = m.get("slot_name") or ""
-        mi = _mi_from_imports(d, m.get("pkg_idx")) if d else None
-        via = "imports" if mi else None
+        pkg_idx = m.get("pkg_idx")
+        mi = _mi_from_imports(d, pkg_idx) if d and pkg_idx != 0 else None
+        via = "imports" if mi else "empty" if pkg_idx == 0 else None
         if mi and not _index_candidates(os.path.basename(mi)):
             mi, via = None, None       # import names a package the paks don't have — don't trust it
-        if mi is None and slot:
+        if mi is None and slot and pkg_idx != 0:
             mi = _best_candidate(_index_candidates(slot), mesh_game_rel)
             via = "name" if mi else None
-        out.append({"slot": slot, "mi": mi, "via": via, "pkg_idx": m.get("pkg_idx"),
+        out.append({"slot": slot, "mi": mi, "via": via, "pkg_idx": pkg_idx,
                     'gameplay_tags': list(m.get('gameplay_tags', []))})
     return out
 
