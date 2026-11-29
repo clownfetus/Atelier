@@ -51,7 +51,7 @@
     if (group && active !== 'all' && active !== group) {
       select(group, { scrollTop: false });
     }
-    el?.scrollIntoView({ block: 'nearest' });
+    el?.scrollIntoView({ block: 'center' });
   }
 
   function setTabError(tabId, hasError) {

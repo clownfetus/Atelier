@@ -171,6 +171,7 @@
 }
 
 @media (max-height: 300px) {
+  #vfx-overlay.has-motionboard .mat-foot > .btn { gap: 4px; padding-inline: 4px; font-size: var(--studio-text-detail); }
   .mb-controls { display: flex; flex: none; flex-wrap: wrap; gap: 4px; padding: 3px 6px; }
   .mb-toolbar, .mb-compact-nav { padding: 0; border: 0; }
   .mb-identity { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

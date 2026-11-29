@@ -116,7 +116,7 @@ def run_motionboard_checks(page, context, url, report, checks):
             assert tab.locator('#vfx-save').is_visible()
             tab.screenshot(path=str(report/'motionboard-compact.png'))
             draft = tab.evaluate('_vfxSnapshot(vfxEditor)')
-            for width, height in ((536, 281), (715, 375), (429, 225)):
+            for width, height in ((536, 281), (715, 375), (429, 225), (400, 225)):
                 tab.set_viewport_size({'width': width, 'height': height})
                 expect(tab.locator('#vfx-save')).to_be_in_viewport(ratio=1)
                 expect(tab.locator('#mb-play')).to_be_in_viewport(ratio=1)
