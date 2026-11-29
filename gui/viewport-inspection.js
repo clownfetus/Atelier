@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createViewportEffects } from './viewport-effects.js';
+import { createGalleryStage } from './viewport-gallery-stage.js';
 import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, hairShadowSources, preparePreviewTexture } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
@@ -9,6 +10,10 @@ const directions = {perspective:[.32,.10,1], front:[0,0,1], back:[0,0,-1], left:
 export function createViewportInspection(api) {
   const {renderer, scene, camera, controls, grid, modelRoot, lights} = api;
   let view = 'perspective', fitOnResize = true, wireframe = false, showGrid = true;
+  let gameGrid = false;
+  const gameStage = createGalleryStage($('viewport-stage'), refresh);
+  const gameBackdrop = () => $('viewport-backdrop').value === 'game';
+  const syncGameStage = () => gameStage.use(gameBackdrop() ? api.context?.()?.skin || '' : '');
   let lighting = 'studio', comparison = 'edited', regions = false, hovered = null;
   let revision = 0, requestedMode = 0, originalPromise = null, regionPromise = null, capture = null;
   const originals = new Map(), overlays = new Map(), variants = new Map(), textures = new Set();
@@ -410,6 +415,7 @@ export function createViewportInspection(api) {
   }
 
   function refresh() {
+    syncGameStage();
     const objects = api.objects(), visible = objects.filter(o => o.root.visible);
     let triangles = 0;
     for (const object of visible) object.root.traverseVisible(mesh => {
@@ -417,7 +423,7 @@ export function createViewportInspection(api) {
     });
     $('viewport-stats').textContent = objects.length ? `${visible.length} / ${objects.length} objects · ${triangles.toLocaleString()} triangles` : 'No model loaded';
     $('viewport-hidden').hidden = !objects.length || !!visible.length;
-    const floor = showcaseMode ? showcaseGrid : showGrid;
+    const floor = gameBackdrop() ? gameGrid : showcaseMode ? showcaseGrid : showGrid;
     grid.visible = floor && !!visible.length; $('viewport-grid').setAttribute('aria-pressed', String(floor));
     for (const id of ['viewport-fit','viewport-view','viewport-wireframe','viewport-poster','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm','viewport-qa-ghost','viewport-qa-backfaces','viewport-qa-stress']) if ($(id)) $(id).disabled = !visible.length;
     for (const id of ['viewport-poster','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm']) if ($(id)) $(id).disabled ||= !api.ready();
@@ -708,7 +714,12 @@ export function createViewportInspection(api) {
   $('viewport-view').addEventListener('change', event => chooseView(event.target.value));
   $('viewport-fit').addEventListener('click', () => frame(true,true));
   $('viewport-wireframe').addEventListener('click', () => { wireframe = !wireframe; $('viewport-wireframe').setAttribute('aria-pressed', String(wireframe)); });
-  $('viewport-grid').addEventListener('click', () => { if (showcaseMode) showcaseGrid = !showcaseGrid; else showGrid = !showGrid; refresh(); });
+  $('viewport-grid').addEventListener('click', () => {
+    if (gameBackdrop()) gameGrid = !gameGrid;
+    else if (showcaseMode) showcaseGrid = !showcaseGrid;
+    else showGrid = !showGrid;
+    refresh();
+  });
   $('viewport-floor-style')?.addEventListener('change', event => {
     grid.userData.setMode?.(event.target.value);
     if (!showGrid && !showcaseMode) { showGrid = true; refresh(); }
@@ -726,6 +737,9 @@ export function createViewportInspection(api) {
     yggsgard: { hemi: [0xe0eeff, 0x4f3d22, .54], key: [0xffe19c, 1.78, 1.4, 2.2, 1.5], fill: [0x8cc8ff, .85, -1.6, 1.0, -1.2], env: .54 },
   };
   function applyLighting(mode) {
+    const backdrops = $('viewport-backdrop');
+    if (mode === 'hero-gallery' && backdrops.value === 'gradient') backdrops.value = 'game';
+    else if (lighting === 'hero-gallery' && mode !== 'hero-gallery' && backdrops.value === 'game') backdrops.value = 'gradient';
     lighting = mode;
     const preset = LIGHT_PRESETS[mode] || LIGHT_PRESETS.studio;
     const [hemi, key, fill, rim] = lights;
@@ -739,6 +753,7 @@ export function createViewportInspection(api) {
     }
     scene.environmentIntensity = preset.env;
     renderer.toneMappingExposure = preset.exposure ?? 1;
+    backdrop();
   }
   $('viewport-lighting').addEventListener('change', event => applyLighting(event.target.value));
   $('viewport-bloom').addEventListener('click', event => {
@@ -752,6 +767,7 @@ export function createViewportInspection(api) {
     $('viewport-backdrop-color').hidden = mode !== 'solid';
     $('viewport-stage').style.setProperty('--viewport-backdrop', $('viewport-backdrop-color').value);
     drawShowcase();
+    refresh();
   }
   $('viewport-backdrop').addEventListener('change',backdrop);
   $('viewport-backdrop-color').addEventListener('input',backdrop); backdrop();
@@ -780,6 +796,7 @@ export function createViewportInspection(api) {
 
   function drawCaptureBackdrop(context, width, height, art = showcaseArt(), canonical = false) {
     const mode = $('viewport-backdrop').value;
+    if (!canonical && mode === 'game' && gameStage.draw(context, width, height)) return;
     if (art) {
       window.AtelierShowcaseArt.draw(context, width, height, canonical ? undefined : showcaseDrawOptions());
     } else if (mode !== 'checker') {
@@ -1209,7 +1226,7 @@ export function createViewportInspection(api) {
     $('viewport-overlay').classList.add('active');
     requestAnimationFrame(() => { if ($('viewport-overlay').classList.contains('active')) renderer.domElement.focus({preventScroll:true}); });
   }
-  function closed() { clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
+  function closed() { gameStage.use(''); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
   function keydown(event) {
     if (event.defaultPrevented || document.querySelector('#material-overlay.active')) return;
     if (event.key === 'Tab') {
@@ -1243,5 +1260,5 @@ export function createViewportInspection(api) {
     selectSurface:surface=>{uvSurface=surface;if(uvOpen)uvInspector?.select(surface);},
     inspectSurface:surface=>{uvSurface=surface;if(!uvOpen)openUV();else uvInspector?.select(surface);},
     retireTexture:effects.retireTexture, presentationState:()=>({...effects.state(),moving:!!cameraMove,assetsLoading,showcase:showcaseMode,grid:grid.visible,floorMode:grid.userData.getMode?.()||'grid'}),
-    resized:() => { if (fitOnResize && !capture && !cameraMove) frame(true);drawShowcase(); }, capturing:() => !!capture};
+    resized:() => { if (fitOnResize && !capture && !cameraMove) frame(true);drawShowcase();gameStage.redraw(); }, capturing:() => !!capture};
 }

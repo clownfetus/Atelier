@@ -178,6 +178,12 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
                            scalars=[{'name':'ExtraSpecularRoughness','value':.25}])
     body_material['colors'].append({'name':'ExtraSpecularTint','rgba':[1,.85,0,1]})
     tab.route('**/api/skin_materials', lambda route: route.fulfill(json={'ok':True,'materials':materials}))
+    stage_requests = []
+    def game_stage(route):
+        stage_requests.append(parse_qs(urlsplit(route.request.url).query)['skin_id'][0])
+        route.fulfill(json={'ok': True, 'stage': {'top': '#49462e', 'bottom': '#121f32',
+            'emblem': {'texture': 'FixtureHairMask', 'channel': 'red', 'color': '#e2a500'}}})
+    tab.route('**/api/gallery_stage?*', game_stage)
     unmapped_reads=[]
     def original_material(route):
         if 'game_rel=null' in route.request.url:
@@ -235,10 +241,16 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         pixels = tab.evaluate('__inspection.hairPixels()')
         assert all(b > r+14 for r,g,b in pixels), f'Both mapped hair and companion cards must retain the RGB shadow colour: {pixels}'
         tab.locator('#viewport-lighting').select_option('hero-gallery',force=True)
+        expect(tab.locator('#viewport-backdrop')).to_have_value('game')
+        expect(tab.locator('.vp-game-backdrop')).to_be_visible()
+        assert stage_requests == ['1029001']
+        assert tab.locator('.vp-game-backdrop').evaluate('el => el.getContext("2d").getImageData(el.width/2, el.height/2, 1, 1).data[0]') > 200
         tab.evaluate('__inspection.hairPixels()')
         assert tab.evaluate('__inspection.galleryHairContour()') == [True,False], 'The ink pass must leave hair cutouts clear'
         assert not errors, errors
         tab.locator('#viewport-lighting').select_option('studio',force=True)
+        expect(tab.locator('.vp-game-backdrop')).to_have_count(0)
+        checks.append('Hero Gallery loads and composites the selected skin game backdrop and emblem')
         checks.append('Edited and Original render authored hair masks, DirectX normal strength and the second UV shadow texture')
         assert tab.evaluate("__inspection.canon('MI_1029001_10290_Body')===__inspection.canon('MI_1029100_10290_Body') && __inspection.canon('MI_1029001_10290_Body')!==__inspection.canon('MI_1029001_10291_Body')")
         assert tab.locator('#viewport-material-editor').is_hidden()

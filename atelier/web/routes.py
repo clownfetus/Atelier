@@ -785,6 +785,28 @@ def _scaled_texture_png(png_path: str, max_dim: int) -> str:
         return target
 
 
+@app.get('/api/gallery_stage')
+def api_gallery_stage():
+    from functools import cache
+    from atelier.handlers.gallery_stage import lobby_environment, theme_assets, stage_recipe
+    from atelier.handlers.material_preview import preview_inputs
+    from atelier.index import by_basename, index_lookup, prefix_entries
+
+    skin = request.query.get('skin_id', '')
+    if not re.fullmatch(r'[0-9]{7}', skin):
+        response.status = 400
+        return {'ok': False}
+
+    entries = (path for path, _, mount in prefix_entries('UI/Materials/HeroDetail/')
+               if mount.casefold() == 'marvel/content/marvel/' and path.casefold().endswith('.uasset'))
+    read = cache(read_material_original)
+    assets = theme_assets(skin, entries)
+    stage = stage_recipe(assets, lambda path: preview_inputs(read(path), read, by_basename))
+    index = index_lookup()
+    stage.update(lobby_environment(skin, lambda path: (path + '.uasset').casefold() in index))
+    return {'ok': True, 'stage': stage}
+
+
 @app.get("/api/texture_png")
 def api_texture_png():
     """Decode a texture game_rel to PNG and serve it (for the viewport to apply as a mesh map)."""
