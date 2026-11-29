@@ -74,6 +74,21 @@ window.__inspection = {
       1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
     return [...pixel];
   },
+  cosmicInputs() {
+    const textures = {BaseTex:'Fabric', XKTex2:'Universe', XKTexMask:'Stars'};
+    const info = {textures, surface:{blend_mode:'BLEND_TranslucentGreyTransmittance', opacity:.95, two_sided:true},
+      scalars:[{name:'Overall Alpha',value:.85},{name:'Star Lght Power',value:2}]};
+    const material = new THREE.MeshStandardMaterial();
+    applySurface(material, info);
+    material.emissiveMap = new THREE.Texture();
+    applyEmissive(material, info);
+    const result = {roles:textureRoles(info), opacity:material.opacity, depthWrite:material.depthWrite,
+      glow:material.emissiveIntensity, unrelated:textureRoles({textures:{BaseTex:'Fabric'}}).basecolor || null,
+      jewels:textureRoles({textures:{BGTex:'OrbStars', XKTex2:'Universe', XKTexMask:'Stars'}})};
+    material.emissiveMap.dispose();
+    material.dispose();
+    return result;
+  },
   tint:rgb=>Object.values(matsByName).flat()[0].color.setRGB(...rgb),
   glow:value=>{for(const m of Object.values(matsByName).flat()){m.emissive.setRGB(value,value*.3,value*.05);m.emissiveIntensity=1;}},
   swapMap:color=>{const m=Object.values(matsByName).flat()[0],t=new THREE.DataTexture(new Uint8Array([...color,255]),1,1);t.needsUpdate=true;
@@ -258,6 +273,12 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         assert len(tab.evaluate('__inspection.decoded'))==1,'Hidden forms must not delay the first material batch'
         assert tab.evaluate('__inspection.state().unmappedMap'),'An unmapped section must retain its decoded texture'
         expect(tab.locator('#viewport-status')).to_have_text('Materials ready',timeout=15000)
+        cosmic = tab.evaluate('__inspection.cosmicInputs()')
+        assert cosmic['roles'] == {'basecolor':'Fabric', 'emissive':'Universe'}, cosmic
+        assert abs(cosmic['opacity'] - .8075) < 1e-6 and not cosmic['depthWrite'] and cosmic['glow'] > 0, cosmic
+        assert cosmic['unrelated'] is None, cosmic
+        assert cosmic['jewels'] == {'basecolor':'OrbStars', 'emissive':'Universe'}, cosmic
+        checks.append('Cosmic materials read the authored nebula and fabric, with independent cape opacity')
         assert tab.evaluate('__inspection.hairOutline()') == {'transparent':False, 'visible':True}, 'The outline must follow visible strands and skip masked pixels'
         expected_hair = {'mask':True,'clip':.25,'packed':True,'normalScale':[.4,-.4],'shadowUV':1}
         assert tab.evaluate('__inspection.hairSurface()') == expected_hair, 'Studio must use the hair normal strength and its second-UV shadow texture by default'

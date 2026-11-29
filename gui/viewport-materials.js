@@ -29,13 +29,32 @@ export function surfaceScalar(info, name) {
   return undefined;
 }
 
+function surfaceColour(info, name) {
+  for (const rows of [info.colors, info.inherited_colors]) {
+    const value = rows?.find(row => canonical(row.name) === name)?.rgba;
+    if (value?.length >= 3 && value.every(Number.isFinite)) return value;
+  }
+  return undefined;
+}
+
+export function cosmicSurface(info) {
+  const textures = new Map(Object.entries(info.textures || {}).map(([name, path]) => [canonical(name), path]));
+  const galaxy = textures.get('xktex2');
+  const baseParam = ['charactersdiffuse', 'basetex', 'bgtex'].find(name => textures.get(name));
+  const base = textures.get(baseParam);
+  // These authored inputs are shared by the starry body, cloak and jewellery graphs.
+  if (!galaxy || !textures.get('xktexmask') || !base) return null;
+  return {base, baseParam, galaxy, cloak: baseParam === 'basetex' && Boolean(base) && /translucent/i.test(info.surface?.blend_mode || '')};
+}
+
 export function characterSurfaceDetails(info, roles = textureRoles(info)) {
   const hair = hairTextureRoles(info, roles);
   if (hair.normal || hair.ao || usesHairMaster(info)) return {hair: true, normal: hair.normal,
     anisotropy: roles.anisotropy, noise: roles.anisotropy_noise, shift: roles.anisotropy_rotation};
   const master = info.surface?.shader_master || info.surface?.parent || '';
   if (/(?:^|_)glass(?:_|$)/i.test(master)) return {normal: roles.normal};
-  if (!/(?:^|_)(?:skin|body|fluff)(?:_|$)/i.test(master) || /translucent|additive/i.test(info.surface?.blend_mode || '')) return {};
+  const cosmicBody = cosmicSurface(info)?.base && /starrybody/i.test(master);
+  if (!(cosmicBody || /(?:^|_)(?:skin|body|fluff)(?:_|$)/i.test(master)) || /translucent|additive/i.test(info.surface?.blend_mode || '')) return {};
   const explicitOrm = Object.entries(info.textures || {}).find(([param]) => /^(?:orm|ormmap|ormtexture|arm)$/.test(canonical(param)))?.[1];
   const orm = explicitOrm && explicitOrm !== roles.opacity && !/(?:^|\/)T_Common_(?:Linear)?Black$/i.test(explicitOrm) ? explicitOrm : null;
   return {normal: roles.normal, orm, specular: roles.specular};
@@ -96,6 +115,9 @@ export function textureRoles(info) {
     const canon = canonical(name);
     for (const [role,names] of Object.entries(aliases)) if (!roles[role] && names.includes(canon)) roles[role]=path;
   }
+  const cosmic = cosmicSurface(info);
+  if (cosmic?.base && !roles.basecolor) roles.basecolor = cosmic.base;
+  if (cosmic && !roles.emissive) roles.emissive = cosmic.galaxy;
   for (const [,path] of entries) {
     if (!path) continue;
     const base = String(path).replace(/\\/g, '/').split('/').pop() || '';
@@ -214,7 +236,18 @@ export function emissiveColorIndex(colors = []) {
 export function applyEmissive(material, info, rgb) {
   material.emissive.setHex(0x000000);
   material.emissiveIntensity = 0;
+  delete material.userData.cosmicUV;
   if (!material.emissiveMap) return;
+  const cosmic = cosmicSurface(info);
+  if (cosmic && textureRoles(info).emissive === cosmic.galaxy) {
+    const tint = surfaceColour(info, 'xktex2refcolor') || [1, 1, 1];
+    const peak = Math.max(.001, ...tint.slice(0, 3));
+    material.emissive.setRGB(...tint.slice(0, 3).map(value => .45 + .55 * Math.max(0, value) / peak));
+    material.emissiveIntensity = THREE.MathUtils.clamp(surfaceScalar(info, 'starlghtpower') ?? 1, 0, 5);
+    const uv = surfaceColour(info, 'xktex2uv');
+    material.userData.cosmicUV = uv?.length >= 4 ? uv.slice(0, 4) : [1, 1, 0, 0];
+    return;
+  }
   const color = rgb ?? info.colors?.[emissiveColorIndex(info.colors)]?.rgba ??
     info.inherited_colors?.[emissiveColorIndex(info.inherited_colors)]?.rgba ?? [1, 1, 1];
   material.emissive.setRGB(...color.slice(0, 3).map(value => Math.max(0, value)), THREE.LinearSRGBColorSpace);
@@ -233,6 +266,7 @@ export function applySurface(material, info) {
   if (!surface) return;
   material.transparent=/translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
   material.opacity=surface.opacity ?? 1;
+  if (cosmicSurface(info)?.cloak) material.opacity *= THREE.MathUtils.clamp(surfaceScalar(info, 'overallalpha') ?? 1, 0, 1);
   material.alphaTest=/masked/i.test(surface.blend_mode || '') ? surface.mask_clip ?? .3333 : 0;
   material.depthWrite=!material.transparent;
   material.side=surface.two_sided ? THREE.DoubleSide : THREE.FrontSide;

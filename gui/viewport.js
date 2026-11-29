@@ -10,7 +10,7 @@ import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor } from './viewport-effects.js';
 import { galleryShade } from './viewport-gallery.js';
-import { textureRoles, characterSurfaceDetails, applyPreviewOrm, previewOpacityMap, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { textureRoles, cosmicSurface, characterSurfaceDetails, applyPreviewOrm, previewOpacityMap, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
@@ -283,6 +283,23 @@ function pickBaseIdx(colors) {
   let bi = 0, bs = score(colors[0].name);
   for (let i = 1; i < colors.length; i++) { const s = score(colors[i].name); if (s > bs) { bs = s; bi = i; } }
   return bs >= 4 ? bi : -1;   // only tint from a genuine base/tint/color param; else leave the map/grey
+}
+
+function previewBaseIdx(info, colors = info.colors) {
+  const cosmic = cosmicSurface(info);
+  if (cosmic && cosmic.baseParam !== 'bgtex') return (colors || []).findIndex(row => /^color[_ ]*overlay$/i.test(row.name));
+  return pickBaseIdx(colors);
+}
+
+function previewTextureUrl(info, role, path) {
+  const url = info.texture_urls?.[role];
+  if (url || !info.texture_sources?.length) return url;
+  const cosmic = cosmicSurface(info);
+  if (!cosmic) return undefined;
+  const param = role === 'basecolor' && path === cosmic.base ? cosmic.baseParam
+    : role === 'emissive' && path === cosmic.galaxy ? 'xktex2' : null;
+  return param ? info.texture_sources.find(source => source.custom
+    && source.slot.toLowerCase().replace(/[^a-z0-9]/g, '') === param)?.url : undefined;
 }
 
 // The emissive glow is Emissive-mask-texture × EmissiveColor param × EmissiveStrength scalar — a
@@ -922,7 +939,7 @@ function retint(name) {
   const d = matData[name]; if (!d) return;
   const chip = [...document.querySelectorAll('.vp-mat')].find(row=>row.dataset.material===name)?.querySelector('.vp-material-chip');
   if (chip) chip.style.background=materialChipColor(name,d);
-  const baseRgb = d.eye_preview ? null : paramRgb(name, d.baseIdx) || d.inherited_colors?.[pickBaseIdx(d.inherited_colors)]?.rgba;
+  const baseRgb = d.eye_preview ? null : paramRgb(name, d.baseIdx) || d.inherited_colors?.[previewBaseIdx(d, d.inherited_colors || [])]?.rgba;
   const emiRgb  = paramRgb(name, d.emiIdx);
   const shade = galleryShade(d, edited[name]);
   for (const m of (matsByName[name] || [])) {
@@ -986,7 +1003,7 @@ function frameCamera() {
 }
 
 function tintOriginal(material, data) {
-  const base = data.eye_preview ? null : data.colors?.[pickBaseIdx(data.colors)] || data.inherited_colors?.[pickBaseIdx(data.inherited_colors)];
+  const base = data.eye_preview ? null : data.colors?.[previewBaseIdx(data)] || data.inherited_colors?.[previewBaseIdx(data, data.inherited_colors || [])];
   if (base) material.color.setRGB(...base.rgba.slice(0,3).map(v=>Math.max(0,v)), THREE.LinearSRGBColorSpace);
   else material.color.setHex(material.map ? 0xffffff : 0xb8b8c0);
   applyEmissive(material, data);
@@ -1281,7 +1298,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
   const hairShadows = hairShadowSources({...matData, ...matched});
   const texJobs = [];
   for (const [name, info] of Object.entries(matched)) {
-    info.baseIdx = info.eye_preview ? -1 : pickBaseIdx(info.colors);
+    info.baseIdx = info.eye_preview ? -1 : previewBaseIdx(info);
     info.emiIdx  = pickEmissiveIdx(info.colors);
     matData[name] = info;
     // Unknown cooked slots keep their decoded appearance and remain read-only.
@@ -1314,9 +1331,9 @@ async function loadMaterialSet(skinId, load, additions=null) {
       texJobs.push(applyMatTexture(name, tex.BaseColor || info.game_rel, 'map', info.dye_ver || '0',
         `/api/dye_texture?game_rel=${encodeURIComponent(info.game_rel)}&v=${encodeURIComponent(info.dye_ver || '0')}`));
     } else if (roles.basecolor) {
-      texJobs.push(applyMatTexture(name, roles.basecolor, 'map', ver[roles.basecolor], urls.basecolor));
+      texJobs.push(applyMatTexture(name, roles.basecolor, 'map', ver[roles.basecolor], previewTextureUrl(info, 'basecolor', roles.basecolor)));
     }
-    if (roles.emissive) texJobs.push(applyMatTexture(name, roles.emissive, 'emissiveMap', ver[roles.emissive], urls.emissive));
+    if (roles.emissive) texJobs.push(applyMatTexture(name, roles.emissive, 'emissiveMap', ver[roles.emissive], previewTextureUrl(info, 'emissive', roles.emissive)));
     const mask = previewOpacityMap(info, roles);
     if (mask.path) texJobs.push(applyMatTexture(name, mask.path, 'alphaMap', ver[mask.path], urls[mask.role]));
     if (detail.normal) texJobs.push(applyMatTexture(name, detail.normal, 'normalMap', ver[detail.normal], urls.normal));
@@ -2135,12 +2152,12 @@ async function hotReloadTexture(gameRel, ver, project) {
       updatedSlot = true;
     } else if (matches(roles.basecolor)) {
       info.tex_ver = {...(info.tex_ver || {}), [roles.basecolor]: stamp};
-      jobs.push(applyMatTexture(name, roles.basecolor, 'map', stamp, urls.basecolor));
+      jobs.push(applyMatTexture(name, roles.basecolor, 'map', stamp, previewTextureUrl(info, 'basecolor', roles.basecolor)));
       updatedSlot = true;
     }
     if (matches(roles.emissive)) {
       info.tex_ver = {...(info.tex_ver || {}), [roles.emissive]: stamp};
-      jobs.push(applyMatTexture(name, roles.emissive, 'emissiveMap', stamp, urls.emissive));
+      jobs.push(applyMatTexture(name, roles.emissive, 'emissiveMap', stamp, previewTextureUrl(info, 'emissive', roles.emissive)));
       updatedSlot = true;
     }
     const mask = previewOpacityMap(info, roles);

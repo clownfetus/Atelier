@@ -82,7 +82,7 @@ export function createViewportFloor() {
 
 export function createViewportEffects({renderer,scene,camera,modelRoot,grid,reduced}) {
   const gallery = createGalleryShading();
-  const colors=new Map(), configured=new WeakSet(), retired=new Map();
+  const colors=new Map(), configured=new WeakSet(), cosmicUVs=new WeakMap(), retired=new Map();
   let bloom=null, bloomEnabled=false;
   const outlines = new Map();
   const outlineResolution = {value: new THREE.Vector2(1, 1)};
@@ -122,6 +122,16 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
   const invisible=new THREE.MeshBasicMaterial({visible:false});
   function tint(display, source, instant=false, emissiveOnly=false, useGallery=false) {
     gallery.update(display, useGallery ? source.userData.galleryShade : null);
+    const cosmicUV = display.isMeshStandardMaterial && source.userData.cosmicUV;
+    if (cosmicUV) {
+      if (!cosmicUVs.has(display)) {
+        cosmicUVs.set(display, {value:new THREE.Vector4()});
+        display.needsUpdate = true;
+      }
+      cosmicUVs.get(display).value.fromArray(cosmicUV);
+    } else if (cosmicUVs.delete(display)) {
+      display.needsUpdate = true;
+    }
     const now=performance.now(), emissive=source.emissive||new THREE.Color(0);
     let state=colors.get(source);
     if(!state) {
@@ -148,11 +158,18 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     state.uniforms.atelierMapMix.value = wipeRaw >= 1 ? 1 : 1 - Math.pow(1 - wipeRaw, 3);
     if(state.uniforms.atelierMapMix.value===1)state.uniforms.atelierPreviousMap.value=source.map;
     if(!configured.has(display)) {
-      configured.add(display);display.customProgramCacheKey=()=> `atelier-color-wipe-v2:${hairShadowShaderKey(display)}:${gallery.flags(display)}`;
+      configured.add(display);display.customProgramCacheKey=()=> `atelier-color-wipe-v2:${hairShadowShaderKey(display)}:${gallery.flags(display)}:${cosmicUVs.has(display)}`;
       display.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,state.uniforms);
         applyHairShadowShader(shader, display);
         gallery.compile(shader, display);
+        const nebula = cosmicUVs.get(display);
+        if (nebula) {
+          shader.uniforms.atelierCosmicUV = nebula;
+          shader.fragmentShader = 'uniform vec4 atelierCosmicUV;\n' + shader.fragmentShader.replace(
+            '#include <emissivemap_fragment>', THREE.ShaderChunk.emissivemap_fragment.replace(
+              'vEmissiveMapUv', 'vEmissiveMapUv * atelierCosmicUV.xy + atelierCosmicUV.zw + normalize(vViewPosition).xy * .12'));
+        }
         shader.vertexShader = 'varying float vAtelierWipe;\n' + shader.vertexShader.replace(
           '#include <project_vertex>',
           '#include <project_vertex>\nvAtelierWipe = clamp(1.0 - (gl_Position.y / max(gl_Position.w, 0.0001) * 0.5 + 0.5), 0.0, 1.0);',
