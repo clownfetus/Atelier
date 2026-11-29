@@ -74,7 +74,8 @@ def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_
 
     unpacked = os.path.join(work, "unpacked"); os.makedirs(unpacked)
     for utoc in utocs:
-        hostos.run_exe([RETOC, "-a", aes, "unpack", utoc, "--game-paks-dir", PAKS, "-o", unpacked],
+        hostos.run_exe([RETOC, "-a", aes, "unpack", utoc, "--game-paks-dir", PAKS,
+                       "--full-iostore-check", "-o", unpacked],
                        capture_output=True)
     assets = sorted(set(dir_glob(unpacked, "**/*.uasset", recursive=True)))
     if not assets:

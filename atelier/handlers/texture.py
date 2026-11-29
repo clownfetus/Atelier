@@ -422,6 +422,11 @@ def _retoc_container(game_rel):
     return path if os.path.exists(path) else None
 
 
+def _needs_mesh_dependencies(game_rel):
+    # Skeletal meshes can reference post-process animation Blueprints in patch containers.
+    return os.path.basename(game_rel).lower().startswith("sk_")
+
+
 def extract_via_retoc(game_rels):
     """Unpack assets by their FULL mount paths. Takes one game_rel or many.
 
@@ -467,13 +472,19 @@ def extract_via_retoc(game_rels):
         args = [RETOC, "-a", "0x" + get_aes_key(), "unpack", utoc]
         for gr in todo:
             args += ["--filter", "../../../" + pak_game_path(gr) + ".uasset"]
-        args += ["--game-paks-dir", PAKS, "-o", os.path.abspath(WORK_IMPORT_ROOT)]
+        args += ["--game-paks-dir", PAKS]
+        full_scan = any(_needs_mesh_dependencies(gr) for gr in todo)
+        if full_scan:
+            args.append("--full-iostore-check")
+        args += ["-o", os.path.abspath(WORK_IMPORT_ROOT)]
         try:
             r = hostos.run_exe(args, capture_output=True, text=True)
             if r.returncode != 0:
                 print(f"  [warn] retoc unpack rc={r.returncode} on {os.path.basename(utoc)}: "
                       f"{((r.stdout or '') + (r.stderr or '')).strip()[-300:]}",
                       file=sys.stderr, flush=True)
+                if full_scan:
+                    continue
         except Exception as e:
             print(f"  [warn] retoc unpack failed on {os.path.basename(utoc)}: {e}",
                   file=sys.stderr, flush=True)
@@ -795,12 +806,18 @@ def _ensure_work_base(game_rel,prefer_exact=False):
         # the pre-patch ones -- the shape of "my materials broke after the update".
         stale_mip = missing_optional_mip(game_rel, cb)
         stale_source = bool(pak and cached.get("source_stamp") != _ac.source_stamp(pak))
+        stale_imports = (_needs_mesh_dependencies(game_rel)
+                         and cached.get("extraction_version") != _ac.EXTRACTION_VERSION)
         if os.path.exists(cb + ".uasset") and (not rec or not pak or rec == pak.lower()) \
-                and not stale_mip and not stale_source:
+                and not stale_mip and not stale_source and not stale_imports:
             return cb
         if stale_mip:
             print(f"  [warn] {game_rel}: cached before the HQ texture DLC (no .uptnl, and the paks "
                   f"now have one) — re-extracting", file=sys.stderr, flush=True)
+            _purge_work(game_rel)
+        elif stale_imports:
+            print(f"  [warn] {game_rel}: cached before complete mesh dependency scans — re-extracting",
+                  file=sys.stderr, flush=True)
             _purge_work(game_rel)
         elif stale_source or (rec and pak and rec != pak.lower()):
             print(f"  [warn] {game_rel}: cached from {rec}, index now says {pak.lower()} — re-extracting",
@@ -808,7 +825,7 @@ def _ensure_work_base(game_rel,prefer_exact=False):
             _purge_work(game_rel)      # the copy on disk is pre-patch too, not just the entry
         # Older tools sometimes emitted an unpredicted layout. Purge the
         # recorded copy too so find_extracted cannot rediscover stale bytes.
-        if stale_mip or stale_source or (rec and pak and rec != pak.lower()):
+        if stale_mip or stale_source or stale_imports or (rec and pak and rec != pak.lower()):
             cache_root = os.path.normcase(os.path.realpath(WORK_IMPORT_ROOT)) + os.sep
             if cb and os.path.normcase(os.path.realpath(cb)).startswith(cache_root):
                 for ext in _WORK_EXTS:

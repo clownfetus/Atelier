@@ -14,6 +14,18 @@ from atelier import config
 from atelier.handlers import mod_open
 
 
+class ModOpenUnpackTests(unittest.TestCase):
+    def test_iostore_uses_full_dependency_scan(self):
+        with tempfile.TemporaryDirectory() as root, \
+                patch('atelier.tools.container_retoc', return_value='retoc'), \
+                patch.object(config, 'PAKS', 'game-paks'), \
+                patch.object(mod_open, '_retoc', return_value=(0, 0, '')) as retoc:
+            out = str(Path(root) / 'unpacked')
+            self.assertEqual(mod_open._unpack('cape.utoc', out), ([], None))
+        retoc.assert_called_once_with('retoc', ['unpack', 'cape.utoc', '--game-paks-dir',
+                                               'game-paks', '--full-iostore-check', '-o', out])
+
+
 class ModOpenCacheTests(unittest.TestCase):
     def setUp(self):
         data = self.enterContext(tempfile.TemporaryDirectory(prefix='atelier-mod-open-'))
@@ -70,7 +82,7 @@ class ModOpenCacheTests(unittest.TestCase):
         for path, size in ((pak, len(b'legacy fixture')), (archive, len(b'standalone in archive'))):
             with self.subTest(path=path.name):
                 stat = path.stat()
-                seed = '\n'.join(('1', os.path.normcase(os.path.realpath(path)), str(stat.st_size),
+                seed = '\n'.join((str(mod_open.VERSION), os.path.normcase(os.path.realpath(path)), str(stat.st_size),
                                   str(stat.st_mtime_ns), 'fixture.usmap'))
                 legacy_key = hashlib.sha256(seed.encode()).hexdigest()[:24]
                 opened = self.inspect(path)

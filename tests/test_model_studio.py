@@ -11,6 +11,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,8 +19,8 @@ sys.path.insert(0, str(ROOT))
 temporary = tempfile.TemporaryDirectory(prefix='atelier-model-studio-')
 atexit.register(temporary.cleanup)
 os.environ['ATELIER_DATA_DIR'] = temporary.name
-from atelier import config, project_meta, project_trash
-from atelier.handlers import material, mesh, meshmat, meshstudio, meshvisibility, meshreplace, meshedit
+from atelier import asset_cache, config, project_meta, project_trash
+from atelier.handlers import material, mesh, meshmat, meshstudio, meshvisibility, meshreplace, meshedit, texture
 from atelier.web import browse
 
 
@@ -69,6 +70,38 @@ class Studio(unittest.TestCase):
         mapping.start(); self.addCleanup(mapping.stop)
         self.slots = [{'index': 0, 'slot': 'MI_Body', 'mi': 'Characters/1029/1029001/Materials/MI_Body', 'via': 'imports'},
                       {'index': 1, 'slot': 'MI_Hair', 'mi': 'Characters/1029/1029001/Materials/MI_Hair', 'via': 'imports'}]
+
+    def test_reextracts_a_cached_skeletal_mesh_with_full_dependencies(self):
+        game_paks = self.root / 'paks'
+        game_paks.mkdir()
+        container = game_paks / 'pakchunkCharacter-Windows.utoc'
+        container.touch()
+        work = self.root / 'work'
+        base = work.joinpath(*self.gr.split('/'))
+        base.parent.mkdir(parents=True)
+        asset = base.with_suffix('.uasset')
+        asset.write_bytes(b'old cache with unresolved imports')
+
+        def unpack(args, **kwargs):
+            self.assertIn('--full-iostore-check', args)
+            self.assertIn('../../../Marvel/Content/Marvel/' + self.gr + '.uasset', args)
+            self.assertFalse(asset.exists())
+            asset.write_bytes(b'mesh with resolved imports')
+            return SimpleNamespace(returncode=0, stdout='', stderr='')
+
+        with patch.multiple(asset_cache, _data={}, _names={}, _PATH=str(self.root / 'cache.json')), \
+                patch.multiple(texture, WORK_IMPORT_ROOT=str(work), PAKS=str(game_paks)), \
+                patch.object(config, 'PAKS', str(game_paks)), \
+                patch.object(texture, 'extract_info', return_value=(str(base), container.name, 'Marvel/Content/Marvel/')), \
+                patch.object(texture, 'pak_game_path', return_value='Marvel/Content/Marvel/' + self.gr), \
+                patch.object(texture, '_note_mip_attempt'), \
+                patch('atelier.index.has_optional_mip', return_value=False), \
+                patch('atelier.hostos.run_exe', side_effect=unpack) as run:
+            asset_cache.record(self.gr, str(base), container.name, 'Marvel/Content/Marvel/', extraction_version=None)
+            self.assertEqual(texture.ensure_work_base(self.gr, prefer_exact=True), str(base))
+            self.assertEqual(asset.read_bytes(), b'mesh with resolved imports')
+            self.assertEqual(texture.ensure_work_base(self.gr, prefer_exact=True), str(base))
+            run.assert_called_once()
 
     def test_visibility_uses_the_lower_lod_material_map_instead_of_its_raw_section_index(self):
         source, target = self.root/'original/SK_Body', self.root/'stage/SK_Body'

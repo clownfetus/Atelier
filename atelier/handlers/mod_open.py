@@ -27,7 +27,7 @@ from atelier import config, hostos, jobs
 from atelier.storage import atomic_json
 from atelier.tools import uat
 
-VERSION = 1
+VERSION = 2
 _KEEP = 8                  # cached reads; older ones are removed when another mod is read
 _DECODERS = 4              # UAssetTool processes decoding at once
 _CONTAINERS = ('.pak', '.ucas', '.utoc')
@@ -162,7 +162,9 @@ def _unpack(container, out):
     os.makedirs(out, exist_ok=True)
     if container.lower().endswith('.utoc'):
         from atelier.tools import container_retoc
-        code, failed, detail = _retoc(container_retoc(), ['unpack', container, '--game-paks-dir', config.PAKS, '-o', out])
+        code, failed, detail = _retoc(container_retoc(), [
+            'unpack', container, '--game-paks-dir', config.PAKS, '--full-iostore-check', '-o', out,
+        ])
         files = _walk(out)
         if code:
             return files, 'retoc could not unpack it: ' + (detail.splitlines()[-1] if detail else 'no details')

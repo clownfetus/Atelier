@@ -124,6 +124,7 @@ class MaterialRebuildTests(unittest.TestCase):
         self.fail(f"Unexpected request: {url}")
 
     def unpack(self, args, **kwargs):
+        self.assertIn("--full-iostore-check", args)
         dest = Path(args[-1]) / PREFIX / (GR + ".uasset")
         dest.parent.mkdir(parents=True)
         dest.write_bytes(b"old asset")
