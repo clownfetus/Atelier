@@ -81,6 +81,8 @@
 #setup-dialog[data-settings-tab="appearance"] .setup-body > :not([data-settings-group="appearance"]),
 #setup-dialog[data-settings-tab="paths"] .setup-body > :not([data-settings-group="paths"]),
 #setup-dialog[data-settings-tab="export"] .setup-body > :not([data-settings-group="export"]),
-#setup-dialog[data-settings-tab="behaviour"] .setup-body > :not([data-settings-group="behaviour"]) {
+#setup-dialog[data-settings-tab="behaviour"] .setup-body > :not([data-settings-group="behaviour"]),
+#setup-dialog[data-settings-tab="about"] .setup-body > :not([data-settings-group="about"]),
+#setup-overlay[data-setup-page] .setup-body > [data-settings-group="about"] {
   display: none !important;
 }

@@ -91,6 +91,10 @@ local files**. If Atelier asks for an unlock key or mapping file, follow the
 Noobmaster, Clownfetus and collaborator [Tendo](https://github.com/tendo625).
 Atelier is licensed under the [GNU General Public License v3](LICENSE).
 
+[Project notices](NOTICE.md) · [Contributors](CONTRIBUTORS.md) ·
+[Contributing](CONTRIBUTING.md) · [Brand usage guidance](TRADEMARKS.md) ·
+[Licensing and compliance](docs/LICENSING.md)
+
 - Xzant · [UAssetToolRivals](https://github.com/X-zant/UAssetToolRivals)
 - Natimerry · [repak-rivals retoc](https://github.com/natimerry/repak-rivals/)
 - Saturn · [Repak-X](https://github.com/X-zant/Repak-X) and [SpaceHost](https://spacedepot.github.io/SpaceHost/)
