@@ -1,0 +1,4 @@
+interface:
+  display_name: "Atelier Release Verification"
+  short_description: "Verify Atelier builds, installers and updates"
+  default_prompt: "Use $atelier-release-verification to check the latest Atelier release and its downloads."
