@@ -8,10 +8,13 @@ The app, installers and update checker identify each release by its full number,
 - Fixed project card buttons being blocked by thumbnails, clipped effects in
   Model Viewer, and controls that fell outside short windows.
 - Fixed Game Patch Radar missing assets stored in projects.
+- Preserved skeletal mesh physics links when unpacking IoStore mods.
+- Kept Atelier launchable if a Windows upgrade is interrupted.
 - Improved Library browsing and search on large asset collections, and lowered
   texture memory use in supported Showcase comparisons.
 - Added adjustable interface scale, **Copy asset path**, and refinements to
-  audio preview, audio mod tools and batch colour editing.
+  audio preview, audio mod tools and batch colour editing. Audio search
+  now includes community sheet labels.
 
 <!-- atelier:include-release 1.2.9 -->
 

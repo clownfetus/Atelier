@@ -101,7 +101,8 @@ def run_catalogue_identity_checks(context, url, report, checks):
         tab.evaluate("pushNav({path:'Characters/1029/1029100'})")
         tab.wait_for_selector('#library-hero.has-art.has-nameplate')
         assert tab.locator('#library-hero .nameplate').get_attribute('src') == '/api/catalogue/banner/1029100'+sharp
-        viewport = tab.viewport_size
+        # Native WebView2 starts without a Playwright viewport override.
+        viewport = tab.viewport_size or tab.evaluate('() => ({width: innerWidth, height: innerHeight})')
         for width in (1400, 800):
             tab.set_viewport_size({'width': width, 'height': 900})
             layout = tab.locator('#library-hero').evaluate("""host => {
