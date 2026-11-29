@@ -45,11 +45,15 @@ def run_audio_studio_checks(context, url, checks):
     legacy_clip = 'Audio/Banks/voices/42'
     stream = {'game_rel': 'Audio/Streams/moon-knight', 'media_id': '1030001',
               'group_label': 'Moon Knight', 'hero_id': '1030', 'category': 'hero'}
+    startup_sheets = []
+    sheet_ready = False
+    sheet_url = '**/api/audio/labels/sheet'
 
     def bank_details(route):
         key = parse_qs(urlsplit(route.request.url).query)['bank_rel'][0]
         if key == moon['bank_rel']:
-            result = [{'media_id': '77771', 'game_rel': 'Audio/Banks/Moon/77771', 'label': 'Fixture dialogue'}]
+            label = 'Fixture dialogue from sheet' if sheet_ready else 'Fixture dialogue'
+            result = [{'media_id': '77771', 'game_rel': 'Audio/Banks/Moon/77771', 'label': label}]
         else:
             result = [clips[key]] if key in clips else []
         route.fulfill(json={'ok': True, 'clips': result})
@@ -59,18 +63,30 @@ def run_audio_studio_checks(context, url, checks):
         key = 'bank-ja' if game_rel == legacy_clip else game_rel.split('/')[2]
         route.fulfill(json=clips[key])
 
+    def hold_startup_sheet(route):
+        startup_sheets.append(route)
+
     tab.route('**/api/audio/catalog', lambda route: route.fulfill(
         json={'ok': True, 'banks': banks, 'streams': [stream], 'tools': {'vgmstream': True, 'wav2wem': False}}))
     tab.route('**/api/audio/bank?*', bank_details)
     tab.route('**/api/audio/clip?*', clip_details)
+    tab.route(sheet_url, hold_startup_sheet)
     try:
-        tab.goto(url)
+        with tab.expect_request(sheet_url, timeout=5000) as startup:
+            tab.goto(url)
+        assert startup.value.method == 'POST' and startup.value.post_data_json == {'initial': True}
         tab.wait_for_function('window.AtelierAudioStudio && window.atelierProject?.()')
         tab.locator('#settings-theme').select_option('dark', force=True)
         tab.wait_for_function("document.documentElement.dataset.theme === 'dark'")
         tab.evaluate('() => window.AtelierAudioStudio.open()')
         studio = tab.get_by_role('dialog', name='Audio & Voice Studio')
         studio.get_by_text('Compressed previews ready', exact=True).wait_for(timeout=3000)
+        studio.get_by_text('Fixture dialogue', exact=True).wait_for()
+        sheet_ready = True
+        startup_sheets.pop().fulfill(json={'ok': True, 'labels': 1, 'cached': False})
+        studio.get_by_text('Fixture dialogue from sheet', exact=True).wait_for()
+        tab.unroute(sheet_url, hold_startup_sheet)
+        checks.append('Atelier opens while first-launch sheet labels are pending and updates the open Audio Studio when they arrive')
 
         tab.set_viewport_size({'width': 740, 'height': 580})
         instructions = studio.locator('.as-empty-stage p')
@@ -266,7 +282,7 @@ def _check_sheet_labels(tab, studio, english_row, clip, wav_bytes, checks):
     try:
         with tab.expect_request(url) as request:
             studio.get_by_role('button', name='Load sheet labels', exact=True).click()
-        assert request.value.method == 'POST'
+        assert request.value.method == 'POST' and request.value.post_data_json == {'initial': False}
         heading = studio.get_by_role('heading', name='Community ultimate')
         heading.wait_for()
         assert 'vo_fixture_ult_play' in heading.get_attribute('title')

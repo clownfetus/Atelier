@@ -35,6 +35,26 @@ def _export(tables):
 
 
 class AudioLabelsTests(unittest.TestCase):
+    def test_startup_loads_the_sheet_once_and_uses_the_cache_afterwards(self):
+        export = _export([('UI SFX', [('bnk', 'Decimal Wem ID', 'Event'), ('bnk_ui_battle', 42, 'Team ping')])])
+        with tempfile.TemporaryDirectory() as tmp, patch.object(config, '_CACHE', tmp):
+            with patch.object(audio_labels, '_download', return_value=export) as download:
+                self.assertEqual(audio_labels.refresh(initial=True), {'labels': 1, 'cached': False})
+                with patch.object(audio_labels, '_initial_attempts', set()):
+                    self.assertEqual(audio_labels.refresh(initial=True), {'labels': 1, 'cached': True})
+                download.assert_called_once_with()
+
+    def test_offline_startup_can_retry_on_a_later_launch(self):
+        export = _export([('UI SFX', [('bnk', 'Decimal Wem ID', 'Event'), ('bnk_ui_battle', 42, 'Team ping')])])
+        with tempfile.TemporaryDirectory() as tmp, patch.object(config, '_CACHE', tmp):
+            with patch.object(audio_labels, '_download', side_effect=OSError('offline')) as download:
+                self.assertEqual(audio_labels.refresh(initial=True)['labels'], 0)
+                self.assertEqual(audio_labels.refresh(initial=True)['labels'], 0)
+                download.assert_called_once_with()
+            with patch.object(audio_labels, '_initial_attempts', set()):
+                with patch.object(audio_labels, '_download', return_value=export):
+                    self.assertEqual(audio_labels.refresh(initial=True), {'labels': 1, 'cached': False})
+
     def test_workbook_reads_every_matching_tab_and_selects_the_exact_event(self):
         header = ('bnk', 'Decimal Wem ID-(FullName)', 'Event')
         banks = audio_labels.parse_workbook(_export([

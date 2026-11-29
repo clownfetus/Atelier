@@ -65,8 +65,10 @@ def register(app, get_import_root):
     @app.post('/api/audio/labels/sheet')
     def api_audio_sheet_labels():
         response.content_type = 'application/json'
+        payload = request.json
+        initial = isinstance(payload, dict) and payload.get('initial') is True
         try:
-            return json.dumps({'ok': True, **audio_labels.refresh()})
+            return json.dumps({'ok': True, **audio_labels.refresh(initial=initial)})
         except ValueError as exc:
             response.status = 502
             return json.dumps({'ok': False, 'error': str(exc)})

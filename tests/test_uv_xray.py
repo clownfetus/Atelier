@@ -148,6 +148,8 @@ class Browser(unittest.TestCase):
 
         def fixtures(route):
             request = route.request; path = urlparse(request.url).path
+            if path == '/api/audio/labels/sheet':
+                return route.fulfill(json={'ok': True, 'labels': 0, 'cached': False})
             if request.method != 'GET' and path not in ('/api/skin_materials','/api/viewport_cancel'):
                 writes.append(path)
             payload = {

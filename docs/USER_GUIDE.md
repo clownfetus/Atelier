@@ -192,9 +192,9 @@ Open **Audio & Voice Studio** from the app menu or search for it with **Ctrl+K**
 Search soundbanks by hero, costume, type or language. Open a bank to see its
 clips, then search the list by Wwise event name, subtitle or media ID.
 
-Use **Load sheet labels** for community descriptions. Atelier matches them to
-installed audio and keeps a copy for offline use. Labels saved in your project
-take priority. [Community audio spreadsheet](https://docs.google.com/spreadsheets/d/14gbnE0TD2O4e8zrn2jSJm9HsNl5vWxFYWm4ZsndQJlA/edit?gid=880348355#gid=880348355)
+Atelier downloads community descriptions in the background on first launch and
+saves them for offline use. **Load sheet labels** refreshes the saved copy.
+Labels saved in your project take priority. [Community audio spreadsheet](https://docs.google.com/spreadsheets/d/14gbnE0TD2O4e8zrn2jSJm9HsNl5vWxFYWm4ZsndQJlA/edit?gid=880348355#gid=880348355)
 
 Select a clip to preview the original, then drop in a replacement. Use trim,
 fade and gain to adjust it, or match its loudness to the original. Save the

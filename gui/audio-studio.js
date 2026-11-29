@@ -876,16 +876,26 @@
   }
 
   async function loadSheetLabels(button) {
-    const project = window.atelierProject?.();
-    const active = () => dlg?.open && project === window.atelierProject?.();
-    button.disabled = true;
-    button.setAttribute('aria-busy', 'true');
+    const initial = !button;
+    if (button) {
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+    }
     try {
-      const response = await fetchApi('/api/audio/labels/sheet', { method: 'POST' }, project);
+      const response = await fetchApi('/api/audio/labels/sheet', {
+        method: 'POST',
+        body: JSON.stringify({ initial }),
+      }, '');
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || 'Could not load sheet labels.');
-      notify(data.cached ? `Using ${data.labels} saved sheet entries` : `Loaded ${data.labels} sheet entries`, 'success');
+      if (initial && (data.cached || !data.labels)) return;
+      if (button) {
+        notify(data.cached ? `Using ${data.labels} saved sheet entries` : `Loaded ${data.labels} sheet entries`, 'success');
+      }
+      if (!dlg?.open) return;
       await catalogTask?.promise;
+      const project = window.atelierProject?.();
+      const active = () => dlg?.open && project === window.atelierProject?.();
       if (!active()) return;
       await loadCatalog({ refreshClips: true, project });
 
@@ -901,10 +911,12 @@
         if (heading) displayClipHeading(heading, clip);
       }
     } catch (err) {
-      if (active()) notify(err.message, 'warning', 5000);
+      if (button && dlg?.open) notify(err.message, 'warning', 5000);
     } finally {
-      button.disabled = false;
-      button.removeAttribute('aria-busy');
+      if (button) {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+      }
     }
   }
 
@@ -1692,4 +1704,5 @@
     filterClips,
     filterBanks,
   });
+  void loadSheetLabels();
 })();

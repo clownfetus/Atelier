@@ -21,6 +21,7 @@ _NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _SHEET_ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 _MEDIA = re.compile(r"([0-9]{1,10})(?:\s*-\s*(.+))?")
 _KEY_AUDIO = re.compile(r"(.+?)\s*-\s*(bnk_[a-z0-9_]+)(?:\.bnk)?(?:\s*\[[^\]]*\])?\s*:\s*([0-9]{1,10})", re.I)
+_initial_attempts: set[Path] = set()
 
 
 class _SheetRedirect(HTTPRedirectHandler):
@@ -146,20 +147,24 @@ def load():
     return {}
 
 
-def refresh():
+def refresh(*, initial=False):
     path = _cache_path()
     with key_lock(path):
-        try:
-            banks = parse_workbook(_download())
-            if not banks:
-                raise ValueError("The audio spreadsheet contains no matching label columns.")
-            atomic_json(path, {"version": _VERSION, "banks": banks})
-            cached = False
-        except (OSError, ValueError) as exc:
-            banks = load()
-            if not banks:
-                raise ValueError("Could not load labels from the audio spreadsheet. Try again when online.") from exc
-            cached = True
+        banks = load()
+        cached = bool(banks)
+        if not initial or (not banks and path not in _initial_attempts):
+            if initial:
+                _initial_attempts.add(path)
+            try:
+                fresh = parse_workbook(_download())
+                if not fresh:
+                    raise ValueError("The audio spreadsheet contains no matching label columns.")
+                atomic_json(path, {"version": _VERSION, "banks": fresh})
+            except (OSError, ValueError) as exc:
+                if not banks and not initial:
+                    raise ValueError("Could not load labels from the audio spreadsheet. Try again when online.") from exc
+            else:
+                banks, cached = fresh, False
         return {"labels": sum(len(media) for media in banks.values()), "cached": cached}
 
 
