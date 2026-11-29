@@ -6,6 +6,51 @@ import time
 from unittest.mock import patch
 
 
+def check_import_receipt(tab, checks):
+    from PIL import Image
+    from atelier import config as C
+    from atelier.web import routes as R
+
+    decoding = threading.Event()
+    release = threading.Event()
+    emit = R._push_sse
+
+    def decode(items, root):
+        decoding.set()
+        if not release.wait(10):
+            raise TimeoutError('Browser did not release the import fixture')
+        for game_rel in items:
+            path = Path(C.project_base(game_rel, root) + '.png')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            Image.new('RGBA', (1, 1)).save(path)
+
+    def skip_completion(event):
+        if not (event.get('import_id') and event.get('done')):
+            emit(event)
+
+    with patch.object(R, 'extract_many'), patch.object(R, 'decode_flat', side_effect=decode), \
+         patch.object(R, '_push_sse', side_effect=skip_completion):
+        tab.evaluate("""() => {
+          pendingImportAll = [{game_rel:'Fixture/T_Import', name:'T_Import'}];
+          document.getElementById('confirm-all-ok').click();
+        }""")
+        try:
+            assert decoding.wait(5), 'Import fixture never started decoding'
+            tab.evaluate("""() => {
+              const {id, project} = importing;
+              const wrong = {done:true, total:1, results:[{game_rel:'Fixture/T_Other'}]};
+              handleSSE({...wrong, project, import_id:'older-run'});
+              handleSSE({...wrong, project:'Smoke B', import_id:id});
+            }""")
+            assert tab.locator('#prog-box').get_attribute('data-import-state') == 'busy'
+        finally:
+            release.set()
+        tab.wait_for_selector('#prog-box[data-import-state=success]')
+        assert tab.locator('#import-status-title').inner_text() == 'Imported 1 texture'
+        tab.locator('#import-done').click()
+    checks.append('Edit All ignores another run or project and displays its tracked result after a dropped completion event')
+
+
 def run_job_bulk_checks(page, context, url, report, checks):
     from atelier import config as C, jobs as J
     from atelier.handlers import curve as CV
@@ -116,5 +161,7 @@ def run_job_bulk_checks(page, context, url, report, checks):
         assert not tab.locator('#bulk-overlay').evaluate("n=>n.classList.contains('active')")
         assert tab.locator('#bulk-edit-open').evaluate('n=>n===document.activeElement')
         checks.append('Bulk dialog fits a compact desktop, traps keyboard focus and returns focus on Escape')
+        tab.evaluate('closeCurveEditor()')
+        check_import_receipt(tab, checks)
     finally:
         tab.close()

@@ -3,12 +3,23 @@
   'use strict';
 
   let dialog = null;
-  let opener = null;
+  let session = null;
   let looks = [];
   let targets = [];
   let activeLookId = '24k-gold';
   let swatches = { primary: '#e2b857', secondary: '#1c1d24', accent: '#fff0b3', energy: '#ffbe44' };
-  let busy = false;
+  const currentProject = () => window.atelierProject?.() || '';
+  const isCurrent = candidate => !!candidate && candidate === session &&
+    dialog.open && candidate.project === currentProject();
+  const isReady = candidate => isCurrent(candidate) && candidate.phase === 'ready';
+
+  async function request(candidate, path, options, fallback) {
+    const fetchFn = window.atelierFetch || fetch;
+    const response = await fetchFn(path, options, candidate.project);
+    const data = await response.json();
+    if (!response.ok || !data?.ok) throw new Error(data?.error || fallback);
+    return data;
+  }
 
   const SWATCH_META = [
     ['primary', 'Primary'],
@@ -52,11 +63,17 @@
     document.body.append(dialog);
     window.lucide?.createIcons({ nodes: [dialog] });
 
-    const close = () => { if (!busy && dialog.open) dialog.close(); };
+    const close = () => { if (session?.phase !== 'applying' && dialog.open) dialog.close(); };
     dialog.querySelector('#ht-close').addEventListener('click', close);
     dialog.querySelector('#ht-cancel').addEventListener('click', close);
     dialog.addEventListener('click', e => { if (e.target === dialog) close(); });
-    dialog.addEventListener('close', () => { if (opener?.isConnected) opener.focus(); });
+    dialog.addEventListener('cancel', e => { if (session?.phase === 'applying') e.preventDefault(); });
+    dialog.addEventListener('close', () => {
+      if (dialog.open) return;
+      const opener = session?.opener;
+      session = null;
+      if (opener?.isConnected) opener.focus();
+    });
 
     dialog.querySelector('#ht-save-look').addEventListener('click', saveLook);
     dialog.querySelector('#ht-apply').addEventListener('click', applySelected);
@@ -141,9 +158,13 @@
     const applyBtn = dialog.querySelector('#ht-apply');
     const title = dialog.querySelector('#ht-targets-title');
     if (title) title.textContent = `3. Review matching assets (${checked} of ${targets.length} selected)`;
+    const ready = isReady(session);
+    const applying = session?.phase === 'applying';
+    dialog.querySelector('.ht-body').inert = applying || session?.phase === 'saving-look';
+    dialog.querySelector('#ht-save-look').disabled = !ready;
     if (applyBtn) {
-      applyBtn.disabled = busy || checked === 0;
-      applyBtn.textContent = busy ? 'Applying…' : checked ? `Apply theme (${checked})` : 'Select an asset';
+      applyBtn.disabled = !ready || checked === 0;
+      applyBtn.textContent = applying ? 'Applying…' : checked ? `Apply theme (${checked})` : 'Select an asset';
     }
   }
 
@@ -196,99 +217,125 @@
   }
 
   async function saveLook() {
+    const active = session;
+    if (!isReady(active)) return;
     const input = dialog.querySelector('#ht-custom-name');
     const name = input.value.trim();
     if (!name) { input.focus(); return; }
+    active.phase = 'saving-look';
+    syncApplyCount();
     try {
-      const fetchFn = window.atelierFetch || fetch;
-      const res = await fetchFn('/api/themes/looks', {
+      const res = await request(active, '/api/themes/looks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, ...swatches }),
-      }).then(r => r.json());
-      if (!res.ok) throw new Error(res.error || 'Could not save look.');
+      }, 'Could not save look.');
+      if (!isCurrent(active)) return;
       looks = res.looks || looks;
       activeLookId = looks.find(l => l.name.toLowerCase() === name.toLowerCase())?.id || '';
       input.value = '';
       renderLooks();
       window.toast?.(`Saved look "${name}"`, 'success', 3000);
     } catch (err) {
-      window.toast?.(err.message, 'warning', 4500);
+      if (isCurrent(active)) window.toast?.(err.message, 'warning', 4500);
+    } finally {
+      if (isCurrent(active)) { active.phase = 'ready'; syncApplyCount(); }
     }
   }
 
   async function deleteLook(id) {
+    const active = session;
+    if (!isReady(active)) return;
+    active.phase = 'saving-look';
+    syncApplyCount();
     try {
-      const fetchFn = window.atelierFetch || fetch;
-      const res = await fetchFn('/api/themes/looks/delete', {
+      const res = await request(active, '/api/themes/looks/delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id }),
-      }).then(r => r.json());
-      if (res.ok) {
-        looks = res.looks || [];
-        renderLooks();
-      }
-    } catch (_) {}
+      }, 'Could not remove look.');
+      if (!isCurrent(active)) return;
+      looks = res.looks || [];
+      renderLooks();
+    } catch (err) {
+      if (isCurrent(active)) window.toast?.(err.message, 'warning', 4500);
+    } finally {
+      if (isCurrent(active)) { active.phase = 'ready'; syncApplyCount(); }
+    }
   }
 
   async function applySelected() {
+    const active = session;
     const chosen = targets.filter(t => t.checked);
-    if (!chosen.length || busy) return;
-    busy = true;
+    if (!isReady(active) || !chosen.length) return;
+    active.phase = 'applying';
     const status = dialog.querySelector('#ht-status');
     status.textContent = `Applying theme to ${chosen.length} asset${chosen.length === 1 ? '' : 's'}…`;
     syncApplyCount();
     try {
-      const fetchFn = window.atelierFetch || fetch;
-      const res = await fetchFn('/api/themes/apply', {
+      const res = await request(active, '/api/themes/apply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targets: chosen, theme: swatches }),
-      }).then(r => r.json());
-      if (!res.ok) throw new Error(res.error || 'Could not apply theme.');
+      }, 'Could not apply theme.');
+      if (!isCurrent(active)) return;
       window.toast?.(`Applied theme to ${res.applied_count} asset${res.applied_count === 1 ? '' : 's'}`, 'success', 4500);
       window.loadSidebar?.();
       window.AtelierViewport?.reloadMaterials?.();
       dialog.close();
     } catch (err) {
+      if (!isCurrent(active)) return;
       status.textContent = err.message;
       window.toast?.(err.message, 'warning', 5000);
     } finally {
-      busy = false;
-      syncApplyCount();
+      if (isCurrent(active)) { active.phase = 'ready'; syncApplyCount(); }
     }
   }
 
-  async function open({ skinId = '', heroId = '' } = {}, triggerEl) {
+  async function open({ skinId = window.AtelierViewport?.workspaceSkinId?.() || '', heroId = '' } = {}, triggerEl) {
     ensureDialog();
-    opener = triggerEl || document.activeElement;
+    if (isCurrent(session) && session.phase === 'applying') return;
+    const active = { project: currentProject(), opener: triggerEl || document.activeElement, phase: 'loading' };
+    session = active;
+    looks = [];
+    targets = [];
     const status = dialog.querySelector('#ht-status');
+    const targetList = dialog.querySelector('#ht-targets');
     status.textContent = 'Loading presets and matching assets…';
-    dialog.querySelector('#ht-targets').textContent = 'Scanning costume materials and VFX…';
+    targetList.textContent = 'Scanning costume materials and VFX…';
+    renderLooks();
+    dialog.querySelector('#ht-swatches').replaceChildren();
+    dialog.querySelector('#ht-custom-name').value = '';
+    dialog.querySelector('.ht-body').scrollTop = 0;
+    syncApplyCount();
     if (!dialog.open) dialog.showModal();
     try {
-      const fetchFn = window.atelierFetch || fetch;
       const [looksRes, propRes] = await Promise.all([
-        fetchFn('/api/themes/looks').then(r => r.json()),
-        fetchFn('/api/themes/propose', {
+        request(active, '/api/themes/looks', {}, 'Could not load look presets.'),
+        request(active, '/api/themes/propose', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ skin_id: skinId, hero_id: heroId }),
-        }).then(r => r.json()),
+        }, 'Could not load matching assets.'),
       ]);
-      looks = looksRes?.looks || [];
-      targets = propRes?.targets || [];
+      if (!isCurrent(active)) return;
+      looks = looksRes.looks || [];
+      targets = propRes.targets || [];
       if (looks.length && !looks.some(l => l.id === activeLookId)) {
         activeLookId = looks[0].id;
         swatches = { primary: looks[0].primary, secondary: looks[0].secondary, accent: looks[0].accent, energy: looks[0].energy };
       }
+      active.phase = 'ready';
       renderLooks();
       renderSwatches();
       renderTargets();
       status.textContent = 'All theme changes can be reverted individually in the Mod tray.';
     } catch (err) {
+      if (!isCurrent(active)) return;
+      active.phase = 'error';
+      targetList.textContent = 'Matching assets could not be loaded.';
       status.textContent = err.message;
+      syncApplyCount();
     }
   }
 

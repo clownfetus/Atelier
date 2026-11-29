@@ -43,15 +43,25 @@ LIVE = """async()=>{const L=AtelierMotion.assembly.planner;
   return {n,longest:L.stats.longestSlice,over:L.stats.overBudget,longs}}"""
 
 
+# Headless Chromium can dispatch every idle callback with zero time available.
+# Supply a bounded idle window and keep the real timer and geometry costs.
+IDLE_WINDOWS = """
+window.requestIdleCallback = callback => setTimeout(() => {
+  const until = performance.now() + 8;
+  callback({timeRemaining: () => Math.max(0, until - performance.now())});
+}, 0);
+"""
+
+
 def run_assembly_planner_checks(context, url, report, checks):
-    tab, errors = open_glyph_page(context, url)
+    tab, errors = open_glyph_page(context, url, init_script=IDLE_WINDOWS)
+    tab.wait_for_function("AtelierMotion.assembly.planner.idleDone()", polling=250, timeout=60000)
+    assert tab.evaluate("AtelierMotion.assembly.planner.stats.planned") > 0
     result = tab.evaluate(REPLAY)
     for kind, least in BASELINE.items():
         clear, total = result[kind]
         assert total == TOTALS[kind], (kind, result)
         assert clear >= least, (kind, result)
-    # The idle pass and a live plan work in short slices, so the page never stalls.
-    tab.wait_for_function("AtelierMotion.assembly.planner.idleDone()", timeout=60000)
     live = tab.evaluate(LIVE)
     assert not live.get('empty') and live['n'] > 0, live
     assert live['longest'] < 50, live

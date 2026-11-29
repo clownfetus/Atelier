@@ -94,12 +94,21 @@ def run_motionboard_checks(page, context, url, report, checks):
             tab.get_by_role('button',name='Original',exact=True).click()
             assert tab.locator('#mb-value').is_disabled()
             assert tab.evaluate('vfxEditor.groups[1].original_samples[2][0]')==.5
-            tab.get_by_role('button',name='Compare',exact=True).click()
+            compare = tab.get_by_role('button', name='Compare', exact=True)
+            compare.click()
             assert tab.locator('.mb-reference-line').count()>0
             tab.mouse.move(5,5);tab.wait_for_function("!document.querySelector('.toast')")
+            tab.wait_for_selector('.mb-compare.is-detent-active .at-detent-plate')
             for theme in ('dark','light'):
                 tab.locator('#settings-theme').select_option(theme,force=True)
+                tab.wait_for_function('theme => document.documentElement.dataset.theme === theme', arg=theme)
+                contrast = compare.evaluate('''button => {
+                  const plate = button.parentElement.querySelector('.at-detent-plate');
+                  return AtelierColourFit.contrast(getComputedStyle(button).color, getComputedStyle(plate).backgroundColor);
+                }''')
+                assert contrast >= 4.5, f'The selected Compare label has {contrast:.2f}:1 contrast in {theme}.'
                 tab.screenshot(path=str(report/('motionboard-'+theme+'.png')))
+            checks.append('The selected Motionboard Compare label has at least 4.5:1 contrast in both themes')
             tab.set_viewport_size({'width':1024,'height':768})
             canvas=tab.locator('#mb-canvas').bounding_box();timeline=tab.locator('.mb-timeline-panel').bounding_box()
             assert canvas['width']>400 and canvas['height']>100 and timeline['height']>180

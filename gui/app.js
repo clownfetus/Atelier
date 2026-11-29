@@ -20,7 +20,7 @@ let   history     = [{ ...NAV_ROOT }];
 let   histIdx     = 0;
 let   allItems    = [];      // current grid items (raw from server)
 let   sidebarData = {};      // token -> {name, game_rel, skin_id, char_name, skin_name, selected}
-let   importing   = false;
+let   importing   = null;
 let   pendingImportAll = null;
 let   suppressChangeToastUntil = Date.now() + 5000;
 let   suppressedImportGameRels = new Set();
@@ -3139,7 +3139,7 @@ document.getElementById("confirm-all-ok").addEventListener("click", async () => 
   document.getElementById("confirm-all-overlay").classList.remove("active");
   const textures = pendingImportAll || [];
   pendingImportAll = null;
-  if (!textures.length) return;
+  if (!textures.length || importing) return;
 
   const sid   = skinIdFromPath(nav.path);
   const items = textures.map(t => ({
@@ -3149,21 +3149,26 @@ document.getElementById("confirm-all-ok").addEventListener("click", async () => 
     name:     t.name || t.label,
   }));
 
-  importing = true;
+  const run = { id: crypto.randomUUID(), project: _activeProjectName };
+  importing = run;
   window.AtelierPolish?.importStart(items);
   showProgress(0, items.length);
   document.getElementById("prog-overlay").classList.add("active");
   window.AtelierImportDialog?.begin(items);
 
   const res = await (window.AtelierJobs?.run || api)("/api/import_all", {
+    project: run.project,
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ items }),
-  });
-  if (!res.ok && importing) {
+    body: JSON.stringify({ items, import_id: run.id }),
+  }).catch(error => ({ok: false, error: error.message}));
+  if (importing !== run) return;
+  if (res.done) {
+    handleSSE(res);
+  } else if (!res.ok) {
     window.AtelierImportDialog?.abandon();
     document.getElementById("prog-overlay").classList.remove("active");
-    importing = false;
+    importing = null;
     toast(`Edit failed: ${res.error}`, "warning");
   }
 });
@@ -3188,7 +3193,7 @@ document.getElementById('import-hide').addEventListener('click', () => {
 });
 document.getElementById('import-cancel').addEventListener('click', async () => {
   try {
-    const result = await window.AtelierJobs.cancelCurrent('import');
+    const result = await window.AtelierJobs.cancelCurrent('import', importing?.project);
     if (!result.ok) toast(result.error, 'warning');
   } catch (error) { toast(error.message, 'warning'); }
 });
@@ -3306,8 +3311,9 @@ function connectSSE() {
   // EventSource already reconnects. Creating another stream here multiplied connections.
   es.onopen = async () => {
     _gridThumbs?.reconcile();
-    if (!importing) return;
-    try { handleSSE(await api("/api/import_status")); } catch (_) {}
+    const run = importing;
+    if (!run) return;
+    try { handleSSE(await api(`/api/import_status?import_id=${encodeURIComponent(run.id)}`, {project: run.project})); } catch (_) {}
   };
 }
 window.addEventListener("pagehide", () => { _eventSource?.close(); _eventSource = null; _gridThumbs?.destroy(); });
@@ -3336,7 +3342,6 @@ function refreshEditedTexture(gameRel, tok, animate = true, ver = '', project = 
 }
 
 function handleSSE(d) {
-  window.AtelierPolish?.importProgress(d);
   if (d.usmap_updated) {
     // A notice, not a dialog: the mapping applies at next launch, so nothing here may block open work.
     const banner = document.getElementById("usmap-update-banner");
@@ -3373,13 +3378,16 @@ function handleSSE(d) {
     }
     return;
   }
-  if (!d.done && importing) {
+  if (!importing || d.import_id !== importing.id || d.project !== importing.project) return;
+  window.AtelierPolish?.importProgress(d);
+  if (!d.done) {
     showProgress(d.current, d.total);
     window.AtelierImportDialog?.progress(d);
     return;
   }
-  if (d.done && importing) {
-    importing = false;
+  if (d.done) {
+    const displayedProjectMatches = importing.project === _activeProjectName;
+    importing = null;
     suppressChangeToastUntil = Date.now() + 2500;
     // An open dialog keeps the result as its receipt; a hidden one reports through a toast.
     const shown = window.AtelierImportDialog?.finish(d);
@@ -3392,6 +3400,7 @@ function handleSSE(d) {
       }
     }
     setStatus("");
+    if (!displayedProjectMatches) return;
     loadSidebar();
     const gridArea   = document.getElementById("grid-area");
     const savedScroll = gridArea.scrollTop;
@@ -3406,11 +3415,21 @@ document.getElementById("usmap-update-dismiss").addEventListener("click", () => 
 
 // ── sidebar / export ──────────────────────────────────────────────────────────
 let _sidebarRequest = 0;
+
+async function _readSidebarItems(project) {
+  const data = await api("/api/imported", {project}).catch(() => null);
+  return Array.isArray(data) ? data : null;
+}
+
 async function loadSidebar() {
   const requestId = ++_sidebarRequest, project = _activeProjectName;
   window.AtelierEmptyAssetsUI?.begin();
-  const data = await api("/api/imported");
+  const data = await _readSidebarItems(project);
   if (requestId !== _sidebarRequest || project !== _activeProjectName) return;
+  if (!data) {
+    toast("Could not refresh the Mod tray.", "warning");
+    return;
+  }
   data.forEach(item => {
     if (!sidebarData[item.token]) {
       // item.selected comes from the project's saved deselect list (default on for new assets)
@@ -3438,8 +3457,8 @@ function refreshSidebarEntry(game_rel, name, skin_id, imported) {
     window.AtelierPolish?.fly(game_rel);
     return Promise.resolve(sidebarData[imported.token]);
   }
-  return api("/api/imported").then(data => {
-    if (project !== _activeProjectName) return;
+  return _readSidebarItems(project).then(data => {
+    if (!data || project !== _activeProjectName) return;
     if (requestId !== _sidebarRequest) return data.find(item=>item.game_rel===game_rel);
     data.forEach(item => {
       if (!sidebarData[item.token]) sidebarData[item.token] = { ...item };
@@ -5666,30 +5685,36 @@ async function checkUpdate(pending = api("/api/update_check")) {
         const result = await api("/api/update_download", { method: "POST" });
         if (!result?.ok) throw new Error(result?.error || "Could not start the download.");
       } catch (error) { failed(error.message); return; }
-      const poll = setInterval(async () => {
+      const poll = async () => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15000);
         let s, p;
         try {
-          [s, p] = await Promise.all([api("/api/update_status"), api("/api/update_progress")]);
+          const opts = {signal: controller.signal};
+          [s, p] = await Promise.all([api("/api/update_status", opts), api("/api/update_progress", opts)]);
         } catch {
           // Losing the status stream must not leave "Downloading…" up with no way out.
-          clearInterval(poll);
           failed();
           return;
+        } finally {
+          clearTimeout(timeout);
+          controller.abort();
         }
         if (p.total > 0) {
           fill.style.width = p.pct + "%";
           label.textContent = `${_fmtMB(p.bytes)} / ${_fmtMB(p.total)}  (${p.pct}%)`;
         }
         if (s.state === "error") {
-          clearInterval(poll);
           failed(s.error);
-          document.getElementById("update-error-ok").onclick = () => { overlay.classList.remove("active"); resolve(false); };
+          return;
         }
         if (s.state === "ready") {
-          clearInterval(poll);
           _showUpdatePanel("update-ready");
+          return;
         }
-      }, 300);
+        setTimeout(poll, 300);
+      };
+      setTimeout(poll, 300);
     };
     document.getElementById("update-error-ok").onclick = () => {
       overlay.classList.remove("active");
@@ -6476,6 +6501,13 @@ init();
 let worldEditor = null;
 let _worldOpenRevision = 0;
 
+function _setSnapshotEditorWrite(kind, editor, operation = "") {
+  if (editor) editor.write = operation;
+  document.getElementById(kind + "-save").disabled = !!operation;
+  document.getElementById(kind + "-reset").disabled = !!operation;
+  document.getElementById(kind + "-body").inert = operation === "reset";
+}
+
 function _wHx(n) { return ("0" + Math.round(Math.min(255, Math.max(0, n))).toString(16)).slice(-2); }
 function _rgb255Hex(c) { c = c || [255, 255, 255]; return "#" + _wHx(c[0]) + _wHx(c[1]) + _wHx(c[2]); }
 function _hex255(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
@@ -6483,9 +6515,11 @@ function _rgb01Hex(c) { c = c || [1, 1, 1]; return "#" + _wHx(c[0] * 255) + _wHx
 function _hex01(h) { return [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255]; }
 
 async function openWorldEditor(item) {
+  if (worldEditor?.write) return;
   const revision = ++_worldOpenRevision, project = _activeProjectName;
   const current = () => revision === _worldOpenRevision && project === _activeProjectName;
   worldEditor = null;
+  _setSnapshotEditorWrite("world", null);
   window.AtelierRoster?.rememberEditor(item.game_rel,'world',_activeProjectName);
   const ov = document.getElementById("world-overlay");
   document.getElementById("world-title").textContent = item.name;
@@ -6601,7 +6635,15 @@ function _wireWorldInputs() {
 }
 
 async function closeWorldEditor(force = false) {
-  if (force !== true && _worldDirty() && !(await _discardUnsaved(true, "level edits"))) return false;
+  const editor = worldEditor;
+  if (force !== true) {
+    if (editor?.write) {
+      document.getElementById("world-status").textContent = "Wait for the save or reset to finish before closing.";
+      return false;
+    }
+    if (_worldDirty() && !(await _discardUnsaved(true, "level edits"))) return false;
+    if (worldEditor !== editor || editor?.write) return false;
+  }
   ++_worldOpenRevision;
   document.getElementById("world-overlay").classList.remove("active");
   worldEditor = null;
@@ -6623,9 +6665,10 @@ document.getElementById("world-overlay").addEventListener("keydown", event => {
 });
 
 document.getElementById("world-save").addEventListener("click", async () => {
-  if (!worldEditor) return;
+  if (!worldEditor || worldEditor.write) return;
   const editor = worldEditor, project = _activeProjectName, submitted = _editSnapshot(editor.edits);
   const current = () => worldEditor === editor && project === _activeProjectName;
+  _setSnapshotEditorWrite("world", editor, "save");
   const stopWorking = editorWorking('world-overlay', current);
   const st = document.getElementById("world-status"); st.textContent = "Saving…";
   try {
@@ -6641,28 +6684,38 @@ document.getElementById("world-save").addEventListener("click", async () => {
     refreshSidebarEntry(editor.game_rel, editor.name, "");
     await renderGrid();
   } catch (e) { stopWorking('error'); if (current()) st.textContent = "Error: " + e.message; }
-  finally { stopWorking?.(); }
+  finally {
+    stopWorking();
+    if (current()) _setSnapshotEditorWrite("world", editor);
+  }
 });
 
 document.getElementById("world-reset").addEventListener("click", async () => {
-  if (!worldEditor) return;
-  if (!(await _confirmAction("Restore this level's original lighting, fog and grading? This deletes the project's saved level edits and discards the current draft.", 'Restore level?', 'Restore'))) return;
-  const st = document.getElementById("world-status"); st.textContent = "Resetting…";
   const editor = worldEditor, project = _activeProjectName;
-  const stopWorking = editorWorking('world-overlay', () => worldEditor === editor && project === _activeProjectName);
+  if (!editor || editor.write) return;
+  const current = () => worldEditor === editor && project === _activeProjectName;
+  if (!(await _confirmAction("Restore this level's original lighting, fog and grading? This deletes the project's saved level edits and discards the current draft.", 'Restore level?', 'Restore'))) return;
+  if (!current() || editor.write) return;
+  _setSnapshotEditorWrite("world", editor, "reset");
+  const st = document.getElementById("world-status"); st.textContent = "Resetting…";
+  const stopWorking = editorWorking('world-overlay', current);
   try {
-    const res = await api("/api/world_reset", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel: worldEditor.game_rel }) });
+    const res = await api("/api/world_reset", { project, method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ game_rel: editor.game_rel }) });
+    if (!current()) return;
     if (!res.ok) { st.textContent = res.error || "reset failed"; return; }
-    worldEditor.edits = { lights: {}, fog: {}, grade: {}, visibility: {} };
-    worldEditor.baseline = _editSnapshot(worldEditor.edits);
-    worldEditor.model = res;
+    editor.edits = { lights: {}, fog: {}, grade: {}, visibility: {} };
+    editor.baseline = _editSnapshot(editor.edits);
+    editor.model = res;
     renderWorldEditor();
     st.textContent = "Reset to vanilla.";
-    toast("Reset " + worldEditor.name, "success");
+    toast("Reset " + editor.name, "success");
     await renderGrid();
-  } catch (e) { st.textContent = "Error: " + e.message; }
-  finally { stopWorking(); }
+  } catch (e) { if (current()) st.textContent = "Error: " + e.message; }
+  finally {
+    stopWorking();
+    if (current()) _setSnapshotEditorWrite("world", editor);
+  }
 });
 
 // ── Text / StringTable editor ─────────────────────────────────────────────────
@@ -6673,9 +6726,11 @@ let _textChangedOnly = false;
 function _esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 
 async function openTextEditor(item) {
+  if (textEditor?.write) return;
   const revision = ++_textOpenRevision, project = _activeProjectName;
   const current = () => revision === _textOpenRevision && project === _activeProjectName;
   textEditor = null;
+  _setSnapshotEditorWrite("text", null);
   _textChangedOnly = false;
   window.AtelierRoster?.rememberEditor(item.game_rel,'text',_activeProjectName);
   const ov = document.getElementById("text-overlay");
@@ -6734,7 +6789,15 @@ document.getElementById("text-changed-only")?.addEventListener("click", (e) => {
 });
 
 async function closeTextEditor(force = false) {
-  if (force !== true && _textDirty() && !(await _discardUnsaved(true, "text edits"))) return false;
+  const editor = textEditor;
+  if (force !== true) {
+    if (editor?.write) {
+      document.getElementById("text-status").textContent = "Wait for the save or reset to finish before closing.";
+      return false;
+    }
+    if (_textDirty() && !(await _discardUnsaved(true, "text edits"))) return false;
+    if (textEditor !== editor || editor?.write) return false;
+  }
   ++_textOpenRevision;
   document.getElementById("text-overlay").classList.remove("active");
   textEditor = null;
@@ -6756,9 +6819,10 @@ document.getElementById("text-overlay").addEventListener("keydown", event => {
 });
 
 document.getElementById("text-save").addEventListener("click", async () => {
-  if (!textEditor) return;
+  if (!textEditor || textEditor.write) return;
   const editor = textEditor, project = _activeProjectName, submitted = _editSnapshot(editor.edits);
   const current = () => textEditor === editor && project === _activeProjectName;
+  _setSnapshotEditorWrite("text", editor, "save");
   const stopWorking = editorWorking('text-overlay', current);
   const st = document.getElementById("text-status"); st.textContent = "Saving…";
   try {
@@ -6775,24 +6839,34 @@ document.getElementById("text-save").addEventListener("click", async () => {
     refreshSidebarEntry(editor.game_rel, editor.name, "");
     await renderGrid();
   } catch (e) { stopWorking('error'); if (current()) st.textContent = "Error: " + e.message; }
-  finally { stopWorking?.(); }
+  finally {
+    stopWorking();
+    if (current()) _setSnapshotEditorWrite("text", editor);
+  }
 });
 
 document.getElementById("text-reset").addEventListener("click", async () => {
-  if (!textEditor) return;
-  if (!(await _confirmAction("Restore this string table's original text? This deletes the project's saved text edits and discards the current draft.", 'Restore text?', 'Restore'))) return;
-  const st = document.getElementById("text-status"); st.textContent = "Resetting…";
   const editor = textEditor, project = _activeProjectName;
-  const stopWorking = editorWorking('text-overlay', () => textEditor === editor && project === _activeProjectName);
+  if (!editor || editor.write) return;
+  const current = () => textEditor === editor && project === _activeProjectName;
+  if (!(await _confirmAction("Restore this string table's original text? This deletes the project's saved text edits and discards the current draft.", 'Restore text?', 'Restore'))) return;
+  if (!current() || editor.write) return;
+  _setSnapshotEditorWrite("text", editor, "reset");
+  const st = document.getElementById("text-status"); st.textContent = "Resetting…";
+  const stopWorking = editorWorking('text-overlay', current);
   try {
-    const res = await api("/api/text_reset", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel: textEditor.game_rel }) });
+    const res = await api("/api/text_reset", { project, method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ game_rel: editor.game_rel }) });
+    if (!current()) return;
     if (!res.ok) { st.textContent = res.error || "reset failed"; return; }
-    textEditor.entries = res.entries || []; textEditor.edits = {}; textEditor.baseline = _editSnapshot(textEditor.edits);
+    editor.entries = res.entries || []; editor.edits = {}; editor.baseline = _editSnapshot(editor.edits);
     renderTextEditor(document.getElementById("text-search").value);
     st.textContent = "Reset to vanilla.";
-    toast("Reset " + textEditor.name, "success");
+    toast("Reset " + editor.name, "success");
     await renderGrid();
-  } catch (e) { st.textContent = "Error: " + e.message; }
-  finally { stopWorking(); }
+  } catch (e) { if (current()) st.textContent = "Error: " + e.message; }
+  finally {
+    stopWorking();
+    if (current()) _setSnapshotEditorWrite("text", editor);
+  }
 });

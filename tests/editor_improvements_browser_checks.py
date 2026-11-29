@@ -1,5 +1,6 @@
 """Editor controls and texture inspection with controlled save and image responses."""
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from PIL import Image
 
@@ -115,6 +116,56 @@ def _texture_inspector(tab):
     assert '#D73E11 · A 0' in dialog.locator('#library-preview-pixel').inner_text()
 
 
+
+def _hud_frame_and_external_texture_save(tab):
+    from atelier import config
+
+    asset = 'UI/Textures/T_AbilityIcon_HotReload'
+    original = Path(config.project_base(asset, config.CACHE_3DVIEW) + '.png')
+    original.parent.mkdir(parents=True, exist_ok=True)
+    Image.new('RGB', (128, 128), (255, 0, 0)).save(original)
+    tab.evaluate("path => previewLibraryCard({type:'asset',file_type:'texture',label:'Ability icon',game_rel:path})", asset)
+    dialog = tab.locator('#library-preview')
+    edited = dialog.locator('#library-preview-edited img')
+    edited.wait_for()
+    hud = dialog.get_by_role('button', name='HUD frame', exact=True)
+    overlay = dialog.locator('#library-preview-hud-overlay')
+    preset = dialog.get_by_label('HUD frame preset')
+    hud.click()
+    overlay.wait_for()
+    assert preset.input_value() == 'ability'
+    preset.select_option('crosshair')
+    assert overlay.get_attribute('data-preset') == 'crosshair'
+    hud.click()
+    overlay.wait_for(state='hidden')
+    caption = dialog.locator('.library-preview-footer > span')
+    assert caption.inner_text() == 'Original game texture'
+
+    target = Path(config.project_base(asset, config.project_dir('Smoke A')) + '.png')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_suffix('.png.tmp')
+    Image.new('RGB', (128, 128), (0, 255, 0)).save(temp, format='PNG')
+    with tab.expect_response(lambda response: '/api/preview?' in response.url
+                             and parse_qs(urlsplit(response.url).query).get('game_rel') == [asset]):
+        temp.replace(target)
+    tab.wait_for_function("""() => {
+        const preview = document.querySelector('#library-preview-edited img');
+        return preview.complete && preview.naturalWidth > 0 && preview.src.includes('_t=');
+    }""")
+    assert caption.inner_text() == 'Edited texture · updated live', caption.inner_text()
+    source = edited.get_attribute('src')
+    tab.evaluate("""game_rel => window.dispatchEvent(new CustomEvent('atelier:asset-updated', {
+        detail:{game_rel, project:'Smoke B', ver:'late-project'},
+    }))""", asset)
+    assert edited.get_attribute('src') == source
+
+    hud.click()
+    overlay.wait_for()
+    hud.click()
+    overlay.wait_for(state='hidden')
+    assert caption.inner_text() == 'Edited texture · updated live', caption.inner_text()
+
+
 def _project_palette(tab):
     tab.route('**/api/project/palette', lambda route: route.fulfill(
         status=500, json={'ok': False, 'error': 'Write failed'}) if route.request.method == 'POST'
@@ -139,6 +190,7 @@ def run_editor_improvements_checks(context, url, checks):
         (_material_history, 'Applying a material reference value can be undone and redone'),
         (_mpc_history, 'MPC parameters support undo and redo'),
         (_texture_inspector, 'Texture wipe aligns with the image, samples either side and supports scrollable 200% zoom'),
+        (_hud_frame_and_external_texture_save, 'HUD frame presets toggle cleanly and a real external save stays in the correct texture and project'),
         (_project_palette, 'A failed project palette write does not claim to save a colour'),
     ):
         tab = context.new_page()

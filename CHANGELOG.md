@@ -12,8 +12,9 @@ The app, installers and update checker identify each release by its full number,
   bypass files.
 
 - **Edit sounds and voice lines.** Open **Audio & Voice Studio** from the
-  Menu or **Ctrl+K**. Browse sound banks by language, find streamed audio,
-  tag clips with subtitles and import replacements. Trim, fade and adjust
+  Menu or search for it in the Command palette (**Ctrl+K**). Browse sound
+  banks by language, find streamed audio, tag clips with subtitles and import
+  replacements. Trim, fade and adjust
   the level before saving an edit to the Mod tray. Add the optional
   vgmstream decoder to `Tools/audio` to preview compressed originals or
   match their loudness. Test audio replacements in game after exporting.

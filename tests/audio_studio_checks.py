@@ -1,5 +1,10 @@
 """Check the Audio & Voice Studio bank browser with a fixture catalogue."""
 
+import io
+import re
+import wave
+from urllib.parse import parse_qs, unquote, urlsplit
+
 
 def run_audio_studio_checks(context, url, checks):
     tab = context.new_page()
@@ -14,11 +19,50 @@ def run_audio_studio_checks(context, url, checks):
          'group_label': f'Announcer bank {i}', 'category': 'ui'}
         for i in range(1, 26)
     ]
+    english = {**moon, 'bank_id': 'bank-en', 'bank_rel': 'voices.bnk', 'stem': 'Voices',
+               'group_label': 'English voices', 'locale': 'English (US)',
+               'source_path': 'WwiseAudio/Windows/English(US)/voices.bnk'}
+    japanese = {**english, 'bank_id': 'bank-ja', 'group_label': 'Japanese voices',
+                'locale': 'Japanese (JP)', 'source_path': 'WwiseAudio/Windows/Japanese/voices.bnk'}
+    more_banks = [
+        {'bank_rel': f'WwiseAudio/Windows/Ambience_{i}.bnk', 'stem': f'Ambience_{i}',
+         'group_label': f'Ambience bank {i}', 'category': 'ambient'}
+        for i in range(1, 245)
+    ]
+    banks += [english, japanese, *more_banks]
+    clips = {
+        bank['bank_id']: {
+            **bank, 'ok': True, 'kind': 'bank', 'media_id': '42', 'bank_stem': bank['stem'],
+            'game_rel': f"Audio/Banks/{bank['bank_id']}/42", 'label': f"{bank['group_label']} clip",
+            'wem': {'codec': 'PCM', 'sample_rate': 48000, 'duration': 1, 'channels': 1},
+            'original_wave': {'peaks': [0.1, 0.2], 'duration': 1}, 'edited': False,
+        }
+        for bank in (english, japanese)
+    }
+    clips['bank-en']['edited'] = True
+    english_clip = clips['bank-en']['game_rel']
+    japanese_clip = clips['bank-ja']['game_rel']
+    legacy_clip = 'Audio/Banks/voices/42'
     stream = {'game_rel': 'Audio/Streams/moon-knight', 'media_id': '1030001',
               'group_label': 'Moon Knight', 'hero_id': '1030', 'category': 'hero'}
+
+    def bank_details(route):
+        key = parse_qs(urlsplit(route.request.url).query)['bank_rel'][0]
+        if key == moon['bank_rel']:
+            result = [{'media_id': '77771', 'game_rel': 'Audio/Banks/Moon/77771', 'label': 'Fixture dialogue'}]
+        else:
+            result = [clips[key]] if key in clips else []
+        route.fulfill(json={'ok': True, 'clips': result})
+
+    def clip_details(route):
+        game_rel = parse_qs(urlsplit(route.request.url).query)['game_rel'][0]
+        key = 'bank-ja' if game_rel == legacy_clip else game_rel.split('/')[2]
+        route.fulfill(json=clips[key])
+
     tab.route('**/api/audio/catalog', lambda route: route.fulfill(
         json={'ok': True, 'banks': banks, 'streams': [stream], 'tools': {}}))
-    tab.route('**/api/audio/bank?*', lambda route: route.fulfill(json={'ok': True, 'clips': []}))
+    tab.route('**/api/audio/bank?*', bank_details)
+    tab.route('**/api/audio/clip?*', clip_details)
     try:
         tab.goto(url)
         tab.wait_for_function('window.AtelierAudioStudio && window.atelierProject?.()')
@@ -26,6 +70,15 @@ def run_audio_studio_checks(context, url, checks):
         tab.wait_for_function("document.documentElement.dataset.theme === 'dark'")
         tab.evaluate('() => window.AtelierAudioStudio.open()')
         studio = tab.get_by_role('dialog', name='Audio & Voice Studio')
+
+        tab.set_viewport_size({'width': 740, 'height': 580})
+        instructions = studio.locator('.as-empty-stage p')
+        assert instructions.evaluate("""node => {
+            const text = node.getBoundingClientRect();
+            const editor = node.closest('.as-stage').getBoundingClientRect();
+            return text.top >= editor.top && text.bottom <= editor.bottom;
+        }"""), 'Choosing a clip should stay readable in the stacked layout.'
+        tab.set_viewport_size({'width': 1024, 'height': 600})
 
         all_filter = studio.get_by_role('button', name='All', exact=True)
         selected_contrast = all_filter.evaluate("""button => {
@@ -53,7 +106,7 @@ def run_audio_studio_checks(context, url, checks):
         assert studio.locator('.as-bank-name').all_text_contents() == ['Moon Knight']
         studio.get_by_role('button', name='Heroes').click()
         hero_banks = studio.locator('.as-bank-name').all_text_contents()
-        hero_streams = studio.locator('[data-audio-clip]').count()
+        hero_streams = studio.locator(f'[data-audio-clip="{stream["game_rel"]}"]').count()
 
         actual = {'contrast_passes': selected_contrast >= 4.5, 'bank_layout': bank_layout,
                   'hero_banks': hero_banks, 'hero_streams': hero_streams}
@@ -65,5 +118,230 @@ def run_audio_studio_checks(context, url, checks):
         }, (actual, selected_contrast)
         checks.append('Audio Studio scrolls full SoundBank rows, keeps selected categories readable, '
                       'and finds Moon Knight banks and streams under Heroes')
+
+        all_filter.click()
+        moon_bank = studio.locator('[data-audio-bank]').filter(has_text='Moon Knight')
+        if moon_bank.get_attribute('aria-expanded') == 'false':
+            moon_bank.click()
+        moon_clip = studio.get_by_role('button', name='Fixture dialogue', exact=False)
+        studio.locator('.as-bank-clips').first.wait_for()
+        moon_clip.wait_for(timeout=1500)
+        studio.get_by_role('searchbox').fill('moon 77771')
+        moon_clip.wait_for(timeout=1500)
+        checks.append('Searching by hero reveals sounds in its bank and also supports narrowing the search by clip ID')
+
+        studio.get_by_role('searchbox').fill('')
+        more = studio.get_by_role('button', name=re.compile(r'Show \d+ more SoundBanks'))
+        tail = studio.get_by_role('button', name=re.compile(r'^Ambience bank 244\b'))
+        for _ in range(5):
+            if not more.count() or tail.count():
+                break
+            more.click()
+        last_bank_reachable = tail.count() == 1
+
+        japanese_bank = studio.locator('[data-audio-bank="bank-ja"]')
+        for path in (japanese_clip, legacy_clip):
+            if japanese_bank.get_attribute('aria-expanded') == 'true':
+                japanese_bank.click()
+            tab.evaluate('path => AtelierAudioStudio.openClip(path)', path)
+            studio.get_by_role('heading', name='Japanese voices clip').wait_for()
+            actual[path] = {
+                'expanded': japanese_bank.get_attribute('aria-expanded') == 'true',
+                'selected': studio.locator(f'[data-audio-clip="{japanese_clip}"][aria-current="true"]').count() == 1,
+            }
+        original = studio.get_by_role('button', name='Original', exact=True)
+        original.click()
+        play = studio.get_by_role('button', name='Play', exact=True)
+        assert play.is_enabled()
+        play_contrast = play.evaluate("""button => {
+            const ink = getComputedStyle(button.querySelector('span')).color;
+            const icon = getComputedStyle(button.querySelector('path')).fill;
+            const {backgroundColor} = getComputedStyle(button);
+            return Math.min(AtelierColourFit.contrast(ink, backgroundColor),
+                            AtelierColourFit.contrast(icon, backgroundColor));
+        }""")
+
+        for key in ('bank-en', 'bank-ja'):
+            bank = studio.locator(f'[data-audio-bank="{key}"]')
+            if bank.get_attribute('aria-expanded') == 'false':
+                bank.click()
+        english_row = studio.locator(f'[data-audio-clip="{english_clip}"]')
+        japanese_row = studio.locator(f'[data-audio-clip="{japanese_clip}"]')
+
+        tab.evaluate("""path => {
+            const fetch = window.atelierFetch;
+            window.atelierFetch = (url, ...opts) => {
+                if (url !== '/api/audio/clip?game_rel=' + encodeURIComponent(path)) return fetch(url, ...opts);
+                return new Promise(resolve => {
+                    window.resumeAudioClip = async () => {
+                        window.atelierFetch = fetch;
+                        const response = await fetch(url, ...opts);
+                        const json = await response.json();
+                        resolve({ok: response.ok, json: () => json});
+                    };
+                });
+            };
+        }""", english_clip)
+        english_row.click()
+        tab.wait_for_function('!!window.resumeAudioClip')
+        japanese_row.click()
+        studio.get_by_role('heading', name='Japanese voices clip').wait_for()
+        tab.evaluate('window.resumeAudioClip()')
+        assert studio.locator('.as-clip-heading').count() == 1
+        latest_clip_wins = studio.locator('.as-clip-heading').inner_text() == 'Japanese voices clip'
+
+        # Finish a real WAV decode after moving to another clip.
+        english_row.click()
+        studio.get_by_role('heading', name='English voices clip').wait_for()
+        tab.evaluate("""() => {
+            const decode = AudioContext.prototype.decodeAudioData;
+            AudioContext.prototype.decodeAudioData = async function (...args) {
+                const audio = await decode.apply(this, args);
+                return new Promise(resolve => {
+                    window.resumeDecodedAudio = () => {
+                        AudioContext.prototype.decodeAudioData = decode;
+                        resolve(audio);
+                    };
+                });
+            };
+        }""")
+        sample = io.BytesIO()
+        with wave.open(sample, 'wb') as wav:
+            wav.setparams((1, 2, 48000, 480, 'NONE', 'not compressed'))
+            wav.writeframes(bytes(960))
+        studio.locator('#as-file-input').set_input_files(
+            {'name': 'delayed.wav', 'mimeType': 'audio/wav', 'buffer': sample.getvalue()})
+        tab.wait_for_function('!!window.resumeDecodedAudio')
+        japanese_row.click()
+        studio.get_by_role('heading', name='Japanese voices clip').wait_for()
+        tab.evaluate("""async () => {
+            window.resumeDecodedAudio();
+            await new Promise(requestAnimationFrame);
+        }""")
+        replacement_stays_with_clip = studio.get_by_role('group', name='Preview version').get_by_role(
+            'button', name='Edited', exact=True).is_disabled()
+        expected_link = {'expanded': True, 'selected': True}
+        regressions = {
+            'last_bank_reachable': last_bank_reachable,
+            'canonical_link': actual[japanese_clip],
+            'legacy_link': actual[legacy_clip],
+            'play_readable': play_contrast >= 4.5,
+            'latest_clip_wins': latest_clip_wins,
+            'replacement_stays_with_clip': replacement_stays_with_clip,
+        }
+        assert regressions == {
+            'last_bank_reachable': True,
+            'canonical_link': expected_link,
+            'legacy_link': expected_link,
+            'play_readable': True,
+            'latest_clip_wins': True,
+            'replacement_stays_with_clip': True,
+        }, (regressions, play_contrast)
+        checks.append('Audio Studio reveals later SoundBanks, follows canonical and legacy language-specific clips, '
+                      'keeps Play legible, and ignores a delayed clip or replacement from an earlier selection')
+        _check_clip_writes(tab, studio, english_row, japanese_row, clips['bank-en'], sample.getvalue(), checks)
+        _check_subtitle_search(tab, studio, english_row, checks)
+        _check_project_context(tab, studio, english_row, checks)
     finally:
         tab.close()
+
+
+
+def _check_subtitle_search(tab, studio, english_row, checks):
+    english_row.click()
+    studio.get_by_role('heading', name='English voices clip').wait_for()
+    delayed = []
+
+    def search(route):
+        query = parse_qs(urlsplit(route.request.url).query).get('q', [''])[0]
+        if query == 'old':
+            delayed.append(route)
+        else:
+            route.fulfill(json={'ok': True, 'lines': [{'text': 'Result for ' + query, 'key': query}]})
+
+    tab.route('**/api/audio/subtitles/search?*', search)
+    try:
+        studio.locator('#as-find-sub-btn').click()
+        searchbox = studio.locator('#as-sub-search-input')
+        with tab.expect_request(lambda request: 'q=old' in request.url):
+            searchbox.fill('old')
+        searchbox.fill('new')
+        hits = studio.locator('#as-sub-search-results')
+        hits.get_by_text('Result for new', exact=False).wait_for()
+        assert delayed
+        with tab.expect_response(lambda response: 'q=old' in response.url):
+            delayed.pop().fulfill(json={'ok': True, 'lines': [{'text': 'Obsolete result', 'key': 'old'}]})
+        tab.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+        assert 'Result for new' in hits.inner_text(), hits.inner_text()
+        assert 'Obsolete result' not in hits.inner_text()
+        checks.append('Audio subtitle search keeps the current query when an older request finishes later')
+    finally:
+        tab.unroute('**/api/audio/subtitles/search?*', search)
+
+
+def _check_clip_writes(tab, studio, english_row, japanese_row, english_clip, wav_bytes, checks):
+    actual = {}
+    project = tab.evaluate('window.atelierProject()')
+    cases = [
+        ('save', 'Save edit', {'clip': {**english_clip, 'label': 'Saved English clip'}}, 'Audio edit saved to Mod tray'),
+        ('reset', 'Reset to original', {}, 'Audio clip restored to original'),
+        ('subtitle', 'Save note', {}, 'Subtitle saved for this clip'),
+    ]
+    for endpoint, button, response, success in cases:
+        held = []
+        url = f'**/api/audio/{endpoint}'
+        tab.route(url, lambda route: held.append(route))
+        english_row.click()
+        studio.get_by_role('heading', name='English voices clip').wait_for()
+        if endpoint == 'subtitle':
+            studio.get_by_role('button', name='Edit note').click()
+            studio.get_by_label('Subtitle line').fill('Only for English')
+            studio.get_by_label('Friendly label').fill('English note')
+
+        with tab.expect_request(url) as request:
+            studio.get_by_role('button', name=button, exact=True).click()
+        payload = request.value.post_data_json
+        assert payload['game_rel'] == english_clip['game_rel'], payload
+        assert unquote(request.value.headers.get('x-atelier-project', '')) == project
+
+        japanese_row.click()
+        studio.get_by_role('heading', name='Japanese voices clip').wait_for()
+        if endpoint in ('save', 'reset'):
+            studio.locator('#as-file-input').set_input_files(
+                {'name': 'japanese.wav', 'mimeType': 'audio/wav', 'buffer': wav_bytes})
+            studio.get_by_text('Replacement ready: japanese.wav', exact=False).wait_for()
+        held.pop().fulfill(json={'ok': True, **response})
+        tab.get_by_text(success, exact=True).wait_for()
+        if endpoint == 'save':
+            tab.wait_for_function("!document.getElementById('as-save-btn').disabled")
+        tab.evaluate('new Promise(requestAnimationFrame)')
+        actual[endpoint] = studio.locator('.as-clip-heading').inner_text() == 'Japanese voices clip'
+        if endpoint in ('save', 'reset'):
+            actual[endpoint] &= 'japanese.wav' in studio.locator('.as-drop-title').inner_text()
+        if endpoint == 'subtitle':
+            actual[endpoint] &= 'Only for English' not in studio.locator('.as-subtitle-quote').inner_text()
+        tab.unroute(url)
+
+    assert actual == {'save': True, 'reset': True, 'subtitle': True}, actual
+    checks.append('Audio Save, Reset and subtitle writes keep their asset and project while a later selection retains its own editor state')
+
+
+def _check_project_context(tab, studio, english_row, checks):
+    english_row.click()
+    studio.get_by_role('heading', name='English voices clip').wait_for()
+    project = tab.evaluate('window.atelierProject()')
+    other = 'Smoke A' if project == 'Smoke B' else 'Smoke B'
+    try:
+        tab.evaluate("""async project => {
+            AtelierAudioStudio.close();
+            await _selectProject(project);
+            await AtelierAudioStudio.open();
+        }""", other)
+        assert tab.evaluate('window.atelierProject()') == other
+        assert studio.get_by_role('heading', name='Choose a voice line or sound clip').count() == 1
+    finally:
+        tab.evaluate("""async project => {
+            AtelierAudioStudio.close();
+            await _selectProject(project);
+        }""", project)
+    checks.append('Reopening Audio Studio in another project clears the prior project’s clip and staged editor state')

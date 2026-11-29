@@ -206,18 +206,19 @@ class JobManager:
                     self.save(job.record)
                 result = work(job)
                 # A completed publication is never relabelled as cancelled.
-                job.checkpoint()
                 with self.lock:
+                    job.checkpoint()
                     job.record.update(state="succeeded" if result.get("ok") else "failed",
-                                      result=result, error=result.get("error"), stage="Finished")
+                                      result=result, error=result.get("error"), stage="Finished", can_cancel=False)
         except Cancelled:
             with self.lock:
                 job.record.update(state="cancelled", stage="Cancelled", error="Cancelled by request.",
-                                  result={"ok": False, "cancelled": True, "error": "Operation cancelled."})
+                                  result={"ok": False, "cancelled": True, "error": "Operation cancelled."},
+                                  can_cancel=False)
         except Exception as exc:
             with self.lock:
                 job.record.update(state="failed", stage="Failed", error=str(exc),
-                                  result={"ok": False, "error": str(exc)})
+                                  result={"ok": False, "error": str(exc)}, can_cancel=False)
         finally:
             try:
                 with self.lock:

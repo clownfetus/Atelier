@@ -71,6 +71,7 @@ window.__trustViewport={seed(){generation++;viewportProject=atelierProject();edi
             tab.locator('#atelier-confirm-cancel').click()
         checks.append('Themed confirmations render literal text, trap Tab, focus Cancel for danger, cancel on Escape/backdrop and restore focus')
         _confirm_paths(tab,checks)
+        _reset_editor_context(tab, checks)
         tab.evaluate('__trustViewport.seed()')
         for answer in (False,True):
             tab.evaluate('() => {window.leave=__trustViewport.canLeave();}')
@@ -156,6 +157,51 @@ def _confirm_paths(tab,checks):
         tab.locator('#atelier-confirm-'+('ok' if accept else 'cancel')).click();tab.evaluate('action')
         assert len(calls)==before+int(accept)
     checks.append('Blender extraction, inspection override and asset Revert require their themed answers before sending work')
+
+
+def _reset_editor_context(tab, checks):
+    cases = [
+        ('world', 'World', {'lights': [{'idx': 0, 'name': 'Other light', 'cls': 'PointLightComponent', 'intensity': 13}]},
+         {'lights': [{'idx': 0, 'name': 'Old light', 'cls': 'PointLightComponent', 'intensity': 7}]}, '#world-body input', '13'),
+        ('text', 'Text', {'entries': [{'key': 'Line', 'value': 'Other line'}]},
+         {'entries': [{'key': 'Line', 'value': 'Old line'}]}, '#text-body input', 'Other line'),
+    ]
+    actual = {}
+    for kind, editor, loaded, reset, input_selector, expected in cases:
+        tab.route(f'**/api/{kind}_params?*', lambda route: route.fulfill(json={'ok': True, **loaded}))
+        tab.evaluate("""kind => {
+            const fetch = window.fetch;
+            window.fetch = (url, ...args) => {
+                if (url !== '/api/' + kind + '_reset') return fetch(url, ...args);
+                return new Promise(resolve => {
+                    window.finishEditorReset = result => {
+                        window.fetch = fetch;
+                        delete window.finishEditorReset;
+                        resolve({ json: async () => result });
+                    };
+                });
+            };
+        }""", kind)
+        tab.evaluate(f"open{editor}Editor({{name:'First',game_rel:'Fixture/First'}})")
+        tab.locator(f'#{kind}-reset').click()
+        tab.locator('#atelier-confirm-ok').click()
+        tab.wait_for_function('!!window.finishEditorReset')
+        save_blocked = tab.locator(f'#{kind}-save').is_disabled()
+        close_blocked = tab.evaluate(f'close{editor}Editor()') is False
+
+        # The first request may complete after its overlay has been replaced.
+        tab.evaluate(f'close{editor}Editor(true)')
+        tab.evaluate(f"open{editor}Editor({{name:'Other',game_rel:'Fixture/Other'}})")
+        assert tab.locator(input_selector).input_value() == expected
+        tab.evaluate("""async result => {
+            window.finishEditorReset(result);
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }""", {'ok': True, **reset})
+        actual[kind] = (save_blocked, close_blocked, tab.locator(input_selector).input_value())
+        tab.evaluate(f'close{editor}Editor(true)')
+
+    assert actual == {'world': (True, True, '13'), 'text': (True, True, 'Other line')}, actual
+    checks.append('Level and StringTable resets exclude concurrent saves, wait on normal close and ignore stale editor responses')
 
 
 def _setup(context,url,report,checks):

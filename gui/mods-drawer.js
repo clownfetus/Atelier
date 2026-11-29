@@ -66,7 +66,11 @@
     panel.querySelector('#md-open-folder').addEventListener('click', async () => {
       showError('');
       try {
-        const res = await fetch('/api/mods/open_folder', { method: 'POST' }).then(r => r.json());
+        const res = await fetch('/api/mods/open_folder', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        }).then(r => r.json());
         if (!res.ok) throw new Error(res.error || 'Could not open the mods folder.');
       } catch (err) { showError(err.message); }
     });

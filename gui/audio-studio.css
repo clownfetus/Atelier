@@ -172,6 +172,10 @@
   flex-direction: column;
   gap: 6px;
 }
+.as-more-banks {
+  align-self: center;
+  flex-shrink: 0;
+}
 .as-browser-empty {
   padding: 24px 14px;
   text-align: center;
@@ -553,7 +557,7 @@
   border-radius: 999px;
   border: 1px solid var(--acc);
   background: var(--acc);
-  color: var(--acc-text, #fff);
+  color: var(--md-sys-color-on-primary);
   font-size: var(--studio-text-detail);
   font-weight: 600;
   cursor: pointer;

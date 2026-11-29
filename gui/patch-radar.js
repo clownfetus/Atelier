@@ -6,6 +6,12 @@
   let opener = null;
   let dismissedProject = '';
   let lastScan = null;
+  let scanProject = '';
+  let scanRevision = 0;
+  let dialogRevision = 0;
+  const activeProject = () => window.atelierProject?.() || '';
+  const request = (path, project, options = {}) => (window.atelierFetch
+    ? window.atelierFetch(path, options, project) : fetch(path, options)).then(r => r.json());
 
   function formatStamp(iso) {
     if (!iso) return '';
@@ -20,7 +26,7 @@
     if (banner) banner.hidden = true;
   }
 
-  function showBanner(data) {
+  function showBanner(data, project) {
     const banner = document.getElementById('patch-radar-banner');
     if (!banner) return;
     const count = (data.changed?.length || 0) + (data.removed?.length || 0);
@@ -28,7 +34,6 @@
       banner.hidden = true;
       return;
     }
-    const project = window.atelierProject?.() || '';
     if (project && project === dismissedProject) return;
     const summaryEl = document.getElementById('patch-radar-banner-summary');
     if (summaryEl) {
@@ -38,14 +43,27 @@
     window.lucide?.createIcons({ nodes: [banner] });
   }
 
+  function trackProject(project) {
+    if (project === scanProject) return;
+    scanProject = project;
+    ++scanRevision;
+    lastScan = null;
+    hideBanner();
+  }
+
+  function publishScan(data, project, revision) {
+    if (revision !== scanRevision || project !== activeProject()) return;
+    lastScan = data;
+    showBanner(data, project);
+  }
+
   async function checkQuiet() {
+    const project = activeProject();
+    trackProject(project);
+    const revision = ++scanRevision;
     try {
-      const fetchFn = window.atelierFetch || fetch;
-      const data = await fetchFn('/api/patch_radar').then(r => r.json());
-      if (data?.ok) {
-        lastScan = data;
-        showBanner(data);
-      }
+      const data = await request('/api/patch_radar', project);
+      if (data?.ok) publishScan(data, project, revision);
     } catch (_) { /* Advisory check; never interrupt startup or project switches. */ }
   }
 
@@ -74,7 +92,7 @@
     dialog.querySelector('#pr-close').addEventListener('click', close);
     dialog.querySelector('#pr-done').addEventListener('click', close);
     dialog.addEventListener('click', e => { if (e.target === dialog) close(); });
-    dialog.addEventListener('close', () => { if (opener?.isConnected) opener.focus(); });
+    dialog.addEventListener('close', () => { if (!dialog.open && opener?.isConnected) opener.focus(); });
 
     dialog.querySelector('#pr-repatch').addEventListener('click', () => {
       close();
@@ -82,21 +100,24 @@
     });
     dialog.querySelector('#pr-baseline').addEventListener('click', async event => {
       const btn = event.currentTarget;
+      const project = activeProject();
       btn.disabled = true;
       btn.textContent = 'Recording…';
       try {
-        const fetchFn = window.atelierFetch || fetch;
-        const res = await fetchFn('/api/patch_radar/baseline', {
+        const res = await request('/api/patch_radar/baseline', project, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({}),
-        }).then(r => r.json());
+        });
+        if (project !== activeProject()) return;
         if (!res.ok) throw new Error(res.error || 'Could not record baseline.');
         window.toast?.(`Baseline recorded for ${res.tracked_count} asset${res.tracked_count === 1 ? '' : 's'}`, 'success', 4000);
+        ++scanRevision;
+        lastScan = null;
         hideBanner();
-        await refreshDialog();
+        if (dialog.open) await refreshDialog();
       } catch (err) {
-        window.toast?.(err.message, 'error', 5000);
+        if (project === activeProject()) window.toast?.(err.message, 'error', 5000);
       } finally {
         btn.disabled = false;
         btn.textContent = 'Mark current patch as baseline';
@@ -206,17 +227,23 @@
 
   async function refreshDialog() {
     ensureDialog();
+    const project = activeProject();
+    trackProject(project);
+    const revision = ++scanRevision;
+    const view = ++dialogRevision;
+    const current = () => dialog.open && view === dialogRevision && project === activeProject();
     const body = dialog.querySelector('#pr-body');
-    body.innerHTML = '<div class="pr-card">Scanning edited targets against current game files…</div>';
+    const status = document.createElement('div');
+    status.className = 'pr-card';
+    status.textContent = 'Scanning edited targets against current game files…';
+    body.replaceChildren(status);
     try {
-      const fetchFn = window.atelierFetch || fetch;
-      const data = await fetchFn('/api/patch_radar').then(r => r.json());
+      const data = await request('/api/patch_radar', project);
       if (!data.ok) throw new Error(data.error || 'Scan failed.');
-      lastScan = data;
-      showBanner(data);
-      renderDialog(data);
+      publishScan(data, project, revision);
+      if (current()) renderDialog(data);
     } catch (err) {
-      body.innerHTML = `<div class="pr-card">${err.message}</div>`;
+      if (current()) status.textContent = err.message;
     }
   }
 
@@ -229,9 +256,10 @@
 
   document.getElementById('patch-radar-inspect')?.addEventListener('click', event => open(event.currentTarget));
   document.getElementById('patch-radar-dismiss')?.addEventListener('click', () => {
-    dismissedProject = window.atelierProject?.() || '';
+    dismissedProject = activeProject();
     hideBanner();
   });
+  window.addEventListener('atelier:project-assets', () => trackProject(activeProject()));
 
   window.AtelierPatchRadar = Object.freeze({ open, checkQuiet, hideBanner, lastScan: () => lastScan });
 })();

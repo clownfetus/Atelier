@@ -155,7 +155,7 @@ class Reliability(unittest.TestCase):
     def test_bulk_import_claims_before_start_and_keeps_original_project(self):
         scheduled, decoded = [], []
         class DeferredThread:
-            def __init__(self, target, args, daemon):
+            def __init__(self, target, args, name, daemon):
                 scheduled.append((target, args))
             def start(self):
                 pass
@@ -166,7 +166,8 @@ class Reliability(unittest.TestCase):
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_bytes(b"decoded")
         items = [{"game_rel": "UI/T_A", "name": "T_A"}]
-        with patch.object(R.threading, "Thread", DeferredThread):
+        with patch.object(J, '_instance', J.JobManager(self.root / 'jobs')), \
+             patch.object(R.threading, "Thread", DeferredThread):
             first = call("/api/import_all", {"items": items}, "A")[1]
             second = call("/api/import_all", {"items": items}, "A")[1]
         self.assertTrue(first["ok"])
@@ -182,8 +183,16 @@ class Reliability(unittest.TestCase):
         self.assertFalse((self.projects / "B/UI/T_A.png").exists())
 
     def test_failed_bulk_decode_reports_failure_and_releases_project(self):
-        with patch.object(R, "extract_many", return_value={}), patch.object(R, "decode_flat", side_effect=OSError("decode failed")):
-            R._run_import_job([{"game_rel": "UI/T_A", "name": "T_A"}])
+        manager = J.JobManager(self.root / 'jobs')
+        with patch.object(J, '_instance', manager), patch.object(R, "extract_many", return_value={}), \
+             patch.object(R, "decode_flat", side_effect=OSError("decode failed")):
+            code, reply = call('/api/import_all', {'items': [{'game_rel': 'UI/T_A', 'name': 'T_A'}]}, 'A')
+            self.assertEqual((code, reply), (200, {'ok': True, 'total': 1}))
+            with manager.lock:
+                worker = next(iter(manager.live.values()), None)
+            if worker:
+                worker.thread.join(2)
+        self.assertEqual(manager.list('A')[0]['state'], 'failed')
         self.assertFalse(R._job["running"])
         self.assertIn("decode failed", R._job["error"])
         with O.change_projects(str(self.projects / "A")):

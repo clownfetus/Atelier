@@ -2,10 +2,11 @@
 (() => {
   'use strict';
 
-  let _repatchPath = "";
+  let review = null;
 
   function openRepatcher() {
-    _repatchPath = "";
+    review = {path: "", busy: false};
+    document.getElementById("repatch-pick").disabled = false;
     window.AtelierModRepair?.select();
     document.getElementById("repatch-file").textContent = "";
     document.getElementById("repatch-lockrow").style.display = "none";
@@ -33,6 +34,7 @@
   }
 
   function closeRepatcher() {
+    review = null;
     document.getElementById("repatch-overlay")?.classList.remove("active");
   }
 
@@ -50,19 +52,37 @@
   });
 
   document.getElementById("repatch-pick")?.addEventListener("click", async () => {
-    const r = await api("/api/pick_mod_file", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    if (!r || !r.ok || !r.path) return;
-    _repatchPath = r.path;
-    window.AtelierModRepair?.select(r.path);
-    document.getElementById("repatch-file").textContent = r.path;
-    document.getElementById("repatch-lockrow").style.display = r.locked ? "block" : "none";
-    document.getElementById("repatch-run").disabled = false;
+    const selected = review;
+    if (!selected || selected.busy) return;
+    const pick = document.getElementById("repatch-pick");
+    const run = document.getElementById("repatch-run");
+    pick.disabled = run.disabled = selected.busy = true;
+    try {
+      const r = await api("/api/pick_mod_file", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      if (review !== selected || !r?.ok || !r.path) return;
+      selected.path = r.path;
+      window.AtelierModRepair?.select(r.path);
+      document.getElementById("repatch-file").textContent = r.path;
+      document.getElementById("repatch-lockrow").style.display = r.locked ? "block" : "none";
+      document.getElementById("repatch-unlock").value = "";
+      document.getElementById("repatch-result").style.display = "none";
+    } catch (_) {
+      if (review === selected) toast("Couldn’t choose a mod.", "warning");
+    } finally {
+      if (review === selected) {
+        pick.disabled = selected.busy = false;
+        run.disabled = !selected.path;
+      }
+    }
   });
 
   document.getElementById("repatch-run")?.addEventListener("click", async () => {
-    if (!_repatchPath) return;
+    const selected = review;
+    if (!selected?.path || selected.busy) return;
+    const project = window.atelierProject?.();
     const btn = document.getElementById("repatch-run");
-    btn.disabled = true;
+    const pick = document.getElementById("repatch-pick");
+    btn.disabled = pick.disabled = selected.busy = true;
     const result = document.getElementById("repatch-result");
     result.style.display = "block";
     result.dataset.state = "busy";
@@ -71,8 +91,10 @@
     try {
       const r = await (window.AtelierJobs?.run || api)("/api/repatch", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: _repatchPath, unlock: document.getElementById("repatch-unlock").value, stage_as_project: stage }),
+        body: JSON.stringify({ path: selected.path, unlock: document.getElementById("repatch-unlock").value, stage_as_project: stage }),
       });
+      if (r.ok && stage && project === window.atelierProject?.()) renderGrid();
+      if (review !== selected) return;
       if (!r.ok) {
         result.dataset.state = "error";
         result.textContent = r.locked ? "Wrong or missing password." : r.error || "Couldn’t repatch this mod.";
@@ -103,12 +125,13 @@
       result.replaceChildren(title, document.createElement("br"), counts, document.createElement("br"), open);
       showRepatchSkips(result, r.skipped);
       toast("Repatched " + r.mod, m.skipped ? "warning" : "success", 5000);
-      if (stage) renderGrid();
     } catch (_) {
-      result.dataset.state = "error";
-      result.textContent = "Couldn’t repatch this mod.";
+      if (review === selected) {
+        result.dataset.state = "error";
+        result.textContent = "Couldn’t repatch this mod.";
+      }
     } finally {
-      btn.disabled = !_repatchPath;
+      if (review === selected) btn.disabled = pick.disabled = selected.busy = false;
     }
   });
 

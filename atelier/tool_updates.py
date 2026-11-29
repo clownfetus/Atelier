@@ -151,6 +151,7 @@ def install(name, entry=None, reason="update"):
         try:
             for rel in files:
                 live = tools.joinpath(*toolfiles.safe_relative(rel).parts)
+                keep = None
                 if live.exists():
                     keep = backup.joinpath(*toolfiles.safe_relative(rel).parts)
                     keep.parent.mkdir(parents=True, exist_ok=True)
@@ -158,10 +159,15 @@ def install(name, entry=None, reason="update"):
                     moved.append((keep, live))
                 live.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(staged.joinpath(*toolfiles.safe_relative(rel).parts), live)
+                if keep is None:
+                    moved.append((None, live))
         except Exception:
             for keep, live in reversed(moved):
                 try:
-                    os.replace(keep, live)
+                    if keep is None:
+                        live.unlink(missing_ok=True)
+                    else:
+                        os.replace(keep, live)
                 except OSError:
                     pass
             raise
