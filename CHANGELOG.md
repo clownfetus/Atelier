@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.10 — 2026-11-29
+
 - Bug fixes.
 
 <!-- atelier:include-release 1.2.9 -->
