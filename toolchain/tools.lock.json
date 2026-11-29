@@ -213,7 +213,7 @@
       "platforms": [
         "windows"
       ],
-      "version": "3.10.2-atelier.1",
+      "version": "3.10.2-atelier.2",
       "description": "Shader-capable retoc (dump/extract/patch shader libraries): native/AtelierShader's commands on pinned upstream retoc-rivals, built with a pinned Rust/llvm-mingw toolchain",
       "files": {
         "windows": [
@@ -225,7 +225,7 @@
         ]
       },
       "reproducible": {
-        "shaders/retoc-rivals-cli.exe": "3eaf66d4e48b13d00e63c46e5703e709556af709dc51b54c1d09c8b4b9c49165"
+        "shaders/retoc-rivals-cli.exe": "bf976b1cd2eb6a69f1d53d638f55f43d4587140c1e46c3d6f5e873a0fcad97a6"
       },
       "probe": {
         "args": [

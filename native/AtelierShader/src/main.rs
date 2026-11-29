@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 #[derive(Parser)]
-#[command(name = "retoc-rivals-cli", version = "3.10.2-atelier.1",
+#[command(name = "retoc-rivals-cli", version = "3.10.2-atelier.2",
     about = "Atelier shader fork of Rivals retoc (source build)")]
 struct Cli {
     /// Container read key. Atelier supplies ATELIER_RETOC_AES_KEY privately.
@@ -90,6 +90,31 @@ struct Unpack {
     filter: Vec<String>,
     #[arg(long)]
     game_paks_dir: Option<PathBuf>,
+    /// Read all game IoStore containers to resolve imported objects in patch packages.
+    #[arg(long, requires = "game_paks_dir")]
+    full_iostore_check: bool,
+}
+
+fn unpack_inputs(args: &Unpack) -> Result<Vec<PathBuf>> {
+    let mut inputs = vec![args.input.canonicalize()?];
+    if let Some(game) = &args.game_paks_dir {
+        let mut paths = fs::read_dir(game)?.map(|p| p.map(|p| p.path())).collect::<std::io::Result<Vec<_>>>()?;
+        paths.sort();
+        for path in paths {
+            let is_utoc = path.extension().and_then(|s| s.to_str())
+                .is_some_and(|s| s.eq_ignore_ascii_case("utoc"));
+            if !is_utoc || !path.is_file() {
+                continue;
+            }
+            let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+            let fast_input = name == "global" || (name.starts_with("pakchunk") && name.contains("character"));
+            if args.full_iostore_check || fast_input {
+                let path = path.canonicalize()?;
+                if !inputs.contains(&path) { inputs.push(path); }
+            }
+        }
+    }
+    Ok(inputs)
 }
 
 fn config(key: Option<String>) -> Result<Arc<Config>> {
@@ -188,20 +213,8 @@ fn run(cli: Cli) -> Result<()> {
             })
         }
         Command::Unpack(args) => {
-            let selected = args.input.canonicalize()?;
-            let mut inputs = vec![selected.clone()];
-            if let Some(game) = args.game_paks_dir {
-                let mut paths = fs::read_dir(game)?.map(|p| p.map(|p| p.path())).collect::<std::io::Result<Vec<_>>>()?;
-                paths.sort();
-                for path in paths {
-                    let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
-                    if path.extension().is_some_and(|s| s == "utoc") &&
-                        (name == "global" || (name.starts_with("pakchunk") && name.contains("character"))) {
-                        let path = path.canonicalize()?;
-                        if !inputs.contains(&path) { inputs.push(path); }
-                    }
-                }
-            }
+            let inputs = unpack_inputs(&args)?;
+            let selected = inputs[0].clone();
             retoc::action_to_legacy_batch(ActionToLegacyBatch {
                 inputs, items: vec![ActionToLegacyBatchItem { inputs: vec![selected], output: args.output, filter: args.filter }],
                 no_assets: false, no_shaders: true, no_compres_shaders: true, dry_run: false,
@@ -243,9 +256,35 @@ mod tests {
             vec!["tool", "extract-shader", "a.utoc", "global.utoc", "-l", "Global", "-s", "20", "-o", "blob"],
             vec!["tool", "patch-shader", "a.utoc", "-l", "Global", "-s", "20", "-b", "blob", "-o", "stage"],
             vec!["tool", "-a", "test-read-key", "unpack", "a.utoc", "--filter", "one", "--filter", "two", "--game-paks-dir", "paks", "-o", "work"],
+            vec!["tool", "unpack", "a.utoc", "--game-paks-dir", "paks", "--full-iostore-check", "-o", "work"],
             vec!["tool", "pack", "stage", "--game-paks-dir", "paks", "-o", "mod"],
         ] { assert!(Cli::try_parse_from(args).is_ok()); }
         assert!(Cli::try_parse_from(["tool", "extract-shader", "a.utoc", "-l", "Global", "-s", "-1", "-o", "blob"]).is_err());
+    }
+
+    #[test]
+    fn full_unpack_adds_top_level_patch_dependencies() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let game = root.path();
+        let selected = game.join("pakchunkCharacter-Windows.utoc");
+        let patch = game.join("Patch_-Windows_1.1_P.utoc");
+        let global = game.join("global.utoc");
+        let mods = game.join("~mods");
+        fs::create_dir(&mods)?;
+        for input in [&selected, &patch, &global, &mods.join("another.utoc"), &game.join("skip.pak")] {
+            File::create(input)?;
+        }
+        let mut args = Unpack {
+            input: selected.clone(), output: game.join("unpacked"), filter: vec![],
+            game_paks_dir: Some(game.to_path_buf()), full_iostore_check: false,
+        };
+        let selected = selected.canonicalize()?;
+        let patch = patch.canonicalize()?;
+        let global = global.canonicalize()?;
+        assert_eq!(unpack_inputs(&args)?, vec![selected.clone(), global.clone()]);
+        args.full_iostore_check = true;
+        assert_eq!(unpack_inputs(&args)?, vec![selected, patch, global]);
+        Ok(())
     }
 
     #[test]

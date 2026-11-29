@@ -180,7 +180,8 @@ def restore(root, entry):
             project_meta.restore_asset(root, gr, asset['project_meta'])
             cached = asset.get('cache') or {}
             if cached:
-                asset_cache.record(gr, cached['cache_path'], cached.get('pak', ''), cached.get('pfx', ''))
+                asset_cache.record(gr, cached['cache_path'], cached.get('pak', ''), cached.get('pfx', ''),
+                                   extraction_version=cached.get('extraction_version'))
             manifest['assets'].remove(asset)
             atomic_json(folder / 'manifest.json', manifest)
         except BaseException:
@@ -229,7 +230,8 @@ def purge(root, now=None):
                 project_meta.restore_asset(root, asset['game_rel'], asset['project_meta'])
                 cached = asset.get('cache') or {}
                 if cached:
-                    asset_cache.record(asset['game_rel'], cached['cache_path'], cached.get('pak', ''), cached.get('pfx', ''))
+                    asset_cache.record(asset['game_rel'], cached['cache_path'], cached.get('pak', ''), cached.get('pfx', ''),
+                                       extraction_version=cached.get('extraction_version'))
             if not kept and not any(p.is_file() for p in (folder / 'files').rglob('*')):
                 shutil.rmtree(folder)
                 continue
