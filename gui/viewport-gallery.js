@@ -3,7 +3,9 @@ import { characterSurfaceDetails, surfaceScalar } from './viewport-materials.js'
 
 export function galleryShade(info, edits = {}) {
   const surface = info.surface || {};
-  if (/translucent|additive|alphacomposite/i.test(surface.blend_mode || '')) {
+  const translucent = /translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
+  const details = characterSurfaceDetails(info);
+  if (translucent && !details.specular) {
     const opacity = surfaceScalar(info, 'glassopacity');
     const master = surface.shader_master || surface.parent || '';
     return opacity !== undefined && /(?:^|_)glass(?:_|$)/i.test(master)
@@ -11,17 +13,17 @@ export function galleryShade(info, edits = {}) {
   }
   const colours = new Map();
   for (const row of [...(info.inherited_colors || []), ...(info.colors || [])]) {
-    colours.set(row.name.toLowerCase(), edits[row.name] || row.rgba);
+    colours.set(row.name.toLowerCase().replace(/[^a-z0-9]/g, ''), edits[row.name] || row.rgba);
   }
-  const authored = [0, 1, 2].map(i => colours.get(`mc_shade_${i}`));
-  const bands = authored.every(band => band?.length === 4 && band.every(Number.isFinite)) &&
-      authored[0][3] > authored[1][3] && authored[1][3] > authored[2][3] && authored[2][3] >= 0 && authored[0][3] <= 1
-    ? authored : null;
   const tint = colours.get('extraspeculartint')?.slice(0, 3);
   const roughness = surfaceScalar(info, 'extraspecularroughness');
   const specular = tint?.length === 3 && tint.every(Number.isFinite) && roughness !== undefined
     ? {tint, roughness: THREE.MathUtils.clamp(roughness, .0525, 1)} : null;
-  const details = characterSurfaceDetails(info);
+  if (translucent) return specular ? {specular} : null;
+  const authored = [0, 1, 2].map(i => colours.get(`mcshade${i}`));
+  const bands = authored.every(band => band?.length === 4 && band.every(Number.isFinite)) &&
+      authored[0][3] > authored[1][3] && authored[1][3] > authored[2][3] && authored[2][3] >= 0 && authored[0][3] <= 1
+    ? authored : null;
   const hasStrands = details.hair && Boolean(details.normal || details.anisotropy || details.noise);
   const direction = surfaceScalar(info, 'anisotropydirection');
   const limit = surfaceScalar(info, 'specularlimit') ?? (hasStrands ? .028 : 0);
@@ -32,7 +34,7 @@ export function galleryShade(info, edits = {}) {
     roughness: THREE.MathUtils.clamp(surfaceScalar(info, 'roughnesspower') ?? .6, 0, 1),
   } : null;
   if (!bands && !specular && !hair) return null;
-  const widths = colours.get('mc_shadesmoothness_3') || [.2, .2];
+  const widths = colours.get('mcshadesmoothness3') || [.2, .2];
   const softness = [0, 1].map(i => Number.isFinite(widths[i]) ? THREE.MathUtils.clamp(widths[i] * .25, .015, .2) : .05);
   return {bands, softness, specular, hair};
 }

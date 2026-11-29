@@ -83,13 +83,14 @@ def collect_materials(meshes, log):
             row = {'skin': skin, 'mesh': mesh, 'index': index, 'slot': slot['name'],
                    'geometry': slot['geometry'], 'material_path': path,
                    'gltf_base': slot['gltf_base'], 'material': {},
+                   'empty_slot': binding.get('mapping_via') == 'empty',
                    'rim_shell': bool(re.search(r'(?:^|_)rim(?:light)?(?:_|$)', slot['name'], re.I))}
             if path:
                 try:
                     row['material'] = read(path)
                 except (OSError, ValueError, RuntimeError, KeyError) as error:
                     row['read_error'] = str(error)
-            elif not row['rim_shell']:
+            elif not row['rim_shell'] and not row['empty_slot']:
                 row['read_error'] = binding.get('mapping_error') or 'The cooked slot has no resolved material.'
             rows.append(row)
     return rows, errors
@@ -107,10 +108,11 @@ def check_rendered_bindings(rows, captures):
         if not visible:
             continue
         expected = row['preview']['bindings']
-        for role, texture in (('colour', 'colour'), ('emission', 'emission'), ('opacity', 'opacity_map')):
+        for role, texture in (('colour', 'colour'), ('emission', 'emission'), ('opacity', 'opacity_map'),
+                              ('normal', 'normal'), ('orm', 'orm'), ('extra specular', 'extra_specular')):
             if role in expected and not any(material.get(texture) for material in visible):
                 row['preview']['findings'].append({
-                    'code': 'render-' + role + '-unbound', 'level': 'missing',
+                    'code': 'render-' + role.replace(' ', '-') + '-unbound', 'level': 'missing',
                     'label': f'The representative render did not bind its selected {role} texture',
                 })
         for role in expected:
@@ -128,7 +130,8 @@ def group_materials(rows):
         info, preview = row['material'], row['preview']
         surface = info.get('surface') or {}
         shader = (surface.get('shader_master_path') or surface.get('shader_master') or surface.get('parent_path')
-                  or surface.get('parent') or ('Viewer rim shell' if row.get('rim_shell') else 'Unresolved shader'))
+                  or surface.get('parent') or ('Viewer rim shell' if row.get('rim_shell') else
+                                               'Empty cooked slot' if row.get('empty_slot') else 'Unresolved shader'))
         inputs = sorted({(re.sub('[^a-z0-9]', '', name.casefold()),
                           info.get('texture_classes', {}).get(name) or 'texture')
                          for name, path in info.get('textures', {}).items() if path})

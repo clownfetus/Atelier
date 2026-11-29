@@ -1,5 +1,141 @@
 import * as THREE from 'three';
 
+function proceduralLayers(kind, has) {
+  if (kind === 'zombieCloak' && has('cloakCoverage') && has('cloakSmoke')) {
+    return {
+      surface: `
+        vec2 smokeUV = vAtelierFxUV * atelierSmokeUV.xy + atelierSmokeUV.zw * atelierFxTime;
+        float smoke = pow(texture2D(atelier_cloakSmoke, smokeUV).r, atelierSmokePower);
+        float coverage = texture2D(atelier_cloakCoverage, vAtelierFxUV).r;
+        diffuseColor.rgb = atelierSmokeTint + atelierSmokeDetailTint * smoke * .04;
+        diffuseColor.a *= coverage * mix(.42, 1., smoke) * atelierSmokeOpacity;
+      `,
+      emission: 'totalEmissiveRadiance += atelierSmokeEdgeTint * pow(smoke, 4.) * .2;',
+    };
+  }
+  if (kind === 'galaxy' && has('galaxyCloud') && has('galaxyHaze')) {
+    return {
+      surface: `
+        vec2 cloudUV = vAtelierFxUV * atelierGalaxyCloudUV.xy + atelierGalaxyCloudUV.zw * atelierFxTime;
+        vec2 hazeUV = vAtelierFxUV * atelierGalaxyHazeUV.xy + atelierGalaxyHazeUV.zw * atelierFxTime;
+        float cloud = pow(texture2D(atelier_galaxyCloud, cloudUV).r, atelierGalaxyCloudPower);
+        float haze = pow(texture2D(atelier_galaxyHaze, hazeUV).r, atelierGalaxyHazePower);
+        float coverage = ${has('galaxyCoverage') ? 'texture2D(atelier_galaxyCoverage, vAtelierFxUV).r' : '1.0'};
+        diffuseColor.rgb = atelierGalaxyBase;
+        diffuseColor.a *= coverage * (.24 + .4 * max(cloud, haze));
+        ${has('galaxyStars') ? `
+          vec2 starUV = vAtelierFxUV * atelierGalaxyStarUV.xy + atelierGalaxyStarUV.zw * atelierFxTime;
+          vec3 starRGB = texture2D(atelier_galaxyStars, starUV).rgb;
+          float stars = max(max(starRGB.r, starRGB.g), starRGB.b);
+        ` : ''}
+      `,
+      emission: `
+        totalEmissiveRadiance += atelierGalaxyCloudTint * cloud * .3 + atelierGalaxyHazeTint * haze * .45;
+        ${has('galaxyStars') ? 'totalEmissiveRadiance += atelierGalaxyStarTint * stars;' : ''}
+      `,
+    };
+  }
+  if (kind === 'blackHole') {
+    // The cooked Curve Linear Color Atlas has no preview decoder. Derive the
+    // two rings from the disc UVs and the material's radius and width controls.
+    return {
+      surface: `
+        vec2 disc = vAtelierFxUV - .5;
+        float radius = length(disc);
+        ${has('ringWarp') ? `
+          float warp = texture2D(atelier_ringWarp, vAtelierFxUV + atelierFxTime * .04).r - .5;
+          radius += warp * atelierRingInner.z;
+        ` : ''}
+        float mainDistance = abs(radius - atelierRingMain.x);
+        float innerDistance = abs(radius - atelierRingInner.x);
+        float outerRing = pow(1. - smoothstep(0., atelierRingMain.y, mainDistance), atelierRingMain.z);
+        float innerRing = 1. - smoothstep(0., atelierRingInner.y, innerDistance);
+        ${has('ringBreak') ? `
+          float angle = atan(disc.y, disc.x) / (2. * PI) + .5;
+          vec2 breakUV = vec2(angle * atelierRingAnimation.x + atelierFxTime * atelierRingAnimation.z,
+                              radius - atelierFxTime * atelierRingAnimation.y);
+          outerRing *= mix(.35, 1., texture2D(atelier_ringBreak, breakUV).r);
+        ` : ''}
+        float core = 1. - smoothstep(atelierRingInner.x * .86, max(.001, atelierRingInner.x), radius);
+        diffuseColor.rgb = vec3(0.);
+        diffuseColor.a *= max(core, max(outerRing, innerRing));
+      `,
+      emission: `
+        totalEmissiveRadiance += atelierRingTint * outerRing * atelierRingMain.w
+          + atelierRingInnerTint * innerRing + atelierRingCoreTint * core * .08;
+      `,
+    };
+  }
+  if (kind === 'hologram' && has('hologramColour') && has('hologramFade')) {
+    return {
+      surface: `
+        vec3 paint = texture2D(atelier_hologramColour, vAtelierFxUV).rgb;
+        vec3 fade = texture2D(atelier_hologramFade, vAtelierFxUV).rgb;
+        float hex = ${has('hologramHex') ? 'texture2D(atelier_hologramHex, vAtelierFxUV).r' : '0.0'};
+        vec3 energy = ${has('hologramEnergy') ? 'texture2D(atelier_hologramEnergy, vAtelierFxUV).rgb' : 'vec3(0.)'};
+        // Some companion layers author black paint and fade maps with only an
+        // energy mask. Keep the unused parts of those sections transparent.
+        float painted = max(max(paint.r, paint.g), paint.b);
+        float coverage = max(max(fade.r, fade.g), painted);
+        float energyCoverage = max(max(energy.r, energy.g), max(energy.b, fade.b));
+        diffuseColor.rgb = mix(atelierHologramBase, paint, .8);
+        float dissolve = atelierHologramLine.z;
+        float remaining = clamp((1. - dissolve) * 5., 0., 1.) * smoothstep(dissolve - .2, dissolve, coverage + energyCoverage);
+        diffuseColor.a *= .9 * max(coverage, max(hex, energyCoverage)) * remaining;
+        ${has('hologramLine') ? `
+          vec2 lineUV = vAtelierFxUV * atelierHologramLineUV.xy + atelierHologramLineUV.zw * atelierFxTime;
+          float line = pow(texture2D(atelier_hologramLine, lineUV).r, atelierHologramLine.x)
+            * atelierHologramLine.y * coverage;
+        ` : ''}
+      `,
+      emission: `
+        totalEmissiveRadiance += paint * .24 + atelierHologramHighlight * (hex * .2 + fade.b * .2);
+        totalEmissiveRadiance += atelierHologramEnergy * energy.r + atelierHologramHighlight * max(energy.g, energy.b);
+        ${has('hologramLine') ? 'totalEmissiveRadiance += atelierHologramEnergy * line;' : ''}
+      `,
+    };
+  }
+  if (kind === 'shadowTrail' && has('trailBase')) {
+    return {
+      declarations: `
+        vec2 atelierTrailCoords(vec2 uv, vec3 transform, vec4 movement) {
+          vec2 tiled = (uv - .5) * transform.xy;
+          float sine = sin(transform.z), cosine = cos(transform.z);
+          return mat2(cosine, sine, -sine, cosine) * tiled + .5 + movement.xy * atelierFxTime + movement.zw;
+        }
+      `,
+      surface: `
+        vec2 trailUV = atelierTrailCoords(vAtelierFxUV, atelierTrailUV, atelierTrailMovement);
+        vec4 ribbon = texture2D(atelier_trailBase, trailUV);
+        float primary = pow(ribbon.r, atelierTrailLayer.x) * atelierTrailLayer.y;
+        ${has('trailDetail') ? `
+          vec2 trailDetailUV = atelierTrailCoords(vAtelierFxUV, atelierTrailDetailUV, atelierTrailDetailMovement);
+          float detail = pow(texture2D(atelier_trailDetail, trailDetailUV).r, atelierTrailLayer.z);
+          primary *= mix(1., .65 + .35 * detail, min(1., atelierTrailLayer.w));
+        ` : ''}
+        vec2 uvEdge = min(vAtelierFxUV, 1. - vAtelierFxUV);
+        float sheetEdge = smoothstep(0., .08, min(uvEdge.x, uvEdge.y));
+        ${has('trailMask') ? `
+          vec2 maskUV = atelierTrailCoords(vAtelierFxUV, atelierTrailMaskUV, atelierTrailMaskMovement);
+          float mask = pow(texture2D(atelier_trailMask, maskUV).r, atelierTrailCoverage.x) * atelierTrailCoverage.y;
+          sheetEdge *= min(1., mask);
+        ` : ''}
+        ${has('trailDissolve') ? `
+          vec2 dissolveUV = atelierTrailCoords(vAtelierFxUV, atelierTrailDissolveUV, atelierTrailDissolveMovement);
+          float dissolveNoise = texture2D(atelier_trailDissolve, dissolveUV).r;
+          sheetEdge *= smoothstep(atelierTrailCoverage.w - .32, atelierTrailCoverage.w + .06, dissolveNoise);
+        ` : ''}
+        float trailDensity = clamp(primary, 0., 1.);
+        diffuseColor.rgb = mix(atelierTrailBase, atelierTrailBright, trailDensity * .28);
+        diffuseColor.a *= sheetEdge * ribbon.a * trailDensity * atelierTrailCoverage.z;
+      `,
+      emission: 'totalEmissiveRadiance += atelierTrailBright * trailDensity * trailDensity * .22;',
+    };
+  }
+  // Avoid drawing a flat placeholder while the effect's primary textures load.
+  return {surface: 'diffuseColor.a = 0.0;', emission: ''};
+}
+
 export function createTranslucentShading() {
   const states = new WeakMap();
   const time = {value: 0};
@@ -11,7 +147,7 @@ export function createTranslucentShading() {
     const previous = states.get(material);
     if ((!effect && !previous) || (previous?.effect === effect && previous.maps === maps)) return;
     const keys = effect ? Object.keys(effect.maps).filter(name => maps?.[name]).sort() : [];
-    const flags = effect ? JSON.stringify([effect.cloak, effect.optics, effect.fireOnly, keys]) : '';
+    const flags = effect ? JSON.stringify([effect.cloak, effect.optics, effect.fireOnly, effect.kind, keys]) : '';
     if ((previous?.flags || '') !== flags) material.needsUpdate = true;
     const uniforms = previous?.uniforms || {atelierFxTime: time};
     const set = (name, value) => { (uniforms[name] ||= {}).value = value; };
@@ -28,6 +164,10 @@ export function createTranslucentShading() {
         ? new THREE.Vector4().fromArray(values) : new THREE.Vector3().fromArray(values));
     }
     set('atelierFlowAmount', effect.flowAmount);
+    if (effect.highlightStrength) set('atelierHighlightStrength', new THREE.Vector2().fromArray(effect.highlightStrength));
+    for (const [name, value] of Object.entries(effect.uniforms || {})) {
+      set(name, Array.isArray(value) ? (value.length === 4 ? new THREE.Vector4() : new THREE.Vector3()).fromArray(value) : value);
+    }
   }
 
   function compile(shader, material) {
@@ -38,6 +178,14 @@ export function createTranslucentShading() {
     let declarations = `varying vec2 vAtelierFxUV;\nuniform float atelierFxTime;\n${keys
       .map(name => `uniform sampler2D atelier_${name};`).join('\n')}\n`;
     let surface = '', emission = '';
+    if (effect.kind) {
+      for (const [name, value] of Object.entries(effect.uniforms)) {
+        declarations += `uniform ${Array.isArray(value) ? `vec${value.length}` : 'float'} ${name};\n`;
+      }
+      const layers = proceduralLayers(effect.kind, has);
+      declarations += layers.declarations || '';
+      ({surface, emission} = layers);
+    }
     if (has('flow')) {
       declarations += 'uniform vec4 atelierFlowUV;\nuniform vec3 atelierFlowTint;\nuniform float atelierFlowAmount;\n';
       surface += `
@@ -55,8 +203,10 @@ export function createTranslucentShading() {
         surface += 'diffuseColor.rgb += atelierFlowTint * flow * atelierFlowAmount;\n';
       }
     }
-    if (effect.optics && (has('matcap') || has('reflection'))) {
+    if (effect.optics && (has('matcap') || has('reflection') || has('highlight'))) {
+      const maskedGlint = has('highlight') && !has('matcap') && !has('reflection');
       declarations += 'uniform vec3 atelierGlass;\nuniform vec3 atelierGlassTint;\nuniform vec3 atelierHighlightTint;\n';
+      if (maskedGlint) declarations += 'uniform vec2 atelierHighlightStrength;\n';
       surface += `
         vec3 viewDir = normalize(vViewPosition);
         float glassEdge = pow(1.0 - clamp(abs(dot(normal, viewDir)), 0., 1.), max(.1, atelierGlass.y));
@@ -70,7 +220,17 @@ export function createTranslucentShading() {
         float glassHighlight = ${has('highlight') ? 'texture2D(atelier_highlight, vAtelierFxUV).r' : '0.0'};
         diffuseColor.rgb *= mix(.22, .65, glassEdge);
       `;
-      emission += 'totalEmissiveRadiance += glassLight * atelierGlassTint * atelierGlass.x + atelierHighlightTint * glassHighlight * .25;\n';
+      if (maskedGlint) {
+        surface += `
+          glassHighlight *= mix(.35, 1.0, glassEdge) * atelierHighlightStrength.y;
+          #ifdef USE_ALPHAMAP
+          glassHighlight *= texture2D(alphaMap, vAlphaMapUv).g;
+          #endif
+          diffuseColor.a = max(diffuseColor.a, glassHighlight * atelierHighlightStrength.x);
+        `;
+      }
+      emission += `totalEmissiveRadiance += glassLight * atelierGlassTint * atelierGlass.x
+        + atelierHighlightTint * glassHighlight * ${maskedGlint ? '1.0' : '.25'};\n`;
     }
     if (has('flipbook')) {
       declarations += 'uniform vec4 atelierFlipbook, atelierFireUV;\nuniform vec3 atelierFireTint, atelierFireHot;\n';

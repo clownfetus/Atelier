@@ -38,6 +38,8 @@ window.galleryAudit = {
     return Object.fromEntries(Object.entries(matsByName).map(([key, materials]) => [key,
       materials.map(m => ({visible: m.visible, colour: Boolean(m.map), emission: Boolean(m.emissiveMap),
         opacity_map: Boolean(m.alphaMap), opacity: m.opacity, transparent: m.transparent,
+        normal: Boolean(m.normalMap), orm: Boolean(m.roughnessMap && m.metalnessMap),
+        extra_specular: Boolean(m.gallerySpecularMap && m.userData.galleryShade?.specular),
         effects: Object.keys(m.translucentMaps || {}).filter(name => m.translucentMaps[name])}))]));
   }
 };"""
@@ -199,6 +201,7 @@ def _report_html(report):
     count = Counter(group['priority'] for group in groups)
     covered = sum(group['priority'] > 0 and any((row['skin'], row['mesh']) in captures for row in group['members'])
                   for group in groups)
+    scope = f'{len(report["hero_names"])} installed heroes' if 'hero_names' in report else f'Hero {esc(report["hero"])}'
     parts = ['''<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Gallery material audit</title>
 <style>
@@ -210,8 +213,9 @@ summary{cursor:pointer;font-weight:600}.muted{color:#bec8d8}.missing{color:#ffad
 figure{margin:0}figure img{width:100%;display:block;border-radius:3px;margin:6px 0}
 label{margin-right:8px}input,select{font:inherit;color:inherit;background:#242e3f;padding:5px}
 ul{padding-left:22px}code{overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #3b475a}
 </style><main><h1>Gallery material audit</h1>''',
-             f'<p>Hero {esc(report["hero"])} · {len(report["meshes"])} installed lobby meshes · '
+             f'<p>{scope} · {len(report["meshes"])} installed lobby meshes · '
              f'{report["slot_count"]} used slots · {len(groups)} shader and input groups</p>',
              f'<p>{count[3]} groups with missing inputs · {count[2]} unsupported groups · '
              f'{count[1]} groups for visual review · {count[0]} without a coverage flag</p>',
@@ -226,11 +230,26 @@ ul{padding-left:22px}code{overflow-wrap:anywhere}
         parts.append('</ul>')
     if report['catalogue_without_mesh']:
         excluded = ', '.join(f'{names.get(skin, skin)} ({skin})' for skin in report['catalogue_without_mesh'])
-        parts.append(f'<p class="muted">Catalogue entries without a separate installed lobby body in this scan · {esc(excluded)}</p>')
+        if 'hero_names' in report:
+            parts.append(f'<details><summary>{len(report["catalogue_without_mesh"])} catalogue entries without a separate installed lobby body'
+                         f'</summary><p class="muted">{esc(excluded)}</p></details>')
+        else:
+            parts.append(f'<p class="muted">Catalogue entries without a separate installed lobby body in this scan · {esc(excluded)}</p>')
     if report['errors']:
         parts.append('<h2>Mesh read failures</h2><ul>')
         parts.extend(f'<li><code>{esc(item["mesh"])}</code> · {esc(item["error"])}</li>' for item in report['errors'])
         parts.append('</ul>')
+    if report.get('families'):
+        parts.append('<h2>Flagged shader families</h2><table><thead><tr><th>Shader</th><th>Heroes</th>'
+                     '<th>Flagged slots</th><th>Findings</th></tr></thead><tbody>')
+        for family in report['families']:
+            if not family['flagged_slots']:
+                continue
+            name = family['shader'].rsplit('/', 1)[-1]
+            findings = ', '.join(f'{code} ({count})' for code, count in Counter(family['findings']).most_common())
+            parts.append(f'<tr><td><a href="#group-{esc(family["group_ids"][0])}">{esc(name)}</a></td>'
+                         f'<td>{len(family["heroes"])}</td><td>{family["flagged_slots"]}</td><td>{esc(findings)}</td></tr>')
+        parts.append('</tbody></table>')
     if report['captures']:
         parts.append('<h2>Representative renders</h2><div class="captures">')
         for item in report['captures']:
@@ -268,7 +287,7 @@ ul{padding-left:22px}code{overflow-wrap:anywhere}
         parts.append('</ul></details>')
     parts.append('''</main><script>
 const query=document.querySelector('#query'),severity=document.querySelector('#severity');
-const groups=[...document.querySelectorAll('details')];
+const groups=[...document.querySelectorAll('details[data-level]')];
 function filter(){const q=query.value.toLowerCase().trim(), s=severity.value;
 for(const g of groups) g.hidden=!(g.textContent.toLowerCase().includes(q) &&
 (!s || (s==='flagged' ? g.dataset.level!=='0' : s===g.dataset.level)));}

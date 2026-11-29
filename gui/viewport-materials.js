@@ -47,6 +47,115 @@ export function cosmicSurface(info) {
   return {base, baseParam, galaxy, cloak: baseParam === 'basetex' && Boolean(base) && /translucent/i.test(info.surface?.blend_mode || '')};
 }
 
+function proceduralTranslucency(master, textures, scalar, colour) {
+  const uv = name => {
+    const values = colour(name, []);
+    return [values[0] ?? 1, values[1] ?? 1, values[2] ?? 0, values[3] ?? 0];
+  };
+  const procedural = (kind, params, uniforms) => ({
+    kind, params, uniforms,
+    maps: Object.fromEntries(Object.entries(params).filter(([, param]) => textures.has(param))
+      .map(([name, param]) => [name, textures.get(param)])),
+  });
+  if (/^m_zombieskin_(?:18_002|19_004)$/i.test(master) && textures.has('maintex') && textures.has('masktex')) {
+    return procedural('zombieCloak', {cloakCoverage: 'masktex', cloakSmoke: 'maintex'}, {
+      atelierSmokeUV: uv('mainuvs'),
+      atelierSmokeTint: colour('color', [.02, .02, .02]).slice(0, 3),
+      atelierSmokeDetailTint: colour('maintexcolor', [.3, .3, .3]).slice(0, 3),
+      atelierSmokeEdgeTint: colour('fadeedgecolor', [0, 0, 0]).slice(0, 3),
+      atelierSmokePower: Math.max(.05, scalar('mainpower') ?? 1),
+      atelierSmokeOpacity: THREE.MathUtils.clamp(scalar('finopacity') ?? 1, 0, 1),
+    });
+  }
+  if (/^m_1018801_body_4_001$/i.test(master) && textures.has('galaxytex1') && textures.has('galaxytex2')) {
+    return procedural('galaxy', {
+      galaxyCloud: 'galaxytex1', galaxyHaze: 'galaxytex2', galaxyCoverage: 'galaxymask', galaxyStars: 'startex3',
+    }, {
+      atelierGalaxyCloudUV: uv('galaxytex1uvs'),
+      atelierGalaxyHazeUV: uv('galaxytex2uvs'),
+      atelierGalaxyStarUV: uv('startex3uvs'),
+      atelierGalaxyBase: colour('allcolor010101', [.03, .05, .15]).slice(0, 3),
+      atelierGalaxyCloudTint: colour('galaxycolortexcolor1', [.82, .21, 1.1]).slice(0, 3),
+      atelierGalaxyHazeTint: colour('galaxycolortexcolor2', [0, .24, 1.2]).slice(0, 3),
+      atelierGalaxyStarTint: colour('startex3color', [.2, .02, 1.5]).slice(0, 3),
+      atelierGalaxyCloudPower: Math.max(.05, scalar('galaxytex1power') ?? 1),
+      atelierGalaxyHazePower: Math.max(.05, scalar('galaxytex2power') ?? 3),
+    });
+  }
+  if (/^m_common_blackhole_curve$/i.test(master)) {
+    const radius = scalar('mainringradius');
+    if (!Number.isFinite(radius) || radius <= 0) return null;
+    return procedural('blackHole', {ringBreak: 'breaktexture', ringWarp: 'warptexture'}, {
+      atelierRingMain: [radius, Math.max(.001, scalar('mainringwidth') ?? .03),
+        Math.max(.05, scalar('mainringsharpness') ?? 1), Math.max(0, scalar('mainringintensity') ?? 1)],
+      atelierRingInner: [Math.max(0, scalar('secondringradius') ?? radius * .9),
+        Math.max(.001, scalar('secondringwidth') ?? .01), scalar('distortionstrength') ?? 0],
+      atelierRingAnimation: [scalar('breaktile') ?? 1, scalar('breakflow') ?? 0, scalar('breakspin') ?? 0],
+      atelierRingTint: colour('mainringcolor', [.54, .38, 4]).slice(0, 3),
+      atelierRingInnerTint: colour('secondringcolor', [3.92, .53, 6]).slice(0, 3),
+      atelierRingCoreTint: colour('galaxytexcolor1', [0, 0, 0]).slice(0, 3),
+    });
+  }
+  if (/^m_1034503_weapon0[23]$/i.test(master) && textures.has('basecolortex') && textures.has('fadetex')) {
+    return procedural('hologram', {
+      hologramColour: 'basecolortex', hologramFade: 'fadetex', hologramHex: 'hexmasktex',
+      hologramEnergy: 'masktex01', hologramLine: 'linetex',
+    }, {
+      atelierHologramBase: colour('basecolor02', [.07, 0, .1]).slice(0, 3),
+      atelierHologramHighlight: colour('highlightcolor', [0, .7, 1]).slice(0, 3),
+      atelierHologramEnergy: colour('eneryline02', [1, 0, 1.3]).slice(0, 3),
+      atelierHologramLineUV: uv('linetexuv'),
+      atelierHologramLine: [Math.max(.05, scalar('linepower') ?? 1), Math.max(0, scalar('linestrength') ?? .5),
+        THREE.MathUtils.clamp(scalar('dissolveprocess') ?? 0, 0, 1)],
+    });
+  }
+  if (/^m_1025301_selfeffect_4_00[12]$/i.test(master)) {
+    const ribbon = /_001$/i.test(master);
+    const base = ribbon ? 'basetexture1' : '01tex01';
+    if (!textures.has(base)) return null;
+    const trailUV = name => {
+      const values = uv(name);
+      return [values[0], values[1], THREE.MathUtils.degToRad(values[2])];
+    };
+    const movement = name => {
+      const values = colour(name, []);
+      return [values[0] ?? 0, values[1] ?? 0, values[2] ?? 0, values[3] ?? 0];
+    };
+    return procedural('shadowTrail', {
+      trailBase: base, trailDetail: ribbon ? 'basetexture2' : '01tex02', trailMask: ribbon ? 'mask' : 'masktex',
+      ...(ribbon ? {trailDissolve: 'dissolve01'} : {}),
+    }, {
+      atelierTrailUV: trailUV(ribbon ? 'uvtilebase01' : '01tex01uvr'),
+      atelierTrailMovement: movement(ribbon ? 'uvspeedoffsetbase01' : '01tex01uvs'),
+      atelierTrailDetailUV: trailUV(ribbon ? 'uvtilebase02' : '01tex02uvr'),
+      atelierTrailDetailMovement: movement(ribbon ? 'uvspeedoffsetbase02' : '01tex02uvs'),
+      atelierTrailMaskUV: trailUV(ribbon ? 'maskuvr' : 'masktexuvr'),
+      atelierTrailMaskMovement: movement(ribbon ? 'maskuvs' : 'masktexuvs'),
+      atelierTrailDissolveUV: trailUV('uvtilingrdissolve01'),
+      atelierTrailDissolveMovement: movement('uvsodissolve01'),
+      atelierTrailLayer: [
+        Math.max(.05, scalar(ribbon ? 'base01power' : '01tex01power') ?? 1),
+        Math.max(0, scalar(ribbon ? 'base01strength' : '01tex01strength') ?? 1),
+        Math.max(.05, scalar(ribbon ? 'base02power' : '01tex02power') ?? 1),
+        Math.max(0, scalar(ribbon ? 'base02strength' : '01tex02strength') ?? 0),
+      ],
+      atelierTrailCoverage: [
+        Math.max(.05, scalar(ribbon ? 'maskpower' : 'masktexpower') ?? 1),
+        Math.max(0, scalar(ribbon ? 'maskstrength' : 'masktexstrength') ?? 1),
+        THREE.MathUtils.clamp((scalar('allalpha') ?? 1) * (scalar('step3alpha') ?? 1), 0, 1),
+        THREE.MathUtils.clamp(scalar('dissolve') ?? 0, 0, 1),
+      ],
+      atelierTrailBase: colour('step1color', [.025, .01, .04]).slice(0, 3),
+      atelierTrailBright: colour(ribbon ? 'step3color' : 'step4color', [.04, .02, .06]).slice(0, 3),
+    });
+  }
+  return null;
+}
+
+function usesTransCrystal(info) {
+  return /^m_common_transcrystal$/i.test(info.surface?.shader_master || info.surface?.parent || '');
+}
+
 export function translucentPreview(info) {
   const surface = info.surface || {};
   if (surface.preview_omitted || !/translucent|additive|alphacomposite/i.test(surface.blend_mode || '')) return null;
@@ -54,13 +163,18 @@ export function translucentPreview(info) {
   const scalar = name => surfaceScalar(info, name);
   const colour = (name, fallback) => surfaceColour(info, name) || fallback;
   const master = surface.shader_master || surface.parent || '';
+  const procedural = proceduralTranslucency(master, textures, scalar, colour);
+  if (procedural) return procedural;
   // The two-sided flow cloak and the colour-textured cape expose different masks.
   const cloak = textures.has('1tex') && textures.has('colortex') && textures.has('colorflowtex');
   const capeMask = textures.get('capemask');
-  const glass = /glass(?:_|$)/i.test(master) && !/eyes?_?highlight/i.test(master);
+  const crystal = usesTransCrystal(info);
+  const glass = crystal || (/glass(?:_|$)/i.test(master) && !/eyes?_?highlight/i.test(master));
   const matcap = glass && textures.get('matcaptex');
-  const reflection = glass && textures.get('fakereflection2d');
-  const optics = Boolean(matcap || reflection);
+  const reflection = glass && textures.get(crystal ? 'reflectiontex' : 'fakereflection2d');
+  const highlightIntensity = scalar('highlightintensity') ?? 1;
+  const highlight = glass && highlightIntensity > 0 && textures.get('highlightmask');
+  const optics = Boolean(matcap || reflection || highlight);
   const columns = scalar('usequences'), rows = scalar('vsequences');
   const flipbook = [columns, rows].every(value => Number.isInteger(value) && value >= 1 && value <= 64)
     && textures.get('sequencestex');
@@ -73,14 +187,18 @@ export function translucentPreview(info) {
   const flowUV = colour('flowtexuvtile', cloak ? [1.5, 1.5, 0, -.2] : [1, 1, 0, -.12]);
   return {
     cloak, capeMask: cloak ? textures.get('1tex') : capeMask, optics,
+    crystalMask: crystal ? textures.get('opacitytex') : null,
     opacity: cloak ? .25 + .45 * THREE.MathUtils.clamp(scalar('alpha') ?? .5, 0, 1) : undefined,
     normal: cloak ? textures.get('nmtex02') : undefined,
     flowUV, flowTint: colour('fxflownoisecolor', brightTint),
     flowAmount: THREE.MathUtils.clamp((cloak ? scalar('colorflow') : scalar('fxflownoisestrength')) ?? .12, 0, 1),
     opaqueTint, brightTint,
-    glass: [scalar('reflectionintensity') ?? .65, scalar('opacityrimrange') ?? 1.5, scalar('fakereflectionrotate') ?? 0],
+    glass: [scalar(crystal ? 'fakereflectionstrength' : 'reflectionintensity') ?? .65,
+      scalar('opacityrimrange') ?? 1.5, scalar('fakereflectionrotate') ?? 0],
     glassTint: colour('reflectiontint01', [1, 1, 1]),
     highlightTint: colour('fakehighlightcolor', colour('highlighttint', [1, 1, 1])),
+    highlightStrength: [THREE.MathUtils.clamp(scalar('opacityhighlight') ?? 0, 0, 1),
+      Math.max(0, highlightIntensity) / (Math.max(0, highlightIntensity) + 2)],
     sequence: flipbook ? [columns, rows, Math.max(0, scalar('bpplayspeed') ?? 1), scalar('sequencestexstrength') ?? 1] : null,
     fireOnly: Boolean(flipbook && !glass && !textures.has('basecolor') && !textures.has('opacitymask')),
     fireUV: [...colour('uvsbasetexture', [1, 1]).slice(0, 2), ...colour('uvoffsetrbasetexture', [0, 0]).slice(0, 2)],
@@ -88,12 +206,12 @@ export function translucentPreview(info) {
     params: {flow: cloak ? 'colorflowtex' : 'fxflowtex', flowMask: cloak ? 'colortex' : 'fxflowmask',
       flowNoise: 'fxflownoisemask', flipbook: 'sequencestex',
       flipbookMask: textures.get('fxlobbymask') ? 'fxlobbymask' : 'dissolve01',
-      matcap: 'matcaptex', reflection: 'fakereflection2d', highlight: 'highlightmask'},
+      matcap: 'matcaptex', reflection: crystal ? 'reflectiontex' : 'fakereflection2d', highlight: 'highlightmask'},
     maps: Object.fromEntries(Object.entries({
       flow, flowMask: cloak ? textures.get('colortex') : flow && textures.get('fxflowmask'),
       flowNoise: flow && !cloak && textures.get('fxflownoisemask'),
       flipbook, flipbookMask: flipbook && (textures.get('fxlobbymask') || textures.get('dissolve01')),
-      matcap, reflection, highlight: optics && textures.get('highlightmask'),
+      matcap, reflection, highlight,
     }).filter(([, path]) => path)),
   };
 }
@@ -101,18 +219,39 @@ export function translucentPreview(info) {
 export function translucentTextureSlot(name) { return `translucent:${name}`; }
 
 export function characterSurfaceDetails(info, roles = textureRoles(info)) {
+  const surface = info.surface || {};
+  if (info.eye_preview || surface.preview_omitted) return {};
   const hair = hairTextureRoles(info, roles);
   if (hair.normal || hair.ao || usesHairMaster(info)) return {hair: true, normal: hair.normal,
     anisotropy: roles.anisotropy, noise: roles.anisotropy_noise, shift: roles.anisotropy_rotation};
-  const master = info.surface?.shader_master || info.surface?.parent || '';
-  const cape = translucentPreview(info);
-  if (cape?.capeMask) return {normal: cape.normal || roles.normal};
-  if (/(?:^|_)glass(?:_|$)/i.test(master)) return {normal: roles.normal};
-  const cosmicBody = cosmicSurface(info)?.base && /starrybody/i.test(master);
-  if (!(cosmicBody || /(?:^|_)(?:skin|body|fluff)(?:_|$)/i.test(master)) || /translucent|additive/i.test(info.surface?.blend_mode || '')) return {};
-  const explicitOrm = Object.entries(info.textures || {}).find(([param]) => /^(?:orm|ormmap|ormtexture|arm)$/.test(canonical(param)))?.[1];
+  const master = surface.shader_master || surface.parent || '';
+  const blend = surface.blend_mode || '';
+  const textures = Object.entries(info.textures || {}).map(([param, path]) => [canonical(param), path]);
+  const explicitOrm = textures.find(([param]) => /^(?:orm|ormmap|ormtexture|arm)$/.test(param))?.[1];
   const orm = explicitOrm && explicitOrm !== roles.opacity && !/(?:^|\/)T_Common_(?:Linear)?Black$/i.test(explicitOrm) ? explicitOrm : null;
-  return {normal: roles.normal, orm, specular: roles.specular};
+  const hasPrimaryNormal = roles.normal && textures.some(([param, path]) => aliases.normal.includes(param) && path === roles.normal);
+  const hasSurfaceMaps = roles.basecolor && hasPrimaryNormal && explicitOrm;
+  const hasExtraSpecular = hasSurfaceMaps && roles.specular && roles.specular !== roles.basecolor && roles.specular !== roles.opacity &&
+    surfaceScalar(info, 'extraspecularroughness') !== undefined && surfaceColour(info, 'extraspeculartint') !== undefined;
+  const cape = translucentPreview(info);
+  if (cape?.capeMask) {
+    const normal = cape.normal || roles.normal;
+    // The colour-textured CapeMask graph shares the body lobe inputs. The flow cloak
+    // and additive effects have their own coverage and lighting.
+    if (!cape.cloak && !cape.optics && /translucent/i.test(blend) && hasExtraSpecular) return {normal, specular: roles.specular};
+    return {normal};
+  }
+  if (usesTransCrystal(info) || /(?:^|_)glass(?:_|$)/i.test(master)) return {normal: roles.normal};
+  if (/translucent|additive|alphacomposite/i.test(blend)) return {};
+  const cosmicBody = cosmicSurface(info)?.base && /starrybody/i.test(master);
+  if (cosmicBody || /(?:^|_)(?:skin|body|fluff)(?:_|$)/i.test(master)) return {normal: roles.normal, orm, specular: roles.specular};
+  const twoFaceCape = /(?:^|_)(?:cape|cloak)(?:_|$)/i.test(master) && textures.some(([param, path]) => param === 'backbasecolor' && path);
+  const hasEyeLayers = textures.some(([param, path]) => path && (param === 'basecoloriris' || param === 'basecoloreye'));
+  if (!hasEyeLayers && /^(?:blend_)?(?:opaque|masked)$/i.test(blend) && hasSurfaceMaps && (hasExtraSpecular || twoFaceCape)) {
+    // Require explicit primary maps so a flow normal or alpha mask cannot fill the slot.
+    return {normal: roles.normal, orm, specular: hasExtraSpecular ? roles.specular : undefined};
+  }
+  return {};
 }
 
 export function applyPreviewOrm(material, texture, info) {
@@ -149,6 +288,7 @@ export function previewOpacityMap(info, roles = textureRoles(info)) {
   if (eyeHighlight && roles.highlight) return {path: roles.highlight, role: 'highlight'};
   if (roles.opacity) return {path: roles.opacity, role: 'opacity'};
   const cape = translucentPreview(info);
+  if (cape?.crystalMask) return {path: cape.crystalMask, role: 'opacity', param: 'opacitytex'};
   return {path: cape?.capeMask, role: 'opacity', param: cape?.cloak ? '1tex' : 'capemask'};
 }
 
@@ -172,6 +312,10 @@ export function textureRoles(info) {
   for (const [name,path] of entries) {
     const canon = canonical(name);
     for (const [role,names] of Object.entries(aliases)) if (!roles[role] && names.includes(canon)) roles[role]=path;
+  }
+  if (usesTransCrystal(info)) {
+    const diffuse = entries.find(([name, path]) => path && canonical(name) === 'diffusetex');
+    if (diffuse) roles.basecolor = diffuse[1];
   }
   const cosmic = cosmicSurface(info);
   if (cosmic?.base && !roles.basecolor) roles.basecolor = cosmic.base;
@@ -270,7 +414,7 @@ export function preparePreviewTexture(texture, slot, renderer) {
     texture.magFilter = THREE.LinearFilter;
   }
   const usesColour = ['map', 'emissiveMap', 'aoMap', 'gallerySpecularMap', translucentTextureSlot('matcap'),
-    translucentTextureSlot('reflection')].includes(slot);
+    translucentTextureSlot('reflection'), translucentTextureSlot('hologramColour')].includes(slot);
   texture.colorSpace = usesColour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   if (slot === translucentTextureSlot('flipbook')) {
     // Atlas mip levels can mix adjacent frames even if the UV stays in the tile.

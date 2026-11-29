@@ -295,7 +295,8 @@ function previewTextureUrl(info, role, path, param) {
   const url = info.texture_roles?.[role] === path && info.texture_urls?.[role];
   if (url || !info.texture_sources?.length) return url || undefined;
   const cosmic = cosmicSurface(info);
-  param ||= role === 'basecolor' && path === cosmic?.base ? cosmic?.baseParam
+  param ||= role === 'basecolor' && translucentPreview(info)?.crystalMask ? 'diffusetex'
+    : role === 'basecolor' && path === cosmic?.base ? cosmic?.baseParam
     : role === 'emissive' && path === cosmic?.galaxy ? 'xktex2' : null;
   return param ? info.texture_sources.find(source => source.custom
     && source.slot.toLowerCase().replace(/[^a-z0-9]/g, '') === param)?.url : undefined;

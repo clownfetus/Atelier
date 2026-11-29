@@ -181,6 +181,14 @@ class Studio(unittest.TestCase):
         self.assertEqual(result[0]['mi'],'Characters/1029/1029001/Materials/MI_Body')
         self.assertEqual(result[0]['via'],'imports')
 
+    def test_cooked_null_material_skips_lookup_by_slot_name(self):
+        model = type('Model', (), {'materials': [{'slot_name': 'MI_Facial_BS', 'pkg_idx': 0}]})()
+        with patch.object(meshmat, '_index_candidates', return_value=['Characters/Other/MI_Facial_BS']) as lookup:
+            binding = meshmat.resolve_mesh_materials(self.gr, model)[0]
+        self.assertIsNone(binding['mi'])
+        self.assertEqual(binding['via'], 'empty')
+        lookup.assert_not_called()
+
     def test_preview_maps_actual_material_name_back_to_different_slot_label(self):
         slots=[{**self.slots[0],'slot':'MI_Body_01'}]
         with patch.object(meshstudio,'cooked_slots',return_value=slots):
@@ -234,6 +242,29 @@ class Studio(unittest.TestCase):
         with patch.object(meshstudio,'cooked_slots',return_value=slots):
             out=meshstudio.preview_bindings(self.gr,[{'key':'body::0','name':'MI_Body','material_index':0}])
         self.assertIn('mapping_error',out[0]);self.assertNotIn('game_rel',out[0])
+
+    def test_native_duplicate_label_resolves_when_other_slot_emits_its_asset_name(self):
+        from atelier import import_server
+        slots = [self.slots[0], {**self.slots[0], 'index': 1, 'mi': 'Characters/Test/MI_Cape'},
+                 {'index': 2, 'slot': 'MI_Trim', 'mi': 'Characters/Test/MI_Trim', 'via': 'imports'}]
+        requested = [{'key': 'cape', 'name': 'MI_Cape', 'material_index': 0},
+                     {'key': 'body', 'name': 'MI_Body', 'material_index': 1}]
+        with patch.object(import_server, 'mesh_slots', return_value=slots):
+            bindings = meshstudio.preview_bindings(self.gr, requested)
+            ambiguous = meshstudio.preview_bindings(self.gr, requested[1:])
+        self.assertEqual([binding.get('slot_index') for binding in bindings], [1, 0])
+        self.assertEqual([binding.get('game_rel') for binding in bindings], [slots[1]['mi'], slots[0]['mi']])
+        self.assertIn('mapping_error', ambiguous[0])
+
+    def test_native_duplicate_label_stays_ambiguous_if_a_material_name_is_also_an_alias(self):
+        from atelier import import_server
+        slots = [{**self.slots[0], 'mi': 'Characters/Test/MI_Kit'},
+                 {**self.slots[0], 'index': 1, 'mi': 'Characters/Test/MI_Cape'},
+                 {**self.slots[0], 'index': 2, 'slot': 'MI_Kit'}]
+        requested = [{'key': n, 'name': n} for n in ('MI_Body', 'MI_Kit', 'MI_Cape')]
+        with patch.object(import_server, 'mesh_slots', return_value=slots):
+            bindings = meshstudio.preview_bindings(self.gr, requested)
+        self.assertIn('mapping_error', bindings[0])
 
     def test_complete_ordered_duplicate_slots_keep_individual_visibility_targets(self):
         slots=[self.slots[0],{**self.slots[0],'index':1}]

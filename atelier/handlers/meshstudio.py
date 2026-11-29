@@ -8,6 +8,7 @@ import os
 import re
 import struct
 import tempfile
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -212,15 +213,42 @@ def preview_bindings(game_rel, requested):
     """Map each glTF material independently; array order is never an identity guess."""
     if not isinstance(requested, list) or len(requested) > 256:
         raise ValueError('Invalid model material list')
+    if any(not isinstance(item, dict) or not isinstance(item.get('key'), str) or not isinstance(item.get('name'), str)
+           for item in requested):
+        raise ValueError('Invalid model material identity')
     from atelier import import_server
-    slots = import_server.mesh_slots(game_rel) or cooked_slots(game_rel)
+    native_slots = import_server.mesh_slots(game_rel)
+    slots = native_slots or cooked_slots(game_rel)
+    by_slot, by_asset = {}, {}
+    for slot in slots:
+        by_slot.setdefault(slot['slot'].casefold(), []).append(slot)
+        if slot.get('mi'):
+            by_asset.setdefault(os.path.basename(slot['mi']).casefold(), []).append(slot)
+
+    # The native exporter emits the imported material's object name when it loads
+    # and falls back to the slot label otherwise. A mesh slot emits one name. If
+    # another emitted name can only come from that slot, it can settle a duplicate
+    # label without relying on the order of primitives or the glTF material array.
+    native_candidates, native_names = {}, {}
+    name_counts = Counter(item['name'].casefold() for item in requested)
+    if native_slots:
+        for name in name_counts:
+            possible = {slot['index']: slot for slot in (*by_slot.get(name, ()), *by_asset.get(name, ()))}
+            native_candidates[name] = possible.values()
+            if len(possible) == 1:
+                index = next(iter(possible))
+                native_names.setdefault(index, set()).add(name)
+
     out = []
     for item in requested:
-        if not isinstance(item, dict) or not isinstance(item.get('key'), str) or not isinstance(item.get('name'), str):
-            raise ValueError('Invalid model material identity')
         name = item['name']
-        exact = [s for s in slots if s['slot'].casefold() == name.casefold()]
-        candidates = exact or [s for s in slots if s.get('mi') and os.path.basename(s['mi']).casefold() == name.casefold()]
+        folded = name.casefold()
+        candidates = by_slot.get(folded) or by_asset.get(folded, ())
+        if native_slots and len(candidates) > 1 and name_counts[folded] == 1:
+            remaining = [slot for slot in native_candidates[folded]
+                         if native_names.get(slot['index'], {folded}) == {folded}]
+            if len(remaining) == 1 and remaining[0] in candidates and remaining[0] in by_asset.get(folded, ()):
+                candidates = remaining
         # Repeated labels can only use the glTF index if the complete ordered list
         # matches every cooked slot. Otherwise an eye toggle would edit arbitrary geometry.
         if len(candidates) > 1 and len(requested) == len(slots) and all(

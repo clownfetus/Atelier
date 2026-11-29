@@ -18,6 +18,10 @@ function inspect(row, shadow) {
     finding('rim-shell', 'intentional', 'Viewport suppresses the Unreal rim shell');
     return {findings, features, bindings};
   }
+  if (row.empty_slot) {
+    finding('empty-cooked-slot', 'intentional', 'Cooked mesh explicitly has no material in this slot');
+    return {findings, features, bindings};
+  }
   if (row.read_error) {
     finding('unresolved-material', 'missing', 'Rendered slot has no readable cooked material binding');
     return {findings, features, bindings};
@@ -46,7 +50,7 @@ function inspect(row, shadow) {
     iris: info.eye_preview ? roles.iris : null,
     emission: roles.emissive, opacity: opacityMap.path, normal: detail.normal, orm: detail.orm,
     'hair shadow': shadow?.path, anisotropy: detail.anisotropy, 'strand noise': detail.noise,
-    'specular shift': detail.shift, 'extra specular': detail.specular,
+    'specular shift': detail.shift, 'extra specular': shade?.specular ? detail.specular : null,
   })) {
     if (path) bindings[label] = path;
   }
@@ -57,6 +61,7 @@ function inspect(row, shadow) {
   if (translucent?.maps.flow) features.push('animated flow');
   if (translucent?.sequence) features.push('flipbook');
   if (translucent?.optics) features.push('glass optics');
+  if (translucent?.kind) features.push(translucent.kind);
   if (detail.hair) features.push('hair');
   if (shade?.glassOpacity !== undefined) features.push('thin glass');
   if (eyeShadowLayer(info)) features.push('procedural eye shadow');
@@ -70,7 +75,7 @@ function inspect(row, shadow) {
       && !Object.keys(bindings).length && !row.gltf_base && !eyeShadowLayer(info)) {
     finding('translucent-inputs-unbound', 'unsupported', 'Textured translucent graph reaches the viewer with no texture bindings');
   }
-  if (!detail.normal && bindings.colour && names.some(name => normalNames.has(name))) {
+  if (!detail.normal && bindings.colour && surfaceScalar(info, 'normalintensity') !== 0 && names.some(name => normalNames.has(name))) {
     finding('normal-unbound', 'review', 'Authored normal input stays unused in the viewport');
   }
   if (roles.specular && (!detail.specular || !shade?.specular)) {
@@ -83,11 +88,20 @@ function inspect(row, shadow) {
       && !cosmic && surfaceScalar(info, 'heighttotalopacity') === undefined && bindings.colour) {
     finding('alpha-unresolved', 'review', 'Translucency relies on colour texture alpha or graph logic');
   }
-  if (Object.values(info.texture_classes || {}).includes('TextureCube')) {
+  const cubes = Object.entries(info.texture_classes || {}).filter(([, type]) => type === 'TextureCube').map(([name]) => canonical(name));
+  const approximateReflection = cubes.includes('fakereflection') &&
+    (bindings['effect reflection'] || (opacityMap.role === 'highlight' && bindings.opacity));
+  if (approximateReflection) {
+    finding('reflection-approximation', 'review', 'Glass reflection uses the authored 2D texture or eye highlight mask in the preview');
+  }
+  if (cubes.some(name => !(name === 'fakereflection' && approximateReflection) &&
+      !(name === 'icecubemap' && surfaceScalar(info, 'icecubemapstrength') === 0))) {
     finding('material-cubemap', 'review', 'Material-specific cubemap is absent from the preview bindings');
   }
   if (cosmic) {
     finding('cosmic-approximation', 'review', 'Cosmic preview approximates the Unreal projection, refraction and layered star effects');
+  } else if (translucent?.kind) {
+    finding('procedural-approximation', 'review', 'Procedural preview uses authored inputs with simplified Unreal layer blending');
   } else if (translucent?.maps.flow) {
     finding('flow-approximation', 'review', 'Animated flow uses the authored inputs with simplified Unreal layer blending');
   } else if (/(?:scroll|flipbook|uvspeed|flow|worlduv)/i.test(names.join(' ')) && /translucent|additive/i.test(surface.blend_mode || '')) {
