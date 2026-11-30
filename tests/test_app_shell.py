@@ -1,8 +1,10 @@
 """Regressions for keyboard navigation and standalone frontend bundling."""
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
+from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -125,6 +127,68 @@ class AppShellKeyboardTest(unittest.TestCase):
         panel = self.page.get_by_role('tabpanel', name='Paths & keys')
         expect(panel.get_by_role('textbox', name='Game folder')).to_be_visible(timeout=1000)
         expect(self.page.get_by_role('textbox', name='Theme')).to_be_hidden()
+
+    def test_settings_tabs_fit_on_one_row_in_the_settings_dialog(self):
+        # Served from one origin so the stylesheets load the app's own font; a fallback face has other widths.
+        shell = '''<!doctype html><meta charset="utf-8">
+            <link rel="stylesheet" href="/static/tokens.css">
+            <link rel="stylesheet" href="/static/style.css">
+            <link rel="stylesheet" href="/static/settings-tabs.css">
+            <div id="setup-overlay" class="overlay active">
+              <div id="setup-dialog" class="modal setup-modal" role="dialog">
+                <div id="settings-tabs" class="settings-tabs" role="tablist" aria-label="Settings sections"></div>
+                <div class="setup-body"><input aria-label="Theme" data-settings-group="appearance"></div>
+              </div>
+            </div>'''
+
+        def serve(route):
+            path = urlparse(route.request.url).path
+            asset = GUI / path.removeprefix('/static/')
+            if path == '/':
+                route.fulfill(content_type='text/html', body=shell)
+            elif path.startswith('/static/') and asset.is_file():
+                route.fulfill(path=asset)
+            else:
+                route.fulfill(status=404)
+
+        self.page.route('http://atelier.test/**', serve)
+        self.page.set_viewport_size({'width': 1440, 'height': 900})
+        self.page.goto('http://atelier.test/')
+        self.script('settings-tabs.js')
+        tabs = self.page.get_by_role('tab')
+        self.assertEqual(tabs.count(), 6)
+        self.page.evaluate("document.fonts.load('500 12px Inter').then(() => document.fonts.ready)")
+        self.assertTrue(self.page.evaluate("document.fonts.check('500 12px Inter')"))
+        for index in range(tabs.count()):
+            tab = tabs.nth(index)
+            tab.click()  # The selected tab is set heavier, so each selection changes the row's width.
+            rows = self.page.evaluate(
+                "new Set([...document.querySelectorAll('#settings-tabs [role=tab]')].map(tab => tab.offsetTop)).size")
+            self.assertEqual(rows, 1, f'tabs wrap when {tab.inner_text()!r} is selected')
+
+
+class StylesheetTypeFloorTest(unittest.TestCase):
+    """docs/DESIGN_SYSTEM.md names --studio-text-micro (11px) as the smallest text size."""
+
+    # The X, Y and Z letters of the Model Studio axis gizmo: 10 units of its own 72-unit drawing,
+    # shown at 56px. Part of a drawing rather than interface text, and left for a design decision.
+    EXEMPT = {('viewport.css', '#viewport-axes text')}
+
+    def test_no_stylesheet_sets_text_below_eleven_pixels(self):
+        size = re.compile(r'(?<![\w-])font(?:-size)?\s*:[^;{}]*?(?<![\w.-])(\d+(?:\.\d+)?)px')
+        small = []
+        for sheet in sorted(GUI.rglob('*.css')):
+            if 'vendor' in sheet.relative_to(GUI).parts:
+                continue
+            text = re.sub(r'/\*.*?\*/', '', sheet.read_text(encoding='utf-8'), flags=re.S)
+            for rule in re.finditer(r'([^{}]+)\{([^{}]*)\}', text):
+                selector = ' '.join(rule.group(1).split())
+                if (sheet.name, selector) in self.EXEMPT:
+                    continue
+                for found in size.finditer(rule.group(2)):
+                    if 0 < float(found.group(1)) < 11:
+                        small.append(f'{sheet.relative_to(GUI).as_posix()}: {selector} ({found.group(0).strip()})')
+        self.assertEqual(small, [])
 
 
 class FrontendBundleSafetyTest(unittest.TestCase):

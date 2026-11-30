@@ -97,7 +97,7 @@
   flex-shrink: 0;
   padding: 2px 7px;
   border-radius: var(--studio-shape-xs);
-  font-size: 10px;
+  font-size: var(--studio-text-micro);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: var(--studio-label-tracking);
