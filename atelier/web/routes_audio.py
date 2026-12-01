@@ -85,6 +85,7 @@ def register(app, get_import_root):
             ]
             return json.dumps({
                 'ok': True,
+                'catalogue_id': cat['catalogue_id'],
                 'banks': cat['banks'],
                 'streams': streams,
                 'edited_count': len(edited_items),

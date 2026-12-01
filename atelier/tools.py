@@ -38,6 +38,11 @@ def _version(text):
     return tuple(int(part) for part in re.findall(r"\d+", str(text).split("-")[0])[:3])
 
 
+def retoc_unpack_failures(output):
+    """Some retoc builds report failed packages in the summary with exit code zero."""
+    return sum(int(count) for count in re.findall(r"\((\d+) failed\)", output))
+
+
 def container_retoc():
     """The retoc to use for container work (unpack/pack, including untrusted mod containers).
 

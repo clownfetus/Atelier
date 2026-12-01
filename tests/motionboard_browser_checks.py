@@ -116,6 +116,20 @@ def run_motionboard_checks(page, context, url, report, checks):
             assert tab.locator('#vfx-save').is_visible()
             tab.screenshot(path=str(report/'motionboard-compact.png'))
             draft = tab.evaluate('_vfxSnapshot(vfxEditor)')
+            tab.set_viewport_size({'width': 901, 'height': 541})
+            tracks = tab.locator('.mb-tracks').bounding_box()
+            tab.mouse.move(tracks['x'] + 20, tracks['y'] + 10)
+            tab.mouse.wheel(0, 2000)
+            last_track = tab.locator('.mb-track:visible').last
+            hide_graph = last_track.get_by_role('button', name='Hide graph', exact=False)
+            expect(hide_graph, 'The last timeline track actions fit after scrolling').to_be_in_viewport(ratio=1)
+            hide_graph.click()
+            expect(hide_graph).to_have_attribute('aria-pressed', 'true')
+            hide_graph.click()
+            assert tab.evaluate('_vfxSnapshot(vfxEditor)') == draft
+            tab.mouse.wheel(0, -2000)
+            expect(tab.locator('#mb-play')).to_be_in_viewport(ratio=1)
+            checks.append('Timeline track actions remain reachable at 901×541 without changing the draft')
             for width, height in ((536, 281), (715, 375), (429, 225), (400, 225), (375, 225)):
                 tab.set_viewport_size({'width': width, 'height': height})
                 expect(tab.locator('#vfx-save')).to_be_in_viewport(ratio=1)
@@ -158,9 +172,29 @@ def run_motionboard_checks(page, context, url, report, checks):
 
             open_editor();select_opacity();tab.locator('#mb-value').fill('.25')
             tab.unroute('**/api/vfx_save')
-            tab.route('**/api/vfx_save',lambda route:route.fulfill(json={'ok':False,'error':'Fixture save failure'}))
-            tab.locator('#vfx-save').click();tab.wait_for_function("document.getElementById('vfx-status').textContent.includes('Fixture save failure')")
+            error = 'Could not save the effect because another application has locked the destination file.'
+            tab.route('**/api/vfx_save',lambda route:route.fulfill(json={'ok':False,'error':error}))
+            tab.set_viewport_size({'width': 375, 'height': 225})
+            tab.locator('#vfx-save').click()
+            status = tab.locator('#vfx-status')
+            expect(status).to_have_text(f'Error: {error}')
+            expect(status).to_be_in_viewport(ratio=1)
+            assert status.evaluate('node => node.scrollWidth === node.clientWidth && node.scrollHeight === node.clientHeight'), 'The full save error must fit in the short footer'
+            expect(tab.locator('#vfx-save')).to_be_in_viewport(ratio=1)
+            error += ' Affected files: ' + ('C:/Atelier/Projects/Fixture/Content/LockedEffect.uasset ' * 9).strip()
+            tab.locator('#vfx-save').click()
+            expect(status).to_have_text(f'Error: {error}')
+            status.press('End')
+            expect(status).to_be_focused()
+            tab.wait_for_function("""() => {
+                const status = document.getElementById('vfx-status');
+                return status.scrollTop > 0 && status.scrollTop + status.clientHeight >= status.scrollHeight - 1;
+            }""")
+            expect(tab.locator('#vfx-save')).to_be_in_viewport(ratio=1)
+            expect(tab.locator('#mb-play')).to_be_in_viewport(ratio=1)
+            tab.set_viewport_size({'width': 1400, 'height': 900})
             assert float(tab.locator('#mb-value').input_value())==.25 and tab.evaluate('_vfxDirty()')
+            checks.append('A failed save keeps the full reason and Save control visible in a 375×225 window and retains the draft')
             tab.unroute('**/api/vfx_save');held=[]
             tab.route('**/api/vfx_save',lambda route:held.append(route))
             tab.locator('#vfx-save').click();tab.wait_for_function("document.getElementById('vfx-status').textContent==='Saving…'")

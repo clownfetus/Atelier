@@ -106,8 +106,8 @@
     return result;
   }
 
-  async function run(action, options = {}, groups = {}, onSuccess) {
-    if (busy) return;
+  async function run(action, options = {}, groups = {}, onSuccess, current = () => true) {
+    if (busy || !current()) return;
     const status = dialog.querySelector('.audio-tool-status');
     const language = dialog.querySelector('#audio-tools-language').value;
     const parameters = { ...options, language };
@@ -128,12 +128,13 @@
       status.textContent = 'Working…';
       const response = await window.atelierFetch('/api/audio/tools/run', { method: 'POST', body });
       const payload = await response.json();
+      if (!current()) return;
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'The audio operation failed.');
       if (onSuccess) onSuccess(payload);
       else logResult(payload);
       status.textContent = 'Ready';
     } catch (error) {
-      status.textContent = error.message || 'The audio operation failed.';
+      if (current()) status.textContent = error.message || 'The audio operation failed.';
     } finally {
       busy = false;
       enableBody(true);
@@ -170,7 +171,14 @@
       mute = input(form, 'Mute the audio', { type: 'checkbox' });
       if (selectedClip) form.append(element('p', 'Selected clip ' + (selectedClip.label || selectedClip.media_id)));
     }
-    const files = () => Object.fromEntries(Object.entries(sources).map(([role, control]) => [role, control.files]));
+    let inspectRevision = 0;
+    if (action === 'compare') {
+      sources.source.addEventListener('change', () => {
+        ++inspectRevision;
+        dialog.querySelector('.audio-tool-results').replaceChildren();
+        dialog.querySelector('.audio-tool-status').textContent = '';
+      });
+    }
     button(form, {
       compare: 'Inspect mod', merge: 'Merge', update: 'Update', organise: 'Organise',
       recompress: 'Recompress', process: 'Process audio',
@@ -182,12 +190,18 @@
         options.mute = mute.checked;
         if (selectedClip) options.game_rel = selectedClip.game_rel;
       }
-      const onSuccess = action === 'compare' ? payload => showEntries(payload, files) : null;
-      run(action, options, files(), onSuccess);
+      const files = Object.fromEntries(Object.entries(sources).map(([role, control]) => [role, Array.from(control.files)]));
+      if (action === 'compare') {
+        const revision = ++inspectRevision;
+        const current = () => sources.source.isConnected && inspectRevision === revision;
+        run(action, options, files, payload => showEntries(payload, files, current), current);
+      } else {
+        run(action, options, files);
+      }
     }, true);
   }
 
-  function showEntries(payload, files) {
+  function showEntries(payload, files, current) {
     const { entries = [] } = logResult(payload);
     if (!entries.length) return;
     const host = dialog.querySelector('.audio-tool-results');
@@ -209,18 +223,19 @@
     };
     search.addEventListener('input', render);
     render();
+    const extract = options => run('extract', options, files,
+      output => showEntries({ ...output, result: { ...output.result, entries } }, files, current), current);
     button(host, 'Extract selected or all', () => {
       const keys = Array.from(choices.selectedOptions, item => item.value);
-      run('extract', keys.length ? { keys } : {}, files(),
-        output => showEntries({ ...output, result: { ...output.result, entries } }, files));
+      extract(keys.length ? { keys } : {});
     });
     button(host, 'Listen to selected clip', () => {
+      if (!current()) return;
       if (choices.selectedOptions.length !== 1) {
         dialog.querySelector('.audio-tool-status').textContent = 'Choose one changed clip to listen to.';
         return;
       }
-      run('extract', { keys: [choices.value], preview: true }, files(),
-        output => showEntries({ ...output, result: { ...output.result, entries } }, files));
+      extract({ keys: [choices.value], preview: true });
     });
   }
 

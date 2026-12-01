@@ -77,31 +77,86 @@ class Studio(unittest.TestCase):
         container = game_paks / 'pakchunkCharacter-Windows.utoc'
         container.touch()
         work = self.root / 'work'
-        base = work.joinpath(*self.gr.split('/'))
+        prefix = 'Marvel/Content/Marvel/'
+        relative = Path(prefix + self.gr)
+        base = work / relative
         base.parent.mkdir(parents=True)
         asset = base.with_suffix('.uasset')
         asset.write_bytes(b'old cache with unresolved imports')
 
         def unpack(args, **kwargs):
             self.assertIn('--full-iostore-check', args)
-            self.assertIn('../../../Marvel/Content/Marvel/' + self.gr + '.uasset', args)
+            self.assertIn('../../../' + prefix + self.gr + '.uasset', args)
             self.assertFalse(asset.exists())
-            asset.write_bytes(b'mesh with resolved imports')
+            extracted = (Path(args[-1]) / relative).with_suffix('.uasset')
+            extracted.parent.mkdir(parents=True)
+            extracted.write_bytes(b'mesh with resolved imports')
             return SimpleNamespace(returncode=0, stdout='', stderr='')
 
+        entries = {self.gr.lower() + '.uasset': (self.gr + '.uasset', container.name, prefix)}
         with patch.multiple(asset_cache, _data={}, _names={}, _PATH=str(self.root / 'cache.json')), \
                 patch.multiple(texture, WORK_IMPORT_ROOT=str(work), PAKS=str(game_paks)), \
                 patch.object(config, 'PAKS', str(game_paks)), \
-                patch.object(texture, 'extract_info', return_value=(str(base), container.name, 'Marvel/Content/Marvel/')), \
-                patch.object(texture, 'pak_game_path', return_value='Marvel/Content/Marvel/' + self.gr), \
+                patch('atelier.index.index_lookup', return_value=entries), \
                 patch.object(texture, '_note_mip_attempt'), \
                 patch('atelier.index.has_optional_mip', return_value=False), \
                 patch('atelier.hostos.run_exe', side_effect=unpack) as run:
-            asset_cache.record(self.gr, str(base), container.name, 'Marvel/Content/Marvel/', extraction_version=None)
+            asset_cache.record(self.gr, str(base), container.name, prefix, extraction_version=1)
             self.assertEqual(texture.ensure_work_base(self.gr, prefer_exact=True), str(base))
             self.assertEqual(asset.read_bytes(), b'mesh with resolved imports')
             self.assertEqual(texture.ensure_work_base(self.gr, prefer_exact=True), str(base))
             run.assert_called_once()
+
+    def test_failed_mesh_extraction_discards_partial_output_and_can_retry(self):
+        paks = self.root / 'paks'
+        paks.mkdir()
+        container = paks / 'pakchunkCharacter-Windows.utoc'
+        container.touch()
+        work = self.root / 'work'
+        prefix = 'Marvel/Content/Marvel/'
+        asset = work / (prefix + self.gr + '.uasset')
+        attempts = 0
+
+        def write_asset(output, contents):
+            dest = Path(output) / (prefix + self.gr + '.uasset')
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(contents)
+            return dest
+
+        def retoc(args, **kwargs):
+            self.assertIn('--full-iostore-check', args)
+            dest = write_asset(args[-1], b'incomplete retoc output')
+            dest.with_suffix('.ubulk').write_bytes(b'incomplete bulk data')
+            return SimpleNamespace(returncode=1, stdout='', stderr='retoc failed')
+
+        def legacy(args):
+            nonlocal attempts
+            attempts += 1
+            dest = write_asset(args[2], b'legacy output')
+            if attempts == 1:
+                return SimpleNamespace(returncode=1, stdout='', stderr='legacy failed')
+            dest.with_suffix('.uexp').write_bytes(b'complete export data')
+            return SimpleNamespace(returncode=0, stdout='', stderr='')
+
+        entries = {self.gr.lower() + '.uasset': (self.gr + '.uasset', container.name, prefix)}
+        with patch.multiple(asset_cache, _data={}, _names={}, _PATH=str(self.root / 'cache.json')), \
+                patch.multiple(texture, WORK_IMPORT_ROOT=str(work), PAKS=str(paks), uat=legacy), \
+                patch.object(config, 'PAKS', str(paks)), \
+                patch('atelier.index.index_lookup', return_value=entries), \
+                patch('atelier.index.has_optional_mip', return_value=False), \
+                patch('atelier.hostos.run_exe', side_effect=retoc):
+            self.assertIsNone(texture.ensure_work_base(self.gr, prefer_exact=True))
+            self.assertIsNone(asset_cache.get(self.gr))
+            self.assertFalse(asset.exists())
+            # A pre-fix tool could leave a companion with no cache entry or .uasset.
+            asset.parent.mkdir(parents=True)
+            asset.with_suffix('.ubulk').write_bytes(b'old orphaned bulk data')
+            self.assertEqual(texture.ensure_work_base(self.gr, prefer_exact=True), str(asset.with_suffix('')))
+            self.assertEqual(asset.read_bytes(), b'legacy output')
+            self.assertEqual(asset.with_suffix('.uexp').read_bytes(), b'complete export data')
+            self.assertFalse(asset.with_suffix('.ubulk').exists())
+            self.assertEqual(texture.ensure_work_base(self.gr, prefer_exact=True), str(asset.with_suffix('')))
+            self.assertEqual(attempts, 2)
 
     def test_visibility_uses_the_lower_lod_material_map_instead_of_its_raw_section_index(self):
         source, target = self.root/'original/SK_Body', self.root/'stage/SK_Body'

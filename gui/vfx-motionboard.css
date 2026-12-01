@@ -16,6 +16,7 @@
 #vfx-overlay.has-motionboard .mat-head { padding: 12px 16px; }
 #vfx-overlay.has-motionboard .mat-body { flex: 1; min-height: 0; max-height: none; padding: 0; overflow: hidden; }
 #vfx-overlay.has-motionboard .mat-foot { padding: 12px 16px; gap: 8px; }
+.vfx-actions { display: contents; }
 .motionboard { --mb-playhead: 0%; --mb-label-width: 190px; height: 100%; min-height: 0; display: flex; flex-direction: column; color: var(--text); background: var(--bg); font: var(--studio-type-detail); }
 .motionboard button, .motionboard input, .motionboard select { font: inherit; color: var(--text); }
 .motionboard button, .motionboard select, .motionboard input[type=number], .motionboard input[type=search] { min-height: 32px; border: 1px solid var(--border); border-radius: var(--studio-shape-small); background: var(--bg2); padding: 5px 8px; }
@@ -32,7 +33,7 @@
 .mb-compare { display: flex; gap: 4px; }
 .mb-controls { display: contents; }
 .mb-compact-nav { display: none; }
-.mb-workspace { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(170px, 1fr) minmax(220px, .92fr); gap: 1px; background: var(--border); }
+.mb-workspace { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(170px, 1fr) minmax(220px, .92fr); gap: 1px; overflow: auto; background: var(--border); }
 .mb-stage-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg2); }
 .mb-stage-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; }
 .mb-stage-heading > span { font-weight: 600; }
@@ -143,7 +144,8 @@
   .mb-inspector { padding-top: 12px; }
 }
 
-@media (max-width: 900px), (max-height: 540px) {
+/* Leave room for the grid's two minimum-height rows and the editor controls. */
+@media (max-width: 900px), (max-height: 620px) {
   #vfx-overlay.has-motionboard .mat-modal { width: calc(100vw - 16px); height: calc(100vh - 16px); }
   #vfx-overlay.has-motionboard .mat-head,
   #vfx-overlay.has-motionboard .mat-foot { padding: 4px 8px; gap: 4px; }
@@ -151,14 +153,16 @@
   #vfx-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #vfx-vision-lens { max-width: 42%; margin-right: 0; }
   #vfx-overlay.has-motionboard .mat-foot { flex-wrap: wrap; justify-content: flex-end; }
-  #vfx-overlay.has-motionboard .mat-foot > .btn { min-height: 28px; padding: 2px 8px; }
-  #vfx-status { min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #vfx-overlay.has-motionboard .vfx-actions > .btn { min-height: 28px; padding: 2px 8px; }
+  #vfx-status { min-width: 0; flex: 1 1 0; }
+  #vfx-overlay.has-motionboard #vfx-status { max-block-size: 2lh; overflow-y: auto; overflow-wrap: anywhere; }
+  #vfx-overlay:not(.has-motionboard) #vfx-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #vfx-status:empty { display: none; }
 
   .mb-toolbar { flex: none; flex-wrap: wrap; gap: 4px; min-height: 0; padding: 3px 8px; }
   .motionboard .mb-compare button, .motionboard .mb-compact-nav button { min-height: 26px; padding: 2px 6px; }
   .mb-compact-nav { display: flex; flex: none; gap: 4px; padding: 3px 8px; border-bottom: 1px solid var(--border); }
-  .mb-workspace { display: block; overflow: auto; }
+  .mb-workspace { display: block; }
   .mb-workspace[data-pane="timeline"] > :not(.mb-timeline-panel),
   .mb-workspace[data-pane="properties"] > :not(.mb-inspector),
   .mb-workspace[data-pane="preview"] > :not(.mb-stage-panel) { display: none; }
@@ -170,11 +174,23 @@
   .mb-track { grid-template-columns: var(--mb-label-width) minmax(0, 1fr); }
 }
 
+@media (max-width: 600px) {
+  /* Give status its own row and let the action buttons size together. */
+  #vfx-overlay.has-motionboard .mat-foot:has(#vfx-status:not(:empty)) { flex-wrap: wrap; }
+  #vfx-overlay.has-motionboard #vfx-status { flex: 0 0 100%; }
+  #vfx-overlay.has-motionboard .vfx-actions {
+    display: flex; flex: 0 0 100%; min-width: 0; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: inherit;
+  }
+}
+
 @media (max-height: 300px) {
-  #vfx-overlay.has-motionboard .mat-foot { flex-wrap: nowrap; }
-  #vfx-overlay.has-motionboard .mat-foot > .btn { gap: 4px; padding-inline: 4px; font-size: var(--studio-text-detail); }
+  #vfx-overlay.has-motionboard .mat-modal { height: 100vh; }
+  #vfx-overlay.has-motionboard .mat-foot { padding-block: 2px; row-gap: 2px; }
+  #vfx-overlay.has-motionboard .mat-foot, #vfx-overlay.has-motionboard .vfx-actions { flex-wrap: nowrap; }
+  #vfx-overlay.has-motionboard .vfx-actions > .btn { gap: 4px; padding-inline: 4px; font-size: var(--studio-text-detail); }
   #vfx-overlay.has-motionboard #bulk-edit-open { min-width: 0; white-space: normal; text-align: center; }
-  .mb-controls { display: flex; flex: none; gap: 3px; padding: 3px 6px; }
+  .mb-controls { display: flex; flex: none; gap: 3px; padding: 2px 6px; }
+  .mb-transport { padding-block: 2px; }
   .mb-toolbar, .mb-compact-nav { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; }
   .mb-compare { min-width: 0; }
   .mb-identity { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

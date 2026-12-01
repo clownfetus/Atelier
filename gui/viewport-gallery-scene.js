@@ -159,7 +159,9 @@ export async function loadGalleryScene(bundle, {fetch, signal}, reduced) {
         const visible = [];
         object.traverse(child => {
           if (!child.isMesh) return;
-          child.material = surfaces[section++];
+          const cookedSlot = child.material?.userData?.atelier_slot_index;
+          const position = section++;
+          child.material = surfaces[Number.isInteger(cookedSlot) ? cookedSlot : position];
           child.visible = !!child.material;
           if (child.visible) visible.push(child);
         });

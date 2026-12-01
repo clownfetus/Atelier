@@ -178,7 +178,7 @@ export function createViewportInspection(api) {
     const qa = await ensureMeshQa();
     qa.toggleStress($('viewport-animation'), $('viewport-scrub'));
   });
-  let showcaseDuo = null, showcaseDuoPromise = null;
+  let showcaseDuo = null, showcaseDuoPromise = null, showcaseDuoRequest = 0;
   async function ensureShowcaseDuo() {
     if (showcaseDuo) return showcaseDuo;
     if (!showcaseDuoPromise) {
@@ -236,7 +236,9 @@ export function createViewportInspection(api) {
   }
   $('viewport-showcase-duo')?.addEventListener('click', async () => {
     if (!showcaseMode) return;
+    const request = ++showcaseDuoRequest, stamp = revision;
     const duo = await ensureShowcaseDuo();
+    if (!showcaseMode || request !== showcaseDuoRequest || stamp !== revision) return;
     await duo.toggle();
   });
   const toonGradient=new THREE.DataTexture(new Uint8Array([0,90,180,255]),4,1,THREE.RedFormat);
@@ -307,6 +309,7 @@ export function createViewportInspection(api) {
       ensureShowcaseAssets();
       clearHover();drawShowcase();
     } else {
+      showcaseDuoRequest++;
       showcaseDuo?.clear();
     }
     syncShowcaseDuoUI();

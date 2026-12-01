@@ -285,6 +285,22 @@ class Reliability(unittest.TestCase):
         self.assertTrue(all(Path(p).read_bytes().startswith(b"old") for p in old))
         self.assertFalse(transaction.exists())
 
+    def test_failed_companion_removal_restores_removed_and_replaced_files(self):
+        old = [Path(path) for path in triple(self.mods / "Demo", b"old")]
+        source = triple(self.root / "new/Demo", b"new")[0]
+        real_remove = S.os.remove
+
+        def remove(path, *args, **kwargs):
+            if Path(path) == old[2]:
+                raise PermissionError("locked companion")
+            return real_remove(path, *args, **kwargs)
+
+        with patch.object(S.os, "remove", remove):
+            with self.assertRaises(PermissionError):
+                S.publish_files([source], self.mods, remove_names=[p.name for p in old[1:]])
+        self.assertTrue(all(path.read_bytes().startswith(b"old") for path in old))
+        self.assertEqual(list(self.mods.glob(".atelier-publish-*")), [])
+
     def test_failed_rollback_retains_backups_and_recovers_when_lock_released(self):
         old = triple(self.mods / "Demo", b"old")
         sources = triple(self.root / "new/Demo", b"new")

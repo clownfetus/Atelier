@@ -25,7 +25,7 @@ import zipfile
 
 from atelier import config, hostos, jobs
 from atelier.storage import atomic_json
-from atelier.tools import uat
+from atelier.tools import retoc_unpack_failures, uat
 
 VERSION = 2
 _KEEP = 8                  # cached reads; older ones are removed when another mod is read
@@ -152,8 +152,7 @@ def _walk(folder):
 def _retoc(tool, args):
     result = hostos.run_exe([tool, '-a', '0x' + config.get_aes_key()] + args, capture_output=True, timeout=900)
     text = b'\n'.join(x for x in (result.stdout, result.stderr) if x).decode('utf-8', 'replace')
-    failed = sum(int(n) for n in re.findall(r'\((\d+) failed\)', text))
-    return result.returncode, failed, text.strip()[-400:]
+    return result.returncode, retoc_unpack_failures(text), text.strip()[-400:]
 
 
 def _unpack(container, out):
