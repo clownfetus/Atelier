@@ -438,8 +438,9 @@ def extract_via_retoc(game_rels):
     asset lives in, so there is nothing to scan.
     """
     from atelier.config import get_aes_key, dir_glob
-    from atelier.handlers.world import RETOC
+    from atelier.tools import container_retoc
     from atelier import hostos
+    RETOC = container_retoc()
     if isinstance(game_rels, str):
         game_rels = [game_rels]
     game_rels = [g for g in game_rels if g]
@@ -745,7 +746,8 @@ def prefetch_exact(game_rels):
 
 def _prefetch_locked(todo):
     import atelier.asset_cache as _ac
-    from atelier.handlers.world import RETOC
+    from atelier.tools import container_retoc
+    RETOC = container_retoc()
     found = {}
     if os.path.isfile(RETOC):
         try:
@@ -1151,12 +1153,10 @@ _build_lock = threading.Lock()  # legacy staging helpers still share scratch fil
 
 
 def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=None, vfx_items=None,
-              world_items=None, text_items=None, mesh_items=None, asset_opts=None,
-              allow_unsafe_world=False, *, audio_items=None, private_output=False):
+              text_items=None, mesh_items=None, asset_opts=None,
+              *, audio_items=None, private_output=False):
     """Build privately, validate every container, then publish with rollback.
 
-    Keep legacy return fields and filenames. `artifacts` additionally names ALL files,
-    including separate world containers when combining is unavailable.
     Profile batches use private output because they publish together after all builds.
     """
     from atelier import jobs
@@ -1164,10 +1164,6 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
     if (not mod_name or os.path.basename(mod_name) != mod_name or mod_name in (".", "..")
             or any(c in mod_name for c in '/\\:*?"<>|')):
         return {"ok": False, "error": "invalid mod name"}
-    world_stems = [os.path.basename(gr).removesuffix('.umap').lower() for gr in (world_items or [])]
-    if len(set(world_stems)) != len(world_stems) or (mod_name.lower() in world_stems
-            and any((tex_items, mat_items, curve_items, vfx_items, text_items, mesh_items))):
-        return {"ok": False, "error": "World container names collide; export these levels separately or choose another mod name."}
     if not _build_lock.acquire(blocking=False):
         return {"ok": False, "error": "Another mod build is in progress; try again when it finishes."}
     work = None
@@ -1177,13 +1173,13 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
         staged_out = os.path.join(work, "output")
         os.makedirs(staged_out)
         result = _build_mod_staged(mod_name, tex_items, mat_items, staged_out, force,
-                                   curve_items, vfx_items, world_items, text_items,
+                                   curve_items, vfx_items, text_items,
                                    mesh_items, asset_opts, stage_dir=os.path.join(work, "assets"),
-                                   allow_unsafe_world=allow_unsafe_world, audio_items=audio_items)
+                                   audio_items=audio_items)
         if not result.get("ok"):
             return result
         audio_paks = result.get("audio_mods", [])
-        paks = dict.fromkeys([result["pak"], *result.get("world_mods", []), *audio_paks])
+        paks = dict.fromkeys([result["pak"], *audio_paks])
         sources = []
         for pak in paks:
             if pak in audio_paks:
@@ -1195,8 +1191,6 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
             jobs.begin_publication()
         result["artifacts"] = publish_files(sources, out_dir)
         result["pak"] = os.path.join(os.path.abspath(out_dir), os.path.basename(result["pak"]))
-        result["world_mods"] = [os.path.join(os.path.abspath(out_dir), os.path.basename(p))
-                                for p in result.get("world_mods", [])]
         result["audio_mods"] = [os.path.join(os.path.abspath(out_dir), os.path.basename(p))
                                 for p in result.get("audio_mods", [])]
         return result
@@ -1209,17 +1203,16 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
 
 
 def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=None, vfx_items=None,
-                      world_items=None, text_items=None, mesh_items=None, asset_opts=None,
-                      stage_dir=None, allow_unsafe_world=False, audio_items=None):
-    """Pack texture edits (inject) + material/curve param edits + Niagara curve edits + level (world)
-    edits + StringTable (text) edits + Blender mesh edits into one mod. tex_items: [game_rel];
+                      text_items=None, mesh_items=None, asset_opts=None,
+                      stage_dir=None, audio_items=None):
+    """Pack texture edits (inject) + material/curve param edits + Niagara curve edits +
+    StringTable (text) edits + Blender mesh edits into one mod. tex_items: [game_rel];
     mat_items: [{game_rel, colors, scalars}]; curve_items: [{game_rel, edits}];
-    vfx_items/world_items/text_items/mesh_items: [game_rel] (edits come from the sidecar / .blend).
+    vfx_items/text_items/mesh_items: [game_rel] (edits come from the sidecar / .blend).
     asset_opts: {game_rel: opts} per-asset export options — see project_meta.get_asset_opts."""
     from atelier.handlers.material import stage_material
     from atelier.handlers.curve import stage_curve
     from atelier.handlers.vfx import stage_vfx
-    from atelier.handlers.world import stage_world
     from atelier.handlers.text import stage_text
     from atelier import jobs
     asset_opts = asset_opts or {}
@@ -1289,48 +1282,11 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
         try: applied.append("text " + stage_text(stage, gr))
         except Exception as e: skipped.append(f"{os.path.basename(gr)}: {e}")
     staged_any = bool(applied)   # anything that must go through create_mod_iostore (small assets)
-    # WORLD (levels): patch the VANILLA Zen chunk in place (build_world_mod) and only fall back to
-    # the UAssetGUI round-trip (build_world_uag) if nothing could be patched faithfully.
-    #
-    # WHY the order matters — measured on TimeSquare_HighQuality:
-    #   retoc CANNOT round-trip a level. `retoc unpack -> retoc pack` with NO edits and no other
-    #   tool involved returns 199 imports where vanilla has 166, one ImportedPublicExportHash short,
-    #   and +256 bytes; the ImportMap gets RENUMBERED 0,1,2... instead of vanilla's real hash indices
-    #   (only 90/166 entries survive). The engine then can't resolve those imports — including the
-    #   BlueprintGeneratedClass refs — and drops placeholder actors (mesh + camera-facing billboard)
-    #   at world origin. That happens for ANY edit, because the damage is in the repack, not the edit.
-    #   build_world_mod never repacks the package: it patches vanilla's chunk bytes and reuses
-    #   vanilla's store entry, so the same light edit comes out as FIVE changed bytes with
-    #   imports 166->166 and hashes 78->78.
-    # build_world_uag remains the fallback ONLY because it can ADD settings vanilla never serialized
-    # (turning an override ON), which an in-place patch physically cannot do — but it corrupts the
-    # package, so it must never be the default path.
-    from atelier.handlers.world import build_world_mod, build_world_uag
-    world_out = []
-    for gr in (world_items or []):
-        jobs.progress("Building world " + os.path.basename(gr))
-        sub = os.path.basename(gr); sub = sub[:-5] if sub.lower().endswith(".umap") else sub
-        try:
-            r = build_world_mod(gr, None, os.path.join(out_dir, f"{sub}_9999999_P"))
-            if not r.get("ok") and allow_unsafe_world:
-                r = build_world_uag(gr, None, os.path.join(out_dir, f"{sub}_9999999_P"))
-                if r.get("ok"):
-                    skipped.append(f"{sub}: in-place patch unavailable — used the round-trip builder, "
-                                   f"which breaks blueprint refs (placeholders at world origin)")
-            if r.get("ok"):
-                applied.append(f"world {sub} ({', '.join(r.get('applied') or [])})")
-                world_out.append(os.path.join(out_dir, f"{sub}_9999999_P.pak"))
-                skipped += [f"{sub}: {s}" for s in (r.get("skipped") or [])]
-            else:
-                skipped.append(f"{sub}: {r.get('error')}. Unsafe world round-trip fallback was not used."
-                               if not allow_unsafe_world else f"{sub}: {r.get('error')}")
-        except Exception as e:
-            skipped.append(f"{sub}: {e}")
     audio_out = []
     if audio_items:
         jobs.progress("Packing Wwise audio mod…")
         from atelier.handlers.audio import build_audio_pak
-        audio_pak_name = f"{mod_name}_Audio_9999999_P.pak" if (staged_any or world_out) else f"{mod_name}_9999999_P.pak"
+        audio_pak_name = f"{mod_name}_Audio_9999999_P.pak" if staged_any else f"{mod_name}_9999999_P.pak"
         ares = build_audio_pak(audio_items, os.path.join(out_dir, audio_pak_name))
         applied.extend(ares.get("applied") or [])
         skipped.extend(ares.get("skipped") or [])
@@ -1344,34 +1300,8 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
         uat(["create_mod_iostore", os.path.abspath(base), os.path.abspath(stage), "--usmap", USMAP])
         if not os.path.exists(base + ".utoc"):
             return {"ok": False, "error": "create_mod_iostore failed"}
-    pak = (base + ".pak") if staged_any else (world_out[0] if world_out else (audio_out[0] if audio_out else base + ".pak"))
-    # COMBINE into one container. This runs AFTER both builders and only copies their finished chunks
-    # (world edits stay exactly as build_world_mod produced them — no re-pack, byte-identical). If the
-    # merge fails for any reason, we keep today's separate-paks behavior untouched.
-    containers = ([base] if staged_any else []) + [w[:-4] for w in world_out]   # strip .pak -> base path
-    if len(containers) >= 2:
-        try:
-            from atelier.handlers.container_merge import merge_containers
-            tmp = base + "__merge_tmp"
-            merge_containers([(c + ".utoc", c + ".ucas") for c in containers], tmp)
-            shutil.copy(containers[0] + ".pak", tmp + ".pak")
-            # Even a failed merge publication must leave each original container intact.
-            merge_dir = tempfile.mkdtemp(prefix="merged-", dir=out_dir)
-            merged_sources = []
-            for source in container_files(tmp):
-                target = os.path.join(merge_dir, os.path.basename(base) + os.path.splitext(source)[1])
-                shutil.copy2(source, target)
-                merged_sources.append(target)
-            publish_files(merged_sources, out_dir)
-            # Unneeded private containers disappear with the build workspace. Deleting
-            # them here could fail halfway and leave the separate-paks fallback incomplete.
-            pak = base + ".pak"; world_out = []
-            applied.append(f"combined {len(containers)} containers into one pak")
-        except PublicationRecoveryError:
-            raise
-        except Exception as e:
-            skipped.append(f"pak-combine skipped (kept separate paks): {e}")
-    return {"ok": True, "applied": applied, "skipped": skipped, "pak": pak, "world_mods": world_out, "audio_mods": audio_out}
+    pak = (base + ".pak") if staged_any else (audio_out[0] if audio_out else base + ".pak")
+    return {"ok": True, "applied": applied, "skipped": skipped, "pak": pak, "audio_mods": audio_out}
 
 # ── CLI commands ───────────────────────────────────────────────────────────────
 

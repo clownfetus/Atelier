@@ -325,23 +325,8 @@ def run_appearance_checks(page, context, url, report, checks):
         tab.locator('#settings-theme').scroll_into_view_if_needed()
         expect(tab.locator('#settings-theme')).to_be_in_viewport(ratio=1)
         tab.locator('#setup-close').click()
-        tab.route('**/api/shaders/status', lambda route: route.fulfill(json={
-            'ok': True, 'tools_ok': True, 'db_ready': True,
-            'libraries': [{'name': 'Fixture', 'short': 'Fixture', 'total': 1}],
-        }))
-        tab.route('**/api/shaders/list?*', lambda route: route.fulfill(json={
-            'ok': True, 'total': 1, 'rows': [
-                {'lib': 'Fixture', 'idx': 1, 'freq': 3, 'freq_name': 'Pixel', 'hash': 'abcdef', 'size': 1024},
-            ],
-        }))
-        tab.evaluate('openShaderStudio()')
-        tab.locator('#shader-list .shader-row').wait_for()
-        expect(tab.locator('#shader-q')).to_be_in_viewport(ratio=1)
-        tab.locator('#shader-detail-empty').scroll_into_view_if_needed()
-        expect(tab.locator('#shader-detail-empty')).to_be_in_viewport(ratio=1)
-        tab.locator('#shader-close').click()
         tab.set_viewport_size(desktop_size)
-        checks.append('Short windows keep the app menu, Installed mods, Activity, Command Palette, shortcuts, Settings and Shader Studio reachable')
+        checks.append('Short windows keep the app menu, Installed mods, Activity, Command Palette, shortcuts and Settings reachable')
 
         # First run asks only for what the check couldn't find; appearance lives in Settings.
         setup = context.new_page()

@@ -131,10 +131,10 @@ function editorWorking(overlayId, current, kind = 'saving', asset) {
 
 async function _confirmAction(body, title = 'Discard edits?', confirmLabel = 'Continue', tone = 'danger') {
   const project = _activeProjectName;
-  const editors = [matEditor, curveEditor, vfxEditor, worldEditor, textEditor];
+  const editors = [matEditor, curveEditor, vfxEditor, textEditor];
   const accepted = await AtelierDialog.confirm({title, body, confirmLabel, tone});
   return accepted && project === _activeProjectName &&
-    editors.every((editor, i) => editor === [matEditor, curveEditor, vfxEditor, worldEditor, textEditor][i]);
+    editors.every((editor, i) => editor === [matEditor, curveEditor, vfxEditor, textEditor][i]);
 }
 
 // Reveal in the file manager. The endpoint reports why it could not, so surface that instead of
@@ -874,9 +874,6 @@ function handleImportedFileAction(item) {
     case "vfx":
       openVfxEditor(item);
       return;
-    case "world":
-      openWorldEditor(item);
-      return;
     case "text":
       openTextEditor(item);
       return;
@@ -1001,9 +998,6 @@ async function editAsset(item) {
     } else if (item.file_type === "curve") {
       // curves: api_curve_params triggers extraction + to_json for any game_rel path
       res = await api(`/api/curve_params?game_rel=${encodeURIComponent(item.game_rel)}`);
-    } else if (item.file_type === "world") {
-      // world: api_world_params triggers extraction + to_json for the level sublevel
-      res = await api(`/api/world_params?game_rel=${encodeURIComponent(item.game_rel)}`);
     } else if (item.file_type === "text") {
       // text: api_text_params triggers extraction + to_json for the StringTable
       res = await api(`/api/text_params?game_rel=${encodeURIComponent(item.game_rel)}`);
@@ -2346,12 +2340,11 @@ const _vfxSnapshot = v => _editSnapshot({ groups: v.groups.map(g => ({export_ind
 async function _discardUnsaved(dirty, what) { return !dirty || await _confirmAction(`Discard unsaved ${what}?`); }
 function _curveDirty() { return !!curveEditor && _curveChangedChannels(curveEditor).length > 0; }
 function _vfxDirty() { return !!vfxEditor && _vfxSnapshot(vfxEditor) !== vfxEditor.baseline; }
-function _worldDirty() { return !!worldEditor && _editSnapshot(worldEditor.edits) !== worldEditor.baseline; }
 function _textDirty() { return !!textEditor && _editSnapshot(textEditor.edits) !== textEditor.baseline; }
 function _otherEditorsDirty() {
   const open = id => document.getElementById(id)?.classList.contains("active");
   return (open("curve-overlay") && _curveDirty()) || (open("vfx-overlay") && _vfxDirty())
-      || (open("world-overlay") && _worldDirty()) || (open("text-overlay") && _textDirty());
+      || (open("text-overlay") && _textDirty());
 }
 
 window.addEventListener("beforeunload", event => {
@@ -3315,7 +3308,7 @@ window.addEventListener('atelier-bulk-saved', event => {
   }
 });
 document.getElementById('add-asset-open').addEventListener('click', () => {
-  if (matEditor || curveEditor || vfxEditor || worldEditor || textEditor || window.AtelierViewport?.hasPendingEdits?.()) {
+  if (matEditor || curveEditor || vfxEditor || textEditor || window.AtelierViewport?.hasPendingEdits?.()) {
     toast('Close the asset editor and resolve its drafts before adding an asset.', 'warning'); return;
   }
   window.AtelierAddAsset.open(nav.path || '');
@@ -6313,7 +6306,7 @@ async function _selectProject(name, workspace=null) {
   _projectOpening=true;
   try {
   const previousProject = _activeProjectName;
-  const editorIds = ["material-overlay", "curve-overlay", "vfx-overlay", "world-overlay",
+  const editorIds = ["material-overlay", "curve-overlay", "vfx-overlay",
                      "text-overlay", "texopt-overlay", "viewport-overlay", "add-asset-overlay", "bulk-overlay"];
   if (editorIds.some(id => document.getElementById(id)?.classList.contains("active"))) {
     toast("Close the active editor before switching projects.", "info");
@@ -6513,7 +6506,6 @@ document.getElementById("menu-btn").addEventListener("click", e => {
       { icon: "wrench", label: "Repatch a mod…", title: "Port an older or broken mod to the current game patch", action: () => openRepatcher() },
       { icon: "shield-alert", label: "Game patch radar…", action: () => window.AtelierPatchRadar?.open() },
       { icon: "folder-audio", label: "Audio & Voice Studio…", action: () => window.AtelierAudioStudio?.open() },
-      { icon: "binary", label: "Shader Studio…", action: () => openShaderStudio() },
       "sep",
       { heading: "Atelier" },
       { icon: "sliders-horizontal", label: "Settings…", action: () => openPaths() },
@@ -6588,228 +6580,12 @@ async function init() {
 
 init();
 
-// Shader Studio lives in gui/shader-studio.js.
-
-// ── World / level editor (lights · fog · grade · component visibility) ─────────
-let worldEditor = null;
-let _worldOpenRevision = 0;
-
 function _setSnapshotEditorWrite(kind, editor, operation = "") {
   if (editor) editor.write = operation;
   document.getElementById(kind + "-save").disabled = !!operation;
   document.getElementById(kind + "-reset").disabled = !!operation;
   document.getElementById(kind + "-body").inert = operation === "reset";
 }
-
-function _wHx(n) { return ("0" + Math.round(Math.min(255, Math.max(0, n))).toString(16)).slice(-2); }
-function _rgb255Hex(c) { c = c || [255, 255, 255]; return "#" + _wHx(c[0]) + _wHx(c[1]) + _wHx(c[2]); }
-function _hex255(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
-function _rgb01Hex(c) { c = c || [1, 1, 1]; return "#" + _wHx(c[0] * 255) + _wHx(c[1] * 255) + _wHx(c[2] * 255); }
-function _hex01(h) { return [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255]; }
-
-async function openWorldEditor(item) {
-  if (worldEditor?.write) return;
-  const revision = ++_worldOpenRevision, project = _activeProjectName;
-  const current = () => revision === _worldOpenRevision && project === _activeProjectName;
-  worldEditor = null;
-  _setSnapshotEditorWrite("world", null);
-  window.AtelierRoster?.rememberEditor(item.game_rel,'world',_activeProjectName);
-  const ov = document.getElementById("world-overlay");
-  document.getElementById("world-title").textContent = item.name;
-  document.getElementById("world-sub").textContent = item.game_rel || "";
-  document.getElementById("world-status").textContent = "";
-  document.getElementById("world-body").innerHTML = '<div class="spinner" style="margin:48px auto"></div>';
-  ov.classList.add("active");
-  lucide.createIcons({ nodes: [ov] });
-  const stopWorking = editorWorking('world-overlay', current, 'loading');
-  let res;
-  try { res = await api("/api/world_params?game_rel=" + encodeURIComponent(item.game_rel), {project}); }
-  catch (e) { if (current()) document.getElementById("world-body").textContent = 'Error: ' + e.message; return; }
-  finally { stopWorking(res?.ok ? 'success' : 'error'); }
-  if (!current()) return;
-  if (!res.ok) { document.getElementById("world-body").textContent = res.error || "Failed to read level"; return; }
-  const e = res.edits || {};
-  worldEditor = { game_rel: item.game_rel, name: item.name, model: res,
-                  edits: { lights: e.lights || {}, fog: e.fog || {}, grade: e.grade || {}, visibility: e.visibility || {} } };
-  worldEditor.baseline = _editSnapshot(worldEditor.edits);
-  renderWorldEditor();
-}
-
-function renderWorldEditor() {
-  const m = worldEditor.model, ed = worldEditor.edits, out = [];
-  const sec = (icon, title, inner) => '<section class="world-sec"><div class="world-sec-head"><i data-lucide="' + icon + '" size="14"></i> ' + title + '</div>' + inner + '</section>';
-  const row = inner => '<div class="world-row">' + inner + '</div>';
-
-  if (m.lights && m.lights.length) {
-    const rows = m.lights.map(L => {
-      const cur = ed.lights[L.idx] || {};
-      const inten = (cur.intensity != null) ? cur.intensity : L.intensity;
-      const col = cur.color || L.color;
-      const ni = (L.intensity != null) ? '<label class="world-field">Intensity <input class="editor-field world-num" type="number" step="0.1" data-lidx="' + L.idx + '" data-lk="intensity" value="' + inten + '"></label>' : "";
-      const nc = (L.color) ? '<label class="world-field">Colour <input type="color" data-lidx="' + L.idx + '" data-lk="color" value="' + _rgb255Hex(col) + '"></label>' : "";
-      return row('<span class="world-name">' + _esc(L.name) + ' <span class="muted">' + _esc(L.cls.replace(/Component$/, "")) + '</span></span>' + ni + nc);
-    }).join("");
-    out.push(sec("sun", 'Lights <span class="muted">(' + m.lights.length + ')</span>', rows));
-  }
-  if (m.fog) {
-    const fc = ed.fog.color || m.fog.color;
-    const fd = (ed.fog.density != null) ? ed.fog.density : m.fog.density;
-    const nc = (m.fog.color) ? '<label class="world-field">Inscatter colour <input type="color" data-fog="color" value="' + _rgb01Hex(fc) + '"></label>' : "";
-    const nd = (m.fog.density != null) ? '<label class="world-field">Density <input class="editor-field world-num" type="number" step="0.001" data-fog="density" value="' + fd + '"></label>' : "";
-    out.push(sec("cloud-fog", "Height fog", row(nc + nd)));
-  }
-  const ppv = (m.components || []).find(c => c.is_ppv);
-  if (ppv && ppv.grade && Object.keys(ppv.grade).length) {
-    const ORDER = ["ColorSaturation", "ColorContrast", "ColorGamma", "ColorGain", "ColorOffset",
-      "ColorSaturationShadows", "ColorContrastShadows", "ColorGainShadows",
-      "ColorSaturationMidtones", "ColorSaturationHighlights",
-      "BloomIntensity", "VignetteIntensity", "FilmGrainIntensity"];
-    const names = ORDER.filter(n => n in ppv.grade).concat(Object.keys(ppv.grade).filter(n => !ORDER.includes(n)));
-    let gh = "";
-    for (const name of names) {
-      const gd = ppv.grade[name];
-      const cur = (name in (ed.grade || {})) ? ed.grade[name] : gd.value;
-      const pretty = name.replace(/^Color/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
-      const tag = gd.override ? "" : ' <span class="muted world-grade-tag">(off — edit to enable)</span>';
-      const lbl = '<span class="world-grade-label">' + _esc(pretty) + tag + '</span>';
-      const dimCls = gd.override ? "" : " is-dim";
-      if (Array.isArray(gd.value)) {
-        const v = Array.isArray(cur) ? cur : gd.value;
-        gh += '<div class="world-grade-row' + dimCls + '">' + lbl +
-          [0, 1, 2].map(ci => '<input class="editor-field world-num world-rgb" type="number" step="0.01" title="' + "RGB"[ci] +
-            '" value="' + (+v[ci]).toFixed(3) + '" data-gname="' + _esc(name) + '" data-gch="' + ci + '">').join("") + '</div>';
-      } else {
-        gh += '<div class="world-grade-row' + dimCls + '">' + lbl +
-          '<input class="editor-field world-num" type="number" step="0.05" value="' + (+cur).toFixed(3) + '" data-gname="' + _esc(name) + '"></div>';
-      }
-    }
-    out.push(sec("palette", "Post-process grade", gh));
-  }
-  const hide = (m.components || []).filter(c => c.hideable);
-  if (hide.length) {
-    const rows = hide.map(c => {
-      const cur = (c.idx in ed.visibility) ? ed.visibility[c.idx] : (c.enables && "bVisible" in c.enables ? c.enables.bVisible : true);
-      return '<label class="world-vis-item"><input type="checkbox" data-vidx="' + c.idx + '" ' + (cur ? "checked" : "") + '> <span>' + _esc(c.name) + ' <span class="muted">' + _esc(c.cls.replace(/Component$/, "")) + '</span></span></label>';
-    }).join("");
-    out.push(sec("eye", 'Visibility <span class="muted">(' + hide.length + ')</span>',
-      '<div class="world-vis-list">' + rows + '</div>'));
-  }
-  const body = document.getElementById("world-body");
-  body.innerHTML = out.join("") || '<div class="mat-empty">No editable lights, fog, grade, or components in this sublevel.</div>';
-  lucide.createIcons({ nodes: [body] });
-  _wireWorldInputs();
-}
-
-function _wireWorldInputs() {
-  const ed = worldEditor.edits, body = document.getElementById("world-body");
-  body.querySelectorAll("[data-lidx]").forEach(el => el.addEventListener("input", () => {
-    const i = el.dataset.lidx, k = el.dataset.lk;
-    (ed.lights[i] = ed.lights[i] || {});
-    ed.lights[i][k] = (k === "color") ? _hex255(el.value) : parseFloat(el.value);
-  }));
-  body.querySelectorAll("[data-fog]").forEach(el => el.addEventListener("input", () => {
-    if (el.dataset.fog === "color") ed.fog.color = _hex01(el.value);
-    else ed.fog.density = parseFloat(el.value);
-  }));
-  body.querySelectorAll("[data-gname]").forEach(el => el.addEventListener("input", () => {
-    const name = el.dataset.gname, v = parseFloat(el.value); if (isNaN(v)) return;
-    if (el.dataset.gch !== undefined) {                         // vec4 channel edit (keep the other channels)
-      const ppv = (worldEditor.model.components || []).find(c => c.is_ppv);
-      const base = Array.isArray(ed.grade[name]) ? ed.grade[name].slice()
-                 : ((ppv && ppv.grade[name] && Array.isArray(ppv.grade[name].value)) ? ppv.grade[name].value.slice() : [1, 1, 1, 1]);
-      base[+el.dataset.gch] = v; ed.grade[name] = base;
-    } else {                                                    // scalar (bloom/vignette/grain)
-      ed.grade[name] = v;
-    }
-  }));
-  body.querySelectorAll("[data-vidx]").forEach(el => el.addEventListener("change", () => {
-    ed.visibility[el.dataset.vidx] = el.checked;
-  }));
-}
-
-async function closeWorldEditor(force = false) {
-  const editor = worldEditor;
-  if (force !== true) {
-    if (editor?.write) {
-      document.getElementById("world-status").textContent = "Wait for the save or reset to finish before closing.";
-      return false;
-    }
-    if (_worldDirty() && !(await _discardUnsaved(true, "level edits"))) return false;
-    if (worldEditor !== editor || editor?.write) return false;
-  }
-  ++_worldOpenRevision;
-  document.getElementById("world-overlay").classList.remove("active");
-  worldEditor = null;
-  return true;
-}
-document.getElementById("world-close").addEventListener("click", closeWorldEditor);
-document.getElementById("world-overlay").addEventListener("click", e => {
-  if (e.target.id === "world-overlay") closeWorldEditor();
-});
-document.getElementById("world-overlay").addEventListener("keydown", event => {
-  if (event.defaultPrevented) return;
-  const ov = document.getElementById("world-overlay");
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-    event.preventDefault(); event.stopPropagation(); document.getElementById("world-save").click();
-  } else if (event.key === "Escape") {
-    if (CSS.supports("selector(select:open)") && ov.querySelector("select:open")) return;
-    event.preventDefault(); event.stopPropagation(); closeWorldEditor();
-  }
-});
-
-document.getElementById("world-save").addEventListener("click", async () => {
-  if (!worldEditor || worldEditor.write) return;
-  const editor = worldEditor, project = _activeProjectName, submitted = _editSnapshot(editor.edits);
-  const current = () => worldEditor === editor && project === _activeProjectName;
-  _setSnapshotEditorWrite("world", editor, "save");
-  const stopWorking = editorWorking('world-overlay', current);
-  const st = document.getElementById("world-status"); st.textContent = "Saving…";
-  try {
-    const res = await api("/api/world_save", { project, method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel: editor.game_rel, edits: JSON.parse(submitted) }) });
-    if (!current()) return;
-    if (!res.ok) { stopWorking('error'); st.textContent = res.error || "save failed"; return; }
-    const newer = _editSnapshot(editor.edits) !== submitted;
-    stopWorking(newer ? 'warning' : 'success');
-    editor.baseline = submitted;
-    st.textContent = newer ? "Submitted edits saved; newer changes remain unsaved." : "Saved — included at export.";
-    toast("Saved " + editor.name, "success");
-    refreshSidebarEntry(editor.game_rel, editor.name, "");
-    await renderGrid();
-  } catch (e) { stopWorking('error'); if (current()) st.textContent = "Error: " + e.message; }
-  finally {
-    stopWorking();
-    if (current()) _setSnapshotEditorWrite("world", editor);
-  }
-});
-
-document.getElementById("world-reset").addEventListener("click", async () => {
-  const editor = worldEditor, project = _activeProjectName;
-  if (!editor || editor.write) return;
-  const current = () => worldEditor === editor && project === _activeProjectName;
-  if (!(await _confirmAction("Restore this level's original lighting, fog and grading? This deletes the project's saved level edits and discards the current draft.", 'Restore level?', 'Restore'))) return;
-  if (!current() || editor.write) return;
-  _setSnapshotEditorWrite("world", editor, "reset");
-  const st = document.getElementById("world-status"); st.textContent = "Resetting…";
-  const stopWorking = editorWorking('world-overlay', current);
-  try {
-    const res = await api("/api/world_reset", { project, method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel: editor.game_rel }) });
-    if (!current()) return;
-    if (!res.ok) { st.textContent = res.error || "reset failed"; return; }
-    editor.edits = { lights: {}, fog: {}, grade: {}, visibility: {} };
-    editor.baseline = _editSnapshot(editor.edits);
-    editor.model = res;
-    renderWorldEditor();
-    st.textContent = "Reset to vanilla.";
-    toast("Reset " + editor.name, "success");
-    await renderGrid();
-  } catch (e) { if (current()) st.textContent = "Error: " + e.message; }
-  finally {
-    stopWorking();
-    if (current()) _setSnapshotEditorWrite("world", editor);
-  }
-});
 
 // ── Text / StringTable editor ─────────────────────────────────────────────────
 let textEditor = null;

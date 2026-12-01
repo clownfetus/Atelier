@@ -142,30 +142,11 @@ class ToolUpdates(unittest.TestCase):
 
 
 class ContainerRetoc(unittest.TestCase):
-    """Container work prefers the hardened build unless an update brought a newer upstream."""
-
-    def check(self, files, record, expected):
-        from atelier import tools as T
-        with tempfile.TemporaryDirectory() as tmp:
-            upstream, hardened = Path(tmp, "retoc", "retoc-rivals-cli.exe"), Path(tmp, "shaders", "retoc-rivals-cli.exe")
-            for path, present in ((upstream, "retoc" in files), (hardened, "shaders" in files)):
-                if present:
-                    path.parent.mkdir(parents=True)
-                    path.write_bytes(b"x")
-            if record is not None:
-                Path(tmp, "tools.json").write_text(json.dumps({"tools": record}))
-            with patch.object(T, "TOOLS", tmp), patch.object(T, "RETOC", str(upstream)), \
-                 patch.object(T, "SHADER_RETOC", str(hardened)), patch.object(T.hostos, "native_tool", return_value=None):
-                self.assertEqual(T.container_retoc(), str(upstream if expected == "retoc" else hardened))
+    """Container work uses upstream retoc."""
 
     def test_selection(self):
-        same = {"retoc": {"version": "3.10.2"}, "retoc-shaders": {"version": "3.10.2-atelier.1"}}
-        newer = {"retoc": {"version": "3.11.0"}, "retoc-shaders": {"version": "3.10.2-atelier.1"}}
-        self.check({"retoc", "shaders"}, same, "shaders")
-        self.check({"retoc", "shaders"}, None, "shaders")
-        self.check({"retoc", "shaders"}, newer, "retoc")
-        self.check({"retoc"}, same, "retoc")
-        self.check({"shaders"}, newer, "shaders")
+        from atelier import tools as T
+        self.assertEqual(T.container_retoc(), T.RETOC)
 
 
 if __name__ == "__main__":

@@ -155,15 +155,13 @@ def game_rel_from_token(tok):
     return None
 
 # Only these asset kinds are surfaced in the browser.
-LISTED_FILE_TYPES = ("material", "texture", "vfx", "curve", "mesh", "world", "text", "widget")
+LISTED_FILE_TYPES = ("material", "texture", "vfx", "curve", "mesh", "text", "widget")
 # Editable non-texture assets persist as <basename>.json in the active project (textures use .png).
-JSON_EDIT_TYPES = ("material", "curve", "vfx", "world", "text", "widget")
+JSON_EDIT_TYPES = ("material", "curve", "vfx", "text", "widget")
 
 def _classify_file(name, rel_path=""):
     nl = name.lower()
     if nl.endswith(".uasset"): nl = nl[:-7]
-    if nl.endswith(".umap"):            # level sublevel — lighting/components/fog/grade editing
-        return "world"
     if nl.endswith("_st"):              # StringTable — editable key->string text
         return "text"
     if nl.startswith("t_"):
@@ -321,29 +319,6 @@ def _browse_skin(skin_id, subpath):
         })
     return result
 
-def _browse_maps(path):
-    """Level browsing: 'Maps' -> map folders; 'Maps/<map>' -> its .umap sublevels as world assets.
-    Maps aren't in the pak-asset index (that's characters/textures/vfx), so they're enumerated
-    straight from the map containers via the world handler."""
-    import atelier.handlers.world as _world
-    rest = path[4:].strip("/")           # after "Maps"
-    if not rest:
-        out = []
-        for mp in _world.list_maps():
-            fr, mode = _world.map_friendly(mp)
-            out.append({"type": "folder", "name": mp,
-                        "label": fr + (f" · {mode}" if mode else ""), "rel_path": f"Maps/{mp}"})
-        return out
-    mapname = rest.split("/")[0]
-    out = []
-    for s in _world.list_map_sublevels(mapname):
-        gr = s["game_rel"]
-        imported = _imported_exists(gr, ".json")
-        out.append({"type": "asset", "file_type": "world", "name": s["sub"], "label": s["sub"],
-                    "rel_path": gr, "game_rel": gr, "asset_path": pak_rel(s["path"]), "imported": imported,
-                    "token": token(gr) if imported else None})
-    return out
-
 def _browse_nameplates():
     """The curated Nameplates section: the three real UI/Textures paths, side by side.
 
@@ -379,7 +354,7 @@ def _browse_game_dispatch(path):
     path = (path or "").strip("/")
     if not path:
         _listed, nameplates, text = _home_content()
-        synthetic = {'maps', 'text', 'nameplates'}
+        synthetic = {'text', 'nameplates'}
         res = [item for item in _browse_pak_level('') if item['type'] != 'folder'
                or item['name'].casefold() not in synthetic]
         if nameplates:
@@ -387,15 +362,9 @@ def _browse_game_dispatch(path):
                            "label": "Nameplates (all three paths)", "rel_path": "Nameplates"})
         if text:
             res.insert(0, {"type": "folder", "name": "Text", "label": "Text (StringTables)", "rel_path": "Text"})
-        # Map levels use .umap packages, which are enumerated separately from the asset index.
-        from atelier.handlers.world import list_maps
-        if list_maps():
-            res.insert(0, {"type": "folder", "name": "Maps", "label": "Maps", "rel_path": "Maps"})
         return res
     if path.lower() == "nameplates":
         return _browse_nameplates()
-    if path.lower() == "maps" or path.lower().startswith("maps/"):
-        return _browse_maps(path)
     if path.lower() == "text" or path.lower().startswith("text/"):
         return _browse_text(path)
     for hp in HERO_PATHS:

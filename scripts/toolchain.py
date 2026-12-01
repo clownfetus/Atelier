@@ -13,8 +13,6 @@ extraction; built tools come from pinned commits plus the patches in toolchain/p
 
 Building on Windows needs the .NET 10 SDK. The two small C/C++ libraries (CUE4Parse-Natives,
 libooz) build with CMake+MSVC when available, otherwise inside WSL (MinGW for Windows targets).
-The shader-capable retoc (Windows only) builds with the pinned Rust and llvm-mingw archives
-named in native/AtelierShader/build.lock.json, downloaded and hash-checked by scripts/build_shader_tool.py.
 """
 from __future__ import annotations
 
@@ -153,8 +151,7 @@ def write_notices(lock: dict, platform: str, dest: Path) -> None:
 
 
 def tool_build_version(lock: dict, entry: dict) -> str:
-    source = {"atelier-native": "cue4parse", "uassettool": "uassettool", "ooz": "ooz",
-              "atelier-shader": "retoc-rivals"}.get(entry.get("builder"))
+    source = {"atelier-native": "cue4parse", "uassettool": "uassettool", "ooz": "ooz"}.get(entry.get("builder"))
     return f"{source}@{lock['sources'][source]['commit'][:7]}" if source else ""
 
 
@@ -327,32 +324,8 @@ def build_ooz(lock: dict, platform: str, dest: Path) -> None:
         wsl(f"OOZ_SRC='{to_wsl(src)}' OOZ_OUT='{to_wsl(out)}' bash '{to_wsl(script)}'\n")
 
 
-def build_atelier_shader(lock: dict, platform: str, dest: Path) -> None:
-    """Shader-capable retoc via scripts/build_shader_tool.py (pinned Rust + llvm-mingw, Windows
-    host only). Skipped when Tools/shaders already holds this exact build: it takes minutes."""
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import build_shader_tool as shader
-    folder = dest / "shaders"
-    if shader.provenance_matches(folder):
-        print("  up to date (build-inputs.json matches native/AtelierShader/build.lock.json)", flush=True)
-        return
-    if HOST != "windows":
-        raise ToolchainError("retoc-shaders builds on a Windows host (pinned x86_64-pc-windows-gnu toolchain)")
-    # Rust's archives and Cargo's target tree nest deeply: keep the workspace short (system temp,
-    # or ATELIER_SHADER_WORK) so it stays under Windows' 260-character path limit.
-    with tempfile.TemporaryDirectory(prefix="as-", dir=os.environ.get("ATELIER_SHADER_WORK") or None) as tmp:
-        output = Path(tmp) / "out"
-        shader.build(dest, output, CACHE / "downloads" / "shader", CACHE / "shader-build.log")
-        for item in output.rglob("*"):
-            if item.is_file():
-                target = folder / item.relative_to(output)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(item, target)
-
-
 BUILDERS = {"atelier-native": build_atelier_native, "atelier-audio-tools": build_atelier_audio_tools,
-            "uassettool": build_uassettool, "ooz": build_ooz,
-            "atelier-shader": build_atelier_shader}
+            "uassettool": build_uassettool, "ooz": build_ooz}
 
 
 # ------------------------------------------------------------------------------------ commands

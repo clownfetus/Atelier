@@ -14,11 +14,12 @@ import zipfile
 from atelier import hostos, jobs
 from atelier.config import PAKS, _CACHE, USMAP, dir_glob, get_aes_key, project_base, validate_game_rel
 from atelier.handlers.material_rebuild import decode_source, save_rebuilt_material, stage_rebuilt_material
-from atelier.handlers.world import RETOC
 from atelier.paths import pak_game_path
 from atelier.repair_mappings import OlderMappings
 from atelier.storage import container_files, publish_files
-from atelier.tools import uat
+from atelier.tools import container_retoc, uat
+
+RETOC = container_retoc()
 
 _PREFIX = "Marvel/Content/Marvel/"
 

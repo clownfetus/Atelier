@@ -158,48 +158,6 @@ class ShellTransitionsTest(unittest.TestCase):
         page.evaluate("reply(3, {ok:true, mod:'current', manifest:{}})")
         expect(result).to_contain_text('Repatched current')
 
-    def test_shader_list_and_disassembly_keep_the_latest_selection(self):
-        self.load_panel('shader', 'shader-studio.js', 'World / level editor')
-        page = self.page
-        page.evaluate('void openShaderStudio()')
-
-        def reply(index, data):
-            page.evaluate('([index, data]) => reply(index, data)', [index, data])
-
-        lib = 'fixture'
-        rows = [{'lib': lib, 'idx': idx, 'freq': 3, 'freq_name': 'Pixel',
-                 'hash': str(idx), 'size': 128} for idx in (1, 2)]
-        reply(0, {'ok': True, 'tools_ok': True, 'db_ready': True,
-                  'libraries': [{'name': lib, 'short': 'Fixture', 'total': 2}]})
-        query = page.locator('#shader-q')
-        query.fill('latest')
-        page.wait_for_function("pending.some(r => r.url.includes('q=latest'))")
-        reply(2, {'ok': True, 'rows': rows, 'total': 2})
-        reply(1, {'ok': True, 'rows': [], 'total': 0})
-        self.assertEqual(page.locator('.shader-row').count(), 2)
-
-        page.locator('.shader-row').first.click()
-        page.locator('.shader-row').last.click()
-        reply(4, {'ok': True, 'disasm': 'new disassembly', 'meta': {'stage': 'New'}})
-        reply(3, {'ok': True, 'disasm': 'old disassembly', 'meta': {'stage': 'Old'}})
-        self.assertEqual(page.locator('#shader-disasm .dxil-code').text_content(), 'new disassembly')
-        self.assertIn('New', page.locator('#shader-meta').inner_text())
-
-    def test_shader_build_reopens_progress_and_reports_rejected_start(self):
-        self.load_panel('shader', 'shader-studio.js', 'World / level editor')
-        page = self.page
-        page.evaluate('void openShaderStudio()')
-        page.evaluate("reply(0, {ok:true, tools_ok:true, build:{running:true, pct:33, phase:'Indexing'}})")
-        progress = page.locator('#shader-build-prog')
-        self.assertTrue(progress.is_visible())
-        self.assertEqual(page.locator('#shader-build-msg').inner_text(), 'Indexing')
-        page.locator('#shader-close').click()
-        page.evaluate('void openShaderStudio()')
-        page.evaluate("reply(1, {ok:true, tools_ok:true, build:{}})")
-        page.locator('#shader-build-btn').click()
-        page.evaluate("reply(2, {ok:false, error:'Tool unavailable'})")
-        expect(page.locator('#shader-build-err')).to_have_text('Build failed: Tool unavailable')
-
 
 if __name__ == '__main__':
     unittest.main()

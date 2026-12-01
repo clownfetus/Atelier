@@ -25,26 +25,8 @@
 #if !FileExists(AddBackslash(SourcePath) + "..\dist\Atelier\Tools\retoc\retoc-rivals-cli.exe")
   #error Required tool missing: Tools\retoc\retoc-rivals-cli.exe. Run scripts/build.py
 #endif
-#if !FileExists(AddBackslash(SourcePath) + "..\dist\Atelier\Tools\shaders\retoc-rivals-cli.exe")
-  #error Required tool missing: Tools\shaders\retoc-rivals-cli.exe. Run scripts/build.py
-#endif
-#if !FileExists(AddBackslash(SourcePath) + "..\dist\Atelier\Tools\shaders\oo2core_9_win64.dll")
-  #error Required tool missing: Tools\shaders\oo2core_9_win64.dll. Run scripts/build.py
-#endif
-#if !FileExists(AddBackslash(SourcePath) + "..\dist\Atelier\Tools\shaders\dxc.exe")
-  #error Required tool missing: Tools\shaders\dxc.exe. Run scripts/build.py
-#endif
-#if !FileExists(AddBackslash(SourcePath) + "..\dist\Atelier\Tools\shaders\dxcompiler.dll")
-  #error Required tool missing: Tools\shaders\dxcompiler.dll. Run scripts/build.py
-#endif
-#if !FileExists(AddBackslash(SourcePath) + "..\dist\Atelier\Tools\shaders\dxil.dll")
-  #error Required tool missing: Tools\shaders\dxil.dll. Run scripts/build.py
-#endif
 #if !FileExists(AddBackslash(SourcePath) + "..\dist\Atelier\Tools\texconv.exe")
   #error Required tool missing: Tools\texconv.exe. Run scripts/build.py
-#endif
-#if !FileExists(AddBackslash(SourcePath) + "..\dist\Atelier\Tools\UAssetGUI.exe")
-  #error Required tool missing: Tools\UAssetGUI.exe. Run scripts/build.py
 #endif
 #if !FileExists(AddBackslash(SourcePath) + "..\dist\Atelier\Tools\audio\vgmstream-cli.exe")
   #error Required tool missing: Tools\audio\vgmstream-cli.exe. Run scripts/build.py
@@ -143,15 +125,7 @@ Source: "dist\Atelier\Tools\AtelierNative\oo2core_9_win64.dll"; DestDir: "{app}\
 Source: "dist\Atelier\Tools\AtelierAudioTools\AtelierAudioTools.exe"; DestDir: "{app}\Tools\AtelierAudioTools"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\AtelierAudioTools\licenses\*"; DestDir: "{app}\Tools\AtelierAudioTools\licenses"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\retoc\retoc-rivals-cli.exe"; DestDir: "{app}\Tools\retoc"; Flags: ignoreversion
-Source: "dist\Atelier\Tools\shaders\retoc-rivals-cli.exe"; DestDir: "{app}\Tools\shaders"; Flags: ignoreversion
-Source: "dist\Atelier\Tools\shaders\build-inputs.json"; DestDir: "{app}\Tools\shaders"; Flags: ignoreversion
-Source: "dist\Atelier\Tools\shaders\licenses\*"; DestDir: "{app}\Tools\shaders\licenses"; Flags: ignoreversion
-Source: "dist\Atelier\Tools\shaders\oo2core_9_win64.dll"; DestDir: "{app}\Tools\shaders"; Flags: ignoreversion
-Source: "dist\Atelier\Tools\shaders\dxc.exe"; DestDir: "{app}\Tools\shaders"; Flags: ignoreversion
-Source: "dist\Atelier\Tools\shaders\dxcompiler.dll"; DestDir: "{app}\Tools\shaders"; Flags: ignoreversion
-Source: "dist\Atelier\Tools\shaders\dxil.dll"; DestDir: "{app}\Tools\shaders"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\texconv.exe"; DestDir: "{app}\Tools"; Flags: ignoreversion
-Source: "dist\Atelier\Tools\UAssetGUI.exe"; DestDir: "{app}\Tools"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\audio\vgmstream-cli.exe"; DestDir: "{app}\Tools\audio"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\audio\avcodec-vgmstream-63.dll"; DestDir: "{app}\Tools\audio"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\audio\avformat-vgmstream-63.dll"; DestDir: "{app}\Tools\audio"; Flags: ignoreversion

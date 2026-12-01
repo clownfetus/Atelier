@@ -5,11 +5,9 @@ integration (folder pickers, "show in Explorer", toasts) is PowerShell and Win32
 keep the same .exe tools and run them under Wine, and swap the shell integration for the
 freedesktop equivalents.
 
-Two things Wine deliberately does NOT cover:
+One thing Wine deliberately does NOT cover:
   * in-process DLL loads -- a Linux Python process cannot ctypes-load a Windows DLL. io_lib
     has its own Linux backends for Oodle and AES; see the module docstring there.
-  * DXC's COM API (atelier.handlers.dxc_ir) and UAssetGUI (atelier.handlers.world), which are
-    GUI/COM-bound rather than plain CLIs. Those raise unsupported() on Linux.
 """
 import os
 import shutil

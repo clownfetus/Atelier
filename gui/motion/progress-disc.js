@@ -5,7 +5,7 @@
 (() => {
   'use strict';
   const NS = 'http://www.w3.org/2000/svg';
-  const SELECTOR = 'progress, .progress-bar-bg, .shader-bar, .activity-ring:not(.indeterminate)';
+  const SELECTOR = 'progress, .progress-bar-bg, .activity-ring:not(.indeterminate)';
   const SHINE_AT = 25; // degrees: where the shine sits at the start of the bar
   const live = new Map();
   const carried = new WeakMap(); // an Activity ring's button → the last ring, so a refreshed ring carries on

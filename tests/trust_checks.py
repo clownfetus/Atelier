@@ -95,7 +95,7 @@ def _confirm_paths(tab,checks):
     def write(route):
         calls.append(route.request.url.split('/api/')[1])
         route.fulfill(json={'ok':False,'error':'Fixture stop after confirmation'})
-    for endpoint in ('material_reset','material_custom_texture/clear','curve_reset','vfx_reset','world_reset','text_reset'):
+    for endpoint in ('material_reset','material_custom_texture/clear','curve_reset','vfx_reset','text_reset'):
         tab.route('**/api/'+endpoint,write)
     tab.route('**/api/material_params?*',lambda route:route.fulfill(json={'ok':True,'colors':[{'name':'Tint','rgba':[1,1,1,1]}],'scalars':[]}))
     tab.route('**/api/dye_info?*',lambda route:route.fulfill(json={'dyeable':False}))
@@ -117,7 +117,6 @@ def _confirm_paths(tab,checks):
     tab.evaluate('closeMaterialEditor(true)')
     cases=[('curveEditor',"{name:'Curve',game_rel:'Fixture/C_Test',channels:{R:[{time:0,value:.25}]},savedChannels:{R:[{time:0,value:1}]},stops:[]}",'resetCurve()','closeCurveEditor()','curve_reset'),
            ('vfxEditor',"{name:'Effect',game_rel:'Fixture/NS_Test',groups:[],scalars:[],vectors:[],baseline:'dirty'}",'resetVfx()','closeVfxEditor()','vfx_reset'),
-           ('worldEditor',"{name:'Level',game_rel:'Fixture/Map.umap',edits:{lights:{}},baseline:'dirty'}","document.getElementById('world-reset').click()",'closeWorldEditor()','world_reset'),
            ('textEditor',"{name:'Text',game_rel:'Fixture/Strings_ST',edits:{Hello:'Hi'},baseline:'dirty'}","document.getElementById('text-reset').click()",'closeTextEditor()','text_reset')]
     for variable,seed,reset,close,endpoint in cases:
         tab.evaluate(f'{variable}={seed}')

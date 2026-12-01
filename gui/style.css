@@ -1019,22 +1019,6 @@ progress:not([value]) { display: none; }
 .text-search-row .setup-input { flex: 1; min-width: 0; }
 .text-changed-toggle { flex: none; white-space: nowrap; }
 .text-changed-toggle[aria-pressed="true"] { border-color: var(--acc); background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font-weight: 600; }
-.world-sec { margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--studio-shape-small); background: var(--bg2); }
-.world-sec-head { font-weight: 600; font-size: var(--studio-text-label); display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--text); }
-.world-sec-head svg { color: var(--acc); }
-.world-row { display: flex; align-items: center; gap: 12px; padding: 7px 0; flex-wrap: wrap; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
-.world-row:first-of-type { border-top: 0; padding-top: 2px; }
-.world-name { flex: 1; min-width: 180px; font-size: var(--studio-text-detail); color: var(--text); }
-.world-field { display: inline-flex; align-items: center; gap: 6px; font-size: var(--studio-text-detail); color: var(--muted); }
-.world-num { width: 82px; font-family: var(--studio-mono); font-variant-numeric: tabular-nums; }
-.world-rgb { width: 66px; }
-.world-grade-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: var(--studio-text-detail); }
-.world-grade-row.is-dim { opacity: .72; }
-.world-grade-label { flex: 0 0 176px; color: var(--text); }
-.world-grade-tag { font-size: var(--studio-text-micro); }
-.world-vis-list { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: var(--studio-shape-small); padding: 6px 10px; background: var(--bg); }
-.world-vis-item { display: flex; align-items: center; gap: 8px; font-size: var(--studio-text-detail); padding: 4px 2px; cursor: pointer; }
-.world-vis-item input { accent-color: var(--acc); }
 .text-count { margin-bottom: 8px; font-size: var(--studio-text-micro); color: var(--muted); }
 .text-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-bottom: 1px solid var(--line); border-left: 2px solid transparent; transition: background-color var(--studio-motion-fast) var(--studio-easing); }
 .text-row:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
@@ -1646,22 +1630,16 @@ progress:not([value]) { display: none; }
 #viewport-mat-foot #viewport-mat-save { background: var(--acc); color: var(--md-sys-color-on-primary); border-color: var(--acc); }
 #viewport-mat-save:disabled { opacity: .5; cursor: default; filter: none; }
 
-/* ── Shader Studio ─────────────────────────────────────────────────────────── */
-.shader-modal {
-  width: 92vw; height: 88vh; max-width: 1500px; padding: 0;
-  display: flex; flex-direction: column; overflow: hidden;
-  border-top: 3px solid var(--acc);
-}
-.shader-head {
-  display: flex; align-items: center; gap: 12px;
-  padding: 12px 16px; border-bottom: 1px solid var(--border);
-  background: var(--bg2);
-}
-.shader-head h2 { display: flex; align-items: center; gap: 8px; font-size: var(--studio-text-body); margin: 0; }
-#shader-subtitle { font-size: var(--studio-text-detail); }
+/* ── Repatch modal ─────────────────────────────────────────────────────────── */
 /* Repatch: the head and body carry the dialog's edges, so the modal itself has none. */
 .repatch-modal { width: 560px; max-width: 92vw; padding: 0; gap: 0; border-top: 3px solid var(--acc); overflow: hidden; }
-.repatch-modal .shader-head { padding: 16px 24px; }
+.repatch-head {
+  display: flex; align-items: center; gap: 12px;
+  padding: 16px 24px; border-bottom: 1px solid var(--border);
+  background: var(--bg2);
+}
+.repatch-head h2 { display: flex; align-items: center; gap: 8px; font-size: var(--studio-text-body); margin: 0; }
+.repatch-head .sb-clear { margin-left: auto; }
 .repatch-body { padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 12px; }
 .repatch-desc { margin: 0; color: var(--muted); font-size: var(--studio-text-detail); line-height: 1.55; }
 .repatch-desc strong { color: var(--text); font-weight: 600; }
@@ -1700,168 +1678,6 @@ progress:not([value]) { display: none; }
 .repatch-result-card[data-state="busy"] { border-left-color: var(--acc); }
 #mod-repair-notice { flex-wrap: wrap; }
 .repatch-field { flex: none; width: 100%; height: var(--studio-control-height); box-sizing: border-box; padding: 0 12px; }
-.shader-head .sb-clear { margin-left: auto; }
-
-#shader-build {
-  flex: 1; display: none; flex-direction: column; align-items: center; justify-content: center;
-  gap: 16px; padding: 32px;
-}
-#shader-build-title { font-size: var(--studio-text-body); font-weight: 600; text-align: center; }
-.shader-bar { height: 8px; background: var(--bg3); border-radius: var(--studio-shape-small); overflow: hidden; }
-/* Scaling, not resizing, keeps progress updates off the layout path; the clipped track rounds the ends. */
-#shader-bar-fill { height: 100%; width: 100%; background: var(--text); transform-origin: left; transform: scaleX(var(--progress, 0)); transition: transform var(--studio-motion-standard) linear; }
-
-#shader-browser { flex: 1; display: none; flex-direction: column; min-height: 0; }
-.shader-toolbar {
-  display: flex; align-items: center; gap: 8px;
-  padding: 12px 16px; border-bottom: 1px solid var(--border);
-}
-.shader-sel {
-  background: var(--bg3); color: var(--text); border: 1px solid var(--border2);
-  border-radius: var(--studio-shape-small); padding: 6px 12px; font-size: var(--studio-text-detail); font-family: inherit; cursor: pointer;
-}
-.shader-search {
-  display: flex; align-items: center; gap: 8px; background: var(--bg3);
-  border: 1px solid var(--border2); border-radius: var(--studio-shape-small); padding: 8px 12px;
-}
-.shader-search svg { color: var(--muted); }
-.shader-search input {
-  background: none; border: none; outline: none; color: var(--text);
-  font-size: var(--studio-text-detail); font-family: var(--studio-mono); width: 180px;
-}
-#shader-count { margin-left: auto; font-size: var(--studio-text-detail); }
-
-.shader-bodyrow { flex: 1; display: flex; min-height: 0; }
-#shader-list-wrap {
-  width: 420px; flex-shrink: 0; display: flex; flex-direction: column;
-  border-right: 1px solid var(--border); min-height: 0;
-}
-#shader-list { flex: 1; overflow-y: auto; }
-.shader-row {
-  display: flex; align-items: center; gap: 8px; padding: 8px 14px;
-  border-bottom: 1px solid var(--bg2); border-left: 2px solid transparent; cursor: pointer; font-size: var(--studio-text-detail);
-  transition: background-color var(--studio-motion-fast) var(--studio-easing), border-color var(--studio-motion-fast) var(--studio-easing);
-}
-.shader-row:hover { background: var(--bg3); }
-.shader-row.sel { background: color-mix(in srgb, var(--acc) 18%, var(--bg2)); border-left-color: var(--acc); }
-.sh-badge {
-  font-size: var(--studio-text-micro); font-weight: 600; text-transform: uppercase; letter-spacing: var(--studio-label-tracking);
-  padding: 2px 4px; border-radius: var(--studio-shape-xs); flex-shrink: 0; width: 76px; text-align: center;
-  background: var(--bg); color: var(--muted); border: 1px solid var(--border2);
-}
-.sh-badge.pix { color: var(--acc2); border-color: color-mix(in srgb, var(--acc2) 45%, transparent); }
-.sh-badge.vtx { color: var(--blue); border-color: color-mix(in srgb, var(--blue) 45%, transparent); }
-.sh-badge.cmp { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, transparent); }
-.sh-idx  { color: var(--muted); width: 58px; flex-shrink: 0; }
-.sh-hash { font-family: var(--studio-mono); color: var(--text); flex: 1; }
-.sh-size { color: var(--muted); font-family: var(--studio-mono); }
-
-.shader-foot {
-  display: flex; align-items: center; justify-content: center; gap: 16px;
-  padding: 8px; border-top: 1px solid var(--border);
-}
-.shader-pg { padding: 5px 12px; }
-#shader-page { font-size: var(--studio-text-detail); min-width: 120px; text-align: center; }
-
-#shader-detail { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-#shader-detail-empty { padding: 32px; text-align: center; }
-@media (max-width: 820px), (max-height: 420px) {
-  #shader-overlay .shader-modal { width: calc(100vw - 16px); height: calc(100vh - 16px); }
-  #shader-overlay .shader-head, .shader-toolbar { padding: 4px 8px; gap: 4px; }
-  #shader-build { min-height: 0; overflow: auto; padding: 8px; gap: 8px; justify-content: safe center; }
-  #shader-build-prog { max-width: 100%; }
-  .shader-toolbar { flex: none; flex-wrap: wrap; }
-  .shader-sel, .shader-search { min-width: 0; max-width: 100%; padding: 4px 6px; }
-  .shader-search { flex: 1 1 110px; }
-  .shader-search input { width: 100%; min-width: 0; }
-  .shader-bodyrow { display: block; overflow: auto; }
-  #shader-list-wrap { width: auto; max-height: 140px; border-right: 0; }
-  #shader-detail { overflow: visible; }
-  #shader-detail-empty { padding: 8px; }
-  .sh-hash { overflow-wrap: anywhere; }
-}
-#shader-detail-content { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-#shader-meta, #shader-tabs { flex-shrink: 0; }
-#shader-meta { padding: 12px 16px; border-bottom: 1px solid var(--border); }
-.sh-meta-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--studio-text-label); }
-.sh-copy-btn { margin-left: auto; }
-.sh-chip {
-  font-size: var(--studio-text-micro); color: var(--muted); background: var(--bg3);
-  border: 1px solid var(--border2); border-radius: var(--studio-shape-small); padding: 2px 8px;
-}
-.sh-chip code { color: var(--text); font-family: var(--studio-mono); }
-#shader-disasm {
-  flex: 1; overflow: auto; margin: 0; padding: 12px 16px;
-  font-family: var(--studio-mono); font-size: var(--studio-text-detail); line-height: 1.55;
-  color: var(--text); white-space: pre; tab-size: 4; background: var(--md-sys-color-surface-container-lowest);
-}
-.dxil-line { display: inline-flex; min-width: 100%; }
-.dxil-ln { display: inline-block; min-width: 3.4em; padding-right: 12px; text-align: right; color: var(--muted); opacity: .55; user-select: none; }
-.dxil-cmt { color: var(--muted); font-style: italic; }
-.dxil-kw { color: var(--acc); font-weight: 600; }
-.dxil-reg { color: var(--atelier-texture); }
-.dxil-num { color: var(--atelier-material); }
-.shader-loading { display: flex; align-items: center; gap: 8px; padding: 16px; color: var(--muted); font-size: var(--studio-text-detail); }
-
-/* Shader Studio — properties panel + tabs */
-#shader-tabs { display: flex; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--bg2); }
-.sh-tab {
-  display: flex; align-items: center; gap: 5px; background: none; border: none;
-  color: var(--muted); font-size: var(--studio-text-detail); font-family: inherit; cursor: pointer;
-  padding: 9px 12px; border-bottom: 2px solid transparent; margin-bottom: -1px;
-  transition: color var(--studio-motion-fast) var(--studio-easing), border-color var(--studio-motion-fast) var(--studio-easing);
-}
-.sh-tab:hover { color: var(--text); }
-.sh-tab.active { color: var(--text); font-weight: 600; border-bottom-color: var(--acc); }
-
-#shader-props { flex: 1; overflow: auto; padding: 12px 16px; display: block; }
-.sh-note {
-  display: flex; align-items: flex-start; gap: 8px; font-size: var(--studio-text-detail); color: var(--muted);
-  background: var(--bg3); border: 1px solid var(--border2); border-radius: var(--studio-shape-small);
-  padding: 12px 12px; margin-bottom: 16px; line-height: 1.5;
-}
-.sh-note svg { flex-shrink: 0; margin-top: 1px; color: var(--blue); }
-.sh-sec {
-  margin-bottom: 14px; padding: 10px 12px;
-  border: 1px solid var(--border); border-radius: var(--studio-shape-small); background: var(--bg2);
-}
-.sh-sec-h {
-  display: flex; align-items: center; gap: 8px; font-size: var(--studio-text-detail); font-weight: 600;
-  color: var(--text); margin-bottom: 8px;
-}
-.sh-sec-h svg { color: var(--acc); }
-.sh-sec-h code { font-family: var(--studio-mono); color: var(--acc2); }
-.sh-sec-h .pm { margin-left: auto; font-weight: 400; }
-.sh-tbl { width: 100%; border-collapse: collapse; font-size: var(--studio-text-detail); }
-.sh-tbl td { padding: 4px 8px; border-bottom: 1px solid var(--bg2); vertical-align: middle; }
-.sh-tbl .pk { font-family: var(--studio-mono); color: var(--text); white-space: nowrap; }
-.sh-tbl .pm { color: var(--muted); white-space: nowrap; }
-.sh-pval {
-  width: 100%; background: var(--bg); border: 1px solid var(--border2); border-radius: var(--studio-shape-small);
-  color: var(--text); font-family: var(--studio-mono); font-size: var(--studio-text-detail); padding: 4px 8px;
-}
-.sh-pval:disabled { opacity: .5; cursor: not-allowed; }
-
-/* Shader Studio — edit tab */
-#shader-edit { flex: 1; overflow: auto; padding: 12px 16px; display: none; }
-.sh-buildrow { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
-
-/* Shader Studio — sticky build row */
-.sh-buildrow {
-  position: sticky; bottom: -12px; background: var(--bg2);
-  padding: 12px 0 4px; margin-top: 12px; border-top: 1px solid var(--border);
-}
-
-/* Shader Studio — IR text editor */
-.sh-ir {
-  width: 100%; min-height: 52vh; display: block;
-  background: var(--md-sys-color-surface-container-lowest); color: var(--text);
-  border: 1px solid var(--border2); border-radius: var(--studio-shape-small);
-  font-family: var(--studio-mono); font-size: var(--studio-text-detail); line-height: 1.5;
-  padding: 12px 12px; resize: vertical; white-space: pre; overflow: auto; tab-size: 4;
-}
-.sh-ir:focus { border-color: var(--acc); outline: none; }
-.sh-note code { font-family: var(--studio-mono); color: var(--acc2); }
 
 /* Phase 4 — per-asset export options, and the "what did my install actually ship" note */
 .muted { color: var(--muted); }
@@ -2125,16 +1941,15 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 #viewport-overlay.overlay #viewport-box { --studio-piece: var(--atelier-mesh); --studio-piece-hue: 173.5; --studio-piece-ink: var(--studio-icon-mesh); --studio-band-base: var(--bg2); }
 #material-overlay .mat-modal { --studio-piece: var(--atelier-material); --studio-piece-hue: 46.8; --studio-piece-ink: var(--studio-icon-material); --studio-band-base: var(--md-sys-color-surface-container); }
 #curve-overlay .mat-modal { --studio-piece: var(--studio-emblem-vfx, var(--acc)); --studio-piece-hue: 328; --studio-piece-ink: var(--studio-emblem-vfx, var(--acc)); --studio-band-base: var(--md-sys-color-surface-container); }
-#world-overlay .mat-modal { --studio-piece: var(--atelier-mesh); --studio-piece-hue: 173.5; --studio-piece-ink: var(--studio-icon-mesh); --studio-band-base: var(--md-sys-color-surface-container); }
 #text-overlay .mat-modal { --studio-piece: var(--acc); --studio-piece-hue: 258.9; --studio-piece-ink: var(--acc); --studio-band-base: var(--md-sys-color-surface-container); }
-#texopt-overlay .modal, #viewport-overlay.overlay #viewport-box, #material-overlay .mat-modal, #curve-overlay .mat-modal, #world-overlay .mat-modal, #text-overlay .mat-modal { border-top: 3px solid var(--studio-piece); }
-#texopt-overlay .setup-head, #viewport-overlay.overlay #viewport-head, #material-overlay .mat-head, #curve-overlay .mat-head, #world-overlay .mat-head, #text-overlay .mat-head {
+#texopt-overlay .modal, #viewport-overlay.overlay #viewport-box, #material-overlay .mat-modal, #curve-overlay .mat-modal, #text-overlay .mat-modal { border-top: 3px solid var(--studio-piece); }
+#texopt-overlay .setup-head, #viewport-overlay.overlay #viewport-head, #material-overlay .mat-head, #curve-overlay .mat-head, #text-overlay .mat-head {
   background: var(--studio-band-base);
   background: oklch(from var(--studio-band-base) min(l, 0.975) calc(0.009 + (1 - l) * 0.022) var(--studio-piece-hue));
   border-bottom-color: color-mix(in srgb, var(--studio-piece) 45%, var(--border));
 }
 #texopt-overlay .setup-head h2 > svg:first-child, #material-overlay .mat-head h2 > svg:first-child,
-#curve-overlay .mat-head h2 > svg:first-child, #world-overlay .mat-head h2 > svg:first-child, #text-overlay .mat-head h2 > svg:first-child,
+#curve-overlay .mat-head h2 > svg:first-child, #text-overlay .mat-head h2 > svg:first-child,
 #viewport-overlay.overlay .vp-workspace-label { color: var(--studio-piece-ink); }
 #material-overlay .mat-head, #curve-overlay .mat-head { position: relative; overflow: hidden; isolation: isolate; }
 #material-overlay .mat-head-titles, #curve-overlay .mat-head-titles { min-width: 0; flex: 1; position: relative; z-index: 1; }

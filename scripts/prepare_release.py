@@ -114,13 +114,13 @@ def needs_full_checks(changed):
 
 
 def can_reuse_native(changed):
-    recipes = {'scripts/toolchain.py', 'scripts/build_shader_tool.py', 'scripts/package_audio_tool_licences.py'}
+    recipes = {'scripts/toolchain.py', 'scripts/package_audio_tool_licences.py'}
     return bool(changed) and not any(name.startswith(('native/', 'toolchain/', 'requirements')) or name in recipes for name in changed)
 
 
 def native_cache_key(config):
     paths = list((ROOT / 'native').rglob('*')) + list((ROOT / 'toolchain').rglob('*'))
-    paths += [ROOT / 'scripts' / name for name in ('toolchain.py', 'release_config.json', 'build_shader_tool.py',
+    paths += [ROOT / 'scripts' / name for name in ('toolchain.py', 'release_config.json',
                                                   'package_audio_tool_licences.py')]
     paths.append(ROOT / '.github/workflows/release.yml')
     # bin/obj/target output is not a source input and is absent on clean runners.

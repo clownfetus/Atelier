@@ -43,16 +43,10 @@ def native_tool_warnings(tools):
         return []
     required = [
         ("UAssetTool.exe", "Asset extraction and mod builds"),
-        ("UAssetGUI.exe", "World editing"),
         ("AtelierNative/AtelierNative.exe", "3D previews, idle animations and persistent imports"),
         ("AtelierNative/CUE4Parse-Natives.dll", "Animation decompression for 3D previews"),
         ("AtelierNative/oo2core_9_win64.dll", "Oodle decompression for 3D previews"),
-        ("retoc/retoc-rivals-cli.exe", "Container unpack/pack for worlds, text and repatching"),
-        ("shaders/retoc-rivals-cli.exe", "Shader tools (Atelier's shader-capable retoc)"),
-        ("shaders/oo2core_9_win64.dll", "Oodle decompression"),
-        ("shaders/dxc.exe", "Shader compilation"),
-        ("shaders/dxcompiler.dll", "Shader disassembly"),
-        ("shaders/dxil.dll", "Shader validation"),
+        ("retoc/retoc-rivals-cli.exe", "Container unpack/pack for text and repatching"),
         ("texconv.exe", "Fast BC7 texture encoding"),
     ]
     return [("warning", f"{feature}: missing {os.path.join(tools, relative)}. Reinstall Atelier, or run scripts/toolchain.py install from a source checkout.")

@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 _app_data = tempfile.TemporaryDirectory(prefix="atelier-reliability-")
 os.environ["ATELIER_DATA_DIR"] = _app_data.name
 from atelier import config as C, jobs as J, operations as O, storage as S
-from atelier.handlers import texture as T, world as W, material as M, container_merge as CM
+from atelier.handlers import texture as T, material as M, container_merge as CM
 from atelier.web import routes as R
 
 
@@ -343,13 +343,6 @@ class Reliability(unittest.TestCase):
                 self.assertEqual(archive.read('A/marker'), b'A')
                 self.assertEqual(archive.read('B/marker'), b'B')
 
-    def test_world_container_collision_fails_before_any_build(self):
-        with patch.object(W, 'build_world_mod') as world:
-            result = T.build_mod('Demo', [], [], str(self.out),
-                                 world_items=['Maps/A/World', 'Maps/B/World'])
-        self.assertFalse(result['ok'])
-        world.assert_not_called()
-
     def test_successful_publish_preserves_unrelated_mods(self):
         sources = triple(self.root / "new/Demo")
         other = triple(self.mods / "Other", b"unrelated")
@@ -439,42 +432,6 @@ class Reliability(unittest.TestCase):
              redirect_stdout(output):
             T.cmd_import('1000000')
         self.assertIn('Extracted 1 asset(s)', output.getvalue())
-
-    def test_world_fallback_requires_explicit_opt_in(self):
-        with patch.object(W, "build_world_mod", return_value={"ok": False, "error": "unsupported"}), \
-             patch.object(W, "build_world_uag") as unsafe:
-            result = T.build_mod("Demo", [], [], str(self.out), world_items=["Maps/World"])
-        self.assertFalse(result["ok"])
-        unsafe.assert_not_called()
-
-    def test_world_only_export_installs_its_actual_artifact_names(self):
-        def world(gr, edits, base):
-            triple(base)
-            return {"ok": True, "applied": ["light"]}
-        with patch.object(W, "build_world_mod", world):
-            result = T.build_mod("Demo", [], [], str(self.out), world_items=["Maps/World"])
-        self.assertTrue(result["ok"], result)
-        self.assertEqual(len(result["artifacts"]), 3)
-        with patch.object(R, "get_mods_folder", return_value=str(self.mods)):
-            ok, error, _ = R._install_to_mods("Demo", str(self.out), result["artifacts"])
-        self.assertTrue(ok, error)
-        self.assertTrue((self.mods / "World_9999999_P.utoc").exists())
-
-    def test_failed_merge_preserves_and_installs_both_containers(self):
-        def world(gr, edits, base):
-            triple(base, b"world")
-            return {"ok": True, "applied": ["light"]}
-        def pack(args):
-            triple(args[1], b"texture")
-        with patch.object(W, "build_world_mod", world), patch.object(T, "stage_inject", return_value="T_A"), \
-             patch.object(T, "uat", pack), patch.object(CM, "merge_containers", side_effect=RuntimeError("merge failed")):
-            result = T.build_mod("Demo", ["UI/T_A"], [], str(self.out), world_items=["Maps/World"])
-        self.assertTrue(result["ok"], result)
-        self.assertEqual(len(result["artifacts"]), 6)
-        with patch.object(R, "get_mods_folder", return_value=str(self.mods)):
-            self.assertTrue(R._install_to_mods("Demo", str(self.out), result["artifacts"])[0])
-        self.assertTrue((self.mods / "Demo_9999999_P.ucas").read_bytes().startswith(b"texture"))
-        self.assertTrue((self.mods / "World_9999999_P.ucas").read_bytes().startswith(b"world"))
 
 
 if __name__ == "__main__":

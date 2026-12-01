@@ -22,12 +22,6 @@
       "commit": "05038060aa68f9187ae9923b2388ca8db40e58d1",
       "license": "GPL-3.0"
     },
-    "retoc-rivals": {
-      "repo": "https://github.com/natimerry/retoc-rivals",
-      "commit": "e6c985eac480275348976dcc6e8729c1de1bef40",
-      "license": "MIT OR Apache-2.0",
-      "note": "Fetched as a hash-pinned archive by scripts/build_shader_tool.py; exact inputs (with repak-rivals, Rust and llvm-mingw) are in native/AtelierShader/build.lock.json."
-    },
     "xzoundwave": {
       "repo": "https://github.com/X-zant/XzoundWave-Rivals-Sound-Toolkit",
       "commit": "1387f5f76b450ccd094ff6f39a025022bf7d9f22",
@@ -207,82 +201,6 @@
       "source": "https://github.com/natimerry/repak-rivals"
     },
     {
-      "name": "retoc-shaders",
-      "kind": "build",
-      "builder": "atelier-shader",
-      "platforms": [
-        "windows"
-      ],
-      "version": "3.10.2-atelier.1",
-      "description": "Shader-capable retoc (dump/extract/patch shader libraries): native/AtelierShader's commands on pinned upstream retoc-rivals, built with a pinned Rust/llvm-mingw toolchain",
-      "files": {
-        "windows": [
-          "shaders/retoc-rivals-cli.exe",
-          "shaders/build-inputs.json",
-          "shaders/licenses/repak-MIT.txt",
-          "shaders/licenses/repak-APACHE.txt",
-          "shaders/licenses/retoc-MIT.txt"
-        ]
-      },
-      "reproducible": {
-        "shaders/retoc-rivals-cli.exe": "3eaf66d4e48b13d00e63c46e5703e709556af709dc51b54c1d09c8b4b9c49165"
-      },
-      "probe": {
-        "args": [
-          "--help"
-        ],
-        "expect": [
-          "dump-shaders",
-          "extract-shader",
-          "patch-shader",
-          "pack",
-          "unpack",
-          "info"
-        ]
-      },
-      "license": "MIT OR Apache-2.0 (retoc-rivals, repak-rivals, Atelier shader commands)",
-      "source": "native/AtelierShader on natimerry/retoc-rivals@e6c985e (inputs: native/AtelierShader/build.lock.json)"
-    },
-    {
-      "name": "dxc",
-      "kind": "release",
-      "platforms": [
-        "windows"
-      ],
-      "version": "1.9.2602",
-      "description": "DirectX shader compiler for shader patching",
-      "license": "University of Illinois/NCSA (LLVM)",
-      "assets": {
-        "windows": {
-          "url": "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2602/dxc_2026_02_20.zip",
-          "sha256": "a1e89031421cf3c1fca6627766ab3020ca4f962ac7e2caa7fab2b33a8436151e",
-          "extract": {
-            "bin/x64/dxc.exe": {
-              "to": "shaders/dxc.exe",
-              "sha256": "b9cff94181248e080804b385da8964b6319fd07760721baa9053a891cf7a727f"
-            },
-            "bin/x64/dxcompiler.dll": {
-              "to": "shaders/dxcompiler.dll",
-              "sha256": "b86a738ece4c05dbe2d9bbb29668a2ccb28a0740773c9b027cdc61e8d07b4d75"
-            },
-            "bin/x64/dxil.dll": {
-              "to": "shaders/dxil.dll",
-              "sha256": "058f2f52a680c38b223a5615b7df969def21f77e577562e5099d971dede992de"
-            }
-          }
-        }
-      },
-      "probe": {
-        "args": [
-          "--version"
-        ],
-        "expect": [
-          "dxcompiler"
-        ]
-      },
-      "source": "https://github.com/microsoft/DirectXShaderCompiler"
-    },
-    {
       "name": "texconv",
       "kind": "release",
       "platforms": [
@@ -299,24 +217,6 @@
         }
       },
       "source": "https://github.com/microsoft/DirectXTex"
-    },
-    {
-      "name": "UAssetGUI",
-      "kind": "release",
-      "platforms": [
-        "windows"
-      ],
-      "version": "1.1.0",
-      "description": "Level (World) round-trips",
-      "license": "MIT",
-      "assets": {
-        "windows": {
-          "url": "https://github.com/atenfyr/UAssetGUI/releases/download/v1.1.0/UAssetGUI.exe",
-          "sha256": "b7d75c0893f1a60e565853ae638bc21f2416cd12c2d9d854e297abb87ceb3263",
-          "to": "UAssetGUI.exe"
-        }
-      },
-      "source": "https://github.com/atenfyr/UAssetGUI"
     },
     {
       "name": "vgmstream",
@@ -562,7 +462,6 @@
           "url": "https://raw.githubusercontent.com/natimerry/repak-rivals/40e42b9130f52038a10d261f9f032e4dc661d1a2/oo2core_9_win64.dll",
           "sha256": "6f5d41a7892ea6b2db420f2458dad2f84a63901c9a93ce9497337b16c195f457",
           "to": [
-            "shaders/oo2core_9_win64.dll",
             "AtelierNative/oo2core_9_win64.dll"
           ]
         },

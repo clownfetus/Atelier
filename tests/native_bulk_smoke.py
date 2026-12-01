@@ -23,7 +23,7 @@ def main():
         parser.error('Use configured isolated ATELIER_DATA_DIR.')
     from atelier import config as C, bulk, tools, hostos
     from atelier.handlers import curve as CV, vfx as V, texture as T
-    from atelier.handlers.world import RETOC
+    RETOC = tools.container_retoc()
     from atelier.storage import atomic_json, publish_files
 
     report = args.report_dir.resolve()

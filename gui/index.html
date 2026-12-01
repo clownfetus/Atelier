@@ -975,7 +975,7 @@
 <!-- ── Repatcher ── -->
 <div class="overlay" id="repatch-overlay">
   <div class="modal repatch-modal" role="dialog" aria-modal="true" aria-labelledby="repatch-title">
-    <div class="shader-head">
+    <div class="repatch-head">
       <h2 id="repatch-title"><i data-lucide="wrench" size="18" style="color:var(--acc)"></i> Repatch a mod</h2>
       <span class="muted">Port an older or broken mod to the current game patch</span>
       <button class="sb-clear" id="repatch-close" title="Close"><i data-lucide="x" size="16"></i></button>
@@ -1045,92 +1045,6 @@
       <span class="at-modopen-outcome" id="mod-open-outcome" aria-hidden="true"></span>
       <span class="at-setup-note" id="mod-open-note" role="status" aria-live="polite"></span>
     </footer>
-  </div>
-</div>
-
-<!-- ── Shader Studio ── -->
-<div class="overlay" id="shader-overlay">
-  <div class="modal shader-modal" role="dialog" aria-modal="true" aria-labelledby="shader-title">
-    <div class="shader-head">
-      <h2 id="shader-title"><i data-lucide="binary" size="18" style="color:var(--acc)"></i> Shader Studio</h2>
-      <span id="shader-subtitle" class="muted"></span>
-      <button class="sb-clear" id="shader-close" title="Close"><i data-lucide="x" size="16"></i></button>
-    </div>
-
-    <!-- build gate -->
-    <div id="shader-build">
-      <i data-lucide="binary" size="42" style="color:var(--muted)"></i>
-      <div id="shader-build-title">Build the shader index to browse Marvel&nbsp;Rivals' compiled shaders.</div>
-      <div class="muted" style="max-width:440px;text-align:center;line-height:1.6">
-        One-time, ~2&nbsp;minutes. Reads the game's shader containers and builds a searchable index —
-        nothing in the game is modified.
-      </div>
-      <button class="btn primary" id="shader-build-btn"><i data-lucide="database" size="14"></i> Build index</button>
-      <div id="shader-build-prog" style="display:none;width:440px">
-        <div class="shader-bar"><div id="shader-bar-fill"></div></div>
-        <div id="shader-build-msg" class="muted" style="margin-top:8px;text-align:center"></div>
-      </div>
-      <div id="shader-build-err" class="warning" style="display:none"></div>
-    </div>
-
-    <!-- browser -->
-    <div id="shader-browser" style="display:none">
-      <div class="shader-toolbar">
-        <select id="shader-lib" class="shader-sel"></select>
-        <select id="shader-freq" class="shader-sel">
-          <option value="">All stages</option>
-          <option value="0">Vertex</option>
-          <option value="3">Pixel</option>
-          <option value="5">Compute</option>
-          <option value="1">Hull</option>
-          <option value="2">Domain</option>
-          <option value="4">Geometry</option>
-        </select>
-        <div class="shader-search"><i data-lucide="search" size="13"></i><input id="shader-q" type="text" placeholder="hash prefix…" spellcheck="false"></div>
-        <span id="shader-count" class="muted"></span>
-      </div>
-      <div class="shader-bodyrow">
-        <div id="shader-list-wrap">
-          <div id="shader-list"></div>
-          <div class="shader-foot">
-            <button class="btn shader-pg" id="shader-prev" disabled><i data-lucide="chevron-left" size="14"></i></button>
-            <span id="shader-page" class="muted"></span>
-            <button class="btn shader-pg" id="shader-next" disabled><i data-lucide="chevron-right" size="14"></i></button>
-          </div>
-        </div>
-        <div id="shader-detail">
-          <div id="shader-detail-empty" class="muted">Select a shader to disassemble it.</div>
-          <div id="shader-detail-content" style="display:none">
-            <div id="shader-meta"></div>
-            <div id="shader-tabs">
-              <button class="sh-tab active" data-tab="props"><i data-lucide="sliders-horizontal" size="12"></i> Properties</button>
-              <button class="sh-tab" data-tab="raw"><i data-lucide="code" size="12"></i> Raw DXIL</button>
-            </div>
-            <div id="shader-props"></div>
-            <pre id="shader-disasm" style="display:none"></pre>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- ── World / level editor (lights · fog · grade · components) ── -->
-<div class="overlay" id="world-overlay">
-  <div class="modal mat-modal" role="dialog" aria-modal="true" aria-labelledby="world-title">
-    <div class="mat-head">
-      <div class="mat-head-titles">
-        <h2><i data-lucide="globe" size="18"></i> <span id="world-title">Level</span></h2>
-        <div id="world-sub" class="mat-subpath"></div>
-      </div>
-      <button class="sb-clear" id="world-close" title="Close"><i data-lucide="x" size="16"></i></button>
-    </div>
-    <div id="world-body" class="mat-body"></div>
-    <div class="mat-foot">
-      <span id="world-status" class="mat-status"></span>
-      <button class="btn" id="world-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
-      <button class="btn primary" id="world-save"><i data-lucide="save" size="13"></i> Save</button>
-    </div>
   </div>
 </div>
 
@@ -1227,7 +1141,6 @@
 <script src="/static/vfx-motionboard.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/repatcher.js"></script>
-<script src="/static/shader-studio.js"></script>
 <link rel="stylesheet" href="/static/mods-drawer.css">
 <link rel="stylesheet" href="/static/asset-refs.css">
 <link rel="stylesheet" href="/static/patch-radar.css">

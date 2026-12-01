@@ -22,7 +22,7 @@ def main():
         parser.error("Set ATELIER_DATA_DIR to configured isolated development data")
     from atelier import bulk, config as C, hostos, tools
     from atelier.handlers import material as M, texture as T
-    from atelier.handlers.world import RETOC
+    RETOC = tools.container_retoc()
     from atelier.unreal_refs import imported_package
 
     report = args.report_dir.resolve()

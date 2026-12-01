@@ -96,8 +96,9 @@ def _extract_via_retoc(game_rel):
     the '../../../<mount>/...' form — so use it for anything the basename extract can't resolve."""
     import subprocess
     from atelier.config import get_aes_key
-    from atelier.handlers.world import RETOC
+    from atelier.tools import container_retoc
     from atelier import hostos
+    RETOC = container_retoc()
     filt = "../../../" + full_pak_path(game_rel) + ".uasset"
     # PATCH containers override base chunks in-game, so they must win here too — 106_Lobby_ST is
     # 371 entries in pakchunk0 but 374 in Patch_-Windows_1.1.3702450_P, and the game loads the 374.

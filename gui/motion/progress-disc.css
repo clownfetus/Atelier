@@ -1,8 +1,7 @@
 /* The rolling disc on every counted bar (progress-disc.js). The bar's own element keeps its track and its
    value; its fill stays in layout, unseen, and the disc and fill are drawn over it. */
 .has-disc { position: relative; overflow: visible; }
-.progress-bar-bg.has-disc > .progress-bar-fill,
-.shader-bar.has-disc > #shader-bar-fill { visibility: hidden; }
+.progress-bar-bg.has-disc > .progress-bar-fill { visibility: hidden; }
 /* The startup bar is a <progress>: its value bar is hidden, its track stays. The id rule in polish.css paints it. */
 progress.has-disc::-webkit-progress-value { background: transparent !important; }
 progress.has-disc::-moz-progress-bar { background: transparent !important; }

@@ -220,13 +220,11 @@ class InstallerShipsTools(unittest.TestCase):
         win = {rel for rel, _ in ST.MANIFEST["windows"]}
         sys.path.insert(0, str(ROOT))
         from atelier import tools as TL
-        for rel in ("UAssetTool.exe", "UAssetGUI.exe", "AtelierNative/AtelierNative.exe",
+        for rel in ("UAssetTool.exe", "AtelierNative/AtelierNative.exe",
                     "AtelierNative/CUE4Parse-Natives.dll", "AtelierNative/oo2core_9_win64.dll",
-                    "retoc/retoc-rivals-cli.exe", "shaders/retoc-rivals-cli.exe",
-                    "shaders/oo2core_9_win64.dll", "shaders/dxcompiler.dll", "shaders/dxil.dll",
-                    "shaders/dxc.exe", "texconv.exe"):
+                    "retoc/retoc-rivals-cli.exe", "texconv.exe"):
             self.assertIn(rel, win)
-        for constant in (TL.NATIVE, TL.RETOC, TL.SHADER_RETOC, TL.UAT, TL.TEXCONV):
+        for constant in (TL.NATIVE, TL.RETOC, TL.UAT, TL.TEXCONV):
             rel = os.path.relpath(constant, TL.TOOLS).replace(os.sep, "/")
             self.assertIn(rel, win, f"{rel} is loaded by atelier.tools but not shipped")
         lin = {rel for rel, _ in ST.MANIFEST["linux"]}
@@ -241,7 +239,7 @@ class InstallerShipsTools(unittest.TestCase):
         import io_lib
         loaded = []
         with tempfile.TemporaryDirectory() as tmp:
-            dll = Path(tmp) / "shaders" / "oo2core_9_win64.dll"
+            dll = Path(tmp) / "AtelierNative" / "oo2core_9_win64.dll"
             dll.parent.mkdir()
             dll.write_bytes(b"x")
             with patch.object(io_lib, "IS_WINDOWS", True), patch.object(io_lib, "_TOOLS", tmp), \
@@ -250,7 +248,7 @@ class InstallerShipsTools(unittest.TestCase):
                 io_lib._load_oodle()
         # Windows runners may expose TEMP through its 8.3 path alias.
         self.assertEqual([Path(p).resolve() for p in loaded], [dll.resolve()])
-        self.assertIn("shaders/oo2core_9_win64.dll", {rel for rel, _ in ST.MANIFEST["windows"]})
+        self.assertIn("AtelierNative/oo2core_9_win64.dll", {rel for rel, _ in ST.MANIFEST["windows"]})
 
 
 class StageTools(unittest.TestCase):
@@ -316,10 +314,10 @@ class StageTools(unittest.TestCase):
 
     def test_missing_required_tool_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
-            tools, dist = self._tree(Path(tmp), "windows", skip={"shaders/oo2core_9_win64.dll"})
+            tools, dist = self._tree(Path(tmp), "windows", skip={"AtelierNative/oo2core_9_win64.dll"})
             r = self._run("windows", tools, dist)
             self.assertNotEqual(r.returncode, 0)
-            self.assertIn("shaders/oo2core_9_win64.dll", r.stdout + r.stderr)
+            self.assertIn("AtelierNative/oo2core_9_win64.dll", r.stdout + r.stderr)
 
     def test_run_data_beside_the_exe_fails_the_audit(self):
         with tempfile.TemporaryDirectory() as tmp:

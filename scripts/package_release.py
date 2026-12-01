@@ -145,7 +145,7 @@ Extract the whole ZIP into a new writable folder. Keep Atelier.exe beside _inter
 Do not copy the EXE alone. Windows x64 and Microsoft Edge WebView2 are required.
 Do not run two Atelier instances on the same port or against the same data folder.
 
-Native modding tools (UAssetTool, AtelierNative, retoc/Oodle, DXC and Blender), game
+Native modding tools (UAssetTool, AtelierNative, retoc/Oodle and Blender), game
 files, AES keys and mappings are intentionally excluded. Configure external tools
 and game paths through Setup/Settings. Review docs/DEVELOPMENT.md in the matching source
 archive for the verified tool installer and isolated-data setup. Preserve existing
