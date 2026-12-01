@@ -1154,7 +1154,7 @@ _build_lock = threading.Lock()  # legacy staging helpers still share scratch fil
 
 
 def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=None, vfx_items=None,
-              text_items=None, mesh_items=None, asset_opts=None,
+              mesh_items=None, asset_opts=None,
               *, audio_items=None, private_output=False):
     """Build privately, validate every container, then publish with rollback.
 
@@ -1174,7 +1174,7 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
         staged_out = os.path.join(work, "output")
         os.makedirs(staged_out)
         result = _build_mod_staged(mod_name, tex_items, mat_items, staged_out, force,
-                                   curve_items, vfx_items, text_items,
+                                   curve_items, vfx_items,
                                    mesh_items, asset_opts, stage_dir=os.path.join(work, "assets"),
                                    audio_items=audio_items)
         if not result.get("ok"):
@@ -1204,17 +1204,16 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
 
 
 def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=None, vfx_items=None,
-                      text_items=None, mesh_items=None, asset_opts=None,
+                      mesh_items=None, asset_opts=None,
                       stage_dir=None, audio_items=None):
     """Pack texture edits (inject) + material/curve param edits + Niagara curve edits +
-    StringTable (text) edits + Blender mesh edits into one mod. tex_items: [game_rel];
+    Blender mesh edits into one mod. tex_items: [game_rel];
     mat_items: [{game_rel, colors, scalars}]; curve_items: [{game_rel, edits}];
-    vfx_items/text_items/mesh_items: [game_rel] (edits come from the sidecar / .blend).
+    vfx_items/mesh_items: [game_rel] (edits come from the sidecar / .blend).
     asset_opts: {game_rel: opts} per-asset export options — see project_meta.get_asset_opts."""
     from atelier.handlers.material import stage_material
     from atelier.handlers.curve import stage_curve
     from atelier.handlers.vfx import stage_vfx
-    from atelier.handlers.text import stage_text
     from atelier import jobs
     asset_opts = asset_opts or {}
     out_dir = os.path.abspath(out_dir); stem = f"{mod_name}_9999999_P"; base = os.path.join(out_dir, stem)
@@ -1277,10 +1276,6 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
     for gr in (vfx_items or []):
         jobs.progress("Building VFX " + os.path.basename(gr))
         try: applied.append("vfx " + stage_vfx(stage, gr))
-        except Exception as e: skipped.append(f"{os.path.basename(gr)}: {e}")
-    for gr in (text_items or []):
-        jobs.progress("Building text " + os.path.basename(gr))
-        try: applied.append("text " + stage_text(stage, gr))
         except Exception as e: skipped.append(f"{os.path.basename(gr)}: {e}")
     staged_any = bool(applied)   # anything that must go through create_mod_iostore (small assets)
     audio_out = []

@@ -42,9 +42,8 @@ class LibraryHome(unittest.TestCase):
     def test_curated_sections_appear_only_when_their_content_exists(self):
         self.entries = self.entries + [
             ('UI/Textures/Show/NameplateFrame/T_Plate.uasset', 'fixture.utoc', 'Marvel/Content/Marvel/'),
-            ('Data/StringTable/Fixture_ST.uasset', 'fixture.utoc', 'Marvel/Content/Marvel/'),
         ]
-        self.assertTrue({'Nameplates', 'Text'}.issubset(self.folders()))
+        self.assertIn('Nameplates', self.folders())
         plates = B.browse_dispatch('Nameplates')
         self.assertEqual(len(plates), 3)
         self.assertEqual(sum('not in your paks' in item['label'] for item in plates), 2)
@@ -74,17 +73,6 @@ class LibraryHome(unittest.TestCase):
         self.assertIn('Helpers', self.folders())
         self.entries = self.entries[:1]
         self.assertEqual(self.folders(), {'Characters'})
-
-    def test_stringtable_paths_preserve_the_original_plugin_mount(self):
-        from atelier.handlers import text
-        with patch.object(text, '_STS', None), \
-             patch.object(text, 'dir_glob', return_value=['fixture.utoc']), \
-             patch.object(text.io_lib, 'parse_toc', return_value=object()), \
-             patch.object(text.io_lib, 'parse_dir_index', return_value=[
-                 ('../../../Marvel/Plugins/MarvelGAS/Content/Data/StringTable/Fixture_ST.uasset', None)]):
-            [item] = B.browse_dispatch('Text')
-            self.assertEqual(item['asset_path'],
-                             'Marvel/Plugins/MarvelGAS/Content/Data/StringTable/Fixture_ST.uasset')
 
 
 SKIN = 'Characters/1029/1029001'

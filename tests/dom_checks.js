@@ -280,11 +280,6 @@ if (!mh.includes("no editable colour or scalar parameters"))
   if (!_vfxDirty() || await closeVfxEditor() !== false || !vfxEditor) throw new Error("an edited VFX draft closed silently");
   if (await closeVfxEditor(true) !== true || vfxEditor) throw new Error("a forced VFX close (after save) must not ask");
 
-  textEditor = { game_rel: "Text/ST", name: "ST", entries: [], edits: {} };
-  textEditor.baseline = _editSnapshot(textEditor.edits);
-  textEditor.edits.KEY = "changed";
-  if (await closeTextEditor() !== false) throw new Error("edited strings closed silently");
-
   curveEditor = { game_rel: "Fx/Curve", name: "Curve", channels: {}, savedChannels: {}, stops: [] };
   vfxEditor = { game_rel: "Fx/NS", name: "NS", groups: [], scalars: [], vectors: [] };
   await resetCurve(); await resetVfx();
@@ -292,7 +287,7 @@ if (!mh.includes("no editable colour or scalar parameters"))
   if (apiCalls) throw new Error("a declined Reset/Revert still reached the server");
   if (!prompts.some(p => p.includes("T_Painted"))) throw new Error("the revert prompt must name the asset");
 
-  api = realApi; curveEditor = vfxEditor = textEditor = null;
+  api = realApi; curveEditor = vfxEditor = null;
   delete globalThis.AtelierDialog;
 }
 

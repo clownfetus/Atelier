@@ -40,7 +40,6 @@ const ASSET_HANDLERS = {
   vfx:      { import_endpoint: "/api/import_vfx",      preview: false, icon: "sparkles"     },
   mesh:     { import_endpoint: null,                   preview: false, icon: "scan-box"     },
   curve:    { import_endpoint: "/api/curve_params",    preview: false, icon: "spline"       },
-  text:     { import_endpoint: "/api/text_params",     preview: false, icon: "type-outline" },
   widget:   { import_endpoint: null,                   preview: false, icon: "swatch-book" },
   audio:    { import_endpoint: null,                   preview: false, icon: "folder-audio" },
 };
@@ -52,7 +51,6 @@ const ASSET_ICON_CLS = {
   material: "material-icon",
   mesh:     "mesh-icon",
   curve:    "curve-icon",
-  text:     "text-icon",
   widget:   "widget-icon",
   audio:    "audio-icon",
 };
@@ -131,10 +129,10 @@ function editorWorking(overlayId, current, kind = 'saving', asset) {
 
 async function _confirmAction(body, title = 'Discard edits?', confirmLabel = 'Continue', tone = 'danger') {
   const project = _activeProjectName;
-  const editors = [matEditor, curveEditor, vfxEditor, textEditor];
+  const editors = [matEditor, curveEditor, vfxEditor];
   const accepted = await AtelierDialog.confirm({title, body, confirmLabel, tone});
   return accepted && project === _activeProjectName &&
-    editors.every((editor, i) => editor === [matEditor, curveEditor, vfxEditor, textEditor][i]);
+    editors.every((editor, i) => editor === [matEditor, curveEditor, vfxEditor][i]);
 }
 
 // Reveal in the file manager. The endpoint reports why it could not, so surface that instead of
@@ -874,9 +872,6 @@ function handleImportedFileAction(item) {
     case "vfx":
       openVfxEditor(item);
       return;
-    case "text":
-      openTextEditor(item);
-      return;
     case "widget":
       _openWidgetBatch(item);
       return;
@@ -998,9 +993,6 @@ async function editAsset(item) {
     } else if (item.file_type === "curve") {
       // curves: api_curve_params triggers extraction + to_json for any game_rel path
       res = await api(`/api/curve_params?game_rel=${encodeURIComponent(item.game_rel)}`);
-    } else if (item.file_type === "text") {
-      // text: api_text_params triggers extraction + to_json for the StringTable
-      res = await api(`/api/text_params?game_rel=${encodeURIComponent(item.game_rel)}`);
     } else {
       res = await api(handlerFor(item.file_type).import_endpoint, {
         method: "POST",
@@ -2355,11 +2347,9 @@ const _vfxSnapshot = v => _editSnapshot({ groups: v.groups.map(g => ({export_ind
 async function _discardUnsaved(dirty, what) { return !dirty || await _confirmAction(`Discard unsaved ${what}?`); }
 function _curveDirty() { return !!curveEditor && _curveChangedChannels(curveEditor).length > 0; }
 function _vfxDirty() { return !!vfxEditor && _vfxSnapshot(vfxEditor) !== vfxEditor.baseline; }
-function _textDirty() { return !!textEditor && _editSnapshot(textEditor.edits) !== textEditor.baseline; }
 function _otherEditorsDirty() {
   const open = id => document.getElementById(id)?.classList.contains("active");
-  return (open("curve-overlay") && _curveDirty()) || (open("vfx-overlay") && _vfxDirty())
-      || (open("text-overlay") && _textDirty());
+  return (open("curve-overlay") && _curveDirty()) || (open("vfx-overlay") && _vfxDirty());
 }
 
 window.addEventListener("beforeunload", event => {
@@ -3325,7 +3315,7 @@ window.addEventListener('atelier-bulk-saved', event => {
   }
 });
 document.getElementById('add-asset-open').addEventListener('click', () => {
-  if (matEditor || curveEditor || vfxEditor || textEditor || window.AtelierViewport?.hasPendingEdits?.()) {
+  if (matEditor || curveEditor || vfxEditor || window.AtelierViewport?.hasPendingEdits?.()) {
     toast('Close the asset editor and resolve its drafts before adding an asset.', 'warning'); return;
   }
   window.AtelierAddAsset.open(nav.path || '');
@@ -6341,7 +6331,7 @@ async function _selectProject(name, workspace=null) {
   try {
   const previousProject = _activeProjectName;
   const editorIds = ["material-overlay", "curve-overlay", "vfx-overlay",
-                     "text-overlay", "texopt-overlay", "viewport-overlay", "add-asset-overlay", "bulk-overlay"];
+                     "texopt-overlay", "viewport-overlay", "add-asset-overlay", "bulk-overlay"];
   if (editorIds.some(id => document.getElementById(id)?.classList.contains("active"))) {
     toast("Close the active editor before switching projects.", "info");
     return;
@@ -6623,179 +6613,4 @@ async function init() {
 
 init();
 
-function _setSnapshotEditorWrite(kind, editor, operation = "") {
-  if (editor) editor.write = operation;
-  document.getElementById(kind + "-save").disabled = !!operation;
-  document.getElementById(kind + "-reset").disabled = !!operation;
-  document.getElementById(kind + "-body").inert = operation === "reset";
-}
-
-// ── Text / StringTable editor ─────────────────────────────────────────────────
-let textEditor = null;
-let _textOpenRevision = 0;
-let _textChangedOnly = false;
-
 function _esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
-
-async function openTextEditor(item) {
-  if (textEditor?.write) return;
-  const revision = ++_textOpenRevision, project = _activeProjectName;
-  const current = () => revision === _textOpenRevision && project === _activeProjectName;
-  textEditor = null;
-  _setSnapshotEditorWrite("text", null);
-  _textChangedOnly = false;
-  window.AtelierRoster?.rememberEditor(item.game_rel,'text',_activeProjectName);
-  const ov = document.getElementById("text-overlay");
-  document.getElementById("text-title").textContent = item.name;
-  document.getElementById("text-sub").textContent = item.game_rel || "";
-  document.getElementById("text-status").textContent = "";
-  document.getElementById("text-search").value = "";
-  document.getElementById("text-changed-only")?.setAttribute("aria-pressed", "false");
-  document.getElementById("text-body").innerHTML = '<div class="spinner" style="margin:48px auto"></div>';
-  ov.classList.add("active");
-  lucide.createIcons({ nodes: [ov] });
-  const stopWorking = editorWorking('text-overlay', current, 'loading');
-  let res;
-  try { res = await api("/api/text_params?game_rel=" + encodeURIComponent(item.game_rel), {project}); }
-  catch (e) { if (current()) document.getElementById("text-body").textContent = 'Error: ' + e.message; return; }
-  finally { stopWorking(res?.ok ? 'success' : 'error'); }
-  if (!current()) return;
-  if (!res.ok) { document.getElementById("text-body").textContent = res.error || "Failed to read StringTable"; return; }
-  const entries = res.entries || [];
-  textEditor = {
-    game_rel: item.game_rel,
-    name: item.name,
-    entries,
-    originalsByKey: new Map(entries.map(x => [String(x.key), x.value])),
-    edits: Object.assign({}, res.edits || {}),
-  };
-  textEditor.baseline = _editSnapshot(textEditor.edits);
-  renderTextEditor("");
-}
-
-function renderTextEditor(filter) {
-  const ed = textEditor.edits, f = (filter || "").toLowerCase();
-  const rows = [];
-  let changedTotal = 0;
-  for (const e of textEditor.entries) {
-    const cur = (e.key in ed) ? ed[e.key] : e.value;
-    const changed = (e.key in ed) && ed[e.key] !== e.value;
-    if (changed) changedTotal++;
-    if (_textChangedOnly && !changed) continue;
-    if (f && !(String(e.key).toLowerCase().includes(f) || String(cur == null ? "" : cur).toLowerCase().includes(f))) continue;
-    rows.push('<div class="text-row' + (changed ? ' is-changed' : '') + '">' +
-      '<div class="text-key" title="' + _esc(e.key) + '">' + (changed ? '<span class="text-changed">●</span> ' : '') + _esc(e.key) + '</div>' +
-      '<input class="editor-field" data-tkey="' + _esc(e.key) + '" value="' + _esc(cur) + '" spellcheck="false"></div>');
-  }
-  const body = document.getElementById("text-body");
-  body.innerHTML = '<div class="text-count">' + textEditor.entries.length +
-    ' strings' + (changedTotal ? ' · ' + changedTotal + ' edited' : '') + ((f || _textChangedOnly) ? ' (' + rows.length + ' shown)' : '') + '</div>' +
-    (rows.join("") || '<div class="mat-empty">' + (_textChangedOnly ? 'No edited strings yet.' : 'No matching strings.') + '</div>');
-}
-
-document.getElementById("text-body").addEventListener("input", (event) => {
-  if (!textEditor) return;
-  const el = event.target.closest("[data-tkey]");
-  if (!el) return;
-  const k = el.dataset.tkey;
-  const orig = textEditor.originalsByKey?.get(k);
-  const isChanged = el.value !== (orig == null ? "" : String(orig));
-  if (!isChanged) delete textEditor.edits[k];
-  else textEditor.edits[k] = el.value;
-  el.closest('.text-row')?.classList.toggle('is-changed', isChanged);
-});
-
-let _textSearchTimer = 0;
-document.getElementById("text-search").addEventListener("input", (e) => {
-  clearTimeout(_textSearchTimer);
-  const val = e.target.value;
-  _textSearchTimer = setTimeout(() => { _textSearchTimer = 0; if (textEditor) renderTextEditor(val); }, 120);
-});
-document.getElementById("text-changed-only")?.addEventListener("click", (e) => {
-  _textChangedOnly = !_textChangedOnly;
-  e.currentTarget.setAttribute("aria-pressed", String(_textChangedOnly));
-  if (textEditor) renderTextEditor(document.getElementById("text-search").value);
-});
-
-async function closeTextEditor(force = false) {
-  const editor = textEditor;
-  if (force !== true) {
-    if (editor?.write) {
-      document.getElementById("text-status").textContent = "Wait for the save or reset to finish before closing.";
-      return false;
-    }
-    if (_textDirty() && !(await _discardUnsaved(true, "text edits"))) return false;
-    if (textEditor !== editor || editor?.write) return false;
-  }
-  ++_textOpenRevision;
-  document.getElementById("text-overlay").classList.remove("active");
-  textEditor = null;
-  return true;
-}
-document.getElementById("text-close").addEventListener("click", closeTextEditor);
-document.getElementById("text-overlay").addEventListener("click", e => {
-  if (e.target.id === "text-overlay") closeTextEditor();
-});
-document.getElementById("text-overlay").addEventListener("keydown", event => {
-  if (event.defaultPrevented) return;
-  const ov = document.getElementById("text-overlay");
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-    event.preventDefault(); event.stopPropagation(); document.getElementById("text-save").click();
-  } else if (event.key === "Escape") {
-    if (CSS.supports("selector(select:open)") && ov.querySelector("select:open")) return;
-    event.preventDefault(); event.stopPropagation(); closeTextEditor();
-  }
-});
-
-document.getElementById("text-save").addEventListener("click", async () => {
-  if (!textEditor || textEditor.write) return;
-  const editor = textEditor, project = _activeProjectName, submitted = _editSnapshot(editor.edits);
-  const current = () => textEditor === editor && project === _activeProjectName;
-  _setSnapshotEditorWrite("text", editor, "save");
-  const stopWorking = editorWorking('text-overlay', current);
-  const st = document.getElementById("text-status"); st.textContent = "Saving…";
-  try {
-    const res = await api("/api/text_save", { project, method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel: editor.game_rel, edits: JSON.parse(submitted) }) });
-    if (!current()) return;
-    if (!res.ok) { stopWorking('error'); st.textContent = res.error || "save failed"; return; }
-    const newer = _editSnapshot(editor.edits) !== submitted;
-    stopWorking(newer ? 'warning' : 'success');
-    editor.baseline = submitted;
-    const n = Object.keys(JSON.parse(submitted)).length;
-    st.textContent = newer ? "Submitted edits saved; newer changes remain unsaved." : n ? (n + " string(s) edited — included at export.") : "No changes.";
-    toast("Saved " + editor.name, "success");
-    refreshSidebarEntry(editor.game_rel, editor.name, "");
-    await renderGrid();
-  } catch (e) { stopWorking('error'); if (current()) st.textContent = "Error: " + e.message; }
-  finally {
-    stopWorking();
-    if (current()) _setSnapshotEditorWrite("text", editor);
-  }
-});
-
-document.getElementById("text-reset").addEventListener("click", async () => {
-  const editor = textEditor, project = _activeProjectName;
-  if (!editor || editor.write) return;
-  const current = () => textEditor === editor && project === _activeProjectName;
-  if (!(await _confirmAction("Restore this string table's original text? This deletes the project's saved text edits and discards the current draft.", 'Restore text?', 'Restore'))) return;
-  if (!current() || editor.write) return;
-  _setSnapshotEditorWrite("text", editor, "reset");
-  const st = document.getElementById("text-status"); st.textContent = "Resetting…";
-  const stopWorking = editorWorking('text-overlay', current);
-  try {
-    const res = await api("/api/text_reset", { project, method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel: editor.game_rel }) });
-    if (!current()) return;
-    if (!res.ok) { st.textContent = res.error || "reset failed"; return; }
-    editor.entries = res.entries || []; editor.edits = {}; editor.baseline = _editSnapshot(editor.edits);
-    renderTextEditor(document.getElementById("text-search").value);
-    st.textContent = "Reset to vanilla.";
-    toast("Reset " + editor.name, "success");
-    await renderGrid();
-  } catch (e) { if (current()) st.textContent = "Error: " + e.message; }
-  finally {
-    stopWorking();
-    if (current()) _setSnapshotEditorWrite("text", editor);
-  }
-});

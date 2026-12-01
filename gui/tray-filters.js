@@ -10,7 +10,6 @@
     vfx: 'VFX',
     curve: 'Curves',
     widget: 'Widgets',
-    text: 'Text',
     audio: 'Audio',
     other: 'Other',
   };

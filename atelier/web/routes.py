@@ -3420,7 +3420,7 @@ def _split_export_items(items):
     mat_items = [{"game_rel": gr, "colors": {}, "scalars": {}} for gr in by_type["material"]]
     curve_items = [{"game_rel": gr, "edits": {}} for gr in by_type["curve"]]
     return (by_type["texture"], mat_items, curve_items, by_type["vfx"] + by_type["widget"],
-            by_type["text"], by_type["mesh"], by_type["audio"])
+            by_type["mesh"], by_type["audio"])
 
 def _install_to_mods(mod_name, export_dir, artifacts=None, *, destination=None):
     """Copy a freshly-built mod's .pak/.ucas/.utoc from export_dir into the configured mods folder,
@@ -3606,11 +3606,11 @@ def _install_mod_payload(body):
     os.makedirs(out_dir, exist_ok=True)
     try:
         with key_lock('export-review-install'):
-            tex_items, mat_items, curve_items, vfx_items, text_items, mesh_items, audio_items = \
+            tex_items, mat_items, curve_items, vfx_items, mesh_items, audio_items = \
                 _split_export_items(items)
             result = build_mod(mod_name, tex_items, mat_items, out_dir, force=True,
                                curve_items=curve_items, vfx_items=vfx_items,
-                               text_items=text_items, mesh_items=mesh_items, audio_items=audio_items,
+                               mesh_items=mesh_items, audio_items=audio_items,
                                asset_opts=_project_meta.get_asset_opts(get_import_root()))
             if not result.get("ok"):
                 return {"ok": False, "error": result.get("error", "build failed")}
@@ -3960,13 +3960,13 @@ def _build_profile_batch(body, root, base_name, items, plan, out_dir):
                 built_variants.append({**spec, "ok": False, "artifacts": [], "applied": [], "skipped": []})
                 all_skipped.append(f"{spec['profile']}: {spec['skipped_reason']}")
                 continue
-            tex_items, mat_items, curve_items, vfx_items, text_items, mesh_items, audio_items = \
+            tex_items, mat_items, curve_items, vfx_items, mesh_items, audio_items = \
                 _split_export_items(spec["items"])
             variant_dir = os.path.join(out_dir, f"{idx:02d}-{spec['mod_stem'][:48]}")
             res = build_mod(
                 spec["mod_stem"], tex_items, mat_items, variant_dir, force=True,
                 curve_items=curve_items, vfx_items=vfx_items,
-                text_items=text_items, mesh_items=mesh_items, audio_items=audio_items,
+                mesh_items=mesh_items, audio_items=audio_items,
                 asset_opts=asset_opts, private_output=True,
             )
             ok = bool(res.get("ok") and res.get("pak"))
@@ -4155,11 +4155,6 @@ def api_asset_opts_save():
         return json.dumps({"ok": True, "opts": _project_meta.effective_asset_opts(cur, gr)})
     except Exception as e:
         return json.dumps({"ok": False, "error": str(e)})
-
-# ── StringTable routes ────────────────────────────────────────────────────────
-from atelier.web import routes_text as _routes_text
-globals().update(_routes_text.register(app))
-
 
 def shutdown(timeout=15):
     """Stop admission, drain managed jobs, then release native worker/watchers."""
