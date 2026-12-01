@@ -57,6 +57,13 @@ with tempfile.TemporaryDirectory(prefix='atelier-native-bridge-', dir=report.par
     addon = importlib.util.module_from_spec(spec); sys.modules[spec.name] = addon; spec.loader.exec_module(addon)
     spool = work/'spool'; spool.mkdir()
     addon.bridge_root = lambda: spool
+    addon.register()
+    try:
+        for name in ('import_game_animation', 'import_performance', 'ik_controls'):
+            assert getattr(bpy.ops.atelier, name).get_rna_type()
+    finally:
+        addon.unregister()
+    checks.append({'name':'packaged extension registers the animation, performance and IK tools'})
     addon._RUNNING = True; addon._SESSION = 'a'*32; addon._BUILD = addon._own_build()
     job='b'*32; stage=spool/'staging'/job; stage.mkdir(parents=True)
     bpy.ops.object.select_all(action='DESELECT'); cube.select_set(True); bpy.context.view_layer.objects.active=cube

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import bpy
 import numpy as np
-from bpy.props import EnumProperty, StringProperty
+from bpy.props import EnumProperty, FloatProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Matrix, Quaternion, Vector
 
@@ -15,6 +15,11 @@ from mathutils import Matrix, Quaternion, Vector
 _MAX_BONE_FRAMES = 500_000
 _CHANNELS = {'location': (0.0, 0.0, 0.0), 'rotation_quaternion': (1.0, 0.0, 0.0, 0.0),
              'scale': (1.0, 1.0, 1.0)}
+_SOURCE_FPS = {
+    'name': 'Source FPS',
+    'description': 'Frame rate of the source file. Use 0 to keep the original frame numbers',
+    'default': 0.0, 'min': 0.0, 'soft_max': 120.0, 'precision': 3, 'options': {'SKIP_SAVE'},
+}
 
 
 def _blend_path(filename):
@@ -146,7 +151,7 @@ def _sample_frames(tracks):
     return sorted(authored.union(range(first, last + 1)))
 
 
-def _sample_track(frames, curves, source, target, alignment, unit_scale):
+def _sample_track(frames, output_frames, curves, source, target, alignment, unit_scale):
     basis = target.bone.matrix_local.to_quaternion().inverted() @ alignment @ source.matrix_local.to_quaternion()
     inverse = basis.conjugated()
     rotation_mode = target.rotation_mode
@@ -160,7 +165,7 @@ def _sample_track(frames, curves, source, target, alignment, unit_scale):
         return tuple(curve.evaluate(frame) if (curve := curves.get((channel, index))) else default
                      for index, default in enumerate(_CHANNELS[channel]))
 
-    for frame in frames:
+    for frame, output_frame in zip(frames, output_frames):
         location = unit_scale * (basis @ Vector(read('location', frame)))
         source_rotation = read('rotation_quaternion', frame)
         magnitude = hypot(*source_rotation)
@@ -190,7 +195,7 @@ def _sample_track(frames, curves, source, target, alignment, unit_scale):
             for index, value in enumerate(values):
                 if not isfinite(value):
                     raise ValueError(f'The Action has a non-finite value on {target.name!r}.')
-                output.setdefault((path, index), array('f')).extend((frame, value))
+                output.setdefault((path, index), array('f')).extend((output_frame, value))
     return output
 
 
@@ -198,7 +203,7 @@ def _loaded_ids():
     return set(bpy.data.user_map()) | set(bpy.data.libraries)
 
 
-def _read_clip(path, target, source_armature, action_name):
+def _read_clip(path, target, source_armature, action_name, frame_scale):
     before = _loaded_ids()
     try:
         with bpy.data.libraries.load(path, link=True) as (available, loaded):
@@ -215,9 +220,13 @@ def _read_clip(path, target, source_armature, action_name):
             raise ValueError('The selected armature has active bone drivers.')
         alignment, unit_scale = _rest_alignment(source, target.data)
         frames = _sample_frames(tracks)
+        first = frames[0]
+        output_frames = frames if frame_scale == 1 else [first + (frame - first) * frame_scale for frame in frames]
+        if not isfinite(output_frames[-1]) or abs(output_frames[-1]) > 3.4e38:
+            raise ValueError('The source frame rate puts the Action outside the supported frame range.')
         samples = {}
         for name, curves in tracks.items():
-            samples.update(_sample_track(frames, curves, source.bones[name], target.pose.bones[name],
+            samples.update(_sample_track(frames, output_frames, curves, source.bones[name], target.pose.bones[name],
                                          alignment.to_quaternion(), unit_scale))
         return action_name, samples
     finally:
@@ -250,7 +259,7 @@ def _new_action(name, target, samples):
     return action, slot
 
 
-def transfer_action(filepath, target, *, source_armature='', action_name=''):
+def transfer_action(filepath, target, *, source_armature='', action_name='', source_fps=0.0):
     """Copy validated, sampled bone motion without opening the source scene."""
     if target is None or target.type != 'ARMATURE' or target.mode != 'OBJECT' or target.library:
         raise ValueError('Select a local armature in Object Mode.')
@@ -258,7 +267,11 @@ def transfer_action(filepath, target, *, source_armature='', action_name=''):
     if data and (data.use_tweak_mode or (data.use_nla and any(
             not track.mute and len(track.strips) for track in data.nla_tracks))):
         raise ValueError('Mute active NLA tracks before importing an Action.')
-    name, samples = _read_clip(_blend_path(filepath), target, source_armature, action_name)
+    if not isfinite(source_fps) or source_fps < 0:
+        raise ValueError('Enter a positive source frame rate or use 0 to keep the frame numbers.')
+    render = bpy.context.scene.render
+    frame_scale = (render.fps / render.fps_base) / source_fps if source_fps else 1.0
+    name, samples = _read_clip(_blend_path(filepath), target, source_armature, action_name, frame_scale)
     action, slot = _new_action(name, target, samples)
     previous = data.action if data else None
     previous_slot = getattr(data, 'action_slot', None)
@@ -288,7 +301,8 @@ class _ImportAnimation:
     def apply(self, context, source_armature='', action_name=''):
         try:
             action = transfer_action(self.filepath, context.active_object,
-                                     source_armature=source_armature, action_name=action_name)
+                                     source_armature=source_armature, action_name=action_name,
+                                     source_fps=self.source_fps)
         except (OSError, RuntimeError, ValueError) as error:
             self.report({'ERROR'}, str(error))
             return {'CANCELLED'}
@@ -304,6 +318,7 @@ class ATELIER_OT_choose_game_animation(_ImportAnimation, bpy.types.Operator):
     filepath: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
     source_armature: EnumProperty(name='Source armature', items=lambda self, _: _choice_items(self.filepath, 0))
     action_name: EnumProperty(name='Action', items=lambda self, _: _choice_items(self.filepath, 1))
+    source_fps: FloatProperty(**_SOURCE_FPS)
 
     def invoke(self, context, _event):
         armatures, actions = (_choice_items(self.filepath, column) for column in (0, 1))
@@ -316,6 +331,7 @@ class ATELIER_OT_choose_game_animation(_ImportAnimation, bpy.types.Operator):
     def draw(self, _context):
         self.layout.prop(self, 'source_armature')
         self.layout.prop(self, 'action_name')
+        self.layout.prop(self, 'source_fps')
 
     def execute(self, context):
         return self.apply(context, self.source_armature, self.action_name)
@@ -330,6 +346,10 @@ class ATELIER_OT_import_game_animation(_ImportAnimation, bpy.types.Operator, Imp
     filter_glob: StringProperty(default='*.blend', options={'HIDDEN'})
     source_armature: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
     action_name: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    source_fps: FloatProperty(**_SOURCE_FPS)
+
+    def draw(self, _context):
+        self.layout.prop(self, 'source_fps')
 
     def execute(self, context):
         if self.source_armature and self.action_name:
@@ -345,7 +365,7 @@ class ATELIER_OT_import_game_animation(_ImportAnimation, bpy.types.Operator, Imp
             return {'CANCELLED'}
         if len(armatures) == len(actions) == 1:
             return self.apply(context, armatures[0][0], actions[0][0])
-        bpy.ops.atelier.choose_game_animation('INVOKE_DEFAULT', filepath=location)
+        bpy.ops.atelier.choose_game_animation('INVOKE_DEFAULT', filepath=location, source_fps=self.source_fps)
         return {'FINISHED'}
 
 

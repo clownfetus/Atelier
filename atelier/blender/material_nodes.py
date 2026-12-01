@@ -244,6 +244,23 @@ def normal_builder(tree, texture, shader, y):
     return node
 
 
+def _parameter_id(name):
+    return re.sub(r'[^a-z0-9]', '', name.casefold())
+
+
+def _material_layers(switches, textures):
+    """Blend only explicitly selected layers with a cooked coverage texture."""
+    counts = [int(match[1]) for name, enabled in switches.items() if enabled
+              and (match := re.fullmatch(r'use([2-7])(?:layers|materials)', name))]
+    maximum = max(counts, default=7 if switches.get('usemultiplematerialtextures') else 1)
+    inputs = {_parameter_id(name): texture for name, texture in textures.items()}
+    for number in range(2, maximum + 1):
+        colour = inputs.get(f'diffusetexture{number}')
+        mask = inputs.get(f'masktexture{number}')
+        if colour and mask:
+            yield mask, colour, inputs.get(f'normalstexture{number}'), inputs.get(f'emissivetexture{number}')
+
+
 def wire_material(material, record, image_node=image_node, normal_builder=normal_builder):
     material.use_nodes=True
     tree=material.node_tree;tree.nodes.clear()
@@ -258,6 +275,7 @@ def wire_material(material, record, image_node=image_node, normal_builder=normal
     shader.node_tree=group;tree.links.new(shader.outputs['Surface'],output.inputs['Surface'])
     colors={c['name']:c['rgba'] for c in record.get('colors',[])}
     scalars={s['name']:s['value'] for s in record.get('scalars',[])}
+    switches = {_parameter_id(name): value for name, value in record.get('switches', {}).items()}
     scalar_values = {name.casefold(): value for name, value in scalars.items()}
     surface = record.get('surface', {})
     master = surface.get('shader_master') or surface.get('parent') or ''
@@ -298,7 +316,8 @@ def wire_material(material, record, image_node=image_node, normal_builder=normal
         node=group.nodes.new('ShaderNodeRGB');node.outputs[0].default_value=default
         return node.outputs[0]
 
-    math = _ShaderGraph(group).math
+    graph = _ShaderGraph(group)
+    math = graph.math
 
     def mix(a,b,factor=1,mode='MULTIPLY'):
         node=group.nodes.new('ShaderNodeMixRGB');node.blend_type=mode
@@ -351,7 +370,8 @@ def wire_material(material, record, image_node=image_node, normal_builder=normal
         param=mp['param'];role=mp.get('role');key='Texture · '+param;alpha=key+' · Alpha'
         _input(group,key,'NodeSocketColor');_input(group,alpha,'NodeSocketFloat',1)
         hair_shadow = hair and param.casefold() == 'shadowcolor(uv1)'
-        space = 'sRGB' if hair_shadow or role in ('basecolor','emissive','sclera','iris') else 'Non-Color'
+        layer_colour = re.fullmatch(r'(diffuse|emissive)texture[2-7]', _parameter_id(param))
+        space = 'sRGB' if hair_shadow or layer_colour or role in ('basecolor','emissive','sclera','iris') else 'Non-Color'
         tex=image_node(material,mp['path'],space,-550,-index*220,param)
         tex.image.alpha_mode='CHANNEL_PACKED'
         tree.links.new(tex.outputs['Color'],shader.inputs[key]);tree.links.new(tex.outputs['Alpha'],shader.inputs[alpha])
@@ -369,8 +389,17 @@ def wire_material(material, record, image_node=image_node, normal_builder=normal
                          'color':source.outputs[key],'alpha':source.outputs[alpha]}
 
     base=texture('basecolor');sclera=texture('sclera');iris=texture('iris')
+    layers = []
+    if base and not iris and not hair and not glass:
+        for mask, layer_colour, layer_normal, layer_emissive in _material_layers(switches, textures):
+            weight = graph.clamp(separate(mask['color'])[0])
+            layers.append((weight, layer_colour, layer_normal, layer_emissive))
+            used.add(mask['param'])
     tint_names = ('BaseColorTint', 'ColorFront', 'BaseTint', 'BaseColor', 'Tint') if glass else ('BaseTint', 'BaseColor', 'Tint')
     diffuse=base['color'] if base else sclera['color'] if sclera else colour(*tint_names)
+    for weight, layer_colour, _, _ in layers:
+        diffuse = mix(diffuse, layer_colour['color'], weight, 'MIX')
+        used.add(layer_colour['param'])
     if base or sclera:
         diffuse = mix(diffuse, colour(*(('ScleraTint',) + tint_names if sclera else tint_names)))
     height = None
@@ -383,15 +412,17 @@ def wire_material(material, record, image_node=image_node, normal_builder=normal
         diffuse = mix(diffuse, iris_colour, mask, 'MIX')
         height=texture('iris_height')
 
-    dye=texture('dye')
+    dye = texture('dye') if switches.get('usedyeing') is not False else None
     if dye:
         channels=separate(dye['color']);region=math('ROUND',math('MULTIPLY',dye['alpha'],7))
+        use_gb = graph.clamp(scalar('UseDyeingGBChannel'))
         for number in range(1,8):
             prefix='Region '+str(number)+' - '
             if (prefix+'ColorA') not in colors:continue
             target=mix(colour(prefix+'ColorA'),colour(prefix+'ColorB',prefix+'ColorA'),channels[0],'MIX')
             for channel,name in ((1,'ColorGChannel'),(2,'ColorBChannel')):
-                if prefix+name in colors:target=mix(target,colour(prefix+name),channels[channel],'MIX')
+                if prefix+name in colors:
+                    target = mix(target, colour(prefix+name), math('MULTIPLY', channels[channel], use_gb), 'MIX')
             # Keep the source shading under the selected region tint. Raw mask,
             # diffuse and colour inputs remain editable in the graph.
             target=mix(diffuse,target)
@@ -425,7 +456,12 @@ def wire_material(material, record, image_node=image_node, normal_builder=normal
     nmap = None
     if normal:
         # Reuse the established DirectX green flip and BC5 Z reconstruction.
-        proxy=type('NormalInput',(),{'outputs':{'Color':normal['color']}})()
+        normal_colour = normal['color']
+        for weight, _, layer_normal, _ in layers:
+            if layer_normal:
+                normal_colour = mix(normal_colour, layer_normal['color'], weight, 'MIX')
+                used.add(layer_normal['param'])
+        proxy=type('NormalInput',(),{'outputs':{'Color':normal_colour}})()
         nmap=normal_builder(group,proxy,bsdf,-250)
         if nmap:group.links.new(scalar('NormalIntensity'),nmap.inputs['Strength'])
     if height:
@@ -439,9 +475,41 @@ def wire_material(material, record, image_node=image_node, normal_builder=normal
     emissive=texture('emissive')
     # EmissiveColor tints the emissive mask, as in the game and the 3D preview. Without a mask
     # nothing glows: many bodies set the tint to white, which lit the whole surface (§3.30).
-    emission=mix(emissive['color'],colour('EmissiveColor','EmissionColor')) if emissive else colour(default=(0,0,0,1))
+    has_emission = emissive or any(layer_emissive for _, _, _, layer_emissive in layers)
+    emission = emissive['color'] if emissive else colour(default=(0, 0, 0, 1))
+    for weight, _, _, layer_emissive in layers:
+        if layer_emissive:
+            emission = mix(emission, layer_emissive['color'], weight, 'MIX')
+            used.add(layer_emissive['param'])
+    if has_emission:
+        emission = mix(emission, colour('EmissiveColor', 'EmissionColor'))
+
+    def edge(power):
+        facing = graph.node('ShaderNodeLayerWeight').outputs['Facing']
+        return math('POWER', facing, math('MAXIMUM', power, .001))
+
+    if (has_emission and switches.get('useemissivefresnel')
+            and any(name in values for name in ('emissivefresnelpower', 'emissive fres ex'))):
+        falloff = edge(scalar('EmissiveFresnelPower', 'Emissive Fres EX'))
+        inverted = switches.get('invertemissivefresnel')
+        if inverted is True:
+            falloff = math('SUBTRACT', 1, falloff)
+        elif inverted is None and any(name in values for name in ('invertemissivefresnel', 'invert emissive fresnel')):
+            falloff = mix(falloff, math('SUBTRACT', 1, falloff),
+                          graph.clamp(scalar('Invert Emissive Fresnel', 'InvertEmissiveFresnel')), 'MIX')
+        emission = mix(emission, falloff)
+    strength = scalar('EmissiveStrength', 'GlowStrength')
+    if ('backrimcolor' in values and scalar_values.get('backfresnelpower', 0) > 0
+            and scalar_values.get('backrimrange', 0) > 0 and switches.get('usebackrim') is not False):
+        coverage = math('MULTIPLY', edge(scalar('BackFresnelPower')), graph.clamp(scalar('BackRimRange')))
+        rim = mix(colour('BackRimColor'), coverage)
+        emission = mix(mix(emission, strength), rim, mode='ADD')
+        strength = None
     group.links.new(emission,bsdf.inputs.get('Emission Color') or bsdf.inputs.get('Emission'))
-    if bsdf.inputs.get('Emission Strength'):group.links.new(scalar('EmissiveStrength','GlowStrength'),bsdf.inputs['Emission Strength'])
+    if strength is not None:
+        group.links.new(strength, bsdf.inputs['Emission Strength'])
+    else:
+        bsdf.inputs['Emission Strength'].default_value = 1
     opacity=texture('opacity');alpha=None
     if glass:
         optics = _shared_shader(group, 'Glass response', {
@@ -527,6 +595,7 @@ def wire_material(material, record, image_node=image_node, normal_builder=normal
     material['atelier_material']=record.get('mi') or ''
     material['atelier_parent']=surface.get('parent','')
     material['atelier_gameplay_tags']=json.dumps(record.get('gameplay_tags', []))
+    material['atelier_static_switches']=json.dumps(record.get('switches', {}))
     material['atelier_auxiliary_parameters']=json.dumps(auxiliary)
     # Keep internal nodes readable in columns, and expose all source values in
     # one named group instead of disconnected image nodes scattered around a BSDF.

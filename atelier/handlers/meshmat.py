@@ -183,6 +183,25 @@ def resolve_mesh_textures(slots):
     return slots
 
 
+def _material_switches(document):
+    """Read authored global static switches in the cooked material instance."""
+    from atelier.handlers.material import _ex_props, _gn
+
+    props = _ex_props(document['Exports'][0])
+    for field in ('StaticParametersRuntime', 'StaticParameters'):
+        container = _gn(props, field) or {}
+        switches = _gn(container.get('Value') or [], 'StaticSwitchParameters') or {}
+        for row in switches.get('Value') or ():
+            fields = row.get('Value') or []
+            parameter = (_gn(fields, 'ParameterInfo') or {}).get('Value') or []
+            name = (_gn(parameter, 'Name') or {}).get('Value')
+            association = (_gn(parameter, 'Association') or {}).get('Value')
+            value = (_gn(fields, 'Value') or {}).get('Value')
+            override = (_gn(fields, 'bOverride') or {}).get('Value')
+            if isinstance(name, str) and name and type(value) is bool and override is not False and association in (None, 'GlobalParameter'):
+                yield name, value
+
+
 def material_snapshot(game_rel):
     """Port a material's effective parameters, with child values overriding parents.
 
@@ -192,6 +211,7 @@ def material_snapshot(game_rel):
     """
     from atelier.handlers.material import mat_json, _mat_params, _mat_textures, _mat_surface, _gn, _ex_props
     colors, scalars, textures, chain, custom_paths, owners = {}, {}, {}, [], {}, {}
+    switches = {}
     current = game_rel
     surface = None
     while current:
@@ -203,6 +223,8 @@ def material_snapshot(game_rel):
         c, s = _mat_params(document)
         for row in c: colors.setdefault(row['name'], row)
         for row in s: scalars.setdefault(row['name'], row)
+        for name, value in _material_switches(document):
+            switches.setdefault(_canon(name), (name, value))
         for name,path in _mat_textures(document).items():
             if name not in textures:textures[name]=path;owners[name]=current
         from atelier.handlers import custom_texture
@@ -233,6 +255,7 @@ def material_snapshot(game_rel):
             if candidate:
                 textures[param] = candidate
     return {'colors': list(colors.values()), 'scalars': list(scalars.values()), 'textures': textures,
+            'switches': dict(switches.values()),
             'surface': surface or {}, 'parent_chain': chain, 'custom_paths':custom_paths}
 
 

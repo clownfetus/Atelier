@@ -44,12 +44,30 @@ model and save the Blender scene with its Action. In Atelier's exported scene,
 select the armature in Object Mode. With Atelier Live Bridge enabled, choose
 **File → Import → Atelier Game Animation (.blend)** and open that saved scene.
 If the file has several armatures or Actions, choose the matching source and
-clip. Scrub to the Action's frame range to preview it. Any previous local Action
-stays available in Blender's Action Editor.
+clip. Set **Source FPS** to the original frame rate to preserve the clip's
+duration when the target scene uses a different rate. A value of `0` keeps the
+original frame numbers. Scrub to the Action's frame range to preview it. Any
+previous local Action stays available in Blender's Action Editor.
 
 The import uses the clip's bone motion and checks the rig's rest pose and
-hierarchy. Use a single skeletal Action on the original deform rig. Emote props,
-facial curves, control rigs and game physics require their own setup.
+hierarchy. Use a single skeletal Action on the original deform rig.
+
+### Pose with IK controls
+
+In an exported scene, select the armature in Object Mode and open the
+**Atelier** tab in the 3D View sidebar. Choose **Add IK Controls**, then enable
+them and enter Pose Mode. Move the hand and foot targets to place the limbs
+and use the pole targets to guide elbows and knees. Disable the controls to
+return to the rig's existing motion.
+
+### Use an emote or MVP scene
+
+Save the Blender performance with its original character, props and any
+cameras. Select the Atelier costume's armature in Object Mode and choose
+**File → Import → Atelier Performance (.blend)**. Blender opens a new scene
+with the Atelier costume on the matching performance rig. The source scene's
+animation strips, props, camera cuts and frame rate travel with it. Use the
+scene selector to return to the original Atelier scene.
 
 ### Edit a mesh for a mod
 

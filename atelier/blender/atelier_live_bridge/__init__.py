@@ -12,7 +12,7 @@ import uuid
 import shutil
 
 import bpy
-from . import scene_animation
+from . import scene_animation, scene_ik, scene_performance
 from .scene_import import apply_visibility, attach_parts, import_part
 from .safety import PROTOCOL, build_identity, identity, validate_request
 
@@ -147,6 +147,8 @@ def tick():
 def register():
     global _RUNNING, _SESSION, _BUILD
     scene_animation.register()
+    scene_ik.register()
+    scene_performance.register()
     _SESSION = uuid.uuid4().hex
     _BUILD = _own_build()
     _RUNNING = True
@@ -156,6 +158,8 @@ def register():
 
 def unregister():
     global _RUNNING
+    scene_performance.unregister()
+    scene_ik.unregister()
     scene_animation.unregister()
     _RUNNING = False
     if bpy.app.timers.is_registered(tick): bpy.app.timers.unregister(tick)

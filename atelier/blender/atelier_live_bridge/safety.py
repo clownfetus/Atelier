@@ -10,7 +10,8 @@ PROTOCOL = 2
 # The add-on's own code. Atelier fingerprints the copy it ships the same way
 # (atelier/blender_extension.py), so it can tell when Blender runs an older one.
 BUILD_FILES = ('__init__.py', 'tracking.py', 'safety.py', 'material_nodes.py', 'blender_manifest.toml',
-               'scene_import.py', 'scene_presentation.py', 'scene_animation.py')
+               'scene_import.py', 'scene_presentation.py', 'scene_animation.py', 'scene_ik.py',
+               'scene_performance.py')
 
 
 def identity(value):

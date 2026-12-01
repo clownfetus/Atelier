@@ -8,13 +8,15 @@ import zipfile
 
 # Same files and fingerprint as build_identity in atelier_live_bridge/safety.py; a test keeps them in step.
 BUILD_FILES = ('__init__.py', 'tracking.py', 'safety.py', 'material_nodes.py', 'blender_manifest.toml',
-               'scene_import.py', 'scene_presentation.py', 'scene_animation.py')
+               'scene_import.py', 'scene_presentation.py', 'scene_animation.py', 'scene_ik.py',
+               'scene_performance.py')
 
 
 def archive_bytes(root=None):
     root = Path(root) if root is not None else Path(__file__).resolve().parents[1]
     source = root / 'atelier/blender'
-    shared = {'material_nodes.py', 'scene_presentation.py', 'scene_animation.py'}
+    shared = {'material_nodes.py', 'scene_presentation.py', 'scene_animation.py', 'scene_ik.py',
+              'scene_performance.py'}
     files = {name: (source if name in shared else source / 'atelier_live_bridge') / name
              for name in BUILD_FILES}
     files['LICENSE'] = root / 'LICENSE'

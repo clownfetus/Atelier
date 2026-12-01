@@ -3,6 +3,7 @@
 Run with blender --background --factory-startup --disable-autoexec
 --python-exit-code 1 --python tests/native_blender_animation.py.
 """
+from math import floor, isclose
 from pathlib import Path
 import sys
 import tempfile
@@ -56,6 +57,7 @@ with tempfile.TemporaryDirectory(prefix='atelier-blender-animation-') as directo
             bone.keyframe_insert(data_path='location', frame=frame)
             bone.keyframe_insert(data_path='rotation_quaternion', frame=frame)
     source.animation_data.action.name = 'Captured game move'
+    bpy.context.scene.render.fps = 30
     expected = {}
     for frame in (1, 5, 9):
         bpy.context.scene.frame_set(frame)
@@ -124,5 +126,29 @@ with tempfile.TemporaryDirectory(prefix='atelier-blender-animation-') as directo
     assert target.animation_data.action == imported and not bpy.data.libraries
     assert set(bpy.data.actions) == {previous, imported}
     assert len(bpy.data.armatures) == 1
+
+    target.data.bones['Incompatible arm'].name = 'Arm'
+    scene = bpy.context.scene
+    scene.render.fps = 24
+    scene.render.fps_base = 1.001
+    scene.frame_start, scene.frame_end = 1, 222
+    scene.frame_set(4)
+    timeline = (scene.render.fps, scene.render.fps_base, scene.frame_start, scene.frame_end, scene.frame_current)
+    fps_ratio = scene.render.fps / scene.render.fps_base / 30
+    register()
+    try:
+        outcome = bpy.ops.atelier.import_game_animation(filepath=source_path, source_fps=30.0)
+        assert outcome == {'FINISHED'}, outcome
+    finally:
+        unregister()
+    retimed = target.animation_data.action
+    assert imported.use_fake_user and retimed != imported
+    assert timeline == (scene.render.fps, scene.render.fps_base, scene.frame_start, scene.frame_end, scene.frame_current)
+    assert retimed.frame_range[0] == 1 and isclose(retimed.frame_range[1], 1 + 8 * fps_ratio, abs_tol=1e-5)
+    for source_frame, matrix in expected.items():
+        frame = 1 + (source_frame - 1) * fps_ratio
+        scene.frame_set(floor(frame), subframe=frame % 1)
+        actual = pose_delta(target, 'Hand')
+        assert matrices_close(actual, matrix), (frame, actual, matrix)
 
 print('ATELIER_ANIMATION_NATIVE_OK', bpy.app.version_string)
