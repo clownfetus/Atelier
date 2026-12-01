@@ -4,6 +4,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from playwright.sync_api import expect, sync_playwright
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -106,6 +108,144 @@ console.log(JSON.stringify({ ok: true }));
         self.assertTrue(used, "Expected Audio Studio to reference vendored icons")
         missing = used - valid_icons
         self.assertEqual(missing, set(), f"Unvendored icon names found in audio-studio.js: {missing}")
+
+
+class AudioStudioBrowserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        playwright = sync_playwright().start()
+        cls.addClassCleanup(playwright.stop)
+        cls.browser = playwright.chromium.launch()
+        cls.addClassCleanup(cls.browser.close)
+
+    def setUp(self):
+        self.page = self.browser.new_page()
+        self.addCleanup(self.page.close)
+        self.page.set_content('<!doctype html><body></body>')
+
+    def open_mod_tools(self):
+        self.page.evaluate('''() => {
+            window.requests = [];
+            window.atelierFetch = async (path, { body }) => {
+                const action = body.get('action');
+                const source = body.get('source').name;
+                const options = JSON.parse(body.get('options'));
+                requests.push({ action, source, options });
+                if (action === 'compare' && window.deferCompare) {
+                    await new Promise(resolve => { window.completeCompare = resolve; });
+                }
+                const result = action === 'compare'
+                    ? { entries: [{ key: source, event: source + ' clip' }] }
+                    : {};
+                return { ok: true, json: async () => ({ ok: true, result }) };
+            };
+        }''')
+        self.page.add_script_tag(path=ROOT / 'gui/audio-mod-tools.js')
+        self.page.evaluate('() => AtelierAudioTools.open()')
+
+    def choose_mod_file(self, filename):
+        self.page.get_by_label('Audio mod or container files').set_input_files({
+            'name': filename, 'mimeType': 'application/octet-stream', 'buffer': b'fixture',
+        })
+
+    def test_mod_picker_change_invalidates_inspect_results_before_extraction(self):
+        self.open_mod_tools()
+        inspect = self.page.get_by_role('button', name='Inspect mod')
+        choices = self.page.get_by_label('Changed clips')
+        extract = self.page.get_by_role('button', name='Extract selected or all')
+        self.choose_mod_file('first.pak')
+        inspect.click()
+        choices.select_option('first.pak')
+        old_extract = extract.element_handle()
+
+        self.choose_mod_file('second.pak')
+        expect(extract).to_have_count(0, timeout=1000)
+        old_extract.evaluate('button => button.click()')
+        self.assertEqual(len(self.page.evaluate('requests')), 1)
+        inspect.click()
+        choices.select_option('second.pak')
+        self.page.get_by_role('button', name='Listen to selected clip').click()
+        self.assertEqual(self.page.evaluate('requests.at(-1)'), {
+            'action': 'extract', 'source': 'second.pak',
+            'options': {'keys': ['second.pak'], 'preview': True, 'language': 'English(US)'},
+        })
+        choices.select_option('second.pak')
+        extract.click()
+        self.assertEqual(self.page.evaluate('requests.at(-1)'), {
+            'action': 'extract', 'source': 'second.pak',
+            'options': {'keys': ['second.pak'], 'language': 'English(US)'},
+        })
+
+    def test_pending_inspect_cannot_restore_results_for_a_replaced_file(self):
+        self.open_mod_tools()
+        self.page.evaluate('() => { window.deferCompare = true; }')
+        self.choose_mod_file('first.pak')
+        inspect = self.page.get_by_role('button', name='Inspect mod')
+        inspect.click()
+        self.page.wait_for_function('!!window.completeCompare')
+        self.choose_mod_file('second.pak')
+        self.page.evaluate('() => window.completeCompare()')
+        expect(inspect).to_be_enabled()
+        expect(self.page.get_by_label('Changed clips')).to_have_count(0, timeout=1000)
+
+    def open_sheet_studio(self, delay_initial_sheet=False):
+        self.page.evaluate('''delay => {
+            window.catalogue = 'first';
+            window.sheetRequests = [];
+            window.atelierProject = () => 'Project';
+            window.atelierFetch = async path => {
+                const revision = catalogue;
+                const result = { ok: true, catalogue_id: revision };
+                if (path === '/api/audio/labels/sheet') Object.assign(result, { cached: true, labels: 1 });
+                if (path === '/api/audio/catalog') Object.assign(result, { banks: [], streams: [], tools: {} });
+                if (path === '/api/audio/labels/clips') {
+                    sheetRequests.push(revision);
+                    if (delay && revision === 'first') {
+                        await new Promise(resolve => { window.completeSheet = resolve; });
+                    }
+                    Object.assign(result, {
+                        has_labels: true,
+                        skipped_banks: 0,
+                        clips: [{ game_rel: 'Audio/Streams/' + revision, media_id: '42',
+                                  label: revision + ' sheet clip', label_source: 'sheet' }],
+                    });
+                }
+                return { ok: true, json: async () => result };
+            };
+        }''', delay_initial_sheet)
+        self.page.add_script_tag(path=ROOT / 'gui/audio-studio.js')
+        self.page.evaluate('() => AtelierAudioStudio.open()')
+        self.page.get_by_role('button', name='Sheet labels', exact=True).click()
+
+    def reopen_sheet_studio(self, catalogue):
+        self.page.evaluate('''revision => {
+            AtelierAudioStudio.close();
+            catalogue = revision;
+            return AtelierAudioStudio.open();
+        }''', catalogue)
+
+    def test_sheet_results_are_reused_only_for_the_same_catalogue(self):
+        self.open_sheet_studio()
+        first = self.page.get_by_text('first sheet clip', exact=True)
+        expect(first).to_be_visible()
+        self.reopen_sheet_studio('first')
+        expect(first).to_be_visible()
+        self.assertEqual(self.page.evaluate('sheetRequests'), ['first'])
+
+        self.reopen_sheet_studio('second')
+        expect(self.page.get_by_text('second sheet clip', exact=True)).to_be_visible(timeout=1000)
+        expect(first).to_have_count(0)
+        self.assertEqual(self.page.evaluate('sheetRequests'), ['first', 'second'])
+
+    def test_pending_sheet_result_cannot_return_after_catalogue_changes(self):
+        self.open_sheet_studio(delay_initial_sheet=True)
+        self.page.wait_for_function('!!window.completeSheet')
+        self.reopen_sheet_studio('second')
+        second = self.page.get_by_text('second sheet clip', exact=True)
+        expect(second).to_be_visible(timeout=1000)
+        self.page.evaluate('() => window.completeSheet()')
+        expect(second).to_be_visible()
+        expect(self.page.get_by_text('first sheet clip', exact=True)).to_have_count(0)
 
 
 if __name__ == "__main__":

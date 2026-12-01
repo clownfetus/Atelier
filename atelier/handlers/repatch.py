@@ -18,7 +18,7 @@ from atelier.handlers.world import RETOC
 from atelier.paths import pak_game_path
 from atelier.repair_mappings import OlderMappings
 from atelier.storage import container_files, publish_files
-from atelier.tools import uat
+from atelier.tools import retoc_unpack_failures, uat
 
 _PREFIX = "Marvel/Content/Marvel/"
 
@@ -74,9 +74,13 @@ def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_
 
     unpacked = os.path.join(work, "unpacked"); os.makedirs(unpacked)
     for utoc in utocs:
-        hostos.run_exe([RETOC, "-a", aes, "unpack", utoc, "--game-paks-dir", PAKS,
-                       "--full-iostore-check", "-o", unpacked],
-                       capture_output=True)
+        result = hostos.run_exe([RETOC, "-a", aes, "unpack", utoc, "--game-paks-dir", PAKS,
+                                "--full-iostore-check", "-o", unpacked],
+                               capture_output=True, text=True, errors="replace")
+        output = '\n'.join(part for part in (result.stdout, result.stderr) if part)
+        if result.returncode != 0 or retoc_unpack_failures(output):
+            detail = output.strip()[-500:] or f"retoc exited with code {result.returncode}."
+            return {"ok": False, "error": f"Could not unpack {os.path.basename(utoc)}. {detail}"}
     assets = sorted(set(dir_glob(unpacked, "**/*.uasset", recursive=True)))
     if not assets:
         return {"ok": False, "error": "retoc could not unpack the mod's assets"}

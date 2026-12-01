@@ -545,11 +545,13 @@
     </div>
     <div id="vfx-body" class="mat-body"></div>
     <div class="mat-foot">
-      <span id="vfx-status" class="mat-status"></span>
-      <button class="btn" id="vfx-undo" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
-      <button class="btn" id="vfx-redo" type="button" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
-      <button class="btn" id="vfx-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
-      <button class="btn primary" id="vfx-save"><i data-lucide="save" size="13"></i> Save</button>
+      <span id="vfx-status" class="mat-status" role="status"></span>
+      <div class="vfx-actions">
+        <button class="btn" id="vfx-undo" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
+        <button class="btn" id="vfx-redo" type="button" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
+        <button class="btn" id="vfx-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
+        <button class="btn primary" id="vfx-save"><i data-lucide="save" size="13"></i> Save</button>
+      </div>
     </div>
   </div>
 </div>

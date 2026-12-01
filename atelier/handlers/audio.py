@@ -289,6 +289,7 @@ def scan_audio_catalog(paks_dir: str | Path | None = None) -> dict:
     stream_list = sorted(streams.values(), key=lambda s: (s["category"] != "hero", s["group_label"].casefold(), s["media_id"].casefold()))
     data = {
         "ok": True,
+        "catalogue_id": hashlib.sha256(os.fsencode(sig)).hexdigest(),
         "banks": bank_list,
         "streams": stream_list,
         "info_files": info_files,
@@ -551,14 +552,16 @@ def list_bank_clips(bank_rel: str, *, paks_dir: str | Path | None = None, projec
 
 def list_sheet_clips(*, paks_dir: str | Path | None = None) -> dict:
     """Resolve workbook labels to exact installed audio sources without decoding clips."""
+    paks_dir = config.PAKS if paks_dir is None else paks_dir
     sheet = audio_labels.load()
-    if not sheet:
-        return {"clips": [], "has_labels": False, "skipped_banks": 0}
     catalogue = scan_audio_catalog(paks_dir)
+    catalogue_id = catalogue["catalogue_id"]
+    if not sheet:
+        return {"catalogue_id": catalogue_id, "clips": [], "has_labels": False, "skipped_banks": 0}
     with key_lock("audio-sheet-clips"):
         if _SHEET_CLIP_CACHE["catalogue"] is catalogue and _SHEET_CLIP_CACHE["sheet"] == sheet:
             return _SHEET_CLIP_CACHE["result"]
-        result = _match_sheet_clips(catalogue, sheet, paks_dir)
+        result = {"catalogue_id": catalogue_id, **_match_sheet_clips(catalogue, sheet, paks_dir)}
         if not result["skipped_banks"]:
             _SHEET_CLIP_CACHE.update(catalogue=catalogue, sheet=sheet, result=result)
         return result

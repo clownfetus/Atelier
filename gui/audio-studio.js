@@ -171,6 +171,7 @@
   let audioEl = null;
   let rafId = 0;
   let catalogTask = null;
+  let catalogueId;
   let initialSheetLoad;
   let sheetClipTask = null;
   let clipRevision = 0;
@@ -617,10 +618,13 @@
       const data = await res.json();
       if (!current()) return;
       if (!res.ok || !data.ok) throw new Error(data.error || 'Could not scan audio banks.');
+      const catalogueChanged = catalogueId !== data.catalogue_id;
+      catalogueId = data.catalogue_id;
+      if (catalogueChanged) invalidateSheetClips();
       state.catalog = data;
       const banks = data.banks || [];
       const bankRels = new Set(banks.map(bankKey));
-      if (refreshClips) {
+      if (refreshClips || catalogueChanged) {
         state.clipsByBank = {};
         state.loadingBanks.clear();
       }
@@ -641,6 +645,7 @@
         state.loadingCatalog = false;
         updateToolBadge();
         renderBrowser();
+        if (dlg?.open) void loadSheetClips();
       }
     }
   }
@@ -918,13 +923,8 @@
         if (initial) return;
         if (dlg?.open) notify(err.message, 'warning', 5000);
       }
-      if (!initial) {
-        sheetClipTask = null;
-        state.sheetResults = null;
-        state.sheetError = '';
-      }
+      if (!initial) invalidateSheetClips();
       if (!dlg?.open) return;
-      if (!initial) void loadSheetClips();
       await catalogTask?.promise;
       const project = window.atelierProject?.();
       const active = () => dlg?.open && project === window.atelierProject?.();
@@ -952,19 +952,26 @@
     }
   }
 
+  function invalidateSheetClips() {
+    sheetClipTask = null;
+    state.sheetResults = null;
+    state.sheetError = '';
+  }
+
   async function loadSheetClips() {
-    if (sheetClipTask || state.sheetResults) return;
-    const task = sheetClipTask = {};
+    if (!state.catalog || state.loadingCatalog || state.catalogError || sheetClipTask || state.sheetResults) return;
+    const task = sheetClipTask = { catalogueId };
     state.sheetError = '';
     renderBrowser();
     try {
       await initialSheetLoad;
-      await catalogTask?.promise;
       if (sheetClipTask !== task) return;
       const response = await fetchApi('/api/audio/labels/clips', {}, '');
       const data = await response.json();
+      if (sheetClipTask !== task) return;
       if (!response.ok || !data.ok) throw new Error(data.error || 'Could not find clips with sheet labels.');
-      if (sheetClipTask === task) state.sheetResults = data;
+      if (data.catalogue_id !== task.catalogueId) throw new Error('The audio catalogue changed.');
+      state.sheetResults = data;
     } catch (err) {
       if (sheetClipTask === task) state.sheetError = err.message;
     } finally {
@@ -1250,8 +1257,8 @@
   function renderSheetClips(list) {
     const category = state.category;
     const browsing = category === 'sheet';
-    if (!browsing && !state.query.trim()) return false;
-    const results = state.sheetResults;
+    if (!browsing && (!state.query.trim() || state.loadingCatalog || state.catalogError)) return false;
+    const results = state.loadingCatalog || state.catalogError ? null : state.sheetResults;
     const edited = new Set(state.catalog?.edited_rels || []);
     const visible = new Set(Array.from(list.querySelectorAll('[data-audio-clip]'), row => row.dataset.audioClip));
     const candidates = (results?.clips || []).filter(clip => {
@@ -1288,7 +1295,8 @@
       const status = document.createElement('div');
       status.className = 'as-browser-empty';
       status.setAttribute('role', 'status');
-      if (state.sheetError) status.textContent = `${state.sheetError} Use Refresh to try again.`;
+      const error = state.catalogError || (!state.loadingCatalog && state.sheetError);
+      if (error) status.textContent = `${error} Use Refresh to try again.`;
       else if (!results) status.textContent = browsing ? 'Finding clips with sheet labels…' : 'Searching sheet labels…';
       else if (!results.has_labels) status.textContent = 'No sheet labels loaded. Use Refresh to try again.';
       else if (results.skipped_banks) status.textContent = 'Some SoundBanks could not be read. Use Refresh to try again.';
@@ -1913,9 +1921,7 @@
       dialog.showModal();
     }
     renderStage();
-    const catalogue = loadCatalog();
-    void loadSheetClips();
-    await catalogue;
+    await loadCatalog();
   }
 
   async function openClip(gameRel) {

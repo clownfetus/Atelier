@@ -112,19 +112,22 @@ def recover_publications(destination):
                 "Close Marvel Rivals if it is running, then try again.") from error
 
 
-def publish_files(sources, destination):
+def publish_files(sources, destination, *, remove_names=()):
     """Copy, verify, back up, then replace. Restore previous files on any failure.
 
     A multi-file mod is not an atomic filesystem object. A durable journal and
     backups allow the next publication to recover after process interruption.
-    No game files outside the explicit artifact set are touched.
+    Optional companion names in the destination are removed in the same
+    transaction. No files outside the explicit artifact set are touched.
     """
     sources = [_filesystem_path(os.path.abspath(p)) for p in sources]
     names = [os.path.basename(p) for p in sources]
-    if not sources or len(set(n.lower() for n in names)) != len(names):
-        raise ValueError("Empty or duplicate mod artifact set")
-    if any(not _plain_name(n) for n in names):
+    remove_names = list(remove_names)
+    targets = names + remove_names
+    if any(not _plain_name(n) for n in targets):
         raise ValueError("Invalid mod artifact name")
+    if not sources or len({n.lower() for n in targets}) != len(targets):
+        raise ValueError("Empty or duplicate mod artifact set")
     for p in sources:
         if not os.path.isfile(p) or not os.path.getsize(p):
             raise RuntimeError("Missing or empty mod artifact: " + os.path.basename(p))
@@ -145,6 +148,7 @@ def publish_files(sources, destination):
                 shutil.copy2(src, staged)
                 if _digest(src) != _digest(staged):
                     raise RuntimeError("Artifact copy failed verification: " + name)
+            for name in targets:
                 target = _filesystem_path(os.path.join(destination, name))
                 had_old = os.path.exists(target)
                 if had_old:
@@ -155,6 +159,11 @@ def publish_files(sources, destination):
             publishing = True
             for name in names:
                 os.replace(os.path.join(folder, "new", name), _filesystem_path(os.path.join(destination, name)))
+            for name in remove_names:
+                try:
+                    os.remove(_filesystem_path(os.path.join(destination, name)))
+                except FileNotFoundError:
+                    pass
             atomic_json(journal, {"state": "committed", "entries": entries})
         except Exception as error:
             if publishing:

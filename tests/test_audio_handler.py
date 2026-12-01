@@ -89,6 +89,28 @@ class AudioHandlerEndToEndTests(unittest.TestCase):
                 ("Voice line", "hero"), ("Music", "other"),
             })
 
+    def test_sheet_results_identify_the_exact_catalogue_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(config, "_CACHE", tmp):
+            root = Path(tmp)
+            paks = root / "Paks"
+            pak = paks / "audio.pak"
+            wem = wwise_wem.encode_wav_to_wem_pcm(_sine_wav())
+            wwise_pak.write_loose_pak(pak, {"WwiseAudio/50.wem": wem})
+            (root / "audio-sheet-labels.json").write_text(json.dumps({"version": 1, "banks": {
+                "": {"50": [["", "First clip"]], "51": [["", "Second clip"]]},
+            }}), encoding="utf-8")
+            first = audio.list_sheet_clips(paks_dir=paks)
+            first_id = audio.scan_audio_catalog(paks)["catalogue_id"]
+            self.assertRegex(first_id, r"^[0-9a-f]{64}$")
+            self.assertEqual(first["catalogue_id"], first_id)
+            self.assertEqual([clip["label"] for clip in first["clips"]], ["First clip"])
+
+            wwise_pak.write_loose_pak(pak, {"WwiseAudio/51.wem": wem, "WwiseAudio/52.wem": wem})
+            second = audio.list_sheet_clips(paks_dir=paks)
+            self.assertEqual(second["catalogue_id"], audio.scan_audio_catalog(paks)["catalogue_id"])
+            self.assertNotEqual(second["catalogue_id"], first_id)
+            self.assertEqual([clip["label"] for clip in second["clips"]], ["Second clip"])
+
     def test_prefetch_preview_uses_the_exact_language_stream(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(config, "_CACHE", tmp):
             paks = Path(tmp) / "Paks"

@@ -2,7 +2,7 @@ import os, json, threading
 from atelier.config import _CACHE
 
 _PATH = os.path.join(_CACHE, "extracted_assets.json")
-EXTRACTION_VERSION = 1
+EXTRACTION_VERSION = 2
 _lock = threading.Lock()
 _data: dict = {}   # game_rel → {cache_path, pak, pfx}
 _names: dict = {}  # basename.lower() → game_rel

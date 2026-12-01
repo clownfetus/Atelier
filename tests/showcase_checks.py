@@ -177,6 +177,24 @@ window.__showcase={
         tab.locator('#viewport-showcase').click()
         tab.locator('#viewport-settings-menu > summary').click()
         duo = tab.locator('#viewport-showcase-duo')
+        module_path = '**/static/viewport-showcase-compare.js'
+        pending = []
+        tab.route(module_path, lambda route: pending.append(route))
+        with tab.expect_request(module_path):
+            duo.click()
+        tab.locator('#viewport-showcase').click()
+        tab.locator('#viewport-showcase').click()
+        pending[0].fulfill(path=root/'gui/viewport-showcase-compare.js', content_type='text/javascript')
+        tab.unroute(module_path)
+        tab.evaluate("""async () => {
+          await import('/static/viewport-showcase-compare.js');
+          await import('three/addons/loaders/GLTFLoader.js');
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }""")
+        assert duo.get_attribute('aria-pressed') == 'false', 'A comparison requested before leaving Showcase must stay cancelled'
+        if not tab.locator('#viewport-settings-menu').evaluate('el=>el.open'):
+            tab.locator('#viewport-settings-menu > summary').click()
+        checks.append('Leaving Showcase cancels a comparison waiting for its first module load, even after re-entering Showcase')
         supported = tab.evaluate('__showcase.supportsBlocks()')
         for compressed_expected in (supported, False):
             duo.click()
@@ -227,9 +245,18 @@ window.__showcase={
           const {GLTFLoader} = await import('three/addons/loaders/GLTFLoader.js');
           const {createShowcaseDuo} = await import('/static/viewport-showcase-compare.js');
           const modelRoot = new THREE.Group();
-          const first = new THREE.MeshStandardMaterial({alphaTest: .61});
+          const first = new THREE.MeshStandardMaterial({alphaTest: .61, visible: false});
           const second = new THREE.MeshStandardMaterial({alphaTest: .23});
-          const comparison = createShowcaseDuo({THREE, GLTFLoader, modelRoot,
+          class FixtureLoader extends GLTFLoader {
+            async loadAsync(url) {
+              const gltf = await super.loadAsync(url);
+              gltf.scene.traverse(node => {
+                if (node.material?.userData.atelier_slot_index === 0) node.material.visible = false;
+              });
+              return gltf;
+            }
+          }
+          const comparison = createShowcaseDuo({THREE, GLTFLoader: FixtureLoader, modelRoot,
             objects: () => [], primaryMeshRel: () => 'Characters/Fixture/Body',
             materials: () => ({data: {}}), hasShadowUV: () => false,
             originalSurfaces: async () => new Map([[3, first], [0, second], ['mi_hair_01', second]]),
@@ -237,15 +264,45 @@ window.__showcase={
           const clips = [];
           try {
             if (!await comparison.toggle()) throw new Error('Comparison fixture did not load');
-            modelRoot.traverse(node => { if (node.isMesh) clips.push(node.material.alphaTest); });
+            modelRoot.traverse(node => { if (node.isMesh) clips.push([node.material.alphaTest, node.material.visible]); });
           } finally {
             comparison.clear(); first.dispose(); second.dispose();
           }
           return clips;
         }""")
-        assert clips == [.61, .23, 0], clips
+        assert clips == [[.61, True], [.23, False], [0, True]], clips
         assert not errors, errors
-        checks.append('Showcase keeps duplicate-named originals distinct by cooked slot and retains unmapped materials')
+        checks.append('Showcase keeps duplicate-named originals distinct, preserves native visibility and retains unmapped materials')
+
+        duplicate_model['materials'].append({'name': 'Legacy slot'})
+        primitives.append(dict(primitive, material=3))
+        overrides = tab.evaluate("""async () => {
+          const {loadGalleryScene} = await import('/static/viewport-gallery-scene.js');
+          const bundle = {schema: 1, level: 'Fixture', world: {
+            nodes: {
+              1: {mesh: 'Fixture/StaticMesh', visible: true, materials: ['red', 'green', 'green', 'blue']},
+              2: {mesh: '/Engine/BasicShapes/Plane', visible: true, materials: ['red']},
+              3: {location: [0, 100, 0]},
+            },
+            cameras: [{node: '3', fov: 45, aspect: 1}],
+          }, materials: {
+            red: {texture: 'Fixture/White', tint: [1, 0, 0]},
+            green: {texture: 'Fixture/White', tint: [0, 1, 0]},
+            blue: {texture: 'Fixture/White', tint: [0, 0, 1]},
+          }};
+          const scene = await loadGalleryScene(bundle, {fetch, signal: new AbortController().signal}, () => true);
+          const colours = [];
+          try {
+            scene.render({render(world) {
+              world.traverse(node => {
+                if (node.isMesh) colours.push(node.visible ? node.material.color.getHexString() : null);
+              });
+            }}, 100, 100);
+            return colours;
+          } finally { scene.dispose(); }
+        }""")
+        assert overrides == ['0000ff', 'ff0000', None, '0000ff', 'ff0000'], overrides
+        checks.append('Gallery binds reordered static mesh overrides by cooked slot, with positional fallback for legacy materials and engine planes')
     finally:
         if stored is not None:tab.evaluate("values=>{for(const [key,value] of Object.entries(values)){if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}}",stored)
         tab.close()

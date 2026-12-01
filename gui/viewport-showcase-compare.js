@@ -153,6 +153,7 @@ export function createShowcaseDuo({
           const original = surfaces?.get(hasCookedSlot ? slot : name || index);
           if (original) {
             const material = original.clone();
+            material.visible = origMat.visible;
             material.gallerySpecularMap = original.gallerySpecularMap;
             material.galleryHairMap = original.galleryHairMap;
             material.galleryHairShift = original.galleryHairShift;
@@ -168,6 +169,7 @@ export function createShowcaseDuo({
             roughness: 0.55,
             metalness: 0.08,
             vertexColors: false,
+            visible: origMat?.visible ?? true,
           });
           if (info) {
             applySurface?.(std, info);
