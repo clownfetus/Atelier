@@ -1834,6 +1834,7 @@ function refreshFoot() {
   const selectionState = $('viewport-material-editor').querySelector('.vp-selection-state');
   if (selectionState) selectionState.hidden = !edited[selectedMaterial];
   refreshViewportEditStatus(n);
+  if (!n) $('viewport-save-message').textContent = '';
   assembly?.sync();
 }
 
@@ -1845,6 +1846,8 @@ async function saveEdits() {
   const submitted = JSON.parse(JSON.stringify(edited));
   const targets = Object.fromEntries(names.map(name => [name, matData[name]]));
   const savedPaths=new Set();
+  const saveMessage = $('viewport-save-message');
+  saveMessage.textContent = '';
   saving = true; refreshFoot();
   let stopBadge;
   const stillCurrent = () => gen === generation && edited === draft && project === viewportProject;
@@ -1884,9 +1887,10 @@ async function saveEdits() {
   }
   const ownsView = gen === generation && edited === draft && project === viewportProject;
   const newerEdits = ownsView && Object.values(edited).some(params => Object.keys(params).length);
+  const failureSummary = ok ? `Saved ${ok} of ${ok + failed.length} materials.` : 'Could not save changes.';
+  const failureReason = reason && reason !== 'Save failed' ? ` ${reason.replace(/\.?$/, '.')}` : '';
   const message = failed.length
-    ? `Saved ${ok}; ${failed.length} material(s) could not be saved. ` +
-      (reason && reason !== 'Save failed' ? `${reason.replace(/\.?$/, '.')} Unsaved recolours are retained.` : 'Unsaved recolours are retained; retry Save.')
+    ? `${failureSummary}${failureReason} Unsaved recolours are retained. Select Save changes to retry.`
     : newerEdits ? 'Submitted changes saved; newer edits remain unsaved.'
     : `Saved recolours to ${ok} material${ok !== 1 ? 's' : ''}`;
   const state = failed.length || newerEdits ? 'warning' : 'success';
@@ -1896,7 +1900,16 @@ async function saveEdits() {
   saving = false;
   // Only the originating view owns its controls; old results keep their own notification.
   if (ownsView) {
-    if (currentProject) { $('viewport-status').textContent = message; $('viewport-status').dataset.kind = state; }
+    if (currentProject) {
+      const workspaceIssue = failed.length && $('viewport-overlay').classList.contains('mounted');
+      const status = $('viewport-status');
+      status.textContent = workspaceIssue ? '' : message;
+      status.dataset.kind = workspaceIssue ? 'info' : state;
+      if (workspaceIssue) {
+        $('viewport-save-feedback').dataset.kind = ok ? 'warning' : 'error';
+        saveMessage.textContent = message;
+      }
+    }
     buildPanel();
   }
   if (currentProject && $('viewport-overlay').classList.contains('active')) return;

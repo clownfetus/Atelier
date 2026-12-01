@@ -188,6 +188,36 @@ class AudioStudioBrowserTests(unittest.TestCase):
         expect(inspect).to_be_enabled()
         expect(self.page.get_by_label('Changed clips')).to_have_count(0, timeout=1000)
 
+    def test_waveform_refreshes_when_palette_changes_without_changing_mode(self):
+        self.page.evaluate('''() => {
+            document.documentElement.dataset.theme = 'dark';
+            window.changePalette = colour => {
+                document.documentElement.style.setProperty('--bg', colour);
+                window.dispatchEvent(new Event('atelier:inks'));
+            };
+            changePalette('#112233');
+            window.atelierProject = () => 'Project';
+            window.atelierFetch = async path => {
+                const result = path.startsWith('/api/audio/clip?')
+                    ? {ok: true, kind: 'stream', game_rel: 'Audio/Fixture', original_wave: {duration: 2, peaks: [1]}}
+                    : {ok: true, catalogue_id: 'fixture', banks: [], streams: [], labels: 0};
+                return {ok: true, json: async () => result};
+            };
+            window.waveformPixel = () => {
+                const ctx = document.getElementById('as-wave-canvas')?.getContext('2d');
+                return ctx && Array.from(ctx.getImageData(1, 1, 1, 1).data);
+            };
+        }''')
+        self.page.add_script_tag(path=ROOT / 'gui/audio-studio.js')
+        self.page.evaluate("AtelierAudioStudio.openClip('Audio/Fixture')")
+        self.page.wait_for_function('waveformPixel()?.join() === "17,34,51,255"')
+        self.page.evaluate("changePalette('#334455')")
+        self.page.wait_for_function('waveformPixel()?.join() === "51,68,85,255"', timeout=1000)
+
+        self.page.evaluate("AtelierAudioStudio.close(); changePalette('#556677')")
+        self.page.evaluate("AtelierAudioStudio.openClip('Audio/Fixture')")
+        self.page.wait_for_function('waveformPixel()?.join() === "85,102,119,255"', timeout=1000)
+
     def open_sheet_studio(self, delay_initial_sheet=False):
         self.page.evaluate('''delay => {
             window.catalogue = 'first';

@@ -8,6 +8,10 @@
   let departures = [];
 
   const tray = () => window.AtelierModTray;
+
+  function syncReview(included = tray()?.items().some(item => item.selected)) {
+    $('workspace-review').disabled = !included || !!window.AtelierExportReview?.isBusy?.();
+  }
   const costume = item => [item.char_name, item.skin_name].filter(Boolean).join(' / ');
   const label = item => item.file_type === 'material' ? window.AtelierViewport?.label?.(item.name) || item.name : item.name;
   const kind = {texture:'Texture', material:'Colours', mesh:'Model', vfx:'Effect', curve:'Curve'};
@@ -112,7 +116,10 @@
     const back = [...restored].filter(rel => items.some(item => item.game_rel === rel));
     if (back.length) { back.forEach(rel => restored.delete(rel)); window.AtelierViewport?.reloadMaterials?.(); }
 
-    const list = $('workspace-dock-list'), focused = document.activeElement?.closest?.('.workspace-slot')?.dataset.token;
+    const list = $('workspace-dock-list');
+    const focused = document.activeElement;
+    const token = focused?.closest('.workspace-slot')?.dataset.token;
+    const control = ['workspace-slot-check', 'workspace-restore'].find(name => focused?.classList.contains(name));
     const previous = new Map([...list.children].map(row => [row.dataset.token, {row, rect: row.getBoundingClientRect()}]));
     const added = [];
     list.replaceChildren(...items.map(item => {
@@ -122,7 +129,8 @@
       if (animate && (!before || before.row.dataset.savedVersion !== next.dataset.savedVersion)) added.push({row: next, fresh: !before});
       return next;
     }));
-    if (focused) list.querySelector(`[data-token="${CSS.escape(focused)}"] .workspace-restore`)?.focus({preventScroll: true});
+    if (animate && token && control && document.activeElement !== focused)
+      list.querySelector(`[data-token="${CSS.escape(token)}"] .${control}`)?.focus({preventScroll: true});
 
     const included = items.filter(item => item.selected).length, count = $('workspace-dock-count');
     if (window.AtelierPolish) window.AtelierPolish.count(count, items.length); else count.textContent = String(items.length);
@@ -131,7 +139,7 @@
     $('workspace-dock-status').textContent = !items.length ? 'Save a colour change and it collects here.'
       : included === items.length ? 'Everything here goes into your mod.'
       : `${included} of ${items.length} go into your mod. Untick edits below to leave them out.`;
-    $('workspace-review').disabled = !included;
+    syncReview(included);
     if (animate) {
       for (const [token, entry] of previous) if (!items.some(item => item.token === token))
         departures.push(window.AtelierPolish?.foldAway(entry.row, entry.rect, $('workspace')) || (() => {}));
@@ -142,6 +150,7 @@
   }
 
   $('workspace-review').onclick = () => tray()?.review();
+  document.addEventListener('atelier:export-review', () => syncReview());
   window.addEventListener('atelier:project-assets', render);
   render();
 })();

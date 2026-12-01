@@ -117,6 +117,16 @@ class PackageTests(UpdateFixtures):
         self.assertEqual(P.load_inventory(self.install), self.base)
         self.preserved()
 
+    def test_update_preserves_preexisting_adjacent_temporary_file(self):
+        partial = self.write(self.install, '_internal/version.atelier-update-tmp', b'existing file')
+        plan = self.stage()
+        transaction = self.root / 'transaction'
+        with self.assertRaisesRegex(ValueError, 'temporary file already exists'):
+            P.apply_windows(self.install, self.root / 'stage', plan, transaction)
+        self.assertEqual(partial.read_bytes(), b'existing file')
+        self.assertFalse((transaction / 'journal.json').exists())
+        P.verify_files(self.install, self.base['files'])
+
     def test_full_package_repairs_modified_runtime_without_touching_user_data(self):
         (self.install / '_internal/python312.dll').write_bytes(b'modified')
         plan = self.stage('full')
@@ -494,6 +504,58 @@ class HelperTests(UpdateFixtures):
         launch.assert_called_once()
         P.verify_files(self.install, self.base['files'])
         self.preserved()
+
+    def test_recovering_interrupted_copies_is_retryable(self):
+        added = '_internal/gui/added.js'
+        self.write(self.new, added, b'new asset')
+        P.make_inventory(self.new, '1.1.4', 'b' * 40)
+        P.make_patch(self.new, self.base, self.package)
+        path, _ = self.request()
+        plan = self.stage()
+        transaction = path.parent / 'transaction'
+        P.apply_windows(self.install, self.root / 'stage', plan, transaction)
+        pending = self.root / 'data/_updates/pending.json'
+        P.atomic_json(pending, {'request': str(path)})
+        version = self.install / '_internal/version'
+        version_partial = self.write(self.install, '_internal/version.atelier-update-tmp', b'partial copy')
+        added_partial = self.write(self.install, added + '.atelier-update-tmp', b'partial copy')
+        replace = P.os.replace
+
+        def unavailable(source, target):
+            if Path(target) == version:
+                raise OSError('version file is busy')
+            return replace(source, target)
+
+        with patch.object(H, 'wait_for_exit'), patch.object(H, 'launch') as launch:
+            with patch.object(P.os, 'replace', side_effect=unavailable):
+                with self.assertRaisesRegex(OSError, 'version file is busy'):
+                    H.run(path, recover=True)
+            self.assertEqual((transaction / 'backup/_internal/version').read_bytes(), b'1.1.3')
+            self.assertTrue(pending.is_file())
+            launch.assert_not_called()
+            H.run(path, recover=True)
+        launch.assert_called_once()
+        P.verify_files(self.install, self.base['files'])
+        self.assertFalse((self.install / added).exists())
+        self.assertFalse(version_partial.exists())
+        self.assertFalse(added_partial.exists())
+        self.assertFalse(pending.exists())
+        self.preserved()
+
+    def test_recovery_preserves_an_adjacent_directory_and_its_contents(self):
+        path, _ = self.request()
+        plan = self.stage()
+        transaction = path.parent / 'transaction'
+        P.apply_windows(self.install, self.root / 'stage', plan, transaction)
+        directory = self.write(self.install, '_internal/version.atelier-update-tmp/keep.txt', b'local data')
+        pending = self.root / 'data/_updates/pending.json'
+        P.atomic_json(pending, {'request': str(path)})
+        with patch.object(H, 'wait_for_exit'), patch.object(H, 'launch') as launch:
+            with self.assertRaisesRegex(ValueError, 'temporary file already exists'):
+                H.run(path, recover=True)
+            launch.assert_not_called()
+        self.assertEqual(directory.read_bytes(), b'local data')
+        self.assertTrue(pending.is_file())
 
     def test_acknowledgement_binds_version_and_request_token(self):
         ack = self.root / 'ack.json'

@@ -226,11 +226,13 @@
         if (next !== index) focusAt(next, true);
         return true;
       },
-      destroy() {
+      destroy({preserveRows = false} = {}) {
         observer.disconnect();
         cancelAnimationFrame(renderFrame);
         cancelAnimationFrame(resizeFrame);
-        for (const row of rows.values()) discard(row);
+        if (!preserveRows) {
+          for (const row of rows.values()) discard(row);
+        }
         rows.clear();
         unmount();
         delete grid._libraryWindow;

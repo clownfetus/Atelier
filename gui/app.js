@@ -441,8 +441,8 @@ function rememberLibraryPosition() {
     history[histIdx].position = _gridWindow?.capture();
   }
 }
-function releaseGrid() {
-  _gridWindow?.destroy();
+function releaseGrid({preserveRows = false} = {}) {
+  _gridWindow?.destroy({preserveRows});
   _gridWindow = null;
   _gridThumbs?.destroy();
   _gridThumbs = null;
@@ -457,7 +457,7 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
     document.getElementById('bulk-widget-open').hidden = true;
   }
   const position = savedPosition ?? (_gridRenderedPath === path ? _gridWindow?.capture() : null);
-  releaseGrid();
+  releaseGrid({preserveRows: true});
   renderHomePins();
   const area = document.getElementById("grid-area");
   const current = () => requestId === _gridRequest && project === _activeProjectName;
@@ -3320,8 +3320,9 @@ async function _runInstall(modName, exportable, skipped, copyToMods, project = _
     } else if (res.need_mods_folder) {
       _modsFolderSet = false;
       finishFeedback("warning");
-      settle("No mods folder set — opening Settings…", "warning", 3200);
-      openPaths();
+      settle(review ? "No mods folder set. Set the folder in Settings and retry." :
+        "No mods folder set — opening Settings…", "warning", 4500);
+      if (!review) openPaths();
     } else {
       const outcome = res.built ? "warning" : "error";
       finishFeedback(outcome);
@@ -3454,9 +3455,11 @@ async function _confirmExportReview(snapshot, extra = null) {
         _exportReviewChecking = false; updateInstallBtn();
         window.AtelierExportReview?.cancelCheck(snapshot);
       };
-      window.AtelierExportReview?.suspend(snapshot);
-      document.getElementById("confirm-overwrite-overlay").classList.add("active");
-      document.getElementById("confirm-overwrite-cancel").focus();
+      const prompt = () => {
+        document.getElementById("confirm-overwrite-overlay").classList.add("active");
+        document.getElementById("confirm-overwrite-cancel").focus();
+      };
+      if (!window.AtelierExportReview?.confirmOverwrite(snapshot, prompt)) prompt();
     } else await proceed();
   } catch (error) {
     _exportReviewChecking = false; updateInstallBtn();

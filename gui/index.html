@@ -321,7 +321,7 @@
         <button id="viewport-showcase" type="button" aria-pressed="false">Showcase</button>
       </div>
       <span id="viewport-unsaved" role="status"></span>
-      <button id="viewport-mat-save" disabled>Save changes</button>
+      <button id="viewport-mat-save" aria-describedby="viewport-save-feedback" disabled>Save changes</button>
       <details id="viewport-capture-menu" class="vp-menu"><summary title="Capture an image or turntable"><i data-lucide="camera" size="18"></i><span>Capture</span></summary><div class="vp-popover vp-capture-panel">
         <h3>Capture this view</h3>
         <label>Image name<input id="viewport-capture-name" maxlength="100" placeholder="Edited skin"></label>
@@ -330,6 +330,11 @@
       </div></details>
       <button class="sb-clear" id="viewport-expand" title="Expand workspace" aria-label="Expand workspace" aria-pressed="false"><i data-lucide="square" size="16"></i></button>
       <button class="sb-clear" id="viewport-close" title="Close preview" aria-label="Close preview"><i data-lucide="x" size="16"></i></button>
+    </div>
+    <div id="viewport-save-feedback" role="status">
+      <i class="vp-status-icon" data-outcome="warning" data-lucide="alert-triangle" size="16" aria-hidden="true"></i>
+      <i class="vp-status-icon" data-outcome="error" data-lucide="x" size="16" aria-hidden="true"></i>
+      <span id="viewport-save-message"></span>
     </div>
     <div id="viewport-body">
       <div id="viewport-stage">

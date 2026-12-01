@@ -306,13 +306,19 @@ def stage_windows(installation, package, staging, kind):
     return {'target': target, 'replace': [*changed, INVENTORY], 'remove': removed}
 
 
+def _replacement_temporary(target, *, discard_stale=False):
+    temporary = target.with_name(target.name + '.atelier-update-tmp')
+    linked = temporary.is_symlink() or temporary.is_junction()
+    if discard_stale and not linked and temporary.is_file():
+        temporary.unlink(missing_ok=True)
+    elif linked or temporary.exists():
+        raise ValueError('An update temporary file already exists: ' + str(temporary))
+    return temporary
+
+
 def _replace_file(source, target, *, discard_stale=False):
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(target.name + '.atelier-update-tmp')
-    if discard_stale and not temporary.is_symlink() and temporary.is_file():
-        temporary.unlink(missing_ok=True)
-    if temporary.exists() or temporary.is_symlink():
-        raise ValueError('An update temporary file already exists: ' + str(temporary))
+    temporary = _replacement_temporary(target, discard_stale=discard_stale)
     try:
         shutil.copy2(source, temporary)
         os.replace(temporary, target)
@@ -335,6 +341,8 @@ def apply_windows(installation, staging, plan, transaction):
         if not managed(name):
             raise ValueError('Unmanaged update destination.')
         path = safe_path(installation, name)
+        # Recovery can discard this scratch file only if the transaction started without one.
+        _replacement_temporary(path)
         existed = path.is_file()
         if path.exists() and not existed:
             raise ValueError('An update file is a directory: ' + name)
@@ -370,6 +378,7 @@ def rollback_windows(transaction):
         if not managed(name):
             raise ValueError('Unmanaged rollback destination.')
         path = safe_path(installation, name)
+        _replacement_temporary(path, discard_stale=True)
         if operation['existed']:
             _replace_file(safe_path(transaction / 'backup', name), path)
         else:

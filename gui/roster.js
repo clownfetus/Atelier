@@ -204,7 +204,11 @@
     root?.classList.toggle('roster-collapsed', !open);
     if (content) content.hidden = !open;
     toggle?.setAttribute('aria-expanded', String(open));
-    if (open && !heroesRendered && requested && data) render();
+    if (open && !heroesRendered && requested && data) {
+      const restoreFocus = document.activeElement === toggle;
+      render();
+      if (restoreFocus) root.querySelector('.roster-toggle')?.focus({preventScroll: true});
+    }
   }
   function rememberHeroes(open) {
     try{localStorage.setItem(homeHeroesKey,open?'1':'0');}catch(_){}

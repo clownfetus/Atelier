@@ -66,10 +66,17 @@ def run_workspace_checks(context, url, report, checks):
     page.route('**/api/texture_png?*', texture)
     # The Mod tray's edits, as /api/imported reports them; a viewport save adds the material.
     imported = []
+    material_requests = []
+    reject_material = False
+    material_error = 'The material file is locked by another application. Close the file before retrying the save.'
     body_edit = {'token': 'tok-body', 'game_rel': 'Characters/1029/1029001/Materials/MI_Body', 'name': 'MI_Body',
                  'file_type': 'material', 'skin_id': '1029001', 'char_id': '1029', 'char_name': 'Magik',
                  'skin_name': 'Original costume', 'mtime': 1, 'selected': True, 'opts': {}}
     def save(route):
+        material_requests.append(route.request.post_data_json)
+        if reject_material:
+            route.fulfill(json={'ok': False, 'error': material_error})
+            return
         if not imported: imported.append(dict(body_edit))
         route.fulfill(json={'ok': True})
     def delete(route):
@@ -223,9 +230,32 @@ def run_workspace_checks(context, url, report, checks):
         page.wait_for_selector('#atelier-confirm.active')
         page.locator('#atelier-confirm-cancel').click()
         assert page.locator('#workspace').is_visible()
-        assert page.locator('#viewport-mat-save').is_enabled()
-        page.locator('#viewport-mat-save').click()
+        save_button = page.locator('#viewport-mat-save')
+        assert save_button.is_enabled()
+        page.set_viewport_size({'width': 900, 'height': 600})
+        reject_material = True
+        save_button.click()
+        page.wait_for_function('!document.getElementById("viewport-mat-save").disabled')
+        issue = page.locator('#viewport-save-feedback')
+        assert issue.is_visible(), 'Save failure feedback is missing next to Save changes'
+        assert material_error in issue.inner_text()
+        assert issue.locator('[data-outcome=error]').is_visible()
+        assert 'Save changes' in issue.inner_text()
+        assert issue.evaluate('el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight')
+        notice_box, button_box = issue.bounding_box(), save_button.bounding_box()
+        assert 0 <= notice_box['y'] - button_box['y'] < 72
+        assert notice_box['y'] + notice_box['height'] <= 600
+        assert page.locator('.vp-hex').first.input_value() == '#9644CC'
+        assert page.evaluate('AtelierViewport.hasPendingEdits()')
+        assert not imported
+        page.screenshot(path=str(report / 'workspace-save-failure-900.png'), animations='disabled')
+        reject_material = False
+        save_button.click()
         page.wait_for_function('!AtelierViewport.hasPendingEdits()')
+        assert not issue.inner_text()
+        assert len(material_requests) == 2 and material_requests[0] == material_requests[1]
+        page.set_viewport_size({'width': 1400, 'height': 900})
+        checks.append('A failed Workspace save leaves the draft and a readable retry message beside Save changes at 900x600')
         checks.append('Workspace guides costume and part selection, hides technical model tools, and preserves colour drafts when navigation is cancelled')
 
         slot = page.locator('#workspace-dock-list .workspace-slot')
@@ -239,6 +269,18 @@ def run_workspace_checks(context, url, report, checks):
         assert slot.locator('.workspace-swatch-more').inner_text() == '+1'
         assert page.locator('#workspace-dock-count').inner_text() == '1'
         assert page.locator('#workspace-review').is_enabled()
+        include = slot.get_by_role('checkbox')
+        include.focus()
+        page.keyboard.press('Space')
+        assert not include.is_checked()
+        assert include.evaluate('el => el === document.activeElement'), 'Include checkbox lost focus after toggling'
+        assert page.locator('#workspace-review').is_disabled()
+        page.keyboard.press('Space')
+        assert include.is_checked()
+        assert include.evaluate('el => el === document.activeElement')
+        assert page.locator('#atelier-confirm').is_hidden()
+        assert page.locator('#workspace-review').is_enabled()
+        checks.append('Space toggles the same Your mod checkbox twice without moving focus to Restore')
         for theme in ['light', 'dark']:
             page.evaluate('(theme)=>document.documentElement.dataset.theme=theme', theme)
             page.locator('#workspace-dock').screenshot(path=str(report / f'dock-{theme}.png'), animations='disabled')
@@ -250,8 +292,34 @@ def run_workspace_checks(context, url, report, checks):
         assert page.locator('#export-review-title').inner_text() == 'Review mod'
         assert page.get_by_role('combobox', name='Destination').input_value() == 'export'
         assert 'MI_Body' in page.locator('#export-review-overlay').inner_text()
+        pending_exports = []
+        page.route('**/api/check_mod_conflict?*', lambda route: route.fulfill(json={'default': False, 'mods': False}))
+        page.route('**/api/install_mod', lambda route: pending_exports.append(route))
+        with page.expect_request('**/api/install_mod') as export_request:
+            page.locator('#export-review-confirm').click()
+        assert export_request.value.post_data_json['items'] == [body_edit['game_rel']]
+        overlay = page.locator('#export-review-overlay')
+        overlay.get_by_role('button', name='Hide', exact=True).click()
+        overlay.wait_for(state='hidden')
+        result_button = page.locator('#workspace-export-result')
+        assert result_button.is_visible()
+        assert result_button.inner_text() == 'View export progress'
+        assert page.locator('#workspace-review').is_disabled()
+        include.focus()
+        assert len(pending_exports) == 1
+        pending_exports[0].fulfill(json={'ok': True, 'pak_path': 'D:/Fixture/Body.pak', 'applied': ['mat MI_Body']})
+        page.wait_for_function("document.getElementById('workspace-export-result').textContent === 'View export result'")
+        assert overlay.is_hidden()
+        assert include.evaluate('el => el === document.activeElement')
+        assert page.locator('#workspace-review').is_enabled()
+        result_button.click()
+        assert overlay.get_by_role('heading', name='Mod exported', exact=True).is_visible()
+        assert 'D:/Fixture/Body.pak' in overlay.inner_text()
+        assert len(pending_exports) == 1
         page.keyboard.press('Escape')
         page.wait_for_selector('#export-review-overlay.active', state='hidden')
+        assert result_button.evaluate('el => el === document.activeElement')
+        checks.append('Workspace exposes hidden export progress and the finished result without interrupting the current edit')
 
         slot.locator('.workspace-restore').click()
         page.wait_for_selector('#atelier-confirm.active')

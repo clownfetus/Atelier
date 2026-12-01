@@ -349,7 +349,16 @@ def run_library_workflow_checks(page, context, url, report, checks):
         assert target.locator('#library-preview-title').inner_text() == 'Texture 0599'
         target.keyboard.press('Escape')
         target.wait_for_function('document.activeElement?.dataset.libraryPath?.endsWith("T_0599")')
-        target.evaluate("pushNav({path: 'Another folder'})")
+        held_browse = []
+        another_browse = '**/api/browse?path=Another%20folder'
+        target.route(another_browse, lambda route: held_browse.append(route))
+        with target.expect_request(another_browse):
+            target.evaluate("() => { void pushNav({path: 'Another folder'}); }")
+        assert target.locator('#library-count').inner_text() == 'Loading…'
+        assert last.count() == 1 and last.evaluate('card => document.activeElement === card')
+        held_browse.pop().fulfill(json=fixtures)
+        target.wait_for_function("nav.path === 'Another folder' && _gridStatus === 'ready'")
+        target.unroute(another_browse)
         target.locator('#btn-back').click()
         target.wait_for_function("nav.path === 'Large folder' && _gridStatus === 'ready'")
         assert last.evaluate('card => document.activeElement === card')

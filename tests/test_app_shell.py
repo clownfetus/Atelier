@@ -173,6 +173,25 @@ class AppShellBrowserTest(unittest.TestCase):
                     self.assertEqual(rows, 1)
 
 
+    def test_heroes_disclosure_keeps_keyboard_focus_on_first_expansion(self):
+        self.page.set_content('<section id="hero-roster"></section>')
+        self.page.evaluate('''() => {
+            window.fetch = async () => ({
+                ok: true,
+                json: async () => ({heroes: [{name: 'Magik', path: 'Characters/1029', skins: []}]}),
+            });
+        }''')
+        self.script('roster.js')
+        self.page.evaluate('AtelierRoster.show(true, () => {})')
+        toggle = self.page.get_by_role('button', name='Heroes', exact=True)
+        expect(toggle).to_have_attribute('aria-expanded', 'false')
+        toggle.focus()
+        self.page.keyboard.press('Space')
+        expect(toggle).to_have_attribute('aria-expanded', 'true')
+        expect(toggle).to_be_focused(timeout=1000)
+        self.page.keyboard.press('Tab')
+        expect(self.page.get_by_role('button', name='All', exact=True)).to_be_focused()
+
     def test_mod_reader_allows_retry_after_rejected_password_and_read(self):
         html = (GUI / 'index.html').read_text(encoding='utf-8')
         overlay_id = html.index('id="mod-open-overlay"')

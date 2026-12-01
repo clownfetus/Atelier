@@ -178,15 +178,12 @@ Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 ;   Tools\retoc               upstream retoc; the in-app tool updater keeps its rollback copy inside
 ;   Tools\AtelierMesh, Tools\AtelierAnimation, Tools\AtelierImport, Tools\retoc-rivals-cli
 ;                             retired layouts (merged into AtelierNative / retoc); nothing reads them
-; Retire UAssetGUI and the three compiler files by exact name. Other Tools\shaders files
-; stay in place or are overwritten by name above. Mappings must never be listed.
+; Keep the previous app's UAssetGUI and DXC files until the new runtime activates.
+; Other Tools\shaders files stay in place or are overwritten by name above.
+; Mappings must never be listed.
 [InstallDelete]
 ; Installed copies use Setup for later upgrades. The inventory describes the portable ZIP layout.
 Type: files; Name: "{app}\Atelier.update.json"
-Type: files; Name: "{app}\Tools\UAssetGUI.exe"
-Type: files; Name: "{app}\Tools\shaders\dxc.exe"
-Type: files; Name: "{app}\Tools\shaders\dxcompiler.dll"
-Type: files; Name: "{app}\Tools\shaders\dxil.dll"
 Type: filesandordirs; Name: "{app}\Tools\AtelierNative"
 Type: filesandordirs; Name: "{app}\Tools\retoc"
 Type: filesandordirs; Name: "{app}\Tools\AtelierMesh"
@@ -281,6 +278,15 @@ begin
   RuntimeVerified := True;
 end;
 
+procedure RemoveRetiredTool(Name: String);
+var
+  Path: String;
+begin
+  Path := ExpandConstant(Name);
+  if FileExists(Path) and not DeleteFile(Path) then
+    Log('Could not remove the retired tool: ' + Path);
+end;
+
 procedure ActivateRuntime;
 var
   PreviousRuntime: String;
@@ -294,6 +300,11 @@ begin
     RaiseException('Could not activate the update. Close Atelier and try again.');
   Activated := True;
   Log('Activated Atelier with runtime ' + StagedRuntimeDir(''));
+
+  RemoveRetiredTool('{app}\Tools\UAssetGUI.exe');
+  RemoveRetiredTool('{app}\Tools\shaders\dxc.exe');
+  RemoveRetiredTool('{app}\Tools\shaders\dxcompiler.dll');
+  RemoveRetiredTool('{app}\Tools\shaders\dxil.dll');
 
   PreviousRuntime := RuntimeDir(not StageAlternate);
   if DirExists(PreviousRuntime) then

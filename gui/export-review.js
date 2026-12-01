@@ -1,8 +1,10 @@
 /* Export review and latest session result. No build logic or credentials live here. */
 (function () {
   'use strict';
-  let overlay, panel, banner, koStamp, body, title, count, report, actions, lastButton, opener, stageHost, glyph = null;
+  let overlay, panel, banner, koStamp, body, title, count, report, actions, opener, stageHost, glyph = null;
   let current = null, busy = false, lastResult = null, preferredFormat = 'standard', includeReleaseKit = false, bannerToken = 0;
+  let hiddenByUser = false;
+  const receiptButtons = [];
 
   function el(tag, text, className) {
     const node = document.createElement(tag);
@@ -38,13 +40,8 @@
     stageHost = el('div', undefined, 'export-review-stage');
     content.append(stageHost, body, report);
     panel.append(banner, header, content, actions); overlay.append(panel); document.body.append(overlay);
-    lastButton = el('button', 'Last export', 'btn export-last-result');
-    lastButton.id = 'export-last-result'; lastButton.type = 'button'; lastButton.hidden = true;
-    lastButton.addEventListener('click', () => {
-      if (busy) { show(); return; }
-      if (lastResult) { current = lastResult; renderResult(); show(); }
-    });
-    document.getElementById('install-btn').insertAdjacentElement('afterend', lastButton);
+    addReceiptButton('install-btn', 'export-last-result', 'btn export-last-result');
+    addReceiptButton('workspace-review', 'workspace-export-result', 'at-btn at-btn--quiet');
     overlay.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
         event.preventDefault(); event.stopPropagation(); hide(); return;
@@ -63,19 +60,54 @@
   }
   // Export feedback elsewhere (toast, button) holds still while this dialog's stage carries the job.
   const announce = () => document.dispatchEvent(new Event('atelier:export-review'));
+  function addReceiptButton(anchorId, id, className) {
+    const anchor = document.getElementById(anchorId);
+    if (!anchor) return;
+    const receipt = el('button', '', className);
+    receipt.id = id; receipt.type = 'button'; receipt.hidden = true;
+    receipt.addEventListener('click', () => {
+      if (busy) {
+        const resume = current.resume;
+        current.resume = null;
+        show();
+        resume?.();
+      } else if (lastResult) {
+        current = lastResult; renderResult(); show();
+      }
+    });
+    anchor.insertAdjacentElement('afterend', receipt);
+    receiptButtons.push(receipt);
+  }
+  function updateReceipt(label) {
+    for (const receipt of receiptButtons) {
+      receipt.hidden = !label;
+      receipt.textContent = label;
+    }
+    announce();
+  }
+  function resultLabel(result) {
+    if (!result) return '';
+    if (result.install_token) return 'Review install warnings';
+    return result.ok ? 'View export result' : 'Review export issue';
+  }
   function show() {
     const opening = !overlay.classList.contains('active');
     if (opening) opener = document.activeElement;
+    hiddenByUser = false;
     overlay.classList.add('active'); panel.focus();
     if (opening) announce();
   }
   function hide() {
-    const closing = overlay.classList.contains('active');
+    if (busy) hiddenByUser = true;
+    closeDialog();
+  }
+  function closeDialog() {
+    if (!overlay.classList.contains('active')) return;
     overlay.classList.remove('active');
-    if (closing) announce();
-    if (opener?.isConnected && !opener.disabled) opener.focus();
-    else if (!lastButton.hidden && !lastButton.disabled) lastButton.focus();
-    else document.getElementById('install-btn').focus();
+    announce();
+    if (opener?.getClientRects().length && !opener.disabled) opener.focus();
+    else (receiptButtons.find(receipt => receipt.getClientRects().length) ||
+      document.getElementById('install-btn'))?.focus();
   }
   function updateBanner(snapshot, state) {
     const token = ++bannerToken;
@@ -519,7 +551,8 @@
       const copyError = !result.ok ? result.error || 'The mod could not be copied to your mods folder.' : '';
       body.append(warningMessage(snapshot, skipped, copyError));
     } else if (!built) {
-      body.append(resultMessage(result.error || (result.cancelled ? 'Export cancelled.' : 'The build could not finish.')));
+      body.append(resultMessage(result.error || (result.need_mods_folder ? 'Set the mods folder in Settings before installing.' :
+        result.cancelled ? 'Export cancelled.' : 'The build could not finish.')));
       body.append(el('p', result.cancelled ? 'Your project edits are preserved.' :
         'Your project edits are preserved. Resolve the error, then retry. Retry checks for existing output first.'));
     } else if (result.kept_export) {
@@ -611,7 +644,7 @@
     const {snapshot, result, callbacks} = current;
     busy = true;
     reset(install ? 'Checking install warnings…' : 'Keeping export…', 'busy');
-    lastButton.textContent = 'View install progress';
+    updateReceipt('View install progress');
     metadata(snapshot);
     button('Hide', hide); panel.focus();
     let next;
@@ -632,16 +665,26 @@
     checking(snapshot) {
       if (current?.snapshot !== snapshot) return;
       busy = true; reset('Checking export destinations…', 'busy'); metadata(snapshot);
-      lastButton.hidden = false; lastButton.textContent = 'View export progress';
+      updateReceipt('View export progress');
       body.append(el('p', 'Checking whether this mod would replace existing output.'));
       button('Hide', hide); show();
     },
-    suspend(snapshot) { if (current?.snapshot === snapshot) hide(); },
+    confirmOverwrite(snapshot, prompt) {
+      if (current?.snapshot !== snapshot) return false;
+      const openPrompt = () => { closeDialog(); prompt(); };
+      if (hiddenByUser) {
+        current.resume = openPrompt;
+        updateReceipt('Review overwrite');
+      } else openPrompt();
+      return true;
+    },
     cancelCheck(snapshot) {
       if (current?.snapshot !== snapshot) return;
       busy = false;
-      lastButton.hidden = !lastResult; lastButton.textContent = 'View export result';
-      renderReview(); show();
+      current.resume = null;
+      updateReceipt(resultLabel(lastResult?.result));
+      renderReview();
+      if (!hiddenByUser) show();
     },
     start(snapshot) {
       if (current?.snapshot !== snapshot) return;
@@ -661,8 +704,9 @@
         } catch (error) { window.AtelierExportReview.notice(error.message); }
       });
       cancel.id = 'export-job-cancel'; cancel.disabled = true;
-      button('Hide', hide); show();
-      lastButton.hidden = false; lastButton.textContent = 'View export progress';
+      button('Hide', hide);
+      updateReceipt('View export progress');
+      if (!hiddenByUser) show();
     },
     jobProgress(job) {
       if (!busy || current?.snapshot?.project !== job.project) return;
@@ -673,16 +717,16 @@
     },
     finish(snapshot, result) {
       if (current?.snapshot !== snapshot) return;
-      busy = false; current.result = result; current.fresh = true; lastResult = current;
-      lastButton.hidden = false; lastButton.disabled = false;
-      lastButton.textContent = result.install_token ? 'Review install warnings' : result.ok ? 'View export result' : 'Review export issue';
-      renderResult(); show();
+      const visible = overlay.classList.contains('active');
+      busy = false; current.resume = null; current.result = result; current.fresh = visible; lastResult = current;
+      updateReceipt(resultLabel(result));
+      renderResult();
+      if (visible) show();
     },
-    // True when the large stage will draw `state` for the current job: busy only while the dialog
-    // is open (it can be hidden mid-build), results always (finish() reopens the dialog).
-    staging(state) {
-      if (!glyph || !stageHost?.isConnected) return false;
-      return state !== 'busy' || overlay.classList.contains('active');
+    isBusy: () => busy,
+    // The toast carries feedback for a hidden job. The stage displays the settled receipt on reopen.
+    staging() {
+      return !!glyph && stageHost.isConnected && overlay.classList.contains('active');
     },
     notice(message) {
       if (!current) return;

@@ -389,6 +389,11 @@
 
   let _cachedWaveThemeKey = '';
   let _cachedWaveTheme = null;
+  window.addEventListener('atelier:inks', () => {
+    _cachedWaveTheme = null;
+    if (dlg?.open) requestAnimationFrame(drawWaveform);
+  });
+
   function getWaveTheme() {
     const key = document.documentElement.dataset.theme || 'dark';
     if (_cachedWaveTheme && _cachedWaveThemeKey === key) return _cachedWaveTheme;
