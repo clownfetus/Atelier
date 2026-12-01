@@ -147,7 +147,9 @@ def boot(browser, url, errors, mode='dark', custom=False, fixture=None, *, heroe
         page.route('**/api/browse?*', lambda route: route.fulfill(json=[dict(
             type='folder', name='Characters', label='Characters', rel_path='Characters', count=3)]))
     page.goto(url)
-    page.wait_for_selector('.roster-portrait', state='attached')
+    page.wait_for_selector('.roster-portrait' if heroes_open else '.roster-toggle', state='attached')
+    if not heroes_open:
+        assert page.locator('.roster-toggle').get_attribute('aria-expanded') == 'false'
     page.wait_for_function("window.AtelierPolish&&window.AtelierContinuity&&window.atelierProject?.()&&!document.querySelector('.overlay.active')")
     page.evaluate('document.activeElement?.blur()')
     return context, page
