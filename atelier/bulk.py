@@ -273,6 +273,7 @@ def preview(items, spec):
         raise ValueError("This operation requires a selection containing only materials")
     root = C.get_import_root()
     changes, rows, clear_options, material_documents, guards = [], [], {}, {}, {}
+    retained_textures = set()
     plan_bytes = 0
     donor = parent_kind = None
     if spec["operation"] == "replace_material":
@@ -309,8 +310,11 @@ def preview(items, spec):
                     if gr.casefold() == spec["source"].casefold():
                         count, sample, note = 0, None, "Source material; left unchanged"
                     else:
-                        document = M._retarget_material(copy.deepcopy(donor), spec["source"], gr)
-                        document[M._SOURCE_KEY] = spec["source"]
+                        original = M._original_document(gr) if expected else document
+                        document = M._replacement_document(gr, original, spec["source"], copy.deepcopy(donor))
+                        if retained := document.get(M._DIFFUSE_KEY):
+                            retained_textures.add(retained["game_rel"])
+                            note = "Keeps project texture " + os.path.basename(retained["game_rel"])
                         count, sample = 1, {"before": "Saved material", "after": spec["source"]}
                         clear_options[gr] = ("custom_textures", "color_inten", "dye_off")
                 elif spec["operation"] == "reparent":
@@ -394,7 +398,8 @@ def preview(items, spec):
         while _plans and (len(_plans) >= 40 or sum(p["bytes"] for p in _plans.values()) + plan_bytes > MAX_PLAN_BYTES):
             del _plans[min(_plans, key=lambda key: _plans[key]["created"])]
         _plans[plan_id] = dict(root=os.path.realpath(root), created=time.monotonic(), changes=changes,
-                              rows=rows, material_documents=material_documents, guards=guards, bytes=plan_bytes)
+                              rows=rows, material_documents=material_documents, guards=guards,
+                              retained_textures=retained_textures, bytes=plan_bytes)
     return {"ok": True, "preview_id": plan_id, "assets": rows,
             "changed_assets": sum(row["changes"] > 0 for row in rows),
             "changed_values": sum(row["changes"] for row in rows), "expires_in": LIFETIME}
@@ -412,6 +417,8 @@ def apply(preview_id):
             raise RuntimeError("An asset or its project options changed after preview. Review the batch again before saving.")
         if plan["material_documents"]:
             M._check_project_parents(plan["material_documents"])
+        if any(not M._has_project_diffuse(gr) for gr in plan["retained_textures"]):
+            raise RuntimeError("A project texture disappeared after preview. Review the batch again before saving.")
         jobs.begin_publication("Saving reviewed batch edits…")
         publish_project_json(root, plan["changes"])
         del _plans[preview_id]

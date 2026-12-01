@@ -144,9 +144,18 @@ included through the Mod tray.
 
 Atelier copies the donor’s installed game material, including its parent,
 textures, static switches and cooked shader data. The target keeps its package
-path and name. You can then edit the replacement’s exposed parameters and
-texture slots. **Restore game defaults** restores the target’s original material
-and clears custom texture assignments.
+path and name. If the original material’s `_D` texture is in the project,
+Atelier links it to a compatible base-colour slot in the replacement. For
+example, replacing the `Equip02` material with `Equip09` can keep your edited
+`Equip02_D`. Without an unambiguous match, the replacement uses the donor’s
+textures. Select both the material and the edited texture in the Mod tray to
+include them in the export. Bulk material replacement follows the same rule for
+each target.
+
+Replacing a material clears custom images previously assigned to its individual
+texture slots. You can edit the replacement’s exposed parameters and assign
+new custom images. **Restore game defaults** restores the target’s original
+material and clears custom texture assignments.
 
 This works with installed `MI_` material instances from the main game content.
 Atelier rejects donors that inherit from the target to avoid circular inheritance.

@@ -31,7 +31,7 @@
       set_opacity: 'Updates existing Opacity and OpacityMultiplier scalar overrides. Materials without either stay unchanged. Choose Set scalar for another parameter name.',
       set_scalar: 'Matches an existing scalar override by its full name, ignoring letter case. Missing parameters are listed as unchanged.',
       reparent: 'Changes the parent while keeping this material’s parameters and textures. Choose a parent whose shader supports those overrides.',
-      replace_material: 'Copies the source’s full game material, including its parent, textures, parameters and shader settings. Clears each changed target’s custom texture, dye and intensity options.',
+      replace_material: 'Copies the source material and keeps each target’s original _D texture if it’s in this project and the new base-colour slot can use it. Clears custom slot images, dye and intensity options.',
     })[operation.value] || (widgets ? 'Multiply the selected colour channels.' : 'RGB edits preserve alpha. Multiply all channels also changes scalar values.');
     body.replaceChildren();
     const count = choices.querySelectorAll('input:checked').length;
@@ -258,7 +258,8 @@
         const example = el('td');
         if (row.note) example.append(el('p', row.note));
         if (row.colours?.length) example.append(widgetColours(row, result.assets.length === 1, discovery));
-        else if (!row.note) example.textContent = row.sample ? row.sample.before + ' → ' + row.sample.after : 'Already at the requested value';
+        else if (row.sample) example.append(row.sample.before + ' → ' + row.sample.after);
+        else if (!row.note) example.textContent = 'Already at the requested value';
         tr.append(cell);
         if (!discovery) tr.append(el('td', String(row.changes)));
         tr.append(example);

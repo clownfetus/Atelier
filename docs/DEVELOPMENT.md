@@ -190,6 +190,10 @@ skeleton, materials and LOD count. In-game loading remains a separate check.
 decodes the current vanilla donor, retains its complete import graph and cooked
 payload, renames its package/export identity to the target, then applies saved
 parameters and custom textures. The marker never enters the compiled package.
+When a replacement carries over the original material's project `_D` texture,
+`_atelier_replacement_diffuse` records its package, object and destination slot.
+Export reapplies that link before custom slot images. The edited texture itself
+is included through its own Mod tray selection.
 Donor project edits are not read. Parent chains are checked for recursion before
 save and export. Default restoration reads pristine data before publication;
 the material and cleared texture/dye/intensity options share one recoverable

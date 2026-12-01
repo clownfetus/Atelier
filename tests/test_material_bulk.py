@@ -244,6 +244,30 @@ class MaterialBulkTests(unittest.TestCase):
             B.apply(result["preview_id"])
         self.assertEqual(self.path(A).read_bytes(), before)
 
+    def test_replacement_keeps_each_targets_own_uploaded_diffuse(self):
+        edited = "Fixture/Textures/T_One_D"
+        for gr, texture in ((A, edited), (OTHER, "Fixture/Textures/T_Two_D")):
+            self.docs[gr]["Imports"][3]["ObjectName"] = "/Game/Marvel/" + texture
+            self.docs[gr]["Imports"][4]["ObjectName"] = Path(texture).name
+            self.write(gr)
+        image = Path(C.project_base(edited) + ".png")
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b"project texture")
+
+        result = self.review([A, OTHER], "replace_material", source=SOURCE)
+        self.assertIn("T_One_D", result["assets"][0]["note"])
+        self.assertEqual(M._mat_textures(self.read(OTHER)), {"BaseColor": "Fixture/Textures/T_Two_D"})
+        B.apply(result["preview_id"])
+        self.assertEqual(M._mat_textures(self.read(A)), {"BaseColor": edited})
+        self.assertEqual(M._mat_textures(self.read(OTHER)), M._mat_textures(self.docs[SOURCE]))
+
+        reviewed = self.review([A, OTHER], "replace_material", source=SOURCE)
+        before = [self.path(gr).read_bytes() for gr in (A, OTHER)]
+        image.unlink()
+        with self.assertRaisesRegex(RuntimeError, "texture disappeared after preview"):
+            B.apply(reviewed["preview_id"])
+        self.assertEqual([self.path(gr).read_bytes() for gr in (A, OTHER)], before)
+
     def test_failed_metadata_publication_restores_all_materials_and_options(self):
         for gr in (A, OTHER):
             self.write(gr)
