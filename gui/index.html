@@ -369,7 +369,7 @@
       </label>
       <label class="vp-setting">Lighting
         <select id="viewport-lighting" aria-label="Preview lighting">
-          <option value="studio">Studio</option><option value="dramatic" hidden>Dramatic rim</option><option value="warm" hidden>Warm hero</option><option value="flat">Flat albedo</option><option value="emissive">Emissive only</option>
+          <option value="studio">Studio</option><option value="hero-gallery">Hero Gallery</option><option value="dramatic" hidden>Dramatic rim</option><option value="warm" hidden>Warm hero</option><option value="flat">Flat albedo</option><option value="emissive">Emissive only</option>
           <optgroup label="In-game maps">
             <option value="tokyo2099">Tokyo 2099 Neon</option>
             <option value="klyntar">Klyntar Dark</option>
@@ -378,7 +378,7 @@
           </optgroup>
         </select>
       </label>
-      <label class="vp-setting">Backdrop <select id="viewport-backdrop" aria-label="Preview backdrop"><option value="gradient">Studio</option><option value="emblem" hidden>Hero emblem</option><option value="story" hidden>Hero artwork</option><option value="solid">Plain colour</option><option value="checker">Transparent</option></select></label>
+      <label class="vp-setting">Backdrop <select id="viewport-backdrop" aria-label="Preview backdrop"><option value="gradient">Studio</option><option value="game">Game stage</option><option value="emblem" hidden>Hero emblem</option><option value="story" hidden>Hero artwork</option><option value="solid">Plain colour</option><option value="checker">Transparent</option></select></label>
       <label class="vp-setting">Vision lens <select id="viewport-vision-lens" aria-label="Colourblind and contrast simulation lens" title="Preview-only colourblind and contrast check; never alters exports"></select></label>
       <label class="vp-setting">Studio plinth <select id="viewport-floor-style" aria-label="Studio plinth style"><option value="grid">Standard grid</option><option value="polar">Polar drafting plinth</option><option value="cyc">Cyclorama cove</option></select></label>
       <input id="viewport-backdrop-color" type="color" value="#14161b" hidden aria-label="Backdrop colour">
@@ -550,11 +550,13 @@
     </div>
     <div id="vfx-body" class="mat-body"></div>
     <div class="mat-foot">
-      <span id="vfx-status" class="mat-status"></span>
-      <button class="btn" id="vfx-undo" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
-      <button class="btn" id="vfx-redo" type="button" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
-      <button class="btn" id="vfx-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
-      <button class="btn primary" id="vfx-save"><i data-lucide="save" size="13"></i> Save</button>
+      <span id="vfx-status" class="mat-status" role="status"></span>
+      <div class="vfx-actions">
+        <button class="btn" id="vfx-undo" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
+        <button class="btn" id="vfx-redo" type="button" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
+        <button class="btn" id="vfx-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
+        <button class="btn primary" id="vfx-save"><i data-lucide="save" size="13"></i> Save</button>
+      </div>
     </div>
   </div>
 </div>
@@ -827,6 +829,20 @@
       <div class="setup-field" data-settings-group="behaviour">
         <label class="toggle-row"><span class="switch"><input type="checkbox" id="settings-blender-project-textures" checked><span class="switch-track"></span></span>Add model textures to the project when opening in Blender</label>
         <p class="setup-note">Turn this off to keep textures packed in the Blender file. Only the model is added to your project.</p>
+      </div>
+      <div class="setup-section" data-settings-group="about">About Atelier</div>
+      <div class="setup-field" data-settings-group="about">
+        <p class="setup-note"><strong>Atelier</strong> — an independent, community-developed modding studio for Marvel Rivals.</p>
+        <p class="setup-note">Developed by Noobmaster, Clownfetus, Tendo and contributors. Atelier's GPL-covered code is licensed under GNU GPL v3.</p>
+        <p class="setup-note">Third-party tools and data: Xzant (UAssetToolRivals), Natimerry (repak-rivals retoc), Saturn (Repak-X and SpaceHost), Psylocke.gg, Starsong Game Data API, RivalSkins and donutman07 (Character IDs). Third-party materials retain their respective terms.</p>
+        <p class="setup-note">Marvel Rivals and associated game content belong to their respective rights holders. Atelier is not an official Marvel Rivals product.</p>
+        <p class="setup-note">
+          <a href="https://github.com/clownfetus/Atelier" target="_blank" rel="noopener">Official repository</a> ·
+          <a href="https://github.com/clownfetus/Atelier/blob/main/LICENSE" target="_blank" rel="noopener">GPL v3</a> ·
+          <a href="https://github.com/clownfetus/Atelier/blob/main/NOTICE.md" target="_blank" rel="noopener">Project notices</a> ·
+          <a href="https://github.com/clownfetus/Atelier/blob/main/CONTRIBUTORS.md" target="_blank" rel="noopener">Contributors</a>
+        </p>
+        <p class="setup-note">See the licence files shipped with your build for applicable third-party and runtime terms.</p>
       </div>
     </div>
     <div class="setup-foot">

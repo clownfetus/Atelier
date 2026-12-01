@@ -2,7 +2,7 @@
 .settings-tabs {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   flex-wrap: wrap;
   padding: 8px 20px;
   border-bottom: 1px solid var(--border);
@@ -20,7 +20,8 @@
   background: transparent;
   color: var(--muted);
   border-radius: var(--studio-shape-small);
-  padding: 5px 11px;
+  /* Leave room for the heavier selected tab and both validation markers. */
+  padding: 5px 7px;
   font: inherit;
   font-size: var(--studio-text-detail);
   font-weight: 500;
@@ -81,6 +82,8 @@
 #setup-dialog[data-settings-tab="appearance"] .setup-body > :not([data-settings-group="appearance"]),
 #setup-dialog[data-settings-tab="paths"] .setup-body > :not([data-settings-group="paths"]),
 #setup-dialog[data-settings-tab="export"] .setup-body > :not([data-settings-group="export"]),
-#setup-dialog[data-settings-tab="behaviour"] .setup-body > :not([data-settings-group="behaviour"]) {
+#setup-dialog[data-settings-tab="behaviour"] .setup-body > :not([data-settings-group="behaviour"]),
+#setup-dialog[data-settings-tab="about"] .setup-body > :not([data-settings-group="about"]),
+#setup-overlay[data-setup-page] .setup-body > [data-settings-group="about"] {
   display: none !important;
 }

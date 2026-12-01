@@ -1,10 +1,17 @@
 import * as THREE from 'three';
+import { flowRibbonPreview } from './viewport-ribbon.js';
 
 const aliases = {
   basecolor:['basecolor','base','diffuse','albedo','basecolormap','basecolortexture','diffusemap'],
   emissive:['emissive','emissivemap','emission','emissivetexture','emissivecolor'],
   opacity:['opacity','opacitymap','opacitymask','opacitytexture','alphamap','alphamask'],
   normal:['normal','normalmap','normaltexture','normaltex','base_normal','basenormal','n'],
+  ao:['shadowcoloruv1'],
+  specular:['speculartexture','specularmap'],
+  anisotropy:['anisotropybrightness'],
+  anisotropy_noise:['anisotropynoise'],
+  anisotropy_rotation:['specularshift'],
+  highlight:['highlightmask'],
   orm:['orm','ormmap','rma','rmamap','arm','mra','roughnessmetallic','metallicroughness','metallicmap','roughnessmap','maskmap','m','s'],
 };
 
@@ -13,21 +20,492 @@ const pathSuffixRoles = {
   orm: /(?:^|_)(?:m|orm|rma|arm|mra)$/i,
 };
 
+const canonical = name => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+export function surfaceScalar(info, name) {
+  for (const rows of [info.scalars, info.inherited_scalars]) {
+    const value = rows?.find(row => canonical(row.name) === name)?.value;
+    if (Number.isFinite(value)) return value;
+  }
+  return undefined;
+}
+
+function surfaceColour(info, name) {
+  for (const rows of [info.colors, info.inherited_colors]) {
+    const value = rows?.find(row => canonical(row.name) === name)?.rgba;
+    if (value?.length >= 3 && value.every(Number.isFinite)) return value;
+  }
+  return undefined;
+}
+
+export function cosmicSurface(info) {
+  const textures = new Map(Object.entries(info.textures || {}).map(([name, path]) => [canonical(name), path]));
+  const galaxy = textures.get('xktex2');
+  const baseParam = ['charactersdiffuse', 'basetex', 'bgtex'].find(name => textures.get(name));
+  const base = textures.get(baseParam);
+  // These authored inputs are shared by the starry body, cloak and jewellery graphs.
+  if (!galaxy || !textures.get('xktexmask') || !base) return null;
+  return {base, baseParam, galaxy, cloak: baseParam === 'basetex' && Boolean(base) && /translucent/i.test(info.surface?.blend_mode || '')};
+}
+
+function proceduralTranslucency(master, textures, scalar, colour, effectPreview) {
+  const uv = name => {
+    const values = colour(name, []);
+    return [values[0] ?? 1, values[1] ?? 1, values[2] ?? 0, values[3] ?? 0];
+  };
+  const procedural = (kind, params, uniforms) => ({
+    kind, params, uniforms,
+    maps: Object.fromEntries(Object.entries(params).filter(([, param]) => textures.has(param))
+      .map(([name, param]) => [name, textures.get(param)])),
+  });
+  if (effectPreview === 'stdAdv' && master.toLowerCase() === 'm_stdadv') {
+    const transform = name => {
+      const [x, y, angle = 0] = uv(name);
+      return [x, y, THREE.MathUtils.degToRad(angle)];
+    };
+    const movement = name => {
+      const [x = 0, y = 0, u = 0, v = 0] = colour(name, []);
+      return [x, y, u, v];
+    };
+    const step = (name, fallback) => [THREE.MathUtils.clamp(scalar(name) ?? fallback, 0, 1),
+      Math.max(.01, scalar(name + 'smooth') ?? .15), THREE.MathUtils.clamp(scalar(name + 'alpha') ?? 1, 0, 1)];
+    const tint = (name, fallback) => colour(name, fallback).slice(0, 3).map(value => Math.max(0, value));
+    const lineTint = tint('linercolor01', [1, 1, 1]);
+    const peak = Math.max(1, ...lineTint);
+    const baseTint = tint('basecolor', lineTint.map(value => value / peak));
+    const firstTint = tint('step1color', baseTint);
+    return procedural('stdAdv', {
+      advBase: 'basetexture1', advDetail: 'basetexture2', advMask: 'mask', advDetailMask: 'mask02',
+      advWarp: 'basenoisetex01', advWarpMask: 'basenoisetex02',
+      advDissolve: 'dissolve01', advDissolveNoise: 'dissolve01noisemasktex',
+    }, {
+      atelierAdvBaseUV: transform('uvtilebase01'), atelierAdvBaseMotion: movement('uvspeedoffsetbase01'),
+      atelierAdvDetailUV: transform('uvtilebase02'), atelierAdvDetailMotion: movement('uvspeedoffsetbase02'),
+      atelierAdvMaskUV: transform('uvtilingrmask'), atelierAdvMaskMotion: movement('uvsomask'),
+      atelierAdvDetailMaskUV: transform('uvtilingrmask02'), atelierAdvDetailMaskMotion: movement('uvsomask02'),
+      atelierAdvWarpUV: transform('base01noiseuvr'), atelierAdvWarpMotion: movement('base01noiseuvs'),
+      atelierAdvWarpMaskUV: transform('base01noisemask2uvr'), atelierAdvWarpMaskMotion: movement('base01noisemask2uvs'),
+      atelierAdvDissolveUV: transform('uvtilingrdissolve01'), atelierAdvDissolveMotion: movement('uvsodissolve01'),
+      atelierAdvDissolveNoiseUV: transform('dissolve01noisemaskuvr'),
+      atelierAdvDissolveNoiseMotion: movement('dissolve01noisemaskuvs'),
+      atelierAdvLayer: [Math.max(.01, scalar('base01power') ?? 1), Math.max(0, scalar('base01strength') ?? 1),
+        Math.max(.01, scalar('base02power') ?? 1), Math.max(0, scalar('base02strength') ?? 1)],
+      atelierAdvWarp: [scalar('basenoise01strength') ?? 0, Math.max(.01, scalar('basenoise01power') ?? 1),
+        scalar('dissolve01noisemaskstrength') ?? 0, scalar('shearuv') ?? 0],
+      atelierAdvDissolve: [THREE.MathUtils.clamp(scalar('dissolve') ?? 0, 0, 1),
+        Math.max(1, scalar('edgesharpness') ?? 5),
+        THREE.MathUtils.clamp(scalar('uvdissolvedirmasklerp') ?? 1, 0, 1),
+        2 * Math.PI * (scalar('uvdissolvedirrotator') ?? 0)],
+      atelierAdvSurface: [THREE.MathUtils.clamp(scalar('alpha') ?? 1, 0, 1),
+        Math.max(0, scalar('basecolorstrength') ?? .2), Math.max(0, scalar('emissivecolorstrength') ?? 1)],
+      atelierAdvBaseTint: baseTint,
+      atelierAdvFirstTint: firstTint,
+      atelierAdvSecondTint: tint('step2color', firstTint),
+      atelierAdvThirdTint: tint('step3color', firstTint),
+      atelierAdvFirstStep: step('step1', 1), atelierAdvSecondStep: step('step2', 0), atelierAdvThirdStep: step('step3', 0),
+    });
+  }
+  const ribbon = flowRibbonPreview(master, textures, scalar, colour, procedural);
+  if (ribbon) return ribbon;
+  if (/^m_zombieskin_(?:18_002|19_004)$/i.test(master) && textures.has('maintex') && textures.has('masktex')) {
+    return procedural('zombieCloak', {cloakCoverage: 'masktex', cloakSmoke: 'maintex'}, {
+      atelierSmokeUV: uv('mainuvs'),
+      atelierSmokeTint: colour('color', [.02, .02, .02]).slice(0, 3),
+      atelierSmokeDetailTint: colour('maintexcolor', [.3, .3, .3]).slice(0, 3),
+      atelierSmokeEdgeTint: colour('fadeedgecolor', [0, 0, 0]).slice(0, 3),
+      atelierSmokePower: Math.max(.05, scalar('mainpower') ?? 1),
+      atelierSmokeOpacity: THREE.MathUtils.clamp(scalar('finopacity') ?? 1, 0, 1),
+    });
+  }
+  if (/^m_1018801_body_4_001$/i.test(master) && textures.has('galaxytex1') && textures.has('galaxytex2')) {
+    return procedural('galaxy', {
+      galaxyCloud: 'galaxytex1', galaxyHaze: 'galaxytex2', galaxyCoverage: 'galaxymask', galaxyStars: 'startex3',
+    }, {
+      atelierGalaxyCloudUV: uv('galaxytex1uvs'),
+      atelierGalaxyHazeUV: uv('galaxytex2uvs'),
+      atelierGalaxyStarUV: uv('startex3uvs'),
+      atelierGalaxyBase: colour('allcolor010101', [.03, .05, .15]).slice(0, 3),
+      atelierGalaxyCloudTint: colour('galaxycolortexcolor1', [.82, .21, 1.1]).slice(0, 3),
+      atelierGalaxyHazeTint: colour('galaxycolortexcolor2', [0, .24, 1.2]).slice(0, 3),
+      atelierGalaxyStarTint: colour('startex3color', [.2, .02, 1.5]).slice(0, 3),
+      atelierGalaxyCloudPower: Math.max(.05, scalar('galaxytex1power') ?? 1),
+      atelierGalaxyHazePower: Math.max(.05, scalar('galaxytex2power') ?? 3),
+    });
+  }
+  if (/^m_common_blackhole_curve$/i.test(master)) {
+    const radius = scalar('mainringradius');
+    if (!Number.isFinite(radius) || radius <= 0) return null;
+    return procedural('blackHole', {ringBreak: 'breaktexture', ringWarp: 'warptexture'}, {
+      atelierRingMain: [radius, Math.max(.001, scalar('mainringwidth') ?? .03),
+        Math.max(.05, scalar('mainringsharpness') ?? 1), Math.max(0, scalar('mainringintensity') ?? 1)],
+      atelierRingInner: [Math.max(0, scalar('secondringradius') ?? radius * .9),
+        Math.max(.001, scalar('secondringwidth') ?? .01), scalar('distortionstrength') ?? 0],
+      atelierRingAnimation: [scalar('breaktile') ?? 1, scalar('breakflow') ?? 0, scalar('breakspin') ?? 0],
+      atelierRingTint: colour('mainringcolor', [.54, .38, 4]).slice(0, 3),
+      atelierRingInnerTint: colour('secondringcolor', [3.92, .53, 6]).slice(0, 3),
+      atelierRingCoreTint: colour('galaxytexcolor1', [0, 0, 0]).slice(0, 3),
+    });
+  }
+  if (/^m_1034503_weapon0[23]$/i.test(master) && textures.has('basecolortex') && textures.has('fadetex')) {
+    return procedural('hologram', {
+      hologramColour: 'basecolortex', hologramFade: 'fadetex', hologramHex: 'hexmasktex',
+      hologramEnergy: 'masktex01', hologramLine: 'linetex',
+    }, {
+      atelierHologramBase: colour('basecolor02', [.07, 0, .1]).slice(0, 3),
+      atelierHologramHighlight: colour('highlightcolor', [0, .7, 1]).slice(0, 3),
+      atelierHologramEnergy: colour('eneryline02', [1, 0, 1.3]).slice(0, 3),
+      atelierHologramLineUV: uv('linetexuv'),
+      atelierHologramLine: [Math.max(.05, scalar('linepower') ?? 1), Math.max(0, scalar('linestrength') ?? .5),
+        THREE.MathUtils.clamp(scalar('dissolveprocess') ?? 0, 0, 1)],
+    });
+  }
+  if (/^m_1025301_selfeffect_4_00[12]$/i.test(master)) {
+    const ribbon = /_001$/i.test(master);
+    const base = ribbon ? 'basetexture1' : '01tex01';
+    if (!textures.has(base)) return null;
+    const trailUV = name => {
+      const values = uv(name);
+      return [values[0], values[1], THREE.MathUtils.degToRad(values[2])];
+    };
+    const movement = name => {
+      const values = colour(name, []);
+      return [values[0] ?? 0, values[1] ?? 0, values[2] ?? 0, values[3] ?? 0];
+    };
+    return procedural('shadowTrail', {
+      trailBase: base, trailDetail: ribbon ? 'basetexture2' : '01tex02', trailMask: ribbon ? 'mask' : 'masktex',
+      ...(ribbon ? {trailDissolve: 'dissolve01'} : {}),
+    }, {
+      atelierTrailUV: trailUV(ribbon ? 'uvtilebase01' : '01tex01uvr'),
+      atelierTrailMovement: movement(ribbon ? 'uvspeedoffsetbase01' : '01tex01uvs'),
+      atelierTrailDetailUV: trailUV(ribbon ? 'uvtilebase02' : '01tex02uvr'),
+      atelierTrailDetailMovement: movement(ribbon ? 'uvspeedoffsetbase02' : '01tex02uvs'),
+      atelierTrailMaskUV: trailUV(ribbon ? 'maskuvr' : 'masktexuvr'),
+      atelierTrailMaskMovement: movement(ribbon ? 'maskuvs' : 'masktexuvs'),
+      atelierTrailDissolveUV: trailUV('uvtilingrdissolve01'),
+      atelierTrailDissolveMovement: movement('uvsodissolve01'),
+      atelierTrailLayer: [
+        Math.max(.05, scalar(ribbon ? 'base01power' : '01tex01power') ?? 1),
+        Math.max(0, scalar(ribbon ? 'base01strength' : '01tex01strength') ?? 1),
+        Math.max(.05, scalar(ribbon ? 'base02power' : '01tex02power') ?? 1),
+        Math.max(0, scalar(ribbon ? 'base02strength' : '01tex02strength') ?? 0),
+      ],
+      atelierTrailCoverage: [
+        Math.max(.05, scalar(ribbon ? 'maskpower' : 'masktexpower') ?? 1),
+        Math.max(0, scalar(ribbon ? 'maskstrength' : 'masktexstrength') ?? 1),
+        THREE.MathUtils.clamp((scalar('allalpha') ?? 1) * (scalar('step3alpha') ?? 1), 0, 1),
+        THREE.MathUtils.clamp(scalar('dissolve') ?? 0, 0, 1),
+      ],
+      atelierTrailBase: colour('step1color', [.025, .01, .04]).slice(0, 3),
+      atelierTrailBright: colour(ribbon ? 'step3color' : 'step4color', [.04, .02, .06]).slice(0, 3),
+    });
+  }
+  return null;
+}
+
+function usesTransCrystal(info) {
+  return /^m_common_transcrystal$/i.test(info.surface?.shader_master || info.surface?.parent || '');
+}
+
+export function translucentPreview(info) {
+  const surface = info.surface || {};
+  if (surface.preview_omitted || !/translucent|additive|alphacomposite/i.test(surface.blend_mode || '')) return null;
+  const textures = new Map(Object.entries(info.textures || {}).map(([name, path]) => [canonical(name), path]));
+  const scalar = name => surfaceScalar(info, name);
+  const colour = (name, fallback) => surfaceColour(info, name) || fallback;
+  const master = surface.shader_master || surface.parent || '';
+  const procedural = proceduralTranslucency(master, textures, scalar, colour, surface.effect_preview);
+  if (procedural) return procedural;
+  // The two-sided flow cloak and the colour-textured cape expose different masks.
+  const cloak = textures.has('1tex') && textures.has('colortex') && textures.has('colorflowtex');
+  const capeMask = textures.get('capemask');
+  const crystal = usesTransCrystal(info);
+  const glass = crystal || (/glass(?:_|$)/i.test(master) && !/eyes?_?highlight/i.test(master));
+  const matcap = glass && textures.get('matcaptex');
+  const reflection = glass && textures.get(crystal ? 'reflectiontex' : 'fakereflection2d');
+  const highlightIntensity = scalar('highlightintensity') ?? 1;
+  const highlight = glass && highlightIntensity > 0 && textures.get('highlightmask');
+  const optics = Boolean(matcap || reflection || highlight);
+  const columns = scalar('usequences'), rows = scalar('vsequences');
+  const flipbook = [columns, rows].every(value => Number.isInteger(value) && value >= 1 && value <= 64)
+    && textures.get('sequencestex');
+  const flow = cloak ? textures.get('colorflowtex') : (capeMask || glass) && scalar('flownoiseswitch') !== 0 && textures.get('fxflowtex');
+  if (!cloak && !capeMask && !flow && !optics && !flipbook) return null;
+  const opaqueTint = colour('color2', [0, .08, .10]);
+  const brightTint = colour('color1', [0, .7, .43]);
+  const fireTint = colour('step1color', [1, .34, .06]);
+  const fireHot = colour('step2color', [1, .86, .43]);
+  const flowUV = colour('flowtexuvtile', cloak ? [1.5, 1.5, 0, -.2] : [1, 1, 0, -.12]);
+  return {
+    cloak, capeMask: cloak ? textures.get('1tex') : capeMask, optics,
+    crystalMask: crystal ? textures.get('opacitytex') : null,
+    opacity: cloak ? .25 + .45 * THREE.MathUtils.clamp(scalar('alpha') ?? .5, 0, 1) : undefined,
+    normal: cloak ? textures.get('nmtex02') : undefined,
+    flowUV, flowTint: colour('fxflownoisecolor', brightTint),
+    flowAmount: THREE.MathUtils.clamp((cloak ? scalar('colorflow') : scalar('fxflownoisestrength')) ?? .12, 0, 1),
+    opaqueTint, brightTint,
+    glass: [scalar(crystal ? 'fakereflectionstrength' : 'reflectionintensity') ?? .65,
+      scalar('opacityrimrange') ?? 1.5, scalar('fakereflectionrotate') ?? 0],
+    glassTint: colour('reflectiontint01', [1, 1, 1]),
+    highlightTint: colour('fakehighlightcolor', colour('highlighttint', [1, 1, 1])),
+    highlightStrength: [THREE.MathUtils.clamp(scalar('opacityhighlight') ?? 0, 0, 1),
+      Math.max(0, highlightIntensity) / (Math.max(0, highlightIntensity) + 2)],
+    sequence: flipbook ? [columns, rows, Math.max(0, scalar('bpplayspeed') ?? 1), scalar('sequencestexstrength') ?? 1] : null,
+    fireOnly: Boolean(flipbook && !glass && !textures.has('basecolor') && !textures.has('opacitymask')),
+    fireUV: [...colour('uvsbasetexture', [1, 1]).slice(0, 2), ...colour('uvoffsetrbasetexture', [0, 0]).slice(0, 2)],
+    fireTint, fireHot,
+    params: {flow: cloak ? 'colorflowtex' : 'fxflowtex', flowMask: cloak ? 'colortex' : 'fxflowmask',
+      flowNoise: 'fxflownoisemask', flipbook: 'sequencestex',
+      flipbookMask: textures.get('fxlobbymask') ? 'fxlobbymask' : 'dissolve01',
+      matcap: 'matcaptex', reflection: crystal ? 'reflectiontex' : 'fakereflection2d', highlight: 'highlightmask'},
+    maps: Object.fromEntries(Object.entries({
+      flow, flowMask: cloak ? textures.get('colortex') : flow && textures.get('fxflowmask'),
+      flowNoise: flow && !cloak && textures.get('fxflownoisemask'),
+      flipbook, flipbookMask: flipbook && (textures.get('fxlobbymask') || textures.get('dissolve01')),
+      matcap, reflection, highlight,
+    }).filter(([, path]) => path)),
+  };
+}
+
+export function translucentTextureSlot(name) { return `translucent:${name}`; }
+
+export function characterSurfaceDetails(info, roles = textureRoles(info)) {
+  const surface = info.surface || {};
+  if (info.eye_preview || surface.preview_omitted) return {};
+  const hair = hairTextureRoles(info, roles);
+  if (hair.normal || hair.ao || usesHairMaster(info)) return {hair: true, normal: hair.normal,
+    anisotropy: roles.anisotropy, noise: roles.anisotropy_noise, shift: roles.anisotropy_rotation};
+  const master = surface.shader_master || surface.parent || '';
+  const blend = surface.blend_mode || '';
+  const textures = Object.entries(info.textures || {}).map(([param, path]) => [canonical(param), path]);
+  const explicitOrm = textures.find(([param]) => /^(?:orm|ormmap|ormtexture|arm)$/.test(param))?.[1];
+  const orm = explicitOrm && explicitOrm !== roles.opacity && !/(?:^|\/)T_Common_(?:Linear)?Black$/i.test(explicitOrm) ? explicitOrm : null;
+  const hasPrimaryNormal = roles.normal && textures.some(([param, path]) => aliases.normal.includes(param) && path === roles.normal);
+  const hasSurfaceMaps = roles.basecolor && hasPrimaryNormal && explicitOrm;
+  const hasExtraSpecular = hasSurfaceMaps && roles.specular && roles.specular !== roles.basecolor && roles.specular !== roles.opacity &&
+    surfaceScalar(info, 'extraspecularroughness') !== undefined && surfaceColour(info, 'extraspeculartint') !== undefined;
+  const cape = translucentPreview(info);
+  if (cape?.capeMask) {
+    const normal = cape.normal || roles.normal;
+    // The colour-textured CapeMask graph shares the body lobe inputs. The flow cloak
+    // and additive effects have their own coverage and lighting.
+    if (!cape.cloak && !cape.optics && /translucent/i.test(blend) && hasExtraSpecular) return {normal, specular: roles.specular};
+    return {normal};
+  }
+  if (usesTransCrystal(info) || /(?:^|_)glass(?:_|$)/i.test(master)) return {normal: roles.normal};
+  if (/translucent|additive|alphacomposite/i.test(blend)) return {};
+  const cosmicBody = cosmicSurface(info)?.base && /starrybody/i.test(master);
+  if (cosmicBody || /(?:^|_)(?:skin|body|fluff)(?:_|$)/i.test(master)) return {normal: roles.normal, orm, specular: roles.specular};
+  const twoFaceCape = /(?:^|_)(?:cape|cloak)(?:_|$)/i.test(master) && textures.some(([param, path]) => param === 'backbasecolor' && path);
+  const hasEyeLayers = textures.some(([param, path]) => path && (param === 'basecoloriris' || param === 'basecoloreye'));
+  if (!hasEyeLayers && /^(?:blend_)?(?:opaque|masked)$/i.test(blend) && hasSurfaceMaps && (hasExtraSpecular || twoFaceCape)) {
+    // Require explicit primary maps so a flow normal or alpha mask cannot fill the slot.
+    return {normal: roles.normal, orm, specular: hasExtraSpecular ? roles.specular : undefined};
+  }
+  return {};
+}
+
+export function applyPreviewOrm(material, texture, info) {
+  material.roughnessMap = material.metalnessMap = texture;
+  if (!material.aoMap?.userData.hairDetail) material.aoMap = texture;
+  material.roughness = 1;
+  const metallic = surfaceScalar(info, 'metallic') ?? surfaceScalar(info, 'metailic') ?? 1;
+  material.metalness = THREE.MathUtils.clamp(metallic, 0, 1);
+}
+
+function usesHairMaster(info) {
+  if (/(?:^|_)hair(?:_|$)/i.test(info.surface?.shader_master || info.surface?.parent || '')) return true;
+  const names = Object.keys(info.textures || {}).map(canonical);
+  const shadow = names.includes('shadowcoloruv1');
+  const strands = ['anisotropybrightness', 'anisotropynoise', 'specularshift'].some(name => names.includes(name));
+  return isHairSlot(info) ? shadow || strands : shadow && strands;
+}
+
+export function isHairSlot(info) {
+  return /(?:^|_)hair(?:_|\d|$)/i.test(info.slot_name || String(info.game_rel || '').split('/').pop());
+}
+
+export function eyeShadowLayer(info) {
+  const name = info.slot_name || info.game_rel || '';
+  const master = info.surface?.shader_master || info.surface?.parent || '';
+  const textures = textureRoles(info);
+  return /(?:^|_)fakeeyeshadow(?:_|$)/i.test(master) || /(?:^|_)eyes?_?shadow(?:_|$)/i.test(name) || Boolean(textures.opacity &&
+    /(?:^|\/)T_Common_White$/i.test(textures.basecolor || '') && /_eyes?(?:_|\d)/i.test(textures.opacity));
+}
+
+export function previewOpacityMap(info, roles = textureRoles(info)) {
+  const master = info.surface?.shader_master || info.surface?.parent || '';
+  const eyeHighlight = /eyes?_?highlight/i.test(master) && surfaceScalar(info, 'opacityhighlight') !== undefined;
+  if (eyeHighlight && roles.highlight) return {path: roles.highlight, role: 'highlight'};
+  if (roles.opacity) return {path: roles.opacity, role: 'opacity'};
+  const cape = translucentPreview(info);
+  if (cape?.crystalMask) return {path: cape.crystalMask, role: 'opacity', param: 'opacitytex'};
+  return {path: cape?.capeMask, role: 'opacity', param: cape?.cloak ? '1tex' : 'capemask'};
+}
+
+export function applyEyeOverlay(material, info) {
+  delete material.userData.eyeShadowHeight;
+  if (!material.transparent) return;
+  if (eyeShadowLayer(info)) {
+    material.color.setHex(0x0b0710);
+    const heightOpacity = surfaceScalar(info, 'heighttotalopacity');
+    material.opacity = heightOpacity === undefined ? (info.surface?.opacity ?? 1) * .48 : THREE.MathUtils.clamp(heightOpacity, 0, 1) * .25;
+    const master = info.surface?.shader_master || info.surface?.parent || '';
+    if (/^m_common_fakeeyeshadow$/i.test(master) && !Object.values(info.textures || {}).some(Boolean) && !previewOpacityMap(info).path) {
+      const low = surfaceScalar(info, 'heightrangemin') ?? 0;
+      const high = surfaceScalar(info, 'heightrangemax') ?? 1;
+      if (low < high) material.userData.eyeShadowHeight = [low, high,
+        Math.max(.05, surfaceScalar(info, 'heightlinearpower') ?? 1),
+        THREE.MathUtils.clamp(surfaceScalar(info, 'heightuselineargradient') ?? 0, 0, 1),
+        THREE.MathUtils.clamp(surfaceScalar(info, 'reverseheight') ?? 1, 0, 1)];
+    }
+  } else if (previewOpacityMap(info).role === 'highlight') {
+    material.color.setHex(0xfcf8ff);
+    material.opacity = THREE.MathUtils.clamp(surfaceScalar(info, 'opacityhighlight'), 0, 1);
+  }
+}
+
+export function applyEyeShadowShader(shader, uniforms) {
+  Object.assign(shader.uniforms, uniforms);
+  // The eyelid strip uses UV0.y from the upper lash to the free lower edge.
+  shader.vertexShader = 'varying float vAtelierEyeHeight;\n' + shader.vertexShader.replace(
+    '#include <uv_vertex>', '#include <uv_vertex>\nvAtelierEyeHeight = uv.y;');
+  shader.fragmentShader = `varying float vAtelierEyeHeight;
+    uniform vec4 atelierEyeShadowGradient;
+    uniform float atelierEyeShadowReverse;
+    uniform float atelierEyeShadowActive;
+  ` + shader.fragmentShader.replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
+    float eyelidHeight = mix(vAtelierEyeHeight, 1.0 - vAtelierEyeHeight, atelierEyeShadowReverse);
+    float falloff = clamp((eyelidHeight - atelierEyeShadowGradient.x) /
+      (atelierEyeShadowGradient.y - atelierEyeShadowGradient.x), 0.0, 1.0);
+    float feather = mix(smoothstep(0.0, 1.0, falloff), falloff, atelierEyeShadowGradient.w);
+    diffuseColor.a *= mix(1.0, pow(feather, atelierEyeShadowGradient.z), atelierEyeShadowActive);
+  `);
+}
+
 export function textureRoles(info) {
   const roles = {...info.texture_roles};
   const entries = Object.entries(info.textures || {});
+  const hair = usesHairMaster(info);
   for (const [name,path] of entries) {
-    const canon = name.toLowerCase().replace(/[^a-z0-9]/g,'');
+    const canon = canonical(name);
     for (const [role,names] of Object.entries(aliases)) if (!roles[role] && names.includes(canon)) roles[role]=path;
   }
+  if (usesTransCrystal(info)) {
+    const diffuse = entries.find(([name, path]) => path && canonical(name) === 'diffusetex');
+    if (diffuse) roles.basecolor = diffuse[1];
+  }
+  const cosmic = cosmicSurface(info);
+  if (cosmic?.base && !roles.basecolor) roles.basecolor = cosmic.base;
+  if (cosmic && !roles.emissive) roles.emissive = cosmic.galaxy;
   for (const [,path] of entries) {
     if (!path) continue;
     const base = String(path).replace(/\\/g, '/').split('/').pop() || '';
     for (const [role, pattern] of Object.entries(pathSuffixRoles)) {
-      if (!roles[role] && pattern.test(base)) roles[role] = path;
+      if (role === 'orm' && hair && /_m$/i.test(base)) continue;
+      if (!roles[role] && path !== roles.opacity && pattern.test(base)) roles[role] = path;
     }
   }
   return roles;
+}
+
+export function hairTextureRoles(info, roles) {
+  if (!usesHairMaster(info)) return {};
+  const shadow = Object.entries(info.textures || {}).find(([name]) => canonical(name) === 'shadowcoloruv1')?.[1];
+  return {normal: (roles || textureRoles(info)).normal, ao: shadow};
+}
+
+export function hairShadowSources(materials) {
+  const sources = new Map(), pairs = new Map(), pending = [];
+  for (const [name, info] of Object.entries(materials)) {
+    const roles = textureRoles(info);
+    const path = hairTextureRoles(info, roles).ao;
+    const urls = info.texture_urls;
+    const colour = urls?.basecolor || roles.basecolor;
+    const opacity = urls?.opacity || roles.opacity;
+    const key = colour && opacity && JSON.stringify([info.mesh_game_rel, colour, opacity]);
+    if (path) {
+      const source = {path, url: urls?.ao, version: info.tex_ver?.[path]};
+      sources.set(name, source);
+      if (key && /masked/i.test(info.surface?.blend_mode || '')) {
+        const previous = pairs.get(key);
+        if (!pairs.has(key)) pairs.set(key, source);
+        else if (previous && (previous.path !== path || previous.url !== source.url)) pairs.set(key, null);
+      }
+    } else if (key && !info.hidden && /translucent/i.test(info.surface?.blend_mode || '')) {
+      pending.push([name, key]);
+    }
+  }
+  // Matching colour and opacity maps on the same mesh identify companion strands.
+  // A hair section with its own shadow input always keeps it.
+  for (const [name, key] of pending) {
+    const source = pairs.get(key);
+    if (source) sources.set(name, source);
+  }
+  return sources;
+}
+
+export function hasShadowUV(geometry) {
+  const uv = geometry.getAttribute('uv1');
+  if (!uv) return false;
+  const u = uv.getX(0), v = uv.getY(0);
+  for (let i = 1; i < uv.count; i++) {
+    if (uv.getX(i) !== u || uv.getY(i) !== v) return true;
+  }
+  return false;
+}
+
+export function applyHairShadowShader(shader, material) {
+  if (!material.aoMap?.userData.hairDetail) return;
+  // Three provides the sampler and secondary UV through its AO slot. The game's
+  // RGB shadow colour modulates the diffuse input, including under direct light.
+  const colour = material.userData.hasShadowUV === false
+    ? 'textureLod(aoMap, vec2(0.5), 16.0).rgb' // Blend the whole map for cards with dummy UV1.
+    : 'texture2D(aoMap, vAoMapUv).rgb';
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <aomap_fragment>', '')
+    .replace('#include <color_fragment>', `#include <color_fragment>\n#ifdef USE_AOMAP\ndiffuseColor.rgb *= ${colour};\n#endif`);
+}
+
+export function hairShadowShaderKey(material) {
+  return material.aoMap?.userData.hairDetail ? (material.userData.hasShadowUV === false ? 'hair-shadow-average' : 'hair-shadow-uv') : '';
+}
+
+export function preparePreviewTexture(texture, slot, renderer) {
+  if (slot === 'normalMap') {
+    // Rivals can ship BC5 with no blue channel. Use Three's packed RG normal
+    // path to reconstruct positive Z after filtering, including lower mips.
+    const {width, height} = texture.image;
+    const canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    const context = canvas.getContext('2d', {willReadFrequently: true});
+    context.drawImage(texture.image, 0, 0);
+    const rgba = context.getImageData(0, 0, width, height).data;
+    const rg = new Uint8Array(width * height * 2);
+    for (let i = 0, j = 0; i < rgba.length; i += 4, j += 2) {
+      rg[j] = rgba[i]; rg[j + 1] = rgba[i + 1];
+    }
+    texture.dispose();
+    texture = new THREE.DataTexture(rg, width, height, THREE.RGFormat);
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+  }
+  const usesColour = ['map', 'emissiveMap', 'aoMap', 'gallerySpecularMap', translucentTextureSlot('matcap'),
+    translucentTextureSlot('reflection'), translucentTextureSlot('hologramColour')].includes(slot);
+  texture.colorSpace = usesColour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  if (slot === translucentTextureSlot('flipbook') || slot === 'eyeEmissiveMap') {
+    // Local texture regions must keep a clean border at every distance.
+    texture.generateMipmaps = false;
+    texture.minFilter = THREE.LinearFilter;
+  }
+  if (slot === 'aoMap') texture.userData.hairDetail = true;
+  if (['normalMap', 'roughnessMap', 'gallerySpecularMap', 'aoMap'].includes(slot)) texture.userData.surfaceDetail = true;
+  texture.channel = slot === 'aoMap' ? 1 : 0;
+  texture.flipY = false;
+  texture.wrapS = texture.wrapT = slot === 'eyeEmissiveMap' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+  if (renderer) texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  texture.needsUpdate = true;
+  return texture;
 }
 
 export function emissiveColorIndex(colors = []) {
@@ -43,25 +521,47 @@ export function emissiveColorIndex(colors = []) {
 export function applyEmissive(material, info, rgb) {
   material.emissive.setHex(0x000000);
   material.emissiveIntensity = 0;
+  delete material.userData.cosmicUV;
   if (!material.emissiveMap) return;
-  const color = rgb ?? info.colors?.[emissiveColorIndex(info.colors)]?.rgba ?? [1, 1, 1];
+  const cosmic = cosmicSurface(info);
+  if (cosmic && textureRoles(info).emissive === cosmic.galaxy) {
+    const tint = surfaceColour(info, 'xktex2refcolor') || [1, 1, 1];
+    const peak = Math.max(.001, ...tint.slice(0, 3));
+    material.emissive.setRGB(...tint.slice(0, 3).map(value => .45 + .55 * Math.max(0, value) / peak));
+    material.emissiveIntensity = THREE.MathUtils.clamp(surfaceScalar(info, 'starlghtpower') ?? 1, 0, 5);
+    const uv = surfaceColour(info, 'xktex2uv');
+    material.userData.cosmicUV = uv?.length >= 4 ? uv.slice(0, 4) : [1, 1, 0, 0];
+    return;
+  }
+  const color = rgb ?? info.colors?.[emissiveColorIndex(info.colors)]?.rgba ??
+    info.inherited_colors?.[emissiveColorIndex(info.inherited_colors)]?.rgba ?? [1, 1, 1];
   material.emissive.setRGB(...color.slice(0, 3).map(value => Math.max(0, value)), THREE.LinearSRGBColorSpace);
   const scalar = info.scalars?.find(scalar => /^emissivestrength$/i.test((scalar.name || '').replace(/[^a-z0-9]/gi, '')))
     ?? info.scalars?.find(scalar => /emiss.*stre|glow.*stre/i.test(scalar.name || ''));
-  const strength = scalar?.value;
+  const strength = scalar?.value ?? surfaceScalar(info, 'emissivestrength');
   // Zero disables emission. A minimum brightness turns unused skin masks into
   // white tattoos, and also brightens effects authored with a small strength.
   material.emissiveIntensity = Number.isFinite(strength) ? Math.max(0, strength) : 1;
 }
 
 export function applySurface(material, info) {
+  const details = characterSurfaceDetails(info);
+  material.translucency = translucentPreview(info);
+  material.userData.hairSurface = Boolean(details.hair);
   const surface=info.surface;
   if (!surface) return;
   material.transparent=/translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
   material.opacity=surface.opacity ?? 1;
+  if (material.translucency?.opacity !== undefined) material.opacity *= material.translucency.opacity;
+  if (cosmicSurface(info)?.cloak) material.opacity *= THREE.MathUtils.clamp(surfaceScalar(info, 'overallalpha') ?? 1, 0, 1);
   material.alphaTest=/masked/i.test(surface.blend_mode || '') ? surface.mask_clip ?? .3333 : 0;
   material.depthWrite=!material.transparent;
   material.side=surface.two_sided ? THREE.DoubleSide : THREE.FrontSide;
   material.blending=/additive/i.test(surface.blend_mode || '') ? THREE.AdditiveBlending : THREE.NormalBlending;
+  if (details.normal) {
+    const strength = surfaceScalar(info, 'normalintensity');
+    const scale = Number.isFinite(strength) ? Math.max(0, strength) : 1;
+    material.normalScale.set(scale, -scale); // DirectX green channel convention
+  }
   material.needsUpdate=true;
 }

@@ -14,6 +14,7 @@ Steps (each fails the build on error, nothing is skipped silently):
 Run it from the repository's .venv (BUILD.bat does this on Windows).
 """
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -44,6 +45,23 @@ def find_iscc():
         if c and Path(c).is_file():
             return Path(c)
     raise SystemExit("Inno Setup 6 (ISCC.exe) not found: run scripts/bootstrap_windows.ps1 or set ISCC")
+
+
+def write_installer_runtime_manifest():
+    dist = ROOT / "dist"
+    runtime = dist / "Atelier/_internal"
+    if not (runtime / "gui/index.html").is_file():
+        raise SystemExit("The frozen Windows runtime is missing gui/index.html.")
+
+    def digest(path):
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+
+    # Setup verifies the executable for the chosen slot and every staged runtime file.
+    lines = [digest(dist / "Atelier/Atelier.exe"), digest(dist / "AtelierInstallerAlt.exe")]
+    lines += [f"{digest(path)} {path.relative_to(runtime).as_posix()}"
+              for path in sorted(runtime.rglob("*")) if path.is_file()]
+    (dist / "installer-runtime.sha256").write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
 
 
 def main():
@@ -88,6 +106,7 @@ def main():
     run(sys.executable, "scripts/release_manifest.py")
     if args.platform == "windows":
         run(sys.executable, "scripts/package_updates.py", "--inventory-only")
+        write_installer_runtime_manifest()
     if args.no_package:
         print(f"\nStaged dist/Atelier for {args.platform}.")
         return

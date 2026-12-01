@@ -10,6 +10,7 @@ from atelier.paths import pak_game_path
 _original_lock = threading.Lock()
 _SOURCE_KEY = "_atelier_material_source"
 _PARENT_KEY = "_atelier_material_parent"
+_DIFFUSE_KEY = "_atelier_replacement_diffuse"
 
 def is_material(path_or_name):
     name = os.path.basename(path_or_name)
@@ -116,6 +117,47 @@ def texture_slots(d):
 def _mat_textures(d):
     """{slot: game_rel} for the MI's texture params — see texture_slots."""
     return {slot: s["game_rel"] for slot, s in texture_slots(d).items()}
+
+
+def _base_colour_slot(d, preferred=""):
+    from atelier.handlers.meshmat import texture_role
+
+    primary, inferred = [], []
+    for name, slot in texture_slots(d).items():
+        if slot["class"] != "Texture2D":
+            continue
+        role = texture_role(name)
+        if role == "basecolor":
+            primary.append((name, slot))
+        elif role is None and slot["game_rel"].casefold().endswith("_d"):
+            inferred.append((name, slot))
+    matching = [candidate for candidate in primary + inferred if candidate[0].casefold() == preferred.casefold()]
+    candidates = matching or primary or inferred
+    if len(candidates) != 1:
+        return None
+    name, slot = candidates[0]
+    # The editor's name-keyed lookup collapses parameters that share a name across layers.
+    prop = _gn(_ex_props(d["Exports"][0]), "TextureParameterValues")
+    if sum((_mat_pname(entry) or "").casefold() == name.casefold() for entry in prop["Value"]) != 1:
+        return None
+    return name, slot
+
+
+def _has_project_diffuse(game_rel):
+    if os.path.isfile(project_base(game_rel) + ".png"):
+        return True
+    legacy = project_base_legacy(game_rel)
+    if not os.path.isfile(legacy + ".png") or os.path.isfile(legacy + ".asset.json"):
+        return False
+    from atelier.asset_cache import by_name
+    from atelier.index import by_basename
+
+    name = os.path.basename(game_rel)
+    owner = by_name(name)
+    if owner:
+        return owner.casefold() == game_rel.casefold()
+    matches = by_basename(name)
+    return len(matches) == 1 and matches[0].casefold() == game_rel.casefold()
 
 
 def _mat_surface(d):
@@ -452,24 +494,27 @@ def _set_material_parent(d, target, parent, kind):
     imports.append(obj)
     mark_changed(ex, prop)
     prop["Value"] = -len(imports)
-    # Cooked packages keep explicit load-order dependencies. Preserve old links
-    # (other properties can share them) and give the new parent the same ordering.
-    linked = False
-    for field in ("SerializationBeforeSerializationDependencies", "CreateBeforeSerializationDependencies",
-                  "SerializationBeforeCreateDependencies", "CreateBeforeCreateDependencies"):
-        dependencies = ex.get(field)
-        if isinstance(dependencies, list) and index in dependencies:
-            dependencies.append(prop["Value"])
-            linked = True
-    if not linked:
-        ex.setdefault("CreateBeforeSerializationDependencies", []).append(prop["Value"])
-    export_index = next(i for i, entry in enumerate(d["Exports"]) if entry is ex)
-    depends = d.get("DependsMap", [])
-    if export_index < len(depends) and isinstance(depends[export_index], list) and index in depends[export_index]:
-        depends[export_index].append(prop["Value"])
+    _link_replacement_import(d, ex, index, prop["Value"])
     add_names(d, package, os.path.basename(parent), kind)
     d[_PARENT_KEY] = parent
     return True
+
+
+def _link_replacement_import(d, export, old_index, new_index):
+    """Give a new import the old import's load order without removing its links."""
+    linked = False
+    for field in ("SerializationBeforeSerializationDependencies", "CreateBeforeSerializationDependencies",
+                  "SerializationBeforeCreateDependencies", "CreateBeforeCreateDependencies"):
+        dependencies = export.get(field)
+        if isinstance(dependencies, list) and old_index in dependencies:
+            dependencies.append(new_index)
+            linked = True
+    if not linked:
+        export.setdefault("CreateBeforeSerializationDependencies", []).append(new_index)
+    export_index = next(i for i, entry in enumerate(d["Exports"]) if entry is export)
+    depends = d.get("DependsMap", [])
+    if export_index < len(depends) and isinstance(depends[export_index], list) and old_index in depends[export_index]:
+        depends[export_index].append(new_index)
 
 
 def _check_project_parents(documents):
@@ -524,6 +569,41 @@ def _check_project_parents(documents):
     return dependencies
 
 
+def _repoint_diffuse(d, slot, reference):
+    from atelier.handlers.meshgraft import _add_import
+    from atelier.properties import mark_changed
+
+    game_rel = reference["game_rel"]
+    validate_game_rel(game_rel)
+    name = reference["object"]
+    if (slot["game_rel"].casefold() == game_rel.casefold() and
+            slot["import"]["ObjectName"].casefold() == name.casefold()):
+        return
+    old_index = slot["value"]["Value"]
+    package = _add_import(d, "/Game/Marvel/" + game_rel, 0, slot["package"])
+    new_index = _add_import(d, name, package, slot["import"])
+    mark_changed(slot["entry"], slot["value"])
+    slot["value"]["Value"] = new_index
+    _link_replacement_import(d, d["Exports"][0], old_index, new_index)
+
+
+def _replacement_document(target, original, source, donor):
+    d = _retarget_material(donor, source, target)
+    d[_SOURCE_KEY] = source
+    original_slot = _base_colour_slot(original) if original is not None else None
+    if original_slot:
+        original_name, texture = original_slot
+        game_rel = texture["game_rel"]
+        if game_rel.casefold().endswith("_d") and _has_project_diffuse(game_rel):
+            donor_slot = _base_colour_slot(d, original_name)
+            if donor_slot:
+                name, slot = donor_slot
+                reference = {"slot": name, "game_rel": game_rel, "object": texture["import"]["ObjectName"]}
+                _repoint_diffuse(d, slot, reference)
+                d[_DIFFUSE_KEY] = reference
+    return d
+
+
 def replace_material(game_rel, source_game_rel):
     """Save an independent donor snapshot at the target; the donor's project edits are untouched.
 
@@ -535,11 +615,11 @@ def replace_material(game_rel, source_game_rel):
         raise ValueError("Use the target's browser asset path")
     if target.casefold() == source.casefold():
         raise ValueError("Choose a different material, or restore game defaults")
-    _material_export(_original_document(target), target)
-    d = _original_document(source)
-    _check_replacement_parents(d, source, target)
-    d = _retarget_material(d, source, target)
-    d[_SOURCE_KEY] = source
+    original = _original_document(target)
+    _material_export(original, target)
+    donor = _original_document(source)
+    _check_replacement_parents(donor, source, target)
+    d = _replacement_document(target, original, source, donor)
     jobs.checkpoint()
     _publish_replacement(target, d)
     return read_material(target)
@@ -616,7 +696,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
     custom = custom_texture.assignments(game_rel) if use_project else {}
     colors, scalars = colors or {}, scalars or {}
     edits = {}
-    source, parent = game_rel, None
+    source, parent, diffuse = game_rel, None, None
     project_bases = (project_base(game_rel), project_base_legacy(game_rel)) if use_project else ()
     for base in project_bases:
         if os.path.isfile(base + ".json"):
@@ -627,6 +707,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
                 edits = parameter_values(saved["Exports"][0])
                 if saved.get(_SOURCE_KEY):
                     source = _material_path(saved[_SOURCE_KEY])
+                    diffuse = saved.get(_DIFFUSE_KEY)
                 if saved.get(_PARENT_KEY):
                     parent = _material_path(saved[_PARENT_KEY], allow_base=True)
             break
@@ -654,6 +735,12 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
             if not parent:
                 _check_replacement_parents(d, source, game_rel)
             d = _retarget_material(d, source, game_rel)
+            if diffuse:
+                slot_name = diffuse["slot"]
+                current_slot = _base_colour_slot(d, slot_name)
+                if not current_slot or current_slot[0].casefold() != slot_name.casefold():
+                    raise RuntimeError(f"Current material no longer has the saved base colour slot: {slot_name}")
+                _repoint_diffuse(d, current_slot[1], diffuse)
         if parent:
             _set_material_parent(d, game_rel, parent, _parent_class(parent))
             d.pop(_PARENT_KEY, None)

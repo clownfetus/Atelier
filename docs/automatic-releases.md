@@ -36,12 +36,15 @@ another workflow run. The release planner also ignores changelog-only changes.
 
 ## What users receive
 
-After one installer update to a build with this updater, Windows installations
-download only changed application files when updating from the immediately
-previous release. The complete portable package is the fallback for skipped
-versions, modified application files, or an unusable patch. A changed Python
-runtime or packaged dependencies uses the full installer. New installations and
-older updater versions always have `AtelierSetup.exe` available.
+Windows installations made with Setup also update through Setup. It stages and
+verifies the new application runtime in the inactive runtime directory, then
+atomically replaces the executable. An interruption before that switch leaves
+the previous executable and its runtime available.
+
+Windows portable releases can download changed application files when a suitable
+patch is available. The complete portable package covers skipped versions,
+modified application files and unusable patches. A changed Python runtime or
+packaged dependency requires Setup.
 
 Linux AppImage installations download and replace the AppImage in-app. Linux
 currently uses the full image, rather than a binary delta. The original AppImage
@@ -50,9 +53,10 @@ must remain in a writable location; extracted/source launches use the release pa
 Downloads are checked against signed release metadata and SHA-256 digests before
 installation. The UI offers **Restart and Update** after downloading, so users
 can save open edits first. Normal shutdown finishes active jobs. The independent
-updater waits for Atelier to exit, backs up replaced files and starts the new
-version. If the interface fails its startup acknowledgement, the updater restores
-the previous version. User projects, exports, settings, mappings, keys, browser
+helper for portable and AppImage updates waits for Atelier to exit, backs up
+replaced files and starts the new version. If the interface fails its startup
+acknowledgement, the updater restores the previous version. User projects,
+exports, settings, mappings, keys, browser
 preferences and custom tool files are outside the managed file inventory.
 
 Only one updater can apply files at a time. Interrupted transactions retain a
@@ -90,8 +94,8 @@ prerequisites. Existing release-candidate workflows remain available for histori
 verification; use **Release Atelier** for normal updates.
 
 Run the action on `main` for shared GitHub caches across versions; version tags
-can also reuse the previous release's verified tools. Uninstall clears the application-owned `_internal` directory so
-files introduced by later patches are removed; user-data folders remain intact.
+can also reuse the previous release's verified tools. The Windows uninstaller
+clears both application runtime directories, `_internal` and `_internal-alt`.
 
 ## Signing setup
 

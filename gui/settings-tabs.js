@@ -8,6 +8,7 @@
     { id: 'paths', label: 'Paths & keys' },
     { id: 'export', label: 'Export & tools' },
     { id: 'behaviour', label: 'Behaviour & motion' },
+    { id: 'about', label: 'About' },
   ];
 
   let active = 'all';
@@ -50,7 +51,7 @@
     if (group && active !== 'all' && active !== group) {
       select(group, { scrollTop: false });
     }
-    el?.scrollIntoView({ block: 'nearest' });
+    el?.scrollIntoView({ block: 'center' });
   }
 
   function setTabError(tabId, hasError) {

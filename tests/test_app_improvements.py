@@ -165,6 +165,19 @@ class ProjectWorkflowsBrowserTest(unittest.TestCase):
         page.locator('#atelier-confirm-ok').click()
         self.assertEqual(page.evaluate("requests.filter(r => r.path === '/api/trash/discard').length"), 0)
 
+    def test_empty_trash_hides_its_empty_button_under_the_app_stylesheet(self):
+        from playwright.sync_api import expect
+        # .btn sets its own display, which beats the hidden attribute unless the stylesheet restores it.
+        for sheet in ('tokens.css', 'style.css'):
+            self.page.add_style_tag(path=str(ROOT / 'gui' / sheet))
+        self.load_script('dialog.js')
+        self.load_script('trash-dialog.js')
+        page = self.page
+        page.evaluate("() => { switchProject('One'); AtelierTrash.open(); }")
+        page.evaluate("requests[0].reply({ok: true, entries: []})")
+        expect(page.get_by_text('Project trash is empty')).to_be_visible()
+        expect(page.locator('#trash-empty-btn')).to_be_hidden()
+
     def test_tray_recovers_when_the_filtered_type_disappears(self):
         from playwright.sync_api import expect
         self.load_script('tray-filters.js')

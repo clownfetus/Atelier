@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { createViewportEffects } from './viewport-effects.js';
+import { createGalleryStage } from './viewport-gallery-stage.js';
+import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, translucentPreview, translucentTextureSlot, hairShadowSources, preparePreviewTexture } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
 const directions = {perspective:[.32,.10,1], front:[0,0,1], back:[0,0,-1], left:[-1,0,0], right:[1,0,0], top:[0,1,0]};
@@ -8,6 +10,15 @@ const directions = {perspective:[.32,.10,1], front:[0,0,1], back:[0,0,-1], left:
 export function createViewportInspection(api) {
   const {renderer, scene, camera, controls, grid, modelRoot, lights} = api;
   let view = 'perspective', fitOnResize = true, wireframe = false, showGrid = true;
+  let gameGrid = false;
+  const gameStage = createGalleryStage($('viewport-stage'), refresh, () => reducedMotion.matches, api.beginGalleryLoad);
+  const gameBackdrop = () => $('viewport-backdrop').value === 'game';
+  const syncGameStage = () => {
+    if (!gameBackdrop()) return gameStage.use('');
+    const mesh = api.primaryMeshRel?.() || '';
+    const shape = /(?:^|\/)SK_\d{4}(\d)_\d{7}(?:_|$)/i.exec(mesh)?.[1] || '0';
+    gameStage.use(api.context?.()?.skin || '', shape);
+  };
   let lighting = 'studio', comparison = 'edited', regions = false, hovered = null;
   let revision = 0, requestedMode = 0, originalPromise = null, regionPromise = null, capture = null;
   const originals = new Map(), overlays = new Map(), variants = new Map(), textures = new Set();
@@ -167,7 +178,7 @@ export function createViewportInspection(api) {
     const qa = await ensureMeshQa();
     qa.toggleStress($('viewport-animation'), $('viewport-scrub'));
   });
-  let showcaseDuo = null, showcaseDuoPromise = null;
+  let showcaseDuo = null, showcaseDuoPromise = null, showcaseDuoRequest = 0;
   async function ensureShowcaseDuo() {
     if (showcaseDuo) return showcaseDuo;
     if (!showcaseDuoPromise) {
@@ -182,6 +193,27 @@ export function createViewportInspection(api) {
           materials: () => api.materials(),
           textureRoles: api.textureRoles,
           applySurface: api.applySurface,
+          hasShadowUV,
+          originalSurfaces: async rel => {
+            const {data, byName} = api.materials();
+            const shadows = hairShadowSources(data);
+            const surfaces = Object.entries(data).filter(([name, info]) => {
+              if (info.mesh_game_rel && info.mesh_game_rel !== rel) return false;
+              const detail = characterSurfaceDetails(info);
+              return detail.hair || detail.normal || detail.orm || info.eye_preview || eyeShadowLayer(info) ||
+                previewOpacityMap(info).role === 'highlight' || isHairSlot(info) || shadows.has(name);
+            });
+            if (!surfaces.length) return null;
+            await loadOriginals();
+            return new Map(surfaces.flatMap(([name, info]) => {
+              const source = byName[name]?.[0];
+              const material = originals.get(source);
+              if (!material) return [];
+              const slots = [[(info.slot_name || name).toLowerCase(), material]];
+              if (Number.isInteger(info.slot_index)) slots.push([info.slot_index, material]);
+              return slots;
+            }));
+          },
           loadTexture: url => api.texture(url),
           renderer,
           fetchTexture: api.fetch,
@@ -204,7 +236,9 @@ export function createViewportInspection(api) {
   }
   $('viewport-showcase-duo')?.addEventListener('click', async () => {
     if (!showcaseMode) return;
+    const request = ++showcaseDuoRequest, stamp = revision;
     const duo = await ensureShowcaseDuo();
+    if (!showcaseMode || request !== showcaseDuoRequest || stamp !== revision) return;
     await duo.toggle();
   });
   const toonGradient=new THREE.DataTexture(new Uint8Array([0,90,180,255]),4,1,THREE.RedFormat);
@@ -275,6 +309,7 @@ export function createViewportInspection(api) {
       ensureShowcaseAssets();
       clearHover();drawShowcase();
     } else {
+      showcaseDuoRequest++;
       showcaseDuo?.clear();
     }
     syncShowcaseDuoUI();
@@ -395,6 +430,7 @@ export function createViewportInspection(api) {
   }
 
   function refresh() {
+    syncGameStage();
     const objects = api.objects(), visible = objects.filter(o => o.root.visible);
     let triangles = 0;
     for (const object of visible) object.root.traverseVisible(mesh => {
@@ -402,7 +438,7 @@ export function createViewportInspection(api) {
     });
     $('viewport-stats').textContent = objects.length ? `${visible.length} / ${objects.length} objects · ${triangles.toLocaleString()} triangles` : 'No model loaded';
     $('viewport-hidden').hidden = !objects.length || !!visible.length;
-    const floor = showcaseMode ? showcaseGrid : showGrid;
+    const floor = gameBackdrop() ? gameGrid : showcaseMode ? showcaseGrid : showGrid;
     grid.visible = floor && !!visible.length; $('viewport-grid').setAttribute('aria-pressed', String(floor));
     for (const id of ['viewport-fit','viewport-view','viewport-wireframe','viewport-poster','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm','viewport-qa-ghost','viewport-qa-backfaces','viewport-qa-stress']) if ($(id)) $(id).disabled = !visible.length;
     for (const id of ['viewport-poster','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm']) if ($(id)) $(id).disabled ||= !api.ready();
@@ -424,13 +460,11 @@ export function createViewportInspection(api) {
     $('viewport-comparison').hidden = mode !== 'wipe';
   }
 
-  async function loadTexture(url, stamp, original = true) {
+  async function loadTexture(url, stamp, original = true, slot = 'map') {
     if (stamp !== revision) throw new DOMException('Preview changed', 'AbortError');
-    const texture = await api.texture(url);
-    if (stamp !== revision) { texture.dispose(); throw Error('Preview changed'); }
-    texture.colorSpace = THREE.SRGBColorSpace; texture.flipY = false;
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const decoded = await api.texture(url);
+    if (stamp !== revision) { decoded.dispose(); throw Error('Preview changed'); }
+    const texture = preparePreviewTexture(decoded, slot, renderer);
     textures.add(texture);
     if (original) originalTextures.add(texture);
     return texture;
@@ -439,6 +473,25 @@ export function createViewportInspection(api) {
   async function loadOriginals() {
     if (originalPromise) return originalPromise;
     const stamp = revision, {data, byName} = api.materials();
+    const reads = new Map(Object.keys(byName).filter(name => data[name]?.game_rel).map(name => {
+      const {game_rel, mesh_game_rel, slot_name} = data[name];
+      const read = api.fetch(`/api/material_original?game_rel=${encodeURIComponent(game_rel)}`).then(r => r.json())
+        .then(result => {
+          if (!result.ok) throw Error(result.error || 'Original material unavailable');
+          return {...result, mesh_game_rel, slot_name};
+        });
+      return [name, read];
+    }));
+    const originalShadows = Promise.allSettled(Array.from(reads, async ([name, read]) => [name, await read]))
+      .then(results => hairShadowSources(Object.fromEntries(results.filter(read => read.status === 'fulfilled').map(read => read.value))));
+    const textureReads = new Map();
+    const originalMap = (rel, slot, limit = '') => {
+      if (!rel) return null;
+      const key = `${slot}:${rel}`;
+      if (!textureReads.has(key)) textureReads.set(key,
+        loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(rel)}&original=1${limit}`, stamp, true, slot));
+      return textureReads.get(key);
+    };
     const jobs = Object.entries(byName).map(async ([name, materials]) => {
       const info = data[name];
       if (!info?.game_rel) {
@@ -446,21 +499,49 @@ export function createViewportInspection(api) {
         for (const material of materials) originals.set(material,material.clone());
         return;
       }
-      const result = await api.fetch(`/api/material_original?game_rel=${encodeURIComponent(info.game_rel)}`).then(r => r.json());
+      const [result, shadows] = await Promise.all([reads.get(name), originalShadows]);
       if (stamp !== revision) throw new DOMException('Preview changed', 'AbortError');
-      if (!result.ok) throw Error(result.error || 'Original material unavailable');
       const tex = result.textures || {}, roles=api.textureRoles(result);
-      const map = result.eye_preview
-        ? await loadTexture(`/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&original=1`, stamp)
-        : tex.DyeingTexture
-        ? await loadTexture(`/api/dye_texture?game_rel=${encodeURIComponent(info.game_rel)}&original=1`, stamp)
-        : roles.basecolor ? await loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(roles.basecolor)}&original=1`, stamp) : null;
-      const emissiveMap = roles.emissive ? await loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(roles.emissive)}&original=1`, stamp) : null;
-      const alphaMap=roles.opacity ? await loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(roles.opacity)}&original=1`,stamp) : null;
-      if(alphaMap)alphaMap.colorSpace=THREE.NoColorSpace;
+      const detail = characterSurfaceDetails(result, roles);
+      const effectMaps = Object.entries(translucentPreview(result)?.maps || {});
+      const eyeUrl = `/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&original=1`;
+      const emissive = roles.emissive ? originalMap(roles.emissive, 'emissiveMap')
+        : result.eye_emission ? loadTexture(eyeUrl + '&layer=emissive', stamp, true, 'eyeEmissiveMap') : null;
+      const layers = await Promise.allSettled([
+        result.eye_preview
+        ? loadTexture(eyeUrl, stamp)
+        : tex.DyeingTexture && !result.inherited_textures?.DyeingTexture
+        ? loadTexture(`/api/dye_texture?game_rel=${encodeURIComponent(info.game_rel)}&original=1`, stamp)
+        : originalMap(roles.basecolor, 'map'),
+        emissive, originalMap(previewOpacityMap(result, roles).path, 'alphaMap'),
+        originalMap(detail.normal, 'normalMap', '&max_dim=1024'),
+        originalMap(shadows.get(name)?.path, 'aoMap', '&max_dim=1024'),
+        originalMap(detail.orm, 'roughnessMap', '&max_dim=1024'),
+        originalMap(detail.specular, 'gallerySpecularMap', '&max_dim=1024'),
+        originalMap(detail.anisotropy, 'galleryHairMap', '&max_dim=1024'),
+        originalMap(detail.shift, 'galleryHairShift', '&max_dim=1024'),
+        originalMap(detail.noise, 'galleryHairNoise', '&max_dim=1024'),
+        ...effectMaps.map(([key, path]) => originalMap(path, translucentTextureSlot(key), key === 'flipbook' ? '&max_dim=2048' : '&max_dim=1024')),
+      ]);
       if (stamp !== revision) return;
+      const requiredFailure = layers.slice(0, 3).find(layer => layer.status === 'rejected');
+      if (requiredFailure) throw requiredFailure.reason;
+      const [map, emissiveMap, alphaMap, normalMap, aoMap, orm, specular, hair, shift, noise, ...effectTextures] = layers.map(layer => layer.value ?? null);
+      const translucentMaps = Object.fromEntries(effectMaps.map(([key], index) => [key, effectTextures[index]]));
       for (const material of materials) {
         const original = material.clone(); original.map = map; original.emissiveMap = emissiveMap;original.alphaMap=alphaMap;
+        if (normalMap || material.normalMap?.userData.surfaceDetail) original.normalMap = normalMap;
+        if (aoMap || material.aoMap?.userData.surfaceDetail) original.aoMap = aoMap;
+        original.gallerySpecularMap = specular;
+        original.galleryHairMap = hair;
+        original.galleryHairShift = shift;
+        original.galleryHairNoise = noise;
+        original.translucentMaps = translucentMaps;
+        if (orm) applyPreviewOrm(original, orm, result);
+        else if (material.roughnessMap?.userData.surfaceDetail) {
+          original.roughnessMap = original.metalnessMap = null;
+          original.roughness = .85; original.metalness = 0;
+        }
         api.applySurface(original,result);
         api.tintOriginal(original, result);
         originals.get(material)?.dispose(); originals.set(material, original);
@@ -521,7 +602,7 @@ export function createViewportInspection(api) {
   // also select the shader variant, so a display copy compiled before its source's maps arrived
   // must be rebuilt: otherwise a late black emissive mask leaves the whole part glowing white.
   const variantSlots=['map','alphaMap','emissiveMap','normalMap','bumpMap','aoMap','lightMap','roughnessMap','metalnessMap','displacementMap','specularMap','gradientMap'];
-  const shaderVariant=m=>variantSlots.map(key=>m[key]?1:0).join('')+[m.side,m.transparent,m.blending,m.vertexColors,m.flatShading,m.alphaHash,m.premultipliedAlpha,m.toneMapped].join();
+  const shaderVariant=m=>variantSlots.map(key=>m[key]?`${m[key].channel}:${m[key].format}`:'-').join('/')+[m.side,m.transparent,m.blending,m.vertexColors,m.flatShading,m.alphaHash,m.premultipliedAlpha,m.toneMapped,m.aoMap?.userData.hairDetail,m.userData.hasShadowUV].join();
   function displayMaterial(source, original, showcase,comic=false) {
     if (!source.visible) return source;
     const base = original ? originals.get(source) || source : source;
@@ -530,6 +611,7 @@ export function createViewportInspection(api) {
     let pair = variants.get(base);
     if (!pair) {
       pair = {standard:base.clone(), flat:new THREE.MeshBasicMaterial(),toon:new THREE.MeshToonMaterial({gradientMap:toonGradient})}; variants.set(base, pair);
+      effects.configureHairColour(pair.toon);
     }
     if(comic){
       const toon=pair.toon,oldMap=toon.map,oldAlpha=toon.alphaTest,variant=shaderVariant(toon);
@@ -537,6 +619,7 @@ export function createViewportInspection(api) {
       for(const key of ['map','alphaMap','emissiveMap','normalMap','bumpMap','aoMap','displacementMap'])toon[key]=base[key]||null;
       for(const key of ['side','transparent','opacity','alphaTest','depthWrite','depthTest','blending','emissiveIntensity','normalMapType','bumpScale','aoMapIntensity','displacementScale','displacementBias'])if(base[key]!==undefined)toon[key]=base[key];
       if(base.normalScale)toon.normalScale.copy(base.normalScale);toon.wireframe=false;toon.clippingPlanes=null;toon.visible=source.visible;
+      toon.userData.hasShadowUV = base.userData.hasShadowUV;
       if(oldMap!==toon.map||oldAlpha!==toon.alphaTest||variant!==shaderVariant(toon))toon.needsUpdate=true;
       return toon;
     }
@@ -548,11 +631,19 @@ export function createViewportInspection(api) {
       if (lighting === 'emissive' && !overlay) material.color.multiplyScalar(base.emissiveIntensity || 0);
       material.side = base.side; material.transparent = base.transparent; material.opacity = base.opacity;
       material.alphaTest = base.alphaTest; material.alphaMap = base.alphaMap; material.depthWrite = base.depthWrite;
+      material.aoMap = !overlay && lighting === 'flat' && base.aoMap?.userData.hairDetail ? base.aoMap : null;
+      material.userData.hasShadowUV = base.userData.hasShadowUV;
       material.toneMapped = lighting === 'emissive' && !overlay;
-    } else material.copy(base);
+    } else {
+      material.copy(base);
+      material.gallerySpecularMap = lighting === 'hero-gallery' ? base.gallerySpecularMap : null;
+      material.galleryHairMap = lighting === 'hero-gallery' ? base.galleryHairMap : null;
+      material.galleryHairShift = lighting === 'hero-gallery' ? base.galleryHairShift : null;
+      material.galleryHairNoise = lighting === 'hero-gallery' ? base.galleryHairNoise : null;
+    }
     material.wireframe = !showcase && wireframe;material.visible=source.visible;
     // Tween disposable display colors in linear space, preserving exact saved values.
-    if (!overlay) effects.tint(material,base,showcase,lighting==='emissive');
+    if (!overlay) effects.tint(material,base,showcase,lighting==='emissive',lighting==='hero-gallery' && material.isMeshStandardMaterial);
     if (oldMap !== material.map || oldWireframe !== material.wireframe || variant !== shaderVariant(material)) material.needsUpdate = true;
     return material;
   }
@@ -560,7 +651,7 @@ export function createViewportInspection(api) {
   // Showcase honours View settings; the canonical mod-card poster ignores them.
   function renderPass(original = false, showcase = false, comic=false,canonical=false) {
     const restore = [];
-    const gridVisible=grid.visible,toon=comic&&(canonical||!['flat','emissive'].includes(lighting));
+    const gridVisible=grid.visible,toon=comic&&lighting!=='hero-gallery'&&(canonical||!['flat','emissive'].includes(lighting));
     try {
     if(canonical)grid.visible=false;
     modelRoot.traverse(mesh => {
@@ -569,7 +660,13 @@ export function createViewportInspection(api) {
       const shown = m => m.userData?.heldDuplicate ? replacedCopy : !m.visible ? m : displayMaterial(m, original, showcase,toon);
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(shown) : shown(mesh.material);
     });
-      renderer.render(scene, camera);
+      const previousClear = renderer.autoClear;
+      try {
+        if (!canonical && gameBackdrop() && gameStage.render(renderer)) renderer.autoClear = false;
+        if (lighting === 'hero-gallery' && !canonical && !(regions && !showcase)) {
+          effects.renderGallery(() => renderer.render(scene, camera), uvMarker);
+        } else renderer.render(scene, camera);
+      } finally { renderer.autoClear = previousClear; }
       if (!canonical && lighting !== 'flat' && !(regions && !showcase)) effects.drawBloom();
     }
     finally { for (const [mesh, material] of restore) mesh.material = material;grid.visible=gridVisible; }
@@ -580,16 +677,17 @@ export function createViewportInspection(api) {
     showcase ||= comic;
     if (!captured) { updateCamera(); updateAxes(); }
     if (!captured) window.AtelierMotion?.viewportPoster?.frame(assetsLoading);
+    const originalFor = material => originals.get(material);
     if (comparison !== 'wipe' || showcase) {
       renderPass(!showcase && comparison === 'original', showcase,comic,canonical);
-      if (!showcase) effects.drawOutline(related || hovered);
+      if (!showcase) effects.drawOutline(related || hovered, comparison === 'original' ? originalFor : null);
       return;
     }
     const size = renderer.getSize(new THREE.Vector2());
     const divider = Math.round(size.x * Number($('viewport-wipe-range').value) / 100);
     renderer.setScissorTest(true);
     try {
-      renderer.setScissor(0, 0, divider, size.y); renderPass(true); effects.drawOutline(related || hovered);
+      renderer.setScissor(0, 0, divider, size.y); renderPass(true); effects.drawOutline(related || hovered, originalFor);
       renderer.setScissor(divider, 0, size.x - divider, size.y); renderPass(false); effects.drawOutline(related || hovered);
     } finally { renderer.setScissorTest(false); }
   }
@@ -643,7 +741,12 @@ export function createViewportInspection(api) {
   $('viewport-view').addEventListener('change', event => chooseView(event.target.value));
   $('viewport-fit').addEventListener('click', () => frame(true,true));
   $('viewport-wireframe').addEventListener('click', () => { wireframe = !wireframe; $('viewport-wireframe').setAttribute('aria-pressed', String(wireframe)); });
-  $('viewport-grid').addEventListener('click', () => { if (showcaseMode) showcaseGrid = !showcaseGrid; else showGrid = !showGrid; refresh(); });
+  $('viewport-grid').addEventListener('click', () => {
+    if (gameBackdrop()) gameGrid = !gameGrid;
+    else if (showcaseMode) showcaseGrid = !showcaseGrid;
+    else showGrid = !showGrid;
+    refresh();
+  });
   $('viewport-floor-style')?.addEventListener('change', event => {
     grid.userData.setMode?.(event.target.value);
     if (!showGrid && !showcaseMode) { showGrid = true; refresh(); }
@@ -651,6 +754,8 @@ export function createViewportInspection(api) {
   new MutationObserver(() => grid.userData.syncTheme?.()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   const LIGHT_PRESETS = {
     studio: { hemi: [0xffffff, 0x404050, .45], key: [0xffffff, 1.4, 1, 2, 1.5], fill: [0xaaccff, .5, -1.5, .6, -1], env: .45 },
+    'hero-gallery': { hemi: [0xfff4e6, 0x5d5669, .76], key: [0xffeedb, 2.05, -1, 1.8, 2.1], fill: [0xeaf0ff, .55, 1.4, .7, 1.0],
+      rim: [0x90e9ff, 1.18, 1, .65, -1.6], env: .48, exposure: 1.14 },
     dramatic: { hemi: [0xb8c8e8, 0x1a1d28, .24], key: [0xfff4e4, 1.75, 1.6, 2.2, 1.0], fill: [0x66aaff, 1.35, -1.8, 1.1, -1.6], env: .28 },
     warm: { hemi: [0xfff0dc, 0x3b2d26, .52], key: [0xffe0b5, 1.65, 1.3, 1.8, 1.6], fill: [0x9ec5ff, .62, -1.4, .7, -1.2], env: .50 },
     tokyo2099: { hemi: [0x6c8cff, 0x1b0f30, .36], key: [0x82e8ff, 1.40, 1.4, 1.9, 1.3], fill: [0xff5ec4, 1.18, -1.7, .9, -1.3], env: .26 },
@@ -659,13 +764,23 @@ export function createViewportInspection(api) {
     yggsgard: { hemi: [0xe0eeff, 0x4f3d22, .54], key: [0xffe19c, 1.78, 1.4, 2.2, 1.5], fill: [0x8cc8ff, .85, -1.6, 1.0, -1.2], env: .54 },
   };
   function applyLighting(mode) {
+    const backdrops = $('viewport-backdrop');
+    if (mode === 'hero-gallery' && backdrops.value === 'gradient') backdrops.value = 'game';
+    else if (lighting === 'hero-gallery' && mode !== 'hero-gallery' && backdrops.value === 'game') backdrops.value = 'gradient';
     lighting = mode;
     const preset = LIGHT_PRESETS[mode] || LIGHT_PRESETS.studio;
-    const [hemi, key, fill] = lights;
+    const [hemi, key, fill, rim] = lights;
     if (hemi) { hemi.color.setHex(preset.hemi[0]); hemi.groundColor?.setHex(preset.hemi[1]); hemi.intensity = preset.hemi[2]; }
     if (key) { key.color.setHex(preset.key[0]); key.intensity = preset.key[1]; key.position.set(preset.key[2], preset.key[3], preset.key[4]); }
     if (fill) { fill.color.setHex(preset.fill[0]); fill.intensity = preset.fill[1]; fill.position.set(preset.fill[2], preset.fill[3], preset.fill[4]); }
+    if (rim) {
+      rim.visible = Boolean(preset.rim);
+      rim.intensity = preset.rim?.[1] ?? 0;
+      if (preset.rim) { rim.color.setHex(preset.rim[0]); rim.position.set(...preset.rim.slice(2)); }
+    }
     scene.environmentIntensity = preset.env;
+    renderer.toneMappingExposure = preset.exposure ?? 1;
+    backdrop();
   }
   $('viewport-lighting').addEventListener('change', event => applyLighting(event.target.value));
   $('viewport-bloom').addEventListener('click', event => {
@@ -679,6 +794,7 @@ export function createViewportInspection(api) {
     $('viewport-backdrop-color').hidden = mode !== 'solid';
     $('viewport-stage').style.setProperty('--viewport-backdrop', $('viewport-backdrop-color').value);
     drawShowcase();
+    refresh();
   }
   $('viewport-backdrop').addEventListener('change',backdrop);
   $('viewport-backdrop-color').addEventListener('input',backdrop); backdrop();
@@ -707,6 +823,7 @@ export function createViewportInspection(api) {
 
   function drawCaptureBackdrop(context, width, height, art = showcaseArt(), canonical = false) {
     const mode = $('viewport-backdrop').value;
+    if (!canonical && mode === 'game' && gameStage.draw(context, width, height)) return;
     if (art) {
       window.AtelierShowcaseArt.draw(context, width, height, canonical ? undefined : showcaseDrawOptions());
     } else if (mode !== 'checker') {
@@ -1105,6 +1222,7 @@ export function createViewportInspection(api) {
 
   function clearMaterials() {
     clearUV();
+    showcaseDuo?.clear();
     effects.clear(); finishCamera(false);
     revision++; requestedMode++;
     for (const pair of variants.values()) { pair.standard.dispose(); pair.flat.dispose();pair.toon.dispose(); }
@@ -1135,7 +1253,7 @@ export function createViewportInspection(api) {
     $('viewport-overlay').classList.add('active');
     requestAnimationFrame(() => { if ($('viewport-overlay').classList.contains('active')) renderer.domElement.focus({preventScroll:true}); });
   }
-  function closed() { clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
+  function closed() { gameStage.use(''); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
   function keydown(event) {
     if (event.defaultPrevented || document.querySelector('#material-overlay.active')) return;
     if (event.key === 'Tab') {
@@ -1169,5 +1287,5 @@ export function createViewportInspection(api) {
     selectSurface:surface=>{uvSurface=surface;if(uvOpen)uvInspector?.select(surface);},
     inspectSurface:surface=>{uvSurface=surface;if(!uvOpen)openUV();else uvInspector?.select(surface);},
     retireTexture:effects.retireTexture, presentationState:()=>({...effects.state(),moving:!!cameraMove,assetsLoading,showcase:showcaseMode,grid:grid.visible,floorMode:grid.userData.getMode?.()||'grid'}),
-    resized:() => { if (fitOnResize && !capture && !cameraMove) frame(true);drawShowcase(); }, capturing:() => !!capture};
+    resized:() => { if (fitOnResize && !capture && !cameraMove) frame(true);drawShowcase();gameStage.redraw(); }, capturing:() => !!capture};
 }

@@ -12,13 +12,15 @@ from unittest.mock import Mock, patch
 from urllib.parse import urlencode
 from wsgiref.util import setup_testing_defaults
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 temporary = tempfile.TemporaryDirectory(prefix='atelier-material-preview-')
 os.environ['ATELIER_DATA_DIR'] = temporary.name
-from atelier.handlers.material_preview import inherited_opacity, effect_surface, eye_layers, eye_image, eye_material
+from atelier.handlers.material_preview import (
+    effect_surface, eye_emission, eye_emissive_mask, eye_image, eye_layers, eye_material, inherited_opacity, preview_surface,
+)
 from atelier.web import routes as R
 
 
@@ -67,8 +69,40 @@ class Surface(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'recursive'):
             inherited_opacity(child, lambda _: child, lambda _: ['Common/MI_EyeHighlight'])
 
+    def test_viewport_resolves_effective_material_defaults_without_making_them_editable(self):
+        child = {'colors': [{'name': 'BaseTint', 'rgba': [1, .5, .5, 1]}],
+                 'textures': {'basecolor': 'Costume/Colour'},
+                 'surface': {'parent': 'MI_Costume', 'parent_path': 'Costume/MI_Costume', 'two_sided': True}}
+        parents = {'Costume/MI_Costume': {'colors': [{'name': 'basetint', 'rgba': [1, 1, 1, 1]},
+                                                   {'name': 'MC_Shade_0', 'rgba': [.8, .8, .8, .7]}],
+                                         'surface': {'parent': 'MI_Common', 'parent_path': 'Common/MI_Common'}},
+                   'Common/MI_Common': {'scalars': [{'name': 'NormalIntensity', 'value': .45}],
+                                        'textures': {'BaseColor': 'Common/Colour', 'Normal': 'Common/Normal'},
+                                        'texture_classes': {'Normal': 'Texture2D'},
+                                        'surface': {'parent': 'M_Common_Skin'}}}
+        with patch.object(R, 'read_material', side_effect=lambda path, **_: parents[path]):
+            result = R._preview_surface(child)
+        self.assertEqual(result['surface']['shader_master'], 'M_Common_Skin')
+        self.assertEqual(result['colors'], child['colors'])
+        self.assertEqual(result['inherited_colors'], [{'name': 'MC_Shade_0', 'rgba': [.8, .8, .8, .7]}])
+        self.assertEqual(result['inherited_scalars'], [{'name': 'NormalIntensity', 'value': .45}])
+        self.assertEqual(result['textures'], {'basecolor': 'Costume/Colour', 'Normal': 'Common/Normal'})
+        self.assertEqual(result['inherited_textures'], {'Normal': 'Common/MI_Common'})
+        self.assertEqual(result['texture_classes'], {'Normal': 'Texture2D'})
+        self.assertEqual(child['textures'], {'basecolor': 'Costume/Colour'})
+
 
 class Eyes(unittest.TestCase):
+    def test_pupil_shift_moves_the_pupil_within_the_authored_iris(self):
+        iris = Image.new('RGB', (64, 64), 'purple')
+        ImageDraw.Draw(iris).ellipse((27, 27, 37, 37), fill='black')
+        sclera = Image.new('RGB', (32, 32), 'white')
+        colours = {'scalars': [{'name': 'IrisUVRadius', 'value': .25}, {'name': 'PupilShiftY', 'value': -.5}]}
+        image = eye_image(iris, sclera, colours, 64)
+        self.assertEqual(image.getpixel((32, 24)), (0, 0, 0))
+        self.assertEqual(image.getpixel((32, 32)), (128, 0, 128))
+        self.assertEqual(image.getpixel((32, 12)), (255, 255, 255))
+
     def test_iris_radius_preserves_coloured_centre_and_tinted_sclera(self):
         params = {'scalars': [{'name': 'IrisUVRadius', 'value': .15}],
                   'colors': [{'name': 'ScleraTint', 'rgba': [0, 1, 0, 1]}]}
@@ -92,6 +126,35 @@ class Eyes(unittest.TestCase):
         self.assertFalse(eye_material({'textures': {'IrisBaseColor': 'Iris'}}))
         self.assertFalse(eye_material({'textures': {**textures, 'BaseColor': 'Explicit'}}))
 
+    def test_iris_emission_requires_shared_authored_inputs_and_no_emissive_texture(self):
+        params = {
+            'surface': {'parent': 'M_Common_Eye_Opt', 'parent_path': 'Characters/Common/Materials/M_Common_Eye_Opt'},
+            'textures': {'IrisBaseColor': 'Iris', 'ScleraBaseColor': 'Sclera'},
+            'colors': [{'name': 'EmissiveColor', 'rgba': [0, .76667, 1, 0]}],
+            'inherited_scalars': [{'name': 'EmissiveStrength', 'value': 70.58184}],
+        }
+        self.assertTrue(eye_emission(params))
+        self.assertFalse(eye_emission({**params, 'scalars': [{'name': 'EmissiveStrength', 'value': 0}]}))
+        self.assertFalse(eye_emission({**params, 'colors': [{'name': 'EmissiveColor', 'rgba': [0, 0, 0, 1]}]}))
+        self.assertFalse(eye_emission({**params, 'textures': {**params['textures'], 'EmissiveMap': 'Authored'}}))
+        self.assertFalse(eye_emission({**params, 'textures': {**params['textures'], 'IrisBaseColorLeft': 'LeftEye'}}))
+        self.assertFalse(eye_emission({**params, 'surface': {**params['surface'], 'parent_path': 'Other/M_Common_Eye_Opt'}}))
+
+    def test_iris_emissive_mask_uses_the_diffuse_disc_and_black_edges(self):
+        params = {'scalars': [{'name': 'IrisUVRadius', 'value': .23}, {'name': 'IrisBorderWidth', 'value': .05}]}
+        iris = Image.new('RGB', (8, 8), 'white')
+        sclera = Image.new('RGB', (8, 8), 'black')
+        mask = eye_emissive_mask(params, 64)
+        diffuse = eye_image(iris, sclera, params, 64)
+        self.assertEqual(mask.getpixel((32, 32)), 255)
+        self.assertEqual(mask.getpixel((4, 32)), 0)
+        self.assertTrue(0 < mask.getpixel((46, 32)) < 255)
+        for y in range(64):
+            self.assertEqual(mask.getpixel((0, y)), 0)
+            self.assertEqual(mask.getpixel((63, y)), 0)
+            for x in range(64):
+                self.assertEqual(mask.getpixel((x, y)) > 0, diffuse.getpixel((x, y))[0] > 0)
+
     def test_missing_eye_layers_use_exact_shared_defaults_without_changing_authored_inputs(self):
         params = {'surface': {'parent': 'M_Common_Eye_Opt'}, 'textures': {'IrisBaseColor': 'Custom/Iris'}}
         before = copy.deepcopy(params)
@@ -107,6 +170,43 @@ class Eyes(unittest.TestCase):
 
 
 class Effects(unittest.TestCase):
+    def test_stdadv_preview_uses_inherited_recipe_and_keeps_authored_opacity(self):
+        parent = {'surface': {'parent': 'M_StdAdv', 'parent_path': 'VFX/Materials/MaterialLibrary/M_StdAdv',
+                              'blend_mode': 'BLEND_TranslucentGreyTransmittance', 'opacity': .4},
+                  'textures': {'BaseTexture1': 'VFX/Water', 'BaseTexture2': 'VFX/Foam', 'Mask': 'VFX/Coverage'},
+                  'colors': [{'name': 'UVTile_Base01', 'rgba': [.832, 1.7, 90, 0]},
+                             {'name': 'UV_Tile_Base02', 'rgba': [1, .8, 0, 0]}],
+                  'scalars': [{'name': 'Opacity', 'value': .4}]}
+        child = {'surface': {'parent': 'MI_WaterR', 'parent_path': 'VFX/MI_WaterR',
+                             'blend_mode': 'BLEND_TranslucentGreyTransmittance', 'opacity': 1}}
+        before = copy.deepcopy(child)
+        result = preview_surface(child, lambda _: parent, lambda _: [])
+        self.assertEqual(result['surface']['effect_preview'], 'stdAdv')
+        self.assertEqual(result['surface']['opacity'], .4)
+        self.assertNotIn('preview_omitted', result['surface'])
+        self.assertEqual(result['inherited_textures']['BaseTexture1'], 'VFX/MI_WaterR')
+        self.assertEqual(child, before)
+
+        parent['scalars'].append({'name': 'Alpha', 'value': 0})
+        self.assertEqual(preview_surface(child, lambda _: parent, lambda _: [])['surface']['preview_omitted'],
+                         'Disabled game effect')
+        child['scalars'] = [{'name': 'Alpha', 'value': .5}]
+        self.assertEqual(preview_surface(child, lambda _: parent, lambda _: [])['surface']['effect_preview'], 'stdAdv')
+
+    def test_stdadv_preview_requires_supported_texture_and_uv_inputs(self):
+        surface = {'parent': 'M_StdAdv', 'parent_path': 'VFX/Materials/MaterialLibrary/M_StdAdv',
+                   'blend_mode': 'BLEND_TranslucentGreyTransmittance', 'opacity': 1}
+        params = {'surface': surface,
+                  'textures': {'BaseTexture1': 'VFX/Noise', 'BaseTexture2': 'VFX/NoiseTwo', 'BaseNoiseTex01': 'VFX/Warp'},
+                  'colors': [{'name': 'UVTile_Base01', 'rgba': [1, 1, 0, 0]},
+                             {'name': 'UV_Tile_Base02', 'rgba': [1, 1, 0, 0]}]}
+        self.assertEqual(effect_surface(params, None, None)['surface']['effect_preview'], 'stdAdv')
+        for unsupported in ({**params, 'colors': params['colors'][:1]},
+                            {**params, 'texture_classes': {'BaseTexture2': 'TextureCube'}},
+                            {**params, 'surface': {**surface, 'parent_path': 'Custom/M_StdAdv'}}):
+            self.assertEqual(effect_surface(unsupported, None, None)['surface']['preview_omitted'],
+                             'Animated game effect')
+
     def test_animated_effects_are_omitted_without_hiding_project_sections(self):
         parent = {'surface': {'parent': 'M_BPStdMoAni', 'blend_mode': 'BLEND_Translucent'},
                   'textures': {'SequencesTex': 'VFX/Sequence'}}
@@ -151,12 +251,12 @@ class Effects(unittest.TestCase):
 
 
 class EyeRoutes(unittest.TestCase):
-    def call(self, original=False, body=None):
+    def call(self, original=False, body=None, layer=''):
         env = {}
         setup_testing_defaults(env)
         env.update(REQUEST_METHOD='GET' if body is None else 'POST',
                    PATH_INFO='/api/eye_texture' if body is None else '/api/eye_preview',
-                   QUERY_STRING=urlencode({'game_rel': 'Characters/Test/MI_Eye', 'original': '1' if original else '0'}))
+                   QUERY_STRING=urlencode({'game_rel': 'Characters/Test/MI_Eye', 'original': '1' if original else '0', 'layer': layer}))
         if body is not None:
             encoded = json.dumps(body).encode()
             env.update(CONTENT_TYPE='application/json', CONTENT_LENGTH=str(len(encoded)), **{'wsgi.input': io.BytesIO(encoded)})
@@ -168,6 +268,24 @@ class EyeRoutes(unittest.TestCase):
             if hasattr(response, 'close'):
                 response.close()
         return int(statuses[0].split()[0]), data
+
+    def test_iris_emission_mask_uses_the_requested_original_or_edited_radius(self):
+        params = {'surface': {'parent': 'M_Common_Eye_Opt'},
+                  'textures': {'IrisBaseColor': 'Iris', 'ScleraBaseColor': 'Sclera'},
+                  'colors': [{'name': 'EmissiveColor', 'rgba': [0, .7, 1, 0]}],
+                  'scalars': [{'name': 'EmissiveStrength', 'value': 2}]}
+        edited = {**params, 'scalars': [*params['scalars'], {'name': 'IrisUVRadius', 'value': .3}]}
+        with patch.object(R, 'CACHE_3DVIEW', str(Path(temporary.name) / 'eye-emission')), \
+             patch.object(R, 'read_material', return_value=edited), patch.object(R, 'read_material_original', return_value=params), \
+             patch.object(R, '_texture_png', side_effect=AssertionError('The procedural iris mask needs no source texture')):
+            status, data = self.call(original=True, layer='emissive')
+            self.assertEqual(status, 200)
+            with Image.open(io.BytesIO(data)) as image:
+                self.assertEqual(image.getpixel((384, 256)), 0)
+            status, data = self.call(layer='emissive')
+            self.assertEqual(status, 200)
+            with Image.open(io.BytesIO(data)) as image:
+                self.assertEqual(image.getpixel((384, 256)), 255)
 
     def test_original_ignores_custom_images_and_drafts_and_versions_the_cache(self):
         root = Path(temporary.name)

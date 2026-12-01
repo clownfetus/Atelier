@@ -230,6 +230,36 @@ class MaterialBulkTests(unittest.TestCase):
         self.assertEqual(self.path(SOURCE).read_bytes(), source_before)
         self.assertEqual(project_meta.get_asset_opts(str(self.project), SOURCE), opts)
 
+    def test_replacement_uses_donor_when_saved_targets_original_cannot_be_read(self):
+        read_original = self.original.side_effect
+
+        def unreadable_target(gr):
+            if gr != A:
+                return read_original(gr)
+            if read_error:
+                raise read_error
+            return {"Exports": [{"$type": "UAssetAPI.ExportTypes.RawExport, UAssetAPI", "Data": "AAECAwQF"}]}
+
+        self.original.side_effect = unreadable_target
+        for read_error in (RuntimeError("Could not read original material"),
+                           ValueError("Could not read the added Unreal asset"),
+                           UnicodeDecodeError("utf-8", b"\x80", 0, 1, "invalid start byte"), None):
+            with self.subTest(read_error=read_error):
+                for gr in (A, OTHER):
+                    self.write(gr)
+                result = self.review([A, OTHER], "replace_material", source=SOURCE)
+                self.assertEqual(result["changed_assets"], 2)
+                self.assertIn("donor textures", result["assets"][0]["note"] or "")
+                B.apply(result["preview_id"])
+                for gr in (A, OTHER):
+                    self.assertEqual(self.read(gr)[M._SOURCE_KEY], SOURCE)
+                    self.assertEqual(M._mat_textures(self.read(gr)), {"BaseColor": "Fixture/T_Base"})
+
+        del self.docs[A]
+        self.export()
+        self.assertEqual(self.compiled["Exports"][0]["ObjectName"], "MI_One")
+        self.assertEqual(M._mat_textures(self.compiled), {"BaseColor": "Fixture/T_Base"})
+
     def test_new_options_and_new_canonical_copy_cannot_bypass_a_review(self):
         legacy = Path(C.project_base_legacy(A) + ".json")
         legacy.write_text(json.dumps(material(A)), encoding="utf-8")
@@ -243,6 +273,46 @@ class MaterialBulkTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "changed after preview"):
             B.apply(result["preview_id"])
         self.assertEqual(self.path(A).read_bytes(), before)
+
+    def test_replacement_keeps_each_targets_own_uploaded_diffuse(self):
+        edited = "Fixture/Textures/T_One_D"
+        for gr, texture in ((A, edited), (OTHER, "Fixture/Textures/T_Two_D")):
+            self.docs[gr]["Imports"][3]["ObjectName"] = "/Game/Marvel/" + texture
+            self.docs[gr]["Imports"][4]["ObjectName"] = Path(texture).name
+            self.write(gr)
+        image = Path(C.project_base(edited) + ".png")
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b"project texture")
+
+        result = self.review([A, OTHER], "replace_material", source=SOURCE)
+        self.assertIn("T_One_D", result["assets"][0]["note"])
+        self.assertEqual(M._mat_textures(self.read(OTHER)), {"BaseColor": "Fixture/Textures/T_Two_D"})
+        B.apply(result["preview_id"])
+        self.assertEqual(M._mat_textures(self.read(A)), {"BaseColor": edited})
+        self.assertEqual(M._mat_textures(self.read(OTHER)), M._mat_textures(self.docs[SOURCE]))
+
+        reviewed = self.review([A, OTHER], "replace_material", source=SOURCE)
+        before = [self.path(gr).read_bytes() for gr in (A, OTHER)]
+        image.unlink()
+        with self.assertRaisesRegex(RuntimeError, "texture disappeared after preview"):
+            B.apply(reviewed["preview_id"])
+        self.assertEqual([self.path(gr).read_bytes() for gr in (A, OTHER)], before)
+
+    def test_replacement_cannot_retain_one_ambiguous_flat_texture_for_two_targets(self):
+        textures = ["SkinA/Textures/T_Same_D", "SkinB/Textures/T_Same_D"]
+        for gr, texture in zip((A, OTHER), textures):
+            self.docs[gr]["Imports"][3]["ObjectName"] = "/Game/Marvel/" + texture
+            self.docs[gr]["Imports"][4]["ObjectName"] = Path(texture).name
+            self.write(gr)
+        image = Path(C.project_base_legacy(textures[0]) + ".png")
+        image.write_bytes(b"flat project texture")
+
+        with patch("atelier.asset_cache.by_name", return_value=None), \
+                patch("atelier.index.by_basename", return_value=textures):
+            result = self.review([A, OTHER], "replace_material", source=SOURCE)
+            B.apply(result["preview_id"])
+        for gr in (A, OTHER):
+            self.assertEqual(M._mat_textures(self.read(gr)), {"BaseColor": "Fixture/T_Base"})
 
     def test_failed_metadata_publication_restores_all_materials_and_options(self):
         for gr in (A, OTHER):

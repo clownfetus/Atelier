@@ -19,4 +19,5 @@ if '--manifest' in sys.argv:
           'files':[{'path':p.relative_to(bundle).as_posix(),'bytes':p.stat().st_size,'sha256':sha(p)} for p in sorted(bundle.rglob('*')) if p.is_file()]}
     installer=ROOT/'dist/AtelierSetup.exe'
     data.update(installer_bytes=installer.stat().st_size,installer_sha256=sha(installer))
+    data['alternate_executable_sha256'] = sha(ROOT/'dist/AtelierInstallerAlt.exe')
     (ROOT/'dist/installer-manifest.json').write_text(json.dumps(data,indent=2),encoding='utf-8')

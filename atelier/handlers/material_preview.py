@@ -6,6 +6,66 @@ import numpy as np
 from PIL import Image
 
 
+def _instance_parent(surface, find_parent):
+    name = surface.get('parent', '')
+    if not name.lower().startswith('mi_'):
+        return None
+    exact = surface.get('parent_path')
+    if exact:
+        return exact
+    matches = list(dict.fromkeys(find_parent(name)))
+    return matches[0] if len(matches) == 1 else None
+
+
+def preview_inputs(params, read_parent, find_parent):
+    """Resolve instance defaults for rendering while retaining child-owned editor fields."""
+    surface = params.get('surface') or {}
+    current = surface
+    ancestry = set()
+    inherited_colors, inherited_scalars = [], []
+    textures = dict(params.get('textures') or {})
+    texture_classes = dict(params.get('texture_classes') or {})
+    texture_owners = {}
+    colours = {row['name'].casefold() for row in params.get('colors', [])}
+    scalars = {row['name'].casefold() for row in params.get('scalars', [])}
+    texture_names = {name.casefold() for name in textures}
+    while len(ancestry) < 16:
+        parent = _instance_parent(current, find_parent)
+        if not parent or parent.casefold() in ancestry:
+            break
+        from atelier import jobs
+        try:
+            record = read_parent(parent)
+        except jobs.Cancelled:
+            raise
+        except (OSError, RuntimeError, ValueError, KeyError):
+            break  # The child can still render its own inputs.
+        ancestry.add(parent.casefold())
+        current = record.get('surface') or {}
+        for key, seen, inherited in (('colors', colours, inherited_colors), ('scalars', scalars, inherited_scalars)):
+            for row in record.get(key, []):
+                name = row['name'].casefold()
+                if name not in seen:
+                    inherited.append(row)
+                    seen.add(name)
+        for name, path in (record.get('textures') or {}).items():
+            if name.casefold() in texture_names:
+                continue
+            texture_names.add(name.casefold())
+            textures[name] = path
+            texture_owners[name] = parent
+            texture_class = (record.get('texture_classes') or {}).get(name)
+            if texture_class:
+                texture_classes[name] = texture_class
+    if not ancestry:
+        return params
+    master = current.get('parent', '')
+    resolved_surface = ({**surface, 'shader_master': master, 'shader_master_path': current.get('parent_path')}
+                        if master and not master.lower().startswith('mi_') else surface)
+    return {**params, 'surface': resolved_surface, 'inherited_colors': inherited_colors, 'inherited_scalars': inherited_scalars,
+            'textures': textures, 'texture_classes': texture_classes, 'inherited_textures': texture_owners}
+
+
 def inherited_opacity(params, read_parent, find_parent, visited=()):
     """Resolve a missing opacity parameter through unambiguous MI parents only.
 
@@ -18,13 +78,9 @@ def inherited_opacity(params, read_parent, find_parent, visited=()):
     if any(re.sub(r'[^a-z]', '', scalar.get('name', '').lower()) in ('opacity', 'opacitymultiplier')
            for scalar in params.get('scalars', [])):
         return params
-    name = surface.get('parent', '')
-    if not name.lower().startswith('mi_'):
+    parent = _instance_parent(surface, find_parent)
+    if not parent:
         return params
-    matches = [surface['parent_path']] if surface.get('parent_path') else list(dict.fromkeys(find_parent(name)))
-    if len(matches) != 1:
-        return params
-    parent = matches[0]
     if parent.casefold() in visited or len(visited) >= 16:
         raise ValueError('Material opacity has a recursive parent chain')
     inherited = inherited_opacity(read_parent(parent), read_parent, find_parent, (*visited, parent.casefold()))
@@ -45,6 +101,28 @@ def eye_material(params):
     return bool(textures.get('IrisBaseColor') and textures.get('ScleraBaseColor') and not textures.get('BaseColor'))
 
 
+def eye_emission(params):
+    """Recognise the shared iris emission when the game supplies no emissive texture."""
+    from atelier.handlers.meshmat import texture_role
+
+    surface = params.get('surface') or {}
+    shader = surface.get('shader_master') or surface.get('parent', '')
+    path = surface.get('shader_master_path') if surface.get('shader_master') else surface.get('parent_path')
+    textures = params.get('textures') or {}
+    if (shader.casefold() not in ('m_common_eye', 'm_common_eye_opt')
+            or path and path.casefold() != 'characters/common/materials/' + shader.casefold()
+            or not eye_material(params)
+            or any(texture and (texture_role(name) == 'emissive' or name.casefold() in ('irisbasecolorleft', 'irisbasecolorright'))
+                   for name, texture in textures.items())):
+        return False
+    scalars = _eye_inputs(params, 'scalars', 'value')
+    strength = scalars.get('EmissiveStrength', 0)
+    colour = _eye_inputs(params, 'colors', 'rgba').get('EmissiveColor', [])[:3]
+    return (isinstance(strength, (int, float)) and math.isfinite(strength) and strength > 0
+            and len(colour) == 3 and all(isinstance(value, (int, float)) and math.isfinite(value) for value in colour)
+            and any(value > 0 for value in colour))
+
+
 def eye_layers(params, find_texture):
     """Supply the shared eye-master defaults already used by Blender porting.
 
@@ -52,7 +130,8 @@ def eye_layers(params, find_texture):
     become the default. Derived layers do not add editable source parameters.
     """
     textures = params.get('textures') or {}
-    parent = (params.get('surface') or {}).get('parent', '')
+    surface = params.get('surface') or {}
+    parent = surface.get('shader_master') or surface.get('parent', '')
     if textures.get('BaseColor') or not re.search(r'(?:^|_)eyes?(?:_|$)', parent, re.I):
         return params
     result, defaults = dict(textures), []
@@ -66,19 +145,43 @@ def eye_layers(params, find_texture):
     return {**params, 'textures': result, 'eye_defaults': defaults} if defaults else params
 
 
-def effect_surface(params, read_parent, find_parent, visited=()):
+def _stdadv_preview(params):
+    surface = params.get('surface') or {}
+    master = surface.get('shader_master') or surface.get('parent', '')
+    path = surface.get('shader_master_path') if surface.get('shader_master') else surface.get('parent_path')
+    if master.casefold() != 'm_stdadv' or (path and path.casefold() != 'vfx/materials/materiallibrary/m_stdadv'):
+        return False
+    textures = {name.casefold(): texture for name, texture in (params.get('textures') or {}).items() if texture}
+    classes = {name.casefold(): kind for name, kind in (params.get('texture_classes') or {}).items()}
+    maps = {name for name in textures if classes.get(name, 'Texture2D') == 'Texture2D'}
+    vectors = {row['name'].casefold() for key in ('inherited_colors', 'colors') for row in params.get(key, ())}
+    return ('basecolor' not in textures and {'basetexture1', 'basetexture2'} <= maps
+            and bool(maps & {'mask', 'basenoisetex01'})
+            and {'uvtile_base01', 'uv_tile_base02'} <= vectors)
+
+
+def effect_surface(params, read_parent, find_parent, visited=(), *, authored=None):
     """Keep inactive/unsupported animated effects from becoming opaque sheets.
 
-    Flipbooks and layered VFX need the game's animated shader. Omitting their
-    preview is explicit metadata; it never hides a section in an exported mod.
+    Recognised layers get a derived viewport recipe. Other animated effects can
+    be omitted from the preview without hiding sections in an exported mod.
     """
     surface = params.get('surface') or {}
     if not re.search('translucent|additive|alphacomposite', surface.get('blend_mode', ''), re.I):
         return params
-    textures = params.get('textures') or {}
-    scalars = {row['name'].casefold(): row['value'] for row in params.get('scalars', [])}
     # The effect's uniform switches: Alpha, and ability-scoped ones such as 102601Alpha.
     # Step1_Alpha, Smooth Alpha and the like shape the effect and are not switches.
+    if not visited and _stdadv_preview(params):
+        scalars = {row['name'].casefold(): row['value']
+                   for key in ('inherited_scalars', 'scalars') for row in params.get(key, ())}
+        if any(value == 0 for name, value in scalars.items() if re.fullmatch(r'\d*alpha', name)):
+            return {**params, 'surface': {**surface, 'opacity': 0, 'preview_omitted': 'Disabled game effect'}}
+        return {**params, 'surface': {**surface, 'effect_preview': 'stdAdv'}}
+
+    # Keep the omission rules for other graphs based on their own authored inputs.
+    original = params if authored is None else authored
+    textures = original.get('textures') or {}
+    scalars = {row['name'].casefold(): row['value'] for row in original.get('scalars', [])}
     switches = [value for name, value in scalars.items() if re.fullmatch(r'\d*alpha', name)]
     reason = None
     if not textures.get('BaseColor'):
@@ -97,6 +200,36 @@ def effect_surface(params, read_parent, find_parent, visited=()):
     return {**params, 'surface': {**surface, 'opacity': 0, 'preview_omitted': reason}} if reason else params
 
 
+def preview_surface(params, read_parent, find_named):
+    """Resolve the same game material inputs for Model Studio and read-only audits."""
+    authored = inherited_opacity(params, read_parent, find_named)
+    inputs = preview_inputs(authored, read_parent, find_named)
+    return eye_layers(effect_surface(inputs, read_parent, find_named, authored=authored), find_named)
+
+
+def _eye_inputs(params, group, field):
+    return {item['name']: item[field] for key in ('inherited_' + group, group) for item in params.get(key, [])}
+
+
+def _iris_coverage(u, v, radius, border, size):
+    feather = max(1 / size, min(border, radius))
+    return np.clip((radius - np.hypot(u - .5, v - .5)) / feather + .5, 0, 1) if radius else np.zeros_like(u)
+
+
+def eye_emissive_mask(params, size=512):
+    scalars = _eye_inputs(params, 'scalars', 'value')
+    radius, border = scalars.get('IrisUVRadius', .12), scalars.get('IrisBorderWidth', 0)
+    if not all(isinstance(value, (int, float)) and math.isfinite(value) for value in (radius, border)):
+        raise ValueError('Eye material contains invalid iris mask parameters')
+    uv = (np.arange(size) + .5) / size
+    u, v = np.meshgrid(uv, uv)
+    mask = _iris_coverage(u, v, max(0, min(.5, radius)), border, size)
+    # With clamped sampling, UVs in the mouth tile read these unlit edge texels.
+    mask[:, [0, -1]] = 0
+    mask[[0, -1], :] = 0
+    return Image.fromarray(np.rint(mask * 255).astype('uint8'))
+
+
 def eye_image(iris, sclera, params, size=512):
     """Static eye colour preview using the authored iris radius and sclera tint.
 
@@ -105,12 +238,16 @@ def eye_image(iris, sclera, params, size=512):
     """
     if type(size) is not int or not 8 <= size <= 1024:
         raise ValueError('Eye preview size must be between 8 and 1024')
-    scalars = {item['name']: item['value'] for item in params.get('scalars', [])}
-    colors = {item['name']: item['rgba'] for item in params.get('colors', [])}
+    scalars = _eye_inputs(params, 'scalars', 'value')
+    colors = _eye_inputs(params, 'colors', 'rgba')
     radius = scalars.get('IrisUVRadius', .12)
     brightness = scalars.get('IrisBrightness', 1)
+    border = scalars.get('IrisBorderWidth', 0)
+    pupil_scale = scalars.get('PupilScale', 1)
+    shift_x, shift_y = scalars.get('PupilShiftX', 0), scalars.get('PupilShiftY', 0)
     tint = colors.get('ScleraTint', [1, 1, 1, 1])[:3]
-    if not all(isinstance(value, (int, float)) and math.isfinite(value) for value in [radius, brightness, *tint]):
+    if not all(isinstance(value, (int, float)) and math.isfinite(value) for value in
+               [radius, brightness, border, pupil_scale, shift_x, shift_y, *tint]):
         raise ValueError('Eye material contains invalid colour parameters')
     radius = max(0, min(.5, radius))
     def linear(pixels):
@@ -125,13 +262,14 @@ def eye_image(iris, sclera, params, size=512):
     u, v = np.meshgrid(uv, uv)
     # Fit the complete iris image inside its authored small circle. Sampling it
     # with unmodified globe UVs displays just its dark central pupil instead.
-    x = np.clip(((u - .5) / max(2 * radius, 1e-6) + .5) * source.shape[1] - .5, 0, source.shape[1] - 1)
-    y = np.clip(((v - .5) / max(2 * radius, 1e-6) + .5) * source.shape[0] - .5, 0, source.shape[0] - 1)
+    pupil_scale = max(.05, min(pupil_scale, 4))
+    scale = max(2 * radius, 1e-6)
+    x = np.clip((((u - .5) / scale - shift_x * .5) / pupil_scale + .5) * source.shape[1] - .5, 0, source.shape[1] - 1)
+    y = np.clip((((v - .5) / scale - shift_y * .5) / pupil_scale + .5) * source.shape[0] - .5, 0, source.shape[0] - 1)
     x0, y0 = x.astype(int), y.astype(int)
     x1, y1 = np.minimum(x0 + 1, source.shape[1] - 1), np.minimum(y0 + 1, source.shape[0] - 1)
     fx, fy = (x - x0)[..., None], (y - y0)[..., None]
     sample = (source[y0, x0] * (1 - fx) + source[y0, x1] * fx) * (1 - fy) + (source[y1, x0] * (1 - fx) + source[y1, x1] * fx) * fy
-    feather = max(1 / size, .001)
-    mask = np.clip((radius - np.hypot(u - .5, v - .5)) / feather + .5, 0, 1)[..., None] if radius else np.zeros((size, size, 1))
+    mask = _iris_coverage(u, v, radius, border, size)[..., None]
     pixels = base * (1 - mask) + sample * max(0, brightness) * mask
     return Image.fromarray(np.rint(srgb(pixels) * 255).astype('uint8'), 'RGB')

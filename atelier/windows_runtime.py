@@ -46,7 +46,9 @@ def native_tool_warnings(tools):
         ("AtelierNative/AtelierNative.exe", "3D previews, idle animations and persistent imports"),
         ("AtelierNative/CUE4Parse-Natives.dll", "Animation decompression for 3D previews"),
         ("AtelierNative/oo2core_9_win64.dll", "Oodle decompression for 3D previews"),
-        ("retoc/retoc-rivals-cli.exe", "Container unpack/pack for text and repatching"),
+        ("retoc/retoc-rivals-cli.exe", "Container unpack/pack for repatching"),
+        ("shaders/retoc-rivals-cli.exe", "Hardened retoc (full IoStore checks and container unpacking)"),
+        ("shaders/oo2core_9_win64.dll", "Oodle decompression"),
         ("texconv.exe", "Fast BC7 texture encoding"),
     ]
     return [("warning", f"{feature}: missing {os.path.join(tools, relative)}. Reinstall Atelier, or run scripts/toolchain.py install from a source checkout.")

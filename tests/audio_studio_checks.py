@@ -21,7 +21,7 @@ def run_audio_studio_checks(context, url, checks):
         for i in range(1, 26)
     ]
     english = {**moon, 'bank_id': 'bank-en', 'bank_rel': 'voices.bnk', 'stem': 'Voices',
-               'group_label': 'English voices', 'locale': 'English (US)',
+               'group_label': 'English voices', 'locale': 'English(US)',
                'source_path': 'WwiseAudio/Windows/English(US)/voices.bnk'}
     japanese = {**english, 'bank_id': 'bank-ja', 'group_label': 'Japanese voices',
                 'locale': 'Japanese (JP)', 'source_path': 'WwiseAudio/Windows/Japanese/voices.bnk'}
@@ -46,6 +46,19 @@ def run_audio_studio_checks(context, url, checks):
     legacy_clip = 'Audio/Banks/voices/42'
     stream = {'game_rel': 'Audio/Streams/moon-knight', 'media_id': '1030001',
               'group_label': 'Moon Knight', 'hero_id': '1030', 'category': 'hero'}
+    english_stream = {'game_rel': 'Audio/Streams/voice-en', 'media_id': '2000001',
+                      'group_label': 'English streamed voice', 'locale': 'English (US)',
+                      'label': 'Community title music', 'label_source': 'sheet', 'category': 'music'}
+    chinese_stream = {**english_stream, 'game_rel': 'Audio/Streams/voice-cn',
+                      'group_label': 'Chinese streamed voice', 'locale': 'Chinese(CN)',
+                      'label': 'Chinese streamed voice', 'label_source': ''}
+    listed = [
+        {**clips['bank-en'], 'label': 'Community melee swing', 'label_source': 'sheet'},
+        {**clips['bank-ja'], 'label': 'Community Japanese line', 'label_source': 'sheet'},
+        english_stream,
+    ]
+    listed.extend({'game_rel': f'Audio/Streams/fixture-{index}', 'media_id': str(index),
+                   'label': f'Extra sound {index}', 'label_source': 'sheet'} for index in range(100))
     startup_sheets = []
     sheet_ready = False
     sheet_url = '**/api/audio/labels/sheet'
@@ -67,10 +80,14 @@ def run_audio_studio_checks(context, url, checks):
     def hold_startup_sheet(route):
         startup_sheets.append(route)
 
-    tab.route('**/api/audio/catalog', lambda route: route.fulfill(
-        json={'ok': True, 'banks': banks, 'streams': [stream], 'tools': {'vgmstream': True, 'wav2wem': False}}))
+    tab.route('**/api/audio/catalog', lambda route: route.fulfill(json={
+        'ok': True, 'banks': banks, 'streams': [stream, english_stream, chinese_stream],
+        'tools': {'vgmstream': True, 'wav2wem': False},
+    }))
     tab.route('**/api/audio/bank?*', bank_details)
     tab.route('**/api/audio/clip?*', clip_details)
+    tab.route('**/api/audio/labels/clips', lambda route: route.fulfill(
+        json={'ok': True, 'clips': listed, 'has_labels': True, 'skipped_banks': 0}))
     tab.route(sheet_url, hold_startup_sheet)
     try:
         with tab.expect_request(sheet_url, timeout=5000) as startup:
@@ -82,6 +99,24 @@ def run_audio_studio_checks(context, url, checks):
         tab.evaluate('() => window.AtelierAudioStudio.open()')
         studio = tab.get_by_role('dialog', name='Audio & Voice Studio')
         studio.get_by_text('Compressed previews ready', exact=True).wait_for(timeout=3000)
+        english_bank = studio.locator('[data-audio-bank="bank-en"]')
+        japanese_bank = studio.locator('[data-audio-bank="bank-ja"]')
+        english_stream_row = studio.locator('[data-audio-clip="Audio/Streams/voice-en"]')
+        chinese_stream_row = studio.locator('[data-audio-clip="Audio/Streams/voice-cn"]')
+        assert japanese_bank.count() == 0, 'Non-English SoundBanks should be hidden by default.'
+        assert chinese_stream_row.count() == 0, 'Non-English streams should be hidden by default.'
+        expect(english_bank).to_be_visible()
+        expect(english_stream_row).to_be_visible()
+        expect(studio.locator('[data-audio-clip="Audio/Streams/moon-knight"]')).to_be_visible()
+        language = studio.get_by_role('combobox', name='Audio language')
+        expect(language).to_have_value('english')
+        language.select_option(label='All languages')
+        expect(japanese_bank).to_be_visible()
+        expect(chinese_stream_row).to_be_visible()
+        language.select_option(label='English')
+        expect(japanese_bank).to_have_count(0)
+        expect(chinese_stream_row).to_have_count(0)
+        checks.append('Audio Studio starts with English and unlocalised audio and can show all languages')
         studio.get_by_text('Fixture dialogue', exact=True).wait_for()
         sheet_ready = True
         startup_sheets.pop().fulfill(json={'ok': True, 'labels': 1, 'cached': False})
@@ -157,12 +192,12 @@ def run_audio_studio_checks(context, url, checks):
             more.click()
         last_bank_reachable = tail.count() == 1
 
-        japanese_bank = studio.locator('[data-audio-bank="bank-ja"]')
         for path in (japanese_clip, legacy_clip):
-            if japanese_bank.get_attribute('aria-expanded') == 'true':
+            if japanese_bank.count() and japanese_bank.get_attribute('aria-expanded') == 'true':
                 japanese_bank.click()
             tab.evaluate('path => AtelierAudioStudio.openClip(path)', path)
             studio.get_by_role('heading', name='Japanese voices clip').wait_for()
+            expect(language).to_have_value('all')
             actual[path] = {
                 'expanded': japanese_bank.get_attribute('aria-expanded') == 'true',
                 'selected': studio.locator(f'[data-audio-clip="{japanese_clip}"][aria-current="true"]').count() == 1,
@@ -276,6 +311,41 @@ def run_audio_studio_checks(context, url, checks):
         _check_test_download(tab, studio, japanese_row, checks)
         _check_audio_mod_tools(tab, studio, checks)
         _check_project_context(tab, studio, english_row, checks)
+        tab.evaluate('AtelierAudioStudio.open()')
+        language.select_option(label='English')
+        search = studio.get_by_role('searchbox')
+        sheet_filter = studio.get_by_role('button', name='Sheet labels', exact=True)
+        expect(sheet_filter).to_have_attribute('aria-pressed', 'false')
+        expect(english_bank).to_have_attribute('aria-expanded', 'false')
+        search.fill('melee swing')
+        row = studio.get_by_text('Community melee swing', exact=True)
+        expect(row).to_be_visible(timeout=2000)
+        row.click()
+        expect(studio.get_by_role('heading', name='English voices clip')).to_be_visible()
+        search.fill('community')
+        expect(studio.get_by_text('Community Japanese line', exact=True)).to_have_count(0)
+        expect(studio.get_by_text('Community title music', exact=True)).to_have_count(1)
+        studio.get_by_role('button', name='Heroes').click()
+        expect(studio.get_by_text('Community title music', exact=True)).to_have_count(0)
+        expect(row).to_be_visible()
+        studio.get_by_role('button', name='All', exact=True).click()
+        checks.append('Normal audio search finds sheet labels in closed banks and respects language, category and visible matches')
+        search.fill('')
+        sheet_filter.click(timeout=2000)
+        expect(studio.get_by_text('Community melee swing', exact=True)).to_be_visible()
+        expect(studio.get_by_text('Community title music', exact=True)).to_be_visible()
+        expect(studio.get_by_text('Community Japanese line', exact=True)).to_have_count(0)
+        expect(studio.locator('.as-bank')).to_have_count(0)
+        studio.get_by_role('button', name='Show 2 more clips', exact=True).click()
+        expect(studio.get_by_text('Extra sound 99', exact=True)).to_be_visible()
+        search.fill('English swing')
+        expect(studio.locator('.as-clip-row')).to_have_count(1)
+        studio.get_by_text('Community melee swing', exact=True).click()
+        expect(studio.get_by_role('heading', name='English voices clip')).to_be_visible()
+        search.fill('')
+        language.select_option(label='All languages')
+        expect(studio.get_by_text('Community Japanese line', exact=True)).to_be_visible()
+        checks.append('Sheet labels browses unopened banks and loose streams, searches labels and opens the exact clip')
     finally:
         tab.close()
 
@@ -364,7 +434,7 @@ def _check_sheet_labels(tab, studio, english_row, clip, wav_bytes, checks):
     tab.route(url, load)
     try:
         with tab.expect_request(url) as request:
-            studio.get_by_role('button', name='Load sheet labels', exact=True).click()
+            studio.get_by_role('button', name='Refresh audio catalogue and sheet labels', exact=True).click(timeout=2000)
         assert request.value.method == 'POST' and request.value.post_data_json == {'initial': False}
         heading = studio.get_by_role('heading', name='Community ultimate')
         heading.wait_for()

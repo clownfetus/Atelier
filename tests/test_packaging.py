@@ -4,6 +4,7 @@ Static checks over Atelier.iss and scripts/stage_tools.py, plus the staging scri
 fake Tools/ tree. An optional ISCC check runs only the installer's shutdown hook.
 """
 from pathlib import Path
+import hashlib
 import os
 import re
 import shutil
@@ -21,9 +22,10 @@ import build_update_helper as UH
 
 ISS = (ROOT / "packaging" / "Atelier.iss").read_text(encoding="utf-8")
 
-# Folders the installer owns outright. Anything else under {app} may hold user data.
+# Paths the installer owns outright. Anything else under {app} may hold user data.
 # AtelierNative and retoc are wholly installer/toolchain output; the others are retired layouts.
-OWNED = {r"{app}\_internal", r"{app}\Tools\AtelierNative", r"{app}\Tools\retoc",
+OWNED = {r"{app}\Atelier.update.json",
+         r"{app}\Tools\AtelierNative", r"{app}\Tools\retoc",
          r"{app}\Tools\AtelierMesh", r"{app}\Tools\AtelierAnimation", r"{app}\Tools\AtelierImport",
          r"{app}\Tools\retoc-rivals-cli"}
 
@@ -133,6 +135,143 @@ end;
                             setup.terminate()
 
 
+@unittest.skipUnless(os.name == "nt" and os.environ.get("ISCC"), "requires the Windows Inno Setup compiler")
+class InstallerInterruption(unittest.TestCase):
+    def test_killing_setup_during_extraction_keeps_the_active_runtime_launchable(self):
+        with tempfile.TemporaryDirectory(prefix="atelier-interruption-") as tmp:
+            scratch = Path(tmp)
+            fixture = scratch / "packaging"
+            fixture.mkdir()
+            target = scratch / "existing install"
+            payload = scratch / "dist/Atelier"
+            runtime = payload / "_internal"
+            for line in section("Files"):
+                file = scratch / field(line, "Source")
+                if "*" in file.name:
+                    file = file.parent / "fixture.bin"
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b"fixture")
+            (runtime / "gui").mkdir()
+            (runtime / "gui/index.html").write_bytes(b"new interface")
+            (runtime / "version").write_bytes(b"1.2.11")
+            (payload / "Atelier.update.json").write_bytes(b"portable inventory")
+
+            compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+            source = scratch / "probe.cs"
+            for build, output in [(0, payload / "Atelier.exe"),
+                                  (1, scratch / "dist/AtelierInstallerAlt.exe")]:
+                directory = "_internal-alt" if build else "_internal"
+                source.write_text(
+                    'using System; using System.IO; using System.Reflection;\n'
+                    f'[assembly: AssemblyFileVersion("1.2.11.{build}")]\n'
+                    'class Program { static int Main() {\n'
+                    f'var page = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"{directory}\\gui\\index.html");\n'
+                    'if (!File.Exists(page)) return 1;\n'
+                    'Console.Write(File.ReadAllText(page)); return 0; } }\n',
+                    encoding="utf-8",
+                )
+                subprocess.run([str(compiler), "/nologo", f"/out:{output}", str(source)], check=True)
+            manifest = [hashlib.sha256(file.read_bytes()).hexdigest()
+                        for file in [payload / "Atelier.exe", scratch / "dist/AtelierInstallerAlt.exe"]]
+            manifest += [f"{hashlib.sha256(file.read_bytes()).hexdigest()} {file.relative_to(runtime).as_posix()}"
+                         for file in sorted(runtime.rglob("*")) if file.is_file()]
+            (scratch / "dist/installer-runtime.sha256").write_text("\n".join(manifest) + "\n", encoding="utf-8")
+
+            setup_source = re.sub(r"(?m)^(SetupIconFile|LicenseFile|WizardImageFile(?:DynamicDark)?|"
+                                  r"WizardSmallImageFile(?:DynamicDark)?)=.*\n", "", ISS)
+            setup_source = setup_source.replace(
+                "[Setup]", "[Setup]\nCreateUninstallRegKey=no\nUsePreviousAppDir=no\nUseSetupLdr=no",
+            )
+            setup_source = re.sub(r"(?ms)^\[(Icons|Run)\]\n.*?(?=^\[)", "", setup_source)
+            setup_source = setup_source.replace(
+                "\n[Files]", '''
+[Files]
+Source: "dist/Atelier/LICENSE"; DestDir: "{tmp}"; BeforeInstall: PauseDuringExtraction
+''',
+            )
+            setup_source = setup_source.replace(
+                "[Code]", r'''[Code]
+procedure PauseDuringExtraction;
+begin
+  if not FileExists(ExpandConstant('{app}\pause-setup')) then Exit;
+  if not SaveStringToFile(ExpandConstant('{app}\extracting'), 'yes', False) then
+    RaiseException('Could not write the interruption marker');
+  Sleep(30000);
+end;
+''',
+            )
+            setup_source = setup_source.replace(
+                "  Runtime := StagedRuntimeDir('');",
+                r"""  Runtime := StagedRuntimeDir('');
+  if FileExists(ExpandConstant('{app}\damage-stage')) then
+    if not SaveStringToFile(Runtime + '\gui\index.html', 'bad payload', False) then
+      RaiseException('Could not damage the staged runtime');""",
+            )
+            script = fixture / "Atelier.iss"
+            script.write_text(setup_source, encoding="utf-8")
+            built = subprocess.run([os.environ["ISCC"], "/Q", "/DAppVersion=1.2.11", f"/O{scratch}", str(script)],
+                                   capture_output=True, text=True, errors="replace", timeout=30)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+
+            executable = target / "Atelier.exe"
+            old_page = target / "_internal/gui/index.html"
+            old_page.parent.mkdir(parents=True)
+            old_page.write_bytes(b"old interface")
+            shutil.copyfile(payload / "Atelier.exe", executable)
+            project = target / "assets/projects/keep.txt"
+            project.parent.mkdir(parents=True)
+            project.write_bytes(b"project")
+            command = [str(scratch / "AtelierSetup.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES",
+                       "/SP-", "/NORESTART", f"/DIR={target}", f"/LOG={scratch / 'setup.log'}"]
+
+            def launch():
+                result = subprocess.run([str(executable)], capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            def interrupt():
+                (target / "pause-setup").touch()
+                marker = target / "extracting"
+                with subprocess.Popen(command, creationflags=subprocess.CREATE_NO_WINDOW) as setup:
+                    try:
+                        deadline = time.monotonic() + 12
+                        while not marker.exists() and setup.poll() is None and time.monotonic() < deadline:
+                            time.sleep(.05)
+                        self.assertTrue(marker.exists(), (scratch / "setup.log").read_text(encoding="utf-8-sig"))
+                        setup.kill()
+                        setup.wait(timeout=5)
+                    finally:
+                        if setup.poll() is None:
+                            setup.kill()
+                marker.unlink()
+                (target / "pause-setup").unlink()
+
+            interrupt()
+            self.assertEqual(launch(), b"old interface")
+            (target / "damage-stage").touch()
+            rejected = subprocess.run(command, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("A staged runtime file failed verification",
+                          (scratch / "setup.log").read_text(encoding="utf-8-sig"))
+            (target / "damage-stage").unlink()
+            self.assertEqual(launch(), b"old interface")
+
+            subprocess.run(command, check=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+            self.assertEqual(launch(), b"new interface")
+            self.assertFalse(old_page.exists())
+            interrupt()
+            self.assertEqual(launch(), b"new interface")
+            with executable.open("rb"):
+                locked = subprocess.run(command, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+                self.assertNotEqual(locked.returncode, 0)
+                self.assertIn("Could not activate the update", (scratch / "setup.log").read_text(encoding="utf-8-sig"))
+            self.assertEqual(launch(), b"new interface")
+            subprocess.run(command, check=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+            self.assertEqual(launch(), b"new interface")
+            self.assertFalse((target / "_internal-alt").exists())
+            self.assertEqual(project.read_bytes(), b"project")
+
+
 class InstallerKeepsUserData(unittest.TestCase):
     def test_install_delete_only_touches_owned_folders(self):
         for line in section("InstallDelete"):
@@ -140,11 +279,13 @@ class InstallerKeepsUserData(unittest.TestCase):
                 self.assertIn(field(line, "Name"), OWNED)
 
     def test_uninstall_cleans_patched_runtime_files_only(self):
-        self.assertEqual([field(line, "Name") for line in section("UninstallDelete")], [r"{app}\_internal"])
+        self.assertEqual([field(line, "Name") for line in section("UninstallDelete")],
+                         [r"{app}\_internal", r"{app}\_internal-alt", r"{app}\{#AppExeName}"])
 
-    def test_no_code_section_deletes_files(self):
+    def test_code_cleanup_only_removes_runtime_directories(self):
         code = "\n".join(section("Code"))
-        for call in ("DelTree", "DeleteFile", "RemoveDir"):
+        self.assertEqual(re.findall(r"\bDelTree\((\w+),", code), ["PreviousRuntime", "Staging"])
+        for call in ("DeleteFile", "RemoveDir"):
             self.assertNotIn(call, code)
 
     def test_project_folders_survive_uninstall(self):

@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { applyEyeShadowShader, applyHairShadowShader, hairShadowShaderKey } from './viewport-materials.js';
+import { createGalleryShading } from './viewport-gallery.js';
+import { createTranslucentShading } from './viewport-translucency.js';
 
 // Display effects own their GPU resources and never modify project assets.
 export function createViewportFloor() {
@@ -79,45 +82,84 @@ export function createViewportFloor() {
 }
 
 export function createViewportEffects({renderer,scene,camera,modelRoot,grid,reduced}) {
-  const colors=new Map(), configured=new WeakSet(), retired=new Map();
+  const gallery = createGalleryShading();
+  const translucent = createTranslucentShading();
+  const colors=new Map(), configured=new WeakSet(), cosmicUVs=new WeakMap(), retired=new Map();
+  const eyeShadows = new WeakMap();
   let bloom=null, bloomEnabled=false;
-  const outline=new THREE.ShaderMaterial({
-    uniforms:{accent:{value:new THREE.Color('#98b7e2')},resolution:{value:new THREE.Vector2(1,1)}},
-    side:THREE.BackSide,depthWrite:false,toneMapped:false,
-    vertexShader:`
-      #include <common>
-      #include <morphtarget_pars_vertex>
-      #include <skinning_pars_vertex>
-      uniform vec2 resolution;
-      void main(){
-        #include <beginnormal_vertex>
-        #include <morphnormal_vertex>
-        #include <skinbase_vertex>
-        #include <skinnormal_vertex>
-        #include <begin_vertex>
-        #include <morphtarget_vertex>
-        #include <skinning_vertex>
-        vec4 p=projectionMatrix*modelViewMatrix*vec4(transformed,1.);
-        vec2 n=(projectionMatrix*vec4(normalize(normalMatrix*objectNormal),0.)).xy;
-        if(length(n)>.0001)p.xy+=normalize(n)*3.5/resolution*p.w;
-        gl_Position=p;
-      }`,
-    fragmentShader:`uniform vec3 accent;void main(){gl_FragColor=vec4(accent,1.);
-      #include <colorspace_fragment>
-    }`,
-  });
+  const outlines = new Map();
+  const outlineResolution = {value: new THREE.Vector2(1, 1)};
+  const outlineWidth = {value: 3.5};
+  const outlineColour = new THREE.Color();
+
+  function outlineFor(source) {
+    let outline = outlines.get(source);
+    if (!outline) {
+      // Use the standard map and alpha-map chunks so hair cards, lashes and
+      // other cutouts keep the same UVs and opacity when highlighted.
+      outline = new THREE.MeshBasicMaterial({side: THREE.BackSide, depthWrite: false, toneMapped: false, fog: false});
+      outline.onBeforeCompile = shader => {
+        shader.uniforms.atelierOutlineSize = outlineResolution;
+        shader.uniforms.atelierOutlineWidth = outlineWidth;
+        shader.vertexShader = 'uniform vec2 atelierOutlineSize;\nuniform float atelierOutlineWidth;\n' + shader.vertexShader
+          .replace('#if defined ( USE_ENVMAP ) || defined ( USE_SKINNING )', '#if 1')
+          .replace('#include <project_vertex>', `#include <project_vertex>
+            vec2 outward = (projectionMatrix * vec4(normalize(normalMatrix * objectNormal), 0.0)).xy;
+            if (length(outward) > .0001) gl_Position.xy += normalize(outward) * atelierOutlineWidth / atelierOutlineSize * gl_Position.w;`);
+        shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment
+          .replace('diffuseColor *= sampledDiffuseColor;', 'diffuseColor.a *= sampledDiffuseColor.a;'));
+      };
+      outlines.set(source, outline);
+    }
+    const hasCutout = source.alphaTest > 0 || source.transparent || source.alphaHash;
+    const map = hasCutout ? source.map : null;
+    const alphaMap = hasCutout ? source.alphaMap : null;
+    if (outline.map !== map || outline.alphaMap !== alphaMap) outline.needsUpdate = true;
+    outline.map = map;
+    outline.alphaMap = alphaMap;
+    outline.alphaTest = hasCutout ? source.alphaTest || .06 : 0;
+    outline.opacity = source.opacity;
+    outline.color.copy(outlineColour);
+    return outline;
+  }
   const invisible=new THREE.MeshBasicMaterial({visible:false});
   const _zeroColor=new THREE.Color(0), _bloomSize=new THREE.Vector2(), _bloomScissor=new THREE.Vector4(), _bloomClearColor=new THREE.Color();
   let cachedAccent = '';
   const syncAccent = () => {
     cachedAccent = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#98b7e2';
-    outline.uniforms.accent.value.set(cachedAccent);
   };
   syncAccent();
   const themeObserver = new MutationObserver(syncAccent);
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
-  function tint(display, source, instant=false, emissiveOnly=false) {
+  function tint(display, source, instant=false, emissiveOnly=false, useGallery=false) {
+    gallery.update(display, useGallery ? source.userData.galleryShade : null);
+    const eyelid = source.userData.eyeShadowHeight;
+    let shadowUniforms = eyeShadows.get(display);
+    if (eyelid) {
+      if (!shadowUniforms) {
+        shadowUniforms = {
+          atelierEyeShadowGradient:{value:new THREE.Vector4()}, atelierEyeShadowReverse:{value:1}, atelierEyeShadowActive:{value:0},
+        };
+        eyeShadows.set(display, shadowUniforms);
+        display.needsUpdate = true;
+      }
+      shadowUniforms.atelierEyeShadowGradient.value.fromArray(eyelid);
+      shadowUniforms.atelierEyeShadowReverse.value = eyelid[4];
+    }
+    // Keep the uniform objects registered when the material switches to a mask and back.
+    if (shadowUniforms) shadowUniforms.atelierEyeShadowActive.value = eyelid ? 1 : 0;
+    const cosmicUV = display.isMeshStandardMaterial && source.userData.cosmicUV;
+    if (cosmicUV) {
+      if (!cosmicUVs.has(display)) {
+        cosmicUVs.set(display, {value:new THREE.Vector4()});
+        display.needsUpdate = true;
+      }
+      cosmicUVs.get(display).value.fromArray(cosmicUV);
+    } else if (cosmicUVs.delete(display)) {
+      display.needsUpdate = true;
+    }
     const now=performance.now(), emissive=source.emissive||_zeroColor;
+    translucent.update(display, source, reduced.matches || instant ? 0 : now / 1000);
     let state=colors.get(source);
     if(!state) {
       state={color:source.color.clone(),emissive:emissive.clone(),fromColor:source.color.clone(),fromEmissive:emissive.clone(),
@@ -143,9 +185,23 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     state.uniforms.atelierMapMix.value = wipeRaw >= 1 ? 1 : 1 - Math.pow(1 - wipeRaw, 3);
     if(state.uniforms.atelierMapMix.value===1)state.uniforms.atelierPreviousMap.value=source.map;
     if(!configured.has(display)) {
-      configured.add(display);display.customProgramCacheKey=()=> 'atelier-color-wipe-v2';
+      configured.add(display);
+      display.customProgramCacheKey=()=> ['atelier-color-wipe-v2', hairShadowShaderKey(display), gallery.flags(display),
+        cosmicUVs.has(display), translucent.flags(display), eyeShadows.has(display)].join(':');
       display.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,state.uniforms);
+        applyHairShadowShader(shader, display);
+        gallery.compile(shader, display);
+        translucent.compile(shader, display);
+        const eyeShadow = eyeShadows.get(display);
+        if (eyeShadow) applyEyeShadowShader(shader, eyeShadow);
+        const nebula = cosmicUVs.get(display);
+        if (nebula) {
+          shader.uniforms.atelierCosmicUV = nebula;
+          shader.fragmentShader = 'uniform vec4 atelierCosmicUV;\n' + shader.fragmentShader.replace(
+            '#include <emissivemap_fragment>', THREE.ShaderChunk.emissivemap_fragment.replace(
+              'vEmissiveMapUv', 'vEmissiveMapUv * atelierCosmicUV.xy + atelierCosmicUV.zw + normalize(vViewPosition).xy * .12'));
+        }
         shader.vertexShader = 'varying float vAtelierWipe;\n' + shader.vertexShader.replace(
           '#include <project_vertex>',
           '#include <project_vertex>\nvAtelierWipe = clamp(1.0 - (gl_Position.y / max(gl_Position.w, 0.0001) * 0.5 + 0.5), 0.0, 1.0);',
@@ -172,18 +228,62 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     modelRoot.traverse(mesh=>{if(mesh.isMesh){restore.push([mesh,mesh.material]);mesh.material=Array.isArray(mesh.material)?mesh.material.map(m=>shown(m,mesh)):shown(mesh.material,mesh);}});
     try{draw();}finally{for(const [mesh,material]of restore)mesh.material=material;grid.visible=floorVisible;}
   }
-  function drawOutline(selection) {
-    if(!selection)return;
-    const names = selection.names || (selection instanceof Set ? selection : new Set([selection]));
-    const section=selection.section, geometry=section?.object?.geometry;
+  function drawOutline(selection, originalFor = null, contour = false) {
+    if(!selection && !contour)return;
+    const names = selection?.names || (selection instanceof Set ? selection : new Set([selection]));
+    const section=selection?.section, geometry=section?.object?.geometry;
     const range=geometry ? {...geometry.drawRange} : null;
     if (!cachedAccent) syncAccent();
-    renderer.getSize(outline.uniforms.resolution.value);
+    outlineColour.set(contour ? '#14121d' : cachedAccent);
+    outlineWidth.value = contour ? 2.05 : 3.5;
+    renderer.getSize(outlineResolution.value);
     const clear=renderer.autoClear;renderer.autoClear=false;
     try {
       if(geometry)geometry.setDrawRange(section.start,section.end-section.start);
-      withMaterials((m,mesh)=>names.has(m.name)&&(!section||mesh===section.object)?outline:invisible,()=>renderer.render(scene,camera));
+      withMaterials((m,mesh)=>{
+        const source = originalFor?.(m) || m;
+        // Expanding masked hair cards inks their interior cutouts as well as the visible edge.
+        const outlined = contour ? !source.transparent && !(source.userData.hairSurface && source.alphaTest > 0)
+          : names.has(m.name) && (!section || mesh === section.object);
+        return outlined ? outlineFor(source) : invisible;
+      },()=>renderer.render(scene,camera));
     } finally {renderer.autoClear=clear;if(geometry)geometry.setDrawRange(range.start,range.count);}
+  }
+  function renderGallery(drawScene, reticle) {
+    const opaque = new Set(), translucent = new Set();
+    modelRoot.traverseVisible(mesh => {
+      if (!mesh.isMesh) return;
+      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        if (material.visible) (material.transparent ? translucent : opaque).add(material);
+      }
+    });
+    if (!translucent.size || !opaque.size) {
+      drawScene();
+      if (opaque.size) drawOutline(null, null, true);
+      return;
+    }
+    const clear = renderer.autoClear, floorVisible = grid.visible, background = scene.background;
+    const reticleVisible = reticle?.visible;
+    try {
+      for (const material of translucent) material.visible = false;
+      drawScene();
+      scene.background = null;
+      if (reticle) reticle.visible = false;
+      drawOutline(null, null, true);
+      for (const material of translucent) material.visible = true;
+      for (const material of opaque) material.visible = false;
+      // Composite translucent sections against the same opaque depth and ink.
+      renderer.autoClear = false;
+      grid.visible = false;
+      renderer.render(scene, camera);
+    } finally {
+      for (const material of opaque) material.visible = true;
+      for (const material of translucent) material.visible = true;
+      if (reticle) reticle.visible = reticleVisible;
+      renderer.autoClear = clear;
+      scene.background = background;
+      grid.visible = floorVisible;
+    }
   }
   const quadVertex=`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`;
   function makeBloom() {
@@ -235,10 +335,14 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     }finally{renderer.setRenderTarget(saved.target);renderer.setScissor(saved.scissor);renderer.setScissorTest(saved.test);
       renderer.setClearColor(saved.color,saved.alpha);renderer.autoClear=saved.clear;}
   }
-  function clear(){colors.clear();for(const [texture,timer]of retired){clearTimeout(timer);texture.dispose();}retired.clear();releaseBloom();}
-  function destroy(){themeObserver.disconnect();clear();outline.dispose();invisible.dispose();grid.userData.dispose?.();}
+  function clear(){colors.clear();for(const outline of outlines.values())outline.dispose();outlines.clear();for(const [texture,timer]of retired){clearTimeout(timer);texture.dispose();}retired.clear();releaseBloom();}
+  function destroy(){themeObserver.disconnect();clear();invisible.dispose();grid.userData.dispose?.();}
   window.addEventListener('pagehide',destroy,{once:true});
-  return {tint,retireTexture,drawOutline,drawBloom,clear,setBloom:value=>{bloomEnabled=value;if(!value)releaseBloom();},
+  return {tint,retireTexture,drawOutline,renderGallery,drawBloom,clear,setBloom:value=>{bloomEnabled=value;if(!value)releaseBloom();},
+    configureHairColour:material=>{
+      material.onBeforeCompile = shader => applyHairShadowShader(shader, material);
+      material.customProgramCacheKey = () => hairShadowShaderKey(material);
+    },
     state:()=>({bloom:bloomEnabled,targets:bloom?.targets.length||0,tweens:colors.size,
       colors:[...colors].map(([source,state])=>({name:source.name,target:source.color.toArray(),shown:state.color.toArray(),mapMix:state.uniforms.atelierMapMix.value}))})};
 }

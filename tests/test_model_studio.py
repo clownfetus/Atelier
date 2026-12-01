@@ -4,13 +4,17 @@ The byte-buffer fixture uses the real index patcher and file writer. Native
 decoding and the cooked-container parser are checked separately on real models.
 """
 import atexit
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import struct
 import sys
 import tempfile
+import threading
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,8 +22,8 @@ sys.path.insert(0, str(ROOT))
 temporary = tempfile.TemporaryDirectory(prefix='atelier-model-studio-')
 atexit.register(temporary.cleanup)
 os.environ['ATELIER_DATA_DIR'] = temporary.name
-from atelier import config, project_meta, project_trash
-from atelier.handlers import material, mesh, meshmat, meshstudio, meshvisibility, meshreplace, meshedit
+from atelier import asset_cache, config, project_meta, project_trash, storage
+from atelier.handlers import material, mesh, meshmat, meshstudio, meshsurvey, meshvisibility, meshreplace, meshedit, texture
 from atelier.web import browse
 
 
@@ -69,6 +73,269 @@ class Studio(unittest.TestCase):
         mapping.start(); self.addCleanup(mapping.stop)
         self.slots = [{'index': 0, 'slot': 'MI_Body', 'mi': 'Characters/1029/1029001/Materials/MI_Body', 'via': 'imports'},
                       {'index': 1, 'slot': 'MI_Hair', 'mi': 'Characters/1029/1029001/Materials/MI_Hair', 'via': 'imports'}]
+
+    def test_reextracts_a_cached_skeletal_mesh_with_full_dependencies(self):
+        game_paks = self.root / 'paks'
+        game_paks.mkdir()
+        container = game_paks / 'pakchunkCharacter-Windows.utoc'
+        container.touch()
+        work = self.root / 'work'
+        prefix = 'Marvel/Content/Marvel/'
+        relative = Path(prefix + self.gr)
+        base = work / relative
+        base.parent.mkdir(parents=True)
+        asset = base.with_suffix('.uasset')
+        asset.write_bytes(b'old cache with unresolved imports')
+
+        def unpack(args, **kwargs):
+            self.assertIn('--full-iostore-check', args)
+            self.assertIn('../../../' + prefix + self.gr + '.uasset', args)
+            self.assertFalse(asset.exists())
+            extracted = (Path(args[-1]) / relative).with_suffix('.uasset')
+            extracted.parent.mkdir(parents=True)
+            extracted.write_bytes(b'mesh with resolved imports')
+            return SimpleNamespace(returncode=0, stdout='', stderr='')
+
+        entries = {self.gr.lower() + '.uasset': (self.gr + '.uasset', container.name, prefix)}
+        with patch.multiple(asset_cache, _data={}, _names={}, _PATH=str(self.root / 'cache.json')), \
+                patch.multiple(texture, WORK_IMPORT_ROOT=str(work), PAKS=str(game_paks)), \
+                patch.object(config, 'PAKS', str(game_paks)), \
+                patch('atelier.index.index_lookup', return_value=entries), \
+                patch.object(texture, '_note_mip_attempt'), \
+                patch('atelier.index.has_optional_mip', return_value=False), \
+                patch('atelier.hostos.run_exe', side_effect=unpack) as run:
+            asset_cache.record(self.gr, str(base), container.name, prefix, extraction_version=1)
+            self.assertEqual(texture.ensure_work_base(self.gr, prefer_exact=True), str(base))
+            self.assertEqual(asset.read_bytes(), b'mesh with resolved imports')
+            self.assertEqual(texture.ensure_work_base(self.gr, prefer_exact=True), str(base))
+            run.assert_called_once()
+
+    def test_failed_mesh_extraction_discards_partial_output_and_can_retry(self):
+        paks = self.root / 'paks'
+        paks.mkdir()
+        container = paks / 'pakchunkCharacter-Windows.utoc'
+        container.touch()
+        work = self.root / 'work'
+        prefix = 'Marvel/Content/Marvel/'
+        asset = work / (prefix + self.gr + '.uasset')
+        attempts = 0
+
+        def write_asset(output, contents):
+            dest = Path(output) / (prefix + self.gr + '.uasset')
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(contents)
+            return dest
+
+        def retoc(args, **kwargs):
+            self.assertIn('--full-iostore-check', args)
+            dest = write_asset(args[-1], b'incomplete retoc output')
+            dest.with_suffix('.ubulk').write_bytes(b'incomplete bulk data')
+            return SimpleNamespace(returncode=1, stdout='', stderr='retoc failed')
+
+        def legacy(args):
+            nonlocal attempts
+            attempts += 1
+            dest = write_asset(args[2], b'legacy output')
+            if attempts == 1:
+                return SimpleNamespace(returncode=1, stdout='', stderr='legacy failed')
+            dest.with_suffix('.uexp').write_bytes(b'complete export data')
+            return SimpleNamespace(returncode=0, stdout='', stderr='')
+
+        entries = {self.gr.lower() + '.uasset': (self.gr + '.uasset', container.name, prefix)}
+        with patch.multiple(asset_cache, _data={}, _names={}, _PATH=str(self.root / 'cache.json')), \
+                patch.multiple(texture, WORK_IMPORT_ROOT=str(work), PAKS=str(paks), uat=legacy), \
+                patch.object(config, 'PAKS', str(paks)), \
+                patch('atelier.index.index_lookup', return_value=entries), \
+                patch('atelier.index.has_optional_mip', return_value=False), \
+                patch('atelier.hostos.run_exe', side_effect=retoc):
+            self.assertIsNone(texture.ensure_work_base(self.gr, prefer_exact=True))
+            self.assertIsNone(asset_cache.get(self.gr))
+            self.assertFalse(asset.exists())
+            # A pre-fix tool could leave a companion with no cache entry or .uasset.
+            asset.parent.mkdir(parents=True)
+            asset.with_suffix('.ubulk').write_bytes(b'old orphaned bulk data')
+            self.assertEqual(texture.ensure_work_base(self.gr, prefer_exact=True), str(asset.with_suffix('')))
+            self.assertEqual(asset.read_bytes(), b'legacy output')
+            self.assertEqual(asset.with_suffix('.uexp').read_bytes(), b'complete export data')
+            self.assertFalse(asset.with_suffix('.ubulk').exists())
+            self.assertEqual(texture.ensure_work_base(self.gr, prefer_exact=True), str(asset.with_suffix('')))
+            self.assertEqual(attempts, 2)
+
+    @contextmanager
+    def mesh_publication_fixture(self, work, *, previous=True, recorded=True):
+        prefix = 'Marvel/Content/Marvel/'
+        base = work / (prefix + self.gr)
+        base.parent.mkdir(parents=True)
+        sources = self.root / 'staging'
+        sources.mkdir(exist_ok=True)
+        asset = base.with_suffix('.uasset')
+        export = base.with_suffix('.uexp')
+        new_asset = sources / asset.name
+        new_export = sources / export.name
+        if previous:
+            asset.write_bytes(b'old asset')
+            export.write_bytes(b'old export')
+        new_asset.write_bytes(b'new asset')
+        new_export.write_bytes(b'new export')
+        container = 'pakchunkCharacter-Windows.utoc'
+        entries = {self.gr.lower() + '.uasset': (self.gr + '.uasset', container, prefix)}
+        with patch.multiple(asset_cache, _data={}, _names={}, _PATH=str(self.root / 'cache.json')), \
+                patch.object(texture, 'WORK_IMPORT_ROOT', str(work)), \
+                patch('atelier.index.index_lookup', return_value=entries), \
+                patch('atelier.index.has_optional_mip', return_value=False):
+            if recorded:
+                asset_cache.record(self.gr, str(base), container, prefix)
+            yield base, asset, export, [new_asset, new_export]
+
+    @contextmanager
+    def interrupted_mesh_publication(self, work, **kwargs):
+        class ProcessInterrupted(BaseException):
+            pass
+
+        replace = os.replace
+        with self.mesh_publication_fixture(work, **kwargs) as (base, asset, export, sources):
+            def interrupt_after_asset(source, destination):
+                if Path(source).parent.name == 'new' and Path(destination).name == export.name:
+                    raise ProcessInterrupted
+                return replace(source, destination)
+
+            with patch.object(storage.os, 'replace', side_effect=interrupt_after_asset), \
+                    self.assertRaises(ProcessInterrupted):
+                storage.publish_files(sources, asset.parent)
+            journal, = asset.parent.glob('.atelier-publish-*/journal.json')
+            self.assertEqual(json.loads(journal.read_text())['state'], 'publishing')
+            self.assertEqual(asset.read_bytes(), b'new asset')
+            yield base, asset, export, journal
+
+    def test_mesh_cache_recovers_before_returning_or_prefetching_an_existing_asset(self):
+        lookups = {
+            'recorded': lambda: texture.ensure_work_base(self.gr, prefer_exact=True),
+            'prefetch': lambda: texture.prefetch_exact([self.gr]),
+            'fallback': lambda: texture.find_extracted(self.gr),
+        }
+        for name, lookup in lookups.items():
+            with self.subTest(name=name), self.interrupted_mesh_publication(
+                    self.root / name, recorded=name != 'fallback') as (base, asset, export, journal):
+                self.assertEqual(lookup(), {} if name == 'prefetch' else str(base))
+                self.assertEqual(asset.read_bytes(), b'old asset')
+                self.assertEqual(export.read_bytes(), b'old export')
+                self.assertFalse(journal.exists())
+
+    def test_implicit_mesh_preflight_recovers_an_unrecorded_workspace_asset(self):
+        def probe(base):
+            return Path(base + '.uasset').read_bytes(), Path(base + '.uexp').read_bytes()
+
+        with self.interrupted_mesh_publication(self.root / 'work', recorded=False) as (
+                _base, _asset, _export, journal), patch.object(meshsurvey, 'probe', side_effect=probe):
+            self.assertEqual(meshsurvey.preflight(self.gr), (b'old asset', b'old export'))
+            self.assertFalse(journal.exists())
+
+    def test_mesh_cache_waits_for_an_active_publication(self):
+        publishing = threading.Event()
+        looking_up = threading.Event()
+        finish = threading.Event()
+        replace = os.replace
+        with self.mesh_publication_fixture(self.root / 'work') as (base, asset, export, sources):
+            def pause_after_asset(source, destination):
+                if Path(source).parent.name == 'new' and Path(destination).name == export.name:
+                    publishing.set()
+                    if not finish.wait(3):
+                        raise TimeoutError('publication was never released')
+                return replace(source, destination)
+
+            def read_cache():
+                looking_up.set()
+                return texture.ensure_work_base(self.gr, prefer_exact=True)
+
+            with ThreadPoolExecutor(max_workers=2) as pool, \
+                    patch.object(storage.os, 'replace', side_effect=pause_after_asset):
+                writer = pool.submit(storage.publish_files, sources, asset.parent)
+                try:
+                    self.assertTrue(publishing.wait(2))
+                    reader = pool.submit(read_cache)
+                    self.assertTrue(looking_up.wait(2))
+                    with self.assertRaises(TimeoutError):
+                        reader.result(timeout=0.1)
+                finally:
+                    finish.set()
+                writer.result(timeout=2)
+                self.assertEqual(reader.result(timeout=2), str(base))
+            self.assertEqual(asset.read_bytes(), b'new asset')
+            self.assertEqual(export.read_bytes(), b'new export')
+
+    def test_complete_mesh_source_keeps_its_probe_and_repair_serial(self):
+        probing = threading.Event()
+        retrying = threading.Event()
+        publishing = threading.Event()
+        finish_probe = threading.Event()
+        finish_publication = threading.Event()
+        replace = os.replace
+        with self.mesh_publication_fixture(self.root / 'work') as (base, asset, export, sources):
+            def probe(stem, **kwargs):
+                first = not probing.is_set()
+                if first:
+                    probing.set()
+                    if not finish_probe.wait(3):
+                        raise TimeoutError('probe was never released')
+                self.assertEqual(stem, str(base))
+                contents = (asset.read_bytes(), export.read_bytes())
+                if contents not in ((b'old asset', b'old export'), (b'new asset', b'new export')):
+                    raise ValueError(f'mixed mesh files: {contents!r}')
+                needs_retry = not first and contents == (b'old asset', b'old export')
+                return {'status': 'ok', '_layout': [{'blob': 'missing' if needs_retry else 'uexp'}]}
+
+            def pause_after_asset(source, destination):
+                if Path(source).parent.name == 'new' and Path(destination).name == export.name:
+                    publishing.set()
+                    if not finish_publication.wait(3):
+                        raise TimeoutError('publication was never released')
+                return replace(source, destination)
+
+            def extract(game_rels):
+                storage.publish_files(sources, asset.parent)
+                return {self.gr: (str(base), 'pakchunkCharacter-Windows.utoc', 'Marvel/Content/Marvel/')}
+
+            def retry_source():
+                retrying.set()
+                return meshstudio.complete_mesh_source(self.gr)
+
+            with ThreadPoolExecutor(max_workers=2) as pool, \
+                    patch.object(meshsurvey, 'probe', side_effect=probe), \
+                    patch.object(texture, 'extract_via_retoc', side_effect=extract), \
+                    patch.object(storage.os, 'replace', side_effect=pause_after_asset):
+                first = pool.submit(meshstudio.complete_mesh_source, self.gr)
+                try:
+                    self.assertTrue(probing.wait(2))
+                    second = pool.submit(retry_source)
+                    self.assertTrue(retrying.wait(2))
+                    began_during_probe = publishing.wait(0.2)
+                    finish_probe.set()
+                    self.assertEqual(first.result(timeout=2), str(base))
+                    self.assertFalse(began_during_probe)
+                finally:
+                    finish_probe.set()
+                    finish_publication.set()
+                self.assertEqual(second.result(timeout=2), str(base))
+            self.assertEqual(asset.read_bytes(), b'new asset')
+            self.assertEqual(export.read_bytes(), b'new export')
+
+    def test_mesh_cache_does_not_return_unrecoverable_output(self):
+        with self.interrupted_mesh_publication(self.root / 'work') as (base, asset, export, journal):
+            with patch.object(storage.os, 'replace', side_effect=PermissionError('in use')), \
+                    self.assertRaises(storage.PublicationRecoveryError):
+                texture.ensure_work_base(self.gr, prefer_exact=True)
+            self.assertTrue(journal.exists())
+            self.assertEqual(texture.ensure_work_base(self.gr, prefer_exact=True), str(base))
+            self.assertEqual(asset.read_bytes(), b'old asset')
+            self.assertEqual(export.read_bytes(), b'old export')
+
+    def test_first_mesh_publication_is_not_a_fallback_cache_hit(self):
+        with self.interrupted_mesh_publication(self.root / 'work', previous=False, recorded=False) as (
+                _base, asset, export, journal):
+            self.assertIsNone(texture.find_extracted(self.gr))
+            self.assertFalse(asset.exists())
+            self.assertFalse(export.exists())
+            self.assertFalse(journal.exists())
 
     def test_visibility_uses_the_lower_lod_material_map_instead_of_its_raw_section_index(self):
         source, target = self.root/'original/SK_Body', self.root/'stage/SK_Body'
@@ -162,6 +429,17 @@ class Studio(unittest.TestCase):
         self.assertEqual({row['name'] for row in rows}, set(names))
         self.assertEqual({row['name'] for row in rows if row['auto_equip']}, set(names[-2:]))
 
+    def test_black_cat_grapple_is_manual_but_ordinary_claws_remain_held(self):
+        paths = ['Characters/1061/1061001/Weapons/Claw/Meshes/SK_WP_1061001_Claw.uasset',
+                 'Characters/1061/1061001/Weapons/Claw01/Meshes/SK_WP_1061001_Claw01.uasset',
+                 'Characters/1061/1061001/Weapons/Parts/Meshes/SK_WP_1061001_Claw_L.uasset',
+                 'Characters/1061/1061001/Weapons/Imported/Meshes/SK_WP_1058001_Claw.uasset']
+        with patch('atelier.paths.skin_entries', return_value=[(path, '') for path in paths]):
+            rows = meshstudio.skin_meshes('1061001')
+        self.assertEqual({row['name']: row['auto_equip'] for row in rows}, {
+            'SK_WP_1061001_Claw': False, 'SK_WP_1061001_Claw01': False,
+            'SK_WP_1061001_Claw_L': False, 'SK_WP_1058001_Claw': True})
+
     def test_import_reference_beats_a_real_but_wrong_same_named_material(self):
         model=type('Model', (), {'materials':[{'slot_name':'MI_Body_01','pkg_idx':-1}]})()
         document={'Imports':[{'OuterIndex':-2,'ObjectName':'MI_Body'}, {'ObjectName':'/Game/Marvel/Characters/1029/1029001/Materials/MI_Body'}]}
@@ -169,6 +447,14 @@ class Studio(unittest.TestCase):
             result=meshmat.resolve_mesh_materials(self.gr,model,'fixture')
         self.assertEqual(result[0]['mi'],'Characters/1029/1029001/Materials/MI_Body')
         self.assertEqual(result[0]['via'],'imports')
+
+    def test_cooked_null_material_skips_lookup_by_slot_name(self):
+        model = type('Model', (), {'materials': [{'slot_name': 'MI_Facial_BS', 'pkg_idx': 0}]})()
+        with patch.object(meshmat, '_index_candidates', return_value=['Characters/Other/MI_Facial_BS']) as lookup:
+            binding = meshmat.resolve_mesh_materials(self.gr, model)[0]
+        self.assertIsNone(binding['mi'])
+        self.assertEqual(binding['via'], 'empty')
+        lookup.assert_not_called()
 
     def test_preview_maps_actual_material_name_back_to_different_slot_label(self):
         slots=[{**self.slots[0],'slot':'MI_Body_01'}]
@@ -223,6 +509,77 @@ class Studio(unittest.TestCase):
         with patch.object(meshstudio,'cooked_slots',return_value=slots):
             out=meshstudio.preview_bindings(self.gr,[{'key':'body::0','name':'MI_Body','material_index':0}])
         self.assertIn('mapping_error',out[0]);self.assertNotIn('game_rel',out[0])
+
+    def test_native_duplicate_label_resolves_when_other_slot_emits_its_asset_name(self):
+        from atelier import import_server
+        slots = [self.slots[0], {**self.slots[0], 'index': 1, 'mi': 'Characters/Test/MI_Cape'},
+                 {'index': 2, 'slot': 'MI_Trim', 'mi': 'Characters/Test/MI_Trim', 'via': 'imports'}]
+        requested = [{'key': 'cape', 'name': 'MI_Cape', 'material_index': 0},
+                     {'key': 'body', 'name': 'MI_Body', 'material_index': 1}]
+        with patch.object(import_server, 'mesh_material_layout', return_value=(slots, None)):
+            bindings = meshstudio.preview_bindings(self.gr, requested)
+            ambiguous = meshstudio.preview_bindings(self.gr, requested[1:])
+        self.assertEqual([binding.get('slot_index') for binding in bindings], [1, 0])
+        self.assertEqual([binding.get('game_rel') for binding in bindings], [slots[1]['mi'], slots[0]['mi']])
+        self.assertIn('mapping_error', ambiguous[0])
+
+    def test_native_duplicate_label_stays_ambiguous_if_a_material_name_is_also_an_alias(self):
+        from atelier import import_server
+        slots = [{**self.slots[0], 'mi': 'Characters/Test/MI_Kit'},
+                 {**self.slots[0], 'index': 1, 'mi': 'Characters/Test/MI_Cape'},
+                 {**self.slots[0], 'index': 2, 'slot': 'MI_Kit'}]
+        requested = [{'key': n, 'name': n} for n in ('MI_Body', 'MI_Kit', 'MI_Cape')]
+        with patch.object(import_server, 'mesh_material_layout', return_value=(slots, None)):
+            bindings = meshstudio.preview_bindings(self.gr, requested)
+        self.assertIn('mapping_error', bindings[0])
+
+    def test_native_glb_identity_resolves_duplicate_names_without_using_request_order(self):
+        from atelier import import_server
+        slots = [self.slots[0], {**self.slots[0], 'index': 1, 'mi': 'Characters/Other/Materials/MI_Body'}]
+        emitted = [None] * 8
+        emitted[7] = {'name': 'MI_Body', 'slot_index': 0}
+        emitted[3] = {'name': 'MI_Body', 'slot_index': 1}
+        requested = [{'key': 'right', 'name': 'MI_Body', 'material_index': 3, 'cooked_slot_index': 1},
+                     {'key': 'left', 'name': 'MI_Body', 'material_index': 7, 'cooked_slot_index': 0}]
+        with patch.object(import_server, 'mesh_material_layout', return_value=(slots, emitted)):
+            bindings = meshstudio.preview_bindings(self.gr, requested)
+        self.assertEqual([binding['slot_index'] for binding in bindings], [1, 0])
+        self.assertEqual([binding['game_rel'] for binding in bindings], [slots[1]['mi'], slots[0]['mi']])
+
+    def test_invalid_native_identity_does_not_fall_back_to_an_unrelated_name_match(self):
+        from atelier import import_server
+        slots = [self.slots[0]]
+        emitted = [None] * 7 + [{'name': 'MI_Body', 'slot_index': 0}]
+        request = {'key': 'body', 'name': 'MI_Body', 'material_index': 7, 'cooked_slot_index': 1}
+        with patch.object(import_server, 'mesh_material_layout', return_value=(slots, emitted)):
+            invalid = meshstudio.preview_bindings(self.gr, [request])[0]
+            legacy = meshstudio.preview_bindings(self.gr, [{k: v for k, v in request.items() if k != 'cooked_slot_index'}])[0]
+        self.assertIn('mapping_error', invalid)
+        self.assertNotIn('game_rel', invalid)
+        self.assertEqual(legacy['game_rel'], slots[0]['mi'])
+
+    def test_certified_empty_native_slot_does_not_bind_by_name(self):
+        from atelier import import_server
+        empty = {'index': 1, 'slot': 'MI_Body', 'mi': None, 'via': 'empty'}
+        emitted = [None] * 3 + [{'name': 'MI_Body', 'slot_index': 1}]
+        request = {'key': 'empty', 'name': 'MI_Body', 'material_index': 3, 'cooked_slot_index': 1}
+        with patch.object(import_server, 'mesh_material_layout', return_value=([self.slots[0], empty], emitted)):
+            result = meshstudio.preview_bindings(self.gr, [request])[0]
+        self.assertEqual(result['slot_index'], 1)
+        self.assertIsNone(result['game_rel'])
+        self.assertEqual(result['mapping_via'], 'empty')
+
+    def test_native_no_slot_marker_requires_a_matching_empty_sidecar_entry(self):
+        from atelier import import_server
+        req = {'key': 'empty', 'name': 'MI_Body', 'material_index': 0, 'cooked_slot_index': -1}
+        with patch.object(import_server, 'mesh_material_layout', return_value=(self.slots, [None])):
+            empty = meshstudio.preview_bindings(self.gr, [req])[0]
+        self.assertIsNone(empty['game_rel'])
+        self.assertNotIn('slot_index', empty)
+        self.assertEqual(empty['mapping_via'], 'empty')
+        with patch.object(import_server, 'mesh_material_layout', return_value=(self.slots, None)):
+            legacy = meshstudio.preview_bindings(self.gr, [req])[0]
+        self.assertIn('mapping_error', legacy)
 
     def test_complete_ordered_duplicate_slots_keep_individual_visibility_targets(self):
         slots=[self.slots[0],{**self.slots[0],'index':1}]

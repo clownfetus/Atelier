@@ -106,7 +106,8 @@
   }
 
   function clipMatches(clip, terms) {
-    const text = [clip.media_id, clip.subtitle, clip.label, clip.voice_category, clip.event, clip.codec, ...(clip.event_names || [])]
+    const text = [clip.media_id, clip.subtitle, clip.label, clip.group_label, clip.bank_stem, clip.locale,
+      clip.voice_category, clip.event, clip.codec, ...(clip.event_names || [])]
       .join(' ').toLowerCase();
     return terms.every(term => text.includes(term));
   }
@@ -161,6 +162,7 @@
   );
   const notify = (msg, kind = 'info', ms = 3200) => window.toast?.(msg, kind, ms);
   const BANK_PAGE_SIZE = 120;
+  const SHEET_PAGE_SIZE = 100;
 
   const PLAY_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5L4 2.5z"/></svg>';
   const PAUSE_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="2.5" width="3.5" height="11" rx="0.8"/><rect x="9" y="2.5" width="3.5" height="11" rx="0.8"/></svg>';
@@ -169,6 +171,9 @@
   let audioEl = null;
   let rafId = 0;
   let catalogTask = null;
+  let catalogueId;
+  let initialSheetLoad;
+  let sheetClipTask = null;
   let clipRevision = 0;
   let dropRevision = 0;
   let subtitleSearchRevision = 0;
@@ -179,8 +184,12 @@
     catalogError: '',
     loadingCatalog: false,
     category: 'all',
+    language: 'english',
     query: '',
     visibleBanks: BANK_PAGE_SIZE,
+    visibleSheetClips: SHEET_PAGE_SIZE,
+    sheetResults: null,
+    sheetError: '',
     openBanks: new Set(),
     clipsByBank: {},
     loadingBanks: new Map(),
@@ -630,17 +639,23 @@
       const data = await res.json();
       if (!current()) return;
       if (!res.ok || !data.ok) throw new Error(data.error || 'Could not scan audio banks.');
+      const catalogueChanged = catalogueId !== data.catalogue_id;
+      catalogueId = data.catalogue_id;
+      if (catalogueChanged) invalidateSheetClips();
       state.catalog = data;
       const banks = data.banks || [];
       const bankRels = new Set(banks.map(bankKey));
-      if (refreshClips) {
+      if (refreshClips || catalogueChanged) {
         state.clipsByBank = {};
         state.loadingBanks.clear();
       }
       for (const bankRel of state.openBanks) {
         if (!bankRels.has(bankRel)) state.openBanks.delete(bankRel);
       }
-      if (state.openBanks.size === 0 && banks.length) state.openBanks.add(bankKey(banks[0]));
+      if (state.openBanks.size === 0) {
+        const firstBank = banks.find(matchesLanguage);
+        if (firstBank) state.openBanks.add(bankKey(firstBank));
+      }
       for (const bankRel of state.openBanks) {
         if (!state.clipsByBank[bankRel]) loadBankClips(bankRel, { project });
       }
@@ -651,6 +666,7 @@
         state.loadingCatalog = false;
         updateToolBadge();
         renderBrowser();
+        if (dlg?.open) void loadSheetClips();
       }
     }
   }
@@ -913,16 +929,22 @@
       button.setAttribute('aria-busy', 'true');
     }
     try {
-      const response = await fetchApi('/api/audio/labels/sheet', {
-        method: 'POST',
-        body: JSON.stringify({ initial }),
-      }, '');
-      const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error(data.error || 'Could not load sheet labels.');
-      if (initial && (data.cached || !data.labels)) return;
-      if (button) {
-        notify(data.cached ? `Using ${data.labels} saved sheet entries` : `Loaded ${data.labels} sheet entries`, 'success');
+      try {
+        const response = await fetchApi('/api/audio/labels/sheet', {
+          method: 'POST',
+          body: JSON.stringify({ initial }),
+        }, '');
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error(data.error || 'Could not load sheet labels.');
+        if (initial && (data.cached || !data.labels)) return;
+        if (button) {
+          notify(data.cached ? `Using ${data.labels} saved sheet entries` : `Loaded ${data.labels} sheet entries`, 'success');
+        }
+      } catch (err) {
+        if (initial) return;
+        if (dlg?.open) notify(err.message, 'warning', 5000);
       }
+      if (!initial) invalidateSheetClips();
       if (!dlg?.open) return;
       await catalogTask?.promise;
       const project = window.atelierProject?.();
@@ -947,6 +969,36 @@
       if (button) {
         button.disabled = false;
         button.removeAttribute('aria-busy');
+      }
+    }
+  }
+
+  function invalidateSheetClips() {
+    sheetClipTask = null;
+    state.sheetResults = null;
+    state.sheetError = '';
+  }
+
+  async function loadSheetClips() {
+    if (!state.catalog || state.loadingCatalog || state.catalogError || sheetClipTask || state.sheetResults) return;
+    const task = sheetClipTask = { catalogueId };
+    state.sheetError = '';
+    renderBrowser();
+    try {
+      await initialSheetLoad;
+      if (sheetClipTask !== task) return;
+      const response = await fetchApi('/api/audio/labels/clips', {}, '');
+      const data = await response.json();
+      if (sheetClipTask !== task) return;
+      if (!response.ok || !data.ok) throw new Error(data.error || 'Could not find clips with sheet labels.');
+      if (data.catalogue_id !== task.catalogueId) throw new Error('The audio catalogue changed.');
+      state.sheetResults = data;
+    } catch (err) {
+      if (sheetClipTask === task) state.sheetError = err.message;
+    } finally {
+      if (sheetClipTask === task) {
+        sheetClipTask = null;
+        renderBrowser();
       }
     }
   }
@@ -990,7 +1042,7 @@
         </div>
         <div class="as-head-actions">
           <span class="as-tool-pill" id="as-tool-pill"><span class="as-tool-dot" aria-hidden="true"></span><span id="as-tool-label">Checking audio tools…</span></span>
-          <button type="button" class="sb-clear" id="as-refresh-btn" title="Refresh audio catalogue" aria-label="Refresh audio catalogue"><i data-lucide="refresh-cw" size="15"></i></button>
+          <button type="button" class="sb-clear" id="as-refresh-btn" title="Refresh audio catalogue and sheet labels" aria-label="Refresh audio catalogue and sheet labels"><i data-lucide="refresh-cw" size="15"></i></button>
           <button type="button" class="sb-clear" id="as-close-btn" title="Close" aria-label="Close Audio Studio"><i data-lucide="x" size="16"></i></button>
         </div>
       </header>
@@ -1010,12 +1062,18 @@
               <button type="button" class="as-cat-pill" data-cat="hero" aria-pressed="false">Heroes</button>
               <button type="button" class="as-cat-pill" data-cat="ui" aria-pressed="false">UI &amp; Announcer</button>
               <button type="button" class="as-cat-pill" data-cat="music" aria-pressed="false">Music</button>
+              <button type="button" class="as-cat-pill" data-cat="sheet" aria-pressed="false" title="Browse clips with community spreadsheet labels">Sheet labels</button>
               <button type="button" class="as-cat-pill" data-cat="edited" aria-pressed="false" id="as-cat-edited">Edited</button>
             </div>
+            <label class="as-language" for="as-language-select">Audio language
+              <select id="as-language-select">
+                <option value="english">English</option>
+                <option value="all">All languages</option>
+              </select>
+            </label>
           </div>
           <div class="as-browser-list" id="as-browser-list"></div>
           <div class="as-browser-foot">
-            <button type="button" class="btn as-subtle-btn" id="as-sheet-labels-btn" title="Load descriptions from the Marvel Rivals audio spreadsheet">Load sheet labels</button>
             <button type="button" class="btn as-subtle-btn" id="as-import-subs-btn" title="Import a JSON, CSV or TSV subtitle mapping sheet"><i data-lucide="folder-open" size="13"></i> Import subtitles</button>
             <input type="file" id="as-import-subs-input" accept=".json,.csv,.tsv,.txt" hidden>
           </div>
@@ -1046,8 +1104,7 @@
     });
 
     dlg.querySelector('#as-close-btn').addEventListener('click', close);
-    dlg.querySelector('#as-refresh-btn').addEventListener('click', () => loadCatalog({ refreshClips: true }));
-    dlg.querySelector('#as-sheet-labels-btn').addEventListener('click', e => loadSheetLabels(e.currentTarget));
+    dlg.querySelector('#as-refresh-btn').addEventListener('click', e => loadSheetLabels(e.currentTarget));
     dlg.querySelector('#as-import-subs-btn').addEventListener('click', () => {
       dlg.querySelector('#as-import-subs-input').click();
     });
@@ -1059,7 +1116,9 @@
     dlg.querySelector('#as-search-input').addEventListener('input', e => {
       state.query = e.target.value;
       state.visibleBanks = BANK_PAGE_SIZE;
+      state.visibleSheetClips = SHEET_PAGE_SIZE;
       renderBrowser();
+      if (state.query.trim()) void loadSheetClips();
     });
     dlg.querySelector('#as-browser-list').addEventListener('keydown', e => {
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -1069,12 +1128,15 @@
       const next = rows[idx + (e.key === 'ArrowDown' ? 1 : -1)];
       if (next) { e.preventDefault(); next.focus(); }
     });
-    dlg.querySelector('#as-cats').addEventListener('click', e => {
+    dlg.querySelector('.as-browser-top').addEventListener('click', e => {
       const btn = e.target.closest('.as-cat-pill');
       if (!btn) return;
-      setCategory(btn.dataset.cat || 'all');
+      const category = btn.dataset.cat === 'sheet' && state.category === 'sheet' ? 'all' : btn.dataset.cat;
+      setCategory(category);
       renderBrowser();
+      if (category === 'sheet') void loadSheetClips();
     });
+    dlg.querySelector('#as-language-select').addEventListener('change', e => setLanguage(e.target.value));
     dlg.querySelector('#as-save-btn').addEventListener('click', saveCurrentClip);
     dlg.querySelector('#as-reset-btn').addEventListener('click', resetCurrentClip);
 
@@ -1141,7 +1203,7 @@
     }
   }
 
-  function renderClipRow(clip, isSelected) {
+  function renderClipRow(clip, isSelected, showSource = false) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'as-clip-row';
@@ -1175,6 +1237,7 @@
     const sub = document.createElement('span');
     sub.className = 'as-clip-sub';
     const metaBits = [`#${clip.media_id}`];
+    if (showSource && clip.group_label) metaBits.unshift(clip.group_label);
     if (clip.voice_category) metaBits.push(clip.voice_category);
     if (clip.locale) metaBits.push(clip.locale);
     if (clip.duration) metaBits.push(`${Number(clip.duration).toFixed(2)}s`);
@@ -1207,11 +1270,88 @@
   function setCategory(category) {
     state.category = category;
     state.visibleBanks = BANK_PAGE_SIZE;
+    state.visibleSheetClips = SHEET_PAGE_SIZE;
     dlg.querySelectorAll('.as-cat-pill').forEach(button =>
       button.setAttribute('aria-pressed', String(button.dataset.cat === category)));
   }
 
+  function setLanguage(language) {
+    state.language = language;
+    state.visibleBanks = BANK_PAGE_SIZE;
+    state.visibleSheetClips = SHEET_PAGE_SIZE;
+    dlg.querySelector('#as-language-select').value = language;
+    renderBrowser();
+  }
+
+  function matchesLanguage(item) {
+    return state.language === 'all' || !item.locale || /^English(?:\s*\([a-z]{2}\))?$/i.test(item.locale.trim());
+  }
+
+  function matchingBanks() {
+    const banks = (state.catalog?.banks || []).filter(matchesLanguage);
+    return filterBanks(banks, state.query, state.category, state.clipsByBank);
+  }
+
+  function renderSheetClips(list) {
+    const category = state.category;
+    const browsing = category === 'sheet';
+    if (!browsing && (!state.query.trim() || state.loadingCatalog || state.catalogError)) return false;
+    const results = state.loadingCatalog || state.catalogError ? null : state.sheetResults;
+    const edited = new Set(state.catalog?.edited_rels || []);
+    const visible = new Set(Array.from(list.querySelectorAll('[data-audio-clip]'), row => row.dataset.audioClip));
+    const candidates = (results?.clips || []).filter(clip => {
+      if (visible.has(clip.game_rel) || !matchesLanguage(clip)) return false;
+      if (category === 'edited') return edited.has(clip.game_rel);
+      return browsing || category === 'all' || clip.category === category;
+    });
+    const matches = filterClips(candidates, state.query);
+    const section = document.createDocumentFragment();
+    if (matches.length) {
+      const heading = document.createElement('div');
+      heading.className = 'as-group-label';
+      heading.textContent = `Clips with sheet labels (${matches.length})`;
+      section.append(heading);
+      for (const clip of matches.slice(0, state.visibleSheetClips)) {
+        section.append(renderClipRow({ ...clip, edited: edited.has(clip.game_rel) }, clip.game_rel === state.selectedGameRel, true));
+      }
+      const next = matches[state.visibleSheetClips];
+      if (next) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'btn as-more-banks';
+        more.textContent = `Show ${Math.min(SHEET_PAGE_SIZE, matches.length - state.visibleSheetClips)} more clips`;
+        more.addEventListener('click', () => {
+          state.visibleSheetClips += SHEET_PAGE_SIZE;
+          renderBrowser();
+          list.querySelector(`[data-audio-clip="${CSS.escape(next.game_rel)}"]`)?.focus();
+        });
+        section.append(more);
+      }
+    }
+    const showStatus = browsing ? !matches.length || results?.skipped_banks : sheetClipTask || state.sheetError;
+    if (showStatus) {
+      const status = document.createElement('div');
+      status.className = 'as-browser-empty';
+      status.setAttribute('role', 'status');
+      const error = state.catalogError || (!state.loadingCatalog && state.sheetError);
+      if (error) status.textContent = `${error} Use Refresh to try again.`;
+      else if (!results) status.textContent = browsing ? 'Finding clips with sheet labels…' : 'Searching sheet labels…';
+      else if (!results.has_labels) status.textContent = 'No sheet labels loaded. Use Refresh to try again.';
+      else if (results.skipped_banks) status.textContent = 'Some SoundBanks could not be read. Use Refresh to try again.';
+      else if (!results.clips.length) status.textContent = 'No clips in your game files match the sheet labels.';
+      else status.textContent = 'No sheet-labelled clips match your filters.';
+      section.append(status);
+    }
+    if (!section.childNodes.length) return false;
+    list.prepend(section);
+    return true;
+  }
+
   function renderBrowserList(list) {
+    if (state.category === 'sheet') {
+      renderSheetClips(list);
+      return;
+    }
     if (state.catalogError) {
       const error = document.createElement('div');
       error.className = 'as-browser-empty';
@@ -1237,14 +1377,16 @@
       return;
     }
 
-    // Edited-only view shows all saved project audio edits immediately without opening banks.
+    // Show saved edits without having to open their banks.
     if (state.category === 'edited') {
-      const edited = filterClips(state.catalog.edited_items || [], state.query);
+      const editedItems = state.catalog.edited_items || [];
+      const edited = filterClips(editedItems.filter(matchesLanguage), state.query);
       if (!edited.length) {
+        if (renderSheetClips(list)) return;
         const empty = document.createElement('div');
         empty.className = 'as-browser-empty';
-        empty.textContent = state.query
-          ? 'No edited clips match your search.'
+        empty.textContent = editedItems.length
+          ? 'No edited clips match your filters.'
           : 'No edited audio clips in this project yet. Pick any SoundBank to get started.';
         list.append(empty);
         return;
@@ -1256,11 +1398,13 @@
       for (const item of edited) {
         list.append(renderClipRow({ ...item, edited: true }, item.game_rel === state.selectedGameRel));
       }
+      renderSheetClips(list);
       return;
     }
 
-    const banks = filterBanks(state.catalog.banks || [], state.query, state.category, state.clipsByBank);
+    const banks = matchingBanks();
     const streams = (state.catalog.streams || []).filter(s => {
+      if (!matchesLanguage(s)) return false;
       if (state.category !== 'all' && s.category !== state.category) return false;
       if (!state.query.trim()) return true;
       const hay = [s.media_id, s.group_label, s.label, s.locale, s.source_folder || s.pak_entry].join(' ').toLowerCase();
@@ -1268,9 +1412,10 @@
     });
 
     if (!banks.length && !streams.length) {
+      if (renderSheetClips(list)) return;
       const empty = document.createElement('div');
       empty.className = 'as-browser-empty';
-      empty.textContent = state.catalog.banks?.length
+      empty.textContent = state.catalog.banks?.length || state.catalog.streams?.length
         ? 'No SoundBanks or loaded subtitles match your filter.'
         : 'No Wwise SoundBanks (.bnk) were found in your configured Paks folder.';
       list.append(empty);
@@ -1385,6 +1530,7 @@
       }
     }
 
+    renderSheetClips(list);
     if (window.lucide) window.lucide.createIcons({ nodes: [list] });
   }
 
@@ -1837,19 +1983,18 @@
     const dialog = ensureDialog();
     if (!dialog.open) dialog.showModal();
     const [clip] = await Promise.all([selectClip(gameRel), loadCatalog()]);
-    if (!clip || clip !== state.clip || !dialog.open || clip.kind !== 'bank') return;
+    if (!clip || clip !== state.clip || !dialog.open) return;
     const key = bankKey(clip);
-    const banks = state.catalog?.banks || [];
-    const bankIndex = banks.findIndex(bank => bankKey(bank) === key);
-    if (bankIndex < 0) return;
+    const bank = state.catalog?.banks?.find(bank => bankKey(bank) === key);
+    if (!matchesLanguage(bank || clip)) setLanguage('all');
+    if (clip.kind !== 'bank' || !bank) return;
 
-    const filtered = filterBanks(banks, state.query, state.category, state.clipsByBank);
-    let index = filtered.findIndex(bank => bankKey(bank) === key);
+    let index = matchingBanks().indexOf(bank);
     if (index < 0 || state.category === 'edited') {
       state.query = '';
       dialog.querySelector('#as-search-input').value = '';
       setCategory('all');
-      index = bankIndex;
+      index = matchingBanks().indexOf(bank);
     }
     state.visibleBanks = Math.max(state.visibleBanks, BANK_PAGE_SIZE * (Math.floor(index / BANK_PAGE_SIZE) + 1));
     state.openBanks.add(key);
@@ -1880,5 +2025,5 @@
     filterClips,
     filterBanks,
   });
-  void loadSheetLabels();
+  initialSheetLoad = loadSheetLabels();
 })();

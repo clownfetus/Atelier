@@ -124,10 +124,11 @@ class MaterialRebuildTests(unittest.TestCase):
         self.fail(f"Unexpected request: {url}")
 
     def unpack(self, args, **kwargs):
+        self.assertIn("--full-iostore-check", args)
         dest = Path(args[-1]) / PREFIX / (GR + ".uasset")
         dest.parent.mkdir(parents=True)
         dest.write_bytes(b"old asset")
-        return SimpleNamespace(returncode=0)
+        return SimpleNamespace(returncode=0, stdout='', stderr='')
 
     def native(self, args):
         cmd = args[0]
@@ -162,6 +163,30 @@ class MaterialRebuildTests(unittest.TestCase):
 
     def repatch(self, **kwargs):
         return R.repatch_mod(str(self.source), str(self.output), work_dir=str(self.work), **kwargs)
+
+    def test_unpack_failure_in_multi_container_mod_keeps_previous_output(self):
+        with zipfile.ZipFile(self.source, 'a') as archive:
+            archive.writestr('unreadable.utoc', b'broken container')
+        output = [self.output.with_suffix(ext) for ext in ('.pak', '.ucas', '.utoc')]
+        for path in output:
+            path.write_bytes(b'previous build')
+
+        for code, detail in ((1, 'Could not read container'), (0, 'Converted 0 packages (1 failed)')):
+            with self.subTest(code=code):
+                def unpack(args, **kwargs):
+                    if Path(args[4]).name == 'unreadable.utoc':
+                        return SimpleNamespace(returncode=code, stdout='', stderr=detail)
+                    return self.unpack(args, **kwargs)
+
+                R.hostos.run_exe.side_effect = unpack
+                result = self.repatch(stage_as_project=True)
+
+                self.assertFalse(result['ok'], result)
+                self.assertIn('unreadable.utoc', result['error'])
+                self.assertIn(detail, result['error'])
+                self.assertEqual(self.native_calls, [])
+                self.assertEqual([path.read_bytes() for path in output], [b'previous build'] * 3)
+                self.assertEqual(list(self.project.iterdir()), [])
 
     def rebuilt(self, stage=None):
         return json.loads(((stage or self.work / "stage") / PREFIX / (GR + ".uasset")).read_bytes())

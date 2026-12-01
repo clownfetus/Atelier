@@ -1,6 +1,7 @@
 """Material replacement graph, export and failure safety in disposable projects."""
 import atexit
 from contextlib import ExitStack
+from copy import deepcopy
 import io
 import json
 import os
@@ -25,6 +26,8 @@ TARGET = "Characters/1001/1001001/Materials/MI_Body"
 SOURCE = "Characters/1002/1002001/Materials/MI_Galaxy"
 PARENT = "Characters/1002/Materials/M_Galaxy"
 TEX = "Characters/1002/Textures/T_Stars"
+TARGET_DIFFUSE = "Characters/1001/1001001/Textures/T_Equip_02_D"
+DONOR_DIFFUSE = "Characters/1002/1002001/Textures/T_Equip_09_D"
 
 
 def document(gr, red=.2, parent=PARENT, parent_class="Material"):
@@ -154,6 +157,68 @@ class ReplacementTests(unittest.TestCase):
         self.assertEqual(colors[0]["rgba"], [.8, .1, .2, 1])
         self.assertEqual(scalars[0]["value"], 0)
         self.assertEqual(sorted(p.name for p in self.stage.rglob("*") if p.is_file()), ["MI_Body.uasset", "MI_Body.uexp"])
+
+    def diffuse_fixture(self, *, slot="BaseColorMap"):
+        for gr, texture, parameter in ((TARGET, TARGET_DIFFUSE, "BaseColor"), (SOURCE, DONOR_DIFFUSE, slot)):
+            document = self.docs[gr]
+            document["Imports"][3]["ObjectName"] = "/Game/Marvel/" + texture
+            document["Imports"][4]["ObjectName"] = Path(texture).name
+            export = document["Exports"][0]
+            export["CreateBeforeSerializationDependencies"] = [-3, -5]
+            entry = M._gn(export["Data"], "TextureParameterValues")["Value"][0]
+            M._gn(M._gn(entry["Value"], "ParameterInfo")["Value"], "Name")["Value"] = parameter
+        return M._gn(self.docs[SOURCE]["Exports"][0]["Data"], "TextureParameterValues")["Value"]
+
+    def upload_diffuse(self, game_rel):
+        path = self.path(game_rel).with_suffix(".png")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"project texture")
+
+    def test_replacement_keeps_uploaded_original_diffuse_through_export(self):
+        slots = self.diffuse_fixture()
+        other_slot = deepcopy(slots[0])
+        M._gn(M._gn(other_slot["Value"], "ParameterInfo")["Value"], "Name")["Value"] = "Detail"
+        slots.append(other_slot)
+        self.upload_diffuse(TARGET_DIFFUSE)
+
+        expected = {"BaseColorMap": TARGET_DIFFUSE, "Detail": DONOR_DIFFUSE}
+        self.assertEqual(M.replace_material(TARGET, SOURCE)["textures"], expected)
+        self.assertEqual(M.read_material(TARGET)["textures"], expected)
+        self.assertEqual(M.read_material_original(TARGET)["textures"], {"BaseColor": TARGET_DIFFUSE})
+        M.save_material(TARGET, {"Tint": [.8, .1, .2, 1]}, {})
+        self.docs[SOURCE]["Exports"][0]["Extras"] = "updated cooked shader"
+        M.stage_material(str(self.stage), TARGET, {}, {})
+        self.assertEqual(M._mat_textures(self.compiled), expected)
+        self.assertEqual(self.compiled["Imports"][:5], self.docs[SOURCE]["Imports"])
+        self.assertEqual(self.compiled["Exports"][0]["Extras"], "updated cooked shader")
+        self.assertEqual(M._mat_params(self.compiled)[0][0]["rgba"], [.8, .1, .2, 1])
+        link = M.texture_slots(self.compiled)["BaseColorMap"]["value"]["Value"]
+        self.assertEqual(self.compiled["Exports"][0]["CreateBeforeSerializationDependencies"], [-3, -5, link])
+        self.assertEqual(M.reset_material(TARGET)["textures"], {"BaseColor": TARGET_DIFFUSE})
+
+    def test_replacement_ignores_texture_with_same_name_at_another_path(self):
+        self.diffuse_fixture()
+        self.upload_diffuse("OtherSkin/Textures/" + Path(TARGET_DIFFUSE).name)
+        self.assertEqual(M.replace_material(TARGET, SOURCE)["textures"], {"BaseColorMap": DONOR_DIFFUSE})
+
+    def test_replacement_keeps_donor_when_diffuse_slots_are_ambiguous(self):
+        slots = self.diffuse_fixture(slot="BaseColor")
+        slots.append(deepcopy(slots[0]))
+        self.upload_diffuse(TARGET_DIFFUSE)
+        self.assertEqual(M.replace_material(TARGET, SOURCE)["textures"], {"BaseColor": DONOR_DIFFUSE})
+
+    def test_replacement_supports_legacy_project_png_and_suffix_named_slot(self):
+        self.diffuse_fixture(slot="Base_Test")
+        self.upload_diffuse(Path(TARGET_DIFFUSE).name)
+
+        with patch("atelier.asset_cache.by_name", return_value="OtherSkin/" + Path(TARGET_DIFFUSE).name):
+            self.assertEqual(M.replace_material(TARGET, SOURCE)["textures"], {"Base_Test": DONOR_DIFFUSE})
+        with patch("atelier.asset_cache.by_name", return_value=TARGET_DIFFUSE), \
+                patch("atelier.index.by_basename", return_value=[TARGET_DIFFUSE, "OtherSkin/" + Path(TARGET_DIFFUSE).name]):
+            self.assertEqual(M.replace_material(TARGET, SOURCE)["textures"], {"Base_Test": TARGET_DIFFUSE})
+        with patch("atelier.asset_cache.by_name", return_value=None), \
+                patch("atelier.index.by_basename", return_value=[TARGET_DIFFUSE]):
+            self.assertEqual(M.replace_material(TARGET, SOURCE)["textures"], {"Base_Test": TARGET_DIFFUSE})
 
     def test_repatch_ignores_project_replacement(self):
         M.replace_material(TARGET, SOURCE)

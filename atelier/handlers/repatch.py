@@ -17,7 +17,7 @@ from atelier.handlers.material_rebuild import decode_source, save_rebuilt_materi
 from atelier.paths import pak_game_path
 from atelier.repair_mappings import OlderMappings
 from atelier.storage import container_files, publish_files
-from atelier.tools import container_retoc, uat
+from atelier.tools import container_retoc, retoc_unpack_failures, uat
 
 RETOC = container_retoc()
 
@@ -125,11 +125,13 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project):
     unpacked = os.path.join(work, "unpacked"); os.makedirs(unpacked)
     unpack_errors = []
     for utoc in utocs:
-        proc = hostos.run_exe([RETOC, "-a", aes, "unpack", utoc, "--game-paks-dir", PAKS, "-o", unpacked],
-                              capture_output=True, text=True, timeout=300)
-        if proc.returncode != 0:
-            detail = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[-300:]
-            unpack_errors.append(f"{os.path.basename(utoc)}: {detail}")
+        result = hostos.run_exe([RETOC, "-a", aes, "unpack", utoc, "--game-paks-dir", PAKS,
+                                "--full-iostore-check", "-o", unpacked],
+                               capture_output=True, text=True, errors="replace", timeout=300)
+        output = '\n'.join(part for part in (result.stdout, result.stderr) if part)
+        if result.returncode != 0 or retoc_unpack_failures(output):
+            detail = output.strip()[-500:] or f"retoc exited with code {result.returncode}."
+            return {"ok": False, "error": f"Could not unpack {os.path.basename(utoc)}. {detail}"}
     assets = sorted(set(dir_glob(unpacked, "**/*.uasset", recursive=True)))
     if not assets:
         extra = f" ({'; '.join(unpack_errors[:2])})" if unpack_errors else ""

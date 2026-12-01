@@ -1,5 +1,7 @@
 /* ── reset / tokens ── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+/* A class that sets display beats the hidden attribute, so restore it once for every element. */
+[hidden] { display: none !important; }
 #bulk-edit-open[hidden] { display:none!important; }
 /* Shared design roles live in tokens.css; keep editor layout rules here. */
 html, body { height: 100%; overflow: hidden; }
@@ -956,7 +958,7 @@ progress:not([value]) { display: none; }
   border: 1px solid var(--border2);
   background: var(--bg);
   color: var(--text);
-  font: 500 10px/1.3 var(--studio-mono);
+  font: 500 var(--studio-text-micro)/1.3 var(--studio-mono);
   white-space: nowrap;
   pointer-events: none;
   z-index: 3;
@@ -1335,7 +1337,7 @@ progress:not([value]) { display: none; }
   border: 1px solid color-mix(in srgb, var(--text) 20%, transparent);
 }
 .tray-peek-swatch code {
-  font: 500 10px/1.2 var(--studio-mono);
+  font: 500 var(--studio-text-micro)/1.2 var(--studio-mono);
   color: var(--muted);
 }
 .tray-peek-curve {
@@ -1364,7 +1366,7 @@ progress:not([value]) { display: none; }
   border-radius: var(--studio-shape-xs);
   background: var(--bg3);
   border: 1px solid var(--border);
-  font-size: 10px;
+  font-size: var(--studio-text-micro);
   font-weight: 600;
   letter-spacing: var(--studio-label-tracking);
   color: var(--muted);

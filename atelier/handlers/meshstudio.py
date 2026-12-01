@@ -8,6 +8,7 @@ import os
 import re
 import struct
 import tempfile
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,7 +22,7 @@ _PROP_PATH = re.compile(r"(?:^|/)(?:emote|mvp|bullet\w*|projectile\w*|turret\w*|
 _BODY_FORM_PATH = re.compile(r"/weapons/caption/meshes/", re.I)
 # These ability/body-part rigs live under Weapons but are not held equipment.
 # Keep them selectable; attaching one automatically can dwarf the body and camera.
-_OPTIONAL_WEAPON = re.compile(r"(?:^|_)(?:DevouringSymbiote(?:_Hand)?|SpikedTentacles|Head|Plane\d*)(?:_|$)", re.I)
+_OPTIONAL_WEAPON = re.compile(r"(?:^|_)(?:DevouringSymbiote(?:_Hand)?|SpikedTentacles|Head|Plane\d*|1061\d{3}_Claw(?:01)?)(?:_|$)", re.I)
 # Weapons folders also contain summons, walls, portals and effects. Keep these
 # available for replacement/inspection without putting one into a hand on open.
 _HELD_WEAPON = re.compile(r"weapon|sword|blade|dagger|katana|gun|rifle|pistol|deserteagle|cannon|launcher|hammer|spear|trident|axe|shield|bow|staff|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw|slingshot|(?:^|_)arm$", re.I)
@@ -111,28 +112,31 @@ def embedded_weapon_slots(body, weapons):
 
 def complete_mesh_source(game_rel):
     """Recover streamed LOD bulk data omitted by the legacy Windows extractor."""
-    from atelier.handlers.texture import ensure_work_base, extract_via_retoc
+    from atelier.handlers.texture import _ensure_work_base, extract_via_retoc
     from atelier.handlers.meshsurvey import probe
     from atelier import asset_cache
-    base = ensure_work_base(game_rel)
-    if not base:
-        raise ValueError('Original mesh is unavailable')
-    report = probe(base, read_tails=False, include_layout=True)
-    if report['status'] == 'error':
-        raise ValueError(report['error'])
-    if any(r['blob'] == 'missing' for r in report.get('_layout', [])):
-        jobs.progress('Reading every original mesh LOD…')
-        extracted = extract_via_retoc([game_rel]).get(game_rel)
-        if extracted:
-            base, pak, prefix = extracted
-            asset_cache.record(game_rel, base, pak, prefix)
+    from atelier.inflight import key_lock
+    # Keep the probe and any repair within the same asset lock as extraction.
+    with key_lock('work', game_rel):
+        base = _ensure_work_base(game_rel)
+        if not base:
+            raise ValueError('Original mesh is unavailable')
         report = probe(base, read_tails=False, include_layout=True)
-    if report['status'] != 'error' and any(r['blob'] == 'missing' for r in report.get('_layout', [])):
-        _recover_streamed_bulk(game_rel, base, report)
-        report = probe(base, read_tails=False, include_layout=True)
-    if report['status'] == 'error' or not report.get('_layout') or any(r['blob'] == 'missing' for r in report['_layout']):
-        raise ValueError('Streamed mesh LODs are unavailable. Editing and export need the complete original mesh.')
-    return base
+        if report['status'] == 'error':
+            raise ValueError(report['error'])
+        if any(r['blob'] == 'missing' for r in report.get('_layout', [])):
+            jobs.progress('Reading every original mesh LOD…')
+            extracted = extract_via_retoc([game_rel]).get(game_rel)
+            if extracted:
+                base, pak, prefix = extracted
+                asset_cache.record(game_rel, base, pak, prefix)
+            report = probe(base, read_tails=False, include_layout=True)
+        if report['status'] != 'error' and any(r['blob'] == 'missing' for r in report.get('_layout', [])):
+            _recover_streamed_bulk(game_rel, base, report)
+            report = probe(base, read_tails=False, include_layout=True)
+        if report['status'] == 'error' or not report.get('_layout') or any(r['blob'] == 'missing' for r in report['_layout']):
+            raise ValueError('Streamed mesh LODs are unavailable. Editing and export need the complete original mesh.')
+        return base
 
 
 def _recover_streamed_bulk(game_rel, base, report):
@@ -212,15 +216,58 @@ def preview_bindings(game_rel, requested):
     """Map each glTF material independently; array order is never an identity guess."""
     if not isinstance(requested, list) or len(requested) > 256:
         raise ValueError('Invalid model material list')
+    if any(not isinstance(item, dict) or not isinstance(item.get('key'), str) or not isinstance(item.get('name'), str)
+           for item in requested):
+        raise ValueError('Invalid model material identity')
     from atelier import import_server
-    slots = import_server.mesh_slots(game_rel) or cooked_slots(game_rel)
+    native_slots, emitted = import_server.mesh_material_layout(game_rel) or (None, None)
+    slots = native_slots or cooked_slots(game_rel)
+    by_slot, by_asset = {}, {}
+    for slot in slots:
+        by_slot.setdefault(slot['slot'].casefold(), []).append(slot)
+        if slot.get('mi'):
+            by_asset.setdefault(os.path.basename(slot['mi']).casefold(), []).append(slot)
+
+    # The native exporter emits the imported material's object name when it loads
+    # and falls back to the slot label otherwise. A mesh slot emits one name. If
+    # another emitted name can only come from that slot, it can settle a duplicate
+    # label without relying on the order of primitives or the glTF material array.
+    native_candidates, native_names = {}, {}
+    name_counts = Counter(item['name'].casefold() for item in requested)
+    if native_slots:
+        for name in name_counts:
+            possible = {slot['index']: slot for slot in (*by_slot.get(name, ()), *by_asset.get(name, ()))}
+            native_candidates[name] = possible.values()
+            if len(possible) == 1:
+                index = next(iter(possible))
+                native_names.setdefault(index, set()).add(name)
+
     out = []
     for item in requested:
-        if not isinstance(item, dict) or not isinstance(item.get('key'), str) or not isinstance(item.get('name'), str):
-            raise ValueError('Invalid model material identity')
         name = item['name']
-        exact = [s for s in slots if s['slot'].casefold() == name.casefold()]
-        candidates = exact or [s for s in slots if s.get('mi') and os.path.basename(s['mi']).casefold() == name.casefold()]
+        if 'cooked_slot_index' in item:
+            # Renderer supplies the extra carried by this exact GLB material.
+            # A stale or foreign GLB must not bind through the name heuristic.
+            index, cooked = item.get('material_index'), item['cooked_slot_index']
+            indexed = emitted is not None and type(index) is int and 0 <= index < len(emitted)
+            entry = emitted[index] if indexed else None
+            if indexed and entry is None and type(cooked) is int and cooked == -1:
+                out.append({'key': item['key'], 'slot_name': name, 'mesh_game_rel': game_rel,
+                            'game_rel': None, 'mapping_via': 'empty'})
+                continue
+            if not entry or type(cooked) is not int or entry['slot_index'] != cooked or entry['name'] != name:
+                out.append({'key': item['key'], 'slot_name': name, 'mesh_game_rel': game_rel,
+                            'mapping_error': 'The preview material identity does not match the exported mesh.'})
+                continue
+            candidates = [slots[cooked]]
+        else:
+            folded = name.casefold()
+            candidates = by_slot.get(folded) or by_asset.get(folded, ())
+            if native_slots and len(candidates) > 1 and name_counts[folded] == 1:
+                remaining = [slot for slot in native_candidates[folded]
+                             if native_names.get(slot['index'], {folded}) == {folded}]
+                if len(remaining) == 1 and remaining[0] in candidates and remaining[0] in by_asset.get(folded, ()):
+                    candidates = remaining
         # Repeated labels can only use the glTF index if the complete ordered list
         # matches every cooked slot. Otherwise an eye toggle would edit arbitrary geometry.
         if len(candidates) > 1 and len(requested) == len(slots) and all(
@@ -290,7 +337,7 @@ def material_bindings(skin_id, meshes):
         except Exception as exc:
             bindings = []
             for item in requested:
-                matches = candidates.get(canon(item['name']), [])
+                matches = [] if 'cooked_slot_index' in item else candidates.get(canon(item['name']), [])
                 bindings.append({'key': item['key'], 'slot_name': item['name'], 'mesh_game_rel': gr,
                                  'game_rel': matches[0] if len(matches) == 1 else None,
                                  'mapping_error': 'Cooked section mapping unavailable: ' + str(exc)})

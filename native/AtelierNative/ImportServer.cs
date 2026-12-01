@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text.Json;
 using CUE4Parse.Encryption.Aes;
@@ -14,6 +15,7 @@ using CUE4Parse.UE4.Objects.Core.Misc;
 using CUE4Parse.UE4.Versions;
 using CUE4Parse_Conversion;
 using CUE4Parse_Conversion.Meshes;
+using CUE4Parse_Conversion.Meshes.glTF;
 using CUE4Parse_Conversion.Textures;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Png;
@@ -139,7 +141,7 @@ sealed class ImportService : IDisposable
         asset = Asset(asset);
         var mesh = provider!.LoadPackageObject(asset);
         var options = new ExporterOptions { MeshFormat = EMeshFormat.Gltf2, LodFormat = ELodFormat.FirstLod,
-            ExportMaterials = false, ExportMorphTargets = false };
+            ExportMaterials = false, ExportMorphTargets = false, PreserveGltfMaterialSlots = true };
         // Preview idles animate bones, not facial morphs. Portable Blender exports
         // retain their separate complete geometry/morph pipeline.
         MeshExporter exporter = mesh switch
@@ -155,18 +157,56 @@ sealed class ImportService : IDisposable
         // Windows. The first-LOD GLB is already complete in FileData; publish
         // those exact bytes synchronously before returning the cache path.
         if (output.FileData.Length == 0) throw new InvalidDataException("Mesh export failed");
-        Publish(target, output.FileData);
         object[] slots = mesh switch
         {
-            USkeletalMesh sk => sk.SkeletalMaterials.Select((material, index) => new { index, slot = material.MaterialSlotName.Text,
-                mi = GameRel(material.Material), via = "imports", gameplay_tags = Array.Empty<string>() }).ToArray(),
-            UStaticMesh sm => (sm.StaticMaterials ?? []).Select((material, index) => new { index, slot = material.MaterialSlotName.Text,
-                mi = GameRel(material.MaterialInterface), via = "imports", gameplay_tags = Array.Empty<string>() }).ToArray(),
+            USkeletalMesh sk => sk.SkeletalMaterials.Select((material, index) => MeshSlot(index, material.MaterialSlotName.Text,
+                material.Material, material.MaterialReferenceIsNull)).ToArray(),
+            UStaticMesh sm => (sm.StaticMaterials ?? []).Select((material, index) => MeshSlot(index, material.MaterialSlotName.Text,
+                material.MaterialInterface, material.MaterialReferenceIsNull)).ToArray(),
             _ => []
         };
-        var metadata = new { version = 1, asset, slots, preview_morphs = false };
+        var gltfMaterials = ReadGltfMaterials(output.FileData, slots.Length);
+        var metadata = new { version = 1, asset, slots, gltf_materials = gltfMaterials, preview_morphs = false };
+        Publish(target, output.FileData);
         Publish(Target("meshes", asset, ".json"), JsonSerializer.SerializeToUtf8Bytes(metadata));
         return new { path = target, metadata };
+    }
+
+    static object MeshSlot(int index, string slot, ResolvedObject? material, bool isNull)
+    {
+        var mi = GameRel(material);
+        string? via = mi != null ? "imports" : isNull ? "empty" : null;
+        return new { index, slot, mi, via, gameplay_tags = Array.Empty<string>() };
+    }
+
+    record GltfMaterial(string name, int slot_index);
+
+    static GltfMaterial?[] ReadGltfMaterials(byte[] glb, int slotCount)
+    {
+        // The JSON is the first GLB chunk, after the 12-byte GLB header and 8-byte chunk header.
+        const int jsonOffset = 20;
+        if (glb.Length < jsonOffset || !glb.AsSpan(0, 4).SequenceEqual("glTF"u8)
+            || !glb.AsSpan(16, 4).SequenceEqual("JSON"u8))
+            throw new InvalidDataException("Mesh export produced an invalid GLB header");
+        int jsonLength = BinaryPrimitives.ReadInt32LittleEndian(glb.AsSpan(12, 4));
+        if (jsonLength <= 0 || jsonLength > glb.Length - jsonOffset)
+            throw new InvalidDataException("Mesh export produced an invalid GLB JSON chunk");
+
+        using var document = JsonDocument.Parse(glb.AsMemory(jsonOffset, jsonLength));
+        if (!document.RootElement.TryGetProperty("materials", out var materials)) return [];
+        var result = new GltfMaterial?[materials.GetArrayLength()];
+        for (int i = 0; i < result.Length; i++)
+        {
+            var material = materials[i];
+            if (!material.TryGetProperty("extras", out var extras) || extras.ValueKind != JsonValueKind.Object
+                || !extras.TryGetProperty(Gltf.MaterialSlotIndexKey, out var index)
+                || index.ValueKind != JsonValueKind.Number || !index.TryGetInt32(out var slotIndex)
+                || slotIndex < 0 || slotIndex >= slotCount)
+                continue;
+            string name = material.TryGetProperty("name", out var value) ? value.GetString() ?? "" : "";
+            result[i] = new GltfMaterial(name, slotIndex);
+        }
+        return result;
     }
 
     /// <summary>Full mesh export for Blender/editing (all LODs or first, morphs on) without re-mounting

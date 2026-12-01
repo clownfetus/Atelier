@@ -421,7 +421,7 @@
   background: var(--bg2);
   border: 1px solid var(--border2);
   font-family: var(--studio-mono);
-  font-size: 10px;
+  font-size: var(--studio-text-micro);
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;

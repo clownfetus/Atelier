@@ -2,6 +2,7 @@ import os, json, threading
 from atelier.config import _CACHE
 
 _PATH = os.path.join(_CACHE, "extracted_assets.json")
+EXTRACTION_VERSION = 2
 _lock = threading.Lock()
 _data: dict = {}   # game_rel → {cache_path, pak, pfx}
 _names: dict = {}  # basename.lower() → game_rel
@@ -54,10 +55,10 @@ def source_stamp(pak):
     return stamp
 
 
-def record(game_rel: str, cache_path: str, pak: str, pfx: str):
+def record(game_rel: str, cache_path: str, pak: str, pfx: str, *, extraction_version=EXTRACTION_VERSION):
     with _lock:
         _data[game_rel] = {"cache_path": os.path.abspath(cache_path), "pak": pak, "pfx": pfx,
-                          "source_stamp": source_stamp(pak)}
+                          "source_stamp": source_stamp(pak), "extraction_version": extraction_version}
         _names[os.path.basename(game_rel).lower()] = game_rel
         _save()
 
@@ -84,7 +85,7 @@ def record_many(entries):
             if pak not in stamps:
                 stamps[pak] = source_stamp(pak)
             _data[game_rel] = {"cache_path": os.path.abspath(cache_path), "pak": pak, "pfx": pfx,
-                              "source_stamp": stamps[pak]}
+                              "source_stamp": stamps[pak], "extraction_version": EXTRACTION_VERSION}
             _names[os.path.basename(game_rel).lower()] = game_rel
         _save()
 

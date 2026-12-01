@@ -30,10 +30,13 @@ export function analyseMeshObjects(objects = []) {
       const weights = geo.attributes?.skinWeight;
       if (node.isSkinnedMesh && weights && weights.itemSize >= 4) {
         skinnedMeshes++;
-        const arr = weights.array;
+        const weightSets = [weights];
+        if (geo.attributes.joints_1 && geo.attributes.weights_1) weightSets.push(geo.attributes.weights_1);
         for (let i = 0; i < weights.count; i++) {
-          const base = i * weights.itemSize;
-          const sum = (arr[base] || 0) + (arr[base + 1] || 0) + (arr[base + 2] || 0) + (arr[base + 3] || 0);
+          let sum = 0;
+          for (const set of weightSets) {
+            for (let component = 0; component < 4; component++) sum += set.getComponent(i, component);
+          }
           if (sum < 0.01) unweighted++;
         }
       }

@@ -195,9 +195,10 @@ def register(app, R):
         if not gr:
             return json.dumps({"ok": False, "error": "missing game_rel"})
         try:
-            from atelier.handlers.material_preview import eye_material
+            from atelier.handlers.material_preview import eye_emission, eye_material
             params = R._preview_surface(R.read_material_original(gr), original=True)
-            return json.dumps({"ok": True, "game_rel": gr, **params, 'eye_preview': eye_material(params)})
+            return json.dumps({"ok": True, "game_rel": gr, **params, 'eye_preview': eye_material(params),
+                               'eye_emission': eye_emission(params)})
         except Exception as e:
             return json.dumps({"ok": False, "error": str(e)})
 

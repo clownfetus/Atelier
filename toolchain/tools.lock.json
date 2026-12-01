@@ -5,6 +5,7 @@
     "cue4parse": {
       "repo": "https://github.com/FabianFG/CUE4Parse",
       "commit": "ea85cf20d8df53556f399c5fabc2befb46b65d0d",
+      "patches": "toolchain/patches/CUE4Parse",
       "submodules": [
         "CUE4Parse-Natives/ACL/external/acl"
       ],
@@ -21,6 +22,12 @@
       "repo": "https://github.com/powzix/ooz",
       "commit": "05038060aa68f9187ae9923b2388ca8db40e58d1",
       "license": "GPL-3.0"
+    },
+    "retoc-rivals": {
+      "repo": "https://github.com/natimerry/retoc-rivals",
+      "commit": "e6c985eac480275348976dcc6e8729c1de1bef40",
+      "license": "MIT OR Apache-2.0",
+      "note": "Fetched as a hash-pinned archive by scripts/build_shader_tool.py; exact inputs (with repak-rivals, Rust and llvm-mingw) are in native/AtelierShader/build.lock.json."
     },
     "xzoundwave": {
       "repo": "https://github.com/X-zant/XzoundWave-Rivals-Sound-Toolkit",
@@ -199,6 +206,43 @@
         ]
       },
       "source": "https://github.com/natimerry/repak-rivals"
+    },
+    {
+      "name": "retoc-shaders",
+      "kind": "build",
+      "builder": "atelier-shader",
+      "platforms": [
+        "windows"
+      ],
+      "version": "3.10.2-atelier.2",
+      "description": "Hardened retoc (full IoStore checks and path containment): native/AtelierShader on pinned upstream retoc-rivals, built with a pinned Rust/llvm-mingw toolchain",
+      "files": {
+        "windows": [
+          "shaders/retoc-rivals-cli.exe",
+          "shaders/build-inputs.json",
+          "shaders/licenses/repak-MIT.txt",
+          "shaders/licenses/repak-APACHE.txt",
+          "shaders/licenses/retoc-MIT.txt"
+        ]
+      },
+      "reproducible": {
+        "shaders/retoc-rivals-cli.exe": "bf976b1cd2eb6a69f1d53d638f55f43d4587140c1e46c3d6f5e873a0fcad97a6"
+      },
+      "probe": {
+        "args": [
+          "--help"
+        ],
+        "expect": [
+          "dump-shaders",
+          "extract-shader",
+          "patch-shader",
+          "pack",
+          "unpack",
+          "info"
+        ]
+      },
+      "license": "MIT OR Apache-2.0 (retoc-rivals, repak-rivals, Atelier shader commands)",
+      "source": "native/AtelierShader on natimerry/retoc-rivals@e6c985e (inputs: native/AtelierShader/build.lock.json)"
     },
     {
       "name": "texconv",
@@ -462,6 +506,7 @@
           "url": "https://raw.githubusercontent.com/natimerry/repak-rivals/40e42b9130f52038a10d261f9f032e4dc661d1a2/oo2core_9_win64.dll",
           "sha256": "6f5d41a7892ea6b2db420f2458dad2f84a63901c9a93ce9497337b16c195f457",
           "to": [
+            "shaders/oo2core_9_win64.dll",
             "AtelierNative/oo2core_9_win64.dll"
           ]
         },

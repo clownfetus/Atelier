@@ -5,13 +5,21 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
-- Fixed project card buttons being blocked by thumbnails, clipped effects in
-  Model Viewer, and controls that fell outside short windows.
-- Fixed Game Patch Radar missing assets stored in projects.
-- Improved Library browsing and search on large asset collections, and lowered
-  texture memory use in supported Showcase comparisons.
-- Added adjustable interface scale, **Copy asset path**, and refinements to
-  audio preview, audio mod tools and batch colour editing.
+## 1.2.11 — 2026-11-29
+
+- Fixed project thumbnails covering buttons, the effects list getting clipped
+  in Model Viewer, and controls getting cut off in short windows.
+- Fixed **Game patch radar** missing assets already saved in a project.
+- Fixed **Showcase** picking the wrong original material when two slots share a name.
+- Kept skeletal mesh physics links intact when opening or repatching IoStore mods.
+- Atelier still opens if a Windows update gets interrupted.
+
+### Also in this update
+
+- Browse and search large Libraries faster. Use **Copy asset path** to grab the full path.
+- Preview **Hero Gallery** stages and materials from your installed game in **Model Studio**.
+- Search community sheet labels in **Audio & Voice Studio** and combine edits from existing audio mods.
+- Adjust interface scale in **Settings** and find credits and licence links under **Settings → About**.
 
 <!-- atelier:include-release 1.2.9 -->
 

@@ -248,7 +248,7 @@
   border: 1px solid var(--border);
   background: var(--bg3);
   color: var(--text);
-  font-size: 10px;
+  font-size: var(--studio-text-micro);
   font-weight: 600;
 }
 .md-sub {

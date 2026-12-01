@@ -32,6 +32,8 @@ export function createShowcaseDuo({
   materials,
   textureRoles,
   applySurface,
+  hasShadowUV,
+  originalSurfaces,
   loadTexture,
   renderer,
   fetchTexture,
@@ -126,19 +128,23 @@ export function createShowcaseDuo({
     const { originalX, editedX } = computeDuoOffsets(width);
 
     try {
+      const surfaceRead = originalSurfaces?.(rel).catch(() => null);
       const gltf = await loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(rel)}&original=1`);
+      const surfaces = await surfaceRead;
       if (comparisonTextures !== textures) {
         disposeScene(gltf.scene, { disposeMaps: true });
         return false;
       }
 
       const matData = materials()?.data || {};
-      const byKey = new Map();
-      const byName = new Map();
+      const byKey = new Map(), byName = new Map(), byCookedSlot = new Map();
       for (const [slotKey, info] of Object.entries(matData)) {
         byKey.set(slotKey.toLowerCase(), info);
         const rawName = (info?.slot_name || slotKey.split('::')[0] || '').toLowerCase();
         if (rawName && !byName.has(rawName)) byName.set(rawName, info);
+        if (info.mesh_game_rel === rel && Number.isInteger(info.slot_index) && info.slot_index >= 0) {
+          byCookedSlot.set(info.slot_index, info);
+        }
       }
 
       const texTasks = [];
@@ -161,15 +167,34 @@ export function createShowcaseDuo({
         if (!node.isMesh) return;
         const slotList = Array.isArray(node.material) ? node.material : [node.material];
         const nextMats = slotList.map(origMat => {
-          const matIndex = parser?.associations?.get(origMat)?.materials;
-          const compositeKey = Number.isInteger(matIndex) ? `${rel}::${matIndex}`.toLowerCase() : '';
-          const rawName = (parser?.json?.materials?.[matIndex]?.name || origMat?.name || '').toLowerCase();
-          const info = (compositeKey && byKey.get(compositeKey)) || byName.get(rawName) || byKey.get(rawName);
+          const index = gltf.parser?.associations?.get(origMat)?.materials;
+          const definition = gltf.parser?.json?.materials?.[index];
+          const compositeKey = Number.isInteger(index) ? `${rel}::${index}`.toLowerCase() : '';
+          const name = (definition?.name ?? origMat?.name ?? '').toLowerCase();
+          const slot = definition?.extras?.atelier_slot_index;
+          const hasCookedSlot = Number.isInteger(slot);
+          const original = surfaces?.get(hasCookedSlot ? slot : name || index);
+          if (original) {
+            const material = original.clone();
+            material.visible = origMat.visible;
+            material.gallerySpecularMap = original.gallerySpecularMap;
+            material.galleryHairMap = original.galleryHairMap;
+            material.galleryHairShift = original.galleryHairShift;
+            material.galleryHairNoise = original.galleryHairNoise;
+            material.userData.hasShadowUV = hasShadowUV(node.geometry);
+            origMat.dispose();
+            return material;
+          }
+          const info = hasCookedSlot
+            ? byCookedSlot.get(slot)
+            : ((compositeKey && byKey.get(compositeKey)) || byName.get(name) || byKey.get(name));
+          if (hasCookedSlot && !info) return origMat;
           const std = new THREE.MeshStandardMaterial({
             color: 0xffffff,
             roughness: 0.55,
             metalness: 0.08,
             vertexColors: false,
+            visible: origMat?.visible ?? true,
           });
           if (info) {
             applySurface?.(std, info);

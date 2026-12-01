@@ -2063,7 +2063,7 @@ function materialReplacementHtml(m, expanded) {
     <div class="mat-replacement-body">
       <p>${m.materialSource ? `Source: <code>${_matEscape(m.materialSource)}</code>` : m.materialParent ? "This asset keeps its own material with a different parent." : "This asset uses its original game material."}</p>
       ${m.materialParent ? `<p>Parent override: <code>${_matEscape(m.materialParent)}</code></p>` : ""}
-      <p>Use a material from any character, including its parent, textures and shader settings. This is saved immediately and included in export.</p>
+      <p>Use a material from any character, including its parent and shader settings. A compatible base-colour slot keeps the original material’s <code>_D</code> texture if it’s in this project. Select both assets in the Mod tray to export your edited texture with the material.</p>
       <label for="mat-source-search">Find a material by character, skin, name or path</label>
       <div class="mat-source-search"><input id="mat-source-search" type="search" placeholder="e.g. galaxy, 1031, MI_Body" oninput="matSearchSources(this.value)">
         <button type="button" class="btn" onclick="matSearchSources(document.getElementById('mat-source-search').value, true)">Search</button></div>
@@ -2115,7 +2115,7 @@ async function replaceMaterialFromSource() {
   const source = document.getElementById("mat-source-path").value.trim();
   const status = document.getElementById("mat-status");
   if (!source) { status.textContent = "Choose or paste a source material path."; return; }
-  if (!(await _confirmAction(`Replace ${editor.name} with ${source}? This saves immediately and replaces its parameters and custom texture assignments.`
+  if (!(await _confirmAction(`Replace ${editor.name} with ${source}? This saves immediately, replacing the parameters and clearing custom images assigned to individual slots.`
     + (materialDirtyCount() ? " Unsaved parameter changes will be discarded." : ""), 'Replace material?', 'Replace'))) return;
   if (matEditor !== editor || project !== _activeProjectName || _materialSaving.has(editor)) return;
   const current = () => matEditor === editor && project === _activeProjectName;

@@ -122,6 +122,9 @@ export function embeddedWeaponMaterials(body, weapons) {
     if(!object.isSkinnedMesh || !object.skeleton)return;
     const geometry=object.geometry,skin=geometry.getAttribute('skinIndex'),weights=geometry.getAttribute('skinWeight');
     if(!skin || !weights)return;
+    const influences=[[skin,weights]];
+    const secondarySkin=geometry.getAttribute('joints_1'),secondaryWeights=geometry.getAttribute('weights_1');
+    if(secondarySkin && secondaryWeights)influences.push([secondarySkin,secondaryWeights]);
     const materials=Array.isArray(object.material)?object.material:[object.material];
     const groups=geometry.groups.length?geometry.groups:[{start:0,count:geometry.index?.count || skin.count,materialIndex:0}];
     for(const group of groups){
@@ -131,9 +134,11 @@ export function embeddedWeaponMaterials(body, weapons) {
       let duplicate=group.count>0;
       for(let offset=group.start;duplicate && offset<group.start+group.count;offset++){
         const vertex=geometry.index?geometry.index.getX(offset):offset;let covered=0,total=0;
-        for(let component=0;component<4;component++){
-          const weight=weights.getComponent(vertex,component),index=skin.getComponent(vertex,component);
-          total+=weight;if(names.has(object.skeleton.bones[index]?.name.toLowerCase()))covered+=weight;
+        for(const [indices,influenceWeights] of influences){
+          for(let component=0;component<4;component++){
+            const weight=influenceWeights.getComponent(vertex,component),index=indices.getComponent(vertex,component);
+            total+=weight;if(names.has(object.skeleton.bones[index]?.name.toLowerCase()))covered+=weight;
+          }
         }
         duplicate=total>.001 && covered/total>.999;
       }

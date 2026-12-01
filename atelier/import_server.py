@@ -297,7 +297,8 @@ def voice_lines(events, *, hero_id, skin_id, locale, paks_dir=None):
     return lines
 
 
-def mesh_slots(game_rel):
+def mesh_material_layout(game_rel):
+    """Read cooked slots and the emitted glTF material table, if present."""
     if not available():
         return None
     asset = _asset(game_rel)
@@ -308,13 +309,29 @@ def mesh_slots(game_rel):
     slots = data.get('slots')
     if data.get('version') != VERSION or data.get('asset') != asset or not isinstance(slots, list) or not slots:
         return None
-    if len(slots) > 256 or any(slot.get('index') != index or not isinstance(slot.get('slot'), str)
+    if len(slots) > 256 or any(not isinstance(slot, dict) or type(slot.get('index')) is not int
+                               or slot['index'] != index or not isinstance(slot.get('slot'), str)
                                for index, slot in enumerate(slots)):
         raise ImportError('The imported mesh material identities are invalid.')
     for slot in slots:
         if slot.get('mi'):
             config.validate_game_rel(slot['mi'])
-    return slots
+    emitted = data.get('gltf_materials')
+    if 'gltf_materials' in data:
+        if not isinstance(emitted, list) or len(emitted) > 256:
+            raise ImportError('The emitted mesh material layout is invalid.')
+        for entry in emitted:
+            if entry is None:
+                continue
+            cooked = entry.get('slot_index') if isinstance(entry, dict) else None
+            if type(cooked) is not int or not 0 <= cooked < len(slots) or not isinstance(entry.get('name'), str):
+                raise ImportError('The emitted mesh material layout is invalid.')
+    return slots, emitted
+
+
+def mesh_slots(game_rel):
+    layout = mesh_material_layout(game_rel)
+    return layout[0] if layout else None
 
 
 def _unconfirmed(data):

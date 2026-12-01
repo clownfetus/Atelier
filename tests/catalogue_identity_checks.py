@@ -37,7 +37,7 @@ def run_catalogue_identity_checks(context, url, report, checks):
         else:
             route.fulfill(body=image, content_type='image/png')
     tab.route('**/api/catalogue/hero/**', artwork)
-    for kind in ('banner','badge','icon','thumbnail'):
+    for kind in ('banner','badge','icon','thumbnail','spray'):
         tab.route('**/api/catalogue/'+kind+'/*', artwork)
     tab.route('**/api/imported', lambda r: r.fulfill(json=imported))
     tab.route('**/api/browse?*', lambda r: r.fulfill(json=[{'type': 'folder', 'name': 'Materials',
@@ -101,6 +101,21 @@ def run_catalogue_identity_checks(context, url, report, checks):
         tab.evaluate("pushNav({path:'Characters/1029/1029100'})")
         tab.wait_for_selector('#library-hero.has-art.has-nameplate')
         assert tab.locator('#library-hero .nameplate').get_attribute('src') == '/api/catalogue/banner/1029100'+sharp
+        # Native WebView2 starts without a Playwright viewport override.
+        viewport = tab.viewport_size or tab.evaluate('() => ({width: innerWidth, height: innerHeight})')
+        for width in (1400, 800):
+            tab.set_viewport_size({'width': width, 'height': 900})
+            layout = tab.locator('#library-hero').evaluate("""host => {
+              const art = host.querySelector('.library-hero-art');
+              return {fit: getComputedStyle(art).objectFit,
+                overhang: art.offsetLeft + art.offsetWidth - host.clientWidth,
+                emblem: Math.round(host.querySelector('.hero-emblem').getBoundingClientRect().width),
+                sticker: !!host.querySelector('.library-hero-spray')};
+            }""")
+            assert layout['fit'] == 'contain' and layout['overhang'] <= 0, layout
+            assert layout['emblem'] >= 56 and not layout['sticker'], layout
+        tab.set_viewport_size(viewport)
+        checks.append('Folder banners fit inside the header, keep a larger hero emblem, and have no spray sticker')
         assert tab.locator('#breadcrumbs img').get_attribute('src') == '/api/catalogue/hero/1029/lord'
         tab.evaluate("AtelierLibraryPins.toggle({type:'folder',rel_path:'Characters/1029/1029100/Materials',label:'Paint materials'})")
         tab.evaluate("pushNav({path:''})")
