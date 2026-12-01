@@ -292,6 +292,7 @@ function _ctxItemsCard(card) {
     icon: 'copy', label: 'Copy asset path',
     action: () => copyLibraryAssetPath(card.asset_path),
   });
+  if (card.readOnly) return items;
   if (card.file_type === 'texture' && card.game_rel) {
     items.push(textureEditorMenuItem(card));
     items.push(explorerMenuItem(card));

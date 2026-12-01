@@ -85,14 +85,22 @@
     }
     return slot;
   }
-  async function lookup() {
-    const q=$('search-input').value.trim();cancel();if(scope!=='everywhere'||!q){reset();return;}
+  async function lookup(refresh = false) {
+    const q=$('search-input').value.trim();if(!refresh)cancel();if(scope!=='everywhere'||!q){reset();return;}
     const gen=generation, project=window.atelierProject();controller=new AbortController();
-    const panel=$('search-results');panel.replaceChildren();reveal(panel);panel.textContent='Searching…';panel.setAttribute('aria-busy','true');$('search-input').setAttribute('aria-expanded','true');
+    const panel=$('search-results');
+    if(!refresh) {
+      panel.replaceChildren();reveal(panel);panel.textContent='Searching…';
+      panel.setAttribute('aria-busy','true');$('search-input').setAttribute('aria-expanded','true');
+    }
     try {
       const response=await window.atelierFetch('/api/search?q='+encodeURIComponent(q)+'&limit=50',{signal:controller.signal});
       if(!response.ok)throw Error('Search could not be loaded. Try again.');
       const data=await response.json();if(gen!==generation||project!==window.atelierProject())return;
+      if(data.labels_building) {
+        timer=setTimeout(()=>lookup(true),1200);
+        if(refresh) return;
+      }
       panel.replaceChildren();active=-1;$('search-input').removeAttribute('aria-activedescendant');
       if(data.building){panel.textContent='The game index is still loading…';timer=setTimeout(lookup,300);return;}
       for(const [group,label] of [['heroes','Heroes'],['skins','Costumes'],['folders','Folders'],['assets','Assets']]) {
@@ -107,11 +115,14 @@
           const name=document.createElement('strong');name.textContent=item.display_name || item.name;
           const raw=item.game_rel||item.path;row.title=raw;
           const friendly=window.AtelierCatalogueArt?.pathLabel(raw)||raw;
-          const path=document.createElement('span');path.textContent=friendly===raw&&item.identity_label ? item.identity_label+' · '+raw : friendly;
+          const path=document.createElement('span');
+          const detail=friendly===raw&&item.identity_label ? item.identity_label+' · '+raw : friendly;
+          path.textContent=[item.asset_kind_label, detail].filter(Boolean).join(' · ');
           copy.append(name,path);row.append(thumb,copy);row.addEventListener('click',()=>{reset();$('search-input').blur();callbacks.open?.(group,item);});section.append(row);
         }
         panel.append(section);
       }
+      if(!panel.childNodes.length&&data.labels_building)panel.textContent='Looking up asset names…';
       if(!panel.childNodes.length){const text=document.createElement('p');text.textContent='No results';panel.append(text);const bubbles=document.createElement('span');bubbles.className='search-no-results';bubbles.setAttribute('aria-hidden','true');bubbles.textContent='● ● ●';panel.append(bubbles);}
     } catch(error) {if(gen===generation&&error.name!=='AbortError')panel.textContent=error.message;}
     finally {if(gen===generation)panel.removeAttribute('aria-busy');}

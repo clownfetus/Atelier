@@ -41,7 +41,9 @@ export function createViewportAnimation(api) {
     button.textContent = discovering ? 'Finding poses…' : loading ? 'Loading pose…' : playing ? 'Pause' : entries.length ? 'Play' : 'No poses';
     button.setAttribute('aria-pressed', String(playing));
     button.title = loading ? 'Decoding the selected pose or animation' : entries.length ? 'Choose a pose or animation, then play, pause or scrub frames' : 'No compatible animations were found for this mesh';
-    $('viewport-animation').disabled = loading || discovering || !entries.length;
+    const select = $('viewport-animation');
+    select.disabled = loading || discovering || !entries.length;
+    select.title = select.selectedOptions[0]?.title || '';
     syncScrub();
     api.changed?.();
   }
@@ -140,10 +142,15 @@ export function createViewportAnimation(api) {
   }
 
   function populateSelect(select) {
+    function optionFor(item) {
+      const option = new Option(item.label, item.game_rel);
+      option.title = item.label;
+      return option;
+    }
     const rest = new Option(entries.length ? 'Rest pose' : 'No compatible pose found', '');
     const categories = new Set(entries.map(item => item.category).filter(Boolean));
     if (categories.size <= 1) {
-      select.replaceChildren(rest, ...entries.map(item => new Option(item.label, item.game_rel)));
+      select.replaceChildren(rest, ...entries.map(optionFor));
       return;
     }
     const groups = [];
@@ -152,26 +159,49 @@ export function createViewportAnimation(api) {
       if (!items.length) continue;
       const group = document.createElement('optgroup');
       group.label = CATEGORY_LABELS[cat] || cat;
-      for (const item of items) group.append(new Option(item.label, item.game_rel));
+      group.append(...items.map(optionFor));
       groups.push(group);
     }
     select.replaceChildren(rest, ...groups);
   }
 
+  async function refreshTitles(url, stamp) {
+    try {
+      const response = await api.fetch(`${url}&wait_for_labels=1`).then(r => r.json());
+      if (stamp !== generation || !response.ok) return;
+      const next = [...entries.filter(item => item.game_rel.startsWith('embedded:')), ...response.animations];
+      const changed = next.length !== entries.length || next.some((item, index) =>
+        item.game_rel !== entries[index].game_rel || item.label !== entries[index].label || item.category !== entries[index].category);
+      if (!changed) return;
+      const select = $('viewport-animation');
+      const previous = select.value;
+      entries = next;
+      populateSelect(select);
+      select.value = entries.some(item => item.game_rel === previous) ? previous : '';
+      sync();
+    } catch (_) { /* A failed label refresh leaves the original pose options usable. */ }
+  }
+
   async function discover(gameRel) {
     meshRel = gameRel; const stamp = generation;
     const select = $('viewport-animation');
+    const url = `/api/idle_animations?game_rel=${encodeURIComponent(gameRel)}&all=1`;
     discovering = true; sync();
     entries = embedded.map((item,i) => ({label:item.clip.name,game_rel:`embedded:${i}`,category:'idle',is_idle:true}));
+    let needsTitles = false;
     try {
-      const response = await api.fetch(`/api/idle_animations?game_rel=${encodeURIComponent(gameRel)}&all=1`).then(r=>r.json());
+      const response = await api.fetch(url).then(r=>r.json());
       if (stamp !== generation) return;
-      if (response.ok) entries.push(...response.animations);
+      if (response.ok) {
+        entries.push(...response.animations);
+        needsTitles = response.labels_pending && response.animations.some(item => !item.is_idle);
+      }
     } catch (_) { /* Rest pose and any embedded clips remain usable offline. */ }
     if (stamp !== generation) return;
     discovering = false;
     populateSelect(select);
     sync();
+    if (needsTitles) refreshTitles(url, stamp);
     // Auto-play only standing idles on open so emotes or combat clips never jump unexpectedly.
     const idleEntries = entries.filter(entry => entry.is_idle !== false);
     if (!idleEntries.length) return;

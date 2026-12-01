@@ -318,8 +318,16 @@ def register(app, R):
         from atelier.handlers.animation import animation_candidates, idle_candidates
         try:
             include_all = str(request.query.get('all', '')).lower() in ('1', 'true', 'yes')
-            fn = animation_candidates if include_all else idle_candidates
-            return {"ok": True, "animations": fn(request.query.get('game_rel', ''))}
+            game_rel = request.query.get('game_rel', '')
+            if include_all:
+                from atelier.handlers.asset_labels import get_labels, labels_pending_for
+
+                wait = request.query.get('wait_for_labels') == '1'
+                labels = get_labels(wait=wait)
+                animations = animation_candidates(game_rel, labels=labels)
+                return {"ok": True, "animations": animations,
+                        "labels_pending": not wait and labels_pending_for(labels)}
+            return {"ok": True, "animations": idle_candidates(game_rel)}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 

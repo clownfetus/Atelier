@@ -517,10 +517,23 @@ class Catalogue:
                       'hero': key[:4]}
                 for key, entry in entries.items()}
 
-    def decorate(self, item):
+    def decorate(self, item, *, asset_label=None):
         """Attach presentation metadata while preserving every original name and path."""
         path = item.get('game_rel') or item.get('rel_path') or item.get('path') or ''
         identity = self.identity(path)
+        if asset_label and item.get('type') != 'folder':
+            kind = asset_label['kind']
+            item = {**item, 'display_name': asset_label['label'], 'asset_kind': kind,
+                    'asset_kind_label': 'MVP' if kind == 'mvp' else kind.capitalize()}
+            hero = str(asset_label.get('hero_id') or '')
+            skin = str(asset_label.get('skin_id') or '')
+            if not hero and re.fullmatch(r'\d{7}', skin):
+                hero = skin[:4]
+            if re.fullmatch(r'\d{4}', hero):
+                owned_skin = bool(re.fullmatch(hero + r'\d{3}', skin))
+                if not identity or (identity['char_id'] == hero and not identity['skin_id'] and owned_skin):
+                    owned_path = f'Characters/{hero}/{skin}' if owned_skin else f'Characters/{hero}'
+                    identity = self.identity(owned_path) or identity
         if not identity:
             return item
         result = dict(item)

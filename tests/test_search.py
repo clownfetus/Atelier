@@ -21,6 +21,7 @@ data=tempfile.TemporaryDirectory(prefix='atelier-search-');atexit.register(data.
 os.environ['ATELIER_DATA_DIR']=data.name
 from atelier import index as I, search as S
 from atelier.catalogue import catalogue
+from atelier.handlers import asset_labels
 from atelier.web import routes as R
 atexit.register(lambda: R.shutdown(5))
 
@@ -33,6 +34,11 @@ class Search(unittest.TestCase):
         self.names=patch.object(catalogue,'data',{'entries':{
             '1029':{'kind':'hero','name':'Éclair'},'1029001':{'kind':'skin','name':'Café armour','hero':'1029'}}})
         self.names.start();self.addCleanup(self.names.stop)
+        labels = patch.object(asset_labels, 'get_labels', return_value={})
+        pending = patch.object(asset_labels, 'labels_pending_for', return_value=False)
+        for provider in (labels, pending):
+            provider.start()
+            self.addCleanup(provider.stop)
 
     def test_groups_accent_case_and_context_names_agree(self):
         result=S.search('ECLAIR')
@@ -73,6 +79,77 @@ class Search(unittest.TestCase):
             self.assertEqual(S.search('next')['assets'][0]['game_rel'],'New/T_Next')
         with patch.object(catalogue,'data',{'entries':{'1029':{'kind':'hero','name':'Updated name'}}}):
             self.assertEqual(S.search('updated')['totals']['assets'],75)
+
+    def test_generated_asset_names_are_exact_and_preserve_raw_types(self):
+        from atelier.handlers import asset_labels
+        from atelier.web.browse import browse_dispatch
+
+        paths = {
+            'emote': 'Characters/1029/Animations/AM_Hero_Use_001',
+            'mvp': 'Cinematics/Heroes/LS_Show_001',
+            'spray': 'UI/Textures/Item/Spray/img_spray_100001',
+            'nameplate': 'UI/Textures/Show/NameplateFrame/img_nameplate_100001',
+        }
+        records = {
+            asset_labels.asset_key(path): {'kind': kind, 'label': 'Mirósky ' + kind.title(),
+                                           'hero_id': '1029', 'skin_id': '1029001', 'asset_id': '417'}
+            for kind, path in paths.items()
+        }
+        indexed = [(path + '.uasset', 'fixture', 'Marvel/Content/Marvel/') for path in (
+            *paths.values(), 'Other/AM_Hero_Use_001', 'Marvel_LQ/' + paths['spray'],
+        )]
+        indexed.append((paths['mvp'] + '.uexp', 'fixture', 'Marvel/Content/Marvel/'))
+        with (patch.object(I, '_INDEX', indexed),
+              patch.object(asset_labels, 'get_labels', return_value=records)):
+            hits = S.search('mirosky eclair 417')['assets']
+            self.assertEqual({item['asset_kind']: item['game_rel'] for item in hits}, paths)
+            self.assertEqual(S.search('mirosky')['totals']['assets'], 4)
+            by_kind = {item['asset_kind']: item for item in hits}
+            for kind, item in by_kind.items():
+                self.assertEqual(item['name'], paths[kind].rsplit('/', 1)[1])
+                self.assertEqual(item['display_name'], 'Mirósky ' + kind.title())
+                self.assertEqual(item['char_name'], 'Éclair')
+                self.assertEqual(item['skin_name'], 'Café armour')
+            self.assertEqual(by_kind['spray']['type'], 'texture')
+            self.assertFalse(by_kind['spray'].get('read_only', False))
+            self.assertEqual(by_kind['mvp']['type'], 'animation')
+            self.assertTrue(by_kind['mvp']['read_only'])
+            self.assertEqual(S.search('am_hero_use_001')['assets'][0]['game_rel'], paths['emote'])
+            self.assertIsNone(S.search('marvel_lq img_spray_100001')['assets'][0].get('asset_kind'))
+
+            mvp = browse_dispatch('Cinematics/Heroes')[0]
+            self.assertEqual(mvp['display_name'], 'Mirósky Mvp')
+            self.assertEqual(mvp['asset_path'], 'Marvel/Content/Marvel/' + paths['mvp'] + '.uasset')
+            self.assertEqual(mvp['game_rel'], paths['mvp'])
+            self.assertEqual(mvp['file_type'], 'animation')
+            self.assertTrue(mvp['read_only'])
+            self.assertIn('Cinematics', [folder['name'] for folder in browse_dispatch('')])
+            self.assertEqual(browse_dispatch('Other'), [])
+
+    def test_new_asset_label_snapshot_invalidates_search_and_library(self):
+        from atelier.handlers import asset_labels
+        from atelier.web.browse import browse_dispatch
+
+        path = 'Cinematics/Heroes/LS_Show_001'
+        indexed = [(path + '.uasset', 'fixture', 'Marvel/Content/Marvel/')]
+        empty = {}
+        first = {asset_labels.asset_key(path): {'kind': 'mvp', 'label': 'Opening Move'}}
+        second = {asset_labels.asset_key(path): {'kind': 'mvp', 'label': 'Closing Move'}}
+        with (patch.object(I, '_INDEX', indexed),
+              patch.object(asset_labels, 'get_labels', return_value=empty) as labels,
+              patch.object(asset_labels, 'labels_pending_for', return_value=True) as pending):
+            self.assertTrue(S.search('opening')['labels_building'])
+            self.assertEqual(browse_dispatch('Cinematics/Heroes'), [])
+            table = S._table
+            labels.return_value = first
+            pending.return_value = False
+            self.assertEqual(S.search('opening')['totals']['assets'], 1)
+            self.assertIsNot(table, S._table)
+            self.assertEqual(browse_dispatch('Cinematics/Heroes')[0]['display_name'], 'Opening Move')
+            labels.return_value = second
+            self.assertEqual(S.search('opening')['totals']['assets'], 0)
+            self.assertEqual(S.search('closing')['totals']['assets'], 1)
+            self.assertEqual(browse_dispatch('Cinematics/Heroes')[0]['display_name'], 'Closing Move')
 
     def test_pending_builder_is_not_waited_on(self):
         with patch.object(I,'_INDEX',None),patch.object(I,'index_progress',return_value={'stage':'indexing'}),patch.object(I,'ensure_index') as ensure:

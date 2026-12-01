@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from atelier.handlers import animation as A
+from atelier.handlers import asset_labels
 
 
 class PoseBrowserTests(unittest.TestCase):
@@ -22,7 +23,7 @@ class PoseBrowserTests(unittest.TestCase):
             "Characters/1035/1035001/Animations/10351/Emote_Wave.uasset",
         ]]
         with patch("atelier.index.ensure_index", return_value=entries):
-            all_clips = A.animation_candidates(self.mesh)
+            all_clips = A.animation_candidates(self.mesh, labels={})
             idles = A.idle_candidates(self.mesh)
 
         self.assertEqual([c["name"] for c in idles], ["Lobby_Stand_Idle"])
@@ -35,6 +36,36 @@ class PoseBrowserTests(unittest.TestCase):
         self.assertEqual([c["category"] for c in all_clips], ["idle", "lobby", "emote", "combat"])
         self.assertTrue(all_clips[0]["is_idle"])
         self.assertFalse(all_clips[2]["is_idle"])
+
+    def test_localised_animation_titles_keep_exact_paths_and_exclude_nonplayable_assets(self):
+        prefix = "Characters/1029/1029001/Animations/10291/"
+        emote = prefix + "Act_02"
+        other = prefix + "Variant/Act_02"
+        mvp_clip = prefix + "Victory_01"
+        mvp_sequence = prefix + "MVP_Intro"
+        montage = prefix + "DanceWrapper"
+        lobby = prefix + "LobbyAct_05"
+        entries = [(p + ".uasset", "pak", "Marvel/Content/Marvel/")
+                   for p in (emote, other, mvp_clip, mvp_sequence, montage, lobby)]
+        metadata = {
+            asset_labels.asset_key(emote): {"label": "Try It Yourself", "kind": "emote", "asset_type": "AnimSequence"},
+            asset_labels.asset_key(mvp_clip): {"label": "Magic Hour", "kind": "mvp", "asset_type": "AnimSequence"},
+            asset_labels.asset_key(mvp_sequence): {"label": "Mystic Finale", "kind": "mvp", "asset_type": "LevelSequence"},
+            asset_labels.asset_key(montage): {"label": "Try It Yourself", "kind": "emote", "asset_type": "AnimMontage"},
+            asset_labels.asset_key(lobby): {"label": "Magik - Lobby", "kind": "emote", "asset_type": "AnimSequence",
+                                            "animation_group": "lobby"},
+        }
+        with patch("atelier.index.ensure_index", return_value=entries), \
+             patch.object(asset_labels, "get_labels", return_value=metadata):
+            clips = {clip["game_rel"]: clip for clip in A.animation_candidates(self.mesh)}
+
+        self.assertEqual(set(clips), {emote, other, mvp_clip, lobby})
+        self.assertEqual(clips[emote]["name"], "Act_02")
+        self.assertEqual(clips[emote]["label"], "Try It Yourself · Act_02 · 1029001")
+        self.assertEqual(clips[emote]["category"], "emote")
+        self.assertEqual(clips[mvp_clip]["label"], "Magic Hour · Victory_01 · 1029001")
+        self.assertEqual(clips[other]["label"], "Act_02 · 1029001")
+        self.assertEqual(clips[lobby]["category"], "lobby")
 
     def test_decode_animation_rejects_unlisted_clips_before_native_call(self):
         with patch.object(A, "animation_candidates", return_value=[]), patch.object(A.hostos, "run_exe") as run:

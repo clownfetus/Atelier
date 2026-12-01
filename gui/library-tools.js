@@ -46,7 +46,9 @@
     }
     if (recommended) return coloured.concat(featured, rest);
 
-    const name = (a, b) => collator.compare(a.label, b.label);
+    const name = (a, b) => collator.compare(
+      a.type === 'asset' ? a.displayName || a.label : a.label,
+      b.type === 'asset' ? b.displayName || b.label : b.label);
     const folders = (a, b) => Number(b.type === 'folder') - Number(a.type === 'folder');
     const compare = (a, b) => folders(a, b) ||
       (prefs.sort === 'type' ? collator.compare(a.file_type || '', b.file_type || '') :

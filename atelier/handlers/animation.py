@@ -15,7 +15,7 @@ _STANDING = re.compile(r"^(?:(?:lobby_)?(?:stand(?:ing)?_?idle|idle_?stand(?:ing
 _EXCLUDED_ANIM = re.compile(
     r"(?:^|_)(?:half|ao|aimoffset|additive|add|face|facial|mouth|lip|eye|blink|brow|"
     r"blendspace|bs|abp|montage|am|phys|ragdoll|rig|skel|slot|upper|lower|hand|finger|"
-    r"camera|cam|cine|seq|ctrl|control|test|temp|debug|ik|fk|retarget|poseasset)(?:_|$)",
+    r"camera|cam|cine|seq|ls|levelsequence|ctrl|control|test|temp|debug|ik|fk|retarget|poseasset)(?:_|$)",
     re.I,
 )
 _EXCLUDED_PATH = re.compile(r"/(?:aimoffset|additive|facial|face|weapon|weapons|camera|montage)/", re.I)
@@ -103,9 +103,32 @@ def idle_candidates(mesh_rel):
     return _discover_animations(mesh_rel, include_all=False, limit=24)
 
 
-def animation_candidates(mesh_rel):
+def animation_candidates(mesh_rel, *, labels=None):
     """Discover standing idles plus categorized full-body lobby, emote and combat clips."""
-    return _discover_animations(mesh_rel, include_all=True, limit=96)
+    candidates = _discover_animations(mesh_rel, include_all=True, limit=96)
+    if not candidates:
+        return candidates
+
+    from atelier.handlers import asset_labels
+
+    if labels is None:
+        labels = asset_labels.get_labels()
+    if not labels:
+        return candidates
+    result = []
+    for candidate in candidates:
+        metadata = labels.get(asset_labels.asset_key(candidate['game_rel']), {})
+        kind = metadata.get('kind')
+        asset_type = metadata.get('asset_type')
+        if kind in ('emote', 'mvp') and asset_type in ('AnimMontage', 'LevelSequence'):
+            continue
+        title = metadata.get('label')
+        if kind in ('emote', 'mvp') and asset_type == 'AnimSequence' and title:
+            candidate['label'] = f"{title} · {candidate['label']}"
+            if not candidate['is_idle']:
+                candidate['category'] = 'lobby' if kind == 'mvp' or metadata.get('animation_group') == 'lobby' else 'emote'
+        result.append(candidate)
+    return result
 
 
 def _decode_animation_file(mesh_rel, animation_rel, *, allowed_rels):
@@ -155,5 +178,5 @@ def decode_idle(mesh_rel, animation_rel):
 def decode_animation(mesh_rel, animation_rel):
     config.validate_game_rel(mesh_rel)
     config.validate_game_rel(animation_rel)
-    allowed = {item['game_rel'] for item in animation_candidates(mesh_rel)}
+    allowed = {item['game_rel'] for item in animation_candidates(mesh_rel, labels={})}
     return _decode_animation_file(mesh_rel, animation_rel, allowed_rels=allowed)
