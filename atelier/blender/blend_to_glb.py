@@ -61,7 +61,7 @@ bpy.ops.object.mode_set(mode='EDIT');bpy.ops.mesh.select_all(action='SELECT')
 bpy.ops.mesh.separate(type='MATERIAL');bpy.ops.object.mode_set(mode='OBJECT')
 parts=[part for part in bpy.data.objects if part.type=='MESH']
 for part in parts:
-    used={part.data.materials[face.material_index].name for face in part.data.polygons if part.data.materials[face.material_index]}
+    used={part.data.materials[face.material_index].name for face in part.data.polygons if face.material_index < len(part.data.materials) and part.data.materials[face.material_index]}
     part_ratio=min((detail_options.get('section_ratios',{}).get(name,ratio) for name in used),default=ratio)
     if part_ratio>=1:continue
     original_data=part.data.copy();bpy.context.view_layer.objects.active=part

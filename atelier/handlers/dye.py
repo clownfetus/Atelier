@@ -95,9 +95,9 @@ def dye_regions(game_rel, original=False):
     return dict(out)
 
 
-_IMCACHE = {}     # game_rel -> (stamp, PIL image). Live colour picking re-composites on every drag;
-                  # decoding both textures each time costs ~1.3s and makes it unusable, while the
-                  # numpy composite itself is milliseconds. Hold the decoded sources.
+_IMCACHE = collections.OrderedDict()  # game_rel -> (stamp, PIL image); bounded LRU
+_IMCACHE_LOCK = threading.Lock()
+_IMCACHE_LIMIT = 12
 _PREPARED = collections.OrderedDict()
 _PREPARING = {}
 _PREPARED_LOCK = threading.Lock()
@@ -137,17 +137,38 @@ def _stamp(game_rel, original=False):
     return ("edit", *_file_stamp(png))
 
 
+def _atomic_save_png(im, out_path, **encoding):
+    import tempfile
+    parent = os.path.dirname(os.path.abspath(out_path))
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".dye-", suffix=".png", dir=parent)
+    os.close(fd)
+    try:
+        im.save(tmp, format="PNG", **encoding)
+        os.replace(tmp, out_path)
+    finally:
+        if os.path.exists(tmp):
+            try: os.remove(tmp)
+            except OSError: pass
+
+
 def _tex_image(game_rel, original=False):
     """Extract + decode a texture to a PIL image. decode_dds first: MR strips the top mip, and
     UAssetTool maps mip[i]->DataResource[i], so with mip0 absent it degrades to the 4x4 tail."""
     stamp = _stamp(game_rel, original=original)
     key = (game_rel, "original") if original else game_rel
-    hit = _IMCACHE.get(key)
-    if hit is not None and hit[0] == stamp:
-        return hit[1]
+    with _IMCACHE_LOCK:
+        hit = _IMCACHE.get(key)
+        if hit is not None and hit[0] == stamp:
+            _IMCACHE.move_to_end(key)
+            return hit[1]
     im = _tex_image_uncached(game_rel, original=True) if original else _tex_image_uncached(game_rel)
     if im is not None:
-        _IMCACHE[key] = (stamp, im)
+        with _IMCACHE_LOCK:
+            _IMCACHE[key] = (stamp, im)
+            _IMCACHE.move_to_end(key)
+            while len(_IMCACHE) > _IMCACHE_LIMIT:
+                _IMCACHE.popitem(last=False)
     return im
 
 def _tex_image_uncached(game_rel, original=False):
@@ -158,8 +179,8 @@ def _tex_image_uncached(game_rel, original=False):
     # full-res textures in RAM (the thing that crashes the viewport on big skins).
     edited = None if original else edited_png(game_rel)
     if edited:
-        im = Image.open(edited); im.load()
-        return im
+        with Image.open(edited) as image:
+            return image.copy()
     from atelier import import_server
     if import_server.available():
         try:
@@ -179,8 +200,8 @@ def _tex_image_uncached(game_rel, original=False):
             p = base + ".png"
         if not os.path.exists(p):
             return None
-        im = Image.open(p); im.load()
-        return im
+        with Image.open(p) as image:
+            return image.copy()
 
 
 def _prepare(mask_im, diff_im, size):
@@ -258,7 +279,6 @@ def _composite(mask, diff, regions):
     reg = np.rint(mask[..., 3] / STEP).astype(np.int32)
     R, G, B = mask[..., 0] / 255.0, mask[..., 1] / 255.0, mask[..., 2] / 255.0
     lum = (0.2126 * diff[..., 0] + 0.7152 * diff[..., 1] + 0.0722 * diff[..., 2]) / 255.0
-    diff_lin = (diff / 255.0) ** 2.2                    # sRGB PNG -> linear, for the HDR-dye branch
     # NOTE: the shader (base pass PS 671431, target 5) proves BaseColor = Saturate(dye_color *
     # diffuse.rgb) per-channel in LINEAR space — see reference-mr-dyeing-idmask-system. But the
     # shader's `dye_color` is built by an un-reversed chain (region-blend lerp + fresnel Exp +
@@ -321,7 +341,7 @@ def _composite(mask, diff, regions):
         if material_dark:
             shade = lum[m][:, None] ** 2.2                          # absolute, linearised
         else:
-            shade = np.clip(lum[m] / mean, 0.0, 1.3)[:, None] * DYE_BASE
+            shade = np.clip(lum[m] / max(mean, 1e-6), 0.0, 1.3)[:, None] * DYE_BASE
         out[m] = tgt * shade                                        # LINEAR, unclamped (HDR ok)
     # collapse HDR -> displayable: ACES filmic tonemap (Narkowicz), then sRGB gamma. This rolls the
     # highlights off smoothly instead of the old hard clip that flattened everything >1 to white.
@@ -347,16 +367,14 @@ def dye_preview(game_rel, overrides=None, size=1024, out_path=None, dye_off=Fals
     if dye_off:
         im = Image.fromarray(diff.astype(np.uint8), "RGB")
         out = out_path or (project_base(game_rel, os.path.join(_CACHE_DYE, "undyed")) + ".png")
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-        im.save(out, **encoding)
+        _atomic_save_png(im, out, **encoding)
         return out
     regions = dye_regions(game_rel, original=True) if original else dye_regions(game_rel)
     for k, v in (overrides or {}).items():
         regions.setdefault(int(k), {}).update(v)
     im = _composite(mask, diff, regions)
     out = out_path or (project_base(game_rel, os.path.join(_CACHE_DYE, "original" if original else "preview")) + ".png")
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    im.save(out, **encoding)
+    _atomic_save_png(im, out, **encoding)
     return out
 
 
@@ -444,15 +462,14 @@ def _label_anchor(reg, idx, placed):
     h, w = reg.shape
     step = max(1, min(h, w) // _LABEL_GRID)
     cell = m[::step, ::step]
+    ys, xs = np.nonzero(m)
     for _size, cy, cx in _blobs(cell)[:6]:              # biggest blobs first
         y, x = cy * step, cx * step
-        ys, xs = np.nonzero(m)
         d = (ys - y) ** 2 + (xs - x) ** 2               # snap onto a texel of this region
         i = int(np.argmin(d))
         px, py = int(xs[i]), int(ys[i])
         if all((px - qx) ** 2 + (py - qy) ** 2 >= _LABEL_MIN_GAP ** 2 for qx, qy in placed):
             return px, py
-    ys, xs = np.nonzero(m)
     cy, cx = float(ys.mean()), float(xs.mean())
     d = (ys - cy) ** 2 + (xs - cx) ** 2
     i = int(np.argmin(d))
@@ -517,8 +534,7 @@ def region_overlay(game_rel, size=1024, out_path=None, numbers=True):
             except (TypeError, ValueError):      # very old Pillow: no anchor/stroke support
                 d.text((x, y), str(int(idx)), fill=(255, 255, 255), font=font)
     out_png = out_path or (project_base(game_rel, os.path.join(_CACHE_DYE, "regions")) + ".png")
-    os.makedirs(os.path.dirname(out_png), exist_ok=True)
-    im.save(out_png)
+    _atomic_save_png(im, out_png)
     return out_png
 
 

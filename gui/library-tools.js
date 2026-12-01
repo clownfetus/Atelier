@@ -189,14 +189,22 @@
   function requestPreviewPixels(state, layer) {
     if (layer.pixels || layer.reading || layer.pixelError) return;
     layer.reading = true;
-    const signal = AbortSignal.any([state.abort.signal, AbortSignal.timeout(20000)]);
+    layer.pixelAbort?.abort();
+    const pixelAbort = new AbortController();
+    layer.pixelAbort = pixelAbort;
+    const gen = (layer.pixelGen = (layer.pixelGen || 0) + 1);
+    const signal = AbortSignal.any([state.abort.signal, pixelAbort.signal, AbortSignal.timeout(20000)]);
     fetch(previewUrl(layer.src, 'rgba=1'), { signal }).then(response => {
       if (!response.ok || response.headers.get('Content-Type')?.split(';')[0] !== 'application/octet-stream') throw Error();
       return response.arrayBuffer();
     }).then(buffer => {
+      if (layer.pixelGen !== gen) return;
       if (buffer.byteLength !== layer.image.naturalWidth * layer.image.naturalHeight * 4) throw Error();
       layer.pixels = new Uint8Array(buffer);
-    }).catch(() => { layer.pixelError = true; }).finally(() => {
+    }).catch(() => {
+      if (layer.pixelGen === gen && !pixelAbort.signal.aborted) layer.pixelError = true;
+    }).finally(() => {
+      if (layer.pixelGen !== gen) return;
       layer.reading = false;
       if (state === previewState) renderPreview();
     });
@@ -545,6 +553,8 @@
         canvas: previewElement('original-canvas'),
       };
     }
+    state.edited.pixelAbort?.abort();
+    state.edited.pixelGen = (state.edited.pixelGen || 0) + 1;
     state.edited.src = freshSrc;
     state.edited.pixels = null;
     state.edited.channel = null;

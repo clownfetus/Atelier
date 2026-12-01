@@ -269,7 +269,7 @@ def process_audio(
     }
 
 
-def waveform_peaks(wav_bytes: bytes, bars: int = 160) -> dict:
+def waveform_peaks(wav_bytes: bytes, bars: int = 160, *, lufs: float | None = None) -> dict:
     """Compute a compact normalized peak envelope ``[0..1]`` + loudness/duration for canvas UI."""
     samples, rate = read_wav_float(wav_bytes)
     mono = np.mean(np.abs(samples), axis=1) if samples.shape[1] > 1 else np.abs(samples[:, 0])
@@ -287,5 +287,5 @@ def waveform_peaks(wav_bytes: bytes, bars: int = 160) -> dict:
         "duration": round(n / float(rate), 3),
         "sample_rate": rate,
         "channels": int(samples.shape[1]),
-        "lufs": measure_lufs(samples, rate),
+        "lufs": float(lufs) if lufs is not None else measure_lufs(samples, rate),
     }

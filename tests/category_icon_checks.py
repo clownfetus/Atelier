@@ -151,7 +151,7 @@ def run_category_icon_checks(page, context, url, report, checks):
               };
               return [paint('texture-icon', '--studio-icon-texture'), paint('mesh-icon', '--studio-icon-mesh'),
                 paint('material-icon', '--studio-icon-material'), paint('vfx-icon', '--studio-icon-neutral'),
-                paint('curve-icon', '--studio-icon-neutral'), paint('text-icon', '--studio-icon-neutral')];
+                paint('curve-icon', '--studio-icon-neutral')];
             }""")
             assert all(a == b for a, b in glyphs), glyphs
             icon_page.screenshot(path=str(report / f'category-icons-{theme}.png'), animations='disabled')

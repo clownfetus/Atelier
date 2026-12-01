@@ -28,6 +28,8 @@ OWNED = {r"{app}\Atelier.update.json",
          r"{app}\Tools\AtelierNative", r"{app}\Tools\retoc",
          r"{app}\Tools\AtelierMesh", r"{app}\Tools\AtelierAnimation", r"{app}\Tools\AtelierImport",
          r"{app}\Tools\retoc-rivals-cli"}
+RETIRED_TOOL_FILES = {r"{app}\Tools\UAssetGUI.exe", r"{app}\Tools\shaders\dxc.exe",
+                      r"{app}\Tools\shaders\dxcompiler.dll", r"{app}\Tools\shaders\dxil.dll"}
 
 
 def section(name):
@@ -221,6 +223,12 @@ end;
             project = target / "assets/projects/keep.txt"
             project.parent.mkdir(parents=True)
             project.write_bytes(b"project")
+            retired_files = [target / name.removeprefix("{app}\\") for name in RETIRED_TOOL_FILES]
+            for path in retired_files:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"old runtime tool")
+            custom_tool_note = target / "Tools/shaders/keep.txt"
+            custom_tool_note.write_bytes(b"local data")
             command = [str(scratch / "AtelierSetup.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES",
                        "/SP-", "/NORESTART", f"/DIR={target}", f"/LOG={scratch / 'setup.log'}"]
 
@@ -248,6 +256,8 @@ end;
 
             interrupt()
             self.assertEqual(launch(), b"old interface")
+            for path in retired_files:
+                self.assertEqual(path.read_bytes(), b"old runtime tool")
             (target / "damage-stage").touch()
             rejected = subprocess.run(command, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
             self.assertNotEqual(rejected.returncode, 0)
@@ -255,10 +265,16 @@ end;
                           (scratch / "setup.log").read_text(encoding="utf-8-sig"))
             (target / "damage-stage").unlink()
             self.assertEqual(launch(), b"old interface")
+            for path in retired_files:
+                self.assertEqual(path.read_bytes(), b"old runtime tool")
 
             subprocess.run(command, check=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
             self.assertEqual(launch(), b"new interface")
             self.assertFalse(old_page.exists())
+            for path in retired_files:
+                self.assertFalse(path.exists())
+            self.assertEqual((target / "Tools/shaders/retoc-rivals-cli.exe").read_bytes(), b"fixture")
+            self.assertEqual(custom_tool_note.read_bytes(), b"local data")
             interrupt()
             self.assertEqual(launch(), b"new interface")
             with executable.open("rb"):
@@ -273,10 +289,18 @@ end;
 
 
 class InstallerKeepsUserData(unittest.TestCase):
-    def test_install_delete_only_touches_owned_folders(self):
+    def test_install_delete_only_touches_owned_paths(self):
         for line in section("InstallDelete"):
             with self.subTest(line=line):
                 self.assertIn(field(line, "Name"), OWNED)
+
+    def test_upgrade_deletes_retired_tool_files_by_exact_name_after_activation(self):
+        code = "\n".join(section("Code"))
+        activation = code.split("procedure ActivateRuntime;", 1)[1].split("procedure CurStepChanged", 1)[0]
+        activated = activation.split("Activated := True;", 1)[1]
+        removed = re.findall(r"\bRemoveRetiredTool\('([^']+)'\);", activated)
+        self.assertCountEqual(removed, RETIRED_TOOL_FILES)
+        self.assertEqual(re.findall(r"\bRemoveRetiredTool\('([^']+)'\);", code), removed)
 
     def test_uninstall_cleans_patched_runtime_files_only(self):
         self.assertEqual([field(line, "Name") for line in section("UninstallDelete")],
@@ -285,8 +309,8 @@ class InstallerKeepsUserData(unittest.TestCase):
     def test_code_cleanup_only_removes_runtime_directories(self):
         code = "\n".join(section("Code"))
         self.assertEqual(re.findall(r"\bDelTree\((\w+),", code), ["PreviousRuntime", "Staging"])
-        for call in ("DeleteFile", "RemoveDir"):
-            self.assertNotIn(call, code)
+        self.assertEqual(re.findall(r"\bDeleteFile\(([^)]+)\)", code), ["Path"])
+        self.assertNotIn("RemoveDir", code)
 
     def test_project_folders_survive_uninstall(self):
         dirs = section("Dirs")
@@ -357,17 +381,21 @@ class InstallerShipsTools(unittest.TestCase):
         for name in ("GAL_ConfigTemplate.uasset", "GAL_ConfigTemplate.uexp"):
             self.assertTrue(any(name in line for line in section("Files")))
 
+    def test_skin_swapper_setup_requires_only_shipped_tools(self):
+        setup = (ROOT / "scripts/Setup-SkinSwapperTest.ps1").read_text(encoding="utf-8")
+        required = re.search(r"\$required = (.*?)\n\n", setup, re.S).group(1)
+        tools = {name.replace("\\", "/") for name in re.findall(r"'([^']+)'", required)}
+        self.assertEqual(tools - set(ST.REQUIRED), set())
+
     def test_tools_the_code_loads_are_in_the_manifest(self):
         win = {rel for rel, _ in ST.MANIFEST["windows"]}
         sys.path.insert(0, str(ROOT))
         from atelier import tools as TL
-        for rel in ("UAssetTool.exe", "UAssetGUI.exe", "AtelierNative/AtelierNative.exe",
+        for rel in ("UAssetTool.exe", "AtelierNative/AtelierNative.exe",
                     "AtelierNative/CUE4Parse-Natives.dll", "AtelierNative/oo2core_9_win64.dll",
-                    "retoc/retoc-rivals-cli.exe", "shaders/retoc-rivals-cli.exe",
-                    "shaders/oo2core_9_win64.dll", "shaders/dxcompiler.dll", "shaders/dxil.dll",
-                    "shaders/dxc.exe", "texconv.exe"):
+                    "retoc/retoc-rivals-cli.exe", "texconv.exe"):
             self.assertIn(rel, win)
-        for constant in (TL.NATIVE, TL.RETOC, TL.SHADER_RETOC, TL.UAT, TL.TEXCONV):
+        for constant in (TL.NATIVE, TL.RETOC, TL.UAT, TL.TEXCONV):
             rel = os.path.relpath(constant, TL.TOOLS).replace(os.sep, "/")
             self.assertIn(rel, win, f"{rel} is loaded by atelier.tools but not shipped")
         lin = {rel for rel, _ in ST.MANIFEST["linux"]}
@@ -382,7 +410,7 @@ class InstallerShipsTools(unittest.TestCase):
         import io_lib
         loaded = []
         with tempfile.TemporaryDirectory() as tmp:
-            dll = Path(tmp) / "shaders" / "oo2core_9_win64.dll"
+            dll = Path(tmp) / "AtelierNative" / "oo2core_9_win64.dll"
             dll.parent.mkdir()
             dll.write_bytes(b"x")
             with patch.object(io_lib, "IS_WINDOWS", True), patch.object(io_lib, "_TOOLS", tmp), \
@@ -391,7 +419,7 @@ class InstallerShipsTools(unittest.TestCase):
                 io_lib._load_oodle()
         # Windows runners may expose TEMP through its 8.3 path alias.
         self.assertEqual([Path(p).resolve() for p in loaded], [dll.resolve()])
-        self.assertIn("shaders/oo2core_9_win64.dll", {rel for rel, _ in ST.MANIFEST["windows"]})
+        self.assertIn("AtelierNative/oo2core_9_win64.dll", {rel for rel, _ in ST.MANIFEST["windows"]})
 
 
 class StageTools(unittest.TestCase):
@@ -457,10 +485,10 @@ class StageTools(unittest.TestCase):
 
     def test_missing_required_tool_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
-            tools, dist = self._tree(Path(tmp), "windows", skip={"shaders/oo2core_9_win64.dll"})
+            tools, dist = self._tree(Path(tmp), "windows", skip={"AtelierNative/oo2core_9_win64.dll"})
             r = self._run("windows", tools, dist)
             self.assertNotEqual(r.returncode, 0)
-            self.assertIn("shaders/oo2core_9_win64.dll", r.stdout + r.stderr)
+            self.assertIn("AtelierNative/oo2core_9_win64.dll", r.stdout + r.stderr)
 
     def test_run_data_beside_the_exe_fails_the_audit(self):
         with tempfile.TemporaryDirectory() as tmp:

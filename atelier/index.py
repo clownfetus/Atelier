@@ -147,7 +147,8 @@ def _index_utocs():
     utocs = dir_glob(PAKS, "*.utoc")
     utocs = [f for f in utocs
              if os.path.splitext(os.path.basename(f))[0].lower() not in _MODLOADER_STEMS]
-    return sorted(utocs, key=lambda p: os.path.basename(p).lower())
+    # Process all base containers strictly before any _P.utoc patch containers so patches always win.
+    return sorted(utocs, key=lambda p: (os.path.basename(p).lower().endswith("_p.utoc"), os.path.basename(p).lower()))
 
 def _aes_fingerprint():
     """Identifies the key an index was built under, without writing the key itself into the cache.
@@ -347,7 +348,6 @@ def ensure_index():
                                "enc_guid":  t.enc_guid.hex() if t is not None else ""})
                 continue
             cont     = os.path.basename(utoc)
-            is_patch = cont.lower().endswith("_p.utoc")
             for p, _ in ents:
                 pl = p.lower()
                 if pl.endswith(".uptnl"):
@@ -382,9 +382,9 @@ def ensure_index():
                 if os.path.exists(_CACHE_FILE): os.remove(_CACHE_FILE)
             except OSError: pass
         else:
-            os.makedirs(_CACHE, exist_ok=True)
-            json.dump({"key": key, "entries": _INDEX, "failed": [],
-                       "optional_mips": sorted(_OPT_MIPS)}, open(_CACHE_FILE, "w"))
+            from atelier.storage import atomic_json
+            atomic_json(_CACHE_FILE, {"key": key, "entries": _INDEX, "failed": [],
+                                      "optional_mips": sorted(_OPT_MIPS)})
         warm_views()
         return _INDEX
 

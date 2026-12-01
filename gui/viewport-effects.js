@@ -123,6 +123,14 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     return outline;
   }
   const invisible=new THREE.MeshBasicMaterial({visible:false});
+  const _zeroColor=new THREE.Color(0), _bloomSize=new THREE.Vector2(), _bloomScissor=new THREE.Vector4(), _bloomClearColor=new THREE.Color();
+  let cachedAccent = '';
+  const syncAccent = () => {
+    cachedAccent = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#98b7e2';
+  };
+  syncAccent();
+  const themeObserver = new MutationObserver(syncAccent);
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
   function tint(display, source, instant=false, emissiveOnly=false, useGallery=false) {
     gallery.update(display, useGallery ? source.userData.galleryShade : null);
     const eyelid = source.userData.eyeShadowHeight;
@@ -150,7 +158,7 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     } else if (cosmicUVs.delete(display)) {
       display.needsUpdate = true;
     }
-    const now=performance.now(), emissive=source.emissive||new THREE.Color(0);
+    const now=performance.now(), emissive=source.emissive||_zeroColor;
     translucent.update(display, source, reduced.matches || instant ? 0 : now / 1000);
     let state=colors.get(source);
     if(!state) {
@@ -225,7 +233,8 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     const names = selection?.names || (selection instanceof Set ? selection : new Set([selection]));
     const section=selection?.section, geometry=section?.object?.geometry;
     const range=geometry ? {...geometry.drawRange} : null;
-    outlineColour.set(contour ? '#14121d' : getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()||'#98b7e2');
+    if (!cachedAccent) syncAccent();
+    outlineColour.set(contour ? '#14121d' : cachedAccent);
     outlineWidth.value = contour ? 2.05 : 3.5;
     renderer.getSize(outlineResolution.value);
     const clear=renderer.autoClear;renderer.autoClear=false;
@@ -302,16 +311,16 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
   function drawBloom() {
     if(!bloomEnabled)return;bloom ||= makeBloom();
     const {targets,blur,composite,quad,quadScene}=bloom;
-    const size=renderer.getSize(new THREE.Vector2()),scale=Math.min(.5,512/size.x,512/size.y);
+    const size=renderer.getSize(_bloomSize),scale=Math.min(.5,512/size.x,512/size.y);
     const width=Math.max(1,Math.round(size.x*scale)),height=Math.max(1,Math.round(size.y*scale));
     for(const target of targets)if(target.width!==width||target.height!==height)target.setSize(width,height);
-    const saved={target:renderer.getRenderTarget(),scissor:renderer.getScissor(new THREE.Vector4()),test:renderer.getScissorTest(),
-      clear:renderer.autoClear,color:renderer.getClearColor(new THREE.Color()),alpha:renderer.getClearAlpha()};
+    const saved={target:renderer.getRenderTarget(),scissor:renderer.getScissor(_bloomScissor),test:renderer.getScissorTest(),
+      clear:renderer.autoClear,color:renderer.getClearColor(_bloomClearColor),alpha:renderer.getClearAlpha()};
     try {
       renderer.setScissorTest(false);renderer.autoClear=true;renderer.setClearColor(0x000000,0);renderer.setRenderTarget(targets[0]);
       withMaterials(source=>{
         let material=bloom.materials.get(source);if(!material){material=new THREE.MeshBasicMaterial();bloom.materials.set(source,material);}
-        material.color.copy(source.emissive||new THREE.Color(0)).multiplyScalar(source.emissiveIntensity||0);
+        material.color.copy(source.emissive||_zeroColor).multiplyScalar(source.emissiveIntensity||0);
         if(material.map!==source.emissiveMap){material.map=source.emissiveMap||null;material.needsUpdate=true;}
         material.side=source.side;material.transparent=source.transparent;material.opacity=source.opacity;
         material.alphaMap=source.alphaMap;material.alphaTest=source.alphaTest;material.clippingPlanes=source.clippingPlanes;
@@ -327,7 +336,7 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
       renderer.setClearColor(saved.color,saved.alpha);renderer.autoClear=saved.clear;}
   }
   function clear(){colors.clear();for(const outline of outlines.values())outline.dispose();outlines.clear();for(const [texture,timer]of retired){clearTimeout(timer);texture.dispose();}retired.clear();releaseBloom();}
-  function destroy(){clear();invisible.dispose();grid.userData.dispose?.();}
+  function destroy(){themeObserver.disconnect();clear();invisible.dispose();grid.userData.dispose?.();}
   window.addEventListener('pagehide',destroy,{once:true});
   return {tint,retireTexture,drawOutline,renderGallery,drawBloom,clear,setBloom:value=>{bloomEnabled=value;if(!value)releaseBloom();},
     configureHairColour:material=>{

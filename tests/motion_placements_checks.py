@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw
 
 # Requests the editor checks hold open, so the glyph beside each control can be seen while it runs.
 EDITOR_HOLDS = ('material_custom_texture', 'material_replace', 'material_reset', 'dye_download',
-                'mat_textures_download', 'curve_reset', 'vfx_reset', 'world_reset', 'text_reset', 'asset_opts')
+                'mat_textures_download', 'curve_reset', 'vfx_reset', 'asset_opts')
 
 
 def run_motion_placements_checks(context, url, report, checks):
@@ -471,11 +471,6 @@ def run_editor_motion_placements_checks(context, url, report, checks):
             busy_while('resetVfx()', 'vfx-overlay', None)
             assert not tab.evaluate("document.getElementById('vfx-body').inert || document.getElementById('vfx-save').disabled")
             tab.evaluate("vfxEditor=null;document.getElementById('vfx-overlay').classList.remove('active')")
-            for editor, overlay in (('worldEditor', 'world'), ('textEditor', 'text')):
-                tab.evaluate(f"{editor}={{game_rel:'Fixture/{overlay}',name:'Fixture {overlay}'}};document.getElementById('{overlay}-overlay').classList.add('active')")
-                busy_while(f"document.getElementById('{overlay}-reset').click()", f'{overlay}-overlay', None)
-                assert tab.locator(f'#{overlay}-status').inner_text() == 'Fixture request failed.'
-                tab.evaluate(f"{editor}=null;document.getElementById('{overlay}-overlay').classList.remove('active')")
             tab.evaluate("texOpts={game_rel:'Fixture/T_Fixture',name:'T_Fixture',opts:{}};document.getElementById('texopt-overlay').classList.add('active')")
             row = tab.locator('#texopt-overlay .modal-row')
             still_height = row.bounding_box()['height']

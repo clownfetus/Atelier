@@ -94,8 +94,7 @@ sealed class ImportService : IDisposable
                 request.GetProperty("events").EnumerateArray().Select(item => item.GetString()!),
                 request.GetProperty("hero").GetString()!, request.GetProperty("costume").GetString()!,
                 request.GetProperty("locale").GetString()!) },
-            "stats" => new { pid = Environment.ProcessId, initializations = 1, requests, files = provider.Files.Count,
-                private_bytes = Process.GetCurrentProcess().PrivateMemorySize64, managed_bytes = GC.GetTotalMemory(false) },
+            "stats" => Stats(),
             _ => throw new InvalidDataException("Unknown import action")
         };
     }
@@ -219,8 +218,16 @@ sealed class ImportService : IDisposable
         bool allLods = request.TryGetProperty("lods", out var lods) && lods.GetString() == "all";
         bool morphs = !request.TryGetProperty("morphs", out var m) || m.GetBoolean();
         var saved = MeshCommand.Export(provider!, asset, output, allLods, morphs);
-        GC.Collect(2, GCCollectionMode.Aggressive, true, true);
+        if (GC.GetTotalMemory(false) > 768L * 1024 * 1024)
+            GC.Collect(2, GCCollectionMode.Optimized, false, false);
         return new { path = saved };
+    }
+
+    object Stats()
+    {
+        using var proc = Process.GetCurrentProcess();
+        return new { pid = Environment.ProcessId, initializations = 1, requests, files = provider!.Files.Count,
+            private_bytes = proc.PrivateMemorySize64, managed_bytes = GC.GetTotalMemory(false) };
     }
 
     object Material(string asset)
@@ -229,11 +236,17 @@ sealed class ImportService : IDisposable
         if (materials.TryGetValue(asset, out var hit)) return hit;
         var material = provider!.LoadPackageObject(asset) as UMaterialInstanceConstant
             ?? throw new InvalidDataException("The selected asset is not a material instance");
-        var textures = material.TextureParameterValues.Where(p => p.ParameterValue != null)
-            .Select(p => (p.Name, reference: p.ParameterValue.ResolvedObject))
-            .Where(p => GameRel(p.reference) != null).ToDictionary(p => p.Name, p => GameRel(p.reference)!);
-        var classes = material.TextureParameterValues.Where(p => p.ParameterValue != null && textures.ContainsKey(p.Name))
-            .ToDictionary(p => p.Name, p => p.ParameterValue.ResolvedObject?.Class?.Name.Text ?? "");
+        var textures = new Dictionary<string, string>();
+        var classes = new Dictionary<string, string>();
+        foreach (var p in material.TextureParameterValues)
+        {
+            if (p.ParameterValue == null) continue;
+            var resolved = p.ParameterValue.ResolvedObject;
+            var rel = GameRel(resolved);
+            if (rel == null) continue;
+            textures.TryAdd(p.Name, rel);
+            classes.TryAdd(p.Name, resolved?.Class?.Name.Text ?? "");
+        }
         var parent = material.GetOrDefault<ResolvedObject>("Parent");
         var parentName = parent?.Name.Text ?? "";
         var scalars = material.ScalarParameterValues.Select(p => new { name = p.Name, value = Math.Round((double)p.ParameterValue, 5) }).ToArray();
@@ -294,8 +307,10 @@ sealed class ImportService : IDisposable
         {
             if (decoded.PixelFormat == EPixelFormat.PF_R8G8B8A8)
             { using var image = Image.LoadPixelData<Rgba32>(decoded.Data, decoded.Width, decoded.Height); image.Save(stream, encoder); }
-            else
+            else if (decoded.PixelFormat == EPixelFormat.PF_B8G8R8A8)
             { using var image = Image.LoadPixelData<Bgra32>(decoded.Data, decoded.Width, decoded.Height); image.Save(stream, encoder); }
+            else
+            { throw new InvalidDataException("Texture pixel format requires the compatibility decoder"); }
         }
         else if (decoded.Data.Length == decoded.Width * decoded.Height)
         { using var image = Image.LoadPixelData<L8>(decoded.Data, decoded.Width, decoded.Height); image.Save(stream, encoder); }

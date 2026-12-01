@@ -264,7 +264,10 @@
     state.pendingWave = null;
   }
 
+  let audioVersion = 0;
+
   function stopPlayback() {
+    ++audioVersion;
     if (rafId) {
       cancelAnimationFrame(rafId);
       rafId = 0;
@@ -272,6 +275,7 @@
     if (audioEl) {
       audioEl.pause();
       audioEl.currentTime = 0;
+      audioEl.dataset.srcKey = '';
     }
     updateTransportReadout();
   }
@@ -350,9 +354,10 @@
       setStatus('No preview audio available for this version yet.');
       return;
     }
-    if (el.dataset.srcKey !== `${state.clip.game_rel}:${state.version}:${state.pendingWavUrl || state.clip.edited}`) {
+    const srcKey = `${state.clip.game_rel}:${state.version}:${audioVersion}:${state.pendingWavUrl || state.clip.edited}`;
+    if (el.dataset.srcKey !== srcKey) {
       el.src = url;
-      el.dataset.srcKey = `${state.clip.game_rel}:${state.version}:${state.pendingWavUrl || state.clip.edited}`;
+      el.dataset.srcKey = srcKey;
     }
     el.loop = state.loop;
     try {
@@ -372,7 +377,7 @@
     const el = ensureAudioEl();
     const url = activeAudioUrl();
     if (!url) return;
-    const key = `${state.clip.game_rel}:${state.version}:${state.pendingWavUrl || state.clip.edited}`;
+    const key = `${state.clip.game_rel}:${state.version}:${audioVersion}:${state.pendingWavUrl || state.clip.edited}`;
     if (el.dataset.srcKey !== key) {
       el.src = url;
       el.dataset.srcKey = key;
@@ -382,6 +387,28 @@
     updateTransportReadout();
   }
 
+  let _cachedWaveThemeKey = '';
+  let _cachedWaveTheme = null;
+  window.addEventListener('atelier:inks', () => {
+    _cachedWaveTheme = null;
+    if (dlg?.open) requestAnimationFrame(drawWaveform);
+  });
+
+  function getWaveTheme() {
+    const key = document.documentElement.dataset.theme || 'dark';
+    if (_cachedWaveTheme && _cachedWaveThemeKey === key) return _cachedWaveTheme;
+    const css = getComputedStyle(dlg);
+    _cachedWaveThemeKey = key;
+    _cachedWaveTheme = {
+      bg: css.getPropertyValue('--bg').trim() || '#141517',
+      border: css.getPropertyValue('--border').trim() || '#2c2f36',
+      acc: css.getPropertyValue('--acc').trim() || '#7c9cff',
+      muted: css.getPropertyValue('--muted').trim() || '#8a8f98',
+      text: css.getPropertyValue('--text').trim() || '#eceef2',
+    };
+    return _cachedWaveTheme;
+  }
+
   function updateTransportReadout() {
     if (!dlg) return;
     const btn = dlg.querySelector('#as-play-btn');
@@ -389,7 +416,11 @@
     const wave = activeWave();
     const playing = !!(audioEl && !audioEl.paused && !audioEl.ended);
     if (btn) {
-      btn.innerHTML = playing ? `${PAUSE_SVG}<span>Pause</span>` : `${PLAY_SVG}<span>Play</span>`;
+      const wantState = playing ? 'playing' : 'paused';
+      if (btn.dataset.playState !== wantState) {
+        btn.dataset.playState = wantState;
+        btn.innerHTML = playing ? `${PAUSE_SVG}<span>Pause</span>` : `${PLAY_SVG}<span>Play</span>`;
+      }
       btn.disabled = !activeAudioUrl();
     }
     if (timeEl) {
@@ -416,12 +447,7 @@
     }
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const css = getComputedStyle(dlg);
-    const bg = css.getPropertyValue('--bg').trim() || '#141517';
-    const border = css.getPropertyValue('--border').trim() || '#2c2f36';
-    const acc = css.getPropertyValue('--acc').trim() || '#7c9cff';
-    const muted = css.getPropertyValue('--muted').trim() || '#8a8f98';
-    const text = css.getPropertyValue('--text').trim() || '#eceef2';
+    const { bg, border, acc, muted, text } = getWaveTheme();
 
     const cw = rect.width;
     const ch = rect.height;
@@ -1016,13 +1042,11 @@
           <span class="as-head-icon" aria-hidden="true"><i data-lucide="folder-audio" size="18"></i></span>
           <div>
             <h2 id="as-title">Audio &amp; Voice Studio</h2>
-            <p class="as-head-sub">Browse hero voice lines, read subtitles, and replace audio with automatic volume matching.</p>
+            <p class="as-head-sub">Pick a clip, drop a replacement file, and save straight to your Mod tray.</p>
           </div>
         </div>
         <div class="as-head-actions">
           <span class="as-tool-pill" id="as-tool-pill"><span class="as-tool-dot" aria-hidden="true"></span><span id="as-tool-label">Checking audio tools…</span></span>
-          <button type="button" class="btn" id="as-import-subs-btn" title="Import a JSON, CSV or TSV subtitle mapping sheet"><i data-lucide="folder-open" size="14"></i> Import subtitles</button>
-          <input type="file" id="as-import-subs-input" accept=".json,.csv,.tsv,.txt" hidden>
           <button type="button" class="sb-clear" id="as-refresh-btn" title="Refresh audio catalogue and sheet labels" aria-label="Refresh audio catalogue and sheet labels"><i data-lucide="refresh-cw" size="15"></i></button>
           <button type="button" class="sb-clear" id="as-close-btn" title="Close" aria-label="Close Audio Studio"><i data-lucide="x" size="16"></i></button>
         </div>
@@ -1034,18 +1058,16 @@
       <div class="as-workbench">
         <aside class="as-browser" id="as-browser" aria-label="SoundBank and voice line browser">
           <div class="as-browser-top">
-            <div class="as-search-row">
-              <div class="as-search-wrap">
-                <i data-lucide="search" size="14"></i>
-                <input id="as-search-input" type="search" placeholder="Search audio…" aria-label="Search audio banks and subtitles" autocomplete="off" spellcheck="false" autofocus>
-              </div>
-              <button type="button" class="btn as-cat-pill" data-cat="sheet" aria-pressed="false" title="Browse clips with community spreadsheet labels">Sheet labels</button>
+            <div class="as-search-wrap">
+              <i data-lucide="search" size="14"></i>
+              <input id="as-search-input" type="search" placeholder="Search hero, bank, ID or subtitle…" aria-label="Search audio banks and subtitles" autocomplete="off" spellcheck="false" autofocus>
             </div>
             <div class="as-cats" id="as-cats" role="group" aria-label="Audio categories">
               <button type="button" class="as-cat-pill" data-cat="all" aria-pressed="true">All</button>
               <button type="button" class="as-cat-pill" data-cat="hero" aria-pressed="false">Heroes</button>
               <button type="button" class="as-cat-pill" data-cat="ui" aria-pressed="false">UI &amp; Announcer</button>
               <button type="button" class="as-cat-pill" data-cat="music" aria-pressed="false">Music</button>
+              <button type="button" class="as-cat-pill" data-cat="sheet" aria-pressed="false" title="Browse clips with community spreadsheet labels">Sheet labels</button>
               <button type="button" class="as-cat-pill" data-cat="edited" aria-pressed="false" id="as-cat-edited">Edited</button>
             </div>
             <label class="as-language" for="as-language-select">Audio language
@@ -1056,6 +1078,10 @@
             </label>
           </div>
           <div class="as-browser-list" id="as-browser-list"></div>
+          <div class="as-browser-foot">
+            <button type="button" class="btn as-subtle-btn" id="as-import-subs-btn" title="Import a JSON, CSV or TSV subtitle mapping sheet"><i data-lucide="folder-open" size="13"></i> Import subtitles</button>
+            <input type="file" id="as-import-subs-input" accept=".json,.csv,.tsv,.txt" hidden>
+          </div>
         </aside>
         <section class="as-stage" id="as-stage" aria-label="Clip waveform and mix editor"></section>
       </div>
@@ -1063,7 +1089,7 @@
       <footer class="as-foot">
         <span class="as-status" id="as-status" role="status"></span>
         <div class="as-foot-actions">
-          <button type="button" class="btn" id="as-audio-mod-tools">Audio mod tools</button>
+          <button type="button" class="btn as-subtle-btn" id="as-audio-mod-tools">Audio mod tools</button>
           <button type="button" class="btn" id="as-reset-btn" hidden><i data-lucide="rotate-ccw" size="13"></i> Reset to original</button>
           <button type="button" class="btn primary" id="as-save-btn" disabled><i data-lucide="save" size="13"></i> Save edit</button>
         </div>
@@ -1099,6 +1125,14 @@
       renderBrowser();
       if (state.query.trim()) void loadSheetClips();
     });
+    dlg.querySelector('#as-browser-list').addEventListener('keydown', e => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const rows = [...dlg.querySelectorAll('#as-browser-list .as-clip-row, #as-browser-list .as-bank-btn')];
+      const idx = rows.indexOf(document.activeElement);
+      if (idx < 0) return;
+      const next = rows[idx + (e.key === 'ArrowDown' ? 1 : -1)];
+      if (next) { e.preventDefault(); next.focus(); }
+    });
     dlg.querySelector('.as-browser-top').addEventListener('click', e => {
       const btn = e.target.closest('.as-cat-pill');
       if (!btn) return;
@@ -1119,6 +1153,15 @@
       if (e.target === dlg) close();
     });
     dlg.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
+        const saveBtn = dlg.querySelector('#as-save-btn');
+        if (saveBtn && !saveBtn.disabled) {
+          e.preventDefault();
+          e.stopPropagation();
+          saveCurrentClip();
+        }
+        return;
+      }
       if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const t = e.target;
         if (!(t instanceof HTMLElement && t.closest('input, textarea, select, button, summary'))) {
@@ -1684,30 +1727,186 @@
     });
     stage.append(head);
 
-    // 2. Associated Subtitle Card
+    // 2. Waveform Stage & Transport (immediately playable at the top)
+    const waveCard = document.createElement('section');
+    waveCard.className = 'as-wave-card';
+    waveCard.setAttribute('aria-label', 'Audio waveform preview');
+    waveCard.innerHTML = `
+      <div class="as-wave-canvas-wrap" id="as-wave-wrap" title="Click anywhere on the waveform to seek">
+        <canvas id="as-wave-canvas"></canvas>
+      </div>
+      ${state.version === 'original' && clip.original_error ? `<div class="as-wave-notice"></div>` : ''}
+      <div class="as-transport">
+        <div class="as-transport-left">
+          <button type="button" class="as-play-btn" id="as-play-btn" title="Play or pause (Space)">${PLAY_SVG}<span>Play</span></button>
+          <button type="button" class="btn" id="as-loop-btn" aria-pressed="${state.loop}" title="Loop playback"><i data-lucide="refresh-cw" size="13"></i> Loop</button>
+          <span class="as-time" id="as-time">0:00.00 / 0:00.00</span>
+        </div>
+        <span class="as-lufs-readout" id="as-lufs-readout"></span>
+      </div>
+    `;
+    const noticeEl = waveCard.querySelector('.as-wave-notice');
+    if (noticeEl) {
+      noticeEl.textContent = `${clip.original_error} You can still drop and audition your replacement clip below.`;
+    }
+    const lufsParts = [];
+    if (typeof origLufs === 'number') lufsParts.push(`Original: ${origLufs.toFixed(1)} LUFS`);
+    if (state.version === 'edited' && typeof editLufs === 'number') {
+      lufsParts.push(`Edited: ${editLufs.toFixed(1)} LUFS`);
+    } else if (state.dsp.match_lufs && typeof origLufs === 'number') {
+      lufsParts.push('Auto-match ON');
+    }
+    waveCard.querySelector('#as-lufs-readout').textContent = lufsParts.join(' · ');
+
+    waveCard.querySelector('#as-play-btn').addEventListener('click', togglePlay);
+    waveCard.querySelector('#as-loop-btn').addEventListener('click', e => {
+      state.loop = !state.loop;
+      e.currentTarget.setAttribute('aria-pressed', String(state.loop));
+      if (audioEl) audioEl.loop = state.loop;
+    });
+    const wrap = waveCard.querySelector('#as-wave-wrap');
+    wrap.addEventListener('click', e => {
+      const r = wrap.getBoundingClientRect();
+      seekToFraction((e.clientX - r.left) / Math.max(1, r.width));
+    });
+    stage.append(waveCard);
+
+    // 3. Universal Dropzone (WAV / WEM / MP3 / OGG / FLAC / M4A) — directly below playback
+    const drop = document.createElement('div');
+    drop.className = 'as-dropzone' + (state.pendingFileName ? ' is-staged' : '');
+    drop.setAttribute('role', 'button');
+    drop.setAttribute('tabindex', '0');
+    drop.innerHTML = `
+      <div class="as-drop-copy">
+        <span class="as-drop-title"></span>
+        <span class="as-drop-hint">WAV, WEM, MP3, OGG, FLAC or M4A — converted automatically on save.</span>
+      </div>
+      <div class="as-drop-actions">
+        ${state.pendingFileName ? '<button type="button" class="btn as-subtle-btn" id="as-clear-file-btn" title="Discard staged replacement">Clear</button>' : ''}
+        <span class="btn"><i data-lucide="arrow-up-from-line" size="13"></i> Choose file…</span>
+      </div>
+      <input type="file" id="as-file-input" accept="audio/*,.wav,.wem,.mp3,.ogg,.flac,.m4a" hidden>
+    `;
+    drop.querySelector('.as-drop-title').textContent = state.pendingFileName
+      ? `Replacement ready: ${state.pendingFileName} (drop another to swap)`
+      : 'Drop a replacement audio file here, or click to browse';
+    const fileInput = drop.querySelector('#as-file-input');
+    drop.querySelector('#as-clear-file-btn')?.addEventListener('click', e => {
+      e.stopPropagation();
+      stopPlayback();
+      clearReplacement();
+      state.version = clip.edited ? 'edited' : 'original';
+      setStatus('Staged replacement cleared.');
+      renderStage();
+    });
+    drop.addEventListener('click', () => fileInput.click());
+    drop.addEventListener('keydown', e => {
+      if (e.target.closest('button')) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+    });
+    fileInput.addEventListener('change', e => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (f) handleDroppedFile(f);
+    });
+    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('is-dragover'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('is-dragover'));
+    drop.addEventListener('drop', e => {
+      e.preventDefault();
+      drop.classList.remove('is-dragover');
+      const f = e.dataTransfer?.files?.[0];
+      if (f) handleDroppedFile(f);
+    });
+    stage.append(drop);
+
+    // 4. Loudness Match & Optional Fine-Tuning
+    const mix = document.createElement('section');
+    mix.className = 'as-mix-card';
+    mix.setAttribute('aria-label', 'Loudness and trim controls');
+    mix.innerHTML = `
+      <label class="as-switch-row">
+        <span class="as-switch-copy">
+          <strong>Match original loudness (LUFS)</strong>
+          <span>Normalises your replacement to match in-game volume with clipping protection.</span>
+        </span>
+        <input type="checkbox" class="switch" id="as-match-lufs">
+      </label>
+      <details class="as-advanced">
+        <summary>Fine-tune gain, trim &amp; fades</summary>
+        <div class="as-advanced-grid">
+          <label class="as-gain-row">
+            <span class="as-gain-head"><span>Extra gain</span><output id="as-gain-out"></output></span>
+            <input type="range" id="as-gain" min="-12" max="12" step="0.5">
+          </label>
+          <label class="as-field">Trim start (seconds)<input type="number" id="as-trim-start" min="0" step="0.05"></label>
+          <label class="as-field">Trim end (seconds)<input type="number" id="as-trim-end" min="0" step="0.05"></label>
+          <label class="as-field">Fade in (ms)<input type="number" id="as-fade-in" min="0" max="5000" step="10"></label>
+          <label class="as-field">Fade out (ms)<input type="number" id="as-fade-out" min="0" max="5000" step="10"></label>
+        </div>
+      </details>
+    `;
+    const lufsChk = mix.querySelector('#as-match-lufs');
+    const gainInput = mix.querySelector('#as-gain');
+    const gainOut = mix.querySelector('#as-gain-out');
+    const trimStart = mix.querySelector('#as-trim-start');
+    const trimEnd = mix.querySelector('#as-trim-end');
+    const fadeIn = mix.querySelector('#as-fade-in');
+    const fadeOut = mix.querySelector('#as-fade-out');
+
+    lufsChk.checked = !!state.dsp.match_lufs;
+    gainInput.value = String(state.dsp.gain_db ?? 0);
+    gainOut.textContent = `${Number(state.dsp.gain_db || 0) >= 0 ? '+' : ''}${Number(state.dsp.gain_db || 0).toFixed(1)} dB`;
+    trimStart.value = String(state.dsp.trim_start ?? 0);
+    trimEnd.value = String(state.dsp.trim_end ?? 0);
+    fadeIn.value = String(state.dsp.fade_in_ms ?? 0);
+    fadeOut.value = String(state.dsp.fade_out_ms ?? 15);
+
+    lufsChk.addEventListener('change', () => { state.dsp.match_lufs = lufsChk.checked; });
+    gainInput.addEventListener('input', () => {
+      state.dsp.gain_db = parseFloat(gainInput.value) || 0;
+      gainOut.textContent = `${state.dsp.gain_db >= 0 ? '+' : ''}${state.dsp.gain_db.toFixed(1)} dB`;
+    });
+    const syncOverlay = () => {
+      state.dsp.trim_start = Math.max(0, parseFloat(trimStart.value) || 0);
+      state.dsp.trim_end = Math.max(0, parseFloat(trimEnd.value) || 0);
+      state.dsp.fade_in_ms = Math.max(0, parseFloat(fadeIn.value) || 0);
+      state.dsp.fade_out_ms = Math.max(0, parseFloat(fadeOut.value) || 0);
+      drawWaveform();
+    };
+    trimStart.addEventListener('input', syncOverlay);
+    trimEnd.addEventListener('input', syncOverlay);
+    fadeIn.addEventListener('input', syncOverlay);
+    fadeOut.addEventListener('input', syncOverlay);
+    stage.append(mix);
+
+    // 5. Secondary Tools: Subtitle & Notes + In-Game Test
+    const secondary = document.createElement('div');
+    secondary.className = 'as-secondary-stack';
+
     const subCard = document.createElement('section');
-    subCard.className = 'as-subtitle-card';
+    subCard.className = 'as-subtitle-card' + (!clip.subtitle && !state.subEditorOpen && !state.subSearchOpen ? ' is-compact' : '');
     subCard.setAttribute('aria-label', 'Associated subtitle');
     const srcLabel = ['soundbanks_info', 'locres', 'hero_voice'].includes(clip.subtitle_source)
-      ? 'From game subtitles'
+      ? 'Game subtitle'
       : clip.subtitle_source === 'custom'
         ? 'Custom note'
-        : clip.subtitle ? 'Linked' : 'Not linked yet';
+        : clip.subtitle ? 'Linked' : '';
 
     subCard.innerHTML = `
       <div class="as-subtitle-top">
-        <span class="as-subtitle-eyebrow">Associated subtitle <span class="as-sub-source"></span></span>
+        <span class="as-subtitle-eyebrow">Subtitle &amp; note${srcLabel ? ' <span class="as-sub-source"></span>' : ''}</span>
         <div class="as-subtitle-actions">
-          <button type="button" class="btn" id="as-find-sub-btn"><i data-lucide="search" size="13"></i> Find hero subtitle</button>
-          <button type="button" class="btn" id="as-edit-sub-btn"><i data-lucide="pencil" size="13"></i> Edit note</button>
+          <button type="button" class="btn as-subtle-btn" id="as-find-sub-btn"><i data-lucide="search" size="13"></i> Find hero subtitle</button>
+          <button type="button" class="btn as-subtle-btn" id="as-edit-sub-btn"><i data-lucide="pencil" size="13"></i> Edit note</button>
         </div>
       </div>
       <p class="as-subtitle-quote ${clip.subtitle ? '' : 'is-empty'}"></p>
     `;
-    subCard.querySelector('.as-sub-source').textContent = srcLabel;
+    const srcBadge = subCard.querySelector('.as-sub-source');
+    if (srcBadge) srcBadge.textContent = srcLabel;
     subCard.querySelector('.as-subtitle-quote').textContent = clip.subtitle
       ? `“${clip.subtitle}”`
-      : 'No subtitle line linked to this clip yet — search hero subtitles or add your own label.';
+      : 'No subtitle linked yet.';
 
     subCard.querySelector('#as-edit-sub-btn').addEventListener('click', () => {
       state.subEditorOpen = !state.subEditorOpen;
@@ -1762,148 +1961,9 @@
       input.addEventListener('input', () => searchHeroSubtitles(input.value, 180));
       subCard.append(drawer);
     }
-    stage.append(subCard);
-
-    // 3. Waveform Stage & Transport
-    const waveCard = document.createElement('section');
-    waveCard.className = 'as-wave-card';
-    waveCard.setAttribute('aria-label', 'Audio waveform preview');
-    waveCard.innerHTML = `
-      <div class="as-wave-canvas-wrap" id="as-wave-wrap" title="Click anywhere on the waveform to seek">
-        <canvas id="as-wave-canvas"></canvas>
-      </div>
-      ${state.version === 'original' && clip.original_error ? `<div class="as-wave-notice"></div>` : ''}
-      <div class="as-transport">
-        <div class="as-transport-left">
-          <button type="button" class="as-play-btn" id="as-play-btn">${PLAY_SVG}<span>Play</span></button>
-          <button type="button" class="btn" id="as-loop-btn" aria-pressed="${state.loop}" title="Loop playback"><i data-lucide="refresh-cw" size="13"></i> Loop</button>
-          <span class="as-time" id="as-time">0:00.00 / 0:00.00</span>
-        </div>
-        <span class="as-lufs-readout" id="as-lufs-readout"></span>
-      </div>
-    `;
-    const noticeEl = waveCard.querySelector('.as-wave-notice');
-    if (noticeEl) {
-      noticeEl.textContent = `${clip.original_error} You can still drop and audition your replacement clip below.`;
-    }
-    const lufsParts = [];
-    if (typeof origLufs === 'number') lufsParts.push(`Original: ${origLufs.toFixed(1)} LUFS`);
-    if (state.version === 'edited' && typeof editLufs === 'number') {
-      lufsParts.push(`Edited: ${editLufs.toFixed(1)} LUFS`);
-    } else if (state.dsp.match_lufs && typeof origLufs === 'number') {
-      lufsParts.push('Auto-match ON');
-    }
-    waveCard.querySelector('#as-lufs-readout').textContent = lufsParts.join(' · ');
-
-    waveCard.querySelector('#as-play-btn').addEventListener('click', togglePlay);
-    waveCard.querySelector('#as-loop-btn').addEventListener('click', e => {
-      state.loop = !state.loop;
-      e.currentTarget.setAttribute('aria-pressed', String(state.loop));
-      if (audioEl) audioEl.loop = state.loop;
-    });
-    const wrap = waveCard.querySelector('#as-wave-wrap');
-    wrap.addEventListener('click', e => {
-      const r = wrap.getBoundingClientRect();
-      seekToFraction((e.clientX - r.left) / Math.max(1, r.width));
-    });
-    stage.append(waveCard);
-    if (clip.kind === 'bank' && bankKey(clip)) stage.append(renderTestTools(clip));
-
-    // 4. Universal Dropzone (WAV / MP3 / OGG / FLAC / M4A)
-    const drop = document.createElement('div');
-    drop.className = 'as-dropzone';
-    drop.setAttribute('role', 'button');
-    drop.setAttribute('tabindex', '0');
-    drop.innerHTML = `
-      <div class="as-drop-copy">
-        <span class="as-drop-title"></span>
-        <span class="as-drop-hint">Accepts WAV, WEM, MP3, OGG, FLAC or M4A and converts them automatically.</span>
-      </div>
-      <span class="btn"><i data-lucide="arrow-up-from-line" size="13"></i> Choose file…</span>
-      <input type="file" id="as-file-input" accept="audio/*,.wav,.wem,.mp3,.ogg,.flac,.m4a" hidden>
-    `;
-    drop.querySelector('.as-drop-title').textContent = state.pendingFileName
-      ? `Replacement ready: ${state.pendingFileName} (drop another to swap)`
-      : 'Drop a replacement audio file here, or click to browse';
-    const fileInput = drop.querySelector('#as-file-input');
-    drop.addEventListener('click', () => fileInput.click());
-    drop.addEventListener('keydown', e => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
-    });
-    fileInput.addEventListener('change', e => {
-      const f = e.target.files?.[0];
-      e.target.value = '';
-      if (f) handleDroppedFile(f);
-    });
-    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('is-dragover'); });
-    drop.addEventListener('dragleave', () => drop.classList.remove('is-dragover'));
-    drop.addEventListener('drop', e => {
-      e.preventDefault();
-      drop.classList.remove('is-dragover');
-      const f = e.dataTransfer?.files?.[0];
-      if (f) handleDroppedFile(f);
-    });
-    stage.append(drop);
-
-    // 5. Beginner-Friendly Mix & Polish Card
-    const mix = document.createElement('section');
-    mix.className = 'as-mix-card';
-    mix.setAttribute('aria-label', 'Loudness and trim controls');
-    mix.innerHTML = `
-      <label class="as-switch-row">
-        <span class="as-switch-copy">
-          <strong>Match original loudness (LUFS)</strong>
-          <span>Normalises your replacement to match in-game volume with true-peak clipping protection.</span>
-        </span>
-        <input type="checkbox" class="switch" id="as-match-lufs">
-      </label>
-      <details class="as-advanced">
-        <summary>Fine-tune gain, trim &amp; fades</summary>
-        <div class="as-advanced-grid">
-          <label class="as-gain-row">
-            <span class="as-gain-head"><span>Extra gain</span><output id="as-gain-out"></output></span>
-            <input type="range" id="as-gain" min="-12" max="12" step="0.5">
-          </label>
-          <label class="as-field">Trim start (seconds)<input type="number" id="as-trim-start" min="0" step="0.05"></label>
-          <label class="as-field">Trim end (seconds)<input type="number" id="as-trim-end" min="0" step="0.05"></label>
-          <label class="as-field">Fade in (ms)<input type="number" id="as-fade-in" min="0" max="5000" step="10"></label>
-          <label class="as-field">Fade out (ms)<input type="number" id="as-fade-out" min="0" max="5000" step="10"></label>
-        </div>
-      </details>
-    `;
-    const lufsChk = mix.querySelector('#as-match-lufs');
-    const gainInput = mix.querySelector('#as-gain');
-    const gainOut = mix.querySelector('#as-gain-out');
-    const trimStart = mix.querySelector('#as-trim-start');
-    const trimEnd = mix.querySelector('#as-trim-end');
-    const fadeIn = mix.querySelector('#as-fade-in');
-    const fadeOut = mix.querySelector('#as-fade-out');
-
-    lufsChk.checked = !!state.dsp.match_lufs;
-    gainInput.value = String(state.dsp.gain_db ?? 0);
-    gainOut.textContent = `${Number(state.dsp.gain_db || 0) >= 0 ? '+' : ''}${Number(state.dsp.gain_db || 0).toFixed(1)} dB`;
-    trimStart.value = String(state.dsp.trim_start ?? 0);
-    trimEnd.value = String(state.dsp.trim_end ?? 0);
-    fadeIn.value = String(state.dsp.fade_in_ms ?? 0);
-    fadeOut.value = String(state.dsp.fade_out_ms ?? 15);
-
-    lufsChk.addEventListener('change', () => { state.dsp.match_lufs = lufsChk.checked; });
-    gainInput.addEventListener('input', () => {
-      state.dsp.gain_db = parseFloat(gainInput.value) || 0;
-      gainOut.textContent = `${state.dsp.gain_db >= 0 ? '+' : ''}${state.dsp.gain_db.toFixed(1)} dB`;
-    });
-    const syncOverlay = () => {
-      state.dsp.trim_start = Math.max(0, parseFloat(trimStart.value) || 0);
-      state.dsp.trim_end = Math.max(0, parseFloat(trimEnd.value) || 0);
-      state.dsp.fade_in_ms = Math.max(0, parseFloat(fadeIn.value) || 0);
-      state.dsp.fade_out_ms = Math.max(0, parseFloat(fadeOut.value) || 0);
-      drawWaveform();
-    };
-    trimStart.addEventListener('input', syncOverlay);
-    trimEnd.addEventListener('input', syncOverlay);
-    fadeIn.addEventListener('input', syncOverlay);
-    fadeOut.addEventListener('input', syncOverlay);
-    stage.append(mix);
+    secondary.append(subCard);
+    if (clip.kind === 'bank' && bankKey(clip)) secondary.append(renderTestTools(clip));
+    stage.append(secondary);
 
     if (window.lucide) window.lucide.createIcons({ nodes: [stage] });
     placeTransport();
@@ -1955,7 +2015,7 @@
     state.loadingClip = false;
     state.subSearchOpen = false;
     stopPlayback();
-    revokePendingUrl();
+    clearReplacement();
     if (dlg?.open) dlg.close();
   }
 

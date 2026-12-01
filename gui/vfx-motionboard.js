@@ -84,7 +84,7 @@
       for (const option of compactNav.querySelectorAll('button')) option.setAttribute('aria-pressed', String(option === button));
       workspace.scrollTop = 0;
     });
-    window.AtelierMotion?.detent?.attach?.(root.querySelector('.mb-compare'), 'button');
+    const compareDetent = window.AtelierMotion?.detent?.attach?.(root.querySelector('.mb-compare'), 'button');
     const get = id => root.querySelector('#' + id);
     const canvas = get('mb-canvas'), context = canvas.getContext('2d');
     const overlay = host.closest('.overlay');
@@ -209,7 +209,12 @@
       let defs = '';
       if (group.channels === 4) {
         const makeStops = list => {
-          const maximum = Math.max(1, ...list.flatMap(stop => stop.slice(0, 3)));
+          let maximum = 1;
+          for (const stop of list) {
+            if (stop[0] > maximum) maximum = stop[0];
+            if (stop[1] > maximum) maximum = stop[1];
+            if (stop[2] > maximum) maximum = stop[2];
+          }
           return list.map((s, i) => '<stop offset="' + (list.length === 1 ? 0 : i / (list.length - 1) * 100) + '%" stop-color="rgb(' + s.slice(0, 3).map(v => Math.round(D.clamp(v / maximum) * 255)).join(',') + ')" stop-opacity="' + D.clamp(s[3]) + '"/>').join('');
         };
         defs += '<linearGradient id="mb-grad-' + idx + '">' + makeStops(group.stops) + '</linearGradient>';
@@ -496,12 +501,17 @@
           return entry && (D.allowed('color', entry.g) || D.allowed('emission', entry.g));
         })();
         const hasAnyColor = groups.some(g => D.allowed('color', g) || D.allowed('emission', g));
-        prompt.hidden = !(needsColor && hasAnyColor);
-        if (!prompt.hidden) {
-          get('mb-stage-prompt-text').textContent = automatic.candidates.color.length > 1
+        const shouldHide = !(needsColor && hasAnyColor);
+        if (prompt.hidden !== shouldHide) prompt.hidden = shouldHide;
+        if (!shouldHide) {
+          const nextPromptText = automatic.candidates.color.length > 1
             ? 'Multiple colour tracks found — kept unassigned so the proxy stays honest.'
             : 'No colour track assigned to the preview proxy.';
-          get('mb-stage-bind').textContent = canBindSelected ? 'Preview selected track' : 'Preview first colour track';
+          const promptTextEl = get('mb-stage-prompt-text');
+          if (promptTextEl.textContent !== nextPromptText) promptTextEl.textContent = nextPromptText;
+          const nextBindText = canBindSelected ? 'Preview selected track' : 'Preview first colour track';
+          const bindEl = get('mb-stage-bind');
+          if (bindEl.textContent !== nextBindText) bindEl.textContent = nextBindText;
         }
       }
     }
@@ -579,7 +589,7 @@
         if (index == null) for (const key of rows.keys()) plot(key); else if (groups[index]) plot(D.key(groups[index]));
         refreshInspector(false, forceValue); updateTime(true); schedule();
       },
-      destroy() { disposed = true; remember(); cancelAnimationFrame(raf); abort.abort(); rowAbort.abort(); resize.disconnect(); visibility.disconnect(); theme.disconnect(); rows.clear(); root.remove(); },
+      destroy() { disposed = true; remember(); cancelAnimationFrame(raf); compareDetent?.destroy?.(); abort.abort(); rowAbort.abort(); resize.disconnect(); visibility.disconnect(); theme.disconnect(); rows.clear(); root.remove(); },
     };
     return current;
   }

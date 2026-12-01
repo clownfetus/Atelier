@@ -5,7 +5,7 @@ decryption. Both are loaded IN-PROCESS via ctypes, so unlike the .exe tools in T
 be run under Wine — a Linux Python process cannot load a Windows DLL. Each therefore has a backend
 per platform, chosen once at first use:
 
-  Oodle   Windows: Tools/shaders/oo2core_9_win64.dll (the real Oodle, shipped beside retoc).
+  Oodle   Windows: Tools/AtelierNative/oo2core_9_win64.dll.
           Linux:   a real liboo2corelinux64.so if one is present (ATELIER_OODLE or Tools/),
                    else Tools/libooz.so — powzix/ooz, an open-source decoder for the
                    Kraken/Mermaid/Selkie/Leviathan codecs UE5 containers use. Decode-only,
@@ -32,13 +32,13 @@ _oodle_fn = None
 def _load_oodle():
     """Returns f(comp: bytes, raw_len: int) -> bytes."""
     if IS_WINDOWS:
-        # shaders/ is where the installer ships it (beside retoc). retoc-rivals-cli/ is the old
-        # layout: it is no longer shipped and the installer deletes it, so it is a last resort only.
+        # AtelierNative/ is where the installer ships oo2core_9_win64.dll. Older layouts
+        # (shaders/, AtelierMesh/, retoc-rivals-cli/) stay as fallbacks for older installs.
         cands = [os.path.join(_TOOLS, *rel, "oo2core_9_win64.dll")
-                 for rel in (("shaders",), ("AtelierNative",), (), ("AtelierMesh",), ("retoc-rivals-cli",))]
+                 for rel in (("AtelierNative",), (), ("shaders",), ("AtelierMesh",), ("retoc-rivals-cli",))]
         dll = next((c for c in cands if os.path.exists(c)), None)
         if not dll:
-            raise RuntimeError("No Oodle DLL (oo2core_9_win64.dll) in " + os.path.join(_TOOLS, "shaders")
+            raise RuntimeError("No Oodle DLL (oo2core_9_win64.dll) in " + os.path.join(_TOOLS, "AtelierNative")
                                + " -- reinstall Atelier to restore the bundled tools.")
         oo = ctypes.WinDLL(os.path.abspath(dll))
         oo.OodleLZ_Decompress.restype = ctypes.c_int64
@@ -94,25 +94,61 @@ _aes_fn = None
 def _load_aes():
     """Returns f(data: bytes, key: bytes | None) -> bytes (decrypt; key defaults to AES_KEY)."""
     if IS_WINDOWS:
+        import threading
+        import weakref
+
         _bcrypt = ctypes.windll.bcrypt
+        _tls = threading.local()
+
+        def close_handles(provider, key_handle):
+            try:
+                _bcrypt.BCryptDestroyKey(key_handle)
+            finally:
+                _bcrypt.BCryptCloseAlgorithmProvider(provider, 0)
+
+        class CachedKey:
+            def __init__(self, key, provider, handle):
+                self.key = key
+                self.handle = handle
+                # The thread's local storage owns the key. Close it on thread exit
+                # or explicitly when the thread starts using different key bytes.
+                self.close = weakref.finalize(self, close_handles, provider, handle)
+                # A daemon may still be decrypting during interpreter shutdown.
+                self.close.atexit = False
+
+        def _get_handle(key):
+            cached = getattr(_tls, "cng", None)
+            if cached is not None and cached.key == key:
+                return cached.handle
+            if cached is not None:
+                cached.close()
+                _tls.cng = None
+            hAlg = ctypes.c_void_p()
+            st = _bcrypt.BCryptOpenAlgorithmProvider(ctypes.byref(hAlg), ctypes.c_wchar_p("AES"), None, 0)
+            if st != 0: raise RuntimeError(f"BCryptOpenAlgorithmProvider status {st:#x}")
+            chain = ctypes.create_unicode_buffer("ChainingModeECB")
+            st = _bcrypt.BCryptSetProperty(hAlg, ctypes.c_wchar_p("ChainingMode"),
+                                           ctypes.cast(chain, ctypes.c_void_p), (len(chain.value)+1)*2, 0)
+            if st != 0:
+                _bcrypt.BCryptCloseAlgorithmProvider(hAlg, 0)
+                raise RuntimeError(f"BCryptSetProperty status {st:#x}")
+            hKey = ctypes.c_void_p()
+            st = _bcrypt.BCryptGenerateSymmetricKey(hAlg, ctypes.byref(hKey), None, 0, key, len(key), 0)
+            if st != 0:
+                _bcrypt.BCryptCloseAlgorithmProvider(hAlg, 0)
+                raise RuntimeError(f"BCryptGenerateSymmetricKey status {st:#x}")
+            _tls.cng = CachedKey(key, hAlg, hKey)
+            return hKey
+
         def _aes_ecb(data, decrypt, key=None):
             key = key or AES_KEY
             if not key:
                 raise RuntimeError("AES key not configured")
-            BCRYPT_AES_ALGORITHM = ctypes.c_wchar_p("AES")
-            hAlg = ctypes.c_void_p()
-            _bcrypt.BCryptOpenAlgorithmProvider(ctypes.byref(hAlg), BCRYPT_AES_ALGORITHM, None, 0)
-            chain = ctypes.create_unicode_buffer("ChainingModeECB")
-            _bcrypt.BCryptSetProperty(hAlg, ctypes.c_wchar_p("ChainingMode"),
-                                      ctypes.cast(chain, ctypes.c_void_p), (len(chain.value)+1)*2, 0)
-            hKey = ctypes.c_void_p()
-            _bcrypt.BCryptGenerateSymmetricKey(hAlg, ctypes.byref(hKey), None, 0,
-                                               key, len(key), 0)
+            hKey = _get_handle(key)
             out = ctypes.create_string_buffer(len(data))
             cb = ctypes.c_ulong(0)
             fn = _bcrypt.BCryptDecrypt if decrypt else _bcrypt.BCryptEncrypt
             st = fn(hKey, data, len(data), None, None, 0, out, len(data), ctypes.byref(cb), 0)
-            _bcrypt.BCryptDestroyKey(hKey); _bcrypt.BCryptCloseAlgorithmProvider(hAlg, 0)
             if st != 0: raise RuntimeError(f"BCrypt status {st:#x}")
             return out.raw[:cb.value]
         return lambda data, key=None: _aes_ecb(data, True, key)
@@ -186,6 +222,8 @@ def parse_toc(path):
                  for i in range(t.cm_name_count)]
     p += t.cm_name_count*t.cm_name_len
     if t.signed:
+        if p + 4 > len(buf):
+            raise ValueError("The IoStore signature header is truncated.")
         hs = struct.unpack_from("<I", buf, p)[0]; p += 4
         p += hs  # toc signature
         p += hs  # block signature
@@ -198,28 +236,79 @@ def parse_toc(path):
     t.flagstr = ",".join(v for bit,v in FLAGBITS.items() if t.flags & bit) or "None"
     return t
 
+def _partition_ucas_path(ucas_path, part):
+    if not part:
+        return ucas_path
+    stem, ext = os.path.splitext(ucas_path)
+    return f"{stem}_s{part}{ext}"
+
+
 def read_chunk(t, ucas_path, idx):
     """Decode chunk idx -> raw uncompressed bytes (handles partitions, AES, oodle)."""
     off, length = t.offlen[idx]
     first = off // t.cblk_size
     nblk = (length + t.cblk_size - 1) // t.cblk_size
     out = bytearray()
-    f = open(ucas_path, "rb")
-    for bi in range(first, first+nblk):
-        bo, cs, us, mi = t.blocks[bi]
-        part = bo // t.partition_size if t.partition_size and t.partition_size != 0xFFFFFFFFFFFFFFFF else 0
-        local = bo % t.partition_size if part else bo
-        f.seek(local)
-        aligned = (cs + 15) & ~15 if t.encrypted else cs
-        data = f.read(aligned)
-        if t.encrypted: data = aes_decrypt(data)[:cs]
-        method = t.methods[mi-1] if mi > 0 else "None"
-        if method == "None":
-            out += data[:us]
-        else:
-            out += oodle_decompress(data, us)
-    f.close()
+    handles = {}
+    try:
+        for bi in range(first, first+nblk):
+            bo, cs, us, mi = t.blocks[bi]
+            part = bo // t.partition_size if t.partition_size and t.partition_size != 0xFFFFFFFFFFFFFFFF else 0
+            local = bo % t.partition_size if part else bo
+            f = handles.get(part)
+            if f is None:
+                f = handles[part] = open(_partition_ucas_path(ucas_path, part), "rb")
+            f.seek(local)
+            aligned = (cs + 15) & ~15 if t.encrypted else cs
+            data = f.read(aligned)
+            if t.encrypted: data = aes_decrypt(data)[:cs]
+            method = t.methods[mi-1] if mi > 0 else "None"
+            if method == "None":
+                out += data[:us]
+            else:
+                out += oodle_decompress(data, us)
+    finally:
+        for f in handles.values():
+            try: f.close()
+            except OSError: pass
     return bytes(out[:length])
+
+
+def read_chunk_tail(t, ucas_path, idx, tail_bytes):
+    """Decode only the trailing `tail_bytes` of chunk idx (avoids decrypting/decompressing
+    multi-megabyte .ubulk bodies when only the smallest trailing mip is needed)."""
+    off, length = t.offlen[idx]
+    if tail_bytes <= 0 or length <= 0:
+        return b""
+    start_in_chunk = max(0, length - tail_bytes)
+    first_blk = (off + start_in_chunk) // t.cblk_size
+    last_blk = (off + length - 1) // t.cblk_size
+    skip = (off + start_in_chunk) - first_blk * t.cblk_size
+    want = length - start_in_chunk
+    out = bytearray()
+    handles = {}
+    try:
+        for bi in range(first_blk, last_blk + 1):
+            bo, cs, us, mi = t.blocks[bi]
+            part = bo // t.partition_size if t.partition_size and t.partition_size != 0xFFFFFFFFFFFFFFFF else 0
+            local = bo % t.partition_size if part else bo
+            f = handles.get(part)
+            if f is None:
+                f = handles[part] = open(_partition_ucas_path(ucas_path, part), "rb")
+            f.seek(local)
+            aligned = (cs + 15) & ~15 if t.encrypted else cs
+            data = f.read(aligned)
+            if t.encrypted: data = aes_decrypt(data)[:cs]
+            method = t.methods[mi-1] if mi > 0 else "None"
+            if method == "None":
+                out += data[:us]
+            else:
+                out += oodle_decompress(data, us)
+    finally:
+        for f in handles.values():
+            try: f.close()
+            except OSError: pass
+    return bytes(out[skip:skip + want])
 
 def parse_dir_index(t):
     """Decode the TOC directory index -> list of (path, toc_entry_index).

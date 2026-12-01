@@ -57,10 +57,12 @@ def bridge_root():
 
 def _atomic_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.parent.mkdir(parents=True, exist_ok=True)
     stage = path.with_name('.' + path.name + '.' + uuid.uuid4().hex + '.tmp')
-    stage.write_text(json.dumps(value), encoding='utf-8')
-    os.replace(stage, path)
+    try:
+        stage.write_text(json.dumps(value), encoding='utf-8')
+        os.replace(stage, path)
+    finally:
+        stage.unlink(missing_ok=True)
 
 
 def _wire_materials(created, path, staging):
@@ -120,7 +122,7 @@ def receive(request, root):
             new_objects = list(created - set(added))
             added.extend(new_objects)
             # Bone display shapes stay in the importer's hidden collection; only the model is checked and wired.
-            shapes = {bone.custom_shape for obj in new_objects if obj.type == 'ARMATURE'
+            shapes = {bone.custom_shape for obj in new_objects if obj.type == 'ARMATURE' and obj.pose
                       for bone in obj.pose.bones if bone.custom_shape is not None}
             fresh = [obj for obj in new_objects if obj not in shapes]
             if tracking is not None:
@@ -176,9 +178,8 @@ def tick():
         _atomic_json(root / 'receiver.json', {'protocol': PROTOCOL, 'time': time.time(),
                                               'receiver': _SESSION, 'blender': bpy.app.version_string,
                                               'build': _BUILD})
-        for path in sorted((root / 'requests').glob('*.json'))[:1]:
-            if not identity(path.stem):
-                continue
+        valid_requests = [p for p in sorted((root / 'requests').glob('*.json')) if identity(p.stem)]
+        for path in valid_requests[:1]:
             # Atomic claim: two open Blender instances must not import the same request.
             claimed = path.with_suffix('.processing')
             try:

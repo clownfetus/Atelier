@@ -338,7 +338,6 @@ def run_home_folder_checks(context, url, report, checks):
     with ExitStack() as stack:
         stack.enter_context(patch.object(B, 'ensure_index', return_value=entries))
         stack.enter_context(patch('atelier.index.ensure_index', return_value=entries))
-        stack.enter_context(patch('atelier.handlers.world.list_maps', return_value=[]))
         stack.enter_context(patch('atelier.added_assets.library_items', side_effect=lambda path: [
             {'type': 'folder', 'name': 'My assets', 'label': 'My assets', 'rel_path': 'My assets'}] if not path else []))
         page.route('**/api/browse?*', lambda route: route.fulfill(json=B.browse_dispatch(

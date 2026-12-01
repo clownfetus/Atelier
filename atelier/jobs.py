@@ -323,7 +323,10 @@ def run_process(args, **kwargs):
                     first = False
         except BaseException:
             process.kill()
-            process.communicate()
+            try:
+                process.communicate(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
             raise
         checkpoint()
         if check and process.returncode:

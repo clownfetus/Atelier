@@ -75,13 +75,10 @@ class AppImprovementsTest(unittest.TestCase):
         self.assertTrue(deleted['ok'])
         self.assertEqual(deleted['profiles'], {})
 
-    def test_modular_shader_and_world_routes_still_registered(self):
-        disabled = call('/api/shaders/ir')
-        self.assertFalse(disabled['ok'])
-        self.assertIn('disabled', disabled['error'].lower())
-        self.assertTrue(hasattr(R, 'api_shaders_status'))
-        self.assertTrue(hasattr(R, 'api_world_params'))
-        self.assertTrue(hasattr(R, 'api_text_params'))
+    def test_modular_trash_routes_registered_and_removed_editors_absent(self):
+        self.assertFalse(hasattr(R, 'api_shaders_status'))
+        self.assertFalse(hasattr(R, 'api_world_params'))
+        self.assertFalse(hasattr(R, 'api_text_params'))
         self.assertTrue(hasattr(R, 'api_trash_list'))
 
     def test_frontend_bundler_cuts_request_fanout(self):

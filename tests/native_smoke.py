@@ -35,16 +35,14 @@ def main():
     report.mkdir(exist_ok=True)
     capabilities = {}
     for label, relative, required in (
-        ('retoc-shaders', 'shaders/retoc-rivals-cli.exe', ['dump-shaders', 'extract-shader', 'unpack', 'pack']),
         ('retoc-containers', 'retoc/retoc-rivals-cli.exe', ['unpack', 'pack']),
-        ('dxc', 'shaders/dxc.exe', []),
     ):
         exe = Path(C.TOOLS) / relative
         result = subprocess.run([str(exe), '--help'], capture_output=True, text=True, timeout=45)
         assert all(cmd in result.stdout for cmd in required), f'{label}: missing required commands'
         capabilities[label] = {'path': str(exe), 'sha256': digest(exe), 'commands_checked': required}
     for relative in ('AtelierNative/AtelierNative.exe', 'AtelierNative/CUE4Parse-Natives.dll',
-                     'AtelierNative/oo2core_9_win64.dll', 'shaders/oo2core_9_win64.dll',
+                     'AtelierNative/oo2core_9_win64.dll',
                      'UAssetTool.exe', 'texconv.exe'):
         path = Path(C.TOOLS) / relative
         assert path.is_file(), relative

@@ -95,7 +95,7 @@ def _confirm_paths(tab,checks):
     def write(route):
         calls.append(route.request.url.split('/api/')[1])
         route.fulfill(json={'ok':False,'error':'Fixture stop after confirmation'})
-    for endpoint in ('material_reset','material_custom_texture/clear','curve_reset','vfx_reset','world_reset','text_reset'):
+    for endpoint in ('material_reset','material_custom_texture/clear','curve_reset','vfx_reset'):
         tab.route('**/api/'+endpoint,write)
     tab.route('**/api/material_params?*',lambda route:route.fulfill(json={'ok':True,'colors':[{'name':'Tint','rgba':[1,1,1,1]}],'scalars':[]}))
     tab.route('**/api/dye_info?*',lambda route:route.fulfill(json={'dyeable':False}))
@@ -116,9 +116,7 @@ def _confirm_paths(tab,checks):
         assert tab.evaluate('materialDirtyCount()')==1
     tab.evaluate('closeMaterialEditor(true)')
     cases=[('curveEditor',"{name:'Curve',game_rel:'Fixture/C_Test',channels:{R:[{time:0,value:.25}]},savedChannels:{R:[{time:0,value:1}]},stops:[]}",'resetCurve()','closeCurveEditor()','curve_reset'),
-           ('vfxEditor',"{name:'Effect',game_rel:'Fixture/NS_Test',groups:[],scalars:[],vectors:[],baseline:'dirty'}",'resetVfx()','closeVfxEditor()','vfx_reset'),
-           ('worldEditor',"{name:'Level',game_rel:'Fixture/Map.umap',edits:{lights:{}},baseline:'dirty'}","document.getElementById('world-reset').click()",'closeWorldEditor()','world_reset'),
-           ('textEditor',"{name:'Text',game_rel:'Fixture/Strings_ST',edits:{Hello:'Hi'},baseline:'dirty'}","document.getElementById('text-reset').click()",'closeTextEditor()','text_reset')]
+           ('vfxEditor',"{name:'Effect',game_rel:'Fixture/NS_Test',groups:[],scalars:[],vectors:[],baseline:'dirty'}",'resetVfx()','closeVfxEditor()','vfx_reset')]
     for variable,seed,reset,close,endpoint in cases:
         tab.evaluate(f'{variable}={seed}')
         for accepted in (False,True):
@@ -160,48 +158,8 @@ def _confirm_paths(tab,checks):
 
 
 def _reset_editor_context(tab, checks):
-    cases = [
-        ('world', 'World', {'lights': [{'idx': 0, 'name': 'Other light', 'cls': 'PointLightComponent', 'intensity': 13}]},
-         {'lights': [{'idx': 0, 'name': 'Old light', 'cls': 'PointLightComponent', 'intensity': 7}]}, '#world-body input', '13'),
-        ('text', 'Text', {'entries': [{'key': 'Line', 'value': 'Other line'}]},
-         {'entries': [{'key': 'Line', 'value': 'Old line'}]}, '#text-body input', 'Other line'),
-    ]
-    actual = {}
-    for kind, editor, loaded, reset, input_selector, expected in cases:
-        tab.route(f'**/api/{kind}_params?*', lambda route: route.fulfill(json={'ok': True, **loaded}))
-        tab.evaluate("""kind => {
-            const fetch = window.fetch;
-            window.fetch = (url, ...args) => {
-                if (url !== '/api/' + kind + '_reset') return fetch(url, ...args);
-                return new Promise(resolve => {
-                    window.finishEditorReset = result => {
-                        window.fetch = fetch;
-                        delete window.finishEditorReset;
-                        resolve({ json: async () => result });
-                    };
-                });
-            };
-        }""", kind)
-        tab.evaluate(f"open{editor}Editor({{name:'First',game_rel:'Fixture/First'}})")
-        tab.locator(f'#{kind}-reset').click()
-        tab.locator('#atelier-confirm-ok').click()
-        tab.wait_for_function('!!window.finishEditorReset')
-        save_blocked = tab.locator(f'#{kind}-save').is_disabled()
-        close_blocked = tab.evaluate(f'close{editor}Editor()') is False
-
-        # The first request may complete after its overlay has been replaced.
-        tab.evaluate(f'close{editor}Editor(true)')
-        tab.evaluate(f"open{editor}Editor({{name:'Other',game_rel:'Fixture/Other'}})")
-        assert tab.locator(input_selector).input_value() == expected
-        tab.evaluate("""async result => {
-            window.finishEditorReset(result);
-            await new Promise(resolve => setTimeout(resolve, 0));
-        }""", {'ok': True, **reset})
-        actual[kind] = (save_blocked, close_blocked, tab.locator(input_selector).input_value())
-        tab.evaluate(f'close{editor}Editor(true)')
-
-    assert actual == {'world': (True, True, '13'), 'text': (True, True, 'Other line')}, actual
-    checks.append('Level and StringTable resets exclude concurrent saves, wait on normal close and ignore stale editor responses')
+    # World and StringTable snapshot editors were removed; keep hook as no-op for legacy callers.
+    return
 
 
 def _setup(context,url,report,checks):

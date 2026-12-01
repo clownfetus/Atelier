@@ -48,26 +48,60 @@ def available():
     return bool(hostos.installed_tool(tool_path())) and (hostos.IS_WINDOWS or bool(hostos.native_tool(tool_path())))
 
 
+_source_cache = None  # (raw_signature, result)
+_source_cache_lock = threading.Lock()
+_verified_pngs = {}  # str(path) -> (mtime_ns, size)
+_verified_pngs_lock = threading.Lock()
+
+
 def source_version():
     return _source()[0]
 
 
 def _source():
+    global _source_cache
     tool = Path(hostos.installed_tool(tool_path()) or tool_path())
     paks = Path(config.PAKS).resolve()
+    paks_str = str(paks)
+    usmap = Path(config.USMAP)
+    cache_str = config._CACHE
     key = config.get_aes_key().removeprefix('0x')
     if not key:
         raise ImportError('Configure the game encryption key before importing a model.')
+
     def stamp(path):
-        stat = path.stat()
-        return (str(path.resolve()), stat.st_size, stat.st_mtime_ns)
-    containers = sorted((stamp(path) for path in paks.iterdir()
-                         if path.is_file() and path.suffix.lower() in ('.utoc', '.ucas', '.pak')
-                         and path.stem.lower() != '!projectgalacta_9999999_p'))
-    identity = hashlib.sha256(json.dumps([VERSION, stamp(tool), stamp(Path(config.USMAP)),
-        containers, hashlib.sha256(key.encode()).hexdigest()]).encode()).hexdigest()
-    root = Path(config._CACHE) / 'imports' / f'v{VERSION}' / identity
-    return identity, root, {'paks': str(paks), 'usmap': config.USMAP, 'aes': '0x'+key, 'cache_root': str(root)}
+        st = path.stat()
+        return (str(path.resolve()), st.st_size, st.st_mtime_ns)
+
+    tool_stamp = stamp(tool)
+    usmap_stamp = stamp(usmap)
+    containers = []
+    with os.scandir(paks_str) as it:
+        for entry in it:
+            name = entry.name
+            dot = name.rfind('.')
+            if dot <= 0:
+                continue
+            if name[dot:].lower() not in ('.utoc', '.ucas', '.pak'):
+                continue
+            if name[:dot].lower() == '!projectgalacta_9999999_p':
+                continue
+            if not entry.is_file():
+                continue
+            st = entry.stat()
+            containers.append((os.path.join(paks_str, name), st.st_size, st.st_mtime_ns))
+    containers.sort()
+    raw_sig = (VERSION, cache_str, tool_stamp, usmap_stamp, tuple(containers), key)
+    with _source_cache_lock:
+        if _source_cache is not None and _source_cache[0] == raw_sig:
+            return _source_cache[1]
+    identity = hashlib.sha256(json.dumps([VERSION, list(tool_stamp), list(usmap_stamp),
+        [list(c) for c in containers], hashlib.sha256(key.encode()).hexdigest()]).encode()).hexdigest()
+    root = Path(cache_str) / 'imports' / f'v{VERSION}' / identity
+    result = (identity, root, {'paks': paks_str, 'usmap': config.USMAP, 'aes': '0x'+key, 'cache_root': str(root)})
+    with _source_cache_lock:
+        _source_cache = (raw_sig, result)
+    return result
 
 
 def _asset(game_rel):
@@ -361,14 +395,27 @@ def texture(game_rel):
                 raise ImportError('The import server returned an unexpected texture path.')
             if data.get('encoding') == 'blocks':
                 _decode_blocks(data, expected, target)
-        from PIL import Image
+        target_key = str(target)
         try:
-            with Image.open(target) as image:
-                if image.format != 'PNG' or image.width > 16384 or image.height > 16384:
-                    raise ImportError('The import server returned invalid texture pixels.')
-                image.verify()
-        except (OSError, SyntaxError) as error:
+            st = target.stat()
+            sig = (st.st_mtime_ns, st.st_size)
+        except OSError as error:
             raise ImportError('The import server did not publish a complete PNG.') from error
+        with _verified_pngs_lock:
+            already_verified = _verified_pngs.get(target_key) == sig
+        if not already_verified:
+            from PIL import Image
+            try:
+                with Image.open(target) as image:
+                    if image.format != 'PNG' or image.width > 16384 or image.height > 16384:
+                        raise ImportError('The import server returned invalid texture pixels.')
+                    image.verify()
+            except (OSError, SyntaxError) as error:
+                raise ImportError('The import server did not publish a complete PNG.') from error
+            with _verified_pngs_lock:
+                if len(_verified_pngs) > 4096:
+                    _verified_pngs.clear()
+                _verified_pngs[target_key] = sig
     return str(target)
 
 
@@ -404,6 +451,19 @@ def _decode_blocks(data, blocks, target):
 
 def stats():
     return _request('stats', {})
+
+
+def reset():
+    """Close any running persistent worker so caches/settings can be reset cleanly."""
+    global _worker, _source_cache
+    with _source_cache_lock:
+        _source_cache = None
+    with _verified_pngs_lock:
+        _verified_pngs.clear()
+    with _process_lock:
+        if _worker:
+            _worker.close()
+        _worker = None
 
 
 def shutdown():

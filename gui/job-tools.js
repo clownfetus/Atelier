@@ -3,7 +3,8 @@
   'use strict';
   const active = new Set(['queued', 'running', 'cancelling']);
   const live = new Map();
-  let timer, hidden = false, overlay, body, activityButton, rendered = '';
+  const liveSig = new Map();
+  let timer = 0, polling = false, hidden = false, overlay, body, activityButton, rendered = '', lastActivityKey = '';
   // Row glyphs: a job's glyph animates only when its state changes. Each job keeps its glyph across
   // refreshes, so a progress tick doesn't restart its motion and a result lets the piece in flight land
   // before the glyph moves to it (D7). The row's text updates at once.
@@ -65,26 +66,50 @@
     if (!response.ok) throw new Error(result.error || 'Job request failed');
     return result;
   }
-  function notify(job) {
+  function notify(job, {update = true} = {}) {
+    const sig = JSON.stringify(job);
+    const changed = liveSig.get(job.id) !== sig;
     live.set(job.id, job);
+    liveSig.set(job.id, sig);
+    if (!changed) return false;
     window.dispatchEvent(new CustomEvent('atelier-job', {detail: job}));
     if (job.kind === 'export') window.AtelierExportReview?.jobProgress?.(job);
-    updateActivity();
+    if (update) updateActivity();
+    return true;
   }
   function updateActivity() {
     if (!activityButton) return;
-    const jobs = [...live.values()].filter(job=>job.project===window.atelierProject() && active.has(job.state));
+    const project = window.atelierProject();
+    const jobs = [...live.values()].filter(job => job.project === project && active.has(job.state));
+    const determinate = jobs.length > 0 && jobs.every(job => Number(job.total) > 0);
+    const progress = determinate
+      ? Math.min(100, jobs.reduce((n, j) => n + Math.max(0, Number(j.current) || 0), 0) / jobs.reduce((n, j) => n + Number(j.total), 0) * 100) + '%'
+      : '';
+    const structureKey = `${jobs.length}:${determinate}`;
+    if (structureKey === lastActivityKey) {
+      if (determinate) {
+        const ring = activityButton.querySelector('.activity-ring');
+        if (ring && ring.style.getPropertyValue('--job-progress') !== progress) {
+          ring.style.setProperty('--job-progress', progress);
+        }
+      }
+      return;
+    }
+    lastActivityKey = structureKey;
     const previous = activityButton.querySelector('.activity-pip')?.textContent || '';
     const working = activityButton.querySelector('.activity-ring.indeterminate');
     activityButton.replaceChildren(document.createTextNode('Activity'));
     activityButton.setAttribute('aria-label', jobs.length ? `Activity · ${jobs.length} running` : 'Activity');
     if (!jobs.length) return;
-    const determinate=jobs.every(job=>Number(job.total)>0);
     // Uncounted work is the working glyph, kept across refreshes so its motion doesn't restart.
-    const ring=!determinate&&working||el('span',undefined,determinate?'activity-ring':'activity-ring indeterminate spinner'); ring.setAttribute('aria-hidden','true');
-    if (determinate) ring.style.setProperty('--job-progress', Math.min(100,jobs.reduce((n,j)=>n+Math.max(0,Number(j.current)||0),0)/jobs.reduce((n,j)=>n+Number(j.total),0)*100)+'%');
-    const pip=el('span',previous,'activity-pip'); window.AtelierPolish?.count(pip,jobs.length); if(!pip.textContent) pip.textContent=jobs.length;
-    activityButton.prepend(ring); activityButton.append(pip);
+    const ring = !determinate && working || el('span', undefined, determinate ? 'activity-ring' : 'activity-ring indeterminate spinner');
+    ring.setAttribute('aria-hidden', 'true');
+    if (determinate) ring.style.setProperty('--job-progress', progress);
+    const pip = el('span', previous, 'activity-pip');
+    window.AtelierPolish?.count(pip, jobs.length);
+    if (!pip.textContent) pip.textContent = jobs.length;
+    activityButton.prepend(ring);
+    activityButton.append(pip);
   }
   async function cancel(job, project = job.project) {
     const response = await request('/api/jobs/' + encodeURIComponent(job.id) + '/cancel', {
@@ -160,15 +185,26 @@
     const project = window.atelierProject();
     const result = await request('/api/jobs', {}, project);
     if (project !== window.atelierProject()) return;
-    for (const job of result.jobs || []) notify(job);
+    for (const job of result.jobs || []) notify(job, {update: false});
+    updateActivity();
     render(result.jobs || []);
   }
   async function tick() {
-    if (hidden) return;
+    timer = 0;
+    if (hidden || document.hidden || polling) return;
+    polling = true;
     try { await refresh(); }
     catch (_) { if (overlay?.classList.contains('active')) { rendered = ''; body.replaceChildren(el('p', 'Connection unavailable. Activity will reconnect automatically.', 'warning')); } }
-    timer = setTimeout(tick, 2200);
+    finally {
+      polling = false;
+      if (!hidden && !document.hidden) timer = setTimeout(tick, 2200);
+    }
   }
+  document.addEventListener('visibilitychange', () => {
+    if (hidden || !activityButton) return;
+    if (document.hidden) { clearTimeout(timer); timer = 0; }
+    else if (!timer) tick();
+  });
   function init() {
     activityButton = el('button', 'Activity', 'btn job-activity-button'); activityButton.id = 'job-activity';
     document.getElementById('topbar').insertBefore(activityButton, document.getElementById('menu-btn'));

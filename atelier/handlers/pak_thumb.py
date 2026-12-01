@@ -24,6 +24,9 @@ _gr_map_ready = False
 _gr_map_lock  = threading.Lock()
 
 
+_LQ_CACHE = None
+
+
 def _path_to_gr(pak_path: str) -> str | None:
     """Raw pak path (from parse_dir_index) -> virtual game_rel, or None.
 
@@ -33,6 +36,11 @@ def _path_to_gr(pak_path: str) -> str | None:
     one mount and a lookup finds the container and then misses inside it, forever — which is what
     would happen for every Marvel_LQ asset now that the mount has its own root over there.
     """
+    global _LQ_CACHE
+    if _LQ_CACHE is None:
+        from atelier.index import _LQ_PREFIX, _LQ_ROOT
+        _LQ_CACHE = (_LQ_PREFIX, _LQ_ROOT + "/")
+    lq_prefix, lq_root_slash = _LQ_CACHE
     pl = pak_path.replace("\\", "/")
     pl_lower = pl.lower()
     for pfx in _CONTENT_PREFIXES:
@@ -42,8 +50,7 @@ def _path_to_gr(pak_path: str) -> str | None:
             if not rest.lower().endswith(".uasset"):
                 return None
             rest = rest[:-7]
-            from atelier.index import _LQ_PREFIX, _LQ_ROOT
-            return (_LQ_ROOT + "/" + rest) if pfx == _LQ_PREFIX else rest
+            return (lq_root_slash + rest) if pfx == lq_prefix else rest
     return None
 
 
@@ -65,23 +72,29 @@ def _get_toc(cont_basename: str):
     with _toc_lock:
         if cont_basename in _toc_cache:
             return _toc_cache[cont_basename]
+    from atelier.inflight import key_lock
+    with key_lock("pak_thumb_toc", cont_basename):
+        with _toc_lock:
+            if cont_basename in _toc_cache:
+                return _toc_cache[cont_basename]
         utoc = os.path.join(PAKS, cont_basename)
         ucas = utoc[:-5] + ".ucas"
         if not os.path.exists(utoc):
-            _toc_cache[cont_basename] = None
+            with _toc_lock:
+                _toc_cache[cont_basename] = None
             return None
         try:
             t = io_lib.parse_toc(utoc)
             ents = io_lib.parse_dir_index(t)
         except Exception as e:
-            # index.py catches this exact failure and carries on; without the same guard here the
-            # exception killed the warmup thread, no cache entry was ever written, and the
-            # thumbnail spinner ran forever with nothing logged. Cache the miss so we fail fast.
             print(f"  [warn] pak_thumb {cont_basename}: {e}", file=sys.stderr, flush=True)
-            _toc_cache[cont_basename] = None
+            with _toc_lock:
+                _toc_cache[cont_basename] = None
             return None
-        # game_rel -> main chunk index
-        t._dir = {_path_to_gr(p).lower(): idx for p, idx in ents if _path_to_gr(p)}
+        # Free the raw .utoc byte buffer now that dir_index/blocks/offlen are parsed.
+        t.buf = None
+        # game_rel -> main chunk index (evaluate _path_to_gr once per entry)
+        t._dir = {gr.lower(): idx for p, idx in ents if (gr := _path_to_gr(p))}
         # path_hash -> {type_bytes: chunk_index}
         h2t: dict = defaultdict(dict)
         for i in range(t.entry_count):
@@ -89,7 +102,8 @@ def _get_toc(cont_basename: str):
             h2t[cid[:8]][cid[8:12]] = i
         t._h2t = h2t
         entry = (t, ucas)
-        _toc_cache[cont_basename] = entry
+        with _toc_lock:
+            _toc_cache[cont_basename] = entry
         return entry
 
 
@@ -152,13 +166,13 @@ def decode_thumb_from_pak(game_rel: str) -> bytes | None:
     if bulk_idx is None:
         return None
 
-    bulk = io_lib.read_chunk(t, ucas, bulk_idx)
+    _, bulk_len = t.offlen[bulk_idx]
     # Last mip in the bulk is always 128×128 (64×64 and smaller are inlined in main chunk).
-    # Fall back to 64×64 for unusually small textures.
+    # Only decrypt/decompress the trailing mip instead of the full multi-MB .ubulk.
     for dim in (128, 64):
         mip_sz = (dim // 4) * (dim // 4) * bpb
-        if len(bulk) >= mip_sz:
-            mip_data = bulk[-mip_sz:]
+        if bulk_len >= mip_sz:
+            mip_data = io_lib.read_chunk_tail(t, ucas, bulk_idx, mip_sz)
             break
     else:
         return None

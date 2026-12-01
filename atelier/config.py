@@ -9,11 +9,15 @@ ROOT        = (os.path.dirname(sys.executable) if getattr(sys, "frozen", False)
 DATA_ROOT = os.path.realpath(os.environ["ATELIER_DATA_DIR"]) if os.environ.get("ATELIER_DATA_DIR") else ROOT
 CONFIG_FILE = os.path.join(DATA_ROOT, "mr_config.json")
 
-def _load_config():
-    try: return json.load(open(CONFIG_FILE, encoding="utf-8"))
-    except Exception: return {}
+_cfg_lock = threading.RLock()
 
-_cfg_lock = threading.Lock()
+def _load_config():
+    with _cfg_lock:
+        try:
+            with open(CONFIG_FILE, encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return {}
 
 def _save_config(**updates):
     """Read-modify-write CONFIG_FILE under a lock; a value of None removes the key.
@@ -22,16 +26,31 @@ def _save_config(**updates):
     read-modify-write cycles overlapping would drop whichever landed first, and a crash mid-dump
     left an unparseable config that _load_config silently read back as {} -- i.e. as a fresh
     install. The temp file plus os.replace makes the swap atomic."""
+    import tempfile, time
     with _cfg_lock:
         cfg = _load_config()
         for k, v in updates.items():
             if v is None: cfg.pop(k, None)
             else:         cfg[k] = v
-        os.makedirs(os.path.dirname(CONFIG_FILE), exist_ok=True)
-        tmp = CONFIG_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2)
-        os.replace(tmp, CONFIG_FILE)
+        parent = os.path.dirname(os.path.abspath(CONFIG_FILE))
+        os.makedirs(parent, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".mr_config-", suffix=".tmp", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(cfg, f, indent=2)
+                f.flush()
+            for attempt in range(5):
+                try:
+                    os.replace(tmp, CONFIG_FILE)
+                    break
+                except PermissionError as error:
+                    if getattr(error, "winerror", None) not in (5, 32) or attempt == 4:
+                        raise
+                    time.sleep(0.02 * (2 ** attempt))
+        finally:
+            if os.path.exists(tmp):
+                try: os.remove(tmp)
+                except OSError: pass
         return cfg
 
 def dir_glob(directory, pattern, recursive=False):
@@ -129,13 +148,27 @@ AES_KEY_FILE = os.path.join(TOOLS, "AES_KEY.txt")  # written ONLY by set_aes_key
 
 def _unblock_bundled_tools():
     """Strip the Mark-of-the-Web (:Zone.Identifier ADS) from bundled tools so .NET/Oodle will load
-    them. Windows tags every file extracted from a downloaded .zip as 'came from another computer';
-    .NET then refuses to load those assemblies (UAssetTool / AtelierNative / retoc bootstrap errors)
-    and SmartScreen warns harder. Run FIRST — before MR_TOOLS / io_lib / any native DLL load."""
+    them. Only inspects _MEIPASS, TOOLS, and top-level executables in ROOT — never walking user
+    projects, _cache, or _webview directories."""
     if os.name != "nt":
         return
     try:
-        for base in (ROOT, TOOLS):
+        seen = set()
+        # Top-level binaries in ROOT (e.g. Atelier.exe) without recursing into user data.
+        try:
+            for entry in os.scandir(ROOT):
+                if entry.is_file() and entry.name.lower().endswith((".exe", ".dll", ".pyd")):
+                    try: os.remove(entry.path + ":Zone.Identifier")
+                    except OSError: pass
+        except OSError:
+            pass
+        for base in (getattr(sys, "_MEIPASS", None), TOOLS):
+            if not base or not os.path.isdir(base):
+                continue
+            key = os.path.normcase(os.path.realpath(base))
+            if key in seen:
+                continue
+            seen.add(key)
             for root, _dirs, files in os.walk(base):
                 for f in files:
                     if f.lower().endswith((".exe", ".dll", ".pyd")):
@@ -179,7 +212,8 @@ def get_aes_key():
     rebuild. Returns "" if AES_KEY.txt is missing — callers are only reachable once
     _prereq_issues() has confirmed the file exists."""
     try:
-        k = open(AES_KEY_FILE, encoding="utf-8").read().strip()
+        with open(AES_KEY_FILE, encoding="utf-8") as f:
+            k = f.read().strip()
         return k[2:] if k[:2].lower() == "0x" else k
     except Exception:
         return ""

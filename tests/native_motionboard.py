@@ -17,7 +17,7 @@ def main():
     if not os.environ.get('ATELIER_DATA_DIR'): parser.error('Use configured isolated ATELIER_DATA_DIR')
     from atelier import config as C,tools,hostos
     from atelier.handlers import vfx as V,texture as T
-    from atelier.handlers.world import RETOC
+    RETOC = tools.container_retoc()
     report=args.report_dir.resolve()
     if report.exists() or report.is_relative_to(Path(C.PAKS).resolve()) or Path(C.DATA_ROOT).resolve()==Path(C.ROOT).resolve():
         parser.error('Use a fresh report directory outside the game Paks folder and isolated application data')

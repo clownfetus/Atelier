@@ -251,8 +251,16 @@ def run_export_review_checks(page, context, url, report, checks):
         review.locator('#export-review-confirm').click()
         review.wait_for_function("document.querySelector('.export-review-stage[data-glyph-state=busy]') !== null")
         wait_for_request(pending, 'install')
+        overlay.get_by_role('button', name='Hide', exact=True).click()
+        mod_name = review.locator('#mod-name-input')
+        mod_name.focus()
         pending.pop(0).fulfill(json={'ok': False, 'built': True, 'pak_path': 'D:/Fixture/exported/Review.pak',
                                    'applied': ['mat MI_Body'], 'error': 'Fixture copy denied'})
+        receipt = review.locator('#export-last-result')
+        expect(receipt).to_have_text('Review export issue')
+        expect(overlay).to_be_hidden()
+        expect(mod_name).to_be_focused()
+        receipt.press('Enter')
         review.wait_for_selector('#export-review-retry')
         assert 'Export built; copy failed' in overlay.inner_text()
         assert 'Fixture copy denied' in overlay.inner_text()
@@ -279,6 +287,22 @@ def run_export_review_checks(page, context, url, report, checks):
         assert overlay.is_visible()
         assert review.locator('#export-review-confirm').is_enabled()
         checks.append('Partial installation exposes built files; retry and overwrite revalidate the original project/settings and cancellation restores review')
+
+        hold_check['value'] = True
+        review.locator('#export-review-confirm').click()
+        wait_for_request(held_checks, 'conflict check')
+        overlay.get_by_role('button', name='Hide', exact=True).click()
+        mod_name.focus()
+        held_checks.pop(0).fulfill(json={'default': True, 'mods': False})
+        overwrite = review.locator('#confirm-overwrite-overlay')
+        expect(receipt).to_have_text('Review overwrite')
+        expect(overwrite).to_be_hidden()
+        expect(mod_name).to_be_focused()
+        receipt.press('Enter')
+        expect(overwrite).to_be_visible()
+        review.locator('#confirm-overwrite-cancel').click()
+        hold_check['value'] = False
+        checks.append('A hidden export preserves keyboard focus and makes delayed overwrite confirmation and build results available on demand')
 
         # Failing destination checks never silently overwrite existing output.
         conflict_response.clear()

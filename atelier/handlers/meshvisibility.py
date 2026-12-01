@@ -122,12 +122,12 @@ def apply_to_staged(game_rel, uasset, sections=None):
         applied.append({'lod': i, 'sections': count})
     if found != indices:
         raise ValueError('A hidden slot has no cooked render section; visibility export was stopped.')
-    import struct
+    import numpy as np
     with tempfile.TemporaryDirectory(prefix='atelier-hidden-sections-') as scratch:
         mesh.save(scratch,path.stem)
         verified = Mesh(os.path.join(scratch,path.stem))
         for i, lod in enumerate(verified.lods):
-            fmt = '<I' if lod['idx_stride'] == 4 else '<H'
+            dtype = '<u4' if lod['idx_stride'] == 4 else '<u2'
             blob = verified._blob(lod)
             source_index = lod.get('layout', {}).get('source_index', i)
             mapping = maps[source_index] if source_index < len(maps) else []
@@ -135,8 +135,8 @@ def apply_to_staged(game_rel, uasset, sections=None):
                 if mesh_lods.material_index(section, mapping) not in indices:
                     continue
                 start = lod['idx_off'] + section['base_index'] * lod['idx_stride']
-                if any(struct.unpack_from(fmt, blob, start + i * lod['idx_stride'])[0] != section['base_vertex']
-                       for i in range(section['num_tris'] * 3)):
+                arr = np.frombuffer(blob, dtype, section['num_tris'] * 3, start)
+                if np.any(arr != section['base_vertex']):
                     raise ValueError('Staged hidden-section index verification failed')
         jobs.checkpoint()
         publish_files([str(p) for p in Path(scratch).iterdir() if p.is_file()],str(path.parent))

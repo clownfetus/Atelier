@@ -60,9 +60,9 @@ def main():
             assert M.read_material(material['game_rel'])['colors'] == M.read_material_original(material['game_rel'])['colors']
             M.save_material(material['game_rel'], {}, {})
             Image.new('RGBA', (16, 16), (30, 180, 90, 255)).save(C.project_base(texture['game_rel']) + '.png')
-            textures, materials, curves, vfx, worlds, texts, meshes = _split_export_items(paths)
+            textures, materials, curves, vfx, meshes, _audios = _split_export_items(paths)
             built = T.build_mod('AtelierAddedAssetsCheck', textures, materials, str(report / 'exported'),
-                                curve_items=curves, vfx_items=vfx, world_items=worlds, text_items=texts,
+                                curve_items=curves, vfx_items=vfx,
                                 mesh_items=meshes)
             assert built['ok'] and not built['skipped'], built
             result['checks'].append('added texture edits, material edits and unchanged mesh build together')

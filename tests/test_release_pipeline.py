@@ -80,7 +80,7 @@ class ReleasePlanning(unittest.TestCase):
     def test_native_reuse_depends_on_native_sources_and_recipes(self):
         self.assertTrue(R.can_reuse_native(['gui/app.js', 'atelier/catalogue.py']))
         for name in ['native/AtelierNative/Program.cs', 'toolchain/tools.lock.json',
-                     'scripts/toolchain.py', 'scripts/build_shader_tool.py', 'requirements-build.txt']:
+                     'scripts/toolchain.py', 'scripts/package_audio_tool_licences.py', 'requirements-build.txt']:
             self.assertFalse(R.can_reuse_native([name]), name)
         self.assertFalse(R.can_reuse_native([]))
 

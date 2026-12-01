@@ -402,7 +402,7 @@ def t_the_overlay_is_preview_only():
     body = body[:body.index("\n\n\n")] if "\n\n\n" in body else body
     for banned in ("region_overlay", "dye_preview", "composite("):
         assert banned not in body, f"the staging path renders a preview ({banned})"
-    routes = read_text("atelier/web/routes.py")
+    routes = read_text("atelier/web/routes_viewport.py")
     assert "/api/dye_overlay" in routes
     assert "region_overlay" not in read_text("atelier/handlers/texture.py")
 
@@ -611,7 +611,8 @@ def t_the_colour_notation_is_remembered():
     assert '_store.get("atelier.colorMode")' in app, "the choice is not read back"
     assert "COLOR_MODES  = [\"hex\", \"255\", \"float\"]" in app
     # and it is offered everywhere a colour is typed
-    assert app.count("colorModeSeg()") >= 2, "only one editor offers the notation switch"
+    editors_js = app + read_text("gui/curve-vfx-editors.js")
+    assert editors_js.count("colorModeSeg()") >= 2, "only one editor offers the notation switch"
 
 
 def t_the_colour_parser_round_trips():

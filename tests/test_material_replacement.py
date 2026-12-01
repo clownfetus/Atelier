@@ -344,6 +344,22 @@ class ReplacementTests(unittest.TestCase):
         self.assertFalse(self.call("/api/material_replace", {"game_rel": TARGET, "source_game_rel": "../MI_Outside"})[1]["ok"])
         self.assertEqual(self.call("/api/material_replace", {"game_rel": TARGET, "source_game_rel": SOURCE}, project="Missing")[0], 400)
 
+    def test_search_uses_refreshed_costume_names_without_reindexing(self):
+        from atelier.catalogue import catalogue
+
+        entries = [(SOURCE + ".uasset", "pak", "Marvel/Content/Marvel/")]
+        old = {"entries": {"1002": {"name": "Fixture Hero"}, "1002001": {"name": "Old Costume"}}}
+        refreshed = {"entries": {**old["entries"], "1002001": {"name": "New Costume"}}}
+        with patch("atelier.index.ensure_index", return_value=entries), patch.object(catalogue, "data", old):
+            status, result = self.call("/api/material_sources", query={"q": "old costume"})
+            self.assertEqual((status, result["materials"]), (200, [SOURCE]))
+            with catalogue.lock:
+                catalogue.data = refreshed
+            status, result = self.call("/api/material_sources", query={"q": "new costume"})
+            self.assertEqual((status, result["materials"]), (200, [SOURCE]))
+            self.assertEqual(result["labels"], {SOURCE: "Fixture Hero · New Costume"})
+            self.assertEqual(self.call("/api/material_sources", query={"q": "old costume"})[1]["materials"], [])
+
     def test_search_does_not_extract_or_import_and_reports_truncation(self):
         entries = [(f"Characters/1002/Materials/MI_Galaxy_{n:03}.uasset", "pak", "Marvel/Content/Marvel/") for n in range(85)]
         entries += [("Characters/1002/Textures/T_Galaxy.uasset", "pak", "Marvel/Content/Marvel/")]

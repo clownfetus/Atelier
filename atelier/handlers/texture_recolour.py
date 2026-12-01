@@ -157,12 +157,19 @@ def preview(source_png, spec, cache_dir, size=PREVIEW_SIZE):
     os.makedirs(cache_dir, exist_ok=True)
     target = os.path.join(cache_dir, key + ".png")
     if not os.path.isfile(target):
+        import tempfile
         with Image.open(source_png) as source:
             source.thumbnail((size, size), Image.Resampling.LANCZOS)
             result = bake(source, spec)
-        temporary = target + ".tmp"
-        result.save(temporary, "PNG", compress_level=1)
-        os.replace(temporary, target)
+        fd, temporary = tempfile.mkstemp(prefix=".recolour-", suffix=".png", dir=cache_dir)
+        os.close(fd)
+        try:
+            result.save(temporary, "PNG", compress_level=1)
+            os.replace(temporary, target)
+        finally:
+            if os.path.exists(temporary):
+                try: os.remove(temporary)
+                except OSError: pass
         _trim(cache_dir, keep=target)
     return target
 
@@ -188,8 +195,16 @@ def save(source_png, target_png, spec):
     from PIL import Image
     with Image.open(source_png) as source:
         result = bake(source, spec)
-    os.makedirs(os.path.dirname(target_png), exist_ok=True)
-    temporary = target_png + ".recolour.tmp"
-    result.save(temporary, "PNG")
-    os.replace(temporary, target_png)
+    import tempfile
+    parent = os.path.dirname(os.path.abspath(target_png))
+    os.makedirs(parent, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".recolour-", suffix=".png", dir=parent)
+    os.close(fd)
+    try:
+        result.save(temporary, "PNG")
+        os.replace(temporary, target_png)
+    finally:
+        if os.path.exists(temporary):
+            try: os.remove(temporary)
+            except OSError: pass
     return stamp(target_png)

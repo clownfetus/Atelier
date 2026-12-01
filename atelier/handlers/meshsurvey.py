@@ -162,14 +162,8 @@ def find_extras(uexp):
         raise ValueError("uexp too small")
     n = a.size - 8
 
-    def word(off):
-        return (a[off:off + n].astype(np.uint32)
-                | a[off + 1:off + 1 + n].astype(np.uint32) << 8
-                | a[off + 2:off + 2 + n].astype(np.uint32) << 16
-                | a[off + 3:off + 3 + n].astype(np.uint32) << 24)
-
-    count = word(0)
-    pkg = word(4).astype(np.int32)
+    count = np.ndarray((n,), dtype="<u4", buffer=uexp, offset=0, strides=(1,))
+    pkg = np.ndarray((n,), dtype="<i4", buffer=uexp, offset=4, strides=(1,))
     cand = np.nonzero((count >= 1) & (count <= 64) & (pkg > -100000) & (pkg < 100000))[0]
     limit = len(uexp)
     fallback = None
@@ -675,16 +669,23 @@ def _read_inline_headers(uexp, o):
     sesz, scnt = struct.unpack_from("<II", uexp, o); o += 8 + sesz * scnt
     o += 2 + 4                                          # lookup strip + NumLookupVertices
     lesz, lcnt = struct.unpack_from("<II", uexp, o); o += 8 + lesz * lcnt
-    # As in _tail_candidates, the colour buffer may be absent rather than empty; offer both
-    # readings and let the tail walk decide which reaches the blob end.
+    # As in _tail_candidates, the colour buffer may be absent rather than empty; always offer
+    # pre_colour and only add the post-colour offset when the colour header self-validates.
     pre_colour = o
-    a["col_stride"], a["col_num_verts"] = struct.unpack_from("<II", uexp, o + 2)
     a["skin_weight_profiles"] = 0
-    if a["col_num_verts"]:
-        cesz, ccnt = struct.unpack_from("<II", uexp, o + 10)
-        a["_tail_offs"] = [o + 10 + 8 + cesz * ccnt - start]
+    tail_offs = [pre_colour - start]
+    if pre_colour + 10 <= len(uexp):
+        col_stride, col_num_verts = struct.unpack_from("<II", uexp, pre_colour + 2)
+        a["col_stride"], a["col_num_verts"] = col_stride, col_num_verts
+        if col_num_verts == 0:
+            tail_offs.append(pre_colour + 10 - start)
+        elif col_stride == 4 and col_num_verts == a["pos_num_verts"] and pre_colour + 18 <= len(uexp):
+            cesz, ccnt = struct.unpack_from("<II", uexp, pre_colour + 10)
+            if cesz * ccnt == col_num_verts * 4 and pre_colour + 18 + cesz * ccnt <= len(uexp):
+                tail_offs.append(pre_colour + 18 + cesz * ccnt - start)
     else:
-        a["_tail_offs"] = [pre_colour - start, pre_colour + 10 - start]
+        a["col_stride"], a["col_num_verts"] = 0, 0
+    a["_tail_offs"] = tail_offs
     return a
 
 

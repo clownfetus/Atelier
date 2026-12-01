@@ -233,7 +233,8 @@ def _degenerate(png, limit=16):
     Real character textures are never this small; a decode that lands here has not found the data."""
     try:
         from PIL import Image
-        w, h = Image.open(png).size
+        with Image.open(png) as im:
+            w, h = im.size
         return w < limit or h < limit
     except Exception:
         return False
@@ -250,7 +251,8 @@ def _declared_small(png, work_base):
     declared = texture_info(work_base)
     try:
         from PIL import Image
-        w, h = Image.open(png).size
+        with Image.open(png) as im:
+            w, h = im.size
     except Exception:
         return False
     return bool(declared) and 0 < declared["w"] <= w and 0 < declared["h"] <= h
@@ -262,7 +264,8 @@ def _is_black_placeholder(png):
     channel is zero': wiring one into Roughness pins it to 0 and turns the surface into a mirror."""
     try:
         from PIL import Image
-        return all(lo == hi == 0 for lo, hi in Image.open(png).convert("RGB").getextrema())
+        with Image.open(png) as im:
+            return all(lo == hi == 0 for lo, hi in im.convert("RGB").getextrema())
     except Exception:
         return False
 

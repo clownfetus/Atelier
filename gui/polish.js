@@ -228,24 +228,32 @@
   }
   function sidebarAfter(previous, list) {
     const known = new Set((previous || []).map(entry => entry.token));
-    freshRows = new Set([...list.querySelectorAll('.sb-item')].map(row => row.dataset.token).filter(token => !known.has(token)));
+    const currentByToken = new Map();
+    for (const row of list.querySelectorAll('.sb-item')) currentByToken.set(row.dataset.token, row);
+    freshRows = new Set([...currentByToken.keys()].filter(token => !known.has(token)));
     if (reduced() || document.hidden || !list.getClientRects().length) return;
     // A removed row folds back into its left edge, the side rows arrive from (P4b.7). Only then does its
     // slot close: the rows below hold where they were for the fold, then move up on the glyph's move curve.
     const folding = window.AtelierMotionPolicy?.allows(1) !== false
-      && (previous || []).some(entry => !list.querySelector(`.sb-item[data-token="${CSS.escape(entry.token || '')}"]`));
+      && (previous || []).some(entry => !currentByToken.has(entry.token));
     const foldMs = AtelierMotion.foldMs || 190;
+    const moves = [];
+    const removals = [];
     for (const entry of previous || []) {
-      const next = [...list.querySelectorAll('.sb-item')].find(row=>row.dataset.token===entry.token);
+      const next = currentByToken.get(entry.token);
       if (next) {
-        const dy = entry.rect.y-next.getBoundingClientRect().y;
-        if (dy && folding) play(next,[{transform:`translateY(${dy}px)`},{transform:`translateY(${dy}px)`,offset:.5,easing:AtelierMotion.assembly?.curves?.move||'cubic-bezier(.65,0,.35,1)'},{transform:'none'}],foldMs*2,'linear');
-        else if (dy) play(next,[{transform:`translateY(${dy}px)`},{transform:'none'}],120);
-      } else {
-        if (window.AtelierMotionPolicy?.allows(1) === false) continue;
-        foldAway(entry.row, entry.rect, list.closest('#body'));
+        const dy = entry.rect.y - next.getBoundingClientRect().y;
+        if (dy) moves.push([next, dy]);
+      } else if (window.AtelierMotionPolicy?.allows(1) !== false) {
+        removals.push(entry);
       }
     }
+    const host = removals.length ? list.closest('#body') : null;
+    for (const [next, dy] of moves) {
+      if (folding) play(next, [{transform:`translateY(${dy}px)`},{transform:`translateY(${dy}px)`,offset:.5,easing:AtelierMotion.assembly?.curves?.move||'cubic-bezier(.65,0,.35,1)'},{transform:'none'}], foldMs * 2, 'linear');
+      else play(next, [{transform:`translateY(${dy}px)`},{transform:'none'}], 120);
+    }
+    for (const entry of removals) foldAway(entry.row, entry.rect, host);
   }
   // A dismissed toast leaves its slot at once, so the live region, collation and the stack stay truthful,
   // while the same element folds back down into its bottom edge (150 ms, no fade) in an inert layer. Off removes it outright.

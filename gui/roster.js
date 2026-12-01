@@ -13,6 +13,21 @@
   function editorFor(item) {try{return JSON.parse(localStorage.getItem('atelier.editors.'+project+'.v1')||'{}')[item.game_rel]||item.file_type;}catch(_){return item.file_type;}}
   const colourCache = new Map();
   const hoverPaletteCache = new Map();
+  const logoCache = new Map();
+  function probeHeroLogo(cid) {
+    if (!/^\d{4}$/.test(cid || '')) return Promise.resolve(null);
+    if (!logoCache.has(cid)) {
+      const url = '/api/catalogue/hero/' + encodeURIComponent(cid) + '/logo';
+      logoCache.set(cid, new Promise(resolve => {
+        const probe = new Image();
+        probe.decoding = 'async';
+        probe.onload = () => resolve(probe.naturalWidth ? url : null);
+        probe.onerror = () => resolve(null);
+        probe.src = url;
+      }));
+    }
+    return logoCache.get(cid);
+  }
   let hoverCardEl = null, hoverCardTimer = 0, hoverCardAnchor = null, hoverCardToken = 0;
   const host = () => document.getElementById('hero-roster');
 
@@ -137,15 +152,11 @@
     nextBanner();
 
     if (/^\d{4}$/.test(cid)) {
-      const logoUrl = '/api/catalogue/hero/' + enc(cid) + '/logo';
-      const probe = new Image();
-      probe.decoding = 'async';
-      probe.onload = () => {
-        if (token !== hoverCardToken || !probe.naturalWidth) return;
+      probeHeroLogo(cid).then(logoUrl => {
+        if (!logoUrl || token !== hoverCardToken) return;
         emblemEl.style.setProperty('--hover-emblem', `url("${logoUrl}")`);
         emblemEl.hidden = false;
-      };
-      probe.src = logoUrl;
+      });
     }
 
     card.hidden = false;
@@ -185,13 +196,19 @@
   window.addEventListener('pagehide', hideHoverCard);
   const homeHeroesKey='atelier.homeHeroesOpen';
   const openByDefault=()=>{try{return localStorage.getItem(homeHeroesKey)==='1';}catch(_){return false;}};
-  let heroesOpen=openByDefault();
+  let heroesOpen = openByDefault();
+  let heroesRendered = false;
   function expandHeroes(open) {
-    heroesOpen=open;
-    const root=host(),content=root?.querySelector('.roster-content'),toggle=root?.querySelector('.roster-toggle');
-    root?.classList.toggle('roster-collapsed',!open);
-    if(content)content.hidden=!open;
-    toggle?.setAttribute('aria-expanded',String(open));
+    heroesOpen = open;
+    const root = host(), content = root?.querySelector('.roster-content'), toggle = root?.querySelector('.roster-toggle');
+    root?.classList.toggle('roster-collapsed', !open);
+    if (content) content.hidden = !open;
+    toggle?.setAttribute('aria-expanded', String(open));
+    if (open && !heroesRendered && requested && data) {
+      const restoreFocus = document.activeElement === toggle;
+      render();
+      if (restoreFocus) root.querySelector('.roster-toggle')?.focus({preventScroll: true});
+    }
   }
   function rememberHeroes(open) {
     try{localStorage.setItem(homeHeroesKey,open?'1':'0');}catch(_){}
@@ -315,8 +332,13 @@
     toggle.innerHTML='<span>Heroes</span><i data-lucide="chevron-right" size="16" class="roster-disclosure" aria-hidden="true"></i>';
     toggle.addEventListener('click',()=>{fold(false,false);rememberHeroes(!heroesOpen);});heading.append(toggle);
     const content=document.createElement('div');content.className='roster-content';content.id='home-heroes-content';
-    details.append(heading,content);root.append(details);expandHeroes(heroesOpen);
+    details.append(heading,content);root.append(details);
+    root.classList.toggle('roster-collapsed',!heroesOpen);
+    content.hidden=!heroesOpen;
+    toggle.setAttribute('aria-expanded',String(heroesOpen));
     window.AtelierIcons?.createIcons({nodes:[heading]});
+    if (!heroesOpen) { heroesRendered = false; return; }
+    heroesRendered = true;
     if (!data.heroes?.length) { window.AtelierPolish?.empty(content,'Catalogue unavailable','Browse the library folders below. Saved artwork will return when available.'); return; }
     const filters=document.createElement('div');filters.className='roster-filters';filters.setAttribute('role','group');filters.setAttribute('aria-label','Filter heroes');
     for(const [value,label] of [['all','All'],['edited','Edited'],['recent','Recently opened']]) {
@@ -367,11 +389,11 @@
       if(/^\d{4}$/.test(heroCid||'')){
         const emblem=document.createElement('span');emblem.className='roster-emblem';
         emblem.setAttribute('aria-hidden','true');emblem.hidden=true;
-        const logoUrl='/api/catalogue/hero/'+encodeURIComponent(heroCid)+'/logo';
-        const probe=new Image();probe.decoding='async';
-        probe.onload=()=>{if(emblem.isConnected){emblem.style.setProperty('--roster-emblem',`url("${logoUrl}")`);emblem.hidden=false;}};
-        probe.onerror=()=>emblem.remove();
-        probe.src=logoUrl;
+        probeHeroLogo(heroCid).then(logoUrl=>{
+          if(!emblem.isConnected)return;
+          if(logoUrl){emblem.style.setProperty('--roster-emblem',`url("${logoUrl}")`);emblem.hidden=false;}
+          else emblem.remove();
+        });
         artwork.append(emblem);
       }
       button.append(artwork);
@@ -408,6 +430,7 @@
   window.addEventListener('atelier:catalogue-updated', () => {
     colourCache.clear();
     hoverPaletteCache.clear();
+    logoCache.clear();
     hideHoverCard();
     if (pending) return;
     pending=fetch('/api/catalogue/library').then(response=>{if(!response.ok)throw Error();return response.json();})

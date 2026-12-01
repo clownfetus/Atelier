@@ -19,16 +19,32 @@ def load_image(path, colorspace):
 
     RivalsPorting caches imported textures rather than rebuilding each slot.
     A colour texture and a data texture must keep separate Blender datablocks.
-    The cache belongs to this background export process, never another project.
+    Validates cached StructRNA handles so persistent sessions (atelier_live_bridge)
+    never hit ReferenceError after File -> New/Open or orphan purge.
     """
     key = (os.path.normcase(os.path.realpath(path)), colorspace)
-    if key not in _images:
-        image = bpy.data.images.load(path, check_existing=True)
-        if image.users and image.colorspace_settings.name != colorspace:
-            image = image.copy()
+    cached = _images.get(key)
+    if cached is not None:
+        try:
+            name = getattr(cached, 'name', None)
+            if name is None or not hasattr(bpy.data.images, '__contains__') or name in bpy.data.images:
+                return cached
+        except (ReferenceError, TypeError):
+            pass
+        _images.pop(key, None)
+    image = bpy.data.images.load(path, check_existing=True)
+    try:
+        current_cs = image.colorspace_settings.name
+    except (AttributeError, TypeError, ValueError):
+        current_cs = None
+    if image.users and current_cs is not None and current_cs != colorspace:
+        image = image.copy()
+    try:
         image.colorspace_settings.name = colorspace
-        _images[key] = image
-    return _images[key]
+    except (AttributeError, TypeError, ValueError):
+        pass
+    _images[key] = image
+    return image
 
 
 def _input(group, name, kind, default=None):

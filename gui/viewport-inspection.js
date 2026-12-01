@@ -37,6 +37,7 @@ export function createViewportInspection(api) {
   uvMarker.visible = false;
   uvMarker.renderOrder = 999;
   scene.add(uvMarker);
+  const _uvA = new THREE.Vector3(), _uvB = new THREE.Vector3(), _uvC = new THREE.Vector3();
   function showUvMarker(payload) {
     if (!payload || !uvOpen || showcaseMode) { uvMarker.visible = false; return; }
     const { u, v, layout, surface } = payload;
@@ -44,7 +45,6 @@ export function createViewportInspection(api) {
     const pos = geom?.getAttribute('position');
     if (!pos || !layout?.attribute) { uvMarker.visible = false; return; }
     const { attribute, index, start, end } = layout;
-    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     for (let i = start; i < end; i += 3) {
       const i0 = index ? index.getX(i) : i;
       const i1 = index ? index.getX(i + 1) : i + 1;
@@ -66,10 +66,10 @@ export function createViewportInspection(api) {
       const cw = (d00 * d21 - d01 * d20) / denom;
       const aw = 1 - bw - cw;
       if (aw >= -0.02 && bw >= -0.02 && cw >= -0.02) {
-        a.fromBufferAttribute(pos, i0);
-        b.fromBufferAttribute(pos, i1);
-        c.fromBufferAttribute(pos, i2);
-        const world = a.multiplyScalar(aw).addScaledVector(b, bw).addScaledVector(c, cw).applyMatrix4(surface.object.matrixWorld);
+        _uvA.fromBufferAttribute(pos, i0);
+        _uvB.fromBufferAttribute(pos, i1);
+        _uvC.fromBufferAttribute(pos, i2);
+        const world = _uvA.multiplyScalar(aw).addScaledVector(_uvB, bw).addScaledVector(_uvC, cw).applyMatrix4(surface.object.matrixWorld);
         uvMarker.position.copy(world);
         const dist = camera.position.distanceTo(world);
         uvMarker.scale.setScalar(Math.max(0.004, dist * 0.012));
@@ -393,6 +393,9 @@ export function createViewportInspection(api) {
     if (!baseOffset.lengthSq()) return;
     weightedMotion = { start: performance.now(), dur: 380, baseOffset, rad: THREE.MathUtils.degToRad(deltaDeg) };
   }
+  const _yAxis = new THREE.Vector3(0, 1, 0), _weightedOff = new THREE.Vector3();
+  const _axisInv = new THREE.Quaternion(), _axisVec = new THREE.Vector3(), _axisLastQ = new THREE.Quaternion(NaN, NaN, NaN, NaN);
+  const _axisSpecs = [['x', 1, 0, 0], ['y', 0, 1, 0], ['z', 0, 0, 1]];
   function updateCamera() {
     if (cameraMove) {
       const t = Math.min(1,(performance.now()-cameraMove.start)/260), eased = 1-(1-t)**3;
@@ -405,20 +408,24 @@ export function createViewportInspection(api) {
     if (weightedMotion) {
       const t = Math.min(1, (performance.now() - weightedMotion.start) / weightedMotion.dur);
       const angle = t >= 1 ? 0 : Math.sin(Math.PI * 1.45 * t) * Math.exp(-3.4 * t) * weightedMotion.rad;
-      const offset = weightedMotion.baseOffset.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
-      camera.position.copy(controls.target).add(offset);
+      _weightedOff.copy(weightedMotion.baseOffset).applyAxisAngle(_yAxis, angle);
+      camera.position.copy(controls.target).add(_weightedOff);
       camera.lookAt(controls.target);
       if (t >= 1) weightedMotion = null;
     }
   }
   function updateAxes() {
-    const inverse = camera.quaternion.clone().invert();
-    for (const [name,axis] of Object.entries({x:[1,0,0],y:[0,1,0],z:[0,0,1]})) {
-      const vector = new THREE.Vector3(...axis).applyQuaternion(inverse);
+    const q = camera.quaternion;
+    if (Math.abs(q.x - _axisLastQ.x) < 1e-6 && Math.abs(q.y - _axisLastQ.y) < 1e-6
+        && Math.abs(q.z - _axisLastQ.z) < 1e-6 && Math.abs(q.w - _axisLastQ.w) < 1e-6) return;
+    _axisLastQ.copy(q);
+    _axisInv.copy(q).invert();
+    for (const [name, ax, ay, az] of _axisSpecs) {
+      _axisVec.set(ax, ay, az).applyQuaternion(_axisInv);
       const line = $('viewport-axis-'+name), text = $('viewport-axis-label-'+name);
-      line.setAttribute('x2',String(36+vector.x*23)); line.setAttribute('y2',String(36-vector.y*23));
-      text.setAttribute('x',String(36+vector.x*29)); text.setAttribute('y',String(39-vector.y*29));
-      line.style.opacity = text.style.opacity = String(.6+(vector.z+1)*.2);
+      line.setAttribute('x2',String(36+_axisVec.x*23)); line.setAttribute('y2',String(36-_axisVec.y*23));
+      text.setAttribute('x',String(36+_axisVec.x*29)); text.setAttribute('y',String(39-_axisVec.y*29));
+      line.style.opacity = text.style.opacity = String(.6+(_axisVec.z+1)*.2);
     }
   }
 

@@ -52,6 +52,7 @@ let assembly, connectedEditorPending = false, assemblyRefreshTimer = 0;
 const recolour = createViewportRecolour({
   materials:name => matsByName[name] || [], baseline:name => baselineMaps.get(name), loader:texLoader,
   fetch:(url, options) => projectFetch(url, options), retint:name => retint(name), note:(message, kind) => note(message, kind),
+  project:() => viewportProject, retireTexture:tex => inspection?.retireTexture ? inspection.retireTexture(tex) : tex?.dispose?.(),
   rebuild:() => buildPanel(), reload:() => reloadMaterials(),
   previewChanged:() => refreshViewportEditStatus(),
   // A saved recolour replaces the map on every part that draws this texture.
@@ -106,7 +107,28 @@ async function applyPbrDetail(enabled) {
   const rev = ++pbrRevision;
   const gen = generation, matGen = materialGeneration;
   const jobs = [];
+  const pendingByUrl = new Map();
   let count = 0;
+  const getPbrTex = url => {
+    let p = pendingByUrl.get(url);
+    if (!p) {
+      p = (async () => {
+        const tex = await materialTexture(url);
+        if (rev !== pbrRevision || gen !== generation || matGen !== materialGeneration || !pbrDetailOn) {
+          tex.dispose();
+          return null;
+        }
+        tex.colorSpace = THREE.NoColorSpace;
+        tex.flipY = false;
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        if (renderer) tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+        pbrOwnedTextures.add(tex);
+        return tex;
+      })();
+      pendingByUrl.set(url, p);
+    }
+    return p;
+  };
   for (const [name, info] of Object.entries(matData)) {
     if (!info?.game_rel) continue;
     const mats = matsByName[name] || [];
@@ -117,16 +139,8 @@ async function applyPbrDetail(enabled) {
     const ver = info.tex_ver || {};
     const loadMap = async (texRel, kind) => {
       const url = `/api/texture_png?game_rel=${encodeURIComponent(texRel)}&v=${encodeURIComponent(ver[texRel] || '0')}&max_dim=1024`;
-      const tex = await materialTexture(url);
-      if (rev !== pbrRevision || gen !== generation || matGen !== materialGeneration || !pbrDetailOn) {
-        tex.dispose();
-        return;
-      }
-      tex.colorSpace = THREE.NoColorSpace;
-      tex.flipY = false;
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      if (renderer) tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-      pbrOwnedTextures.add(tex);
+      const tex = await getPbrTex(url);
+      if (!tex || rev !== pbrRevision || gen !== generation || matGen !== materialGeneration || !pbrDetailOn) return;
       for (const m of mats) {
         if (!pbrMaterialDefaults.has(m)) pbrMaterialDefaults.set(m, { roughness: m.roughness, metalness: m.metalness });
         if (kind === 'normal') {
@@ -240,12 +254,12 @@ function clearLiveDyes() {
   liveDyeTextures.clear();
 }
 
-function trimTextureCache() {
+function trimTextureCache(limit = 64) {
   const used = new Set(Object.values(matsByName).flatMap(ms => ms.flatMap(m => [m.map, m.emissiveMap, m.alphaMap, m.normalMap, m.aoMap, m.roughnessMap, m.metalnessMap,
     m.gallerySpecularMap, m.galleryHairMap, m.galleryHairShift, m.galleryHairNoise, ...Object.values(m.translucentMaps || {})])));
   for (const tex of baselineMaps.values()) used.add(tex);
   for (const [key, tex] of texCache) {
-    if (texCache.size <= 64) break;
+    if (texCache.size <= limit) break;
     if (!used.has(tex)) { texCache.delete(key); tex.dispose(); }
   }
 }
@@ -347,13 +361,32 @@ function init() {
   renderer.toneMappingExposure = 1;
 
   scene  = new THREE.Scene();
-  const room = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(renderer);
-  // One small, offline studio environment shared by every model open.
-  const environment = pmrem.fromScene(room, .04);
-  scene.environment = environment.texture;
-  scene.environmentIntensity = .45;
-  room.dispose(); pmrem.dispose();
-  window.addEventListener('pagehide', () => environment.dispose(), {once:true});
+  let environment = null;
+  function buildEnvironment() {
+    environment?.dispose();
+    const room = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(renderer);
+    // One small, offline studio environment shared by every model open.
+    environment = pmrem.fromScene(room, .04);
+    scene.environment = environment.texture;
+    scene.environmentIntensity = .45;
+    room.dispose(); pmrem.dispose();
+  }
+  buildEnvironment();
+  window.addEventListener('pagehide', () => environment?.dispose(), {once:true});
+  canvas.addEventListener('webglcontextlost', event => {
+    event.preventDefault();
+    if (raf) { cancelAnimationFrame(raf); raf = null; }
+    note('Graphics context paused — waiting for GPU recovery…', 'warning');
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    buildEnvironment();
+    for (const tex of texCache.values()) tex.needsUpdate = true;
+    for (const tex of liveDyeTextures.values()) tex.needsUpdate = true;
+    for (const tex of pbrOwnedTextures) tex.needsUpdate = true;
+    onResize();
+    if ($('viewport-overlay')?.classList.contains('active') && !raf) raf = requestAnimationFrame(animate);
+    note('3D graphics context restored.', 'info');
+  });
   camera = new THREE.PerspectiveCamera(40, 1, 0.1, 1e6);
 
   controls = new OrbitControls(camera, canvas);
@@ -478,6 +511,7 @@ function fitViewportMenu(menu) {
 }
 
 function animate() {
+  if (document.hidden) { raf = 0; lastFrame = 0; return; }
   raf = requestAnimationFrame(animate);
   const now = performance.now();
   animation.update(lastFrame ? Math.min((now-lastFrame)/1000,.05) : 0); lastFrame = now;
@@ -490,6 +524,12 @@ function animate() {
   inspection.render();
   skinVfx.drawGuide(camera, !inspection.capturing() && $('viewport-showcase').getAttribute('aria-pressed') !== 'true');
 }
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && inited && !raf && $('viewport-overlay')?.classList.contains('active')) {
+    lastFrame = 0;
+    animate();
+  }
+});
 
 function disposeTree(obj) {
   // The glTF owns skeleton bone textures and may contain embedded maps of its own.
@@ -1794,6 +1834,7 @@ function refreshFoot() {
   const selectionState = $('viewport-material-editor').querySelector('.vp-selection-state');
   if (selectionState) selectionState.hidden = !edited[selectedMaterial];
   refreshViewportEditStatus(n);
+  if (!n) $('viewport-save-message').textContent = '';
   assembly?.sync();
 }
 
@@ -1805,6 +1846,8 @@ async function saveEdits() {
   const submitted = JSON.parse(JSON.stringify(edited));
   const targets = Object.fromEntries(names.map(name => [name, matData[name]]));
   const savedPaths=new Set();
+  const saveMessage = $('viewport-save-message');
+  saveMessage.textContent = '';
   saving = true; refreshFoot();
   let stopBadge;
   const stillCurrent = () => gen === generation && edited === draft && project === viewportProject;
@@ -1844,9 +1887,10 @@ async function saveEdits() {
   }
   const ownsView = gen === generation && edited === draft && project === viewportProject;
   const newerEdits = ownsView && Object.values(edited).some(params => Object.keys(params).length);
+  const failureSummary = ok ? `Saved ${ok} of ${ok + failed.length} materials.` : 'Could not save changes.';
+  const failureReason = reason && reason !== 'Save failed' ? ` ${reason.replace(/\.?$/, '.')}` : '';
   const message = failed.length
-    ? `Saved ${ok}; ${failed.length} material(s) could not be saved. ` +
-      (reason && reason !== 'Save failed' ? `${reason.replace(/\.?$/, '.')} Unsaved recolours are retained.` : 'Unsaved recolours are retained; retry Save.')
+    ? `${failureSummary}${failureReason} Unsaved recolours are retained. Select Save changes to retry.`
     : newerEdits ? 'Submitted changes saved; newer edits remain unsaved.'
     : `Saved recolours to ${ok} material${ok !== 1 ? 's' : ''}`;
   const state = failed.length || newerEdits ? 'warning' : 'success';
@@ -1856,7 +1900,16 @@ async function saveEdits() {
   saving = false;
   // Only the originating view owns its controls; old results keep their own notification.
   if (ownsView) {
-    if (currentProject) { $('viewport-status').textContent = message; $('viewport-status').dataset.kind = state; }
+    if (currentProject) {
+      const workspaceIssue = failed.length && $('viewport-overlay').classList.contains('mounted');
+      const status = $('viewport-status');
+      status.textContent = workspaceIssue ? '' : message;
+      status.dataset.kind = workspaceIssue ? 'info' : state;
+      if (workspaceIssue) {
+        $('viewport-save-feedback').dataset.kind = ok ? 'warning' : 'error';
+        saveMessage.textContent = message;
+      }
+    }
     buildPanel();
   }
   if (currentProject && $('viewport-overlay').classList.contains('active')) return;
@@ -2077,7 +2130,7 @@ function rememberWorkspace() {
 
 async function close({navigate=true}={}) {
   if (!(await canLeave())) return false;
-  if (inited) clearModel();
+  if (inited) { clearModel(); trimTextureCache(0); }
   window.AtelierMotion?.viewportPoster?.end();
   $('viewport-overlay').classList.remove('active');
   if (raf) { cancelAnimationFrame(raf); raf = 0; }   // stop rendering while hidden (frees the GPU)

@@ -95,15 +95,32 @@
     busy = true; phase = 'reading'; render();
     const name = path.split(/[\\/]/).pop();
     lede('Reading ' + name + '…');
-    const result = await job('/api/mod_open/read', {path, unlock: $('mod-open-password').value}, update => {
-      if (phase === 'reading' && update.stage) lede(update.total ? `${update.stage} (${update.current} of ${update.total})` : update.stage);
-    });
-    busy = false;
-    if (result.locked) { phase = 'locked'; render(); $('mod-open-password-what').textContent = $('mod-open-password').value ? "That password didn't open it. Try again." : 'Its author locked this mod. Enter the password they gave you.'; $('mod-open-password').focus(); return; }
-    if (!result.ok) { phase = 'failed'; render(result.error || 'Atelier could not read this mod.'); return; }
-    mod = result.mod; locked = false; phase = 'read'; filterQuery = '';
-    selected = new Set(mod.assets.filter(a => a.editable && !a.in_tray).map(a => a.id));
-    render();
+    let errorMessage = '';
+    try {
+      const result = await job('/api/mod_open/read', {path, unlock: $('mod-open-password').value}, update => {
+        if (phase === 'reading' && update.stage) lede(update.total ? `${update.stage} (${update.current} of ${update.total})` : update.stage);
+      });
+      if (result.locked) {
+        phase = 'locked';
+      } else {
+        if (!result.ok) throw new Error(result.error || 'Atelier could not read this mod.');
+        mod = result.mod; locked = false; phase = 'read'; filterQuery = '';
+        selected = new Set(mod.assets.filter(a => a.editable && !a.in_tray).map(a => a.id));
+      }
+    } catch (error) {
+      phase = 'failed';
+      errorMessage = error?.message || 'Atelier could not read this mod.';
+    } finally {
+      busy = false;
+    }
+    render(errorMessage);
+    if (phase === 'locked') {
+      const password = $('mod-open-password');
+      $('mod-open-password-what').textContent = password.value
+        ? "That password didn't open it. Try again."
+        : 'Its author locked this mod. Enter the password they gave you.';
+      password.focus();
+    }
   }
 
   async function add() {
@@ -112,21 +129,27 @@
     const ids = [...selected];
     render();
     glyph($('mod-open-outcome'), 'outcome', 'busy');
-    const result = await job('/api/mod_open/add', {key: mod.key, ids}, update => {
-      if (phase === 'adding' && update.stage) $('mod-open-note').textContent = update.total ? `${update.stage} (${update.current + 1} of ${update.total})` : update.stage;
-    });
-    busy = false; phase = 'read';
-    if (result.mod_state) mod = result.mod_state;
-    for (const row of result.added || []) outcomes[row.id] = {added: true, note: row.note || ''};
-    for (const row of result.skipped || []) outcomes[row.id] = {added: false, note: row.reason || ''};
-    if ((result.added || []).length) changed = true;
-    for (const row of result.added || []) selected.delete(row.id);
-    const added = (result.added || []).length, skipped = (result.skipped || []).length;
     let message, state;
-    if (added && !skipped) { message = `Added ${plural(added, 'asset')} to your Mod tray.`; state = 'success'; }
-    else if (added) { message = `Added ${added} of ${added + skipped} to your Mod tray. ${skipped} could not be added; each says why.`; state = 'warning'; }
-    else if (result.cancelled) { message = 'Cancelled. Nothing was added.'; state = 'info'; }
-    else { message = result.error && !skipped ? result.error : 'Nothing was added to the Mod tray. Each asset says why.'; state = 'error'; }
+    try {
+      const result = await job('/api/mod_open/add', {key: mod.key, ids}, update => {
+        if (phase === 'adding' && update.stage) $('mod-open-note').textContent = update.total ? `${update.stage} (${update.current + 1} of ${update.total})` : update.stage;
+      });
+      if (result.mod_state) mod = result.mod_state;
+      for (const row of result.added || []) outcomes[row.id] = {added: true, note: row.note || ''};
+      for (const row of result.skipped || []) outcomes[row.id] = {added: false, note: row.reason || ''};
+      if ((result.added || []).length) changed = true;
+      for (const row of result.added || []) selected.delete(row.id);
+      const added = (result.added || []).length, skipped = (result.skipped || []).length;
+      if (added && !skipped) { message = `Added ${plural(added, 'asset')} to your Mod tray.`; state = 'success'; }
+      else if (added) { message = `Added ${added} of ${added + skipped} to your Mod tray. ${skipped} could not be added; each says why.`; state = 'warning'; }
+      else if (result.cancelled) { message = 'Cancelled. Nothing was added.'; state = 'info'; }
+      else { message = result.error && !skipped ? result.error : 'Nothing was added to the Mod tray. Each asset says why.'; state = 'error'; }
+    } catch (error) {
+      message = error?.message || 'Could not add assets to your Mod tray.';
+      state = 'error';
+    } finally {
+      busy = false; phase = 'read';
+    }
     render();
     $('mod-open-note').textContent = message;
     glyph($('mod-open-outcome'), 'outcome', state);

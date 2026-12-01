@@ -1,5 +1,6 @@
 import os, sys, json, re, math, shutil, threading, queue, subprocess, tempfile, time, urllib.request, uuid
 from hashlib import sha256
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from bottle import request, response, static_file
@@ -78,6 +79,25 @@ from atelier import project_trash
 import atelier.web.browse as _browse_mod
 
 
+_GLOBAL_API_ROUTES = frozenset({
+    "/api/projects", "/api/project/export", "/api/project/thumb",
+    "/api/changelog", "/api/changelog/acknowledge",
+    "/api/app_info", "/api/setup_status", "/api/prereqs", "/api/startup_progress",
+    "/api/update_ready", "/api/update_check", "/api/update_download", "/api/update_apply",
+    "/api/tools_status", "/api/tools_update", "/api/tools_rollback", "/api/tools_repair",
+    "/api/usmap_check", "/api/usmap_download", "/api/blender_status", "/api/skin_swapper/status",
+    "/api/pick_folder", "/api/pick_file", "/api/pick_mod", "/api/pick_audio",
+    "/api/open_discord_key", "/api/open_projects_folder", "/api/open_export_folder",
+})
+_GLOBAL_API_PREFIXES = (
+    "/api/validate_", "/api/catalogue/", "/api/mod_repair/",
+)
+_READONLY_POST_ROUTES = frozenset({
+    "/api/thumb_status", "/api/prefetch_thumbs", "/api/skin_materials",
+    "/api/eye_preview", "/api/dye_preview", "/api/audio/wem/decode",
+})
+
+
 class _ProjectScopePlugin:
     name, api = "project_scope", 2
 
@@ -122,16 +142,17 @@ class _ProjectScopePlugin:
                     root = _c.project_dir(body.get("name", ""), PROJECTS_ROOT)
                     with operations.project_use(root):
                         return callback(*args, **kwargs)
-                if route.rule in ("/api/projects", "/api/project/export",
-                                  "/api/changelog", "/api/changelog/acknowledge"):
+                if route.rule in _GLOBAL_API_ROUTES or route.rule.startswith(_GLOBAL_API_PREFIXES):
                     return callback(*args, **kwargs)
                 header = request.get_header("X-Atelier-Project")
                 name = (unquote(header) if header is not None else
                         request.query.get("_project", get_active_project()))
                 root = _c.project_dir(name, PROJECTS_ROOT) if name else IMPORT_ROOT
                 preview_id = request.get_header('X-Atelier-Preview')
-                with preview.scope(name, preview_id), operations.project_use(root, write=request.method == "POST" and
-                                            not route.rule.startswith("/api/jobs")), _c.project_context(root):
+                needs_write = (request.method == "POST"
+                               and not route.rule.startswith("/api/jobs")
+                               and route.rule not in _READONLY_POST_ROUTES)
+                with preview.scope(name, preview_id), operations.project_use(root, write=needs_write), _c.project_context(root):
                     if name and not os.path.isdir(root):
                         raise ValueError("project not found")
                     from atelier.storage import recover_project_writes
@@ -348,826 +369,9 @@ def static(path):
     r.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     return r
 
-# ── 3D viewport (mesh -> glTF via AtelierNative / CUE4Parse) ──────────────────
-from atelier.tools import atelier_mesh
-from atelier.paths import skin_entries, skin_rel
-
-_MESH_SKIP = re.compile(r"skeleton|physics|collision|shell|_lobby|lobby_|_vfx|vfxmesh|_lod", re.I)
-
-@app.get("/api/skin_meshes")
-def api_skin_meshes():
-    """List the skin's renderable skeletal meshes (game_rels) for the viewport to compose."""
-    skin_id = request.query.get("skin_id", "")
-    response.content_type = "application/json"
-    if not skin_id:
-        return json.dumps([])
-    from atelier.handlers.meshstudio import skin_meshes
-    return json.dumps(skin_meshes(skin_id))
-
-@app.get("/api/browse_material_dirs")
-def api_browse_material_dirs():
-    """Browse the pak tree for folders that contain MI_ materials — the viewport's "materials from"
-    picker.
-
-    NO CONVENTION IS ASSUMED, deliberately. Chromas/recolours have no mesh of their own, but there
-    is no rule for finding them: some ship a full mesh set, some are textures-only, some materials-
-    only, sibling ids under a character aren't necessarily variants of each other, and the folder
-    schema isn't even consistently a skin id (`Characters/1060/1060CommonMaterial`). Every attempt to
-    infer the relationship gets it wrong. So: the user navigates, we just report what's actually
-    there, and they point at the material set they want applied to the loaded mesh.
-
-    `path` = a virtual folder prefix ('' = roots). Returns its immediate child folders with recursive
-    MI_/SK_ counts, so a chroma reads as "materials, no mesh" without us having to call it one.
-    Reads the cached pak index — a dict walk, not a scan.
-    """
-    from atelier.index import ensure_index
-    response.content_type = "application/json"
-    path = (request.query.get("path") or "").strip("/")
-    depth = len(path.split("/")) if path else 0
-    pfx = (path.lower() + "/") if path else ""
-    from atelier.index import prefix_entries
-    acc = {}
-    for p, _c, _x in prefix_entries(pfx):
-        pl = p.lower()
-        if not pl.endswith(".uasset"):
-            continue
-        parts = p.split("/")
-        if len(parts) <= depth + 1:      # a file sitting directly in `path`, not a child folder
-            continue
-        child = parts[depth]
-        e = acc.setdefault(child, {"name": child, "path": (path + "/" + child) if path else child,
-                                   "materials": 0, "meshes": 0})
-        b = os.path.basename(pl)
-        if b.startswith("mi_"):
-            e["materials"] += 1
-        elif b.startswith("sk_") and not _MESH_SKIP.search(b[:-7]):
-            e["meshes"] += 1
-    out = [v for v in acc.values() if v["materials"] or v["meshes"]]
-    try:
-        from atelier.handlers.skinnames import label_for
-        from atelier.catalogue import catalogue
-        for v in out:
-            display = catalogue.decorate({'type': 'folder', 'name': v['name'], 'rel_path': path.rstrip('/') + '/' + v['name']})
-            v["label"] = ' · '.join(filter(None, (display.get('context_label'), display.get('display_name')))) or label_for(v["name"])
-    except Exception:
-        pass
-    out.sort(key=lambda v: v["name"])
-    return json.dumps({"path": path,
-                       "up": "/".join(path.split("/")[:-1]) if path else None,
-                       "dirs": out})
-
-def _decoded_elsewhere(out_dir, name, since):
-    """A <name>.glb the decoder wrote during this run somewhere other than the expected path (a
-    different mount prefix or letter case), newest first — or None."""
-    want, hits = (name + ".glb").lower(), []
-    for dirpath, _dirs, files in os.walk(out_dir):
-        for f in files:
-            p = os.path.join(dirpath, f)
-            if f.lower() == want and os.path.getmtime(p) >= since - 1:
-                hits.append(p)
-    return max(hits, key=os.path.getmtime) if hits else None
-
-def _model_glb(game_rel, *, original=False):
-    """Decode (cached) a mesh game_rel to a .glb and return its path, or raise saying why there is
-    no model. The decoder's failure used to be dropped and the route answered a bare 404, which
-    the viewer could only show as 'fetch ... responded with 404: Not Found'."""
-    if not original and (os.path.isfile(project_base(game_rel)+'.blend') or os.path.isfile(project_base(game_rel)+'.asset.json')):
-        from atelier.handlers.meshreplace import preview as edited_mesh_preview
-        return edited_mesh_preview(game_rel)
-    if import_server.available():
-        return import_server.mesh(game_rel)
-    asset   = pak_game_path(game_rel)                        # Marvel/Content/Marvel/.../SK_...
-    out_dir = os.path.join(_CACHE, "gltf")
-    glb     = os.path.join(out_dir, *asset.split("/")) + ".glb"
-    if os.path.exists(glb):
-        return glb
-    name = os.path.basename(game_rel)
-    from atelier.index import index_lookup
-    if (game_rel.lower() + ".uasset") not in index_lookup():
-        raise LookupError(f"{name} is not in the game files Atelier has indexed ({game_rel}), "
-                          f"so there is no model to decode.")
-    os.makedirs(out_dir, exist_ok=True)
-    started = time.time()
-    r = atelier_mesh(asset, out_dir)
-    if os.path.exists(glb):
-        return glb
-    elsewhere = _decoded_elsewhere(out_dir, name, started)
-    if elsewhere:
-        return elsewhere
-    detail = "\n".join(l for l in ((r.stderr or "") + (r.stdout or "")).splitlines() if l.strip())[-600:]
-    message = (f"Atelier could not decode {name} (exit code {r.returncode})"
-               + (f":\n{detail}" if detail else ", and it gave no reason."))
-    # The decoder's own reason is often just "export failed". When it could also see installed
-    # mods, a mod that overrides this mesh is the likeliest cause, and the user can test that.
-    mods_note = getattr(r, "mods_note", None)
-    if mods_note:
-        message += (f"\n\nInstalled mods may be the cause: {mods_note}. If one of them changes "
-                    f"{name}, move it out of the mods folder for now and reopen this model.")
-    print(f"[model_gltf] {message}", file=sys.stderr, flush=True)
-    raise RuntimeError(message)
-
-@app.get("/api/model_gltf")
-def api_model_gltf():
-    gr = request.query.get("game_rel", "")
-    if not gr:
-        response.status = 400
-        return b""
-    original = str(request.query.get("original", "")).lower() in ("1", "true", "yes")
-    try:
-        glb = _model_glb(gr, original=original)
-    except Exception as e:
-        response.status = 404 if isinstance(e, LookupError) else 500
-        response.content_type = "application/json"
-        return json.dumps({"error": str(e)})
-    if glb and os.path.exists(glb):
-        result=static_file(os.path.basename(glb), root=os.path.dirname(glb),mimetype="model/gltf-binary")
-        result.headers['Cache-Control']='no-store'
-        return result
-    response.status = 404
-    response.content_type = "application/json"
-    return json.dumps({"error": f"No model is available for {os.path.basename(gr)}."})
-
-@app.post("/api/skin_materials")
-def api_skin_materials():
-    """Read the skin's MI materials, keyed by name (matches the glTF slot names), so the viewport
-    can tint each mesh part and offer live recolor. Pass `names` (the mesh's slot names) to only
-    read materials actually on the model; empty/omitted reads every MI under the skin folder."""
-    body    = request.json or {}
-    skin_id = body.get("skin_id", "")
-    want    = set(str(n).lower() for n in (body.get("names") or []))
-    response.content_type = "application/json"
-    if not skin_id and not body.get('meshes'):
-        return json.dumps({"ok": False, "error": "missing skin_id"})
-    if body.get('meshes'):
-        from atelier.handlers.meshstudio import material_bindings
-        from atelier.handlers.texture import prefetch_exact
-        bindings = list(material_bindings(skin_id, body['meshes']))
-        # A cold character preview can reference dozens of materials. Extract
-        # them together instead of rescanning the game containers for each one.
-        try:
-            if not import_server.available():
-                prefetch_exact([binding.get('game_rel') for binding in bindings])
-        except jobs.Cancelled:
-            raise
-        except Exception as exc:
-            print(f'[skin_materials] material prefetch failed: {exc}', file=sys.stderr, flush=True)
-        def read(gr):
-            try:
-                jobs.checkpoint()
-                return _viewport_material_payload(gr, read_material(gr, cache_only=True))
-            except jobs.Cancelled:
-                raise
-            except Exception as exc:
-                return {'colors': [], 'scalars': [], 'textures': {}, 'material_error': str(exc)}
-        paths = list(dict.fromkeys(binding.get('game_rel') for binding in bindings if binding.get('game_rel')))
-        # Bound native conversions and preserve both project selection and preview
-        # cancellation in every worker. Repeated slots share a single conversion.
-        with ThreadPoolExecutor(max_workers=min(4, max(1, len(paths)))) as pool:
-            pending = {gr: pool.submit(copy_context().run, read, gr) for gr in paths}
-            materials = {gr: future.result() for gr, future in pending.items()}
-        # The viewer needs only these channels. Extract them together before its
-        # parallel PNG requests, avoiding a whole container scan per cold image.
-        textures = []
-        for params in materials.values():
-            roles = params.get('texture_roles', {})
-            custom = params.get('texture_urls', {})
-            textures.extend(path for role, path in roles.items() if role in ('basecolor', 'emissive', 'opacity', 'iris', 'sclera') and role not in custom)
-            if params.get('dyeable'):
-                textures.extend(params.get('textures', {}).get(slot) for slot in ('BaseColor', 'DyeingTexture'))
-        if any(textures) and not import_server.available():
-            try:
-                prefetch_exact(list(dict.fromkeys(path for path in textures if path)))
-            except jobs.Cancelled:
-                raise
-            except Exception as exc:
-                print(f'[skin_materials] texture prefetch failed: {exc}', file=sys.stderr, flush=True)
-        empty = {'colors': [], 'scalars': [], 'textures': {}}
-        out = {binding['key']: {**materials.get(binding.get('game_rel'), empty), **binding} for binding in bindings}
-        return json.dumps({'ok': True, 'materials': out})
-    out, seen = {}, set()
-    for p, _c in skin_entries(skin_id):
-        jobs.checkpoint()
-        nm = os.path.basename(p)
-        if not nm.upper().startswith("MI_") or not nm.lower().endswith(".uasset"):
-            continue
-        base = nm[:-7]
-        if base in seen or (want and base.lower() not in want):
-            continue
-        seen.add(base)
-        gr = game_rel_for_skin(skin_id, skin_rel(p, skin_id))
-        try:
-            params = read_material(gr, cache_only=True)
-            jobs.checkpoint()
-            # Dyeing materials must render the COMPOSITE, not the raw diffuse. Chromas differ only in
-            # their "Region N" colours over the same mask+diffuse, so handing three.js the BaseColor
-            # renders every chroma identically. Free to detect — the slot is already in `textures`.
-            out[base] = _viewport_material_payload(gr, params)
-        except Exception as e:
-            print(f"[skin_materials] {base}: {e}", file=sys.stderr, flush=True)
-    return json.dumps({"ok": True, "materials": out})
-
-
-def _preview_surface(params, original=False):
-    from functools import cache
-    from atelier.handlers.material_preview import preview_surface
-    from atelier.index import by_basename
-
-    @cache
-    def read(path):
-        return read_material_original(path) if original else read_material(path, cache_only=True)
-
-    return preview_surface(params, read, by_basename)
-
-
-def _viewport_material_payload(gr, params):
-    import hashlib
-    from atelier.handlers.meshmat import texture_role
-    from atelier.handlers.material_preview import eye_emission, eye_material
-    params = _preview_surface(params)
-    texs = params.get('textures', {}) or {}
-    roles, texture_urls, texture_sources = {}, {}, []
-    owners = params.get('inherited_textures', {})
-    customs = {owner: _custom_tex.assignments(owner) for owner in set(owners.values()) | ({gr} if gr else set())}
-    versions = {g: _tex_version(g) for g in texs.values()}
-    for name, path in texs.items():
-        role = texture_role(name)
-        owner = owners.get(name, gr)
-        assignment = customs.get(owner, {}).get(name)
-        source_path = _custom_tex.package_game_rel(owner, name, assignment['name'], assignment.get('folder')) if assignment else path
-        source_url = '/api/material_custom_texture/preview?' + urlencode({
-            'game_rel': owner, 'slot': name, 'v': assignment['file']}) if assignment else '/api/texture_png?' + urlencode({
-                'game_rel': path, 'v': versions[path]})
-        texture_sources.append({'slot': name, 'game_rel': source_path, 'role': role,
-                                'preview_role': role if role and role not in roles else None,
-                                'texture_class': assignment.get('texture_class', 'Texture2D') if assignment else (params.get('texture_classes') or {}).get(name),
-                                'url': source_url, 'custom': bool(assignment),
-                                'inferred': name in owners or name in params.get('eye_defaults', [])})
-        if role and role not in roles:
-            roles[role] = path
-            if assignment:
-                texture_urls[role] = source_url
-    dyeable = 'DyeingTexture' in texs and 'DyeingTexture' not in owners
-    eye = eye_material(params)
-    eye_version = hashlib.sha256(json.dumps([versions, params.get('colors'), params.get('scalars'),
-        params.get('inherited_colors'), params.get('inherited_scalars'), customs], sort_keys=True).encode()).hexdigest() if eye else '0'
-    return {'game_rel': gr, 'token': token(gr) if gr else None, **params, 'texture_roles': roles, 'texture_urls': texture_urls,
-            'texture_sources': texture_sources,
-            'tex_ver': versions, 'dyeable': dyeable,
-            'dye_ver': _dye_version(gr, texs) if dyeable else '0', 'eye_preview': eye, 'eye_ver': eye_version,
-            'eye_emission': eye and eye_emission(params)}
-
-
-@app.post('/api/assembly_references')
-def api_assembly_references():
-    from atelier.handlers.assembly import references
-    body = request.json or {}
-    response.content_type = 'application/json'
-    return json.dumps(references(body.get('mesh_game_rel', ''), body.get('material_game_rel', '')))
-
-
-@app.get('/api/assembly_thumbnail')
-def api_assembly_thumbnail():
-    from io import BytesIO
-    from PIL import Image
-    gr = request.query.get('game_rel', '')
-    _c.validate_game_rel(gr)
-    slot = request.query.getunicode('slot') or ''
-    path = _custom_tex.image_path(gr, slot) if slot else _texture_png(gr)
-    if not path or not os.path.isfile(path):
-        response.status = 404
-        return ''
-    with Image.open(path) as source:
-        source.thumbnail((160, 160), Image.Resampling.LANCZOS)
-        image = source.convert('RGBA')
-        output = BytesIO()
-        image.save(output, 'PNG')
-    response.content_type = 'image/png'
-    response.set_header('Cache-Control', 'no-store')
-    return output.getvalue()
-
-
-@app.post('/api/mesh_visibility')
-def api_mesh_visibility():
-    from atelier.handlers.meshvisibility import set_hidden
-    body = request.json or {}
-    return set_hidden(body.get('game_rel', ''), body.get('slot_index'), body.get('slot_name'), body.get('hidden'))
-
-
-@app.get("/api/idle_animations")
-def api_idle_animations():
-    from atelier.handlers.animation import animation_candidates, idle_candidates
-    try:
-        include_all = str(request.query.get('all', '')).lower() in ('1', 'true', 'yes')
-        fn = animation_candidates if include_all else idle_candidates
-        return {"ok": True, "animations": fn(request.query.get('game_rel', ''))}
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)}
-
-
-@app.post("/api/idle_animation")
-def api_idle_animation():
-    from atelier.handlers.animation import decode_animation, decode_idle
-    body = request.json or {}
-    try:
-        fn = decode_animation if body.get('all') else decode_idle
-        return {"ok": True, **fn(body.get('game_rel', ''), body.get('animation_rel', ''))}
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)}
-
-def _tex_version(game_rel):
-    """Cache-busting stamp for a texture: mtime of the user's edited PNG if one exists, else '0'
-    (vanilla). The viewport keys its GPU-texture cache on this, so edits invalidate while vanilla
-    textures stay cached across opens."""
-    edited = _import_base(game_rel) + ".png"
-    try:
-        return str(os.stat(edited).st_mtime_ns) if os.path.exists(edited) else import_server.source_version() if import_server.available() else "0"
-    except OSError:
-        return "0"
-
-def _dye_version(game_rel, texs):
-    """Cache-busting stamp for a dyed composite. It changes when the Region colours are re-saved
-    (the material's project JSON) OR when the mask/diffuse are edited — those are its three inputs."""
-    parts = []
-    jp = project_base(game_rel) + ".json"
-    try:
-        parts.append(str(os.stat(jp).st_mtime_ns) if os.path.exists(jp) else "0")
-    except OSError:
-        parts.append("0")
-    for slot in ("DyeingTexture", "BaseColor"):
-        g = (texs or {}).get(slot)
-        if g:
-            parts.append(_tex_version(g))
-        parts.append((_custom_tex.assignments(game_rel).get(slot) or {}).get('file', '0'))
-    return "-".join(parts)
-
-def _texture_png(game_rel, original=False):
-    """PNG path for a texture game_rel. Prefers the user's EDITED/imported PNG in the active project
-    (so viewport shows their edits); otherwise extracts + decodes the vanilla texture from the paks
-    (cached in CACHE_3DVIEW). Returns a path or None."""
-    edited = _import_base(game_rel) + ".png"
-    if not original and os.path.exists(edited):
-        return edited
-    if import_server.available():
-        try:
-            return import_server.texture(game_rel)
-        except import_server.ImportError as exc:
-            print(f'[import] texture compatibility fallback for {game_rel}: {exc}', file=sys.stderr, flush=True)
-    out_dir = CACHE_3DVIEW
-    base    = project_base(game_rel, out_dir)   # no ext, subfolder-mirrored (no basename collisions)
-    out_png = base + ".png"
-    if os.path.exists(out_png):
-        return out_png
-    # Everything below extracts + decodes (a UAssetTool cold-start + a full-res texture in RAM). The
-    # viewport fires these ~2N-at-once, so gate the heavy work behind tex_semaphore to cap concurrent
-    # processes/memory — that swarm is what crashes the viewport on big skins. Re-check the cache
-    # inside the gate: a sibling request for the same texture may have finished while we waited.
-    from atelier.tools import tex_semaphore
-    with jobs.cancellable_lock(tex_semaphore):
-        if os.path.exists(out_png):
-            return out_png
-        cb = ensure_work_base(game_rel,prefer_exact=True)  # exact container/path first; bounded fallback when needed
-        jobs.checkpoint()
-        if not cb or not os.path.exists(cb + ".uasset"):
-            return None
-        return _decode_texture_png(game_rel, base, out_png, cb)
-
-def _decode_texture_png(game_rel, base, out_png, cb):
-    # MR strips the top mip on big textures; decode_png (UAssetTool) then falls back to the 4x4 tail
-    # and the viewport shows a solid smear. decode_to_png recovers the largest SHIPPED mip from the
-    # .uptnl/.ubulk and only falls back to UAssetTool when there's no recoverable block data.
-    from atelier.handlers.texture import decode_to_png
-    from PIL import Image
-    os.makedirs(os.path.dirname(out_png), exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='.viewport-texture-', dir=os.path.dirname(out_png)) as scratch:
-        decoded = decode_to_png(os.path.join(scratch, os.path.basename(base)), cb)
-        if not decoded:
-            return None
-        with Image.open(decoded) as image:
-            image.verify()
-        jobs.checkpoint()
-        os.replace(decoded, out_png)
-    return out_png
-
-def _texture_rgba(png):
-    """Straight RGBA bytes for inspecting channels that are independent of alpha."""
-    from PIL import Image
-    with Image.open(png) as source:
-        pixels = source.convert('RGBA').tobytes()
-    response.content_type = 'application/octet-stream'
-    response.set_header('Cache-Control', 'no-store')
-    return pixels
-
-
-def _scaled_texture_png(png_path: str, max_dim: int) -> str:
-    """Return a cached downscaled copy of ``png_path`` capped at ``max_dim`` for lightweight PBR previews."""
-    max_dim = max(64, min(2048, int(max_dim)))
-    try:
-        st = os.stat(png_path)
-    except OSError:
-        return png_path
-    from PIL import Image
-    import hashlib
-    with Image.open(png_path) as im:
-        w, h = im.size
-        if max(w, h) <= max_dim:
-            return png_path
-        cache_dir = os.path.join(_CACHE, "pbr_preview")
-        os.makedirs(cache_dir, exist_ok=True)
-        digest = hashlib.sha1(f"{os.path.abspath(png_path)}|{st.st_mtime_ns}|{st.st_size}|{max_dim}".encode("utf-8")).hexdigest()[:20]
-        target = os.path.join(cache_dir, f"{digest}_{max_dim}.png")
-        if os.path.isfile(target):
-            return target
-        scale = max_dim / float(max(w, h))
-        resized = im.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.Resampling.LANCZOS)
-        tmp = target + ".tmp"
-        resized.save(tmp, format="PNG")
-        os.replace(tmp, target)
-        return target
-
-
-@app.get('/api/gallery_stage')
-def api_gallery_stage():
-    from functools import cache
-    from atelier.handlers.gallery_stage import theme_assets, stage_recipe
-    from atelier.handlers.material_preview import preview_inputs
-    from atelier.index import by_basename, prefix_entries
-
-    skin = request.query.get('skin_id', '')
-    if not re.fullmatch(r'[0-9]{7}', skin):
-        response.status = 400
-        return {'ok': False}
-
-    entries = (path for path, _, mount in prefix_entries('UI/Materials/HeroDetail/')
-               if mount.casefold() == 'marvel/content/marvel/' and path.casefold().endswith('.uasset'))
-    read = cache(read_material_original)
-    assets = theme_assets(skin, entries)
-    stage = stage_recipe(assets, lambda path: preview_inputs(read(path), read, by_basename))
-    return {'ok': True, 'stage': stage}
-
-
-@app.get('/api/gallery_scene')
-def api_gallery_scene():
-    from atelier.handlers.gallery_scene import installed_bundle
-
-    skin = request.query.get('skin_id', '')
-    shape = request.query.get('shape', '0')
-    if not re.fullmatch(r'[0-9]{7}', skin) or not re.fullmatch(r'[0-9]{1,3}', shape):
-        response.status = 400
-        return {'ok': False}
-    try:
-        bundle = installed_bundle(skin, shape)
-    except (OSError, RuntimeError, ValueError, KeyError) as error:
-        print(f'[gallery_scene] {skin}/{shape}: {type(error).__name__}', file=sys.stderr, flush=True)
-        response.status = 503
-        return {'ok': False}
-    if bundle is None:
-        response.status = 404
-        return {'ok': False}
-    return {'ok': True, 'bundle': bundle}
-
-
-@app.get("/api/texture_png")
-def api_texture_png():
-    """Decode a texture game_rel to PNG and serve it (for the viewport to apply as a mesh map)."""
-    gr = request.query.get("game_rel", "")
-    if not gr:
-        response.status = 400
-        return b""
-    try:
-        png = _texture_png(gr, original=True) if request.query.get("original") == "1" else _texture_png(gr)
-    except Exception as e:
-        response.status = 500
-        response.content_type = "application/json"
-        return json.dumps({"error": str(e)})
-    if png and os.path.exists(png):
-        if request.query.get('rgba') == '1':
-            return _texture_rgba(png)
-        max_dim_raw = request.query.get("max_dim", "")
-        if max_dim_raw.isdigit():
-            try:
-                png = _scaled_texture_png(png, int(max_dim_raw))
-            except Exception:
-                pass
-        return static_file(os.path.basename(png), root=os.path.dirname(png), mimetype="image/png")
-    response.status = 404
-    return b""
-
-
-_showcase_texture_slots = threading.BoundedSemaphore(2)
-
-
-@app.get("/api/showcase_texture_ktx2")
-def api_showcase_texture_ktx2():
-    """Original costume colour mips for GPU-compressed Showcase comparison."""
-    from atelier.added_assets import source_base
-    from atelier.handlers.texture import _tex_info
-    from atelier.preview_texture import read_colour_mips, wrap_colour_mips
-
-    game_rel = request.query.get("game_rel", "")
-    families = set(request.query.get("formats", "").split(",")) & {"s3tc", "bptc"}
-    response.set_header('Cache-Control', 'no-store')
-    parts = _c.validate_game_rel(game_rel)
-    if not families or parts[0].casefold() != 'characters' or source_base(game_rel):
-        response.status = 404
-        return b""
-    if not _showcase_texture_slots.acquire(blocking=False):
-        response.status = 503
-        return b""
-    try:
-        base = ensure_work_base(game_rel, prefer_exact=True)
-        if base:
-            width, height, fmt = _tex_info(base)
-            mip_chain = read_colour_mips(base, width, height, fmt, families)
-            jobs.checkpoint()
-            if mip_chain:
-                width, height, levels = mip_chain
-                response.content_type = 'image/ktx2'
-                return wrap_colour_mips(width, height, fmt, levels)
-    except OSError:
-        # PNG recovery handles absent or changing container sidecars.
-        pass
-    finally:
-        _showcase_texture_slots.release()
-    response.status = 404
-    return b""
-
-# ── texture recolour (bake a colour into a part's base-colour map) ─────────────
-
-def _recolour_state(gr):
-    """What the recolour panel needs to know about one texture in the active project."""
-    from atelier.handlers import texture_recolour, hdr_texture
-    base = _import_base(gr)
-    png = base + ".png"
-    saved = _project_meta.get_recolour(get_import_root(), gr)
-    edited = os.path.isfile(png)
-    current = edited and saved and saved.get("stamp") == texture_recolour.stamp(png)
-    return {"recipe": {k: saved[k] for k in ("colour", "mode", "strength", "curve") if k in saved} if current else None,
-            "edited": edited, "hand_edited": bool(edited and not current), "token": token(gr),
-            "hdr": bool(hdr_texture.project_info(base))}
-
-
-@app.get("/api/texture_recolour")
-def api_texture_recolour_state():
-    gr = request.query.get("game_rel", "")
-    response.content_type = "application/json"
-    try:
-        _c.validate_game_rel(gr)
-        return json.dumps({"ok": True, "game_rel": gr, **_recolour_state(gr)})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-
-def _recolour_request():
-    from atelier.handlers import texture_recolour
-    body = request.json or {}
-    gr = body.get("game_rel", "")
-    _c.validate_game_rel(gr)
-    spec = texture_recolour.recipe(body.get("colour"), body.get("mode"), body.get("strength"), body.get("curve"))
-    source = _texture_png(gr, original=True)
-    if not source or not os.path.isfile(source):
-        raise ValueError("The original texture could not be read.")
-    return gr, spec, source, body
-
-
-@app.post("/api/texture_recolour/preview")
-def api_texture_recolour_preview():
-    from atelier.handlers import texture_recolour
-    try:
-        gr, spec, source, _ = _recolour_request()
-        path = texture_recolour.preview(source, spec, os.path.join(CACHE_3DVIEW, "recolour"))
-    except Exception as e:
-        response.status = 400
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": str(e)})
-    response.set_header("Cache-Control", "no-store")
-    return static_file(os.path.basename(path), root=os.path.dirname(path), mimetype="image/png")
-
-
-@app.post("/api/texture_recolour")
-def api_texture_recolour_save():
-    from atelier.handlers import texture_recolour
-    response.content_type = "application/json"
-    try:
-        gr, spec, source, body = _recolour_request()
-        state = _recolour_state(gr)
-        if state["hdr"]:
-            raise ValueError("HDR textures can't be recoloured here.")
-        if state["hand_edited"] and body.get("replace") is not True:
-            return json.dumps({"ok": False, "needs_replace": True,
-                               "error": "This texture has other edits. Recolouring replaces them."})
-        cb = ensure_work_base(gr)
-        if not cb or not os.path.exists(cb + ".uasset"):
-            raise ValueError("The game texture could not be extracted, so it can't ship in a mod.")
-        target = _import_base(gr) + ".png"
-        stamp = texture_recolour.save(source, target, spec)
-        _project_meta.set_recolour(get_import_root(), gr, {**spec, "stamp": stamp})
-        thumb = os.path.join(THUMBS_DIR, *gr.split("/")) + ".png"
-        try:
-            if os.path.exists(thumb): os.remove(thumb)
-        except OSError:
-            pass
-        items = _imported_items(gr)
-        return json.dumps({"ok": True, "token": token(gr), "game_rel": gr, "ver": _tex_version(gr),
-                           "imported": items[0] if items else None})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-
-@app.get('/api/eye_texture')
-@app.post('/api/eye_preview')
-def api_eye_texture():
-    from atelier.handlers.material_preview import eye_emission, eye_emissive_mask, eye_image, eye_material
-    from PIL import Image
-    import hashlib
-    body = (request.json or {}) if request.method == 'POST' else {}
-    if not isinstance(body, dict):
-        response.status = 400
-        return {'ok': False, 'error': 'Invalid eye preview request'}
-    gr = body.get('game_rel') or request.query.get('game_rel', '')
-    original = request.query.get('original') == '1'
-    emissive = request.query.get('layer') == 'emissive'
-    try:
-        _c.validate_game_rel(gr)
-        params = _preview_surface(read_material_original(gr) if original else read_material(gr, cache_only=True), original=original)
-        if not eye_material(params):
-            raise ValueError('This material has no iris and sclera colour layers')
-        if emissive and not eye_emission(params):
-            raise ValueError('This material has no iris emission')
-        overrides = {} if original else body.get('overrides') or {}
-        if not isinstance(overrides, dict) or len(overrides) > 256:
-            raise ValueError('Invalid eye colour overrides')
-        if overrides:
-            colors = []
-            for color in params.get('colors', []):
-                rgba = overrides.get(color['name'], color['rgba'])
-                if not isinstance(rgba, list) or len(rgba) != 4 or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in rgba):
-                    raise ValueError('Invalid eye colour override')
-                colors.append({**color, 'rgba': rgba})
-            params = {**params, 'colors': colors}
-        images = []
-        if not emissive:
-            for slot in ('IrisBaseColor', 'ScleraBaseColor'):
-                path = None if original else _custom_tex.image_path(params.get('inherited_textures', {}).get(slot, gr), slot)
-                path = path or _texture_png(params['textures'][slot], original=original)
-                if not path or not os.path.isfile(path):
-                    raise ValueError('An eye colour texture is unavailable')
-                images.append(path)
-        stamp = [(os.path.realpath(path), os.stat(path).st_mtime_ns, os.path.getsize(path)) for path in images]
-        shade = [params.get(key, []) for key in ('colors', 'scalars', 'inherited_colors', 'inherited_scalars')]
-        recipe = 'eye-emissive-v1' if emissive else 'eye-v3'
-        identity = hashlib.sha256(json.dumps([recipe, stamp, shade], sort_keys=True).encode()).hexdigest()
-        directory = os.path.join(CACHE_3DVIEW, 'eyes')
-        os.makedirs(directory, exist_ok=True)
-        target = os.path.join(directory, identity + '.png')
-        if not os.path.isfile(target):
-            if emissive:
-                image = eye_emissive_mask(params)
-            else:
-                with Image.open(images[0]) as iris, Image.open(images[1]) as sclera:
-                    image = eye_image(iris, sclera, params)
-            with tempfile.TemporaryDirectory(prefix='.eye-', dir=directory) as scratch:
-                temporary = os.path.join(scratch, 'eye.png')
-                image.save(temporary, 'PNG')
-                jobs.checkpoint()
-                os.replace(temporary, target)
-        result = static_file(os.path.basename(target), root=directory, mimetype='image/png')
-        result.headers['Cache-Control'] = 'no-store'
-        return result
-    except (ValueError, OSError) as error:
-        response.status = 400
-        return {'ok': False, 'error': str(error)}
-
-@app.post("/api/showcase_webp")
-def api_showcase_webp():
-    from atelier.web.showcase import MAX_CAPTURE_BYTES, encode_turntable, capture_frames
-    if request.content_length > MAX_CAPTURE_BYTES:
-        response.status = 413
-        return {"ok": False, "error": "Capture exceeds 24 MB"}
-    try:
-        data = encode_turntable(capture_frames(request.body))
-    except (ValueError, OSError) as exc:
-        response.status = 400
-        return {"ok": False, "error": str(exc)}
-    response.content_type = "image/webp"
-    response.set_header("Content-Disposition", 'attachment; filename="showcase.webp"')
-    return data
-
-
-# ── dyeing / ID-mask preview ──────────────────────────────────────────────────
-@app.get("/api/dye_texture")
-def api_dye_texture():
-    """The dyed albedo for a dyeing MI, as a plain GET so the viewport's TextureLoader can take it
-    like any other map. `v` is only a cache-buster (see _dye_version)."""
-    gr = request.query.get("game_rel", "")
-    if not gr:
-        response.status = 400
-        return b""
-    try:
-        from atelier.handlers.dye import dye_preview
-        png = dye_preview(gr, size=int(request.query.get("size") or 1024),
-                          dye_off=request.query.get("dye_off") == "1",
-                          original=request.query.get("original") == "1", fast_png=True)
-    except Exception as e:
-        print(f"[dye_texture] {gr}: {e}", file=sys.stderr, flush=True)
-        response.status = 404
-        return b""
-    if png and os.path.exists(png):
-        return static_file(os.path.basename(png), root=os.path.dirname(png), mimetype="image/png")
-    response.status = 404
-    return b""
-
-@app.get("/api/dye_overlay")
-def api_dye_overlay():
-    """The ID-mask region map: the same ColorID mask the dye preview composites, but coloured BY
-    REGION INDEX and numbered, so "which colour do I edit for this part" is a picture instead of
-    trial and error. Preview only — this never ships into a mod."""
-    gr = request.query.get("game_rel", "")
-    if not gr:
-        response.status = 400
-        return b""
-    try:
-        from atelier.handlers.dye import region_overlay
-        png = region_overlay(gr, size=int(request.query.get("size") or 1024))
-    except Exception as e:
-        print(f"[dye_overlay] {gr}: {e}", file=sys.stderr, flush=True)
-        response.status = 404
-        return b""
-    if png and os.path.exists(png):
-        return static_file(os.path.basename(png), root=os.path.dirname(png), mimetype="image/png")
-    response.status = 404
-    return b""
-
-@app.get("/api/dye_info")
-def api_dye_info():
-    """Regions + current colours for a dyeing material, and which regions the mask actually uses."""
-    gr = request.query.get("game_rel", "")
-    response.content_type = "application/json"
-    if not gr:
-        response.status = 400
-        return json.dumps({"error": "game_rel required"})
-    try:
-        from atelier.handlers.dye import dye_info
-        return json.dumps(dye_info(gr))
-    except Exception as e:
-        response.status = 500
-        return json.dumps({"error": str(e)})
-
-def _dye_png(gr, overrides, size, dye_off=False, *, fast_png=False):
-    from atelier.handlers.dye import dye_preview
-    return dye_preview(gr, overrides=overrides, size=size, dye_off=dye_off, fast_png=fast_png)
-
-@app.post("/api/dye_preview")
-def api_dye_preview():
-    """Composite a dye preview and serve it. Body may carry unsaved {region: {param: rgba}} so a
-    colour pick previews before it's saved."""
-    try:
-        body = request.json or {}
-    except Exception:
-        body = {}
-    gr = body.get("game_rel", "")
-    if not gr:
-        response.status = 400
-        response.content_type = "application/json"
-        return json.dumps({"error": "game_rel required"})
-    try:
-        png = _dye_png(gr, body.get("overrides") or None, int(body.get("size") or 1024),
-                       bool(body.get("dye_off")), fast_png=True)
-    except Exception as e:
-        response.status = 500
-        response.content_type = "application/json"
-        return json.dumps({"error": str(e)})
-    if png and os.path.exists(png):
-        return static_file(os.path.basename(png), root=os.path.dirname(png), mimetype="image/png")
-    response.status = 404
-    return b""
-
-@app.post("/api/dye_download")
-def api_dye_download():
-    """QoL: bake the dyed result to a full-res PNG the user can take into an image editor as a
-    starting point. Same composite as the preview, just at the mask's native size and served as an
-    attachment."""
-    try:
-        body = request.json or {}
-    except Exception:
-        body = {}
-    gr = body.get("game_rel", "")
-    if not gr:
-        response.status = 400
-        response.content_type = "application/json"
-        return json.dumps({"error": "game_rel required"})
-    try:
-        png = _dye_png(gr, body.get("overrides") or None, int(body.get("size") or 2048),
-                       bool(body.get("dye_off")))
-    except Exception as e:
-        response.status = 500
-        response.content_type = "application/json"
-        return json.dumps({"error": str(e)})
-    if png and os.path.exists(png):
-        name = os.path.basename(gr) + "_dyed.png"
-        return static_file(os.path.basename(png), root=os.path.dirname(png),
-                           mimetype="image/png", download=name)
-    response.status = 404
-    return b""
+# ── 3D Viewport, texture recolour, and dye/ID-mask preview HTTP routes. ──
+from atelier.web import routes_viewport as _routes_viewport
+globals().update(_routes_viewport.register(app, sys.modules[__name__]))
 
 @app.post("/api/mat_textures_download")
 def api_mat_textures_download():
@@ -1261,516 +465,9 @@ def api_revert_imported():
     return _submit_job('asset-revert','Revert '+os.path.basename(game_rel),lambda job:revert(game_rel))
 
 
-@app.get("/api/prereqs")
-def api_prereqs():
-    response.content_type = "application/json"
-    return json.dumps(get_prereq_status())
-
-# ── first-run setup ───────────────────────────────────────────────────────────
-
-def _find_mr_root(path):
-    """Find the game root by walking up path until */MarvelGame/Marvel/Content/Paks exists."""
-    norm  = path.replace("\\", "/").rstrip("/")
-    parts = norm.split("/")
-    for i in range(len(parts), 0, -1):
-        candidate = "/".join(parts[:i])
-        if os.path.isdir(candidate + "/MarvelGame/Marvel/Content/Paks"):
-            return candidate
-    return None
-
-def _mr_root_to_display(paks_path):
-    """Given a stored Paks path, return the game root for display in the frontend."""
-    mr = _find_mr_root(paks_path)
-    if mr:
-        return mr
-    # Fallback: strip the known paks suffix if present
-    norm = paks_path.replace("\\", "/").rstrip("/")
-    suffix = "/marvelgame/marvel/content/paks"
-    if norm.lower().endswith(suffix):
-        return norm[:-len(suffix)]
-    return norm
-
-@app.get("/api/setup_status")
-def api_setup_status():
-    cfg  = _c._load_config()
-    paks = cfg.get("paks", "")
-    aes  = cfg.get("aes_key", "")
-    configured = bool(paks) and bool(aes) and bool(_c.USMAP)
-    if paks:
-        mr_prefill = _mr_root_to_display(paks)
-    else:
-        suggestion = _c.paks_suggestion()
-        mr_prefill = _mr_root_to_display(suggestion) if suggestion else ""
-    aes_prefill  = ("0x" + aes) if aes else ""
-    usmap_prefill = (_c.USMAP or "").replace("\\", "/")
-    from atelier.handlers.meshedit import blender_path_suggestion
-    response.content_type = "application/json"
-    return json.dumps({"configured": configured,
-                       "paks_prefill":  mr_prefill,
-                       "aes_prefill":   aes_prefill,
-                       "usmap_prefill": usmap_prefill,
-                       "mods_prefill":  get_mods_folder(),
-                       "blender_prefill": blender_path_suggestion(),
-                       **_image_editor_fields()})
-
-def _image_editor_fields():
-    """The Settings image editor and the name texture menus show for it ("" when unset)."""
-    editor = get_image_editor()
-    return {"image_editor": editor,
-            "image_editor_name": hostos.app_display_name(editor) if editor else ""}
-
-@app.post("/api/pick_folder")
-def api_pick_folder():
-    body    = request.json or {}
-    initial = body.get("initial") or ""
-    raw_pick = bool(body.get("raw"))   # raw=True returns the chosen folder as-is (e.g. mods folder,
-                                       # which can be named anything); default resolves the MR root.
-    desc    = (body.get("desc") or ("Select a folder:" if raw_pick else "Select your MarvelRivals folder:"))
-    response.content_type = "application/json"
-    try:
-        raw = hostos.pick_folder(initial, desc)
-        path = raw if raw_pick else ((_find_mr_root(raw) if raw else "") or raw)
-        return json.dumps({"ok": True, "path": path})
-    except Exception as e:
-        return json.dumps({"ok": False, "path": "", "error": str(e)})
-
-@app.get("/api/validate_paks")
-def api_validate_paks():
-    path = request.query.get("path", "").strip()
-    response.content_type = "application/json"
-    if not path:
-        return json.dumps({"status": "empty"})
-    mr = _find_mr_root(path)
-    if not mr:
-        return json.dumps({"status": "wrong_folder"})
-    if not os.path.isdir(mr):
-        return json.dumps({"status": "missing"})
-    # The live validator behind the green tick in Settings. It goes through the SAME check as the
-    # save handler and the prereq screen: this is the field that told users "every path is valid"
-    # while the app refused to start, because it tested for one literal filename and the prereq
-    # check globbed for containers.
-    return json.dumps({"status": "wrong_folder" if _validate_and_build_paks(path)[1] else "ok"})
-
-@app.get("/api/validate_mods_folder")
-def api_validate_mods_folder():
-    """Live validation for the Settings mods-folder input. Any folder that exists (or whose parent
-    exists, since Install Mod creates it via makedirs) is fine — only an existing non-folder path
-    is actually invalid."""
-    path = request.query.get("path", "").strip()
-    response.content_type = "application/json"
-    if not path:
-        return json.dumps({"status": "empty"})
-    p = path.replace("\\", "/").rstrip("/")
-    if os.path.isfile(p):
-        return json.dumps({"status": "invalid"})
-    parent = os.path.dirname(p) or p
-    if os.path.isdir(p) or os.path.isdir(parent):
-        return json.dumps({"status": "ok"})
-    return json.dumps({"status": "missing"})
-
-@app.get("/api/validate_blender")
-def api_validate_blender():
-    from atelier.handlers.meshedit import BLENDER_NAMES
-    path = request.query.get("path", "").strip()
-    response.content_type = "application/json"
-    if not path:
-        return json.dumps({"status": "empty"})
-    if os.path.basename(path).lower() not in {name.lower() for name in BLENDER_NAMES}:
-        return json.dumps({"status": "invalid"})
-    if not os.path.exists(path):
-        return json.dumps({"status": "missing"})
-    return json.dumps({"status": "ok"})
-
-@app.post("/api/pick_blender_file")
-def api_pick_blender_file():
-    from atelier.handlers.meshedit import BLENDER_NAMES
-    body    = request.json or {}
-    initial = body.get("initial") or ""
-    response.content_type = "application/json"
-    try:
-        title = "Select blender.exe" if hostos.IS_WINDOWS else "Select the blender executable"
-        return json.dumps({"ok": True, "path": hostos.pick_file(
-            title, BLENDER_NAMES, initial)})
-    except Exception as e:
-        return json.dumps({"ok": False, "path": "", "error": str(e)})
-
-@app.get("/api/validate_image_editor")
-def api_validate_image_editor():
-    path = request.query.get("path", "").strip()
-    response.content_type = "application/json"
-    if not path:
-        return json.dumps({"status": "empty"})
-    if not os.path.exists(path):
-        return json.dumps({"status": "missing"})
-    if not hostos.is_app_executable(path):
-        return json.dumps({"status": "invalid"})
-    return json.dumps({"status": "ok"})
-
-@app.post("/api/pick_image_editor")
-def api_pick_image_editor():
-    body    = request.json or {}
-    initial = body.get("initial") or ""
-    response.content_type = "application/json"
-    try:
-        patterns = ("*.exe",) if hostos.IS_WINDOWS else ()
-        return json.dumps({"ok": True, "path": hostos.pick_file(
-            "Select your image editor", patterns, initial)})
-    except Exception as e:
-        return json.dumps({"ok": False, "path": "", "error": str(e)})
-
-@app.get("/api/blender_status")
-def api_blender_status():
-    """Cheap pre-flight for anything about to shell out to Blender. Frontend calls this before
-    an extract/open so it can toast immediately instead of after the slow extraction runs."""
-    from atelier.handlers.meshedit import find_blender
-    response.content_type = "application/json"
-    try:
-        return json.dumps({"ok": True, "path": find_blender()})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-def _validate_and_build_paks(path):
-    """Validate user-supplied path (game root or subfolder) and return (paks_path, error).
-
-    Defers to config.has_pak_files for the "is this really a paks folder" half. This used to test
-    for a literal pakchunkCharacter-Windows.ucas while the prereq check globbed pakchunk*.utoc, so
-    a path containing glob metacharacters (D:/[Steam]/...) passed here and failed there — Settings
-    said every path was valid while the app said "No pak files found"."""
-    mr = _find_mr_root(path)
-    if not mr:
-        return None, "MarvelGame/Marvel/Content/Paks not found in path"
-    paks = mr + "/MarvelGame/Marvel/Content/Paks"
-    if not _c.has_pak_files(paks):
-        return None, f"no pakchunk*.utoc containers found in {paks} — wrong folder"
-    return paks, None
-
-def _path_under(child, parent):
-    """True when child is parent or inside it (case- and separator-insensitive on Windows)."""
-    if not child or not parent:
-        return False
-    try:
-        c = os.path.normcase(os.path.normpath(child))
-        p = os.path.normcase(os.path.normpath(parent))
-        return c == p or c.startswith(p + os.sep)
-    except Exception:
-        return False
-
-@app.post("/api/save_paks")
-def api_save_paks():
-    body       = request.json or {}
-    path       = body.get("path", "").strip()
-    aes_key    = body.get("aes_key", "").strip()  # stored without 0x prefix
-    usmap_path = body.get("usmap_path", "").strip()
-    has_mods   = "mods_folder" in body            # only touch mods config when the field was sent
-    mods_folder = (body.get("mods_folder") or "").strip()
-    has_blender = "blender_path" in body           # only touch blender config when the field was sent
-    blender_path = (body.get("blender_path") or "").strip()
-    has_editor = "image_editor" in body            # likewise for the image editor
-    image_editor = (body.get("image_editor") or "").strip()
-    if not path:
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": "no path provided"})
-    if not aes_key:
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": "no AES key provided"})
-    try:
-        aes_key = _c.normalize_aes_key(aes_key)
-    except ValueError as e:
-        # Reject a malformed key HERE. Saved unchecked, it used to be written out and only show up
-        # later as an empty asset browser with nothing pointing back at the typo.
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": str(e)})
-    from atelier.handlers.meshedit import BLENDER_NAMES, is_blender_executable
-    if has_blender and blender_path and not is_blender_executable(blender_path):
-        # Every Blender step launches this path unprompted; checked before anything is saved.
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error":
-                           f"The Blender path must be an existing {BLENDER_NAMES[0]} file."})
-    if has_editor and image_editor and not hostos.is_app_executable(image_editor):
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": "The image editor must be an existing program"
-                           + (" (.exe) file." if hostos.IS_WINDOWS else " file.")})
-    paks_path, err = _validate_and_build_paks(path)
-    if err:
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": err})
-    try:
-        save_setup_config(paks_path, aes_key,
-                          usmap_path if (usmap_path and os.path.exists(usmap_path)) else None)
-        mods_now = mods_folder if has_mods else get_mods_folder()
-        mods_reset = False
-        if has_mods and mods_folder == "":
-            save_mods_folder("")   # empty string clears it
-        else:
-            # The game only loads mods from under its own Paks dir. A folder anywhere else (e.g. a
-            # path carried over from another machine or an old install) can never have worked, so
-            # re-point it to this game's ~mods and tell the user. Nothing configured yet is the
-            # initial-setup case: default there too, so "Copy to ~mods/" works without Settings.
-            if _path_under(mods_now, paks_path):
-                target = mods_now
-            else:
-                target = paks_path + "/~mods"
-                mods_reset = bool(mods_now)
-            try:
-                os.makedirs(target, exist_ok=True)
-            except OSError:
-                pass
-            save_mods_folder(target)
-        if has_blender:
-            save_blender_path(blender_path)          # empty string clears it
-        if has_editor:
-            save_image_editor(image_editor)          # empty string clears it
-
-        # One call writes AES_KEY.txt (for UAssetTool), io_lib.AES_KEY (for our own pak reader)
-        # and drops the in-memory index. The DISK index cache needs no special handling: its key
-        # includes an AES fingerprint, so the build made under the old key can no longer match.
-        # That is the fix for "entered the correct key and the tree is still empty".
-        _c.set_aes_key(aes_key)
-
-        _c.PAKS = paks_path
-        _c.CONFIG_HAS_PAKS = True
-        global PAKS
-        PAKS = paks_path
-
-        import atelier.index as _idx
-        _idx.PAKS = paks_path
-        _idx._INDEX = None  # force re-index with new path
-
-        _pak_thumb_mod.PAKS = paks_path
-        with _pak_thumb_mod._toc_lock:  _pak_thumb_mod._toc_cache.clear()
-        with _pak_thumb_mod._gr_map_lock: _pak_thumb_mod._gr_to_cont.clear()
-        _pak_thumb_mod._gr_map_ready = False
-        _pak_thumb_mod.start_warmup()
-
-        if usmap_path and os.path.exists(usmap_path):
-            _c.USMAP = usmap_path
-            import atelier.handlers.texture as _tex
-            import atelier.handlers.material as _mat
-            import atelier.handlers.vfx     as _vfx
-            _tex.USMAP = usmap_path
-            _mat.USMAP = usmap_path
-            _vfx.USMAP = usmap_path
-
-        response.content_type = "application/json"
-        return json.dumps({"ok": True, "mods_folder": get_mods_folder(),
-                           "mods_folder_reset": mods_reset, **_image_editor_fields()})
-    except Exception as e:
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": str(e)})
-
-@app.get("/api/open_discord_key")
-def api_open_discord_key():
-    url = "https://discord.com/channels/1419106202511609958/1485413590310584374/1485417747834863616"
-    try: hostos.open_path(url)
-    except Exception: pass
-    response.content_type = "application/json"
-    return json.dumps({"ok": True})
-
-# ── auto-update ───────────────────────────────────────────────────────────────
-
-_updater = updates.UpdateClient(ROOT, VERSION_FILE, _c.DATA_ROOT)
-
-
-@app.get("/api/update_check")
-def api_update_check():
-    response.content_type = "application/json"
-    try:
-        return json.dumps(_updater.check())
-    except Exception as error:
-        print(f"[update] check failed: {error}")
-        return json.dumps({"available": False})
-
-
-# ── native tool updates (Settings > Tools) ─────────────────────────────────────
-# Game patches break container tools long before an Atelier release can ship. These routes install
-# reviewed, hash-pinned tool builds from the update channel (atelier/tool_updates.py).
-@app.get("/api/tools_status")
-def api_tools_status():
-    from atelier import tool_updates
-    response.content_type = "application/json"
-    return json.dumps(tool_updates.status(check=request.query.get("check") == "1"))
-
-
-@app.post("/api/tools_update")
-def api_tools_update():
-    from atelier import tool_updates
-    response.content_type = "application/json"
-    name = (request.json or {}).get("name")
-    try:
-        if name:
-            return json.dumps({"ok": True, "updated": [name], "tool": tool_updates.install(name)})
-        return json.dumps(tool_updates.update_all())
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-
-@app.post("/api/tools_repair")
-def api_tools_repair():
-    from atelier import tool_updates
-    response.content_type = "application/json"
-    try:
-        return json.dumps(tool_updates.repair())
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-
-@app.post("/api/tools_rollback")
-def api_tools_rollback():
-    from atelier import tool_updates
-    response.content_type = "application/json"
-    try:
-        return json.dumps({"ok": True, "tool": tool_updates.rollback((request.json or {}).get("name", ""))})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-
-@app.post("/api/update_open_release")
-def api_update_open_release():
-    response.content_type = "application/json"
-    if not _updater.offer:
-        return json.dumps({"ok": False})
-    try: hostos.open_path(_updater.offer["release_url"])
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-    return json.dumps({"ok": True})
-
-
-@app.post("/api/update_download")
-def api_update_download():
-    response.content_type = "application/json"
-    try:
-        _updater.start_download()
-        return json.dumps({"ok": True})
-    except Exception as error:
-        return json.dumps({"ok": False, "error": str(error)})
-
-
-@app.get("/api/update_status")
-def api_update_status():
-    response.content_type = "application/json"
-    return json.dumps({"state": _updater.state, "error": _updater.error})
-
-
-@app.get("/api/update_progress")
-def api_update_progress():
-    response.content_type = "application/json"
-    return json.dumps(_updater.progress)
-
-
-@app.post("/api/update_apply")
-def api_update_apply():
-    response.content_type = "application/json"
-    try:
-        import webview
-        if not webview.windows:
-            raise ValueError("Restart updates from the Atelier desktop window.")
-        _updater.apply()
-        # Normal window closing drains saves, jobs and native workers. The helper
-        # waits for the process rather than interrupting an export.
-        threading.Timer(.5, webview.windows[0].destroy).start()
-        return json.dumps({"ok": True})
-    except Exception as error:
-        return json.dumps({"ok": False, "error": str(error)})
-
-
-@app.get("/api/update_ready")
-def api_update_ready_required():
-    response.content_type = "application/json"
-    return json.dumps({"required": bool(os.environ.get("ATELIER_UPDATE_TOKEN") and os.environ.get("ATELIER_UPDATE_ACK"))})
-
-
-@app.post("/api/update_ready")
-def api_update_ready():
-    response.content_type = "application/json"
-    updates.acknowledge_startup(VERSION_FILE)
-    return json.dumps({"ok": True})
-
-
-# ── USMAP management ──────────────────────────────────────────────────────────
-
-@app.get("/api/validate_usmap")
-def api_validate_usmap():
-    path = request.query.get("path", "").strip()
-    response.content_type = "application/json"
-    if not path:
-        return json.dumps({"status": "empty"})
-    if not path.lower().endswith(".usmap"):
-        return json.dumps({"status": "invalid"})
-    if not os.path.exists(path):
-        return json.dumps({"status": "missing"})
-    return json.dumps({"status": "ok"})
-
-@app.post("/api/pick_usmap_file")
-def api_pick_usmap_file():
-    body    = request.json or {}
-    initial = (body.get("initial") or "").replace("/", "\\")
-    response.content_type = "application/json"
-    try:
-        return json.dumps({"ok": True, "path": hostos.pick_file(
-            "Select USMAP mapping file", ("*.usmap",), initial)})
-    except Exception as e:
-        return json.dumps({"ok": False, "path": "", "error": str(e)})
-
-@app.post("/api/download_usmap")
-def api_download_usmap():
-    try:
-        latest = _get_latest_usmap_from_github()
-        if not latest:
-            response.content_type = "application/json"
-            return json.dumps({"ok": False, "error": "No matching USMAP found on GitHub"})
-        mappings_dir = os.path.join(_c.TOOLS, "Mappings")
-        dest_path    = os.path.join(mappings_dir, latest["name"])
-        if not os.path.exists(dest_path):
-            _download_usmap_file(latest["download_url"], dest_path)
-        response.content_type = "application/json"
-        return json.dumps({"ok": True, "path": dest_path.replace("\\", "/"), "name": latest["name"]})
-    except Exception as e:
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": str(e)})
-
-_usmap_check_running = False
-_usmap_check_lock    = threading.Lock()
-
-@app.get("/api/usmap_update_check")
-def api_usmap_update_check():
-    global _usmap_check_running
-    last = _c.get_usmap_checked_at()
-    if time.time() - last < _THREE_DAYS and not _c._stale_usmap_builds():
-        response.content_type = "application/json"
-        return json.dumps({"ok": True, "updated": False})
-    with _usmap_check_lock:
-        if _usmap_check_running:
-            response.content_type = "application/json"
-            return json.dumps({"ok": True, "checking": True})
-        _usmap_check_running = True
-
-    def _check():
-        global _usmap_check_running
-        try:
-            latest = _get_latest_usmap_from_github()
-            if not latest:
-                return
-            latest_name  = latest["name"]
-            current_name = os.path.basename(_c.USMAP) if _c.USMAP else ""
-            _c.save_usmap_checked_at(time.time())
-            if latest_name == current_name:
-                return
-            mappings_dir = os.path.join(_c.TOOLS, "Mappings")
-            dest_path    = os.path.join(mappings_dir, latest_name)
-            _download_usmap_file(latest["download_url"], dest_path)
-            # Consumers imported USMAP at startup. Keep that file and active value until restart;
-            # only pin the downloaded mapping for the next launch, as the non-blocking notice says.
-            _c.save_usmap_config(dest_path)
-            _push_sse({"usmap_updated": True, "name": latest_name})
-        except Exception:
-            pass  # silent fail — will retry on next launch
-        finally:
-            with _usmap_check_lock:
-                _usmap_check_running = False
-
-    threading.Thread(target=_check, daemon=True).start()
-    response.content_type = "application/json"
-    return json.dumps({"ok": True, "checking": True})
+# ── Prereqs, first-run setup, auto-update, native tool updates, and USMAP HTTP routes. ──
+from atelier.web import routes_setup as _routes_setup
+globals().update(_routes_setup.register(app, sys.modules[__name__]))
 
 # ── browse (unified) ──────────────────────────────────────────────────────────
 
@@ -2204,379 +901,9 @@ def api_import_texture():
         response.content_type = "application/json"
         return json.dumps({"ok": False, "error": str(e)})
 
-# ── vfx import ────────────────────────────────────────────────────────────────
-
-@app.post("/api/import_vfx")
-def api_import_vfx():
-    body = request.json or {}
-    gr   = body.get("game_rel", "") or (game_rel_for_skin(body["skin_id"], body["rel_path"])
-                                        if body.get("skin_id") and body.get("rel_path") else "")
-    response.content_type = "application/json"
-    if not gr:
-        return json.dumps({"ok": False, "error": "missing game_rel"})
-    try:
-        read_vfx(gr)   # extract + validate the Niagara asset is readable
-        return json.dumps({"ok": True, "token": token(gr), "game_rel": gr})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-# ── vfx parameters (read / save / reset: Niagara colour-curve group edits) ────
-
-@app.get("/api/vfx_params")
-def api_vfx_params():
-    gr = request.query.get("game_rel", "")
-    response.content_type = "application/json"
-    if not gr:
-        return json.dumps({"ok": False, "error": "missing game_rel"})
-    try:
-        p = read_vfx(gr)
-        return json.dumps({"game_rel": gr, "token": token(gr), "inten": _get_inten(gr), **p})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-@app.post("/api/vfx_save")
-def api_vfx_save():
-    body = request.json or {}
-    gr   = body.get("game_rel", "")
-    response.content_type = "application/json"
-    if not gr:
-        return json.dumps({"ok": False, "error": "missing game_rel"})
-    try:
-        # groups = Niagara curve groups; scalars/vectors = an MPC's global parameters (vfx.save_mpc)
-        p = save_vfx(gr, body.get("groups", []),
-                     scalars=body.get("scalars"), vectors=body.get("vectors"))
-        inten = _put_inten(gr, body.get("inten"))
-        return json.dumps({"game_rel": gr, "token": token(gr), "inten": inten,
-                           "inten_saved": inten == _clean_inten(body.get("inten")), **p})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-@app.post("/api/vfx_reset")
-def api_vfx_reset():
-    body = request.json or {}
-    gr   = body.get("game_rel", "")
-    response.content_type = "application/json"
-    if not gr:
-        return json.dumps({"ok": False, "error": "missing game_rel"})
-    try:
-        p = reset_vfx(gr)
-        _put_inten(gr, {})
-        return json.dumps({"game_rel": gr, "token": token(gr), "inten": {}, **p})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-# ── curve parameters (read / save / reset: CurveLinearColor R/G/B/A key edits) ─
-
-@app.get("/api/curve_params")
-def api_curve_params():
-    gr = request.query.get("game_rel", "")
-    response.content_type = "application/json"
-    if not gr:
-        return json.dumps({"ok": False, "error": "missing game_rel"})
-    try:
-        p = read_curve(gr)
-        return json.dumps({"game_rel": gr, "token": token(gr), **p})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-@app.post("/api/curve_save")
-def api_curve_save():
-    body = request.json or {}
-    gr   = body.get("game_rel", "")
-    response.content_type = "application/json"
-    if not gr:
-        return json.dumps({"ok": False, "error": "missing game_rel"})
-    try:
-        p = save_curve(gr, body.get("edits", {}))
-        return json.dumps({"game_rel": gr, "token": token(gr), **p})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-@app.post("/api/curve_reset")
-def api_curve_reset():
-    body = request.json or {}
-    gr   = body.get("game_rel", "")
-    response.content_type = "application/json"
-    if not gr:
-        return json.dumps({"ok": False, "error": "missing game_rel"})
-    try:
-        p = reset_curve(gr)
-        return json.dumps({"game_rel": gr, "token": token(gr), **p})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-# ── material import ───────────────────────────────────────────────────────────
-
-@app.post("/api/import_material")
-def api_import_material():
-    body    = request.json or {}
-    skin_id = body.get("skin_id", "")
-    rel     = body.get("rel_path", "")
-    if not skin_id or not rel:
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": "missing skin_id or rel_path"})
-    try:
-        gr = game_rel_for_skin(skin_id, rel)
-        mat_json(gr)
-        response.content_type = "application/json"
-        return json.dumps({"ok": True, "token": token(gr), "game_rel": gr})
-    except Exception as e:
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": str(e)})
-
-# ── colour intensity split (persisted) ───────────────────────────────────────
-# A colour parameter's "intensity" is the HDR multiplier the editor shows beside the swatch: the
-# stored value is swatch x intensity. It used to be DERIVED on every read as max(rgb, 1), which
-# does not survive a round-trip — set a colour under intensity 1.2 and the product's max falls
-# below 1, so the next read derives 1 and shows the colour 1.2x brighter than the one that was
-# typed (the "it doubles when I save" report). The split the user actually worked with is theirs,
-# so it is stored per asset and handed back on read; absent still means "derive it", which is the
-# correct reading for every material edited before this existed.
-
-def _clean_inten(v):
-    """Sanitise a {param: intensity} map off the wire — finite positive floats under named keys."""
-    out = {}
-    if not isinstance(v, dict):
-        return out
-    for k, x in v.items():
-        if not isinstance(k, str) or not k:
-            continue
-        try:
-            f = float(x)
-        except (TypeError, ValueError):
-            continue
-        if math.isfinite(f) and f > 0:
-            out[k] = round(f, 5)
-    return out
-
-def _get_inten(gr):
-    """The stored {param: intensity} for one asset, or {} to mean "derive it from the value"."""
-    try:
-        v = _project_meta.get_asset_opts(get_import_root(), gr).get("color_inten")
-        return v if isinstance(v, dict) else {}
-    except Exception:
-        return {}
-
-def _put_inten(gr, v):
-    """Store one asset's colour intensity split. Returns what is now stored, so the client can see
-    whether it landed — an editor that cannot persist the split must say so rather than let the
-    user find out at the next open."""
-    clean = _clean_inten(v)
-    try:
-        # `or None` because set_asset_opts treats None as "remove", and an empty map is the same
-        # state as never having stored one — it must not be written as {}.
-        _project_meta.set_asset_opts(get_import_root(), gr, {"color_inten": clean or None})
-        return clean
-    except Exception:
-        return {}
-
-# ── material parameters (read / save / reset) ────────────────────────────────
-
-@app.get("/api/material_params")
-def api_material_params():
-    gr = request.query.get("game_rel", "")
-    if not gr:
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": "missing game_rel"})
-    try:
-        p = read_material(gr)
-        response.content_type = "application/json"
-        return json.dumps({"ok": True, "game_rel": gr, "token": token(gr),
-                           "inten": _get_inten(gr), "custom_textures": _custom_tex.public(gr), **p})
-    except Exception as e:
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": str(e)})
-
-@app.get("/api/material_original")
-def api_material_original():
-    """Comparison data from the game, never from the current project's saved edits."""
-    response.content_type = "application/json"
-    gr = request.query.get("game_rel", "")
-    if not gr:
-        return json.dumps({"ok": False, "error": "missing game_rel"})
-    try:
-        from atelier.handlers.material_preview import eye_emission, eye_material
-        params = _preview_surface(read_material_original(gr), original=True)
-        return json.dumps({"ok": True, "game_rel": gr, **params, 'eye_preview': eye_material(params),
-                           'eye_emission': eye_emission(params)})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-@app.get("/api/material_changes")
-def api_material_changes():
-    """The colours a saved material edit changed, for the workspace's Your mod dock."""
-    from atelier.web.browse import edited_colour_changes
-    gr = request.query.get("game_rel", "")
-    response.content_type = "application/json"
-    if not gr or not is_material(gr):
-        return json.dumps({"ok": False, "error": "missing material"})
-    try:
-        _c.validate_game_rel(gr)
-        return json.dumps({"ok": True, "game_rel": gr, "changes": edited_colour_changes(gr)})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-@app.post("/api/material_save")
-def api_material_save():
-    body = request.json or {}
-    gr   = body.get("game_rel", "")
-    if not gr:
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": "missing game_rel"})
-    try:
-        p = save_material(gr, body.get("colors", {}), body.get("scalars", {}))
-        inten = _put_inten(gr, body.get("inten"))
-        response.content_type = "application/json"
-        return json.dumps({"ok": True, "game_rel": gr, "token": token(gr),
-                           "inten": inten, "inten_saved": inten == _clean_inten(body.get("inten")),
-                           **p})
-    except Exception as e:
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": str(e)})
-
-@app.post("/api/material_reset")
-def api_material_reset():
-    body = request.json or {}
-    gr   = body.get("game_rel", "")
-    if not gr:
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": "missing game_rel"})
-    try:
-        p = reset_material(gr)
-        try:
-            _custom_tex.prune()
-        except OSError:
-            pass  # Unreferenced images can be collected at the next assignment.
-        custom = _custom_tex.public(gr)
-        response.content_type = "application/json"
-        return json.dumps({"ok": True, "game_rel": gr, "token": token(gr), "inten": {},
-                           "custom_textures": custom, **p})
-    except Exception as e:
-        response.content_type = "application/json"
-        return json.dumps({"ok": False, "error": str(e)})
-
-
-@app.get("/api/material_sources")
-def api_material_sources():
-    """Search installed MI paths without importing any materials into the project."""
-    from atelier.index import ensure_index
-    from atelier.handlers.skinnames import char_name, skin_name
-    from atelier.catalogue import catalogue
-    response.content_type = "application/json"
-    query = (request.query.getunicode("q") or "").strip().casefold()
-    parents = request.query.get("parents") == "true"
-    if len(query) < 2:
-        return {"ok": True, "materials": [], "more": False}
-    words = query.split()
-    matches = {}
-    for path, _container, mount in ensure_index():
-        if mount.rstrip("/") != "Marvel/Content/Marvel" or not path.lower().endswith(".uasset"):
-            continue
-        if not (is_material(path) or parents and os.path.basename(path).upper().startswith("M_")):
-            continue
-        parts = path.split("/")
-        label = ""
-        identity = catalogue.identity(path)
-        if identity:
-            label = " · ".join(n for n in (identity['char_name'], identity['skin_name']) if n)
-        if not label and len(parts) > 3 and parts[0] == "Characters":
-            label = " · ".join(n for n in (char_name(parts[1]), skin_name(parts[2])) if n)
-        if all(word in (path + " " + label).casefold() for word in words):
-            matches[path[:-7]] = label
-    paths = sorted(matches, key=str.casefold)
-    return {"ok": True, "materials": paths[:80], "labels": {p: matches[p] for p in paths[:80]}, "more": len(paths) > 80}
-
-
-@app.post("/api/material_replace")
-def api_material_replace():
-    response.content_type = "application/json"
-    body = request.json or {}
-    try:
-        gr = body.get("game_rel", "")
-        p = _material_mod.replace_material(gr, body.get("source_game_rel", ""))
-        try:
-            _custom_tex.prune()
-        except OSError:
-            pass
-        custom = _custom_tex.public(gr)
-        return {"ok": True, "game_rel": gr, "token": token(gr), "inten": {},
-                "custom_textures": custom, **p}
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
-
-# ── custom textures: the user's own image as a NEW texture for one material slot ─────────────
-# See handlers/custom_texture.py. Assigned on upload, like dye-off: it is an export option on the
-# material, not one of the parameter edits the editor's Save writes into the material JSON.
-
-def _custom_tex_slot(gr, slot, with_class=False):
-    """The slot's current game texture, or ValueError naming why it cannot take a custom one."""
-    if not is_material(gr):
-        raise ValueError("Custom textures can only be assigned to a material.")
-    with open(mat_json(gr), encoding="utf-8-sig") as stream:
-        slots = _material_mod.texture_slots(json.load(stream))
-    if slot not in slots:
-        raise ValueError(f"this material has no texture slot named {slot!r}")
-    if slots[slot]["class"] not in ("Texture2D", "TextureCube"):
-        raise ValueError(f"{slot} holds a {slots[slot]['class'] or 'non-texture'} asset; "
-                         f"only Texture2D and TextureCube slots can use your own image")
-    return (slots[slot]['game_rel'], slots[slot]['class']) if with_class else slots[slot]["game_rel"]
-
-@app.post("/api/material_custom_texture")
-def api_material_custom_texture():
-    response.content_type = "application/json"
-    gr     = request.forms.get("game_rel", "").strip()
-    slot   = (request.forms.getunicode("slot") or "").strip()
-    upload = request.files.get("file")
-    if not gr or not slot or not upload:
-        return json.dumps({"ok": False, "error": "missing game_rel, slot or file"})
-    try:
-        template, texture_class = _custom_tex_slot(gr, slot, with_class=True)
-        custom = _custom_tex.assign(gr, slot, upload.raw_filename or upload.filename,
-                                    upload.file.read(), template, name=request.forms.getunicode('name'),
-                                    folder=request.forms.getunicode('folder'), texture_class=texture_class)
-        return json.dumps({"ok": True, "game_rel": gr, "custom_textures": custom})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-@app.post("/api/material_custom_texture/location")
-def api_material_custom_texture_location():
-    response.content_type = 'application/json'
-    body = request.json or {}
-    gr, slot = body.get('game_rel', ''), body.get('slot', '')
-    try:
-        if not isinstance(gr, str) or not gr or not isinstance(slot, str) or not slot:
-            raise ValueError('missing game_rel or slot')
-        _custom_tex_slot(gr, slot)
-        custom = _custom_tex.set_location(gr, slot, body.get('name'), body.get('folder'))
-        return json.dumps({'ok': True, 'game_rel': gr, 'custom_textures': custom})
-    except Exception as exc:
-        return json.dumps({'ok': False, 'error': str(exc)})
-
-
-@app.post("/api/material_custom_texture/clear")
-def api_material_custom_texture_clear():
-    response.content_type = "application/json"
-    body = request.json or {}
-    gr, slot = body.get("game_rel", ""), body.get("slot", "")
-    if not gr or not isinstance(slot, str) or not slot:
-        return json.dumps({"ok": False, "error": "missing game_rel or slot"})
-    try:
-        return json.dumps({"ok": True, "game_rel": gr, "custom_textures": _custom_tex.clear(gr, slot)})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-@app.get("/api/material_custom_texture/preview")
-def api_material_custom_texture_preview():
-    gr, slot = request.query.get("game_rel", ""), request.query.getunicode("slot") or ""
-    path = _custom_tex.image_path(gr, slot) if gr and slot else None
-    if not path or not os.path.isfile(path):
-        response.status = 404
-        return ""
-    if request.query.get('rgba') == '1':
-        return _texture_rgba(path)
-    result = static_file(os.path.basename(path), root=os.path.dirname(path), mimetype="image/png")
-    result.set_header("Cache-Control", "no-store")
-    return result
+# ── VFX, curve, material, colour intensity split, and custom texture HTTP routes. ──
+from atelier.web import routes_editors as _routes_editors
+globals().update(_routes_editors.register(app, sys.modules[__name__]))
 
 # ── bulk import (job) ─────────────────────────────────────────────────────────
 
@@ -2815,8 +1142,11 @@ def api_projects():
     active = get_active_project()
     if active:
         root = _c.project_dir(active, PROJECTS_ROOT)
-        with operations.project_use(root, write=True):
-            project_trash.purge(root)
+        try:
+            with operations.project_use(root, write=True):
+                project_trash.purge(root)
+        except operations.BusyError:
+            pass
     return json.dumps({"ok": True, "projects": _list_projects(), "active": get_active_project()})
 
 @app.post("/api/project/select")
@@ -2992,9 +1322,20 @@ def _build_project_zip_reserved(names):
     if not dirs:
         raise ValueError("no projects given")
 
-    out_dir = os.path.join(_CACHE, "project_export")
-    os.makedirs(out_dir, exist_ok=True)
-    out_dir = tempfile.mkdtemp(prefix="archive-", dir=out_dir)
+    export_root = os.path.join(_CACHE, "project_export")
+    os.makedirs(export_root, exist_ok=True)
+    # Prune stale temporary project export archives (> 10 minutes old) so _cache does not grow unbounded.
+    cutoff = time.time() - 600
+    for stale in os.listdir(export_root):
+        if not stale.startswith("archive-"):
+            continue
+        stale_path = os.path.join(export_root, stale)
+        try:
+            if os.path.isdir(stale_path) and os.path.getmtime(stale_path) < cutoff:
+                shutil.rmtree(stale_path, ignore_errors=True)
+        except OSError:
+            pass
+    out_dir = tempfile.mkdtemp(prefix="archive-", dir=export_root)
     stem = dirs[0][0] if len(dirs) == 1 else f"atelier_projects_{len(dirs)}"
     zip_path = os.path.join(out_dir, stem + ".zip")
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
@@ -3046,14 +1387,19 @@ def api_project_thumb():
     best_file  = None
     best_mtime = 0
     try:
-        for fname in os.listdir(project_dir):
-            if not fname.endswith(".png"):
-                continue
-            fp = os.path.join(project_dir, fname)
-            mt = os.path.getmtime(fp)
-            if mt > best_mtime:
-                best_mtime = mt
-                best_file  = fp
+        for dirpath, subdirs, files in os.walk(project_dir):
+            subdirs[:] = [d for d in subdirs if d not in (".atelier", project_trash.DIRECTORY)]
+            for fname in files:
+                if not fname.lower().endswith(".png"):
+                    continue
+                fp = os.path.join(dirpath, fname)
+                try:
+                    mt = os.path.getmtime(fp)
+                except OSError:
+                    continue
+                if mt > best_mtime:
+                    best_mtime = mt
+                    best_file  = fp
     except Exception:
         pass
     if not best_file:
@@ -3063,6 +1409,9 @@ def api_project_thumb():
         return f.read()
 
 # ── reveal in file manager ────────────────────────────────────────────────────
+
+_OPEN_WITH_EXTENSIONS = frozenset({".png", ".dds", ".hdr", ".tga", ".webp", ".jpg", ".jpeg"})
+
 
 @app.get("/api/open_explorer")
 def api_open_explorer():
@@ -3097,6 +1446,15 @@ def api_open_explorer():
 
 @app.post("/api/reset_data")
 def api_reset_data():
+    try:
+        import_server.reset()
+    except Exception:
+        pass
+    try:
+        from atelier import tools as _tools_mod
+        _tools_mod.stop_workers()
+    except Exception:
+        pass
     paths_to_remove = [
         _c.ASSETS,
         _c._CACHE,
@@ -3118,6 +1476,11 @@ def api_reset_data():
     # Reset in-memory state
     _c.CONFIG_HAS_PAKS = False
     _c._active_project = ""
+    _c.USMAP = ""
+    for mod_name, mod in list(sys.modules.items()):
+        if mod is not None and mod_name.startswith("atelier.") and hasattr(mod, "USMAP"):
+            try: setattr(mod, "USMAP", "")
+            except Exception: pass
     try: _io_lib_mod.AES_KEY = b""
     except Exception: pass
     try:
@@ -3184,8 +1547,17 @@ def api_replace_texture():
             raise ValueError('Replace this TextureCube with an HDR .hdr image or cubemap DDS. Its PNG is a tone-mapped preview.')
         if extension == '.dds' and payload[84:88] == b'DX10' and len(payload) >= 148 and int.from_bytes(payload[128:132], 'little') in hdr_texture.FORMATS:
             raise ValueError('Use a TextureCube template for HDR replacements. HDR Texture2D replacement is not supported.')
-        img = Image.open(io.BytesIO(payload)).convert("RGBA")
-        img.save(dst, "PNG")
+        with Image.open(io.BytesIO(payload)) as raw_img:
+            img = raw_img.convert("RGBA")
+        fd, tmp = tempfile.mkstemp(prefix=".replace-", suffix=".png", dir=os.path.dirname(dst))
+        os.close(fd)
+        try:
+            img.save(tmp, "PNG")
+            os.replace(tmp, dst)
+        finally:
+            if os.path.exists(tmp):
+                try: os.remove(tmp)
+                except OSError: pass
         thumb = os.path.join(THUMBS_DIR, *gr.split("/")) + ".png"
         try:
             if os.path.exists(thumb): os.remove(thumb)
@@ -3202,12 +1574,17 @@ def api_replace_texture():
 def api_open_with():
     path = request.query.get("path", "")
     gr   = request.query.get("game_rel", "")
+    response.content_type = "application/json"
     if gr:
         path = _import_base(gr) + ".png"
         from atelier.handlers.hdr_texture import project_info as hdr_project_info
         if hdr_project_info(_import_base(gr)):
             path = _import_base(gr) + '.dds'
-    response.content_type = "application/json"
+    elif path:
+        ext = os.path.splitext(path)[1].lower()
+        if ext not in _OPEN_WITH_EXTENSIONS:
+            response.status = 403
+            return json.dumps({"ok": False, "error": "Only image files can be opened."})
     if path:
         abs_path = os.path.abspath(path)
         if os.path.exists(abs_path):
@@ -3220,133 +1597,9 @@ def api_open_with():
                                    else "Check your system’s default image app."})
     return json.dumps({"ok": True})
 
-# ── Blender mesh editing ──────────────────────────────────────────────────────
-
-@app.post('/api/mesh_add')
-def api_mesh_add():
-    from atelier.handlers.meshreplace import add
-    return add((request.json or {}).get('game_rel',''))
-
-
-@app.post('/api/model_blender_export')
-def api_model_blender_export():
-    from atelier.handlers.meshport import export
-    body=request.json or {}
-    return _submit_job('blender-export','Export model to Blender',lambda job:export(body.get('game_rel',''),body.get('weapons',[])))
-
-
-@app.post('/api/model_blender_send')
-def api_model_blender_send():
-    from atelier.handlers.meshport import send_to_blender
-    body = request.json or {}
-    return _submit_job('blender-send', 'Send model to running Blender',
-                       lambda job: send_to_blender(body.get('game_rel', ''), body.get('weapons', [])))
-
-
-@app.get('/api/blender_extension')
-def api_blender_extension():
-    """Download only the bundled extension; installation remains explicit in Blender."""
-    import sys
-    from pathlib import Path
-    if getattr(sys, 'frozen', False):
-        archive = Path(sys._MEIPASS) / 'extensions' / 'Atelier-Live-Bridge.zip'
-        payload = archive.read_bytes()
-    else:
-        from atelier.blender_extension import archive_bytes
-        payload = archive_bytes()
-    response.content_type = 'application/zip'
-    response.set_header('Content-Disposition', 'attachment; filename="Atelier-Live-Bridge.zip"')
-    return payload
-
-
-@app.post('/api/model_blender_open')
-def api_model_blender_open():
-    from atelier.handlers.meshport import destination
-    from atelier.handlers.meshedit import find_blender
-    target=destination((request.json or {}).get('game_rel',''))
-    if not target.is_file():raise ValueError('Export this model to Blender first')
-    subprocess.Popen([find_blender(),str(target)],creationflags=CNW)
-    return {'ok':True}
-
-
-@app.post('/api/mesh_replace')
-def api_mesh_replace():
-    from atelier.handlers.meshreplace import prepare,import_options,MODEL_EXTENSIONS,COMPANIONS
-    game_rel=request.forms.get('game_rel','')
-    files=request.files.getall('files')
-    if not game_rel or not files:return {'ok':False,'error':'Choose a mesh and replacement files'}
-    import tempfile
-    upload=tempfile.TemporaryDirectory(prefix='atelier-model-upload-')
-    try:
-        options=import_options(json.loads(request.forms.get('options','{}')))
-        sources=[];companions=[];seen=set();total=0
-        if len(files)>32:raise ValueError('Choose one model and at most 31 companion files')
-        for entry in files:
-            name=os.path.basename(entry.filename.replace('\\','/'));extension=os.path.splitext(name)[1].lower()
-            from atelier.config import validate_game_rel
-            validate_game_rel(name)
-            if extension not in MODEL_EXTENSIONS|COMPANIONS or name.lower() in seen:raise ValueError('Unexpected or duplicate replacement file')
-            seen.add(name.lower());target=os.path.join(upload.name,name)
-            with open(target,'wb') as output:
-                while chunk:=entry.file.read(1024*1024):
-                    total+=len(chunk)
-                    if total>2*1024**3:raise ValueError('Replacement files exceed 2 GB')
-                    output.write(chunk)
-            if extension in MODEL_EXTENSIONS:sources.append(target)
-            else:companions.append(target)
-        if len(sources)!=1:raise ValueError('Choose one model file, plus its material JSON, PNG textures or cooked companions')
-        def run(job):return prepare(game_rel,sources[0],options,companions)
-        return _submit_job('mesh-replace','Replace '+os.path.basename(game_rel),run,upload.cleanup)
-    except BaseException:
-        upload.cleanup();raise
-
-@app.post("/api/mesh_blend_extract")
-def api_mesh_blend_extract():
-    """Decode a SkeletalMesh into an editable .blend in the active project, with its materials'
-    textures staged alongside and wired into the shader nodes.
-
-    Refuses up front on a mesh format the rebuilder can't pack (the survey's preflight), because
-    the expensive thing a user spends here is the sculpting between extract and build. The reply
-    carries can_force so the UI can offer inspect-anyway."""
-    body  = request.json or {}
-    gr    = (body.get("game_rel") or "").strip()
-    force = bool(body.get("force"))
-    response.content_type = "application/json"
-    if not gr:
-        return json.dumps({"ok": False, "error": "no game_rel"})
-    try:
-        from atelier.handlers import meshedit, meshsurvey
-        base = meshedit._resolve_base(gr)
-        report = meshsurvey.probe(base)
-        if report["status"] != "ok" and not force:
-            return json.dumps({"ok": False, "can_force": True, "error": meshsurvey.verdict_text(report)})
-        r = meshedit.extract_blend(gr, base_path=base, force=True, project_textures=body.get('project_textures', True))
-        # probe() reports warnings as bare keys ("morphs"); expand them so the UI shows the
-        # sentence rather than the code.
-        warnings = [meshsurvey.WARNINGS.get(w, w) for w in r["warnings"]]
-        return json.dumps({"ok": True, "blend": r["blend"].replace("\\", "/"),
-                           "preflight": r["preflight"], "warnings": warnings,
-                           "textures": r["textures"], "materials": r["materials"],
-                           "project_textures": r.get('project_textures', True),
-                           "info": r["info"]})
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-@app.get("/api/open_blend")
-def api_open_blend():
-    """Open a project .blend in Blender (falls back to the shell association)."""
-    gr = request.query.get("game_rel", "")
-    response.content_type = "application/json"
-    path = os.path.abspath(project_base(gr) + ".blend") if gr else ""
-    if not path or not os.path.exists(path):
-        return json.dumps({"ok": False, "error": "no .blend for this mesh yet"})
-    try:
-        from atelier.handlers.meshedit import find_blender
-        subprocess.Popen([find_blender(), path], creationflags=CNW)
-    except Exception:
-        try: hostos.open_path(path)
-        except Exception as e: return json.dumps({"ok": False, "error": str(e)})
-    return json.dumps({"ok": True})
+# ── Blender mesh export/import HTTP routes. ──
+from atelier.web import routes_mesh_blender as _routes_mesh_blender
+globals().update(_routes_mesh_blender.register(app, sys.modules[__name__]))
 
 # ── export ────────────────────────────────────────────────────────────────────
 
@@ -3360,7 +1613,7 @@ def _split_export_items(items):
     mat_items = [{"game_rel": gr, "colors": {}, "scalars": {}} for gr in by_type["material"]]
     curve_items = [{"game_rel": gr, "edits": {}} for gr in by_type["curve"]]
     return (by_type["texture"], mat_items, curve_items, by_type["vfx"] + by_type["widget"],
-            by_type["world"], by_type["text"], by_type["mesh"], by_type["audio"])
+            by_type["mesh"], by_type["audio"])
 
 def _install_to_mods(mod_name, export_dir, artifacts=None, *, destination=None):
     """Copy a freshly-built mod's .pak/.ucas/.utoc from export_dir into the configured mods folder,
@@ -3546,13 +1799,12 @@ def _install_mod_payload(body):
     os.makedirs(out_dir, exist_ok=True)
     try:
         with key_lock('export-review-install'):
-            tex_items, mat_items, curve_items, vfx_items, world_items, text_items, mesh_items, audio_items = \
+            tex_items, mat_items, curve_items, vfx_items, mesh_items, audio_items = \
                 _split_export_items(items)
             result = build_mod(mod_name, tex_items, mat_items, out_dir, force=True,
-                               curve_items=curve_items, vfx_items=vfx_items, world_items=world_items,
-                               text_items=text_items, mesh_items=mesh_items, audio_items=audio_items,
-                               asset_opts=_project_meta.get_asset_opts(get_import_root()),
-                               allow_unsafe_world=bool(body.get("allow_unsafe_world")))
+                               curve_items=curve_items, vfx_items=vfx_items,
+                               mesh_items=mesh_items, audio_items=audio_items,
+                               asset_opts=_project_meta.get_asset_opts(get_import_root()))
             if not result.get("ok"):
                 return {"ok": False, "error": result.get("error", "build failed")}
             pak = result.get("pak")
@@ -3888,7 +2140,6 @@ def _build_profile_batch(body, root, base_name, items, plan, out_dir):
     from atelier import release_kit
 
     asset_opts = _project_meta.get_asset_opts(root)
-    allow_unsafe_world = bool(body.get("allow_unsafe_world"))
     built_variants = []
     all_applied = []
     all_skipped = []
@@ -3902,14 +2153,14 @@ def _build_profile_batch(body, root, base_name, items, plan, out_dir):
                 built_variants.append({**spec, "ok": False, "artifacts": [], "applied": [], "skipped": []})
                 all_skipped.append(f"{spec['profile']}: {spec['skipped_reason']}")
                 continue
-            tex_items, mat_items, curve_items, vfx_items, world_items, text_items, mesh_items, audio_items = \
+            tex_items, mat_items, curve_items, vfx_items, mesh_items, audio_items = \
                 _split_export_items(spec["items"])
             variant_dir = os.path.join(out_dir, f"{idx:02d}-{spec['mod_stem'][:48]}")
             res = build_mod(
                 spec["mod_stem"], tex_items, mat_items, variant_dir, force=True,
-                curve_items=curve_items, vfx_items=vfx_items, world_items=world_items,
-                text_items=text_items, mesh_items=mesh_items, audio_items=audio_items,
-                asset_opts=asset_opts, allow_unsafe_world=allow_unsafe_world, private_output=True,
+                curve_items=curve_items, vfx_items=vfx_items,
+                mesh_items=mesh_items, audio_items=audio_items,
+                asset_opts=asset_opts, private_output=True,
             )
             ok = bool(res.get("ok") and res.get("pak"))
             pak = res.get("pak")
@@ -4097,11 +2348,6 @@ def api_asset_opts_save():
         return json.dumps({"ok": True, "opts": _project_meta.effective_asset_opts(cur, gr)})
     except Exception as e:
         return json.dumps({"ok": False, "error": str(e)})
-
-# ── Shader Studio, World and StringTable routes ─────────────────────────────────
-from atelier.web import routes_shaders as _routes_shaders
-globals().update(_routes_shaders.register(app))
-
 
 def shutdown(timeout=15):
     """Stop admission, drain managed jobs, then release native worker/watchers."""

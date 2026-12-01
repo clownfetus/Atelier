@@ -22,9 +22,8 @@ def _load():
     _rebuild()
 
 def _save():
-    os.makedirs(os.path.dirname(_PATH), exist_ok=True)
-    with open(_PATH, "w", encoding="utf-8") as f:
-        json.dump(_data, f)
+    from atelier.storage import atomic_json
+    atomic_json(_PATH, _data)
 
 _load()
 
@@ -80,10 +79,13 @@ def mark(game_rel: str, **fields):
 
 def record_many(entries):
     """entries: iterable of (game_rel, cache_path, pak, pfx)"""
+    stamps = {}
     with _lock:
         for game_rel, cache_path, pak, pfx in entries:
+            if pak not in stamps:
+                stamps[pak] = source_stamp(pak)
             _data[game_rel] = {"cache_path": os.path.abspath(cache_path), "pak": pak, "pfx": pfx,
-                              "source_stamp": source_stamp(pak), "extraction_version": EXTRACTION_VERSION}
+                              "source_stamp": stamps[pak], "extraction_version": EXTRACTION_VERSION}
             _names[os.path.basename(game_rel).lower()] = game_rel
         _save()
 
@@ -114,17 +116,21 @@ def remove(game_rel: str):
 def iter_skin(cid: str, skin_id: str):
     """Yield (game_rel, info) for extracted assets under Characters/{cid}/{skin_id}/."""
     pfx = f"characters/{cid.lower()}/{skin_id.lower()}/"
-    for gr, info in list(_data.items()):
+    with _lock:
+        snapshot = list(_data.items())
+    for gr, info in snapshot:
         if gr.lower().startswith(pfx):
             yield gr, info
 
 def iter_prefix(prefix: str):
     """Yield (game_rel, info) for extracted assets with game_rel starting with prefix.
     Empty prefix yields all entries."""
+    with _lock:
+        snapshot = list(_data.items())
     if not prefix:
-        yield from list(_data.items())
+        yield from snapshot
         return
     p = prefix.lower().rstrip("/") + "/"
-    for gr, info in list(_data.items()):
+    for gr, info in snapshot:
         if gr.lower().startswith(p):
             yield gr, info

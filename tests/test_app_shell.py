@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 from scripts import bundle_frontend
 
 
-class AppShellKeyboardTest(unittest.TestCase):
+class AppShellBrowserTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         playwright = sync_playwright().start()
@@ -171,6 +171,94 @@ class AppShellKeyboardTest(unittest.TestCase):
                         [...document.querySelectorAll('#settings-tabs [role=tab]')].map(tab => tab.offsetTop)
                     ).size""")
                     self.assertEqual(rows, 1)
+
+
+    def test_heroes_disclosure_keeps_keyboard_focus_on_first_expansion(self):
+        self.page.set_content('<section id="hero-roster"></section>')
+        self.page.evaluate('''() => {
+            window.fetch = async () => ({
+                ok: true,
+                json: async () => ({heroes: [{name: 'Magik', path: 'Characters/1029', skins: []}]}),
+            });
+        }''')
+        self.script('roster.js')
+        self.page.evaluate('AtelierRoster.show(true, () => {})')
+        toggle = self.page.get_by_role('button', name='Heroes', exact=True)
+        expect(toggle).to_have_attribute('aria-expanded', 'false')
+        toggle.focus()
+        self.page.keyboard.press('Space')
+        expect(toggle).to_have_attribute('aria-expanded', 'true')
+        expect(toggle).to_be_focused(timeout=1000)
+        self.page.keyboard.press('Tab')
+        expect(self.page.get_by_role('button', name='All', exact=True)).to_be_focused()
+
+    def test_mod_reader_allows_retry_after_rejected_password_and_read(self):
+        html = (GUI / 'index.html').read_text(encoding='utf-8')
+        overlay_id = html.index('id="mod-open-overlay"')
+        start = html.rindex('<div', 0, overlay_id)
+        self.page.set_content(html[start:html.index('\n<!--', overlay_id)])
+        self.page.evaluate('''() => {
+            window.atelierProject = () => 'Project';
+            window.atelierFetch = async path => {
+                if (path !== '/api/mod_open/pick') throw Error(path);
+                return {json: async () => ({ok: true, path: 'mod.zip', locked: true})};
+            };
+            window.AtelierJobs = {
+                run: async (path, {body}) => {
+                    if (path !== '/api/mod_open/read') throw Error(path);
+                    return JSON.parse(body).unlock === 'incorrect'
+                        ? {ok: false, locked: true}
+                        : {ok: false, error: 'Could not read the mod archive.'};
+                },
+            };
+        }''')
+        self.script('mod-open.js')
+        self.page.evaluate('AtelierModOpen.open()')
+        picker = self.page.locator('#mod-open-pick')
+        password = self.page.locator('#mod-open-password')
+        unlock = self.page.locator('#mod-open-unlock')
+        picker.click()
+        password.fill('incorrect')
+        unlock.click()
+        expect(self.page.locator('#mod-open-password-what')).to_contain_text('That password')
+        expect(unlock).to_be_enabled(timeout=1000)
+        expect(picker).to_be_enabled()
+
+        password.fill('correct')
+        unlock.click()
+        expect(self.page.locator('#mod-open-what')).to_have_text('Could not read the mod archive.')
+        expect(picker).to_be_enabled()
+
+    def test_activity_resumes_one_poll_after_visibility_changes_during_refresh(self):
+        self.page.clock.install()
+        self.page.set_content('<div id="topbar"><button id="menu-btn">Menu</button></div>')
+        self.page.evaluate('''() => {
+            window.atelierProject = () => 'Project';
+            window.polls = [];
+            window.atelierFetch = path => {
+                if (path !== '/api/jobs') throw Error(path);
+                return new Promise(resolve => polls.push(() =>
+                    resolve({ok: true, json: async () => ({jobs: []})})
+                ));
+            };
+            window.setHidden = hidden => {
+                Object.defineProperty(document, 'hidden', {configurable: true, value: hidden});
+                document.dispatchEvent(new Event('visibilitychange'));
+            };
+        }''')
+        self.script('job-tools.js')
+        self.page.evaluate('setHidden(true); setHidden(false);')
+        self.assertEqual(self.page.evaluate('polls.length'), 0)
+
+        self.page.evaluate("document.dispatchEvent(new Event('DOMContentLoaded'))")
+        self.page.clock.run_for(400)
+        self.assertEqual(self.page.evaluate('polls.length'), 1)
+
+        self.page.evaluate('setHidden(true); setHidden(false);')
+        self.assertEqual(self.page.evaluate('polls.length'), 1)
+        self.page.evaluate('polls[0]()')
+        self.page.clock.run_for(2200)
+        self.assertEqual(self.page.evaluate('polls.length'), 2)
 
 
 class StylesheetTypeFloorTest(unittest.TestCase):

@@ -73,23 +73,34 @@ export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, prim
   let backfacesOn = false;
   let stressTimer = 0;
   let stressStep = 0;
+  let ghostRequestId = 0;
 
-  function disposeGroup(group) {
+  function disposeMaterialWithMaps(m) {
+    if (!m) return;
+    for (const key of ['map', 'emissiveMap', 'alphaMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
+      m[key]?.dispose?.();
+    }
+    m.dispose?.();
+  }
+
+  function disposeGroup(group, { forceGeo = false } = {}) {
     if (!group) return;
     group.removeFromParent();
     const mats = new Set();
     group.traverse(node => {
       if (node.isMesh) {
-        if (node.userData?.qaOwnsGeo) node.geometry?.dispose?.();
+        if (forceGeo || node.userData?.qaOwnsGeo) node.geometry?.dispose?.();
+        node.skeleton?.dispose?.();
         const m = node.material;
         if (Array.isArray(m)) m.forEach(x => mats.add(x));
         else if (m) mats.add(m);
       }
     });
-    mats.forEach(m => m.dispose?.());
+    mats.forEach(disposeMaterialWithMaps);
   }
 
   function clearGhost() {
+    ++ghostRequestId;
     disposeGroup(ghostGroup);
     ghostGroup = null;
     ghostMeshRel = '';
@@ -125,13 +136,14 @@ export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, prim
     }
     if (ghostOn && ghostMeshRel === rel) return true;
     clearGhost();
+    const ticket = ++ghostRequestId;
     ghostLoading = true;
     ghostOn = true;
     onChanged?.();
     try {
       const gltf = await loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(rel)}&original=1`);
-      if (!ghostOn) {
-        gltf.scene.traverse(n => { if (n.isMesh) { n.geometry?.dispose?.(); n.material?.dispose?.(); } });
+      if (!ghostOn || ticket !== ghostRequestId) {
+        disposeGroup(gltf.scene, { forceGeo: true });
         return false;
       }
       const ghostMat = new THREE.MeshBasicMaterial({
@@ -141,13 +153,18 @@ export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, prim
         opacity: 0.36,
         depthWrite: false,
       });
+      const oldMats = new Set();
       gltf.scene.traverse(node => {
         if (!node.isMesh) return;
+        const prev = node.material;
+        if (Array.isArray(prev)) prev.forEach(m => m && oldMats.add(m));
+        else if (prev) oldMats.add(prev);
         node.userData.qaOwnsGeo = true;
         node.material = ghostMat;
         node.renderOrder = 2;
         node.raycast = () => {};
       });
+      oldMats.forEach(disposeMaterialWithMaps);
       ghostGroup = gltf.scene;
       ghostGroup.name = '__atelier_qa_ghost__';
       ghostMeshRel = rel;
@@ -156,9 +173,11 @@ export async function createMeshQa({ THREE, GLTFLoader, modelRoot, objects, prim
       onChanged?.();
       return true;
     } catch (error) {
-      clearGhost();
-      notify?.(`Original silhouette unavailable: ${error.message}`, 'warning');
-      onChanged?.();
+      if (ticket === ghostRequestId) {
+        clearGhost();
+        notify?.(`Original silhouette unavailable: ${error.message}`, 'warning');
+        onChanged?.();
+      }
       return false;
     }
   }

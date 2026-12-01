@@ -94,14 +94,18 @@ class ProjectFileHandler(FileSystemEventHandler):
             existing = self._timers.pop(key, None)
             if existing is not None:
                 existing.cancel()
-            timer = threading.Timer(self._debounce, self._emit_png, args=(key, path))
+            timer = None
+            def fire():
+                self._emit_png(key, path, timer)
+            timer = threading.Timer(self._debounce, fire)
             timer.daemon = True
             self._timers[key] = timer
             timer.start()
 
-    def _emit_png(self, key: str, path: str):
+    def _emit_png(self, key: str, path: str, timer=None):
         with self._lock:
-            self._timers.pop(key, None)
+            if timer is None or self._timers.get(key) is timer:
+                self._timers.pop(key, None)
         import_root, _ = self._active_rel(path)
         if not import_root:
             return

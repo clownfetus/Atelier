@@ -55,6 +55,11 @@
 <link rel="stylesheet" href="/static/tray-filters.css">
 <link rel="stylesheet" href="/static/command-palette.css">
 <link rel="stylesheet" href="/static/motion/enhancements.css">
+<link rel="stylesheet" href="/static/mods-drawer.css">
+<link rel="stylesheet" href="/static/asset-refs.css">
+<link rel="stylesheet" href="/static/patch-radar.css">
+<link rel="stylesheet" href="/static/hero-themes.css">
+<link rel="stylesheet" href="/static/audio-studio.css">
 </head>
 <body data-page="library">
 
@@ -316,7 +321,7 @@
         <button id="viewport-showcase" type="button" aria-pressed="false">Showcase</button>
       </div>
       <span id="viewport-unsaved" role="status"></span>
-      <button id="viewport-mat-save" disabled>Save changes</button>
+      <button id="viewport-mat-save" aria-describedby="viewport-save-feedback" disabled>Save changes</button>
       <details id="viewport-capture-menu" class="vp-menu"><summary title="Capture an image or turntable"><i data-lucide="camera" size="18"></i><span>Capture</span></summary><div class="vp-popover vp-capture-panel">
         <h3>Capture this view</h3>
         <label>Image name<input id="viewport-capture-name" maxlength="100" placeholder="Edited skin"></label>
@@ -325,6 +330,11 @@
       </div></details>
       <button class="sb-clear" id="viewport-expand" title="Expand workspace" aria-label="Expand workspace" aria-pressed="false"><i data-lucide="square" size="16"></i></button>
       <button class="sb-clear" id="viewport-close" title="Close preview" aria-label="Close preview"><i data-lucide="x" size="16"></i></button>
+    </div>
+    <div id="viewport-save-feedback" role="status">
+      <i class="vp-status-icon" data-outcome="warning" data-lucide="alert-triangle" size="16" aria-hidden="true"></i>
+      <i class="vp-status-icon" data-outcome="error" data-lucide="x" size="16" aria-hidden="true"></i>
+      <span id="viewport-save-message"></span>
     </div>
     <div id="viewport-body">
       <div id="viewport-stage">
@@ -991,7 +1001,7 @@
 <!-- ── Repatcher ── -->
 <div class="overlay" id="repatch-overlay">
   <div class="modal repatch-modal" role="dialog" aria-modal="true" aria-labelledby="repatch-title">
-    <div class="shader-head">
+    <div class="repatch-head">
       <h2 id="repatch-title"><i data-lucide="wrench" size="18" style="color:var(--acc)"></i> Repatch a mod</h2>
       <span class="muted">Port an older or broken mod to the current game patch</span>
       <button class="sb-clear" id="repatch-close" title="Close"><i data-lucide="x" size="16"></i></button>
@@ -1064,115 +1074,6 @@
   </div>
 </div>
 
-<!-- ── Shader Studio ── -->
-<div class="overlay" id="shader-overlay">
-  <div class="modal shader-modal" role="dialog" aria-modal="true" aria-labelledby="shader-title">
-    <div class="shader-head">
-      <h2 id="shader-title"><i data-lucide="binary" size="18" style="color:var(--acc)"></i> Shader Studio</h2>
-      <span id="shader-subtitle" class="muted"></span>
-      <button class="sb-clear" id="shader-close" title="Close"><i data-lucide="x" size="16"></i></button>
-    </div>
-
-    <!-- build gate -->
-    <div id="shader-build">
-      <i data-lucide="binary" size="42" style="color:var(--muted)"></i>
-      <div id="shader-build-title">Build the shader index to browse Marvel&nbsp;Rivals' compiled shaders.</div>
-      <div class="muted" style="max-width:440px;text-align:center;line-height:1.6">
-        One-time, ~2&nbsp;minutes. Reads the game's shader containers and builds a searchable index —
-        nothing in the game is modified.
-      </div>
-      <button class="btn primary" id="shader-build-btn"><i data-lucide="database" size="14"></i> Build index</button>
-      <div id="shader-build-prog" style="display:none;width:440px">
-        <div class="shader-bar"><div id="shader-bar-fill"></div></div>
-        <div id="shader-build-msg" class="muted" style="margin-top:8px;text-align:center"></div>
-      </div>
-      <div id="shader-build-err" class="warning" style="display:none"></div>
-    </div>
-
-    <!-- browser -->
-    <div id="shader-browser" style="display:none">
-      <div class="shader-toolbar">
-        <select id="shader-lib" class="shader-sel"></select>
-        <select id="shader-freq" class="shader-sel">
-          <option value="">All stages</option>
-          <option value="0">Vertex</option>
-          <option value="3">Pixel</option>
-          <option value="5">Compute</option>
-          <option value="1">Hull</option>
-          <option value="2">Domain</option>
-          <option value="4">Geometry</option>
-        </select>
-        <div class="shader-search"><i data-lucide="search" size="13"></i><input id="shader-q" type="text" placeholder="hash prefix…" spellcheck="false"></div>
-        <span id="shader-count" class="muted"></span>
-      </div>
-      <div class="shader-bodyrow">
-        <div id="shader-list-wrap">
-          <div id="shader-list"></div>
-          <div class="shader-foot">
-            <button class="btn shader-pg" id="shader-prev" disabled><i data-lucide="chevron-left" size="14"></i></button>
-            <span id="shader-page" class="muted"></span>
-            <button class="btn shader-pg" id="shader-next" disabled><i data-lucide="chevron-right" size="14"></i></button>
-          </div>
-        </div>
-        <div id="shader-detail">
-          <div id="shader-detail-empty" class="muted">Select a shader to disassemble it.</div>
-          <div id="shader-detail-content" style="display:none">
-            <div id="shader-meta"></div>
-            <div id="shader-tabs">
-              <button class="sh-tab active" data-tab="props"><i data-lucide="sliders-horizontal" size="12"></i> Properties</button>
-              <button class="sh-tab" data-tab="raw"><i data-lucide="code" size="12"></i> Raw DXIL</button>
-            </div>
-            <div id="shader-props"></div>
-            <pre id="shader-disasm" style="display:none"></pre>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- ── World / level editor (lights · fog · grade · components) ── -->
-<div class="overlay" id="world-overlay">
-  <div class="modal mat-modal" role="dialog" aria-modal="true" aria-labelledby="world-title">
-    <div class="mat-head">
-      <div class="mat-head-titles">
-        <h2><i data-lucide="globe" size="18"></i> <span id="world-title">Level</span></h2>
-        <div id="world-sub" class="mat-subpath"></div>
-      </div>
-      <button class="sb-clear" id="world-close" title="Close"><i data-lucide="x" size="16"></i></button>
-    </div>
-    <div id="world-body" class="mat-body"></div>
-    <div class="mat-foot">
-      <span id="world-status" class="mat-status"></span>
-      <button class="btn" id="world-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
-      <button class="btn primary" id="world-save"><i data-lucide="save" size="13"></i> Save</button>
-    </div>
-  </div>
-</div>
-
-<!-- ── Text / StringTable editor ── -->
-<div class="overlay" id="text-overlay">
-  <div class="modal mat-modal" role="dialog" aria-modal="true" aria-labelledby="text-title">
-    <div class="mat-head">
-      <div class="mat-head-titles">
-        <h2><i data-lucide="type" size="18"></i> <span id="text-title">StringTable</span></h2>
-        <div id="text-sub" class="mat-subpath"></div>
-      </div>
-      <button class="sb-clear" id="text-close" title="Close"><i data-lucide="x" size="16"></i></button>
-    </div>
-    <div class="text-search-row">
-      <input id="text-search" class="setup-input" type="text" placeholder="Search keys or values…" spellcheck="false">
-      <button type="button" class="btn text-changed-toggle" id="text-changed-only" aria-pressed="false">Changed only</button>
-    </div>
-    <div id="text-body" class="mat-body"></div>
-    <div class="mat-foot">
-      <span id="text-status" class="mat-status"></span>
-      <button class="btn" id="text-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
-      <button class="btn primary" id="text-save"><i data-lucide="save" size="13"></i> Save</button>
-    </div>
-  </div>
-</div>
-
 <!-- ── context menu ── -->
 <div id="ctx-menu"></div>
 <input type="file" id="ctx-file-input" accept="image/*,.hdr,.dds" style="display:none">
@@ -1242,13 +1143,10 @@
 <script src="/static/vfx-motionboard-data.js"></script>
 <script src="/static/vfx-motionboard.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/curve-vfx-editors.js"></script>
+<script src="/static/setup-settings.js"></script>
+<script src="/static/context-menu-texopts.js"></script>
 <script src="/static/repatcher.js"></script>
-<script src="/static/shader-studio.js"></script>
-<link rel="stylesheet" href="/static/mods-drawer.css">
-<link rel="stylesheet" href="/static/asset-refs.css">
-<link rel="stylesheet" href="/static/patch-radar.css">
-<link rel="stylesheet" href="/static/hero-themes.css">
-<link rel="stylesheet" href="/static/audio-studio.css">
 <script src="/static/launch-game.js"></script>
 <script src="/static/mods-drawer.js"></script>
 <script src="/static/asset-refs.js"></script>

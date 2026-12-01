@@ -1,9 +1,7 @@
 // Presentation hooks reuse real jobs and existing application actions.
 (() => {
   'use strict';
-  const api=window.AtelierSurfaces||={},transients=new Set(),emptyGlyphs=new Map();
-  const disposals=new MutationObserver(()=>{for(const [host,glyph] of emptyGlyphs)if(!host.isConnected){glyph.destroy();emptyGlyphs.delete(host);}});
-  disposals.observe(document.documentElement,{childList:true,subtree:true});
+  const api=window.AtelierSurfaces||={},transients=new Set();
   // Startup: the working glyph at Stage beside the counted bar, in Full only. The A never forms here;
   // the logo entrance follows once the library opens (D8). Calm and Off keep the still logo and the bar.
   let startupGlyph=null,startupHost=null;
@@ -41,5 +39,5 @@
   function stopTransients(){for(const dispose of [...transients])dispose();}
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stopTransients();});
   AtelierMotionPolicy.query().addEventListener('change',()=>{if(!AtelierMotionPolicy.allows(2))stopTransients();if(!AtelierMotionPolicy.allows(1))for(const button of drops.values())button.getAnimations().forEach(a=>a.cancel());});
-  window.addEventListener('pagehide',()=>{stopTransients();api.startupDone();for(const button of drops.values())button.remove();for(const glyph of emptyGlyphs.values())glyph.destroy();emptyGlyphs.clear();disposals.disconnect();});
+  window.addEventListener('pagehide',()=>{stopTransients();api.startupDone();for(const button of drops.values())button.remove();});
 })();

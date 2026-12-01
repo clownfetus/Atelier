@@ -8,6 +8,7 @@ import tempfile
 import threading
 
 _publish_lock = threading.RLock()
+_project_tx_lock = threading.RLock()
 PUBLICATION_PREFIX = ".atelier-publish-"
 
 
@@ -200,11 +201,16 @@ def _project_target(root, relative):
 
 def recover_project_writes(root):
     """Roll back an interrupted bulk save before serving project data again."""
-    with _publish_lock:
-        base = _project_target(root, ".atelier/transactions")
+    base = _project_target(root, ".atelier/transactions")
+    if not os.path.isdir(base):
+        return
+    with _project_tx_lock:
         if not os.path.isdir(base):
             return
-        for name in os.listdir(base):
+        names = os.listdir(base)
+        if not names:
+            return
+        for name in names:
             if not _plain_name(name):
                 continue
             folder = os.path.join(base, name)
@@ -261,7 +267,7 @@ def publish_project_files(root, changes):
 
 def _publish_project_changes(root, changes, write):
     import uuid
-    with _publish_lock:
+    with _project_tx_lock:
         recover_project_writes(root)
         targets = [_project_target(root, c["path"]) for c in changes]
         if len(set(os.path.normcase(p) for p in targets)) != len(targets):

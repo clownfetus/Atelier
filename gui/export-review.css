@@ -140,7 +140,8 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 .skin-swapper-problems { margin: 0; padding: 12px 12px 12px 24px; display: grid; gap: 4px; font-size: var(--studio-text-detail); color: var(--yellow); border-left: 3px solid var(--yellow); background: var(--bg); }
 .skin-swapper-problems[hidden] { display: none; }
 .export-last-result { grid-column: 1 / -1; width: 100%; justify-content: center; font-size: var(--studio-text-detail); }
-.export-last-result[hidden] { display: none; }
+#workspace-export-result { min-height: 40px; }
+.export-last-result[hidden], #workspace-export-result[hidden] { display: none; }
 @media (max-height: 500px) {
   #sidebar-footer .export-last-result { width: auto; min-width: 0; padding: 2px 8px; white-space: normal; }
 }

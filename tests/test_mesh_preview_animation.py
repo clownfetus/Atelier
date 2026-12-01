@@ -7,6 +7,7 @@ No game assets, Blender installation or native decoder are required.
 import copy
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -68,6 +69,16 @@ class PreviewAnimation(unittest.TestCase):
     def export(self, **options):
         mesh.export_glb(self.model, 0, self.path, **options)
         return mesh.load_glb(self.path)
+
+    def test_gltf_module_can_be_imported_before_mesh(self):
+        result = subprocess.run(
+            [sys.executable, "-c",
+             "from atelier.handlers import mesh_gltf, mesh; "
+             "assert mesh.export_glb is mesh_gltf.export_glb; "
+             "assert mesh.glb_to_sections is mesh_gltf.glb_to_sections"],
+            cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_native_idle_tracks_deform_replacement_like_the_original(self):
         g, binary = self.export(for_preview=True)

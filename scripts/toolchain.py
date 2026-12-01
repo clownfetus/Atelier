@@ -13,8 +13,6 @@ extraction; built tools come from pinned commits plus the patches in toolchain/p
 
 Building on Windows needs the .NET 10 SDK. The two small C/C++ libraries (CUE4Parse-Natives,
 libooz) build with CMake+MSVC when available, otherwise inside WSL (MinGW for Windows targets).
-The shader-capable retoc (Windows only) builds with the pinned Rust and llvm-mingw archives
-named in native/AtelierShader/build.lock.json, downloaded and hash-checked by scripts/build_shader_tool.py.
 """
 from __future__ import annotations
 
@@ -328,7 +326,7 @@ def build_ooz(lock: dict, platform: str, dest: Path) -> None:
 
 
 def build_atelier_shader(lock: dict, platform: str, dest: Path) -> None:
-    """Shader-capable retoc via scripts/build_shader_tool.py (pinned Rust + llvm-mingw, Windows
+    """Hardened retoc via scripts/build_shader_tool.py (pinned Rust + llvm-mingw, Windows
     host only). Skipped when Tools/shaders already holds this exact build: it takes minutes."""
     sys.path.insert(0, str(ROOT / "scripts"))
     import build_shader_tool as shader
