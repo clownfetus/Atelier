@@ -186,6 +186,8 @@ def parse_toc(path):
                  for i in range(t.cm_name_count)]
     p += t.cm_name_count*t.cm_name_len
     if t.signed:
+        if p + 4 > len(buf):
+            raise ValueError("The IoStore signature header is truncated.")
         hs = struct.unpack_from("<I", buf, p)[0]; p += 4
         p += hs  # toc signature
         p += hs  # block signature
@@ -198,27 +200,41 @@ def parse_toc(path):
     t.flagstr = ",".join(v for bit,v in FLAGBITS.items() if t.flags & bit) or "None"
     return t
 
+def _partition_ucas_path(ucas_path, part):
+    if not part:
+        return ucas_path
+    stem, ext = os.path.splitext(ucas_path)
+    return f"{stem}_s{part}{ext}"
+
+
 def read_chunk(t, ucas_path, idx):
     """Decode chunk idx -> raw uncompressed bytes (handles partitions, AES, oodle)."""
     off, length = t.offlen[idx]
     first = off // t.cblk_size
     nblk = (length + t.cblk_size - 1) // t.cblk_size
     out = bytearray()
-    f = open(ucas_path, "rb")
-    for bi in range(first, first+nblk):
-        bo, cs, us, mi = t.blocks[bi]
-        part = bo // t.partition_size if t.partition_size and t.partition_size != 0xFFFFFFFFFFFFFFFF else 0
-        local = bo % t.partition_size if part else bo
-        f.seek(local)
-        aligned = (cs + 15) & ~15 if t.encrypted else cs
-        data = f.read(aligned)
-        if t.encrypted: data = aes_decrypt(data)[:cs]
-        method = t.methods[mi-1] if mi > 0 else "None"
-        if method == "None":
-            out += data[:us]
-        else:
-            out += oodle_decompress(data, us)
-    f.close()
+    handles = {}
+    try:
+        for bi in range(first, first+nblk):
+            bo, cs, us, mi = t.blocks[bi]
+            part = bo // t.partition_size if t.partition_size and t.partition_size != 0xFFFFFFFFFFFFFFFF else 0
+            local = bo % t.partition_size if part else bo
+            f = handles.get(part)
+            if f is None:
+                f = handles[part] = open(_partition_ucas_path(ucas_path, part), "rb")
+            f.seek(local)
+            aligned = (cs + 15) & ~15 if t.encrypted else cs
+            data = f.read(aligned)
+            if t.encrypted: data = aes_decrypt(data)[:cs]
+            method = t.methods[mi-1] if mi > 0 else "None"
+            if method == "None":
+                out += data[:us]
+            else:
+                out += oodle_decompress(data, us)
+    finally:
+        for f in handles.values():
+            try: f.close()
+            except OSError: pass
     return bytes(out[:length])
 
 def parse_dir_index(t):

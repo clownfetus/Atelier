@@ -205,6 +205,7 @@ for face in replacement.data.polygons:
     else:
         center=sum((replacement.data.vertices[i].co for i in face.vertices),Vector())/len(face.vertices)
         nearest=bvh.find_nearest(center)[2]
+        if nearest is None:raise ValueError('Could not match replacement face to any original mesh triangle')
         index=triangles[nearest].material_index
     assignments.append(index)
 replacement.data.materials.clear()

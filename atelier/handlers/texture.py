@@ -970,7 +970,8 @@ def set_texture_group(out_ua, group):
     if hit.get("Value") == group:
         return False
     hit["Value"] = group
-    _json.dump(d, open(jp, "w"))
+    with open(jp, "w", encoding="utf-8") as fh:
+        _json.dump(d, fh)
     tmp_ua = os.path.join(work, "out", stem + ".uasset")
     os.makedirs(os.path.dirname(tmp_ua), exist_ok=True)
     uat(["from_json", os.path.abspath(jp), os.path.abspath(tmp_ua), USMAP])

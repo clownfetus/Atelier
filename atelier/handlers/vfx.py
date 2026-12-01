@@ -331,12 +331,18 @@ def reset_mpc(game_rel):
 
 def stage_mpc(stage, game_rel):
     """from_json the edited collection into the export stage at its pak game path."""
-    d  = json.load(open(mpc_json(game_rel), encoding="utf-8-sig"))
-    ej = os.path.join(_CACHE, "_mpc_edit.json"); json.dump(d, open(ej, "w"))
+    import tempfile
+    with open(mpc_json(game_rel), encoding="utf-8-sig") as fh:
+        d = json.load(fh)
     pak_gr = pak_game_path(game_rel)
     out_ua = os.path.join(stage, *pak_gr.split("/")) + ".uasset"
     os.makedirs(os.path.dirname(out_ua), exist_ok=True)
-    uat(["from_json", os.path.abspath(ej), os.path.abspath(out_ua), USMAP])
+    os.makedirs(_CACHE, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="mpc-edit-", dir=_CACHE) as tmp:
+        ej = os.path.join(tmp, "mpc_edit.json")
+        with open(ej, "w", encoding="utf-8") as fh:
+            json.dump(d, fh)
+        uat(["from_json", os.path.abspath(ej), os.path.abspath(out_ua), USMAP])
     if not os.path.exists(out_ua):
         raise RuntimeError("from_json produced no uasset")
     return os.path.basename(game_rel)
@@ -548,9 +554,14 @@ def stage_vfx(stage, game_rel, edits=None):
         publish_files([base + ext for ext in (".uasset", ".uexp", ".ubulk", ".uptnl")
                        if os.path.isfile(base + ext)], os.path.dirname(out_ua))
         return os.path.basename(game_rel)
-    ej = os.path.join(_CACHE, "_vfx_edit.json"); json.dump(payload, open(ej, "w"))
-    uat(["niagara_edit", os.path.abspath(base + ".uasset"), "--usmap", USMAP,
-         "--output", os.path.abspath(out_ua), "--edits-file", os.path.abspath(ej)])
+    import tempfile
+    os.makedirs(_CACHE, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="vfx-edit-", dir=_CACHE) as tmp:
+        ej = os.path.join(tmp, "vfx_edit.json")
+        with open(ej, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh)
+        uat(["niagara_edit", os.path.abspath(base + ".uasset"), "--usmap", USMAP,
+             "--output", os.path.abspath(out_ua), "--edits-file", os.path.abspath(ej)])
     if not os.path.exists(out_ua):
         raise RuntimeError("niagara_edit produced no uasset")
     return os.path.basename(game_rel)

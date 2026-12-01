@@ -188,12 +188,18 @@ def reset_curve(game_rel):
 
 def stage_curve(stage, game_rel, edits):
     """Apply edits and from_json the curve into the export stage at its pak game path."""
-    d = json.load(open(curve_json(game_rel), encoding="utf-8-sig"))
+    import tempfile
+    with open(curve_json(game_rel), encoding="utf-8-sig") as fh:
+        d = json.load(fh)
     _apply_curve_edits(d, edits or {})
-    ej = os.path.join(_CACHE, "_curve_edit.json"); json.dump(d, open(ej, "w"))
     pak_gr = pak_game_path(game_rel)
     out_ua = os.path.join(stage, *pak_gr.split("/")) + ".uasset"
     os.makedirs(os.path.dirname(out_ua), exist_ok=True)
-    uat(["from_json", os.path.abspath(ej), os.path.abspath(out_ua), USMAP])
+    os.makedirs(_CACHE, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="curve-edit-", dir=_CACHE) as tmp:
+        ej = os.path.join(tmp, "curve_edit.json")
+        with open(ej, "w", encoding="utf-8") as fh:
+            json.dump(d, fh)
+        uat(["from_json", os.path.abspath(ej), os.path.abspath(out_ua), USMAP])
     if not os.path.exists(out_ua): raise RuntimeError("from_json produced no uasset")
     return os.path.basename(game_rel)

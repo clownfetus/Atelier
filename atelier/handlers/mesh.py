@@ -1293,11 +1293,18 @@ def gltf_accessor(g, bin_, index):
     n, ncomp = a["count"], _GLTF_NCOMP[a["type"]]
     dtype, norm_div = _GLTF_COMP[a["componentType"]]
     itemsize = np.dtype(dtype).itemsize
+    elem_bytes = itemsize * ncomp
+    if n == 0:
+        out = np.empty((0, ncomp), dtype=dtype)
+        return out.astype("f8") if (a.get("normalized") and norm_div) else out
     bv = g["bufferViews"][a["bufferView"]]
     base = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
-    stride = bv.get("byteStride") or (itemsize * ncomp)
-    raw = np.frombuffer(bin_, np.uint8, n * stride, base).reshape(n, stride)
-    out = raw[:, :itemsize * ncomp].copy().view(dtype).reshape(n, ncomp)
+    stride = bv.get("byteStride") or elem_bytes
+    needed = base + (n - 1) * stride + elem_bytes
+    if needed > len(bin_):
+        raise ValueError(f"glTF accessor {index} extends past BIN chunk ({needed} > {len(bin_)})")
+    raw = np.ndarray((n, elem_bytes), dtype=np.uint8, buffer=bin_, offset=base, strides=(stride, 1))
+    out = raw.copy().view(dtype).reshape(n, ncomp)
     if a.get("normalized") and norm_div:
         out = np.clip(out.astype("f8") / norm_div, -1.0, 1.0)
     return out
@@ -1552,6 +1559,10 @@ def glb_to_sections(mesh, lod_index, glb_path, reweight=None, preserve_parts=Non
             w = np.where(tot > 0, w / np.where(tot == 0, 1, tot), 0.0)
             col = (gltf_accessor(g, bin_, at["COLOR_0"]).astype("f4") if "COLOR_0" in at
                    else None)
+            if lod["col_off"] is not None and col is None:
+                raise ValueError(
+                    f"section {slot!r}: a primitive is missing vertex colours (COLOR_0), but the original "
+                    f"mesh has a colour buffer -- check Object Data Properties > Color Attributes on every part")
             if col is not None and col.shape[1] == 3:
                 col = np.concatenate([col, np.ones((nv, 1), "f4")], 1)
 

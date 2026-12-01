@@ -50,6 +50,7 @@ let assembly, connectedEditorPending = false, assemblyRefreshTimer = 0;
 const recolour = createViewportRecolour({
   materials:name => matsByName[name] || [], baseline:name => baselineMaps.get(name), loader:texLoader,
   fetch:(url, options) => projectFetch(url, options), retint:name => retint(name), note:(message, kind) => note(message, kind),
+  project:() => viewportProject, retireTexture:tex => inspection?.retireTexture ? inspection.retireTexture(tex) : tex?.dispose?.(),
   rebuild:() => buildPanel(), reload:() => reloadMaterials(),
   previewChanged:() => refreshViewportEditStatus(),
   // A saved recolour replaces the map on every part that draws this texture.
@@ -302,13 +303,32 @@ function init() {
   renderer.toneMappingExposure = 1;
 
   scene  = new THREE.Scene();
-  const room = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(renderer);
-  // One small, offline studio environment shared by every model open.
-  const environment = pmrem.fromScene(room, .04);
-  scene.environment = environment.texture;
-  scene.environmentIntensity = .45;
-  room.dispose(); pmrem.dispose();
-  window.addEventListener('pagehide', () => environment.dispose(), {once:true});
+  let environment = null;
+  function buildEnvironment() {
+    environment?.dispose();
+    const room = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(renderer);
+    // One small, offline studio environment shared by every model open.
+    environment = pmrem.fromScene(room, .04);
+    scene.environment = environment.texture;
+    scene.environmentIntensity = .45;
+    room.dispose(); pmrem.dispose();
+  }
+  buildEnvironment();
+  window.addEventListener('pagehide', () => environment?.dispose(), {once:true});
+  canvas.addEventListener('webglcontextlost', event => {
+    event.preventDefault();
+    if (raf) { cancelAnimationFrame(raf); raf = null; }
+    note('Graphics context paused — waiting for GPU recovery…', 'warning');
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    buildEnvironment();
+    for (const tex of texCache.values()) tex.needsUpdate = true;
+    for (const tex of liveDyeTextures.values()) tex.needsUpdate = true;
+    for (const tex of pbrOwnedTextures) tex.needsUpdate = true;
+    onResize();
+    if ($('viewport-overlay')?.classList.contains('active') && !raf) raf = requestAnimationFrame(animate);
+    note('3D graphics context restored.', 'info');
+  });
   camera = new THREE.PerspectiveCamera(40, 1, 0.1, 1e6);
 
   controls = new OrbitControls(camera, canvas);

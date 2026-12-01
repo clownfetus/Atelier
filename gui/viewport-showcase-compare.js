@@ -54,22 +54,45 @@ export function createShowcaseDuo({
     savedPositions.clear();
   }
 
+  function disposeMaterial(m) {
+    if (!m) return;
+    for (const key of ['map', 'emissiveMap', 'alphaMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
+      if (m[key] && !comparisonTextures) m[key].dispose?.();
+    }
+    m.dispose?.();
+  }
+
+  function disposeScene(root, { disposeMaps = false } = {}) {
+    if (!root) return;
+    const mats = new Set();
+    const textures = new Set();
+    root.traverse(node => {
+      if (node.isMesh) {
+        node.geometry?.dispose?.();
+        node.skeleton?.dispose?.();
+        const m = node.material;
+        for (const item of (Array.isArray(m) ? m : [m])) {
+          if (!item) continue;
+          mats.add(item);
+          if (disposeMaps) {
+            for (const key of ['map', 'emissiveMap', 'alphaMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
+              if (item[key]) textures.add(item[key]);
+            }
+          }
+        }
+      }
+    });
+    textures.forEach(t => t.dispose?.());
+    mats.forEach(m => m.dispose?.());
+  }
+
   function clear() {
     active = false;
     loading = false;
     restoreEditedPositions();
     if (duoGroup) {
       duoGroup.removeFromParent();
-      const mats = new Set();
-      duoGroup.traverse(node => {
-        if (node.isMesh) {
-          node.geometry?.dispose?.();
-          const m = node.material;
-          if (Array.isArray(m)) m.forEach(x => mats.add(x));
-          else if (m) mats.add(m);
-        }
-      });
-      mats.forEach(m => m.dispose?.());
+      disposeScene(duoGroup);
       duoGroup = null;
     }
     comparisonTextures?.close();
@@ -105,25 +128,24 @@ export function createShowcaseDuo({
     try {
       const gltf = await loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(rel)}&original=1`);
       if (comparisonTextures !== textures) {
-        gltf.scene.traverse(n => {
-          if (!n.isMesh) return;
-          n.geometry?.dispose?.();
-          for (const material of Array.isArray(n.material) ? n.material : [n.material]) material?.dispose?.();
-        });
+        disposeScene(gltf.scene, { disposeMaps: true });
         return false;
       }
 
       const matData = materials()?.data || {};
+      const byKey = new Map();
       const byName = new Map();
-      for (const [slotName, info] of Object.entries(matData)) {
-        byName.set(slotName.toLowerCase(), info);
+      for (const [slotKey, info] of Object.entries(matData)) {
+        byKey.set(slotKey.toLowerCase(), info);
+        const rawName = (info?.slot_name || slotKey.split('::')[0] || '').toLowerCase();
+        if (rawName && !byName.has(rawName)) byName.set(rawName, info);
       }
 
       const texTasks = [];
-      function loadColourMap(path, material, slot) {
+      function loadMap(path, material, slot, srgb = true) {
         if (!path || !loadTexture) return;
         texTasks.push(textures.load(path, tex => {
-          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
           tex.flipY = false;
           tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
           material[slot] = tex;
@@ -134,12 +156,15 @@ export function createShowcaseDuo({
           material.needsUpdate = true;
         }));
       }
+      const parser = gltf.parser;
       gltf.scene.traverse(node => {
         if (!node.isMesh) return;
         const slotList = Array.isArray(node.material) ? node.material : [node.material];
         const nextMats = slotList.map(origMat => {
-          const name = (origMat?.name || '').toLowerCase();
-          const info = byName.get(name);
+          const matIndex = parser?.associations?.get(origMat)?.materials;
+          const compositeKey = Number.isInteger(matIndex) ? `${rel}::${matIndex}`.toLowerCase() : '';
+          const rawName = (parser?.json?.materials?.[matIndex]?.name || origMat?.name || '').toLowerCase();
+          const info = (compositeKey && byKey.get(compositeKey)) || byName.get(rawName) || byKey.get(rawName);
           const std = new THREE.MeshStandardMaterial({
             color: 0xffffff,
             roughness: 0.55,
@@ -149,10 +174,16 @@ export function createShowcaseDuo({
           if (info) {
             applySurface?.(std, info);
             const roles = textureRoles?.(info) || {};
-            loadColourMap(roles.basecolor, std, 'map');
-            loadColourMap(roles.emissive, std, 'emissiveMap');
+            loadMap(roles.basecolor, std, 'map', true);
+            loadMap(roles.emissive, std, 'emissiveMap', true);
+            loadMap(roles.alpha, std, 'alphaMap', false);
           }
-          origMat?.dispose?.();
+          if (origMat) {
+            for (const key of ['map', 'emissiveMap', 'alphaMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
+              origMat[key]?.dispose?.();
+            }
+            origMat.dispose?.();
+          }
           return std;
         });
         node.material = Array.isArray(node.material) ? nextMats : nextMats[0];

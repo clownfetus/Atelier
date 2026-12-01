@@ -16,6 +16,7 @@ been altered (the "UAssetTool.exe not found" / [WinError 2] reports).
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -192,18 +193,28 @@ def install(name, entry=None, reason="update"):
 
 def rollback(name):
     """Put back the files the last update replaced."""
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in (".", ".."):
+        raise toolfiles.ToolFileError("Invalid tool name")
     with _lock:
-        backup = _tools() / ".rollback" / name
+        rollback_root = (_tools() / ".rollback").resolve()
+        backup = (_tools() / ".rollback" / name)
+        if backup.is_symlink() or backup.is_junction() or backup.resolve().parent != rollback_root:
+            raise toolfiles.ToolFileError("Invalid rollback target")
         version = (backup / "version.txt").read_text(encoding="utf-8").strip() if (backup / "version.txt").is_file() else None
         if not version:
             raise toolfiles.ToolFileError(f"There is no earlier {name} to go back to")
+        if name == "UAssetTool":
+            from atelier import tools as _tools_mod
+            _tools_mod.stop_workers()
         record = installed()
         files = {}
         for path in backup.rglob("*"):
-            if path.is_file() and path.name != "version.txt":
-                rel = path.relative_to(backup).as_posix()
-                os.replace(path, _tools() / rel)
-                files[rel] = toolfiles.sha256_file(_tools() / rel)
+            if path.is_file() and not path.is_symlink() and path.name != "version.txt":
+                rel = toolfiles.safe_relative(path.relative_to(backup).as_posix()).as_posix()
+                target = _tools() / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(path, target)
+                files[rel] = toolfiles.sha256_file(target)
         shutil.rmtree(backup, ignore_errors=True)
         record.setdefault("tools", {})[name] = {"version": version, "updatable": True, "files": files,
                                                 "installed_by": "rollback"}

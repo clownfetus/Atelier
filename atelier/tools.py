@@ -184,13 +184,25 @@ def _spawn_worker():
     return proc, q
 
 
+def _terminate_proc(p):
+    if p is None:
+        return
+    try:
+        if p.poll() is None:
+            p.kill()
+            p.wait(timeout=5)
+    except Exception:
+        pass
+    for stream in (p.stdin, p.stdout, p.stderr):
+        if stream is not None:
+            try: stream.close()
+            except Exception: pass
+
+
 def _kill_worker():
     global _proc, _out_q
-    p = _proc
-    _proc = None; _out_q = None
-    if p and p.poll() is None:
-        try: p.kill()
-        except Exception: pass
+    p, _proc, _out_q = _proc, None, None
+    _terminate_proc(p)
 
 
 def uat_json(req, timeout=None):
@@ -255,24 +267,26 @@ def uat_json(req, timeout=None):
 
 class _PoolWorker:
     def __init__(self):
+        self._lock = threading.Lock()
         self.proc = None
         self.q = None
 
     def kill(self):
-        p, self.proc, self.q = self.proc, None, None
-        if p and p.poll() is None:
-            try: p.kill()
-            except Exception: pass
+        with self._lock:
+            p, self.proc, self.q = self.proc, None, None
+        _terminate_proc(p)
 
     def request(self, req, secs):
         from atelier import jobs
-        if self.proc is None or self.proc.poll() is not None:
-            try:
-                self.proc, self.q = _spawn_worker()
-            except OSError as error:
-                return {'success':False, 'message':f'UAssetTool worker could not start: {error}'}
+        with self._lock:
+            if self.proc is None or self.proc.poll() is not None:
+                try:
+                    self.proc, self.q = _spawn_worker()
+                except OSError as error:
+                    return {'success':False, 'message':f'UAssetTool worker could not start: {error}'}
+            proc, q = self.proc, self.q
         try:
-            self.proc.stdin.write(json.dumps(_host_req(req)) + "\n"); self.proc.stdin.flush()
+            proc.stdin.write(json.dumps(_host_req(req)) + "\n"); proc.stdin.flush()
         except Exception as e:
             self.kill()
             return {"success": False, "message": f"UAssetTool worker not writable: {e}"}
@@ -288,7 +302,7 @@ class _PoolWorker:
                 self.kill()
                 return {"success": False, "message": f"UAssetTool did not respond within {secs}s"}
             try:
-                line = self.q.get(timeout=min(remaining, 0.2))
+                line = q.get(timeout=min(remaining, 0.2))
             except queue.Empty:
                 continue
             if line is None:
@@ -340,7 +354,8 @@ def stop_workers():
     replace an executable that is running, so the tool updater calls this before swapping it."""
     for w in _pool_all:
         w.kill()
-    _kill_worker()
+    with _lock:
+        _kill_worker()
     _pool_unsupported.clear()
 
 

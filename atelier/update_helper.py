@@ -158,7 +158,9 @@ def _run(request_path, recover=False, parent_pid=None):
             if request['platform'] == 'windows-x64':
                 protocol.rollback_windows(transaction)
             elif json.loads(journal.read_bytes())['state'] != 'committed' and (transaction / 'previous.AppImage').is_file():
-                os.replace(transaction / 'previous.AppImage', request['image'])
+                image_path = Path(request['image'])
+                protocol._replace_file(transaction / 'previous.AppImage', image_path)
+                os.chmod(image_path, 0o755)
         pending.unlink(missing_ok=True)
         launch(command, request)
         return

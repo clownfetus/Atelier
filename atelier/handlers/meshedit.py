@@ -177,7 +177,8 @@ def extract_blend(game_rel, base_path=None, blend_path=None, force=False, with_m
                 slot=manifest['slots'].get(slot_names[index])
                 if slot is not None:slot['hidden']=True;slot['presentation_only_hidden']=True
             manifest['pack_images']=pack_images
-            json.dump(manifest, open(manifest_path, "w"), indent=1)
+            with open(manifest_path, "w", encoding="utf-8") as fh:
+                json.dump(manifest, fh, indent=1)
         except Exception as e:
             print(f"[meshedit] material/texture staging skipped: {e}", file=sys.stderr, flush=True)
             manifest = None

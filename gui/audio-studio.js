@@ -255,7 +255,10 @@
     state.pendingWave = null;
   }
 
+  let audioVersion = 0;
+
   function stopPlayback() {
+    ++audioVersion;
     if (rafId) {
       cancelAnimationFrame(rafId);
       rafId = 0;
@@ -263,6 +266,7 @@
     if (audioEl) {
       audioEl.pause();
       audioEl.currentTime = 0;
+      audioEl.dataset.srcKey = '';
     }
     updateTransportReadout();
   }
@@ -341,9 +345,10 @@
       setStatus('No preview audio available for this version yet.');
       return;
     }
-    if (el.dataset.srcKey !== `${state.clip.game_rel}:${state.version}:${state.pendingWavUrl || state.clip.edited}`) {
+    const srcKey = `${state.clip.game_rel}:${state.version}:${audioVersion}:${state.pendingWavUrl || state.clip.edited}`;
+    if (el.dataset.srcKey !== srcKey) {
       el.src = url;
-      el.dataset.srcKey = `${state.clip.game_rel}:${state.version}:${state.pendingWavUrl || state.clip.edited}`;
+      el.dataset.srcKey = srcKey;
     }
     el.loop = state.loop;
     try {
@@ -363,7 +368,7 @@
     const el = ensureAudioEl();
     const url = activeAudioUrl();
     if (!url) return;
-    const key = `${state.clip.game_rel}:${state.version}:${state.pendingWavUrl || state.clip.edited}`;
+    const key = `${state.clip.game_rel}:${state.version}:${audioVersion}:${state.pendingWavUrl || state.clip.edited}`;
     if (el.dataset.srcKey !== key) {
       el.src = url;
       el.dataset.srcKey = key;
@@ -1810,7 +1815,7 @@
     state.loadingClip = false;
     state.subSearchOpen = false;
     stopPlayback();
-    revokePendingUrl();
+    clearReplacement();
     if (dlg?.open) dlg.close();
   }
 

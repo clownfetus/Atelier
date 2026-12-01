@@ -194,7 +194,8 @@ def project_file_type(game_rel):
         return added_type
     if os.path.isfile(project_base(game_rel) + ".audio.json"):
         return "audio"
-    return _classify_file(os.path.basename(game_rel))
+    normalized = game_rel.replace("\\", "/")
+    return _classify_file(os.path.basename(normalized), os.path.dirname(normalized))
 
 def _label_folder(rel_path, folder_name):
     """Return display label for folder_name found at rel_path under Marvel/Content/Marvel/."""

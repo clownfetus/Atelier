@@ -78,6 +78,25 @@ from atelier import project_trash
 import atelier.web.browse as _browse_mod
 
 
+_GLOBAL_API_ROUTES = frozenset({
+    "/api/projects", "/api/project/export", "/api/project/thumb",
+    "/api/changelog", "/api/changelog/acknowledge",
+    "/api/app_info", "/api/setup_status", "/api/prereqs", "/api/startup_progress",
+    "/api/update_ready", "/api/update_check", "/api/update_download", "/api/update_apply",
+    "/api/tools_status", "/api/tools_update", "/api/tools_rollback", "/api/tools_repair",
+    "/api/usmap_check", "/api/usmap_download", "/api/blender_status", "/api/skin_swapper/status",
+    "/api/pick_folder", "/api/pick_file", "/api/pick_mod", "/api/pick_audio",
+    "/api/open_discord_key", "/api/open_projects_folder", "/api/open_export_folder",
+})
+_GLOBAL_API_PREFIXES = (
+    "/api/validate_", "/api/catalogue/", "/api/mod_repair/",
+)
+_READONLY_POST_ROUTES = frozenset({
+    "/api/thumb_status", "/api/prefetch_thumbs", "/api/skin_materials",
+    "/api/eye_preview", "/api/dye_preview", "/api/audio/wem/decode",
+})
+
+
 class _ProjectScopePlugin:
     name, api = "project_scope", 2
 
@@ -122,16 +141,17 @@ class _ProjectScopePlugin:
                     root = _c.project_dir(body.get("name", ""), PROJECTS_ROOT)
                     with operations.project_use(root):
                         return callback(*args, **kwargs)
-                if route.rule in ("/api/projects", "/api/project/export",
-                                  "/api/changelog", "/api/changelog/acknowledge"):
+                if route.rule in _GLOBAL_API_ROUTES or route.rule.startswith(_GLOBAL_API_PREFIXES):
                     return callback(*args, **kwargs)
                 header = request.get_header("X-Atelier-Project")
                 name = (unquote(header) if header is not None else
                         request.query.get("_project", get_active_project()))
                 root = _c.project_dir(name, PROJECTS_ROOT) if name else IMPORT_ROOT
                 preview_id = request.get_header('X-Atelier-Preview')
-                with preview.scope(name, preview_id), operations.project_use(root, write=request.method == "POST" and
-                                            not route.rule.startswith("/api/jobs")), _c.project_context(root):
+                needs_write = (request.method == "POST"
+                               and not route.rule.startswith("/api/jobs")
+                               and route.rule not in _READONLY_POST_ROUTES)
+                with preview.scope(name, preview_id), operations.project_use(root, write=needs_write), _c.project_context(root):
                     if name and not os.path.isdir(root):
                         raise ValueError("project not found")
                     from atelier.storage import recover_project_writes
@@ -769,12 +789,21 @@ def _scaled_texture_png(png_path: str, max_dim: int) -> str:
         target = os.path.join(cache_dir, f"{digest}_{max_dim}.png")
         if os.path.isfile(target):
             return target
-        scale = max_dim / float(max(w, h))
-        resized = im.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.Resampling.LANCZOS)
-        tmp = target + ".tmp"
-        resized.save(tmp, format="PNG")
-        os.replace(tmp, target)
-        return target
+        with key_lock("pbr_preview", target):
+            if os.path.isfile(target):
+                return target
+            scale = max_dim / float(max(w, h))
+            resized = im.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.Resampling.LANCZOS)
+            fd, tmp = tempfile.mkstemp(prefix=".pbr-", suffix=".png", dir=cache_dir)
+            os.close(fd)
+            try:
+                resized.save(tmp, format="PNG")
+                os.replace(tmp, target)
+            finally:
+                if os.path.exists(tmp):
+                    try: os.remove(tmp)
+                    except OSError: pass
+            return target
 
 
 @app.get("/api/texture_png")
@@ -1473,12 +1502,15 @@ def api_save_paks():
         _c.CONFIG_HAS_PAKS = True
         global PAKS
         PAKS = paks_path
+        for mod_name, mod in list(sys.modules.items()):
+            if mod is not None and mod_name.startswith("atelier.") and hasattr(mod, "PAKS"):
+                try: setattr(mod, "PAKS", paks_path)
+                except Exception: pass
 
         import atelier.index as _idx
-        _idx.PAKS = paks_path
         _idx._INDEX = None  # force re-index with new path
+        import_server.reset()
 
-        _pak_thumb_mod.PAKS = paks_path
         with _pak_thumb_mod._toc_lock:  _pak_thumb_mod._toc_cache.clear()
         with _pak_thumb_mod._gr_map_lock: _pak_thumb_mod._gr_to_cont.clear()
         _pak_thumb_mod._gr_map_ready = False
@@ -1486,12 +1518,10 @@ def api_save_paks():
 
         if usmap_path and os.path.exists(usmap_path):
             _c.USMAP = usmap_path
-            import atelier.handlers.texture as _tex
-            import atelier.handlers.material as _mat
-            import atelier.handlers.vfx     as _vfx
-            _tex.USMAP = usmap_path
-            _mat.USMAP = usmap_path
-            _vfx.USMAP = usmap_path
+            for mod_name, mod in list(sys.modules.items()):
+                if mod is not None and mod_name.startswith("atelier.") and hasattr(mod, "USMAP"):
+                    try: setattr(mod, "USMAP", usmap_path)
+                    except Exception: pass
 
         response.content_type = "application/json"
         return json.dumps({"ok": True, "mods_folder": get_mods_folder(),
@@ -2756,8 +2786,11 @@ def api_projects():
     active = get_active_project()
     if active:
         root = _c.project_dir(active, PROJECTS_ROOT)
-        with operations.project_use(root, write=True):
-            project_trash.purge(root)
+        try:
+            with operations.project_use(root, write=True):
+                project_trash.purge(root)
+        except operations.BusyError:
+            pass
     return json.dumps({"ok": True, "projects": _list_projects(), "active": get_active_project()})
 
 @app.post("/api/project/select")
@@ -2933,9 +2966,20 @@ def _build_project_zip_reserved(names):
     if not dirs:
         raise ValueError("no projects given")
 
-    out_dir = os.path.join(_CACHE, "project_export")
-    os.makedirs(out_dir, exist_ok=True)
-    out_dir = tempfile.mkdtemp(prefix="archive-", dir=out_dir)
+    export_root = os.path.join(_CACHE, "project_export")
+    os.makedirs(export_root, exist_ok=True)
+    # Prune stale temporary project export archives (> 10 minutes old) so _cache does not grow unbounded.
+    cutoff = time.time() - 600
+    for stale in os.listdir(export_root):
+        if not stale.startswith("archive-"):
+            continue
+        stale_path = os.path.join(export_root, stale)
+        try:
+            if os.path.isdir(stale_path) and os.path.getmtime(stale_path) < cutoff:
+                shutil.rmtree(stale_path, ignore_errors=True)
+        except OSError:
+            pass
+    out_dir = tempfile.mkdtemp(prefix="archive-", dir=export_root)
     stem = dirs[0][0] if len(dirs) == 1 else f"atelier_projects_{len(dirs)}"
     zip_path = os.path.join(out_dir, stem + ".zip")
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
@@ -2987,14 +3031,19 @@ def api_project_thumb():
     best_file  = None
     best_mtime = 0
     try:
-        for fname in os.listdir(project_dir):
-            if not fname.endswith(".png"):
-                continue
-            fp = os.path.join(project_dir, fname)
-            mt = os.path.getmtime(fp)
-            if mt > best_mtime:
-                best_mtime = mt
-                best_file  = fp
+        for dirpath, subdirs, files in os.walk(project_dir):
+            subdirs[:] = [d for d in subdirs if d not in (".atelier", project_trash.DIRECTORY)]
+            for fname in files:
+                if not fname.lower().endswith(".png"):
+                    continue
+                fp = os.path.join(dirpath, fname)
+                try:
+                    mt = os.path.getmtime(fp)
+                except OSError:
+                    continue
+                if mt > best_mtime:
+                    best_mtime = mt
+                    best_file  = fp
     except Exception:
         pass
     if not best_file:
@@ -3004,6 +3053,25 @@ def api_project_thumb():
         return f.read()
 
 # ── reveal in file manager ────────────────────────────────────────────────────
+
+def _is_within_any(path, roots):
+    try:
+        resolved = Path(os.path.realpath(path))
+    except OSError:
+        return False
+    for root in roots:
+        if not root:
+            continue
+        try:
+            if resolved.is_relative_to(Path(os.path.realpath(root))):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+_OPEN_WITH_EXTENSIONS = frozenset({".png", ".dds", ".hdr", ".tga", ".webp", ".jpg", ".jpeg"})
+
 
 @app.get("/api/open_explorer")
 def api_open_explorer():
@@ -3018,6 +3086,11 @@ def api_open_explorer():
     response.content_type = "application/json"
     if gr:
         path = _import_base(gr) + ".png"
+    elif path:
+        allowed_roots = [PROJECTS_ROOT, ASSETS_MODS, _c.DATA_ROOT, _c.PAKS, get_mods_folder()]
+        if not _is_within_any(path, allowed_roots):
+            response.status = 403
+            return json.dumps({"ok": False, "error": "Path is outside Atelier folders."})
     if not path:
         return json.dumps({"ok": False, "error": "No path given."})
 
@@ -3038,6 +3111,15 @@ def api_open_explorer():
 
 @app.post("/api/reset_data")
 def api_reset_data():
+    try:
+        import_server.reset()
+    except Exception:
+        pass
+    try:
+        from atelier import tools as _tools_mod
+        _tools_mod.stop_workers()
+    except Exception:
+        pass
     paths_to_remove = [
         _c.ASSETS,
         _c._CACHE,
@@ -3059,6 +3141,11 @@ def api_reset_data():
     # Reset in-memory state
     _c.CONFIG_HAS_PAKS = False
     _c._active_project = ""
+    _c.USMAP = ""
+    for mod_name, mod in list(sys.modules.items()):
+        if mod is not None and mod_name.startswith("atelier.") and hasattr(mod, "USMAP"):
+            try: setattr(mod, "USMAP", "")
+            except Exception: pass
     try: _io_lib_mod.AES_KEY = b""
     except Exception: pass
     try:
@@ -3125,8 +3212,17 @@ def api_replace_texture():
             raise ValueError('Replace this TextureCube with an HDR .hdr image or cubemap DDS. Its PNG is a tone-mapped preview.')
         if extension == '.dds' and payload[84:88] == b'DX10' and len(payload) >= 148 and int.from_bytes(payload[128:132], 'little') in hdr_texture.FORMATS:
             raise ValueError('Use a TextureCube template for HDR replacements. HDR Texture2D replacement is not supported.')
-        img = Image.open(io.BytesIO(payload)).convert("RGBA")
-        img.save(dst, "PNG")
+        with Image.open(io.BytesIO(payload)) as raw_img:
+            img = raw_img.convert("RGBA")
+        fd, tmp = tempfile.mkstemp(prefix=".replace-", suffix=".png", dir=os.path.dirname(dst))
+        os.close(fd)
+        try:
+            img.save(tmp, "PNG")
+            os.replace(tmp, dst)
+        finally:
+            if os.path.exists(tmp):
+                try: os.remove(tmp)
+                except OSError: pass
         thumb = os.path.join(THUMBS_DIR, *gr.split("/")) + ".png"
         try:
             if os.path.exists(thumb): os.remove(thumb)
@@ -3143,12 +3239,17 @@ def api_replace_texture():
 def api_open_with():
     path = request.query.get("path", "")
     gr   = request.query.get("game_rel", "")
+    response.content_type = "application/json"
     if gr:
         path = _import_base(gr) + ".png"
         from atelier.handlers.hdr_texture import project_info as hdr_project_info
         if hdr_project_info(_import_base(gr)):
             path = _import_base(gr) + '.dds'
-    response.content_type = "application/json"
+    elif path:
+        ext = os.path.splitext(path)[1].lower()
+        if ext not in _OPEN_WITH_EXTENSIONS or not _is_within_any(path, [PROJECTS_ROOT, ASSETS_MODS, _c.DATA_ROOT]):
+            response.status = 403
+            return json.dumps({"ok": False, "error": "Only image files inside Atelier folders can be opened."})
     if path:
         abs_path = os.path.abspath(path)
         if os.path.exists(abs_path):

@@ -117,7 +117,8 @@ public static class GameAudioPreview
     private static List<Route> ReadRoutes(GameSession session, PreviewRequest request, GameFile bank, GameFile? stream)
     {
         using var archive = bank.CreateReader();
-        var parsed = new WwiseReader(new FWwiseArchive(archive), new WwiseGameFileSource(bank));
+        using var wwise = new FWwiseArchive(archive);
+        var parsed = new WwiseReader(wwise, new WwiseGameFileSource(bank));
         if (parsed.Hierarchies is null)
             return [];
         var ordered = parsed.Hierarchies.Select(entry => entry.Data).OfType<AbstractHierarchy>().ToArray();
@@ -230,10 +231,11 @@ public static class GameAudioPreview
             catch (InvalidOperationException) { }
             throw new TimeoutException("vgmstream took too long to decode this clip.");
         }
+        var outText = stdout.GetAwaiter().GetResult().Trim();
+        var errText = stderr.GetAwaiter().GetResult().Trim();
         if (process.ExitCode != 0 || !File.Exists(output))
         {
-            var error = stderr.GetAwaiter().GetResult().Trim();
-            if (error.Length == 0) error = stdout.GetAwaiter().GetResult().Trim();
+            var error = errText.Length > 0 ? errText : outText;
             throw new InvalidDataException("vgmstream could not decode the installed audio. " + error[^Math.Min(error.Length, 400)..]);
         }
     }

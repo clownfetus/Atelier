@@ -24,7 +24,7 @@ def _fstr(s):
         b = s.encode("ascii") + b"\x00"
         return struct.pack("<i", len(b)) + b
     b = s.encode("utf-16-le") + b"\x00\x00"
-    return struct.pack("<i", -(len(s) + 1)) + b
+    return struct.pack("<i", -(len(b) // 2)) + b
 
 
 def is_text(path_or_name):
@@ -246,8 +246,10 @@ def stage_text(stage, game_rel, edits=None):
     ed = edits if edits is not None else _load_edits(game_rel)
     if not ed:
         raise RuntimeError("no text edits to stage")
-    ua = bytearray(open(base + ".uasset", "rb").read())
-    ux = bytearray(open(base + ".uexp", "rb").read())
+    with open(base + ".uasset", "rb") as f:
+        ua = bytearray(f.read())
+    with open(base + ".uexp", "rb") as f:
+        ux = bytearray(f.read())
     orig_ux_len = len(ux)
     rows = _load_rows(base)
     # Splice each edited value at its PARSED offset. The old code searched for
@@ -267,14 +269,24 @@ def stage_text(stage, game_rel, edits=None):
     if missing:
         print("[stage_text] %s: %d edited key(s) not in table: %s" %
               (os.path.basename(game_rel), len(missing), ", ".join(map(str, missing[:5]))))
-    # fix the export SerialSize (int64 == vanilla .uexp length minus the 4-byte package tag)
-    ss = struct.pack("<q", orig_ux_len - 4)
-    if ua.count(ss) == 1:
-        j = ua.find(ss); ua[j:j + 8] = struct.pack("<q", (orig_ux_len - 4) + delta)
+    # Fix the export SerialSize (int64 == vanilla .uexp length minus the 4-byte package tag)
+    # and BulkDataStartOffset (int64 == len(uasset) + orig_ux_len - 4) when length changed.
+    if delta != 0:
+        ss = struct.pack("<q", orig_ux_len - 4)
+        if ua.count(ss) != 1:
+            raise RuntimeError(f"Could not uniquely locate SerialSize in {os.path.basename(game_rel)}.uasset")
+        j = ua.find(ss)
+        ua[j:j + 8] = struct.pack("<q", (orig_ux_len - 4) + delta)
+        bulk = struct.pack("<q", len(ua) + orig_ux_len - 4)
+        if ua.count(bulk) == 1:
+            k = ua.find(bulk)
+            ua[k:k + 8] = struct.pack("<q", len(ua) + orig_ux_len - 4 + delta)
     pak_gr = full_pak_path(game_rel)          # NOT pak_game_path — it double-prefixes plugin mounts
     if pak_gr.lower().endswith(".uasset"): pak_gr = pak_gr[:-7]
     out = os.path.join(stage, *pak_gr.split("/"))
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    open(out + ".uasset", "wb").write(bytes(ua))
-    open(out + ".uexp", "wb").write(bytes(ux))
+    with open(out + ".uasset", "wb") as f:
+        f.write(ua)
+    with open(out + ".uexp", "wb") as f:
+        f.write(ux)
     return os.path.basename(game_rel)

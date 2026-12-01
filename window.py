@@ -61,17 +61,23 @@ def _setup_logging():
     lf = open(os.path.join(logs_dir, f"{ts}.txt"), "w", encoding="utf-8", buffering=1)
 
     orig_out, orig_err = sys.stdout, sys.stderr
+    log_lock = threading.Lock()
 
     class _Tee:
+        encoding = "utf-8"
         def __init__(self, orig):
             self._orig = orig
+        def isatty(self):
+            return False
         def write(self, data):
-            lf.write(data)
+            with log_lock:
+                lf.write(data)
             if self._orig:
                 try: self._orig.write(data)
                 except Exception: pass
         def flush(self):
-            lf.flush()
+            with log_lock:
+                lf.flush()
             if self._orig:
                 try: self._orig.flush()
                 except Exception: pass

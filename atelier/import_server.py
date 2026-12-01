@@ -389,6 +389,15 @@ def stats():
     return _request('stats', {})
 
 
+def reset():
+    """Close any running persistent worker so caches/settings can be reset cleanly."""
+    global _worker
+    with _process_lock:
+        if _worker:
+            _worker.close()
+        _worker = None
+
+
 def shutdown():
     global _worker, _closing
     with _process_lock:

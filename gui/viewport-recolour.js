@@ -175,12 +175,19 @@ export function createViewportRecolour(api) {
     api.previewChanged?.();
   }
 
+  const stateKey = texture => `${api.project?.() || ''}:${texture}`;
+  const disposeTex = tex => {
+    if (!tex) return;
+    if (api.retireTexture) api.retireTexture(tex);
+    else tex.dispose?.();
+  };
+
   function restoreMap() {
     if (!preview) return;
     for (const material of api.materials(preview.name)) {
       if (material.map === preview.texture) { material.map = api.baseline(preview.name) || null; material.needsUpdate = true; }
     }
-    preview.texture?.dispose();
+    disposeTex(preview.texture);
     preview = null;
     refreshPreviewLabel();
   }
@@ -190,6 +197,7 @@ export function createViewportRecolour(api) {
     if (panel?.name !== keep) panel = null;
     if (preview && preview.name !== keep) restoreMap();
     for (const name of [...drafts.keys()]) if (name !== keep) drafts.delete(name);
+    if (keep === null) states.clear();
     if (!keep || !drafts.has(keep)) { clearTimeout(timer); revision++; }
   }
 
@@ -209,7 +217,7 @@ export function createViewportRecolour(api) {
       const previous = preview?.name === name ? preview.texture : null;
       if (preview && preview.name !== name) restoreMap();
       for (const material of api.materials(name)) { material.map = texture; material.needsUpdate = true; }
-      previous?.dispose();
+      disposeTex(previous);
       preview = {name, texture};
       api.retint(name);
       refreshPreviewLabel();
@@ -244,10 +252,10 @@ export function createViewportRecolour(api) {
       }
       if (!result.ok) throw Error(result.error || 'Could not save the recolour');
       saved = true;
-      states.delete(textureOf(info));
+      states.delete(stateKey(textureOf(info)));
       drafts.delete(name); revision++;
       await api.applied(textureOf(info), result.ver);
-      if (preview?.name === name) { preview.texture.dispose(); preview = null; refreshPreviewLabel(); }
+      if (preview?.name === name) { disposeTex(preview.texture); preview = null; refreshPreviewLabel(); }
       api.note('Recolour saved to your mod', 'success');
       await window.loadSidebar?.();
     } catch (error) {
@@ -281,7 +289,8 @@ export function createViewportRecolour(api) {
     heading.append(title, previewLabel);
     box.append(heading);
 
-    const saved = states.get(texture);
+    const key = stateKey(texture);
+    const saved = states.get(key);
     const draft = {curve:STRAIGHT, ...(drafts.get(name) || saved?.recipe || {colour:'#3F6FD8', mode:'color', strength:1})};
     const picker = document.createElement('input'); picker.type = 'color'; picker.value = draft.colour.toLowerCase();
     picker.setAttribute('aria-label', 'Recolour colour');
@@ -340,7 +349,7 @@ export function createViewportRecolour(api) {
     cancel.addEventListener('click', () => { discard(); api.rebuild(); });
     restore.addEventListener('click', async () => {
       if (!saved?.token || !(await window.AtelierModTray?.restore(saved.token))) return;
-      states.delete(texture); api.reload();
+      states.delete(key); api.reload();
     });
 
     if (saved) {
@@ -349,7 +358,7 @@ export function createViewportRecolour(api) {
     } else {
       api.fetch('/api/texture_recolour?game_rel=' + encodeURIComponent(texture)).then(r => r.json()).then(data => {
         if (!data.ok) return;
-        states.set(texture, data);
+        states.set(key, data);
         if (!drafts.has(name) && box.isConnected) api.rebuild();
       }).catch(() => {});
     }

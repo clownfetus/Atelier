@@ -1593,9 +1593,11 @@ function _dyeOffHtml(m) {
     </div>`;
 }
 
+let _matDyeOffSeq = 0;
 async function matDyeOff(on) {
   if (!matEditor) return;
-  matEditor.dyeOff = !!on;
+  const editor = matEditor, project = _activeProjectName, prev = !!editor.dyeOff, seq = ++_matDyeOffSeq;
+  editor.dyeOff = !!on;
   renderMatEditor();
   dyeRefresh(0);
   const st = document.getElementById("mat-status");
@@ -1603,14 +1605,27 @@ async function matDyeOff(on) {
     // Saved on toggle rather than on Save: it is an export option on the asset, not one of the
     // material parameter edits the Save button writes into the material JSON.
     const res = await api("/api/asset_opts", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel: matEditor.game_rel, opts: { dye_off: !!on } }),
+      project, method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ game_rel: editor.game_rel, opts: { dye_off: !!on } }),
     });
-    if (!res.ok) { st.textContent = "Error: " + (res.error || "could not save"); return; }
+    if (seq !== _matDyeOffSeq || matEditor !== editor || project !== _activeProjectName) return;
+    if (!res.ok) {
+      editor.dyeOff = prev;
+      renderMatEditor();
+      dyeRefresh(0);
+      st.textContent = "Error: " + (res.error || "could not save");
+      return;
+    }
     st.textContent = on ? "Dyeing off — your painted BaseColor will ship as painted."
                         : "Dyeing on — the Region colours above apply again.";
     loadSidebar();
-  } catch (e) { st.textContent = "Error: " + e.message; }
+  } catch (e) {
+    if (seq !== _matDyeOffSeq || matEditor !== editor || project !== _activeProjectName) return;
+    editor.dyeOff = prev;
+    renderMatEditor();
+    dyeRefresh(0);
+    st.textContent = "Error: " + e.message;
+  }
 }
 
 // ── custom textures: the user's own image as a NEW texture for one slot ──────────────────────
@@ -2818,8 +2833,9 @@ function renderMpcEditor() {
     h += `<div class="mat-section with-ctl">Vector parameters ${colorModeSeg()}</div>`;
     v.vectors.forEach((p, i) => {
       const n = Math.max(p.inten, 1e-6);
+      const safeName = _esc(p.name);
       h += `<div class="mat-row">
-        <label title="${p.name}">${p.name}</label>
+        <label title="${safeName}">${safeName}</label>
         <input type="color" id="mpcsw${i}" value="${_rgbHex(p.rgba[0], p.rgba[1], p.rgba[2], p.inten)}" oninput="mpcColor(${i},this.value)">
         <input class="mat-hex" id="mpchx${i}" type="text" spellcheck="false"
                title="Type or paste a colour — ${COLOR_LABELS[_colorMode]}"
@@ -2836,8 +2852,9 @@ function renderMpcEditor() {
     h += `<div class="mat-section">Scalar parameters</div>`;
     v.scalars.forEach((p, i) => {
       const max = Math.max(Math.abs(p.value) * 3, 1);
+      const safeName = _esc(p.name);
       h += `<div class="mat-row">
-        <label title="${p.name}">${p.name}</label>
+        <label title="${safeName}">${safeName}</label>
         <input type="range" id="mpcsr${i}" min="${Math.min(0, p.value)}" max="${max}" step="${max / 1000}" value="${p.value}" oninput="mpcScalar(${i},this.value,1)">
         <input class="mat-num wide" id="mpcsn${i}" type="number" step="any" value="${p.value}" oninput="mpcScalar(${i},this.value,0)">
       </div>`;
@@ -3912,13 +3929,13 @@ function renderSidebar() {
       <button class="sb-clear" title="Delete"><i data-lucide="x" size="12"></i></button>
       <div class="sb-thumb">
         ${h.preview
-          ? `<img src="/api/preview?token=${item.token}&game_rel=${encodeURIComponent(item.game_rel)}"
+          ? `<img src="/api/preview?token=${encodeURIComponent(item.token)}&game_rel=${encodeURIComponent(item.game_rel)}"
                alt="" onerror="this.style.opacity='.3'">`
-          : `<i data-lucide="${h.icon || 'file-question'}" size="32" class="card-icon ${assetIconCls(item.file_type)}"></i>`}
+          : `<i data-lucide="${_esc(h.icon || 'file-question')}" size="32" class="card-icon ${_esc(assetIconCls(item.file_type))}"></i>`}
       </div>
       <div class="sb-info">
-        <div class="sb-name">${item.name}${_sbOptBadge(item)}</div>
-        <div class="sb-sub">${sbSubLabel(item)}</div>
+        <div class="sb-name">${_esc(item.name)}${_sbOptBadge(item)}</div>
+        <div class="sb-sub">${_esc(sbSubLabel(item))}</div>
       </div>
       <div class="sb-check">${item.selected ? '<i data-lucide="check" size="12"></i>' : ""}</div>
     `;
@@ -4749,7 +4766,7 @@ async function loadContentMounts() {
     const res = await api("/api/content_mounts");
     if (!res.ok) { el.textContent = res.error || "Could not read the asset index."; return; }
     const rows = (res.mounts || []).map(m =>
-      `<div><b>${m.mount}</b> — ${m.assets.toLocaleString()} assets</div>`).join("");
+      `<div><b>${_esc(m.mount)}</b> — ${Number(m.assets || 0).toLocaleString()} assets</div>`).join("");
     const lq = res.has_lq
       ? `<div class="good" style="margin-top:8px">Marvel_LQ is present, and has its own section in
            the browser.</div>`
@@ -5214,8 +5231,8 @@ function _ctxShow(e, items) {
     const el = document.createElement("button");
     el.className = "ctx-item" + (item.danger ? " danger" : "");
     if (item.title) el.title = item.title;
-    el.innerHTML = `<i data-lucide="${item.icon}" size="13"></i><span>${item.label}</span>`
-      + (item.shortcut ? `<span class="ctx-shortcut">${item.shortcut}</span>` : "");
+    el.innerHTML = `<i data-lucide="${_esc(item.icon)}" size="13"></i><span>${_esc(item.label)}</span>`
+      + (item.shortcut ? `<span class="ctx-shortcut">${_esc(item.shortcut)}</span>` : "");
     el.addEventListener("click", ev => { ev.stopPropagation(); _ctxHide(); item.action(); });
     _ctxMenu.appendChild(el);
   }
@@ -5551,25 +5568,37 @@ function _sbOptBadge(item) {
   const o = item.opts || {};
   const on = Object.keys(TEXOPT_LABELS).filter(k => k === "no_mips" ? typeof o[k] === "boolean" : o[k]);
   if (!on.length) return "";
-  const label = on.map(k => k === "lod_group" ? String(o.lod_group).replace("TEXTUREGROUP_", "")
+  const label = _esc(on.map(k => k === "lod_group" ? String(o.lod_group).replace("TEXTUREGROUP_", "")
     : k === "no_mips" ? (o.no_mips ? "no mips" : "keeps mips")
-    : TEXOPT_LABELS[k]).join(" · ");
+    : TEXOPT_LABELS[k]).join(" · "));
   return `<span class="sb-opt" title="Export options: ${label}">${label}</span>`;
 }
 
 let texOpts = null;
+let _texOptRevision = 0;
 
 async function openTexOpts(item) {
+  const revision = ++_texOptRevision, project = _activeProjectName;
+  const current = () => revision === _texOptRevision && project === _activeProjectName;
+  texOpts = null;
   const ov = document.getElementById("texopt-overlay");
   document.getElementById("texopt-title").textContent = " — " + item.name;
   document.getElementById("texopt-status").textContent = "";
+  document.getElementById("texopt-save").disabled = false;
   document.getElementById("texopt-body").innerHTML = '<div class="spinner" style="margin:48px auto"></div>';
   ov.classList.add("active");
   let res;
-  try { res = await api(`/api/asset_opts?game_rel=${encodeURIComponent(item.game_rel)}`); }
-  catch (e) { document.getElementById("texopt-body").innerHTML = `<div class="mat-empty">Error: ${e.message}</div>`; return; }
-  if (!res.ok) { document.getElementById("texopt-body").innerHTML = `<div class="mat-empty">${res.error || "failed to read options"}</div>`; return; }
-  texOpts = { game_rel: item.game_rel, name: item.name, info: res, opts: Object.assign({}, res.opts) };
+  try { res = await api(`/api/asset_opts?game_rel=${encodeURIComponent(item.game_rel)}`, { project }); }
+  catch (e) {
+    if (current()) document.getElementById("texopt-body").innerHTML = `<div class="mat-empty">Error: ${_esc(e.message)}</div>`;
+    return;
+  }
+  if (!current()) return;
+  if (!res.ok) {
+    document.getElementById("texopt-body").innerHTML = `<div class="mat-empty">${_esc(res.error || "failed to read options")}</div>`;
+    return;
+  }
+  texOpts = { game_rel: item.game_rel, name: item.name, info: res, opts: Object.assign({}, res.opts), saving: false };
   renderTexOpts();
 }
 
@@ -5579,15 +5608,15 @@ function renderTexOpts() {
   const cur = i.current_group || "";
   // "Unchanged" is the default and is NOT the same as picking the group the texture already has:
   // picking one writes an option, and an option is a thing the export log will mention.
-  const groupOpts = ['<option value="">Unchanged' + (cur ? " (" + cur.replace("TEXTUREGROUP_", "") + ")" : "") + "</option>"]
+  const groupOpts = ['<option value="">Unchanged' + (cur ? " (" + _esc(cur.replace("TEXTUREGROUP_", "")) + ")" : "") + "</option>"]
     .concat((i.groups || []).map(g =>
-      `<option value="${g}" ${o.lod_group === g ? "selected" : ""}>${g.replace("TEXTUREGROUP_", "")}</option>`))
+      `<option value="${_esc(g)}" ${o.lod_group === g ? "selected" : ""}>${_esc(String(g).replace("TEXTUREGROUP_", ""))}</option>`))
     .join("");
   const blankHelp = i.blank_alpha
     ? `A mod pak <b>cannot delete</b> an asset, only override one — so this ships a fully
        transparent texture in its place, which is as close to "gone" as a mod gets.`
     : `A mod pak <b>cannot delete</b> an asset, only override one. This texture is
-       <b>${i.format || "in a format"}</b>, which has no alpha channel, so the blank it can ship is
+       <b>${_esc(i.format || "in a format")}</b>, which has no alpha channel, so the blank it can ship is
        <b>opaque black</b>, not transparent.`;
   document.getElementById("texopt-body").innerHTML = `
     <div class="opt-row">
@@ -5637,30 +5666,43 @@ function texOptSet(key, value) {
 }
 
 async function saveTexOpts() {
-  if (!texOpts) return;
+  if (!texOpts || texOpts.saving) return;
+  const editor = texOpts, project = _activeProjectName;
+  editor.saving = true;
+  const saveBtn = document.getElementById("texopt-save");
+  if (saveBtn) saveBtn.disabled = true;
   const st = document.getElementById("texopt-status");
   st.textContent = "Saving…";
-  const editor = texOpts;
-  const stopWorking = editorWorking('texopt-overlay', () => texOpts === editor, 'saving', 'texture');
+  const stopWorking = editorWorking('texopt-overlay', () => texOpts === editor && project === _activeProjectName, 'saving', 'texture');
   // Every key is sent, including the ones now off — the server removes any value equal to its
   // default, which is how an option switched back to its default stops being stored at all.
   const opts = { blank: false, no_mips: false, lq_twin: false, lod_group: "" };
-  Object.assign(opts, texOpts.opts);
+  Object.assign(opts, editor.opts);
   try {
     const res = await api("/api/asset_opts", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel: texOpts.game_rel, opts }),
+      project, method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ game_rel: editor.game_rel, opts }),
     });
-    if (!res.ok) { st.textContent = "Error: " + (res.error || "save failed"); return; }
+    if (project !== _activeProjectName) return;
+    if (!res.ok) {
+      if (texOpts === editor) st.textContent = "Error: " + (res.error || "save failed");
+      return;
+    }
     stopWorking();
-    toast(`Export options saved: ${texOpts.name}`, "success");
-    closeTexOpts();
+    toast(`Export options saved: ${editor.name}`, "success");
+    if (texOpts === editor) closeTexOpts();
     loadSidebar();
-  } catch (e) { st.textContent = "Error: " + e.message; }
-  finally { stopWorking(); }
+  } catch (e) {
+    if (texOpts === editor && project === _activeProjectName) st.textContent = "Error: " + e.message;
+  } finally {
+    editor.saving = false;
+    stopWorking();
+    if (saveBtn && texOpts === editor) saveBtn.disabled = false;
+  }
 }
 
 function closeTexOpts() {
+  ++_texOptRevision;
   document.getElementById("texopt-overlay").classList.remove("active");
   texOpts = null;
 }
@@ -6592,7 +6634,7 @@ let textEditor = null;
 let _textOpenRevision = 0;
 let _textChangedOnly = false;
 
-function _esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function _esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
 
 async function openTextEditor(item) {
   if (textEditor?.write) return;
