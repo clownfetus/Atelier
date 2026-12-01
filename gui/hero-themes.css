@@ -213,7 +213,7 @@
   border-radius: var(--studio-shape-xs);
   border: 1px solid color-mix(in srgb, var(--status-warning) 50%, var(--border));
   color: var(--status-warning-text, var(--muted));
-  font-size: 10px;
+  font-size: var(--studio-text-micro);
   font-weight: 600;
 }
 .ht-foot {

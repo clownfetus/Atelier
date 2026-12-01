@@ -2,7 +2,7 @@
 .settings-tabs {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   flex-wrap: wrap;
   padding: 8px 20px;
   border-bottom: 1px solid var(--border);
@@ -20,7 +20,8 @@
   background: transparent;
   color: var(--muted);
   border-radius: var(--studio-shape-small);
-  padding: 5px 11px;
+  /* Six tabs fit one row of the 560px dialog, with room for the heavier selected tab. */
+  padding: 5px 8px;
   font: inherit;
   font-size: var(--studio-text-detail);
   font-weight: 500;
