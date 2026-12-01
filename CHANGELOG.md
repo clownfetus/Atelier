@@ -5,6 +5,27 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+- Removed Shader Studio, World Editor and the StringTable Text Editor.
+- **Audio & Voice Studio** keeps playback and replacement controls together.
+  Clear a staged replacement from the same panel, or use **Sheet labels** and
+  search to find clips.
+- Keep working while your mod exports. Reopen **Review mod** to check its progress
+  or see the result. If **Save changes** fails in **Recolour costume**, Atelier
+  keeps your edits and shows the error beside the button.
+- Improved recovery after an interrupted Windows portable or Linux AppImage
+  update. Windows Setup keeps the old tools available until the new ones are in place.
+
+### Also in this update
+
+- Fixed **Showcase** side-by-side comparisons using the wrong original material
+  when the two models list their material slots in a different order.
+- The Library keeps the current cards visible while large folders load. Keyboard
+  focus stays in place when ticking items in the Mod tray or opening Heroes.
+- Fixed Settings tabs wrapping when both Paths and Export show warnings on Linux.
+- If **Open a mod** fails, retry or choose another file from the same dialog.
+  IoStore mod unpacking and full dependency checks still use Atelier’s hardened
+  archive reader.
+
 ## 1.2.11 — 2026-11-29
 
 - Fixed project thumbnails covering buttons, the effects list getting clipped
