@@ -424,6 +424,17 @@ class BlenderPort(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'No weapon_l'):
             meshport.attachment_transform(types.SimpleNamespace(bones=[bone('root')]),weapon,'left')
 
+    def test_mask_eyes_export_at_the_head_instead_of_the_palm(self):
+        body = types.SimpleNamespace(bones=[bone('root'), bone('head', 0, (0, 4, 164)),
+                                            bone('weapon_r', 0, (-40, 0, 100))])
+        eyes = types.SimpleNamespace(base='SK_WP_1036300_Eye', bones=[bone('Root'), bone('Mask', 0, (2, 0, 3))])
+        attachment = {'socket': 'head', 'anchor': 'Mask'}
+        transform, anchor = meshport.attachment_transform(body, eyes, attachment=attachment)
+        self.assertEqual(anchor, 'head')
+        np.testing.assert_allclose(transform @ meshport._bones(eyes)['Mask'], meshport._bones(body)['head'], atol=1e-10)
+        with self.assertRaisesRegex(ValueError, 'No compatible head attachment'):
+            meshport.attachment_transform(body, types.SimpleNamespace(bones=[bone('Root')]), attachment=attachment)
+
     def test_blade_grip_below_wrapper_keeps_its_authored_position_and_rotation(self):
         body=types.SimpleNamespace(bones=[bone('root'),bone('weapon_r',0,(-40,0,100))])
         weapon=types.SimpleNamespace(base='SK_Dagger',bones=[bone('WP_Root'),
@@ -503,11 +514,13 @@ class BlenderPort(unittest.TestCase):
         self.assertEqual(stage.call_args.kwargs['base_path'],'original')
         self.assertEqual(prepare.call_args.kwargs['work_base'],'staged/body')
 
-    def test_portable_dual_weapon_stages_each_mesh_once_and_launches_blender_once(self):
-        body = 'Characters/1029/1029001/Meshes/SK_Body'
-        weapon = 'Characters/1029/1029001/Meshes/SK_Sword'
+    def test_portable_mask_and_dual_weapon_stage_each_mesh_once_and_launch_blender_once(self):
+        skin = 'Characters/1036/1036300'
+        body = skin + '/Meshes/SK_1036_1036300'
+        weapon = skin + '/Weapons/Fixture/Meshes/SK_Held'
+        eyes = skin + '/Weapons/Eye/Meshes/SK_WP_1036300_Eye'
         target = self.root/'portable/body.blend'
-        model = types.SimpleNamespace(materials=[], bones=[bone('weapon_r'), bone('weapon_l')])
+        model = types.SimpleNamespace(materials=[], bones=[bone('weapon_r'), bone('weapon_l'), bone('head')])
         socket = np.eye(4)
         socket[0, 3] = 0.25
         socket_world = socket @ meshport._bones(model)['weapon_r']
@@ -516,40 +529,46 @@ class BlenderPort(unittest.TestCase):
             self.assertEqual((script, marker), ('assemble_studio.py', 'PORT'))
             manifest = json.loads(Path(arguments[0]).read_text())
             parts = manifest['parts']
-            self.assertEqual([part['anchor'] for part in parts], ['body', 'weapon_r', 'weapon_l'])
-            self.assertEqual(parts[1]['socket'], 'WeaponPoint')
-            np.testing.assert_allclose(parts[1]['transform'], socket, atol=1e-8)
-            self.assertNotIn('socket', parts[2])
-            self.assertNotEqual(parts[0]['glb'], parts[1]['glb'])
-            self.assertEqual(parts[1]['glb'], parts[2]['glb'])
+            self.assertEqual([part['anchor'] for part in parts], ['body', 'head', 'weapon_r', 'weapon_l'])
+            self.assertEqual(parts[1]['game_rel'], eyes)
+            self.assertEqual(parts[2]['socket'], 'WeaponPoint')
+            np.testing.assert_allclose(parts[2]['transform'], socket, atol=1e-8)
+            self.assertNotIn('socket', parts[3])
+            self.assertEqual(len({part['glb'] for part in parts}), 3)
+            self.assertEqual(parts[2]['glb'], parts[3]['glb'])
             self.assertTrue(all(Path(part['glb']).is_file() for part in parts))
             Path(manifest['output']).write_bytes(b'packed scene')
             Path(manifest['report']).write_text(json.dumps({
-                'meshes': [{}, {}, {}], 'images': [],
+                'meshes': [{} for part in parts], 'images': [],
                 'materials': [{'materials': [{'material': 'fixture'}]} for part in parts],
             }))
             return 'PORT_OK'
 
-        def attachment(_body, _part, hand):
+        def attach(_body, _part, hand, *, attachment):
+            if attachment:
+                self.assertEqual(attachment, {'socket': 'head', 'anchor': 'Mask'})
+                self.assertEqual(hand, 'auto')
+                return np.eye(4), 'head'
             return np.eye(4), {'left': 'weapon_l', 'right': 'weapon_r'}[hand]
 
         with patch.object(meshport,'destination',return_value=target), \
-             patch.object(meshport.meshstudio,'skin_meshes',return_value=[{'game_rel':weapon,'kind':'weapon'}]), \
+             patch.object(meshport.meshstudio,'skin_meshes',return_value=[{'game_rel':p,'kind':'weapon'} for p in (eyes, weapon)]), \
              patch.object(meshport.meshstudio,'complete_mesh_source',side_effect=lambda source:source) as extract, \
              patch.object(meshport.meshstudio,'embedded_weapon_slots',return_value=set()), \
              patch.object(meshport.mesh_sockets,'load_weapon_sockets',return_value={
                  'weapon_r':meshport.mesh_sockets.AuthoredSocket('WeaponPoint', 'weapon_r', socket_world),
              }), \
              patch.object(meshport.mesh,'Mesh',return_value=model), \
-             patch.object(meshport,'attachment_transform',side_effect=attachment), \
+             patch.object(meshport,'attachment_transform',side_effect=attach), \
              patch.object(meshport.meshedit._survey,'probe',return_value={'status':'ok','warnings':[]}), \
              patch.object(meshport.meshmat,'build_manifest',return_value={'slots':{},'warnings':[]}) as materials, \
              patch.object(meshport.mesh,'export_glb',side_effect=lambda _,lod,path:Path(path).write_bytes(b'glb')), \
              patch.object(meshport.meshedit,'_run_blender',side_effect=assemble) as blender:
-            result = meshport.export(body, [{'game_rel':weapon,'hand':'both'}])
+            result = meshport.export(body, [{'game_rel':eyes,'hand':'both'}, {'game_rel':eyes,'hand':'left'},
+                                            {'game_rel':weapon,'hand':'both'}])
 
-        self.assertEqual((extract.call_count, materials.call_count, blender.call_count), (2, 2, 1))
-        self.assertEqual(result['meshes'], 3)
+        self.assertEqual((extract.call_count, materials.call_count, blender.call_count), (3, 3, 1))
+        self.assertEqual(result['meshes'], 4)
         self.assertEqual(target.read_bytes(), b'packed scene')
 
     def test_cancelled_texture_export_is_not_reported_as_a_partial_success(self):

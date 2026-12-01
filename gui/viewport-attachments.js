@@ -45,6 +45,12 @@ export function weaponSide(name, hand='auto') {
 export function bindWeapon(weapon, body, hand='auto') {
   const source=weapon.rig,target=body.rig;
   if (!source || !target) return null;
+  if (weapon.attachment) {
+    const socket = target.nodes.get(weapon.attachment.socket);
+    const grip = source.nodes.get(weapon.attachment.anchor);
+    // A fixed body attachment never falls back to a hand if its rig is missing.
+    return socket && grip ? {body,kind:'socket',side:null,socket,grip,inverseGrip:grip.inversePhysical} : null;
+  }
   const shared=[...source.nodes].filter(([name])=>weaponBone(name) && target.nodes.has(name));
   const side=weaponSide(weapon.name,hand);
   const alignment=[...source.nodes].find(([name])=>/^align(?:ment)?$/i.test(name))?.[1];

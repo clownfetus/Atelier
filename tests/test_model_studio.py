@@ -382,6 +382,17 @@ class Studio(unittest.TestCase):
         with patch('atelier.paths.skin_entries', return_value=[('Characters/1029/1029001/Meshes/SK_Body.uasset','')]):
             self.assertEqual([r['kind'] for r in meshstudio.skin_meshes('1029001')], ['body'])
 
+    def test_spider_oni_discovers_mask_eyes_as_a_body_attachment(self):
+        prefix = 'Characters/1036/1036300/'
+        paths = ['Meshes/SK_1036_1036300', 'Weapons/Eye/Meshes/SK_WP_1036300_Eye',
+                 'Weapons/Totem/Meshes/SK_WP_1036300_Totem']
+        with patch('atelier.paths.skin_entries', return_value=[(prefix + path + '.uasset', '') for path in paths]):
+            rows = {row['name']: row for row in meshstudio.skin_meshes('1036300')}
+        eyes = rows['SK_WP_1036300_Eye']
+        self.assertTrue(eyes['auto_equip'])
+        self.assertEqual(eyes['attachment'], {'socket': 'head', 'anchor': 'Mask'})
+        self.assertFalse(rows['SK_WP_1036300_Totem']['auto_equip'])
+
     def test_helpers_outside_weapons_do_not_replace_the_body(self):
         base = 'Characters/1042/1042001/'
         paths = ['Cues/104251/SM_SplineCables_RopeM2', 'Emote/Horn/Meshes/SK_Horn',

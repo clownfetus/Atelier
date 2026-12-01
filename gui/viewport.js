@@ -300,8 +300,9 @@ function pickBaseIdx(colors) {
   if (!colors || !colors.length) return -1;
   const score = n => {
     n = (n || '').toLowerCase();
-    // Reflection colours can be labelled as tints, including CubeMap_RelectionTint.
-    if (/emissive|glow|spec|rim|fresnel|subsurf|sss|ambient|shadow|cube[ _-]?map|reflection|_ao\b/.test(n)) return -10;
+    // Reflection and halo colours can be labelled as tints but belong to effects.
+    if (/emissive|glow|spec|rim|fresnel|subsurf|sss|ambient|shadow|cube[ _-]?map|reflection|_ao\b/.test(n)
+        || /(?:^|[ _-])halo(?:[ _-]|colou?r|tint|$)/.test(n)) return -10;
     // A global tint takes precedence over colours for a named material effect,
     // e.g. Venom's VenousGrowthBaseColor must not replace its white BaseTint.
     if (/^(?:base[ _-]?(?:color|tint)|albedo|diffuse)(?:[ _-]?color)?$/.test(n)) return 8;
@@ -794,8 +795,8 @@ async function loadAutomaticWeapons(gen=generation) {
     if(gen!==generation)return;
     if(weapon.enabled===false || weapon.autoEquip===false && weapon.enabled!==true)continue;
     if(weapon.enabled!==true && !objects.some(body=>body.kind!=='weapon' && body.root.visible && weaponMatchesBody(weapon,body)))continue;
-    const side=weaponSide(weapon.name,weapon.hand || 'auto');
-    if(weapon.enabled!==true && held.some(other=>other.root.visible && other.binding?.side===side))continue;
+    const side=weapon.attachment ? null : weaponSide(weapon.name,weapon.hand || 'auto');
+    if(side && weapon.enabled!==true && held.some(other=>other.root.visible && other.binding?.side===side))continue;
     await loadObject(weapon,gen);
     if(gen!==generation)return;
     syncAttachments();
@@ -856,11 +857,11 @@ function syncAttachments() {
       .map(body=>bindWeapon(weapon,body,weapon.hand==='both'?'right':weapon.hand || 'auto')).filter(Boolean)
       .sort((a,b)=>(b.joints?.length || 0)-(a.joints?.length || 0));
     weapon.binding=choices[0] || null;
-    const side=weapon.binding?.side || 'r',automatic=weapon.autoEquip!==false && !occupied.has(side);
+    const side=weapon.binding?.side,automatic=weapon.autoEquip!==false && (!side || !occupied.has(side));
     weapon.root.visible=!!weapon.binding && (weapon.enabled ?? automatic);
-    if(weapon.root.visible)occupied.add(side);
+    if(weapon.root.visible && side)occupied.add(side);
     if (weapon.root.visible) updateWeapon(weapon,weapon.binding);
-    if(weapon.hand==='both' && weapon.binding) {
+    if(!weapon.attachment && weapon.hand==='both' && weapon.binding) {
       if(!weapon.paired){weapon.paired=pairedWeapon(weapon);modelRoot.add(weapon.paired.root);}
       weapon.paired.binding=bindWeapon(weapon.paired,weapon.binding.body,'left');
       weapon.paired.root.visible=weapon.root.visible && !!weapon.paired.binding;
@@ -909,10 +910,13 @@ function buildObjectPanel() {
       });
     });
     const lbl = document.createElement('span');
-    lbl.textContent = (o.kind==='weapon' ? 'Weapon · ' : '') + (o.name || 'Object');
+    lbl.textContent = o.attachment ? 'Mask eyes' : (o.kind==='weapon' ? 'Weapon · ' : '') + (o.name || 'Object');
     lbl.title = o.name || '';
     const label = document.createElement('label'); label.append(cb, lbl); row.appendChild(label);
-    if (o.kind==='weapon') {
+    if (o.attachment) {
+      if (!o.loaded) cb.title='Loads when selected.';
+      else if (!o.binding) cb.title='No compatible mask attachment was found on the visible body.';
+    } else if (o.kind==='weapon') {
       const hand=document.createElement('select');hand.className='vp-weapon-hand';hand.setAttribute('aria-label','Attach '+o.name);
       hand.replaceChildren(...[['auto','Match weapon rig'],['right','Right hand'],['left','Left hand'],['both','Both hands']].map(([value,label])=>new Option(label,value)));
       hand.disabled=modelLoading;
@@ -1565,6 +1569,7 @@ function materialGroup(name) {
   const label = materialLabel(name);
   const mesh = matData[name]?.mesh_game_rel;
   const object = mesh && objects[meshMeta.findIndex(meta=>meta.game_rel===mesh)];
+  if (object?.attachment) return 'Face';
   if (object?.kind === 'weapon') return 'Weapon · '+label;
   if (/^Equip\b/i.test(label)) return 'Equipment';
   if (/^Hair\b/i.test(label)) return 'Hair';
@@ -2000,12 +2005,12 @@ async function open(skinId, title, preferredMesh=null, materialSet=null) {
     for(const mesh of meshes) {
       const kind=mesh.kind || (/\/weapons\//i.test(mesh.game_rel)?'weapon':'body');
       const root=new THREE.Group();root.visible=false;
-      objects.push({name:mesh.name,kind,autoEquip:mesh.auto_equip!==false,root,loaded:false,
+      objects.push({name:mesh.name,kind,autoEquip:mesh.auto_equip!==false,attachment:mesh.attachment,root,loaded:false,
         ...(kind==='weapon'&&mesh.game_rel===preferredMesh?{enabled:true}:{})});
       meshMeta.push({name:mesh.name,game_rel:mesh.game_rel});
     }
-    // Load one body, then only weapons that can occupy an available hand. Hidden
-    // forms, duplicate static weapons and optional ability rigs stay on demand.
+    // Load one body, then its fixed attachments and automatically held weapons.
+    // Hidden forms, duplicate static weapons and optional ability rigs stay on demand.
     let body=null;
     for(const candidate of objects.filter(object=>object.kind!=='weapon')) {
       $('viewport-loading-msg').textContent=`Decoding ${candidate.name}… first time can take a moment`;
@@ -2023,7 +2028,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null) {
     frameCamera();
     assembly?.sync();
     setViewportLoaderState('ready');destroyViewportLoader();$('viewport-loading').style.display='none';
-    note('Loading equipped weapons…','info');
+    note('Loading equipped parts…','info');
     await loadAutomaticWeapons(gen);
     if(gen!==generation)return;
     modelLoading=false;

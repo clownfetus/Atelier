@@ -32,8 +32,13 @@ def _bones(model):
     return {bone['name']:world for bone,world in zip(model.bones,worlds)}
 
 
-def attachment_transform(body, weapon, hand='auto'):
+def attachment_transform(body, weapon, hand='auto', *, attachment=None):
     body_bones,weapon_bones=_bones(body),_bones(weapon)
+    if attachment:
+        socket, anchor = attachment['socket'], attachment['anchor']
+        if socket not in body_bones or anchor not in weapon_bones:
+            raise ValueError(f'No compatible {socket} attachment on this model')
+        return body_bones[socket] @ np.linalg.inv(weapon_bones[anchor]), socket
     weapon_joint=lambda name: bool(re.search(r'weapon|sword|gun|blade|hammer|bow|staff|dagger|shield|pistol|spear|axe|cannon|launcher|rifle|katana|trident|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw',name,re.I)
                                   and not re.search(r'^root$|^pelvis$|^ik_|^weapon_[lr]$',name,re.I))
     candidates=[name for name in weapon_bones if name in body_bones and weapon_joint(name)]
@@ -70,8 +75,9 @@ def _selection(game_rel, weapons, *, unique):
         if (not isinstance(record, dict) or record.get('game_rel') not in allowed or
                 record.get('hand', 'auto') not in ('auto', 'left', 'right', 'both')):
             raise ValueError('Choose a weapon belonging to this skin')
-        pair = (record['game_rel'], record.get('hand', 'auto'))
-        if not unique or pair not in seen:
+        fixed = meshstudio.body_attachment(record['game_rel'])
+        pair = (record['game_rel'], 'auto' if fixed else record.get('hand', 'auto'))
+        if pair not in seen or not (unique or fixed):
             selected.append({'game_rel': pair[0], 'hand': pair[1]})
             seen.add(pair)
     return selected
@@ -108,7 +114,9 @@ def _stage_scene(game_rel, selected, stage, *, strict):
         models[path], sources[path] = mesh.Mesh(source), source
 
     body = models[game_rel]
-    weapons = [models[path] for path in dict.fromkeys(record['game_rel'] for record in selected)]
+    attachments = {path: meshstudio.body_attachment(path)
+                   for path in dict.fromkeys(record['game_rel'] for record in selected)}
+    weapons = [models[path] for path, attachment in attachments.items() if not attachment]
     duplicates = meshstudio.embedded_weapon_slots(body, weapons) if weapons else set()
     warnings = []
     for index, (path, model) in enumerate(models.items()):
@@ -142,15 +150,16 @@ def _stage_scene(game_rel, selected, stage, *, strict):
         prepared[path] = {'glb': str(glb), 'materials': str(mat_path)}
 
     parts = []
-    sockets = mesh_sockets.load_weapon_sockets(game_rel, body_original, body.bones) if selected else {}
+    sockets = mesh_sockets.load_weapon_sockets(game_rel, body_original, body.bones) if weapons else {}
     body_bones = _bones(body) if sockets else {}
     for record in records:
         path = record['game_rel']
+        attachment = attachments.get(path)
         hand_choice = record.get('hand', 'auto')
         hands = ('right', 'left') if hand_choice == 'both' else (hand_choice,)
         for hand in hands:
             transform, anchor = ((np.eye(4), 'body') if record.get('body')
-                                 else attachment_transform(body, models[path], hand))
+                                 else attachment_transform(body, models[path], hand, attachment=attachment))
             name = os.path.basename(path) + ((' · ' + hand) if len(hands) > 1 else '')
             part = {'game_rel': path, 'name': name, **prepared[path], 'anchor': anchor}
             if anchor in sockets:
