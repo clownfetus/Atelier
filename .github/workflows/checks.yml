@@ -1,7 +1,6 @@
 name: Checks
 # Fast gate for every pull request and push to main: backend suites on the pinned Python,
-# JavaScript syntax, and toolchain consistency (the lockfile parses, every release-sourced tool
-# still downloads to its pinned hash, and toolchain/channel.json matches the lockfile).
+# JavaScript syntax, native checks for Blender changes and toolchain consistency.
 on:
   pull_request:
   push:
@@ -53,3 +52,66 @@ jobs:
         run: |
           python scripts/toolchain.py channel --out "$RUNNER_TEMP/channel.json"
           diff -u toolchain/channel.json "$RUNNER_TEMP/channel.json"
+  blender:
+    name: Blender ${{ matrix.version }}
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - series: '4.2'
+            version: '4.2.23'
+            sha256: 82e791475779a7342424a480bdde9a20b43710da9264c60346125aa16cd910cb
+          - series: '5.2'
+            version: '5.2.5'
+            sha256: 1fad54a676c3bb08fdcb5a2ae1eaaf02f8c492af02bd5ca292bcdbb28b6bb29a
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check whether Blender coverage is needed
+        id: scope
+        shell: pwsh
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          git rev-parse --verify --quiet "$($env:BASE)^{commit}" | Out-Null
+          $changed = $LASTEXITCODE -ne 0
+          if (-not $changed) {
+            git diff --quiet $env:BASE $env:GITHUB_SHA -- atelier/blender atelier/blender_bridge.py atelier/blender_extension.py 'atelier/handlers/mesh*.py' atelier/handlers/lobby_forms.py atelier/web/routes_mesh_blender.py 'tests/native_blender_*.py' scripts/check_blender.py scripts/build_blender_bridge.py packaging/Atelier.spec .github/workflows/checks.yml
+            $changed = $LASTEXITCODE -ne 0
+          }
+          "changed=$($changed.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          exit 0
+      - if: steps.scope.outputs.changed == 'true'
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Verify and run the official Blender build
+        if: steps.scope.outputs.changed == 'true'
+        shell: pwsh
+        env:
+          BLENDER_SERIES: ${{ matrix.series }}
+          BLENDER_VERSION: ${{ matrix.version }}
+          BLENDER_SHA256: ${{ matrix.sha256 }}
+        run: |
+          $name = "blender-$($env:BLENDER_VERSION)-windows-x64"
+          $archive = Join-Path $env:RUNNER_TEMP "$name.zip"
+          $url = "https://download.blender.org/release/Blender$($env:BLENDER_SERIES)/$name.zip"
+          curl.exe --fail --location --silent --show-error --retry 3 --output $archive $url
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $env:BLENDER_SHA256) {
+            throw 'Blender download SHA-256 mismatch'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+          $blender = Join-Path $env:RUNNER_TEMP "$name/blender.exe"
+          python scripts/check_blender.py --blender $blender --report-dir reports/blender
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.scope.outputs.changed == 'true'
+        with:
+          name: blender-${{ matrix.version }}-report
+          path: reports/blender
