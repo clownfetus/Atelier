@@ -650,7 +650,8 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
             tab.locator('#viewport-poster').click()
             tab.wait_for_selector('#viewport-status[data-kind="error"]')
             assert tab.locator('#viewport-status').text_content() == 'Poster could not be created. Image encoding failed'
-            assert tab.locator('.vp-status-icon[data-outcome="error"]').is_visible()
+            assert tab.locator('#viewport-foot .vp-status-icon[data-outcome="error"]').is_visible()
+            assert tab.locator('#viewport-save-feedback').is_hidden()
             assert same_vector(tab.evaluate('__inspection.state().position'),saved['position'])
         finally:
             tab.evaluate('HTMLCanvasElement.prototype.toBlob=window.originalPosterEncoder;delete window.originalPosterEncoder')
