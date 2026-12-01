@@ -1,0 +1,72 @@
+"""Cooked lobby actor form and attached-prop discovery."""
+import unittest
+from unittest.mock import patch
+
+from atelier.handlers import lobby_forms, meshport
+
+
+ACTOR = 'Characters/1036/1036300/1036300_ShowBP'
+BODY = 'Characters/1036/1036300/Meshes/SK_1036_1036300_Lobby'
+EYES = 'Characters/1036/1036300/Weapons/Eye/Meshes/SK_WP_1036300_Eye'
+
+
+def props(**values):
+    return [{'Name': name, 'Value': value} for name, value in values.items()]
+
+
+def export(name, cls, outer=0, **values):
+    return {'ObjectName': name, 'ClassIndex': cls, 'OuterIndex': outer, 'Data': props(**values)}
+
+
+def actor_document():
+    imports = [{'ObjectName': name} for name in ('SkeletalMeshComponent', 'SimpleConstructionScript', 'SCS_Node')]
+    imports.extend([{'ObjectName': '/Game/Marvel/' + EYES},
+                    {'ObjectName': EYES.split('/')[-1], 'ClassName': 'SkeletalMesh', 'OuterIndex': -4}])
+    return {'Imports': imports, 'Exports': [
+        export('1036300_ShowBP_C', -99, SimpleConstructionScript=4),
+        export('Default__1036300_ShowBP_C', 1, Mesh1=3),
+        export('Mesh1', -1, 2, SkeletalMeshAsset_SoftPtr={'AssetPath': {'PackageName': '/Game/Marvel/' + BODY,
+                                                                    'AssetName': BODY.split('/')[-1]}}),
+        export('SimpleConstructionScript_0', -2, 1, AllNodes=props(**{'0': 5})),
+        export('SCS_Node_1', -3, 4, ParentComponentOrVariableName='Mesh1', AttachToName='head', ComponentTemplate=6),
+        export('SK_WP_1036300_Eye_GEN_VARIABLE', -1, 1, SkinnedAsset=-5),
+    ]}
+
+
+class LobbyForms(unittest.TestCase):
+    def test_authored_lobby_body_and_mask_follow_the_movie_actor_references(self):
+        actual = lobby_forms.actor_meshes(actor_document(), ACTOR, {path.casefold(): path for path in (BODY, EYES)})
+        self.assertEqual([r['game_rel'] for r in actual], [BODY, EYES])
+        self.assertEqual(actual[0]['kind'], 'body')
+        self.assertEqual(actual[1]['attachment'], {'socket': 'head', 'anchor': 'Mask'})
+
+    def test_unbound_hidden_and_uninstalled_props_are_not_added(self):
+        for property_name, value in [('AttachToName', 'hand_r'), ('ParentComponentOrVariableName', 'Scene')]:
+            document = actor_document()
+            prop = next(row for row in document['Exports'][4]['Data'] if row['Name'] == property_name)
+            prop['Value'] = value
+            actual = lobby_forms.actor_meshes(document, ACTOR, {path.casefold(): path for path in (BODY, EYES)})
+            self.assertEqual([r['game_rel'] for r in actual], [BODY])
+        document = actor_document()
+        document['Exports'][5]['Data'].extend(props(bVisible=False))
+        self.assertEqual(len(lobby_forms.actor_meshes(document, ACTOR, {p.casefold(): p for p in (BODY, EYES)})), 1)
+        self.assertEqual(len(lobby_forms.actor_meshes(actor_document(), ACTOR, {BODY.casefold(): BODY})), 1)
+
+    def test_model_studio_form_requires_exact_shape_body_pair(self):
+        with patch.object(lobby_forms, 'installed_forms', return_value=[{'shape': '0', 'meshes': [{'game_rel': BODY}]}]):
+            self.assertEqual(lobby_forms.selected_form(BODY, '0'), [{'game_rel': BODY}])
+            with self.assertRaisesRegex(ValueError, 'does not match'):
+                lobby_forms.selected_form(BODY.replace('_Lobby', ''), '0')
+
+    def test_portable_and_live_only_allow_props_from_the_chosen_actor_form(self):
+        meshes = [{'game_rel': BODY, 'kind': 'body'}, {'game_rel': EYES, 'kind': 'weapon'}]
+        with patch.object(lobby_forms, 'installed_forms', return_value=[{'shape': '0', 'meshes': meshes}]):
+            for live in (False, True):
+                picked = meshport._selection(BODY, [{'game_rel': EYES, 'hand': 'both'}], unique=live, lobby_shape='0')
+                self.assertEqual(picked, [{'game_rel': EYES, 'hand': 'auto'}])
+                with self.assertRaisesRegex(ValueError, 'weapon belonging to this skin'):
+                    meshport._selection(BODY, [{'game_rel': EYES.replace('_Eye', '_Prop')}], unique=live, lobby_shape='0')
+
+
+if __name__ == '__main__':
+    unittest.main()

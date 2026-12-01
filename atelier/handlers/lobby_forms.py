@@ -1,0 +1,134 @@
+"""Resolve opt-in Model Studio forms from installed Hero Gallery show actors."""
+
+import re
+
+from atelier.handlers import gallery_scene, meshstudio
+from atelier.unreal_refs import imported_package
+
+
+_CONTENT_MOUNT = 'marvel/content/marvel/'
+_COMPONENT_CLASS = 'SkeletalMeshComponent'
+_COMPONENT_ASSETS = ('SkeletalMeshAsset_SoftPtr', 'SkeletalMeshAsset', 'SkinnedAsset', 'SkeletalMesh')
+
+
+def _component_mesh(document, data, installed):
+    paths = set()
+    imports = document.get('Imports', ())
+    for field in _COMPONENT_ASSETS:
+        value = data.get(field)
+        if isinstance(value, (list, dict)):
+            path = gallery_scene._game_path(gallery_scene._soft_package(value))
+        elif gallery_scene._ref(value, imports, -1).get('ClassName') == 'SkeletalMesh':
+            package = imported_package(document, value)
+            path = package[1] if package else None
+        else:
+            path = None
+        if path:
+            paths.add(path.casefold())
+    return installed.get(next(iter(paths))) if len(paths) == 1 else None
+
+
+def actor_meshes(document, actor, installed):
+    """Return a proved Mesh1 and supported direct rigged attachments for a ShowBP."""
+    imports, exports = document.get('Imports', ()), document.get('Exports', ())
+
+    def record(index, kind):
+        entry = gallery_scene._ref(index, exports, 1)
+        cls = gallery_scene._ref(entry.get('ClassIndex'), imports, -1)
+        if cls.get('ObjectName') == kind:
+            return gallery_scene._properties(entry.get('Data'))
+        return {}
+
+    class_name = actor.rsplit('/', 1)[-1] + '_C'
+    defaults = [(index, entry) for index, entry in enumerate(exports, 1)
+                if entry.get('ObjectName') == 'Default__' + class_name
+                and gallery_scene._ref(entry.get('ClassIndex'), exports, 1).get('ObjectName') == class_name]
+    if len(defaults) != 1:
+        return []
+    owner, default = defaults[0]
+    fields = gallery_scene._properties(default.get('Data'))
+    body_index = fields.get('Mesh1')
+    body = gallery_scene._ref(body_index, exports, 1)
+    if body.get('OuterIndex') != owner or body.get('ObjectName') != 'Mesh1':
+        return []
+    path = _component_mesh(document, record(body_index, _COMPONENT_CLASS), installed)
+    if not path:
+        return []
+    result = [{'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': 'body'}]
+
+    actor_class = gallery_scene._properties(gallery_scene._ref(default.get('ClassIndex'), exports, 1).get('Data'))
+    script = record(actor_class.get('SimpleConstructionScript'), 'SimpleConstructionScript')
+    candidates = [(record(index, 'SCS_Node'), None)
+                  for index in gallery_scene._properties(script.get('AllNodes')).values()]
+    for name, index in fields.items():
+        if re.fullmatch(r'Weapon[1-9][0-9]*', name):
+            candidates.append(({}, index))
+
+    included = {path}
+    for node, direct in candidates:
+        component = record(direct if direct is not None else node.get('ComponentTemplate'), _COMPONENT_CLASS)
+        if not component or component.get('bHiddenInGame') or component.get('bVisible') is False:
+            continue
+        if any(key in component for key in ('RelativeLocation', 'RelativeRotation', 'RelativeScale3D')):
+            continue
+        if direct is not None:
+            if component.get('AttachParent') != body_index:
+                continue
+            socket = component.get('AttachSocketName')
+        else:
+            if node.get('ParentComponentOrVariableName') != 'Mesh1':
+                continue
+            socket = node.get('AttachToName')
+        part = _component_mesh(document, component, installed)
+        attachment = meshstudio.body_attachment(part) if part else None
+        # A cooked parent reference gives the target, while the supported prop's
+        # own rig identifies the origin to align with it.
+        if not attachment or attachment['socket'] != socket or part in included:
+            continue
+        included.add(part)
+        result.append({'name': part.rsplit('/', 1)[-1], 'game_rel': part, 'kind': 'weapon',
+                       'auto_equip': True, 'attachment': attachment})
+    return result
+
+
+def installed_forms(skin_id):
+    if not isinstance(skin_id, str) or not re.fullmatch(r'[0-9]{7}', skin_id):
+        return []
+    from atelier.index import prefix_entries
+
+    root = gallery_scene._cache_root()
+
+    def build():
+        installed = {path[:-7].casefold(): path[:-7] for path, _, mount in
+                     prefix_entries(f'Characters/{skin_id[:4]}/{skin_id}/')
+                     if mount.casefold().rstrip('/') == _CONTENT_MOUNT.rstrip('/') and path.lower().endswith('.uasset')}
+        actors = {}
+        for key, row in gallery_scene.installed_skin_index(root).items():
+            skin, shape = key.split(':', 1)
+            actor = row.get('actor')
+            if skin == skin_id and actor and actor.casefold() in installed:
+                actors[shape] = installed[actor.casefold()]
+        if not actors:
+            return []
+        paths = tuple(dict.fromkeys(actor + '.uasset' for actor in actors.values()))
+        documents = gallery_scene._installed_documents((), paths)
+        if not documents:
+            raise RuntimeError('The installed lobby actors could not be read.')
+        forms = []
+        for shape, actor in sorted(actors.items(), key=lambda item: int(item[0])):
+            meshes = actor_meshes(documents.get(actor + '.uasset', {}), actor, installed)
+            if meshes:
+                forms.append({'shape': shape, 'meshes': meshes})
+        return forms
+
+    return gallery_scene._cached(root, f'installed-lobby-forms-v1:{skin_id}', build)
+
+
+def selected_form(game_rel, shape):
+    """Revalidate a client's selected shape, body and eligible props for export."""
+    match = re.fullmatch(r'Characters/[0-9]{4}/([0-9]{7})/.+', game_rel, re.I)
+    if isinstance(shape, str) and shape.isdecimal() and match:
+        for form in installed_forms(match[1]):
+            if form['shape'] == shape and form['meshes'][0]['game_rel'] == game_rel:
+                return form['meshes']
+    raise ValueError('The chosen body does not match an installed lobby form.')

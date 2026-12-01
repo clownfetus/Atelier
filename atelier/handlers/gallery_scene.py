@@ -382,6 +382,17 @@ def _installed_documents(paths, optional=()):
         return documents
 
 
+def installed_skin_index(root):
+    """Share the installed skin/shape actor references with Model Studio."""
+    def build():
+        rows = skin_scenes(_installed_documents([_SKIN_TABLE])[_SKIN_TABLE])
+        if not rows:
+            raise RuntimeError('The installed skin table has no gallery levels.')
+        return {f'{skin}:{variant}': row for (skin, variant), row in rows.items()}
+
+    return _cached(root, 'skin-levels', build)
+
+
 def installed_bundle(skin_id, shape='0'):
     """Resolve a gallery source and cache the derived preview data."""
     from functools import cache
@@ -393,13 +404,7 @@ def installed_bundle(skin_id, shape='0'):
 
     root = _cache_root()
 
-    def build_index():
-        rows = skin_scenes(_installed_documents([_SKIN_TABLE])[_SKIN_TABLE])
-        if not rows:
-            raise RuntimeError('The installed skin table has no gallery levels.')
-        return {f'{skin}:{variant}': row for (skin, variant), row in rows.items()}
-
-    selection = _cached(root, 'skin-levels', build_index).get(f'{skin_id}:{shape}')
+    selection = installed_skin_index(root).get(f'{skin_id}:{shape}')
     if not selection:
         return None
     level = selection['level']

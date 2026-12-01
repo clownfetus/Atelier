@@ -27,6 +27,16 @@ def run_model_studio_export_browser_checks(page, context, url, report, checks):
     tab.route('**/api/skin_meshes?*', lambda route: route.fulfill(json=[
         {'name': name + ' fixture', 'kind': 'body', 'game_rel': 'Characters/1029/1029001/Meshes/' + name}
         for name in ('Body', 'Cape')]))
+    lobby_reads = []
+    lobby_body = 'Characters/1029/1029001/Meshes/AuthoredLobby'
+
+    def lobby_forms(route):
+        lobby_reads.append(route.request.url)
+        route.fulfill(json={'ok': True, 'forms': [{'shape': '1', 'meshes': [
+            {'name': 'Authored lobby fixture', 'game_rel': lobby_body, 'kind': 'body'},
+        ]}]})
+
+    tab.route('**/api/skin_lobby_forms?*', lobby_forms)
     tab.route('**/api/skin_materials', lambda route: route.fulfill(json={'ok': True, 'materials': {}}))
     tab.route('**/api/idle_animations?*', lambda route: route.fulfill(json={'ok': True, 'animations': []}))
     tab.route('**/api/browse_material_dirs?*', lambda route: route.fulfill(json={'dirs': []}))
@@ -131,10 +141,30 @@ def run_model_studio_export_browser_checks(page, context, url, report, checks):
             assert button.is_enabled() and tab.locator('#viewport-blender-send').is_enabled()
             assert len(calls) == 3
         checks.append('Live Blender send uses its own acknowledged job, exposes explicit extension setup, and missing receivers leave portable export available without a hidden fallback')
+        assert not lobby_reads
+        models()
+        tab.get_by_role('button', name='Load lobby forms').click()
+        tab.locator('#viewport-lobby-form').select_option('1')
+        tab.wait_for_function("document.getElementById('viewport-model-choice').selectedOptions[0]?.text.includes('Authored lobby fixture')")
+        assert len(lobby_reads) == 1
+        packed = {'ok': True, 'meshes': 1, 'materials': 3, 'textures': 4, 'warnings': []}
+        with patch.object(meshport, 'export', return_value=packed) as lobby_export:
+            models(); button.click()
+            tab.wait_for_selector('#viewport-status button')
+            lobby_export.assert_called_once_with(lobby_body, [], lobby_shape='1')
+        with patch.object(meshport, 'send_to_blender', return_value=packed) as lobby_send:
+            models(); tab.locator('#viewport-blender-send').click()
+            tab.wait_for_function("document.getElementById('viewport-status').textContent.includes('Sent 1 mesh(es)')")
+            lobby_send.assert_called_once_with(lobby_body, [], lobby_shape='1')
+        models()
+        tab.locator('#viewport-lobby-form').select_option('')
+        tab.wait_for_function("document.getElementById('viewport-model-choice').selectedOptions[0]?.text.includes('Body fixture')")
+        assert len(lobby_reads) == 1
+        checks.append('Lobby forms load on request, keep their exact body and shape in both Blender jobs, and return to gameplay independently')
         tab.evaluate('AtelierViewport.close()')
         tab.locator('#job-activity').click()
         tab.wait_for_function("document.querySelectorAll('.job-row').length>=3")
-        assert tab.locator('.job-row').filter(has_text='Export model to Blender').count() == 3
+        assert tab.locator('.job-row').filter(has_text='Export model to Blender').count() == 4
         assert 'Fixture texture could not be packed' in tab.locator('#job-overlay').inner_text()
         tab.screenshot(path=str(report / 'model-blender-activity.png'))
         assert not errors, errors

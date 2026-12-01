@@ -24,6 +24,16 @@ def register(app, R):
         from atelier.handlers.meshstudio import skin_meshes
         return json.dumps(skin_meshes(skin_id))
 
+
+    @app.get('/api/skin_lobby_forms')
+    def api_skin_lobby_forms():
+        from atelier.handlers.lobby_forms import installed_forms
+
+        try:
+            return {'ok': True, 'forms': installed_forms(request.query.get('skin_id', ''))}
+        except (OSError, ValueError, RuntimeError) as error:
+            return {'ok': False, 'error': str(error)}
+
     @app.get("/api/browse_material_dirs")
     def api_browse_material_dirs():
         """Browse the pak tree for folders that contain MI_ materials — the viewport's "materials from"

@@ -393,6 +393,17 @@ class Studio(unittest.TestCase):
         self.assertEqual(eyes['attachment'], {'socket': 'head', 'anchor': 'Mask'})
         self.assertFalse(rows['SK_WP_1036300_Totem']['auto_equip'])
 
+    def test_spider_man_web_glove_is_available_without_automatically_equipping(self):
+        prefix = 'Characters/1036/1036800/'
+        paths = ['Meshes/SK_1036_1036800', 'Weapons/Arm/Meshes/SK_WP_1036800_Arm',
+                 'Weapons/Blade/Meshes/SK_WP_1036800_Blade']
+        with patch('atelier.paths.skin_entries', return_value=[(prefix + path + '.uasset', '') for path in paths]):
+            rows = {row['name']: row for row in meshstudio.skin_meshes('1036800')}
+        glove = rows['SK_WP_1036800_Arm']
+        self.assertEqual(glove['kind'], 'weapon')
+        self.assertFalse(glove['auto_equip'])
+        self.assertTrue(rows['SK_WP_1036800_Blade']['auto_equip'])
+
     def test_helpers_outside_weapons_do_not_replace_the_body(self):
         base = 'Characters/1042/1042001/'
         paths = ['Cues/104251/SM_SplineCables_RopeM2', 'Emote/Horn/Meshes/SK_Horn',

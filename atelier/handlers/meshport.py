@@ -61,15 +61,20 @@ def attachment_transform(body, weapon, hand='auto', *, attachment=None):
     return body_bones[socket]@np.linalg.inv(weapon_bones[grip] if grip else np.eye(4)),socket
 
 
-def _selection(game_rel, weapons, *, unique):
+def _selection(game_rel, weapons, *, unique, lobby_shape=None):
     config.validate_game_rel(game_rel)
     if weapons is None:
         weapons = []
     if not isinstance(weapons, list) or len(weapons) > 16:
         raise ValueError('Invalid weapon selection')
-    skin = re.search(r'Characters/\d{4}/(\d{7})/', game_rel, re.I)
-    allowed = {row['game_rel'] for row in meshstudio.skin_meshes(skin[1])
-               if row['kind'] == 'weapon'} if skin else set()
+    if lobby_shape is None:
+        skin = re.search(r'Characters/\d{4}/(\d{7})/', game_rel, re.I)
+        rows = meshstudio.skin_meshes(skin[1]) if skin else []
+    else:
+        from atelier.handlers.lobby_forms import selected_form
+
+        rows = selected_form(game_rel, lobby_shape)
+    allowed = {row['game_rel'] for row in rows if row['kind'] == 'weapon'}
     selected, seen = [], set()
     for record in weapons:
         if (not isinstance(record, dict) or record.get('game_rel') not in allowed or
@@ -171,8 +176,8 @@ def _stage_scene(game_rel, selected, stage, *, strict):
     return parts, warnings
 
 
-def export(game_rel, weapons=None):
-    selected = _selection(game_rel, weapons, unique=False)
+def export(game_rel, weapons=None, *, lobby_shape=None):
+    selected = _selection(game_rel, weapons, unique=False, lobby_shape=lobby_shape)
     target = destination(game_rel)
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.prepare-', dir=target.parent) as temporary:
@@ -207,11 +212,11 @@ def export(game_rel, weapons=None):
             'warnings': list(dict.fromkeys(warnings)), 'material_report': report}
 
 
-def send_to_blender(game_rel, weapons=None):
+def send_to_blender(game_rel, weapons=None, *, lobby_shape=None):
     """Stage a scene for the resident add-on, and wait for Blender's receipt."""
     from atelier import blender_bridge
 
-    selected = _selection(game_rel, weapons, unique=True)
+    selected = _selection(game_rel, weapons, unique=True, lobby_shape=lobby_shape)
     root = blender_bridge.bridge_root()
     blender_bridge.require_current_addon(blender_bridge.receiver_status(root))
     job_id = blender_bridge.new_job_id()

@@ -27,6 +27,8 @@ _OPTIONAL_WEAPON = re.compile(r"(?:^|_)(?:DevouringSymbiote(?:_Hand)?|SpikedTent
 # available for replacement/inspection without putting one into a hand on open.
 _HELD_WEAPON = re.compile(r"weapon|sword|blade|dagger|katana|gun|rifle|pistol|deserteagle|cannon|launcher|hammer|spear|trident|axe|shield|bow|staff|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw|slingshot|(?:^|_)arm$", re.I)
 _WEAPON_PROP = re.compile(r"container|floating|railgun|missile|projectile|bullet|tentacle|spear.?tie|spiderleg|(?:^|_)line(?:_|$)", re.I)
+# The No Way Home web glove is a separate left-arm rig for the lobby reveal.
+_MANUAL_WEB_GLOVE = 'characters/1036/1036800/weapons/arm/meshes/sk_wp_1036800_arm'
 
 
 def body_attachment(game_rel):
@@ -64,6 +66,7 @@ def skin_meshes(skin_id):
         if weapon:
             attachment = body_attachment(gr)
             row['auto_equip'] = bool(attachment or (name.lower().startswith('sk_') and _HELD_WEAPON.search(name)
+                                                     and gr.casefold() != _MANUAL_WEB_GLOVE
                                                      and not (_OPTIONAL_WEAPON.search(name) or _WEAPON_PROP.search(name))))
             if attachment:
                 row['attachment'] = attachment
