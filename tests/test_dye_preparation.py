@@ -28,7 +28,7 @@ class DyePreparation(unittest.TestCase):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.object(D, "_PREPARED", D.collections.OrderedDict()))
-        self.stack.enter_context(patch.object(D, "_IMCACHE", {}))
+        self.stack.enter_context(patch.object(D, "_IMCACHE", D.collections.OrderedDict()))
         self.stack.enter_context(patch.object(D, "_PREPARING", {}))
         rng = np.random.default_rng(19)
         self.images = {"mask": Image.fromarray(rng.integers(0, 256, (13, 17, 4), dtype=np.uint8)),
@@ -103,6 +103,15 @@ class DyePreparation(unittest.TestCase):
             self.bake(str(i))
         self.assertEqual(len(D._PREPARED), 4)
         self.assertEqual([k[0] for k in D._PREPARED], ["3", "4", "5", "6"])
+
+    def test_full_decoded_texture_cache_evicts_the_least_recently_used_source(self):
+        self.images["new"] = Image.new("RGB", (8, 8), (10, 20, 30))
+        with patch.object(D, "_IMCACHE_LIMIT", 2):
+            for name in ("mask", "diff", "mask", "new", "mask"):
+                self.assertIs(D._tex_image(name), self.images[name])
+            self.assertEqual(self.decode.call_count, 3)
+            self.assertIs(D._tex_image("diff"), self.images["diff"])
+            self.assertEqual(self.decode.call_count, 4)
 
     def test_concurrent_bakes_share_preparation(self):
         with ThreadPoolExecutor(max_workers=4) as pool:

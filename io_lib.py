@@ -95,17 +95,33 @@ def _load_aes():
     """Returns f(data: bytes, key: bytes | None) -> bytes (decrypt; key defaults to AES_KEY)."""
     if IS_WINDOWS:
         import threading
+        import weakref
+
         _bcrypt = ctypes.windll.bcrypt
         _tls = threading.local()
+
+        def close_handles(provider, key_handle):
+            try:
+                _bcrypt.BCryptDestroyKey(key_handle)
+            finally:
+                _bcrypt.BCryptCloseAlgorithmProvider(provider, 0)
+
+        class CachedKey:
+            def __init__(self, key, provider, handle):
+                self.key = key
+                self.handle = handle
+                # The thread's local storage owns the key. Close it on thread exit
+                # or explicitly when the thread starts using different key bytes.
+                self.close = weakref.finalize(self, close_handles, provider, handle)
+                # A daemon may still be decrypting during interpreter shutdown.
+                self.close.atexit = False
+
         def _get_handle(key):
             cached = getattr(_tls, "cng", None)
-            if cached is not None and cached[0] == key:
-                return cached[2]
+            if cached is not None and cached.key == key:
+                return cached.handle
             if cached is not None:
-                try: _bcrypt.BCryptDestroyKey(cached[2])
-                except Exception: pass
-                try: _bcrypt.BCryptCloseAlgorithmProvider(cached[1], 0)
-                except Exception: pass
+                cached.close()
                 _tls.cng = None
             hAlg = ctypes.c_void_p()
             st = _bcrypt.BCryptOpenAlgorithmProvider(ctypes.byref(hAlg), ctypes.c_wchar_p("AES"), None, 0)
@@ -121,8 +137,9 @@ def _load_aes():
             if st != 0:
                 _bcrypt.BCryptCloseAlgorithmProvider(hAlg, 0)
                 raise RuntimeError(f"BCryptGenerateSymmetricKey status {st:#x}")
-            _tls.cng = (key, hAlg, hKey)
+            _tls.cng = CachedKey(key, hAlg, hKey)
             return hKey
+
         def _aes_ecb(data, decrypt, key=None):
             key = key or AES_KEY
             if not key:

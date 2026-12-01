@@ -306,9 +306,11 @@ def stage_windows(installation, package, staging, kind):
     return {'target': target, 'replace': [*changed, INVENTORY], 'remove': removed}
 
 
-def _replace_file(source, target):
+def _replace_file(source, target, *, discard_stale=False):
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(target.name + '.atelier-update-tmp')
+    if discard_stale and not temporary.is_symlink() and temporary.is_file():
+        temporary.unlink(missing_ok=True)
     if temporary.exists() or temporary.is_symlink():
         raise ValueError('An update temporary file already exists: ' + str(temporary))
     try:

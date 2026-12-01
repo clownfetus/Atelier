@@ -46,7 +46,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $DataDir = [IO.Path]::GetFullPath($DataDir)
 $tools = Join-Path $DataDir 'Tools'
 
-$required = 'UAssetTool.exe', 'UAssetGUI.exe', 'AtelierNative\AtelierNative.exe', 'retoc\retoc-rivals-cli.exe',
+$required = 'UAssetTool.exe', 'AtelierNative\AtelierNative.exe', 'retoc\retoc-rivals-cli.exe',
             'shaders\retoc-rivals-cli.exe', 'shaders\oo2core_9_win64.dll'
 
 function Step([string]$Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }

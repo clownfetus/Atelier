@@ -95,23 +95,32 @@
     busy = true; phase = 'reading'; render();
     const name = path.split(/[\\/]/).pop();
     lede('Reading ' + name + '…');
+    let errorMessage = '';
     try {
       const result = await job('/api/mod_open/read', {path, unlock: $('mod-open-password').value}, update => {
         if (phase === 'reading' && update.stage) lede(update.total ? `${update.stage} (${update.current} of ${update.total})` : update.stage);
       });
-      if (result.locked) { phase = 'locked'; render(); $('mod-open-password-what').textContent = $('mod-open-password').value ? "That password didn't open it. Try again." : 'Its author locked this mod. Enter the password they gave you.'; $('mod-open-password').focus(); return; }
-      if (!result.ok) { phase = 'failed'; render(result.error || 'Atelier could not read this mod.'); return; }
-      mod = result.mod; locked = false; phase = 'read'; filterQuery = '';
-      selected = new Set(mod.assets.filter(a => a.editable && !a.in_tray).map(a => a.id));
+      if (result.locked) {
+        phase = 'locked';
+      } else {
+        if (!result.ok) throw new Error(result.error || 'Atelier could not read this mod.');
+        mod = result.mod; locked = false; phase = 'read'; filterQuery = '';
+        selected = new Set(mod.assets.filter(a => a.editable && !a.in_tray).map(a => a.id));
+      }
     } catch (error) {
       phase = 'failed';
-      busy = false;
-      render(error?.message || 'Atelier could not read this mod.');
-      return;
+      errorMessage = error?.message || 'Atelier could not read this mod.';
     } finally {
       busy = false;
     }
-    render();
+    render(errorMessage);
+    if (phase === 'locked') {
+      const password = $('mod-open-password');
+      $('mod-open-password-what').textContent = password.value
+        ? "That password didn't open it. Try again."
+        : 'Its author locked this mod. Enter the password they gave you.';
+      password.focus();
+    }
   }
 
   async function add() {

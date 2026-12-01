@@ -1,14 +1,18 @@
 """Unit tests for audio_dsp (LUFS/trim/fade/waveform), wwise_pak (UE5 v11 pak R/W), and audio_subtitles (.locres)."""
+import ctypes
 from pathlib import Path
 import random
 import struct
+import sys
 import tempfile
+import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zlib
 
 import numpy as np
 
+import io_lib
 from atelier import legacy_pak
 from atelier.handlers import audio, audio_dsp, audio_subtitles, wwise_bnk, wwise_pak, wwise_wem
 
@@ -58,6 +62,32 @@ def _build_synthetic_locres(entries: dict[str, dict[str, str]]) -> bytes:
 
 
 class AudioDspPakSubtitleTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Windows CNG only")
+    def test_windows_aes_releases_native_handles_on_key_change_and_thread_exit(self):
+        first_key = bytes(range(32))
+        first_encrypted = bytes.fromhex("8ea2b7ca516745bfeafc49904b496089")
+        second_key = bytes(32)
+        second_encrypted = bytes.fromhex("dc95c078a2408989ad48a21492842087")
+        outputs = []
+        bcrypt = Mock(wraps=ctypes.windll.bcrypt)
+
+        def read():
+            outputs.extend((decrypt(first_encrypted, first_key), decrypt(first_encrypted, first_key),
+                            decrypt(second_encrypted, second_key)))
+
+        with patch.object(ctypes.windll, "bcrypt", bcrypt):
+            decrypt = io_lib._load_aes()
+            for _ in range(2):
+                worker = threading.Thread(target=read)
+                worker.start()
+                worker.join()
+        plain = bytes.fromhex("00112233445566778899aabbccddeeff")
+        self.assertEqual(outputs, [plain, plain, bytes(16)] * 2)
+        self.assertEqual(bcrypt.BCryptOpenAlgorithmProvider.call_count, 4)
+        self.assertEqual(bcrypt.BCryptGenerateSymmetricKey.call_count, 4)
+        self.assertEqual(bcrypt.BCryptDestroyKey.call_count, 4)
+        self.assertEqual(bcrypt.BCryptCloseAlgorithmProvider.call_count, 4)
+
     def test_lufs_matching_trim_fade_and_peak_safety(self):
         quiet = _sine_wav(amp=0.05, seconds=0.5, rate=44100, channels=1)
         loud = _sine_wav(amp=0.45, seconds=0.5, rate=48000, channels=2)

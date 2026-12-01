@@ -160,20 +160,15 @@ def _tex_image(game_rel, original=False):
     with _IMCACHE_LOCK:
         hit = _IMCACHE.get(key)
         if hit is not None and hit[0] == stamp:
-            if hasattr(_IMCACHE, "move_to_end"):
-                _IMCACHE.move_to_end(key)
+            _IMCACHE.move_to_end(key)
             return hit[1]
     im = _tex_image_uncached(game_rel, original=True) if original else _tex_image_uncached(game_rel)
     if im is not None:
         with _IMCACHE_LOCK:
             _IMCACHE[key] = (stamp, im)
-            if hasattr(_IMCACHE, "move_to_end"):
-                _IMCACHE.move_to_end(key)
+            _IMCACHE.move_to_end(key)
             while len(_IMCACHE) > _IMCACHE_LIMIT:
-                if isinstance(_IMCACHE, OrderedDict):
-                    _IMCACHE.popitem(last=False)
-                else:
-                    del _IMCACHE[next(iter(_IMCACHE))]
+                _IMCACHE.popitem(last=False)
     return im
 
 def _tex_image_uncached(game_rel, original=False):

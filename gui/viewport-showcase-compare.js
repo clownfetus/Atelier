@@ -137,11 +137,13 @@ export function createShowcaseDuo({
       }
 
       const matData = materials()?.data || {};
-      const byKey = new Map(), byName = new Map(), byCookedSlot = new Map();
+      const byName = new Map(), byCookedSlot = new Map();
       for (const [slotKey, info] of Object.entries(matData)) {
-        byKey.set(slotKey.toLowerCase(), info);
-        const rawName = (info?.slot_name || slotKey.split('::')[0] || '').toLowerCase();
-        if (rawName && !byName.has(rawName)) byName.set(rawName, info);
+        if (!info || (info.mesh_game_rel && info.mesh_game_rel !== rel)) continue;
+        const names = new Set([info.slot_name?.toLowerCase(), slotKey.includes('::') ? '' : slotKey.toLowerCase()]);
+        for (const name of names) {
+          if (name) byName.set(name, byName.has(name) ? null : info);
+        }
         if (info.mesh_game_rel === rel && Number.isInteger(info.slot_index) && info.slot_index >= 0) {
           byCookedSlot.set(info.slot_index, info);
         }
@@ -167,9 +169,8 @@ export function createShowcaseDuo({
         if (!node.isMesh) return;
         const slotList = Array.isArray(node.material) ? node.material : [node.material];
         const nextMats = slotList.map(origMat => {
-          const index = gltf.parser?.associations?.get(origMat)?.materials;
-          const definition = gltf.parser?.json?.materials?.[index];
-          const compositeKey = Number.isInteger(index) ? `${rel}::${index}`.toLowerCase() : '';
+          const index = parser?.associations?.get(origMat)?.materials;
+          const definition = parser?.json?.materials?.[index];
           const name = (definition?.name ?? origMat?.name ?? '').toLowerCase();
           const slot = definition?.extras?.atelier_slot_index;
           const hasCookedSlot = Number.isInteger(slot);
@@ -185,9 +186,8 @@ export function createShowcaseDuo({
             origMat.dispose();
             return material;
           }
-          const info = hasCookedSlot
-            ? byCookedSlot.get(slot)
-            : ((compositeKey && byKey.get(compositeKey)) || byName.get(name) || byKey.get(name));
+          // Original and Edited GLBs can order their material arrays differently.
+          const info = hasCookedSlot ? byCookedSlot.get(slot) : byName.get(name);
           if (hasCookedSlot && !info) return origMat;
           const std = new THREE.MeshStandardMaterial({
             color: 0xffffff,

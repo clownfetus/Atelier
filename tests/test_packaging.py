@@ -28,6 +28,8 @@ OWNED = {r"{app}\Atelier.update.json",
          r"{app}\Tools\AtelierNative", r"{app}\Tools\retoc",
          r"{app}\Tools\AtelierMesh", r"{app}\Tools\AtelierAnimation", r"{app}\Tools\AtelierImport",
          r"{app}\Tools\retoc-rivals-cli"}
+RETIRED_TOOL_FILES = {r"{app}\Tools\UAssetGUI.exe", r"{app}\Tools\shaders\dxc.exe",
+                      r"{app}\Tools\shaders\dxcompiler.dll", r"{app}\Tools\shaders\dxil.dll"}
 
 
 def section(name):
@@ -273,10 +275,14 @@ end;
 
 
 class InstallerKeepsUserData(unittest.TestCase):
-    def test_install_delete_only_touches_owned_folders(self):
+    def test_install_delete_only_touches_owned_paths(self):
         for line in section("InstallDelete"):
             with self.subTest(line=line):
-                self.assertIn(field(line, "Name"), OWNED)
+                self.assertIn(field(line, "Name"), OWNED | RETIRED_TOOL_FILES)
+
+    def test_upgrade_deletes_retired_tool_files_by_exact_name(self):
+        files = {field(line, "Name") for line in section("InstallDelete") if line.startswith("Type: files;")}
+        self.assertEqual(RETIRED_TOOL_FILES - files, set())
 
     def test_uninstall_cleans_patched_runtime_files_only(self):
         self.assertEqual([field(line, "Name") for line in section("UninstallDelete")],
@@ -356,6 +362,12 @@ class InstallerShipsTools(unittest.TestCase):
         self.assertNotIn('#if FileExists("dist\\Atelier\\Tools\\Galacta', ISS)
         for name in ("GAL_ConfigTemplate.uasset", "GAL_ConfigTemplate.uexp"):
             self.assertTrue(any(name in line for line in section("Files")))
+
+    def test_skin_swapper_setup_requires_only_shipped_tools(self):
+        setup = (ROOT / "scripts/Setup-SkinSwapperTest.ps1").read_text(encoding="utf-8")
+        required = re.search(r"\$required = (.*?)\n\n", setup, re.S).group(1)
+        tools = {name.replace("\\", "/") for name in re.findall(r"'([^']+)'", required)}
+        self.assertEqual(tools - set(ST.REQUIRED), set())
 
     def test_tools_the_code_loads_are_in_the_manifest(self):
         win = {rel for rel, _ in ST.MANIFEST["windows"]}

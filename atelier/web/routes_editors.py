@@ -256,46 +256,52 @@ def register(app, R):
             return json.dumps({"ok": False, "error": str(e)})
 
 
-    _MATERIAL_SOURCES_CACHE = {"entries": None, "mi": [], "parents": []}
+    material_sources_cache = None
 
 
     def _material_source_rows(entries):
-        """Pre-filter and label installed materials once per index instance."""
-        if _MATERIAL_SOURCES_CACHE["entries"] is entries:
-            return _MATERIAL_SOURCES_CACHE["mi"], _MATERIAL_SOURCES_CACHE["parents"]
+        """Pre-filter and label installed materials for the current index and catalogue."""
         from atelier.handlers.skinnames import char_name, skin_name
         from atelier.catalogue import catalogue
-        mi_rows = []
-        parent_rows = []
-        seen_mi = set()
-        seen_parent = set()
-        for path, _container, mount in entries:
-            if mount.rstrip("/") != "Marvel/Content/Marvel" or not path.lower().endswith(".uasset"):
-                continue
-            is_mi = R.is_material(path)
-            is_parent = (not is_mi) and os.path.basename(path).upper().startswith("M_")
-            if not (is_mi or is_parent):
-                continue
-            key = path[:-7]
-            seen = seen_mi if is_mi else seen_parent
-            if key in seen:
-                continue
-            seen.add(key)
-            parts = path.split("/")
-            label = ""
-            identity = catalogue.identity(path)
-            if identity:
-                label = " · ".join(n for n in (identity['char_name'], identity['skin_name']) if n)
-            if not label and len(parts) > 3 and parts[0] == "Characters":
-                label = " · ".join(n for n in (char_name(parts[1]), skin_name(parts[2])) if n)
-            row = (key, label, (path + " " + label).casefold())
-            (mi_rows if is_mi else parent_rows).append(row)
-        mi_rows.sort(key=lambda r: r[0].casefold())
-        parent_rows.sort(key=lambda r: r[0].casefold())
-        _MATERIAL_SOURCES_CACHE["entries"] = entries
-        _MATERIAL_SOURCES_CACHE["mi"] = mi_rows
-        _MATERIAL_SOURCES_CACHE["parents"] = parent_rows
-        return mi_rows, parent_rows
+
+        nonlocal material_sources_cache
+        # Catalogue updates publish under the same lock. Each cache entry and its
+        # labels belong to one catalogue snapshot, even during a refresh.
+        with catalogue.lock:
+            catalogue_data = catalogue.data
+            cached = material_sources_cache
+            if cached is not None and cached[0] is entries and cached[1] is catalogue_data:
+                return cached[2]
+            mi_rows = []
+            parent_rows = []
+            seen_mi = set()
+            seen_parent = set()
+            for path, _container, mount in entries:
+                if mount.rstrip("/") != "Marvel/Content/Marvel" or not path.lower().endswith(".uasset"):
+                    continue
+                is_mi = R.is_material(path)
+                is_parent = (not is_mi) and os.path.basename(path).upper().startswith("M_")
+                if not (is_mi or is_parent):
+                    continue
+                key = path[:-7]
+                seen = seen_mi if is_mi else seen_parent
+                if key in seen:
+                    continue
+                seen.add(key)
+                parts = path.split("/")
+                label = ""
+                identity = catalogue.identity(path)
+                if identity:
+                    label = " · ".join(n for n in (identity['char_name'], identity['skin_name']) if n)
+                if not label and len(parts) > 3 and parts[0] == "Characters":
+                    label = " · ".join(n for n in (char_name(parts[1]), skin_name(parts[2])) if n)
+                row = (key, label, (path + " " + label).casefold())
+                (mi_rows if is_mi else parent_rows).append(row)
+            mi_rows.sort(key=lambda r: r[0].casefold())
+            parent_rows.sort(key=lambda r: r[0].casefold())
+            rows = mi_rows, parent_rows
+            material_sources_cache = entries, catalogue_data, rows
+            return rows
 
 
     @app.get("/api/material_sources")
@@ -417,7 +423,6 @@ def register(app, R):
         return result
 
     return {
-        "_MATERIAL_SOURCES_CACHE": _MATERIAL_SOURCES_CACHE,
         "_clean_inten": _clean_inten,
         "_custom_tex_slot": _custom_tex_slot,
         "_get_inten": _get_inten,

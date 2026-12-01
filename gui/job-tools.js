@@ -4,7 +4,7 @@
   const active = new Set(['queued', 'running', 'cancelling']);
   const live = new Map();
   const liveSig = new Map();
-  let timer, hidden = false, overlay, body, activityButton, rendered = '', lastActivityKey = '';
+  let timer = 0, polling = false, hidden = false, overlay, body, activityButton, rendered = '', lastActivityKey = '';
   // Row glyphs: a job's glyph animates only when its state changes. Each job keeps its glyph across
   // refreshes, so a progress tick doesn't restart its motion and a result lets the piece in flight land
   // before the glyph moves to it (D7). The row's text updates at once.
@@ -190,14 +190,18 @@
     render(result.jobs || []);
   }
   async function tick() {
-    if (hidden || document.hidden) { timer = 0; return; }
+    timer = 0;
+    if (hidden || document.hidden || polling) return;
+    polling = true;
     try { await refresh(); }
     catch (_) { if (overlay?.classList.contains('active')) { rendered = ''; body.replaceChildren(el('p', 'Connection unavailable. Activity will reconnect automatically.', 'warning')); } }
-    if (!hidden && !document.hidden) timer = setTimeout(tick, 2200);
-    else timer = 0;
+    finally {
+      polling = false;
+      if (!hidden && !document.hidden) timer = setTimeout(tick, 2200);
+    }
   }
   document.addEventListener('visibilitychange', () => {
-    if (hidden) return;
+    if (hidden || !activityButton) return;
     if (document.hidden) { clearTimeout(timer); timer = 0; }
     else if (!timer) tick();
   });

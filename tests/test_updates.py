@@ -553,6 +553,29 @@ class LinuxHelperTests(UpdateFixtures):
         self.assertEqual(Path(request['image']).read_bytes(), b'\x7fELF old AppImage')
         self.preserved()
 
+    def test_interrupted_appimage_recovery_keeps_the_backup_until_retry_succeeds(self):
+        path, request = self.linux_request()
+        transaction = path.parent / 'transaction'
+        previous = b'\x7fELF previous AppImage'
+        backup = self.write(transaction, 'previous.AppImage', previous)
+        P.atomic_json(transaction / 'journal.json', {'state': 'applying'})
+        pending = self.root / 'data/_updates/pending.json'
+        P.atomic_json(pending, {'request': str(path)})
+        image = Path(request['image'])
+        partial = self.write(image.parent, image.name + '.atelier-update-tmp', b'partial AppImage')
+        with patch.object(H, 'wait_for_exit'), patch.object(H, 'launch') as launch:
+            with patch.object(P.shutil, 'copy2', side_effect=OSError('copy unavailable')):
+                with self.assertRaisesRegex(OSError, 'copy unavailable'):
+                    H.run(path, recover=True)
+            self.assertEqual(backup.read_bytes(), previous)
+            self.assertTrue(pending.is_file())
+            launch.assert_not_called()
+            H.run(path, recover=True)
+        launch.assert_called_once()
+        self.assertEqual(image.read_bytes(), previous)
+        self.assertFalse(partial.exists())
+        self.assertFalse(pending.exists())
+
     def test_recovering_committed_appimage_transaction_keeps_new_version(self):
         path, request = self.linux_request()
         transaction = path.parent / 'transaction'
