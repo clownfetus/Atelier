@@ -20,8 +20,8 @@
   background: transparent;
   color: var(--muted);
   border-radius: var(--studio-shape-small);
-  /* Six tabs fit one row of the 560px dialog, with room for the heavier selected tab. */
-  padding: 5px 8px;
+  /* Leave room for the heavier selected tab and both validation markers. */
+  padding: 5px 7px;
   font: inherit;
   font-size: var(--studio-text-detail);
   font-weight: 500;

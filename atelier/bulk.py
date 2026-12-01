@@ -310,7 +310,13 @@ def preview(items, spec):
                     if gr.casefold() == spec["source"].casefold():
                         count, sample, note = 0, None, "Source material; left unchanged"
                     else:
-                        original = M._original_document(gr) if expected else document
+                        original = document
+                        if expected:
+                            try:
+                                original = M._require_decoded(M._original_document(gr), gr)
+                            except (OSError, RuntimeError, ValueError, KeyError, IndexError, TypeError):
+                                original = None
+                                note = "Could not read the original material. The replacement uses the donor textures."
                         document = M._replacement_document(gr, original, spec["source"], copy.deepcopy(donor))
                         if retained := document.get(M._DIFFUSE_KEY):
                             retained_textures.add(retained["game_rel"])

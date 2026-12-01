@@ -973,15 +973,9 @@ def preflight(game_rel, base_path=None):
     This is the "will this work before I spend an hour sculpting" check.
     """
     if base_path is None:
-        import atelier.asset_cache as _ac
-        from atelier.handlers.texture import find_extracted
-        base_path = _ac.cache_base(game_rel) or find_extracted(game_rel)
-        if not base_path or not os.path.exists(base_path + ".uasset"):
-            from atelier.config import PAKS, WORK_IMPORT_ROOT
-            from atelier.tools import uat
-            uat(["extract_iostore_legacy", PAKS, os.path.abspath(WORK_IMPORT_ROOT),
-                 "--filter", os.path.basename(game_rel)])
-            base_path = find_extracted(game_rel)
+        from atelier.handlers.texture import cached_work_base, ensure_work_base, find_extracted
+        base_path = (cached_work_base(game_rel) or find_extracted(game_rel)
+                     or ensure_work_base(game_rel, prefer_exact=True))
         if not base_path:
             raise RuntimeError(f"could not extract {game_rel}")
     return probe(base_path)
