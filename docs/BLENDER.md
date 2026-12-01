@@ -25,8 +25,31 @@ Set the Blender executable under **Menu → Settings → Paths**. In Model Studi
 choose **Model → Export portable .blend** to save and open a standalone scene
 with packed textures and connected materials. You can use this export with
 Blender alone. Both scene workflows preserve the deformation rig for modelling
-and approximate the material appearance. Game animation and physics stay in
-the game.
+and approximate the material appearance.
+
+Held weapons follow their attachment bones when you pose the body rig. You can
+move a weapon relative to its socket by moving its armature in the weapon's
+collection. When an exported body has duplicate weapon geometry hidden for the
+scene, disable its **Atelier · Hidden Sections** modifier to inspect those
+faces. Enable or disable the modifier for the viewport and render separately.
+
+The exported eye, hair and glass materials use shared shader node groups.
+Adjust a material's inputs in its own node tree to keep the change local to
+that material.
+
+### Apply game animation
+
+In RivalsPorting, export a skeletal animation on the original rig for the same
+model and save the Blender scene with its Action. In Atelier's exported scene,
+select the armature in Object Mode. With Atelier Live Bridge enabled, choose
+**File → Import → Atelier Game Animation (.blend)** and open that saved scene.
+If the file has several armatures or Actions, choose the matching source and
+clip. Scrub to the Action's frame range to preview it. Any previous local Action
+stays available in Blender's Action Editor.
+
+The import uses the clip's bone motion and checks the rig's rest pose and
+hierarchy. Use a single skeletal Action on the original deform rig. Emote props,
+facial curves, control rigs and game physics require their own setup.
 
 ### Edit a mesh for a mod
 

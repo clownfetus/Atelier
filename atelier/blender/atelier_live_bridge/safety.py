@@ -9,7 +9,8 @@ import time
 PROTOCOL = 2
 # The add-on's own code. Atelier fingerprints the copy it ships the same way
 # (atelier/blender_extension.py), so it can tell when Blender runs an older one.
-BUILD_FILES = ('__init__.py', 'tracking.py', 'safety.py', 'material_nodes.py', 'blender_manifest.toml')
+BUILD_FILES = ('__init__.py', 'tracking.py', 'safety.py', 'material_nodes.py', 'blender_manifest.toml',
+               'scene_import.py', 'scene_presentation.py', 'scene_animation.py')
 
 
 def identity(value):
@@ -25,6 +26,14 @@ def build_identity(read):
             return None
         digests[name] = hashlib.sha256(data.replace(b'\r\n', b'\n')).hexdigest()
     return hashlib.sha256(json.dumps(digests, sort_keys=True).encode('utf-8')).hexdigest()
+
+
+def _valid_transform(transform):
+    return (isinstance(transform, list) and len(transform) == 4
+            and all(isinstance(row, list) and len(row) == 4
+                    and all(not isinstance(value, bool) and isinstance(value, (int, float))
+                            and abs(value) <= 1e9 and math.isfinite(value) for value in row)
+                    for row in transform))
 
 
 def validate_request(request, root, session):
@@ -47,14 +56,16 @@ def validate_request(request, root, session):
     for part in parts:
         if not isinstance(part, dict):
             raise ValueError('Invalid Blender part')
+        for field in ('anchor', 'socket'):
+            label = part.get(field)
+            if label is not None and (not isinstance(label, str) or len(label) > 255):
+                raise ValueError('Invalid Blender attachment name')
+        if 'socket_offset' in part and not _valid_transform(part['socket_offset']):
+            raise ValueError('Invalid Blender socket offset')
         for field, extension in [('glb', '.glb'), ('materials', '.json')]:
             path = Path(part.get(field, '')).resolve(strict=True)
             if not path.is_file() or path.suffix.lower() != extension or not path.is_relative_to(stage):
                 raise ValueError('The Blender request references a file outside its staging directory')
-        transform = part.get('transform')
-        if (not isinstance(transform, list) or len(transform) != 4 or
-                any(not isinstance(row, list) or len(row) != 4 or
-                    any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v) > 1e9 for v in row)
-                    for row in transform)):
+        if not _valid_transform(part.get('transform')):
             raise ValueError('Invalid Blender part transform')
     return parts

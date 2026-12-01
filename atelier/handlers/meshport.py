@@ -17,7 +17,7 @@ import numpy as np
 
 from atelier import config, jobs
 from atelier.storage import publish_files
-from atelier.handlers import mesh, meshedit, meshstudio, meshreplace, meshmat
+from atelier.handlers import mesh, mesh_sockets, meshedit, meshstudio, meshreplace, meshmat
 
 
 def destination(game_rel):
@@ -56,183 +56,175 @@ def attachment_transform(body, weapon, hand='auto'):
     return body_bones[socket]@np.linalg.inv(weapon_bones[grip] if grip else np.eye(4)),socket
 
 
-def export(game_rel, weapons=None):
+def _selection(game_rel, weapons, *, unique):
     config.validate_game_rel(game_rel)
-    if not isinstance(weapons or [],list) or len(weapons or [])>16:raise ValueError('Invalid weapon selection')
-    skin=re.search(r'Characters/\d{4}/(\d{7})/',game_rel,re.I)
-    allowed={row['game_rel'] for row in meshstudio.skin_meshes(skin[1]) if row['kind']=='weapon'} if skin else set()
-    selected=[]
-    for record in weapons or []:
-        if not isinstance(record,dict) or record.get('game_rel') not in allowed or record.get('hand','auto') not in ('auto','left','right','both'):
-            raise ValueError('Choose a weapon belonging to this skin')
-        selected.append(record)
-    target=destination(game_rel);target.parent.mkdir(parents=True,exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='.prepare-',dir=target.parent) as temporary:
-        scratch=Path(temporary);parts=[];warnings=['Deformation bones and weights are included. Game physics and animation controls are not recreated in Blender.'];reports=[]
-        body_base=meshstudio.complete_mesh_source(game_rel);body=None
-        weapon_sources={record['game_rel']:meshstudio.complete_mesh_source(record['game_rel']) for record in selected}
-        weapon_models=[mesh.Mesh(base) for base in weapon_sources.values()]
-        for index,record in enumerate([{'game_rel':game_rel,'body':True},*selected]):
-            jobs.progress('Preparing Blender materials · '+os.path.basename(record['game_rel']))
-            base=body_base if record.get('body') else weapon_sources[record['game_rel']]
-            edited=config.project_base(record['game_rel'])+'.blend'
-            if os.path.isfile(edited) and not meshreplace.is_original(record['game_rel']):
-                # Reuse the same verified geometry rebuild as mod export. Never
-                # silently replace a saved sculpt with the original game mesh.
-                staged=meshedit.stage_mesh(record['game_rel'],str(scratch/('edited-'+str(index))),blend_path=edited,base_path=base)
-                base=staged['uasset'][:-7]
-            if record.get('body'):body=mesh.Mesh(base)
-            duplicates=meshstudio.embedded_weapon_slots(body,weapon_models) if record.get('body') and weapon_models else set()
-            prepared=meshedit.extract_blend(record['game_rel'],base_path=base,blend_path=str(scratch/(str(index)+'.blend')),
-                force=True,texture_root=str(scratch/'textures'),pack_images=True,presentation_hidden=duplicates)
-            if not prepared.get('material_manifest_complete'):
-                raise ValueError('Blender export could not read every material and texture: '+
-                                 '; '.join(prepared.get('material_issues') or [record['game_rel']]))
-            from atelier.handlers.meshsurvey import WARNINGS
-            warnings.extend(WARNINGS.get(w,w) for w in prepared['warnings']);reports.append(prepared['material_report'])
-            if any(row.get('auxiliary') for row in prepared['material_report'].get('materials',[])):
-                warnings.append('Game-specific shader effects are retained as named auxiliary inputs; their animation is not reproduced.')
-            if not prepared['material_report'].get('materials'):
-                raise ValueError('No Blender material graph was generated for '+record['game_rel'])
-            hands=['right','left'] if record.get('hand')=='both' else [record.get('hand','auto')]
-            for hand in hands:
-                transform,anchor=(np.eye(4),'body') if record.get('body') else attachment_transform(body,mesh.Mesh(base),hand)
-                parts.append({'game_rel':record['game_rel'],'name':os.path.basename(record['game_rel'])+((' · '+hand) if len(hands)>1 else ''),
-                              'blend':prepared['blend'],'transform':transform.tolist(),'anchor':anchor})
-        scene=scratch/'scene.blend';audit=scratch/'scene.json';manifest=scratch/'assembly.json'
-        manifest.write_text(json.dumps({'parts':parts,'output':str(scene),'report':str(audit)}),encoding='utf-8')
-        jobs.progress('Packing Blender scene and checking every texture connection…')
-        meshedit._run_blender('assemble_studio.py',[str(manifest)],'PORT')
-        report=json.loads(audit.read_text(encoding='utf-8'));report['materials']=reports
-        report['parts']=[{key:value for key,value in part.items() if key!='blend'} for part in parts]
-        # Publish the scene and its texture audit together, retaining the previous
-        # complete export if either file cannot be replaced.
-        published_scene=scratch/target.name;os.replace(scene,published_scene)
-        published_report=published_scene.with_suffix('.materials.json')
-        published_report.write_text(json.dumps(report,indent=2),encoding='utf-8')
-        jobs.checkpoint();jobs.begin_publication('Saving Blender scene…')
-        publish_files([str(published_scene),str(published_report)],str(target.parent))
-    return {'ok':True,'blend':str(target),'meshes':len(report['meshes']), 'textures':len(report['images']),
-            'materials':sum(len(r.get('materials',[])) for r in reports),'warnings':list(dict.fromkeys(warnings)),
-            'material_report':report}
-
-
-def _live_selection(game_rel, weapons):
-    if weapons is None: weapons=[]
-    if not isinstance(weapons,list) or len(weapons)>16:
+    if weapons is None:
+        weapons = []
+    if not isinstance(weapons, list) or len(weapons) > 16:
         raise ValueError('Invalid weapon selection')
-    skin=re.search(r'Characters/\d{4}/(\d{7})/',game_rel,re.I)
-    allowed={row['game_rel'] for row in meshstudio.skin_meshes(skin[1])
-             if row['kind']=='weapon'} if skin else set()
-    result=[];seen=set()
+    skin = re.search(r'Characters/\d{4}/(\d{7})/', game_rel, re.I)
+    allowed = {row['game_rel'] for row in meshstudio.skin_meshes(skin[1])
+               if row['kind'] == 'weapon'} if skin else set()
+    selected, seen = [], set()
     for record in weapons:
-        if (not isinstance(record,dict) or record.get('game_rel') not in allowed or
-                record.get('hand','auto') not in ('auto','left','right','both')):
+        if (not isinstance(record, dict) or record.get('game_rel') not in allowed or
+                record.get('hand', 'auto') not in ('auto', 'left', 'right', 'both')):
             raise ValueError('Choose a weapon belonging to this skin')
-        pair=(record['game_rel'],record.get('hand','auto'))
-        if pair not in seen:
-            seen.add(pair);result.append({'game_rel':pair[0],'hand':pair[1]})
-    return result
+        pair = (record['game_rel'], record.get('hand', 'auto'))
+        if not unique or pair not in seen:
+            selected.append({'game_rel': pair[0], 'hand': pair[1]})
+            seen.add(pair)
+    return selected
 
 
-def _live_edited_source(game_rel, original, work, index):
-    """Never let the mesh rebuilder write beside a live artist project."""
-    edited=Path(config.project_base(game_rel)+'.blend')
+def _edited_source(game_rel, original, work, index):
+    """Rebuild a saved edit in private staging, with its graft metadata."""
+    edited = Path(config.project_base(game_rel) + '.blend')
     if not edited.is_file() or meshreplace.is_original(game_rel):
         return original
-    isolated=work/('edited-source-'+str(index))/edited.name
-    isolated.parent.mkdir(parents=True,exist_ok=True)
-    shutil.copy2(edited,isolated)
-    graft=Path(str(edited)+'.graft.json')
-    if graft.is_file():shutil.copy2(graft,str(isolated)+'.graft.json')
-    # The existing game-build pipeline checks all LODs on edited meshes.
-    # The portable-export repair candidate narrows this to LOD0 separately.
-    staged=meshedit.stage_mesh(game_rel,str(work/('edited-'+str(index))),
-                               blend_path=str(isolated),base_path=original)
+    isolated = work / f'edited-source-{index}' / edited.name
+    isolated.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(edited, isolated)
+    graft = edited.with_suffix(edited.suffix + '.graft.json')
+    if graft.is_file():
+        shutil.copy2(graft, isolated.with_suffix(isolated.suffix + '.graft.json'))
+    staged = meshedit.stage_mesh(game_rel, str(work / f'edited-{index}'),
+                                 blend_path=str(isolated), base_path=original)
     return staged['uasset'][:-7]
 
 
-def send_to_blender(game_rel, weapons=None):
-    """Stage GLB + material metadata for the resident Blender add-on.
+def _stage_scene(game_rel, selected, stage, *, strict):
+    from atelier.handlers.meshsurvey import WARNINGS, probe
 
-    Unlike export(), this does not start headless Blender, create a .blend, or
-    change Mod tray entries. The running add-on imports directly and ACKs.
-    """
+    models, sources, prepared = {}, {}, {}
+    records = [{'game_rel': game_rel, 'body': True}, *selected]
+    for index, path in enumerate(dict.fromkeys(record['game_rel'] for record in records)):
+        jobs.checkpoint()
+        jobs.progress('Reading Blender mesh · ' + os.path.basename(path))
+        original = meshstudio.complete_mesh_source(path)
+        if path == game_rel:
+            body_original = original
+        source = _edited_source(path, original, stage, index)
+        models[path], sources[path] = mesh.Mesh(source), source
+
+    body = models[game_rel]
+    weapons = [models[path] for path in dict.fromkeys(record['game_rel'] for record in selected)]
+    duplicates = meshstudio.embedded_weapon_slots(body, weapons) if weapons else set()
+    warnings = []
+    for index, (path, model) in enumerate(models.items()):
+        jobs.checkpoint()
+        jobs.progress('Preparing Blender materials · ' + os.path.basename(path))
+        glb = stage / f'{index}.glb'
+        mat_path = stage / f'{index}.materials.json'
+        try:
+            manifest = meshmat.build_manifest(path, model, work_base=sources[path],
+                                              root=str(stage / 'textures'))
+        except jobs.Cancelled:
+            raise
+        except Exception as error:
+            issue = os.path.basename(path) + ': material preparation failed: ' + str(error)
+            manifest = {'mesh': path, 'slots': {}, 'warnings': [issue], 'incomplete': [issue]}
+        if strict and manifest.get('incomplete'):
+            raise ValueError('Blender export could not read every material and texture: ' +
+                             '; '.join(manifest['incomplete']))
+        warnings.extend(manifest.get('warnings', ()))
+        if strict:
+            warnings.extend(WARNINGS.get(warning, warning) for warning in probe(sources[path])['warnings'])
+        if path == game_rel and duplicates:
+            slot_names = mesh.material_slot_names(model.materials)
+            for index_to_hide in duplicates:
+                row = manifest['slots'].get(slot_names[index_to_hide])
+                if row is not None and not row.get('hidden'):
+                    row['hidden'] = True
+                    row['presentation_only_hidden'] = True
+        mat_path.write_text(json.dumps(manifest), encoding='utf-8')
+        mesh.export_glb(model, 0, str(glb))
+        prepared[path] = {'glb': str(glb), 'materials': str(mat_path)}
+
+    parts = []
+    sockets = mesh_sockets.load_weapon_sockets(game_rel, body_original, body.bones) if selected else {}
+    body_bones = _bones(body) if sockets else {}
+    for record in records:
+        path = record['game_rel']
+        hand_choice = record.get('hand', 'auto')
+        hands = ('right', 'left') if hand_choice == 'both' else (hand_choice,)
+        for hand in hands:
+            transform, anchor = ((np.eye(4), 'body') if record.get('body')
+                                 else attachment_transform(body, models[path], hand))
+            name = os.path.basename(path) + ((' · ' + hand) if len(hands) > 1 else '')
+            part = {'game_rel': path, 'name': name, **prepared[path], 'anchor': anchor}
+            if anchor in sockets:
+                socket = sockets[anchor]
+                offset = socket.world @ np.linalg.inv(body_bones[anchor])
+                transform = offset @ transform
+                part.update(socket=socket.name, socket_offset=offset.tolist())
+            parts.append({**part, 'transform': transform.tolist()})
+    return parts, warnings
+
+
+def export(game_rel, weapons=None):
+    selected = _selection(game_rel, weapons, unique=False)
+    target = destination(game_rel)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.prepare-', dir=target.parent) as temporary:
+        scratch = Path(temporary)
+        parts, warnings = _stage_scene(game_rel, selected, scratch, strict=True)
+        scene = scratch / 'scene.blend'
+        audit = scratch / 'scene.json'
+        manifest = scratch / 'assembly.json'
+        manifest.write_text(json.dumps({'parts': parts, 'output': str(scene), 'report': str(audit)}),
+                            encoding='utf-8')
+        jobs.progress('Packing Blender scene and checking every texture connection…')
+        meshedit._run_blender('assemble_studio.py', [str(manifest)], 'PORT')
+        report = json.loads(audit.read_text(encoding='utf-8'))
+        warnings.extend(report.get('warnings', ()))
+        report['parts'] = [{key: value for key, value in part.items() if key not in ('glb', 'materials')}
+                           for part in parts]
+        materials = [row for part in report['materials'] for row in part['materials']]
+        warnings.insert(0, 'Deformation bones and weights are included. Game physics and animation controls are not recreated in Blender.')
+        if any(row.get('auxiliary') for row in materials):
+            warnings.append('Game-specific shader effects are retained as named auxiliary inputs; their animation is not reproduced.')
+
+        # Publish the scene and its audit together, keeping the prior complete pair on failure.
+        published_scene = scratch / target.name
+        os.replace(scene, published_scene)
+        published_report = published_scene.with_suffix('.materials.json')
+        published_report.write_text(json.dumps(report, indent=2), encoding='utf-8')
+        jobs.checkpoint()
+        jobs.begin_publication('Saving Blender scene…')
+        publish_files([str(published_scene), str(published_report)], str(target.parent))
+    return {'ok': True, 'blend': str(target), 'meshes': len(report['meshes']),
+            'textures': len(report['images']), 'materials': len(materials),
+            'warnings': list(dict.fromkeys(warnings)), 'material_report': report}
+
+
+def send_to_blender(game_rel, weapons=None):
+    """Stage a scene for the resident add-on, and wait for Blender's receipt."""
     from atelier import blender_bridge
-    from contextlib import nullcontext
-    config.validate_game_rel(game_rel)
-    selected=_live_selection(game_rel,weapons)
-    root=blender_bridge.bridge_root()
-    # No costly extraction without a receiver, or for an add-on older than this Atelier's.
+
+    selected = _selection(game_rel, weapons, unique=True)
+    root = blender_bridge.bridge_root()
     blender_bridge.require_current_addon(blender_bridge.receiver_status(root))
-    job_id=blender_bridge.new_job_id()
-    stage=root/'staging'/job_id
-    stage.mkdir(parents=True,exist_ok=False)
-    submitted=False
-    warnings=[]
-    started=time.perf_counter()
+    job_id = blender_bridge.new_job_id()
+    stage = root / 'staging' / job_id
+    stage.mkdir(parents=True, exist_ok=False)
+    submitted = False
+    started = time.perf_counter()
     try:
-        cache=meshmat.resolution_cache() if hasattr(meshmat,'resolution_cache') else nullcontext()
-        with cache:
-            records=[{'game_rel':game_rel,'body':True},*selected]
-            sources={};models={}
-            for index,record in enumerate(records):
-                gr=record['game_rel']
-                if gr in models:continue
-                jobs.checkpoint()
-                jobs.progress('Reading live Blender mesh · '+os.path.basename(gr))
-                source=meshstudio.complete_mesh_source(gr)
-                sources[gr]=_live_edited_source(gr,source,stage,index)
-                models[gr]=mesh.Mesh(sources[gr])
-            body=models[game_rel]
-            weapons_models=[models[gr] for gr in dict.fromkeys(r['game_rel'] for r in selected)]
-            duplicates=meshstudio.embedded_weapon_slots(body,weapons_models) if weapons_models else set()
-            prepared={}
-            for index,(gr,model) in enumerate(models.items()):
-                jobs.checkpoint()
-                jobs.progress('Preparing live Blender materials · '+os.path.basename(gr))
-                glb=stage/(str(index)+'.glb')
-                mat_path=stage/(str(index)+'.materials.json')
-                try:
-                    manifest=meshmat.build_manifest(gr,model,work_base=sources[gr],
-                                                    root=str(stage/'textures'))
-                except jobs.Cancelled:
-                    raise
-                except Exception as error:
-                    issue=os.path.basename(gr)+': material preparation failed: '+str(error)
-                    manifest={'mesh':gr,'slots':{},'warnings':[issue],'incomplete':[issue]}
-                warnings.extend(manifest.get('warnings',[]))
-                if gr==game_rel:
-                    for slot_id in duplicates:
-                        slot=manifest['slots'].get(model.materials[slot_id]['slot_name'])
-                        if slot is not None:
-                            slot['hidden']=True
-                            slot['presentation_only_hidden']=True
-                mat_path.write_text(json.dumps(manifest),encoding='utf-8')
-                mesh.export_glb(model,0,str(glb))
-                prepared[gr]={'glb':str(glb),'materials':str(mat_path)}
-            parts=[]
-            for record in records:
-                gr=record['game_rel']
-                hands=['right','left'] if record.get('hand')=='both' else [record.get('hand','auto')]
-                for hand in hands:
-                    transform,anchor=(np.eye(4),'body') if record.get('body') else attachment_transform(body,models[gr],hand)
-                    parts.append({'game_rel':gr,'name':os.path.basename(gr)+((' · '+hand) if len(hands)>1 else ''),
-                                  **prepared[gr],'transform':transform.tolist(),'anchor':anchor})
-            jobs.checkpoint()
-            jobs.progress('Sending model to running Blender…')
-            blender_bridge.receiver_status(root)
-            receiver=blender_bridge.submit(root,job_id,parts)
-            submitted=True
-            ack=blender_bridge.await_receipt(root,job_id,receiver=receiver,checkpoint=jobs.checkpoint)
-            warnings.extend(ack.get('warnings',[]))
-            return {'ok':True,'meshes':ack.get('meshes',0),'live':True,
-                    'warnings':list(dict.fromkeys(warnings)),
-                    'seconds':round(time.perf_counter()-started,3),
-                    'note':'Save your Blender file to keep these imported edits.'}
+        parts, warnings = _stage_scene(game_rel, selected, stage, strict=False)
+        jobs.checkpoint()
+        jobs.progress('Sending model to running Blender…')
+        receiver = blender_bridge.submit(root, job_id, parts)
+        submitted = True
+        ack = blender_bridge.await_receipt(root, job_id, receiver=receiver, checkpoint=jobs.checkpoint)
+        warnings.extend(ack.get('warnings', []))
+        return {'ok': True, 'meshes': ack.get('meshes', 0), 'live': True,
+                'warnings': list(dict.fromkeys(warnings)),
+                'seconds': round(time.perf_counter() - started, 3),
+                'note': 'Save your Blender file to keep these imported edits.'}
     finally:
-        if submitted:(root/'requests'/(job_id+'.json')).unlink(missing_ok=True)
-        # Once claimed, Blender owns staging until its import ends. Cancellation
-        # must not remove files while the receiver is reading them.
-        if not (root/'requests'/(job_id+'.processing')).exists():
-            shutil.rmtree(stage,ignore_errors=True)
+        if submitted:
+            (root / 'requests' / (job_id + '.json')).unlink(missing_ok=True)
+        # Once claimed, Blender owns staging until its import ends.
+        if not (root / 'requests' / (job_id + '.processing')).exists():
+            shutil.rmtree(stage, ignore_errors=True)

@@ -216,14 +216,22 @@ def material_snapshot(game_rel):
         surface['parent']=reference.get('ObjectName','')
         if reference.get('ClassName')!='MaterialInstanceConstant': break
         current=_mi_from_imports(document,index)
-    if 'eye' in (surface or {}).get('parent','').casefold() and 'glass' not in surface['parent'].casefold() and 'highlight' not in surface['parent'].casefold():
+    master = _canon((surface or {}).get('parent'))
+    if 'eye' in master and 'glass' not in master and 'highlight' not in master:
         # The game's eye master supplies these defaults without MI texture overrides.
         # RivalsPorting exposes the same four default inputs for its eye shader.
-        for param,name in [('ScleraBaseColor','T_EyeSclera_D'),('IrisBaseColor','T_Common_Eyes_03_D'),
-                           ('IrisHeight','T_Iris001_01_H'),('IrisBaseAO','T_Iris001_01_AO')]:
-            if param not in textures:
-                candidate=_best_candidate(_index_candidates(name),game_rel)
-                if candidate: textures[param]=candidate
+        defaults = [('ScleraBaseColor', 'T_EyeSclera_D'), ('IrisBaseColor', 'T_Common_Eyes_03_D'),
+                    ('IrisHeight', 'T_Iris001_01_H'), ('IrisBaseAO', 'T_Iris001_01_AO')]
+    elif 'eyeshighlight' in master or 'eyehighlight' in master:
+        defaults = [('HighlightMask', 'T_Common_EyesHighLight_01_M')]
+    else:
+        defaults = []
+    named_textures = {_canon(param) for param in textures}
+    for param, name in defaults:
+        if _canon(param) not in named_textures:
+            candidate = _best_candidate(_index_candidates(name), game_rel)
+            if candidate:
+                textures[param] = candidate
     return {'colors': list(colors.values()), 'scalars': list(scalars.values()), 'textures': textures,
             'surface': surface or {}, 'parent_chain': chain, 'custom_paths':custom_paths}
 

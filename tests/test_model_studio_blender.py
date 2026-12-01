@@ -481,7 +481,7 @@ class BlenderPort(unittest.TestCase):
              patch.object(meshport.meshstudio,'skin_meshes',return_value=[]), \
              patch.object(meshport.meshstudio,'complete_mesh_source',return_value='fixture'), \
              patch.object(meshport.mesh,'Mesh',return_value=object()), \
-             patch.object(meshport.meshedit,'extract_blend',return_value={'material_manifest_complete':False,'material_issues':['MI_Hair: missing mask']}), \
+             patch.object(meshport.meshmat,'build_manifest',return_value={'incomplete':['MI_Hair: missing mask']}), \
              patch.object(meshport.meshedit,'_run_blender',side_effect=AssertionError('must not assemble an incomplete port')):
             with self.assertRaisesRegex(ValueError,'missing mask'):
                 meshport.export('Characters/1029/1029001/Meshes/SK_Body')
@@ -496,11 +496,61 @@ class BlenderPort(unittest.TestCase):
              patch.object(meshport.mesh,'Mesh',return_value=object()), \
              patch.object(meshport.meshreplace,'is_original',return_value=False), \
              patch.object(meshport.meshedit,'stage_mesh',return_value={'uasset':'staged/body.uasset'}) as stage, \
-             patch.object(meshport.meshedit,'extract_blend',return_value={'material_manifest_complete':False,'material_issues':['stop after inspection']}) as prepare:
+             patch.object(meshport.meshmat,'build_manifest',return_value={'incomplete':['stop after inspection']}) as prepare:
             with self.assertRaisesRegex(ValueError,'stop after inspection'):meshport.export(gr)
-        self.assertEqual(stage.call_args.kwargs['blend_path'],str(edited))
+        self.assertNotEqual(stage.call_args.kwargs['blend_path'],str(edited))
+        self.assertEqual(edited.read_bytes(), b'edited sculpt')
         self.assertEqual(stage.call_args.kwargs['base_path'],'original')
-        self.assertEqual(prepare.call_args.kwargs['base_path'],'staged/body')
+        self.assertEqual(prepare.call_args.kwargs['work_base'],'staged/body')
+
+    def test_portable_dual_weapon_stages_each_mesh_once_and_launches_blender_once(self):
+        body = 'Characters/1029/1029001/Meshes/SK_Body'
+        weapon = 'Characters/1029/1029001/Meshes/SK_Sword'
+        target = self.root/'portable/body.blend'
+        model = types.SimpleNamespace(materials=[], bones=[bone('weapon_r'), bone('weapon_l')])
+        socket = np.eye(4)
+        socket[0, 3] = 0.25
+        socket_world = socket @ meshport._bones(model)['weapon_r']
+
+        def assemble(script, arguments, marker):
+            self.assertEqual((script, marker), ('assemble_studio.py', 'PORT'))
+            manifest = json.loads(Path(arguments[0]).read_text())
+            parts = manifest['parts']
+            self.assertEqual([part['anchor'] for part in parts], ['body', 'weapon_r', 'weapon_l'])
+            self.assertEqual(parts[1]['socket'], 'WeaponPoint')
+            np.testing.assert_allclose(parts[1]['transform'], socket, atol=1e-8)
+            self.assertNotIn('socket', parts[2])
+            self.assertNotEqual(parts[0]['glb'], parts[1]['glb'])
+            self.assertEqual(parts[1]['glb'], parts[2]['glb'])
+            self.assertTrue(all(Path(part['glb']).is_file() for part in parts))
+            Path(manifest['output']).write_bytes(b'packed scene')
+            Path(manifest['report']).write_text(json.dumps({
+                'meshes': [{}, {}, {}], 'images': [],
+                'materials': [{'materials': [{'material': 'fixture'}]} for part in parts],
+            }))
+            return 'PORT_OK'
+
+        def attachment(_body, _part, hand):
+            return np.eye(4), {'left': 'weapon_l', 'right': 'weapon_r'}[hand]
+
+        with patch.object(meshport,'destination',return_value=target), \
+             patch.object(meshport.meshstudio,'skin_meshes',return_value=[{'game_rel':weapon,'kind':'weapon'}]), \
+             patch.object(meshport.meshstudio,'complete_mesh_source',side_effect=lambda source:source) as extract, \
+             patch.object(meshport.meshstudio,'embedded_weapon_slots',return_value=set()), \
+             patch.object(meshport.mesh_sockets,'load_weapon_sockets',return_value={
+                 'weapon_r':meshport.mesh_sockets.AuthoredSocket('WeaponPoint', 'weapon_r', socket_world),
+             }), \
+             patch.object(meshport.mesh,'Mesh',return_value=model), \
+             patch.object(meshport,'attachment_transform',side_effect=attachment), \
+             patch.object(meshport.meshedit._survey,'probe',return_value={'status':'ok','warnings':[]}), \
+             patch.object(meshport.meshmat,'build_manifest',return_value={'slots':{},'warnings':[]}) as materials, \
+             patch.object(meshport.mesh,'export_glb',side_effect=lambda _,lod,path:Path(path).write_bytes(b'glb')), \
+             patch.object(meshport.meshedit,'_run_blender',side_effect=assemble) as blender:
+            result = meshport.export(body, [{'game_rel':weapon,'hand':'both'}])
+
+        self.assertEqual((extract.call_count, materials.call_count, blender.call_count), (2, 2, 1))
+        self.assertEqual(result['meshes'], 3)
+        self.assertEqual(target.read_bytes(), b'packed scene')
 
     def test_cancelled_texture_export_is_not_reported_as_a_partial_success(self):
         with patch('atelier.handlers.texture.ensure_work_base',side_effect=jobs.Cancelled('cancelled')), \

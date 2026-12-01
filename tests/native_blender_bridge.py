@@ -87,21 +87,43 @@ with tempfile.TemporaryDirectory(prefix='atelier-native-bridge-', dir=report.par
     bpy.context.view_layer.objects.active=rig
     job='c'*32; stage=spool/'staging'/job; stage.mkdir(parents=True)
     bpy.ops.export_scene.gltf(filepath=str(stage/'model.glb'),export_format='GLB',use_selection=True)
+    rigged_glb=(stage/'model.glb').read_bytes()
     (stage/'materials.json').write_text(json.dumps({'slots':{}}))
-    request={**request,'job':job,'expires':time.time()+120,
-             'parts':[{'glb':str(stage/'model.glb'),'materials':str(stage/'materials.json'),
-                       'name':'Received rig','transform':[list(row) for row in Matrix.Identity(4)]}]}
+    received_body={'glb':str(stage/'model.glb'),'materials':str(stage/'materials.json'),
+                   'name':'Received rig','transform':[list(row) for row in Matrix.Identity(4)], 'anchor':'body'}
+    received_prop={**received_body, 'name':'Received prop', 'anchor':rig.data.bones[0].name}
+    request={**request,'job':job,'expires':time.time()+120, 'parts':[received_body, received_prop]}
     addon._atomic_json(spool/'requests'/(job+'.json'),request)
     before=set(bpy.data.objects);addon.tick()
     receipt=json.loads((spool/'receipts'/(job+'.json')).read_text())
-    assert receipt['ok'] and receipt['meshes']==1,receipt
+    assert receipt['ok'] and receipt['meshes']==2,receipt
     received=bpy.data.collections['Received rig'].objects
     assert sorted(obj.type for obj in received)==['ARMATURE','MESH'],[obj.name for obj in received]
-    checks.append({'name':'rigged part imports without a bone shape mesh in the model'})
+    imported_rig=next(obj for obj in received if obj.type=='ARMATURE')
+    prop=next(obj for obj in bpy.data.collections['Received prop'].objects if obj.type=='ARMATURE')
+    assert prop.parent.type=='EMPTY' and prop.parent.parent==imported_rig
+    assert prop.parent.parent_bone==rig.data.bones[0].name
+    checks.append({'name':'rigged body and prop import without extra meshes and attach to the new body'})
+
+    job='d'*32; stage=spool/'staging'/job; stage.mkdir(parents=True)
+    (stage/'model.glb').write_bytes(rigged_glb)
+    (stage/'broken.glb').write_bytes(b'broken')
+    (stage/'materials.json').write_text(json.dumps({'slots':{}}))
+    first={**received_body,'glb':str(stage/'model.glb'),'materials':str(stage/'materials.json')}
+    second={**first,'glb':str(stage/'broken.glb'),'name':'Broken prop'}
+    request={**request,'job':job,'expires':time.time()+120,'parts':[first,second]}
+    collections=(bpy.data.objects,bpy.data.collections,bpy.data.meshes,bpy.data.armatures,bpy.data.materials)
+    ids_before=[set(items) for items in collections]
+    addon._atomic_json(spool/'requests'/(job+'.json'),request)
+    addon.tick()
+    receipt=json.loads((spool/'receipts'/(job+'.json')).read_text())
+    assert not receipt['ok'] and ids_before==[set(items) for items in collections],receipt
+    checks.append({'name':'failed second part removes objects and data from the entire request'})
+
     destination=work/'result.blend';bpy.ops.wm.save_as_mainfile(filepath=str(destination))
     bpy.ops.wm.open_mainfile(filepath=str(destination))
-    # Both generated fixtures and both received copies; no bone shape mesh.
-    assert len([obj for obj in bpy.data.objects if obj.type=='MESH'])==4
+    # Both generated fixtures and all three received copies; no bone shape mesh.
+    assert len([obj for obj in bpy.data.objects if obj.type=='MESH'])==5
     checks.append({'name':'saved and reopened Blender scene preserves original and received meshes'})
 report.write_text(json.dumps({'ok':True,'blender':bpy.app.version_string,'checks':checks},indent=2)+'\n')
 print('ATELIER_BRIDGE_NATIVE_OK',report)

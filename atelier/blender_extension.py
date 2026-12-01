@@ -7,15 +7,17 @@ import sys
 import zipfile
 
 # Same files and fingerprint as build_identity in atelier_live_bridge/safety.py; a test keeps them in step.
-BUILD_FILES = ('__init__.py', 'tracking.py', 'safety.py', 'material_nodes.py', 'blender_manifest.toml')
+BUILD_FILES = ('__init__.py', 'tracking.py', 'safety.py', 'material_nodes.py', 'blender_manifest.toml',
+               'scene_import.py', 'scene_presentation.py', 'scene_animation.py')
 
 
 def archive_bytes(root=None):
     root = Path(root) if root is not None else Path(__file__).resolve().parents[1]
     source = root / 'atelier/blender'
-    files = {name: source / 'atelier_live_bridge' / name for name in
-             ('blender_manifest.toml', '__init__.py', 'tracking.py', 'safety.py')}
-    files.update({'material_nodes.py': source / 'material_nodes.py', 'LICENSE': root / 'LICENSE'})
+    shared = {'material_nodes.py', 'scene_presentation.py', 'scene_animation.py'}
+    files = {name: (source if name in shared else source / 'atelier_live_bridge') / name
+             for name in BUILD_FILES}
+    files['LICENSE'] = root / 'LICENSE'
     # Stable timestamps and LF source make local and hosted extension bytes agree.
     payload = {name: path.read_text(encoding='utf-8').replace('\r\n', '\n').encode('utf-8')
                for name, path in files.items()}

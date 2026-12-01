@@ -578,6 +578,10 @@ def export_glb(mesh, lod_index, out_path, *, with_morphs=False, for_preview=Fals
         # winding below is corrected to read right in a single-sided viewer too.
         {"name": name, "doubleSided": True}
         for name in slot_names]
+    if not for_preview:
+        # Blender may suffix names when several parts are imported into one scene.
+        for material in materials_json:
+            material['extras'] = {'atelier_slot': material['name']}
 
     # One vertex pool PER PRIMITIVE, with section-local indices. Sharing a single pool
     # across primitives is legal glTF but means every primitive nominally spans the whole
