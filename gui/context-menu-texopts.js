@@ -141,7 +141,7 @@ function explorerMenuItem(item) {
 function textureEditorMenuItem(item) {
   // The image editor chosen in Settings names the item. Without one, the system's default app opens it.
   const editor = _imageEditorName;
-  return {icon:'image', label:editor ? `Open in ${_matEscape(editor)}` : 'Open in default image app', action:async () => {
+  return {icon:'image', label:editor ? `Open in ${editor}` : 'Open in default image app', action:async () => {
     const project = _activeProjectName, gameRel = item.game_rel;
     const name = item.name || item.label || gameRel.split('/').pop();
     if (!(await prepareTextureForOpen(item, project))) return;

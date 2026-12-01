@@ -67,7 +67,6 @@ const ICON_CLS_TO_LUCIDE = {
   "material-icon":        "circle-star",
   "mesh-icon":            "scan-box",
   "curve-icon":           "spline",
-  "text-icon":            "type-outline",
   "widget-icon":          "swatch-book",
   "audio-icon":           "folder-audio",
   "unhandled-icon":       "file-question",
