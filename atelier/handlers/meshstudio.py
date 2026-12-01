@@ -29,6 +29,14 @@ _HELD_WEAPON = re.compile(r"weapon|sword|blade|dagger|katana|gun|rifle|pistol|de
 _WEAPON_PROP = re.compile(r"container|floating|railgun|missile|projectile|bullet|tentacle|spear.?tie|spiderleg|(?:^|_)line(?:_|$)", re.I)
 
 
+def body_attachment(game_rel):
+    # The Spider-Oni mask's eye rig lives under Weapons. Its Mask origin is
+    # authored for the body's identity head_Socket on both costume skeletons.
+    if game_rel.casefold() == 'characters/1036/1036300/weapons/eye/meshes/sk_wp_1036300_eye':
+        return {'socket': 'head', 'anchor': 'Mask'}
+    return None
+
+
 def skin_meshes(skin_id):
     from atelier.paths import skin_entries
     if not re.fullmatch(r"\d{7}", skin_id or ""):
@@ -52,9 +60,14 @@ def skin_meshes(skin_id):
         if gr.casefold() in seen:
             continue
         seen.add(gr.casefold())
-        result.append({"name": name, "game_rel": gr, "kind": "weapon" if weapon else "body",
-                       **({'auto_equip': bool(name.lower().startswith('sk_') and _HELD_WEAPON.search(name)
-                                               and not (_OPTIONAL_WEAPON.search(name) or _WEAPON_PROP.search(name)))} if weapon else {})})
+        row = {'name': name, 'game_rel': gr, 'kind': 'weapon' if weapon else 'body'}
+        if weapon:
+            attachment = body_attachment(gr)
+            row['auto_equip'] = bool(attachment or (name.lower().startswith('sk_') and _HELD_WEAPON.search(name)
+                                                     and not (_OPTIONAL_WEAPON.search(name) or _WEAPON_PROP.search(name))))
+            if attachment:
+                row['attachment'] = attachment
+        result.append(row)
     canonical = f'Characters/{skin_id[:4]}/{skin_id}/Meshes/'.casefold()
     return sorted(result, key=lambda r: (r["kind"] == "weapon",
                   not r['game_rel'].casefold().startswith(canonical), r["game_rel"].casefold()))

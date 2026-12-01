@@ -32,8 +32,13 @@ def _bones(model):
     return {bone['name']:world for bone,world in zip(model.bones,worlds)}
 
 
-def attachment_transform(body, weapon, hand='auto'):
+def attachment_transform(body, weapon, hand='auto', *, attachment=None):
     body_bones,weapon_bones=_bones(body),_bones(weapon)
+    if attachment:
+        socket, anchor = attachment['socket'], attachment['anchor']
+        if socket not in body_bones or anchor not in weapon_bones:
+            raise ValueError(f'No compatible {socket} attachment on this model')
+        return body_bones[socket] @ np.linalg.inv(weapon_bones[anchor]), socket
     weapon_joint=lambda name: bool(re.search(r'weapon|sword|gun|blade|hammer|bow|staff|dagger|shield|pistol|spear|axe|cannon|launcher|rifle|katana|trident|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw',name,re.I)
                                   and not re.search(r'^root$|^pelvis$|^ik_|^weapon_[lr]$',name,re.I))
     candidates=[name for name in weapon_bones if name in body_bones and weapon_joint(name)]
@@ -94,9 +99,10 @@ def export(game_rel, weapons=None):
                 warnings.append('Game-specific shader effects are retained as named auxiliary inputs; their animation is not reproduced.')
             if not prepared['material_report'].get('materials'):
                 raise ValueError('No Blender material graph was generated for '+record['game_rel'])
-            hands=['right','left'] if record.get('hand')=='both' else [record.get('hand','auto')]
+            attachment = meshstudio.body_attachment(record['game_rel'])
+            hands=['right','left'] if record.get('hand')=='both' and not attachment else [record.get('hand','auto')]
             for hand in hands:
-                transform,anchor=(np.eye(4),'body') if record.get('body') else attachment_transform(body,mesh.Mesh(base),hand)
+                transform,anchor=(np.eye(4),'body') if record.get('body') else attachment_transform(body,mesh.Mesh(base),hand,attachment=attachment)
                 parts.append({'game_rel':record['game_rel'],'name':os.path.basename(record['game_rel'])+((' · '+hand) if len(hands)>1 else ''),
                               'blend':prepared['blend'],'transform':transform.tolist(),'anchor':anchor})
         scene=scratch/'scene.blend';audit=scratch/'scene.json';manifest=scratch/'assembly.json'
@@ -214,9 +220,10 @@ def send_to_blender(game_rel, weapons=None):
             parts=[]
             for record in records:
                 gr=record['game_rel']
-                hands=['right','left'] if record.get('hand')=='both' else [record.get('hand','auto')]
+                attachment = meshstudio.body_attachment(gr)
+                hands=['right','left'] if record.get('hand')=='both' and not attachment else [record.get('hand','auto')]
                 for hand in hands:
-                    transform,anchor=(np.eye(4),'body') if record.get('body') else attachment_transform(body,models[gr],hand)
+                    transform,anchor=(np.eye(4),'body') if record.get('body') else attachment_transform(body,models[gr],hand,attachment=attachment)
                     parts.append({'game_rel':gr,'name':os.path.basename(gr)+((' · '+hand) if len(hands)>1 else ''),
                                   **prepared[gr],'transform':transform.tolist(),'anchor':anchor})
             jobs.checkpoint()

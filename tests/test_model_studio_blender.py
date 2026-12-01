@@ -424,6 +424,17 @@ class BlenderPort(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'No weapon_l'):
             meshport.attachment_transform(types.SimpleNamespace(bones=[bone('root')]),weapon,'left')
 
+    def test_mask_eyes_export_at_the_head_instead_of_the_palm(self):
+        body = types.SimpleNamespace(bones=[bone('root'), bone('head', 0, (0, 4, 164)),
+                                            bone('weapon_r', 0, (-40, 0, 100))])
+        eyes = types.SimpleNamespace(base='SK_WP_1036300_Eye', bones=[bone('Root'), bone('Mask', 0, (2, 0, 3))])
+        attachment = {'socket': 'head', 'anchor': 'Mask'}
+        transform, anchor = meshport.attachment_transform(body, eyes, attachment=attachment)
+        self.assertEqual(anchor, 'head')
+        np.testing.assert_allclose(transform @ meshport._bones(eyes)['Mask'], meshport._bones(body)['head'], atol=1e-10)
+        with self.assertRaisesRegex(ValueError, 'No compatible head attachment'):
+            meshport.attachment_transform(body, types.SimpleNamespace(bones=[bone('Root')]), attachment=attachment)
+
     def test_blade_grip_below_wrapper_keeps_its_authored_position_and_rotation(self):
         body=types.SimpleNamespace(bones=[bone('root'),bone('weapon_r',0,(-40,0,100))])
         weapon=types.SimpleNamespace(base='SK_Dagger',bones=[bone('WP_Root'),
