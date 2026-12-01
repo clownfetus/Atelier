@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.12 — 2026-12-01
+
 - Removed Shader Studio, World Editor and the StringTable Text Editor.
 - **Audio & Voice Studio** keeps playback and replacement controls together.
   Clear a staged replacement from the same panel, or use **Sheet labels** and
