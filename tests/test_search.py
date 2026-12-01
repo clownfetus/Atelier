@@ -151,6 +151,20 @@ class Search(unittest.TestCase):
             self.assertEqual(S.search('closing')['totals']['assets'], 1)
             self.assertEqual(browse_dispatch('Cinematics/Heroes')[0]['display_name'], 'Closing Move')
 
+    def test_cooked_identity_and_form_names_refresh_search_and_leave_catalogue_art(self):
+        first = {'1029': {'name':'Installed Hero', 'kind':'hero', 'forms': {'1':'Chamomile Form'}},
+                 '1029001': {'name':'Installed Costume', 'kind':'skin', 'hero':'1029', 'forms': {}}}
+        with patch.object(asset_labels, 'installed_identities', return_value={}) as identity:
+            self.assertEqual(S.search('chamomile')['totals']['assets'], 0)
+            base_table = S._table
+            identity.return_value = first
+            result = S.search('chamomile')
+            self.assertEqual(result['heroes'][0]['name'], 'Éclair')
+            self.assertEqual(result['skins'][0]['name'], 'Café armour')
+            self.assertEqual(result['totals']['assets'], 75)
+            self.assertIsNot(base_table, S._table)
+            self.assertEqual(S.search('installed hero')['totals']['heroes'], 0)
+
     def test_pending_builder_is_not_waited_on(self):
         with patch.object(I,'_INDEX',None),patch.object(I,'index_progress',return_value={'stage':'indexing'}),patch.object(I,'ensure_index') as ensure:
             self.assertTrue(S.search('next')['building']);ensure.assert_not_called()

@@ -428,6 +428,7 @@ class Catalogue:
         self.root, self.seed = Path(root), Path(seed)
         self.lock, self.download_slots = threading.Lock(), threading.BoundedSemaphore(3)
         self.started = False
+        self._display_cache = None
         self.failed_images = {}
         self.sharp_pending, self.sharp_failed, self.sharp_running = [], {}, False
         cached, bundled = self._read(self.root / 'catalogue.json'), self._read(self.seed)
@@ -473,22 +474,44 @@ class Catalogue:
             return {**self.state, 'revision': self.data.get('revision'),
                     'entries': len(entries), 'portraits': sum(bool(e.get('image')) for e in entries.values())}
 
-    def describe(self, path):
-        entries = self.data.get('entries', {})
+    def display_entries(self, entries=None, *, installed=None):
+        """Use local cooked names only where the catalogue has no name."""
+        if installed is None:
+            from atelier.handlers.asset_labels import installed_identities
+            installed = installed_identities()
+
+        entries = self.data.get('entries', {}) if entries is None else entries
+        if not installed:
+            return entries
+        cached = self._display_cache
+        if cached and cached[0] is entries and cached[1] is installed:
+            return cached[2]
+        merged = dict(entries)
+        for key, local in installed.items():
+            artwork = entries.get(key, {})
+            merged[key] = {**local, **artwork, 'name': artwork.get('name') or local.get('name'),
+                           'forms': {**local.get('forms', {}), **(artwork.get('forms') or {})}}
+            if key not in entries:
+                merged[key]['inventory_only'] = True
+        self._display_cache = (entries, installed, merged)
+        return merged
+
+    def describe(self, path, *, entries=None):
+        entries = self.display_entries() if entries is None else entries
         ids = resolve_ids(path, entries, leaf_only=True)
         if not ids:
             return None
         return self._describe_id(ids['skin_id'] or ids['char_id'], entries)
 
     def _describe_id(self, value, entries=None):
-        entries = self.data.get('entries', {}) if entries is None else entries
+        entries = self.display_entries() if entries is None else entries
         cid, sid = value[:4], value if len(value) == 7 else None
         key = sid or cid
         entry = entries.get(key)
-        if not entry and sid:
+        if sid and (not entry or entry.get('inventory_only')):
             hero = entries.get(cid)
             if hero:
-                entry = {**hero, 'name': None, 'hero_fallback': True}
+                entry = {**hero, 'name': (entry or {}).get('name'), 'hero_fallback': True}
                 key = cid
         if not entry:
             return None
@@ -498,8 +521,8 @@ class Catalogue:
                 'spray': f'/api/catalogue/spray/{key}' if sid and entry.get('spray') and not entry.get('hero_fallback') else None,
                 'badge': f'/api/catalogue/badge/{key}' if sid and entry.get('badge') and not entry.get('hero_fallback') else None}
 
-    def identity(self, path):
-        entries = self.data.get('entries', {})
+    def identity(self, path, *, entries=None):
+        entries = self.display_entries() if entries is None else entries
         ids = resolve_ids(path, entries)
         if not ids:
             return None
@@ -509,18 +532,19 @@ class Catalogue:
                 'skin_name': (skin or {}).get('name') or '',
                 'hero': hero, 'skin': skin}
 
-    def identity_entries(self, entries=None):
+    def identity_entries(self, entries=None, *, installed=None):
         """Local display metadata for all known IDs, including entries without artwork."""
-        entries = self.data.get('entries', {}) if entries is None else entries
+        entries = self.display_entries(entries, installed=installed)
         return {key: {**self._describe_id(key, entries), 'id': key,
                       'kind': entry.get('kind', 'hero' if len(key) == 4 else 'skin'),
-                      'hero': key[:4]}
+                      'hero': key[:4], **({'forms': entry['forms']} if entry.get('forms') else {})}
                 for key, entry in entries.items()}
 
     def decorate(self, item, *, asset_label=None):
         """Attach presentation metadata while preserving every original name and path."""
         path = item.get('game_rel') or item.get('rel_path') or item.get('path') or ''
-        identity = self.identity(path)
+        entries = self.display_entries()
+        identity = self.identity(path, entries=entries)
         if asset_label and item.get('type') != 'folder':
             kind = asset_label['kind']
             item = {**item, 'display_name': asset_label['label'], 'asset_kind': kind,
@@ -533,7 +557,7 @@ class Catalogue:
                 owned_skin = bool(re.fullmatch(hero + r'\d{3}', skin))
                 if not identity or (identity['char_id'] == hero and not identity['skin_id'] and owned_skin):
                     owned_path = f'Characters/{hero}/{skin}' if owned_skin else f'Characters/{hero}'
-                    identity = self.identity(owned_path) or identity
+                    identity = self.identity(owned_path, entries=entries) or identity
         if not identity:
             return item
         result = dict(item)
@@ -542,7 +566,7 @@ class Catalogue:
                 result[key] = identity[key]
         result['identity_label'] = ' · '.join(filter(None, (identity['char_name'], identity['skin_name'])))
         if item.get('type') != 'folder':
-            if resolve_ids(path.rpartition('/')[0], self.data.get('entries', {})) is None:
+            if resolve_ids(path.rpartition('/')[0], entries) is None:
                 result['context_label'] = result['identity_label']
             # These UI portraits duplicate the catalogue art. Do not decode all
             # of their game textures just to populate the library grid.
@@ -555,10 +579,10 @@ class Catalogue:
                     and skin['thumbnail'] and not skin['hero_fallback']):
                 result['thumbnail'] = skin['thumbnail']
             return result
-        portrait = self.describe(path)
+        portrait = self.describe(path, entries=entries)
         if not portrait:
             leaf = path.rsplit('/', 1)[-1]
-            if not resolve_ids(leaf, self.data.get('entries', {})) and normalized(leaf) != 'commonmaterial':
+            if not resolve_ids(leaf, entries) and normalized(leaf) != 'commonmaterial':
                 return result
             portrait = identity['skin'] or identity['hero']
             if not portrait: return result
@@ -571,7 +595,7 @@ class Catalogue:
                           hero_fallback=portrait['hero_fallback'])
             cid = identity['char_id']
             if (normalized(leaf) in ('commonmaterial', cid + 'commonmaterial')
-                    and self.data['entries'].get(cid, {}).get('proficiency')):
+                    and entries.get(cid, {}).get('proficiency')):
                 result['thumbnail'] = f'/api/catalogue/proficiency/{cid}'
                 result['hero_fallback'] = False
             return result

@@ -27,6 +27,7 @@ class _SearchTable(NamedTuple):
     folder_text: list
     entries: list
     catalogue_data: dict
+    display_entries: dict
     labels: dict
 
 
@@ -35,23 +36,31 @@ def normalize(value):
                    if not unicodedata.combining(c)).lower().replace('\\', '/')
 
 
-def _table_for(entries, catalogue_data, labels=None):
+def _name_text(entry):
+    return normalize(' '.join((entry.get('name') or '', *((entry.get('forms') or {}).values()))))
+
+
+def _table_for(entries, catalogue_data, labels=None, display_entries=None):
     global _table
+    from atelier.catalogue import catalogue
+    if display_entries is None:
+        display_entries = catalogue.display_entries(catalogue_data.get('entries', {}))
     if labels is None:
         labels = asset_labels.get_labels(wait=False)
     table = _table
     if (table is not None and table.entries is entries and
-            table.catalogue_data is catalogue_data and table.labels is labels):
+            table.catalogue_data is catalogue_data and table.display_entries is display_entries and
+            table.labels is labels):
         return table
     with _lock:
         table = _table
         if (table is not None and table.entries is entries and
-                table.catalogue_data is catalogue_data and table.labels is labels):
+                table.catalogue_data is catalogue_data and table.display_entries is display_entries and
+                table.labels is labels):
             return table
-        from atelier.catalogue import catalogue
         from atelier.web.browse import _asset_label, _indexed_file_type
         assets, haystacks, folders = [], [], {}
-        names = {key:normalize(entry.get('name') or '') for key,entry in catalogue_data.get('entries',{}).items()}
+        names = {key: _name_text(entry) for key, entry in display_entries.items()}
         def text(path, label=None):
             parts = path.split('/')
             parts.extend(key for key in identity_tokens(parts[-1]) if key in names)
@@ -80,7 +89,7 @@ def _table_for(entries, catalogue_data, labels=None):
             haystacks.append(text(gr, label))
         folder_rows = sorted(folders)
         table = _SearchTable(assets, haystacks, folder_rows, [text(path) for path in folder_rows],
-                             entries, catalogue_data, labels)
+                             entries, catalogue_data, display_entries, labels)
         # A request can wait here while another request installs a newer catalogue or game index.
         if (index._INDEX is entries and catalogue.data is catalogue_data and
                 asset_labels.get_labels(wait=False) is labels):
@@ -160,18 +169,19 @@ def search(query, limit=50):
         return {**groups, 'totals':totals, 'building':True}
     with catalogue.lock:
         catalogue_data = catalogue.data
-        entries = dict(catalogue_data.get('entries', {}))
     indexed = index.ensure_index()
     labels = asset_labels.get_labels(wait=False)
-    table = _table_for(indexed, catalogue_data, labels)
+    installed = asset_labels.installed_identities()
+    entries = catalogue.display_entries(catalogue_data.get('entries', {}), installed=installed)
+    table = _table_for(indexed, catalogue_data, labels, entries)
     accelerator = _accelerator_for(table)
     for key, entry in entries.items():
         if entry.get('kind') not in ('hero','skin'):
             continue
         kind = 'heroes' if entry['kind']=='hero' else 'skins'
         path = 'Characters/'+(key if kind=='heroes' else key[:4]+'/'+key)
-        hero_name = (entries.get(entry.get('hero')) or {}).get('name') or ''
-        text = normalize(' '.join((str(entry.get('name') or ''), hero_name, key, path)))
+        hero = entries.get(entry.get('hero')) or {}
+        text = ' '.join((_name_text(entry), _name_text(hero), key, normalize(path)))
         if all(term in text for term in terms):
             totals[kind] += 1
             if len(groups[kind]) < min(limit,8):
@@ -193,6 +203,6 @@ def search(query, limit=50):
             item['read_only'] = True
         groups['assets'].append(catalogue.decorate(item, asset_label=_asset_label(path, labels)))
     result = {**groups, 'totals': totals, 'building': False}
-    if asset_labels.labels_pending_for(labels):
+    if asset_labels.labels_pending_for(labels) or asset_labels.installed_identities() is not installed:
         result['labels_building'] = True
     return result
