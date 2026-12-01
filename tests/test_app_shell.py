@@ -157,14 +157,20 @@ class AppShellKeyboardTest(unittest.TestCase):
         self.script('settings-tabs.js')
         tabs = self.page.get_by_role('tab')
         self.assertEqual(tabs.count(), 6)
-        self.page.evaluate("document.fonts.load('500 12px Inter').then(() => document.fonts.ready)")
-        self.assertTrue(self.page.evaluate("document.fonts.check('500 12px Inter')"))
-        for index in range(tabs.count()):
-            tab = tabs.nth(index)
-            tab.click()  # The selected tab is set heavier, so each selection changes the row's width.
-            rows = self.page.evaluate(
-                "new Set([...document.querySelectorAll('#settings-tabs [role=tab]')].map(tab => tab.offsetTop)).size")
-            self.assertEqual(rows, 1, f'tabs wrap when {tab.inner_text()!r} is selected')
+        self.assertTrue(self.page.evaluate(
+            "document.fonts.load('500 12px Inter').then(faces => faces.some(face => face.status === 'loaded'))"))
+        for paths_error, export_error in ((False, False), (True, False), (False, True), (True, True)):
+            self.page.evaluate("""([pathsError, exportError]) => {
+                window.AtelierSettingsTabs.setTabError('paths', pathsError);
+                window.AtelierSettingsTabs.setTabError('export', exportError);
+            }""", [paths_error, export_error])
+            for tab in tabs.all():
+                with self.subTest(tab=tab.inner_text(), paths_error=paths_error, export_error=export_error):
+                    tab.click()  # The selected tab is set heavier, changing the row's width.
+                    rows = self.page.evaluate("""new Set(
+                        [...document.querySelectorAll('#settings-tabs [role=tab]')].map(tab => tab.offsetTop)
+                    ).size""")
+                    self.assertEqual(rows, 1)
 
 
 class StylesheetTypeFloorTest(unittest.TestCase):
@@ -174,21 +180,55 @@ class StylesheetTypeFloorTest(unittest.TestCase):
     # shown at 56px. Part of a drawing rather than interface text, and left for a design decision.
     EXEMPT = {('viewport.css', '#viewport-axes text')}
 
+    def _small_font_sizes(self, sheet, text):
+        declarations = re.compile(
+            r'(?:^|;)\s*((?:font(?:-size)?|--studio-(?:text|type)-[\w-]+)\s*:\s*([^;{}]+))',
+            re.I,
+        )
+        pixels = re.compile(r'(?<![\w.-])(\d+(?:\.\d+)?|\.\d+)px\b', re.I)
+        small = []
+        text = re.sub(r'/\*.*?\*/', '', text, flags=re.S)
+        for rule in re.finditer(r'([^{}]+)\{([^{}]*)\}', text):
+            selector = ' '.join(rule.group(1).split())
+            if (sheet.name, selector) in self.EXEMPT:
+                continue
+            for declaration, value in declarations.findall(rule.group(2)):
+                # The slash in a font shorthand introduces line height.
+                size = pixels.search(value.partition('/')[0])
+                if size and 0 < float(size.group(1)) < 11:
+                    small.append(f'{sheet.as_posix()}: {selector} ({declaration.strip()})')
+        return small
+
     def test_no_stylesheet_sets_text_below_eleven_pixels(self):
-        size = re.compile(r'(?<![\w-])font(?:-size)?\s*:[^;{}]*?(?<![\w.-])(\d+(?:\.\d+)?)px')
         small = []
         for sheet in sorted(GUI.rglob('*.css')):
-            if 'vendor' in sheet.relative_to(GUI).parts:
+            relative = sheet.relative_to(GUI)
+            if 'vendor' in relative.parts:
                 continue
-            text = re.sub(r'/\*.*?\*/', '', sheet.read_text(encoding='utf-8'), flags=re.S)
-            for rule in re.finditer(r'([^{}]+)\{([^{}]*)\}', text):
-                selector = ' '.join(rule.group(1).split())
-                if (sheet.name, selector) in self.EXEMPT:
-                    continue
-                for found in size.finditer(rule.group(2)):
-                    if 0 < float(found.group(1)) < 11:
-                        small.append(f'{sheet.relative_to(GUI).as_posix()}: {selector} ({found.group(0).strip()})')
+            small.extend(self._small_font_sizes(relative, sheet.read_text(encoding='utf-8')))
         self.assertEqual(small, [])
+
+    def test_flags_a_typography_token_below_the_floor(self):
+        for declaration in (
+            '--studio-text-micro: 10px',
+            '--studio-type-detail: 400 10.5px/1.5 var(--studio-font)',
+        ):
+            with self.subTest(declaration=declaration):
+                css = f':root {{ {declaration}; }}'
+                violations = self._small_font_sizes(Path('tokens.css'), css)
+                self.assertEqual(len(violations), 1)
+                self.assertIn(declaration, violations[0])
+
+    def test_accepts_a_pixel_line_height_below_the_floor(self):
+        css = '.example { font: 500 var(--studio-text-detail)/10px var(--studio-font); }'
+        self.assertEqual(self._small_font_sizes(Path('example.css'), css), [])
+
+    def test_flags_literal_font_sizes_below_the_floor(self):
+        css = '.example { font-size: 10px; font: 500 10.5px/16px sans-serif; }'
+        violations = self._small_font_sizes(Path('example.css'), css)
+        self.assertEqual(len(violations), 2)
+        self.assertIn('font-size: 10px', violations[0])
+        self.assertIn('font: 500 10.5px', violations[1])
 
 
 class FrontendBundleSafetyTest(unittest.TestCase):
