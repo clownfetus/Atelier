@@ -1,0 +1,530 @@
+// Context menu and per-asset texture export options (extracted from app.js).
+// ── context menu ──────────────────────────────────────────────────────────────
+let _ctxFileTarget = null;
+let _ctxOpener = null;
+const _ctxMenu      = document.getElementById("ctx-menu");
+const _ctxFileInput = document.getElementById("ctx-file-input");
+
+function _ctxShow(e, items) {
+  e.preventDefault();
+  e.stopPropagation();
+  if (!items.length) return;
+  _ctxMenu.classList.toggle('over-viewport', !!e.currentTarget?.closest?.('#viewport-overlay.overlay'));
+  // Asked back while it folds away: stop the fold and open afresh.
+  if (_ctxMenu.dataset.folding) { window.AtelierMotion?.unfoldStop?.(_ctxMenu); delete _ctxMenu.dataset.folding; _ctxMenu.inert = false; }
+  _ctxOpener = document.activeElement;
+  _ctxMenu.innerHTML = "";
+  for (const item of items) {
+    if (item === "sep") {
+      const d = document.createElement("div");
+      d.className = "ctx-sep";
+      _ctxMenu.appendChild(d);
+      continue;
+    }
+    if (item.heading) {
+      const h = document.createElement("div");
+      h.className = "ctx-heading";
+      h.setAttribute("role", "presentation");
+      h.textContent = item.heading;
+      _ctxMenu.appendChild(h);
+      continue;
+    }
+    const el = document.createElement("button");
+    el.className = "ctx-item" + (item.danger ? " danger" : "");
+    if (item.title) el.title = item.title;
+    el.innerHTML = `<i data-lucide="${_esc(item.icon)}" size="13"></i><span>${_esc(item.label)}</span>`
+      + (item.shortcut ? `<span class="ctx-shortcut">${_esc(item.shortcut)}</span>` : "");
+    el.addEventListener("click", ev => { ev.stopPropagation(); _ctxHide(); item.action(); });
+    _ctxMenu.appendChild(el);
+  }
+  lucide.createIcons({ nodes: [_ctxMenu] });
+  const anchor = !e.clientX && !e.clientY ? e.currentTarget?.getBoundingClientRect() : null;
+  const x = anchor ? anchor.left : e.clientX;
+  const y = anchor ? anchor.bottom : e.clientY;
+  _ctxMenu.classList.add("active");
+  const r = _ctxMenu.getBoundingClientRect();
+  const inset = 4;
+  const place = (origin, size, limit) => {
+    const end = limit - size - inset;
+    return Math.max(inset, Math.min(origin <= end ? origin : origin - size, end));
+  };
+  _ctxMenu.style.left = place(x, r.width, window.innerWidth) + "px";
+  _ctxMenu.style.top = place(y, r.height, window.innerHeight) + "px";
+  _ctxMenu.scrollTop = 0;
+  window.AtelierContinuity?.menu(_ctxMenu, x, y);
+  _ctxMenu.querySelector("button")?.focus();
+}
+
+// The menu folds back into the edge it opened from (P4b.7), inert while it goes; Off hides it at once.
+function _ctxHide() {
+  if (!_ctxMenu.classList.contains("active") || _ctxMenu.dataset.folding) return;
+  const restore = _ctxMenu.contains(document.activeElement);
+  if (restore) _ctxOpener?.focus();
+  const hide = () => { delete _ctxMenu.dataset.folding; _ctxMenu.inert = false; _ctxMenu.classList.remove("active"); };
+  if (!window.AtelierMotion?.fold) { hide(); return; }
+  _ctxMenu.dataset.folding = "1"; _ctxMenu.inert = true;
+  AtelierMotion.fold(_ctxMenu, _ctxMenu.dataset.unfoldEdge || "top", hide);
+}
+
+_ctxMenu.addEventListener("keydown", e => {
+  const buttons = [..._ctxMenu.querySelectorAll("button")];
+  const index = buttons.indexOf(document.activeElement);
+  if (e.key === "Escape" || e.key === "Tab") {
+    _ctxHide();
+    if (e.key === "Escape") e.preventDefault();
+  } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
+    e.preventDefault();
+    const next = e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1
+      : (index + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+  }
+});
+
+document.addEventListener("click", _ctxHide);
+document.addEventListener("contextmenu", () => _ctxHide());
+window.addEventListener("resize", _ctxHide);
+
+_ctxFileInput.addEventListener("change", async () => {
+  const file = _ctxFileInput.files[0];
+  _ctxFileInput.value = "";
+  if (!file || !_ctxFileTarget) return;
+  const game_rel = _ctxFileTarget;
+  _ctxFileTarget = null;
+  await replaceTextureFromFile(file,game_rel);
+});
+
+const _isImageFile=file=>/^image\//i.test(file.type)||/\.(png|jpe?g|tga|bmp|dds|hdr|webp|tiff?)$/i.test(file.name||'');
+
+async function replaceTextureFromFile(file,game_rel,project=_activeProjectName) {
+  if(!file||!game_rel)return;
+  if(!_isImageFile(file)){toast('Drop an image file to replace this texture.','warning');return;}
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("game_rel", game_rel);
+  suppressedImportGameRels.add(_assetOperationKey(game_rel, project));
+  const t = toastSpinner("Replacing…");
+  try {
+    const res  = await projectFetch("/api/replace_texture", { method: "POST", body: fd }, project);
+    const data = await res.json();
+    if (project !== _activeProjectName) { t.remove(); suppressedImportGameRels.delete(_assetOperationKey(game_rel, project)); return; }
+    if (data.ok) {
+      suppressChangeToastUntil = Date.now() + 1500;
+      suppressedImportGameRels.delete(_assetOperationKey(game_rel, project));
+      t.resolve(data.hdr ? 'HDR cubemap replaced · preview is tone mapped' : "Texture replaced", "success");
+      refreshEditedTexture(game_rel, data.token);
+    } else {
+      suppressedImportGameRels.delete(_assetOperationKey(game_rel, project));
+      t.resolve(`Replace failed: ${data.error}`, "error");
+    }
+  } catch (err) {
+    suppressedImportGameRels.delete(_assetOperationKey(game_rel, project));
+    t.resolve(`Error: ${err.message}`, "error");
+  }
+}
+
+async function prepareTextureForOpen(item, project) {
+  const gameRel = item.game_rel;
+  const name = item.name || item.label || gameRel.split('/').pop();
+  if (!item.imported && !(await editAsset({file_type:'texture', game_rel:gameRel, name,
+    skin_id:skinIdFromPath(gameRel)}))) return false;
+  return project === _activeProjectName;
+}
+
+function explorerMenuItem(item) {
+  return {icon:'folder-open', label:'Open in Explorer', action:async () => {
+    const project = _activeProjectName;
+    if (item.file_type === 'texture' && !(await prepareTextureForOpen(item, project))) return;
+    await revealInExplorer(item.game_rel, project);
+  }};
+}
+
+function textureEditorMenuItem(item) {
+  // The image editor chosen in Settings names the item. Without one, the system's default app opens it.
+  const editor = _imageEditorName;
+  return {icon:'image', label:editor ? `Open in ${_matEscape(editor)}` : 'Open in default image app', action:async () => {
+    const project = _activeProjectName, gameRel = item.game_rel;
+    const name = item.name || item.label || gameRel.split('/').pop();
+    if (!(await prepareTextureForOpen(item, project))) return;
+    try {
+      const result = await api(`/api/open_with?game_rel=${encodeURIComponent(gameRel)}`, {project});
+      if (!result.ok) throw Error(result.error || (editor ? 'Check the image editor in Settings.' : 'Check your system’s default image app.'));
+      if (project === _activeProjectName) window.AtelierRoster?.rememberEditor(gameRel, 'texture', project);
+    } catch (error) {
+      if (project === _activeProjectName) toast(`${name} could not be opened. ${error.message}`, 'error');
+    }
+  }};
+}
+
+// Assembly uses the established editor/import/replacement operations. These
+// adapters add navigation context only; asset publication stays with each editor.
+window.AtelierAssetEditors = Object.freeze({
+  projectAssets:()=>Object.values(sidebarData),
+  async material(item, slot) {
+    await openMaterialEditor(item);
+    if (!slot || matEditor?.game_rel !== item.game_rel) return;
+    const index = _matTextureSlots(matEditor).indexOf(slot);
+    const row = document.getElementById('mattex'+index);
+    if (!row) return;
+    const group = row.closest('details'); if (group) group.open = true;
+    row.scrollIntoView({block:'center'}); row.querySelector('button')?.focus();
+  },
+  texture(gameRel) {
+    return editAsset({game_rel:gameRel, name:gameRel.split('/').pop(), file_type:'texture', skin_id:skinIdFromPath(gameRel)});
+  },
+  textureMenu(event, gameRel) {
+    const imported = Object.values(sidebarData).some(item=>item.game_rel.toLowerCase() === gameRel.toLowerCase());
+    const item = {game_rel:gameRel, file_type:'texture', imported};
+    _ctxShow(event, [textureEditorMenuItem(item), explorerMenuItem(item)]);
+  },
+  replaceTexture(gameRel) {
+    const record = Object.values(sidebarData).find(item=>item.game_rel.toLowerCase() === gameRel.toLowerCase());
+    if (!record) { toast('Edit this texture to add it to the project before replacing it.','info'); return; }
+    const project = _activeProjectName, input = document.createElement('input');
+    input.type='file'; input.accept='.png,.jpg,.jpeg,.tga,.bmp,.dds,.hdr,.webp,.tif,.tiff';
+    input.addEventListener('change',async()=>{
+      const file = input.files[0];
+      if (!file || project !== _activeProjectName) return;
+      await replaceTextureFromFile(file,gameRel,project);
+    },{once:true});
+    input.click();
+  },
+});
+
+// File bytes, never native file paths: WebView2 exposes ordinary File objects. Like Replace with
+// Image, a drop only replaces an edited texture; it overwrites that edit in place, and a stray drop
+// is easy to make, so it asks first.
+for(const name of ['dragenter','dragover','dragleave','drop'])document.getElementById('grid-area').addEventListener(name,async event=>{
+  const target=event.target.closest('.card'),item=target?._libraryCard;
+  if(item?.file_type!=='texture'||!event.dataTransfer?.types.includes('Files'))return;
+  event.preventDefault();
+  if(!item.imported){
+    event.dataTransfer.dropEffect='none';
+    if(name==='drop'){
+      const file=event.dataTransfer.files[0];
+      const notice=toast('Edit this texture first, then drop an image to replace it.','info',file&&_isImageFile(file)?8000:4500);
+      if(file&&_isImageFile(file)){
+        const project=_activeProjectName;
+        const btn=document.createElement('button');
+        btn.type='button';
+        btn.className='btn toast-undo';
+        btn.textContent='Edit & replace';
+        btn.addEventListener('click',async ev=>{
+          ev.stopPropagation();
+          notice.remove();
+          if(project!==_activeProjectName)return;
+          await editAsset({game_rel:item.game_rel,name:item.name||item.label||item.game_rel.split('/').pop(),file_type:'texture',skin_id:item.skin_id||skinIdFromPath(item.game_rel)});
+          if(project!==_activeProjectName)return;
+          if(await _confirmAction(`Replace "${item.label}" with ${file.name}?`,'Replace texture?','Replace'))
+            await replaceTextureFromFile(file,item.game_rel,project);
+        });
+        notice.append(btn);
+      }
+    }
+    return;
+  }
+  if(name==='dragenter'||name==='dragover'){target.classList.add('texture-drop-target');event.dataTransfer.dropEffect='copy';}
+  else if(name==='dragleave'){if(!target.contains(event.relatedTarget))target.classList.remove('texture-drop-target');}
+  else {
+    target.classList.remove('texture-drop-target');
+    const file=event.dataTransfer.files[0];  // Read before awaiting: the drop's data expires with the event.
+    if(!file)return;
+    if(!_isImageFile(file)){toast('Drop an image file to replace this texture.','warning');return;}
+    if(await _confirmAction(`Replace your edit to "${item.label}" with ${file.name}? The current edit is overwritten and cannot be undone.`,'Replace texture?','Replace'))
+      await replaceTextureFromFile(file,item.game_rel);
+  }
+});
+
+async function revertImported(item) {
+  if (!(await _confirmAction(`Revert ${item.name || item.game_rel} to the game original? This replaces your edited content for this asset.`, 'Revert asset?', 'Revert'))) return;
+  const project = _activeProjectName;
+  const progress = toastSpinner('Restoring original…');
+  try {
+    const result = await AtelierJobs.run('/api/revert_imported', {project, method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({game_rel:item.game_rel})});
+    if (project !== _activeProjectName) { progress.remove(); return; }
+    if (!result.ok) throw new Error(result.error || 'Restore failed');
+    await loadSidebar(); await renderGrid();
+    if (item.file_type === 'texture') refreshEditedTexture(item.game_rel,item.token);
+    progress.resolve('Original restored · kept in your edit list', 'success');
+  } catch (error) { progress.resolve(`Could not restore original: ${error.message}`, 'error'); }
+}
+
+async function copyLibraryAssetPath(path) {
+  try {
+    await navigator.clipboard.writeText(path);
+  } catch {
+    const previous = document.activeElement;
+    const field = document.createElement('textarea');
+    field.value = path;
+    field.readOnly = true;
+    field.tabIndex = -1;
+    field.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+    document.body.append(field);
+    field.select();
+    let copied = false;
+    try { copied = document.execCommand('copy'); }
+    catch { /* The embedded browser may deny clipboard access. */ }
+    finally {
+      field.remove();
+      previous?.focus({preventScroll: true});
+    }
+    if (!copied) {
+      toast('Could not copy the asset path.', 'warning');
+      return;
+    }
+  }
+  toast('Asset path copied.', 'success');
+}
+
+function _ctxItemsCard(card) {
+  const items = [];
+  if (AtelierLibraryTools.supportsPreview(card)) items.push({icon: card.file_type === 'mesh' ? 'box' : 'search',
+    label: card.file_type === 'mesh' ? 'View in 3D' : 'Quick preview',
+    action: () => previewLibraryCard(card, document.activeElement)});
+  if (card.type === "folder") {
+    if (window.AtelierLibraryPins && card.rel_path) items.push({
+      icon: "pin", label: window.AtelierLibraryPins.isPinned(card.rel_path) ? "Unpin from home" : "Pin to home",
+      action: () => window.AtelierLibraryPins.toggle(card),
+    });
+    return items;
+  }
+  if (card.asset_path) items.push({
+    icon: 'copy', label: 'Copy asset path',
+    action: () => copyLibraryAssetPath(card.asset_path),
+  });
+  if (card.file_type === 'texture' && card.game_rel) {
+    items.push(textureEditorMenuItem(card));
+    items.push(explorerMenuItem(card));
+    items.push({icon:'refresh-cw', label:'Retry preview', action:() => buildGrid(allItems.map(_makeCard), true)});
+  }
+  if (card.game_rel && ['texture', 'material', 'mesh', 'vfx'].includes(card.file_type)) {
+    items.push({icon: 'compass', label: 'Where is this used…', action: () => window.AtelierAssetRefs?.openUsage(card.game_rel, document.activeElement)});
+  }
+  if (!card.imported) {
+    if (card.file_type !== 'mesh') items.push({ icon: "download", label: "Edit this asset", action: () => handleAssetClick({ imported: card.imported, token: card.token, file_type: card.file_type, name: card.label, rel_path: card.rel_path, game_rel: card.game_rel }) });
+    if (card.file_type === "mesh" && card.game_rel)
+      items.push({icon:'plus',label:'Add to edit list',action:()=>window.AtelierMeshEdit?.add({game_rel:card.game_rel,name:card.label})});
+    if (card.file_type === "mesh" && card.game_rel)
+      items.push({ icon: "download", label: "Edit in Blender", action: () => meshBlendExtract(card.game_rel, card.label) });
+    return items;
+  }
+  if (card.file_type === "mesh" && card.game_rel)
+    items.push({icon:'box',label:'Replace model…',action:()=>window.AtelierMeshEdit?.open({game_rel:card.game_rel,name:card.label})});
+  if (card.file_type === "mesh" && card.game_rel)
+    items.push({ icon: "download", label: "Open in Blender", action: () => openBlend(card.game_rel) });
+  if (card.game_rel && card.file_type !== 'texture') items.push(explorerMenuItem(card));
+  if (card.game_rel)
+    items.push({ icon: "compass", label: "Find in Atelier", action: () => { const p = card.game_rel.split("/"); pushNav({ path: p.slice(0, -1).join("/") }); } });
+  if (card.imported && card.file_type === "texture" && card.game_rel) {
+    if (items.length) items.push("sep");
+    items.push({ icon: "image-plus", label: "Replace with Image", action: () => { _ctxFileTarget = card.game_rel; _ctxFileInput.click(); } });
+  }
+  if (card.imported && card.token) {
+    if (items.length && items[items.length - 1] !== "sep") items.push("sep");
+    items.push({ icon:'rotate-ccw', label:'Revert to original', action:()=>revertImported(card) });
+    items.push({ icon: "trash-2", label: "Delete edits", danger: true, action: () => clearImported(card.token) });
+  }
+  return items;
+}
+
+function _ctxItemsSidebar(item) {
+  const items = [];
+  if (item.file_type === 'mesh' && item.game_rel) {
+    items.push({icon:'box',label:'View in 3D',action:()=>AtelierViewport.openMesh(item.game_rel,item.name)});
+    items.push({icon:'box',label:'Replace model…',action:()=>AtelierMeshEdit.open(item)});
+  }
+  if (item.file_type === "mesh" && item.game_rel)
+    items.push({ icon: "box", label: "Open in Blender", action: () => openBlend(item.game_rel) });
+  if (item.game_rel) items.push(explorerMenuItem({...item, imported:true}));
+  if (item.game_rel)
+    items.push({ icon: "compass", label: "Find in Atelier", action: () => { const p = item.game_rel.split("/"); pushNav({ path: p.slice(0, -1).join("/") }); } });
+  if (item.file_type === "texture" && item.game_rel) {
+    if (items.length) items.push("sep");
+    items.push(textureEditorMenuItem({...item, imported:true}));
+    items.push({ icon: "image-plus", label: "Replace with Image", action: () => { _ctxFileTarget = item.game_rel; _ctxFileInput.click(); } });
+    items.push({ icon: "sliders-horizontal", label: "Export options…", action: () => openTexOpts(item) });
+  }
+  if (items.length) items.push("sep");
+  items.push({ icon:'rotate-ccw', label:'Revert to original', action:()=>revertImported(item) });
+  items.push({ icon: _sbMarked.has(item.token) ? "square-check" : "square",
+               label: _sbMarked.has(item.token) ? "Unmark" : "Mark for bulk delete",
+               action: () => _sbMarkClick(item, {}) });
+  if (_sbMarked.size)
+    items.push({ icon: "trash-2", label: `Delete ${_sbMarked.size} marked`, danger: true, action: () => sbDeleteMarked() });
+  items.push({ icon: "trash-2", label: "Delete edits", danger: true, action: () => clearImported(item.token) });
+  return items;
+}
+
+// ── per-asset export options ─────────────────────────────────────────────────
+// Three requests that were all answered with "you need UE for that" (#20 NoMipMaps / texture
+// group, #21 duplicate into Marvel_LQ, #22 remove a texture) plus the dye-off toggle live on the
+// ASSET, not on the app: two projects can ship the same texture differently, so these are stored
+// per project (see project_meta.asset_opts) and shown wherever the asset is.
+// Sidebar opts are stored differences from each asset's defaults (no_mips defaults on for UI
+// textures only), so a stored no_mips is always a deviation worth showing either way.
+const TEXOPT_LABELS = { blank: "blank", no_mips: "mips", lod_group: "group", dye_off: "no dye",
+                        lq_twin: "LQ", custom_textures: "own textures" };
+
+function _sbOptBadge(item) {
+  const o = item.opts || {};
+  const on = Object.keys(TEXOPT_LABELS).filter(k => k === "no_mips" ? typeof o[k] === "boolean" : o[k]);
+  if (!on.length) return "";
+  const label = _esc(on.map(k => k === "lod_group" ? String(o.lod_group).replace("TEXTUREGROUP_", "")
+    : k === "no_mips" ? (o.no_mips ? "no mips" : "keeps mips")
+    : TEXOPT_LABELS[k]).join(" · "));
+  return `<span class="sb-opt" title="Export options: ${label}">${label}</span>`;
+}
+
+let texOpts = null;
+let _texOptRevision = 0;
+
+async function openTexOpts(item) {
+  const revision = ++_texOptRevision, project = _activeProjectName;
+  const current = () => revision === _texOptRevision && project === _activeProjectName;
+  texOpts = null;
+  const ov = document.getElementById("texopt-overlay");
+  document.getElementById("texopt-title").textContent = " — " + item.name;
+  document.getElementById("texopt-status").textContent = "";
+  document.getElementById("texopt-save").disabled = false;
+  document.getElementById("texopt-body").innerHTML = '<div class="spinner" style="margin:48px auto"></div>';
+  ov.classList.add("active");
+  let res;
+  try { res = await api(`/api/asset_opts?game_rel=${encodeURIComponent(item.game_rel)}`, { project }); }
+  catch (e) {
+    if (current()) document.getElementById("texopt-body").innerHTML = `<div class="mat-empty">Error: ${_esc(e.message)}</div>`;
+    return;
+  }
+  if (!current()) return;
+  if (!res.ok) {
+    document.getElementById("texopt-body").innerHTML = `<div class="mat-empty">${_esc(res.error || "failed to read options")}</div>`;
+    return;
+  }
+  texOpts = { game_rel: item.game_rel, name: item.name, info: res, opts: Object.assign({}, res.opts), saving: false };
+  renderTexOpts();
+}
+
+function renderTexOpts() {
+  const t = texOpts; if (!t) return;
+  const o = t.opts, i = t.info;
+  const cur = i.current_group || "";
+  // "Unchanged" is the default and is NOT the same as picking the group the texture already has:
+  // picking one writes an option, and an option is a thing the export log will mention.
+  const groupOpts = ['<option value="">Unchanged' + (cur ? " (" + _esc(cur.replace("TEXTUREGROUP_", "")) + ")" : "") + "</option>"]
+    .concat((i.groups || []).map(g =>
+      `<option value="${_esc(g)}" ${o.lod_group === g ? "selected" : ""}>${_esc(String(g).replace("TEXTUREGROUP_", ""))}</option>`))
+    .join("");
+  const blankHelp = i.blank_alpha
+    ? `A mod pak <b>cannot delete</b> an asset, only override one — so this ships a fully
+       transparent texture in its place, which is as close to "gone" as a mod gets.`
+    : `A mod pak <b>cannot delete</b> an asset, only override one. This texture is
+       <b>${_esc(i.format || "in a format")}</b>, which has no alpha channel, so the blank it can ship is
+       <b>opaque black</b>, not transparent.`;
+  document.getElementById("texopt-body").innerHTML = `
+    <div class="opt-row">
+      <label class="toggle-row ${o.blank ? "on" : ""}">
+        <span class="switch"><input type="checkbox" id="opt-blank" ${o.blank ? "checked" : ""}
+              onchange="texOptSet('blank', this.checked)"><span class="switch-track"></span></span>
+        Remove this texture
+      </label>
+      <div class="opt-help">${blankHelp} Your painted PNG stays in the project either way.</div>
+    </div>
+    <div class="opt-row">
+      <label class="toggle-row ${o.no_mips ? "on" : ""}">
+        <span class="switch"><input type="checkbox" id="opt-nomips" ${o.no_mips ? "checked" : ""}
+              onchange="texOptSet('no_mips', this.checked)"><span class="switch-track"></span></span>
+        No mip maps
+      </label>
+      <div class="opt-help">Ships one full-size mip instead of the chain. Stops a small UI or icon
+        texture being blurred by a lower mip at distance — the reason this needed UE before.</div>
+    </div>
+    <div class="opt-row">
+      <div class="setup-label"><span>Texture group</span></div>
+      <select class="opt-sel" onchange="texOptSet('lod_group', this.value)">${groupOpts}</select>
+      <div class="opt-help">The asset's <b>LODGroup</b>. <b>UI</b> is the one to reach for on
+        interface art; leave it Unchanged unless you know the group is wrong.</div>
+    </div>
+    <div class="opt-row">
+      <label class="toggle-row ${o.lq_twin ? "on" : ""} ${i.has_lq ? "" : "disabled"}">
+        <span class="switch"><input type="checkbox" id="opt-lq" ${o.lq_twin ? "checked" : ""}
+              ${i.has_lq ? "" : "disabled"}
+              onchange="texOptSet('lq_twin', this.checked)"><span class="switch-track"></span></span>
+        Also ship the Marvel_LQ copy
+      </label>
+      <div class="opt-help">${i.has_lq
+        ? `Your install has a <b>Marvel_LQ</b> mount — a client on low texture quality loads that
+           copy instead, so a mod that overrides only the normal one does nothing for it.`
+        : `<b>Your paks have no Marvel_LQ mount</b>, so there is nothing to duplicate into. The
+           game no longer ships one; this stays here for an install that does.`}</div>
+    </div>`;
+  lucide.createIcons();
+}
+
+function texOptSet(key, value) {
+  if (!texOpts) return;
+  if (value) texOpts.opts[key] = value; else delete texOpts.opts[key];
+  document.getElementById("texopt-status").textContent = "";
+  renderTexOpts();
+}
+
+async function saveTexOpts() {
+  if (!texOpts || texOpts.saving) return;
+  const editor = texOpts, project = _activeProjectName;
+  editor.saving = true;
+  const saveBtn = document.getElementById("texopt-save");
+  if (saveBtn) saveBtn.disabled = true;
+  const st = document.getElementById("texopt-status");
+  st.textContent = "Saving…";
+  const stopWorking = editorWorking('texopt-overlay', () => texOpts === editor && project === _activeProjectName, 'saving', 'texture');
+  // Every key is sent, including the ones now off — the server removes any value equal to its
+  // default, which is how an option switched back to its default stops being stored at all.
+  const opts = { blank: false, no_mips: false, lq_twin: false, lod_group: "" };
+  Object.assign(opts, editor.opts);
+  try {
+    const res = await api("/api/asset_opts", {
+      project, method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ game_rel: editor.game_rel, opts }),
+    });
+    if (project !== _activeProjectName) return;
+    if (!res.ok) {
+      if (texOpts === editor) st.textContent = "Error: " + (res.error || "save failed");
+      return;
+    }
+    stopWorking();
+    toast(`Export options saved: ${editor.name}`, "success");
+    if (texOpts === editor) closeTexOpts();
+    loadSidebar();
+  } catch (e) {
+    if (texOpts === editor && project === _activeProjectName) st.textContent = "Error: " + e.message;
+  } finally {
+    editor.saving = false;
+    stopWorking();
+    if (saveBtn && texOpts === editor) saveBtn.disabled = false;
+  }
+}
+
+function closeTexOpts() {
+  ++_texOptRevision;
+  document.getElementById("texopt-overlay").classList.remove("active");
+  texOpts = null;
+}
+
+document.getElementById("texopt-save").addEventListener("click", saveTexOpts);
+document.getElementById("texopt-cancel").addEventListener("click", closeTexOpts);
+document.getElementById("texopt-close").addEventListener("click", closeTexOpts);
+document.getElementById("texopt-overlay").addEventListener("click", e => {
+  if (e.target.id === "texopt-overlay") closeTexOpts();
+});
+document.getElementById("texopt-overlay").addEventListener("keydown", event => {
+  if (event.defaultPrevented) return;
+  const ov = document.getElementById("texopt-overlay");
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+    event.preventDefault(); event.stopPropagation(); saveTexOpts();
+  } else if (event.key === "Escape") {
+    if (CSS.supports("selector(select:open)") && ov.querySelector("select:open")) return;
+    event.preventDefault(); event.stopPropagation(); closeTexOpts();
+  }
+});
+
+
+// Start Atelier once all core classic scripts have loaded.
+init();

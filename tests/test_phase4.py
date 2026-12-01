@@ -271,7 +271,7 @@ def t_the_sidebar_can_see_an_altered_export():
     """A texture set to ship blank looks exactly like one that ships normally — so it must be marked."""
     src = read_text("atelier/web/browse.py")
     assert '"opts": all_opts.get(gr) or {}' in src, "all_imported drops the options"
-    js = read_text("gui/app.js")
+    js = read_text("gui/app.js") + read_text("gui/context-menu-texopts.js")
     assert "_sbOptBadge" in js and "sb-opt" in js
     assert "sb-opt" in read_text("gui/style.css")
 
