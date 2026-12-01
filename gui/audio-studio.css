@@ -116,11 +116,20 @@
   gap: 8px;
   flex-shrink: 0;
 }
-.as-search-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.as-browser-foot {
+  display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg2);
+  flex-shrink: 0;
+}
+.as-subtle-btn {
+  font-size: var(--studio-text-micro);
+  min-height: 28px;
+  padding: 3px 9px;
 }
 .as-search-wrap {
   position: relative;
@@ -535,7 +544,7 @@
 }
 .as-wave-canvas-wrap {
   position: relative;
-  height: 132px;
+  height: 108px;
   cursor: pointer;
 }
 #as-wave-canvas {
@@ -612,6 +621,28 @@
 .as-dropzone.is-dragover {
   border-color: var(--acc);
   background: color-mix(in srgb, var(--acc) 7%, var(--bg));
+}
+.as-dropzone.is-staged {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--acc) 60%, var(--border));
+  background: color-mix(in srgb, var(--acc) 5%, var(--bg));
+}
+.as-drop-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.as-subtitle-card.is-compact {
+  padding: 9px 12px;
+  gap: 6px;
+}
+.as-subtitle-card.is-compact .as-subtitle-quote {
+  font-size: var(--studio-text-detail);
+}
+.as-secondary-stack {
+  display: grid;
+  gap: 8px;
 }
 .as-drop-copy {
   display: grid;
@@ -742,6 +773,7 @@
   [data-compact-pane="editor"] .as-browser { display: none; }
   .as-browser { border: 0; }
   .as-browser-top, .as-stage { padding: 6px 8px; }
+  .as-browser-foot { padding: 4px 8px; flex-wrap: wrap; }
   .as-browser-top, .as-stage { gap: 6px; }
   .as-browser { overflow-y: auto; }
   .as-browser-list { min-height: 48px; }
