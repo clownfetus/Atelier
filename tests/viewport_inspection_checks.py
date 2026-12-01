@@ -3,6 +3,7 @@ from io import BytesIO
 import base64
 import json
 from pathlib import Path
+import struct
 from urllib.parse import parse_qs, urlsplit
 from PIL import Image
 from playwright.sync_api import expect
@@ -116,6 +117,41 @@ window.__inspection = {
     return corners.every(p=>p.every(Number.isFinite) && Math.abs(p[0])<1 && Math.abs(p[1])<1 && Math.abs(p[2])<1);
   },
   native:loader.loadAsync.bind(loader),
+  async skinWeightFixture(url) {
+    const {scene: fixture} = await this.native(url);
+    const parts = ['Mixed', 'Secondary', 'Primary'].map(name => fixture.getObjectByName(name));
+    const material = parts[0].material;
+    parts.forEach(part => { part.material = material; });
+    for (let joint = 4; joint < 8; joint++) fixture.getObjectByName(`Joint${joint}`).position.x = 1.5;
+    fixture.updateMatrixWorld(true);
+    const vertices = parts.map(part => part.getVertexPosition(0, new THREE.Vector3()).x);
+    const view = new THREE.OrthographicCamera(-1, 1, 1, -1, .01, 3);
+    view.position.z = 1;
+    fixture.background = new THREE.Color(0);
+    const size = 128, target = new THREE.WebGLRenderTarget(size, size);
+    const previousTarget = renderer.getRenderTarget();
+    const pixels = new Uint8Array(size * size * 4);
+    try {
+      renderer.setRenderTarget(target);
+      renderer.render(fixture, view);
+      renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+    } finally {
+      renderer.setRenderTarget(previousTarget);
+      target.dispose();
+      parts.forEach(part => { part.geometry.dispose(); part.skeleton.dispose(); });
+      material.dispose();
+    }
+    const counts = [0, 0, 0], sums = [0, 0, 0];
+    for (let y = 0; y < size; y++) {
+      const row = y > 80 ? 0 : y > 48 ? 1 : 2;
+      for (let x = 0; x < size; x++) {
+        if (pixels[(y * size + x) * 4] < 128) continue;
+        counts[row]++;
+        sums[row] += x;
+      }
+    }
+    return {vertices, counts, centres: sums.map((total, i) => total / counts[i])};
+  },
   idle:()=>animation.discover(meshMeta[0].game_rel),
   point:()=>{const p=new THREE.Vector3(0,1.5,.5).project(camera),r=document.getElementById('viewport-canvas').getBoundingClientRect();return {x:r.x+(p.x+1)*r.width/2,y:r.y+(1-p.y)*r.height/2};},
   bones:()=>{modelRoot.updateMatrixWorld(true); const out=[]; modelRoot.traverse(o=>{if(o.isBone) out.push(...o.getWorldPosition(new THREE.Vector3()).toArray());}); return out;},
@@ -145,6 +181,43 @@ loader.loadAsync = async url=>{
   return {scene:group,animations:[]};
 };
 """
+
+
+def skin_weight_fixture():
+    # Three triangles share a material and the same skeleton. The middle one has
+    # no primary weights, with its entire weight on the final secondary joint.
+    data = dict(asset={'version': '2.0'}, scene=0, scenes=[{'nodes': list(range(11))}],
+                extensionsUsed=['KHR_materials_unlit'],
+                materials=[{'extensions': {'KHR_materials_unlit': {}}}],
+                nodes=[{'name': f'Joint{i}'} for i in range(8)],
+                skins=[{'joints': list(range(8))}], meshes=[], buffers=[], bufferViews=[], accessors=[])
+
+    def accessor(values, kind, component, shape, **metadata):
+        index = len(data['accessors'])
+        payload = struct.pack('<' + kind * len(values), *values)
+        uri = 'data:application/octet-stream;base64,' + base64.b64encode(payload).decode('ascii')
+        data['buffers'].append(dict(byteLength=len(payload), uri=uri))
+        data['bufferViews'].append(dict(buffer=index, byteLength=len(payload)))
+        data['accessors'].append(dict(bufferView=index, componentType=component, type=shape, count=3, **metadata))
+        return index
+
+    primary = accessor([0, 1, 2, 3] * 3, 'B', 5121, 'VEC4')
+    secondary = accessor([4, 5, 6, 7] * 3, 'B', 5121, 'VEC4')
+    for index, (name, y, weights) in enumerate((
+        ('Mixed', .55, ((31, 31, 31, 32), (31, 32, 33, 34))),
+        ('Secondary', 0, ((0, 0, 0, 0), (0, 0, 0, 255))),
+        ('Primary', -.55, ((255, 0, 0, 0),)),
+    )):
+        position = accessor((-.9, y-.16, 0, -.6, y-.16, 0, -.75, y+.16, 0), 'f', 5126, 'VEC3',
+                            min=[-.9, y-.16, 0], max=[-.6, y+.16, 0])
+        attributes = dict(POSITION=position, JOINTS_0=primary)
+        for group, weights_group in enumerate(weights):
+            attributes[f'WEIGHTS_{group}'] = accessor(weights_group * 3, 'B', 5121, 'VEC4', normalized=True)
+        if len(weights) == 2:
+            attributes['JOINTS_1'] = secondary
+        data['meshes'].append(dict(name=name, primitives=[dict(attributes=attributes, material=0)]))
+        data['nodes'].append(dict(mesh=index, skin=0))
+    return 'data:model/gltf+json;base64,' + base64.b64encode(json.dumps(data).encode()).decode('ascii')
 
 
 def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh=None, real_idle=None, reuse_page=False):
@@ -269,6 +342,12 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         tab.evaluate("AtelierViewport.open('1029001','Inspection fixtures — synthetic geometry')")
         tab.locator('#assembly-material-browse').click()
         tab.wait_for_selector('.vp-mat'); tab.wait_for_function("document.getElementById('viewport-loading').style.display==='none'")
+        skin = tab.evaluate('url => __inspection.skinWeightFixture(url)', skin_weight_fixture())
+        shifts = (1.5 * 130 / 255, 1.5, 0)
+        assert all(abs(x - (-.9 + shift)) < 1e-6 for x, shift in zip(skin['vertices'], shifts)), skin
+        assert all(count > 100 for count in skin['counts']), skin
+        assert all(abs(x - (64 * (.25 + shift) - .5)) < 1 for x, shift in zip(skin['centres'], shifts)), skin
+        checks.append('CPU positions and WebGL pixels use both glTF skin weight sets alongside a primary-only mesh sharing the material')
         def settings():
             if not tab.locator('#viewport-settings-menu').evaluate('el=>el.open'):
                 tab.locator('#viewport-settings-menu > summary').click()

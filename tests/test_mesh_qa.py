@@ -12,7 +12,9 @@ class MeshQaTests(unittest.TestCase):
     def test_analyse_mesh_objects_detects_healthy_and_unweighted_vertices(self):
         script = """
             import { analyseMeshObjects } from './gui/viewport-mesh-qa.js';
-            const makeObj = (weights) => ({
+            import { Float32BufferAttribute, InterleavedBuffer, InterleavedBufferAttribute, Uint16BufferAttribute }
+              from './gui/vendor/three/three.module.min.js';
+            const makeObj = (weights, second = {}) => ({
               root: {
                 visible: true,
                 traverse(fn) {
@@ -24,7 +26,8 @@ class MeshQaTests(unittest.TestCase):
                     geometry: {
                       attributes: {
                         position: { count: 3 },
-                        skinWeight: { count: 3, itemSize: 4, array: new Float32Array(weights) },
+                        skinWeight: new Float32BufferAttribute(weights, 4),
+                        ...second,
                       },
                       index: { count: 3 },
                     },
@@ -34,7 +37,15 @@ class MeshQaTests(unittest.TestCase):
             });
             const healthy = analyseMeshObjects([makeObj([1,0,0,0, 0.5,0.5,0,0, 0,1,0,0])]);
             const broken  = analyseMeshObjects([makeObj([1,0,0,0, 0,0,0,0, 0,0,0,0])]);
-            console.log(JSON.stringify({ healthy, broken }));
+            const primary = [1,0,0,0, 0,0,0,0, 0,0,0,0];
+            const secondaryBuffer = new InterleavedBuffer(new Uint8Array([
+              255,0,0,0,0, 255,0,255,0,0, 255,0,0,0,0,
+            ]), 5);
+            const weights_1 = new InterleavedBufferAttribute(secondaryBuffer, 4, 1, true);
+            const joints_1 = new Uint16BufferAttribute(new Array(12).fill(0), 4);
+            const extended = analyseMeshObjects([makeObj(primary, { weights_1, joints_1 })]);
+            const incomplete = analyseMeshObjects([makeObj(primary, { weights_1 })]);
+            console.log(JSON.stringify({ healthy, broken, extended, incomplete }));
         """
         proc = subprocess.run(
             ["node", "--input-type=module", "-e", script],
@@ -52,6 +63,8 @@ class MeshQaTests(unittest.TestCase):
         self.assertFalse(data["broken"]["healthy"])
         self.assertEqual(data["broken"]["unweighted"], 2)
         self.assertTrue(any("unweighted" in w for w in data["broken"]["warnings"]))
+        self.assertEqual(data["extended"]["unweighted"], 1)
+        self.assertEqual(data["incomplete"]["unweighted"], 2)
 
     def test_model_glb_original_flag_bypasses_edited_blend(self):
         from atelier.web import routes

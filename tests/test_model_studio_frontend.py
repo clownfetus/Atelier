@@ -304,6 +304,14 @@ const embedded=new THREE.SkinnedMesh(geometry,[swordMat,armourMat]);embedded.ske
 sharedBody.root.add(embedded);
 assert.deepEqual([...embeddedWeaponMaterials(sharedBody,[sharedWeapon])],[swordMat]);
 geometry.groups[1].materialIndex=0;assert.equal(embeddedWeaponMaterials(sharedBody,[sharedWeapon]).size,0);
+geometry.groups[1].materialIndex=1;
+geometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute([.5,0,0,0,.5,0,0,0,.5,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0],4));
+geometry.setAttribute('weights_1',new THREE.Float32BufferAttribute([.5,0,0,0,.5,0,0,0,.5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],4));
+assert.deepEqual([...embeddedWeaponMaterials(sharedBody,[sharedWeapon])],[swordMat],
+ 'Unpaired secondary weights have no joint indices');
+geometry.setAttribute('joints_1',new THREE.Uint16BufferAttribute(new Array(24).fill(0),4));
+assert.equal(embeddedWeaponMaterials(sharedBody,[sharedWeapon]).size,0,
+ 'A section with secondary body weights must stay visible');
 console.log('PASS physical reference, animated socket, shared rig, independent dual clone, translucent and masked materials');
 '''
             source=source.replace('ATTACHMENT',(ROOT/'gui/viewport-attachments.js').as_uri()).replace('SURFACE',(ROOT/'gui/viewport-materials.js').as_uri())
