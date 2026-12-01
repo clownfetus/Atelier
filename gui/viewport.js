@@ -300,8 +300,9 @@ function pickBaseIdx(colors) {
   if (!colors || !colors.length) return -1;
   const score = n => {
     n = (n || '').toLowerCase();
-    // Reflection colours can be labelled as tints, including CubeMap_RelectionTint.
-    if (/emissive|glow|spec|rim|fresnel|subsurf|sss|ambient|shadow|cube[ _-]?map|reflection|_ao\b/.test(n)) return -10;
+    // Reflection and halo colours can be labelled as tints but belong to effects.
+    if (/emissive|glow|spec|rim|fresnel|subsurf|sss|ambient|shadow|cube[ _-]?map|reflection|_ao\b/.test(n)
+        || /(?:^|[ _-])halo(?:[ _-]|colou?r|tint|$)/.test(n)) return -10;
     // A global tint takes precedence over colours for a named material effect,
     // e.g. Venom's VenousGrowthBaseColor must not replace its white BaseTint.
     if (/^(?:base[ _-]?(?:color|tint)|albedo|diffuse)(?:[ _-]?color)?$/.test(n)) return 8;
@@ -467,6 +468,8 @@ function init() {
   });
   $('viewport-blender-btn').addEventListener('click', editInBlender);
   $('viewport-blender-send').addEventListener('click', sendToBlenderLive);
+  $('viewport-load-lobby-forms').addEventListener('click', loadLobbyForms);
+  $('viewport-lobby-form').addEventListener('change', switchLobbyForm);
   $('viewport-show-all').addEventListener('click', showAllObjects);
   $('viewport-show-hidden').addEventListener('click', showAllObjects);
 
@@ -620,6 +623,7 @@ function clearModel() {
   baselineMaps.clear();
   for (const ch of [...modelRoot.children]) { modelRoot.remove(ch); disposeTree(ch); }
   matsByName = {}; matData = {}; edited = {}; currentSkin = null; objects = []; meshMeta = []; meshSlots=[];
+  lobbyForms = []; lobbyShape = null; lobbyFormsLoading = false;
   selectedMaterial = null;
   $('viewport-material-search').value = '';
   $('viewport-material-editor').replaceChildren(); $('viewport-material-editor').hidden = true;
@@ -663,20 +667,20 @@ async function blenderSelection() {
       gen !== generation || project !== viewportProject) return null;
   const weapons = objects.flatMap((object,index) => object.loaded!==false && object.kind === 'weapon' && object.root.visible
     ? [{game_rel:meshMeta[index].game_rel,hand:object.hand || 'auto'}] : []);
-  return {target,weapons,gen,project};
+  return {target,weapons,gen,project,lobbyShape:target.lobbyShape ?? null};
 }
 async function sendToBlenderLive() {
   if (blenderExportPending) return;
   const selection = await blenderSelection();
   if (!selection || blenderExportPending) return;
-  const {target,weapons,gen,project}=selection;
+  const {target,weapons,gen,project,lobbyShape}=selection;
   const current=()=>gen===generation && project===viewportProject;
   blenderExportPending=true;refreshBlenderBtn();
   note('Sending model to the running Blender session…','info');
   try {
     const result=await window.AtelierJobs.run('/api/model_blender_send',{
       method:'POST',project,headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({game_rel:target.game_rel,weapons})
+      body:JSON.stringify({game_rel:target.game_rel,weapons,...(lobbyShape===null ? {} : {lobby_shape:lobbyShape})})
     });
     if(!result.ok)throw Error(result.error || 'Blender live import failed');
     if(!current())return;
@@ -690,7 +694,7 @@ async function editInBlender() {
   if (blenderExportPending) return;
   const selection=await blenderSelection();
   if(!selection || blenderExportPending)return;
-  const {target,weapons,gen,project}=selection;
+  const {target,weapons,gen,project,lobbyShape}=selection;
   const current=()=>gen===generation && project===viewportProject;
   blenderExportPending=true;refreshBlenderBtn();
   note('Preparing model, materials and textures for a portable Blender scene…','info');
@@ -705,7 +709,7 @@ async function editInBlender() {
   try {
     const result=await window.AtelierJobs.run('/api/model_blender_export',{
       method:'POST',project,headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({game_rel:target.game_rel,weapons})
+      body:JSON.stringify({game_rel:target.game_rel,weapons,...(lobbyShape===null ? {} : {lobby_shape:lobbyShape})})
     });
     if(!result.ok)throw Error(result.error||'Export failed; existing edits remain intact');
     let launchError=null;
@@ -741,6 +745,7 @@ function updateSidebarVisibility() {
   $('viewport-obj-section').style.display = hasObjects ? 'block' : 'none';
   $('viewport-model-menu').querySelector('summary').setAttribute('aria-disabled', String(!hasObjects));
   $('viewport-material-search').disabled = !hasMats;
+  syncLobbyForms();
   inspection?.refresh();
 }
 
@@ -794,8 +799,8 @@ async function loadAutomaticWeapons(gen=generation) {
     if(gen!==generation)return;
     if(weapon.enabled===false || weapon.autoEquip===false && weapon.enabled!==true)continue;
     if(weapon.enabled!==true && !objects.some(body=>body.kind!=='weapon' && body.root.visible && weaponMatchesBody(weapon,body)))continue;
-    const side=weaponSide(weapon.name,weapon.hand || 'auto');
-    if(weapon.enabled!==true && held.some(other=>other.root.visible && other.binding?.side===side))continue;
+    const side=weapon.attachment ? null : weaponSide(weapon.name,weapon.hand || 'auto');
+    if(side && weapon.enabled!==true && held.some(other=>other.root.visible && other.binding?.side===side))continue;
     await loadObject(weapon,gen);
     if(gen!==generation)return;
     syncAttachments();
@@ -856,11 +861,11 @@ function syncAttachments() {
       .map(body=>bindWeapon(weapon,body,weapon.hand==='both'?'right':weapon.hand || 'auto')).filter(Boolean)
       .sort((a,b)=>(b.joints?.length || 0)-(a.joints?.length || 0));
     weapon.binding=choices[0] || null;
-    const side=weapon.binding?.side || 'r',automatic=weapon.autoEquip!==false && !occupied.has(side);
+    const side=weapon.binding?.side,automatic=weapon.autoEquip!==false && (!side || !occupied.has(side));
     weapon.root.visible=!!weapon.binding && (weapon.enabled ?? automatic);
-    if(weapon.root.visible)occupied.add(side);
+    if(weapon.root.visible && side)occupied.add(side);
     if (weapon.root.visible) updateWeapon(weapon,weapon.binding);
-    if(weapon.hand==='both' && weapon.binding) {
+    if(!weapon.attachment && weapon.hand==='both' && weapon.binding) {
       if(!weapon.paired){weapon.paired=pairedWeapon(weapon);modelRoot.add(weapon.paired.root);}
       weapon.paired.binding=bindWeapon(weapon.paired,weapon.binding.body,'left');
       weapon.paired.root.visible=weapon.root.visible && !!weapon.paired.binding;
@@ -891,6 +896,7 @@ function refreshSkinVfxModel() {
 // wildly oversized or offset, which blows up the auto-framed scale and makes orbit/pan feel broken.
 function buildObjectPanel() {
   refreshSkinVfxModel();
+  syncLobbyForms();
   const list = $('viewport-obj-list');
   list.innerHTML = '';
   for (const o of objects) {
@@ -909,10 +915,13 @@ function buildObjectPanel() {
       });
     });
     const lbl = document.createElement('span');
-    lbl.textContent = (o.kind==='weapon' ? 'Weapon · ' : '') + (o.name || 'Object');
+    lbl.textContent = o.attachment ? 'Mask eyes' : (o.kind==='weapon' ? 'Weapon · ' : '') + (o.name || 'Object');
     lbl.title = o.name || '';
     const label = document.createElement('label'); label.append(cb, lbl); row.appendChild(label);
-    if (o.kind==='weapon') {
+    if (o.attachment) {
+      if (!o.loaded) cb.title='Loads when selected.';
+      else if (!o.binding) cb.title='No compatible mask attachment was found on the visible body.';
+    } else if (o.kind==='weapon') {
       const hand=document.createElement('select');hand.className='vp-weapon-hand';hand.setAttribute('aria-label','Attach '+o.name);
       hand.replaceChildren(...[['auto','Match weapon rig'],['right','Right hand'],['left','Left hand'],['both','Both hands']].map(([value,label])=>new Option(label,value)));
       hand.disabled=modelLoading;
@@ -1250,6 +1259,50 @@ window.addEventListener('atelier:asset-updated', event => {
 // and let the user point at the material set they want, applied to whatever mesh is loaded.
 let chromaSkin = null;      // the skin whose materials are currently applied (null = the mesh's own)
 let meshSkin   = null;      // the skin the loaded mesh came from
+let lobbyForms = [], lobbyShape = null, lobbyFormsLoading = false;
+
+function syncLobbyForms() {
+  const controls = $('viewport-lobby-form-controls');
+  controls.hidden = !meshSkin || !objects.length;
+  const button = $('viewport-load-lobby-forms');
+  button.hidden = lobbyForms.length > 0;
+  button.disabled = modelLoading || lobbyFormsLoading;
+  button.textContent = lobbyFormsLoading ? 'Finding lobby forms…' : 'Load lobby forms';
+  const select = $('viewport-lobby-form');
+  $('viewport-lobby-form-row').hidden = !lobbyForms.length;
+  select.disabled = modelLoading;
+  select.replaceChildren(new Option('Gameplay', ''), ...lobbyForms.map(form =>
+    new Option(`Lobby · ${form.meshes[0].name}`, form.shape)));
+  select.value = lobbyShape ?? '';
+}
+
+async function loadLobbyForms() {
+  if (!meshSkin || modelLoading || lobbyFormsLoading) return;
+  const gen = generation;
+  lobbyFormsLoading = true;
+  syncLobbyForms();
+  try {
+    const response = await sceneFetch(`/api/skin_lobby_forms?skin_id=${encodeURIComponent(meshSkin)}`).then(r => r.json());
+    if (gen !== generation) return;
+    if (!response.ok) throw Error(response.error || 'Lobby forms are unavailable');
+    lobbyForms = response.forms;
+    if (!lobbyForms.length) note('No authored lobby forms were found for this costume.','info');
+  } catch (error) {
+    if (gen === generation) note(error.message,'warning');
+  } finally {
+    if (gen === generation) {
+      lobbyFormsLoading = false;
+      syncLobbyForms();
+    }
+  }
+}
+
+async function switchLobbyForm(event) {
+  const shape = event.target.value || null;
+  if (shape === lobbyShape || modelLoading) return;
+  await open(meshSkin, $('viewport-title').textContent, null, chromaSkin, {forms:lobbyForms, shape});
+  syncLobbyForms();
+}
 
 async function buildChromaPicker(skinId, meshGameRel) {
   const gen = generation;
@@ -1565,6 +1618,7 @@ function materialGroup(name) {
   const label = materialLabel(name);
   const mesh = matData[name]?.mesh_game_rel;
   const object = mesh && objects[meshMeta.findIndex(meta=>meta.game_rel===mesh)];
+  if (object?.attachment) return 'Face';
   if (object?.kind === 'weapon') return 'Weapon · '+label;
   if (/^Equip\b/i.test(label)) return 'Equipment';
   if (/^Hair\b/i.test(label)) return 'Hair';
@@ -1962,7 +2016,7 @@ function studioTitle(skinId, title) {
   return title && !/^3D Preview\b/i.test(title) ? title : skinId ? `Skin ${skinId}` : 'Mesh preview';
 }
 
-async function open(skinId, title, preferredMesh=null, materialSet=null) {
+async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=null) {
   if (!(await canLeave())) return;
   init();
   viewportProject = window.atelierProject?.() || '';
@@ -1978,6 +2032,8 @@ async function open(skinId, title, preferredMesh=null, materialSet=null) {
   requestAnimationFrame(onResize);
   if (!raf) animate();
   clearModel();
+  lobbyForms = lobby?.forms ?? [];
+  lobbyShape = lobby?.shape ?? null;
   const gen = generation;
   modelLoading=true;modelLoad={id:crypto.randomUUID(),project:viewportProject};
   loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(viewportProject),'X-Atelier-Preview':modelLoad.id});
@@ -1987,7 +2043,10 @@ async function open(skinId, title, preferredMesh=null, materialSet=null) {
   startViewportLoader();
 
   try {
-    let meshes = await projectFetch(`/api/skin_meshes?skin_id=${encodeURIComponent(skinId)}`).then(r => r.json());
+    const lobbyForm = lobbyShape === null ? null : lobbyForms.find(form => form.shape === lobbyShape);
+    if (lobbyShape !== null && !lobbyForm) throw Error('The chosen lobby form is unavailable');
+    const meshes = lobbyForm ? [...lobbyForm.meshes] :
+      await projectFetch(`/api/skin_meshes?skin_id=${encodeURIComponent(skinId)}`).then(r => r.json());
     if (gen !== generation) return;
     if (!Array.isArray(meshes) || !meshes.length) {
       setViewportLoaderState('empty');
@@ -2000,12 +2059,12 @@ async function open(skinId, title, preferredMesh=null, materialSet=null) {
     for(const mesh of meshes) {
       const kind=mesh.kind || (/\/weapons\//i.test(mesh.game_rel)?'weapon':'body');
       const root=new THREE.Group();root.visible=false;
-      objects.push({name:mesh.name,kind,autoEquip:mesh.auto_equip!==false,root,loaded:false,
+      objects.push({name:mesh.name,kind,autoEquip:mesh.auto_equip!==false,attachment:mesh.attachment,root,loaded:false,
         ...(kind==='weapon'&&mesh.game_rel===preferredMesh?{enabled:true}:{})});
-      meshMeta.push({name:mesh.name,game_rel:mesh.game_rel});
+      meshMeta.push({name:mesh.name,game_rel:mesh.game_rel,lobbyShape});
     }
-    // Load one body, then only weapons that can occupy an available hand. Hidden
-    // forms, duplicate static weapons and optional ability rigs stay on demand.
+    // Load one body, then its fixed attachments and automatically held weapons.
+    // Hidden forms, duplicate static weapons and optional ability rigs stay on demand.
     let body=null;
     for(const candidate of objects.filter(object=>object.kind!=='weapon')) {
       $('viewport-loading-msg').textContent=`Decoding ${candidate.name}… first time can take a moment`;
@@ -2023,7 +2082,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null) {
     frameCamera();
     assembly?.sync();
     setViewportLoaderState('ready');destroyViewportLoader();$('viewport-loading').style.display='none';
-    note('Loading equipped weapons…','info');
+    note('Loading equipped parts…','info');
     await loadAutomaticWeapons(gen);
     if(gen!==generation)return;
     modelLoading=false;
@@ -2125,7 +2184,7 @@ function rememberWorkspace() {
   if(!meshSkin)return;
   const body=objects.findIndex(object=>object.kind!=='weapon'&&object.root.visible);
   window.AtelierWorkspace?.remember({skin_id:meshSkin,title:$('viewport-title').textContent,
-    model:meshMeta[body]?.game_rel || '',material_set:chromaSkin || ''});
+    model:lobbyShape===null ? meshMeta[body]?.game_rel || '' : '',material_set:chromaSkin || ''});
 }
 
 async function close({navigate=true}={}) {

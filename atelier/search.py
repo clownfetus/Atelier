@@ -7,6 +7,7 @@ import unicodedata
 
 from atelier import index
 from atelier.config import _CACHE
+from atelier.handlers import asset_labels
 from atelier.identity import identity_tokens
 from atelier.search_trigrams import TrigramIndex
 
@@ -26,6 +27,8 @@ class _SearchTable(NamedTuple):
     folder_text: list
     entries: list
     catalogue_data: dict
+    display_entries: dict
+    labels: dict
 
 
 def normalize(value):
@@ -33,40 +36,63 @@ def normalize(value):
                    if not unicodedata.combining(c)).lower().replace('\\', '/')
 
 
-def _table_for(entries, catalogue_data):
+def _name_text(entry):
+    return normalize(' '.join((entry.get('name') or '', *((entry.get('forms') or {}).values()))))
+
+
+def _table_for(entries, catalogue_data, labels=None, display_entries=None):
     global _table
+    from atelier.catalogue import catalogue
+    if display_entries is None:
+        display_entries = catalogue.display_entries(catalogue_data.get('entries', {}))
+    if labels is None:
+        labels = asset_labels.get_labels(wait=False)
     table = _table
-    if table is not None and table.entries is entries and table.catalogue_data is catalogue_data:
+    if (table is not None and table.entries is entries and
+            table.catalogue_data is catalogue_data and table.display_entries is display_entries and
+            table.labels is labels):
         return table
     with _lock:
         table = _table
-        if table is not None and table.entries is entries and table.catalogue_data is catalogue_data:
+        if (table is not None and table.entries is entries and
+                table.catalogue_data is catalogue_data and table.display_entries is display_entries and
+                table.labels is labels):
             return table
-        from atelier.catalogue import catalogue
-        from atelier.web.browse import _classify_file, LISTED_FILE_TYPES
+        from atelier.web.browse import _asset_label, _indexed_file_type
         assets, haystacks, folders = [], [], {}
-        names = {key:normalize(entry.get('name') or '') for key,entry in catalogue_data.get('entries',{}).items()}
-        def text(path):
+        names = {key: _name_text(entry) for key, entry in display_entries.items()}
+        def text(path, label=None):
             parts = path.split('/')
             parts.extend(key for key in identity_tokens(parts[-1]) if key in names)
             context = [names[part] for part in parts if part in names]
             context.extend(names.get(part[:4], '') for part in parts if len(part) == 7 and part in names)
-            return normalize(path)+' '+' '.join(context)
+            if label:
+                identities = [str(label.get(field) or '') for field in ('hero_id', 'skin_id')]
+                context.extend(names.get(key, '') for key in identities)
+                context.extend(identities)
+                context.extend(normalize(label.get(field) or '')
+                               for field in ('label', 'kind', 'asset_id', 'shape_id'))
+            return normalize(path) + ' ' + ' '.join(context)
         for path, *_ in entries:
-            kind = _classify_file(os.path.basename(path), path)
-            if kind not in LISTED_FILE_TYPES:
+            is_package = path.lower().endswith('.uasset')
+            gr = path[:-7] if is_package else path
+            label = _asset_label(gr, labels) if is_package else None
+            kind = _indexed_file_type(os.path.basename(path), path, label)
+            if kind is None:
                 continue
-            gr = path[:-7] if path.lower().endswith('.uasset') else path
             parent = gr.rpartition('/')[0]
             cursor = parent
             while cursor and cursor not in folders:
                 folders[cursor] = cursor; cursor = cursor.rpartition('/')[0]
             # Hundreds of assets share a folder; retain one parent string rather than one per row.
-            assets.append((gr, kind, folders.get(parent, ''))); haystacks.append(text(gr))
+            assets.append((gr, kind, folders.get(parent, '')))
+            haystacks.append(text(gr, label))
         folder_rows = sorted(folders)
-        table = _SearchTable(assets, haystacks, folder_rows, [text(path) for path in folder_rows], entries, catalogue_data)
+        table = _SearchTable(assets, haystacks, folder_rows, [text(path) for path in folder_rows],
+                             entries, catalogue_data, display_entries, labels)
         # A request can wait here while another request installs a newer catalogue or game index.
-        if index._INDEX is entries and catalogue.data is catalogue_data:
+        if (index._INDEX is entries and catalogue.data is catalogue_data and
+                asset_labels.get_labels(wait=False) is labels):
             _table = table
         return table
 
@@ -128,6 +154,7 @@ def _accelerator_for(table):
 
 def search(query, limit=50):
     from atelier.catalogue import catalogue
+    from atelier.web.browse import _asset_label, LISTED_FILE_TYPES
     try:
         limit = min(50, max(1, int(limit)))
     except (ValueError, TypeError):
@@ -142,16 +169,19 @@ def search(query, limit=50):
         return {**groups, 'totals':totals, 'building':True}
     with catalogue.lock:
         catalogue_data = catalogue.data
-        entries = dict(catalogue_data.get('entries', {}))
-    table = _table_for(index.ensure_index(), catalogue_data)
+    indexed = index.ensure_index()
+    labels = asset_labels.get_labels(wait=False)
+    installed = asset_labels.installed_identities()
+    entries = catalogue.display_entries(catalogue_data.get('entries', {}), installed=installed)
+    table = _table_for(indexed, catalogue_data, labels, entries)
     accelerator = _accelerator_for(table)
     for key, entry in entries.items():
         if entry.get('kind') not in ('hero','skin'):
             continue
         kind = 'heroes' if entry['kind']=='hero' else 'skins'
         path = 'Characters/'+(key if kind=='heroes' else key[:4]+'/'+key)
-        hero_name = (entries.get(entry.get('hero')) or {}).get('name') or ''
-        text = normalize(' '.join((str(entry.get('name') or ''), hero_name, key, path)))
+        hero = entries.get(entry.get('hero')) or {}
+        text = ' '.join((_name_text(entry), _name_text(hero), key, normalize(path)))
         if all(term in text for term in terms):
             totals[kind] += 1
             if len(groups[kind]) < min(limit,8):
@@ -166,7 +196,13 @@ def search(query, limit=50):
     groups['folders'] = [catalogue.decorate({'type': 'folder', 'name': os.path.basename(table.folders[i]),
                                            'path': table.folders[i]}) for i in matched_folders[:min(limit, 8)]]
     totals['assets'] = len(matched_assets)
-    groups['assets'] = [catalogue.decorate({'name': os.path.basename(path), 'game_rel': path,
-                                          'type': kind, 'parent': parent})
-                        for path, kind, parent in (table.assets[i] for i in matched_assets[:limit])]
-    return {**groups,'totals':totals,'building':False}
+    for i in matched_assets[:limit]:
+        path, kind, parent = table.assets[i]
+        item = {'name': os.path.basename(path), 'game_rel': path, 'type': kind, 'parent': parent}
+        if kind not in LISTED_FILE_TYPES:
+            item['read_only'] = True
+        groups['assets'].append(catalogue.decorate(item, asset_label=_asset_label(path, labels)))
+    result = {**groups, 'totals': totals, 'building': False}
+    if asset_labels.labels_pending_for(labels) or asset_labels.installed_identities() is not installed:
+        result['labels_building'] = True
+    return result

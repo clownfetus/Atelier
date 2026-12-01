@@ -71,6 +71,9 @@ illustrated walkthrough from choosing a costume to exporting a mod.
 1. Create or open a project using the project button beside the Atelier logo.
 2. Find a hero or costume in the **Library**. **Everywhere** searches heroes,
    costumes, folders and assets. **This folder** filters the current folder.
+   You can search for emotes, MVPs, sprays, nameplates, accessories and moods
+   by their in-game display names or asset paths. Installed hero, form and
+   costume names fill gaps in the catalogue.
    **Continue editing** reopens the project’s latest edit.
 3. Open a material to change its settings. To repaint a texture, choose
    **Edit this asset**, then right-click the imported texture and select
@@ -95,6 +98,15 @@ Open a costume to inspect it in 3D. Click a part of the model to find its
 material controls, switch between **Original** and **Edited**, or drag the
 **Compare** wipe between textures. Change the lighting, isolate parts, or
 switch to **Assembly** to see the selected surface’s material and texture slots.
+
+The pose picker shows the in-game titles of emotes linked to skeletal clips,
+alongside the original clip name and costume ID. Search **Everywhere** for MVP
+sequence titles to find and copy their asset paths.
+
+Use **Model → Load lobby forms** to look up the costume's Hero Gallery models
+from the installed game. Choose a lobby rig in **Costume form**, or choose
+**Gameplay** to return to the usual model. Supported attached parts, such as
+Spider-Oni's mask eyes, follow that form into Blender.
 
 Use **Showcase** for cel lighting and a skin-colour backdrop. **Capture** can
 save a poster or turntable. Returning to **Inspect** restores the editable view.

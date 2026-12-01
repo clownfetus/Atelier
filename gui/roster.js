@@ -3,6 +3,7 @@
   'use strict';
   let data = null, pending = null, navigate, requested = false, selected = '';
   let carouselCleanups = [];
+  let inventoryTimer;
   let edits=[],project='',filter='all',options={},signature='',recent=[];
   const storageKey=()=> 'atelier.roster.'+project+'.v1';
   const read=()=>{try{return JSON.parse(localStorage.getItem(storageKey()))||{};}catch(_){return {};}};
@@ -427,14 +428,37 @@
     else {const empty=document.createElement('p');empty.className='roster-filter-empty';empty.textContent=filter==='edited'?'No heroes have edits in this project.':'Open a hero to see it here.';heroes.append(empty);}
     renderContinue();
   }
+  function loadCatalogue({identityOnly = false, rebuild = false} = {}) {
+    if (pending) return;
+    pending = fetch('/api/catalogue/library').then(response => {
+      if (!response.ok) throw Error();
+      return response.json();
+    }).then(result => {
+      clearTimeout(inventoryTimer);
+      if (result.identities_pending) {
+        inventoryTimer = setTimeout(() => loadCatalogue({identityOnly: true}), 1500);
+        if (identityOnly) return;
+      }
+      if (identityOnly && data) {
+        data = {...data, identities: result.identities};
+        window.AtelierCatalogueArt?.setIdentities(data);
+        return;
+      }
+      data = result;
+      window.AtelierCatalogueArt?.setIdentities(data);
+      if (rebuild) host()?.replaceChildren();
+      render();
+    }).catch(() => {
+      if (!data) { data = {heroes: []}; render(); }
+    }).finally(() => { pending = null; });
+  }
+
   window.addEventListener('atelier:catalogue-updated', () => {
     colourCache.clear();
     hoverPaletteCache.clear();
     logoCache.clear();
     hideHoverCard();
-    if (pending) return;
-    pending=fetch('/api/catalogue/library').then(response=>{if(!response.ok)throw Error();return response.json();})
-      .then(result=>{data=result;window.AtelierCatalogueArt?.setIdentities(result);host()?.replaceChildren();render();}).catch(()=>{}).finally(()=>{pending=null;});
+    loadCatalogue({rebuild: true});
   });
   function show(home, onNavigate,opts={}) {
     requested=home; navigate=onNavigate;options=opts;const root=host(); if (!root) return;
@@ -448,8 +472,7 @@
       if (portrait?.complete && portrait.naturalWidth) window.AtelierPolish?.artwork(portrait);
       return;
     }
-    if (!pending) pending=fetch('/api/catalogue/library').then(response=>{if(!response.ok)throw Error();return response.json();})
-      .then(result=>{data=result;window.AtelierCatalogueArt?.setIdentities(result);render();}).catch(()=>{data={heroes:[]};render();}).finally(()=>{pending=null;});
+    loadCatalogue();
   }
   function update(items,inProject) {
     const next=JSON.stringify([inProject,items.map(item=>[item.game_rel,item.modified||item.mtime,item.file_type])]);

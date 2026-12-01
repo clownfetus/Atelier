@@ -42,6 +42,7 @@ const ASSET_HANDLERS = {
   curve:    { import_endpoint: "/api/curve_params",    preview: false, icon: "spline"       },
   widget:   { import_endpoint: null,                   preview: false, icon: "swatch-book" },
   audio:    { import_endpoint: null,                   preview: false, icon: "folder-audio" },
+  animation:{ import_endpoint: null,                   preview: false, icon: "camera" },
 };
 function handlerFor(ft) { return ASSET_HANDLERS[ft] || { import_endpoint: "/api/import", preview: false, icon: "file-question" }; }
 
@@ -53,6 +54,7 @@ const ASSET_ICON_CLS = {
   curve:    "curve-icon",
   widget:   "widget-icon",
   audio:    "audio-icon",
+  animation:"animation-icon",
 };
 function assetIconCls(ft) { return ASSET_ICON_CLS[ft] || "unhandled-icon"; }
 
@@ -69,6 +71,7 @@ const ICON_CLS_TO_LUCIDE = {
   "curve-icon":           "spline",
   "widget-icon":          "swatch-book",
   "audio-icon":           "folder-audio",
+  "animation-icon":       "camera",
   "unhandled-icon":       "file-question",
 };
 
@@ -380,7 +383,7 @@ window.addEventListener('atelier:identities-updated', () => {
 });
 function _makeCard(item) {
   const parts = (item.game_rel || item.rel_path || "").split("/");
-  const searchText = [item.char_name, item.skin_name, item.skin_id,
+  const searchText = [item.char_name, item.skin_name, item.skin_id, item.display_name, item.asset_kind_label,
     ...parts.map((_, i) => _pathLabels[parts.slice(0, i + 1).join("/")])].filter(Boolean).join(" ");
   if (item.type === "folder") {
     return {
@@ -402,10 +405,12 @@ function _makeCard(item) {
   return {
     type:      "asset",
     name:      item.name,
-    contextLabel: item.context_label,
+    contextLabel: [item.asset_kind_label, item.context_label].filter(Boolean).join(' · '),
     searchText,
     file_type: ft,
     label:     item.name,
+    displayName: item.display_name,
+    readOnly:  item.read_only,
     iconCls:   assetIconCls(ft),
     imported:  item.imported,
     thumbnail: item.imported ? null : item.thumbnail,
@@ -584,7 +589,8 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     el._libraryCard = card;
     el.className = "card" + (card.imported ? " imported" : "");
     el.type = "button";
-    el.title = `${card.label}\n${card.game_rel || card.rel_path || ''}`;
+    el.title = `${card.displayName || card.label}\n${card.game_rel || card.rel_path || ''}`;
+    if (card.readOnly) el.title += '\nClick to copy the asset path';
 
     const thumb = document.createElement("div");
     thumb.className = "card-thumb";
@@ -616,7 +622,7 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     } else if (card.type === "asset" && handlerFor(card.file_type).preview && card.game_rel) {
       const img = document.createElement("img");
       img.dataset.gameRel = card.game_rel;
-      img.alt = card.label;
+      img.alt = card.displayName || card.label;
       if (card.token) img.dataset.token = card.token;
       if (thumbnails) thumbnails.attach(card, img, thumb);
       else {
@@ -795,7 +801,7 @@ function previewLibraryCard(card, opener) {
     }
   }
   AtelierLibraryTools.previewImage({
-    label: card.label,
+    label: card.displayName || card.label,
     path: card.game_rel || card.rel_path,
     src,
     originalSrc,
@@ -951,6 +957,7 @@ async function openBlend(game_rel) {
 }
 
 function handleAssetClick(item) {
+  if (item.read_only) return copyLibraryAssetPath(item.asset_path);
   if (item.file_type === 'widget') { _openWidgetBatch(item); return; }
   if ((item.file_type || "") === "mesh") {
     if (window.AtelierViewport) window.AtelierViewport.openMesh(item.game_rel, item.name, skinIdFromPath(nav.path));

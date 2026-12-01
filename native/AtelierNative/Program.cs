@@ -13,6 +13,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
           morph-check  <buffer.bin> <out.json>
           verify       --paks D --aes HEX --usmap F --mod DIR --assets a;b;c [--out report.json]
           bank-events  <wwise-version> <hierarchy.bin>
+          accessory-labels --paks D --aes HEX --usmap F --out FILE
           version
         """);
     return args.Length == 0 ? 2 : 0;
@@ -25,6 +26,7 @@ return args[0] switch
     "morph-check" => MorphCheckCommand.Run(args[1..]),
     "verify" => VerifyCommand.Run(args[1..]),
     "bank-events" => AudioEventsCommand.Run(args[1..]),
+    "accessory-labels" => AccessoryLabelsCommand.Run(args[1..]),
     "version" or "--version" => Version(),
     _ => Unknown(args[0]),
 };

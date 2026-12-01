@@ -2,6 +2,7 @@ import * as THREE from 'three';
 const $ = id => document.getElementById(id);
 
 const CATEGORY_ORDER = ['idle', 'lobby', 'emote', 'combat', 'other'];
+const TITLE_POLL_DELAY = 1000;
 const CATEGORY_LABELS = {
   idle: 'Standing idles',
   lobby: 'Lobby & MVP',
@@ -14,6 +15,7 @@ export function createViewportAnimation(api) {
   let generation = 0, meshRel = '', selected = '', loaded = '', loading = false, discovering = false, playing = false;
   let mixers = [], embedded = [], entries = [];
   let clipDuration = 0, currentTime = 0;
+  let titlePoll = null;
   const poses = new Map();
   const verifiedIdles = new Map();
 
@@ -41,7 +43,9 @@ export function createViewportAnimation(api) {
     button.textContent = discovering ? 'Finding poses…' : loading ? 'Loading pose…' : playing ? 'Pause' : entries.length ? 'Play' : 'No poses';
     button.setAttribute('aria-pressed', String(playing));
     button.title = loading ? 'Decoding the selected pose or animation' : entries.length ? 'Choose a pose or animation, then play, pause or scrub frames' : 'No compatible animations were found for this mesh';
-    $('viewport-animation').disabled = loading || discovering || !entries.length;
+    const select = $('viewport-animation');
+    select.disabled = loading || discovering || !entries.length;
+    select.title = select.selectedOptions[0]?.title || '';
     syncScrub();
     api.changed?.();
   }
@@ -56,6 +60,7 @@ export function createViewportAnimation(api) {
   }
 
   function reset() {
+    cancelTitlePoll();
     generation++; restore(); embedded = []; entries = []; meshRel = selected = loaded = ''; loading = discovering = false;
     $('viewport-animation').replaceChildren(new Option('Rest pose','')); sync();
   }
@@ -140,10 +145,15 @@ export function createViewportAnimation(api) {
   }
 
   function populateSelect(select) {
+    function optionFor(item) {
+      const option = new Option(item.label, item.game_rel);
+      option.title = item.label;
+      return option;
+    }
     const rest = new Option(entries.length ? 'Rest pose' : 'No compatible pose found', '');
     const categories = new Set(entries.map(item => item.category).filter(Boolean));
     if (categories.size <= 1) {
-      select.replaceChildren(rest, ...entries.map(item => new Option(item.label, item.game_rel)));
+      select.replaceChildren(rest, ...entries.map(optionFor));
       return;
     }
     const groups = [];
@@ -152,26 +162,82 @@ export function createViewportAnimation(api) {
       if (!items.length) continue;
       const group = document.createElement('optgroup');
       group.label = CATEGORY_LABELS[cat] || cat;
-      for (const item of items) group.append(new Option(item.label, item.game_rel));
+      group.append(...items.map(optionFor));
       groups.push(group);
     }
     select.replaceChildren(rest, ...groups);
   }
 
+  function cancelTitlePoll() {
+    if (!titlePoll) return;
+    clearTimeout(titlePoll.timer);
+    titlePoll.controller.abort();
+    titlePoll = null;
+  }
+
+  function applyTitles(animations) {
+    const updates = new Map(animations.map(item => [item.game_rel, item]));
+    const next = entries.map(item => {
+      const update = updates.get(item.game_rel);
+      updates.delete(item.game_rel);
+      return update || item;
+    });
+    next.push(...updates.values());
+    if (next.length === entries.length && next.every((item, index) =>
+      item.label === entries[index].label && item.category === entries[index].category &&
+      item.is_idle === entries[index].is_idle)) return;
+    const select = $('viewport-animation');
+    const previous = select.value;
+    entries = next;
+    populateSelect(select);
+    select.value = previous;
+    sync();
+  }
+
+  function pollTitles(url, stamp) {
+    cancelTitlePoll();
+    const poll = {controller: new AbortController(), timer: null};
+    titlePoll = poll;
+    const isCurrent = () => titlePoll === poll && stamp === generation;
+    const queue = () => { poll.timer = setTimeout(refresh, TITLE_POLL_DELAY); };
+
+    async function refresh() {
+      if (!isCurrent()) return;
+      try {
+        const response = await api.fetch(url, {signal: poll.controller.signal}).then(r => r.json());
+        if (!isCurrent()) return;
+        if (response.ok) {
+          applyTitles(response.animations);
+          if (response.labels_pending && isCurrent()) { queue(); return; }
+        }
+      } catch (_) { /* The original pose options remain usable. */ }
+      if (isCurrent()) titlePoll = null;
+    }
+
+    queue();
+  }
+
   async function discover(gameRel) {
+    cancelTitlePoll();
     meshRel = gameRel; const stamp = generation;
     const select = $('viewport-animation');
+    const url = `/api/idle_animations?game_rel=${encodeURIComponent(gameRel)}&all=1`;
     discovering = true; sync();
     entries = embedded.map((item,i) => ({label:item.clip.name,game_rel:`embedded:${i}`,category:'idle',is_idle:true}));
+    let needsTitles = false;
     try {
-      const response = await api.fetch(`/api/idle_animations?game_rel=${encodeURIComponent(gameRel)}&all=1`).then(r=>r.json());
-      if (stamp !== generation) return;
-      if (response.ok) entries.push(...response.animations);
+      const response = await api.fetch(url).then(r=>r.json());
+      if (stamp !== generation || meshRel !== gameRel) return;
+      if (response.ok) {
+        entries.push(...response.animations);
+        needsTitles = response.labels_pending && response.animations.some(item => !item.is_idle);
+      }
     } catch (_) { /* Rest pose and any embedded clips remain usable offline. */ }
-    if (stamp !== generation) return;
+    if (stamp !== generation || meshRel !== gameRel) return;
     discovering = false;
     populateSelect(select);
     sync();
+    if (needsTitles) pollTitles(url, stamp);
     // Auto-play only standing idles on open so emotes or combat clips never jump unexpectedly.
     const idleEntries = entries.filter(entry => entry.is_idle !== false);
     if (!idleEntries.length) return;

@@ -17,15 +17,18 @@ def register(app, R):
     def api_model_blender_export():
         from atelier.handlers.meshport import export
         body=request.json or {}
-        return R._submit_job('blender-export','Export model to Blender',lambda job:export(body.get('game_rel',''),body.get('weapons',[])))
+        selection = {'lobby_shape': body['lobby_shape']} if 'lobby_shape' in body else {}
+        return R._submit_job('blender-export', 'Export model to Blender',
+                             lambda job: export(body.get('game_rel', ''), body.get('weapons', []), **selection))
 
 
     @app.post('/api/model_blender_send')
     def api_model_blender_send():
         from atelier.handlers.meshport import send_to_blender
         body = request.json or {}
+        selection = {'lobby_shape': body['lobby_shape']} if 'lobby_shape' in body else {}
         return R._submit_job('blender-send', 'Send model to running Blender',
-                           lambda job: send_to_blender(body.get('game_rel', ''), body.get('weapons', [])))
+                             lambda job: send_to_blender(body.get('game_rel', ''), body.get('weapons', []), **selection))
 
 
     @app.get('/api/blender_extension')

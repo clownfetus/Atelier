@@ -4,14 +4,30 @@
 def run_idle_selection_checks(context, url, report, checks):
     tab = context.new_page()
     errors, requests, held = [], [], []
+    title_requests, held_titles = [], []
     tab.on('pageerror', lambda error: errors.append(str(error)))
     bad, good = 'Characters/1031/Idle_N', 'Characters/1031/Lobby_Stand_Idle'
+    emote, other = 'Characters/1031/Emote_Fixture', 'Characters/1031/Other_Fixture'
     mode = {'value': 'fallback'}
     tab.route('**/idle-selection-fixture', lambda route: route.fulfill(content_type='text/html', body='''
         <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.min.js"}}</script>
         <button id="viewport-play"></button><select id="viewport-animation"></select>'''))
-    tab.route('**/api/idle_animations?*', lambda route: route.fulfill(json={'ok': True, 'animations': [
-        {'label': 'Normal idle', 'game_rel': bad}, {'label': 'Lobby idle', 'game_rel': good}]}))
+    def discover(route):
+        entries = [{'label': 'Normal idle', 'game_rel': bad}, {'label': 'Lobby idle', 'game_rel': good}]
+        pending = mode['value'] in ('titles', 'hold-titles')
+        if pending:
+            title_requests.append(route.request.url)
+            if mode['value'] == 'hold-titles' and len(title_requests) > 1:
+                held_titles.append(route)
+                return
+            pending = len(title_requests) < 3
+            entries.append({'label': 'Emote_Fixture' if pending else 'Authored emote', 'game_rel': emote,
+                            'category': 'emote', 'is_idle': False})
+            if pending:
+                entries.append({'label': 'Other pose', 'game_rel': other, 'category': 'other', 'is_idle': False})
+        route.fulfill(json={'ok': True, 'animations': entries, 'labels_pending': pending})
+
+    tab.route('**/api/idle_animations?*', discover)
 
     def decode(route):
         selected = route.request.post_data_json['animation_rel']
@@ -32,9 +48,12 @@ def run_idle_selection_checks(context, url, report, checks):
             const THREE = await import('three');
             const {createViewportAnimation} = await import('/static/viewport-animation.js');
             const root = new THREE.Group(), bone = new THREE.Bone(); bone.name = 'spine'; root.add(bone);
-            window.idleNotices = []; window.idleBone = bone;
+            window.idleNotices = []; window.idleBone = bone; window.titleSignals = [];
             window.idleController = createViewportAnimation({objects:()=>[{root}], frame:()=>{},
-                fetch:window.fetch.bind(window), notify:message=>idleNotices.push(message)});
+                fetch:(path, options) => {
+                    if (path.startsWith('/api/idle_animations?') && options?.signal) titleSignals.push(options.signal);
+                    return window.fetch(path, options);
+                }, notify:message=>idleNotices.push(message)});
         }''')
         tab.evaluate('void idleController.discover("Characters/1031/Mesh")')
         tab.wait_for_function('document.getElementById("viewport-play").getAttribute("aria-pressed") === "true"')
@@ -81,5 +100,35 @@ def run_idle_selection_checks(context, url, report, checks):
         assert requests == [bad, good]
         assert not errors, errors
         checks.append('If all listed idles are incompatible, playback stops and one clear warning is shown')
+
+        mode['value'] = 'titles'
+        tab.evaluate('idleController.reset(); void idleController.discover("Characters/1031/TitledMesh")')
+        tab.wait_for_function('document.getElementById("viewport-play").getAttribute("aria-pressed") === "true"')
+        tab.locator('#viewport-animation').select_option(emote)
+        tab.wait_for_function('document.getElementById("viewport-play").getAttribute("aria-pressed") === "true"')
+        tab.wait_for_function('''Array.from(document.getElementById('viewport-animation').options)
+            .some(option => option.textContent === 'Authored emote')''')
+        assert tab.locator('#viewport-animation').input_value() == emote
+        assert tab.locator('#viewport-play').get_attribute('aria-pressed') == 'true'
+        assert tab.locator(f'#viewport-animation option[value="{other}"]').count() == 1
+        assert len(title_requests) == 3 and all('wait_for_labels' not in path for path in title_requests)
+        tab.wait_for_timeout(1150)
+        assert len(title_requests) == 3
+        checks.append('Pose names use short polls until ready and preserve even the manually selected playing pose')
+
+        mode['value'] = 'hold-titles'
+        title_requests.clear()
+        tab.evaluate('idleController.reset(); titleSignals.length = 0; void idleController.discover("Characters/1031/StaleTitles")')
+        tab.wait_for_function('titleSignals.length === 1')
+        tab.wait_for_timeout(100)
+        assert len(held_titles) == 1
+        tab.evaluate('idleController.reset()')
+        assert tab.evaluate('titleSignals[0].aborted')
+        held_titles[0].fulfill(json={'ok': True, 'animations': [{'label': 'Stale', 'game_rel': emote}],
+                                      'labels_pending': True})
+        tab.wait_for_timeout(1150)
+        assert len(title_requests) == 2 and tab.locator('#viewport-animation option').count() == 1
+        assert not errors, errors
+        checks.append('Changing models aborts an in-flight pose-title poll and discards its late response')
     finally:
         tab.close()

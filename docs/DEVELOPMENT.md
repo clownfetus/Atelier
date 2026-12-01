@@ -79,6 +79,10 @@ source and SHA-256 hashes; none are committed. See [`toolchain/README.md`](../to
 .\.venv\Scripts\python.exe scripts\toolchain.py outdated              # newer upstream releases
 ```
 
+An older AtelierNative binary can still load the existing labels. Build
+`atelier-native` with `scripts/toolchain.py build --only atelier-native` to
+enable cooked accessory labels in a source checkout.
+
 On first run, select your Marvel Rivals installation. The wizard fetches the
 current key and mapping when available. See [first-run setup](USER_GUIDE.md#first-run-setup)
 for manual setup and Blender paths.
@@ -116,6 +120,18 @@ On Linux: `.venv/bin/python scripts/build.py --platform linux` (see [LINUX.md](L
 `packaging/Atelier.spec`, stages and audits the tools, and packages. Every step fails the build.
 
 ## Automated checks
+
+### Blender export and Live Bridge
+
+Run the native Blender suite with an installed Blender 4.2 LTS or 5.x executable.
+The suite uses generated scenes to check portable assembly, weapon attachments,
+visibility modifiers, shaders, animation transfer and the packaged Live Bridge.
+The **Checks** workflow runs it on pinned Blender 4.2 and 5.2 builds when
+Blender-related files change.
+
+```powershell
+python scripts/check_blender.py --blender "C:/Path/To/blender.exe" --report-dir _logs/blender
+```
 
 ### Assembly View
 

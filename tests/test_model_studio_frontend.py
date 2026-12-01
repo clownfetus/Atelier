@@ -11,6 +11,64 @@ ROOT=Path(__file__).resolve().parents[1]
 
 @unittest.skipUnless(shutil.which('node'),'Node is unavailable')
 class Frontend(unittest.TestCase):
+    def test_mask_eyes_follow_the_head_without_using_a_hand(self):
+        with tempfile.TemporaryDirectory(prefix='atelier-studio-attachment-') as folder:
+            folder = Path(folder)
+            vendor = (ROOT/'gui/vendor/three').as_uri()
+            loader = folder/'loader.mjs'
+            loader.write_text("const base="+json.dumps(vendor)+";export async function resolve(name,context,next){"
+                              "if(name==='three')return {url:base+'/three.module.min.js',shortCircuit:true};"
+                              "if(name.startsWith('three/addons/'))return {url:base+'/jsm/'+name.slice(13),shortCircuit:true};"
+                              "return next(name,context);}", encoding='utf-8')
+            script = folder/'check.mjs'
+            script.write_text(r'''
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import * as THREE from 'three';
+const {attachmentRig, bindWeapon, physicalWorld, updateWeapon} = await import(process.argv[2]);
+const scene = new THREE.Group();
+const bone = (parent, name, x, y, z) => {
+    const joint = new THREE.Bone(); joint.name = name; joint.position.set(x, y, z); parent.add(joint); return joint;
+};
+const body = {kind:'body', loaded:true, root:new THREE.Group()}; scene.add(body.root);
+const head = bone(body.root, 'head', 0, 1.6, 0);
+bone(body.root, 'weapon_r', .6, .8, 0);
+body.rig = attachmentRig({scene:body.root});
+const eyes = {kind:'weapon', loaded:true, autoEquip:true, root:new THREE.Group(),
+    attachment:{socket:'head', anchor:'Mask'}};
+scene.add(eyes.root); bone(eyes.root, 'Mask', .1, .2, -.3);
+eyes.rig = attachmentRig({scene:eyes.root});
+const held = {kind:'weapon', loaded:true, autoEquip:true, root:new THREE.Group()};
+scene.add(held.root); bone(held.root, 'Grip', 0, 0, 0);
+held.rig = attachmentRig({scene:held.root});
+
+const source = fs.readFileSync(process.argv[3], 'utf8');
+const start = source.indexOf('function syncAttachments()');
+const end = source.indexOf('function refreshSkinVfxModel()', start);
+const context = {objects:[body, eyes, held], matsByName:{}, embeddedWeaponMaterials:()=>[],
+    weaponMatchesBody:()=>true, bindWeapon, updateWeapon};
+vm.createContext(context); vm.runInContext(source.slice(start,end),context);
+context.syncAttachments();
+assert.equal(eyes.binding.socket.node, head, 'Mask eyes follow the head');
+assert.equal(eyes.root.visible, true);
+assert.equal(held.root.visible, true, 'Mask eyes do not occupy the right hand');
+assert.equal(held.binding.socket.node.name, 'weapon_r');
+for (const time of [0.4, 1.1]) {
+    head.position.x = time; head.rotation.y = time;
+    updateWeapon(eyes, eyes.binding);
+    const actual = physicalWorld(eyes.rig.nodes.get('Mask'));
+    const expected = physicalWorld(body.rig.nodes.get('head'));
+    assert(actual.elements.every((value,index)=>Math.abs(value-expected.elements[index]) < 1e-9));
+}
+const rigWithoutHead = {nodes:new Map([['weapon_r', body.rig.nodes.get('weapon_r')]])};
+assert.equal(bindWeapon(eyes, {...body, rig:rigWithoutHead}), null, 'No palm fallback for a mask');
+''', encoding='utf-8')
+            result = subprocess.run([shutil.which('node'), '--no-warnings', '--experimental-loader', loader.as_uri(),
+                                     str(script), (ROOT/'gui/viewport-attachments.js').as_uri(), str(ROOT/'gui/viewport.js')],
+                                    capture_output=True, text=True, encoding='utf-8', timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout+'\n'+result.stderr)
+
     def test_automatic_equipment_stays_with_its_body_form(self):
         script=r'''
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
@@ -69,6 +127,8 @@ assert.equal(choose(['FabricTint','SkinColor']),1,'Retain descriptive base-colou
 assert.equal(choose(['EmissiveColor','FresnelTint']),-1,'Do not tint the whole surface from lighting colours');
 assert.equal(choose(['CubeMap_RelectionTint','EmissiveColor','FX_FlowNoiseColor']),-1,'Silver Centurion should show its untinted texture');
 assert.equal(choose(['ReflectionTint','Cube Map BaseColor','FabricTint']),2,'Reflection colours should not compete with a surface tint');
+assert.equal(choose(['Halo_Color','FX_Halo_Tint']),-1,'Mr Malignance Halo_Color belongs to an effect, not the trousers');
+assert.equal(choose(['Halo_Color','Jacket_Color']),1,'A separate fabric colour remains selectable');
 console.log('PASS canonical base tint and effect colour selection');
 '''
         result=subprocess.run([shutil.which('node'),'-e',script,str(ROOT/'gui/viewport.js')],

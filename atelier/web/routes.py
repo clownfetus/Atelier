@@ -481,6 +481,10 @@ def api_startup_progress():
 @app.get('/api/catalogue/library')
 def api_catalogue_library():
     from atelier.catalogue import catalogue
+    from atelier.handlers.asset_labels import get_labels, installed_identities, labels_pending_for
+
+    labels = get_labels(wait=False)
+    installed = installed_identities()
     with catalogue.lock:
         entries = dict(catalogue.data.get('entries', {}))
     def describe(key, entry):
@@ -504,8 +508,10 @@ def api_catalogue_library():
                          if re.fullmatch(r'\d{7}', sid) and skin.get('hero') == key and skin.get('image')]
         heroes.append(hero)
     response.content_type = 'application/json'
+    identities = catalogue.identity_entries(entries, installed=installed)
     return json.dumps({'heroes': sorted(heroes, key=lambda hero: hero['name'].casefold()),
-                       'identities': catalogue.identity_entries(entries)})
+                       'identities': identities,
+                       'identities_pending': labels_pending_for(labels) or installed_identities() is not installed})
 
 @app.get("/api/browse")
 def api_browse():

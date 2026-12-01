@@ -24,6 +24,16 @@ def register(app, R):
         from atelier.handlers.meshstudio import skin_meshes
         return json.dumps(skin_meshes(skin_id))
 
+
+    @app.get('/api/skin_lobby_forms')
+    def api_skin_lobby_forms():
+        from atelier.handlers.lobby_forms import installed_forms
+
+        try:
+            return {'ok': True, 'forms': installed_forms(request.query.get('skin_id', ''))}
+        except (OSError, ValueError, RuntimeError) as error:
+            return {'ok': False, 'error': str(error)}
+
     @app.get("/api/browse_material_dirs")
     def api_browse_material_dirs():
         """Browse the pak tree for folders that contain MI_ materials — the viewport's "materials from"
@@ -318,8 +328,16 @@ def register(app, R):
         from atelier.handlers.animation import animation_candidates, idle_candidates
         try:
             include_all = str(request.query.get('all', '')).lower() in ('1', 'true', 'yes')
-            fn = animation_candidates if include_all else idle_candidates
-            return {"ok": True, "animations": fn(request.query.get('game_rel', ''))}
+            game_rel = request.query.get('game_rel', '')
+            if include_all:
+                from atelier.handlers.asset_labels import get_labels, labels_pending_for
+
+                wait = request.query.get('wait_for_labels') == '1'
+                labels = get_labels(wait=wait)
+                animations = animation_candidates(game_rel, labels=labels)
+                return {"ok": True, "animations": animations,
+                        "labels_pending": not wait and labels_pending_for(labels)}
+            return {"ok": True, "animations": idle_candidates(game_rel)}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 

@@ -27,6 +27,16 @@ _OPTIONAL_WEAPON = re.compile(r"(?:^|_)(?:DevouringSymbiote(?:_Hand)?|SpikedTent
 # available for replacement/inspection without putting one into a hand on open.
 _HELD_WEAPON = re.compile(r"weapon|sword|blade|dagger|katana|gun|rifle|pistol|deserteagle|cannon|launcher|hammer|spear|trident|axe|shield|bow|staff|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw|slingshot|(?:^|_)arm$", re.I)
 _WEAPON_PROP = re.compile(r"container|floating|railgun|missile|projectile|bullet|tentacle|spear.?tie|spiderleg|(?:^|_)line(?:_|$)", re.I)
+# The No Way Home web glove is a separate left-arm rig for the lobby reveal.
+_MANUAL_WEB_GLOVE = 'characters/1036/1036800/weapons/arm/meshes/sk_wp_1036800_arm'
+
+
+def body_attachment(game_rel):
+    # The Spider-Oni mask's eye rig lives under Weapons. Its Mask origin is
+    # authored for the body's identity head_Socket on both costume skeletons.
+    if game_rel.casefold() == 'characters/1036/1036300/weapons/eye/meshes/sk_wp_1036300_eye':
+        return {'socket': 'head', 'anchor': 'Mask'}
+    return None
 
 
 def skin_meshes(skin_id):
@@ -52,9 +62,15 @@ def skin_meshes(skin_id):
         if gr.casefold() in seen:
             continue
         seen.add(gr.casefold())
-        result.append({"name": name, "game_rel": gr, "kind": "weapon" if weapon else "body",
-                       **({'auto_equip': bool(name.lower().startswith('sk_') and _HELD_WEAPON.search(name)
-                                               and not (_OPTIONAL_WEAPON.search(name) or _WEAPON_PROP.search(name)))} if weapon else {})})
+        row = {'name': name, 'game_rel': gr, 'kind': 'weapon' if weapon else 'body'}
+        if weapon:
+            attachment = body_attachment(gr)
+            row['auto_equip'] = bool(attachment or (name.lower().startswith('sk_') and _HELD_WEAPON.search(name)
+                                                     and gr.casefold() != _MANUAL_WEB_GLOVE
+                                                     and not (_OPTIONAL_WEAPON.search(name) or _WEAPON_PROP.search(name))))
+            if attachment:
+                row['attachment'] = attachment
+        result.append(row)
     canonical = f'Characters/{skin_id[:4]}/{skin_id}/Meshes/'.casefold()
     return sorted(result, key=lambda r: (r["kind"] == "weapon",
                   not r['game_rel'].casefold().startswith(canonical), r["game_rel"].casefold()))

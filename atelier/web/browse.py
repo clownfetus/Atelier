@@ -84,15 +84,16 @@ _HOME_CONTENT = None
 _HOME_CONTENT_LOCK = threading.Lock()
 
 
-def _home_content():
+def _home_content(labels=None):
     """What the loaded index can show, cached until that index is replaced: the lower-cased path of
-    every folder with a listed asset beneath it at any depth, then whether the curated Nameplates
-    and Text sections have content."""
+    every folder with a listed asset beneath it at any depth, and whether the curated Nameplates
+    section has content. A newly published label snapshot can make additional folders visible."""
     global _HOME_CONTENT
     index = ensure_index()
+    labels = labels or None
     with _HOME_CONTENT_LOCK:
-        if _HOME_CONTENT is not None and _HOME_CONTENT[0] is index:
-            return _HOME_CONTENT[1:]
+        if _HOME_CONTENT is not None and _HOME_CONTENT[0] is index and _HOME_CONTENT[1] is labels:
+            return _HOME_CONTENT[2:]
         listed, nameplates = set(), False
         plate_prefixes = tuple(path.casefold() + '/' for path, _ in NAMEPLATE_PATHS)
         for game_rel, _container, _mount in index:
@@ -100,7 +101,7 @@ def _home_content():
                 continue
             path, _, name = game_rel.rpartition('/')
             lower = game_rel.casefold()
-            if _classify_file(name, path) not in LISTED_FILE_TYPES:
+            if _indexed_file_type(name, path, _asset_label(game_rel, labels)) is None:
                 continue
             folder = path.lower()
             while folder and folder not in listed:   # a folder already seen has its parents too
@@ -108,7 +109,7 @@ def _home_content():
                 folder = folder.rpartition('/')[0]
             if lower.startswith(plate_prefixes):
                 nameplates = True
-        _HOME_CONTENT = (index, listed, nameplates)
+        _HOME_CONTENT = (index, labels, listed, nameplates)
         return listed, nameplates
 
 
@@ -183,6 +184,22 @@ def _classify_file(name, rel_path=""):
         return "texture"
     return "other"
 
+def _asset_label(path, labels):
+    # These are already virtual package paths from the index. Preserve their
+    # exact basenames and mount roots instead of stripping soft-object suffixes.
+    return labels.get(path.casefold().removesuffix('.uasset')) if path and labels else None
+
+
+def _indexed_file_type(name, rel_path, label):
+    """Keep editing routes for supported assets; reveal exact metadata-only package references."""
+    if label and label['kind'] in ('emote', 'mvp'):
+        return 'animation'
+    kind = _classify_file(name, rel_path)
+    if kind in LISTED_FILE_TYPES:
+        return kind
+    return 'other' if label else None
+
+
 def project_file_type(game_rel):
     """Prefer recorded addition types and audio edit sidecars to game naming conventions."""
     added_type = recorded_file_type(game_rel)
@@ -215,7 +232,7 @@ def _label_folder(rel_path, folder_name):
             return f"{suffix} — Skin {suffix}" if sname == folder_name else f"{suffix} — {sname}"
     return folder_name
 
-def _browse_pak_level(rel_path):
+def _browse_pak_level(rel_path, labels=None):
     """List immediate children (folders AND asset files) at rel_path from the pak index.
     rel_path is virtual (relative to the content mount, e.g. 'UI/Textures/HeroGallery_V3')."""
     rel_path   = rel_path.strip("/")
@@ -225,7 +242,7 @@ def _browse_pak_level(rel_path):
     # costs a dict lookup instead of a walk of every indexed asset.
     from atelier.index import children
     folders, files = children(rel_path)
-    listed = _home_content()[0]
+    listed = _home_content(labels)[0]
     in_project = _project_folders(rel_path)
 
     result = []
@@ -242,13 +259,15 @@ def _browse_pak_level(rel_path):
         others = [r for r in result if r["name"].lower() not in ROOT_PINNED]
         result = sorted(pinned, key=lambda r: ROOT_PINNED.index(r["name"].lower())) + others
     for name_lower in sorted(files):
-        name     = files[name_lower]
-        ft       = _classify_file(name, rel_path)
-        if ft not in LISTED_FILE_TYPES:
+        name = files[name_lower]
+        gr = f"{rel_path}/{name}" if rel_path else name
+        ft = _indexed_file_type(name, rel_path, _asset_label(gr, labels))
+        if ft is None:
             continue
-        gr       = f"{rel_path}/{name}" if rel_path else name
-        is_mat   = ft == "material"
-        imported = _imported_exists(gr, ".blend" if ft == 'mesh' else ".json" if ft in JSON_EDIT_TYPES else ".png")
+        read_only = ft not in LISTED_FILE_TYPES
+        is_mat = ft == "material"
+        imported = not read_only and _imported_exists(
+            gr, ".blend" if ft == 'mesh' else ".json" if ft in JSON_EDIT_TYPES else ".png")
         result.append({
             "type":      "asset",
             "file_type": ft,
@@ -258,11 +277,12 @@ def _browse_pak_level(rel_path):
             "game_rel":  gr,
             "imported":  imported,
             "token":     token(gr) if imported else None,
+            **({"read_only": True} if read_only else {}),
             **({"swatches": _edited_swatches(gr)} if is_mat and imported else {}),
         })
     return result
 
-def _browse_skin(skin_id, subpath):
+def _browse_skin(skin_id, subpath, labels=None):
     """Browse immediate children of subpath inside skin_id (unchanged traversal logic)."""
     entries = skin_entries(skin_id)
     subpath = subpath.strip("/")
@@ -286,7 +306,7 @@ def _browse_skin(skin_id, subpath):
             gr = game_rel_for_skin(skin_id, (prefix + rest).strip("/"))
             files[rest] = {"rel_path": (prefix + rest).strip("/"), "game_rel": gr}
 
-    listed = _home_content()[0]
+    listed = _home_content(labels)[0]
     in_project = _project_folders(game_rel_for_skin(skin_id, subpath).rstrip("/"))
 
     result = []
@@ -297,11 +317,14 @@ def _browse_skin(skin_id, subpath):
         td     = files[name]
         # By its folder, as every other listing classifies. The asset's own path would make one
         # named "Textures" a texture here, inside a folder _home_content counts as empty.
-        ft     = _classify_file(name, subpath)
-        if ft not in LISTED_FILE_TYPES:
+        gr = td["game_rel"]
+        ft = _indexed_file_type(name, subpath, _asset_label(gr, labels))
+        if ft is None:
             continue
-        is_mat   = ft == "material"
-        imported = _imported_exists(td["game_rel"], ".blend" if ft == 'mesh' else ".json" if ft in JSON_EDIT_TYPES else ".png")
+        read_only = ft not in LISTED_FILE_TYPES
+        is_mat = ft == "material"
+        imported = not read_only and _imported_exists(
+            gr, ".blend" if ft == 'mesh' else ".json" if ft in JSON_EDIT_TYPES else ".png")
         tok      = token(td["game_rel"]) if imported else None
         result.append({
             "type":      "asset",
@@ -312,6 +335,7 @@ def _browse_skin(skin_id, subpath):
             "game_rel":  td["game_rel"],
             "imported":  imported,
             "token":     tok,
+            **({"read_only": True} if read_only else {}),
             **({"swatches": _edited_swatches(td["game_rel"])} if is_mat and imported else {}),
         })
     return result
@@ -334,13 +358,13 @@ def _browse_nameplates():
                     "rel_path": rp})
     return out
 
-def _browse_game_dispatch(path):
+def _browse_game_dispatch(path, labels=None):
     """Unified browse entry point. path is relative to Marvel/Content/Marvel/."""
     path = (path or "").strip("/")
     if not path:
-        _listed, nameplates = _home_content()
+        _listed, nameplates = _home_content(labels)
         synthetic = {'nameplates'}
-        res = [item for item in _browse_pak_level('') if item['type'] != 'folder'
+        res = [item for item in _browse_pak_level('', labels) if item['type'] != 'folder'
                or item['name'].casefold() not in synthetic]
         if nameplates:
             res.insert(0, {"type": "folder", "name": "Nameplates",
@@ -354,23 +378,25 @@ def _browse_game_dispatch(path):
             cid      = m.group(1)
             skin_id  = m.group(2)
             subpath  = (m.group(3) or "").strip("/")
-            items    = _browse_skin(skin_id, subpath)
+            items    = _browse_skin(skin_id, subpath, labels)
             skin_pfx = f"{hp}/{cid}/{skin_id}"
             for item in items:
                 if item["type"] == "folder":
                     item["rel_path"] = f"{skin_pfx}/{item['rel_path']}"
             return items
-    return _browse_pak_level(path)
+    return _browse_pak_level(path, labels)
 
 
 def browse_dispatch(path):
     from atelier.added_assets import library_items
+    from atelier.handlers.asset_labels import get_labels
     path = (path or '').strip('/')
-    items = _browse_game_dispatch(path)
+    labels = get_labels(wait=False)
+    items = _browse_game_dispatch(path, labels)
     existing = {item.get('rel_path', item.get('game_rel', '')).casefold() for item in items}
     items.extend(item for item in library_items(path) if item['rel_path'].casefold() not in existing)
     from atelier.handlers.hdr_texture import project_info as hdr_project_info
-    result = [catalogue.decorate(item) for item in items]
+    result = [catalogue.decorate(item, asset_label=_asset_label(item.get('game_rel'), labels)) for item in items]
     for item in result:
         game_rel = item.get('game_rel')
         if game_rel and 'asset_path' not in item:
