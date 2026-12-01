@@ -26,9 +26,10 @@ def load_image(path, colorspace):
     cached = _images.get(key)
     if cached is not None:
         try:
-            if cached.name in bpy.data.images:
+            name = getattr(cached, 'name', None)
+            if name is None or not hasattr(bpy.data.images, '__contains__') or name in bpy.data.images:
                 return cached
-        except ReferenceError:
+        except (ReferenceError, TypeError):
             pass
         _images.pop(key, None)
     image = bpy.data.images.load(path, check_existing=True)

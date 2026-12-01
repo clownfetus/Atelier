@@ -337,13 +337,14 @@ def subtitle_index(paks_dir: str | Path | None = None, project_dir: str | Path |
                 base_bank_info.update(parsed)
             except Exception:
                 continue
+        base_index = audio_subtitles.SubtitleIndex(base_locres, base_bank_info)
         with _CACHE_LOCK:
             _SUB_CACHE["key"] = sig
-            _SUB_CACHE["index"] = (base_locres, base_bank_info)
+            _SUB_CACHE["index"] = base_index
     else:
-        base_locres, base_bank_info = cached
+        base_index = cached
 
-    return audio_subtitles.SubtitleIndex(base_locres, base_bank_info, load_custom_subtitles(project_dir))
+    return base_index.with_overrides(load_custom_subtitles(project_dir))
 
 
 def _voice_lines(events, source: dict, paks_dir) -> dict:
@@ -585,14 +586,28 @@ def _locate_clip(game_rel: str, paks_dir: str | Path | None, project_dir: str | 
 
 
 def _resolve_clip_source(game_rel: str, *, paks_dir: str | Path | None = None,
-                         project_dir: str | Path | None = None, include_events: bool = False) -> dict:
+                         project_dir: str | Path | None = None, include_events: bool = False,
+                         pak_readers: dict | None = None, bank_cache: dict | None = None) -> dict:
     """Locate original ``.wem`` bytes and target metadata for ``game_rel``."""
     source = _locate_clip(game_rel, paks_dir, project_dir)
-    reader = wwise_pak.PakReader(source["pak_path"])
+    pak_path = source["pak_path"]
+    if pak_readers is not None:
+        reader = pak_readers.get(pak_path)
+        if reader is None:
+            reader = wwise_pak.PakReader(pak_path)
+            pak_readers[pak_path] = reader
+    else:
+        reader = wwise_pak.PakReader(pak_path)
     if source["kind"] == "bank":
-        bank = reader.read_file(source["bank_rel"])
+        bank_key = (pak_path, source["bank_rel"])
+        if bank_cache is not None and bank_key in bank_cache:
+            bank, chunks = bank_cache[bank_key]
+        else:
+            bank = reader.read_file(source["bank_rel"])
+            chunks = wwise_bnk.parse_chunks(bank)
+            if bank_cache is not None:
+                bank_cache[bank_key] = (bank, chunks)
         media_id = int(source["media_id"])
-        chunks = wwise_bnk.parse_chunks(bank)
         source["wem_bytes"] = wwise_bnk.extract_media(chunks, media_id)
         if include_events:
             catalog = scan_audio_catalog(paks_dir)
@@ -605,7 +620,7 @@ def _resolve_clip_source(game_rel: str, *, paks_dir: str | Path | None = None,
     return source
 
 
-def _original_wem(source, paks_dir=None):
+def _original_wem(source, paks_dir=None, pak_readers: dict | None = None):
     data = source["wem_bytes"]
     if (source["kind"] == "bank" and data.startswith(b"RIFF") and len(data) >= 12
             and int.from_bytes(data[4:8], "little") + 8 > len(data)):
@@ -615,7 +630,15 @@ def _original_wem(source, paks_dir=None):
                    if str(item["media_id"]) == str(source["media_id"]) and item["locale"] == source["locale"]]
         if len(matches) == 1:
             match = matches[0]
-            return wwise_pak.PakReader(match["pak_path"]).read_file(match["pak_entry"])
+            mpak = match["pak_path"]
+            if pak_readers is not None:
+                reader = pak_readers.get(mpak)
+                if reader is None:
+                    reader = wwise_pak.PakReader(mpak)
+                    pak_readers[mpak] = reader
+            else:
+                reader = wwise_pak.PakReader(mpak)
+            return reader.read_file(match["pak_entry"])
     return data
 
 
@@ -680,7 +703,7 @@ def inspect_clip(game_rel: str, *, paks_dir: str | Path | None = None, project_d
                 match_lufs=target_lufs,
                 gain_db=dsp_settings.get("gain_db", 0.0),
             )
-            edited_wave = audio_dsp.waveform_peaks(proc_wav)
+            edited_wave = audio_dsp.waveform_peaks(proc_wav, lufs=_meta.get("lufs_after"))
         except Exception:
             pass
 
@@ -836,15 +859,20 @@ def build_audio_pak(
     bank_groups: dict[str, dict] = {}
     pak_payloads: dict[str, bytes] = {}
     mount = "../../../"
+    pak_readers: dict[str, wwise_pak.PakReader] = {}
+    bank_cache: dict[tuple[str, str], tuple[bytes, list]] = {}
 
     for gr in audio_items or []:
         jobs.checkpoint()
         try:
-            src = _resolve_clip_source(gr, paks_dir=paks_dir, project_dir=project_dir)
+            src = _resolve_clip_source(
+                gr, paks_dir=paks_dir, project_dir=project_dir,
+                pak_readers=pak_readers, bank_cache=bank_cache,
+            )
             if not src["wav_path"].is_file() or not src["saved_meta"]:
                 skipped.append(f"{os.path.basename(gr)}: replacement audio file missing")
                 continue
-            original = _original_wem(src, paks_dir)
+            original = _original_wem(src, paks_dir, pak_readers=pak_readers)
             wem_info = wwise_wem.inspect_wem(original)
             dsp = {**DEFAULT_DSP, **(src["saved_meta"].get("dsp") or {})}
             target_lufs = None
@@ -890,7 +918,15 @@ def build_audio_pak(
     for grp in bank_groups.values():
         jobs.checkpoint()
         try:
-            orig_bnk = wwise_pak.PakReader(grp["pak_path"]).read_file(grp["bank_rel"])
+            bank_key = (grp["pak_path"], grp["bank_rel"])
+            if bank_key in bank_cache:
+                orig_bnk = bank_cache[bank_key][0]
+            else:
+                reader = pak_readers.get(grp["pak_path"])
+                if reader is None:
+                    reader = wwise_pak.PakReader(grp["pak_path"])
+                    pak_readers[grp["pak_path"]] = reader
+                orig_bnk = reader.read_file(grp["bank_rel"])
             repacked = wwise_bnk.repack_bnk(orig_bnk, grp["replacements"])
             pak_payloads[grp["payload_path"]] = repacked
             applied.extend(grp["labels"].values())

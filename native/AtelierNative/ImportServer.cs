@@ -178,7 +178,8 @@ sealed class ImportService : IDisposable
         bool allLods = request.TryGetProperty("lods", out var lods) && lods.GetString() == "all";
         bool morphs = !request.TryGetProperty("morphs", out var m) || m.GetBoolean();
         var saved = MeshCommand.Export(provider!, asset, output, allLods, morphs);
-        GC.Collect(2, GCCollectionMode.Aggressive, true, true);
+        if (GC.GetTotalMemory(false) > 768L * 1024 * 1024)
+            GC.Collect(2, GCCollectionMode.Optimized, false, false);
         return new { path = saved };
     }
 

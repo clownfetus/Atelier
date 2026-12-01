@@ -397,44 +397,56 @@ class Mesh:
 
     def __init__(self, base):
         self.base = base
-        self.uexp = bytearray(open(base + ".uexp", "rb").read())
+        with open(base + ".uexp", "rb") as fh:
+            self.uexp = bytearray(fh.read())
         ub = base + ".ubulk"
-        self.ubulk = bytearray(open(ub, "rb").read()) if os.path.exists(ub) else bytearray()
+        if os.path.exists(ub):
+            with open(ub, "rb") as fh:
+                self.ubulk = bytearray(fh.read())
+        else:
+            self.ubulk = bytearray()
 
-        pos = dict(find_position_buffers(bytes(self.uexp)))
-        for n, off in find_position_buffers(bytes(self.ubulk)).items():
-            pos.setdefault(n, None)
-            pos[n] = ("ubulk", off)
-        for n in list(pos):
-            if not isinstance(pos[n], tuple):
-                pos[n] = ("uexp", pos[n])
-
-        # Group sections into LODs: sections are stored in LOD order and a LOD's sections
-        # partition its position buffer exactly, so close a group the moment the running
-        # vertex total equals one of the buffer sizes we found.
-        self.lods, run, grp = [], 0, []
-        self._layout=[]
-        for s in find_sections(self.uexp):
-            if s['base_vertex']==0:run,grp=0,[]
-            grp.append(s)
-            run += s["num_verts"]
-            if run in pos:
-                where, off = pos.pop(run)
-                self.lods.append({"sections": grp, "num_verts": run,
-                                  "buf": where, "pos_off": off})
-                run, grp = 0, []
-        if os.path.isfile(base+'.uasset'):
+        self.lods = []
+        self._layout = []
+        if os.path.isfile(base + '.uasset'):
             from atelier.handlers.meshsurvey import probe
-            report=probe(base,read_tails=False,include_layout=True)
-            if report['status']=='error':raise ValueError(report['error'])
-            self._layout=report.get('_layout',[])
-            self.lods=[]
+            report = probe(base, read_tails=False, include_layout=True)
+            if report['status'] == 'error':
+                raise ValueError(report['error'])
+            self._layout = report.get('_layout', [])
             for record in self._layout:
-                if record['blob']=='missing':continue
-                start=record['blob_start'];stride=record['idx_stride'];count=record['n_indices']
-                self.lods.append({'sections':record['sections'],'num_verts':record['num_verts'],'buf':record['blob'],
-                    'pos_off':start+11+count*stride+POS_HEADER,'layout':record})
-            if not self.lods:raise ValueError('No geometry LOD data is available for this mesh')
+                if record['blob'] == 'missing':
+                    continue
+                start = record['blob_start']
+                stride = record['idx_stride']
+                count = record['n_indices']
+                self.lods.append({'sections': record['sections'], 'num_verts': record['num_verts'], 'buf': record['blob'],
+                    'pos_off': start + 11 + count * stride + POS_HEADER, 'layout': record})
+            if not self.lods:
+                raise ValueError('No geometry LOD data is available for this mesh')
+        else:
+            pos = dict(find_position_buffers(self.uexp))
+            for n, off in find_position_buffers(self.ubulk).items():
+                pos.setdefault(n, None)
+                pos[n] = ("ubulk", off)
+            for n in list(pos):
+                if not isinstance(pos[n], tuple):
+                    pos[n] = ("uexp", pos[n])
+
+            # Group sections into LODs: sections are stored in LOD order and a LOD's sections
+            # partition its position buffer exactly, so close a group the moment the running
+            # vertex total equals one of the buffer sizes we found.
+            run, grp = 0, []
+            for s in find_sections(self.uexp):
+                if s['base_vertex'] == 0:
+                    run, grp = 0, []
+                grp.append(s)
+                run += s["num_verts"]
+                if run in pos:
+                    where, off = pos.pop(run)
+                    self.lods.append({"sections": grp, "num_verts": run,
+                                      "buf": where, "pos_off": off})
+                    run, grp = 0, []
         for lod in self.lods:
             self._locate_index_buffer(lod)
             self._locate_vertex_buffers(lod)
@@ -445,9 +457,10 @@ class Mesh:
         self._drm_off = self._drm_entries = self._drm_map = None
         self._export_ss_off = self._bulk_start_off = None
         if os.path.exists(ua):
-            self.uasset = bytearray(open(ua, "rb").read())
+            with open(ua, "rb") as fh:
+                self.uasset = bytearray(fh.read())
             name_start, self.names = skeletal_name_table(bytes(self.uasset), os.path.basename(base))
-            extras = find_extras(bytes(self.uexp))
+            extras = find_extras(self.uexp)
             self.materials = resolve_materials(extras["materials"], self.names)
             self.bones = parse_skeleton(self.uexp, extras, self.names)
             self._index_bookkeeping(name_start)
@@ -616,8 +629,8 @@ class Mesh:
 
     def positions(self, lod):
         n = lod["num_verts"]
-        return np.frombuffer(bytes(self._blob(lod)), "<f4",
-                             n * 3, lod["pos_off"]).reshape(n, 3)
+        return np.frombuffer(self._blob(lod), "<f4",
+                             n * 3, lod["pos_off"]).reshape(n, 3).copy()
 
     def write_positions(self, lod, lo, hi, verts):
         """Write vertices [lo, hi) of a LOD back into its position buffer."""
@@ -642,9 +655,10 @@ class Mesh:
         keep = int(sec["num_tris"] * keep_fraction)
         # Collapse onto the section's own first vertex so the index stays in range.
         fill = sec["base_vertex"]
-        base = lod["idx_off"] + (sec["base_index"] + keep * 3) * stride
-        for i in range((sec["num_tris"] - keep) * 3):
-            struct.pack_into(fmt, blob, base + i * stride, fill)
+        count = (sec["num_tris"] - keep) * 3
+        if count > 0:
+            base = lod["idx_off"] + (sec["base_index"] + keep * 3) * stride
+            blob[base:base + count * stride] = struct.pack(fmt, fill) * count
         return keep
 
     def scale_bounds(self, factor):
@@ -690,7 +704,7 @@ class Mesh:
         which is worth far more as a regression invariant than the distinction costs.
         Consumers that need a true +-1 (glTF's TANGENT.w) take np.sign at that boundary."""
         n = lod["num_verts"]
-        raw = np.frombuffer(bytes(self._blob(lod)), np.uint8, n * 8, lod["tan_off"]).reshape(n, 8)
+        raw = np.frombuffer(self._blob(lod), np.uint8, n * 8, lod["tan_off"]).reshape(n, 8)
         v = (raw.astype(np.int16) ^ 0x80).astype(np.float32) / 127.5 - 1.0
         tangent, normal_w = v[:, 0:4], v[:, 4:8]
         return normal_w[:, :3], tangent[:, :3], normal_w[:, 3]
@@ -699,7 +713,7 @@ class Mesh:
         """[N, NumTexCoords, 2] float32, decoding either cooked UV precision."""
         n, c = lod["num_verts"], lod["num_tex_coords"]
         dtype='<f4' if lod['full_prec_uv'] else '<f2'
-        return np.frombuffer(bytes(self._blob(lod)), dtype, n * c * 2, lod["uv_off"]).reshape(n, c, 2).astype('f4',copy=False)
+        return np.frombuffer(self._blob(lod), dtype, n * c * 2, lod["uv_off"]).reshape(n, c, 2).astype('f4', copy=True)
 
     def colors(self, lod):
         """[N,4] float32 RGBA in [0,1], or None if the LOD has no color buffer.
@@ -707,7 +721,7 @@ class Mesh:
         if lod["col_off"] is None:
             return None
         n = lod["num_verts"]
-        bgra = np.frombuffer(bytes(self._blob(lod)), np.uint8, n * 4, lod["col_off"]).reshape(n, 4)
+        bgra = np.frombuffer(self._blob(lod), np.uint8, n * 4, lod["col_off"]).reshape(n, 4)
         return bgra[:, [2, 1, 0, 3]].astype(np.float32) / 255.0
 
     def skin_weights(self, lod):
@@ -734,7 +748,7 @@ class Mesh:
         index_type = '<u2' if index_size == 2 else 'u1'
         weight_type = '<u2' if weight_size == 2 else 'u1'
         maximum = 65535.0 if weight_size == 2 else 255.0
-        blob = bytes(self._blob(lod))
+        blob = self._blob(lod)
         size = lod.get('sw_cnt', n * lod['max_bone_influences'] * (index_size + weight_size)) * lod.get('sw_esz', 1)
         start = lod['sw_off']
         if n < 1 or start < 0 or size < 0 or start + size > len(blob):
@@ -1835,9 +1849,11 @@ def export_glb(mesh, lod_index, out_path, *, with_morphs=False, for_preview=Fals
     # mesh, which round-trips badly; per-primitive pools also match both how the cooked
     # format stores sections and how Blender re-exports a multi-material mesh.
     primitives = []
+    lod_blob = mesh._blob(lod)
+    raw_pos = mesh.positions(lod)
     for sec in lod["sections"]:
         lo, hi = sec["base_vertex"], sec["base_vertex"] + sec["num_verts"]
-        idx = np.frombuffer(bytes(mesh._blob(lod)), "<u4" if lod["idx_stride"] == 4 else "<u2",
+        idx = np.frombuffer(lod_blob, "<u4" if lod["idx_stride"] == 4 else "<u2",
                             sec["num_tris"] * 3,
                             lod["idx_off"] + sec["base_index"] * lod["idx_stride"])
         # UE winds front faces clockwise; glTF/OpenGL define front as counter-clockwise.
@@ -1848,7 +1864,7 @@ def export_glb(mesh, lod_index, out_path, *, with_morphs=False, for_preview=Fals
             idx = idx.reshape(-1, 3)[:, [0, 2, 1]].reshape(-1)
         attrs = {
             "POSITION":  accessor(pos[lo:hi].astype("f4"), F32, "VEC3", ARRAY, minmax=True),
-            '_ATELIER_MORPH_REST':accessor(mesh.positions(lod)[lo:hi].astype('f4'),F32,'VEC3',ARRAY),
+            '_ATELIER_MORPH_REST':accessor(raw_pos[lo:hi].astype('f4'),F32,'VEC3',ARRAY),
             '_ATELIER_MORPH_ID':accessor(np.arange(lo,hi,dtype='f4'),F32,'SCALAR',ARRAY),
             '_ATELIER_MORPH_LOD':accessor(np.full(hi-lo,lod.get('layout',{}).get('source_index',lod_index),dtype='f4'),F32,'SCALAR',ARRAY),
             "NORMAL":    accessor(normal[lo:hi].astype("f4"), F32, "VEC3", ARRAY),

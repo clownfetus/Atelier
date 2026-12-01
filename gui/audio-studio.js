@@ -378,6 +378,23 @@
     updateTransportReadout();
   }
 
+  let _cachedWaveThemeKey = '';
+  let _cachedWaveTheme = null;
+  function getWaveTheme() {
+    const key = document.documentElement.dataset.theme || 'dark';
+    if (_cachedWaveTheme && _cachedWaveThemeKey === key) return _cachedWaveTheme;
+    const css = getComputedStyle(dlg);
+    _cachedWaveThemeKey = key;
+    _cachedWaveTheme = {
+      bg: css.getPropertyValue('--bg').trim() || '#141517',
+      border: css.getPropertyValue('--border').trim() || '#2c2f36',
+      acc: css.getPropertyValue('--acc').trim() || '#7c9cff',
+      muted: css.getPropertyValue('--muted').trim() || '#8a8f98',
+      text: css.getPropertyValue('--text').trim() || '#eceef2',
+    };
+    return _cachedWaveTheme;
+  }
+
   function updateTransportReadout() {
     if (!dlg) return;
     const btn = dlg.querySelector('#as-play-btn');
@@ -385,7 +402,11 @@
     const wave = activeWave();
     const playing = !!(audioEl && !audioEl.paused && !audioEl.ended);
     if (btn) {
-      btn.innerHTML = playing ? `${PAUSE_SVG}<span>Pause</span>` : `${PLAY_SVG}<span>Play</span>`;
+      const wantState = playing ? 'playing' : 'paused';
+      if (btn.dataset.playState !== wantState) {
+        btn.dataset.playState = wantState;
+        btn.innerHTML = playing ? `${PAUSE_SVG}<span>Pause</span>` : `${PLAY_SVG}<span>Play</span>`;
+      }
       btn.disabled = !activeAudioUrl();
     }
     if (timeEl) {
@@ -412,12 +433,7 @@
     }
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const css = getComputedStyle(dlg);
-    const bg = css.getPropertyValue('--bg').trim() || '#141517';
-    const border = css.getPropertyValue('--border').trim() || '#2c2f36';
-    const acc = css.getPropertyValue('--acc').trim() || '#7c9cff';
-    const muted = css.getPropertyValue('--muted').trim() || '#8a8f98';
-    const text = css.getPropertyValue('--text').trim() || '#eceef2';
+    const { bg, border, acc, muted, text } = getWaveTheme();
 
     const cw = rect.width;
     const ch = rect.height;

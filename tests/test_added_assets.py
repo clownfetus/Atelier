@@ -86,7 +86,7 @@ class AddedAssets(unittest.TestCase):
         self.assertEqual({row['file_type']: row['game_rel'] for row in B.browse_dispatch('Audio/Custom')}, paths)
         self.assertEqual(_split_export_items(list(paths.values())),
                          ([paths['texture']], [{'game_rel': paths['material'], 'colors': {}, 'scalars': {}}],
-                          [], [], [], [], [paths['mesh']], []))
+                          [], [], [], [paths['mesh']], []))
         self.assertTrue(M.is_material(paths['material']))
         self.assertFalse(M.is_material(paths['mesh']))
         with patch('atelier.tools.uat', self.tool):

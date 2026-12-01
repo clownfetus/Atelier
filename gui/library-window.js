@@ -230,6 +230,8 @@
         observer.disconnect();
         cancelAnimationFrame(renderFrame);
         cancelAnimationFrame(resizeFrame);
+        for (const row of rows.values()) discard(row);
+        rows.clear();
         unmount();
         delete grid._libraryWindow;
       },

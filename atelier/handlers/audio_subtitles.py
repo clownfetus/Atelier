@@ -212,6 +212,16 @@ class SubtitleIndex:
                 for hid in set(re.findall(r"(?<!\d)(10\d{2})(?!\d)", f"{ns}_{key}")):
                     self._hero_lines.setdefault(hid, []).append({"key": key, "namespace": ns, "text": clean_text})
 
+    def with_overrides(self, overrides: dict[str, dict] | None = None) -> "SubtitleIndex":
+        """Return a lightweight view sharing pre-indexed locres/bank tables with different overrides."""
+        clone = SubtitleIndex.__new__(SubtitleIndex)
+        clone.bank_info = self.bank_info
+        clone.overrides = dict(overrides or {})
+        clone._by_key = self._by_key
+        clone._by_norm = self._by_norm
+        clone._hero_lines = self._hero_lines
+        return clone
+
     def resolve(self, media_id: int | str, *, event_hint: str = "") -> dict:
         """Resolve subtitle text, friendly event label and provenance for a ``media_id``."""
         sid = str(media_id).replace(".wem", "").strip()

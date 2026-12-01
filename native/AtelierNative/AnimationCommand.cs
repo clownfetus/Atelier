@@ -41,8 +41,6 @@ static class AnimationCommand
             var mismatches = shared.Where(i=>meshParents[boneInfo[i].Name.Text] != (boneInfo[i].ParentIndex<0 ? "" : boneInfo[boneInfo[i].ParentIndex].Name.Text)).ToArray();
             if (shared.Length - mismatches.Length < 8 || shared.Length - mismatches.Length < meshBones.Length*.5)
                 throw new InvalidOperationException($"Animation skeleton is incompatible: {shared.Length}/{animated.Length} shared animated bones; parents: {string.Join(',',mismatches.Take(5).Select(i=>boneInfo[i].Name.Text))}");
-            var compatibleBones = boneInfo.Where(b => meshParents.TryGetValue(b.Name.Text,out var parent)
-                && parent == (b.ParentIndex<0 ? "" : boneInfo[b.ParentIndex].Name.Text)).Select(b=>b.Name.Text).ToHashSet();
             if (sequence.NumFrames<2 || sequence.NumFrames>3600 || sequence.FramesPerSecond<=0)
                 throw new InvalidOperationException("Invalid or oversized idle sequence");
             var times = Enumerable.Range(0,sequence.NumFrames).Select(i=>i/sequence.FramesPerSecond).ToArray();
@@ -71,18 +69,20 @@ static class AnimationCommand
                 sourceReference[bone]=TRS(V(position)*.01f,Quaternion.Inverse(Q(pose.Rotation)),Vector3.One)*(parent<0?Matrix4x4.Identity:sourceReference[parent]);
                 if(!Matrix4x4.Invert(sourceReference[bone],out inverseSourceReference[bone])) throw new InvalidOperationException("Singular source skeleton");
             }
-            var positions=Enumerable.Range(0,count).Select(_=>new List<float>()).ToArray();
-            var rotations=Enumerable.Range(0,count).Select(_=>new List<float>()).ToArray();
-            var scales=Enumerable.Range(0,count).Select(_=>new List<float>()).ToArray();
+            var positions=Enumerable.Range(0,count).Select(_=>new float[sequence.NumFrames*3]).ToArray();
+            var rotations=Enumerable.Range(0,count).Select(_=>new float[sequence.NumFrames*4]).ToArray();
+            var scales=Enumerable.Range(0,count).Select(_=>new float[sequence.NumFrames*3]).ToArray();
+            var sourceAnimated=new Matrix4x4[boneInfo.Length];
+            var physical=new Matrix4x4[count];
+            var exported=new Matrix4x4[count];
             for(int frame=0;frame<sequence.NumFrames;frame++) {
-                var sourceAnimated=new Matrix4x4[boneInfo.Length];
+                int f3=frame*3, f4=frame*4;
                 for(int bone=0;bone<boneInfo.Length;bone++) {
                     int parent=boneInfo[bone].ParentIndex; var pose=sourcePoses[bone];
                     var position=sourcePositions[bone]; var rotation=pose.Rotation; var scale=pose.Scale3D;
                     if(bone<sequence.Tracks.Count) sequence.Tracks[bone].GetBoneTransform(frame,sequence.NumFrames,ref rotation,ref position,ref scale);
                     sourceAnimated[bone]=TRS(V(position)*.01f,Quaternion.Inverse(Q(rotation)),Vector3.One)*(parent<0?Matrix4x4.Identity:sourceAnimated[parent]);
                 }
-                var physical=new Matrix4x4[count]; var exported=new Matrix4x4[count];
                 for(int bone=0;bone<count;bone++) {
                     int parent=meshBones[bone].ParentIndex; var targetPose=meshPoses[bone];
                     var p=V(targetPose.Translation)*.01f; var q=Quaternion.Inverse(Q(targetPose.Rotation)); var s=Vector3.One;
@@ -95,7 +95,9 @@ static class AnimationCommand
                     var local=exported[bone];
                     if(parent>=0) { if(!Matrix4x4.Invert(exported[parent],out var inverseParent)) throw new InvalidOperationException("Singular animated skeleton"); local*=inverseParent; }
                     if(!Matrix4x4.Decompose(local,out var ls,out var lq,out var lp)) throw new InvalidOperationException("Invalid animated transform");
-                    positions[bone].AddRange([lp.X,lp.Y,lp.Z]); rotations[bone].AddRange([lq.X,lq.Y,lq.Z,lq.W]); scales[bone].AddRange([ls.X,ls.Y,ls.Z]);
+                    var pb=positions[bone]; pb[f3]=lp.X; pb[f3+1]=lp.Y; pb[f3+2]=lp.Z;
+                    var rb=rotations[bone]; rb[f4]=lq.X; rb[f4+1]=lq.Y; rb[f4+2]=lq.Z; rb[f4+3]=lq.W;
+                    var sb=scales[bone]; sb[f3]=ls.X; sb[f3+1]=ls.Y; sb[f3+2]=ls.Z;
                 }
             }
             var tracks=Enumerable.Range(0,count).Select(bone=>new {bone=meshBones[bone].Name.Text,times,positions=positions[bone],rotations=rotations[bone],scales=scales[bone]}).ToArray();

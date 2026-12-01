@@ -160,15 +160,20 @@ def _tex_image(game_rel, original=False):
     with _IMCACHE_LOCK:
         hit = _IMCACHE.get(key)
         if hit is not None and hit[0] == stamp:
-            _IMCACHE.move_to_end(key)
+            if hasattr(_IMCACHE, "move_to_end"):
+                _IMCACHE.move_to_end(key)
             return hit[1]
     im = _tex_image_uncached(game_rel, original=True) if original else _tex_image_uncached(game_rel)
     if im is not None:
         with _IMCACHE_LOCK:
             _IMCACHE[key] = (stamp, im)
-            _IMCACHE.move_to_end(key)
+            if hasattr(_IMCACHE, "move_to_end"):
+                _IMCACHE.move_to_end(key)
             while len(_IMCACHE) > _IMCACHE_LIMIT:
-                _IMCACHE.popitem(last=False)
+                if isinstance(_IMCACHE, OrderedDict):
+                    _IMCACHE.popitem(last=False)
+                else:
+                    del _IMCACHE[next(iter(_IMCACHE))]
     return im
 
 def _tex_image_uncached(game_rel, original=False):
@@ -462,15 +467,14 @@ def _label_anchor(reg, idx, placed):
     h, w = reg.shape
     step = max(1, min(h, w) // _LABEL_GRID)
     cell = m[::step, ::step]
+    ys, xs = np.nonzero(m)
     for _size, cy, cx in _blobs(cell)[:6]:              # biggest blobs first
         y, x = cy * step, cx * step
-        ys, xs = np.nonzero(m)
         d = (ys - y) ** 2 + (xs - x) ** 2               # snap onto a texel of this region
         i = int(np.argmin(d))
         px, py = int(xs[i]), int(ys[i])
         if all((px - qx) ** 2 + (py - qy) ** 2 >= _LABEL_MIN_GAP ** 2 for qx, qy in placed):
             return px, py
-    ys, xs = np.nonzero(m)
     cy, cx = float(ys.mean()), float(xs.mean())
     d = (ys - cy) ** 2 + (xs - cx) ** 2
     i = int(np.argmin(d))

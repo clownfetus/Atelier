@@ -32,7 +32,9 @@ export function pairedWeapon(weapon) {
 
 const weaponLabel=/weapon|sword|gun|blade|hammer|bow|staff|dagger|shield|pistol|spear|axe|cannon|launcher|rifle|katana|trident|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw/i;
 const weaponBone=name=>!/^root$|^pelvis$|^weapon_[lr]$|^ik_/i.test(name) && weaponLabel.test(name);
-export const physicalWorld=joint=>joint.node.matrixWorld.clone().multiply(joint.inverseExported).multiply(joint.physical);
+const _physMat = new THREE.Matrix4(), _invMat = new THREE.Matrix4(), _alignMat = new THREE.Matrix4(), _worldMat = new THREE.Matrix4(), _localMat = new THREE.Matrix4();
+const physicalWorldInto = (joint, out) => out.copy(joint.node.matrixWorld).multiply(joint.inverseExported).multiply(joint.physical);
+export const physicalWorld = joint => physicalWorldInto(joint, new THREE.Matrix4());
 
 export function weaponSide(name, hand='auto') {
   if(hand==='left')return 'l';
@@ -85,21 +87,28 @@ export function updateWeapon(weapon, binding) {
       }
       weapon.poseFromBody=false;
     }
-    const matrix=physicalWorld(binding.socket).multiply(binding.inverseGrip);
-    if (root.parent) matrix.premultiply(root.parent.matrixWorld.clone().invert());
+    const matrix = physicalWorldInto(binding.socket, _worldMat).multiply(binding.inverseGrip);
+    if (root.parent) matrix.premultiply(_invMat.copy(root.parent.matrixWorld).invert());
     matrix.decompose(root.position,root.quaternion,root.scale); root.updateMatrixWorld(true);
     return;
   }
   weapon.poseFromBody=true;
   root.position.set(0,0,0);root.quaternion.identity();root.scale.set(1,1,1);root.updateMatrixWorld(true);
-  const alignment=binding.socket && binding.targetGrip ? physicalWorld(binding.socket).multiply(physicalWorld(binding.targetGrip).invert()) : new THREE.Matrix4();
+  if (binding.socket && binding.targetGrip) {
+    physicalWorldInto(binding.socket, _alignMat);
+    physicalWorldInto(binding.targetGrip, _invMat).invert();
+    _alignMat.multiply(_invMat);
+  } else {
+    _alignMat.identity();
+  }
   // Parents precede children in the source rig, so unmapped accessory children
   // retain their local rest offsets while matched joints follow the body.
   for (const pair of binding.joints) {
     const joint=pair.source.node;
-    const world=alignment.clone().multiply(physicalWorld(pair.target)).multiply(pair.source.inversePhysical).multiply(pair.source.exported);
-    const local=joint.parent.matrixWorld.clone().invert().multiply(world);
-    local.decompose(joint.position,joint.quaternion,joint.scale);joint.updateMatrixWorld(true);
+    physicalWorldInto(pair.target, _physMat);
+    _worldMat.copy(_alignMat).multiply(_physMat).multiply(pair.source.inversePhysical).multiply(pair.source.exported);
+    _localMat.copy(joint.parent.matrixWorld).invert().multiply(_worldMat);
+    _localMat.decompose(joint.position,joint.quaternion,joint.scale);joint.updateMatrixWorld(true);
   }
 }
 

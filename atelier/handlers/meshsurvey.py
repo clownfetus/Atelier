@@ -162,14 +162,8 @@ def find_extras(uexp):
         raise ValueError("uexp too small")
     n = a.size - 8
 
-    def word(off):
-        return (a[off:off + n].astype(np.uint32)
-                | a[off + 1:off + 1 + n].astype(np.uint32) << 8
-                | a[off + 2:off + 2 + n].astype(np.uint32) << 16
-                | a[off + 3:off + 3 + n].astype(np.uint32) << 24)
-
-    count = word(0)
-    pkg = word(4).astype(np.int32)
+    count = np.ndarray((n,), dtype="<u4", buffer=uexp, offset=0, strides=(1,))
+    pkg = np.ndarray((n,), dtype="<i4", buffer=uexp, offset=4, strides=(1,))
     cand = np.nonzero((count >= 1) & (count <= 64) & (pkg > -100000) & (pkg < 100000))[0]
     limit = len(uexp)
     fallback = None

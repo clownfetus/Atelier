@@ -86,7 +86,10 @@
       this.moving = false;
       this.sx = this.sy = 1;
       el.classList.add('has-disc');
-      this.watch = new MutationObserver(() => this.update());
+      this.watch = new MutationObserver(records => {
+        if (this.svg && records.every(r => this.svg.contains(r.target))) return;
+        this.update();
+      });
       this.watch.observe(el, {attributes: true, subtree: true, attributeFilter: ['value', 'max', 'style']});
       this.button = el.closest('button');
       this.refresh = () => { this.halo = surfaceOf(this.el); this.draw(); };
@@ -176,6 +179,8 @@
     layout() {
       const W = this.el.offsetWidth, h = this.el.offsetHeight;
       this.W = W; this.h = h;
+      this.offLeft = this.native ? this.el.offsetLeft : 0;
+      this.offTop = this.native ? this.el.offsetTop : 0;
       if (!W || !h) { this.draw(); return; }
       const r = this.r = Math.max(3.6, h * .8), g = this.g = Math.max(1.4, h * .28), H = this.H = 2 * (r + g);
       const svg = this.svg, rx = Math.min(2, h / 2);
@@ -194,8 +199,8 @@
       const visible = this.shown && this.W > 0 && this.h > 0 && this.el.isConnected;
       this.svg.style.display = visible ? '' : 'none';
       if (!visible) return;
-      this.svg.style.left = `${this.native ? this.el.offsetLeft : 0}px`;
-      this.svg.style.top = `${(this.native ? this.el.offsetTop : 0) + (this.h - this.H) / 2}px`;
+      this.svg.style.left = `${this.offLeft || 0}px`;
+      this.svg.style.top = `${(this.offTop || 0) + (this.h - this.H) / 2}px`;
       const cx = this.r + this.span(this.p);
       this.fill.setAttribute('width', f(cx));
       this.disc.style.stroke = this.halo;

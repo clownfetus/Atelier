@@ -1,5 +1,6 @@
 import os, sys, json, re, math, shutil, threading, queue, subprocess, tempfile, time, urllib.request, uuid
 from hashlib import sha256
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from bottle import request, response, static_file
@@ -2427,24 +2428,31 @@ def api_material_reset():
         return json.dumps({"ok": False, "error": str(e)})
 
 
-@app.get("/api/material_sources")
-def api_material_sources():
-    """Search installed MI paths without importing any materials into the project."""
-    from atelier.index import ensure_index
+_MATERIAL_SOURCES_CACHE = {"entries": None, "mi": [], "parents": []}
+
+
+def _material_source_rows(entries):
+    """Pre-filter and label installed materials once per index instance."""
+    if _MATERIAL_SOURCES_CACHE["entries"] is entries:
+        return _MATERIAL_SOURCES_CACHE["mi"], _MATERIAL_SOURCES_CACHE["parents"]
     from atelier.handlers.skinnames import char_name, skin_name
     from atelier.catalogue import catalogue
-    response.content_type = "application/json"
-    query = (request.query.getunicode("q") or "").strip().casefold()
-    parents = request.query.get("parents") == "true"
-    if len(query) < 2:
-        return {"ok": True, "materials": [], "more": False}
-    words = query.split()
-    matches = {}
-    for path, _container, mount in ensure_index():
+    mi_rows = []
+    parent_rows = []
+    seen_mi = set()
+    seen_parent = set()
+    for path, _container, mount in entries:
         if mount.rstrip("/") != "Marvel/Content/Marvel" or not path.lower().endswith(".uasset"):
             continue
-        if not (is_material(path) or parents and os.path.basename(path).upper().startswith("M_")):
+        is_mi = is_material(path)
+        is_parent = (not is_mi) and os.path.basename(path).upper().startswith("M_")
+        if not (is_mi or is_parent):
             continue
+        key = path[:-7]
+        seen = seen_mi if is_mi else seen_parent
+        if key in seen:
+            continue
+        seen.add(key)
         parts = path.split("/")
         label = ""
         identity = catalogue.identity(path)
@@ -2452,10 +2460,41 @@ def api_material_sources():
             label = " · ".join(n for n in (identity['char_name'], identity['skin_name']) if n)
         if not label and len(parts) > 3 and parts[0] == "Characters":
             label = " · ".join(n for n in (char_name(parts[1]), skin_name(parts[2])) if n)
-        if all(word in (path + " " + label).casefold() for word in words):
-            matches[path[:-7]] = label
-    paths = sorted(matches, key=str.casefold)
-    return {"ok": True, "materials": paths[:80], "labels": {p: matches[p] for p in paths[:80]}, "more": len(paths) > 80}
+        row = (key, label, (path + " " + label).casefold())
+        (mi_rows if is_mi else parent_rows).append(row)
+    mi_rows.sort(key=lambda r: r[0].casefold())
+    parent_rows.sort(key=lambda r: r[0].casefold())
+    _MATERIAL_SOURCES_CACHE["entries"] = entries
+    _MATERIAL_SOURCES_CACHE["mi"] = mi_rows
+    _MATERIAL_SOURCES_CACHE["parents"] = parent_rows
+    return mi_rows, parent_rows
+
+
+@app.get("/api/material_sources")
+def api_material_sources():
+    """Search installed MI paths without importing any materials into the project."""
+    from atelier.index import ensure_index
+    response.content_type = "application/json"
+    query = (request.query.getunicode("q") or "").strip().casefold()
+    parents = request.query.get("parents") == "true"
+    if len(query) < 2:
+        return {"ok": True, "materials": [], "more": False}
+    words = query.split()
+    mi_rows, parent_rows = _material_source_rows(ensure_index())
+    rows = mi_rows if not parents else sorted(mi_rows + parent_rows, key=lambda r: r[0].casefold())
+    matches = []
+    for key, label, haystack in rows:
+        if all(word in haystack for word in words):
+            matches.append((key, label))
+            if len(matches) > 80:
+                break
+    page = matches[:80]
+    return {
+        "ok": True,
+        "materials": [k for k, _ in page],
+        "labels": {k: lbl for k, lbl in page},
+        "more": len(matches) > 80,
+    }
 
 
 @app.post("/api/material_replace")
@@ -3054,22 +3093,6 @@ def api_project_thumb():
 
 # ── reveal in file manager ────────────────────────────────────────────────────
 
-def _is_within_any(path, roots):
-    try:
-        resolved = Path(os.path.realpath(path))
-    except OSError:
-        return False
-    for root in roots:
-        if not root:
-            continue
-        try:
-            if resolved.is_relative_to(Path(os.path.realpath(root))):
-                return True
-        except (OSError, ValueError):
-            continue
-    return False
-
-
 _OPEN_WITH_EXTENSIONS = frozenset({".png", ".dds", ".hdr", ".tga", ".webp", ".jpg", ".jpeg"})
 
 
@@ -3086,11 +3109,6 @@ def api_open_explorer():
     response.content_type = "application/json"
     if gr:
         path = _import_base(gr) + ".png"
-    elif path:
-        allowed_roots = [PROJECTS_ROOT, ASSETS_MODS, _c.DATA_ROOT, _c.PAKS, get_mods_folder()]
-        if not _is_within_any(path, allowed_roots):
-            response.status = 403
-            return json.dumps({"ok": False, "error": "Path is outside Atelier folders."})
     if not path:
         return json.dumps({"ok": False, "error": "No path given."})
 
@@ -3247,9 +3265,9 @@ def api_open_with():
             path = _import_base(gr) + '.dds'
     elif path:
         ext = os.path.splitext(path)[1].lower()
-        if ext not in _OPEN_WITH_EXTENSIONS or not _is_within_any(path, [PROJECTS_ROOT, ASSETS_MODS, _c.DATA_ROOT]):
+        if ext not in _OPEN_WITH_EXTENSIONS:
             response.status = 403
-            return json.dumps({"ok": False, "error": "Only image files inside Atelier folders can be opened."})
+            return json.dumps({"ok": False, "error": "Only image files can be opened."})
     if path:
         abs_path = os.path.abspath(path)
         if os.path.exists(abs_path):

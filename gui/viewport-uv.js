@@ -169,12 +169,20 @@ export function createUVInspector(api) {
     const zoom = Number($('viewport-uv-zoom').value), cssWidth = Math.max(1,Math.round(width*fit*zoom)), cssHeight = Math.max(1,Math.round(height*fit*zoom));
     // Preview backing stores are capped; export gets its own full-resolution canvas only on demand.
     const scale = Math.min(window.devicePixelRatio || 1, 1536/Math.max(cssWidth,cssHeight));
-    for (const canvas of [imageCanvas,wireCanvas]) {
-      canvas.width = Math.max(1,Math.round(cssWidth*scale)); canvas.height = Math.max(1,Math.round(cssHeight*scale));
+    const targetW = Math.max(1, Math.round(cssWidth * scale));
+    const targetH = Math.max(1, Math.round(cssHeight * scale));
+    for (const canvas of [imageCanvas, wireCanvas]) {
+      if (canvas.width !== targetW) canvas.width = targetW;
+      if (canvas.height !== targetH) canvas.height = targetH;
     }
     sheet.style.width = `${cssWidth}px`; sheet.style.height = `${cssHeight}px`; sheet.hidden = false;
-    const context = imageCanvas.getContext('2d'); context?.drawImage(image,0,0,imageCanvas.width,imageCanvas.height);
+    const context = imageCanvas.getContext('2d');
+    if (context) {
+      context.clearRect(0, 0, imageCanvas.width, imageCanvas.height);
+      context.drawImage(image, 0, 0, imageCanvas.width, imageCanvas.height);
+    }
     const wire = wireCanvas.getContext('2d');
+    if (wire) wire.clearRect(0, 0, wireCanvas.width, wireCanvas.height);
     if (layout && wire) {
       drawUVLayout(wire,layout,wireCanvas.width,wireCanvas.height);
       if (layout.point) {

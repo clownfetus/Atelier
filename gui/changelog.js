@@ -53,6 +53,7 @@
   function show(data) {
     if (opened || !data?.releases?.length) return;
     pending = false; opened = true; info = data;
+    observer.disconnect();
     opener = document.activeElement;
     render(data);
     closed = new Promise(resolve => { resolveClosed = resolve; });
@@ -98,8 +99,14 @@
 
   function start() {
     if (!request) request = fetch('/api/changelog').then(response => response.ok ? response.json() : null)
-      .then(data => { info = data; pending = !!data?.available; offer(); return data; })
-      .catch(() => null);
+      .then(data => {
+        info = data;
+        pending = !!data?.available;
+        if (!pending) observer.disconnect();
+        else offer();
+        return data;
+      })
+      .catch(() => { observer.disconnect(); return null; });
     return request;
   }
 

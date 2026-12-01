@@ -148,13 +148,27 @@ AES_KEY_FILE = os.path.join(TOOLS, "AES_KEY.txt")  # written ONLY by set_aes_key
 
 def _unblock_bundled_tools():
     """Strip the Mark-of-the-Web (:Zone.Identifier ADS) from bundled tools so .NET/Oodle will load
-    them. Windows tags every file extracted from a downloaded .zip as 'came from another computer';
-    .NET then refuses to load those assemblies (UAssetTool / AtelierNative / retoc bootstrap errors)
-    and SmartScreen warns harder. Run FIRST — before MR_TOOLS / io_lib / any native DLL load."""
+    them. Only inspects _MEIPASS, TOOLS, and top-level executables in ROOT — never walking user
+    projects, _cache, or _webview directories."""
     if os.name != "nt":
         return
     try:
-        for base in (ROOT, TOOLS):
+        seen = set()
+        # Top-level binaries in ROOT (e.g. Atelier.exe) without recursing into user data.
+        try:
+            for entry in os.scandir(ROOT):
+                if entry.is_file() and entry.name.lower().endswith((".exe", ".dll", ".pyd")):
+                    try: os.remove(entry.path + ":Zone.Identifier")
+                    except OSError: pass
+        except OSError:
+            pass
+        for base in (getattr(sys, "_MEIPASS", None), TOOLS):
+            if not base or not os.path.isdir(base):
+                continue
+            key = os.path.normcase(os.path.realpath(base))
+            if key in seen:
+                continue
+            seen.add(key)
             for root, _dirs, files in os.walk(base):
                 for f in files:
                     if f.lower().endswith((".exe", ".dll", ".pyd")):

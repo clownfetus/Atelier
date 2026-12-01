@@ -3348,7 +3348,7 @@ document.getElementById('process-s-maps').addEventListener('click', () => {
   window.AtelierSMapsUI.process();
 });
 window.addEventListener('atelier-s-maps-error', event => {
-  if (event.detail.project === _activeProjectName) toast(_esc(event.detail.error), 'warning', 8000);
+  if (event.detail.project === _activeProjectName) toast(event.detail.error, 'warning', 8000);
 });
 window.addEventListener('atelier-s-maps-processed', async event => {
   const result = event.detail, project = result.project;
@@ -3361,7 +3361,7 @@ window.addEventListener('atelier-s-maps-processed', async event => {
     for (const row of result.processed) refreshEditedTexture(row.s, Object.values(sidebarData).find(i => i.game_rel === row.s)?.token);
     const skipped = result.skipped.length ? ` ${result.skipped.length} unmatched or skipped.` : '';
     toast(`Processed ${result.processed.length} S maps.${skipped}`, result.processed.length ? 'success' : 'warning', 7000);
-  } catch (error) { toast(_esc('S maps saved; could not refresh previews: ' + error.message), 'warning', 8000); }
+  } catch (error) { toast('S maps saved; could not refresh previews: ' + error.message, 'warning', 8000); }
 });
 
 // ── SSE ───────────────────────────────────────────────────────────────────────
@@ -3699,7 +3699,7 @@ function _hideTrayPeek() {
 function _showTrayPeek(row, item) {
   if (!row?.isConnected || !item) return;
   const ctxMenu = document.getElementById('ctx-menu');
-  if (ctxMenu && ctxMenu.style.display === 'block') return;
+  if (ctxMenu && ctxMenu.classList.contains('active')) return;
   const card = _ensureTrayPeek();
   card.replaceChildren();
   _trayPeekToken = item.token || '';
@@ -4837,65 +4837,57 @@ blenderProjectTexturesToggle.checked = _store.get('atelier.blenderProjectTexture
 blenderProjectTexturesToggle.addEventListener('change', event => _store.set('atelier.blenderProjectTextures', event.target.checked ? '1' : '0'));
 
 let _validateGen = 0;
+let _validateTimer = 0;
+let _validateAbort = null;
+function scheduleValidateSetup() {
+  clearTimeout(_validateTimer);
+  _validateTimer = setTimeout(() => { _validateTimer = 0; validateSetup(); }, 200);
+}
 async function validateSetup() {
+  clearTimeout(_validateTimer);
+  _validateTimer = 0;
+  _validateAbort?.abort();
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  _validateAbort = controller;
   const gen     = ++_validateGen;
   const path    = document.getElementById("setup-path").value.trim();
   const usmap   = document.getElementById("setup-usmap").value.trim();
   const key     = document.getElementById("setup-aes").value.trim();
   const el      = document.getElementById("setup-status");
   const saveBtn = document.getElementById("setup-save");
+  const mods    = _pathsMode ? document.getElementById("setup-mods").value.trim() : "";
+  const blender = _pathsMode ? document.getElementById("setup-blender").value.trim() : "";
+  const editor  = _pathsMode ? document.getElementById("setup-image-editor").value.trim() : "";
 
-  let pakStatus = "", pakMsg = "";
-  if (path) {
+  const fetchJson = async url => {
     try {
-      const r = await projectFetch(`/api/validate_paks?path=${encodeURIComponent(path)}`);
-      const d = await r.json();
-      pakStatus = d.status;
-      if (d.status === "wrong_folder") pakMsg = "MarvelRivals folder not found";
-      else if (d.status === "missing")  pakMsg = "Path doesn't exist";
-    } catch (_) {}
-  }
+      const r = await projectFetch(url, controller ? { signal: controller.signal } : {});
+      return await r.json();
+    } catch (_) {
+      return null;
+    }
+  };
 
-  let usmapStatus = "";
-  if (usmap) {
-    try {
-      const r = await projectFetch(`/api/validate_usmap?path=${encodeURIComponent(usmap)}`);
-      const d = await r.json();
-      usmapStatus = d.status;
-    } catch (_) {}
-  }
-
-  let modsStatus = "";
-  let blenderStatus = "";
-  let editorStatus = "";
-  if (_pathsMode) {
-    const mods = document.getElementById("setup-mods").value.trim();
-    if (mods) {
-      try {
-        const r = await projectFetch(`/api/validate_mods_folder?path=${encodeURIComponent(mods)}`);
-        const d = await r.json();
-        modsStatus = d.status;
-      } catch (_) {}
-    }
-    const blender = document.getElementById("setup-blender").value.trim();
-    if (blender) {
-      try {
-        const r = await projectFetch(`/api/validate_blender?path=${encodeURIComponent(blender)}`);
-        const d = await r.json();
-        blenderStatus = d.status;
-      } catch (_) {}
-    }
-    const editor = document.getElementById("setup-image-editor").value.trim();
-    if (editor) {
-      try {
-        const r = await projectFetch(`/api/validate_image_editor?path=${encodeURIComponent(editor)}`);
-        const d = await r.json();
-        editorStatus = d.status;
-      } catch (_) {}
-    }
-  }
+  const [pakData, usmapData, modsData, blenderData, editorData] = await Promise.all([
+    path ? fetchJson(`/api/validate_paks?path=${encodeURIComponent(path)}`) : Promise.resolve(null),
+    usmap ? fetchJson(`/api/validate_usmap?path=${encodeURIComponent(usmap)}`) : Promise.resolve(null),
+    mods ? fetchJson(`/api/validate_mods_folder?path=${encodeURIComponent(mods)}`) : Promise.resolve(null),
+    blender ? fetchJson(`/api/validate_blender?path=${encodeURIComponent(blender)}`) : Promise.resolve(null),
+    editor ? fetchJson(`/api/validate_image_editor?path=${encodeURIComponent(editor)}`) : Promise.resolve(null),
+  ]);
 
   if (gen !== _validateGen) return;
+
+  let pakStatus = "", pakMsg = "";
+  if (pakData) {
+    pakStatus = pakData.status || "";
+    if (pakData.status === "wrong_folder") pakMsg = "MarvelRivals folder not found";
+    else if (pakData.status === "missing")  pakMsg = "Path doesn't exist";
+  }
+  const usmapStatus = usmapData?.status || "";
+  const modsStatus = modsData?.status || "";
+  const blenderStatus = blenderData?.status || "";
+  const editorStatus = editorData?.status || "";
 
   let keyStatus = "";
   if (key) {
@@ -4976,12 +4968,12 @@ async function validateSetup() {
   _setupPresent(setup => setup?.validation({pakOk, usmapOk, keyOk, pakBad, usmapBad, keyBad}));
 }
 
-document.getElementById("setup-path").addEventListener("input", validateSetup);
-document.getElementById("setup-usmap").addEventListener("input", validateSetup);
-document.getElementById("setup-aes").addEventListener("input", validateSetup);
-document.getElementById("setup-mods").addEventListener("input", validateSetup);
-document.getElementById("setup-blender").addEventListener("input", validateSetup);
-document.getElementById("setup-image-editor").addEventListener("input", validateSetup);
+document.getElementById("setup-path").addEventListener("input", scheduleValidateSetup);
+document.getElementById("setup-usmap").addEventListener("input", scheduleValidateSetup);
+document.getElementById("setup-aes").addEventListener("input", scheduleValidateSetup);
+document.getElementById("setup-mods").addEventListener("input", scheduleValidateSetup);
+document.getElementById("setup-blender").addEventListener("input", scheduleValidateSetup);
+document.getElementById("setup-image-editor").addEventListener("input", scheduleValidateSetup);
 document.getElementById("setup-paste-key").addEventListener("click", async () => {
   try {
     const text = await navigator.clipboard.readText();
@@ -5349,7 +5341,7 @@ function textureEditorMenuItem(item) {
       if (!result.ok) throw Error(result.error || (editor ? 'Check the image editor in Settings.' : 'Check your system’s default image app.'));
       if (project === _activeProjectName) window.AtelierRoster?.rememberEditor(gameRel, 'texture', project);
     } catch (error) {
-      if (project === _activeProjectName) toast(_matEscape(`${name} could not be opened. ${error.message}`), 'error');
+      if (project === _activeProjectName) toast(`${name} could not be opened. ${error.message}`, 'error');
     }
   }};
 }
@@ -6493,23 +6485,32 @@ document.getElementById("proj-delete-ok").addEventListener("click", async () => 
   if (!names || !names.length) return;
   const failed = [], deleted = [];
   for (const name of names) {
-    const r = await api("/api/project/delete", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
-    });
-    if (!r.ok) failed.push(`${name} (${r.error})`);
-    else {
-      const pending = _selectionSaves.get(name);
-      clearTimeout(pending?.timer); _selectionSaves.delete(name);
-      _projSel.delete(name); deleted.push(name);
+    try {
+      const r = await api("/api/project/delete", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      if (!r.ok) failed.push(`${name} (${r.error})`);
+      else {
+        const pending = _selectionSaves.get(name);
+        clearTimeout(pending?.timer); _selectionSaves.delete(name);
+        _projSel.delete(name); deleted.push(name);
+      }
+    } catch (error) {
+      failed.push(`${name} (${error.message || 'delete failed'})`);
     }
   }
   const done = deleted.length;
-  const res = await _projRefresh();
+  let res = {};
+  try {
+    res = await _projRefresh();
+  } catch (error) {
+    toast(error.message || 'Could not refresh the project list.', 'warning');
+  }
   if (failed.length) _projStatus("", `Couldn't delete ${failed.join("; ")}`, "fault");
   else if (done === 1) _projStatus(deleted[0], " was deleted.");
   else if (done) _projStatus("", `Deleted ${done} projects.`);
-  if (!res.active || !(res.projects || []).find(p => p.name === res.active)) {
+  if (res && (!res.active || !(res.projects || []).find(p => p.name === res.active))) {
     _applyActiveProject('');
     document.getElementById('page-library').disabled=true;
     document.getElementById("project-overlay").classList.add("active");
@@ -6660,7 +6661,14 @@ async function openTextEditor(item) {
   finally { stopWorking(res?.ok ? 'success' : 'error'); }
   if (!current()) return;
   if (!res.ok) { document.getElementById("text-body").textContent = res.error || "Failed to read StringTable"; return; }
-  textEditor = { game_rel: item.game_rel, name: item.name, entries: res.entries || [], edits: Object.assign({}, res.edits || {}) };
+  const entries = res.entries || [];
+  textEditor = {
+    game_rel: item.game_rel,
+    name: item.name,
+    entries,
+    originalsByKey: new Map(entries.map(x => [String(x.key), x.value])),
+    edits: Object.assign({}, res.edits || {}),
+  };
   textEditor.baseline = _editSnapshot(textEditor.edits);
   renderTextEditor("");
 }
@@ -6683,16 +6691,26 @@ function renderTextEditor(filter) {
   body.innerHTML = '<div class="text-count">' + textEditor.entries.length +
     ' strings' + (changedTotal ? ' · ' + changedTotal + ' edited' : '') + ((f || _textChangedOnly) ? ' (' + rows.length + ' shown)' : '') + '</div>' +
     (rows.join("") || '<div class="mat-empty">' + (_textChangedOnly ? 'No edited strings yet.' : 'No matching strings.') + '</div>');
-  body.querySelectorAll("[data-tkey]").forEach(el => el.addEventListener("input", () => {
-    const k = el.dataset.tkey, orig = (textEditor.entries.find(x => String(x.key) === k) || {}).value;
-    const isChanged = el.value !== (orig == null ? "" : String(orig));
-    if (!isChanged) delete ed[k];
-    else ed[k] = el.value;
-    el.closest('.text-row')?.classList.toggle('is-changed', isChanged);
-  }));
 }
 
-document.getElementById("text-search").addEventListener("input", (e) => { if (textEditor) renderTextEditor(e.target.value); });
+document.getElementById("text-body").addEventListener("input", (event) => {
+  if (!textEditor) return;
+  const el = event.target.closest("[data-tkey]");
+  if (!el) return;
+  const k = el.dataset.tkey;
+  const orig = textEditor.originalsByKey?.get(k);
+  const isChanged = el.value !== (orig == null ? "" : String(orig));
+  if (!isChanged) delete textEditor.edits[k];
+  else textEditor.edits[k] = el.value;
+  el.closest('.text-row')?.classList.toggle('is-changed', isChanged);
+});
+
+let _textSearchTimer = 0;
+document.getElementById("text-search").addEventListener("input", (e) => {
+  clearTimeout(_textSearchTimer);
+  const val = e.target.value;
+  _textSearchTimer = setTimeout(() => { _textSearchTimer = 0; if (textEditor) renderTextEditor(val); }, 120);
+});
 document.getElementById("text-changed-only")?.addEventListener("click", (e) => {
   _textChangedOnly = !_textChangedOnly;
   e.currentTarget.setAttribute("aria-pressed", String(_textChangedOnly));

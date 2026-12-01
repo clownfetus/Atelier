@@ -104,7 +104,28 @@ async function applyPbrDetail(enabled) {
   const rev = ++pbrRevision;
   const gen = generation, matGen = materialGeneration;
   const jobs = [];
+  const pendingByUrl = new Map();
   let count = 0;
+  const getPbrTex = url => {
+    let p = pendingByUrl.get(url);
+    if (!p) {
+      p = (async () => {
+        const tex = await materialTexture(url);
+        if (rev !== pbrRevision || gen !== generation || matGen !== materialGeneration || !pbrDetailOn) {
+          tex.dispose();
+          return null;
+        }
+        tex.colorSpace = THREE.NoColorSpace;
+        tex.flipY = false;
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        if (renderer) tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+        pbrOwnedTextures.add(tex);
+        return tex;
+      })();
+      pendingByUrl.set(url, p);
+    }
+    return p;
+  };
   for (const [name, info] of Object.entries(matData)) {
     if (!info?.game_rel) continue;
     const mats = matsByName[name] || [];
@@ -113,16 +134,8 @@ async function applyPbrDetail(enabled) {
     const ver = info.tex_ver || {};
     const loadMap = async (texRel, kind) => {
       const url = `/api/texture_png?game_rel=${encodeURIComponent(texRel)}&v=${encodeURIComponent(ver[texRel] || '0')}&max_dim=1024`;
-      const tex = await materialTexture(url);
-      if (rev !== pbrRevision || gen !== generation || matGen !== materialGeneration || !pbrDetailOn) {
-        tex.dispose();
-        return;
-      }
-      tex.colorSpace = THREE.NoColorSpace;
-      tex.flipY = false;
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      if (renderer) tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-      pbrOwnedTextures.add(tex);
+      const tex = await getPbrTex(url);
+      if (!tex || rev !== pbrRevision || gen !== generation || matGen !== materialGeneration || !pbrDetailOn) return;
       for (const m of mats) {
         if (!pbrMaterialDefaults.has(m)) pbrMaterialDefaults.set(m, { roughness: m.roughness, metalness: m.metalness });
         if (kind === 'normal') {
@@ -220,11 +233,11 @@ function clearLiveDyes() {
   liveDyeTextures.clear();
 }
 
-function trimTextureCache() {
+function trimTextureCache(limit = 64) {
   const used = new Set(Object.values(matsByName).flatMap(ms => ms.flatMap(m => [m.map, m.emissiveMap, m.alphaMap])));
   for (const tex of baselineMaps.values()) used.add(tex);
   for (const [key, tex] of texCache) {
-    if (texCache.size <= 64) break;
+    if (texCache.size <= limit) break;
     if (!used.has(tex)) { texCache.delete(key); tex.dispose(); }
   }
 }
@@ -451,6 +464,7 @@ function fitViewportMenu(menu) {
 }
 
 function animate() {
+  if (document.hidden) { raf = 0; lastFrame = 0; return; }
   raf = requestAnimationFrame(animate);
   const now = performance.now();
   animation.update(lastFrame ? Math.min((now-lastFrame)/1000,.05) : 0); lastFrame = now;
@@ -463,6 +477,12 @@ function animate() {
   inspection.render();
   skinVfx.drawGuide(camera, !inspection.capturing() && $('viewport-showcase').getAttribute('aria-pressed') !== 'true');
 }
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && inited && !raf && $('viewport-overlay')?.classList.contains('active')) {
+    lastFrame = 0;
+    animate();
+  }
+});
 
 function disposeTree(obj) {
   // The glTF owns skeleton bone textures and may contain embedded maps of its own.
@@ -2006,7 +2026,7 @@ function rememberWorkspace() {
 
 async function close({navigate=true}={}) {
   if (!(await canLeave())) return false;
-  if (inited) clearModel();
+  if (inited) { clearModel(); trimTextureCache(0); }
   window.AtelierMotion?.viewportPoster?.end();
   $('viewport-overlay').classList.remove('active');
   if (raf) { cancelAnimationFrame(raf); raf = 0; }   // stop rendering while hidden (frees the GPU)

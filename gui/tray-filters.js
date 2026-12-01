@@ -11,12 +11,12 @@
     curve: 'Curves',
     widget: 'Widgets',
     text: 'Text',
-    world: 'Worlds',
     audio: 'Audio',
     other: 'Other',
   };
 
   let query = '';
+  let searchTimer = 0;
   let type = 'all';
   let hero = '';
   let lastLibraryQuery = '';
@@ -38,6 +38,8 @@
   }
 
   function clear() {
+    clearTimeout(searchTimer);
+    searchTimer = 0;
     const hadLib = !!lastLibraryQuery;
     query = '';
     type = 'all';
@@ -397,13 +399,16 @@
     if (input) {
       input.addEventListener('input', () => {
         query = input.value;
-        window.renderSidebar?.();
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => { searchTimer = 0; window.renderSidebar?.(); }, 100);
       });
     }
     window.addEventListener('atelier:project-assets', event => {
       const next = event.detail?.project || '';
       if (profilesSession && profilesSession.project !== next) closeProfiles();
       if (next !== activeProject) {
+        clearTimeout(searchTimer);
+        searchTimer = 0;
         activeProject = next;
         knownProfileCount = 0;
         if (next) refreshProfileCount(next);
