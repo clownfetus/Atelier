@@ -4,6 +4,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -16,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 environment = tempfile.TemporaryDirectory(prefix='atelier-mapped-lods-')
 atexit.register(environment.cleanup)
 os.environ['ATELIER_DATA_DIR'] = environment.name
-from atelier.handlers import mesh, mesh_lods
+from atelier.handlers import mesh, mesh_lods, meshedit
 from test_blender_import import FakeMesh
 
 
@@ -109,6 +110,56 @@ class MappedLods(unittest.TestCase):
         self.assertEqual(mesh_lods.material_index({'mat':0}, [2]), 2)
         self.assertEqual(mesh_lods.material_index({'mat':0}, [-1]), 0)
         self.assertEqual(mesh_lods.material_index({'mat':3}, [2]), 3)
+
+    def test_stage_rebuilds_face_deletions_when_lower_materials_are_unchanged(self):
+        model, _ = self.fixture()
+        model.lods[1] = copy.deepcopy(model.lods[0])
+        model.lods[1]['layout']['source_index'] = 3
+        edited = copy.deepcopy(model)
+        edited.lods[0]['sections'][-1]['num_tris'] -= 1
+        model.rebuild_lod = lambda index, sections, **options: {
+            'triangles': [len(section['triangles']) for section in sections]}
+        model.save = lambda target, name: None
+        game_rel = 'Characters/1047/1047508/Meshes/SK_Body'
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            base = root/'SK_Body'
+            base.with_suffix('.uasset').touch()
+            blend = root/'edited.blend'
+            blend.touch()
+            top = root/'edited.glb'
+            mesh.export_glb(edited, 0, str(top))
+            authored_lods = []
+
+            def export(_script, args, _kind):
+                shutil.copyfile(top, args[1])
+                return f'MATERIALS Slot_0|Slot_1\nATELIER_AUTHORED_LODS {json.dumps(authored_lods)}\n'
+
+            with patch.object(mesh, 'Mesh', return_value=model), \
+                    patch.object(meshedit, '_run_blender', side_effect=export), \
+                    patch.object(meshedit, 'uat', return_value=SimpleNamespace(returncode=0)), \
+                    patch('atelier.handlers.texture.pak_game_path', return_value=game_rel), \
+                    patch.object(mesh_lods, 'load_material_maps') as load_maps:
+                def stage(mapping):
+                    load_maps.return_value = [[], [], [], mapping]
+                    return meshedit.stage_mesh(game_rel, str(root/'stage'), str(blend), str(base), preserve_parts=[])
+
+                # LOD3's unused slot can carry a remap without changing any rendered material.
+                for mapping in ([-1, -1], [0, 1, 0]):
+                    with self.subTest(mapping=mapping):
+                        result = stage(mapping)
+                        self.assertEqual([lod['triangles'] for lod in result['applied']],
+                                         [[18, 17], [18, 17]])
+                with self.assertRaisesRegex(ValueError, 'original topology'):
+                    stage([2, -1])
+
+                authored_lods.append(3)
+                self.assertEqual(stage([-1, -1])['applied'][1]['method'], 'authored_lod_replacement')
+                authored_lods.clear()
+
+                model.lods[1]['sections'][0]['mat'] = 2  # Lower-only atlas already at its raw slot.
+                with self.assertRaisesRegex(ValueError, 'original topology'):
+                    stage([-1, -1, -1])
 
     def test_donor_uses_baked_material_name_and_retains_the_raw_section(self):
         model, _ = self.fixture()

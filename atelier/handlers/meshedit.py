@@ -246,9 +246,20 @@ def stage_mesh(game_rel, stage, blend_path=None, base_path=None, preserve_parts=
     from atelier.handlers import mesh_lods
     maps = (mesh_lods.load_material_maps(base)
             if len(m.lods) > 1 and os.path.isfile(base+'.uasset') else [])
-    remapped = {i: maps[lod.get('layout', {}).get('source_index', i)] for i, lod in enumerate(m.lods)
-                if i > 0 and lod.get('layout', {}).get('source_index', i) < len(maps)
-                and maps[lod.get('layout', {}).get('source_index', i)]}
+    top_materials = {section['mat'] for section in m.lods[0]['sections']}
+    mapped_levels = {}
+    baked_levels = set()
+    for i, lod in enumerate(m.lods[1:], 1):
+        level = lod.get('layout', {}).get('source_index', i)
+        if level >= len(maps) or not maps[level]:
+            continue
+        mapping = maps[level]
+        mapped_levels[level] = mapping
+        # A table containing only passthrough entries can still accompany an authored donor.
+        # Require the baked-material path only if a rendered slot cannot use the ordinary rebuild.
+        if any(section['mat'] not in top_materials or mesh_lods.material_index(section, mapping) != section['mat']
+               for section in lod['sections']):
+            baked_levels.add(level)
     sculpt = None
 
     graft = _meshgraft.load_graft(blend_path)
@@ -259,7 +270,6 @@ def stage_mesh(game_rel, stage, blend_path=None, base_path=None, preserve_parts=
     top_counts={}
     for section in m.lods[0]['sections']:top_counts[section['mat']]=top_counts.get(section['mat'],0)+section['num_tris']
     applied = []
-    baked_levels = {m.lods[i].get('layout', {}).get('source_index', i) for i in remapped}
     from atelier.handlers.meshreplace import import_options
     with tempfile.TemporaryDirectory(prefix='atelier-rebuild-lods-') as work:
         top_glb = os.path.join(work, 'top.glb')
@@ -272,7 +282,7 @@ def stage_mesh(game_rel, stage, blend_path=None, base_path=None, preserve_parts=
                     for line in top_report.splitlines() if line.startswith('ATELIER_IMPORT_OPTIONS ')), '{}')))
                 authored_levels = set(json.loads(next((line.removeprefix('ATELIER_AUTHORED_LODS ')
                     for line in top_report.splitlines() if line.startswith('ATELIER_AUTHORED_LODS ')), '[]')))
-                invalid_levels = authored_levels - baked_levels
+                invalid_levels = authored_levels - mapped_levels.keys()
                 if invalid_levels:
                     labels = ', '.join(f'LOD{level}' for level in sorted(invalid_levels))
                     raise ValueError(f'{labels} must match a baked detail level in the original mesh.')
@@ -281,8 +291,8 @@ def stage_mesh(game_rel, stage, blend_path=None, base_path=None, preserve_parts=
 
             level = lod.get('layout', {}).get('source_index', i)
             authored = level in authored_levels
-            if i in remapped and not authored:
-                secs = sculpt.sections(i, remapped[i])
+            if level in baked_levels and not authored:
+                secs = sculpt.sections(i, mapped_levels[level])
                 info = m.rebuild_lod(i, secs, keep_morphs=options['keep_morphs'])
                 applied.append({'lod': i, 'ratio': round(ratio, 4), 'method': 'authored_lod_sculpt',
                                 'simplification': [], **info})
@@ -294,7 +304,7 @@ def stage_mesh(game_rel, stage, blend_path=None, base_path=None, preserve_parts=
                 glb = os.path.join(work, f'lod{level}.glb')
                 out = _run_blender('blend_to_glb.py', [blend_path, glb, '1',
                     json.dumps({'source_lod': level})], 'GLB')
-                need = set(mesh_lods.replacement_slots(m, i, remapped[i]))
+                need = set(mesh_lods.replacement_slots(m, i, mapped_levels[level]))
             else:
                 need = {slot_names[s['mat']] for s in lod['sections']}
             mats = next((line.removeprefix('MATERIALS ') for line in out.splitlines()
@@ -310,7 +320,7 @@ def stage_mesh(game_rel, stage, blend_path=None, base_path=None, preserve_parts=
             if options.get('repair_weights'):
                 section_options['repair_weights'] = True
             if authored:
-                section_options['material_map'] = remapped[i]
+                section_options['material_map'] = mapped_levels[level]
             secs = _mesh.glb_to_sections(m, i, glb, reweight=reweight, **section_options)
             if i == 0 and baked_levels - authored_levels:
                 sculpt = mesh_lods.Sculpt(_mesh.Mesh(base), secs)
