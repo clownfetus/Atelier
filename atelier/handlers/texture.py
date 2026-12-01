@@ -1,6 +1,7 @@
 import os, sys, re, shutil, struct, concurrent.futures, tempfile, threading
 from contextlib import nullcontext
-from atelier.storage import container_files, publish_files, PublicationRecoveryError
+from atelier.storage import (PUBLICATION_PREFIX, PublicationRecoveryError, container_files,
+                             publication_scope, publish_files)
 from atelier.config import (IMPORT_ROOT, WORK_IMPORT_ROOT, ASSETS_MODS, PAKS, USMAP, _CACHE,
                             check_prereqs, get_import_root, project_base, project_base_legacy,
                             dir_glob)
@@ -217,7 +218,7 @@ def decode_flat(game_rels, output_dir):
     def _one(gr):
         jobs.checkpoint()
         cb = _ac.cache_base(gr) or find_extracted(gr)
-        if not cb or not os.path.exists(cb + ".uasset"): return
+        if not _work_asset_exists(gr, cb): return
         dst = project_base(gr, output_dir)
         if os.path.exists(dst + ".png"):
             return  # Existing painted project textures must survive an import retry.
@@ -334,13 +335,20 @@ def find_extracted(game_rel, *, work_root=None):
         wants += ["/" + c.replace("\\", "/").lower()[len(work_abs) + 1:] + ".uasset"
                   for c in work_candidates(game_rel, work_root=work_abs)[1:]]
         wants.append("/" + game_rel.replace("\\", "/").lower() + ".uasset")
+    mesh = _is_mesh(game_rel)
     for want in wants:
-        for dirpath, _, files in os.walk(work_abs):
+        for dirpath, dirs, files in os.walk(work_abs):
+            if mesh:
+                dirs[:] = [name for name in dirs if not name.startswith(PUBLICATION_PREFIX)]
             for fname in files:
                 if not fname.lower().endswith(".uasset"):
                     continue
                 full = os.path.join(dirpath, fname)
                 if full.replace("\\", "/").lower().endswith(want):
+                    # os.walk took a snapshot before recovery. A first publication may
+                    # have left behind a file that rollback removes.
+                    if mesh and not _work_asset_exists(game_rel, full[:-7]):
+                        continue
                     print(f"[find_extracted] {game_rel}: found at {full}", file=sys.stderr, flush=True)
                     return full[:-7]
     print(f"[find_extracted] {game_rel}: NOT FOUND in {work_abs}", file=sys.stderr, flush=True)
@@ -432,6 +440,30 @@ def _needs_mesh_dependencies(game_rel):
 
 def _is_mesh(game_rel):
     return os.path.basename(game_rel).lower().startswith(("sk_", "sm_"))
+
+
+def _work_publication_scope(game_rel, base):
+    if base and _is_mesh(game_rel):
+        root = os.path.normcase(os.path.realpath(WORK_IMPORT_ROOT))
+        destination = os.path.realpath(os.path.dirname(base))
+        canonical = os.path.normcase(destination)
+        if canonical == root or canonical.startswith(root + os.sep):
+            return publication_scope(destination)
+    return nullcontext()
+
+
+def _work_asset_exists(game_rel, base):
+    if not base:
+        return False
+    with _work_publication_scope(game_rel, base):
+        return os.path.isfile(base + ".uasset")
+
+
+def cached_work_base(game_rel):
+    """Return an existing recorded work asset after recovering any interrupted mesh write."""
+    from atelier import asset_cache
+    base = (asset_cache.get(game_rel) or {}).get("cache_path")
+    return base if _work_asset_exists(game_rel, base) else None
 
 
 def _extraction_output(staged):
@@ -685,7 +717,7 @@ def _purge_ambiguous(game_rel):
     Deliberately a no-op when there is a single copy: extraction overwrites that path anyway, and
     deleting it would throw away a usable asset if the extractor then fails.
     """
-    cands = [c for c in work_candidates(game_rel) if os.path.exists(c + ".uasset")]
+    cands = [c for c in work_candidates(game_rel) if _work_asset_exists(game_rel, c)]
     if len(cands) < 2:
         return False
     print(f"  [warn] {game_rel}: {len(cands)} work-cache copies (a patch moved it); re-extracting",
@@ -703,11 +735,12 @@ def _purge_work(game_rel):
     """
     n = 0
     for c in work_candidates(game_rel):
-        if os.path.exists(c + ".uasset"):
-            n += 1
-        for ext in _WORK_EXTS:
-            try: os.remove(c + ext)
-            except OSError: pass
+        with _work_publication_scope(game_rel, c):
+            if os.path.exists(c + ".uasset"):
+                n += 1
+            for ext in _WORK_EXTS:
+                try: os.remove(c + ext)
+                except OSError: pass
     return n
 
 
@@ -780,14 +813,12 @@ def prefetch_exact(game_rels):
 
     Best effort: anything this misses is extracted by ensure_work_base exactly as before, which
     also still performs the staleness checks for assets that were already cached."""
-    import atelier.asset_cache as _ac
     from atelier.added_assets import source_base
     todo = []
     for gr in dict.fromkeys(g for g in (game_rels or []) if g):
         if source_base(gr):
             continue
-        cached = _ac.get(gr)
-        if cached and os.path.exists((cached.get("cache_path") or "") + ".uasset"):
+        if cached_work_base(gr):
             continue
         todo.append(gr)
     if len(todo) < 2:
@@ -809,6 +840,8 @@ def _prefetch_locked(todo):
     if os.path.isfile(RETOC):
         try:
             found = extract_via_retoc(todo)
+        except PublicationRecoveryError:
+            raise
         except Exception as e:
             print(f"  [warn] batched retoc extract failed: {e}", file=sys.stderr, flush=True)
     # Without retoc (or for what it missed, e.g. patch containers) one UAssetTool legacy extract
@@ -837,6 +870,7 @@ def _ensure_work_base(game_rel,prefer_exact=False):
     cached = _ac.get(game_rel)
     if cached:
         cb  = cached.get("cache_path") or ""
+        cache_exists = _work_asset_exists(game_rel, cb)
         rec = (cached.get("pak") or "").lower()
         _cp, pak, _pfx = extract_info(game_rel)
         # Provenance check: the container the index names now vs the one this copy came from. They
@@ -845,7 +879,7 @@ def _ensure_work_base(game_rel,prefer_exact=False):
         stale_mip = missing_optional_mip(game_rel, cb)
         stale_source = bool(pak and cached.get("source_stamp") != _ac.source_stamp(pak))
         stale_mesh = _is_mesh(game_rel) and cached.get("extraction_version") != _ac.EXTRACTION_VERSION
-        if os.path.exists(cb + ".uasset") and (not rec or not pak or rec == pak.lower()) \
+        if cache_exists and (not rec or not pak or rec == pak.lower()) \
                 and not stale_mip and not stale_source and not stale_mesh:
             return cb
         if stale_mip:
@@ -865,9 +899,10 @@ def _ensure_work_base(game_rel,prefer_exact=False):
         if stale_mip or stale_source or stale_mesh or (rec and pak and rec != pak.lower()):
             cache_root = os.path.normcase(os.path.realpath(WORK_IMPORT_ROOT)) + os.sep
             if cb and os.path.normcase(os.path.realpath(cb)).startswith(cache_root):
-                for ext in _WORK_EXTS:
-                    try: os.remove(cb + ext)
-                    except FileNotFoundError: pass
+                with _work_publication_scope(game_rel, cb):
+                    for ext in _WORK_EXTS:
+                        try: os.remove(cb + ext)
+                        except FileNotFoundError: pass
         _ac.remove(game_rel)
     _purge_ambiguous(game_rel)
     # Full-path extract first wherever it applies: on Linux (UAssetTool cannot read containers

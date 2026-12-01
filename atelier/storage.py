@@ -8,7 +8,7 @@ import tempfile
 import threading
 
 _publish_lock = threading.RLock()
-_PREFIX = ".atelier-publish-"
+PUBLICATION_PREFIX = ".atelier-publish-"
 
 
 class PublicationRecoveryError(RuntimeError):
@@ -91,7 +91,7 @@ def recover_publications(destination):
     if not os.path.isdir(destination):
         return
     for name in os.listdir(destination):
-        if not name.startswith(_PREFIX):
+        if not name.startswith(PUBLICATION_PREFIX):
             continue
         folder = _filesystem_path(os.path.join(destination, name), force=True)
         if not os.path.isdir(folder) or os.path.islink(folder):
@@ -138,7 +138,7 @@ def publish_files(sources, destination, *, remove_names=()):
         recover_publications(destination)
         # Journal children add enough depth to exceed MAX_PATH even when each
         # final asset path fits. This spelling also covers rollback and cleanup.
-        folder = tempfile.mkdtemp(prefix=_PREFIX, dir=_filesystem_path(destination, force=True))
+        folder = tempfile.mkdtemp(prefix=PUBLICATION_PREFIX, dir=_filesystem_path(destination, force=True))
         os.makedirs(os.path.join(folder, "new"))
         os.makedirs(os.path.join(folder, "backup"))
         entries, publishing = [], False

@@ -213,7 +213,11 @@ class ReplacementTests(unittest.TestCase):
 
         with patch("atelier.asset_cache.by_name", return_value="OtherSkin/" + Path(TARGET_DIFFUSE).name):
             self.assertEqual(M.replace_material(TARGET, SOURCE)["textures"], {"Base_Test": DONOR_DIFFUSE})
-        with patch("atelier.asset_cache.by_name", return_value=TARGET_DIFFUSE):
+        with patch("atelier.asset_cache.by_name", return_value=TARGET_DIFFUSE), \
+                patch("atelier.index.by_basename", return_value=[TARGET_DIFFUSE, "OtherSkin/" + Path(TARGET_DIFFUSE).name]):
+            self.assertEqual(M.replace_material(TARGET, SOURCE)["textures"], {"Base_Test": TARGET_DIFFUSE})
+        with patch("atelier.asset_cache.by_name", return_value=None), \
+                patch("atelier.index.by_basename", return_value=[TARGET_DIFFUSE]):
             self.assertEqual(M.replace_material(TARGET, SOURCE)["textures"], {"Base_Test": TARGET_DIFFUSE})
 
     def test_repatch_ignores_project_replacement(self):

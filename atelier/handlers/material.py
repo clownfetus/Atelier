@@ -150,9 +150,14 @@ def _has_project_diffuse(game_rel):
     if not os.path.isfile(legacy + ".png") or os.path.isfile(legacy + ".asset.json"):
         return False
     from atelier.asset_cache import by_name
+    from atelier.index import by_basename
 
-    owner = by_name(os.path.basename(game_rel))
-    return not owner or owner.casefold() == game_rel.casefold()
+    name = os.path.basename(game_rel)
+    owner = by_name(name)
+    if owner:
+        return owner.casefold() == game_rel.casefold()
+    matches = by_basename(name)
+    return len(matches) == 1 and matches[0].casefold() == game_rel.casefold()
 
 
 def _mat_surface(d):
@@ -585,7 +590,7 @@ def _repoint_diffuse(d, slot, reference):
 def _replacement_document(target, original, source, donor):
     d = _retarget_material(donor, source, target)
     d[_SOURCE_KEY] = source
-    original_slot = _base_colour_slot(original)
+    original_slot = _base_colour_slot(original) if original is not None else None
     if original_slot:
         original_name, texture = original_slot
         game_rel = texture["game_rel"]

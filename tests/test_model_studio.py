@@ -4,12 +4,15 @@ The byte-buffer fixture uses the real index patcher and file writer. Native
 decoding and the cooked-container parser are checked separately on real models.
 """
 import atexit
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import struct
 import sys
 import tempfile
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -19,8 +22,8 @@ sys.path.insert(0, str(ROOT))
 temporary = tempfile.TemporaryDirectory(prefix='atelier-model-studio-')
 atexit.register(temporary.cleanup)
 os.environ['ATELIER_DATA_DIR'] = temporary.name
-from atelier import asset_cache, config, project_meta, project_trash
-from atelier.handlers import material, mesh, meshmat, meshstudio, meshvisibility, meshreplace, meshedit, texture
+from atelier import asset_cache, config, project_meta, project_trash, storage
+from atelier.handlers import material, mesh, meshmat, meshstudio, meshsurvey, meshvisibility, meshreplace, meshedit, texture
 from atelier.web import browse
 
 
@@ -157,6 +160,182 @@ class Studio(unittest.TestCase):
             self.assertFalse(asset.with_suffix('.ubulk').exists())
             self.assertEqual(texture.ensure_work_base(self.gr, prefer_exact=True), str(asset.with_suffix('')))
             self.assertEqual(attempts, 2)
+
+    @contextmanager
+    def mesh_publication_fixture(self, work, *, previous=True, recorded=True):
+        prefix = 'Marvel/Content/Marvel/'
+        base = work / (prefix + self.gr)
+        base.parent.mkdir(parents=True)
+        sources = self.root / 'staging'
+        sources.mkdir(exist_ok=True)
+        asset = base.with_suffix('.uasset')
+        export = base.with_suffix('.uexp')
+        new_asset = sources / asset.name
+        new_export = sources / export.name
+        if previous:
+            asset.write_bytes(b'old asset')
+            export.write_bytes(b'old export')
+        new_asset.write_bytes(b'new asset')
+        new_export.write_bytes(b'new export')
+        container = 'pakchunkCharacter-Windows.utoc'
+        entries = {self.gr.lower() + '.uasset': (self.gr + '.uasset', container, prefix)}
+        with patch.multiple(asset_cache, _data={}, _names={}, _PATH=str(self.root / 'cache.json')), \
+                patch.object(texture, 'WORK_IMPORT_ROOT', str(work)), \
+                patch('atelier.index.index_lookup', return_value=entries), \
+                patch('atelier.index.has_optional_mip', return_value=False):
+            if recorded:
+                asset_cache.record(self.gr, str(base), container, prefix)
+            yield base, asset, export, [new_asset, new_export]
+
+    @contextmanager
+    def interrupted_mesh_publication(self, work, **kwargs):
+        class ProcessInterrupted(BaseException):
+            pass
+
+        replace = os.replace
+        with self.mesh_publication_fixture(work, **kwargs) as (base, asset, export, sources):
+            def interrupt_after_asset(source, destination):
+                if Path(source).parent.name == 'new' and Path(destination).name == export.name:
+                    raise ProcessInterrupted
+                return replace(source, destination)
+
+            with patch.object(storage.os, 'replace', side_effect=interrupt_after_asset), \
+                    self.assertRaises(ProcessInterrupted):
+                storage.publish_files(sources, asset.parent)
+            journal, = asset.parent.glob('.atelier-publish-*/journal.json')
+            self.assertEqual(json.loads(journal.read_text())['state'], 'publishing')
+            self.assertEqual(asset.read_bytes(), b'new asset')
+            yield base, asset, export, journal
+
+    def test_mesh_cache_recovers_before_returning_or_prefetching_an_existing_asset(self):
+        lookups = {
+            'recorded': lambda: texture.ensure_work_base(self.gr, prefer_exact=True),
+            'prefetch': lambda: texture.prefetch_exact([self.gr]),
+            'fallback': lambda: texture.find_extracted(self.gr),
+        }
+        for name, lookup in lookups.items():
+            with self.subTest(name=name), self.interrupted_mesh_publication(
+                    self.root / name, recorded=name != 'fallback') as (base, asset, export, journal):
+                self.assertEqual(lookup(), {} if name == 'prefetch' else str(base))
+                self.assertEqual(asset.read_bytes(), b'old asset')
+                self.assertEqual(export.read_bytes(), b'old export')
+                self.assertFalse(journal.exists())
+
+    def test_implicit_mesh_preflight_recovers_an_unrecorded_workspace_asset(self):
+        def probe(base):
+            return Path(base + '.uasset').read_bytes(), Path(base + '.uexp').read_bytes()
+
+        with self.interrupted_mesh_publication(self.root / 'work', recorded=False) as (
+                _base, _asset, _export, journal), patch.object(meshsurvey, 'probe', side_effect=probe):
+            self.assertEqual(meshsurvey.preflight(self.gr), (b'old asset', b'old export'))
+            self.assertFalse(journal.exists())
+
+    def test_mesh_cache_waits_for_an_active_publication(self):
+        publishing = threading.Event()
+        looking_up = threading.Event()
+        finish = threading.Event()
+        replace = os.replace
+        with self.mesh_publication_fixture(self.root / 'work') as (base, asset, export, sources):
+            def pause_after_asset(source, destination):
+                if Path(source).parent.name == 'new' and Path(destination).name == export.name:
+                    publishing.set()
+                    if not finish.wait(3):
+                        raise TimeoutError('publication was never released')
+                return replace(source, destination)
+
+            def read_cache():
+                looking_up.set()
+                return texture.ensure_work_base(self.gr, prefer_exact=True)
+
+            with ThreadPoolExecutor(max_workers=2) as pool, \
+                    patch.object(storage.os, 'replace', side_effect=pause_after_asset):
+                writer = pool.submit(storage.publish_files, sources, asset.parent)
+                try:
+                    self.assertTrue(publishing.wait(2))
+                    reader = pool.submit(read_cache)
+                    self.assertTrue(looking_up.wait(2))
+                    with self.assertRaises(TimeoutError):
+                        reader.result(timeout=0.1)
+                finally:
+                    finish.set()
+                writer.result(timeout=2)
+                self.assertEqual(reader.result(timeout=2), str(base))
+            self.assertEqual(asset.read_bytes(), b'new asset')
+            self.assertEqual(export.read_bytes(), b'new export')
+
+    def test_complete_mesh_source_keeps_its_probe_and_repair_serial(self):
+        probing = threading.Event()
+        retrying = threading.Event()
+        publishing = threading.Event()
+        finish_probe = threading.Event()
+        finish_publication = threading.Event()
+        replace = os.replace
+        with self.mesh_publication_fixture(self.root / 'work') as (base, asset, export, sources):
+            def probe(stem, **kwargs):
+                first = not probing.is_set()
+                if first:
+                    probing.set()
+                    if not finish_probe.wait(3):
+                        raise TimeoutError('probe was never released')
+                self.assertEqual(stem, str(base))
+                contents = (asset.read_bytes(), export.read_bytes())
+                if contents not in ((b'old asset', b'old export'), (b'new asset', b'new export')):
+                    raise ValueError(f'mixed mesh files: {contents!r}')
+                needs_retry = not first and contents == (b'old asset', b'old export')
+                return {'status': 'ok', '_layout': [{'blob': 'missing' if needs_retry else 'uexp'}]}
+
+            def pause_after_asset(source, destination):
+                if Path(source).parent.name == 'new' and Path(destination).name == export.name:
+                    publishing.set()
+                    if not finish_publication.wait(3):
+                        raise TimeoutError('publication was never released')
+                return replace(source, destination)
+
+            def extract(game_rels):
+                storage.publish_files(sources, asset.parent)
+                return {self.gr: (str(base), 'pakchunkCharacter-Windows.utoc', 'Marvel/Content/Marvel/')}
+
+            def retry_source():
+                retrying.set()
+                return meshstudio.complete_mesh_source(self.gr)
+
+            with ThreadPoolExecutor(max_workers=2) as pool, \
+                    patch.object(meshsurvey, 'probe', side_effect=probe), \
+                    patch.object(texture, 'extract_via_retoc', side_effect=extract), \
+                    patch.object(storage.os, 'replace', side_effect=pause_after_asset):
+                first = pool.submit(meshstudio.complete_mesh_source, self.gr)
+                try:
+                    self.assertTrue(probing.wait(2))
+                    second = pool.submit(retry_source)
+                    self.assertTrue(retrying.wait(2))
+                    began_during_probe = publishing.wait(0.2)
+                    finish_probe.set()
+                    self.assertEqual(first.result(timeout=2), str(base))
+                    self.assertFalse(began_during_probe)
+                finally:
+                    finish_probe.set()
+                    finish_publication.set()
+                self.assertEqual(second.result(timeout=2), str(base))
+            self.assertEqual(asset.read_bytes(), b'new asset')
+            self.assertEqual(export.read_bytes(), b'new export')
+
+    def test_mesh_cache_does_not_return_unrecoverable_output(self):
+        with self.interrupted_mesh_publication(self.root / 'work') as (base, asset, export, journal):
+            with patch.object(storage.os, 'replace', side_effect=PermissionError('in use')), \
+                    self.assertRaises(storage.PublicationRecoveryError):
+                texture.ensure_work_base(self.gr, prefer_exact=True)
+            self.assertTrue(journal.exists())
+            self.assertEqual(texture.ensure_work_base(self.gr, prefer_exact=True), str(base))
+            self.assertEqual(asset.read_bytes(), b'old asset')
+            self.assertEqual(export.read_bytes(), b'old export')
+
+    def test_first_mesh_publication_is_not_a_fallback_cache_hit(self):
+        with self.interrupted_mesh_publication(self.root / 'work', previous=False, recorded=False) as (
+                _base, asset, export, journal):
+            self.assertIsNone(texture.find_extracted(self.gr))
+            self.assertFalse(asset.exists())
+            self.assertFalse(export.exists())
+            self.assertFalse(journal.exists())
 
     def test_visibility_uses_the_lower_lod_material_map_instead_of_its_raw_section_index(self):
         source, target = self.root/'original/SK_Body', self.root/'stage/SK_Body'

@@ -112,28 +112,31 @@ def embedded_weapon_slots(body, weapons):
 
 def complete_mesh_source(game_rel):
     """Recover streamed LOD bulk data omitted by the legacy Windows extractor."""
-    from atelier.handlers.texture import ensure_work_base, extract_via_retoc
+    from atelier.handlers.texture import _ensure_work_base, extract_via_retoc
     from atelier.handlers.meshsurvey import probe
     from atelier import asset_cache
-    base = ensure_work_base(game_rel)
-    if not base:
-        raise ValueError('Original mesh is unavailable')
-    report = probe(base, read_tails=False, include_layout=True)
-    if report['status'] == 'error':
-        raise ValueError(report['error'])
-    if any(r['blob'] == 'missing' for r in report.get('_layout', [])):
-        jobs.progress('Reading every original mesh LOD…')
-        extracted = extract_via_retoc([game_rel]).get(game_rel)
-        if extracted:
-            base, pak, prefix = extracted
-            asset_cache.record(game_rel, base, pak, prefix)
+    from atelier.inflight import key_lock
+    # Keep the probe and any repair within the same asset lock as extraction.
+    with key_lock('work', game_rel):
+        base = _ensure_work_base(game_rel)
+        if not base:
+            raise ValueError('Original mesh is unavailable')
         report = probe(base, read_tails=False, include_layout=True)
-    if report['status'] != 'error' and any(r['blob'] == 'missing' for r in report.get('_layout', [])):
-        _recover_streamed_bulk(game_rel, base, report)
-        report = probe(base, read_tails=False, include_layout=True)
-    if report['status'] == 'error' or not report.get('_layout') or any(r['blob'] == 'missing' for r in report['_layout']):
-        raise ValueError('Streamed mesh LODs are unavailable. Editing and export need the complete original mesh.')
-    return base
+        if report['status'] == 'error':
+            raise ValueError(report['error'])
+        if any(r['blob'] == 'missing' for r in report.get('_layout', [])):
+            jobs.progress('Reading every original mesh LOD…')
+            extracted = extract_via_retoc([game_rel]).get(game_rel)
+            if extracted:
+                base, pak, prefix = extracted
+                asset_cache.record(game_rel, base, pak, prefix)
+            report = probe(base, read_tails=False, include_layout=True)
+        if report['status'] != 'error' and any(r['blob'] == 'missing' for r in report.get('_layout', [])):
+            _recover_streamed_bulk(game_rel, base, report)
+            report = probe(base, read_tails=False, include_layout=True)
+        if report['status'] == 'error' or not report.get('_layout') or any(r['blob'] == 'missing' for r in report['_layout']):
+            raise ValueError('Streamed mesh LODs are unavailable. Editing and export need the complete original mesh.')
+        return base
 
 
 def _recover_streamed_bulk(game_rel, base, report):

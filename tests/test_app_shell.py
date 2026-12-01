@@ -157,14 +157,20 @@ class AppShellKeyboardTest(unittest.TestCase):
         self.script('settings-tabs.js')
         tabs = self.page.get_by_role('tab')
         self.assertEqual(tabs.count(), 6)
-        self.page.evaluate("document.fonts.load('500 12px Inter').then(() => document.fonts.ready)")
-        self.assertTrue(self.page.evaluate("document.fonts.check('500 12px Inter')"))
-        for index in range(tabs.count()):
-            tab = tabs.nth(index)
-            tab.click()  # The selected tab is set heavier, so each selection changes the row's width.
-            rows = self.page.evaluate(
-                "new Set([...document.querySelectorAll('#settings-tabs [role=tab]')].map(tab => tab.offsetTop)).size")
-            self.assertEqual(rows, 1, f'tabs wrap when {tab.inner_text()!r} is selected')
+        self.assertTrue(self.page.evaluate(
+            "document.fonts.load('500 12px Inter').then(faces => faces.some(face => face.status === 'loaded'))"))
+        for paths_error, export_error in ((False, False), (True, False), (False, True), (True, True)):
+            self.page.evaluate("""([pathsError, exportError]) => {
+                window.AtelierSettingsTabs.setTabError('paths', pathsError);
+                window.AtelierSettingsTabs.setTabError('export', exportError);
+            }""", [paths_error, export_error])
+            for tab in tabs.all():
+                with self.subTest(tab=tab.inner_text(), paths_error=paths_error, export_error=export_error):
+                    tab.click()
+                    rows = self.page.evaluate("""new Set(
+                        [...document.querySelectorAll('#settings-tabs [role=tab]')].map(tab => tab.offsetTop)
+                    ).size""")
+                    self.assertEqual(rows, 1)
 
 
 class StylesheetTypeFloorTest(unittest.TestCase):
