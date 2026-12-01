@@ -9,6 +9,9 @@
 *.bat text eol=crlf
 *.cmd text eol=crlf
 
+# Unified-diff context retains its leading space, including on empty source lines.
+toolchain/patches/**/*.patch whitespace=-blank-at-eol,-blank-at-eof
+
 # Binary — never touched.
 
 # Images, media, archives.

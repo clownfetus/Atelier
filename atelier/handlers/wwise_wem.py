@@ -62,9 +62,14 @@ def _launcher(path: str) -> str:
     return path if hostos.IS_WINDOWS or path.lower().endswith(".exe") else path + ".exe"
 
 
+def _vorbis_companion(tools_dir):
+    root = Path(tools_dir) if tools_dir else Path(config.TOOLS)
+    return hostos.installed_tool(root / "AtelierAudioTools" / "AtelierAudioTools.exe")
+
+
 def audio_tools_status(tools_dir: str | Path | None = None) -> dict:
     vgm = _find_audio_tool("vgmstream-cli", tools_dir)
-    w2w = _find_audio_tool("wav2wem", tools_dir)
+    w2w = _find_audio_tool("wav2wem", tools_dir) or _vorbis_companion(tools_dir)
     return {
         "vgmstream": bool(vgm),
         "vgmstream_path": vgm or "",
@@ -265,18 +270,16 @@ def encode_wav_to_wem(
     """
     if prefer_vorbis:
         w2w = _find_audio_tool("wav2wem", tools_dir)
-        if w2w:
+        companion = None if w2w else _vorbis_companion(tools_dir)
+        if w2w or companion:
             with tempfile.TemporaryDirectory(prefix="atelier-wem-enc-") as tmp:
                 src = Path(tmp) / "in.wav"
                 dst = Path(tmp) / "out.wem"
                 src.write_bytes(wav_bytes)
                 q = max(-1.0, min(10.0, float(quality)))
-                res = hostos.run_exe(
-                    [_launcher(w2w), str(src), "-o", str(dst), "-q", f"{q:g}"],
-                    capture_output=True,
-                    text=True,
-                    timeout=120,
-                )
+                args = ([_launcher(w2w), str(src), "-o", str(dst), "-q", f"{q:g}"] if w2w
+                        else [_launcher(companion), "encode-wem", str(src), str(dst), f"{q:g}"])
+                res = hostos.run_exe(args, capture_output=True, text=True, timeout=120)
                 if res.returncode == 0 and dst.is_file() and dst.stat().st_size > 28:
                     return dst.read_bytes(), "Wwise Vorbis"
     return encode_wav_to_wem_pcm(wav_bytes), "Wwise PCM"

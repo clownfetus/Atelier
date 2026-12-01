@@ -209,6 +209,27 @@ Select a clip to preview the original, then drop in a replacement. Use trim,
 fade and gain to adjust it, or match its loudness to the original. Save the
 replacement to the Mod tray and build it from **Review mod**.
 
+Open **Audio mod tools** in Audio & Voice Studio to inspect, preview or extract
+modded sounds and their matching originals. Choose **Merge audio mods** to
+combine two inputs and review overlaps. **Update an audio mod** uses the saved
+version evidence to match clips after a game patch. Record a game snapshot or
+import existing version evidence under **Game version history**. Review any
+unplaced audio in the update package before installing it.
+
+Select a game clip and choose **Preview game playback** to hear the recorded
+gain, pitch, delay or loop settings the preview can resolve. Its report lists
+game effects that need the running game.
+
+Use **Add audio to an event** to find the playback events for the selected clip.
+**Add a voice line** reads the game’s hero and costume voice sets, forms and
+triggers. Add each recording to the audio package, then choose **Build audio
+package** and download the result. The package can include several layers and
+new lines together. The game receives its cooked voice assets and the matching
+SoundBanks when you install that package.
+
+**Apply gain or mute** exports a WEM you can drop back into Audio Studio as a
+replacement. Turn off **Match original loudness** to retain the processed level.
+
 ## Batch edits and effects
 
 Use **Bulk VFX / curves** to preview a multiplier or RGB replacement across

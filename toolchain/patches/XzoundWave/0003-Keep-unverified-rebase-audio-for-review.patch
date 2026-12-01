@@ -1,0 +1,51 @@
+--- a/XzoundLogic/ModUpdate.cs
++++ b/XzoundLogic/ModUpdate.cs
+@@ -1897,6 +1897,7 @@
+         public int LooseSame { get; init; }
+         public int LooseMoved { get; init; }
+         public int LooseUnverified { get; init; }
++        public int LooseNeedsReview { get; init; }
+ 
+         /// <summary>Loose files nothing could place, written under <see cref="UnplacedFolder"/> to stage by hand.</summary>
+         public int Unplaced { get; init; }
+@@ -1994,7 +1995,7 @@
+     /// <param name="madeFor">The version the mod was made for, when the history leaves it open.</param>
+     public static Result Build(GameSession session, string modPath, string outRoot, Settings settings,
+                                Action<string> progress = null, bool keepWwiseBuilt = false,
+-                               GameHistory history = null, string madeFor = null)
++                               GameHistory history = null, string madeFor = null, bool keepUnverifiedLoose = true)
+     {
+         progress ??= _ => { };
+         Directory.CreateDirectory(outRoot);
+@@ -2008,7 +2009,7 @@
+         var summary = new List<string>();
+         var events = new StringBuilder();
+         int banks = 0, loose = 0, carriedTotal = 0, refusedTotal = 0, layersPutBack = 0, layersNotPutBack = 0;
+-        int looseSame = 0, looseMoved = 0, looseUnverified = 0, unplaced = 0;
++        int looseSame = 0, looseMoved = 0, looseUnverified = 0, looseNeedsReview = 0, unplaced = 0;
+         string followMadeFor = null;
+         IReadOnlyList<string> followVersions = [];
+         int wwiseBuilt = 0, wwiseBuiltKept = 0, wwiseBuiltNoSlot = 0, eventsNamed = 0, eventsBare = 0;
+@@ -2382,6 +2383,12 @@
+             {
+                 var id = MediaIdOf(file.MountedAt);
+                 var f = verdicts.GetValueOrDefault(file);
++                if (!keepUnverifiedLoose && f is { Verdict: "unverified" })
++                {
++                    looseNeedsReview++;
++                    f = f with { Verdict = "needs review", Reason = f.Reason +
++                        " Older version evidence is needed before this sound can be packaged." };
++                }
+                 if (f is { Verdict: "same" or "moved" or "unverified", NewPath: not null })
+                 {
+                     if (taken.Add(f.NewPath))
+@@ -2585,7 +2592,8 @@
+                  WwiseBuiltFlaggable = wwiseBuiltFlaggable, WwiseBuiltKeptForeign = wwiseBuiltKeptForeign,
+                  AuditLines = auditLines, AuditVerified = auditVerified,
+                  AuditInferred = auditInferred, AuditProblems = auditProblems, AuditInferences = auditInferences,
+-                 LooseSame = looseSame, LooseMoved = looseMoved, LooseUnverified = looseUnverified, Unplaced = unplaced,
++                 LooseSame = looseSame, LooseMoved = looseMoved, LooseUnverified = looseUnverified,
++                 LooseNeedsReview = looseNeedsReview, Unplaced = unplaced,
+                  MadeFor = followMadeFor, Versions = followVersions,
+                  LayersPutBack = layersPutBack, LayersNotPutBack = layersNotPutBack };
+     }

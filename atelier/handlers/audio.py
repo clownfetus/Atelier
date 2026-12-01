@@ -605,6 +605,20 @@ def _resolve_clip_source(game_rel: str, *, paks_dir: str | Path | None = None,
     return source
 
 
+def _original_wem(source, paks_dir=None):
+    data = source["wem_bytes"]
+    if (source["kind"] == "bank" and data.startswith(b"RIFF") and len(data) >= 12
+            and int.from_bytes(data[4:8], "little") + 8 > len(data)):
+        # A prefetch WEM contains the opening bytes of a larger loose stream.
+        # Use it only when the exact language and media ID identify one stream.
+        matches = [item for item in scan_audio_catalog(paks_dir)["streams"]
+                   if str(item["media_id"]) == str(source["media_id"]) and item["locale"] == source["locale"]]
+        if len(matches) == 1:
+            match = matches[0]
+            return wwise_pak.PakReader(match["pak_path"]).read_file(match["pak_entry"])
+    return data
+
+
 def _decode_original_wav_cached(wem_bytes: bytes, *, tools_dir: str | Path | None = None) -> bytes:
     digest = hashlib.sha256(wem_bytes).hexdigest()[:24]
     cache_dir = Path(config._CACHE) / "audio_preview"
@@ -628,7 +642,8 @@ def _decode_original_wav_cached(wem_bytes: bytes, *, tools_dir: str | Path | Non
 def inspect_clip(game_rel: str, *, paks_dir: str | Path | None = None, project_dir: str | Path | None = None, tools_dir: str | Path | None = None) -> dict:
     """Return full studio metadata, original & edited waveform envelopes, subtitle, and DSP settings."""
     src = _resolve_clip_source(game_rel, paks_dir=paks_dir, project_dir=project_dir, include_events=True)
-    wem_info = wwise_wem.inspect_wem(src["wem_bytes"])
+    original = _original_wem(src, paks_dir)
+    wem_info = wwise_wem.inspect_wem(original)
     subs = subtitle_index(paks_dir, project_dir)
     saved = src["saved_meta"]
     event_names = _clip_events(subs, src["media_id"], src.get("event_names"))
@@ -643,7 +658,7 @@ def inspect_clip(game_rel: str, *, paks_dir: str | Path | None = None, project_d
     orig_wave = None
     orig_error = ""
     try:
-        orig_wav = _decode_original_wav_cached(src["wem_bytes"], tools_dir=tools_dir)
+        orig_wav = _decode_original_wav_cached(original, tools_dir=tools_dir)
         orig_wave = audio_dsp.waveform_peaks(orig_wav)
     except Exception as exc:
         orig_error = str(exc)
@@ -678,6 +693,7 @@ def inspect_clip(game_rel: str, *, paks_dir: str | Path | None = None, project_d
         "bank_rel": src.get("bank_rel", ""),
         "bank_stem": src.get("bank_stem", ""),
         "hero_id": src.get("hero_id", ""),
+        "skin_id": src.get("skin_id", ""),
         "group_label": src.get("group_label", ""),
         "wem": wem_info,
         "original_wave": orig_wave,
@@ -699,15 +715,16 @@ def inspect_clip(game_rel: str, *, paks_dir: str | Path | None = None, project_d
 def clip_wav_bytes(game_rel: str, *, version: str = "original", paks_dir: str | Path | None = None, project_dir: str | Path | None = None, tools_dir: str | Path | None = None) -> bytes:
     """Return playable WAV bytes for ``original`` or processed ``edited`` playback."""
     src = _resolve_clip_source(game_rel, paks_dir=paks_dir, project_dir=project_dir)
+    original = _original_wem(src, paks_dir)
     if version == "edited":
         if not src["wav_path"].is_file() or not src["saved_meta"]:
             raise FileNotFoundError("No edited audio saved for this clip yet.")
-        wem_info = wwise_wem.inspect_wem(src["wem_bytes"])
+        wem_info = wwise_wem.inspect_wem(original)
         dsp = {**DEFAULT_DSP, **(src["saved_meta"].get("dsp") or {})}
         target_lufs = None
         if dsp.get("match_lufs"):
             try:
-                orig_wav = _decode_original_wav_cached(src["wem_bytes"], tools_dir=tools_dir)
+                orig_wav = _decode_original_wav_cached(original, tools_dir=tools_dir)
                 target_lufs = audio_dsp.waveform_peaks(orig_wav)["lufs"]
             except Exception:
                 target_lufs = None
@@ -723,7 +740,7 @@ def clip_wav_bytes(game_rel: str, *, version: str = "original", paks_dir: str | 
             gain_db=dsp.get("gain_db", 0.0),
         )
         return proc_wav
-    return _decode_original_wav_cached(src["wem_bytes"], tools_dir=tools_dir)
+    return _decode_original_wav_cached(original, tools_dir=tools_dir)
 
 
 def save_audio_edit(
@@ -827,12 +844,13 @@ def build_audio_pak(
             if not src["wav_path"].is_file() or not src["saved_meta"]:
                 skipped.append(f"{os.path.basename(gr)}: replacement audio file missing")
                 continue
-            wem_info = wwise_wem.inspect_wem(src["wem_bytes"])
+            original = _original_wem(src, paks_dir)
+            wem_info = wwise_wem.inspect_wem(original)
             dsp = {**DEFAULT_DSP, **(src["saved_meta"].get("dsp") or {})}
             target_lufs = None
             if dsp.get("match_lufs"):
                 try:
-                    orig_wav = _decode_original_wav_cached(src["wem_bytes"], tools_dir=tools_dir)
+                    orig_wav = _decode_original_wav_cached(original, tools_dir=tools_dir)
                     target_lufs = audio_dsp.waveform_peaks(orig_wav)["lufs"]
                 except Exception:
                     target_lufs = None

@@ -1,0 +1,26 @@
+diff --git a/XzoundLogic/XzoundLogic.csproj b/XzoundLogic/XzoundLogic.csproj
+--- a/XzoundLogic/XzoundLogic.csproj
++++ b/XzoundLogic/XzoundLogic.csproj
+@@ -92,7 +92,7 @@
+        are wanted on every platform: without these, a Linux build cannot say "42" at all.
+ 
+        The LogicalName has to match NumberSpeech.ResourceName, hence %(Filename). -->
+-  <ItemGroup>
++  <ItemGroup Condition="'$(AtelierAudioTools)' != 'true'">
+     <EmbeddedResource Include="..\assets\numberwords\*.wav"
+                       LogicalName="XzoundWave.numbers.%(Filename).wav" />
+   </ItemGroup>
+@@ -105,11 +105,11 @@
+        The Windows payload is the official win64 zip trimmed of the Winamp and XMPlay
+        plugins, 4.3 MB the CLI does not need. The Linux one is a single static binary
+        and needs no trimming or codec libraries beside it. -->
+-  <ItemGroup Condition="!$(RuntimeIdentifier.StartsWith('linux'))">
++  <ItemGroup Condition="'$(AtelierAudioTools)' != 'true' And !$(RuntimeIdentifier.StartsWith('linux'))">
+     <EmbeddedResource Include="..\vendor\vgmstream-cli-win64.zip"
+                       LogicalName="XzoundWave.vgmstream.windows.zip" />
+   </ItemGroup>
+-  <ItemGroup Condition="!$(RuntimeIdentifier.StartsWith('win'))">
++  <ItemGroup Condition="'$(AtelierAudioTools)' != 'true' And !$(RuntimeIdentifier.StartsWith('win'))">
+     <EmbeddedResource Include="..\vendor\vgmstream-cli-linux64.zip"
+                       LogicalName="XzoundWave.vgmstream.linux.zip" />
+   </ItemGroup>
