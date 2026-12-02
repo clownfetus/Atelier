@@ -260,6 +260,32 @@ class AppShellBrowserTest(unittest.TestCase):
         self.page.get_by_role('button', name='Open package').click()
         expect(self.page.get_by_text('Selected package asset')).to_be_visible()
 
+    def test_activity_can_reveal_a_replaced_mod_and_its_backup(self):
+        self.page.set_content('<div id="topbar"><button id="menu-btn">Menu</button></div>')
+        self.page.evaluate('''() => {
+            window.atelierProject = () => 'Project';
+            window.revealed = [];
+            window.atelierFetch = async path => {
+                if (path !== '/api/jobs') { revealed.push(decodeURIComponent(path)); return; }
+                return {ok: true, json: async () => ({jobs: [{
+                    id: 'repatch-1', kind: 'repatch', project: 'Project', state: 'succeeded',
+                    label: 'Repatch mod', result: {ok: true, replacement: {
+                        path: 'mods/My Cape.pak', backup: 'assets/repatch-backups/My Cape.zip',
+                    }},
+                }]})};
+            };
+        }''')
+        self.script('job-tools.js')
+        self.page.evaluate("document.dispatchEvent(new Event('DOMContentLoaded'))")
+        self.page.get_by_role('button', name='Activity', exact=True).click()
+        row = self.page.locator('.job-row')
+        row.get_by_role('button', name='Show replaced mod').click(timeout=2000)
+        row.get_by_role('button', name='Show backup').click()
+        self.assertEqual(self.page.evaluate('revealed'), [
+            '/api/open_export_folder?select=mods/My Cape.pak',
+            '/api/open_export_folder?select=assets/repatch-backups/My Cape.zip',
+        ])
+
     def test_activity_resumes_one_poll_after_visibility_changes_during_refresh(self):
         self.page.clock.install()
         self.page.set_content('<div id="topbar"><button id="menu-btn">Menu</button></div>')

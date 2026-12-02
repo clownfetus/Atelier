@@ -147,7 +147,8 @@
         for (const skipped of result.skipped) row.append(el('p', `${skipped.d || skipped.s}: ${skipped.reason}`, 'job-path'));
         if (result.backup) row.append(el('p', 'Backups: ' + result.backup, 'job-path'));
       }
-      if (result.pak_path || result.pak) row.append(el('p', result.pak_path || result.pak, 'job-path'));
+      const outputPath = result.replacement?.path || result.pak_path || result.pak;
+      if (outputPath) row.append(el('p', outputPath, 'job-path'));
       if (active.has(job.state)) {
         const button = el('button', job.can_cancel ? 'Cancel' : 'Finishing file publication…', 'btn');
         button.disabled = !job.can_cancel || job.state === 'cancelling';
@@ -164,9 +165,15 @@
       }
       if (result.ok || result.built) {
         if (job.kind === 'export' || job.kind === 'repatch') {
-          const reveal = el('button', 'Show exported files', 'btn');
-          reveal.addEventListener('click', () => window.atelierFetch('/api/open_export_folder'));
-          row.append(reveal);
+          const locations = result.replacement
+            ? [['Show replaced mod', result.replacement.path], ['Show backup', result.replacement.backup]]
+            : [['Show exported files', '']];
+          for (const [label, path] of locations) {
+            const reveal = el('button', label, 'btn');
+            const query = path ? '?select=' + encodeURIComponent(path) : '';
+            reveal.addEventListener('click', () => window.atelierFetch('/api/open_export_folder' + query));
+            row.append(reveal);
+          }
         }
       }
       body.append(row);

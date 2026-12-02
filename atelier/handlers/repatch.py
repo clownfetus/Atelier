@@ -86,10 +86,11 @@ def _resolve_source(mod_source, work):
     return src
 
 def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_dir=None, *,
-                cooked_repair=None, package=None):
+                cooked_repair=None, package=None, before_project_save=None):
     """Repatch one mod → out_base.{pak,ucas,utoc}. Returns {ok, applied, skipped, manifest, pak}.
     unlock: password to open a mod an older Atelier locked; the repatched output is never locked.
-    stage_as_project: ALSO load each asset into the active project (pre-edited) for remixing."""
+    stage_as_project: ALSO load each asset into the active project (pre-edited) for remixing.
+    before_project_save can publish the verified mod before saving any project assets."""
     try:
         cooked_args = cooked.arguments(cooked_repair) if cooked_repair is not None else None
     except ValueError as error:
@@ -108,7 +109,7 @@ def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_
         shutil.rmtree(work, ignore_errors=True); os.makedirs(work)
     try:
         return _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project,
-                                    cooked_args, package, unlock)
+                                    cooked_args, package, unlock, before_project_save)
     finally:
         if own_work:
             shutil.rmtree(work, ignore_errors=True)
@@ -174,7 +175,8 @@ def _restore_standalone_pak(source, out_base, work):
             "manifest": {"restored_pak_entries": count}}
 
 
-def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cooked_args, package, unlock):
+def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cooked_args, package, unlock,
+                         before_project_save):
     combined = cooked_args is not None
     companion = None
     try:
@@ -310,6 +312,8 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
                 "skipped": skipped, "manifest": manifest}
 
     if project_materials or project_textures:
+        if before_project_save is not None:
+            before_project_save()
         jobs.begin_publication("Staging rebuilt project assets…")
     for gr, edits, rebuilt in project_materials:
         try:

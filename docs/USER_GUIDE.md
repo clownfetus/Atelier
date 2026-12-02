@@ -70,6 +70,13 @@ supported material and texture overrides, repairs eligible cooked physics and me
 and restores PAK file names it can recover from the local game catalogue. The result shows
 the changes applied and any skipped repairs. Atelier saves a separate copy in your export folder.
 
+Choose **Replace original mod** to update loose mod files or the selected package inside a ZIP
+in its current location. Close Marvel Rivals first when replacing an installed mod. Atelier
+keeps a ZIP backup in `assets/repatch-backups` and shows where to find it after the repair.
+Activity keeps links to the replaced mod and backup. Atelier recovers an interrupted
+replacement when it starts or when you select the mod again.
+To use replacement with a 7z or RAR download, extract it first and choose the loose mod files.
+
 **Cooked asset options** keeps existing KawaiiPhysics chains by default. Enable
 **Rebuild existing physics chains** when you need to recreate them. Use
 **Default hidden materials** to apply embedded visibility data or enter one

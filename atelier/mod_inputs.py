@@ -7,6 +7,7 @@ from pathlib import Path
 import stat
 
 from atelier import jobs, mod_archive
+from atelier.storage import PUBLICATION_PREFIX
 
 
 CONTAINERS = ('.pak', '.utoc', '.ucas')
@@ -39,7 +40,8 @@ def folder_inputs(source):
         if remaining < 0:
             raise ValueError('The folder exceeds the Open Mod entry limit.')
         folders[:] = sorted(name for name in folders if not (
-            (folder := Path(root, name)).is_symlink() or folder.is_junction()))
+            name.startswith(PUBLICATION_PREFIX)
+            or (folder := Path(root, name)).is_symlink() or folder.is_junction()))
         for name in files:
             path = Path(root, name)
             if path.suffix.lower() in INPUTS + ('.sig',) and _regular_file(path.lstat()):
@@ -47,15 +49,15 @@ def folder_inputs(source):
     return sorted(inputs, key=lambda name: (name.casefold(), name))
 
 
-def loose_files(source):
-    """Find regular loose files with the same stem, including mixed-case companions."""
+def loose_files(source, *, include_non_regular=False):
+    """Find loose companions, optionally including entries that block replacement."""
     path = Path(source)
     candidates = []
     with os.scandir(path.parent) as siblings:
         for sibling in siblings:
             name = Path(sibling.name)
             if (name.stem.casefold() == path.stem.casefold() and name.suffix.lower() in _SIDE_FILES
-                    and _regular_file(sibling.stat(follow_symlinks=False))):
+                    and (include_non_regular or _regular_file(sibling.stat(follow_symlinks=False)))):
                 candidates.append(sibling.path)
     return sorted(candidates, key=lambda name: (name.casefold(), name))
 

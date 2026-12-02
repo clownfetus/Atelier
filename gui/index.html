@@ -1013,7 +1013,7 @@
     <div class="repatch-body">
       <p class="repatch-desc">
         Rebuilds material and texture overrides for the current patch and applies available cooked physics
-        and visibility repairs. Repatch restores recoverable PAK file names and saves a separate copy.
+        and visibility repairs. Repatch restores recoverable PAK file names and saves a separate copy by default.
       </p>
       <div class="repatch-pickers">
         <button class="btn" id="repatch-pick"><i data-lucide="file" size="14"></i> Choose mod…</button>
@@ -1032,6 +1032,13 @@
         <input type="checkbox" id="repatch-stage">
         <span><strong>Stage as project in editor</strong><small>Load rebuilt material and texture overrides as editable project assets.</small></span>
       </label>
+      <div id="repatch-replace-row" hidden>
+        <label class="repatch-option">
+          <input type="checkbox" id="repatch-replace" disabled>
+          <span><strong>Replace original mod</strong><small>Back up the selected mod, then replace it in its current location.</small></span>
+        </label>
+      </div>
+      <p class="repatch-desc" id="repatch-replace-unavailable" hidden></p>
       <details class="repatch-repair-options">
         <summary>Cooked asset options</summary>
         <fieldset id="repatch-cooked-options">
@@ -1060,7 +1067,7 @@
       </details>
       <button class="btn" id="repatch-check" disabled>Check for repairable issues</button>
       <div id="repatch-repair-results" class="repatch-repair-results" aria-live="polite"></div>
-      <button class="btn primary" id="repatch-run" disabled><i data-lucide="wrench" size="14"></i> Repatch</button>
+      <button class="btn primary" id="repatch-run" disabled><i data-lucide="wrench" size="14"></i> <span id="repatch-run-label">Repatch</span></button>
       <div id="repatch-result" class="repatch-result-card" style="display:none"></div>
     </div>
   </div>

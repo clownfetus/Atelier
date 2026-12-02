@@ -37,12 +37,21 @@ class _BoundedZipStream:
         return self.stream.read(size)
 
 
-def _zip_entries(path):
+@contextmanager
+def open_zip(path):
     with open(path, 'rb') as stream, zipfile.ZipFile(_BoundedZipStream(stream)) as archive:
+        yield archive
+
+
+def regular_zip_member(entry):
+    mode = stat.S_IFMT(entry.external_attr >> 16)
+    return (mode in (0, stat.S_IFREG) and not entry.is_dir()
+            and not entry.external_attr & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _zip_entries(path):
+    with open_zip(path) as archive:
         for entry in archive.infolist():
-            mode = stat.S_IFMT(entry.external_attr >> 16)
-            regular = (mode in (0, stat.S_IFREG) and not entry.is_dir()
-                       and not entry.external_attr & stat.FILE_ATTRIBUTE_REPARSE_POINT)
             if entry.flag_bits & 1:
                 raise ValueError('The ZIP is password-protected. Extract it before opening the mod.')
 
@@ -54,7 +63,7 @@ def _zip_entries(path):
                 except (zipfile.BadZipFile, EOFError, NotImplementedError, zlib.error) as error:
                     raise ValueError('Atelier could not read a container in the ZIP. ' + str(error)) from error
 
-            yield entry.orig_filename, entry.file_size, regular, blocks
+            yield entry.orig_filename, entry.file_size, regular_zip_member(entry), blocks
 
 
 @functools.cache

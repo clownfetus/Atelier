@@ -4,8 +4,31 @@
 
   let review = null;
 
+  function updateRunLabel() {
+    document.getElementById("repatch-run-label").textContent =
+      document.getElementById("repatch-replace").checked ? "Repatch and replace" : "Repatch";
+  }
+
+  function chosenPackage() {
+    const packageId = document.getElementById("repatch-package").value;
+    return review?.packages.find(entry => entry.id === packageId);
+  }
+
+  function resetReplacement() {
+    const selected = chosenPackage();
+    const canReplace = selected?.can_replace === true;
+    const replace = document.getElementById("repatch-replace");
+    replace.checked = false;
+    replace.disabled = !canReplace;
+    document.getElementById("repatch-replace-row").hidden = !canReplace;
+    const reason = document.getElementById("repatch-replace-unavailable");
+    reason.textContent = selected?.replacement_reason || "";
+    reason.hidden = !reason.textContent;
+    updateRunLabel();
+  }
+
   function openRepatcher() {
-    review = {path: "", busy: false};
+    review = {path: "", busy: false, packages: []};
     document.getElementById("repatch-pick").disabled = false;
     document.getElementById("repatch-pick-folder").disabled = false;
     window.AtelierModRepair?.select();
@@ -13,6 +36,7 @@
     document.getElementById("repatch-package-row").hidden = true;
     document.getElementById("repatch-package").replaceChildren();
     document.getElementById("repatch-package").disabled = false;
+    resetReplacement();
     document.getElementById("repatch-lockrow").style.display = "none";
     document.getElementById("repatch-unlock").value = "";
     document.getElementById("repatch-stage").checked = false;
@@ -85,6 +109,7 @@
 
   document.getElementById("repatch-kawaii")?.addEventListener("change", updateCookedOptions);
   document.getElementById("repatch-visibility")?.addEventListener("change", updateCookedOptions);
+  document.getElementById("repatch-replace")?.addEventListener("change", updateRunLabel);
 
   document.getElementById("repatch-close")?.addEventListener("click", closeRepatcher);
   const _repatchOverlay = document.getElementById("repatch-overlay");
@@ -118,12 +143,13 @@
       if (!r.path) return;
       selected.path = r.path;
       document.getElementById("repatch-file").textContent = r.path;
-      const packages = r.packages || [];
+      const packages = selected.packages = r.packages || [];
       const quickCheck = !folder && packages.length <= 1 && /\.(zip|pak|utoc|ucas)$/i.test(r.path);
       window.AtelierModRepair?.select(quickCheck ? r.path : "");
       const packageSelect = document.getElementById("repatch-package");
       packageSelect.replaceChildren(...packages.map(entry => new Option(entry.name, entry.id)));
       document.getElementById("repatch-package-row").hidden = packages.length <= 1;
+      resetReplacement();
       document.getElementById("repatch-lockrow").style.display = r.locked ? "block" : "none";
       document.getElementById("repatch-unlock").value = "";
       document.getElementById("repatch-result").style.display = "none";
@@ -140,6 +166,7 @@
   document.getElementById("repatch-pick")?.addEventListener("click", () => chooseRepatchSource(false));
   document.getElementById("repatch-pick-folder")?.addEventListener("click", () => chooseRepatchSource(true));
   document.getElementById("repatch-package")?.addEventListener("change", () => {
+    resetReplacement();
     document.getElementById("repatch-lockrow").style.display = "none";
     document.getElementById("repatch-unlock").value = "";
     document.getElementById("repatch-result").style.display = "none";
@@ -154,6 +181,10 @@
     const pickFolder = document.getElementById("repatch-pick-folder");
     const packageSelect = document.getElementById("repatch-package");
     const options = document.getElementById("repatch-cooked-options");
+    const replace = document.getElementById("repatch-replace");
+    const replacementAvailable = !replace.disabled;
+    const replaceOriginal = replacementAvailable && replace.checked;
+    const replacementToken = chosenPackage()?.replace_token;
     const result = document.getElementById("repatch-result");
     result.style.display = "block";
     let cooked;
@@ -164,7 +195,8 @@
       result.textContent = error.message;
       return;
     }
-    btn.disabled = pick.disabled = pickFolder.disabled = packageSelect.disabled = options.disabled = selected.busy = true;
+    btn.disabled = pick.disabled = pickFolder.disabled = packageSelect.disabled =
+      options.disabled = replace.disabled = selected.busy = true;
     result.dataset.state = "busy";
     result.textContent = "Repatching…";
     const stage = document.getElementById("repatch-stage").checked;
@@ -172,7 +204,8 @@
       const r = await (window.AtelierJobs?.run || api)("/api/repatch", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: selected.path, unlock: document.getElementById("repatch-unlock").value,
-                               package_id: packageSelect.value || null, stage_as_project: stage, cooked_repair: cooked }),
+                               package_id: packageSelect.value || null, stage_as_project: stage, cooked_repair: cooked,
+                               ...(replaceOriginal ? {replace_original: true, replace_token: replacementToken} : {}) }),
       });
       if (r.ok && stage && project === window.atelierProject?.()) renderGrid();
       if (review !== selected) return;
@@ -189,7 +222,7 @@
       const m = r.manifest || {};
       result.dataset.state = m.skipped ? "warning" : "success";
       const title = document.createElement("strong");
-      title.textContent = "Repatched " + r.mod;
+      title.textContent = (r.replacement ? "Replaced " : "Repatched ") + r.mod;
       const counts = document.createElement("span");
       counts.className = "muted";
       counts.textContent = [
@@ -204,17 +237,16 @@
         ...(m.recovered_materials ? [m.recovered_materials + " recovered from older layouts"] : []),
         ...(stage ? [(m.staged_project || 0) + " staged to project"] : []),
       ].join(" · ");
-      const open = document.createElement("a");
-      open.href = "#";
+      const open = revealLink(r.replacement ? "Show replaced mod" : "Open export folder",
+                              r.replacement?.path || r.pak);
       open.id = "repatch-open";
-      open.textContent = "Open export folder";
-      open.addEventListener("click", event => {
-        event.preventDefault();
-        projectFetch("/api/open_export_folder?select=" + encodeURIComponent(r.pak || ""));
-      });
       result.replaceChildren(title, document.createElement("br"), counts, document.createElement("br"), open);
+      if (r.replacement?.backup) {
+        result.append(document.createElement("br"), revealLink("Show backup", r.replacement.backup));
+        resetReplacement();
+      }
       showRepatchSkips(result, r.skipped);
-      toast("Repatched " + r.mod, m.skipped ? "warning" : "success", 5000);
+      toast(title.textContent, m.skipped ? "warning" : "success", 5000);
     } catch (_) {
       if (review === selected) {
         result.dataset.state = "error";
@@ -223,9 +255,21 @@
     } finally {
       if (review === selected) {
         btn.disabled = pick.disabled = pickFolder.disabled = packageSelect.disabled = options.disabled = selected.busy = false;
+        replace.disabled = !replacementAvailable;
       }
     }
   });
+
+  function revealLink(label, path) {
+    const link = document.createElement("a");
+    link.href = "#";
+    link.textContent = label;
+    link.addEventListener("click", event => {
+      event.preventDefault();
+      projectFetch("/api/open_export_folder?select=" + encodeURIComponent(path || ""));
+    });
+    return link;
+  }
 
   window.openRepatcher = openRepatcher;
 })();

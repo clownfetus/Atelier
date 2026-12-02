@@ -1918,22 +1918,26 @@ def api_pick_mod_file():
     response.content_type = "application/json"
     try:
         from atelier import mod_inputs
+        from atelier.handlers import repatch_replace
         body = request.json or {}
         if body.get("folder") is True:
             path = hostos.pick_folder(title="Select a mod folder to repatch")
         else:
             path = hostos.pick_file("Select a mod to repatch", tuple("*" + ext for ext in mod_inputs.INPUTS))
+        if path:
+            repatch_replace.recover(path)
         packages = mod_inputs.catalog(path) if path else []
         if path and not packages:
             return json.dumps({"ok": False, "error": "The source contains no mod packages."})
         return json.dumps({"ok": True, "path": path,
-                           "packages": [{"id": entry.id, "name": entry.name} for entry in packages]})
+                           "packages": [{"id": entry.id, "name": entry.name, **repatch_replace.describe(entry)}
+                                        for entry in packages]})
     except Exception as e:
         return json.dumps({"ok": False, "path": "", "error": str(e)})
 
 @app.post("/api/repatch")
 def api_repatch():
-    """Repatch a picked mod for the current patch. body: {path, unlock, stage_as_project}."""
+    """Repatch the selected package with an optional original replacement."""
     body = request.json or {}
     if body.get("background"):
         return _submit_job("repatch", "Repatch mod", lambda job: _repatch_payload(body))
@@ -1945,14 +1949,20 @@ def _repatch_payload(body):
     src  = (body.get("path") or "").strip()
     if not src or not os.path.exists(src):
         return {"ok": False, "error": "Pick a mod file first."}
+    from atelier.handlers import repatch_replace
     from atelier.handlers.repatch import repatch_mod, select_package
     from atelier.handlers.texture import _build_lock
     if not _build_lock.acquire(blocking=False):
         return {"ok": False, "error": "Another mod build is in progress; wait before repatching."}
     work = None
     try:
+        repatch_replace.recover(src)
+        replace_original = body.get("replace_original") is True
         cooked = body.get("cooked_repair")
+        if replace_original and cooked is None:
+            cooked = {}
         package, multiple = select_package(src, body.get("package_id")) if cooked is not None else (None, False)
+        original = repatch_replace.capture(package, expected=body.get("replace_token") or "") if replace_original else None
         stem = os.path.basename(package.name) if package else os.path.basename(src)
         name = re.sub(r'[/\\:*?"<>|.]', '', os.path.splitext(stem)[0])[:60] or "Mod"
         if multiple:
@@ -1962,21 +1972,40 @@ def _repatch_payload(body):
         os.makedirs(_CACHE, exist_ok=True)
         work = jobs.build_workspace(_CACHE)
         out_base = os.path.join(work, output_name)
+        replacement = None
+
+        def replace_verified_files(staged):
+            nonlocal replacement
+            replacement = repatch_replace.publish(package, original, staged, work,
+                                                   os.path.join(ASSETS, "repatch-backups"))
+
         r = repatch_mod(src, out_base,
                         unlock=(body.get("unlock") or None),
                         stage_as_project=bool(body.get("stage_as_project")),
                         work_dir=os.path.join(work, "repatch"),
-                        cooked_repair=cooked, package=package)
+                        cooked_repair=cooked, package=package,
+                        before_project_save=(lambda: replace_verified_files(container_files(out_base)))
+                        if replace_original else None)
         if r.get("locked"):
             return {"ok": False, "locked": True, "error": r.get("error")}
         if not r.get("ok"):
             return {"ok": False, "error": r.get("error", "Repatch failed."),
                     "manifest": r.get("manifest"), "skipped": r.get("skipped") or []}
+        staged = [r["pak"]] if r.get("pak_only") else container_files(out_base)
+        result = {"ok": True, "manifest": r.get("manifest"), "skipped": r.get("skipped")}
+        if original is not None:
+            if replacement is None:
+                replace_verified_files(staged)
+            paths, backup = replacement
+            primary = next((path for path in paths if path.suffix.lower() == ".pak"), paths[0])
+            _push_sse({"mods_changed": True})
+            return {**result, "artifacts": [path.as_posix() for path in paths],
+                    "mod": os.path.splitext(stem)[0],
+                    "replacement": {"path": primary.as_posix(), "backup": backup.as_posix()}}
         jobs.begin_publication("Publishing repatched files…")
-        artifacts = publish_files([r["pak"]] if r.get("pak_only") else container_files(out_base), ASSETS_MODS)
+        artifacts = publish_files(staged, ASSETS_MODS)
         pak = next(p for p in artifacts if p.endswith(".pak"))
-        return {"ok": True, "manifest": r.get("manifest"), "skipped": r.get("skipped"),
-                "pak": pak.replace("\\", "/"), "artifacts": artifacts, "mod": output_name}
+        return {**result, "pak": pak.replace("\\", "/"), "artifacts": artifacts, "mod": output_name}
     except Exception as e:
         return {"ok": False, "error": str(e)}
     finally:
