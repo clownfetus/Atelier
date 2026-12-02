@@ -136,6 +136,19 @@ weight adjustments.
 
 ## Textures and materials
 
+### Recolour texture
+
+In **Model Studio**, select a surface with a base-colour (`Diffuse`) map that does not use dye parameters or a custom replaced image, then scroll to **Recolour texture** in the right-hand inspector:
+
+- **Whole texture** blends one target colour across the entire `Diffuse` map using **Colour**, **Hue**, **Multiply**, **Screen**, **Overlay**, or **Soft light** at any **Strength** (`0%–100%`).
+- **Colour regions** isolates up to six individual colour panels while automatically protecting neutral blacks, charcoal seams, and whites:
+  - Click **Detect colours** to find the texture’s main hues automatically, or click **Pick from model** and sample directly on the 3D mesh or the **Diffuse** card below (press **Esc** to cancel).
+  - Set each region’s target hex colour, **Blend** mode, and **Tolerance** slider (`5%–100%`) to widen or tighten the mask.
+- **Tone curve** adjusts overall brightness cleanly across channels.
+- **Apply recolour** bakes the result from the game’s original texture and stores a reversible recipe in `project.json`, so re-adjusting replaces your edit instead of stacking. Use **Cancel preview** to discard unapplied changes or **Restore original texture** to revert.
+
+Follow [Recolour your first costume](tutorials/first-recolour.md) for a step-by-step walkthrough.
+
 ### Replace a texture with your own image
 
 In the **Library**, find the game texture you want to replace. Right-click it
