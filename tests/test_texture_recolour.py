@@ -1,11 +1,16 @@
 """Texture recolour: blend maths, baked files, and the recipe kept in project.json."""
 import atexit
+import io
+import json
 import os
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from urllib.parse import urlencode
 
+import bottle
 import numpy as np
 from PIL import Image
 
@@ -15,6 +20,7 @@ os.environ["ATELIER_DATA_DIR"] = _data.name
 atexit.register(_data.cleanup)
 from atelier import project_meta as M
 from atelier.handlers import texture_recolour as R
+from atelier.web import routes_viewport
 
 
 def image(rgb, alpha=255, size=(4, 4)):
@@ -264,6 +270,140 @@ class DetectColours(unittest.TestCase):
 
         grey = Image.new("RGBA", (32, 32), (120, 120, 120, 255))
         self.assertEqual(R.detect_colours(grey), [])
+
+
+class RecipePersistenceAndRoutes(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="atelier-recolour-routes-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = os.path.join(self.temp.name, "project")
+        os.makedirs(self.root, exist_ok=True)
+        self.cache = os.path.join(self.temp.name, "cache3d")
+        self.thumbs = os.path.join(self.temp.name, "thumbs")
+        self.work = os.path.join(self.temp.name, "work")
+        os.makedirs(self.work, exist_ok=True)
+        self.gr = "Characters/1036/1036001/Textures/T_Body_D"
+        self.source = os.path.join(self.temp.name, "source.png")
+        img = Image.new("RGBA", (64, 64), (10, 10, 10, 255))
+        for y in range(64):
+            for x in range(64):
+                if x < 32 and y < 48:
+                    img.putpixel((x, y), (200, 36, 41, 255))
+                elif x >= 32 and y < 48:
+                    img.putpixel((x, y), (31, 87, 173, 255))
+                else:
+                    img.putpixel((x, y), (240, 238, 234, 255))
+        img.save(self.source)
+        work_base = os.path.join(self.work, "T_Body_D")
+        Path(work_base + ".uasset").write_bytes(b"uasset")
+
+        def validate_game_rel(gr):
+            if not gr or ".." in gr:
+                raise ValueError("Invalid game_rel")
+
+        self.app = bottle.Bottle()
+        stub = SimpleNamespace(
+            _c=SimpleNamespace(validate_game_rel=validate_game_rel),
+            _import_base=lambda gr: os.path.join(self.root, *gr.split("/")),
+            _project_meta=M,
+            get_import_root=lambda: self.root,
+            token=lambda gr: "tok-" + gr.rsplit("/", 1)[-1],
+            _texture_png=lambda gr, original=False: self.source if gr == self.gr else None,
+            CACHE_3DVIEW=self.cache,
+            THUMBS_DIR=self.thumbs,
+            ensure_work_base=lambda gr: work_base if gr == self.gr else None,
+            _imported_items=lambda gr: [{"game_rel": gr}],
+            import_server=SimpleNamespace(available=lambda: False, source_version=lambda: "0"),
+        )
+        self.routes = routes_viewport.register(self.app, stub)
+
+    def _call(self, method, path, body=None, query=None):
+        raw = json.dumps(body).encode("utf-8") if body is not None else b""
+        environ = {
+            "REQUEST_METHOD": method,
+            "PATH_INFO": path,
+            "QUERY_STRING": urlencode(query or {}),
+            "CONTENT_TYPE": "application/json",
+            "CONTENT_LENGTH": str(len(raw)),
+            "wsgi.input": io.BytesIO(raw),
+            "wsgi.errors": io.StringIO(),
+            "wsgi.url_scheme": "http",
+            "SERVER_NAME": "127.0.0.1",
+            "SERVER_PORT": "8080",
+        }
+        captured = {}
+
+        def start_response(status, headers, exc_info=None):
+            captured["status"] = int(status.split()[0])
+            captured["headers"] = dict(headers)
+
+        body_iter = self.app(environ, start_response)
+        try:
+            chunks = b"".join(body_iter)
+        finally:
+            if hasattr(body_iter, "close"):
+                body_iter.close()
+        return captured["status"], captured["headers"], chunks
+
+    def test_regions_recipe_round_trips_in_project_meta(self):
+        spec = R.recipe(regions=[
+            {"source": "#C82429", "colour": "#FF6A00", "mode": "hue", "strength": 1.0, "tolerance": 0.35},
+            {"source": "#1F57AD", "colour": "#18D858", "mode": "hue", "strength": 1.0, "tolerance": 0.35},
+        ])
+        saved = {**spec, "stamp": [123, 456]}
+        M.set_recolour(self.root, self.gr, saved)
+        self.assertEqual(M.get_recolour(self.root, self.gr), saved)
+
+    def test_sample_endpoint_samples_uv_and_rejects_bad_coords(self):
+        self.assertIn("api_texture_recolour_sample", self.routes)
+        status, _, raw = self._call("POST", "/api/texture_recolour/sample", {
+            "game_rel": self.gr, "u": 0.25, "v": 0.25,
+        })
+        self.assertEqual(status, 200)
+        data = json.loads(raw)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["colour"], "#C82429")
+
+        for bad in ({"game_rel": self.gr, "u": "nope", "v": 0.2}, {"game_rel": self.gr, "u": True, "v": 0.2},
+                    {"game_rel": self.gr, "u": None, "v": 0.2}, {"game_rel": "Characters/missing", "u": 0.2, "v": 0.2}):
+            st, _, payload = self._call("POST", "/api/texture_recolour/sample", bad)
+            self.assertEqual(st, 400, bad)
+            self.assertFalse(json.loads(payload)["ok"])
+
+    def test_detect_endpoint_returns_dominant_colours(self):
+        self.assertIn("api_texture_recolour_detect", self.routes)
+        status, _, raw = self._call("POST", "/api/texture_recolour/detect", {"game_rel": self.gr})
+        self.assertEqual(status, 200)
+        data = json.loads(raw)
+        self.assertTrue(data["ok"])
+        self.assertEqual(len(data["colours"]), 2)
+
+        st, _, err = self._call("POST", "/api/texture_recolour/detect", {"game_rel": "Characters/missing"})
+        self.assertEqual(st, 400)
+        self.assertFalse(json.loads(err)["ok"])
+
+    def test_preview_save_and_state_round_trip_regions_recipe(self):
+        regions = [
+            {"source": "#C82429", "colour": "#FF6A00", "mode": "hue", "strength": 1.0, "tolerance": 0.35},
+            {"source": "#1F57AD", "colour": "#18D858", "mode": "hue", "strength": 1.0, "tolerance": 0.35},
+        ]
+        st, headers, png = self._call("POST", "/api/texture_recolour/preview", {
+            "game_rel": self.gr, "regions": regions,
+        })
+        self.assertEqual(st, 200)
+        self.assertTrue(png.startswith(b"\x89PNG"), headers)
+
+        st, _, saved_raw = self._call("POST", "/api/texture_recolour", {
+            "game_rel": self.gr, "regions": regions,
+        })
+        self.assertEqual(st, 200)
+        self.assertTrue(json.loads(saved_raw)["ok"])
+
+        st, _, state_raw = self._call("GET", "/api/texture_recolour", query={"game_rel": self.gr})
+        self.assertEqual(st, 200)
+        state = json.loads(state_raw)
+        self.assertTrue(state["ok"])
+        self.assertEqual(state["recipe"], {"regions": regions})
 
 
 if __name__ == "__main__":

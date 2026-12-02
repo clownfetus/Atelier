@@ -588,7 +588,7 @@ def register(app, R):
         saved = R._project_meta.get_recolour(R.get_import_root(), gr)
         edited = os.path.isfile(png)
         current = edited and saved and saved.get("stamp") == texture_recolour.stamp(png)
-        return {"recipe": {k: saved[k] for k in ("colour", "mode", "strength", "curve") if k in saved} if current else None,
+        return {"recipe": {k: saved[k] for k in ("colour", "mode", "strength", "curve", "regions") if k in saved} if current else None,
                 "edited": edited, "hand_edited": bool(edited and not current), "token": R.token(gr),
                 "hdr": bool(hdr_texture.project_info(base))}
 
@@ -604,16 +604,56 @@ def register(app, R):
             return json.dumps({"ok": False, "error": str(e)})
 
 
-    def _recolour_request():
-        from atelier.handlers import texture_recolour
-        body = request.json or {}
+    def _recolour_source(body):
+        if not isinstance(body, dict):
+            raise ValueError("Invalid recolour request.")
         gr = body.get("game_rel", "")
         R._c.validate_game_rel(gr)
-        spec = texture_recolour.recipe(body.get("colour"), body.get("mode"), body.get("strength"), body.get("curve"))
         source = R._texture_png(gr, original=True)
         if not source or not os.path.isfile(source):
             raise ValueError("The original texture could not be read.")
+        return gr, source
+
+
+    def _recolour_request():
+        from atelier.handlers import texture_recolour
+        body = request.json or {}
+        gr, source = _recolour_source(body)
+        spec = texture_recolour.recipe(body.get("colour"), body.get("mode"), body.get("strength"), body.get("curve"),
+                                       regions=body.get("regions"))
         return gr, spec, source, body
+
+
+    @app.post("/api/texture_recolour/sample")
+    def api_texture_recolour_sample():
+        from atelier.handlers import texture_recolour
+        response.content_type = "application/json"
+        try:
+            body = request.json or {}
+            _, source = _recolour_source(body)
+            u, v = body.get("u"), body.get("v")
+            if isinstance(u, bool) or isinstance(v, bool) or not isinstance(u, (int, float)) or not isinstance(v, (int, float)):
+                raise ValueError("Sample coordinates must be finite numbers.")
+            u_f, v_f = float(u), float(v)
+            if not (math.isfinite(u_f) and math.isfinite(v_f)):
+                raise ValueError("Sample coordinates must be finite numbers.")
+            return json.dumps({"ok": True, "colour": texture_recolour.sample_uv(source, u_f, v_f)})
+        except Exception as e:
+            response.status = 400
+            return json.dumps({"ok": False, "error": str(e)})
+
+
+    @app.post("/api/texture_recolour/detect")
+    def api_texture_recolour_detect():
+        from atelier.handlers import texture_recolour
+        response.content_type = "application/json"
+        try:
+            body = request.json or {}
+            _, source = _recolour_source(body)
+            return json.dumps({"ok": True, "colours": texture_recolour.detect_colours(source)})
+        except Exception as e:
+            response.status = 400
+            return json.dumps({"ok": False, "error": str(e)})
 
 
     @app.post("/api/texture_recolour/preview")
@@ -892,7 +932,9 @@ def register(app, R):
         "api_skin_materials": api_skin_materials,
         "api_skin_meshes": api_skin_meshes,
         "api_texture_png": api_texture_png,
+        "api_texture_recolour_detect": api_texture_recolour_detect,
         "api_texture_recolour_preview": api_texture_recolour_preview,
+        "api_texture_recolour_sample": api_texture_recolour_sample,
         "api_texture_recolour_save": api_texture_recolour_save,
         "api_texture_recolour_state": api_texture_recolour_state,
         "atelier_mesh": atelier_mesh,
