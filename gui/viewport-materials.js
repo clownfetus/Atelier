@@ -257,6 +257,16 @@ export function translucentPreview(info) {
     && textures.get('sequencestex');
   const flow = cloak ? textures.get('colorflowtex') : (capeMask || glass) && scalar('flownoiseswitch') !== 0 && textures.get('fxflowtex');
   if (!cloak && !capeMask && !flow && !optics && !flipbook) return null;
+  const fireOnly = Boolean(flipbook && !glass && !textures.has('basecolor') && !textures.has('opacitymask'));
+  const materialName = (info.game_rel || '').split('/').at(-1);
+  // These cards are skinned to the hat or helmet. Use their authored coverage
+  // and ramp so the effect remains visible in the standing preview.
+  const fireCard = fireOnly && /^M_StdMoAni$/i.test(master);
+  const hatFire = fireCard && /^MI_1061303_Fire_25_00[123]$/i.test(materialName);
+  const helmetFire = fireCard && /^MI_1026302_Fire_18_00[15]$/i.test(materialName);
+  const headFire = hatFire || helmetFire;
+  const fireMask = headFire && textures.has('mask') ? 'mask'
+    : textures.has('fxlobbymask') ? 'fxlobbymask' : 'dissolve01';
   const opaqueTint = colour('color2', [0, .08, .10]);
   const brightTint = colour('color1', [0, .7, .43]);
   const fireTint = colour('step1color', [1, .34, .06]);
@@ -277,17 +287,19 @@ export function translucentPreview(info) {
     highlightStrength: [THREE.MathUtils.clamp(scalar('opacityhighlight') ?? 0, 0, 1),
       Math.max(0, highlightIntensity) / (Math.max(0, highlightIntensity) + 2)],
     sequence: flipbook ? [columns, rows, Math.max(0, scalar('bpplayspeed') ?? 1), scalar('sequencestexstrength') ?? 1] : null,
-    fireOnly: Boolean(flipbook && !glass && !textures.has('basecolor') && !textures.has('opacitymask')),
+    fireOnly,
     fireUV: [...colour('uvsbasetexture', [1, 1]).slice(0, 2), ...colour('uvoffsetrbasetexture', [0, 0]).slice(0, 2)],
-    fireTint, fireHot,
+    fireTint: hatFire ? colour('linercolor01', fireTint) : fireTint,
+    fireHot: colour(hatFire ? 'linercolor02' : helmetFire ? 'step3color' : 'step2color', fireHot),
+    fireCoverage: helmetFire ? 8 : hatFire ? 6 : 1,
     params: {flow: cloak ? 'colorflowtex' : 'fxflowtex', flowMask: cloak ? 'colortex' : 'fxflowmask',
       flowNoise: 'fxflownoisemask', flipbook: 'sequencestex',
-      flipbookMask: textures.get('fxlobbymask') ? 'fxlobbymask' : 'dissolve01',
+      flipbookMask: fireMask,
       matcap: 'matcaptex', reflection: crystal ? 'reflectiontex' : 'fakereflection2d', highlight: 'highlightmask'},
     maps: Object.fromEntries(Object.entries({
       flow, flowMask: cloak ? textures.get('colortex') : flow && textures.get('fxflowmask'),
       flowNoise: flow && !cloak && textures.get('fxflownoisemask'),
-      flipbook, flipbookMask: flipbook && (textures.get('fxlobbymask') || textures.get('dissolve01')),
+      flipbook, flipbookMask: flipbook && textures.get(fireMask),
       matcap, reflection, highlight,
     }).filter(([, path]) => path)),
   };

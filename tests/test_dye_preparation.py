@@ -97,6 +97,24 @@ class DyePreparation(unittest.TestCase):
             np.testing.assert_array_equal(self.bake(original=True), expected)
             self.assertEqual(D.dye_info("material")["used"], {"7": 65536})
 
+    def test_will_of_galacta_trouser_dye_preserves_dark_diffuse_shading(self):
+        mask = np.zeros((4, 4, 4), dtype=np.uint8)
+        mask[:, :2, 3] = 36
+        mask[:, 2:, 3] = 73
+        self.images["mask"] = Image.fromarray(mask)
+        self.images["diff"] = Image.new("RGB", (4, 4), (30, 36, 41))
+        self.regions = {i: {"ColorA": [.24, .28, 1, 1]} for i in (1, 2)}
+        material = "Characters/1022/1022102/Materials/MI_1022102_Body"
+        # Keep the full material in the normal dye branch and sample the dark part of region 1.
+        self.images["diff"].paste((114, 114, 114), (1, 0, 4, 4))
+        generic = self.bake()
+        gameplay = self.bake(material)
+        lobby = self.bake(material.replace("/Materials/", "/Materials/Lobby/"), original=True)
+        self.assertTrue((gameplay[0, 0] < generic[0, 0]).all())
+        self.assertGreater(gameplay[0, 0, 2], gameplay[0, 0, 0])
+        np.testing.assert_array_equal(gameplay[:, 16:], generic[:, 16:])
+        np.testing.assert_array_equal(lobby, gameplay)
+
     def test_edited_png_stamp_includes_subsecond_changes(self):
         png = self.root / "edited.png"
         png.write_bytes(b"one")

@@ -32,6 +32,12 @@ _STOCK_MASK_PLACEHOLDERS = {
     "characters/common/textures/t_common_black",
     "characters/common/textures/t_common_linearblack",
 }
+# Region 1 is the dark trouser fabric. Its diffuse already supplies the
+# intended brightness, so normalising this region washes out the fabric.
+_DIFFUSE_SHADED_REGIONS = {
+    "characters/1022/1022102/materials/mi_1022102_body": (1,),
+    "characters/1022/1022102/materials/lobby/mi_1022102_body": (1,),
+}
 _CACHE_DYE = os.path.join(_CACHE, "dye")
 
 # ── ID-mask / colour-region overlay ───────────────────────────────────────────────────────────
@@ -279,7 +285,7 @@ def composite(mask_im, diff_im, regions, size=1024):
     return _composite(*_prepare(mask_im, diff_im, size), regions)
 
 
-def _composite(mask, diff, regions):
+def _composite(mask, diff, regions, *, diffuse_shaded_regions=()):
     """The verified recipe:
          region = round(alpha / (255/7))
          target = lerp(ColorA, ColorB, R), blended toward ColorGChannel by G and ColorBChannel by B
@@ -348,8 +354,9 @@ def _composite(mask, diff, regions):
         # the tonemap handles it). Dark/metallic base multiplies the region down absolutely; a normal
         # neutral base mean-normalises so the region AVERAGE == the dye colour.
         mean = float(lum[m].mean())
-        # ONE branch for the whole material (see material_dark above) so regions never seam.
-        if material_dark:
+        if idx in diffuse_shaded_regions:
+            shade = lum[m][:, None] * DYE_BASE
+        elif material_dark:
             shade = lum[m][:, None] ** 2.2                          # absolute, linearised
         else:
             shade = np.clip(lum[m] / max(mean, 1e-6), 0.0, 1.3)[:, None] * DYE_BASE
@@ -380,7 +387,7 @@ def dye_preview(game_rel, overrides=None, size=1024, out_path=None, dye_off=Fals
     regions = dye_regions(game_rel, original=True) if original else dye_regions(game_rel)
     for k, v in (overrides or {}).items():
         regions.setdefault(int(k), {}).update(v)
-    im = _composite(mask, diff, regions)
+    im = _composite(mask, diff, regions, diffuse_shaded_regions=_DIFFUSE_SHADED_REGIONS.get(game_rel.casefold(), ()))
     out = out_path or (project_base(game_rel, os.path.join(_CACHE_DYE, "original" if original else "preview")) + ".png")
     _atomic_save_png(im, out, **encoding)
     return out

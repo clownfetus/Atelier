@@ -219,6 +219,7 @@ export function createTranslucentShading() {
         ? new THREE.Vector4().fromArray(values) : new THREE.Vector3().fromArray(values));
     }
     set('atelierFlowAmount', effect.flowAmount);
+    if (effect.sequence) set('atelierFireCoverage', effect.fireCoverage ?? 1);
     if (effect.highlightStrength) set('atelierHighlightStrength', new THREE.Vector2().fromArray(effect.highlightStrength));
     for (const [name, value] of Object.entries(effect.uniforms || {})) {
       set(name, Array.isArray(value) ? (value.length === 4 ? new THREE.Vector4() : new THREE.Vector3()).fromArray(value) : value);
@@ -294,7 +295,7 @@ export function createTranslucentShading() {
         + atelierHighlightTint * glassHighlight * ${maskedGlint ? '1.0' : '.25'};\n`;
     }
     if (has('flipbook')) {
-      declarations += 'uniform vec4 atelierFlipbook, atelierFireUV;\nuniform vec3 atelierFireTint, atelierFireHot;\n';
+      declarations += 'uniform vec4 atelierFlipbook, atelierFireUV;\nuniform vec3 atelierFireTint, atelierFireHot;\nuniform float atelierFireCoverage;\n';
       surface += `
         vec2 atlasGrid = atelierFlipbook.xy;
         float frameIndex = floor(fract(atelierFxTime * atelierFlipbook.z) * atlasGrid.x * atlasGrid.y);
@@ -303,7 +304,7 @@ export function createTranslucentShading() {
         vec2 fireUV = clamp(vAtelierFxUV * atelierFireUV.xy + atelierFireUV.zw, inset, 1. - inset);
         vec4 flame = texture2D(atelier_flipbook, (cell + fireUV) / atlasGrid);
         float fireMask = ${has('flipbookMask') ? 'texture2D(atelier_flipbookMask, vAtelierFxUV).r' : '1.0'};
-        ${effect.fireOnly ? 'diffuseColor.rgb = vec3(0.0); diffuseColor.a *= flame.a * fireMask;' : ''}
+        ${effect.fireOnly ? 'diffuseColor.rgb = vec3(0.0); diffuseColor.a *= min(1., flame.a * fireMask * atelierFireCoverage);' : ''}
       `;
       emission += `totalEmissiveRadiance += mix(atelierFireTint, atelierFireHot, smoothstep(.08, .8, flame.r))
         * (.4 + flame.r * 2.) * ${effect.fireOnly ? '1.0' : 'flame.a * fireMask'} * atelierFlipbook.w;\n`;

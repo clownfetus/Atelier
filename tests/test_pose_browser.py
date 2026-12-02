@@ -73,6 +73,16 @@ class PoseBrowserTests(unittest.TestCase):
                 A.decode_animation(self.mesh, "Characters/1029/1029001/Animations/10291/Emote_Dance_01")
             run.assert_not_called()
 
+    def test_lions_heartbeat_uses_the_compatible_baton_idle_in_gameplay(self):
+        body = "Characters/1033/1033300/Meshes/SK_1033_1033300"
+        baton = "Characters/1033/1033001/Animations/Idle_Baton"
+        lobby = "Characters/1033/1033001/Animations/HeroDetails/Lobby_Stand_Idle"
+        entries = [(p + ".uasset", "pak", "Marvel/Content/Marvel/") for p in (lobby, baton)]
+        with patch("atelier.index.prefix_entries", return_value=entries):
+            self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body)], [baton, lobby])
+            self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body + "_Lobby")], [lobby])
+            self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body.replace("1033300", "1033001"))], [lobby])
+
 
 if __name__ == "__main__":
     unittest.main()

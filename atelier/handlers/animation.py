@@ -13,6 +13,11 @@ from atelier.paths import pak_game_path
 _decode_lock = threading.Lock()
 _STANDING = re.compile(r"^(?:(?:lobby_)?(?:stand(?:ing)?_?idle|idle_?stand(?:ing)?)|idle_n)$", re.I)
 _COSTUME_IDLE = re.compile(r"^(?:hover_?idle|idle_?hover)$", re.I)
+# Lion's Heartbeat's gameplay body uses the baton rig. The shared lobby idles
+# are compatible with its lobby mesh and are still preferred there.
+_PREFERRED_GAMEPLAY_IDLES = {
+    'characters/1033/1033300/meshes/sk_1033_1033300': 'characters/1033/1033001/animations/idle_baton',
+}
 _EXCLUDED_ANIM = re.compile(
     r"(?:^|_)(?:half|ao|aimoffset|additive|add|face|facial|mouth|lip|eye|blink|brow|"
     r"blendspace|bs|abp|montage|am|phys|ragdoll|rig|skel|slot|upper|lower|hand|finger|"
@@ -53,6 +58,7 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
     hero, skin, mesh_path = match.groups()
     rig = mesh_path.split('/')[0] if '/' in mesh_path else hero
     lobby_mesh = bool(re.search(r'_lobby(?:_|$)', mesh_path.rsplit('/', 1)[-1], re.I))
+    preferred_idle = _PREFERRED_GAMEPLAY_IDLES.get(mesh_rel.casefold())
     from atelier.index import prefix_entries
     candidates = []
     seen = set()
@@ -63,19 +69,20 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
         relative = path.split('/')[3:]
         if not relative or relative[0].lower() != 'animations':
             continue
+        game_rel = path[:-7]
+        key = game_rel.casefold()
+        is_preferred = key == preferred_idle
         same_skin = path.lower().startswith(f"characters/{hero}/{skin}/")
         # A costume's Hero Details idle can use a rig distinct from the
         # hero's normal gameplay and lobby idles.
         costume_idle = (same_skin and len(relative) > 2 and relative[-2].casefold() == 'herodetails'
                         and bool(_COSTUME_IDLE.fullmatch(name)))
-        is_idle = bool(_STANDING.fullmatch(name)) or costume_idle
+        is_idle = is_preferred or bool(_STANDING.fullmatch(name)) or costume_idle
         if not include_all and not is_idle:
             continue
         if not is_idle and (_EXCLUDED_ANIM.search(name) or _EXCLUDED_PATH.search(path.lower())):
             continue
         # Show the source explicitly: names alone do not establish skeleton compatibility.
-        game_rel = path[:-7]
-        key = game_rel.casefold()
         if key in seen:
             continue
         seen.add(key)
@@ -93,6 +100,7 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
             "is_idle": is_idle,
             "_rank": (
                 CATEGORY_ORDER.get(category, 9),
+                not is_preferred,
                 costume_idle,
                 not same_rig,
                 gameplay_idle == lobby_mesh if is_idle else False,

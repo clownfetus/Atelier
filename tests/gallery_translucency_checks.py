@@ -99,6 +99,22 @@ def check(page, base):
       material.translucentMaps = {flipbook:originalAtlas};
       expect(pixelAt(.75)[3] > 240, 'Returning to the flipbook must refresh the cached shader sampler');
 
+      const headFire = {...fire, surface:{...surface, parent:'M_StdMoAni'}, textures:{SequencesTex:'atlas', Mask:'coverage'},
+        colors:[{name:'LinerColor01',rgba:[0,.9,1,1]},{name:'LinerColor02',rgba:[0,1,1,1]}]};
+      const costumeMaterials = [
+        ['VFX/Materials/Characters/1061/Materials/1061303/MI_1061303_Fire_25_003', 180],
+        ['VFX/Materials/Characters/1026/Materials/1026302/MI_1026302_Fire_18_001', 240],
+      ];
+      const faintAtlas = atlas(30, 30), coverage = atlas(255, 255);
+      for (const [game_rel, expectedAlpha] of costumeMaterials) {
+        applySurface(material, {...headFire, game_rel});
+        expect(material.translucency.maps.flipbookMask === 'coverage', 'Costume head flames use the authored coverage mask');
+        material.translucentMaps = {flipbook:faintAtlas, flipbookMask:coverage};
+        const stronger = pixelAt(0)[3];
+        expect(Math.abs(stronger - expectedAlpha) <= 2, `The head flame's alpha was ${stronger}, expected ${expectedAlpha}`);
+      }
+      faintAtlas.dispose(); coverage.dispose();
+
       const black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
       black.needsUpdate = true;
       const smoke = {surface:{...surface, parent:'M_ZombieSkin_19_004'}, textures:{MainTex:'smoke', MaskTex:'coverage'}};
