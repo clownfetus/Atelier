@@ -83,12 +83,20 @@ def _choose_rig(scene, target, required, requested):
     return choices[0]
 
 
+def _has_scripted_driver(animation):
+    return animation is not None and any(
+        curve.driver.type == 'SCRIPTED' and not curve.driver.is_simple_expression
+        for curve in animation.drivers
+    )
+
+
 def _check_imported_drivers(before):
     for block in _loaded_ids() - before:
-        animation = getattr(block, 'animation_data', None)
-        if animation is not None and any(curve.driver.type == 'SCRIPTED' and not curve.driver.is_simple_expression
-                                         for curve in animation.drivers):
-            raise ValueError('The performance scene uses a driver that requires a Python script.')
+        if isinstance(block, bpy.types.Text) and getattr(block, 'use_module', False):
+            raise ValueError('The performance scene contains an auto-run Python script.')
+        for target in (block, getattr(block, 'node_tree', None), getattr(block, 'compositing_node_group', None)):
+            if target is not None and _has_scripted_driver(getattr(target, 'animation_data', None)):
+                raise ValueError('The performance scene uses a driver that requires a Python script.')
 
 
 def import_performance(filepath, target, target_scene, *, scene_name='', rig_name=''):
@@ -171,8 +179,10 @@ class ATELIER_OT_import_performance(bpy.types.Operator, ImportHelper):
     bl_options = {'UNDO'}
     filename_ext = '.blend'
     filter_glob: StringProperty(default='*.blend', options={'HIDDEN'})
-    scene_name: StringProperty(name='Source scene', description='Leave blank for files with one scene')
-    rig_name: StringProperty(name='Performance rig', description='Leave blank to match the rig automatically')
+    scene_name: StringProperty(name='Source scene', description='Leave blank for files with one scene',
+                               options={'SKIP_SAVE'})
+    rig_name: StringProperty(name='Performance rig', description='Leave blank to match the rig automatically',
+                             options={'SKIP_SAVE'})
 
     @classmethod
     def poll(cls, context):

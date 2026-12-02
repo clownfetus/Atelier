@@ -165,6 +165,32 @@ class Search(unittest.TestCase):
             self.assertIsNot(base_table, S._table)
             self.assertEqual(S.search('installed hero')['totals']['heroes'], 0)
 
+    def test_catalogue_library_route_preserves_display_cache_and_search_table(self):
+        installed = {'1029': {'name': 'Installed Hero', 'kind': 'hero', 'forms': {'1': 'Chamomile Form'}}}
+        with patch.object(asset_labels, 'installed_identities', return_value=installed):
+            S.search('chamomile')
+            first_table = S._table
+            env = {}
+            setup_testing_defaults(env)
+            env.update(REQUEST_METHOD='GET', PATH_INFO='/api/catalogue/library', QUERY_STRING='',
+                       **{'wsgi.input': io.BytesIO(b'')})
+            status = []
+            body = json.loads(b''.join(R.app(env, lambda code, *args: status.append(code))))
+            self.assertTrue(status[0].startswith('200'))
+            self.assertIn('1029', body['identities'])
+            S.search('chamomile')
+            self.assertIs(S._table, first_table)
+
+    def test_table_for_does_not_install_stale_display_entries(self):
+        first = {'1029': {'name': 'Hero', 'kind': 'hero', 'forms': {'1': 'Old Form'}}}
+        second = {'1029': {'name': 'Hero', 'kind': 'hero', 'forms': {'1': 'New Form'}}}
+        stale_display = catalogue.display_entries(catalogue.data['entries'], installed=first)
+        with patch.object(asset_labels, 'installed_identities', return_value=second):
+            S.search('new form')
+            fresh_table = S._table
+            S._table_for(I._INDEX, catalogue.data, labels={}, display_entries=stale_display)
+            self.assertIs(S._table, fresh_table)
+
     def test_pending_builder_is_not_waited_on(self):
         with patch.object(I,'_INDEX',None),patch.object(I,'index_progress',return_value={'stage':'indexing'}),patch.object(I,'ensure_index') as ensure:
             self.assertTrue(S.search('next')['building']);ensure.assert_not_called()

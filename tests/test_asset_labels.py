@@ -63,6 +63,7 @@ class InstalledAssetLabelsTest(unittest.TestCase):
         self.assertEqual(labels['characters/a/montage']['asset_type'], 'AnimMontage')
         self.assertEqual(labels['characters/b/clip']['hero_id'], '1002')
         self.assertEqual(labels['characters/b/clip']['shape_id'], '1')
+        self.assertNotIn('skin_id', labels['characters/b/clip'])
         self.assertEqual(labels['characters/a/sequence']['label'], 'Red Horizon')
         self.assertEqual(labels['characters/a/sequence']['asset_type'], 'LevelSequence')
         self.assertEqual(labels['characters/a/sequence']['skin_id'], '1001004')
@@ -260,6 +261,112 @@ class InstalledAssetLabelsTest(unittest.TestCase):
                 identity[0] = 'updated-game'
                 self.assertIs(asset_labels.get_labels(wait=True), next_game)
                 self.assertEqual(mocked.call_count, 2)
+
+    def test_wildcard_skin_and_universal_or_zero_binding_ids_do_not_fabricate_costumes(self):
+        tables = {
+            'emote': _table(_row('10010002050',
+                EmoteIdentifier=_fields(HeroID='1001', SkinID='000', ShapeID='0', EmoteID='205'),
+                EmoteName='Hero Emote', Anim=_soft('Characters/A/Wildcard'),
+            )),
+            'mvp': _table(_row('1001001301',
+                Identifier=_fields(HeroID='1001', SkinID='002', ShapeID='0'),
+                MVPName='Hero MVP',
+                SkinBindList=[_row('0', SkinItemID='0', HeroShapeID=0,
+                                   LevelSequencePlayStyle=_soft('Characters/A/Seq'))],
+            )),
+        }
+        labels = asset_labels._collect_labels(tables, {})
+        self.assertNotIn('skin_id', labels['characters/a/wildcard'])
+        self.assertEqual(labels['characters/a/seq']['skin_id'], '1001002')
+
+    def test_accessory_lookup_never_leaks_raw_keys_and_resolves_cosmetics_and_base_namespace(self):
+        mesh_missing = 'Characters/9999/9999001/Slots/Accessories/3899990001/Meshes/SK_Slot_389999_0001'
+        mesh_cosmetic = 'Characters/9998/9998001/Slots/Accessories/3899980001/Meshes/SK_Slot_389998_0001'
+        mesh_base = 'Characters/9997/9997001/Slots/Accessories/3899970001/Meshes/SK_Slot_389997_0001'
+        indexed = {p.casefold() + '.uasset': () for p in (mesh_missing, mesh_cosmetic, mesh_base)}
+        rows = [
+            {'item_id': 'Slot_Missing', 'index_id': '3899990001', 'source_name': '',
+             'table_id': '/Game/Marvel/Tables/Other_ST.Other_ST', 'name_key': 'RAW_KEY_NEVER_SHOW', 'icons': []},
+            {'item_id': 'Slot_Cosmetic', 'index_id': '3899980001', 'source_name': '',
+             'table_id': '/Game/Marvel/Tables/Other_ST.Other_ST', 'name_key': 'SharedKey', 'icons': []},
+            {'item_id': 'Slot_Base', 'index_id': '3899970001', 'source_name': '',
+             'table_id': '', 'name_key': 'BaseGuidKey', 'icons': []},
+        ]
+        names = {'123_Customize_ST': {'SharedKey': 'Plush Charm'}, '': {'BaseGuidKey': 'Shark Hat'}}
+        result = asset_labels._collect_labels({}, names, accessories=rows, indexed=indexed)
+        self.assertNotIn(mesh_missing.casefold(), result)
+        self.assertEqual(result[mesh_cosmetic.casefold()]['label'], 'Plush Charm')
+        self.assertEqual(result[mesh_base.casefold()]['label'], 'Shark Hat')
+
+    def test_read_accessories_uses_canonical_native_path_and_absolute_arguments(self):
+        from atelier import hostos, tools
+
+        captured = []
+
+        def fake_run(args, **_kwargs):
+            captured.append(args)
+            Path(args[args.index('--out') + 1]).write_text('[]', encoding='utf-8')
+            return SimpleNamespace(returncode=0, stderr='')
+
+        with (patch.object(asset_labels, '_accessory_tool', return_value='/opt/atelier/Tools/AtelierNative/AtelierNative'),
+              patch.object(asset_labels.config, 'PAKS', 'relative/paks'),
+              patch.object(asset_labels.config, 'USMAP', 'relative/mappings.usmap'),
+              patch.object(tools, '_aes_hex', return_value='00' * 32),
+              patch.object(hostos, 'run_exe', side_effect=fake_run)):
+            self.assertEqual(asset_labels._read_accessories(), [])
+        self.assertEqual(captured[0][0], tools.NATIVE)
+        self.assertTrue(Path(captured[0][captured[0].index('--paks') + 1]).is_absolute())
+        self.assertTrue(Path(captured[0][captured[0].index('--usmap') + 1]).is_absolute())
+        self.assertTrue(Path(captured[0][captured[0].index('--out') + 1]).is_absolute())
+
+    def test_source_ignores_modloader_and_directories_and_skips_stub_paks(self):
+        from atelier.handlers import wwise_pak
+        from atelier.legacy_pak import PakError
+
+        with TemporaryDirectory(prefix='atelier-paks-') as root:
+            paks_dir = Path(root) / 'Paks'
+            paks_dir.mkdir()
+            usmap = Path(root) / 'game.usmap'
+            usmap.write_bytes(b'usmap')
+            (paks_dir / 'pakchunk0-Windows.pak').write_bytes(b'pak')
+            (paks_dir / '!projectgalacta_9999999_p.pak').write_bytes(b'loader')
+            (paks_dir / 'folder.pak').mkdir()
+            with (patch.object(asset_labels.config, 'PAKS', str(paks_dir)),
+                  patch.object(asset_labels.config, 'USMAP', str(usmap)),
+                  patch.object(asset_labels.config, 'has_pak_files', return_value=True),
+                  patch.object(asset_labels.index, '_utoc_key', return_value='utoc-key'),
+                  patch.object(asset_labels, '_accessory_tool', return_value=None)):
+                ident, paks = asset_labels._source('en')
+            self.assertIsNotNone(ident)
+            self.assertEqual([p.name for p in paks], ['pakchunk0-Windows.pak'])
+
+        with patch.object(wwise_pak, 'PakReader', side_effect=PakError('stub pak')):
+            self.assertEqual(asset_labels._read_localisation([Path('stub.pak')], 'en'), ({}, True))
+
+    def test_reset_clears_published_state_and_blocks_inflight_worker(self):
+        started, publish = Event(), Event()
+        self.addCleanup(publish.set)
+        stale_labels = {'ui/stale': {'label': 'Stale', 'kind': 'spray'}}
+        stale_inventory = {'1001': {'kind': 'hero', 'hero': '1001', 'name': 'Stale Hero', 'forms': {'0': 'Stale Hero'}}}
+
+        def build(_ident, _paks, _language):
+            started.set()
+            publish.wait(5)
+            return asset_labels._BuildResult(stale_labels, True, stale_inventory)
+
+        with patch.multiple(asset_labels, _request=None, _snapshot_key=None, _snapshot=asset_labels._EMPTY,
+                            _snapshot_complete=False, _inventory=asset_labels._EMPTY, _failed_key=None, _retry_after=0.0,
+                            _retry_delay=0.0, _worker=None):
+            with (patch.object(asset_labels, '_source', return_value=('first-game', [])),
+                  patch.object(asset_labels, '_build', side_effect=build)):
+                asset_labels.get_labels(wait=False)
+                self.assertTrue(started.wait(5))
+                worker = asset_labels._worker
+                asset_labels.reset()
+                publish.set()
+                worker.join(5)
+                self.assertEqual(asset_labels.installed_identities(), {})
+                self.assertEqual(asset_labels._current_snapshot(), {})
 
 
 if __name__ == '__main__':

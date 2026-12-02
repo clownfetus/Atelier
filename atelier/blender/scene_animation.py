@@ -352,7 +352,7 @@ class ATELIER_OT_import_game_animation(_ImportAnimation, bpy.types.Operator, Imp
         self.layout.prop(self, 'source_fps')
 
     def execute(self, context):
-        if self.source_armature and self.action_name:
+        if self.source_armature or self.action_name:
             return self.apply(context, self.source_armature, self.action_name)
         try:
             location = _blend_path(self.filepath)

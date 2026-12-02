@@ -63,6 +63,12 @@ with tempfile.TemporaryDirectory(prefix='atelier-blender-animation-') as directo
         bpy.context.scene.frame_set(frame)
         expected[frame] = align @ pose_delta(source, 'Hand') @ align.inverted()
     bpy.ops.wm.save_as_mainfile(filepath=source_path)
+    multi_action_path = str(Path(directory) / 'multi-action.blend')
+    second_action = source.animation_data.action.copy()
+    second_action.name = 'Second move'
+    second_action.use_fake_user = True
+    bpy.ops.wm.save_as_mainfile(filepath=multi_action_path)
+    bpy.data.actions.remove(second_action)
     broken_path = str(Path(directory) / 'invalid-quaternion.blend')
     bone = source.pose.bones['Root']
     bone.rotation_quaternion = (0, 0, 0, 0)
@@ -150,5 +156,14 @@ with tempfile.TemporaryDirectory(prefix='atelier-blender-animation-') as directo
         scene.frame_set(floor(frame), subframe=frame % 1)
         actual = pose_delta(target, 'Hand')
         assert matrices_close(actual, matrix), (frame, actual, matrix)
+
+    # Partial operator arguments (action_name only on a single-armature file) must apply directly.
+    register()
+    try:
+        outcome = bpy.ops.atelier.import_game_animation(filepath=multi_action_path, action_name='Second move')
+        assert outcome == {'FINISHED'}, outcome
+    finally:
+        unregister()
+    assert target.animation_data.action.name.startswith('Second move')
 
 print('ATELIER_ANIMATION_NATIVE_OK', bpy.app.version_string)

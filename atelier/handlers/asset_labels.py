@@ -6,6 +6,7 @@ AssetLoaderService. Atelier reads the local installation with its own tools.
 import hashlib
 import json
 import logging
+import os
 from pathlib import Path
 import re
 import struct
@@ -91,7 +92,13 @@ def _identifier(value):
 
 
 def _skin_id(hero, skin):
-    return hero + skin if len(hero) == 4 and len(skin) == 3 else skin if len(skin) == 7 else ''
+    if len(hero) == 4 and len(skin) == 3:
+        return '' if skin == '000' else hero + skin
+    if len(skin) == 7:
+        if skin.endswith('000') or (len(hero) == 4 and not skin.startswith(hero)):
+            return ''
+        return skin
+    return ''
 
 
 def _label(value):
@@ -121,7 +128,7 @@ class _Names:
     def text(self, field):
         value = field.get('Value')
         table = field.get('TableId') or field.get('Namespace') or ''
-        if isinstance(value, str) and table:
+        if isinstance(value, str) and (table or field.get('HistoryType') == 'Base'):
             namespace = table.rsplit('/', 1)[-1].rsplit('.', 1)[-1].casefold()
             localised = _label(self.tables.get(namespace, {}).get(value))
             if localised:
@@ -199,13 +206,14 @@ def _animation_refs(fields):
 def _emote_variants(fields, identity):
     hero = _identifier(identity.get('HeroID'))
     shape = _identifier(identity.get('ShapeID')) or '0'
-    yield fields, hero, shape
+    skin = _identifier(identity.get('SkinID'))
+    yield fields, hero, shape, skin
     for entry in fields.get('HeroUniversalAnims') or ():
         universal = _properties(entry.get('Value'))
         hero = _identifier(universal.get('HeroID'))
         for entry in universal.get('ShapeUniversalAnims') or ():
             variant = _properties(entry.get('Value'))
-            yield variant, hero, _identifier(variant.get('ShapeID')) or '0'
+            yield variant, hero, _identifier(variant.get('ShapeID')) or '0', ''
 
 
 def _record(label, kind, asset_id, **details):
@@ -261,7 +269,7 @@ def _collect_labels(documents, localisation, *, accessories=(), indexed=None):
         emote_id = _identifier(identity.get('EmoteID'))
         item_id = ''.join(_identifier(identity.get(part)) for part in ('HeroID', 'SkinID', 'EmoteID'))
         label = names.text(_field(fields, 'EmoteName')) or names.cosmetic(item_id)
-        for variant, hero, shape in _emote_variants(row, identity):
+        for variant, hero, shape, skin in _emote_variants(row, identity):
             display = label
             if emote_id == '201':
                 hero_name = heroes.get((hero, shape)) or heroes.get((hero, '0'))
@@ -270,7 +278,7 @@ def _collect_labels(documents, localisation, *, accessories=(), indexed=None):
                      if (item := _properties(entry.get('Value'))).get('WeaponName')]
             for package, asset_type in _animation_refs(variant):
                 add(package, _record(display, 'emote', asset_id, hero_id=hero, shape_id=shape,
-                                     skin_id=_skin_id(hero, _identifier(identity.get('SkinID'))),
+                                     skin_id=_skin_id(hero, skin),
                                      animation_group='lobby' if emote_id == '201' else 'emote',
                                      asset_type=asset_type, prop_names=props))
 
@@ -291,7 +299,8 @@ def _collect_labels(documents, localisation, *, accessories=(), indexed=None):
             binding = _properties(entry.get('Value'))
             add(_soft_package(binding.get('LevelSequencePlayStyle')), _record(
                 label, 'mvp', asset_id, asset_type='LevelSequence', hero_id=hero,
-                skin_id=_skin_id(hero, _identifier(binding.get('SkinItemID') or identity.get('SkinID'))),
+                skin_id=_skin_id(hero, _identifier(binding.get('SkinItemID')))
+                        or _skin_id(hero, _identifier(identity.get('SkinID'))),
                 shape_id=_identifier(binding.get('HeroShapeID')) or shape,
             ))
 
@@ -316,12 +325,14 @@ def _collect_labels(documents, localisation, *, accessories=(), indexed=None):
 
     for row in accessories:
         item_id = row['item_id']
-        key = row.get('name_key')
-        label = names.cosmetic(item_id) or names.text({
-            'Value': key or row.get('source_name'),
-            'TableId': row.get('table_id'),
-            'SourceValue': row.get('source_name'),
-        })
+        key = row.get('name_key') or ''
+        table = row.get('table_id') or ''
+        label = names.cosmetic(item_id)
+        if not label and isinstance(key, str) and key:
+            namespace = table.rsplit('/', 1)[-1].rsplit('.', 1)[-1].casefold()
+            label = _label(names.tables.get(namespace, {}).get(key)) or _label(names.cosmetics.get(key))
+        if not label:
+            label = _label(row.get('source_name'))
         if label:
             for path, asset_type, hero_id in _accessory_assets(row, indexed):
                 add(path, _record(label, 'accessory', item_id, asset_type=asset_type, hero_id=hero_id))
@@ -338,6 +349,15 @@ def _read_localisation(paks, language):
     for path in paks:
         try:
             reader = wwise_pak.PakReader(path)
+        except PakError:
+            # Skip non-readable or IoStore stub paks without poisoning cacheability.
+            _LOG.debug('Skipping unreadable pak %s', path.name, exc_info=True)
+            continue
+        except (OSError, ValueError, RuntimeError, struct.error, zlib.error):
+            complete = False
+            _LOG.debug('Could not open pak %s for localisation', path.name, exc_info=True)
+            continue
+        try:
             for name in reader.names:
                 mounted = (reader.mount.rstrip('/') + '/' + name.lstrip('/')).replace('\\', '/').casefold()
                 mounted = mounted.removeprefix('../../../').lstrip('/')
@@ -363,15 +383,16 @@ def _accessory_tool():
 
 def _read_accessories():
     from atelier import hostos
-    from atelier.tools import _aes_hex
+    from atelier.tools import NATIVE, _aes_hex
 
     binary = _accessory_tool()
     if not binary:
         return []
     with TemporaryDirectory(prefix='atelier-accessory-labels-') as directory:
         target = Path(directory) / 'accessories.json'
-        process = hostos.run_exe([str(binary), 'accessory-labels', '--paks', config.PAKS,
-                                 '--aes', _aes_hex(), '--usmap', config.USMAP, '--out', str(target)],
+        process = hostos.run_exe([NATIVE, 'accessory-labels', '--paks', os.path.abspath(config.PAKS),
+                                 '--aes', _aes_hex(), '--usmap', os.path.abspath(config.USMAP),
+                                 '--out', os.path.abspath(str(target))],
                                 cwd=str(Path(binary).parent), capture_output=True, text=True, timeout=100)
         if process.returncode == 2 and 'Unknown command: accessory-labels' in process.stderr:
             # Earlier native builds cannot decode this table. Tool upgrades
@@ -396,7 +417,11 @@ def _source(language):
         stamp = mapping.stat()
         if not root.is_dir() or not config.has_pak_files(root):
             return None, []
-        paks = sorted(root.glob('*.pak'), key=lambda path: (path.stem.lower().endswith('_p'), path.name.casefold()))
+        paks = sorted(
+            (path for path in root.glob('*.pak')
+             if path.is_file() and path.stem.lower() not in index._MODLOADER_STEMS),
+            key=lambda path: (path.stem.lower().endswith('_p'), path.name.casefold()),
+        )
         archive_stamps = [(pak.name, (stat := pak.stat()).st_mtime_ns, stat.st_size) for pak in paks]
         binary = _accessory_tool()
         try:
@@ -551,3 +576,18 @@ def labels_pending_for(snapshot):
     """A lookup needs a refresh if a new snapshot appeared while it was in use."""
     with _LOCK:
         return not _labels_ready() or snapshot is not _current_snapshot()
+
+
+def reset():
+    """Clear published in-memory labels so wiped or changed data is not reused."""
+    global _request, _snapshot_key, _snapshot, _snapshot_complete, _inventory
+    global _failed_key, _retry_after, _retry_delay
+    with _LOCK:
+        _request = None
+        _snapshot_key = None
+        _snapshot = _EMPTY
+        _snapshot_complete = False
+        _inventory = _EMPTY
+        _failed_key = None
+        _retry_after = 0.0
+        _retry_delay = 0.0

@@ -483,18 +483,20 @@ class Catalogue:
         entries = self.data.get('entries', {}) if entries is None else entries
         if not installed:
             return entries
-        cached = self._display_cache
-        if cached and cached[0] is entries and cached[1] is installed:
-            return cached[2]
-        merged = dict(entries)
-        for key, local in installed.items():
-            artwork = entries.get(key, {})
-            merged[key] = {**local, **artwork, 'name': artwork.get('name') or local.get('name'),
-                           'forms': {**local.get('forms', {}), **(artwork.get('forms') or {})}}
-            if key not in entries:
-                merged[key]['inventory_only'] = True
-        self._display_cache = (entries, installed, merged)
-        return merged
+        with self.lock:
+            cached = self._display_cache
+            if cached and cached[0] is entries and cached[1] is installed:
+                return cached[2]
+            merged = dict(entries)
+            for key, local in installed.items():
+                artwork = entries.get(key, {})
+                merged[key] = {**local, **artwork, 'name': artwork.get('name') or local.get('name'),
+                               'forms': {**local.get('forms', {}), **(artwork.get('forms') or {})}}
+                if key not in entries:
+                    merged[key]['inventory_only'] = True
+            if entries is self.data.get('entries', {}):
+                self._display_cache = (entries, installed, merged)
+            return merged
 
     def describe(self, path, *, entries=None):
         entries = self.display_entries() if entries is None else entries

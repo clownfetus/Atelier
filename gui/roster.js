@@ -3,7 +3,7 @@
   'use strict';
   let data = null, pending = null, navigate, requested = false, selected = '';
   let carouselCleanups = [];
-  let inventoryTimer;
+  let inventoryTimer, rebuildQueued = false;
   let edits=[],project='',filter='all',options={},signature='',recent=[];
   const storageKey=()=> 'atelier.roster.'+project+'.v1';
   const read=()=>{try{return JSON.parse(localStorage.getItem(storageKey()))||{};}catch(_){return {};}};
@@ -429,7 +429,11 @@
     renderContinue();
   }
   function loadCatalogue({identityOnly = false, rebuild = false} = {}) {
-    if (pending) return;
+    if (rebuild) clearTimeout(inventoryTimer);
+    if (pending) {
+      if (rebuild) rebuildQueued = true;
+      return;
+    }
     pending = fetch('/api/catalogue/library').then(response => {
       if (!response.ok) throw Error();
       return response.json();
@@ -450,7 +454,13 @@
       render();
     }).catch(() => {
       if (!data) { data = {heroes: []}; render(); }
-    }).finally(() => { pending = null; });
+    }).finally(() => {
+      pending = null;
+      if (rebuildQueued) {
+        rebuildQueued = false;
+        loadCatalogue({rebuild: true});
+      }
+    });
   }
 
   window.addEventListener('atelier:catalogue-updated', () => {

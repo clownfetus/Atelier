@@ -117,10 +117,33 @@ with tempfile.TemporaryDirectory(prefix='atelier-performance-') as folder:
     bpy.context.window.scene = target_scene
     register()
     try:
+        props = bpy.ops.atelier.import_performance.get_rna_type().properties
+        assert props['scene_name'].is_skip_save and props['rig_name'].is_skip_save
         assert bpy.ops.atelier.import_performance(filepath=str(path), rig_name=performer.name) == {'FINISHED'}
         assert bpy.context.scene != target_scene
     finally:
         unregister()
+
+    # Scripted drivers inside embedded shader node trees must be rejected and rolled back.
+    bpy.context.window.scene = source_scene
+    scripted_mat = bpy.data.materials.new('Scripted Shader')
+    scripted_mat.use_nodes = True
+    val_node = scripted_mat.node_tree.nodes.new('ShaderNodeValue')
+    driver = val_node.outputs[0].driver_add('default_value').driver
+    driver.type = 'SCRIPTED'
+    driver.expression = "__import__('os').name"
+    source_scene.objects['Rigged prop surface'].data.materials.append(scripted_mat)
+    scripted_path = Path(folder) / 'Scripted node driver.blend'
+    bpy.data.libraries.write(str(scripted_path), {source_scene})
+    bpy.context.window.scene = target_scene
+    scenes = set(bpy.data.scenes)
+    try:
+        import_performance(str(scripted_path), target, target_scene)
+    except ValueError as error:
+        assert 'Python script' in str(error), str(error)
+        assert set(bpy.data.scenes) == scenes
+    else:
+        raise AssertionError('A scripted shader node-tree driver was accepted')
 
     # An incompatible weighted bone fails after append and rolls back the new scene.
     bpy.context.window.scene = target_scene
