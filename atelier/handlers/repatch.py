@@ -13,7 +13,7 @@ from atelier.handlers import cooked_repair as cooked
 from atelier.handlers.material_rebuild import decode_source, save_rebuilt_material, stage_rebuilt_material
 from atelier.paths import pak_game_path
 from atelier.repair_mappings import OlderMappings
-from atelier.storage import container_files, publish_files
+from atelier.storage import publish_files
 from atelier.tools import SHADER_RETOC, container_retoc, retoc_unpack_failures, uat
 
 _PREFIX = "Marvel/Content/Marvel/"
@@ -79,10 +79,10 @@ def _resolve_source(mod_source, work):
                     shutil.copy(f, src)
     elif mod_source.lower().endswith(".zip"):
         _extract_containers_safely(mod_source, src)
-    else:  # a .pak/.ucas/.utoc — copy the whole trio
-        base = mod_source.rsplit(".", 1)[0]
-        for ext in _CONTAINER_EXTS:
-            if os.path.exists(base + ext): shutil.copy(base + ext, src)
+    else:
+        for path in mod_inputs.loose_files(mod_source):
+            if path.lower().endswith(_CONTAINER_EXTS):
+                shutil.copy(path, src)
     return src
 
 def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_dir=None, *,
@@ -116,11 +116,12 @@ def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_
 
 
 def _unpack(reader, container, output, aes, *, include_shaders=False):
-    args = [reader, "-a", aes, "unpack", str(container), "--game-paks-dir", PAKS, "--full-iostore-check"]
-    if include_shaders and os.path.normcase(reader) == os.path.normcase(SHADER_RETOC):
-        args.append("--include-shaders")
-    result = hostos.run_exe([*args, "-o", str(output)],
-                           capture_output=True, text=True, errors="replace", timeout=300)
+    with mod_inputs.native_input(container) as native:
+        args = [reader, "-a", aes, "unpack", native, "--game-paks-dir", PAKS, "--full-iostore-check"]
+        if include_shaders and os.path.normcase(reader) == os.path.normcase(SHADER_RETOC):
+            args.append("--include-shaders")
+        result = hostos.run_exe([*args, "-o", str(output)],
+                               capture_output=True, text=True, errors="replace", timeout=300)
     output = "\n".join(part for part in (result.stdout, result.stderr) if part)
     if result.returncode != 0 or retoc_unpack_failures(output):
         detail = output.strip()[-500:] or f"retoc exited with code {result.returncode}."
@@ -220,7 +221,7 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
     try:
         for utoc in utocs:
             _unpack(reader, utoc, unpacked, aes, include_shaders=combined)
-    except (OSError, RuntimeError, SubprocessError) as error:
+    except (OSError, RuntimeError, ValueError, SubprocessError) as error:
         return {"ok": False, "error": str(error)}
     assets = sorted(set(dir_glob(unpacked, "**/*.uasset", recursive=True)))
     if not assets:
@@ -252,8 +253,9 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
             parts = validate_game_rel(gr)
             low = base.lower()
             if low.startswith("mi_"):
-                edits, recovered = decode_source(asset, gr, USMAP, older_mappings, work, uat)
-                rebuilt = stage_rebuilt_material(stage, gr, edits, USMAP, work)
+                (source_doc, source_export, edits), recovered = decode_source(asset, gr, USMAP, older_mappings, work, uat)
+                rebuilt = stage_rebuilt_material(stage, gr, edits, USMAP, work,
+                                                 cooked_source=(source_doc, source_export) if combined else None)
                 rebuilt_assets.append(os.path.join(stage, *pak_game_path(gr).split("/")) + ".uasset")
                 if stage_as_project:
                     project_materials.append((gr, edits, rebuilt))
@@ -287,7 +289,8 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
             elif not combined:
                 skipped.append(f"{base}: unsupported type")
         except Exception as error:
-            skipped.append(f"{base}: {error}")
+            kept = "kept original cooked material. " if combined and base.lower().startswith("mi_") else ""
+            skipped.append(f"{base}: {kept}{error}")
     manifest["skipped"] = len(skipped)
 
     if not applied and not (manifest.get("assets_changed") or names_restored or pair_fixes):
@@ -306,8 +309,8 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
                 if result.returncode != 0:
                     detail = (result.stderr or result.stdout or "native packaging failed").strip()[-500:]
                     raise RuntimeError(detail)
-                publish_files(container_files(packed), os.path.dirname(os.path.abspath(out_base)))
-    except (OSError, RuntimeError, SubprocessError) as error:
+                mod_inputs.publish_outputs(mod_inputs.iostore_outputs(packed), os.path.dirname(os.path.abspath(out_base)))
+    except (OSError, RuntimeError, ValueError, SubprocessError) as error:
         return {"ok": False, "error": f"Could not package the repaired mod. {error}", "applied": applied,
                 "skipped": skipped, "manifest": manifest}
 

@@ -156,6 +156,28 @@ class FileRepairTests(unittest.TestCase):
                 self.assertEqual(scan["status"], "review")
                 self.assertIsNone(scan["token"])
 
+    def test_all_loose_companions_find_the_same_legacy_pak_repair(self):
+        toc = self.loose(self.mods, "Legacy", CLEAN)
+        pak, payloads = self.unnamed_pak()
+        for source in (toc, toc.with_suffix(".ucas"), pak):
+            with self.subTest(source=source), patch.object(repair, "_catalogue_paths", return_value=iter(payloads)):
+                token = self.token(source)
+                destination = self.saved / (source.suffix[1:] + ".zip")
+                self.assertTrue(repair.save_repaired(token, destination)["ok"])
+                with ZipFile(destination) as archive:
+                    self.assertEqual(set(archive.namelist()), {"Legacy.UTOC", "Legacy.ucas", "Legacy.pak"})
+
+    def test_partitioned_loose_mod_is_not_offered_a_partial_quick_repair(self):
+        toc = self.loose(self.mods)
+        partition = self.mods / "Dye_s1.ucas"
+        partition.write_bytes(b"more cooked assets")
+        for source in (toc, toc.with_suffix(".pak"), partition):
+            with self.subTest(source=source):
+                result = repair.scan_source(source)
+                self.assertEqual(result["status"], "review")
+                self.assertIsNone(result["token"])
+        self.assertEqual(repair.scan_installed(self.mods)["repairable"], 0)
+
     def test_legacy_pak_can_restore_from_local_game_pak_names(self):
         from atelier import index
 

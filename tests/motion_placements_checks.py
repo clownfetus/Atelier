@@ -525,16 +525,17 @@ def run_editor_motion_placements_checks(context, url, report, checks):
                 fetch(path, options = {}) {
                   if (path.startsWith('/api/texture_recolour/preview')) return Promise.resolve({ok: false, json: async () => ({error: 'Preview held for the check.'})});
                   if (options.method === 'POST') return new Promise(resolve => state.posts.push(body => resolve(reply(body))));
-                  return Promise.resolve(reply({ok: false}));
+                  return Promise.resolve(reply({ok: true}));
                 },
-                materials: () => [], retint() {}, applied: async () => {}, note() {}, rebuild() {}, reload() {},
+                materials: () => [], retint() {}, applied: async () => {}, note() {}, reload() {},
+                rebuild() { host.replaceChildren(editor.section('Body', {texture_roles: {basecolor: 'Fixture/T_Body_D'}})); },
               };
-              const box = createViewportRecolour(api).section('Body', {texture_roles: {basecolor: 'Fixture/T_Body_D'}});
-              box.id = 'motion-recolour';
-              Object.assign(box.style, {position: 'fixed', left: '16px', top: '16px', width: '320px', zIndex: 9999, padding: '16px', background: 'var(--bg2)'});
-              document.body.append(box);
-              const picker = box.querySelector('input[type=color]'); picker.value = '#c04020'; picker.dispatchEvent(new Event('input'));
+              const host = document.createElement('div'), editor = createViewportRecolour(api);
+              host.id = 'motion-recolour';
+              Object.assign(host.style, {position: 'fixed', left: '16px', top: '16px', width: '320px', zIndex: 9999, padding: '16px', background: 'var(--bg2)'});
+              document.body.append(host); api.rebuild();
             }""")
+            tab.locator('#motion-recolour input[type=color]').fill('#c04020')
             tab.wait_for_function("document.querySelector('#motion-recolour .vp-recolour-status').textContent==='Preview held for the check.'")
             tab.evaluate("document.querySelector('#motion-recolour .vp-recolour-apply').click()")
             shown = tab.locator('#motion-recolour .vp-recolour-feedback .material-save-badge')

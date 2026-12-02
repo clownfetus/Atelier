@@ -19,7 +19,7 @@ from typing import BinaryIO
 import zipfile
 import zlib
 
-from atelier import config, file_fixer, hostos, jobs, legacy_pak
+from atelier import config, file_fixer, hostos, jobs, legacy_pak, mod_inputs
 from atelier.handlers import modlock
 from atelier.storage import atomic_json
 from atelier.tools import container_retoc
@@ -285,8 +285,7 @@ def _write_bytes(target, payload, checkpoint):
 
 
 def _loose_names(source):
-    names = [sibling.name for sibling in source.parent.iterdir()
-             if sibling.stem.casefold() == source.stem.casefold() and sibling.suffix.lower() in _EXTENSIONS]
+    names = [Path(sibling).name for sibling in mod_inputs.loose_files(source, include_non_regular=True)]
     match = _pair_names(names)
     if source not in [source.with_name(name) for name in match if name]:
         raise _SourceIssue("unreadable", "The selected mod file could not be found.")
@@ -471,9 +470,7 @@ def _read_legacy_source(path, checkpoint):
                     raise _SourceIssue("unreadable", _STALE)
         else:
             def matching_siblings():
-                return sorted(p.name for p in path.parent.iterdir()
-                              if p.stem.casefold() == path.stem.casefold()
-                              and p.suffix.lower() in (*_EXTENSIONS, ".sig"))
+                return sorted(Path(p).name for p in mod_inputs.loose_files(path, include_non_regular=True))
 
             siblings = matching_siblings()
             pak_name, companions = _legacy_members(siblings)
@@ -580,7 +577,7 @@ def scan_source(source, *, checkpoint=jobs.checkpoint):
             result = _answer(path, reason="Material repair is unavailable.")
         else:
             result = _scan(path, module, checkpoint)
-        if path.suffix.lower() in (".pak", ".zip") and result["status"] != "repairable":
+        if path.suffix.lower() in (*_EXTENSIONS, ".zip") and result["status"] != "repairable":
             return _scan_legacy(path, checkpoint, result)
         return result
 
@@ -594,10 +591,10 @@ def _installed_sources(folder, checkpoint):
              and not _is_link(folder / name)), key=str.casefold,
         )
         groups = {}
-        for name in sorted(files, key=str.casefold):
-            path = folder / name
-            if path.suffix.lower() in _EXTENSIONS and not name.startswith("."):
-                groups.setdefault(path.stem.casefold(), []).append(name)
+        containers = ((name, name) for name in sorted(files, key=str.casefold)
+                      if Path(name).suffix.lower() in _EXTENSIONS and not name.startswith("."))
+        for stem, _, name, _ in mod_inputs.grouped_files(containers):
+            groups.setdefault(stem, []).append(name)
         for group in groups.values():
             try:
                 names = _pair_names(group)

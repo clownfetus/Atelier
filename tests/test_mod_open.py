@@ -89,6 +89,34 @@ class ModOpenCacheTests(unittest.TestCase):
         exported = mod_open.save_json(after['key'], str(destination), [after['assets'][0]['id']])
         self.assertEqual(Path(exported['path']).read_bytes(), updated)
 
+    def test_numbered_payloads_remain_with_their_toc_and_invalidate_cached_reads(self):
+        source = self.root / 'mod'
+        source.mkdir()
+        members = {'Skin.utoc': b'toc', 'Skin.ucas': b'first', 'SKIN_S1.UCAS': b'second'}
+        for name, content in members.items():
+            (source / name).write_bytes(content)
+        archive = self.root / 'bundle.zip'
+        with zipfile.ZipFile(archive, 'w') as package:
+            for name, content in reversed(list(members.items())):
+                package.writestr('folder/' + name, content)
+
+        def unpack(toc, out):
+            target = Path(out, 'partition.txt')
+            target.parent.mkdir(parents=True)
+            target.write_bytes(Path(toc).with_name('package_s1.ucas').read_bytes())
+            return [str(target)], None
+
+        with patch.object(mod_open, '_unpack', side_effect=unpack):
+            for picked in (source, source / 'Skin.utoc', source / 'SKIN_S1.UCAS', archive):
+                with self.subTest(picked=picked):
+                    result = self.inspect(picked)
+                    self.assertEqual(result['assets'][0]['size'], len(b'second'))
+            before = self.inspect(source / 'Skin.utoc')
+            (source / 'SKIN_S1.UCAS').write_bytes(b'changed secondary partition')
+            after = self.inspect(source / 'Skin.utoc')
+            self.assertNotEqual(before['key'], after['key'])
+            self.assertEqual(after['assets'][0]['size'], len(b'changed secondary partition'))
+
     def test_zip_and_standalone_pak_keep_existing_cache_identities_and_reopen(self):
         pak = self.root / 'legacy.pak'
         pak.write_bytes(b'legacy fixture')

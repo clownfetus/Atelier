@@ -68,13 +68,9 @@ def recover(source=None):
     recover_recorded_publications(_recovery_directory(), should_recover)
 
 
-def _stamps(package, *, check_group=True):
-    originals = _originals(package)
+def _file_stamps(originals):
     stamps = {}
     try:
-        if check_group and not package.archive and set(map(Path, mod_inputs.loose_files(
-                originals[0], include_non_regular=True))) != set(originals):
-            raise ValueError("The mod files changed. Choose the package again.")
         for path in originals:
             info = path.lstat()
             if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
@@ -85,16 +81,25 @@ def _stamps(package, *, check_group=True):
     return stamps
 
 
+def _stamps(package):
+    originals = _originals(package)
+    if not package.archive and set(map(Path, mod_inputs.loose_files(
+            originals[0], include_non_regular=True))) != set(originals):
+        raise ValueError("The mod files changed. Choose the package again.")
+    return _file_stamps(originals)
+
+
 def _selection_token(snapshot):
     return sha256(json.dumps(sorted((str(path), stamp) for path, stamp in snapshot.items())).encode()).hexdigest()
 
 
-def describe(package):
+def describe(package, *, published_files=None):
     reason, _installed = _restriction(package)
     if reason:
         return {"can_replace": False, "replacement_reason": reason}
     try:
-        return {"can_replace": True, "replace_token": _selection_token(_stamps(package, check_group=False))}
+        paths = _originals(package) if published_files is None else published_files
+        return {"can_replace": True, "replace_token": _selection_token(_file_stamps(paths))}
     except (OSError, ValueError) as error:
         return {"can_replace": False, "replacement_reason": str(error)}
 
@@ -150,8 +155,7 @@ def _backup(package, originals, directory):
 
 def _target_names(package, outputs):
     files = package.files
-    expected = {".pak"} if files.keys() == {".pak"} else set(mod_inputs.CONTAINERS)
-    if outputs.keys() != expected:
+    if (files.keys() == {".pak"}) != (outputs.keys() == {".pak"}):
         raise ValueError("Replacement requires a complete repaired package.")
     anchor = files.get(".utoc") or files[".pak"]
     prefix = os.path.splitext(anchor)[0]
@@ -174,10 +178,15 @@ def _rewrite_zip(original, target, outputs, names, selected_names):
         new_names = by_name.keys() - selected_names
         if any(_zip_member_key(name) in original_names for name in new_names):
             raise ValueError("A ZIP entry conflicts with a repaired companion file.")
+        if any(extension.startswith("_s") and _zip_member_key(os.path.splitext(name)[0] + ".utoc") in original_names
+               for extension, name in names.items()):
+            raise ValueError("A numbered UCAS file would overlap a separate mod in the ZIP.")
         archive.comment = source.comment
         for info in members:
             jobs.checkpoint()
             replacement = by_name.pop(info.orig_filename, None)
+            if replacement is None and info.orig_filename in selected_names:
+                continue  # The rebuilt TOC no longer references this selected partition.
             if replacement is None:
                 with source.open(info) as stream, archive.open(copy(info), "w") as entry:
                     _copy_stream(stream, entry)
@@ -195,7 +204,7 @@ def _rewrite_zip(original, target, outputs, names, selected_names):
 def publish(package, snapshot, artifacts, work, backups):
     _check_unchanged(package, snapshot)
     originals = _originals(package)
-    outputs = {Path(path).suffix.lower(): Path(path) for path in artifacts}
+    outputs = mod_inputs.output_members(artifacts)
     names = _target_names(package, outputs)
     jobs.progress("Backing up the original mod…")
     backup = _backup(package, originals, backups)
@@ -221,6 +230,7 @@ def publish(package, snapshot, artifacts, work, backups):
             prepared.append(target)
 
     destination = originals[0].parent
+    obsolete = [] if package.archive else [Path(path).name for key, path in package.files.items() if key not in outputs]
 
     def confirm_destination():
         if capture(package) != snapshot:
@@ -229,10 +239,13 @@ def publish(package, snapshot, artifacts, work, backups):
             target = destination / path.name
             if target not in snapshot and os.path.lexists(target):
                 raise ValueError("A new file appeared beside the mod. Choose the package again.")
+        if not package.archive and any(extension.startswith("_s") and Path(name).with_suffix(".utoc").exists()
+                                       for extension, name in names.items()):
+            raise ValueError("A numbered UCAS file would overlap a separate mod.")
 
     confirm_destination()
     jobs.checkpoint()
     jobs.begin_publication("Replacing the original mod…")
-    paths = publish_files(prepared, destination, before_replace=confirm_destination,
+    paths = publish_files(prepared, destination, remove_names=obsolete, before_replace=confirm_destination,
                           recovery_directory=_recovery_directory())
     return list(map(Path, paths)), backup

@@ -1,19 +1,23 @@
 """Discover and stage one cooked package from a file, archive or folder."""
+from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 import mmap
 import os
 from pathlib import Path
+import re
 import stat
+import tempfile
 
-from atelier import jobs, mod_archive
-from atelier.storage import PUBLICATION_PREFIX
+from atelier import iostore_partitions, jobs, mod_archive
+from atelier.storage import PUBLICATION_PREFIX, container_files, publication_scope, publish_files
 
 
 CONTAINERS = ('.pak', '.utoc', '.ucas')
 INPUTS = CONTAINERS + mod_archive.EXTENSIONS
 _SIDE_FILES = CONTAINERS + ('.sig',)
 _BLOCK = 1024 * 1024
+_PARTITION = re.compile(r'(.+)(_s[1-9][0-9]*)')
 
 
 @dataclass(frozen=True)
@@ -52,14 +56,20 @@ def folder_inputs(source):
 def loose_files(source, *, include_non_regular=False):
     """Find loose companions, optionally including entries that block replacement."""
     path = Path(source)
+    stem = path.stem.casefold()
+    partition = _PARTITION.fullmatch(stem)
+    family = partition[1] if partition else stem
     candidates = []
     with os.scandir(path.parent) as siblings:
         for sibling in siblings:
             name = Path(sibling.name)
-            if (name.stem.casefold() == path.stem.casefold() and name.suffix.lower() in _SIDE_FILES
+            if (name.name.casefold().startswith((family + '.', family + '_s')) and name.suffix.lower() in _SIDE_FILES
                     and (include_non_regular or _regular_file(sibling.stat(follow_symlinks=False)))):
-                candidates.append(sibling.path)
-    return sorted(candidates, key=lambda name: (name.casefold(), name))
+                candidates.append((name.name, sibling.path))
+    grouped = list(grouped_files(candidates))
+    owner = next((key for key, _, name, _ in grouped if name.casefold() == path.name.casefold()), None)
+    return sorted((member for key, _, _, member in grouped if key == owner),
+                  key=lambda name: (name.casefold(), name))
 
 
 def _archives(archive):
@@ -80,21 +90,35 @@ def _archives(archive):
         yield clean_name, name
 
 
+def grouped_files(items):
+    """Yield (package stem, container suffix, name, path), including numbered IoStore payloads."""
+    entries = [(name, path, *os.path.splitext(name.casefold())) for name, path in items]
+    toc_stems = {stem for _, _, stem, suffix in entries if suffix == '.utoc'}
+    for name, path, stem, suffix in entries:
+        # A standalone mod may itself be called Skin_s1. Its own TOC wins.
+        if suffix == '.ucas' and stem not in toc_stems:
+            partition = _PARTITION.fullmatch(stem)
+            if partition and partition[1] in toc_stems:
+                stem, suffix = partition[1], partition[2] + suffix
+        yield stem, suffix, name, path
+
+
 def _packages(items, archive=None, prefix=''):
     groups = {}
-    for name, path in items:
-        stem, extension = os.path.splitext(name)
-        extensions = groups.setdefault(stem.casefold(), {})
-        if extension.lower() in extensions:
+    for key, suffix, name, path in grouped_files(items):
+        extensions = groups.setdefault(key, {})
+        if suffix in extensions:
             raise ValueError('The source contains conflicting container names.')
-        extensions[extension.lower()] = (name, path)
+        extensions[suffix] = (name, path)
     for key, members in groups.items():
         signed = members.pop('.sig', None) is not None
         if not members:
             continue
         label = prefix + next(members[ext][0] for ext in ('.utoc', '.pak', '.ucas') if ext in members)
         identity = hashlib.sha256((prefix + key).encode('utf-8')).hexdigest()[:24]
-        yield Package(identity, label, {ext: path for ext, (_name, path) in members.items()}, archive, signed)
+        partitions = sorted((key for key in members if key.startswith('_s')), key=lambda key: (len(key), key))
+        files = {suffix: members[suffix][1] for suffix in (*CONTAINERS, *partitions) if suffix in members}
+        yield Package(identity, label, files, archive, signed)
 
 
 def catalog(source, children=None):
@@ -119,6 +143,81 @@ def catalog(source, children=None):
 def _file_blocks(stream):
     while block := stream.read(_BLOCK):
         yield block
+
+
+def _check_partitions(toc, suffixes):
+    # The native reader validates the complete TOC. For IoStore headers we can also
+    # check that every declared partition is present, even one that no asset references.
+    with open(toc, 'rb') as stream:
+        header = stream.read(56)
+    count = iostore_partitions.partition_count(header)
+    if count is None:
+        return
+    slices = {suffix for suffix in suffixes if suffix.startswith('_s')}
+    if '.ucas' not in suffixes or count != 1 + len(slices) or any(f'_s{i}.ucas' not in slices for i in range(1, count)):
+        raise ValueError('The numbered UCAS files do not match the partitions listed in the TOC.')
+
+
+@contextmanager
+def native_input(container):
+    """Provide the same container contents to retoc, which opens only one UCAS."""
+    path = Path(container)
+    if path.suffix.lower() == '.utoc':
+        with path.open('rb') as source:
+            count = iostore_partitions.partition_count(source.read(56))
+        if count is not None and count > 1:
+            package, = catalog(path)
+            _check_partitions(path, package.files)
+            parts = [Path(package.files['.ucas']), *(Path(package.files[f'_s{i}.ucas']) for i in range(1, count))]
+            with tempfile.TemporaryDirectory(prefix='.atelier-partitions-', dir=path.parent) as scratch:
+                target = Path(scratch, path.name)
+                iostore_partitions.join(path, parts, target, mod_archive.MAX_EXPANDED_BYTES)
+                yield str(target)
+            return
+    yield str(path)
+
+
+def output_members(artifacts):
+    """Return a complete output set keyed by the suffix relative to its original stem."""
+    packages = list(_packages((Path(path).name, os.fspath(path)) for path in artifacts))
+    if len(packages) != 1:
+        raise ValueError('Replacement requires one complete repaired package.')
+    files = {suffix: Path(path) for suffix, path in packages[0].files.items()}
+    if files.keys() != {'.pak'}:
+        if not set(CONTAINERS) <= files.keys():
+            raise ValueError('Replacement requires a complete repaired package.')
+        _check_partitions(files['.utoc'], files)
+    return files
+
+
+def iostore_outputs(base):
+    """Include all files written by the packer, including any secondary payloads."""
+    required = container_files(os.fspath(base))
+    package, = catalog(required[0])
+    paths = list(package.files.values())
+    output_members(paths)
+    if any(not os.path.getsize(path) for path in paths):
+        raise ValueError('The packer produced an empty IoStore partition.')
+    return paths
+
+
+def publish_outputs(artifacts, destination):
+    """Publish a repatched copy and remove obsolete payloads of the same output."""
+    files = output_members(artifacts)
+    if '.utoc' not in files:
+        return publish_files(artifacts, destination)
+    with publication_scope(destination):
+        existing_toc = Path(destination, files['.utoc'].name)
+        old = catalog(existing_toc)[0].files if existing_toc.is_file() else {}
+        if old:
+            _check_partitions(old['.utoc'], old)
+        obsolete = [Path(path).name for key, path in old.items() if key.startswith('_s') and key not in files]
+        neighbours = {child.name.casefold() for child in existing_toc.parent.iterdir()} if existing_toc.parent.is_dir() else set()
+        for key, path in files.items():
+            if key.startswith('_s') and (path.with_suffix('.utoc').name.casefold() in neighbours
+                                         or (key not in old and path.name.casefold() in neighbours)):
+                raise ValueError('A numbered UCAS file would overlap a separate mod in the export folder.')
+        return publish_files(artifacts, destination, remove_names=obsolete)
 
 
 def stage(package, destination):
@@ -160,7 +259,9 @@ def stage(package, destination):
                 write(extension, metadata.st_size, _file_blocks(stream))
     if written.keys() != package.files.keys():
         raise ValueError('The selected package changed. Choose the mod again.')
-    return [written[extension] for extension in CONTAINERS if extension in written]
+    if '.utoc' in written:
+        _check_partitions(written['.utoc'], written)
+    return [written[suffix] for suffix in package.files]
 
 
 def password_problem(paths, unlock):

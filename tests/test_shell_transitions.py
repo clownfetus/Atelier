@@ -195,6 +195,7 @@ class ShellTransitionsTest(unittest.TestCase):
         page.evaluate("""reply(0, {ok: true, path: 'Mixed', packages: [
             {id: 'first', name: 'outfit.utoc', can_replace: true, replace_token: 'original-outfit'},
             {id: 'other', name: 'cape.zip / Cape.pak', can_replace: true, replace_token: 'original-cape'},
+            {id: 'sibling', name: 'cape.zip / Skirt.pak', can_replace: true, replace_token: 'original-cape'},
             {id: 'rar', name: 'old.rar / Old.pak', can_replace: false,
                 replacement_reason: 'Extract the 7z or RAR and choose the loose mod files to replace them.'},
         ]})""")
@@ -215,12 +216,18 @@ class ShellTransitionsTest(unittest.TestCase):
         self.assertEqual(body['replace_token'], 'original-cape')
         page.evaluate("""reply(1, {ok: true, mod: 'Cape', manifest: {}, replacement: {
             path: 'Mixed/cape.zip', backup: 'assets/repatch-backups/cape-123.zip',
+            selection: {can_replace: true, replace_token: 'updated-cape'},
         }})""")
         result = page.locator('#repatch-result')
         expect(result).to_contain_text('Replaced Cape')
         expect(result.get_by_role('link', name='Show replaced mod')).to_be_visible()
         expect(result.get_by_role('link', name='Show backup')).to_be_visible()
         expect(replacement).not_to_be_checked()
+        packages.select_option('sibling')
+        replacement.check()
+        page.get_by_role('button', name='Repatch and replace').click()
+        second = page.evaluate('JSON.parse(pending[2].options.body)')
+        self.assertEqual((second['package_id'], second['replace_token']), ('sibling', 'updated-cape'))
 
 
 if __name__ == '__main__':
