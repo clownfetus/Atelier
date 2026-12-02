@@ -130,6 +130,8 @@ def installed_forms(skin_id):
         return []
     if skin_id.startswith('1046') and (forms := _held_weapon_forms(skin_id, meshstudio.is_adam_staff)):
         return forms
+    if skin_id.startswith('1058') and (forms := _held_weapon_forms(skin_id, meshstudio.is_gambit_pole)):
+        return forms
     if skin_id.startswith('1044') and (forms := _held_weapon_forms(skin_id, meshstudio.is_blade_dagger, hand='both')):
         return forms
     if skin_id.startswith('1059') and (forms := _held_weapon_forms(

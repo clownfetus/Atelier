@@ -11,7 +11,7 @@ import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor } from './viewport-effects.js';
 import { galleryShade } from './viewport-gallery.js';
-import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, addArcanaForearmWeights, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { loadWarlockStar } from './viewport-warlock.js';
 import { loadStrangeWristRings } from './viewport-strange.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub } from './viewport-attachments.js';
@@ -322,6 +322,8 @@ function pickBaseIdx(colors, explicitOnly = false) {
 }
 
 function previewBaseIdx(info, colors = info.colors) {
+  const master = info.surface?.shader_master || info.surface?.parent || '';
+  if (/^M_1027301_Gem$/i.test(master)) return (colors || []).findIndex(row => /^Gra_DownColor$/i.test(row.name));
   const cosmic = cosmicSurface(info);
   if (cosmic && cosmic.baseParam !== 'bgtex') return (colors || []).findIndex(row => /^color[_ ]*overlay$/i.test(row.name));
   // Hellfire Protocol's painted crystal and skin already have the standing
@@ -1040,6 +1042,10 @@ function collectMats(root, meta, parser) {
     const shadowUV = hasShadowUV(o.geometry);
     for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
       if (!Object.values(matsByName).some(ms=>ms.includes(m))) prepMaterial(m,meta,parser);
+      if (applyYggrootGemColours(o.geometry, meta.game_rel, m.userData.slotName)) {
+        m.vertexColors = m.userData.yggrootVertexColours = true;
+        m.color.setHex(0xffffff);
+      }
       if (!shadowUV) m.userData.hasShadowUV = false;
     }
   });
@@ -1060,7 +1066,7 @@ function retint(name) {
   for (const m of (matsByName[name] || [])) {
     // albedo tint (base colour param, else white over the map / grey placeholder)
     if (baseRgb) m.color.setRGB(baseRgb[0], baseRgb[1], baseRgb[2], THREE.LinearSRGBColorSpace);
-    else m.color.setHex(m.map ? 0xffffff : 0xb8b8c0);
+    else m.color.setHex(m.map || m.vertexColors ? 0xffffff : 0xb8b8c0);
     applyEmissive(m, d, emiRgb);
     applyEyeOverlay(m, d);
     m.userData ||= {};
@@ -1089,7 +1095,9 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
       pending=(async()=>{
         const limit = effectKey === 'flipbook' ? '&max_dim=2048'
           : effectKey || ['normalMap', 'aoMap', 'roughnessMap', 'gallerySpecularMap', 'galleryHairMap', 'galleryHairShift', 'galleryHairNoise'].includes(slot) ? '&max_dim=1024' : '';
-        const decoded=await materialTexture(url || `/api/texture_png?game_rel=${encodeURIComponent(texGameRel)}&v=${encodeURIComponent(ver)}${limit}`,load);
+        const decoded=effectKey === 'yggrootRuneAtlas'
+          ? await loadYggrootRuneAtlas(path => materialTexture(path, load))
+          : await materialTexture(url || `/api/texture_png?game_rel=${encodeURIComponent(texGameRel)}&v=${encodeURIComponent(ver)}${limit}`,load);
         if(gen!==generation || matGen!==materialGeneration){decoded.dispose();return null;}
         const prepared = preparePreviewTexture(decoded, slot, renderer);
         texCache.set(key,prepared);
@@ -1126,7 +1134,7 @@ function tintOriginal(material, data) {
   const base = data.eye_preview ? null : data.colors?.[previewBaseIdx(data)] || data.inherited_colors?.[previewBaseIdx(data, data.inherited_colors || [])];
   const tint = previewPaintTint(data, base?.rgba);
   if (tint) material.color.setRGB(...tint.slice(0,3).map(v=>Math.max(0,v)), THREE.LinearSRGBColorSpace);
-  else material.color.setHex(material.map ? 0xffffff : 0xb8b8c0);
+  else material.color.setHex(material.map || material.vertexColors ? 0xffffff : 0xb8b8c0);
   applyEmissive(material, data);
   applyEyeOverlay(material, data);
   material.userData.galleryShade = galleryShade(data);

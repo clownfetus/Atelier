@@ -27,6 +27,9 @@ _OPTIONAL_WEAPON = re.compile(r"(?:^|_)(?:DevouringSymbiote(?:_Hand)?|SpikedTent
 # available for replacement/inspection without putting one into a hand on open.
 _HELD_WEAPON = re.compile(r"weapon|sword|blade|dagger|katana|gun|rifle|pistol|deserteagle|cannon|launcher|hammer|spear|trident|axe|shield|bow|staff|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw|slingshot|(?:^|_)arm$", re.I)
 _WEAPON_PROP = re.compile(r"container|floating|railgun|missile|projectile|bullet|tentacle|spear.?tie|spiderleg|(?:^|_)line(?:_|$)", re.I)
+_GAMBIT_POLE = re.compile(
+    r'^Characters/1058/1058[0-9]{3}/Weapons/Pole/Meshes/SK_WP_1058[0-9]{3}_Pole$', re.I,
+)
 BLADE_SHARED_DAGGER_SKINS = {'1044301', '1044302'}
 _DEADPOOL_STOCK_PISTOL_BODIES = frozenset(
     f'characters/1057/{skin}/meshes/sk_1057_{skin}' for skin in ('1057102', '1057301', '1057800')
@@ -61,6 +64,15 @@ _MANUAL_WEAPONS = {
     'characters/1036/1036800/weapons/arm/meshes/sk_wp_1036800_arm',
     # Black Panther's Spear Toss prop is used for the ability pose.
     'characters/1026/1026001/weapons/sk_wp_1026001_weapon/meshes/sk_wp_1026001_weapon',
+    # These wall variants are ability meshes, despite their weapon suffix.
+    'characters/1027/1027303/weapons/ironwoodenwall/meshes/sk_eqpt_1027303_ironwoodenwall_weapon',
+    'characters/1027/1027303/weapons/woodewall/meshes/sk_eqpt_1027303_woodewall_weapon_02',
+    # Gorr's standing rigs already hold Necrosword01. The separate sword and
+    # sickle belong to his abilities.
+    'characters/1067/1067001/weapons/necrosword02/meshes/sk_wp_1067001_sword',
+    'characters/1067/1067001/weapons/sickle/meshes/sk_wp_1067001_sickle',
+    'characters/1067/1067300/weapons/necrosword02/meshes/sk_wp_1067300_sword',
+    'characters/1067/1067300/weapons/sickle/meshes/sk_wp_1067300_sickle',
 }
 
 
@@ -80,6 +92,10 @@ def body_attachment(game_rel):
 def is_adam_staff(game_rel):
     return bool(re.fullmatch(r'Characters/1046/1046[0-9]{3}/Weapons/(?:Wand|Trident)/Meshes/SK_[^/]+',
                              game_rel, re.I))
+
+
+def is_gambit_pole(game_rel):
+    return bool(_GAMBIT_POLE.fullmatch(game_rel))
 
 
 def is_blade_dagger(game_rel):
@@ -133,6 +149,15 @@ def skin_meshes(skin_id):
         # bone fits the same right-hand socket on the gameplay rigs.
         own.extend(row for row in _indexed_meshes('1046001', skin_entries('1046001'))
                    if is_adam_staff(row['game_rel']))
+    if (skin_id.startswith('1058') and any(row['kind'] == 'body' for row in own)
+            and not any(is_gambit_pole(row['game_rel']) for row in own)):
+        from atelier.handlers.costume_components import installed_components
+
+        # The standing clip comes from Hero Details. Its pole can be inherited
+        # from the stock show actor or stored under a different costume folder.
+        poles = {(part['game_rel'] + '.uasset', '') for part in installed_components(skin_id, lobby=True)
+                 if part['kind'] == 'weapon' and part['shape'] == '0' and is_gambit_pole(part['game_rel'])}
+        own.extend(_indexed_meshes(skin_id, sorted(poles)))
     if (skin_id in BLADE_SHARED_DAGGER_SKINS and sum(row['kind'] == 'body' for row in own) == 1
             and not any(row.get('auto_equip') for row in own)):
         from atelier.handlers.costume_components import installed_components

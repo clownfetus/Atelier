@@ -24,6 +24,73 @@ const canonical = name => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 const arcanaBodyMaterial = /^Characters\/1018\/1018801\/Materials\/(?:Lobby\/)?MI_1018801_Body$/i;
 const odinforceCape = /^Characters\/1028\/1028502\/Materials\/(?:Lobby\/)?MI_1028502_Equip_05$/i;
 
+// The gameplay mesh merges the ten gems. The positions and colours below
+// pair its bind pose with the individual Lobby meshes and their Gra_DownColor.
+const yggrootGems = [
+  [[ .560, 1.966,  .248], [0, 1.7, 1.69397]],
+  [[ .275, 2.193,  .313], [.59238, .03347, .76562]],
+  [[-.294, 2.193,  .298], [.44426, .89062, .1935]],
+  [[-.597, 1.966,  .213], [.94271, .02638, 0]],
+  [[-.161, 1.623,  .338], [.04201, .30940, .31424]],
+  [[ .329, 2.325, -.358], [.94965, .66054, .24052]],
+  [[ .002, 2.425, -.390], [.99479, .68370, .62738]],
+  [[-.267, 2.293, -.463], [.14408, .33854, .06505]],
+  [[ .041, 2.044, -.487], [.23391, .47754, .72049]],
+  [[ .201, 1.682, -.255], [1, .36036, 0]],
+];
+const yggrootGemSlot = /^MI_1027301_Gem_Merge01$/i;
+const runeColumns = 4, runeRows = 3, runeTile = 132, runePadding = 2;
+const runeSize = runeTile - 2 * runePadding;
+
+export function applyYggrootGemColours(geometry, gameRel, slot) {
+  if (!/^Characters\/1027\/1027301\/Meshes\/SK_1027_1027301$/i.test(gameRel) ||
+      !yggrootGemSlot.test(slot)) return false;
+  const positions = geometry.getAttribute('position'), uv = geometry.getAttribute('uv');
+  if (!positions?.count || uv?.count !== positions.count) return false;
+  const colours = new Float32Array(positions.count * 3);
+  const runeUV = new Float32Array(positions.count * 2);
+  for (let vertex = 0; vertex < positions.count; vertex++) {
+    const x = positions.getX(vertex), y = positions.getY(vertex), z = positions.getZ(vertex);
+    let nearest = -1, distanceSquared = .15 ** 2;
+    for (const [index, [[cx, cy, cz]]] of yggrootGems.entries()) {
+      const candidate = (x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2;
+      if (candidate >= distanceSquared) continue;
+      distanceSquared = candidate;
+      nearest = index;
+    }
+    // A replacement mesh can use the same slot without the original layout.
+    if (nearest < 0) return false;
+    colours.set(yggrootGems[nearest][1], vertex * 3);
+    const u = runePadding + THREE.MathUtils.clamp(uv.getX(vertex), 0, 1) * runeSize;
+    const v = runePadding + THREE.MathUtils.clamp(uv.getY(vertex), 0, 1) * runeSize;
+    runeUV[vertex * 2] = (nearest % runeColumns + u / runeTile) / runeColumns;
+    runeUV[vertex * 2 + 1] = (Math.floor(nearest / runeColumns) + v / runeTile) / runeRows;
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+  geometry.setAttribute('atelierRuneUV', new THREE.BufferAttribute(runeUV, 2));
+  return true;
+}
+
+export async function loadYggrootRuneAtlas(loadTexture) {
+  const canvas = document.createElement('canvas');
+  canvas.width = runeTile * runeColumns;
+  canvas.height = runeTile * runeRows;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not create a texture for the gem runes.');
+  for (const index of yggrootGems.keys()) {
+    const suffix = String(index + 1).padStart(3, '0');
+    const path = `VFX/Textures/Characters/1027/T_1027_61_${suffix}_D`;
+    const texture = await loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(path)}&original=1&max_dim=${runeSize}`);
+    try {
+      context.drawImage(texture.image, index % runeColumns * runeTile + runePadding,
+        Math.floor(index / runeColumns) * runeTile + runePadding, runeSize, runeSize);
+    } finally {
+      texture.dispose();
+    }
+  }
+  return new THREE.CanvasTexture(canvas);
+}
+
 export function addArcanaForearmWeights(mesh, gameRel) {
   if (!mesh.isSkinnedMesh || !/^Characters\/1018\/1018801\/Meshes\/SK_1018_1018801(?:_Lobby)?$/i.test(gameRel) ||
       !/^MI_1018801_Body$/i.test(mesh.material.name)) return;
@@ -302,8 +369,20 @@ function warlockRing(info, edits) {
   };
 }
 
+function yggrootRunePreview(info) {
+  const master = info.surface?.shader_master || info.surface?.parent || '';
+  if (/^M_1027301_Gem_Merge$/i.test(master) && yggrootGemSlot.test(info.game_rel?.split('/').at(-1))) {
+    return {kind: 'yggrootRuneAtlas', maps: {yggrootRuneAtlas: info.game_rel}, params: {}, uniforms: {}};
+  }
+  if (/^M_1027301_Gem$/i.test(master) && info.textures?.LogoTex) {
+    return {kind: 'yggrootRune', maps: {yggrootRune: info.textures.LogoTex},
+      params: {yggrootRune: 'LogoTex'}, uniforms: {}};
+  }
+  return null;
+}
+
 export function previewEffects(info, edits) {
-  return capeLiningPreview(info, edits) || warlockRing(info, edits) || translucentPreview(info);
+  return capeLiningPreview(info, edits) || warlockRing(info, edits) || yggrootRunePreview(info) || translucentPreview(info);
 }
 
 export function capeLiningSlot(info) {
@@ -663,11 +742,12 @@ export function preparePreviewTexture(texture, slot, renderer) {
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.magFilter = THREE.LinearFilter;
   }
-  const usesColour = ['map', 'emissiveMap', 'aoMap', 'gallerySpecularMap', translucentTextureSlot('matcap'),
+  const gemRune = [translucentTextureSlot('yggrootRune'), translucentTextureSlot('yggrootRuneAtlas')].includes(slot);
+  const usesColour = gemRune || ['map', 'emissiveMap', 'aoMap', 'gallerySpecularMap', translucentTextureSlot('matcap'),
     translucentTextureSlot('reflection'), translucentTextureSlot('hologramColour'), translucentTextureSlot('blackHolePaint'),
     translucentTextureSlot('liningColour')].includes(slot);
   texture.colorSpace = usesColour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  if (slot === translucentTextureSlot('flipbook') || slot === 'eyeEmissiveMap') {
+  if (slot === translucentTextureSlot('flipbook') || slot === 'eyeEmissiveMap' || gemRune) {
     // Local texture regions must keep a clean border at every distance.
     texture.generateMipmaps = false;
     texture.minFilter = THREE.LinearFilter;
@@ -676,7 +756,7 @@ export function preparePreviewTexture(texture, slot, renderer) {
   if (['normalMap', 'roughnessMap', 'gallerySpecularMap', 'aoMap'].includes(slot)) texture.userData.surfaceDetail = true;
   texture.channel = slot === 'aoMap' ? 1 : 0;
   texture.flipY = false;
-  texture.wrapS = texture.wrapT = slot === 'eyeEmissiveMap' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+  texture.wrapS = texture.wrapT = slot === 'eyeEmissiveMap' || gemRune ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   if (renderer) texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
   texture.needsUpdate = true;
   return texture;
@@ -721,9 +801,15 @@ export function applyEmissive(material, info, rgb) {
 export function applySurface(material, info) {
   const details = characterSurfaceDetails(info);
   material.translucency = previewEffects(info);
+  if (material.translucency?.kind === 'yggrootRuneAtlas' && !material.userData.yggrootVertexColours) {
+    material.translucency = null;
+  }
   material.userData.hairSurface = Boolean(details.hair);
   const surface=info.surface;
   if (!surface) return;
+  if (material.userData.yggrootVertexColours) {
+    material.vertexColors = /^M_1027301_Gem_Merge$/i.test(surface.shader_master || surface.parent || '');
+  }
   material.transparent=/translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
   material.opacity=surface.opacity ?? 1;
   if (material.translucency?.opacity !== undefined) material.opacity *= material.translucency.opacity;

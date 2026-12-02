@@ -139,6 +139,9 @@ for(const form of ['', 'Lobby/']){
     assert.equal(environment.previewBaseIdx({game_rel,colors:[...colors,{name:'BaseTint'}]}),3,'A global tint still applies');
   }
 }
+const yggrootOrb={surface:{shader_master:'M_1027301_Gem'}};
+const orbColours=[{name:'Matcap - Color'},{name:'Gra_DownColor'},{name:'FresnelColor'}];
+assert.equal(environment.previewBaseIdx(yggrootOrb,orbColours),1);
 console.log('PASS canonical base tint and effect colour selection');
 '''
         result=subprocess.run([shutil.which('node'),'-e',script,str(ROOT/'gui/viewport.js')],
@@ -267,6 +270,7 @@ vm.createContext(environment);vm.runInContext(source.slice(start,end),environmen
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {attachmentRig,bindWeapon,updateWeapon,physicalWorld,pairedWeapon,embeddedWeaponMaterials,weaponSide,showDaredevilShortClub} from 'ATTACHMENT';
+import * as surfaceTools from 'SURFACE';
 import {applySurface,textureRoles,emissiveColorIndex,applyEmissive,previewEffects,discardParallelTangents} from 'SURFACE';
 import {loadWarlockStar,compileWarlockRing} from 'WARLOCK';
 import {loadStrangeWristRings} from 'STRANGE';
@@ -467,6 +471,32 @@ assert.equal(material.emissiveIntensity,9);assert.deepEqual(material.emissive.to
 skin.scalars[1].value=-1;applyEmissive(material,skin);assert.equal(material.emissiveIntensity,0);
 material.emissiveMap=null;applyEmissive(material,skin);
 assert.deepEqual(material.emissive.toArray(),[0,0,0],'Removing an emissive map must clear its previous glow');
+const gemGeometry=new THREE.BufferGeometry();
+gemGeometry.setAttribute('position',new THREE.Float32BufferAttribute([
+  -.597,1.966,.213, .275,2.193,.313, .2,1.682,-.255,
+],3));
+gemGeometry.setAttribute('uv',new THREE.Float32BufferAttribute([.5,.5, .5,.5, .5,.5],2));
+const yggrootBody='Characters/1027/1027301/Meshes/SK_1027_1027301';
+assert.ok(surfaceTools.applyYggrootGemColours(gemGeometry,yggrootBody,'MI_1027301_Gem_Merge01'));
+const gemColour=gemGeometry.getAttribute('color');
+near(new THREE.Vector3().fromBufferAttribute(gemColour,0),Array.from(new Float32Array([.94271,.02638,0])));
+near(new THREE.Vector3().fromBufferAttribute(gemColour,1),Array.from(new Float32Array([.59238,.03347,.76562])));
+assert.equal(surfaceTools.applyYggrootGemColours(gemGeometry,yggrootBody,'MI_1027301_Body'),false);
+const runeUV=gemGeometry.getAttribute('atelierRuneUV');
+assert.ok(runeUV, 'Each gem needs a UV on its own rune tile');
+assert.ok(Math.abs(runeUV.getX(0)-.875)<1e-7);
+assert.ok(Math.abs(runeUV.getX(1)-.375)<1e-7);
+const splitGem={
+ surface:{shader_master:'M_1027301_Gem',blend_mode:'BLEND_Masked'},
+ textures:{LogoTex:'authored-rune'},
+};
+assert.equal(previewEffects(splitGem)?.maps.yggrootRune,'authored-rune');
+const mergedGem={
+ surface:{shader_master:'M_1027301_Gem_Merge',blend_mode:'BLEND_Masked'},
+ game_rel:'Characters/1027/1027301/Materials/MI_1027301_Gem_Merge01',
+};
+assert.ok(previewEffects(mergedGem)?.maps.yggrootRuneAtlas);
+assert.deepEqual(previewEffects(mergedGem).params,{});
 const warlockInfo={
  surface:{parent_path:'Characters/1046/1046CommonMaterial/302/M_1046302_Body'},
  textures:{GalaxyMask:'mask',BaseTexture1:'trail'},

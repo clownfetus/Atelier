@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createViewportEffects } from './viewport-effects.js';
 import { createGalleryStage } from './viewport-gallery-stage.js';
-import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, hairShadowSources, preparePreviewTexture } from './viewport-materials.js';
+import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, loadYggrootRuneAtlas, hairShadowSources, preparePreviewTexture } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
 const directions = {perspective:[.32,.10,1], front:[0,0,1], back:[0,0,-1], left:[-1,0,0], right:[1,0,0], top:[0,1,0]};
@@ -465,7 +465,9 @@ export function createViewportInspection(api) {
 
   async function loadTexture(url, stamp, original = true, slot = 'map') {
     if (stamp !== revision) throw new DOMException('Preview changed', 'AbortError');
-    const decoded = await api.texture(url);
+    const decoded = slot === translucentTextureSlot('yggrootRuneAtlas')
+      ? await loadYggrootRuneAtlas(path => api.texture(path))
+      : await api.texture(url);
     if (stamp !== revision) { decoded.dispose(); throw Error('Preview changed'); }
     const texture = preparePreviewTexture(decoded, slot, renderer);
     textures.add(texture);
@@ -622,6 +624,7 @@ export function createViewportInspection(api) {
       for(const key of ['map','alphaMap','emissiveMap','normalMap','bumpMap','aoMap','displacementMap'])toon[key]=base[key]||null;
       for(const key of ['side','transparent','opacity','alphaTest','depthWrite','depthTest','blending','emissiveIntensity','normalMapType','bumpScale','aoMapIntensity','displacementScale','displacementBias'])if(base[key]!==undefined)toon[key]=base[key];
       if(base.normalScale)toon.normalScale.copy(base.normalScale);toon.wireframe=false;toon.clippingPlanes=null;toon.visible=source.visible;
+      toon.vertexColors = base.vertexColors;
       toon.userData.hasShadowUV = base.userData.hasShadowUV;
       if(oldMap!==toon.map||oldAlpha!==toon.alphaTest||variant!==shaderVariant(toon))toon.needsUpdate=true;
       if (base.translucency?.kind === 'warlockRing') effects.tint(toon, base, true);
@@ -637,6 +640,7 @@ export function createViewportInspection(api) {
       material.alphaTest = base.alphaTest; material.alphaMap = base.alphaMap; material.depthWrite = base.depthWrite;
       material.aoMap = !overlay && lighting === 'flat' && base.aoMap?.userData.hairDetail ? base.aoMap : null;
       material.userData.hasShadowUV = base.userData.hasShadowUV;
+      material.vertexColors = !overlay && lighting !== 'emissive' && base.vertexColors;
       material.toneMapped = lighting === 'emissive' && !overlay;
     } else {
       material.copy(base);

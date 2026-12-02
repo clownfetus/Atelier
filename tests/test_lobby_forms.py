@@ -153,6 +153,26 @@ class LobbyForms(unittest.TestCase):
         self.assertEqual(selected, [{'game_rel': sword, 'hand': 'auto',
                                      'attachment': {'socket': 'R_Katana_Pos', 'anchor': 'Align'}}])
 
+    def test_gambit_lobby_equips_the_inherited_pole(self):
+        root = 'Characters/1058/1058001'
+        body = f'{root}/Meshes/SK_1058_1058001_Lobby'
+        pole = f'{root}/Weapons/Pole/Meshes/SK_WP_1058001_Pole'
+        cards = f'{root}/Weapons/Cards/Meshes/SK_WP_1058001_Cards'
+        rows = [
+            {'kind': 'body', 'game_rel': body, 'shape': '0'},
+            {'kind': 'weapon', 'game_rel': cards, 'shape': '0'},
+            {'kind': 'weapon', 'game_rel': pole, 'shape': '0'},
+        ]
+        with (patch('atelier.handlers.costume_components.installed_components', return_value=rows),
+              patch('atelier.index.prefix_entries', return_value=[]),
+              patch.object(lobby_forms.gallery_scene, '_cache_root', return_value=None),
+              patch.object(lobby_forms.gallery_scene, '_cached', side_effect=lambda root, key, build: build()),
+              patch.object(lobby_forms.gallery_scene, 'installed_skin_index',
+                           return_value={'1058100:0': {'actor': 'Characters/1058/1058100/1058100_ShowBP'}})):
+            form, = lobby_forms.installed_forms('1058100')
+        self.assertEqual([part['game_rel'] for part in form['meshes']], [body, pole])
+        self.assertTrue(form['meshes'][1]['auto_equip'])
+
     def test_blade_keeps_the_lobby_dagger_from_the_same_form(self):
         body = 'Characters/1044/1044301/Meshes/SK_1044_1044301_Lobby'
         dagger = 'Characters/1044/1044001/Weapons/Dagger/Meshes/SK_WP_1044001_Dagger'

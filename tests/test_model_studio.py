@@ -378,6 +378,32 @@ class Studio(unittest.TestCase):
         self.assertTrue(any(r['name']=='SK_Gun_L' for r in result))
         self.assertEqual(meshstudio.skin_meshes('../skin'), [])
 
+    def test_mecha_flora_opens_without_its_wall_ability_meshes(self):
+        root = 'Characters/1027/1027303'
+        body = f'{root}/Meshes/SK_1027_1027303'
+        walls = [
+            f'{root}/Weapons/IronWoodenWall/Meshes/SK_EQPT_1027303_IronWoodenWall_Weapon',
+            f'{root}/Weapons/WoodeWall/Meshes/SK_EQPT_1027303_WoodeWall_Weapon_02',
+        ]
+        entries = [(path + '.uasset', '') for path in (body, *walls)]
+        with patch('atelier.paths.skin_entries', return_value=entries):
+            rows = meshstudio.skin_meshes('1027303')
+        self.assertEqual([row['game_rel'] for row in rows], [body, *walls])
+        self.assertFalse(any(row.get('auto_equip') for row in rows))
+
+    def test_gorr_keeps_ability_weapons_selectable_without_equipping_in_the_idle(self):
+        for skin in ('1067001', '1067300'):
+            with self.subTest(skin=skin):
+                root = f'Characters/1067/{skin}'
+                body = f'{root}/Meshes/SK_1067_{skin}'
+                sword = f'{root}/Weapons/Necrosword02/Meshes/SK_WP_{skin}_Sword'
+                sickle = f'{root}/Weapons/Sickle/Meshes/SK_WP_{skin}_Sickle'
+                parts = [(path + '.uasset', '') for path in (body, sword, sickle)]
+                with patch('atelier.paths.skin_entries', return_value=parts):
+                    result = meshstudio.skin_meshes(skin)
+                self.assertEqual([row['game_rel'] for row in result], [body, sword, sickle])
+                self.assertFalse(any(row.get('auto_equip') for row in result))
+
     def test_glittering_goddess_and_recolours_open_with_the_full_body(self):
         root = 'Characters/1053/1053303'
         body = f'{root}/Meshes/SK_1053_1053303'
@@ -602,6 +628,22 @@ class Studio(unittest.TestCase):
         self.assertEqual(binding['slot_index'], 0)
         self.assertEqual(binding['mapping_via'], 'ambiguous')
         self.assertNotIn('mapping_error', binding)
+
+    def test_gambit_equips_the_costume_pole_stored_under_the_base_skin(self):
+        skin = '1058304'
+        body = 'Characters/1058/1058304/Meshes/SK_1058_1058304'
+        pole = 'Characters/1058/1058001/Weapons/Pole/Meshes/SK_WP_1058304_Pole'
+        cards = 'Characters/1058/1058304/Weapons/Cards/Meshes/SK_WP_1058304_Cards'
+        rows = [
+            {'kind': 'body', 'game_rel': body + '_Lobby', 'shape': '0'},
+            {'kind': 'weapon', 'game_rel': pole, 'shape': '0'},
+            {'kind': 'weapon', 'game_rel': cards, 'shape': '0'},
+        ]
+        with (patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components', return_value=rows)):
+            parts = meshstudio.skin_meshes(skin)
+        self.assertEqual([part['game_rel'] for part in parts], [body, pole])
+        self.assertTrue(parts[1]['auto_equip'])
 
     def test_blade_keeps_the_gameplay_dagger_from_the_costume_actor(self):
         body = 'Characters/1044/1044302/Meshes/SK_1044_1044302'

@@ -3,6 +3,22 @@ import { flowRibbonLayers } from './viewport-ribbon.js';
 import { compileWarlockRing } from './viewport-warlock.js';
 
 function proceduralLayers(kind, has, maps) {
+  if (kind === 'yggrootRune' || kind === 'yggrootRuneAtlas') {
+    if (!has(kind)) return {surface: '', emission: ''};
+    const atlas = kind === 'yggrootRuneAtlas';
+    return {
+      declarations: atlas ? 'varying vec2 vAtelierRuneUV;\n' : '',
+      vertexDeclarations: atlas ? 'attribute vec2 atelierRuneUV; varying vec2 vAtelierRuneUV;\n' : '',
+      vertexUV: atlas ? 'vAtelierRuneUV = atelierRuneUV;' : '',
+      surface: `
+        vec4 rune = texture2D(atelier_${kind}, ${atlas ? 'vAtelierRuneUV' : 'vAtelierFxUV'});
+        float facing = abs(dot(normal, normalize(vViewPosition)));
+        float runeLight = rune.a * smoothstep(.10, .80, facing);
+        diffuseColor.rgb *= .60 + .22 * facing;
+      `,
+      emission: 'totalEmissiveRadiance += rune.rgb * runeLight * 1.25;',
+    };
+  }
   if (kind === 'stdAdv' && has('advBase') && has('advDetail') && Object.keys(maps).every(has)) {
     const read = (sampler, uv, movement) => `texture2D(atelier_${sampler}, atelierAdvCoords(${uv}, ${movement}))`;
     return {
