@@ -70,10 +70,10 @@ Spider-Man’s suit has two colour panels (red and blue) alongside jet-black web
 
 | Goal | Guide |
 | --- | --- |
-| Paint custom details or patterns in Photoshop / GIMP / Krita | [Replace a texture with your own image](../USER_GUIDE.md#replace-a-texture-with-your-own-image) |
+| Paint custom details or patterns in Photoshop / GIMP / Krita | [Replace a texture with your own image](replace-a-texture.md) |
 | Tune glow colours, dye regions or swap a material shader | [Material parameters](../USER_GUIDE.md#material-parameters) · [Replace a material](../USER_GUIDE.md#replace-a-material) |
-| Remove parts (like a cape or scarf) or sculpt geometry in Blender | [Blender setup & mesh editing](../BLENDER.md#send-to-blender-or-export-a-portable-scene) |
+| Remove parts (like a cape or scarf) or sculpt geometry in Blender | [Edit a mesh in Blender](edit-a-mesh-in-blender.md) · [Blender setup](../BLENDER.md#send-to-blender-or-export-a-portable-scene) |
 | Replace voice lines or sound effects with matched loudness | [Audio & Voice Studio](../USER_GUIDE.md#game-audio) |
-| Recolour ability effects on a timeline | [VFX Motionboard & batch edits](../USER_GUIDE.md#batch-edits-and-effects) |
+| Recolour ability effects on a timeline | [Change an effect’s colour](change-an-effects-colour.md) · [VFX Motionboard & batch edits](../USER_GUIDE.md#batch-edits-and-effects) |
 
 [Back to all guides](../../README.md#learn-to-mod)

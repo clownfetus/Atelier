@@ -1,0 +1,51 @@
+# Change an effect’s colour
+
+Turn one of the blue colour tracks in Luna Snow’s buff effect amber. You’ll
+edit the track in VFX Motionboard, compare the colours, then export the effect.
+
+Finish [first-run setup](../USER_GUIDE.md#first-run-setup) before you start.
+
+## Open Luna Snow’s effect
+
+1. Open the project switcher and create a project named `First effect colour`.
+2. In the **Library**, set search to **Everywhere** and enter
+   `NS_103101_Buff_01`. Under **Assets**, choose the result whose path starts
+   with `VFX/Particles`. Hover over a result to see its full path.
+3. Open that asset in the folder that appears. Atelier opens **VFX Motionboard**
+   with the effect’s editable tracks.
+
+![Luna Snow’s NS_103101_Buff_01 effect in the Library](../../images/tutorials/effects/find-effect.png)
+
+## Change the colour track
+
+1. Enter `ColorFromCurve002` in **Find a track or export**. Select
+   **Ui_Sprite_Down · ColorFromCurve002 · ColorCurve**. This track has one
+   colour point, so the same colour is sampled throughout the track.
+2. Leave **Point** at `1`. Under **Component**, select **R** and set
+   **Edited value** to `10`. Repeat for **G** with `3` and **B** with `1`.
+   Leave **A** at its original value of `1`.
+3. Click **Preview selected track** to use that track for the particle preview.
+   If the preview already has a colour assigned, expand **Preview inputs** and
+   choose the selected track under **Colour**.
+4. Click **Compare** and move the playhead to see the original blue and the
+   edited amber together. Click **Save** to add the edit to the **Mod tray**.
+
+![VFX Motionboard comparing the original blue and edited amber particle colours with the edited track selected](../../images/tutorials/effects/compare-colour.png)
+
+## Export the effect
+
+1. In the **Mod tray**, include `NS_103101_Buff_01` and enter
+   `Luna_Amber_Buff` in **Mod filename**.
+2. Click **Review mod** and check that it includes one VFX asset. Set
+   **Destination** to **Export only**, then click **Export mod**.
+3. When **Mod exported** appears, click **Show exported files**. Keep the
+   `.pak`, `.utoc` and `.ucas` together.
+
+![Review mod with the edited Luna Snow VFX asset selected for export](../../images/tutorials/effects/review-export.png)
+
+Use the Motionboard’s particle proxy to compare the colours while you work.
+Check the effect in game after installing the mod.
+
+Next, [edit effects or materials in batches](../USER_GUIDE.md#batch-edits-and-effects).
+
+[Back to all guides](../../README.md#learn-to-mod)
