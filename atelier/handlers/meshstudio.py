@@ -27,6 +27,7 @@ _OPTIONAL_WEAPON = re.compile(r"(?:^|_)(?:DevouringSymbiote(?:_Hand)?|SpikedTent
 # available for replacement/inspection without putting one into a hand on open.
 _HELD_WEAPON = re.compile(r"weapon|sword|blade|dagger|katana|gun|rifle|pistol|deserteagle|cannon|launcher|hammer|spear|trident|axe|shield|bow|staff|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw|slingshot|(?:^|_)arm$", re.I)
 _WEAPON_PROP = re.compile(r"container|floating|railgun|missile|projectile|bullet|tentacle|spear.?tie|spiderleg|(?:^|_)line(?:_|$)", re.I)
+BLADE_SHARED_DAGGER_SKINS = {'1044301', '1044302'}
 _MANUAL_WEAPONS = {
     # Separate left-arm rig for the No Way Home lobby reveal.
     'characters/1036/1036800/weapons/arm/meshes/sk_wp_1036800_arm',
@@ -48,6 +49,10 @@ def is_adam_staff(game_rel):
                              game_rel, re.I))
 
 
+def is_blade_dagger(game_rel):
+    return game_rel.casefold() == 'characters/1044/1044001/weapons/dagger/meshes/sk_wp_1044001_dagger'
+
+
 def skin_meshes(skin_id):
     from atelier.paths import skin_entries
     if not re.fullmatch(r"\d{7}", skin_id or ""):
@@ -61,6 +66,14 @@ def skin_meshes(skin_id):
         # bone fits the same right-hand socket on the gameplay rigs.
         own.extend(row for row in _indexed_meshes('1046001', skin_entries('1046001'))
                    if is_adam_staff(row['game_rel']))
+    if (skin_id in BLADE_SHARED_DAGGER_SKINS and sum(row['kind'] == 'body' for row in own) == 1
+            and not any(row.get('auto_equip') for row in own)):
+        from atelier.handlers.costume_components import installed_components
+
+        # These bodies use the base dagger declared by their gameplay costume actor.
+        daggers = {(part['game_rel'] + '.uasset', '') for part in installed_components(skin_id)
+                   if part['kind'] == 'weapon' and is_blade_dagger(part['game_rel'])}
+        own.extend(_indexed_meshes(skin_id, sorted(daggers)))
     return own
 
 
@@ -449,6 +462,11 @@ def material_bindings(skin_id, meshes):
                 _apply_component_material(binding, component_arrays)
             elif material and foreign_mesh:
                 matches = candidates.get(canon(os.path.basename(material)), [])
+                if (len(matches) > 1 and record.get('lobby_shape') is None
+                        and '/weapons/' in gr.casefold() and '/weapons/' in material.casefold()):
+                    # Shared gameplay equipment can have a same-named lobby material on the costume.
+                    matches = [path for path in matches if '/weapons/' in path.casefold()
+                               and '/lobby/' not in path.casefold()] or matches
                 if len(matches) == 1:
                     binding['game_rel'] = matches[0]
                     binding['material_set_override'] = True

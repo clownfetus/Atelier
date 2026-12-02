@@ -575,6 +575,22 @@ class Studio(unittest.TestCase):
         self.assertEqual(binding['mapping_via'], 'ambiguous')
         self.assertNotIn('mapping_error', binding)
 
+    def test_blade_keeps_the_gameplay_dagger_from_the_costume_actor(self):
+        body = 'Characters/1044/1044302/Meshes/SK_1044_1044302'
+        dagger = 'Characters/1044/1044001/Weapons/Dagger/Meshes/SK_WP_1044001_Dagger'
+        shotgun = 'Characters/1044/1044001/Weapons/Shotgun/Meshes/SK_WP_1044001_Shotgun'
+        parts = [{'kind': 'body', 'game_rel': body, 'shape': '0'},
+                 {'kind': 'weapon', 'game_rel': dagger, 'shape': '0'},
+                 {'kind': 'weapon', 'game_rel': shotgun, 'shape': '0'}]
+        with (patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components', return_value=parts) as resolve):
+            rows = meshstudio.skin_meshes('1044302')
+            resolve.assert_called_once_with('1044302')
+            self.assertEqual([row['game_rel'] for row in rows], [body, dagger])
+            self.assertTrue(rows[1]['auto_equip'])
+            resolve.return_value = parts[:1]
+            self.assertEqual([row['game_rel'] for row in meshstudio.skin_meshes('1044302')], [body])
+
     def test_manually_selected_material_set_keeps_unique_name_match_for_unrelated_mesh(self):
         target = 'Characters/1029/1029100/Materials/MI_1029100_Body'
         original = 'Characters/1029/1029001/Materials/MI_1029001_Body'
@@ -594,6 +610,20 @@ class Studio(unittest.TestCase):
         self.assertEqual(ambiguous['mapping_via'], 'ambiguous')
         self.assertEqual(ambiguous['slot_index'], 0)
         self.assertNotIn('mapping_error', ambiguous)
+
+    def test_shared_weapon_recolour_uses_the_weapon_material_when_lobby_name_collides(self):
+        weapon = 'Characters/1033/1033504/Weapons/Stick_L/Meshes/SK_1033504_Stick_L'
+        original = 'Characters/1033/1033504/Weapons/Stick_L/Materials/MI_1033504_Weapon_01'
+        target = 'Characters/1033/1033506/Weapons/Stick/Materials/MI_1033506_Weapon_01'
+        lobby = 'Characters/1033/1033506/Materials/Lobby/MI_1033506_Weapon_01'
+        binding = {'key': 'stick', 'slot_index': 0, 'slot_name': 'Weapon', 'game_rel': original, 'mapping_via': 'imports'}
+        with (patch('atelier.paths.skin_entries', return_value=[(p + '.uasset', '') for p in (target, lobby)]),
+              patch('atelier.import_server.available', return_value=True),
+              patch.object(meshstudio, 'preview_bindings', return_value=[binding]),
+              patch('atelier.handlers.costume_components.installed_components', return_value=[])):
+            result, = meshstudio.material_bindings('1033506', [{'game_rel': weapon, 'slots': []}])
+        self.assertEqual(result['game_rel'], target)
+        self.assertTrue(result['material_set_override'])
 
     def test_preview_batches_validated_mesh_sources_before_resolving_slots(self):
         from atelier.handlers import texture

@@ -91,15 +91,14 @@ def actor_meshes(document, actor, installed):
     return result
 
 
-def _adam_forms(skin_id):
+def _held_weapon_forms(skin_id, includes_weapon):
     from atelier.handlers.costume_components import installed_components
 
-    # Adam's ShowBP inherits the staff on the Mesh1 weapon_r socket, including
-    # for costumes that replace Mesh1 but keep the common equipment.
+    # The show actor can replace Mesh1 while inheriting its equipped weapon.
     grouped = {}
     for part in installed_components(skin_id, lobby=True):
         path, kind = part['game_rel'], part['kind']
-        if kind == 'body' or meshstudio.is_adam_staff(path):
+        if kind == 'body' or includes_weapon(path):
             grouped.setdefault(part['shape'], {}).setdefault(kind, {})[path] = {
                 'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': kind,
                 **({'auto_equip': True} if kind == 'weapon' else {}),
@@ -112,7 +111,9 @@ def _adam_forms(skin_id):
 def installed_forms(skin_id):
     if not isinstance(skin_id, str) or not re.fullmatch(r'[0-9]{7}', skin_id):
         return []
-    if skin_id.startswith('1046') and (forms := _adam_forms(skin_id)):
+    if skin_id.startswith('1046') and (forms := _held_weapon_forms(skin_id, meshstudio.is_adam_staff)):
+        return forms
+    if skin_id in meshstudio.BLADE_SHARED_DAGGER_SKINS and (forms := _held_weapon_forms(skin_id, meshstudio.is_blade_dagger)):
         return forms
     from atelier.index import prefix_entries
 

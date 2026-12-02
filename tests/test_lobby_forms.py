@@ -100,6 +100,21 @@ class LobbyForms(unittest.TestCase):
         self.assertEqual([m['game_rel'] for m in form['meshes']], [body, staff])
         self.assertTrue(form['meshes'][1]['auto_equip'])
 
+    def test_blade_keeps_the_lobby_dagger_from_the_same_form(self):
+        body = 'Characters/1044/1044301/Meshes/SK_1044_1044301_Lobby'
+        dagger = 'Characters/1044/1044001/Weapons/Dagger/Meshes/SK_WP_1044001_Dagger'
+        shotgun = 'Characters/1044/1044001/Weapons/Shotgun/Meshes/SK_WP_1044001_Shotgun'
+        parts = [{'kind': 'body', 'game_rel': body, 'shape': '0'},
+                 {'kind': 'weapon', 'game_rel': dagger, 'shape': '0'},
+                 {'kind': 'weapon', 'game_rel': shotgun, 'shape': '0'},
+                 {'kind': 'body', 'game_rel': body + '_Alt', 'shape': '1'}]
+        with patch('atelier.handlers.costume_components.installed_components', return_value=parts) as resolve:
+            forms = lobby_forms.installed_forms('1044301')
+            resolve.assert_called_once_with('1044301', lobby=True)
+        self.assertEqual([[m['game_rel'] for m in form['meshes']] for form in forms],
+                         [[body, dagger], [body + '_Alt']])
+        self.assertTrue(forms[0]['meshes'][1]['auto_equip'])
+
     def test_partial_actor_decode_failure_is_not_cached(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
