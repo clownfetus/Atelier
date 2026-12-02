@@ -7,11 +7,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def run_viewport_loading_checks(page, context, url, report, checks):
     tab = context.new_page()
-    errors, cancelled, requests, failed, texture_requests = [], [], [], [], []
+    errors, cancelled, requests, texture_requests = [], [], [], []
     held = []
     mode = ['materials']
     tab.on('pageerror',lambda error:errors.append(str(error)))
-    tab.on('requestfailed',lambda request:failed.append(request.url))
     def observed(request):
         if request.url.endswith('/api/viewport_cancel'):
             cancelled.append(request.post_data_json['id'])
@@ -63,12 +62,13 @@ def run_viewport_loading_checks(page, context, url, report, checks):
         assert spinners()==0
         checks.append('Changing material skins cancels the previous request and keeps exactly one inline progress message')
         mode[0]='textures'
-        open_viewer()
+        with tab.expect_request('**/api/texture_png?*') as texture_request:
+            open_viewer()
+        texture_url = texture_request.value.url
         tab.wait_for_function("document.getElementById('viewport-status').textContent.includes('Loading textures')")
-        tab.locator('#viewport-close').click()
-        assert spinners()==0
-        tab.wait_for_timeout(150)
-        assert any('/api/texture_png?' in url for url in failed),failed
+        with tab.expect_event('requestfailed', predicate=lambda request: request.url == texture_url):
+            tab.locator('#viewport-close').click()
+            assert spinners()==0
         mode[0]='ready'
         tab.evaluate("AtelierViewport.open('1029001','Replacement model')")
         tab.locator('#assembly-material-browse').click()

@@ -90,10 +90,22 @@ window.__inspection = {
     material.dispose();
     return result;
   },
-  tint:rgb=>Object.values(matsByName).flat()[0].color.setRGB(...rgb),
+  tint:rgb=>matsByName.MI_Body[0].color.setRGB(...rgb),
   glow:value=>{for(const m of Object.values(matsByName).flat()){m.emissive.setRGB(value,value*.3,value*.05);m.emissiveIntensity=1;}},
-  swapMap:color=>{const m=Object.values(matsByName).flat()[0],t=new THREE.DataTexture(new Uint8Array([...color,255]),1,1);t.needsUpdate=true;
+  swapMap:color=>{const m=matsByName.MI_Body[0],t=new THREE.DataTexture(new Uint8Array([...color,255]),1,1);t.needsUpdate=true;
     (window.__fixtureTextures||=[]).push(t);m.map=t;m.needsUpdate=true;},
+  withFrameClock(callback) {
+    const realNow = performance.now;
+    let now = performance.now();
+    performance.now = () => now;
+    try {
+      return callback((elapsed = 0) => {
+        now += elapsed;
+        inspection.render();
+        return this.presentation().colors;
+      });
+    } finally { performance.now = realNow; }
+  },
   clearMaps:()=>{for(const m of Object.values(matsByName).flat()){m.map=null;m.needsUpdate=true;}for(const t of window.__fixtureTextures||[])t.dispose();},
   chips:()=>{
     const previous=matData.MI_Cape;
@@ -570,16 +582,28 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         tab.locator('#viewport-view').select_option('right')
         tab.wait_for_function("before => document.getElementById('viewport-axes').innerHTML !== before", arg=axes)
         tab.locator('#viewport-view').select_option('perspective')
-        tab.evaluate('__inspection.tint([.1,.8,.2])')
-        tab.wait_for_function('__inspection.presentation().colors.some(c=>c.name==="MI_Body" && c.shown[1]>.2 && c.shown[1]<.8)')
-        tab.wait_for_function("""() => {
-          const state=__inspection.presentation().colors.find(c=>c.name==='MI_Body');
-          return state && [.1,.8,.2].every((value,i)=>state.target[i]===value && state.shown[i]===value);
-        }""")
-        tab.evaluate('__inspection.swapMap([255,0,0])');tab.wait_for_timeout(60)
-        tab.evaluate('__inspection.swapMap([0,0,255])')
-        tab.wait_for_function('__inspection.presentation().colors.some(c=>c.name==="MI_Body" && c.mapMix<1)')
-        tab.wait_for_function('__inspection.presentation().colors.every(c=>c.mapMix===1)')
+        # Software rendering can skip the brief intermediate states between Playwright polls.
+        transition = tab.evaluate("""() => __inspection.withFrameClock(frame => {
+          __inspection.tint([.1,.8,.2]);
+          frame();
+          const tintMiddle = frame(75);
+          const tintEnd = frame(75);
+          __inspection.swapMap([255,0,0]);
+          frame();
+          __inspection.swapMap([0,0,255]);
+          frame();
+          const mapMiddle = frame(110);
+          const mapEnd = frame(110);
+          return {tintMiddle, tintEnd, mapMiddle, mapEnd};
+        })""")
+        tint = [.1,.8,.2]
+        assert any(c['name'] == 'MI_Body' and c['target'] == tint and .2 < c['shown'][1] < .8
+                   for c in transition['tintMiddle']), transition['tintMiddle']
+        assert any(c['name'] == 'MI_Body' and c['target'] == tint and c['shown'] == tint
+                   for c in transition['tintEnd']), transition['tintEnd']
+        assert any(c['name'] == 'MI_Body' and 0 < c['mapMix'] < 1
+                   for c in transition['mapMiddle']), transition['mapMiddle']
+        assert all(c['mapMix'] == 1 for c in transition['mapEnd']), transition['mapEnd']
         tab.evaluate('__inspection.clearMaps();__inspection.tint([.6,.2,.15])');tab.wait_for_timeout(180)
         checks.append('Linear color and replacement-texture blends settle at exact target values; orientation axes follow camera presets')
         chips=tab.evaluate('__inspection.chips()')

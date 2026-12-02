@@ -5,23 +5,7 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
-- Model Studio assembles portable Blender scenes in one Blender run. Held
-  weapons follow their bones, and a modifier lets you reveal hidden duplicate
-  geometry. Exported materials use refined eye, hair and glass shading, with
-  support for authored dye, layered masks and light effects where available.
-- Use **Atelier Game Animation** in Blender to apply a compatible skeletal
-  Action from a saved scene, or **Atelier Performance** to use your costume
-  in a saved scene with its props and cameras. Use the **Atelier** sidebar
-  tab to add hand and foot posing controls. Reinstall the updated
-  **Atelier Live Bridge** from **Set up live Blender** to use these tools.
-- Search the installed game’s display names for emotes, MVPs, sprays,
-  nameplates, accessories and moods. The pose picker shows emote names
-  alongside their original clips, and the Library can fill missing hero and
-  costume names from the game.
-- Load authored lobby forms from Model Studio’s **Model** menu. The No Way
-  Home web glove starts hidden in Inspect and can be shown from the parts list.
-- Spider-Oni’s mask eyes follow the head in Model Studio and Blender. Mr
-  Malignance’s trousers retain their authored tint in both preview modes.
+- Bugfixes
 
 ## 1.2.12 — 2026-12-01
 
