@@ -146,6 +146,16 @@ def check(page, base):
       const starry = pixelAt(0);
       expect(covered[3] === 255 && starry[3] === 255 && starry[2] > covered[2], 'Jelly galaxy must add masked starlight to the opaque body');
 
+      const arcanaBody = {...jelly, game_rel:'Characters/1018/1018801/Materials/Lobby/MI_1018801_Body',
+        colors:[{name:'RimLightColor',rgba:[0,.5,.33785,1]},{name:'DynamicLineColor',rgba:[.15553,.58325,2.5,1]}]};
+      plane.geometry.setAttribute('atelierForearmWeight', new THREE.Float32BufferAttribute([0,1,0,1],1));
+      const beforeGlow = pixelAt(0,0);
+      applySurface(material, arcanaBody);
+      const plainTorso = pixelAt(0,0), cyanForearm = pixelAt(0,15);
+      expect(plainTorso.every((channel, i) => channel === beforeGlow[i]), 'The forearm glow must leave the torso alone');
+      expect(cyanForearm[1] > plainTorso[1] + 20 && cyanForearm[2] > cyanForearm[1] && cyanForearm[3] === 255,
+        'Astral Arcana must emit cyan on the forearms of the standing preview');
+
       const arcanaCape = {...jelly, surface:{...jelly.surface, parent:'M_1018801_Cloak', two_sided:true},
         textures:{...jelly.textures, BackBaseColor:'lining'}};
       const capeEffect = translucentPreview(arcanaCape);

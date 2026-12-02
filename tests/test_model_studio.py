@@ -655,6 +655,20 @@ class Studio(unittest.TestCase):
                     self.assertEqual([p['game_rel'] for p in parts], [body, *pistols])
                     self.assertTrue(all(p['auto_equip'] for p in parts[1:]))
 
+    def test_elsa_equips_both_guns_at_the_show_actor_sockets(self):
+        root = 'Characters/1059/1059001'
+        body = f'{root}/Meshes/SK_1059_1059001'
+        weapons = {name: f'{root}/Weapons/{name}/Meshes/SK_WP_1059001_{name}'
+                   for name in ('BreathGun', 'ElephantGun', 'ShotGun')}
+        entries = [(p + '.uasset', '') for p in (body, *weapons.values())]
+        with patch('atelier.paths.skin_entries', return_value=entries):
+            rows = meshstudio.skin_meshes('1059001')
+        self.assertEqual({row['game_rel']: row['attachment'] for row in rows if row.get('auto_equip')}, {
+            weapons['ElephantGun']: {'socket': 'weapon_root_l', 'anchor': 'Root'},
+            weapons['ShotGun']: {'socket': 'weapon_root_r', 'anchor': 'Root'},
+        })
+        self.assertFalse(next(row for row in rows if row['name'].endswith('BreathGun'))['auto_equip'])
+
     def test_ignite_daredevil_defaults_to_the_inherited_short_club_pair(self):
         body = 'Characters/1055/1055104/Meshes/SK_1055_1055104'
         stock = 'Characters/1055/1055001/Weapons'

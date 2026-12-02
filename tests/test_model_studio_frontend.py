@@ -261,6 +261,7 @@ import * as THREE from 'three';
 import {attachmentRig,bindWeapon,updateWeapon,physicalWorld,pairedWeapon,embeddedWeaponMaterials,weaponSide,showDaredevilShortClub} from 'ATTACHMENT';
 import {applySurface,textureRoles,emissiveColorIndex,applyEmissive,previewEffects,discardParallelTangents} from 'SURFACE';
 import {loadWarlockStar,compileWarlockRing} from 'WARLOCK';
+import {loadStrangeWristRings} from 'STRANGE';
 const near=(actual,expected)=>assert.ok(actual.distanceTo(new THREE.Vector3(...expected))<1e-8,`${actual.toArray()} != ${expected}`);
 function rig(name,reflected=true){
  const scene=new THREE.Group(),root=new THREE.Bone(),socket=new THREE.Bone();root.name='root';socket.name=name;
@@ -300,7 +301,8 @@ for(const [side,name] of [
  palm.position.set(.3,1.2,.4);
  const fingers = {};
  for (const [name, position] of Object.entries({index_02:[.05,-.04,.02],pinky_02:[.02,.04,0],
-    middle_01:[.04,-.01,.08],middle_03:[.05,-.01,.02],ring_01:[.035,.02,.08],ring_03:[.035,.02,.02]})) {
+    middle_01:[.04,-.01,.08],middle_03:[.05,-.01,.02],ring_01:[.035,.02,.08],ring_03:[.035,.02,.02],
+    thumb_03:[-.014,-.032,.018]})) {
     const finger=new THREE.Bone();finger.name=name+'_'+side;finger.position.set(...position);
     palm.add(finger);fingers[name]=finger;
  }
@@ -310,33 +312,74 @@ for(const [side,name] of [
  clubRoot.add(handle);
  const club={name,root:clubRoot,rig:attachmentRig({scene:clubRoot})};
  const mount=bindWeapon(club,target);
+ const curl=new THREE.Vector3(.34,1.205,.45), thumb=fingers.thumb_03.getWorldPosition(new THREE.Vector3());
+ let previousAxis;
  for (const displacement of [0,.02]) {
     fingers.pinky_02.position.z=displacement;
     updateWeapon(club,mount);
     const worldGrip=physicalWorld(mount.grip);
-    near(new THREE.Vector3().setFromMatrixPosition(worldGrip),[.34,1.205,.45]);
+    const centre=new THREE.Vector3().setFromMatrixPosition(worldGrip);
+    assert.ok(centre.distanceTo(thumb)+.02<curl.distanceTo(thumb), 'The shaft must sit between the fingers and thumb');
     const across=fingers.index_02.position.clone().sub(fingers.pinky_02.position).normalize();
-    near(new THREE.Vector3().setFromMatrixColumn(worldGrip,0).normalize(),across.toArray());
+    const shaft=new THREE.Vector3().setFromMatrixColumn(worldGrip,0).normalize();
+    assert.ok(shaft.dot(across)>.92,'The shaft must still run across the curled fingers');
+    if (previousAxis) assert.ok(shaft.distanceTo(previousAxis)>.06,'The fit must follow the animated grip');
+    previousAxis=shaft;
  }
+}
+const strange=new THREE.Group();
+const wrists=['l','r'].map((side,i)=>{
+  const elbow=new THREE.Bone(), hand=new THREE.Bone();
+  elbow.name='lowerarm_'+side; hand.name='hand_'+side;
+  elbow.position.set(i?-.3:.3,1.3,0); hand.position.set(0,-.3,0);
+  elbow.add(hand); strange.add(elbow); return hand;
+});
+await loadStrangeWristRings('Characters/1018/1018001/Meshes/SK_1018_1018001_Lobby',attachmentRig({scene:strange}),
+  async path=>{
+    assert.ok(path.endsWith('T_Others_2_093_M'), 'Use the cooked magical lettering');
+    return new THREE.Texture();
+  });
+for (const wrist of wrists) {
+  assert.equal(wrist.children.length,1,'Each wrist must carry its own ring');
+  assert.ok(wrist.children[0].children[0].material.alphaMap);
+  assert.equal(wrist.children[0].children[0].material.blending,THREE.NormalBlending);
+  const point=new THREE.Vector3();
+  const before=wrist.children[0].getWorldPosition(point).clone();
+  wrist.position.z+=.05;
+  near(wrist.children[0].getWorldPosition(point).sub(before),[0,0,.05]);
 }
 // The held shaft and its linked shaft can share the same cooked material slot.
 const clubGeometry=new THREE.BufferGeometry();
 clubGeometry.setIndex([0,1,2,3,4,5,6,7,8]);
+const clubPositions=new THREE.Float32BufferAttribute([
+  .125,.5,0, -.125,0,0, .0625,.25,.0625,
+  0,0,0, 0,0,0, 0,0,0,
+  0,0,0, 0,0,0, 0,0,0,
+],3);
+clubGeometry.setAttribute('position',clubPositions);
 clubGeometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(
   [0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,2,0,0,0,2,0,0,0,2,0,0,0],4));
 clubGeometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute(
   Array.from({length:9},()=>[1,0,0,0]).flat(),4));
 const clubPiece={isSkinnedMesh:true,geometry:clubGeometry,material:{name:'Grip'},
+  matrixWorld:new THREE.Matrix4(),
   skeleton:{bones:[{name:'ShortStick_A1_L'},{name:'ShortStick_B1_L'},{name:'WP_Chain1_L'}]}};
-const clubModel={traverse: callback=>callback(clubPiece)};
+const clubModel={matrixWorld:new THREE.Matrix4(),traverse: callback=>callback(clubPiece)};
+const clubFrame=new THREE.Matrix4().makeRotationZ(Math.PI / 2).setPosition(0,.25,0);
+const clubRig={nodes:new Map([['ShortStick_L',{physical:clubFrame}]])};
 const clubFolder='Characters/1055/1055002/Weapons/';
 const clubPath=clubFolder+'ShortStick_L/Meshes/SK_WP_1055002_ShortStick_L';
-showDaredevilShortClub(clubModel,clubFolder+'ShortStick_L_Lobby/Meshes/SK_WP_1055002_Nunchaku_L_Lobby');
+showDaredevilShortClub(clubModel,clubFolder+'ShortStick_L_Lobby/Meshes/SK_WP_1055002_Nunchaku_L_Lobby',clubRig);
 assert.equal(clubGeometry.getIndex().count,9);
-showDaredevilShortClub(clubModel,clubPath);
+assert.equal(clubPositions.getY(0),.5);
+showDaredevilShortClub(clubModel,clubPath,clubRig);
 assert.deepEqual(Array.from(clubGeometry.getIndex().array),[0,1,2]);
+assert.ok(Math.abs(clubPositions.getY(0)-.575)<1e-6 && Math.abs(clubPositions.getY(1)+.075)<1e-6,
+  'The short club should gain length in each direction from the grip');
+assert.equal(clubPositions.getX(0),.125,'The shaft diameter must stay unchanged');
+near(new THREE.Vector3().fromBufferAttribute(clubPositions,2),[.0625,.25,.0625]);
 clubPiece.material.name='MI_Hide';
-showDaredevilShortClub(clubModel,clubPath);
+showDaredevilShortClub(clubModel,clubPath,clubRig);
 assert.equal(clubGeometry.getIndex().count,0,'The effect shell must stay off for a short club');
 const lobbySurface=new THREE.BufferGeometry();
 lobbySurface.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,.5,0,0,1,.5,1,1,1],2));
@@ -462,7 +505,7 @@ assert.equal(embeddedWeaponMaterials(sharedBody,[sharedWeapon]).size,0,
 console.log('PASS physical reference, animated socket, shared rig, independent dual clone, translucent and masked materials');
 '''
             source=source.replace('ATTACHMENT',(ROOT/'gui/viewport-attachments.js').as_uri()).replace('SURFACE',(ROOT/'gui/viewport-materials.js').as_uri())
-            source=source.replace('WARLOCK',(ROOT/'gui/viewport-warlock.js').as_uri())
+            source=source.replace('WARLOCK',(ROOT/'gui/viewport-warlock.js').as_uri()).replace('STRANGE',(ROOT/'gui/viewport-strange.js').as_uri())
             script.write_text(source,encoding='utf-8')
             result=subprocess.run([shutil.which('node'),'--no-warnings','--experimental-loader',loader.as_uri(),str(script)],capture_output=True,text=True,encoding='utf-8',timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)

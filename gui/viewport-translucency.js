@@ -67,8 +67,9 @@ function proceduralLayers(kind, has, maps) {
       emission: 'totalEmissiveRadiance += atelierSmokeEdgeTint * pow(smoke, 4.) * .2;',
     };
   }
-  if ((kind === 'galaxy' || kind === 'jellyGalaxy') && has('galaxyCloud') && has('galaxyHaze')) {
-    const opaque = kind === 'jellyGalaxy';
+  const arcana = kind === 'arcanaForearms';
+  if ((kind === 'galaxy' || kind === 'jellyGalaxy' || arcana) && has('galaxyCloud') && has('galaxyHaze')) {
+    const opaque = kind !== 'galaxy';
     return {
       surface: `
         vec2 cloudUV = vAtelierFxUV * atelierGalaxyCloudUV.xy + atelierGalaxyCloudUV.zw * atelierFxTime;
@@ -93,11 +94,11 @@ function proceduralLayers(kind, has, maps) {
         vec3 galaxyLight = atelierGalaxyCloudTint * cloud * .3 + atelierGalaxyHazeTint * haze * .45;
         ${has('galaxyStars') ? 'galaxyLight += atelierGalaxyStarTint * stars;' : ''}
         ${has('galaxyConstellations') ? 'galaxyLight += atelierGalaxyConstellationTint * constellations * 2.;' : ''}
-        totalEmissiveRadiance += galaxyLight * atelierGalaxyIntensity ${opaque ? '* coverage' : ''};
+        totalEmissiveRadiance += galaxyLight * atelierGalaxyIntensity ${opaque ? '* coverage' : ''}${arcana ? ' * (1. - .72 * forearm)' : ''};
       `,
     };
   }
-  if (kind === 'jellyGalaxy') return {surface: '', emission: ''};
+  if (kind === 'jellyGalaxy' || arcana) return {surface: '', emission: ''};
   if (kind === 'blackHolePaint') {
     return has('blackHolePaint') ? {
       surface: 'vec3 blackHolePaint = texture2D(atelier_blackHolePaint, vAtelierFxUV).rgb; diffuseColor.rgb = blackHolePaint;',
@@ -297,6 +298,16 @@ export function createTranslucentShading() {
       vertexUV = layers.vertexUV || '';
       declarations += layers.declarations || '';
       ({surface, emission} = layers);
+      if (effect.kind === 'arcanaForearms') {
+        vertexDeclarations += 'attribute float atelierForearmWeight;\nvarying float vAtelierForearmWeight;\n';
+        vertexUV += '\nvAtelierForearmWeight = atelierForearmWeight;\n';
+        declarations += 'varying float vAtelierForearmWeight;\n';
+        surface +=
+          '\nfloat forearm = smoothstep(.08, .9, vAtelierForearmWeight);' +
+          '\nfloat forearmEdge = pow(1. - abs(dot(normal, normalize(vViewPosition))), 2.);' +
+          '\ndiffuseColor.rgb *= mix(vec3(1.), vec3(.14, .5, .72), forearm);\n';
+        emission += '\ntotalEmissiveRadiance += atelierForearmGlow * forearm * (.16 + .39 * forearmEdge);\n';
+      }
     }
     if (has('flow')) {
       declarations += 'uniform vec4 atelierFlowUV;\nuniform vec3 atelierFlowTint;\nuniform float atelierFlowAmount;\n';

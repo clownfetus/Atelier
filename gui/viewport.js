@@ -11,8 +11,9 @@ import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor } from './viewport-effects.js';
 import { galleryShade } from './viewport-gallery.js';
-import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, addArcanaForearmWeights, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { loadWarlockStar } from './viewport-warlock.js';
+import { loadStrangeWristRings } from './viewport-strange.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
@@ -329,7 +330,7 @@ function previewTextureUrl(info, role, path, param) {
   const url = info.texture_roles?.[role] === path && info.texture_urls?.[role];
   if (url || !info.texture_sources?.length) return url || undefined;
   const cosmic = cosmicSurface(info);
-  param ||= role === 'basecolor' && translucentPreview(info)?.crystalMask ? 'diffusetex'
+  param ||= role === 'basecolor' && (translucentPreview(info)?.crystalMask || paintedCrystalDiffuse(info)) ? 'diffusetex'
     : role === 'basecolor' && path === cosmic?.base ? cosmic?.baseParam
     : role === 'emissive' && path === cosmic?.galaxy ? 'xktex2' : null;
   return param ? info.texture_sources.find(source => source.custom
@@ -764,6 +765,18 @@ function showAllObjects() {
   });
 }
 
+async function preparePreviewRig(gltf, gameRel) {
+  const rig = attachmentRig(gltf);
+  showDaredevilShortClub(gltf.scene, gameRel, rig);
+  const mesh = path => loader.loadAsync('/api/model_gltf?original=1&game_rel='+encodeURIComponent(path));
+  const texture = path => texLoader.loadAsync(projectUrl('/api/texture_png?original=1&game_rel='+encodeURIComponent(path)));
+  await Promise.all([
+    loadWarlockStar(gameRel, gltf.scene, rig, mesh, texture, disposeTree),
+    loadStrangeWristRings(gameRel, rig, texture),
+  ]);
+  return rig;
+}
+
 // Keep alternate forms and unused attachments in the picker without decoding them.
 // Their empty roots give every object a stable identity until it is selected.
 async function loadObject(object, gen=generation) {
@@ -775,11 +788,7 @@ async function loadObject(object, gen=generation) {
     try {
       const gltf=await loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(meta.game_rel)}`);
       if(gen!==generation){disposeTree(gltf.scene);return false;}
-      const rig=attachmentRig(gltf);
-      await loadWarlockStar(meta.game_rel, gltf.scene, rig,
-        path => loader.loadAsync('/api/model_gltf?original=1&game_rel='+encodeURIComponent(path)),
-        path => texLoader.loadAsync(projectUrl('/api/texture_png?original=1&game_rel='+encodeURIComponent(path))),
-        disposeTree);
+      const rig=await preparePreviewRig(gltf, meta.game_rel);
       if(gen!==generation){disposeTree(gltf.scene);return false;}
       collectMats(gltf.scene,meta,gltf.parser);
       gltf.scene.visible=object.root.visible;
@@ -1019,11 +1028,11 @@ function prepMaterial(m, meta, parser) {
 }
 
 function collectMats(root, meta, parser) {
-  showDaredevilShortClub(root, meta.game_rel);
   root.traverse(o => {
     if (!o.isMesh || o.userData.previewEffect) return;
     o.frustumCulled = false;
     discardParallelTangents(o.geometry);
+    addArcanaForearmWeights(o, meta.game_rel);
     const shadowUV = hasShadowUV(o.geometry);
     for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
       if (!Object.values(matsByName).some(ms=>ms.includes(m))) prepMaterial(m,meta,parser);
@@ -1038,7 +1047,8 @@ function retint(name) {
   const d = matData[name]; if (!d) return;
   const chip = [...document.querySelectorAll('.vp-mat')].find(row=>row.dataset.material===name)?.querySelector('.vp-material-chip');
   if (chip) chip.style.background=materialChipColor(name,d);
-  const baseRgb = d.eye_preview ? null : paramRgb(name, d.baseIdx) || d.inherited_colors?.[previewBaseIdx(d, d.inherited_colors || [])]?.rgba;
+  const baseRgb = d.eye_preview ? null : previewPaintTint(d,
+    paramRgb(name, d.baseIdx) || d.inherited_colors?.[previewBaseIdx(d, d.inherited_colors || [])]?.rgba);
   const emiRgb  = paramRgb(name, d.emiIdx);
   const shade = galleryShade(d, edited[name]);
   const warlock = (matsByName[name] || []).find(material => material.translucency?.kind === 'warlockRing');
@@ -1110,7 +1120,8 @@ function frameCamera() {
 
 function tintOriginal(material, data) {
   const base = data.eye_preview ? null : data.colors?.[previewBaseIdx(data)] || data.inherited_colors?.[previewBaseIdx(data, data.inherited_colors || [])];
-  if (base) material.color.setRGB(...base.rgba.slice(0,3).map(v=>Math.max(0,v)), THREE.LinearSRGBColorSpace);
+  const tint = previewPaintTint(data, base?.rgba);
+  if (tint) material.color.setRGB(...tint.slice(0,3).map(v=>Math.max(0,v)), THREE.LinearSRGBColorSpace);
   else material.color.setHex(material.map ? 0xffffff : 0xb8b8c0);
   applyEmissive(material, data);
   applyEyeOverlay(material, data);
@@ -1207,13 +1218,16 @@ async function refreshAssemblyMeshes(changed) {
   try {
     // Decode first so a failed replacement leaves the current scene inspectable.
     for (const [index, object] of objects.entries()) if (object.loaded && changed.has(meshMeta[index]?.game_rel)) {
-      const gltf = await loader.loadAsync('/api/model_gltf?game_rel='+encodeURIComponent(meshMeta[index].game_rel));
+      const meta = meshMeta[index];
+      const gltf = await loader.loadAsync('/api/model_gltf?game_rel='+encodeURIComponent(meta.game_rel));
       if(gen!==generation){disposeTree(gltf.scene);return;}
-      replacements.push({object,meta:meshMeta[index],gltf});
+      const rig = await preparePreviewRig(gltf, meta.game_rel);
+      if(gen!==generation){disposeTree(gltf.scene);return;}
+      replacements.push({object,meta,gltf,rig});
     }
     if(!replacements.length)return;
     animation.reset();inspection.clearMaterials();clearLiveDyes();
-    for(const {object,meta,gltf} of replacements) {
+    for(const {object,meta,gltf,rig} of replacements) {
       const old=object.root, materials=new Set();
       old.traverse(mesh=>{if(mesh.isMesh)for(const material of Array.isArray(mesh.material)?mesh.material:[mesh.material])materials.add(material);});
       for(const [key,list] of Object.entries(matsByName)) {
@@ -1224,7 +1238,7 @@ async function refreshAssemblyMeshes(changed) {
       collectMats(gltf.scene,meta,gltf.parser);
       gltf.scene.visible=old.visible;modelRoot.remove(old);
       if(object.paired){modelRoot.remove(object.paired.root);disposeTree(object.paired.root);object.paired=null;}
-      object.root=gltf.scene;object.animations=gltf.animations;object.rig=attachmentRig(gltf);object.binding=null;
+      object.root=gltf.scene;object.animations=gltf.animations;object.rig=rig;object.binding=null;
       modelRoot.add(gltf.scene);disposeTree(old);
       replacements.find(record=>record.gltf===gltf).installed=true;
     }

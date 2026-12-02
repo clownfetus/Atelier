@@ -33,12 +33,16 @@ export function pairedWeapon(weapon) {
 const weaponLabel=/weapon|sword|gun|blade|hammer|bow|staff|dagger|shield|pistol|spear|axe|cannon|launcher|rifle|katana|trident|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw/i;
 const weaponBone=name=>!/^root$|^pelvis$|^weapon_[lr]$|^ik_/i.test(name) && weaponLabel.test(name);
 const daredevilShortClub = /^SK_WP_1055\d{3}_ShortStick_([LR])(?:_Merged)?$/i;
+const clubPreviewStretch = new THREE.Matrix4().makeScale(1.30, 1, 1);
 const _physMat = new THREE.Matrix4(), _invMat = new THREE.Matrix4(), _alignMat = new THREE.Matrix4(), _worldMat = new THREE.Matrix4(), _localMat = new THREE.Matrix4();
 const physicalWorldInto = (joint, out) => out.copy(joint.node.matrixWorld).multiply(joint.inverseExported).multiply(joint.physical);
 export const physicalWorld = joint => physicalWorldInto(joint, new THREE.Matrix4());
 
-export function showDaredevilShortClub(root, gameRel) {
-  if (!/^Characters\/1055\/(1055\d{3})\/Weapons\/ShortStick_([LR])\/Meshes\/SK_WP_\1_ShortStick_\2(?:_Merged)?$/i.test(gameRel)) return;
+export function showDaredevilShortClub(root, gameRel, rig) {
+  const match = /^Characters\/1055\/(1055\d{3})\/Weapons\/ShortStick_([LR])\/Meshes\/SK_WP_\1_ShortStick_\2(?:_Merged)?$/i.exec(gameRel);
+  if (!match) return;
+  const grip = rig.nodes.get('ShortStick_' + match[2].toUpperCase());
+  const stretched = new Set();
   // The extendable rig shares some material slots between both shafts.
   // Keep the triangles weighted to the held shaft's A bones.
   root.traverse(mesh => {
@@ -66,23 +70,41 @@ export function showDaredevilShortClub(root, gameRel) {
       if (heldVertex[a] && heldVertex[b] && heldVertex[c]) kept.push(a, b, c);
     }
     if (kept.length !== indices.count) geometry.setIndex(kept);
+    if (grip && kept.length && !stretched.has(geometry)) {
+      // Give the held shaft the reach seen in the costume art. Scale along
+      // the grip's axis so the centre and diameter under the fingers stay fixed.
+      const meshFromGrip = mesh.matrixWorld.clone().invert().multiply(root.matrixWorld).multiply(grip.physical);
+      geometry.applyMatrix4(meshFromGrip.clone().multiply(clubPreviewStretch).multiply(meshFromGrip.invert()));
+      stretched.add(geometry);
+    }
   });
 }
 
 const _clubAxis = new THREE.Vector3(), _clubPoint = new THREE.Vector3(), _clubCentre = new THREE.Vector3();
+const _towardsThumb = new THREE.Vector3(), _acrossPalm = new THREE.Vector3();
 const _clubRotation = new THREE.Quaternion(), clubShaft = new THREE.Vector3(1, 0, 0);
+const clubFit = {l: [.49, -.038, -.30, -.18], r: [.52, -.148, -.04, .04]};
 
-function placeShortClub(socket, fingers) {
+function placeShortClub(socket, fingers, side) {
   _invMat.copy(socket).invert();
   const point = (joint, out) => out.setFromMatrixPosition(physicalWorldInto(joint, _physMat)).applyMatrix4(_invMat);
   const across = point(fingers[0], _clubAxis).sub(point(fingers[1], _clubPoint));
   if (across.lengthSq() < 1e-8) return;
-  // The index and little finger give the shaft direction. The centre of
-  // the middle and ring finger curls seats it in the middle of the fist.
+  // The middle and ring joints locate the curl. The physical grip sits between
+  // the pads and the thumb, offset from the centres of those finger joints.
   _clubCentre.set(0, 0, 0);
-  for (let i = 2; i < fingers.length; i++) _clubCentre.add(point(fingers[i], _clubPoint));
-  _clubRotation.setFromUnitVectors(clubShaft, across.normalize());
-  socket.multiply(_alignMat.makeRotationFromQuaternion(_clubRotation).setPosition(_clubCentre.multiplyScalar(.25)));
+  for (let i = 2; i < 6; i++) _clubCentre.add(point(fingers[i], _clubPoint));
+  _clubCentre.multiplyScalar(.25);
+  const width = across.length();
+  across.divideScalar(width);
+  const thumb = point(fingers[6], _towardsThumb).sub(_clubCentre);
+  thumb.addScaledVector(across, -thumb.dot(across)).normalize();
+  const palm = _acrossPalm.crossVectors(across, thumb);
+  const [thumbShift, palmShift, thumbTilt, palmTilt] = clubFit[side];
+  _clubCentre.addScaledVector(thumb, width * thumbShift).addScaledVector(palm, width * palmShift);
+  across.addScaledVector(thumb, thumbTilt).addScaledVector(palm, palmTilt).normalize();
+  _clubRotation.setFromUnitVectors(clubShaft, across);
+  socket.multiply(_alignMat.makeRotationFromQuaternion(_clubRotation).setPosition(_clubCentre));
 }
 
 export function weaponSide(name, hand='auto') {
@@ -97,7 +119,9 @@ export function bindWeapon(weapon, body, hand='auto') {
   if (!source || !target) return null;
   if (weapon.attachment) {
     const socket = target.nodes.get(weapon.attachment.socket);
-    const grip = source.nodes.get(weapon.attachment.anchor);
+    const anchor = weapon.attachment.anchor;
+    const grip = source.nodes.get(anchor)
+      || [...source.nodes].find(([name]) => name.toLowerCase() === String(anchor).toLowerCase())?.[1];
     // A fixed body attachment never falls back to a hand if its rig is missing.
     return socket && grip ? {body,kind:'socket',side:null,socket,grip,inverseGrip:grip.inversePhysical} : null;
   }
@@ -135,7 +159,7 @@ export function bindWeapon(weapon, body, hand='auto') {
   } else if (side==='l' && /^SK_WP_1044\d{3}_Dagger1?$/i.test(weapon.name)) {
     inverseGrip=new THREE.Matrix4().makeRotationX(.78 - Math.PI).multiply(inverseGrip);
   }
-  const fingers = clubGrip && ['index_02','pinky_02','middle_01','middle_03','ring_01','ring_03']
+  const fingers = clubGrip && ['index_02','pinky_02','middle_01','middle_03','ring_01','ring_03','thumb_03']
     .map(name => target.nodes.get(name + '_' + side));
   return {body,kind:'socket',side,socket,grip,inverseGrip,
     clubFingers: fingers?.every(Boolean) ? fingers : null};
@@ -157,7 +181,7 @@ export function updateWeapon(weapon, binding) {
       weapon.poseFromBody=false;
     }
     const matrix = physicalWorldInto(binding.socket, _worldMat);
-    if (binding.clubFingers) placeShortClub(matrix, binding.clubFingers);
+    if (binding.clubFingers) placeShortClub(matrix, binding.clubFingers, binding.side);
     matrix.multiply(binding.inverseGrip);
     if (root.parent) matrix.premultiply(_invMat.copy(root.parent.matrixWorld).invert());
     matrix.decompose(root.position,root.quaternion,root.scale); root.updateMatrixWorld(true);

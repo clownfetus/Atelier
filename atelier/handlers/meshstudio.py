@@ -45,9 +45,14 @@ _DAREDEVIL_STOCK_WEAPON_DYE = re.compile(
     r'^Characters/1055/1055001/Weapons/Nunchaku_L/Materials/(?:Lobby/)?MI_WP_1055001_Nunchaku_L_Weapons_(01|03)$',
     re.I,
 )
+_ELSA_GUN = re.compile(
+    r'^Characters/1059/(1059\d{3})/Weapons/(ElephantGun|ShotGun)/Meshes/SK_WP_\1_\2(?:_Merged)?$', re.I,
+)
 _MANUAL_WEAPONS = {
     # Doctor Strange's spell arms are only posed by the ability animation.
     'characters/1018/1018501/weapons/arm/meshes/sk_wp_1018501_arm',
+    # Elsa's breath gun is a show effect; the two carried guns fit the artwork.
+    'characters/1059/1059001/weapons/breathgun/meshes/sk_wp_1059001_breathgun',
     # Separate left-arm rig for the No Way Home lobby reveal.
     'characters/1036/1036800/weapons/arm/meshes/sk_wp_1036800_arm',
     # Black Panther's Spear Toss prop is used for the ability pose.
@@ -56,6 +61,11 @@ _MANUAL_WEAPONS = {
 
 
 def body_attachment(game_rel):
+    gun = _ELSA_GUN.fullmatch(game_rel)
+    if gun:
+        # Match the inherited weapon components on 1059001_ShowBP.
+        side = 'l' if gun[2].casefold() == 'elephantgun' else 'r'
+        return {'socket': f'weapon_root_{side}', 'anchor': 'Root'}
     # The Spider-Oni mask's eye rig lives under Weapons. Its Mask origin is
     # authored for the body's identity head_Socket on both costume skeletons.
     if game_rel.casefold() == 'characters/1036/1036300/weapons/eye/meshes/sk_wp_1036300_eye':
@@ -74,6 +84,10 @@ def is_blade_dagger(game_rel):
 
 def is_daredevil_club(game_rel):
     return bool(_DAREDEVIL_CLUB.fullmatch(game_rel))
+
+
+def is_elsa_gun(game_rel):
+    return bool(_ELSA_GUN.fullmatch(game_rel))
 
 
 def _daredevil_club_pair(rows):

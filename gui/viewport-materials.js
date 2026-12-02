@@ -21,6 +21,28 @@ const pathSuffixRoles = {
 };
 
 const canonical = name => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+const arcanaBodyMaterial = /^Characters\/1018\/1018801\/Materials\/(?:Lobby\/)?MI_1018801_Body$/i;
+
+export function addArcanaForearmWeights(mesh, gameRel) {
+  if (!mesh.isSkinnedMesh || !/^Characters\/1018\/1018801\/Meshes\/SK_1018_1018801(?:_Lobby)?$/i.test(gameRel) ||
+      !/^MI_1018801_Body$/i.test(mesh.material.name)) return;
+  const geometry = mesh.geometry;
+  const indices = geometry.getAttribute('skinIndex'), weights = geometry.getAttribute('skinWeight');
+  if (!indices || !weights) return;
+  const forearm = mesh.skeleton.bones.map(bone => /^(?:lowerarm|hand|thumb|index|middle|ring|pinky)_/i.test(bone.name));
+  const mask = new Float32Array(weights.count);
+  const addWeights = (joints, influence) => {
+    for (let vertex = 0; vertex < mask.length; vertex++) {
+      for (let component = 0; component < 4; component++) {
+        if (forearm[joints.getComponent(vertex, component)]) mask[vertex] += influence.getComponent(vertex, component);
+      }
+    }
+  };
+  addWeights(indices, weights);
+  const extraJoints = geometry.getAttribute('joints_1'), extraWeights = geometry.getAttribute('weights_1');
+  if (extraJoints && extraWeights) addWeights(extraJoints, extraWeights);
+  geometry.setAttribute('atelierForearmWeight', new THREE.BufferAttribute(mask, 1));
+}
 
 export function surfaceScalar(info, name) {
   for (const rows of [info.scalars, info.inherited_scalars]) {
@@ -244,6 +266,18 @@ function usesTransCrystal(info) {
   return /^m_common_transcrystal$/i.test(info.surface?.shader_master || info.surface?.parent || '');
 }
 
+export function paintedCrystalDiffuse(info) {
+  if (!/^Characters\/1059\/1059002\/Materials\/(?:Lobby\/)?MI_1059002_Equip_(?:09|10)$/i.test(info.game_rel) ||
+      !/^m_common_crystal$/i.test(info.surface?.shader_master || info.surface?.parent || '')) return null;
+  return Object.entries(info.textures || {}).find(([name, path]) => path && canonical(name) === 'diffusetex')?.[1] || null;
+}
+
+export function previewPaintTint(info, rgba) {
+  // These crystal layers use black in the refraction graph. Their painted
+  // diffuse is the colour source when that graph is rendered as a solid surface.
+  return rgba && (!paintedCrystalDiffuse(info) || rgba.slice(0, 3).some(channel => channel > 0)) ? rgba : null;
+}
+
 function warlockRing(info, edits) {
   const shader = info.surface?.shader_master_path || info.surface?.parent_path;
   if (shader?.toLowerCase() !== 'characters/1046/1046commonmaterial/302/m_1046302_body') return null;
@@ -310,6 +344,11 @@ export function translucentPreview(info) {
   const scalar = name => surfaceScalar(info, name);
   const colour = (name, fallback) => surfaceColour(info, name) || fallback;
   const procedural = proceduralTranslucency(master, textures, scalar, colour, surface.effect_preview);
+  if (procedural?.kind === 'jellyGalaxy' && arcanaBodyMaterial.test(info.game_rel)) {
+    const rim = colour('rimlightcolor', [0, .5, .33785]), lines = colour('dynamiclinecolor', [.15553, .58325, 2.5]);
+    procedural.kind = 'arcanaForearms';
+    procedural.uniforms.atelierForearmGlow = rim.slice(0, 3).map((channel, i) => channel + lines[i] * .28);
+  }
   if (procedural) return procedural;
   if (!transparent) return null;
   // The two-sided flow cloak and the colour-textured cape expose different masks.
@@ -522,6 +561,8 @@ export function textureRoles(info) {
     const diffuse = entries.find(([name, path]) => path && canonical(name) === 'diffusetex');
     if (diffuse) roles.basecolor = diffuse[1];
   }
+  const crystalPaint = paintedCrystalDiffuse(info);
+  if (crystalPaint) roles.basecolor = crystalPaint;
   const cosmic = cosmicSurface(info);
   if (cosmic?.base && !roles.basecolor) roles.basecolor = cosmic.base;
   if (cosmic && !roles.emissive) roles.emissive = cosmic.galaxy;

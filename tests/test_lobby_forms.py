@@ -118,6 +118,21 @@ class LobbyForms(unittest.TestCase):
         self.assertEqual([part['game_rel'] for part in forms[0]['meshes']], [body, *actor_props, *clubs])
         self.assertEqual([part['game_rel'] for part in forms[0]['meshes'] if part.get('auto_equip')], clubs)
 
+    def test_elsa_lobby_uses_the_resolved_guns_and_the_authored_animated_sockets(self):
+        root = 'Characters/1059/1059001'
+        body = f'{root}/Meshes/SK_1059_1059001_Lobby'
+        guns = [f'{root}/Weapons/{name}/Meshes/SK_WP_1059001_{name}'
+                for name in ('ElephantGun', 'ShotGun', 'BreathGun')]
+        parts = [{'kind': 'body', 'game_rel': body, 'shape': '0'},
+                 *({'kind': 'weapon', 'game_rel': path, 'shape': '0'} for path in guns)]
+        with patch('atelier.handlers.costume_components.installed_components', return_value=parts) as resolve:
+            form, = lobby_forms.installed_forms('1059100')
+        resolve.assert_called_once_with('1059100', lobby=True)
+        self.assertEqual([row['game_rel'] for row in form['meshes']], [body, *guns[:2]])
+        self.assertEqual([row['attachment'] for row in form['meshes'][1:]], [
+            {'socket': 'weapon_root_l', 'anchor': 'Root'}, {'socket': 'weapon_root_r', 'anchor': 'Root'},
+        ])
+
     def test_deadpool_lobby_assembles_the_actor_weapons_at_their_animated_sockets(self):
         root = 'Characters/1057/1057001'
         body = f'{root}/Meshes/SK_1057_1057001_Lobby'
