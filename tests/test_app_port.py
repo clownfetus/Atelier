@@ -1,8 +1,11 @@
 """Check port configuration and when the local server is ready for navigation."""
 import os
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 import subprocess
 import sys
+from threading import Event
 import unittest
 from unittest.mock import patch
 
@@ -76,6 +79,49 @@ class ServerReadiness(unittest.TestCase):
             adapter.run(web.app)
 
         self.assertEqual(stages, ["bound", "ready", "serving"])
+
+
+class DesktopStartup(unittest.TestCase):
+    def test_slow_startup_opens_after_notice(self):
+        import window
+
+        notice = Event()
+
+        def delayed_listener(startup):
+            if notice.wait(1):
+                startup.set_result(None)
+
+        with patch.object(window, "_STARTUP_NOTICE_AFTER", 0), patch.object(
+            window, "_run_server", delayed_listener
+        ), patch.object(window, "_show_launch_toast", side_effect=notice.set), redirect_stderr(StringIO()):
+            self.assertTrue(window._start_server())
+        self.assertTrue(notice.is_set())
+
+    def test_server_error_is_reported_instead_of_waiting(self):
+        import window
+
+        def broken_listener(startup):
+            startup.set_exception(TimeoutError("could not open listener"))
+
+        log = StringIO()
+        with patch.object(window, "_run_server", broken_listener), patch.object(
+            window, "_show_startup_error"
+        ) as error, patch.object(window, "_show_launch_toast") as notice, redirect_stderr(log):
+            self.assertFalse(window._start_server())
+        error.assert_called_once_with("Could not start Atelier's local server.")
+        notice.assert_not_called()
+        self.assertIn("could not open listener", log.getvalue())
+
+    def test_no_listener_reports_a_timed_out_startup(self):
+        import window
+
+        with patch.object(window, "_STARTUP_NOTICE_AFTER", 0), patch.object(
+            window, "_STARTUP_TIMEOUT", 0
+        ), patch.object(window, "_run_server"), patch.object(window, "_show_launch_toast"), patch.object(
+            window, "_show_startup_error"
+        ) as error, redirect_stderr(StringIO()):
+            self.assertFalse(window._start_server())
+        error.assert_called_once_with("Server did not start in time.")
 
 
 if __name__ == "__main__":
