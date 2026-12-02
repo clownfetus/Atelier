@@ -258,8 +258,8 @@ vm.createContext(environment);vm.runInContext(source.slice(start,end),environmen
             source=r'''
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {attachmentRig,bindWeapon,updateWeapon,pairedWeapon,embeddedWeaponMaterials,weaponSide} from 'ATTACHMENT';
-import {applySurface,textureRoles,emissiveColorIndex,applyEmissive,previewEffects} from 'SURFACE';
+import {attachmentRig,bindWeapon,updateWeapon,physicalWorld,pairedWeapon,embeddedWeaponMaterials,weaponSide,showDaredevilShortClub} from 'ATTACHMENT';
+import {applySurface,textureRoles,emissiveColorIndex,applyEmissive,previewEffects,discardParallelTangents} from 'SURFACE';
 import {loadWarlockStar,compileWarlockRing} from 'WARLOCK';
 const near=(actual,expected)=>assert.ok(actual.distanceTo(new THREE.Vector3(...expected))<1e-8,`${actual.toArray()} != ${expected}`);
 function rig(name,reflected=true){
@@ -292,6 +292,62 @@ for(const name of ['CannonRoot','WandRoot','TridentRoot','NunchakuRoot']){
  const family={name:'SK_'+name,root:familyRoot,rig:attachmentRig({scene:familyRoot})};
  assert.equal(bindWeapon(family,body,'right').grip.node,joint,`${name} must not attach its generic wrapper`);
 }
+for(const [side,name] of [
+ ['l','SK_WP_1055002_ShortStick_L'],
+ ['r','SK_WP_1055502_ShortStick_R_Merged'],
+]){
+ const actor=new THREE.Group(),palm=new THREE.Bone();palm.name='weapon_'+side;
+ palm.position.set(.3,1.2,.4);
+ const fingers = {};
+ for (const [name, position] of Object.entries({index_02:[.05,-.04,.02],pinky_02:[.02,.04,0],
+    middle_01:[.04,-.01,.08],middle_03:[.05,-.01,.02],ring_01:[.035,.02,.08],ring_03:[.035,.02,.02]})) {
+    const finger=new THREE.Bone();finger.name=name+'_'+side;finger.position.set(...position);
+    palm.add(finger);fingers[name]=finger;
+ }
+ actor.add(palm);
+ const target={root:actor,rig:attachmentRig({scene:actor})};
+ const clubRoot=new THREE.Group(),handle=new THREE.Bone();handle.name='ShortStick_'+side.toUpperCase();handle.position.set(-.11,0,0);
+ clubRoot.add(handle);
+ const club={name,root:clubRoot,rig:attachmentRig({scene:clubRoot})};
+ const mount=bindWeapon(club,target);
+ for (const displacement of [0,.02]) {
+    fingers.pinky_02.position.z=displacement;
+    updateWeapon(club,mount);
+    const worldGrip=physicalWorld(mount.grip);
+    near(new THREE.Vector3().setFromMatrixPosition(worldGrip),[.34,1.205,.45]);
+    const across=fingers.index_02.position.clone().sub(fingers.pinky_02.position).normalize();
+    near(new THREE.Vector3().setFromMatrixColumn(worldGrip,0).normalize(),across.toArray());
+ }
+}
+// The held shaft and its linked shaft can share the same cooked material slot.
+const clubGeometry=new THREE.BufferGeometry();
+clubGeometry.setIndex([0,1,2,3,4,5,6,7,8]);
+clubGeometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(
+  [0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,2,0,0,0,2,0,0,0,2,0,0,0],4));
+clubGeometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute(
+  Array.from({length:9},()=>[1,0,0,0]).flat(),4));
+const clubPiece={isSkinnedMesh:true,geometry:clubGeometry,material:{name:'Grip'},
+  skeleton:{bones:[{name:'ShortStick_A1_L'},{name:'ShortStick_B1_L'},{name:'WP_Chain1_L'}]}};
+const clubModel={traverse: callback=>callback(clubPiece)};
+const clubFolder='Characters/1055/1055002/Weapons/';
+const clubPath=clubFolder+'ShortStick_L/Meshes/SK_WP_1055002_ShortStick_L';
+showDaredevilShortClub(clubModel,clubFolder+'ShortStick_L_Lobby/Meshes/SK_WP_1055002_Nunchaku_L_Lobby');
+assert.equal(clubGeometry.getIndex().count,9);
+showDaredevilShortClub(clubModel,clubPath);
+assert.deepEqual(Array.from(clubGeometry.getIndex().array),[0,1,2]);
+clubPiece.material.name='MI_Hide';
+showDaredevilShortClub(clubModel,clubPath);
+assert.equal(clubGeometry.getIndex().count,0,'The effect shell must stay off for a short club');
+const lobbySurface=new THREE.BufferGeometry();
+lobbySurface.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,.5,0,0,1,.5,1,1,1],2));
+lobbySurface.setAttribute('normal',new THREE.Float32BufferAttribute(Array(5).fill([0,0,1]).flat(),3));
+const correct=new THREE.Float32BufferAttribute(Array(5).fill([1,0,0,1]).flat(),4);
+lobbySurface.setAttribute('tangent',correct);
+discardParallelTangents(lobbySurface);
+assert.equal(lobbySurface.getAttribute('tangent'),correct);
+lobbySurface.setAttribute('tangent',new THREE.Float32BufferAttribute([0,0,-1,-1,0,.1,1,1,1,0,0,1,1,0,0,1,1,0,0,-1],4));
+discardParallelTangents(lobbySurface);
+assert.equal(lobbySurface.hasAttribute('tangent'),false,'Degenerate Lobby tangents must fall back to UV derivatives');
 const alignedRoot=new THREE.Group(),align=new THREE.Bone(),cannon=new THREE.Bone();
 align.name='Align';cannon.name='Hand_l_Cannon1';cannon.quaternion.setFromAxisAngle(new THREE.Vector3(1,0,0),Math.PI);
 alignedRoot.add(align);align.add(cannon);

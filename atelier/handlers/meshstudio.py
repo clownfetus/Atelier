@@ -38,7 +38,7 @@ _WIDOW_WHITE_SUIT_BATONS = frozenset(
     f'characters/1033/1033800/weapons/stick_{side}/meshes/sk_wp_1033800_stick_{side}_anim' for side in 'lr'
 )
 _DAREDEVIL_CLUB = re.compile(
-    r'^Characters/1055/1055[0-9]{3}/Weapons/ShortStick_[LR](?:_Lobby)?/Meshes/SK_WP_[^/]+$', re.I,
+    r'^Characters/1055/(1055[0-9]{3})/Weapons/ShortStick_([LR])/Meshes/SK_WP_\1_ShortStick_\2(?:_Merged)?$', re.I,
 )
 _DAREDEVIL_SHARED_WEAPON_DYES = frozenset(f'105510{variant}' for variant in range(5))
 _DAREDEVIL_STOCK_WEAPON_DYE = re.compile(
@@ -46,6 +46,8 @@ _DAREDEVIL_STOCK_WEAPON_DYE = re.compile(
     re.I,
 )
 _MANUAL_WEAPONS = {
+    # Doctor Strange's spell arms are only posed by the ability animation.
+    'characters/1018/1018501/weapons/arm/meshes/sk_wp_1018501_arm',
     # Separate left-arm rig for the No Way Home lobby reveal.
     'characters/1036/1036800/weapons/arm/meshes/sk_wp_1036800_arm',
     # Black Panther's Spear Toss prop is used for the ability pose.
@@ -71,8 +73,33 @@ def is_blade_dagger(game_rel):
 
 
 def is_daredevil_club(game_rel):
-    # Some Lobby clubs have a Nunchaku mesh name. Their attachment folder identifies the club.
     return bool(_DAREDEVIL_CLUB.fullmatch(game_rel))
+
+
+def _daredevil_club_pair(rows):
+    pairs = {}
+    for row in rows:
+        if match := _DAREDEVIL_CLUB.fullmatch(row['game_rel']):
+            pairs.setdefault(match[1], {}).setdefault(match[2].upper(), row)
+    return next(([pair['L'], pair['R']] for pair in pairs.values() if pair.keys() == {'L', 'R'}), [])
+
+
+def _equip_daredevil_clubs(skin_id, rows):
+    from atelier.paths import skin_entries
+
+    clubs = _daredevil_club_pair(rows)
+    if not clubs and skin_id != '1055001':
+        # Ignite and shared-model dyes can use the stock club geometry.
+        stock = _indexed_meshes('1055001', skin_entries('1055001'))
+        clubs = _daredevil_club_pair(stock)
+        if skin_id == '1055104':
+            rows.extend(part for part in stock if re.fullmatch(r'SK_WP_1055001_Nunchaku_[LR]', part['name'], re.I))
+    club_paths = {part['game_rel'].casefold() for part in clubs}
+    present = {row['game_rel'].casefold() for row in rows}
+    rows.extend(part for part in clubs if part['game_rel'].casefold() not in present)
+    for row in rows:
+        if row['kind'] == 'weapon' and not row.get('attachment'):
+            row['auto_equip'] = row['game_rel'].casefold() in club_paths
 
 
 def skin_meshes(skin_id):
@@ -107,11 +134,8 @@ def skin_meshes(skin_id):
         for row in own:
             if row['name'].casefold() == 'sk_wp_1033800_electricrifle':
                 row['auto_equip'] = False
-    if (skin_id == '1055104' and any(row['kind'] == 'body' for row in own)
-            and not any(row.get('auto_equip') for row in own)):
-        # Ignite keeps the base weapon rig and supplies its own Weapon Colour ID material.
-        own.extend(row for row in _indexed_meshes('1055001', skin_entries('1055001'))
-                   if re.fullmatch(r'SK_WP_1055001_Nunchaku_[LR]', row['name'], re.I))
+    if skin_id.startswith('1055') and any(row['kind'] == 'body' for row in own):
+        _equip_daredevil_clubs(skin_id, own)
     if (skin_id.startswith('1057') and not any(row.get('auto_equip') for row in own)
             and any(row['game_rel'].casefold() in _DEADPOOL_STOCK_PISTOL_BODIES for row in own)):
         # These bodies embed their back swords and inherit the stock pistols.

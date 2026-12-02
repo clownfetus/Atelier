@@ -9,6 +9,9 @@ from atelier.unreal_refs import imported_package
 _CONTENT_MOUNT = 'marvel/content/marvel/'
 _COMPONENT_CLASS = 'SkeletalMeshComponent'
 _COMPONENT_ASSETS = ('SkeletalMeshAsset_SoftPtr', 'SkeletalMeshAsset', 'SkinnedAsset', 'SkeletalMesh')
+_DAREDEVIL_LOBBY_GEAR = re.compile(
+    r'^Characters/1055/1055[0-9]{3}/Weapons/ShortStick_[LR]_Lobby/Meshes/SK_WP_[^/]+$', re.I,
+)
 _DEADPOOL_LOBBY_GEAR = re.compile(
     r'^Characters/1057/1057[0-9]{3}/Weapons/(DesertEagle|Katana)_([LR])(?:_Lobby)?/Meshes/SK_WP_[^/]+$', re.I,
 )
@@ -129,7 +132,16 @@ def installed_forms(skin_id):
         return forms
     if skin_id.startswith('1044') and (forms := _held_weapon_forms(skin_id, meshstudio.is_blade_dagger, hand='both')):
         return forms
-    if skin_id.startswith('1055') and (forms := _held_weapon_forms(skin_id, meshstudio.is_daredevil_club)):
+    if skin_id.startswith('1055') and (forms := _held_weapon_forms(skin_id, _DAREDEVIL_LOBBY_GEAR.fullmatch)):
+        # The show actor attaches the extended props. Preview the same short
+        # club pair as Gameplay and keep the actor's props selectable.
+        clubs = [part for part in meshstudio.skin_meshes(skin_id)
+                 if part.get('auto_equip') and meshstudio.is_daredevil_club(part['game_rel'])]
+        for form in forms:
+            for part in form['meshes']:
+                if part['kind'] == 'weapon':
+                    part['auto_equip'] = False
+            form['meshes'].extend(dict(part) for part in clubs)
         return forms
     if skin_id.startswith('1057') and (forms := _held_weapon_forms(
             skin_id, _DEADPOOL_LOBBY_GEAR.fullmatch, attachment=_deadpool_attachment)):

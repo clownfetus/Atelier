@@ -412,6 +412,15 @@ class Studio(unittest.TestCase):
         self.assertFalse(glove['auto_equip'])
         self.assertTrue(rows['SK_WP_1036800_Blade']['auto_equip'])
 
+    def test_sorcerer_supreme_spell_arms_are_selectable_without_automatic_equipping(self):
+        root = 'Characters/1018/1018501'
+        body = f'{root}/Meshes/SK_1018_1018501'
+        arms = f'{root}/Weapons/Arm/Meshes/SK_WP_1018501_Arm'
+        with patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', ''), (arms + '.uasset', '')]):
+            rows = meshstudio.skin_meshes('1018501')
+        self.assertEqual([row['game_rel'] for row in rows], [body, arms])
+        self.assertFalse(rows[1]['auto_equip'])
+
     def test_helpers_outside_weapons_do_not_replace_the_body(self):
         base = 'Characters/1042/1042001/'
         paths = ['Cues/104251/SM_SplineCables_RopeM2', 'Emote/Horn/Meshes/SK_Horn',
@@ -646,17 +655,21 @@ class Studio(unittest.TestCase):
                     self.assertEqual([p['game_rel'] for p in parts], [body, *pistols])
                     self.assertTrue(all(p['auto_equip'] for p in parts[1:]))
 
-    def test_ignite_daredevil_equips_reused_gameplay_nunchaku(self):
+    def test_ignite_daredevil_defaults_to_the_inherited_short_club_pair(self):
         body = 'Characters/1055/1055104/Meshes/SK_1055_1055104'
         stock = 'Characters/1055/1055001/Weapons'
         nunchaku = [f'{stock}/Nunchaku_{side}/Meshes/SK_WP_1055001_Nunchaku_{side}' for side in 'LR']
-        club = f'{stock}/ShortStick_L/Meshes/SK_WP_1055001_ShortStick_L'
+        clubs = [f'{stock}/ShortStick_{side}/Meshes/SK_WP_1055001_ShortStick_{side}' for side in 'LR']
         entries = {'1055104': [(body + '.uasset', '')],
-                   '1055001': [(p + '.uasset', '') for p in (*nunchaku, club)]}
+                   '1055001': [(p + '.uasset', '') for p in (*nunchaku, *clubs)]}
         with patch('atelier.paths.skin_entries', side_effect=entries.__getitem__):
             parts = meshstudio.skin_meshes('1055104')
-        self.assertEqual([p['game_rel'] for p in parts], [body, *nunchaku])
-        self.assertTrue(all(p['auto_equip'] for p in parts[1:]))
+            entries['1055001'].pop()
+            incomplete = meshstudio.skin_meshes('1055104')
+        self.assertEqual([part['game_rel'] for part in parts], [body, *nunchaku, *clubs])
+        self.assertEqual([part['game_rel'] for part in parts if part.get('auto_equip')], clubs)
+        self.assertEqual([part['game_rel'] for part in incomplete], [body, *nunchaku])
+        self.assertFalse(any(part.get('auto_equip') for part in incomplete))
 
     def test_daredevil_weapon_recolour_uses_the_matching_form_for_the_shared_club(self):
         stock = 'Characters/1055/1055001/Weapons'
@@ -664,10 +677,11 @@ class Studio(unittest.TestCase):
         materials = [f'{target}/Weapons/Materials/MI_1055102_Weapons_01',
                      f'{target}/Materials/Lobby/MI_1055102_Weapons_01']
         entries = [(path + '.uasset', '') for path in materials]
-        for lobby, replacement in zip(('', '_Lobby'), materials):
-            with self.subTest(lobby=lobby):
-                kind = 'ShortStick' if lobby else 'Nunchaku'
-                club = f'{stock}/{kind}_L{lobby}/Meshes/SK_WP_1055001_{kind}_L{lobby}'
+        cases = [('', None, materials[0]), ('', '0', materials[1]), ('_Lobby', '0', materials[1]),
+                 ('_Lobby', None, materials[1])]
+        for lobby, shape, replacement in cases:
+            with self.subTest(lobby=lobby, shape=shape):
+                club = f'{stock}/ShortStick_L{lobby}/Meshes/SK_WP_1055001_ShortStick_L{lobby}'
                 original = f'{stock}/Nunchaku_L/Materials/MI_WP_1055001_Nunchaku_L_Weapons_01'
                 metal = original[:-2] + '02'
                 binding = {'key': 'grip', 'slot_index': 0, 'slot_name': 'Grip', 'game_rel': original}
@@ -678,7 +692,7 @@ class Studio(unittest.TestCase):
                       patch.object(meshstudio, 'preview_bindings', return_value=[binding, untreated]),
                       patch('atelier.handlers.costume_components.installed_components', return_value=actor_parts)):
                     grip, other = meshstudio.material_bindings('1055102', [{'game_rel': club, 'slots': [],
-                                                                           'lobby_shape': '0' if lobby else None}])
+                                                                           'lobby_shape': shape}])
                 self.assertEqual(grip['game_rel'], replacement)
                 self.assertTrue(grip['material_set_override'])
                 self.assertEqual(other['game_rel'], metal)

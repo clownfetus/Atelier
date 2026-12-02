@@ -176,6 +176,24 @@ class DyePreparation(unittest.TestCase):
                 np.testing.assert_array_equal(gameplay[:, 16:], generic[:, 16:])
                 np.testing.assert_array_equal(lobby, gameplay)
 
+    def test_astral_wanderer_lifts_blue_fabric_and_preserves_cape_gradient(self):
+        mask = np.zeros((4, 4, 4), dtype=np.uint8)
+        mask[:, :2, 3] = round(3 * D.STEP)
+        mask[:, 2:, 3] = round(4 * D.STEP)
+        self.images['mask'] = Image.fromarray(mask)
+        self.images['diff'] = Image.new('RGB', (4, 4), (60, 64, 72))
+        self.images['diff'].paste((99, 109, 123), (0, 2, 4, 4))
+        self.regions = {3: {'ColorA': [.02, .33, .79, 1]}, 4: {'ColorA': [1.1, 1.5, 2.2, 1]}}
+        ordinary = self.bake()
+        material = 'Characters/1018/1018101/Materials/MI_1018101_Equip_03'
+        gameplay = self.bake(material)
+        lobby = self.bake(material.replace('/Materials/', '/Materials/Lobby/'), original=True)
+        self.assertGreater(int(gameplay[0, 0, 2]), int(ordinary[0, 0, 2]) + 10)
+        self.assertGreater(int(gameplay[-1, 0, 2]), int(gameplay[0, 0, 2]))
+        self.assertGreater(int(gameplay[0, 0, 2]), int(gameplay[0, 0, 1]))
+        np.testing.assert_array_equal(gameplay[:, 16:], ordinary[:, 16:])
+        np.testing.assert_array_equal(lobby, gameplay)
+
     def test_dagger_crystal_bodice_preserves_each_costumes_colour(self):
         mask = np.zeros((4, 4, 4), dtype=np.uint8)
         mask[:, :2, 3] = 109

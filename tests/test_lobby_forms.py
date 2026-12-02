@@ -101,19 +101,22 @@ class LobbyForms(unittest.TestCase):
         self.assertEqual([m['game_rel'] for m in form['meshes']], [body, staff])
         self.assertTrue(form['meshes'][1]['auto_equip'])
 
-    def test_daredevil_lobby_uses_the_actor_clubs_even_with_nunchaku_mesh_names(self):
+    def test_daredevil_lobby_defaults_to_short_clubs_and_keeps_actor_props_selectable(self):
         skin = '1055002'
         root = f'Characters/1055/{skin}'
         body = f'{root}/Meshes/SK_1055_{skin}_Lobby'
-        clubs = [f'{root}/Weapons/ShortStick_{side}_Lobby/Meshes/SK_WP_{skin}_Nunchaku_{side}_Lobby' for side in 'LR']
+        actor_props = [f'{root}/Weapons/ShortStick_{side}_Lobby/Meshes/SK_WP_{skin}_Nunchaku_{side}_Lobby' for side in 'LR']
+        clubs = [f'{root}/Weapons/ShortStick_{side}/Meshes/SK_WP_{skin}_ShortStick_{side}' for side in 'LR']
         alternate = f'{root}/Weapons/Nunchaku_L/Meshes/SK_WP_{skin}_Nunchaku_L'
         parts = [{'kind': 'body', 'game_rel': body, 'shape': '0'},
-                 *({'kind': 'weapon', 'game_rel': path, 'shape': '0'} for path in (*clubs, alternate))]
-        with patch('atelier.handlers.costume_components.installed_components', return_value=parts) as resolve:
+                 *({'kind': 'weapon', 'game_rel': path, 'shape': '0'} for path in (*actor_props, alternate))]
+        entries = [(path + '.uasset', '') for path in (body.removesuffix('_Lobby'), alternate, *clubs)]
+        with (patch('atelier.handlers.costume_components.installed_components', return_value=parts) as resolve,
+              patch('atelier.paths.skin_entries', return_value=entries)):
             forms = lobby_forms.installed_forms(skin)
         resolve.assert_called_once_with(skin, lobby=True)
-        self.assertEqual([part['game_rel'] for part in forms[0]['meshes']], [body, *clubs])
-        self.assertTrue(all(part['auto_equip'] for part in forms[0]['meshes'][1:]))
+        self.assertEqual([part['game_rel'] for part in forms[0]['meshes']], [body, *actor_props, *clubs])
+        self.assertEqual([part['game_rel'] for part in forms[0]['meshes'] if part.get('auto_equip')], clubs)
 
     def test_deadpool_lobby_assembles_the_actor_weapons_at_their_animated_sockets(self):
         root = 'Characters/1057/1057001'

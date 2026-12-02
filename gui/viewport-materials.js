@@ -107,7 +107,8 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview)
   }
   const ribbon = flowRibbonPreview(master, textures, scalar, colour, procedural);
   if (ribbon) return ribbon;
-  if (/^m_common_jellygalaxy$/i.test(master) && textures.has('galaxytex1') && textures.has('galaxytex2')) {
+  const arcanaCape = /^m_1018801_cloak$/i.test(master);
+  if ((arcanaCape || /^m_common_jellygalaxy$/i.test(master)) && textures.has('galaxytex1') && textures.has('galaxytex2')) {
     const galaxyUV = (name, fallback) => {
       const [x, y, u, v] = uv(`${name}uvs`);
       const size = Math.sqrt(Math.max(.04, scalar(`${name}size`) ?? fallback));
@@ -116,6 +117,7 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview)
     return procedural('jellyGalaxy', {
       galaxyCloud: 'galaxytex1', galaxyHaze: 'galaxytex2', galaxyCoverage: 'galaxymask',
       galaxyStars: 'startex3', galaxyConstellations: 'startex4',
+      ...(arcanaCape ? {liningColour: 'backbasecolor'} : {}),
     }, {
       atelierGalaxyCloudUV: galaxyUV('galaxytex1', .2), atelierGalaxyHazeUV: galaxyUV('galaxytex2', .225),
       atelierGalaxyStarUV: galaxyUV('startex3', .15), atelierGalaxyConstellationUV: galaxyUV('startex4', .1),
@@ -123,6 +125,8 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview)
       atelierGalaxyHazeTint: colour('galaxycolortexcolor2', [0, .12, .6]).slice(0, 3),
       atelierGalaxyStarTint: colour('startex3color', [.27, .02, 2]).slice(0, 3),
       atelierGalaxyConstellationTint: colour('startex4color', [.2, .08, .3]).slice(0, 3),
+      // Keep the painted folds visible under the cape's brighter galaxy layers.
+      atelierGalaxyIntensity: arcanaCape ? .32 : 1,
       atelierGalaxyCloudPower: Math.max(.05, scalar('galaxytex1power') ?? 1),
       atelierGalaxyHazePower: Math.max(.05, scalar('galaxytex2power') ?? 3),
     });
@@ -161,6 +165,7 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview)
       atelierGalaxyCloudTint: colour('galaxycolortexcolor1', [.82, .21, 1.1]).slice(0, 3),
       atelierGalaxyHazeTint: colour('galaxycolortexcolor2', [0, .24, 1.2]).slice(0, 3),
       atelierGalaxyStarTint: colour('startex3color', [.2, .02, 1.5]).slice(0, 3),
+      atelierGalaxyIntensity: 1,
       atelierGalaxyCloudPower: Math.max(.05, scalar('galaxytex1power') ?? 1),
       atelierGalaxyHazePower: Math.max(.05, scalar('galaxytex2power') ?? 3),
     });
@@ -299,7 +304,7 @@ export function translucentPreview(info) {
   const master = surface.shader_master || surface.parent || '';
   const transparent = /translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
   const maskedEffect = /masked/i.test(surface.blend_mode || '') &&
-    /^m_(?:common_jellygalaxy|1022506_blackhole|1025body_(?:1_00[12]|19_001))$/i.test(master);
+    /^m_(?:common_jellygalaxy|1018801_cloak|1022506_blackhole|1025body_(?:1_00[12]|19_001))$/i.test(master);
   if (surface.preview_omitted || (!transparent && !maskedEffect)) return null;
   const textures = new Map(Object.entries(info.textures || {}).map(([name, path]) => [canonical(name), path]));
   const scalar = name => surfaceScalar(info, name);
@@ -415,6 +420,24 @@ export function applyPreviewOrm(material, texture, info) {
   material.roughness = 1;
   const metallic = surfaceScalar(info, 'metallic') ?? surfaceScalar(info, 'metailic') ?? 1;
   material.metalness = THREE.MathUtils.clamp(metallic, 0, 1);
+}
+
+export function discardParallelTangents(geometry) {
+  const normal = geometry.getAttribute('normal'), tangent = geometry.getAttribute('tangent');
+  if (!normal || !tangent || !geometry.hasAttribute('uv') || normal.count !== tangent.count) return;
+  const n = new THREE.Vector3(), t = new THREE.Vector3();
+  const stride = Math.max(1, Math.ceil(tangent.count / 32));
+  let samples = 0, parallel = 0;
+  for (let i = 0; i < tangent.count; i += stride) {
+    n.fromBufferAttribute(normal, i);
+    t.fromBufferAttribute(tangent, i);
+    const dot = n.dot(t);
+    if (dot * dot > .9 * n.lengthSq() * t.lengthSq()) parallel++;
+    samples++;
+  }
+  // Some Lobby geometry exports normals in the tangent stream. Derive a
+  // tangent frame from its UVs so the normal map still has a valid basis.
+  if (parallel * 3 > samples) geometry.deleteAttribute('tangent');
 }
 
 function usesHairMaster(info) {

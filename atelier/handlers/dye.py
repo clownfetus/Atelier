@@ -59,6 +59,14 @@ _BRIGHT_PALETTE_REGIONS = {
     **{f"characters/1057/1057800/materials/{form}mi_1057800_equip_{slot}": {2: DYE_BASE}
        for form in ("", "lobby/") for slot in ("01", "02", "04", "05")},
 }
+# Astral Wanderer's blue fabric needs more light in the preview. Scale the
+# existing shading on those regions so the cape keeps its dark-to-cyan gradient.
+_DYE_REGION_GAINS = {
+    f"characters/1018/1018101/materials/{form}mi_1018101_{slot}": {region: gain}
+    for form in ("", "lobby/")
+    for slot, (region, gain) in {"body": (3, 1.4), "equip_01": (5, 1.5),
+                                 "equip_02": (4, 1.5), "equip_03": (3, 1.65)}.items()
+}
 _CACHE_DYE = os.path.join(_CACHE, "dye")
 
 # ── ID-mask / colour-region overlay ───────────────────────────────────────────────────────────
@@ -311,7 +319,7 @@ def composite(mask_im, diff_im, regions, size=1024):
     return _composite(*_prepare(mask_im, diff_im, size), regions)
 
 
-def _composite(mask, diff, regions, *, diffuse_shaded_regions=None, bright_palette_regions=None):
+def _composite(mask, diff, regions, *, diffuse_shaded_regions=None, bright_palette_regions=None, region_gains=None):
     """The verified recipe:
          region = round(alpha / (255/7))
          target = lerp(ColorA, ColorB, R), blended toward ColorGChannel by G and ColorBChannel by B
@@ -354,6 +362,7 @@ def _composite(mask, diff, regions, *, diffuse_shaded_regions=None, bright_palet
     material_dark = (mat_mean < 0.25) or (mat_peak > 1.6)
     diffuse_shaded_regions = diffuse_shaded_regions or {}
     bright_palette_regions = bright_palette_regions or {}
+    region_gains = region_gains or {}
     for idx, prm in regions.items():
         m = reg == idx
         if not m.any():
@@ -390,6 +399,8 @@ def _composite(mask, diff, regions, *, diffuse_shaded_regions=None, bright_palet
             shade = lum[m][:, None] ** 2.2                          # absolute, linearised
         else:
             shade = np.clip(lum[m] / max(mean, 1e-6), 0.0, 1.3)[:, None] * DYE_BASE
+        if idx in region_gains:
+            shade *= region_gains[idx]
         # Tone-map the dyed texels with the ACES filmic curve, then encode them in sRGB.
         x = np.maximum(tgt * shade, 0.0)
         tm = np.clip((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0)
@@ -454,7 +465,7 @@ def dye_preview(game_rel, overrides=None, size=1024, out_path=None, dye_off=Fals
         regions.setdefault(int(k), {}).update(v)
     key = game_rel.casefold()
     im = _composite(mask, diff, regions, diffuse_shaded_regions=_DIFFUSE_SHADED_REGIONS.get(key),
-                    bright_palette_regions=_BRIGHT_PALETTE_REGIONS.get(key))
+                    bright_palette_regions=_BRIGHT_PALETTE_REGIONS.get(key), region_gains=_DYE_REGION_GAINS.get(key))
     if slots := jersey_logo_slots(game_rel):
         _apply_jersey_logos(im, game_rel, slots, original)
     out = out_path or (project_base(game_rel, os.path.join(_CACHE_DYE, "original" if original else "preview")) + ".png")

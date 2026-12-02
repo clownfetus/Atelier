@@ -76,6 +76,7 @@ function proceduralLayers(kind, has, maps) {
         float cloud = pow(texture2D(atelier_galaxyCloud, cloudUV).r, atelierGalaxyCloudPower);
         float haze = pow(texture2D(atelier_galaxyHaze, hazeUV).r, atelierGalaxyHazePower);
         float coverage = ${has('galaxyCoverage') ? 'texture2D(atelier_galaxyCoverage, vAtelierFxUV).r' : '1.0'};
+        ${has('liningColour') ? 'if (!gl_FrontFacing) diffuseColor.rgb = texture2D(atelier_liningColour, vAtelierFxUV).rgb;' : ''}
         ${opaque ? 'diffuseColor.rgb *= 1. - .24 * coverage;' : `diffuseColor.rgb = atelierGalaxyBase;
           diffuseColor.a *= coverage * (.24 + .4 * max(cloud, haze));`}
         ${has('galaxyStars') ? `
@@ -89,9 +90,10 @@ function proceduralLayers(kind, has, maps) {
         ` : ''}
       `,
       emission: `
-        totalEmissiveRadiance += (atelierGalaxyCloudTint * cloud * .3 + atelierGalaxyHazeTint * haze * .45) ${opaque ? '* coverage' : ''};
-        ${has('galaxyStars') ? `totalEmissiveRadiance += atelierGalaxyStarTint * stars ${opaque ? '* coverage' : ''};` : ''}
-        ${has('galaxyConstellations') ? 'totalEmissiveRadiance += atelierGalaxyConstellationTint * constellations * coverage * 2.;' : ''}
+        vec3 galaxyLight = atelierGalaxyCloudTint * cloud * .3 + atelierGalaxyHazeTint * haze * .45;
+        ${has('galaxyStars') ? 'galaxyLight += atelierGalaxyStarTint * stars;' : ''}
+        ${has('galaxyConstellations') ? 'galaxyLight += atelierGalaxyConstellationTint * constellations * 2.;' : ''}
+        totalEmissiveRadiance += galaxyLight * atelierGalaxyIntensity ${opaque ? '* coverage' : ''};
       `,
     };
   }

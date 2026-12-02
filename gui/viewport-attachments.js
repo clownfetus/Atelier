@@ -32,9 +32,58 @@ export function pairedWeapon(weapon) {
 
 const weaponLabel=/weapon|sword|gun|blade|hammer|bow|staff|dagger|shield|pistol|spear|axe|cannon|launcher|rifle|katana|trident|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw/i;
 const weaponBone=name=>!/^root$|^pelvis$|^weapon_[lr]$|^ik_/i.test(name) && weaponLabel.test(name);
+const daredevilShortClub = /^SK_WP_1055\d{3}_ShortStick_([LR])(?:_Merged)?$/i;
 const _physMat = new THREE.Matrix4(), _invMat = new THREE.Matrix4(), _alignMat = new THREE.Matrix4(), _worldMat = new THREE.Matrix4(), _localMat = new THREE.Matrix4();
 const physicalWorldInto = (joint, out) => out.copy(joint.node.matrixWorld).multiply(joint.inverseExported).multiply(joint.physical);
 export const physicalWorld = joint => physicalWorldInto(joint, new THREE.Matrix4());
+
+export function showDaredevilShortClub(root, gameRel) {
+  if (!/^Characters\/1055\/(1055\d{3})\/Weapons\/ShortStick_([LR])\/Meshes\/SK_WP_\1_ShortStick_\2(?:_Merged)?$/i.test(gameRel)) return;
+  // The extendable rig shares some material slots between both shafts.
+  // Keep the triangles weighted to the held shaft's A bones.
+  root.traverse(mesh => {
+    if (!mesh.isSkinnedMesh) return;
+    const { geometry, skeleton } = mesh;
+    const indices = geometry.getIndex();
+    const joints = geometry.getAttribute('skinIndex');
+    const weights = geometry.getAttribute('skinWeight');
+    const heldBones = skeleton.bones.map(bone => /^ShortStick_A[12]_[LR]$/i.test(bone.name));
+    if (!indices || !joints || !weights || !heldBones.some(Boolean)) return;
+    const effectShell = /^(?:MI_Hide|MI_1055_Object_30_001)$/i.test(mesh.material.name);
+    const heldVertex = new Uint8Array(joints.count);
+    if (!effectShell) {
+      for (let vertex = 0; vertex < joints.count; vertex++) {
+        let influence = 0;
+        for (let component = 0; component < 4; component++) {
+          if (heldBones[joints.getComponent(vertex, component)]) influence += weights.getComponent(vertex, component);
+        }
+        heldVertex[vertex] = influence > .5;
+      }
+    }
+    const kept = [];
+    for (let i = 0; i < indices.count; i += 3) {
+      const a = indices.getX(i), b = indices.getX(i + 1), c = indices.getX(i + 2);
+      if (heldVertex[a] && heldVertex[b] && heldVertex[c]) kept.push(a, b, c);
+    }
+    if (kept.length !== indices.count) geometry.setIndex(kept);
+  });
+}
+
+const _clubAxis = new THREE.Vector3(), _clubPoint = new THREE.Vector3(), _clubCentre = new THREE.Vector3();
+const _clubRotation = new THREE.Quaternion(), clubShaft = new THREE.Vector3(1, 0, 0);
+
+function placeShortClub(socket, fingers) {
+  _invMat.copy(socket).invert();
+  const point = (joint, out) => out.setFromMatrixPosition(physicalWorldInto(joint, _physMat)).applyMatrix4(_invMat);
+  const across = point(fingers[0], _clubAxis).sub(point(fingers[1], _clubPoint));
+  if (across.lengthSq() < 1e-8) return;
+  // The index and little finger give the shaft direction. The centre of
+  // the middle and ring finger curls seats it in the middle of the fist.
+  _clubCentre.set(0, 0, 0);
+  for (let i = 2; i < fingers.length; i++) _clubCentre.add(point(fingers[i], _clubPoint));
+  _clubRotation.setFromUnitVectors(clubShaft, across.normalize());
+  socket.multiply(_alignMat.makeRotationFromQuaternion(_clubRotation).setPosition(_clubCentre.multiplyScalar(.25)));
+}
 
 export function weaponSide(name, hand='auto') {
   if(hand==='left')return 'l';
@@ -61,7 +110,9 @@ export function bindWeapon(weapon, body, hand='auto') {
   const socket=(wrist && target.nodes.get('hand_'+side)) || target.nodes.get('weapon_'+side);
   // Use the actual grip, which can be a child of the weapon root. Matching a
   // sword's origin to the hand would leave its handle offset by 20 cm on Magik.
-  const grip=[...source.nodes].find(([name])=>/handle|grip/i.test(name))?.[1]
+  const club = daredevilShortClub.exec(weapon.name);
+  const clubGrip = club && source.nodes.get('ShortStick_' + club[1].toUpperCase());
+  const grip=clubGrip || [...source.nodes].find(([name])=>/handle|grip/i.test(name))?.[1]
     || source.nodes.get('weapon_'+side)
     || alignment
     // A generic wrapper such as WP_Root is not the grip. Its first weapon
@@ -84,7 +135,10 @@ export function bindWeapon(weapon, body, hand='auto') {
   } else if (side==='l' && /^SK_WP_1044\d{3}_Dagger1?$/i.test(weapon.name)) {
     inverseGrip=new THREE.Matrix4().makeRotationX(.78 - Math.PI).multiply(inverseGrip);
   }
-  return {body,kind:'socket',side,socket,grip,inverseGrip};
+  const fingers = clubGrip && ['index_02','pinky_02','middle_01','middle_03','ring_01','ring_03']
+    .map(name => target.nodes.get(name + '_' + side));
+  return {body,kind:'socket',side,socket,grip,inverseGrip,
+    clubFingers: fingers?.every(Boolean) ? fingers : null};
 }
 
 export function updateWeapon(weapon, binding) {
@@ -102,7 +156,9 @@ export function updateWeapon(weapon, binding) {
       }
       weapon.poseFromBody=false;
     }
-    const matrix = physicalWorldInto(binding.socket, _worldMat).multiply(binding.inverseGrip);
+    const matrix = physicalWorldInto(binding.socket, _worldMat);
+    if (binding.clubFingers) placeShortClub(matrix, binding.clubFingers);
+    matrix.multiply(binding.inverseGrip);
     if (root.parent) matrix.premultiply(_invMat.copy(root.parent.matrixWorld).invert());
     matrix.decompose(root.position,root.quaternion,root.scale); root.updateMatrixWorld(true);
     return;

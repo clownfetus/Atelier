@@ -146,6 +146,19 @@ def check(page, base):
       const starry = pixelAt(0);
       expect(covered[3] === 255 && starry[3] === 255 && starry[2] > covered[2], 'Jelly galaxy must add masked starlight to the opaque body');
 
+      const arcanaCape = {...jelly, surface:{...jelly.surface, parent:'M_1018801_Cloak', two_sided:true},
+        textures:{...jelly.textures, BackBaseColor:'lining'}};
+      const capeEffect = translucentPreview(arcanaCape);
+      expect(capeEffect?.maps.liningColour === 'lining' && capeEffect.maps.galaxyCoverage === 'coverage',
+        'Astral Arcana’s cape must bind the painted reverse and the authored star coverage');
+      applySurface(material, arcanaCape);
+      material.translucentMaps = {...material.translucentMaps, galaxyCoverage:black, liningColour:originalAtlas};
+      const unlitCape = pixelAt(0);
+      material.translucentMaps = {...material.translucentMaps, galaxyCoverage:originalAtlas};
+      const starryCape = pixelAt(0);
+      expect(unlitCape[3] === 255 && starryCape[3] === 255 && starryCape[2] > unlitCape[2],
+        'The star mask must add emission without changing the opacity of Astral Arcana’s cape');
+
       const shell = {surface:{...surface, blend_mode:'BLEND_Masked', parent:'M_1022506_BlackHole'},
         textures:{CloudTex:'paint'}};
       applySurface(material, shell);
