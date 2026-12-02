@@ -234,15 +234,15 @@ beside the glyph always says what happened. The rules and their ten invariants a
   Only busy loops; results form once and hold still.
 - Keep edited artwork trustworthy: the glyph never covers a colour swatch, a dye preview or the
   material-inspection viewport.
-- Toolbar, menu and form controls keep Material Sharp glyphs.
+- Toolbar, menu and form controls use Material Sharp by default. The Mod tray,
+  Audio & Voice Studio, and audio and animation assets use Atelier symbols.
 
-The Windows installer uses native scalable controls with paired Paper and Charcoal
-plates, each a plain field with the lockup centred on it: the master A over the wordmark,
-as in the app's header. Inner pages carry the A alone in their header. The wizard follows the system light/dark
-appearance, keeps installation progress native, and leaves installation, upgrade and
-data-preservation behaviour unchanged. `scripts/installer_art.py --check` verifies the
-deterministic high-resolution plates and transparent header mark, and
-`packaging/Atelier.iss` gives the wizard the same two field colours.
+The Windows installer uses native scalable controls and follows the system's light
+or dark appearance. Welcome pairs the Atelier lockup with Registration, Installing
+places Fold below the header mark, and Finish pairs the lockup with Proof strip after
+the new runtime activates. Other inner pages carry the mark alone. The native image
+slots supply plain artwork if the accents cannot load. `scripts/installer_art.py --check`
+verifies the generated artwork in Paper and Charcoal.
 
 ### Identity roles
 
