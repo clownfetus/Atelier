@@ -182,6 +182,18 @@ class IdleDiscovery(unittest.TestCase):
         self.assertEqual(len(candidates),2)
         self.assertIn('/Animations/10291/',candidates[0]['game_rel'])
 
+    def test_own_hero_details_idle_is_a_fallback_when_standing_rigs_differ(self):
+        mesh = 'Characters/1056/1056501/Meshes/SK_1056_1056501_Lobby'
+        root = 'Characters/1056'
+        normal = f'{root}/1056001/Animations/HeroDetails/Lobby_Stand_Idle'
+        hover = f'{root}/1056501/Animations/HeroDetails/HoverIdle'
+        other = f'{root}/1056502/Animations/HeroDetails/HoverIdle'
+        entries = [(path + '.uasset', 'pak', 'Marvel/Content/Marvel/') for path in (normal, hover, other)]
+        with patch('atelier.index.ensure_index', return_value=entries):
+            self.assertEqual([item['game_rel'] for item in A.idle_candidates(mesh)], [normal, hover])
+            listing = {item['game_rel']: item['is_idle'] for item in A.animation_candidates(mesh, labels={})}
+            self.assertEqual(listing, {normal: True, hover: True, other: False})
+
     def test_decoder_rejects_unlisted_and_invalid_paths_before_running_native_tools(self):
         with patch.object(A,'idle_candidates',return_value=[]), patch.object(A.hostos,'run_exe') as run:
             with self.assertRaises(ValueError): A.decode_idle(self.mesh,'Characters/1035/Idle')

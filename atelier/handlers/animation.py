@@ -1,4 +1,4 @@
-"""Discover real standing idles and decode compatible bone tracks for the viewport."""
+"""Discover authored idles and decode compatible bone tracks for the viewport."""
 import hashlib
 import json
 import os
@@ -12,6 +12,7 @@ from atelier.paths import pak_game_path
 
 _decode_lock = threading.Lock()
 _STANDING = re.compile(r"^(?:(?:lobby_)?(?:stand(?:ing)?_?idle|idle_?stand(?:ing)?)|idle_n)$", re.I)
+_COSTUME_IDLE = re.compile(r"^(?:hover_?idle|idle_?hover)$", re.I)
 _EXCLUDED_ANIM = re.compile(
     r"(?:^|_)(?:half|ao|aimoffset|additive|add|face|facial|mouth|lip|eye|blink|brow|"
     r"blendspace|bs|abp|montage|am|phys|ragdoll|rig|skel|slot|upper|lower|hand|finger|"
@@ -62,7 +63,12 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
         relative = path.split('/')[3:]
         if not relative or relative[0].lower() != 'animations':
             continue
-        is_idle = bool(_STANDING.fullmatch(name))
+        same_skin = path.lower().startswith(f"characters/{hero}/{skin}/")
+        # A costume's Hero Details idle can use a rig distinct from the
+        # hero's normal gameplay and lobby idles.
+        costume_idle = (same_skin and len(relative) > 2 and relative[-2].casefold() == 'herodetails'
+                        and bool(_COSTUME_IDLE.fullmatch(name)))
+        is_idle = bool(_STANDING.fullmatch(name)) or costume_idle
         if not include_all and not is_idle:
             continue
         if not is_idle and (_EXCLUDED_ANIM.search(name) or _EXCLUDED_PATH.search(path.lower())):
@@ -74,7 +80,6 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
             continue
         seen.add(key)
         same_rig = f"/animations/{rig.lower()}/" in path.lower()
-        same_skin = path.lower().startswith(f"characters/{hero}/{skin}/")
         # The game body and the lobby body can use different skeletons for the
         # same costume. Idle_N is the normal gameplay idle; a lobby mesh keeps
         # preferring its full-body lobby clip. Native hierarchy checks still apply.
@@ -88,6 +93,7 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
             "is_idle": is_idle,
             "_rank": (
                 CATEGORY_ORDER.get(category, 9),
+                costume_idle,
                 not same_rig,
                 gameplay_idle == lobby_mesh if is_idle else False,
                 not same_skin,
