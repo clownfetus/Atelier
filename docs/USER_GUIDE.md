@@ -99,8 +99,9 @@ archives. Deleting an entire project is permanent and asks for confirmation.
 
 Open a costume to inspect it in 3D. Click a part of the model to find its
 material controls, switch between **Original** and **Edited**, or drag the
-**Compare** wipe between textures. Change the lighting, isolate parts, or
-switch to **Assembly** to see the selected surface’s material and texture slots.
+**Compare** wipe between textures. Change the lighting, isolate parts, or use
+**Assembly View**’s panels (toggleable via **Hide panels**) to inspect the
+selected surface’s material and texture slots.
 
 The pose picker shows the in-game titles of emotes linked to skeletal clips,
 alongside the original clip name and costume ID. Search **Everywhere** for MVP
@@ -111,8 +112,9 @@ from the installed game. Choose a lobby rig in **Costume form**, or choose
 **Gameplay** to return to the usual model. Supported attached parts, such as
 Spider-Oni's mask eyes, follow that form into Blender.
 
-Use **Showcase** for cel lighting and a skin-colour backdrop. **Capture** can
-save a poster or turntable. Returning to **Inspect** restores the editable view.
+Use **Showcase** for cel lighting and a styled backdrop. **Capture** can save a
+poster, spec sheet, turnaround sheet or turntable. Turning off **Showcase**
+restores the editable view.
 
 - **Send to Blender (live)** imports the visible body and held weapons into an
   open Blender scene with the bundled Atelier Live Bridge enabled.
