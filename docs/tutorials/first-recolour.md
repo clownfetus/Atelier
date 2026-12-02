@@ -4,6 +4,8 @@ Give Spider-Man’s default suit a **solar-orange and emerald-green** recolour w
 
 > **Time:** ~5 minutes · **Tools needed:** Atelier only · **Output:** 1 ready-to-install `.pak` / `.utoc` / `.ucas` mod
 
+<p align="center"><img src="../../images/readme/first-recolour-before-after.png" alt="Original red-and-blue Spider-Man on the left and Solar Orange (#FF6A00) and Emerald Green (#18D858) Spider-Man on the right, isolated with no background" width="100%"></p>
+
 Install Atelier and finish [first-run setup](../USER_GUIDE.md#first-run-setup) before you start. If the Library is still indexing the game files, wait for it to finish.
 
 ---

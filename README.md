@@ -51,6 +51,14 @@
 3. **Make and export an edit.** Create a project, edit a costume, sound or effect, then tick your edits in the **Mod tray** and click **Review mod** (**Export only** or **Export and install**).
    - New to modding? Follow the [**5-minute illustrated tutorial**](docs/tutorials/first-recolour.md) to recolour Spider-Man’s suit with **Colour regions** and export your first mod without any external tools.
 
+<p align="center">
+  <a href="docs/tutorials/first-recolour.md">
+    <img src="images/readme/first-recolour-before-after.png" alt="Original red-and-blue Spider-Man on the left and Solar Orange (#FF6A00) and Emerald Green (#18D858) Spider-Man on the right, isolated with no background" width="86%">
+  </a>
+  <br>
+  <sub><em>Spider-Man before and after — recoloured in 5 minutes with Atelier’s Colour regions (black webbing and white goggles untouched). <a href="docs/tutorials/first-recolour.md">Follow the tutorial →</a></em></sub>
+</p>
+
 <details>
 <summary><strong>Need help finding your game folder, AES key or USMAP mapping?</strong></summary>
 
@@ -104,7 +112,7 @@
 | --- | --- |
 | **Library & Search** | Browse heroes, costumes and folders with catalogue artwork; search emotes, MVPs, sprays, nameplates, accessories and moods with `Ctrl+F`, or open any tool via `Ctrl+K`. |
 | **Model Studio & Showcase** | Inspect gameplay and Hero Gallery lobby forms in 3D with idle/emote animations, PBR surface detail, **Compare** wipe, UV X-Ray, pre-flight mesh QA, Vision lens, and **Showcase** posters, turnaround sheets and turntables. |
-| **Textures & Materials** | Recolour parts live, replace textures with your own images, tune grouped material parameters and dye regions, swap donor materials (preserving edited `_D` maps), process `_S` maps and import HDR cubemaps. |
+| **Textures & Materials** | Recolour whole textures or isolate individual **Colour regions** with 3D click-to-pick and auto-detect while keeping blacks and whites intact, replace textures with your own images, tune grouped material parameters and dye regions, swap donor materials (preserving edited `_D` maps), process `_S` maps and import HDR cubemaps. |
 | **Blender & Meshes** | Send visible bodies and held weapons straight into Blender with **Atelier Live Bridge**, export portable `.blend` scenes, or import replacement BLEND, FBX, GLB, PSK and cooked Unreal meshes. |
 | **VFX & Batch Editing** | Edit Niagara colour timelines in **VFX Motionboard**, author Project Galacta **Skin VFX** bone attachments, and bulk-edit up to 1,000 materials, curves or Widget Blueprints at once. |
 | **Audio & Voice Studio** | Browse SoundBanks by hero and language with linked subtitles, trim/fade/normalise replacements to match original LUFS loudness, build numbered in-game test packs, and merge or update audio mods after patches. |
