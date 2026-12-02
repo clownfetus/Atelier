@@ -29,7 +29,7 @@ before you start. If the Library is still indexing the game files, let it finish
    while keeping its light and dark detail.
 3. Click **Compare** and drag the divider across the blade. The original gold
    is on the left and your teal edit is on the right.
-4. Click **Compare** again to return to the edited view, then click
+4. Click **Edited** to return to the edited view, then click
    **Apply recolour** in the material inspector. When Atelier shows
    **This recolour is in your mod**, close the preview to return to the Library.
 

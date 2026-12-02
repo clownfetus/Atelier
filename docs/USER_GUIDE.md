@@ -18,14 +18,17 @@ On Windows, run `AtelierSetup.exe`. The desktop window uses the Microsoft Edge
 WebView2 runtime. The installer is unsigned, so Windows may show an unrecognised-app
 notice. On Linux, choose the x86-64 AppImage and follow the [Linux setup guide](LINUX.md#install-and-update).
 
-1. In Atelier, follow **Find the game → Unlock the paks → Make it yours**.
-   Select your Marvel Rivals installation. In Steam, right-click the game and
-   choose **Manage → Browse local files** to find the installation folder.
-2. If Atelier asks for the game’s AES key or USMAP mapping file, supply the
-   current ones in the wizard. You can update them later in **Menu → Settings**.
+1. Open Atelier and let it check for your Marvel Rivals installation, AES key
+   and USMAP mapping file. If it asks for the game folder, right-click **Marvel
+   Rivals** in Steam and choose **Manage → Browse local files**. Select that
+   folder in Atelier.
+2. If Atelier asks for a key or mapping file, enter the current AES key or
+   choose the `.usmap` file.
    See [AES key help on Discord](https://discord.com/channels/1419106202511609958/1485413590310584374/1485417747834863616)
    and [USMAP mapping files from SpaceHost](https://spacedepot.github.io/SpaceHost/).
-3. Set your mods folder in **Menu → Settings** to enable **Export and install**.
+3. When you see **Ready to open Atelier**, click **Open Atelier**. You can
+   update the key and mapping file later in **Menu → Settings**.
+4. Set your mods folder in **Menu → Settings** to enable **Export and install**.
    Under **Paths**, you can also choose your preferred image editor and set the
    Blender executable for portable export and per-mesh editing.
 
