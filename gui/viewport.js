@@ -418,6 +418,7 @@ function init() {
     tintOriginal, textureRoles, applySurface, pickMaterial, label:materialLabel, notify:note, resize:onResize,
     pickingColour:() => recolour.picking(),
     pickColour:hit => recolour.handlePick({materialName: hit.name, u: hit.uv?.x, v: hit.uv?.y}),
+    cancelPickColour:() => recolour.cancelPick(),
     ready:()=>!modelLoading && !materialTask && !animation.loading() && !saving && !visibilityBusy.size, refreshEdits:refreshFoot,
     pauseAnimation:()=>animation.pause(), resumeAnimation:state=>animation.resume(state)});
   skinVfx = createSkinVfxEditor(projectFetch);

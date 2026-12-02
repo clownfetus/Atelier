@@ -242,6 +242,34 @@ class ColourRegions(unittest.TestCase):
         self.assertGreater(grey_out[1], grey_out[0] + 20)
         self.assertEqual(red_out[:3], (220, 30, 30))
 
+    def test_dark_charcoal_stays_untouched_across_all_modes_and_tolerances(self):
+        img = Image.new("RGBA", (4, 1))
+        img.putpixel((0, 0), (0, 0, 0, 255))
+        img.putpixel((1, 0), (28, 26, 24, 255))
+        img.putpixel((2, 0), (30, 24, 22, 255))
+        img.putpixel((3, 0), (238, 236, 232, 255))
+        for mode in R.MODES:
+            for tol in (0.35, 1.0):
+                spec = R.recipe(regions=[
+                    {"source": "#C72429", "colour": "#18D858", "mode": mode, "strength": 1.0, "tolerance": tol},
+                ])
+                out = R.bake(img, spec)
+                for idx, orig in enumerate([(0, 0, 0), (28, 26, 24), (30, 24, 22), (238, 236, 232)]):
+                    got = out.getpixel((idx, 0))[:3]
+                    for g, w in zip(got, orig):
+                        self.assertLessEqual(abs(g - w), 1, f"mode={mode} tol={tol} orig={orig} got={got}")
+
+    def test_near_black_tinted_source_uses_rgb_fallback_not_bright_red(self):
+        img = Image.new("RGBA", (2, 1))
+        img.putpixel((0, 0), (20, 14, 14, 255))   # #140E0E dark seam (S=0.30, V=0.078)
+        img.putpixel((1, 0), (200, 30, 30, 255))  # bright red suit
+        spec = R.recipe(regions=[
+            {"source": "#140E0E", "colour": "#20CBB3", "mode": "screen", "strength": 1.0, "tolerance": 0.35},
+        ])
+        out = R.bake(img, spec)
+        self.assertNotEqual(out.getpixel((0, 0))[:3], (20, 14, 14))
+        self.assertEqual(out.getpixel((1, 0))[:3], (200, 30, 30))
+
 
 class SampleUV(unittest.TestCase):
     def test_sample_uv_wraps_coordinates_and_uses_median_patch(self):
@@ -270,6 +298,8 @@ class DetectColours(unittest.TestCase):
 
         grey = Image.new("RGBA", (32, 32), (120, 120, 120, 255))
         self.assertEqual(R.detect_colours(grey), [])
+        near_black = Image.new("RGBA", (32, 32), (15, 15, 15, 255))
+        self.assertEqual(R.detect_colours(near_black), [])
 
 
 class RecipePersistenceAndRoutes(unittest.TestCase):
@@ -365,7 +395,8 @@ class RecipePersistenceAndRoutes(unittest.TestCase):
         self.assertEqual(data["colour"], "#C82429")
 
         for bad in ({"game_rel": self.gr, "u": "nope", "v": 0.2}, {"game_rel": self.gr, "u": True, "v": 0.2},
-                    {"game_rel": self.gr, "u": None, "v": 0.2}, {"game_rel": "Characters/missing", "u": 0.2, "v": 0.2}):
+                    {"game_rel": self.gr, "u": None, "v": 0.2}, {"game_rel": "Characters/missing", "u": 0.2, "v": 0.2},
+                    {"game_rel": self.gr, "u": float("nan"), "v": 0.2}, {"game_rel": self.gr, "u": float("inf"), "v": 0.2}):
             st, _, payload = self._call("POST", "/api/texture_recolour/sample", bad)
             self.assertEqual(st, 400, bad)
             self.assertFalse(json.loads(payload)["ok"])

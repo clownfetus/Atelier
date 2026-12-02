@@ -49,7 +49,7 @@ Spider-Man’s suit has two colour panels (red and blue) alongside jet-black web
    - Choose **Export only** to save the mod to Atelier’s export folder, or choose **Export and install** (once your mods folder is set in **Menu → Settings**) to copy it straight into the game.
    - Click **Export mod**.
 
-![Review mod dialog showing SpiderMan_Solar_Emerald with Destination set to Export only and the Export mod button](../../images/readme/first-recolour-review.png)
+![Review mod dialog showing SpiderMan_Solar_Emerald with Destination set to Export only, 4 edited textures (plus 1 hidden section if Punches was left hidden), and the Export mod button](../../images/readme/first-recolour-review.png)
 
 3. When **Mod exported** appears, click **Show exported files** to open the output folder. Keep all three files (`.pak`, `.utoc`, and `.ucas`) together.
 

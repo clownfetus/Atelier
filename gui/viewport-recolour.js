@@ -170,11 +170,12 @@ export function createViewportRecolour(api) {
   const states = new Map();       // texture game_rel -> server state (recipe, edited, token…)
   const tabMode = new Map();      // material -> 'whole' | 'regions'
   const regionRows = new Map();   // material -> [{source, colour, mode, strength, tolerance}, ...]
+  const userTouched = new Set();  // materials where the user interacted with tabs/regions before async state settled
   let preview = null;             // the texture currently displayed on the model
   let panel = null;
   let pickingTarget = null;       // {name, info, texture} when 3D/diffuse pick mode is active
   let transientNote = null;       // {name, text} carried across one panel rebuild
-  let revision = 0, timer = 0;
+  let revision = 0, session = 0, timer = 0;
   const curveView = {open:false, toneOpen:false};
 
   const textureOf = info => info?.texture_roles?.basecolor;
@@ -231,6 +232,8 @@ export function createViewportRecolour(api) {
 
   // The panel rebuilds often; only a part other than `keep` loses its draft and preview.
   function discard(keep = null) {
+    const switching = keep === null || (panel && panel.name !== keep) || (pickingTarget && pickingTarget.name !== keep);
+    if (switching) session++;
     if (pickingTarget && pickingTarget.name !== keep) setPicking(null);
     if (panel?.name !== keep) panel = null;
     if (transientNote && transientNote.name !== keep) transientNote = null;
@@ -238,6 +241,7 @@ export function createViewportRecolour(api) {
     for (const name of [...drafts.keys()]) if (name !== keep) drafts.delete(name);
     for (const name of [...tabMode.keys()]) if (name !== keep) tabMode.delete(name);
     for (const name of [...regionRows.keys()]) if (name !== keep) regionRows.delete(name);
+    for (const name of [...userTouched]) if (name !== keep) userTouched.delete(name);
     if (keep === null) states.clear();
     if (!keep || !drafts.has(keep)) { clearTimeout(timer); revision++; }
   }
@@ -295,7 +299,7 @@ export function createViewportRecolour(api) {
       if (!result.ok) throw Error(result.error || 'Could not save the recolour');
       saved = true;
       states.delete(stateKey(textureOf(info)));
-      drafts.delete(name); revision++;
+      drafts.delete(name); userTouched.delete(name); revision++;
       await api.applied(textureOf(info), result.ver);
       if (preview?.name === name) { disposeTex(preview.texture); preview = null; refreshPreviewLabel(); }
       api.note('Recolour saved to your mod', 'success');
@@ -320,17 +324,20 @@ export function createViewportRecolour(api) {
       if (panel?.name === name) panel.status.textContent = 'Could not read texture coordinates at that spot.';
       return;
     }
+    const reqSession = session;
     setPicking(null);
     if (panel?.name === name) panel.status.textContent = 'Sampling colour…';
     try {
       const response = await api.fetch('/api/texture_recolour/sample', {method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({game_rel: texture, u, v})});
       const data = await response.json().catch(() => ({}));
+      if (reqSession !== session || panel?.name !== name) return;
       if (!response.ok || !data.ok || !data.colour) throw Error(data.error || 'Could not sample colour.');
       const key = stateKey(texture);
       const saved = states.get(key);
-      const existing = regionRows.get(name)
-        || (isRegionSpec(drafts.get(name)) ? drafts.get(name).regions.map(cloneRegion) : null)
+      const existing = regionRows.has(name)
+        ? regionRows.get(name)
+        : (isRegionSpec(drafts.get(name)) ? drafts.get(name).regions.map(cloneRegion) : null)
         || (isRegionSpec(saved?.recipe) ? saved.recipe.regions.map(cloneRegion) : []);
       if (existing.length >= MAX_REGIONS) {
         if (panel?.name === name) panel.status.textContent = `Up to ${MAX_REGIONS} colour regions per texture.`;
@@ -342,6 +349,7 @@ export function createViewportRecolour(api) {
         return;
       }
       const next = [...existing, makeRegion(hex)];
+      userTouched.add(name);
       regionRows.set(name, next);
       tabMode.set(name, 'regions');
       if (drafts.has(name) && isRegionSpec(drafts.get(name))) {
@@ -350,7 +358,7 @@ export function createViewportRecolour(api) {
       transientNote = {name, text: `Picked ${hex} — choose a target colour below.`};
       api.rebuild();
     } catch (error) {
-      if (panel?.name === name) panel.status.textContent = error.message;
+      if (reqSession === session && panel?.name === name) panel.status.textContent = error.message;
     }
   }
 
@@ -393,7 +401,15 @@ export function createViewportRecolour(api) {
       tab.textContent = label;
       tab.addEventListener('click', () => {
         if (tabMode.get(name) === id) return;
+        userTouched.add(name);
         if (id === 'whole') cancelPick();
+        // Keep the active tab UI, 3D preview, and Apply recolour in sync.
+        if (drafts.has(name)) {
+          drafts.delete(name);
+          clearTimeout(timer);
+          revision++;
+          restoreMap();
+        }
         tabMode.set(name, id);
         api.rebuild();
       });
@@ -451,10 +467,11 @@ export function createViewportRecolour(api) {
         if (!/^#[0-9a-f]{6}$/i.test(value)) { hex.setCustomValidity('Use #RRGGBB'); hex.reportValidity(); return; }
         hex.setCustomValidity(''); picker.value = value.toLowerCase(); hex.value = value.toUpperCase(); changed();
       });
+      hex.addEventListener('input', () => hex.setCustomValidity(''));
       mode.addEventListener('change', changed);
       strength.addEventListener('input', changed);
     } else {
-      let rows = regionRows.get(name);
+      let rows = regionRows.has(name) ? regionRows.get(name) : null;
       if (!rows) {
         rows = isRegionSpec(currentDraft) ? currentDraft.regions.map(cloneRegion)
           : isRegionSpec(savedRecipe) ? savedRecipe.regions.map(cloneRegion)
@@ -465,6 +482,8 @@ export function createViewportRecolour(api) {
       const scheduleRegionsPreview = () => {
         if (!rows.length) {
           drafts.delete(name);
+          clearTimeout(timer);
+          revision++;
           restoreMap();
           applyButton.disabled = true; cancel.hidden = true; restore.hidden = !saved?.edited;
           return;
@@ -485,18 +504,27 @@ export function createViewportRecolour(api) {
       pickBtn.disabled = rows.length >= MAX_REGIONS && pickingTarget?.name !== name;
       pickBtn.addEventListener('click', () => {
         if (pickingTarget?.name === name) { cancelPick(); return; }
+        userTouched.add(name);
         setPicking({name, info, texture});
         status.textContent = 'Click a colour on the model or Diffuse texture — press Esc to cancel.';
       });
       const detectBtn = iconButton('vp-recolour-detect', 'sparkles', 'Detect colours');
+      detectBtn.disabled = rows.length >= MAX_REGIONS;
       detectBtn.addEventListener('click', async () => {
         cancelPick();
+        if (rows.length >= MAX_REGIONS) {
+          status.textContent = `Up to ${MAX_REGIONS} colour regions per texture.`;
+          return;
+        }
+        const reqSession = session;
+        userTouched.add(name);
         detectBtn.disabled = true;
         status.textContent = 'Detecting colours…';
         try {
           const response = await api.fetch('/api/texture_recolour/detect', {method:'POST', headers:{'Content-Type':'application/json'},
             body: JSON.stringify({game_rel: texture})});
           const data = await response.json().catch(() => ({}));
+          if (reqSession !== session || panel?.name !== name || !box.isConnected) return;
           if (!response.ok || !data.ok) throw Error(data.error || 'Could not detect colours.');
           const found = Array.isArray(data.colours) ? data.colours : [];
           if (!found.length) {
@@ -513,7 +541,9 @@ export function createViewportRecolour(api) {
             added++;
           }
           if (!added) {
-            status.textContent = 'Detected colours are already listed.';
+            status.textContent = next.length >= MAX_REGIONS
+              ? `Up to ${MAX_REGIONS} colour regions per texture.`
+              : 'Detected colours are already listed.';
             return;
           }
           regionRows.set(name, next);
@@ -523,9 +553,9 @@ export function createViewportRecolour(api) {
           transientNote = {name, text: `Detected ${added} colour${added === 1 ? '' : 's'} — pick a new colour for any region.`};
           api.rebuild();
         } catch (error) {
-          status.textContent = error.message;
+          if (reqSession === session && panel?.name === name) status.textContent = error.message;
         } finally {
-          if (detectBtn.isConnected) detectBtn.disabled = false;
+          if (detectBtn.isConnected) detectBtn.disabled = rows.length >= MAX_REGIONS;
         }
       });
       tools.append(pickBtn, detectBtn);
@@ -588,6 +618,7 @@ export function createViewportRecolour(api) {
             hex.value = region.colour;
             scheduleRegionsPreview();
           });
+          hex.addEventListener('input', () => hex.setCustomValidity(''));
           modeSel.addEventListener('change', () => {
             region.mode = modeSel.value;
             scheduleRegionsPreview();
@@ -598,10 +629,13 @@ export function createViewportRecolour(api) {
             scheduleRegionsPreview();
           });
           remove.addEventListener('click', () => {
+            userTouched.add(name);
             rows.splice(idx, 1);
             if (!rows.length) {
-              regionRows.delete(name);
+              regionRows.set(name, []);
               drafts.delete(name);
+              clearTimeout(timer);
+              revision++;
               restoreMap();
             } else if (drafts.has(name) || isRegionSpec(savedRecipe)) {
               scheduleRegionsPreview();
@@ -632,7 +666,7 @@ export function createViewportRecolour(api) {
     cancel.addEventListener('click', () => { discard(); api.rebuild(); });
     restore.addEventListener('click', async () => {
       if (!saved?.token || !(await window.AtelierModTray?.restore(saved.token))) return;
-      states.delete(key); regionRows.delete(name); api.reload();
+      states.delete(key); regionRows.delete(name); userTouched.delete(name); api.reload();
     });
 
     if (transientNote?.name === name) {
@@ -644,17 +678,19 @@ export function createViewportRecolour(api) {
       if (saved.hand_edited && !drafts.has(name)) status.textContent = 'This texture already has other edits. Applying a recolour replaces them.';
       else if (saved.recipe && !drafts.has(name)) status.textContent = 'This recolour is in your mod.';
     } else {
+      const reqSession = session;
       api.fetch('/api/texture_recolour?game_rel=' + encodeURIComponent(texture)).then(r => r.json()).then(data => {
         if (!data.ok) return;
         states.set(key, data);
-        if (!drafts.has(name)) {
+        if (reqSession !== session || panel?.name !== name || !box.isConnected) return;
+        if (!drafts.has(name) && !userTouched.has(name)) {
           if (isRegionSpec(data.recipe)) {
             regionRows.set(name, data.recipe.regions.map(cloneRegion));
             tabMode.set(name, 'regions');
           } else {
             regionRows.delete(name);
           }
-          if (box.isConnected) api.rebuild();
+          api.rebuild();
         }
       }).catch(() => {});
     }

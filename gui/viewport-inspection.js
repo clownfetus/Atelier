@@ -84,6 +84,7 @@ export function createViewportInspection(api) {
     if (showcaseMode && !uvOpen) return;
     const request = ++uvRequest;
     uvOpen = !uvOpen;
+    if (uvOpen) api.cancelPickColour?.();
     $('viewport-uv-toggle').setAttribute('aria-expanded', String(uvOpen));
     $('viewport-uv-panel').hidden = !uvOpen; $('viewport-mat-section').hidden = uvOpen;
     if (!uvOpen) { uvMarker.visible = false; uvInspector?.clear(); return; }

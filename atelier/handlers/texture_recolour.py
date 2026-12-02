@@ -192,20 +192,22 @@ def _rgb_to_hsv(rgb):
 def _region_mask(rgb, source_hex, tolerance, hsv_cache=None):
     """Soft 0..1 mask selecting pixels close to source_hex while protecting blacks & whites."""
     src_rgb = _hex_to_rgb01(source_hex)
-    h_src, s_src, _ = _rgb_to_hsv(src_rgb[None, None, :])
+    h_src, s_src, v_src = _rgb_to_hsv(src_rgb[None, None, :])
     s_val = float(s_src[0, 0, 0])
-    if s_val >= 0.15:
+    v_val = float(v_src[0, 0, 0])
+    if s_val >= 0.15 and v_val >= 0.14 and (s_val * v_val) >= 0.04:
         h, s, v = hsv_cache if hsv_cache is not None else _rgb_to_hsv(rgb)
         dh = np.abs(h - float(h_src[0, 0, 0]))
         dh = np.minimum(dh, 1.0 - dh)
         max_dh = 0.03 + float(tolerance) * 0.22
         inner = max_dh * 0.65
         hue_w = 1.0 - _smoothstep(inner, max_dh, dh)
-        # Protect low-chroma neutrals (white goggles, grey highlights) and deep black/charcoal seams.
+        # Protect low-chroma neutrals (white goggles, grey highlights) and dark charcoal/black seams.
         chroma_guard = _smoothstep(0.08, 0.22, s)
         dark_guard = _smoothstep(0.05, 0.14, v)
-        return (hue_w * chroma_guard * dark_guard).astype(np.float32)
-    # Near-neutral source picked intentionally: match by Euclidean RGB distance.
+        abs_chroma_guard = _smoothstep(0.035, 0.09, s * v)
+        return (hue_w * chroma_guard * dark_guard * abs_chroma_guard).astype(np.float32)
+    # Near-neutral or near-black source picked intentionally: match by Euclidean RGB distance.
     dist = np.linalg.norm(rgb - src_rgb[None, None, :], axis=-1, keepdims=True) / math.sqrt(3.0)
     max_d = 0.04 + float(tolerance) * 0.36
     return (1.0 - _smoothstep(max_d * 0.65, max_d, dist)).astype(np.float32)

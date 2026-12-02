@@ -339,12 +339,19 @@ export function createAssemblyView(api) {
         const img = make('img'); img.alt = ''; img.width = img.height = 80; img.decoding = 'async';
         img.dataset.src = thumbnailURL(source, info); preview.append(img, make('span', 'Preview unavailable', 'assembly-thumb-error'));
         const card = button('', event => {
-          if (source.role === 'basecolor' && api.pickingColour?.()) {
-            const imgRect = img.getBoundingClientRect();
-            const rect = imgRect.width > 0 && imgRect.height > 0 ? imgRect : preview.getBoundingClientRect();
-            if (rect.width > 0 && rect.height > 0) {
-              const u = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-              const v = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
+          const basecolor = selectedInfo()?.texture_roles?.basecolor;
+          const isPrimaryDiffuse = basecolor ? source.game_rel === basecolor : source.role === 'basecolor';
+          if (isPrimaryDiffuse && api.pickingColour?.()) {
+            const rect = img.getBoundingClientRect();
+            const nw = img.naturalWidth, nh = img.naturalHeight;
+            if (rect.width > 0 && rect.height > 0 && nw > 0 && nh > 0) {
+              // Account for object-fit: contain letterboxing inside the preview box.
+              const scale = Math.min(rect.width / nw, rect.height / nh);
+              const drawW = nw * scale, drawH = nh * scale;
+              const left = rect.left + (rect.width - drawW) / 2;
+              const top = rect.top + (rect.height - drawH) / 2;
+              const u = Math.min(1, Math.max(0, (event.clientX - left) / drawW));
+              const v = Math.min(1, Math.max(0, (event.clientY - top) / drawH));
               api.pickDiffuseUV?.(u, v);
             }
             return;
