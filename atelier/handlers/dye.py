@@ -28,7 +28,7 @@ DYE_BASE = 0.35               # OPTION-3 fixed base (t12 stand-in): scales the r
                              # before clip+gamma so HDR params don't blow white. Tune 0.4–0.8.
 MASK_SLOT = "DyeingTexture"
 DIFF_SLOT = "BaseColor"
-_JERSEY_LOGO_MATERIAL = re.compile(r'characters/1057/(10571[0-9]{2})/materials/(?:lobby/)?mi_\1_equip_07')
+_JERSEY_LOGO_MATERIAL = re.compile(r'characters/1057/(10571[0-9]{2}|1057800)/materials/(?:lobby/)?mi_\1_equip_07')
 _DYE_LOGO_SLOTS = ("DyeingLogo1", "DyeingLogo2", "DyeingLogo3")
 _EMPTY_LOGO_TEXTURE = 'characters/common/textures/t_common_blackalpha_d'
 _STOCK_MASK_PLACEHOLDERS = {
@@ -55,6 +55,9 @@ _BRIGHT_PALETTE_REGIONS = {
     "characters/1063/1063102/materials/lobby/mi_1063102_equip_01": {7: DYE_BASE},
     "characters/1063/1063102/materials/mi_1063102_equip_02": {2: DYE_BASE},
     "characters/1063/1063102/materials/lobby/mi_1063102_equip_02": {2: DYE_BASE},
+    # The Spirit Squad's undersuit uses the blue dye in Colour ID 2 on each panel.
+    **{f"characters/1057/1057800/materials/{form}mi_1057800_equip_{slot}": {2: DYE_BASE}
+       for form in ("", "lobby/") for slot in ("01", "02", "04", "05")},
 }
 _CACHE_DYE = os.path.join(_CACHE, "dye")
 

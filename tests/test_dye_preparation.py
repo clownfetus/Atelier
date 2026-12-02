@@ -156,6 +156,26 @@ class DyePreparation(unittest.TestCase):
                 np.testing.assert_array_equal(gameplay[:, untouched], generic[:, untouched])
                 np.testing.assert_array_equal(lobby, gameplay)
 
+    def test_deadpool_spirit_squad_lifts_only_the_blue_undersuit_region(self):
+        mask = np.zeros((4, 4, 4), dtype=np.uint8)
+        mask[:, :2, 3] = round(2 * D.STEP)
+        mask[:, 2:, 3] = round(3 * D.STEP)
+        self.images['mask'] = Image.fromarray(mask)
+        self.images['diff'] = Image.new('RGB', (4, 4), (31, 23, 26))
+        self.regions = {2: {'ColorA': [.075, .27, .72, 1]}, 3: {'ColorA': [.3, .4, .5, 1]}}
+        generic = self.bake()
+        for slot in ('01', '02', '04', '05'):
+            with self.subTest(slot=slot):
+                material = f'Characters/1057/1057800/Materials/MI_1057800_Equip_{slot}'
+                gameplay = self.bake(material)
+                lobby = self.bake(material.replace('/Materials/', '/Materials/Lobby/'), original=True)
+                red, green, blue = map(int, gameplay[0, 0])
+                self.assertGreater(blue, int(generic[0, 0, 2]) + 70)
+                self.assertGreater(blue, green)
+                self.assertGreater(green, red)
+                np.testing.assert_array_equal(gameplay[:, 16:], generic[:, 16:])
+                np.testing.assert_array_equal(lobby, gameplay)
+
     def test_dagger_crystal_bodice_preserves_each_costumes_colour(self):
         mask = np.zeros((4, 4, 4), dtype=np.uint8)
         mask[:, :2, 3] = 109
@@ -197,14 +217,16 @@ class DyePreparation(unittest.TestCase):
         ]}
         with (patch.object(D.M, 'read_material', return_value=authored),
               patch.object(D.M, 'read_material_original', return_value=authored)):
-            gameplay = self.bake(material)
-            lobby = self.bake(material.replace('/Materials/', '/Materials/Lobby/'), original=True)
-            undyed = self.bake(material, dye_off=True)
-        self.assertEqual(tuple(gameplay[8, 24]), (136, 255, 0))
-        self.assertEqual(tuple(gameplay[24, 8]), background)
-        self.assertEqual(tuple(gameplay[8, 20]), background)
-        np.testing.assert_array_equal(lobby, gameplay)
-        np.testing.assert_array_equal(undyed, np.broadcast_to(background, undyed.shape))
+            for path in (material, material.replace('1057102', '1057800')):
+                with self.subTest(material=path):
+                    gameplay = self.bake(path)
+                    lobby = self.bake(path.replace('/Materials/', '/Materials/Lobby/'), original=True)
+                    undyed = self.bake(path, dye_off=True)
+                    self.assertEqual(tuple(gameplay[8, 24]), (136, 255, 0))
+                    self.assertEqual(tuple(gameplay[24, 8]), background)
+                    self.assertEqual(tuple(gameplay[8, 20]), background)
+                    np.testing.assert_array_equal(lobby, gameplay)
+                    np.testing.assert_array_equal(undyed, np.broadcast_to(background, undyed.shape))
 
     def test_edited_png_stamp_includes_subsecond_changes(self):
         png = self.root / "edited.png"
