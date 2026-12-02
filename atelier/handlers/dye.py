@@ -42,12 +42,16 @@ _DIFFUSE_SHADED_REGIONS = {
        for form in ("", "lobby/")
        for slot, regions in {"body": (1, 3, 4), "equip": (1, 4, 6, 7), "head": (1, 6)}.items()},
 }
-# The costumes' facial and glass materials are separate from the bodice.
-# Colour ID region 3 is the bodice, and region 5 on the glass overlay is the pale trim.
-_DAGGER_PALETTE_LIGHTING = {
-    f"characters/1025/{skin}/materials/{form}10250/mi_{skin}_10250_{slot}": regions
-    for skin in ("1025004", "1025005") for form in ("", "lobby/")
-    for slot, regions in {"equip_01": {3: 1.6}, "equip_03_01": {5: 1.45}}.items()
+# Match the brighter cloth and trim in the costume references while retaining diffuse contrast.
+_BRIGHT_PALETTE_REGIONS = {
+    **{f"characters/1025/{skin}/materials/{form}10250/mi_{skin}_10250_{slot}": regions
+       for skin in ("1025004", "1025005") for form in ("", "lobby/")
+       for slot, regions in {"equip_01": {3: 1.6}, "equip_03_01": {5: 1.45}}.items()},
+    # Cyclops's Will of Galacta uses separate Colour IDs for the pink torso and trousers.
+    "characters/1063/1063102/materials/mi_1063102_equip_01": {7: DYE_BASE},
+    "characters/1063/1063102/materials/lobby/mi_1063102_equip_01": {7: DYE_BASE},
+    "characters/1063/1063102/materials/mi_1063102_equip_02": {2: DYE_BASE},
+    "characters/1063/1063102/materials/lobby/mi_1063102_equip_02": {2: DYE_BASE},
 }
 _CACHE_DYE = os.path.join(_CACHE, "dye")
 
@@ -404,7 +408,7 @@ def dye_preview(game_rel, overrides=None, size=1024, out_path=None, dye_off=Fals
         regions.setdefault(int(k), {}).update(v)
     key = game_rel.casefold()
     im = _composite(mask, diff, regions, diffuse_shaded_regions=_DIFFUSE_SHADED_REGIONS.get(key),
-                    bright_palette_regions=_DAGGER_PALETTE_LIGHTING.get(key))
+                    bright_palette_regions=_BRIGHT_PALETTE_REGIONS.get(key))
     out = out_path or (project_base(game_rel, os.path.join(_CACHE_DYE, "original" if original else "preview")) + ".png")
     _atomic_save_png(im, out, **encoding)
     return out

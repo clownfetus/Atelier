@@ -34,6 +34,14 @@ _WIDOW_STOCK_BATONS = frozenset(
 _WIDOW_WHITE_SUIT_BATONS = frozenset(
     f'characters/1033/1033800/weapons/stick_{side}/meshes/sk_wp_1033800_stick_{side}_anim' for side in 'lr'
 )
+_DAREDEVIL_CLUB = re.compile(
+    r'^Characters/1055/1055[0-9]{3}/Weapons/ShortStick_[LR](?:_Lobby)?/Meshes/SK_WP_[^/]+$', re.I,
+)
+_DAREDEVIL_SHARED_WEAPON_DYES = frozenset(f'105510{variant}' for variant in range(5))
+_DAREDEVIL_STOCK_WEAPON_DYE = re.compile(
+    r'^Characters/1055/1055001/Weapons/Nunchaku_L/Materials/(?:Lobby/)?MI_WP_1055001_Nunchaku_L_Weapons_(01|03)$',
+    re.I,
+)
 _MANUAL_WEAPONS = {
     # Separate left-arm rig for the No Way Home lobby reveal.
     'characters/1036/1036800/weapons/arm/meshes/sk_wp_1036800_arm',
@@ -57,6 +65,11 @@ def is_adam_staff(game_rel):
 
 def is_blade_dagger(game_rel):
     return bool(re.fullmatch(r'Characters/1044/(1044\d{3})/Weapons/Dagger/Meshes/SK_WP_\1_Dagger1?', game_rel, re.I))
+
+
+def is_daredevil_club(game_rel):
+    # Some Lobby clubs have a Nunchaku mesh name. Their attachment folder identifies the club.
+    return bool(_DAREDEVIL_CLUB.fullmatch(game_rel))
 
 
 def skin_meshes(skin_id):
@@ -91,6 +104,11 @@ def skin_meshes(skin_id):
         for row in own:
             if row['name'].casefold() == 'sk_wp_1033800_electricrifle':
                 row['auto_equip'] = False
+    if (skin_id == '1055104' and any(row['kind'] == 'body' for row in own)
+            and not any(row.get('auto_equip') for row in own)):
+        # Ignite keeps the base weapon rig and supplies its own Weapon Colour ID material.
+        own.extend(row for row in _indexed_meshes('1055001', skin_entries('1055001'))
+                   if re.fullmatch(r'SK_WP_1055001_Nunchaku_[LR]', row['name'], re.I))
     if skin_id.startswith('1044'):
         swords = [row for row in own if is_blade_dagger(row['game_rel'])]
         if swords:
@@ -431,6 +449,28 @@ def _apply_component_material(binding, arrays):
         binding.update(game_rel=material, material_set_override=True, mapping_via='component')
 
 
+def _daredevil_weapon_material(skin_id, mesh, material, candidates):
+    if skin_id not in _DAREDEVIL_SHARED_WEAPON_DYES:
+        return None
+    path = mesh['game_rel'].casefold()
+    stock_weapons = 'characters/1055/1055001/weapons/'
+    if not path.startswith(stock_weapons):
+        return None
+    slot = _DAREDEVIL_STOCK_WEAPON_DYE.fullmatch(material)
+    if not slot:
+        return None
+    # The clubs and nunchaku share these cooked materials. The recolours drop
+    # the stock rig's name from their material paths.
+    matches = candidates.get(f'mi_#_weapons_{slot[1]}', ())
+    if mesh.get('lobby_shape') is not None or '_lobby/' in path:
+        lobby = [name for name in (*matches, *candidates.get(f'mi_wp_#_nunchaku_l_weapons_{slot[1]}', ()))
+                 if '/materials/lobby/' in name.casefold()]
+        if lobby:
+            return lobby[0] if len(lobby) == 1 else None
+    gameplay = [name for name in matches if '/weapons/' in name.casefold() and '/lobby/' not in name.casefold()]
+    return gameplay[0] if len(gameplay) == 1 else None
+
+
 def material_bindings(skin_id, meshes):
     """Bind component overrides, mesh defaults and manually selected recolour materials."""
     from atelier.paths import skin_entries
@@ -486,7 +526,10 @@ def material_bindings(skin_id, meshes):
             material = binding.get('game_rel')
             if component_arrays:
                 _apply_component_material(binding, component_arrays)
-            elif material and foreign_mesh:
+            if (material and foreign_mesh and not any(component_arrays) and not binding.get('mapping_error')
+                    and (weapon_dye := _daredevil_weapon_material(skin_id, record, material, candidates))):
+                binding.update(game_rel=weapon_dye, material_set_override=True)
+            elif not component_arrays and material and foreign_mesh:
                 matches = candidates.get(canon(os.path.basename(material)), [])
                 if (len(matches) > 1 and record.get('lobby_shape') is None
                         and '/weapons/' in gr.casefold() and '/weapons/' in material.casefold()):

@@ -928,12 +928,13 @@ function buildObjectPanel() {
       });
     });
     const lbl = document.createElement('span');
-    lbl.textContent = o.attachment ? 'Mask eyes' : (o.kind==='weapon' ? 'Weapon · ' : '') + (o.name || 'Object');
+    const maskEyes = o.attachment?.socket === 'head';
+    lbl.textContent = maskEyes ? 'Mask eyes' : (o.kind==='weapon' ? 'Weapon · ' : '') + (o.name || 'Object');
     lbl.title = o.name || '';
     const label = document.createElement('label'); label.append(cb, lbl); row.appendChild(label);
     if (o.attachment) {
       if (!o.loaded) cb.title='Loads when selected.';
-      else if (!o.binding) cb.title='No compatible mask attachment was found on the visible body.';
+      else if (!o.binding) cb.title='No compatible attachment was found on the visible body.';
     } else if (o.kind==='weapon') {
       const hand=document.createElement('select');hand.className='vp-weapon-hand';hand.setAttribute('aria-label','Attach '+o.name);
       hand.replaceChildren(...[['auto','Match weapon rig'],['right','Right hand'],['left','Left hand'],['both','Both hands']].map(([value,label])=>new Option(label,value)));
@@ -1652,7 +1653,7 @@ function materialGroup(name) {
   const label = materialLabel(name);
   const mesh = matData[name]?.mesh_game_rel;
   const object = mesh && objects[meshMeta.findIndex(meta=>meta.game_rel===mesh)];
-  if (object?.attachment) return 'Face';
+  if (object?.attachment?.socket === 'head') return 'Face';
   if (object?.kind === 'weapon') return 'Weapon · '+label;
   if (/^Equip\b/i.test(label)) return 'Equipment';
   if (/^Hair\b/i.test(label)) return 'Hair';

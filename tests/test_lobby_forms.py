@@ -63,7 +63,8 @@ class LobbyForms(unittest.TestCase):
         with patch.object(lobby_forms, 'installed_forms', return_value=[{'shape': '0', 'meshes': meshes}]):
             for live in (False, True):
                 picked = meshport._selection(BODY, [{'game_rel': EYES, 'hand': 'both'}], unique=live, lobby_shape='0')
-                self.assertEqual(picked, [{'game_rel': EYES, 'hand': 'auto'}])
+                self.assertEqual(picked, [{'game_rel': EYES, 'hand': 'auto',
+                                           'attachment': {'socket': 'head', 'anchor': 'Mask'}}])
                 with self.assertRaisesRegex(ValueError, 'weapon belonging to this skin'):
                     meshport._selection(BODY, [{'game_rel': EYES.replace('_Eye', '_Prop')}], unique=live, lobby_shape='0')
 
@@ -99,6 +100,40 @@ class LobbyForms(unittest.TestCase):
             resolve.assert_called_once_with(skin, lobby=True)
         self.assertEqual([m['game_rel'] for m in form['meshes']], [body, staff])
         self.assertTrue(form['meshes'][1]['auto_equip'])
+
+    def test_daredevil_lobby_uses_the_actor_clubs_even_with_nunchaku_mesh_names(self):
+        skin = '1055002'
+        root = f'Characters/1055/{skin}'
+        body = f'{root}/Meshes/SK_1055_{skin}_Lobby'
+        clubs = [f'{root}/Weapons/ShortStick_{side}_Lobby/Meshes/SK_WP_{skin}_Nunchaku_{side}_Lobby' for side in 'LR']
+        alternate = f'{root}/Weapons/Nunchaku_L/Meshes/SK_WP_{skin}_Nunchaku_L'
+        parts = [{'kind': 'body', 'game_rel': body, 'shape': '0'},
+                 *({'kind': 'weapon', 'game_rel': path, 'shape': '0'} for path in (*clubs, alternate))]
+        with patch('atelier.handlers.costume_components.installed_components', return_value=parts) as resolve:
+            forms = lobby_forms.installed_forms(skin)
+        resolve.assert_called_once_with(skin, lobby=True)
+        self.assertEqual([part['game_rel'] for part in forms[0]['meshes']], [body, *clubs])
+        self.assertTrue(all(part['auto_equip'] for part in forms[0]['meshes'][1:]))
+
+    def test_deadpool_lobby_assembles_the_actor_weapons_at_their_animated_sockets(self):
+        root = 'Characters/1057/1057001'
+        body = f'{root}/Meshes/SK_1057_1057001_Lobby'
+        gun = f'{root}/Weapons/DesertEagle_L_Lobby/Meshes/SK_WP_1057001_DesertEagle_L_Lobby'
+        sword = f'{root}/Weapons/Katana_R/Meshes/SK_WP_1057001_Katana_R'
+        extra = f'{root}/Weapons/Phone/Meshes/SK_WP_1057001_Phone'
+        parts = [{'kind': 'body', 'game_rel': body, 'shape': '0'},
+                 *({'kind': 'weapon', 'game_rel': path, 'shape': '0'} for path in (gun, sword, extra))]
+        with (patch('atelier.handlers.costume_components.installed_components', return_value=parts),
+              patch.object(lobby_forms.gallery_scene, 'installed_skin_index', return_value={})):
+            form, = lobby_forms.installed_forms('1057001')
+        self.assertEqual([row['game_rel'] for row in form['meshes']], [body, gun, sword])
+        self.assertEqual([row['attachment'] for row in form['meshes'][1:]],
+                         [{'socket': 'L_DesertEagle_Pos', 'anchor': 'Root'},
+                          {'socket': 'R_Katana_Pos', 'anchor': 'Align'}])
+        with patch.object(lobby_forms, 'selected_form', return_value=form['meshes']):
+            selected = meshport._selection(body, [{'game_rel': sword, 'hand': 'both'}], unique=False, lobby_shape='0')
+        self.assertEqual(selected, [{'game_rel': sword, 'hand': 'auto',
+                                     'attachment': {'socket': 'R_Katana_Pos', 'anchor': 'Align'}}])
 
     def test_blade_keeps_the_lobby_dagger_from_the_same_form(self):
         body = 'Characters/1044/1044301/Meshes/SK_1044_1044301_Lobby'

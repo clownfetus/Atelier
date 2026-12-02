@@ -57,7 +57,8 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
         return []
     hero, skin, mesh_path = match.groups()
     rig = mesh_path.split('/')[0] if '/' in mesh_path else hero
-    lobby_mesh = bool(re.search(r'_lobby(?:_|$)', mesh_path.rsplit('/', 1)[-1], re.I))
+    # Deadpool's Hero Details standing clip keeps the embedded katanas on his back.
+    prefer_lobby_idle = hero == '1057' or bool(re.search(r'_lobby(?:_|$)', mesh_path.rsplit('/', 1)[-1], re.I))
     preferred_idle = _PREFERRED_GAMEPLAY_IDLES.get(mesh_rel.casefold())
     if hero == '1044' and re.fullmatch(r'SK_1044_1044\d{3}', mesh_path.rsplit('/', 1)[-1], re.I):
         # The standing pose keeps Blade's attached sword clear of his head.
@@ -106,7 +107,7 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
                 not is_preferred,
                 costume_idle,
                 not same_rig,
-                gameplay_idle == lobby_mesh if is_idle else False,
+                gameplay_idle == prefer_lobby_idle if is_idle else False,
                 not same_skin,
                 path.lower(),
             ),

@@ -9,6 +9,9 @@ from atelier.unreal_refs import imported_package
 _CONTENT_MOUNT = 'marvel/content/marvel/'
 _COMPONENT_CLASS = 'SkeletalMeshComponent'
 _COMPONENT_ASSETS = ('SkeletalMeshAsset_SoftPtr', 'SkeletalMeshAsset', 'SkinnedAsset', 'SkeletalMesh')
+_DEADPOOL_LOBBY_GEAR = re.compile(
+    r'^Characters/1057/1057[0-9]{3}/Weapons/(DesertEagle|Katana)_([LR])(?:_Lobby)?/Meshes/SK_WP_[^/]+$', re.I,
+)
 
 
 def _component_mesh(document, data, installed):
@@ -91,7 +94,14 @@ def actor_meshes(document, actor, installed):
     return result
 
 
-def _held_weapon_forms(skin_id, includes_weapon, hand=None):
+def _deadpool_attachment(path):
+    family, side = _DEADPOOL_LOBBY_GEAR.fullmatch(path).groups()
+    # The actor follows the animated position bones for both guns and back swords.
+    family = 'Katana' if family.casefold() == 'katana' else 'DesertEagle'
+    return {'socket': f'{side.upper()}_{family}_Pos', 'anchor': 'Align' if family == 'Katana' else 'Root'}
+
+
+def _held_weapon_forms(skin_id, includes_weapon, hand=None, attachment=None):
     from atelier.handlers.costume_components import installed_components
 
     # The show actor can replace Mesh1 while inheriting its equipped weapon.
@@ -104,6 +114,8 @@ def _held_weapon_forms(skin_id, includes_weapon, hand=None):
                 mesh['auto_equip'] = True
                 if hand:
                     mesh['hand'] = hand
+                if attachment:
+                    mesh['attachment'] = attachment(path)
             grouped.setdefault(part['shape'], {}).setdefault(kind, {})[path] = mesh
     return [{'shape': shape, 'meshes': [*parts['body'].values(), *parts.get('weapon', {}).values()]}
             for shape, parts in sorted(grouped.items(), key=lambda item: int(item[0]))
@@ -116,6 +128,11 @@ def installed_forms(skin_id):
     if skin_id.startswith('1046') and (forms := _held_weapon_forms(skin_id, meshstudio.is_adam_staff)):
         return forms
     if skin_id.startswith('1044') and (forms := _held_weapon_forms(skin_id, meshstudio.is_blade_dagger, hand='both')):
+        return forms
+    if skin_id.startswith('1055') and (forms := _held_weapon_forms(skin_id, meshstudio.is_daredevil_club)):
+        return forms
+    if skin_id.startswith('1057') and (forms := _held_weapon_forms(
+            skin_id, _DEADPOOL_LOBBY_GEAR.fullmatch, attachment=_deadpool_attachment)):
         return forms
     if skin_id == '1033300':
         batons = {f'characters/1033/1033300/weapons/stick_{side}/meshes/sk_wp_1033300_stick_{side}' for side in 'lr'}

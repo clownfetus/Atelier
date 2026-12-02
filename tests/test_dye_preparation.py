@@ -131,6 +131,31 @@ class DyePreparation(unittest.TestCase):
         np.testing.assert_array_equal(gameplay[:, 16:], generic[:, 16:])
         np.testing.assert_array_equal(lobby, gameplay)
 
+    def test_cyclops_will_of_galacta_lifts_the_magenta_panels(self):
+        mask = np.zeros((4, 4, 4), dtype=np.uint8)
+        mask[:, 0, 3] = round(7 * D.STEP)
+        mask[:, 1::2, 3] = round(4 * D.STEP)
+        mask[:, 2, 3] = round(2 * D.STEP)
+        self.images["mask"] = Image.fromarray(mask)
+        self.images["diff"] = Image.new("RGB", (4, 4), (23, 56, 74))
+        self.regions = {region: {"ColorA": [.68, .17, .91, 1], "ColorB": [.84, .42, 1, 1]}
+                        for region in (2, 7)}
+        self.regions[4] = {"ColorA": [.02, .13, .84, 1]}
+        generic = self.bake()
+        for slot, column in (("01", 0), ("02", 16)):
+            with self.subTest(slot=slot):
+                material = f"Characters/1063/1063102/Materials/MI_1063102_Equip_{slot}"
+                gameplay = self.bake(material)
+                lobby = self.bake(material.replace("/Materials/", "/Materials/Lobby/"), original=True)
+                red, green, blue = (int(channel) for channel in gameplay[0, column])
+                self.assertGreater(red, int(generic[0, column, 0]) + 60)
+                self.assertGreater(red, green)
+                self.assertGreater(blue, green)
+                untouched = np.ones(32, dtype=bool)
+                untouched[column:column + 8] = False
+                np.testing.assert_array_equal(gameplay[:, untouched], generic[:, untouched])
+                np.testing.assert_array_equal(lobby, gameplay)
+
     def test_dagger_crystal_bodice_preserves_each_costumes_colour(self):
         mask = np.zeros((4, 4, 4), dtype=np.uint8)
         mask[:, :2, 3] = 109

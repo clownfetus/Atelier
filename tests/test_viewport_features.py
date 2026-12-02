@@ -211,6 +211,16 @@ class IdleDiscovery(unittest.TestCase):
                 self.assertEqual(len(candidates),1)
                 self.assertIn('/Animations/HeroDetails/',candidates[0]['game_rel'])
 
+    def test_deadpool_prefers_the_standing_clip_that_keeps_the_katanas_on_his_back(self):
+        root = 'Characters/1057/1057001/Animations/'
+        standing = root + 'HeroDetails/Lobby_Stand_Idle'
+        gameplay = root + 'Idle_N'
+        entries = [(path + '.uasset', 'pak', 'Marvel/Content/Marvel/') for path in (gameplay, standing)]
+        with patch('atelier.index.ensure_index', return_value=entries):
+            for skin in ('1057001', '1057002'):
+                mesh = f'Characters/1057/{skin}/Meshes/SK_1057_{skin}'
+                self.assertEqual([item['game_rel'] for item in A.idle_candidates(mesh)], [standing, gameplay])
+
     def test_game_and_lobby_meshes_prefer_their_own_full_body_idle(self):
         entries=[(p,'pak','Marvel/Content/Marvel/') for p in [
             'Characters/1024/1024001/Animations/HeroDetails/Lobby_Stand_Idle.uasset',

@@ -75,16 +75,20 @@ def _selection(game_rel, weapons, *, unique, lobby_shape=None):
         from atelier.handlers.lobby_forms import selected_form
 
         rows = selected_form(game_rel, lobby_shape)
-    allowed = {row['game_rel'] for row in rows if row['kind'] == 'weapon'}
+    allowed = {row['game_rel']: row.get('attachment') for row in rows if row['kind'] == 'weapon'}
     selected, seen = [], set()
     for record in weapons:
         if (not isinstance(record, dict) or record.get('game_rel') not in allowed or
                 record.get('hand', 'auto') not in ('auto', 'left', 'right', 'both')):
             raise ValueError('Choose a weapon belonging to this skin')
-        fixed = meshstudio.body_attachment(record['game_rel'])
-        pair = (record['game_rel'], 'auto' if fixed else record.get('hand', 'auto'))
+        path = record['game_rel']
+        fixed = allowed[path] or meshstudio.body_attachment(path)
+        pair = (path, 'auto' if fixed else record.get('hand', 'auto'))
         if pair not in seen or not (unique or fixed):
-            selected.append({'game_rel': pair[0], 'hand': pair[1]})
+            selection = {'game_rel': pair[0], 'hand': pair[1]}
+            if fixed:
+                selection['attachment'] = fixed
+            selected.append(selection)
             seen.add(pair)
     return selected
 
@@ -120,8 +124,8 @@ def _stage_scene(game_rel, selected, stage, *, strict):
         models[path], sources[path] = mesh.Mesh(source), source
 
     body = models[game_rel]
-    attachments = {path: meshstudio.body_attachment(path)
-                   for path in dict.fromkeys(record['game_rel'] for record in selected)}
+    attachments = {record['game_rel']: record.get('attachment') or meshstudio.body_attachment(record['game_rel'])
+                   for record in selected}
     weapons = [models[path] for path, attachment in attachments.items() if not attachment]
     duplicates = meshstudio.embedded_weapon_slots(body, weapons) if weapons else set()
     warnings = []

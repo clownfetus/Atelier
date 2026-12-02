@@ -628,6 +628,43 @@ class Studio(unittest.TestCase):
             entries.pop()
             self.assertTrue(meshstudio.skin_meshes('1033800')[1]['auto_equip'])
 
+    def test_ignite_daredevil_equips_reused_gameplay_nunchaku(self):
+        body = 'Characters/1055/1055104/Meshes/SK_1055_1055104'
+        stock = 'Characters/1055/1055001/Weapons'
+        nunchaku = [f'{stock}/Nunchaku_{side}/Meshes/SK_WP_1055001_Nunchaku_{side}' for side in 'LR']
+        club = f'{stock}/ShortStick_L/Meshes/SK_WP_1055001_ShortStick_L'
+        entries = {'1055104': [(body + '.uasset', '')],
+                   '1055001': [(p + '.uasset', '') for p in (*nunchaku, club)]}
+        with patch('atelier.paths.skin_entries', side_effect=entries.__getitem__):
+            parts = meshstudio.skin_meshes('1055104')
+        self.assertEqual([p['game_rel'] for p in parts], [body, *nunchaku])
+        self.assertTrue(all(p['auto_equip'] for p in parts[1:]))
+
+    def test_daredevil_weapon_recolour_uses_the_matching_form_for_the_shared_club(self):
+        stock = 'Characters/1055/1055001/Weapons'
+        target = 'Characters/1055/1055102'
+        materials = [f'{target}/Weapons/Materials/MI_1055102_Weapons_01',
+                     f'{target}/Materials/Lobby/MI_1055102_Weapons_01']
+        entries = [(path + '.uasset', '') for path in materials]
+        for lobby, replacement in zip(('', '_Lobby'), materials):
+            with self.subTest(lobby=lobby):
+                kind = 'ShortStick' if lobby else 'Nunchaku'
+                club = f'{stock}/{kind}_L{lobby}/Meshes/SK_WP_1055001_{kind}_L{lobby}'
+                original = f'{stock}/Nunchaku_L/Materials/MI_WP_1055001_Nunchaku_L_Weapons_01'
+                metal = original[:-2] + '02'
+                binding = {'key': 'grip', 'slot_index': 0, 'slot_name': 'Grip', 'game_rel': original}
+                untreated = {'key': 'metal', 'slot_index': 1, 'slot_name': 'Metal', 'game_rel': metal}
+                actor_parts = [{'game_rel': club, 'materials': [], 'shape': '0'}] if lobby else []
+                with (patch('atelier.paths.skin_entries', return_value=entries),
+                      patch('atelier.import_server.available', return_value=True),
+                      patch.object(meshstudio, 'preview_bindings', return_value=[binding, untreated]),
+                      patch('atelier.handlers.costume_components.installed_components', return_value=actor_parts)):
+                    grip, other = meshstudio.material_bindings('1055102', [{'game_rel': club, 'slots': [],
+                                                                           'lobby_shape': '0' if lobby else None}])
+                self.assertEqual(grip['game_rel'], replacement)
+                self.assertTrue(grip['material_set_override'])
+                self.assertEqual(other['game_rel'], metal)
+
     def test_manually_selected_material_set_keeps_unique_name_match_for_unrelated_mesh(self):
         target = 'Characters/1029/1029100/Materials/MI_1029100_Body'
         original = 'Characters/1029/1029001/Materials/MI_1029001_Body'
