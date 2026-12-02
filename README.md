@@ -7,8 +7,8 @@
 
 <p align="center">
   <strong>Make your own Marvel Rivals mods.</strong><br>
-  Recolour a costume, edit a mesh, or change a sound or effect.<br>
-  See the edit in Atelier, then package it for the game.
+  Recolour a costume, replace a mesh, or edit a sound or effect.<br>
+  Preview your changes in Atelier and export them as a mod.
 </p>
 
 <p align="center">
@@ -17,36 +17,38 @@
   &nbsp;·&nbsp; <a href="#learn-to-mod">Browse the guides</a>
 </p>
 
-![Magik in black armour holding a teal Soulsword](images/readme/showcase-hero.png)
+![Original and Arcana versions of Mr. Malignance, followed by original and Arcana versions of Malice](images/readme-hero-showcase.png)
 
-*The finished recolour in Atelier’s Showcase.*
+*Mr. Malignance and Malice, before and after. The Arcana recolours combine Atelier and manual texture edits.*
 
 <a name="quick-start"></a>
 <a name="installation"></a>
+<a name="usage"></a>
 <a name="basic-workflow"></a>
 
 ## Build your first mod
 
-Turn Magik’s Soulsword from gold to teal. You’ll change one texture in Model
-Studio, compare it with the original, then export it from the Mod tray.
+Turn Magik’s Soulsword from gold to teal. You’ll recolour one texture in Model
+Studio, compare it with the original, then export the edit from the Mod tray.
 
-1. **Install Atelier.** Get `AtelierSetup.exe` under [release assets](https://github.com/clownfetus/Atelier/releases/latest) for Windows, or follow the
-   [Linux AppImage setup guide](docs/LINUX.md#install-and-update).
-2. <a name="get-marvelrivals-path"></a>**Set up your game folder.** Open Atelier and follow the setup wizard. In
-   Steam, right-click **Marvel Rivals → Manage → Browse local files** to find
-   your installation. <a name="help"></a>
-   The [first-run guide](docs/USER_GUIDE.md#first-run-setup) covers unlock keys
-   and mapping files.
-3. **Make and export the recolour.**
-   [Follow the illustrated tutorial](docs/tutorials/first-recolour.md).
+1. **Install Atelier.** On Windows, open the [latest release](https://github.com/clownfetus/Atelier/releases/latest),
+   expand **Assets**, then download and run `AtelierSetup.exe`. On Linux, follow the
+   [AppImage setup guide](docs/LINUX.md#install-and-update).
+2. <a name="get-marvelrivals-path"></a>**Set up your game folder.** Open Atelier
+   and follow the setup wizard. In Steam, right-click **Marvel Rivals** and
+   choose **Manage → Browse local files** to find your installation.
+   <a name="help"></a>The [first-run guide](docs/USER_GUIDE.md#first-run-setup)
+   covers AES keys and USMAP mapping files.
+3. **Make and export the recolour.** [Follow the illustrated tutorial](docs/tutorials/first-recolour.md).
 
 <a name="tutorials"></a>
 <a name="guides-and-support"></a>
 
 ## Learn to mod
 
-- **Textures and materials.** [Replace a texture with your own image](docs/USER_GUIDE.md#replace-a-texture-with-your-own-image)
-  or <a name="replace-a-material"></a>[replace a material](docs/USER_GUIDE.md#replace-a-material).
+- **Textures and materials.** [Import your own texture](docs/USER_GUIDE.md#replace-a-texture-with-your-own-image),
+  [adjust material colours and dye regions](docs/USER_GUIDE.md#material-parameters), or
+  <a name="replace-a-material"></a>[replace a material](docs/USER_GUIDE.md#replace-a-material).
 - **Models.** [Send a costume to Blender](docs/BLENDER.md#send-to-blender-or-export-a-portable-scene)
   or [edit a mesh for a mod](docs/BLENDER.md#edit-a-mesh-for-a-mod).
 - **Effects and audio.** [Change an effect’s colour](docs/USER_GUIDE.md#batch-edits-and-effects)
@@ -66,37 +68,38 @@ The [full user guide](docs/USER_GUIDE.md) also covers
 
 ### Find the asset you want to change
 
-Browse heroes and costumes in the **Library** or search by name or game path.
-Open a costume preview to find the surface, material and textures behind a part
-of the model.
-
-![Atelier’s Library showing Magik’s costume cards and the preview button on her default costume](images/readme/first-recolour-costume.png)
+Browse costumes in the **Library**, or press `Ctrl+F` to search for an asset by
+name or game path. `Ctrl+K` opens the command palette for Atelier tools.
+[Open the Library and Mod tray screenshot](images/readme-library.png)
 
 <a name="model-studio-and-showcase"></a>
 
 ### Check the edit in 3D
 
-Select a surface to recolour its texture or adjust its material. Use **Compare**
-to see the change on the model. Send the visible costume and weapons to Blender,
-save a portable `.blend` with packed textures, or capture a poster or turntable
-in **Showcase**. [Model Studio and Showcase](docs/USER_GUIDE.md#model-studio-and-showcase)
+Select a costume part in **Assembly View** to find its mesh, material and
+textures. Use **Compare** to check a recolour against the original, or open
+**Showcase** to make a poster or turntable. [Model Studio and Showcase guide](docs/USER_GUIDE.md#model-studio-and-showcase)
 
-![The Compare divider across Magik’s Soulsword with the original gold on the left and edited teal on the right](images/readme/first-recolour-compare.png)
+[![Assembly View with Mr. Malignance in 3D, a costume part selected and its texture and colour controls visible](images/readme-model-studio.png)](images/readme-model-studio.png)
+
+Spider-Oni has a Majora’s Mask recolour, and Worthy Spider-Man has a Lemon
+recolour with the scarf mesh removed. [See both Spider-Man edits](images/readme-showcase-spiderman.png).
 
 ### Work on sounds and effects
 
-Find a clip by hero, event or subtitle in **Audio & Voice Studio**. Listen to
-the original, then trim, fade or match the loudness of a replacement.
-**VFX Motionboard** lets you see how the colours of supported Niagara effects
-change over time and edit those tracks on a timeline.
-
-![Audio & Voice Studio showing a Magik sound clip, its waveform and the replacement controls](images/readme/audio-studio.png)
+- **Audio & Voice Studio.** Find a clip by hero, event or subtitle. Listen to
+  it, then trim, fade or match the loudness of your replacement to the original
+  clip. [See the audio controls](images/readme-audio-studio.png).
+- **VFX Motionboard.** Adjust colour curves for supported Niagara effects and
+  check the timing in a 2D particle preview.
+  [See the timeline and preview](images/readme-vfx-motionboard.png).
 
 ### Review and export
 
-Choose the edits you want in the **Mod tray**, check the included assets in
-**Review mod**, and export to a folder or copy the package to your configured
-mods folder. [Build and find your mod](docs/tutorials/first-recolour.md#build-and-find-your-mod)
+Tick the edits you want in the **Mod tray** and check the files in **Review mod**.
+Choose **Export only** to save the package, or **Export and install** to also
+copy it to your configured mods folder.
+[Build and find your mod](docs/tutorials/first-recolour.md#build-and-find-your-mod)
 
 ## Support
 
@@ -110,13 +113,13 @@ mods folder. [Build and find your mod](docs/tutorials/first-recolour.md#build-an
 
 [Run from source](docs/DEVELOPMENT.md#run-from-source) ·
 [0.4 development handoff](docs/CONTRIBUTION_NOTES.md) ·
-[Packaging](docs/PACKAGING.md) ·
-[Release workflow](docs/automatic-releases.md)
+[Packaging](docs/PACKAGING.md) · [Release workflow](docs/automatic-releases.md)
 
 ## Credits
 
 Noobmaster, Clownfetus and collaborator [Tendo](https://github.com/tendo625).
 Atelier is licensed under the [GNU General Public License v3](LICENSE).
+Marvel Rivals artwork belongs to its respective owners.
 
 [Project notices](NOTICE.md) · [Contributors](CONTRIBUTORS.md) ·
 [Contributing](CONTRIBUTING.md) · [Brand usage guidance](TRADEMARKS.md) ·
