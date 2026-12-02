@@ -416,12 +416,17 @@ function init() {
     beginGalleryLoad,
     fetch:(url, options) => materialFetch(url, options), texture:materialTexture, url:projectUrl, hex:linToHex,
     tintOriginal, textureRoles, applySurface, pickMaterial, label:materialLabel, notify:note, resize:onResize,
+    pickingColour:() => recolour.picking(),
+    pickColour:hit => recolour.handlePick({materialName: hit.name, u: hit.uv?.x, v: hit.uv?.y}),
+    cancelPickColour:() => recolour.cancelPick(),
     ready:()=>!modelLoading && !materialTask && !animation.loading() && !saving && !visibilityBusy.size, refreshEdits:refreshFoot,
     pauseAnimation:()=>animation.pause(), resumeAnimation:state=>animation.resume(state)});
   skinVfx = createSkinVfxEditor(projectFetch);
   assembly = createAssemblyView({
     state:()=>({data:matData, edited, selected:selectedMaterial, objects, metadata:meshMeta, project:viewportProject, loading:modelLoading || !!materialTask}),
     camera, label:materialLabel, group:materialGroup, swatch:materialChipColor, fetch:projectFetch, url:projectUrl,
+    pickingColour:() => recolour.picking(),
+    pickDiffuseUV:(u, v) => recolour.handlePick({materialName: selectedMaterial, u, v}),
     sectionControl:name=>matData[name] ? sectionEye(name) : null,
     projectAssets:()=>window.AtelierAssetEditors?.projectAssets() || [],
     choose:(name,surface)=>{inspection.selectSurface(surface);pickMaterial(name,false,surface);},
@@ -2222,6 +2227,7 @@ window.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape') {
     e.preventDefault();
+    if (recolour.picking()) { recolour.cancelPick(); return; }
     const menu = document.querySelector('#viewport-box .vp-menu[open]');
     if (menu) {menu.open=false;menu.querySelector('summary').focus();return;}
     if (skinVfx?.dismiss()) return;

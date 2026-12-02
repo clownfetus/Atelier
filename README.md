@@ -1,130 +1,165 @@
-<h1 align="center">
+<div align="center">
+  <img src="gui/brand/atelier-mark.svg" alt="Atelier mark" width="80" height="53">
+  <br><br>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="gui/brand/atelier-wordmark.svg">
-    <img src="gui/brand/atelier-wordmark-ink.svg" width="210" alt="Atelier">
+    <source media="(prefers-color-scheme: light)" srcset="gui/brand/atelier-wordmark-ink.svg">
+    <img src="gui/brand/atelier-wordmark-ink.svg" alt="Atelier" height="34">
   </picture>
-</h1>
+
+  <p>
+    <strong>Make your own Marvel Rivals mods.</strong><br>
+    Recolour a costume, replace a 3D mesh, or edit a sound or effect — preview your changes in Atelier and export them as a ready-to-install mod.
+  </p>
+
+  <p>
+    <a href="https://github.com/clownfetus/Atelier/releases/latest"><img src="https://img.shields.io/github/v/release/clownfetus/Atelier?label=Release&color=4F80CC&style=flat-square" alt="Latest release"></a>
+    <a href="https://github.com/clownfetus/Atelier/releases/latest"><img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-45AB91?style=flat-square" alt="Windows and Linux"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/Licence-GPLv3-EB9A72?style=flat-square" alt="GNU GPL v3"></a>
+  </p>
+
+  <p>
+    <strong><a href="https://github.com/clownfetus/Atelier/releases/latest">Download Atelier</a></strong>
+    · <a href="#build-your-first-mod">Build your first mod</a>
+    · <a href="#learn-to-mod">Browse the guides</a>
+    · <a href="docs/USER_GUIDE.md">User guide</a>
+    · <a href="CHANGELOG.md">Changelog</a>
+  </p>
+</div>
+
+<br>
 
 <p align="center">
-  <strong>Make your own Marvel Rivals mods.</strong><br>
-  Recolour a costume, edit a mesh, or change a sound or effect.<br>
-  See the edit in Atelier, then package it for the game.
+  <img src="images/readme-hero-showcase.png" alt="Original and Arcana versions of Mr. Malignance on the left, followed by original and Arcana versions of Malice on the right, isolated with no background" width="100%">
+  <br>
+  <sub><em>Mr. Malignance and Malice, before and after — the Arcana recolours combine Atelier and manual texture edits.</em></sub>
 </p>
 
-<p align="center">
-  <strong><a href="https://github.com/clownfetus/Atelier/releases/latest">Download Atelier</a></strong><br>
-  <a href="#build-your-first-mod">Build your first mod</a>
-  &nbsp;·&nbsp; <a href="#learn-to-mod">Browse the guides</a>
-</p>
+---
 
-![Magik in black armour holding a teal Soulsword](images/readme/showcase-hero.png)
-
-*The finished recolour in Atelier’s Showcase.*
-
-<a name="quick-start"></a>
-<a name="installation"></a>
-<a name="basic-workflow"></a>
+<a id="quick-start"></a>
+<a id="installation"></a>
+<a id="usage"></a>
+<a id="basic-workflow"></a>
 
 ## Build your first mod
 
-Turn Magik’s Soulsword from gold to teal. You’ll change one texture in Model
-Studio, compare it with the original, then export it from the Mod tray.
+1. **Install Atelier.** Open the [**latest release**](https://github.com/clownfetus/Atelier/releases/latest) and expand **Assets**.
+   - **Windows:** download and run `AtelierSetup.exe`.
+   - **Linux:** download the `x86_64` AppImage and follow the [AppImage setup guide](docs/LINUX.md#install-and-update).
+2. <a id="get-marvelrivals-path"></a><a id="help"></a>**Set up your game folder.** Launch Atelier and follow the setup wizard. When you see **Ready to open Atelier**, click **Open Atelier**.
+3. **Make and export an edit.** Create a project, edit a costume, sound or effect, then tick your edits in the **Mod tray** and click **Review mod** (**Export only** or **Export and install**).
+   - New to modding? Follow the [**5-minute illustrated tutorial**](docs/tutorials/first-recolour.md) to recolour Spider-Man’s suit with **Colour regions** and export your first mod without any external tools.
 
-1. **Install Atelier.** Get `AtelierSetup.exe` under [release assets](https://github.com/clownfetus/Atelier/releases/latest) for Windows, or follow the
-   [Linux AppImage setup guide](docs/LINUX.md#install-and-update).
-2. <a name="get-marvelrivals-path"></a>**Set up your game folder.** Open Atelier and follow the setup wizard. In
-   Steam, right-click **Marvel Rivals → Manage → Browse local files** to find
-   your installation. <a name="help"></a>
-   The [first-run guide](docs/USER_GUIDE.md#first-run-setup) covers unlock keys
-   and mapping files.
-3. **Make and export the recolour.**
-   [Follow the illustrated tutorial](docs/tutorials/first-recolour.md).
+<details>
+<summary><strong>Need help finding your game folder, AES key or USMAP mapping?</strong></summary>
 
-<a name="tutorials"></a>
-<a name="guides-and-support"></a>
+<br>
+
+- **Find your game folder in Steam:** right-click **Marvel Rivals → Manage → Browse local files** and select that folder in Atelier.
+- **AES key or USMAP mapping file:** if automatic retrieval is unavailable, see the [first-run setup guide](docs/USER_GUIDE.md#first-run-setup) for manual fallback links.
+
+![Steam’s Manage menu with Browse local files highlighted](images/rivals_path.png)
+
+</details>
+
+---
+
+<a id="features"></a>
+<a id="what-you-can-do"></a>
+<a id="model-studio-and-showcase"></a>
+
+## Inside Atelier
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="images/readme-model-studio.png" alt="Assembly View with Mr. Malignance in 3D, a costume part selected and its connected textures and colour controls visible">
+      <br>
+      <sub><strong>Model Studio &amp; Assembly View</strong> — inspect costumes in 3D with PBR surface detail, Compare wipe, connected textures and colour controls.</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="images/readme-library.png" alt="Atelier’s Asset Library browsing Marvel Rivals costumes alongside the Mod tray showing included project edits and Review mod">
+      <br>
+      <sub><strong>Hero &amp; Costume Library</strong> — browse skins visually, search everywhere (<code>Ctrl+F</code> / <code>Ctrl+K</code>) and stage edits in the Mod tray.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="images/readme-vfx-motionboard.png" alt="VFX Motionboard showing Niagara LUT colour curves on a timeline alongside the particle proxy burst preview and track inspector">
+      <br>
+      <sub><strong>VFX Motionboard</strong> — edit Niagara colour curves on a timeline and check timing in a live 2D particle proxy preview.</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="images/readme-audio-studio.png" alt="Audio and Voice Studio showing Invisible Woman’s English voice bank, linked game subtitles, waveform preview and LUFS loudness matching">
+      <br>
+      <sub><strong>Audio &amp; Voice Studio</strong> — search subtitled voice lines, preview waveforms, trim/fade and match in-game loudness (LUFS).</sub>
+    </td>
+  </tr>
+</table>
+
+<br>
+
+| Workspace | What you can do |
+| --- | --- |
+| **Library & Search** | Browse heroes, costumes and folders with catalogue artwork; search emotes, MVPs, sprays, nameplates, accessories and moods with `Ctrl+F`, or open any tool via `Ctrl+K`. |
+| **Model Studio & Showcase** | Inspect gameplay and Hero Gallery lobby forms in 3D with idle/emote animations, PBR surface detail, **Compare** wipe, UV X-Ray, pre-flight mesh QA, Vision lens, and **Showcase** posters, turnaround sheets and turntables. |
+| **Textures & Materials** | Recolour parts live, replace textures with your own images, tune grouped material parameters and dye regions, swap donor materials (preserving edited `_D` maps), process `_S` maps and import HDR cubemaps. |
+| **Blender & Meshes** | Send visible bodies and held weapons straight into Blender with **Atelier Live Bridge**, export portable `.blend` scenes, or import replacement BLEND, FBX, GLB, PSK and cooked Unreal meshes. |
+| **VFX & Batch Editing** | Edit Niagara colour timelines in **VFX Motionboard**, author Project Galacta **Skin VFX** bone attachments, and bulk-edit up to 1,000 materials, curves or Widget Blueprints at once. |
+| **Audio & Voice Studio** | Browse SoundBanks by hero and language with linked subtitles, trim/fade/normalise replacements to match original LUFS loudness, build numbered in-game test packs, and merge or update audio mods after patches. |
+| **Review & Mod Manager** | Stage edits in the **Mod tray**, build single mods or multi-profile release kits via **Review mod** (**Export only** or **Export and install**), export for Project Galacta’s **Skin Swapper**, isolate mods with **Clean Test**, and track changes with **Game Patch Radar**. |
+
+<br>
+
+<p align="center">
+  <img src="images/readme-showcase-spiderman.png" alt="Side-by-side before and after Spider-Man renders isolated with no background: Spider-Oni recoloured into Majora’s Mask on the left, and Worthy Spider-Man recoloured to yellow and blue with its scarf mesh removed on the right" width="100%">
+  <br>
+  <sub><em>Texture recolours and mesh edits — Spider-Oni → Majora’s Mask (left) and Worthy Spider-Man → Lemon with the scarf mesh removed (right).</em></sub>
+</p>
+
+---
+
+<a id="tutorials"></a>
+<a id="guides-and-support"></a>
+<a id="add-an-asset-at-a-custom-path"></a><a id="replace-a-material"></a><a id="hdr-cubemaps"></a><a id="process-s-maps"></a><a id="skin-swapper-mods"></a>
 
 ## Learn to mod
 
-- **Textures and materials.** [Replace a texture with your own image](docs/USER_GUIDE.md#replace-a-texture-with-your-own-image)
-  or <a name="replace-a-material"></a>[replace a material](docs/USER_GUIDE.md#replace-a-material).
-- **Models.** [Send a costume to Blender](docs/BLENDER.md#send-to-blender-or-export-a-portable-scene)
-  or [edit a mesh for a mod](docs/BLENDER.md#edit-a-mesh-for-a-mod).
-- **Effects and audio.** [Change an effect’s colour](docs/USER_GUIDE.md#batch-edits-and-effects)
-  or [find and replace a sound](docs/USER_GUIDE.md#game-audio).
-- **Project Galacta.** <a name="skin-swapper-mods"></a>[Export for Skin Swapper](docs/USER_GUIDE.md#skin-swapper-mods)
-  or [attach an effect to a costume](docs/USER_GUIDE.md#skin-vfx-attachments).
+| Guide | What it covers |
+| --- | --- |
+| [**Recolour your first costume**](docs/tutorials/first-recolour.md) | 5-minute illustrated walkthrough from opening a hero to exporting a playable mod inside Atelier. |
+| [**Complete User Guide**](docs/USER_GUIDE.md) | Full reference covering setup, appearance, undo/trash and every studio. |
+| [**First-run setup**](docs/USER_GUIDE.md#first-run-setup) · [**Linux setup**](docs/LINUX.md#install-and-update) | Game folder detection, AES/USMAP fallbacks, Windows & Linux installation and interface scaling. |
+| [**Textures & materials**](docs/USER_GUIDE.md#replace-a-texture-with-your-own-image) · [**Parameters**](docs/USER_GUIDE.md#material-parameters) · [**Replace a material**](docs/USER_GUIDE.md#replace-a-material) | Importing painted textures, adjusting material colours & dye regions, and swapping donor material instances. |
+| [**Model Studio & Showcase**](docs/USER_GUIDE.md#model-studio-and-showcase) | 3D inspection, lobby forms, Compare wipe, Showcase captures and replacing models. |
+| [**Blender setup**](docs/BLENDER.md#send-to-blender-or-export-a-portable-scene) · [**Edit a mesh**](docs/BLENDER.md#edit-a-mesh-for-a-mod) | Sending costumes live into Blender 4.2+, exporting portable `.blend` scenes and round-tripping mesh edits. |
+| [**Custom asset paths**](docs/USER_GUIDE.md#add-an-asset-at-a-custom-path) · [**HDR cubemaps**](docs/USER_GUIDE.md#hdr-cubemaps) · [**Process S maps**](docs/USER_GUIDE.md#process-s-maps) | Adding assets at custom `/Game/Marvel/…` paths, importing `.hdr`/`.dds` cubemaps and batch-blending `_S` maps. |
+| [**Audio & Voice Studio**](docs/USER_GUIDE.md#game-audio) | Searching subtitled SoundBanks, loudness-matched replacements, in-game test packs, and merging or updating audio mods. |
+| [**VFX Motionboard & batch edits**](docs/USER_GUIDE.md#batch-edits-and-effects) | Editing Niagara colour timelines and running bulk RGB/multiplier edits across VFX, materials and Widget Blueprints. |
+| [**Skin Swapper**](docs/USER_GUIDE.md#skin-swapper-mods) · [**Skin VFX attachments**](docs/USER_GUIDE.md#skin-vfx-attachments) | Exporting edited character meshes for Project Galacta’s Skin Swapper and authoring bone-attached Niagara setups. |
 
-The [full user guide](docs/USER_GUIDE.md) also covers
-<a name="add-an-asset-at-a-custom-path"></a>[adding assets at custom paths](docs/USER_GUIDE.md#add-an-asset-at-a-custom-path),
-<a name="hdr-cubemaps"></a>[importing HDR cubemaps](docs/USER_GUIDE.md#hdr-cubemaps) and
-<a name="process-s-maps"></a>[processing S maps](docs/USER_GUIDE.md#process-s-maps).
-
-<a name="features"></a>
-<a name="what-you-can-do"></a>
-
-## See Atelier at work
-
-### Find the asset you want to change
-
-Browse heroes and costumes in the **Library** or search by name or game path.
-Open a costume preview to find the surface, material and textures behind a part
-of the model.
-
-![Atelier’s Library showing Magik’s costume cards and the preview button on her default costume](images/readme/first-recolour-costume.png)
-
-<a name="model-studio-and-showcase"></a>
-
-### Check the edit in 3D
-
-Select a surface to recolour its texture or adjust its material. Use **Compare**
-to see the change on the model. Send the visible costume and weapons to Blender,
-save a portable `.blend` with packed textures, or capture a poster or turntable
-in **Showcase**. [Model Studio and Showcase](docs/USER_GUIDE.md#model-studio-and-showcase)
-
-![The Compare divider across Magik’s Soulsword with the original gold on the left and edited teal on the right](images/readme/first-recolour-compare.png)
-
-### Work on sounds and effects
-
-Find a clip by hero, event or subtitle in **Audio & Voice Studio**. Listen to
-the original, then trim, fade or match the loudness of a replacement.
-**VFX Motionboard** lets you see how the colours of supported Niagara effects
-change over time and edit those tracks on a timeline.
-
-![Audio & Voice Studio showing a Magik sound clip, its waveform and the replacement controls](images/readme/audio-studio.png)
-
-### Review and export
-
-Choose the edits you want in the **Mod tray**, check the included assets in
-**Review mod**, and export to a folder or copy the package to your configured
-mods folder. [Build and find your mod](docs/tutorials/first-recolour.md#build-and-find-your-mod)
+---
 
 ## Support
 
-- <a name="updates"></a>[Update Atelier](docs/USER_GUIDE.md#updates) ·
-  [Latest release notes](https://github.com/clownfetus/Atelier/releases/latest) ·
-  [Changelog](CHANGELOG.md)
-- [Report an issue](https://github.com/clownfetus/Atelier/issues) with your
-  Atelier version, operating system and steps to reproduce the problem.
+- <a id="updates"></a>[Update Atelier](docs/USER_GUIDE.md#updates) · [Latest release notes](https://github.com/clownfetus/Atelier/releases/latest) · [Changelog](CHANGELOG.md)
+- [Report an issue](https://github.com/clownfetus/Atelier/issues) with your Atelier version, operating system and steps to reproduce the problem.
 
 ## Development
 
-[Run from source](docs/DEVELOPMENT.md#run-from-source) ·
-[0.4 development handoff](docs/CONTRIBUTION_NOTES.md) ·
-[Packaging](docs/PACKAGING.md) ·
-[Release workflow](docs/automatic-releases.md)
+[Run from source](docs/DEVELOPMENT.md#run-from-source) · [Maintainer handoff](docs/CONTRIBUTION_NOTES.md) · [Packaging](docs/PACKAGING.md) · [Release workflow](docs/automatic-releases.md)
 
 ## Credits
 
-Noobmaster, Clownfetus and collaborator [Tendo](https://github.com/tendo625).
-Atelier is licensed under the [GNU General Public License v3](LICENSE).
+Created by **Noobmaster**, **Clownfetus** and collaborator [**Tendo**](https://github.com/tendo625).  
+Atelier is licensed under the [GNU General Public License v3](LICENSE). Marvel Rivals artwork belongs to its respective owners.
 
-[Project notices](NOTICE.md) · [Contributors](CONTRIBUTORS.md) ·
-[Contributing](CONTRIBUTING.md) · [Brand usage guidance](TRADEMARKS.md) ·
-[Licensing and compliance](docs/LICENSING.md)
+[Project notices](NOTICE.md) · [Contributors](CONTRIBUTORS.md) · [Contributing](CONTRIBUTING.md) · [Brand usage guidance](TRADEMARKS.md) · [Licensing and compliance](docs/LICENSING.md)
 
-- Xzant · [UAssetToolRivals](https://github.com/X-zant/UAssetToolRivals)
-- Natimerry · [repak-rivals retoc](https://github.com/natimerry/repak-rivals/)
-- Saturn · [Repak-X](https://github.com/X-zant/Repak-X) and [SpaceHost](https://spacedepot.github.io/SpaceHost/)
-- [Psylocke.gg](https://psylocke.gg/) and the [Starsong Game Data API](https://starsong.dev/docs/game-data-api) for hero and skin data and catalogue artwork
-- [RivalSkins](https://rivalskins.com/heroes/) for fallback catalogue artwork
-- donutman07 · [Character IDs](https://github.com/donutman07/MarvelRivalsCharacterIDs/) for the offline reference
+- **Xzant** · [UAssetToolRivals](https://github.com/X-zant/UAssetToolRivals)
+- **Natimerry** · [repak-rivals retoc](https://github.com/natimerry/repak-rivals/)
+- **Saturn** · [Repak-X](https://github.com/X-zant/Repak-X) and [SpaceHost](https://spacedepot.github.io/SpaceHost/)
+- [**Psylocke.gg**](https://psylocke.gg/) and the [Starsong Game Data API](https://starsong.dev/docs/game-data-api) for hero and skin data and catalogue artwork
+- [**RivalSkins**](https://rivalskins.com/heroes/) for fallback catalogue artwork
+- **donutman07** · [Character IDs](https://github.com/donutman07/MarvelRivalsCharacterIDs/) for the offline reference
