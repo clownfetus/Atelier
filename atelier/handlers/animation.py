@@ -13,6 +13,7 @@ from atelier.paths import pak_game_path
 _decode_lock = threading.Lock()
 _STANDING = re.compile(r"^(?:(?:lobby_)?(?:stand(?:ing)?_?idle|idle_?stand(?:ing)?)|idle_n)$", re.I)
 _COSTUME_IDLE = re.compile(r"^(?:hover_?idle|idle_?hover)$", re.I)
+_HULK_RIG_ALIASES = {'1011': '10110', '1012': '10111', '1013': '10112'}
 # Use the authored preview idles for these bodies and their equipment.
 _PREFERRED_PREVIEW_IDLES = {
     **{f'characters/1033/{skin}/meshes/sk_1033_{skin}': 'characters/1033/1033001/animations/idle_baton'
@@ -58,7 +59,10 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
     if not match:
         return []
     hero, skin, mesh_path = match.groups()
-    rig = mesh_path.split('/')[0] if '/' in mesh_path else hero
+    rig = mesh_path.split('/')[0].casefold() if '/' in mesh_path else hero
+    # Older Hulk meshes use the original form IDs. Their shared idles now live
+    # under the five-digit IDs for Banner, Hero Hulk and Monster Hulk.
+    rig_alias = _HULK_RIG_ALIASES.get(rig) if hero == '1011' else None
     # Deadpool's Hero Details standing clip keeps the embedded katanas on his back.
     prefer_lobby_idle = hero == '1057' or bool(re.search(r'_lobby(?:_|$)', mesh_path.rsplit('/', 1)[-1], re.I))
     preferred_idle = _PREFERRED_PREVIEW_IDLES.get(mesh_rel.casefold())
@@ -95,7 +99,8 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
         if key in seen:
             continue
         seen.add(key)
-        same_rig = f"/animations/{rig.lower()}/" in path.lower()
+        clip_rig = relative[1].casefold() if len(relative) > 2 else ''
+        rig_rank = 0 if clip_rig == rig else 1 if clip_rig == rig_alias else 2
         # The game body and the lobby body can use different skeletons for the
         # same costume. Idle_N is the normal gameplay idle; a lobby mesh keeps
         # preferring its full-body lobby clip. Native hierarchy checks still apply.
@@ -111,7 +116,7 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
                 CATEGORY_ORDER.get(category, 9),
                 not is_preferred,
                 costume_idle,
-                not same_rig,
+                rig_rank,
                 gameplay_idle == prefer_lobby_idle if is_idle else False,
                 not same_skin,
                 path.lower(),

@@ -109,6 +109,24 @@ class PoseBrowserTests(unittest.TestCase):
                     body = f"Characters/1021/{skin}/Meshes/SK_1021_{skin}{suffix}"
                     self.assertEqual([row["game_rel"] for row in A.idle_candidates(body)], [standing, gameplay])
 
+    def test_punk_rage_selects_the_standing_idle_for_each_transformation(self):
+        animations = 'Characters/1011/1011001/Animations/'
+        poses = {form: f'{animations}{form}/HeroDetails/Lobby_Stand_Idle' for form in ('10110', '10111', '10112')}
+        entries = [(path + '.uasset', 'pak', 'Marvel/Content/Marvel/') for path in poses.values()]
+        for legacy, item, current in (('1011', '1011500', '10110'), ('1012', '1012500', '10111'), ('1013', '1013500', '10112')):
+            for suffix in ('', '_Lobby'):
+                body = f'Characters/1011/1011500/Meshes/{legacy}/SK_{legacy}_{item}{suffix}'
+                with self.subTest(body=body), patch('atelier.index.prefix_entries', return_value=entries):
+                    self.assertEqual(A.idle_candidates(body)[0]['game_rel'], poses[current])
+                    self.assertEqual(A.animation_candidates(body, labels={})[0]['game_rel'], poses[current])
+
+        legacy_idle = animations + '1013/HeroDetails/Lobby_Stand_Idle'
+        stock_body = 'Characters/1011/1011001/Meshes/10112/SK_10112_1011000'
+        legacy_body = 'Characters/1011/1011500/Meshes/1013/SK_1013_1013500'
+        with patch('atelier.index.prefix_entries', return_value=[*entries, (legacy_idle + '.uasset', 'pak', '')]):
+            self.assertEqual(A.idle_candidates(legacy_body)[0]['game_rel'], legacy_idle)
+            self.assertEqual(A.idle_candidates(stock_body)[0]['game_rel'], poses['10112'])
+
     def test_blade_defaults_to_the_standing_idle_that_clears_his_head(self):
         base = "Characters/1044/1044001/Animations/"
         gameplay, standing = base + "Idle_N", base + "HeroDetails/Lobby_Stand_Idle"
