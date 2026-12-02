@@ -335,14 +335,27 @@ export function createAssemblyView(api) {
         return s.slice(0, head) + '…' + s.slice(-tail);
       };
       for (const [index, source] of sources.entries()) {
-        const card = button('', () => selectTexture(source), 'assembly-texture-card');
-        if (!source.custom) card.addEventListener('contextmenu', event => api.textureMenu(event, source));
-        card.dataset.asset = source.game_rel; card.dataset.slot = source.slot; card.setAttribute('aria-pressed', 'false');
-        card.title = `${source.slot}\n${source.game_rel}\n${owners[index]}`;
-        if (!source.custom) card.title += '\nRight-click to open in your image app.';
         const preview = make('span', null, 'assembly-texture-preview');
         const img = make('img'); img.alt = ''; img.width = img.height = 80; img.decoding = 'async';
         img.dataset.src = thumbnailURL(source, info); preview.append(img, make('span', 'Preview unavailable', 'assembly-thumb-error'));
+        const card = button('', event => {
+          if (source.role === 'basecolor' && api.pickingColour?.()) {
+            const imgRect = img.getBoundingClientRect();
+            const rect = imgRect.width > 0 && imgRect.height > 0 ? imgRect : preview.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) {
+              const u = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+              const v = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
+              api.pickDiffuseUV?.(u, v);
+            }
+            return;
+          }
+          selectTexture(source);
+        }, 'assembly-texture-card');
+        if (!source.custom) card.addEventListener('contextmenu', event => api.textureMenu(event, source));
+        card.dataset.asset = source.game_rel; card.dataset.slot = source.slot; card.dataset.role = source.role || '';
+        card.setAttribute('aria-pressed', 'false');
+        card.title = `${source.slot}\n${source.game_rel}\n${owners[index]}`;
+        if (!source.custom) card.title += '\nRight-click to open in your image app.';
         const leafName = leaf(source.game_rel);
         const nameEl = make('span', middleEllipsis(leafName), 'assembly-texture-name');
         nameEl.title = leafName;

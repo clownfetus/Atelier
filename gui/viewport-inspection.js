@@ -716,19 +716,27 @@ export function createViewportInspection(api) {
     hovered = hit?.name || null;
     if (uvOpen) uvInspector?.hover?.(hit);
     const hint = $('viewport-hover'); hint.hidden = !hovered;
-    hint.textContent = hovered ? `${api.label(hovered)} · ${uvOpen ? 'Click to inspect UVs' : 'Click to select'} · Double-click to frame` : '';
+    if (api.pickingColour?.()) {
+      hint.textContent = hovered ? `${api.label(hovered)} · Click to pick colour · Esc to cancel` : '';
+    } else {
+      hint.textContent = hovered ? `${api.label(hovered)} · ${uvOpen ? 'Click to inspect UVs' : 'Click to select'} · Double-click to frame` : '';
+    }
   });
   renderer.domElement.addEventListener('pointerleave', clearHover);
   renderer.domElement.addEventListener('pointerdown', event => { down = {x:event.clientX, y:event.clientY, button:event.button}; });
   renderer.domElement.addEventListener('pointerup', event => {
     if (!capture && down?.button === 0 && Math.hypot(event.clientX-down.x, event.clientY-down.y) < 5) {
       const hit = pick(event);
-      if (hit) { uvSurface = hit; api.pickMaterial(hit.name, false, hit); if (uvOpen) uvInspector?.select(hit); }
+      if (api.pickingColour?.()) {
+        if (hit) api.pickColour?.(hit);
+      } else if (hit) {
+        uvSurface = hit; api.pickMaterial(hit.name, false, hit); if (uvOpen) uvInspector?.select(hit);
+      }
     }
     down = null;
   });
   renderer.domElement.addEventListener('dblclick', event => {
-    if (capture || event.button !== 0) return;
+    if (capture || event.button !== 0 || api.pickingColour?.()) return;
     const hit = pick(event); if (!hit) return;
     hit.object.updateWorldMatrix(true,false);
     if (hit.object.isSkinnedMesh) hit.object.computeBoundingBox();
