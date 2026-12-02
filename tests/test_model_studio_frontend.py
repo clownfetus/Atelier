@@ -379,5 +379,139 @@ console.log('PASS physical reference, animated socket, shared rig, independent d
             result=subprocess.run([shutil.which('node'),'--no-warnings','--experimental-loader',loader.as_uri(),str(script)],capture_output=True,text=True,encoding='utf-8',timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)
 
+    def test_sync_lobby_forms_skips_redundant_select_rebuilds(self):
+        script = r'''
+const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+const source = fs.readFileSync(process.argv[1], 'utf8');
+const start = source.indexOf('let lobbyForms = [],');
+const end = source.indexOf('async function loadLobbyForms()', start);
+assert.ok(start >= 0 && end > start);
+let rebuilds = 0;
+const elements = {
+  'viewport-lobby-form-controls': {hidden: false},
+  'viewport-load-lobby-forms': {hidden: false, disabled: false, textContent: ''},
+  'viewport-lobby-form-row': {hidden: false},
+  'viewport-lobby-form': {
+    disabled: false, value: '',
+    replaceChildren(...children) { rebuilds++; this.children = children; },
+  },
+};
+const forms = [{shape: '0', meshes: [{name: 'SK_Lobby'}]}];
+const env = {
+  $: id => elements[id],
+  Option: function(text, value) { return {text, value}; },
+  meshSkin: '1036300', objects: [{}], modelLoading: false,
+};
+vm.createContext(env);
+vm.runInContext(source.slice(start, end) + '; this.setForms = f => { lobbyForms = f; }; this.setShape = s => { lobbyShape = s; };', env);
+env.setForms(forms);
+env.syncLobbyForms();
+env.syncLobbyForms();
+assert.equal(rebuilds, 1, 'Repeated sidebar sync must not rebuild unchanged lobby form options');
+env.setShape('0');
+env.syncLobbyForms();
+assert.equal(rebuilds, 1);
+assert.equal(elements['viewport-lobby-form'].value, '0');
+env.setForms([...forms]);
+env.syncLobbyForms();
+assert.equal(rebuilds, 2, 'New lobbyForms array must refresh select options');
+'''
+        result = subprocess.run([shutil.which('node'), '-e', script, str(ROOT / 'gui/viewport.js')],
+                                capture_output=True, text=True, encoding='utf-8', timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + '\n' + result.stderr)
+
+    def test_roster_queues_catalogue_rebuild_during_inflight_identity_poll(self):
+        script = r'''
+const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+const source = fs.readFileSync(process.argv[1], 'utf8');
+const start = source.indexOf('function loadCatalogue(');
+const end = source.indexOf('window.addEventListener(\'atelier:catalogue-updated\'', start);
+assert.ok(start >= 0 && end > start);
+let pendingResolve, fetches = 0, renders = 0, cleared = 0;
+const env = {
+  pending: null, data: {heroes: [{name: 'Old'}], identities: {}}, inventoryTimer: null, rebuildQueued: false,
+  clearTimeout: () => {}, setTimeout: () => 1,
+  host: () => ({replaceChildren: () => { cleared++; }}),
+  render: () => { renders++; },
+  window: {AtelierCatalogueArt: {setIdentities: () => {}}},
+  fetch: () => {
+    fetches++;
+    if (fetches === 1) {
+      return new Promise(resolve => { pendingResolve = resolve; });
+    }
+    return Promise.resolve({ok: true, json: async () => ({heroes: [{name: 'Updated'}], identities: {}, identities_pending: false})});
+  },
+};
+vm.createContext(env);
+vm.runInContext(source.slice(start, end) + '; this.loadCatalogue = loadCatalogue; this.getData = () => data;', env);
+(async () => {
+  env.loadCatalogue({identityOnly: true});
+  assert.equal(fetches, 1);
+  env.loadCatalogue({rebuild: true});
+  assert.equal(fetches, 1, 'Queued rebuild waits for inflight request');
+  pendingResolve({ok: true, json: async () => ({heroes: [{name: 'Old'}], identities: {'1001': {}}, identities_pending: true})});
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(fetches, 2, 'Queued rebuild must execute once inflight identity poll settles');
+  assert.equal(cleared, 1);
+  assert.equal(renders, 1);
+  assert.deepEqual(env.getData().heroes, [{name: 'Updated'}]);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+'''
+        result = subprocess.run([shutil.which('node'), '-e', script, str(ROOT / 'gui/roster.js')],
+                                capture_output=True, text=True, encoding='utf-8', timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + '\n' + result.stderr)
+
+    def test_search_refresh_error_preserves_rendered_results_and_clears_stale_selection_on_initial_error(self):
+        script = r'''
+const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+const source = fs.readFileSync(process.argv[1], 'utf8');
+const start = source.indexOf('async function lookup(');
+const end = source.indexOf('function init(options)', start);
+assert.ok(start >= 0 && end > start);
+let attrs = {'aria-activedescendant': 'search-result-1-assets-1'};
+const input = {
+  value: 'emote',
+  setAttribute: (k, v) => { attrs[k] = v; },
+  removeAttribute: k => { delete attrs[k]; },
+};
+const panel = {
+  textContent: 'Existing results',
+  childNodes: [{}],
+  replaceChildren() {},
+  setAttribute() {},
+  removeAttribute() {},
+};
+let failFetch = true, optionCount = 2;
+const env = {
+  $: id => id === 'search-input' ? input : panel,
+  scope: 'everywhere', generation: 1, timer: null, controller: null, active: 0,
+  cancel: () => {}, reset: () => {}, reveal: () => {}, rows: () => new Array(optionCount),
+  AbortController, setTimeout: () => 1,
+  window: {
+    atelierProject: () => 'proj',
+    atelierFetch: async () => failFetch ? {ok: false} : {ok: true, json: async () => ({})},
+  },
+};
+vm.createContext(env);
+vm.runInContext(source.slice(start, end) + '; this.lookup = lookup; this.getActive = () => active;', env);
+(async () => {
+  await env.lookup(true);
+  assert.equal(panel.textContent, 'Existing results', 'Background refresh failure must keep rendered results');
+  assert.equal(env.getActive(), 0);
+  optionCount = 0;
+  await env.lookup(false);
+  assert.equal(panel.textContent, 'Search could not be loaded. Try again.');
+  assert.equal(env.getActive(), -1);
+  assert.equal(attrs['aria-activedescendant'], undefined);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+'''
+        result = subprocess.run([shutil.which('node'), '-e', script, str(ROOT / 'gui/search.js')],
+                                capture_output=True, text=True, encoding='utf-8', timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + '\n' + result.stderr)
+
+    def test_library_type_filter_includes_animation_option(self):
+        html = (ROOT / 'gui/index.html').read_text(encoding='utf-8')
+        self.assertIn('<option value="animation">Animations</option>', html)
+
 
 if __name__=='__main__':unittest.main()

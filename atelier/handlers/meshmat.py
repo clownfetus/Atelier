@@ -183,6 +183,18 @@ def resolve_mesh_textures(slots):
     return slots
 
 
+_SWITCH_ASSOCIATIONS = ('LayerParameter', 'BlendParameter', 'GlobalParameter')
+
+
+def _bool_prop(field):
+    if not isinstance(field, dict):
+        return None
+    if field.get('IsZero') is True:
+        return False
+    value = field.get('Value')
+    return value if type(value) is bool else None
+
+
 def _material_switches(document):
     """Read authored global static switches in the cooked material instance."""
     from atelier.handlers.material import _ex_props, _gn
@@ -195,10 +207,19 @@ def _material_switches(document):
             fields = row.get('Value') or []
             parameter = (_gn(fields, 'ParameterInfo') or {}).get('Value') or []
             name = (_gn(parameter, 'Name') or {}).get('Value')
-            association = (_gn(parameter, 'Association') or {}).get('Value')
-            value = (_gn(fields, 'Value') or {}).get('Value')
-            override = (_gn(fields, 'bOverride') or {}).get('Value')
-            if isinstance(name, str) and name and type(value) is bool and override is not False and association in (None, 'GlobalParameter'):
+            association_field = _gn(parameter, 'Association')
+            association = 'GlobalParameter'
+            if association_field is not None:
+                association = association_field.get('Value')
+                if association is None:
+                    association = 'LayerParameter' if association_field.get('IsZero') is True else 'GlobalParameter'
+                elif type(association) is int and 0 <= association < len(_SWITCH_ASSOCIATIONS):
+                    association = _SWITCH_ASSOCIATIONS[association]
+                elif isinstance(association, str):
+                    association = association.rsplit('::', 1)[-1]
+            value = _bool_prop(_gn(fields, 'Value'))
+            override = _bool_prop(_gn(fields, 'bOverride'))
+            if isinstance(name, str) and name and type(value) is bool and override is not False and association == 'GlobalParameter':
                 yield name, value
 
 

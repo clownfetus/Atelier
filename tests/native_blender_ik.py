@@ -109,4 +109,26 @@ assert add_ik_controls(other) == 4
 assert not other.data.collections['Atelier IK Controls'].is_visible
 for name, pose in pose_snapshot(other, original).items():
     assert close(scene_pose[name], pose), (name, scene_pose[name], pose)
+
+# Broken IK chains must not flip collection visibility when set_ik_enabled fails.
+for bone in other.pose.bones:
+    for item in list(bone.constraints):
+        bone.constraints.remove(item)
+assert set_ik_enabled(other, True) == 0
+assert not other.data.collections['Atelier IK Controls'].is_visible
+
+# A hidden active rig with shared armature data must fail cleanly without leaking a copy.
+hidden = create_rig()
+shared_copy = bpy.data.objects.new('Linked Copy', hidden.data)
+bpy.context.collection.objects.link(shared_copy)
+original_data = hidden.data
+armature_count = len(bpy.data.armatures)
+hidden.hide_set(True)
+try:
+    add_ik_controls(hidden)
+except ValueError as error:
+    assert 'Unhide' in str(error), str(error)
+    assert hidden.data is original_data and len(bpy.data.armatures) == armature_count
+else:
+    raise AssertionError('Adding IK to a hidden rig should fail cleanly')
 print('ATELIER_IK_NATIVE_OK', bpy.app.version_string, len(added))

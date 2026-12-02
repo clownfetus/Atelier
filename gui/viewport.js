@@ -896,7 +896,6 @@ function refreshSkinVfxModel() {
 // wildly oversized or offset, which blows up the auto-framed scale and makes orbit/pan feel broken.
 function buildObjectPanel() {
   refreshSkinVfxModel();
-  syncLobbyForms();
   const list = $('viewport-obj-list');
   list.innerHTML = '';
   for (const o of objects) {
@@ -1259,7 +1258,7 @@ window.addEventListener('atelier:asset-updated', event => {
 // and let the user point at the material set they want, applied to whatever mesh is loaded.
 let chromaSkin = null;      // the skin whose materials are currently applied (null = the mesh's own)
 let meshSkin   = null;      // the skin the loaded mesh came from
-let lobbyForms = [], lobbyShape = null, lobbyFormsLoading = false;
+let lobbyForms = [], lobbyShape = null, lobbyFormsLoading = false, renderedLobbyForms = null;
 
 function syncLobbyForms() {
   const controls = $('viewport-lobby-form-controls');
@@ -1271,9 +1270,13 @@ function syncLobbyForms() {
   const select = $('viewport-lobby-form');
   $('viewport-lobby-form-row').hidden = !lobbyForms.length;
   select.disabled = modelLoading;
-  select.replaceChildren(new Option('Gameplay', ''), ...lobbyForms.map(form =>
-    new Option(`Lobby · ${form.meshes[0].name}`, form.shape)));
-  select.value = lobbyShape ?? '';
+  if (renderedLobbyForms !== lobbyForms) {
+    renderedLobbyForms = lobbyForms;
+    select.replaceChildren(new Option('Gameplay', ''), ...lobbyForms.map(form =>
+      new Option(`Lobby · ${form.meshes[0].name}`, form.shape)));
+  }
+  const nextValue = lobbyShape ?? '';
+  if (select.value !== nextValue) select.value = nextValue;
 }
 
 async function loadLobbyForms() {

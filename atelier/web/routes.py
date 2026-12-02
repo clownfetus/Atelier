@@ -295,7 +295,7 @@ def catalogue_status():
     catalogue.start_update()
     status = catalogue.status()
     with catalogue.lock:
-        entries = dict(catalogue.data.get('entries', {}))
+        entries = catalogue.data.get('entries', {})
     # Discover names first so new heroes receive their artwork in the same launch.
     if not status['updating']:
         hero_artwork.start_update(entries)
@@ -486,7 +486,7 @@ def api_catalogue_library():
     labels = get_labels(wait=False)
     installed = installed_identities()
     with catalogue.lock:
-        entries = dict(catalogue.data.get('entries', {}))
+        entries = catalogue.data.get('entries', {})
     def describe(key, entry):
         path = 'Characters/' + (key if len(key) == 4 else key[:4] + '/' + key)
         return {'name': entry.get('name') or key, 'path': path,
@@ -1493,6 +1493,10 @@ def api_reset_data():
         import atelier.index as _idx_mod; _idx_mod._INDEX = None
     except Exception: pass
     try: _asset_cache.clear()
+    except Exception: pass
+    try:
+        from atelier.handlers import asset_labels as _asset_labels_mod
+        _asset_labels_mod.reset()
     except Exception: pass
     try:
         with _pak_thumb_mod._toc_lock:   _pak_thumb_mod._toc_cache.clear()

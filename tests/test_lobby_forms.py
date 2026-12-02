@@ -67,6 +67,30 @@ class LobbyForms(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'weapon belonging to this skin'):
                     meshport._selection(BODY, [{'game_rel': EYES.replace('_Eye', '_Prop')}], unique=live, lobby_shape='0')
 
+    def test_partial_actor_decode_failure_is_not_cached(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        actor_b = 'Characters/1036/1036300/1036300_ShowBP_Alt'
+        installed = [
+            (ACTOR + '.uasset', 'fixture', 'Marvel/Content/Marvel/'),
+            (actor_b + '.uasset', 'fixture', 'Marvel/Content/Marvel/'),
+            (BODY + '.uasset', 'fixture', 'Marvel/Content/Marvel/'),
+        ]
+        skin_index = {'1036300:0': {'actor': ACTOR}, '1036300:1': {'actor': actor_b}}
+        with TemporaryDirectory(prefix='atelier-lobby-cache-') as tmp:
+            root = Path(tmp)
+            with (patch('atelier.index.prefix_entries', return_value=installed),
+                  patch.object(lobby_forms.gallery_scene, '_cache_root', return_value=root),
+                  patch.object(lobby_forms.gallery_scene, 'installed_skin_index', return_value=skin_index),
+                  patch.object(lobby_forms.gallery_scene, '_installed_documents',
+                               return_value={ACTOR + '.uasset': actor_document()}) as decode):
+                with self.assertRaisesRegex(RuntimeError, 'could not be read'):
+                    lobby_forms.installed_forms('1036300')
+                # Required paths were passed as positional first arg, not optional.
+                self.assertEqual(decode.call_args.args, ((ACTOR + '.uasset', actor_b + '.uasset'),))
+            self.assertEqual(list(root.glob('*.json')), [])
+
 
 if __name__ == '__main__':
     unittest.main()

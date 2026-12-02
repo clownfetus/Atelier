@@ -92,6 +92,7 @@ def _table_for(entries, catalogue_data, labels=None, display_entries=None):
                              entries, catalogue_data, display_entries, labels)
         # A request can wait here while another request installs a newer catalogue or game index.
         if (index._INDEX is entries and catalogue.data is catalogue_data and
+                catalogue.display_entries(catalogue_data.get('entries', {})) is display_entries and
                 asset_labels.get_labels(wait=False) is labels):
             _table = table
         return table

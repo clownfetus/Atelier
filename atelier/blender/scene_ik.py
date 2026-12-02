@@ -87,9 +87,10 @@ def set_ik_enabled(rig, enabled):
     if not _is_export_rig(rig) or not rig.get(_MARKER):
         return 0
     count = sum(_set_limb_enabled(rig, limb, enabled) for limb in _LIMBS)
-    controls = rig.data.collections.get(_CONTROLS)
-    if controls is not None:
-        controls.is_visible = enabled
+    if count:
+        controls = rig.data.collections.get(_CONTROLS)
+        if controls is not None:
+            controls.is_visible = enabled
     return count
 
 
@@ -176,6 +177,8 @@ def add_ik_controls(rig):
     """Add or leave in place a pose-only IK setup belonging to this export rig."""
     if not _is_export_rig(rig) or rig.mode != 'OBJECT' or bpy.context.view_layer.objects.active != rig:
         raise ValueError('Select an exported Atelier armature in Object Mode.')
+    if not rig.visible_get():
+        raise ValueError('Unhide the selected armature before adding IK controls.')
     if rig.get(_MARKER):
         return 0
     limbs = tuple(_supported_limbs(rig))
@@ -217,12 +220,14 @@ def add_ik_controls(rig):
     except Exception:
         for bone, constraint in reversed(created_constraints):
             bone.constraints.remove(constraint)
-        if rig.mode != 'EDIT':
-            bpy.ops.object.mode_set(mode='EDIT')
-        for name in reversed(created_bones):
-            if (bone := data.edit_bones.get(name)) is not None:
-                data.edit_bones.remove(bone)
-        bpy.ops.object.mode_set(mode='OBJECT')
+        if created_bones:
+            if rig.mode != 'EDIT':
+                bpy.ops.object.mode_set(mode='EDIT')
+            for name in reversed(created_bones):
+                if (bone := data.edit_bones.get(name)) is not None:
+                    data.edit_bones.remove(bone)
+        if rig.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
         for collection in reversed(collections):
             data.collections.remove(collection)
         if data != original:

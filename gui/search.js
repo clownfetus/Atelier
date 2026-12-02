@@ -124,7 +124,13 @@
       }
       if(!panel.childNodes.length&&data.labels_building)panel.textContent='Looking up asset names…';
       if(!panel.childNodes.length){const text=document.createElement('p');text.textContent='No results';panel.append(text);const bubbles=document.createElement('span');bubbles.className='search-no-results';bubbles.setAttribute('aria-hidden','true');bubbles.textContent='● ● ●';panel.append(bubbles);}
-    } catch(error) {if(gen===generation&&error.name!=='AbortError')panel.textContent=error.message;}
+    } catch(error) {
+      if (gen === generation && error.name !== 'AbortError' && !(refresh && rows().length)) {
+        active = -1;
+        $('search-input')?.removeAttribute('aria-activedescendant');
+        panel.textContent = error.message;
+      }
+    }
     finally {if(gen===generation)panel.removeAttribute('aria-busy');}
   }
   function init(options) {

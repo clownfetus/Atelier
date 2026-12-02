@@ -111,8 +111,8 @@ def installed_forms(skin_id):
         if not actors:
             return []
         paths = tuple(dict.fromkeys(actor + '.uasset' for actor in actors.values()))
-        documents = gallery_scene._installed_documents((), paths)
-        if not documents:
+        documents = gallery_scene._installed_documents(paths)
+        if len(documents) < len(paths):
             raise RuntimeError('The installed lobby actors could not be read.')
         forms = []
         for shape, actor in sorted(actors.items(), key=lambda item: int(item[0])):

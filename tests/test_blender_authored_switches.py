@@ -42,6 +42,38 @@ class AuthoredMaterialSwitchesTest(unittest.TestCase):
 
         self.assertEqual(snapshot['switches'], {'Use Dyeing': False, 'Use 2 Layers': True})
 
+    def test_qualified_integer_and_zero_elided_static_switches(self):
+        document = {
+            'Exports': [{'Data': properties(StaticParametersRuntime=properties(StaticSwitchParameters=[
+                switch('Qualified Global', True, association='EMaterialParameterAssociation::GlobalParameter'),
+                switch('Integer Global', True, association=2),
+                switch('Integer Layer', True, association=0),
+                {'Value': [
+                    {'Name': 'Value', 'Value': True},
+                    {'Name': 'bOverride', 'Value': True},
+                    {'Name': 'ParameterInfo', 'Value': [
+                        {'Name': 'Name', 'Value': 'Zero Elided Layer'},
+                        {'Name': 'Association', 'Value': None, 'IsZero': True},
+                    ]},
+                ]},
+                {'Value': [
+                    {'Name': 'Value', 'Value': None, 'IsZero': True},
+                    {'Name': 'bOverride', 'Value': True},
+                    {'Name': 'ParameterInfo', 'Value': [{'Name': 'Name', 'Value': 'Zero Elided False'}]},
+                ]},
+                {'Value': [
+                    {'Name': 'Value', 'Value': True},
+                    {'Name': 'bOverride', 'Value': None, 'IsZero': True},
+                    {'Name': 'ParameterInfo', 'Value': [{'Name': 'Name', 'Value': 'Zero Elided Unoverridden'}]},
+                ]},
+            ]))}],
+            'Imports': [],
+        }
+        self.assertEqual(
+            dict(meshmat._material_switches(document)),
+            {'Qualified Global': True, 'Integer Global': True, 'Zero Elided False': False},
+        )
+
 
 if __name__ == '__main__':
     unittest.main()
