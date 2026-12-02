@@ -298,7 +298,7 @@ function hexToLin(hex) {
   return [c.r,c.g,c.b].map(inverseAces);
 }
 
-function pickBaseIdx(colors) {
+function pickBaseIdx(colors, explicitOnly = false) {
   if (!colors || !colors.length) return -1;
   const score = n => {
     n = (n || '').toLowerCase();
@@ -309,6 +309,7 @@ function pickBaseIdx(colors) {
     // A global tint takes precedence over colours for a named material effect,
     // e.g. Venom's VenousGrowthBaseColor must not replace its white BaseTint.
     if (/^(?:base[ _-]?(?:color|tint)|albedo|diffuse)(?:[ _-]?color)?$/.test(n)) return 8;
+    if (explicitOnly) return -10;
     if (/base.?color|albedo|diffuse/.test(n)) return 6;
     if (/main.?color|body.?color|skin.?color/.test(n)) return 5;
     if (/^color$|_color\b|tint/.test(n)) return 4;
@@ -323,7 +324,10 @@ function pickBaseIdx(colors) {
 function previewBaseIdx(info, colors = info.colors) {
   const cosmic = cosmicSurface(info);
   if (cosmic && cosmic.baseParam !== 'bgtex') return (colors || []).findIndex(row => /^color[_ ]*overlay$/i.test(row.name));
-  return pickBaseIdx(colors);
+  // Hellfire Protocol's painted crystal and skin already have the standing
+  // palette. Its purple BaseColor_High is part of the crystal effect.
+  const paintedHellfire = /^Characters\/1053\/1053300\/Materials\/(?:Lobby\/)?MI_1053300_(?:Body|Equip)_01$/i.test(info.game_rel);
+  return pickBaseIdx(colors, paintedHellfire);
 }
 
 function previewTextureUrl(info, role, path, param) {

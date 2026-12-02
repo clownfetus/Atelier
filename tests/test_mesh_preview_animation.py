@@ -5,8 +5,10 @@ The reference math follows AnimationCommand.cs, independently of mesh.py's expor
 No game assets, Blender installation or native decoder are required.
 """
 import copy
+import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -17,7 +19,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from atelier.handlers import mesh, meshreplace, meshedit
+from atelier.handlers import mesh, mesh_gltf, meshreplace, meshedit
 from test_blender_import import FakeMesh
 
 
@@ -171,6 +173,27 @@ class PreviewAnimation(unittest.TestCase):
         sections = mesh.glb_to_sections(self.model, 0, self.path)
         np.testing.assert_allclose(sections[0]['positions'], self.model.pos, atol=1e-5)
         np.testing.assert_array_equal(sections[0]['triangles'].ravel(), self.model.idx)
+
+    def test_replacement_only_converts_known_model_studio_preview_files(self):
+        self.export(for_preview=True)
+        self.assertTrue(mesh_gltf.is_preview_source(self.path))
+        self.export()
+        self.assertFalse(mesh_gltf.is_preview_source(self.path))
+
+        for generator, materials, expected in (
+            ('SharpGLTF 1.0', [{'extras': {'atelier_slot_index': 0}}], True),
+            ('SharpGLTF 1.0', [{'name': 'cape'}], False),
+            ('Blender', [{'extras': {'atelier_slot_index': 0}}], False),
+        ):
+            with self.subTest(generator=generator, materials=materials):
+                document = {'asset': {'version': '2.0', 'generator': generator}, 'materials': materials,
+                            'meshes': [{'name': 'Odinforce_Lobby'}]}
+                data = json.dumps(document).encode('utf-8')
+                data += b' ' * (-len(data) % 4)
+                self.path.write_bytes(struct.pack('<4sIII4s', b'glTF', 2, len(data) + 20, len(data), b'JSON') + data)
+                self.assertEqual(mesh_gltf.is_preview_source(self.path), expected)
+                self.assertEqual(mesh_gltf.is_preview_source(self.path, mesh_name='odinforce_lobby'), expected)
+                self.assertFalse(mesh_gltf.is_preview_source(self.path, mesh_name='Other_Lobby'))
 
     def test_existing_replacement_cache_is_migrated_once_even_when_newer_than_blend(self):
         base = str(self.root / 'model')

@@ -115,10 +115,10 @@ console.log('PASS body-form materials are not mislabelled as held weapons');
         script=r'''
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync(process.argv[1],'utf8');
-const start=source.indexOf('function pickBaseIdx(colors)');
+const start=source.indexOf('function pickBaseIdx(');
 const end=source.indexOf('// The emissive glow',start);
 assert.ok(start>=0 && end>start);
-const environment={};vm.createContext(environment);vm.runInContext(source.slice(start,end),environment);
+const environment={cosmicSurface:()=>null};vm.createContext(environment);vm.runInContext(source.slice(start,end),environment);
 const choose=names=>environment.pickBaseIdx(names.map(name=>({name})));
 assert.equal(choose(['BaseTint','VenousGrowthBaseColor','VenousGrowthColor']),0);
 assert.equal(choose(['VenousGrowthBaseColor','BaseTint']),1,'Order must not select the effect tint');
@@ -131,6 +131,14 @@ assert.equal(choose(['BackBaseTint','FX_104451_Color']),-1,'The cape reverse tin
 assert.equal(choose(['ReflectionTint','Cube Map BaseColor','FabricTint']),2,'Reflection colours should not compete with a surface tint');
 assert.equal(choose(['Halo_Color','FX_Halo_Tint']),-1,'Mr Malignance Halo_Color belongs to an effect, not the trousers');
 assert.equal(choose(['Halo_Color','Jacket_Color']),1,'A separate fabric colour remains selectable');
+for(const form of ['', 'Lobby/']){
+  for(const slot of ['Body_01','Equip_01']){
+    const game_rel='Characters/1053/1053300/Materials/'+form+'MI_1053300_'+slot;
+    const colors=[{name:'BaseColor_High'},{name:'Cyr_BaseColor'},{name:'FresnelColor'}];
+    assert.equal(environment.previewBaseIdx({game_rel,colors}),-1,'Hellfire should keep the diffuse beneath its effects');
+    assert.equal(environment.previewBaseIdx({game_rel,colors:[...colors,{name:'BaseTint'}]}),3,'A global tint still applies');
+  }
+}
 console.log('PASS canonical base tint and effect colour selection');
 '''
         result=subprocess.run([shutil.which('node'),'-e',script,str(ROOT/'gui/viewport.js')],

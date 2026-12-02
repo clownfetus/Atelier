@@ -378,6 +378,25 @@ class Studio(unittest.TestCase):
         self.assertTrue(any(r['name']=='SK_Gun_L' for r in result))
         self.assertEqual(meshstudio.skin_meshes('../skin'), [])
 
+    def test_glittering_goddess_and_recolours_open_with_the_full_body(self):
+        root = 'Characters/1053/1053303'
+        body = f'{root}/Meshes/SK_1053_1053303'
+        effects = [
+            f'{root}/Meshes/Body_VFX/SK_WP_1053303_Hand2',
+            f'{root}/Weapons/Lobby/Weapon/Meshes/SK_WP_1053303_Weapon',
+            f'{root}/Weapons/Lobby/Weapon/Meshes/SK_WP_1053303_Weapon2',
+        ]
+        entries = [(path + '.uasset', None) for path in [*effects, body]]
+        with patch('atelier.paths.skin_entries', side_effect=lambda skin: entries if skin == '1053303' else []), \
+             patch('atelier.handlers.costume_components.installed_components', return_value=[{'kind': 'body', 'game_rel': body}]):
+            for skin in ('1053303', '1053307', '1053308'):
+                with self.subTest(skin=skin):
+                    rows = meshstudio.skin_meshes(skin)
+                    self.assertEqual(rows[0]['game_rel'], body)
+                    self.assertEqual(rows[0]['kind'], 'body')
+                    self.assertEqual({row['game_rel'] for row in rows[1:]}, set(effects))
+                    self.assertTrue(all(row['kind'] == 'weapon' and row['auto_equip'] is False for row in rows[1:]))
+
     def test_skin_with_no_weapon_is_valid(self):
         with patch('atelier.paths.skin_entries', return_value=[('Characters/1029/1029001/Meshes/SK_Body.uasset','')]):
             self.assertEqual([r['kind'] for r in meshstudio.skin_meshes('1029001')], ['body'])

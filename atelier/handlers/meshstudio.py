@@ -48,6 +48,10 @@ _DAREDEVIL_STOCK_WEAPON_DYE = re.compile(
 _ELSA_GUN = re.compile(
     r'^Characters/1059/(1059\d{3})/Weapons/(ElephantGun|ShotGun)/Meshes/SK_WP_\1_\2(?:_Merged)?$', re.I,
 )
+_EMMA_ABILITY_PART = re.compile(
+    r'^Characters/1053/1053303/(?:Meshes/Body_VFX/SK_WP_1053303_Hand2|'
+    r'Weapons/Lobby/Weapon/Meshes/SK_WP_1053303_Weapon2?)$', re.I,
+)
 _MANUAL_WEAPONS = {
     # Doctor Strange's spell arms are only posed by the ability animation.
     'characters/1018/1018501/weapons/arm/meshes/sk_wp_1018501_arm',
@@ -194,23 +198,29 @@ def _indexed_meshes(skin_id, entries):
         name = name[:-7]
         if MESH_SKIP.search(name) or _NON_PREVIEW_MESH.search(name) or '/fpphands/' in path.lower():
             continue
-        weapon = "/weapons/" in path.lower() and not _BODY_FORM_PATH.search(path)
+        gr = path[:-7]
+        # Glittering Goddess has effects in both the body and weapons folders.
+        # None is a standalone costume or needs a default hand attachment.
+        emma_effect = bool(_EMMA_ABILITY_PART.fullmatch(gr))
+        weapon = emma_effect or ("/weapons/" in path.lower() and not _BODY_FORM_PATH.search(path))
         # Emotes, animation helpers and cue geometry can sit beside Meshes,
         # outside Weapons. They must not become the character's default body.
         if not weapon and (re.search(r'/(?:slots?|animations|cues)/', path, re.I) or _PROP_PATH.search(path)):
             continue
         if weapon and (_PROP_PATH.search(path) or re.search(r"(?:^|_)(?:1p|bullet\w*|projectile\w*)(?:_|$)", name, re.I)):
             continue
-        gr = path[:-7]
         if gr.casefold() in seen:
             continue
         seen.add(gr.casefold())
         row = {'name': name, 'game_rel': gr, 'kind': 'weapon' if weapon else 'body'}
         if weapon:
             attachment = body_attachment(gr)
-            row['auto_equip'] = bool(attachment or (name.lower().startswith('sk_') and (_HELD_WEAPON.search(name) or is_adam_staff(gr))
-                                                     and gr.casefold() not in _MANUAL_WEAPONS
-                                                     and not (_OPTIONAL_WEAPON.search(name) or _WEAPON_PROP.search(name))))
+            row['auto_equip'] = bool(attachment or (
+                not emma_effect and name.lower().startswith('sk_')
+                and (_HELD_WEAPON.search(name) or is_adam_staff(gr))
+                and gr.casefold() not in _MANUAL_WEAPONS
+                and not (_OPTIONAL_WEAPON.search(name) or _WEAPON_PROP.search(name))
+            ))
             if attachment:
                 row['attachment'] = attachment
         result.append(row)

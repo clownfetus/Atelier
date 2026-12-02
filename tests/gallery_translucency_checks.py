@@ -12,7 +12,7 @@ def check(page, base):
     page.evaluate("""async () => {
       const THREE = await import('three');
       const {createViewportEffects} = await import('/static/viewport-effects.js');
-      const {applySurface, capeLiningSlot, previewEffects, previewOpacityMap, translucentPreview} = await import('/static/viewport-materials.js');
+      const {applySurface, capeLiningSlot, previewEffects, previewOpacityMap, textureRoles, translucentPreview} = await import('/static/viewport-materials.js');
       const {createTranslucentShading} = await import('/static/viewport-translucency.js');
       function expect(condition, message) { if (!condition) throw Error(message); }
       const scene = new THREE.Scene(), root = new THREE.Group(), floor = new THREE.Group();
@@ -48,6 +48,14 @@ def check(page, base):
         && sequence.maps.flipbook === 'atlas' && sequence.maps.flipbookMask === 'mask', 'Flipbook layout or maps missing');
       expect(!translucentPreview({...fire, surface:{...surface,blend_mode:'BLEND_Opaque'}}), 'Opaque graph changed');
       expect(!translucentPreview({...fire, scalars:[]}), 'Unverified atlas grid should preserve the existing material');
+      for (const form of ['', 'Lobby/']) {
+        const odinforce = {...fire, surface:{...surface,parent:'M_1028502_Body',two_sided:true},
+          game_rel:'Characters/1028/1028502/Materials/'+form+'MI_1028502_Equip_05',
+          textures:{...fire.textures,BaseColor:'red-cloth'}};
+        applySurface(sheer, odinforce);
+        expect(textureRoles(odinforce).basecolor === 'red-cloth' && !sheer.translucency?.maps?.flipbook
+          && sheer.side === THREE.DoubleSide, 'Odinforce’s standing cape must show its painted cloth');
+      }
       const glass = {surface:{...surface,shader_master:'M_CrystalBall_Glass'},
         textures:{'Matcap - Tex':'sphere', FakeReflection_2d:'reflection', HighlightMask:'highlight'}};
       const optics = translucentPreview(glass);

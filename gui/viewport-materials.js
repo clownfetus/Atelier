@@ -22,6 +22,7 @@ const pathSuffixRoles = {
 
 const canonical = name => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 const arcanaBodyMaterial = /^Characters\/1018\/1018801\/Materials\/(?:Lobby\/)?MI_1018801_Body$/i;
+const odinforceCape = /^Characters\/1028\/1028502\/Materials\/(?:Lobby\/)?MI_1028502_Equip_05$/i;
 
 export function addArcanaForearmWeights(mesh, gameRel) {
   if (!mesh.isSkinnedMesh || !/^Characters\/1018\/1018801\/Meshes\/SK_1018_1018801(?:_Lobby)?$/i.test(gameRel) ||
@@ -362,7 +363,10 @@ export function translucentPreview(info) {
   const highlight = glass && highlightIntensity > 0 && textures.get('highlightmask');
   const optics = Boolean(matcap || reflection || highlight);
   const columns = scalar('usequences'), rows = scalar('vsequences');
-  const flipbook = [columns, rows].every(value => Number.isInteger(value) && value >= 1 && value <= 64)
+  // The cape's cyan dissolve sequence belongs to the effect animation.
+  // Keep the painted cloth visible in the standing preview.
+  const capeDissolve = /^M_1028502_Body$/i.test(master) && odinforceCape.test(info.game_rel);
+  const flipbook = !capeDissolve && [columns, rows].every(value => Number.isInteger(value) && value >= 1 && value <= 64)
     && textures.get('sequencestex');
   const flow = cloak ? textures.get('colorflowtex') : (capeMask || glass) && scalar('flownoiseswitch') !== 0 && textures.get('fxflowtex');
   if (!cloak && !capeMask && !flow && !optics && !flipbook) return null;

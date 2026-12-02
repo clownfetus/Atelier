@@ -88,6 +88,17 @@ class PoseBrowserTests(unittest.TestCase):
             white_suit = "Characters/1033/1033800/Meshes/SK_1033_1033800"
             self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(white_suit)], [lobby])
 
+    def test_gala_glam_prefers_its_own_hover_idle_in_both_forms(self):
+        hover = "Characters/1053/1053304/Animations/HeroDetails/Hoverldle"
+        standing = "Characters/1053/1053001/Animations/HeroDetails/Lobby_Stand_Idle"
+        entries = [(p + ".uasset", "pak", "Marvel/Content/Marvel/") for p in (standing, hover)]
+        with patch("atelier.index.prefix_entries", return_value=entries):
+            body = "Characters/1053/1053304/Meshes/SK_1053_1053304"
+            for path in (body, body + "_Lobby"):
+                self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(path)], [hover, standing])
+            stock = "Characters/1053/1053001/Meshes/SK_1053_1053001"
+            self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(stock)], [standing])
+
     def test_blade_defaults_to_the_standing_idle_that_clears_his_head(self):
         base = "Characters/1044/1044001/Animations/"
         gameplay, standing = base + "Idle_N", base + "HeroDetails/Lobby_Stand_Idle"

@@ -13,10 +13,12 @@ from atelier.paths import pak_game_path
 _decode_lock = threading.Lock()
 _STANDING = re.compile(r"^(?:(?:lobby_)?(?:stand(?:ing)?_?idle|idle_?stand(?:ing)?)|idle_n)$", re.I)
 _COSTUME_IDLE = re.compile(r"^(?:hover_?idle|idle_?hover)$", re.I)
-# These gameplay bodies preview the baton pair and use its authored idle.
-_PREFERRED_GAMEPLAY_IDLES = {
-    f'characters/1033/{skin}/meshes/sk_1033_{skin}': 'characters/1033/1033001/animations/idle_baton'
-    for skin in ('1033300', '1033501')
+# Use the authored preview idles for these bodies and their equipment.
+_PREFERRED_PREVIEW_IDLES = {
+    **{f'characters/1033/{skin}/meshes/sk_1033_{skin}': 'characters/1033/1033001/animations/idle_baton'
+       for skin in ('1033300', '1033501')},
+    **{f'characters/1053/1053304/meshes/sk_1053_1053304{suffix}':
+       'characters/1053/1053304/animations/herodetails/hoverldle' for suffix in ('', '_lobby')},
 }
 _EXCLUDED_ANIM = re.compile(
     r"(?:^|_)(?:half|ao|aimoffset|additive|add|face|facial|mouth|lip|eye|blink|brow|"
@@ -59,7 +61,7 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
     rig = mesh_path.split('/')[0] if '/' in mesh_path else hero
     # Deadpool's Hero Details standing clip keeps the embedded katanas on his back.
     prefer_lobby_idle = hero == '1057' or bool(re.search(r'_lobby(?:_|$)', mesh_path.rsplit('/', 1)[-1], re.I))
-    preferred_idle = _PREFERRED_GAMEPLAY_IDLES.get(mesh_rel.casefold())
+    preferred_idle = _PREFERRED_PREVIEW_IDLES.get(mesh_rel.casefold())
     if hero == '1044' and re.fullmatch(r'SK_1044_1044\d{3}', mesh_path.rsplit('/', 1)[-1], re.I):
         # The standing pose keeps Blade's attached sword clear of his head.
         preferred_idle = 'characters/1044/1044001/animations/herodetails/lobby_stand_idle'
