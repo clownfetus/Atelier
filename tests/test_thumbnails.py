@@ -167,6 +167,8 @@ class Thumbnails(unittest.TestCase):
         finally:
             unblock.set()
         self.assertCountEqual(self.completed([a, b, c])["cached"], [a, b, c])
+        # A PNG can be visible to the status route before its worker sends the event.
+        self.executor.shutdown(wait=True)
         self.assertEqual(self.pak.call_count, 3)
         self.assertCountEqual([event["game_rel"] for event in self.events if event.get("thumb_ready")], [a, b, c])
         self.assertEqual(self.status([a, b, c], project="B")["pending"], [])
@@ -204,13 +206,14 @@ class Thumbnails(unittest.TestCase):
         result = self.completed([gr])
         self.assertEqual(result["failed"], [gr])
         self.assertIn("could not be decoded", result["errors"][gr])
-        self.assertTrue(any(event.get("thumb_failed") for event in self.events))
         calls = self.pak.call_count
         self.request([gr])
         self.assertEqual(self.pak.call_count, calls)
         self.pak.return_value = png()
         self.request([gr], retry=True)
         self.assertEqual(self.completed([gr])["cached"], [gr])
+        self.executor.shutdown(wait=True)
+        self.assertTrue(any(event.get("thumb_failed") for event in self.events))
         self.assertEqual(self.pak.call_count, calls + 1)
 
     def test_missing_assets_and_batch_exception_never_remain_pending(self):
@@ -220,6 +223,7 @@ class Thumbnails(unittest.TestCase):
         names = ["Textures/Bad1", "Textures/Bad2"]
         self.request(names)
         self.assertCountEqual(self.completed(names)["failed"], names)
+        self.executor.shutdown(wait=True)
         self.assertFalse(any(event.get("thumb_ready") for event in self.events))
 
     def test_atomic_publish_keeps_old_file_until_valid_replacement(self):
