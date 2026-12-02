@@ -23,6 +23,13 @@ const pathSuffixRoles = {
 const canonical = name => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 const arcanaBodyMaterial = /^Characters\/1018\/1018801\/Materials\/(?:Lobby\/)?MI_1018801_Body$/i;
 const odinforceCape = /^Characters\/1028\/1028502\/Materials\/(?:Lobby\/)?MI_1028502_Equip_05$/i;
+const queenInBlackCape = /^Characters\/1024\/1024303\/Materials\/(?:Lobby\/)?MI_1024303_Equip_05$/i;
+const empressGlowColours = {
+  m_1024301_starrybody_fx: 'blackholeglowcolor01',
+  m_1024301_starrycloak_fx: 'innercolor',
+  m_1024301_jewelry_fx: 'color',
+};
+const infinitySkinShader = /^M_1011800_(?:10112_)?Skin$/i;
 
 // The gameplay mesh merges the ten gems. The positions and colours below
 // pair its bind pose with the individual Lobby meshes and their Gra_DownColor.
@@ -197,6 +204,18 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview)
   }
   const ribbon = flowRibbonPreview(master, textures, scalar, colour, procedural);
   if (ribbon) return ribbon;
+  if (infinitySkinShader.test(master) && textures.has('fxemissivemask')) {
+    const [scaleX, scaleY] = uv('fxuvtilingremissive');
+    const [speedX, speedY] = uv('fxuvsoemissive');
+    const amount = Math.max(0, scalar('fxemissiveamount') ?? 0);
+    return procedural('infinityHulk', {infinityCracks: 'fxemissivemask', infinityNoise: 'fxemissive'}, {
+      atelierInfinityUV: [scaleX, scaleY, speedX, speedY],
+      atelierInfinityTint: colour('fxemissivecolor0', [0, 0, 0]).slice(0, 3),
+      atelierInfinityPower: Math.max(.05, scalar('fxemissivemaskpower') ?? 1),
+      // Compress the game's HDR multiplier for the studio's exposure.
+      atelierInfinityStrength: Math.min(5, .5 * Math.sqrt(amount)) * Math.max(0, scalar('fxemissivemaskstrength') ?? 1),
+    });
+  }
   const arcanaCape = /^m_1018801_cloak$/i.test(master);
   if ((arcanaCape || /^m_common_jellygalaxy$/i.test(master)) && textures.has('galaxytex1') && textures.has('galaxytex2')) {
     const galaxyUV = (name, fallback) => {
@@ -418,7 +437,7 @@ export function translucentPreview(info) {
   const master = surface.shader_master || surface.parent || '';
   const transparent = /translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
   const maskedEffect = /masked/i.test(surface.blend_mode || '') &&
-    /^m_(?:common_jellygalaxy|1018801_cloak|1022506_blackhole|1025body_(?:1_00[12]|19_001))$/i.test(master);
+    (infinitySkinShader.test(master) || /^m_(?:common_jellygalaxy|1018801_cloak|1022506_blackhole|1025body_(?:1_00[12]|19_001))$/i.test(master));
   if (surface.preview_omitted || (!transparent && !maskedEffect)) return null;
   const textures = new Map(Object.entries(info.textures || {}).map(([name, path]) => [canonical(name), path]));
   const scalar = name => surfaceScalar(info, name);
@@ -431,6 +450,17 @@ export function translucentPreview(info) {
   }
   if (procedural) return procedural;
   if (!transparent) return null;
+  const masterPath = surface.shader_master_path || surface.parent_path || '';
+  if (masterPath.toLowerCase() === 'characters/1024/1024001/materials/m_1024001_cloak01_timea') {
+    // Will of Galacta's outer cape uses these cooked master inputs without instance overrides.
+    for (const [name, path] of [
+      ['1tex', 'VFX/Textures/Characters/1024/T_Cloak_1_001_M'],
+      ['colorflowtex', 'VFX/Textures/Common/Normal/T_FlowMap_4_004_F'],
+      ['colortex', 'VFX/Textures/Common/Old/Noises/T_Noise_1_018_01_M'],
+    ]) {
+      if (!textures.has(name)) textures.set(name, path);
+    }
+  }
   // The two-sided flow cloak and the colour-textured cape expose different masks.
   const cloak = textures.has('1tex') && textures.has('colortex') && textures.has('colorflowtex');
   const capeMask = textures.get('capemask');
@@ -464,10 +494,12 @@ export function translucentPreview(info) {
   const fireTint = colour('step1color', [1, .34, .06]);
   const fireHot = colour('step2color', [1, .86, .43]);
   const flowUV = colour('flowtexuvtile', cloak ? [1.5, 1.5, 0, -.2] : [1, 1, 0, -.12]);
+  const paintedFlow = /^M_1024303_Glass$/i.test(master) && queenInBlackCape.test(info.game_rel);
   return {
-    cloak, capeMask: cloak ? textures.get('1tex') : capeMask, optics,
+    cloak, capeMask: cloak ? textures.get('1tex') : capeMask, optics, paintedFlow,
     crystalMask: crystal ? textures.get('opacitytex') : null,
-    opacity: cloak ? .25 + .45 * THREE.MathUtils.clamp(scalar('alpha') ?? .5, 0, 1) : undefined,
+    opacity: cloak ? .25 + .45 * THREE.MathUtils.clamp(scalar('alpha') ?? .5, 0, 1)
+      : paintedFlow ? THREE.MathUtils.clamp(scalar('glassopacity') ?? 1, 0, 1) : undefined,
     normal: cloak ? textures.get('nmtex02') : undefined,
     flowUV, flowTint: colour('fxflownoisecolor', brightTint),
     flowAmount: THREE.MathUtils.clamp((cloak ? scalar('colorflow') : scalar('fxflownoisestrength')) ?? .12, 0, 1),
@@ -524,6 +556,9 @@ export function characterSurfaceDetails(info, roles = textureRoles(info)) {
     return {normal};
   }
   if (usesTransCrystal(info) || /(?:^|_)glass(?:_|$)/i.test(master)) return {normal: roles.normal};
+  if (/^M_1024301_StarryCloak_FX$/i.test(master)) {
+    return {normal: textures.find(([name]) => name === 'nmtex02')?.[1] || roles.normal};
+  }
   if (/translucent|additive|alphacomposite/i.test(blend)) return {};
   const cosmicBody = cosmicSurface(info)?.base && /starrybody/i.test(master);
   if (cosmicBody || /(?:^|_)(?:skin|body|fluff)(?:_|$)/i.test(master)) return {normal: roles.normal, orm, specular: roles.specular};
@@ -776,15 +811,23 @@ export function applyEmissive(material, info, rgb) {
   material.emissive.setHex(0x000000);
   material.emissiveIntensity = 0;
   delete material.userData.cosmicUV;
+  delete material.userData.cosmicLuma;
   if (!material.emissiveMap) return;
   const cosmic = cosmicSurface(info);
   if (cosmic && textureRoles(info).emissive === cosmic.galaxy) {
-    const tint = surfaceColour(info, 'xktex2refcolor') || [1, 1, 1];
+    const master = info.surface?.shader_master || info.surface?.parent || '';
+    const palette = empressGlowColours[master.toLowerCase()];
+    const empressTint = palette && surfaceColour(info, palette);
+    // The shared atlas contains blue RGB values. Use its brightness with the
+    // Empress materials' own glow palette so it does not wash out the cloth.
+    const tint = empressTint || surfaceColour(info, 'xktex2refcolor') || [1, 1, 1];
     const peak = Math.max(.001, ...tint.slice(0, 3));
-    material.emissive.setRGB(...tint.slice(0, 3).map(value => .45 + .55 * Math.max(0, value) / peak));
+    const neutral = empressTint ? .06 : .45;
+    material.emissive.setRGB(...tint.slice(0, 3).map(value => neutral + (1 - neutral) * Math.max(0, value) / peak));
     material.emissiveIntensity = THREE.MathUtils.clamp(surfaceScalar(info, 'starlghtpower') ?? 1, 0, 5);
     const uv = surfaceColour(info, 'xktex2uv');
     material.userData.cosmicUV = uv?.length >= 4 ? uv.slice(0, 4) : [1, 1, 0, 0];
+    material.userData.cosmicLuma = Boolean(empressTint);
     return;
   }
   const color = rgb ?? info.colors?.[emissiveColorIndex(info.colors)]?.rgba ??

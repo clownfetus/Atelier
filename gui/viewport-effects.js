@@ -151,10 +151,12 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     const cosmicUV = display.isMeshStandardMaterial && source.userData.cosmicUV;
     if (cosmicUV) {
       if (!cosmicUVs.has(display)) {
-        cosmicUVs.set(display, {value:new THREE.Vector4()});
+        cosmicUVs.set(display, {uv:{value:new THREE.Vector4()}, luma:{value:0}});
         display.needsUpdate = true;
       }
-      cosmicUVs.get(display).value.fromArray(cosmicUV);
+      const nebula = cosmicUVs.get(display);
+      nebula.uv.value.fromArray(cosmicUV);
+      nebula.luma.value = source.userData.cosmicLuma ? 1 : 0;
     } else if (cosmicUVs.delete(display)) {
       display.needsUpdate = true;
     }
@@ -197,10 +199,12 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
         if (eyeShadow) applyEyeShadowShader(shader, eyeShadow);
         const nebula = cosmicUVs.get(display);
         if (nebula) {
-          shader.uniforms.atelierCosmicUV = nebula;
-          shader.fragmentShader = 'uniform vec4 atelierCosmicUV;\n' + shader.fragmentShader.replace(
+          shader.uniforms.atelierCosmicUV = nebula.uv;
+          shader.uniforms.atelierCosmicLuma = nebula.luma;
+          shader.fragmentShader = 'uniform vec4 atelierCosmicUV;\nuniform float atelierCosmicLuma;\n' + shader.fragmentShader.replace(
             '#include <emissivemap_fragment>', THREE.ShaderChunk.emissivemap_fragment.replace(
-              'vEmissiveMapUv', 'vEmissiveMapUv * atelierCosmicUV.xy + atelierCosmicUV.zw + normalize(vViewPosition).xy * .12'));
+              'vEmissiveMapUv', 'vEmissiveMapUv * atelierCosmicUV.xy + atelierCosmicUV.zw + normalize(vViewPosition).xy * .12')
+              .replace('emissiveColor.rgb;', 'mix(emissiveColor.rgb, vec3(dot(emissiveColor.rgb, vec3(.2126, .7152, .0722))), atelierCosmicLuma);'));
         }
         shader.vertexShader = 'varying float vAtelierWipe;\n' + shader.vertexShader.replace(
           '#include <project_vertex>',

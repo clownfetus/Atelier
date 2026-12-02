@@ -378,6 +378,50 @@ class Studio(unittest.TestCase):
         self.assertTrue(any(r['name']=='SK_Gun_L' for r in result))
         self.assertEqual(meshstudio.skin_meshes('../skin'), [])
 
+    def test_hawkeyes_entrance_pole_stays_available_for_manual_inspection(self):
+        root = 'Characters/1021/1021302'
+        body = f'{root}/Meshes/SK_1021_1021302'
+        pole = f'{root}/Weapons/HoverToFull/UtilityPole/Meshes/SK_WP_1021302_UtilityPole001'
+        with patch('atelier.paths.skin_entries', return_value=[(path + '.uasset', '') for path in (body, pole)]):
+            rows = meshstudio.skin_meshes('1021302')
+        self.assertEqual([row['game_rel'] for row in rows], [body, pole])
+        self.assertFalse(rows[1]['auto_equip'])
+
+    def test_banner_equips_the_inherited_handgun_for_shared_and_unique_bodies(self):
+        handgun = 'Characters/1011/1011001/Weapons/10110/HandGun/Meshes/SK_WP_1011001_HandGun'
+        grenade = 'Characters/1011/1011001/Weapons/10110/Grenade/Meshes/SK_WP_1011001_Grenade'
+        for skin, owner in (('1011100', '1011001'), ('1011801', '1011801')):
+            with self.subTest(skin=skin):
+                bodies = [f'Characters/1011/{owner}/Meshes/{rig}/SK_{rig}_{owner}' for rig in ('10110', '10111', '10112')]
+                actor = [{'game_rel': path, 'kind': 'body', 'shape': str(i)} for i, path in enumerate(bodies)]
+                own = [(path + '.uasset', '') for path in bodies] if skin == owner else []
+                entries = {skin: own, '1011001': [(path + '.uasset', '') for path in (handgun, grenade)]}
+                with (patch('atelier.paths.skin_entries', side_effect=entries.get),
+                      patch('atelier.handlers.costume_components.installed_components', return_value=actor)):
+                    rows = meshstudio.skin_meshes(skin)
+                self.assertEqual([row['game_rel'] for row in rows], [*bodies, handgun])
+                self.assertTrue(rows[-1]['auto_equip'])
+
+    def test_green_scar_props_stay_available_without_equipping_and_legacy_gun_has_a_body_form(self):
+        root = 'Characters/1011/1011501'
+        body = f'{root}/Meshes/10110/SK_1011_1011501'
+        gun = f'{root}/Weapons/10110/HandGun/SK_1011501_HandGun'
+        props = [f'{root}/Weapons/10111/{name}/Meshes/SK_WP_1011501_{name}' for name in ('Axe', 'Hammer', 'Shield', 'Sword01')]
+        parts = [(path + '.uasset', '') for path in (body, gun, *props)]
+        with patch('atelier.paths.skin_entries', return_value=parts):
+            rows = meshstudio.skin_meshes('1011501')
+        self.assertEqual([row['game_rel'] for row in rows], [body, gun, *props])
+        self.assertEqual([row['game_rel'] for row in rows if row.get('auto_equip')], [gun])
+
+        root = 'Characters/1011/1011500'
+        body = f'{root}/Meshes/1011/SK_1011_1011500'
+        gun = f'{root}/Weapons/HandGun/Meshes/SK_1011500_HandGun'
+        with patch('atelier.paths.skin_entries', return_value=[(path + '.uasset', '') for path in (body, gun, gun + '_01')]):
+            _, handgun, alternate = meshstudio.skin_meshes('1011500')
+        self.assertEqual(handgun.get('body_form'), '1011')
+        self.assertTrue(handgun['auto_equip'])
+        self.assertFalse(alternate['auto_equip'])
+
     def test_mecha_flora_opens_without_its_wall_ability_meshes(self):
         root = 'Characters/1027/1027303'
         body = f'{root}/Meshes/SK_1027_1027303'

@@ -813,8 +813,8 @@ async function loadObject(object, gen=generation) {
 }
 
 function weaponMatchesBody(weapon, body) {
-  const weaponPath=meshMeta[objects.indexOf(weapon)]?.game_rel || '';
-  const form=/\/Weapons\/(\d{4,5})\//i.exec(weaponPath)?.[1];
+  const meta=meshMeta[objects.indexOf(weapon)];
+  const form=meta?.body_form || /\/Weapons\/(\d{4,5})\//i.exec(meta?.game_rel || '')?.[1];
   if(!form)return true;
   const bodyPath=meshMeta[objects.indexOf(body)]?.game_rel || '';
   const bodyForm=/\/Meshes\/(\d{4,5})\//i.exec(bodyPath)?.[1] || /\/SK_(\d{4,5})_/i.exec(bodyPath)?.[1];
@@ -2126,7 +2126,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
       const root=new THREE.Group();root.visible=false;
       objects.push({name:mesh.name,kind,autoEquip:mesh.auto_equip!==false,attachment:mesh.attachment,hand:mesh.hand,root,loaded:false,
         ...(kind==='weapon'&&mesh.game_rel===preferredMesh?{enabled:true}:{})});
-      meshMeta.push({name:mesh.name,game_rel:mesh.game_rel,lobbyShape});
+      meshMeta.push({name:mesh.name,game_rel:mesh.game_rel,lobbyShape,body_form:mesh.body_form});
     }
     // Load one body, then its fixed attachments and automatically held weapons.
     // Hidden forms, duplicate static weapons and optional ability rigs stay on demand.

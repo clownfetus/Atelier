@@ -62,6 +62,9 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
     # Deadpool's Hero Details standing clip keeps the embedded katanas on his back.
     prefer_lobby_idle = hero == '1057' or bool(re.search(r'_lobby(?:_|$)', mesh_path.rsplit('/', 1)[-1], re.I))
     preferred_idle = _PREFERRED_PREVIEW_IDLES.get(mesh_rel.casefold())
+    if hero == '1021' and re.fullmatch(r'SK_1021_1021\d{3}(?:_Lobby)?', mesh_path.rsplit('/', 1)[-1], re.I):
+        # The normal gameplay idle parks the built-in bow beside the feet.
+        preferred_idle = 'characters/1021/1021001/animations/herodetails/lobby_stand_idle'
     if hero == '1044' and re.fullmatch(r'SK_1044_1044\d{3}', mesh_path.rsplit('/', 1)[-1], re.I):
         # The standing pose keeps Blade's attached sword clear of his head.
         preferred_idle = 'characters/1044/1044001/animations/herodetails/lobby_stand_idle'

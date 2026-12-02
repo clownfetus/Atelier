@@ -74,19 +74,24 @@ assert.equal(bindWeapon(eyes, {...body, rig:rigWithoutHead}), null, 'No palm fal
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync(process.argv[1],'utf8');
 const start=source.indexOf('function weaponMatchesBody('),end=source.indexOf('async function loadAutomaticWeapons',start);
-const weapon={},banner={},hulk={},flat={},shared={};
-const objects=[weapon,banner,hulk,flat,shared];
+const weapon={},banner={},hulk={},flat={},shared={},legacyGun={},legacyBanner={},legacyHulk={};
+const objects=[weapon,banner,hulk,flat,shared,legacyGun,legacyBanner,legacyHulk];
 const meshMeta=[
  {game_rel:'Characters/1011/1011001/Weapons/10110/HandGun/Meshes/SK_HandGun'},
  {game_rel:'Characters/1011/1011001/Meshes/10110/SK_10110_1011001'},
  {game_rel:'Characters/1011/1011001/Meshes/10111/SK_10111_1011001'},
  {game_rel:'Characters/1011/1011001/Meshes/SK_10110_1011001'},
- {game_rel:'Characters/1011/1011001/Weapons/Shared/Meshes/SK_Weapon'}];
+ {game_rel:'Characters/1011/1011001/Weapons/Shared/Meshes/SK_Weapon'},
+ {game_rel:'Characters/1011/1011500/Weapons/HandGun/Meshes/SK_1011500_HandGun',body_form:'1011'},
+ {game_rel:'Characters/1011/1011500/Meshes/1011/SK_1011_1011500'},
+ {game_rel:'Characters/1011/1011500/Meshes/1012/SK_1012_1012500'}];
 const environment={objects,meshMeta};vm.createContext(environment);vm.runInContext(source.slice(start,end),environment);
 assert.equal(environment.weaponMatchesBody(weapon,banner),true);
 assert.equal(environment.weaponMatchesBody(weapon,hulk),false,'Banner equipment must not attach to Hulk automatically');
 assert.equal(environment.weaponMatchesBody(weapon,flat),true,'Flat mesh layouts retain the authored body identifier');
 assert.equal(environment.weaponMatchesBody(shared,hulk),true,'A shared weapon remains available on ordinary rigs');
+assert.equal(environment.weaponMatchesBody(legacyGun,legacyBanner),true,'Punk Rage retains its own handgun on Banner');
+assert.equal(environment.weaponMatchesBody(legacyGun,legacyHulk),false,'The legacy flat weapon path also has a body form');
 console.log('PASS body-form automatic equipment identity');
 '''
         result=subprocess.run([shutil.which('node'),'-e',script,str(ROOT/'gui/viewport.js')],capture_output=True,text=True,encoding='utf-8',timeout=30)
@@ -145,6 +150,29 @@ assert.equal(environment.previewBaseIdx(yggrootOrb,orbColours),1);
 console.log('PASS canonical base tint and effect colour selection');
 '''
         result=subprocess.run([shutil.which('node'),'-e',script,str(ROOT/'gui/viewport.js')],
+                              capture_output=True,text=True,encoding='utf-8',timeout=30)
+        self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)
+
+    def test_hawkeyes_idle_stows_only_the_loose_projectile_roots(self):
+        script=r'''
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const source=fs.readFileSync(process.argv[1],'utf8');
+const start=source.indexOf('function hawkeyeSpareArrowRoots(');
+const end=source.indexOf('export function createViewportAnimation',start);
+assert.ok(start>=0 && end>start);
+const context=vm.createContext({});
+vm.runInContext(source.slice(start,end),context);
+const bow={name:'BowOfCataclysm_Align'};
+const arrow={isBone:true,parent:bow,uuid:'blast'};
+const unrelated={isBone:true,parent:{name:'quiver'},uuid:'other'};
+const root={getObjectByName:name=>({BlastArrow1_Root:arrow,HypersonicArrow:unrelated})[name]};
+const mesh='Characters/1021/1021502/Meshes/SK_1021_1021502_Lobby';
+const stand='Characters/1021/1021001/Animations/HeroDetails/Lobby_Stand_Idle';
+assert.deepEqual([...context.hawkeyeSpareArrowRoots(root,mesh,stand)],['blast']);
+assert.deepEqual([...context.hawkeyeSpareArrowRoots(root,mesh,stand.replace('Lobby_Stand_Idle','Pierce'))],[]);
+assert.deepEqual([...context.hawkeyeSpareArrowRoots(root,mesh.replace('1021','1024'),stand)],[]);
+'''
+        result=subprocess.run([shutil.which('node'),'-e',script,str(ROOT/'gui/viewport-animation.js')],
                               capture_output=True,text=True,encoding='utf-8',timeout=30)
         self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)
 

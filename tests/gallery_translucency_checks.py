@@ -12,7 +12,7 @@ def check(page, base):
     page.evaluate("""async () => {
       const THREE = await import('three');
       const {createViewportEffects} = await import('/static/viewport-effects.js');
-      const {applySurface, capeLiningSlot, previewEffects, previewOpacityMap, textureRoles, translucentPreview} = await import('/static/viewport-materials.js');
+      const {applyEmissive, applySurface, capeLiningSlot, characterSurfaceDetails, previewEffects, previewOpacityMap, textureRoles, translucentPreview} = await import('/static/viewport-materials.js');
       const {createTranslucentShading} = await import('/static/viewport-translucency.js');
       function expect(condition, message) { if (!condition) throw Error(message); }
       const scene = new THREE.Scene(), root = new THREE.Group(), floor = new THREE.Group();
@@ -41,6 +41,36 @@ def check(page, base):
       const cloak = {surface, textures:{'1Tex':'cloak-alpha', ColorTex:'cloak-colour', ColorFlow_Tex:'noise'}};
       applySurface(sheer, cloak);
       expect(previewOpacityMap(cloak).path === 'cloak-alpha' && sheer.translucency.maps.flowMask === 'cloak-colour', 'Cloak graph not recognised');
+      const helaCloak = {surface:{...surface, parent:'M_1024001_Cloak01_TimeA',
+        parent_path:'Characters/1024/1024001/Materials/M_1024001_Cloak01_TimeA'},
+        textures:{NMTex01:'normal'}, colors:[{name:'color2', rgba:[.002, .769, 1, 1]}]};
+      const galacta = translucentPreview(helaCloak);
+      expect(previewOpacityMap(helaCloak).path === 'VFX/Textures/Characters/1024/T_Cloak_1_001_M'
+        && galacta?.maps.flow === 'VFX/Textures/Common/Normal/T_FlowMap_4_004_F'
+        && galacta.maps.flowMask === 'VFX/Textures/Common/Old/Noises/T_Noise_1_018_01_M'
+        && galacta.opaqueTint[2] === 1, 'The shared Hela cloak should retain the master masks and the child palette');
+      const override = {...helaCloak, textures:{'1Tex':'custom-coverage'}};
+      expect(previewOpacityMap(override).path === 'custom-coverage', 'An authored mask should override the master default');
+      expect(!translucentPreview({...helaCloak, surface:{...surface, parent_path:'Other/M_1024001_Cloak01_TimeA'}}),
+        'An unrelated graph should keep its own missing-input behaviour');
+      const queenCape = {surface:{...surface, parent:'M_1024303_Glass'},
+        game_rel:'Characters/1024/1024303/Materials/Lobby/MI_1024303_Equip_05',
+        textures:{BaseColor:'red-cloth', Opacity:'coverage', FX_FlowTex:'gold-sheen'},
+        scalars:[{name:'GlassOpacity',value:.8}]};
+      applySurface(sheer, queenCape);
+      expect(sheer.translucency.paintedFlow && sheer.opacity === .8 && textureRoles(queenCape).basecolor === 'red-cloth',
+        'The patterned cape must keep its paint beneath the authored flow');
+      const empress = {surface:{...surface, parent:'M_1024301_StarryCloak_FX'},
+        textures:{BaseTex:'teal-cloth', XKTex2:'stars', XKTexMask:'star-mask', NMTex02:'fold-normal'},
+        colors:[{name:'InnerColor',rgba:[.139,.63542,.26895,0]},{name:'XKTex2RefColor',rgba:[.05,.04152,.08,1]}]};
+      sheer.emissiveMap = new THREE.Texture();
+      applyEmissive(sheer, empress);
+      expect(sheer.userData.cosmicLuma && sheer.emissive.g > sheer.emissive.b
+        && characterSurfaceDetails(empress).normal === 'fold-normal', 'The Empress cape must keep its green glow and cloth folds');
+      applyEmissive(sheer, {...empress, surface});
+      expect(!sheer.userData.cosmicLuma && sheer.emissive.b > sheer.emissive.g, 'Other galaxy materials retain their RGB star maps');
+      sheer.emissiveMap.dispose();
+      sheer.emissiveMap = null;
       const fire = {surface, textures:{SequencesTex:'atlas', Dissolve01:'mask'}, scalars:[
         {name:'USequences',value:5}, {name:'VSequences',value:5}, {name:'BP_PlaySpeed', value:2}]};
       const sequence = translucentPreview(fire);
@@ -73,9 +103,6 @@ def check(page, base):
         texture.needsUpdate = true;
         return texture;
       };
-      applySurface(material, {surface, textures:{SequencesTex:'atlas'}, scalars:[
-        {name:'USequences',value:2}, {name:'VSequences',value:1}],
-        colors:[{name:'Step2Color',rgba:[0,1,0,1]}]});
       const originalAtlas = atlas(0, 255), editedAtlas = atlas(0, 0);
       material.customProgramCacheKey = () => shader.flags(material);
       material.onBeforeCompile = program => shader.compile(program, material);
@@ -93,6 +120,24 @@ def check(page, base):
         webgl.readRenderTargetPixels(target, x, y, 1, 1, pixel);
         return pixel;
       };
+      const infinity = {surface:{blend_mode:'BLEND_Masked', parent:'M_1011800_Skin'},
+        textures:{FX_EmissiveMask:'cracks', FX_Emissive:'noise', BaseColor:'paint'},
+        colors:[{name:'FX_Emissive_Color0',rgba:[0,.927,.324,1]}],
+        scalars:[{name:'FX_Emissive_Amount',value:50}]};
+      const crackMask = new THREE.DataTexture(new Uint8Array([0, 255]), 2, 1, THREE.RedFormat);
+      crackMask.needsUpdate = true;
+      for (const parent of ['M_1011800_Skin','M_1011800_10112_Skin']) {
+        applySurface(material, {...infinity, surface:{...infinity.surface,parent}});
+        expect(material.translucency?.maps.infinityCracks === 'cracks', 'Both Infinity Hulk forms need their authored crack masks');
+        material.translucentMaps = {infinityCracks: crackMask};
+        const unlit = pixelAt(0, 2), glowing = pixelAt(0, 13);
+        expect(unlit[3] === 255 && glowing[3] === 255 && glowing[1] > unlit[1] + 80 && glowing[1] > glowing[0],
+          'Only the masked cracks should emit green light on opaque skin');
+      }
+      crackMask.dispose();
+      applySurface(material, {surface, textures:{SequencesTex:'atlas'}, scalars:[
+        {name:'USequences',value:2}, {name:'VSequences',value:1}], colors:[{name:'Step2Color',rgba:[0,1,0,1]}]});
+      material.translucentMaps = null;
       expect(pixelAt(.75)[3] === 0, 'Fire geometry stays hidden until the atlas arrives');
       material.translucentMaps = {flipbook:originalAtlas};
       expect(pixelAt(0)[3] === 0, 'The first atlas frame must leave the background transparent');

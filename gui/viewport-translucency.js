@@ -3,6 +3,20 @@ import { flowRibbonLayers } from './viewport-ribbon.js';
 import { compileWarlockRing } from './viewport-warlock.js';
 
 function proceduralLayers(kind, has, maps) {
+  if (kind === 'infinityHulk') {
+    if (!has('infinityCracks')) return {surface: '', emission: ''};
+    return {
+      surface: '',
+      emission: `
+        float crack = pow(texture2D(atelier_infinityCracks, vAtelierFxUV).r, atelierInfinityPower);
+        ${has('infinityNoise') ? `
+          vec2 crackUV = vAtelierFxUV * atelierInfinityUV.xy + atelierInfinityUV.zw * atelierFxTime;
+          crack *= mix(.55, 1.0, texture2D(atelier_infinityNoise, crackUV).r);
+        ` : ''}
+        totalEmissiveRadiance += atelierInfinityTint * crack * atelierInfinityStrength;
+      `,
+    };
+  }
   if (kind === 'yggrootRune' || kind === 'yggrootRuneAtlas') {
     if (!has(kind)) return {surface: '', emission: ''};
     const atlas = kind === 'yggrootRuneAtlas';
@@ -269,7 +283,7 @@ export function createTranslucentShading() {
     if ((!effect && !previous) || (previous?.effect === effect && previous.maps === maps)) return;
     const mapNames = effect ? Object.keys(effect.maps).sort() : [];
     const keys = mapNames.filter(name => maps?.[name]);
-    const flags = effect ? JSON.stringify([effect.cloak, effect.optics, effect.fireOnly, effect.kind, mapNames, keys]) : '';
+    const flags = effect ? JSON.stringify([effect.cloak, effect.optics, effect.paintedFlow, effect.fireOnly, effect.kind, mapNames, keys]) : '';
     if ((previous?.flags || '') !== flags) material.needsUpdate = true;
     const uniforms = previous?.uniforms || {atelierFxTime: time};
     const set = (name, value) => { (uniforms[name] ||= {}).value = value; };
@@ -338,6 +352,8 @@ export function createTranslucentShading() {
         surface += `diffuseColor.rgb = mix(atelierCloakDark, atelierCloakLight, clamp(.18 + flow * atelierFlowAmount, 0., 1.));
           diffuseColor.a *= .50 + .50 * flowMask;
         `;
+      } else if (effect.paintedFlow) {
+        surface += 'diffuseColor.rgb *= vec3(1.0) + atelierFlowTint * flow * atelierFlowAmount;\n';
       } else {
         surface += 'diffuseColor.rgb += atelierFlowTint * flow * atelierFlowAmount;\n';
       }

@@ -11,6 +11,17 @@ const CATEGORY_LABELS = {
   other: 'Other poses',
 };
 
+function hawkeyeSpareArrowRoots(root, mesh, clip) {
+  const hidden = new Set();
+  if (!/^Characters\/1021\/1021\d{3}\/Meshes\/SK_1021_1021\d{3}(?:_Lobby)?$/i.test(mesh) ||
+      !/^Characters\/1021\/1021001\/Animations\/HeroDetails\/Lobby_Stand_Idle$/i.test(clip)) return hidden;
+  for (const name of ['BlastArrow_Root', 'BlastArrow1_Root', 'BlastArrow12_Root', 'HypersonicArrow']) {
+    const bone = root.getObjectByName(name);
+    if (bone?.isBone && bone.parent?.name === 'BowOfCataclysm_Align') hidden.add(bone.uuid);
+  }
+  return hidden;
+}
+
 export function createViewportAnimation(api) {
   let generation = 0, meshRel = '', selected = '', loaded = '', loading = false, discovering = false, playing = false;
   let mixers = [], embedded = [], entries = [];
@@ -88,18 +99,25 @@ export function createViewportAnimation(api) {
     let count = 0;
     for (const {root} of api.objects()) {
       const tracks = [];
+      const hiddenArrows = data.duration > 0 ? hawkeyeSpareArrowRoots(root, meshRel, selected) : new Set();
       for (const track of data.tracks || []) {
         const bone = root.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(track.bone));
         if (!bone?.isBone) continue;
         const times = track.times;
         if (!Array.isArray(times) || times.length<2 || !times.every(Number.isFinite)) throw Error('Invalid animation times');
         for (const [field,property,width,Track] of [['positions','position',3,THREE.VectorKeyframeTrack],['rotations','quaternion',4,THREE.QuaternionKeyframeTrack],['scales','scale',3,THREE.VectorKeyframeTrack]]) {
-          const values = track[field]; if (!values) continue;
+          const values = track[field];
+          if (!values || (field === 'scales' && hiddenArrows.has(bone.uuid))) continue;
           if (values.length !== times.length*width || !values.every(Number.isFinite)) throw Error('Invalid bone track');
           tracks.push(new Track(`${bone.uuid}.${property}`,times,values));
         }
       }
       if (!tracks.length) continue;
+      // The spare ability arrows are packed into the body rig. Scale only their
+      // roots in this idle so other poses and the quiver keep their own tracks.
+      for (const uuid of hiddenArrows) {
+        tracks.push(new THREE.VectorKeyframeTrack(`${uuid}.scale`, [0, data.duration], [0, 0, 0, 0, 0, 0]));
+      }
       remember(root);
       const mixer = new THREE.AnimationMixer(root);
       mixer.clipAction(new THREE.AnimationClip(data.name,data.duration,tracks)).setLoop(THREE.LoopRepeat,Infinity).play();

@@ -51,6 +51,10 @@ _DAREDEVIL_STOCK_WEAPON_DYE = re.compile(
 _ELSA_GUN = re.compile(
     r'^Characters/1059/(1059\d{3})/Weapons/(ElephantGun|ShotGun)/Meshes/SK_WP_\1_\2(?:_Merged)?$', re.I,
 )
+_BANNER_HANDGUN = re.compile(
+    r'^Characters/1011/(1011\d{3})/Weapons/(?:10110/)?HandGun/(?:Meshes/)?SK_(?:WP_)?\1_HandGun$', re.I,
+)
+_PUNK_RAGE_HANDGUN = 'characters/1011/1011500/weapons/handgun/meshes/sk_1011500_handgun'
 _EMMA_ABILITY_PART = re.compile(
     r'^Characters/1053/1053303/(?:Meshes/Body_VFX/SK_WP_1053303_Hand2|'
     r'Weapons/Lobby/Weapon/Meshes/SK_WP_1053303_Weapon2?)$', re.I,
@@ -64,6 +68,12 @@ _MANUAL_WEAPONS = {
     'characters/1036/1036800/weapons/arm/meshes/sk_wp_1036800_arm',
     # Black Panther's Spear Toss prop is used for the ability pose.
     'characters/1026/1026001/weapons/sk_wp_1026001_weapon/meshes/sk_wp_1026001_weapon',
+    # Bed-Stuy's entrance uses a utility pole. The standing body has its bow.
+    'characters/1021/1021302/weapons/hovertofull/utilitypole/meshes/sk_wp_1021302_utilitypole001',
+    _PUNK_RAGE_HANDGUN + '_01',
+    # Green Scar's gameplay actor equips Banner's handgun. Hulk's scene props are optional.
+    *(f'characters/1011/1011501/weapons/10111/{prop}/meshes/sk_wp_1011501_{prop}'
+      for prop in ('axe', 'hammer', 'shield', 'sword01')),
     # These wall variants are ability meshes, despite their weapon suffix.
     'characters/1027/1027303/weapons/ironwoodenwall/meshes/sk_eqpt_1027303_ironwoodenwall_weapon',
     'characters/1027/1027303/weapons/woodewall/meshes/sk_eqpt_1027303_woodewall_weapon_02',
@@ -143,6 +153,11 @@ def skin_meshes(skin_id):
     own = _indexed_meshes(skin_id, skin_entries(skin_id))
     if not any(row['kind'] == 'body' for row in own):
         own = _shared_body_rows(skin_id, own)
+    if (skin_id in ('1011100', '1011801') and any(row['kind'] == 'body' for row in own)
+            and not any(_BANNER_HANDGUN.fullmatch(row['game_rel']) for row in own)):
+        # These costumes inherit the stock Banner actor's handgun.
+        own.extend(row for row in _indexed_meshes('1011001', skin_entries('1011001'))
+                   if _BANNER_HANDGUN.fullmatch(row['game_rel']))
     if (skin_id.startswith('1046') and sum(row['kind'] == 'body' for row in own) == 1
             and not any(is_adam_staff(row['game_rel']) for row in own)):
         # These costumes inherit the stock wand in their show actor. Its Align
@@ -239,6 +254,9 @@ def _indexed_meshes(skin_id, entries):
         seen.add(gr.casefold())
         row = {'name': name, 'game_rel': gr, 'kind': 'weapon' if weapon else 'body'}
         if weapon:
+            if gr.casefold() == _PUNK_RAGE_HANDGUN:
+                # Punk Rage predates the numbered form folder in Weapons.
+                row['body_form'] = '1011'
             attachment = body_attachment(gr)
             row['auto_equip'] = bool(attachment or (
                 not emma_effect and name.lower().startswith('sk_')

@@ -99,6 +99,16 @@ class PoseBrowserTests(unittest.TestCase):
             stock = "Characters/1053/1053001/Meshes/SK_1053_1053001"
             self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(stock)], [standing])
 
+    def test_hawkeye_prefers_the_standing_idle_that_holds_his_bow(self):
+        root = "Characters/1021/1021001/Animations/"
+        gameplay, standing = root + "Idle_N", root + "HeroDetails/Lobby_Stand_Idle"
+        entries = [(path + ".uasset", "pak", "Marvel/Content/Marvel/") for path in (gameplay, standing)]
+        with patch("atelier.index.prefix_entries", return_value=entries):
+            for skin in ("1021001", "1021302", "1021502"):
+                for suffix in ("", "_Lobby"):
+                    body = f"Characters/1021/{skin}/Meshes/SK_1021_{skin}{suffix}"
+                    self.assertEqual([row["game_rel"] for row in A.idle_candidates(body)], [standing, gameplay])
+
     def test_blade_defaults_to_the_standing_idle_that_clears_his_head(self):
         base = "Characters/1044/1044001/Animations/"
         gameplay, standing = base + "Idle_N", base + "HeroDetails/Lobby_Stand_Idle"
