@@ -43,8 +43,30 @@ def skin_meshes(skin_id):
     from atelier.paths import skin_entries
     if not re.fullmatch(r"\d{7}", skin_id or ""):
         return []
+    entries = skin_entries(skin_id)
+    own = _indexed_meshes(skin_id, entries)
+    if any(row['kind'] == 'body' for row in own):
+        return own
+
+    from atelier.handlers.costume_components import installed_components
+    components = installed_components(skin_id)
+    bodies = {}
+    for component in components:
+        if component['kind'] == 'body':
+            path = component['game_rel']
+            bodies.setdefault(path, {'game_rel': path, 'name': path.rsplit('/', 1)[-1], 'kind': 'body'})
+    if not bodies:
+        return own
+    source = next(iter(bodies)).split('/')[2]
+    if not own and len(bodies) == 1 and re.fullmatch(r'\d{7}', source):
+        # Apply the same equipment eligibility and socket rules as opening the confirmed source body.
+        own = [row for row in _indexed_meshes(source, skin_entries(source)) if row['kind'] == 'weapon']
+    return [*bodies.values(), *own]
+
+
+def _indexed_meshes(skin_id, entries):
     result, seen = [], set()
-    for path, _ in skin_entries(skin_id):
+    for path, _ in entries:
         name = os.path.basename(path)
         if not name.lower().startswith(("sk_", "sm_")) or not name.lower().endswith(".uasset"):
             continue
@@ -311,8 +333,49 @@ def preview_bindings(game_rel, requested):
     return out
 
 
+_COSTUME_PACKAGE = re.compile(r'^Characters/(\d{4})/(\d{7})/', re.I)
+
+
+def _component_materials(skin_id, mesh_owner, record, bindings, views):
+    from atelier.handlers.costume_components import installed_components
+    if not mesh_owner or not isinstance(skin_id, str) or not re.fullmatch(r'\d{7}', skin_id) or mesh_owner[1] != skin_id[:4]:
+        return []
+    if not any('slot_index' in b or b.get('shared_slots') for b in bindings):
+        return []
+    game_rel = record['game_rel']
+    shape = record.get('lobby_shape')
+    lobby = shape is not None or bool(re.search(r'(?:/lobby/|_lobby(?:_|$))', game_rel, re.I))
+    if lobby not in views:
+        try:
+            views[lobby] = installed_components(skin_id, lobby=lobby)
+        except (OSError, ValueError, RuntimeError) as error:
+            raise RuntimeError(f'Could not read costume {skin_id} material assignments. Reopen the preview to retry.') from error
+    return [row['materials'] for row in views[lobby] if row['game_rel'].casefold() == game_rel.casefold()
+            and (shape is None or row.get('shape') in (None, shape))]
+
+
+def _apply_component_material(binding, arrays):
+    """Apply UE's component override by cooked slot. Unset entries use the mesh material."""
+    if binding.get('mapping_error'):
+        return
+    sections = binding.get('shared_slots') or [binding]
+    indices = [section.get('slot_index') for section in sections]
+    if not all(type(i) is int and i >= 0 for i in indices):
+        return
+    original = binding.get('game_rel')
+    materials = {(slots[i] if i < len(slots) else None) or original
+                 for slots in arrays for i in indices}
+    if len(materials) != 1:
+        binding['mapping_via'] = 'ambiguous'
+        binding['material_warning'] = 'The cooked costume assigns different materials to this shared mesh or preview section.'
+        return
+    material = materials.pop()
+    if material != original:
+        binding.update(game_rel=material, material_set_override=True, mapping_via='component')
+
+
 def material_bindings(skin_id, meshes):
-    """Exact own-skin slots, or unambiguous recolour counterparts on the same rig."""
+    """Bind component overrides, mesh defaults and manually selected recolour materials."""
     from atelier.paths import skin_entries
     from atelier.handlers.meshvisibility import hidden_sections, is_saved
     if not isinstance(meshes, list) or len(meshes) > 32:
@@ -342,8 +405,9 @@ def material_bindings(skin_id, meshes):
         name = os.path.basename(path)
         if name.lower().startswith('mi_') and name.lower().endswith('.uasset'):
             candidates.setdefault(canon(name[:-7]), []).append(path[:-7])
+    components_by_view = {}
     for record in meshes:
-        gr = record.get('game_rel', '')
+        gr = record['game_rel']
         config.validate_game_rel(gr)
         requested = record.get('slots', [])
         try:
@@ -357,16 +421,21 @@ def material_bindings(skin_id, meshes):
                 bindings.append({'key': item['key'], 'slot_name': item['name'], 'mesh_game_rel': gr,
                                  'game_rel': matches[0] if len(matches) == 1 else None,
                                  'mapping_error': 'Cooked section mapping unavailable: ' + str(exc)})
+        mesh_owner = _COSTUME_PACKAGE.match(gr)
+        foreign_mesh = bool(mesh_owner and mesh_owner[2] != skin_id)
+        component_arrays = _component_materials(skin_id, mesh_owner, record, bindings, components_by_view)
         saved = hidden_sections(gr)
         for binding in bindings:
             material = binding.get('game_rel')
-            own_skin = re.search(r'Characters/\d{4}/(\d{7})/', gr, re.I)
-            if material and own_skin and own_skin[1] != skin_id:
+            if component_arrays:
+                _apply_component_material(binding, component_arrays)
+            elif material and foreign_mesh:
                 matches = candidates.get(canon(os.path.basename(material)), [])
                 if len(matches) == 1:
                     binding['game_rel'] = matches[0]
                     binding['material_set_override'] = True
                 elif matches:
+                    binding['mapping_via'] = 'ambiguous'
                     binding['material_warning'] = 'This recolour has ambiguous material variants; the mesh material was kept.'
             sections = binding.get('shared_slots') or [binding]
             binding['hidden'] = all(any(is_saved(s, section.get('slot_index'), section['slot_name']) for s in saved)

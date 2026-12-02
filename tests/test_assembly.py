@@ -78,6 +78,12 @@ assert.deepEqual(D.relatedMaterials(data,'body/materials/MI_Same'),['body','shar
 assert.deepEqual(D.textureUsers(data,{game_rel:'Body/Textures/T_Same'}),['body','shared']);
 assert.deepEqual(D.boundTextures(data.guessed),[]);
 assert.deepEqual(D.boundTextures(data.chroma),[]);
+const authoredChroma = {...exact, mapping_via:'component', material_set_override:true};
+assert.deepEqual(D.boundTextures(authoredChroma), D.boundTextures(exact));
+assert.equal(D.verifiedBinding({...authoredChroma, mapping_error:'Unknown slot'}), false);
+const conflict = {...exact, mapping_via:'ambiguous',material_warning:'Conflicting costume slots'};
+assert.equal(D.verifiedBinding(conflict),false);
+assert.equal(D.bindingNotice(conflict),'Conflicting costume slots');
 assert.equal(D.boundTextures(exact).length,1,'Preview defaults are not explicit references');
 const material={name:'body',visible:true,userData:{}};
 const mesh={uuid:'mesh',isMesh:true,material:[material],geometry:{index:{count:6},

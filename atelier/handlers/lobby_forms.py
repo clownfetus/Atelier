@@ -102,26 +102,35 @@ def installed_forms(skin_id):
         installed = {path[:-7].casefold(): path[:-7] for path, _, mount in
                      prefix_entries(f'Characters/{skin_id[:4]}/{skin_id}/')
                      if mount.casefold().rstrip('/') == _CONTENT_MOUNT.rstrip('/') and path.lower().endswith('.uasset')}
-        actors = {}
-        for key, row in gallery_scene.installed_skin_index(root).items():
-            skin, shape = key.split(':', 1)
-            actor = row.get('actor')
-            if skin == skin_id and actor and actor.casefold() in installed:
-                actors[shape] = installed[actor.casefold()]
-        if not actors:
-            return []
-        paths = tuple(dict.fromkeys(actor + '.uasset' for actor in actors.values()))
-        documents = gallery_scene._installed_documents(paths)
+        actors = {key.split(':', 1)[1]: row['actor'] for key, row in gallery_scene.installed_skin_index(root).items()
+                  if key.startswith(skin_id + ':') and row.get('actor')}
+        local = {shape: installed[actor.casefold()] for shape, actor in actors.items() if actor.casefold() in installed}
+        paths = tuple(dict.fromkeys(actor + '.uasset' for actor in local.values()))
+        documents = gallery_scene._installed_documents(paths) if paths else {}
         if len(documents) < len(paths):
             raise RuntimeError('The installed lobby actors could not be read.')
         forms = []
-        for shape, actor in sorted(actors.items(), key=lambda item: int(item[0])):
+        for shape, actor in local.items():
             meshes = actor_meshes(documents.get(actor + '.uasset', {}), actor, installed)
             if meshes:
                 forms.append({'shape': shape, 'meshes': meshes})
-        return forms
+        # Recolours may inherit Mesh1 from a different costume's show actor.
+        # Their models live outside the selected skin folder.
+        missing = actors.keys() - {form['shape'] for form in forms}
+        if missing:
+            from atelier.handlers.costume_components import installed_components
 
-    return gallery_scene._cached(root, f'installed-lobby-forms-v1:{skin_id}', build)
+            components = installed_components(skin_id, lobby=True)
+            for shape in sorted(missing, key=int):
+                bodies = {part['game_rel'] for part in components
+                          if part['kind'] == 'body' and part['shape'] == shape}
+                if len(bodies) == 1:
+                    path = bodies.pop()
+                    forms.append({'shape': shape, 'meshes': [
+                        {'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': 'body'}]})
+        return sorted(forms, key=lambda form: int(form['shape']))
+
+    return gallery_scene._cached(root, f'installed-lobby-forms-v2:{skin_id}', build)
 
 
 def selected_form(game_rel, shape):

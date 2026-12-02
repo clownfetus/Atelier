@@ -268,7 +268,8 @@ async function openRosterSkin(skin) {
   try {
     const meshes=await api('/api/skin_meshes?skin_id='+encodeURIComponent(skinId),{project});
     if(project!==_activeProjectName)return;
-    if(Array.isArray(meshes)&&meshes.length)await window.AtelierViewport?.open(skinId,skin.name);
+    if(!Array.isArray(meshes))throw Error(meshes?.error || 'The costume models could not be read.');
+    if(meshes.length)await window.AtelierViewport?.open(skinId,skin.name);
     else {await pushNav({path:skin.path});toast('No meshes were found for this costume. Its folder is open.','info');}
   } catch(error) {if(project===_activeProjectName){await pushNav({path:skin.path});toast('Could not load this costume’s meshes: '+error.message,'warning');}}
 }

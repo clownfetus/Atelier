@@ -993,7 +993,11 @@ function prepMaterial(m, meta, parser) {
   m.name=nm;
   if (meta?.game_rel && Number.isInteger(index)) {
     let binding=meshSlots.find(item=>item.game_rel===meta.game_rel);
-    if (!binding) {binding={game_rel:meta.game_rel,slots:[]};meshSlots.push(binding);}
+    if (!binding) {
+      binding={game_rel:meta.game_rel,slots:[]};
+      if (meta.lobbyShape != null) binding.lobby_shape=meta.lobbyShape;
+      meshSlots.push(binding);
+    }
     if (!binding.slots.some(slot=>slot.key===nm)) {
       const slot = {key:nm,name:sourceName,material_index:index};
       const cooked = definition?.extras?.atelier_slot_index;
@@ -1257,12 +1261,10 @@ window.addEventListener('atelier:asset-updated', event => {
 // (#viewport-materials) appears as soon as params are back; textures fill in live on whatever
 // model is current, no reopen needed — this just keeps the user informed while that happens.
 // ── "materials from" picker ───────────────────────────────────────────────────
-// A chroma/recolour has no mesh of its own — and there's NO reliable way to spot one: some ship a
-// full mesh set, some are textures-only, some materials-only, and sibling IDs under a character
-// aren't necessarily variants of each other. So don't classify: list what exists under the character
-// and let the user point at the material set they want, applied to whatever mesh is loaded.
-let chromaSkin = null;      // the skin whose materials are currently applied (null = the mesh's own)
-let meshSkin   = null;      // the skin the loaded mesh came from
+// The selected costume may use another skin's body. Keep its identity when
+// opening, restoring the workspace or choosing a different material set.
+let chromaSkin = null;      // optional material set selected in the picker
+let meshSkin   = null;      // costume opened in Studio; geometry paths live in meshMeta
 let lobbyForms = [], lobbyShape = null, lobbyFormsLoading = false, renderedLobbyForms = null;
 
 function syncLobbyForms() {
@@ -2057,7 +2059,8 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
     const meshes = lobbyForm ? [...lobbyForm.meshes] :
       await projectFetch(`/api/skin_meshes?skin_id=${encodeURIComponent(skinId)}`).then(r => r.json());
     if (gen !== generation) return;
-    if (!Array.isArray(meshes) || !meshes.length) {
+    if (!Array.isArray(meshes)) throw Error(meshes?.error || 'Could not read this costume’s model.');
+    if (!meshes.length) {
       setViewportLoaderState('empty');
       $('viewport-loading-msg').textContent = 'No meshes found for this skin.';
       return;

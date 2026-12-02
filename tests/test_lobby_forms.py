@@ -67,6 +67,26 @@ class LobbyForms(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'weapon belonging to this skin'):
                     meshport._selection(BODY, [{'game_rel': EYES.replace('_Eye', '_Prop')}], unique=live, lobby_shape='0')
 
+    def test_shared_costume_uses_the_resolved_body_for_each_lobby_shape(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        skin = '1036100'
+        table = {skin + ':' + shape: {'actor': ACTOR} for shape in ('0', '1')}
+        components = [{'kind': 'weapon', 'game_rel': EYES, 'shape': '0'},
+                      {'kind': 'body', 'game_rel': BODY, 'shape': '0'},
+                      {'kind': 'body', 'game_rel': BODY, 'shape': '1'},
+                      {'kind': 'body', 'game_rel': BODY + '_Alt', 'shape': '1'}]
+        with TemporaryDirectory() as tmp:
+            with (patch('atelier.index.prefix_entries', return_value=[]),
+                  patch.object(lobby_forms.gallery_scene, '_cache_root', return_value=Path(tmp)),
+                  patch.object(lobby_forms.gallery_scene, 'installed_skin_index', return_value=table),
+                  patch('atelier.handlers.costume_components.installed_components', return_value=components) as resolve):
+                forms = lobby_forms.installed_forms(skin)
+        resolve.assert_called_once_with(skin, lobby=True)
+        self.assertEqual(forms, [{'shape': '0', 'meshes': [
+            {'name': BODY.rsplit('/', 1)[-1], 'game_rel': BODY, 'kind': 'body'}]}])
+
     def test_partial_actor_decode_failure_is_not_cached(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

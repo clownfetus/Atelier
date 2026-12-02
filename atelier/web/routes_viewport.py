@@ -22,7 +22,11 @@ def register(app, R):
         if not skin_id:
             return json.dumps([])
         from atelier.handlers.meshstudio import skin_meshes
-        return json.dumps(skin_meshes(skin_id))
+        try:
+            return json.dumps(skin_meshes(skin_id))
+        except (OSError, ValueError, RuntimeError) as error:
+            response.status = 503
+            return json.dumps({'ok': False, 'error': f'Could not read this costume’s model. {error}'})
 
 
     @app.get('/api/skin_lobby_forms')

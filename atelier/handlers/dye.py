@@ -286,10 +286,10 @@ def _composite(mask, diff, regions):
     # we read; feeding raw ColorA into `dye*diffuse` comes out too dark (Kumiho/Head). Until that
     # chain is reversed, keep the empirically-tuned alpha-region composite (Kumiho verified correct):
     # HDR-AWARE: accumulate LINEAR values (which can exceed 1 for HDR dye) and only collapse to
-    # displayable range at the very end via an ACES tonemap. Hard-clipping mid-pipeline (the old bug)
-    # killed every value >1 to pure white before anything could normalise it. Region 0 base is the
-    # sRGB texture -> linearise it so it's in the same space as the dyed regions.
-    out = (diff / 255.0) ** 2.2                          # ALPHA 0 = base texture (linearised)
+    # displayable range with an ACES tonemap. Keep the painted sRGB bytes anywhere no dye applies.
+    out = diff.astype(np.uint8)
+    colour_fields = {"ColorA", "ColorB", "ColorGChannel", "ColorBChannel"}
+    regions = {idx: params for idx, params in regions.items() if idx and not colour_fields.isdisjoint(params)}
     vec = lambda v: np.array((v or [1, 1, 1, 1])[:3], dtype=np.float32)
     # ── decide the shading branch ONCE PER MATERIAL, not per region ──────────────────────────────
     # A per-region branch created visible SEAMS: two same-hue regions straddling the cutoff render in
@@ -298,8 +298,6 @@ def _composite(mask, diff, regions):
     # for the whole material: DARK if ANY region's dye is HDR, or the material's overall base is dark.
     mat_peak = 0.0
     for _i, _p in regions.items():
-        if _i == 0:
-            continue
         mm = reg == _i
         if mm.any():
             mat_peak = max(mat_peak, float(vec(_p.get("ColorA")).max()), float(vec(_p.get("ColorB")).max()))
@@ -308,8 +306,6 @@ def _composite(mask, diff, regions):
     # (mint); metallic Ultron parts peak ~1.7+ and go DARK. mat_mean catches genuinely dark bases.
     material_dark = (mat_mean < 0.25) or (mat_peak > 1.6)
     for idx, prm in regions.items():
-        if idx == 0:
-            continue
         m = reg == idx
         if not m.any():
             continue
@@ -342,14 +338,11 @@ def _composite(mask, diff, regions):
             shade = lum[m][:, None] ** 2.2                          # absolute, linearised
         else:
             shade = np.clip(lum[m] / max(mean, 1e-6), 0.0, 1.3)[:, None] * DYE_BASE
-        out[m] = tgt * shade                                        # LINEAR, unclamped (HDR ok)
-    # collapse HDR -> displayable: ACES filmic tonemap (Narkowicz), then sRGB gamma. This rolls the
-    # highlights off smoothly instead of the old hard clip that flattened everything >1 to white.
-    x = np.maximum(out, 0.0)
-    a, b, c, d, e = 2.51, 0.03, 2.43, 0.59, 0.14
-    tm = np.clip((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0)
-    srgb = tm ** (1 / 2.2)
-    return Image.fromarray(np.clip(srgb * 255.0, 0, 255).astype(np.uint8), "RGB")
+        # Tone-map the dyed texels with the ACES filmic curve, then encode them in sRGB.
+        x = np.maximum(tgt * shade, 0.0)
+        tm = np.clip((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0)
+        out[m] = (tm ** (1 / 2.2)) * 255.0
+    return Image.fromarray(out, "RGB")
 
 
 def dye_preview(game_rel, overrides=None, size=1024, out_path=None, dye_off=False, original=False, *, fast_png=False):

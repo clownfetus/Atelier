@@ -348,37 +348,48 @@ def _cached(root, key, build):
             return result
 
 
-def _installed_documents(paths, optional=()):
+def _extract_packages(paths, directory):
     from atelier import config, jobs
     from atelier.tools import uat
+    args = ['extract_iostore_legacy', config.PAKS, str(directory)]
+    for path in paths:
+        config.validate_game_rel(path)
+        args.extend(('--filter', 'Marvel/Content/Marvel/' + path))
+    with jobs.cancellable_lock(_PACKAGE_READ):
+        result = uat(args, timeout=80)
+    jobs.checkpoint()
+    if result.returncode != 0:
+        raise RuntimeError('The installed game packages could not be read.')
+
+
+def _decode_package(package, directory):
+    from atelier import config, jobs
+    from atelier.tools import uat
+    directory.mkdir(parents=True, exist_ok=True)
+    result = uat(['to_json', str(package), config.USMAP, str(directory)], timeout=55)
+    jobs.checkpoint()
+    decoded = directory / (package.stem + '.json')
+    if result.returncode != 0 or not decoded.is_file():
+        raise RuntimeError('The installed gallery package could not be decoded.')
+    return json.loads(decoded.read_text(encoding='utf-8-sig'))
+
+
+def _installed_documents(paths, optional=()):
     with TemporaryDirectory(prefix='atelier-gallery-') as directory:
         root = Path(directory)
         selected = [*paths, *optional]
-        args = ['extract_iostore_legacy', config.PAKS, directory]
-        for path in selected:
-            config.validate_game_rel(path)
-            args.extend(('--filter', 'Marvel/Content/Marvel/' + path))
-        # The extractor mounts the full installation even for a single filtered package.
-        with jobs.cancellable_lock(_PACKAGE_READ):
-            result = uat(args, timeout=80)
-        jobs.checkpoint()
-        if result.returncode != 0:
-            raise RuntimeError('The installed game packages could not be read.')
+        _extract_packages(selected, directory)
         documents = {}
         for path in selected:
             package = root / 'Marvel/Content/Marvel' / path
             if not package.is_file() and path in optional:
                 continue
-            decoded = root / 'decoded' / package.stem
-            decoded.mkdir(parents=True, exist_ok=True)
-            result = uat(['to_json', str(package), config.USMAP, str(decoded)], timeout=55)
-            jobs.checkpoint()
-            js = decoded / (package.stem + '.json')
-            if result.returncode != 0 or not js.is_file():
+            try:
+                documents[path] = _decode_package(package, root / 'decoded' / package.stem)
+            except RuntimeError:
                 if path in optional:
                     continue
-                raise RuntimeError('The installed gallery package could not be decoded.')
-            documents[path] = json.loads(js.read_text(encoding='utf-8-sig'))
+                raise
         return documents
 
 

@@ -484,6 +484,109 @@ class Studio(unittest.TestCase):
             out=meshstudio.preview_bindings(self.gr,[{'key':'body::0','name':'MI_Body','material_index':0}])
         self.assertEqual(out[0]['slot_name'],'MI_Body_01');self.assertEqual(out[0]['slot_index'],0)
 
+    def test_costume_component_overrides_use_cooked_slot_order_and_selected_form(self):
+        skin = '1029100'
+        root = f'Characters/1029/{skin}/Materials'
+        base = 'Characters/1029/1029001/Materials'
+        names = ['Eye', 'Body', 'Hair']
+        request = [{'key': part, 'name': part} for part in names]
+        bindings = [{'key': part, 'slot_name': part, 'slot_index': index, 'mapping_via': 'imports',
+                     'game_rel': f'{base}/MI_1029001_{part}'} for index, part in enumerate(names)]
+        entries = [(f'{root}{folder}/MI_{skin}_{part}.uasset', '') for part in names for folder in ('', '/Lobby')]
+        # The same attachment mesh can serve several lobby shapes with different assignments.
+        def components(selected, lobby):
+            self.assertEqual(selected, skin)
+            if lobby:
+                return [{'game_rel': self.gr, 'shape': shape, 'materials': [None, f'{root}/Lobby/Outfit_{shape}']}
+                        for shape in ('0', '1')]
+            return [{'game_rel': self.gr, 'shape': '0', 'materials': [None, f'{root}/Outfit']}]
+        with (patch('atelier.handlers.costume_components.installed_components', side_effect=components),
+              patch('atelier.paths.skin_entries', return_value=entries),
+              patch('atelier.import_server.available', return_value=True),
+              patch.object(meshstudio, 'preview_bindings', side_effect=lambda *_: [b.copy() for b in reversed(bindings)])):
+            for extra, expected in (({}, f'{root}/Outfit'), ({'lobby_shape':'1'}, f'{root}/Lobby/Outfit_1')):
+                rows = list(meshstudio.material_bindings(skin, [{'game_rel':self.gr, 'slots':request, **extra}]))
+                result = {r['key']: r for r in rows}
+                self.assertEqual(result['Body']['game_rel'], expected)
+                self.assertEqual(result['Body']['mapping_via'], 'component')
+                self.assertTrue(result['Body']['material_set_override'])
+                for part in ('Eye', 'Hair'):
+                    self.assertEqual(result[part]['game_rel'], f'{base}/MI_1029001_{part}')
+                    self.assertNotIn('material_set_override', result[part])
+
+    def test_costume_with_own_geometry_can_override_local_and_inherited_materials(self):
+        selected = '1029001'
+        material = 'Characters/1029/1029002/Materials/MI_Other'
+        target = 'Characters/1029/1029001/Materials/MI_Body'
+        own_material = 'Characters/1029/1029001/Materials/MI_Equip_02'
+        binding = {'key': 'a', 'slot_name':'A', 'slot_index':0, 'mapping_via':'imports'}
+        with (patch('atelier.paths.skin_entries', return_value=[]),
+              patch('atelier.import_server.available', return_value=True),
+              patch.object(meshstudio, 'preview_bindings') as resolve,
+              patch('atelier.handlers.costume_components.installed_components',
+                    return_value=[{'game_rel':self.gr, 'materials':[target]}])):
+            for original in (own_material, material):
+                resolve.return_value = [{**binding, 'game_rel':original}]
+                result, = meshstudio.material_bindings(selected, [{'game_rel':self.gr, 'slots':[]}])
+                self.assertEqual((result['game_rel'], result['mapping_via']), (target, 'component'))
+
+    def test_unreadable_component_assignments_require_retry_and_cancellation_propagates(self):
+        from atelier import jobs
+        meshes = [{'game_rel': self.gr, 'slots':[{'key':'body', 'name':'Body'}]}]
+        original = self.slots[0]['mi']
+        binding = {'key':'body', 'slot_index':0, 'slot_name':'Body', 'mapping_via':'imports', 'game_rel':original}
+        failure = OSError('Costume actor could not be decoded')
+        with (patch('atelier.paths.skin_entries', return_value=[]),
+              patch('atelier.import_server.available', return_value=True),
+              patch.object(meshstudio, 'preview_bindings', side_effect=lambda *_: [binding.copy()]),
+              patch('atelier.handlers.costume_components.installed_components', side_effect=[failure, jobs.Cancelled(), []])):
+            with self.assertRaisesRegex(RuntimeError, r'1029001.*Reopen the preview to retry') as failed:
+                next(meshstudio.material_bindings('1029001', meshes))
+            self.assertIs(failed.exception.__cause__, failure)
+            with self.assertRaises(jobs.Cancelled):
+                next(meshstudio.material_bindings('1029001', meshes))
+            # A successful lookup with no authored override can now use the verified mesh default.
+            result, = meshstudio.material_bindings('1029001', meshes)
+            self.assertEqual((result['game_rel'], result['mapping_via']), (original, 'imports'))
+
+    def test_shared_glb_material_does_not_choose_between_different_component_slots(self):
+        b = {'game_rel':'Base', 'shared_slots':[{'slot_index':2}, {'slot_index':5}]}
+        meshstudio._apply_component_material(b, [[None, None, 'Second']])
+        self.assertEqual(b['game_rel'], 'Base')
+        self.assertIn('material_warning', b)
+        self.assertEqual(b['mapping_via'], 'ambiguous')
+        self.assertNotIn('mapping_error', b)
+        self.assertEqual(b['shared_slots'], [{'slot_index':2}, {'slot_index':5}])
+        self.assertNotIn('material_set_override', b)
+
+    def test_conflicting_component_shapes_preserve_visibility_without_verifying_the_material(self):
+        binding = {'game_rel':'Original', 'slot_index':0, 'mapping_via':'imports'}
+        meshstudio._apply_component_material(binding, [['ShapeOne'], ['ShapeTwo']])
+        self.assertEqual(binding['game_rel'], 'Original')
+        self.assertEqual(binding['slot_index'], 0)
+        self.assertEqual(binding['mapping_via'], 'ambiguous')
+        self.assertNotIn('mapping_error', binding)
+
+    def test_manually_selected_material_set_keeps_unique_name_match_for_unrelated_mesh(self):
+        target = 'Characters/1029/1029100/Materials/MI_1029100_Body'
+        original = 'Characters/1029/1029001/Materials/MI_1029001_Body'
+        binding = {'key':'body', 'slot_index':0, 'slot_name':'Body', 'game_rel':original, 'mapping_via':'imports'}
+        with (patch('atelier.paths.skin_entries', return_value=[(target+'.uasset','')]) as entries,
+              patch('atelier.import_server.available', return_value=True),
+              patch.object(meshstudio, 'preview_bindings', side_effect=lambda *_: [binding.copy()]),
+              patch('atelier.handlers.costume_components.installed_components',
+                    return_value=[{'game_rel':self.gr+'_Other','materials':[target]}])):
+            result, = meshstudio.material_bindings('1029100', [{'game_rel':self.gr, 'slots':[]}])
+            entries.return_value.append((target.replace('/Materials/', '/Materials/Lobby/')+'.uasset', ''))
+            ambiguous, = meshstudio.material_bindings('1029100', [{'game_rel':self.gr, 'slots':[]}])
+        self.assertEqual(result['game_rel'], target)
+        self.assertTrue(result['material_set_override'])
+        self.assertEqual(result['mapping_via'], 'imports')
+        self.assertEqual(ambiguous['game_rel'], original)
+        self.assertEqual(ambiguous['mapping_via'], 'ambiguous')
+        self.assertEqual(ambiguous['slot_index'], 0)
+        self.assertNotIn('mapping_error', ambiguous)
+
     def test_preview_batches_validated_mesh_sources_before_resolving_slots(self):
         from atelier.handlers import texture
         calls=[]

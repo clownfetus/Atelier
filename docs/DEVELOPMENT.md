@@ -136,8 +136,8 @@ python scripts/check_blender.py --blender "C:/Path/To/blender.exe" --report-dir 
 ### Assembly View
 
 `gui/assembly-data.js` keeps package-path relationships separate from display
-labels. Only import-table material bindings enable connected editing; legacy
-name matches and selected recolour counterparts stay visibly unverified.
+labels. Connected editing accepts material links from mesh imports and cooked
+costume component slots. Name-based recolour matches stay visibly unverified.
 `texture_sources` preserves custom slot URLs and identifies derived eye defaults.
 Mesh and costume previews open in Assembly View. Browse materials opens the
 grouped material list and Hide panels gives the model the full canvas. Assembly

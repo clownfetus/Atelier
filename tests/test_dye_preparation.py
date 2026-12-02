@@ -69,6 +69,17 @@ class DyePreparation(unittest.TestCase):
         expected[1].update(overrides[1])
         np.testing.assert_array_equal(second, np.asarray(D.composite(self.images["mask"], self.images["diff"], expected, 32)))
 
+    def test_only_regions_with_colour_parameters_change_the_diffuse(self):
+        mask = np.zeros((1, 5, 4), dtype=np.float32)
+        mask[0, :, 3] = [0, 36, 73, 109, 145]
+        diffuse = np.tile([181, 140, 65], (1, 5, 1)).astype(np.float32)
+        regions = {0: {"ColorA": [1, 0, 0, 1]},
+                   1: {"ColorA": [0, 1, 0, 1], "ColorB": [0, 1, 0, 1]},
+                   3: {"HSV": [.3, .3, .4, 1]}, 4: {}}
+        expected = diffuse.astype(np.uint8)
+        expected[0, 1] = [0, 184, 0]
+        np.testing.assert_array_equal(np.asarray(D._composite(mask, diffuse, regions)), expected)
+
     def test_edited_png_stamp_includes_subsecond_changes(self):
         png = self.root / "edited.png"
         png.write_bytes(b"one")

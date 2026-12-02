@@ -2,10 +2,12 @@
 export const assetKey = path => String(path || '').replaceAll('\\', '/').toLowerCase();
 
 export function verifiedBinding(info) {
-  return !!info?.game_rel && info.mapping_via === 'imports' && !info.mapping_error && !info.material_set_override;
+  if (!info?.game_rel || info.mapping_error) return false;
+  return info.mapping_via === 'component' || (info.mapping_via === 'imports' && !info.material_set_override);
 }
 
 export function bindingNotice(info) {
+  if (info?.mapping_via === 'ambiguous' && info.material_warning) return info.material_warning;
   if (info?.material_set_override) return 'This preview material was matched by name. Its link to the mesh is unverified.';
   if (info?.mapping_error) return info.mapping_error;
   if (info?.mapping_via === 'name') return 'Material matched by name. The mesh’s package reference could not be verified.';
