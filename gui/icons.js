@@ -1,19 +1,53 @@
-// All artwork is Google's locally bundled Material Symbols Sharp, FILL=0.
+// Atelier's own symbols sit alongside the bundled Material Symbols Sharp.
 // Retain the old marker/API as a small compatibility bridge for existing editors.
 // No network requests or icon font are needed to render controls.
 (() => {
   // Material Symbols Sharp visibility_off, same pinned Google source as the local eye.
   // https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/visibility_off/materialsymbolssharp/visibility_off_24px.svg
   const visibilityOff={"viewBox": "0 -960 960 960", "body": "<path d=\"m644-428-58-58q9-47-27-88t-93-32l-58-58q17-8 34.5-12t37.5-4q75 0 127.5 52.5T660-500q0 20-4 37.5T644-428Zm128 126-58-56q38-29 67.5-63.5T832-500q-50-101-143.5-160.5T480-720q-29 0-57 4t-55 12l-62-62q41-17 84-25.5t90-8.5q151 0 269 83.5T920-500q-23 59-60.5 109.5T772-302Zm20 246L624-222q-35 11-70.5 16.5T480-200q-151 0-269-83.5T40-500q21-53 53-98.5t73-81.5L56-792l56-56 736 736-56 56ZM222-624q-29 26-53 57t-41 67q50 101 143.5 160.5T480-280q20 0 39-2.5t39-5.5l-36-38q-11 3-21 4.5t-21 1.5q-75 0-127.5-52.5T300-500q0-11 1.5-21t4.5-21l-84-82Zm319 93Zm-151 75Z\"/>"};
+  const atelierSymbols = {
+    'mod-tray': {
+      viewBox: '0 0 16 16',
+      body: '<path d="M4 2.25h4a.5.5 0 0 1 .5.5V7.5h-5V2.75a.5.5 0 0 1 .5-.5ZM9.75 4.25h2.5a.5.5 0 0 1 .5.5V7.5h-3V4.25Z"/>'
+          + '<path d="M3 8.75h1.55l.85 1.75h5.2l.85-1.75H13l1.5 2V13a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-2.25L3 8.75Z"/>',
+    },
+    'audio-waveform': {
+      viewBox: '0 0 16 16',
+      body: '<path d="M1 7.2h1.7l1.65-2.5q.3-.45.55 0L6 6.4l1.65-4.1q.35-.85.7 0l1.75 3.8 1.15-1.95q.3-.45.55 0l1.75 3.05H15v1.6h-1.45l-1.75 3.05q-.25.45-.55 0L10.1 9.9l-1.75 3.8q-.35.85-.7 0L6 9.6l-1.1 1.7q-.25.45-.55 0L2.7 8.8H1Z"/>',
+      large: {
+        viewBox: '0 0 48 48',
+        body: '<path d="M4 22.75h5L12.5 16q.6-1 1.2 0l3.55 5.25L23 5.75q1-2 2 0l5.15 14.6 3.6-6.7q.65-1.15 1.35 0l4.6 9.1H44v2.5h-4.3l-4.6 9.1q-.7 1.15-1.35 0l-3.6-6.7L25 42.25q-1 2-2 0l-5.75-15.5L13.7 32q-.6 1-1.2 0L9 25.25H4Z"/>',
+      },
+    },
+    'animation-keyframes': {
+      viewBox: '0 0 16 16',
+      body: '<path d="M4.45 4.2l3 3-3 3-3-3ZM11.55 2.2l3 3-3 3-3-3Z"/>'
+          + '<path d="M1.5 11.5h13V13h-13Z"/>',
+      large: {
+        viewBox: '0 0 48 48',
+        body: '<path d="M14 13l8 8-8 8-8-8ZM34 6l8 8-8 8-8-8Z"/>'
+            + '<path d="M4.5 34h8v-3h3v3h17v-3h3v3h8v3h-39Z"/>',
+      },
+    },
+  };
+
+  function symbolFor(name) {
+    if (name === 'eye-off' || name === 'visibility_off') return visibilityOff;
+    if (name === 'visibility') name = 'eye';
+    if (Object.hasOwn(atelierSymbols, name)) return atelierSymbols[name];
+    const materialSymbols = window.AtelierSymbolPaths;
+    return Object.hasOwn(materialSymbols, name) ? materialSymbols[name] : undefined;
+  }
+
   function createIcons({ nodes = [document] } = {}) {
     for (const root of nodes) {
       const candidates = [...root.querySelectorAll('i[data-lucide]')];
       if (root.matches?.('i[data-lucide]')) candidates.unshift(root);
       for (const node of candidates) {
         const name = node.dataset.lucide;
-        const symbol = ['eye-off','visibility_off'].includes(name) ? visibilityOff : window.AtelierSymbolPaths[name==='visibility'?'eye':name] || window.AtelierSymbolPaths['file-question'];
+        const symbol = symbolFor(name) || symbolFor('file-question');
         const size = Number(node.getAttribute('size') || 20);
-        // Large asset artwork uses finer official contours; controls keep a readable weight.
+        // Use the optical-size drawing for large asset artwork when one is available.
         const artwork = size >= 32 && symbol.large ? symbol.large : symbol;
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         for (const attr of node.attributes) {
@@ -26,7 +60,7 @@
         svg.setAttribute('fill', 'currentColor');
         svg.setAttribute('aria-hidden', 'true');
         svg.setAttribute('focusable', 'false');
-        // Trusted, vendored SVG path data only; never insert asset names or API data here.
+        // Static SVG path data only. Asset names and API data never enter this markup.
         svg.innerHTML = artwork.body;
         // Folder emblems: generated markup is inlined (not an <image>) so the theme's colour reaches it.
         const emblems = window.AtelierFolderEmblems, folder = emblems?.names.find(cls => node.classList.contains(cls));
@@ -39,6 +73,6 @@
       }
     }
   }
-  window.AtelierIcons = Object.freeze({ createIcons });
+  window.AtelierIcons = Object.freeze({ createIcons, hasSymbol: name => Boolean(symbolFor(name)) });
   window.lucide = window.AtelierIcons;
 })();

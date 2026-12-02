@@ -22,6 +22,8 @@ def run_category_icon_checks(page, context, url, report, checks):
           const cards = folders.map(name => _makeCard({type:'folder', name, rel_path:`Icon checks/${name}`}));
           cards.push(_makeCard({type:'asset', name:'Curves', file_type:'curve', game_rel:'Icon checks/Curve'}));
           cards.push(_makeCard({type:'asset', name:'Other', file_type:'other', game_rel:'Icon checks/Other'}));
+          cards.push(_makeCard({type:'asset', name:'Audio cue', file_type:'audio', game_rel:'Icon checks/Audio'}));
+          cards.push(_makeCard({type:'asset', name:'Animation sequence', file_type:'animation', game_rel:'Icon checks/Animation'}));
           buildGrid(cards);
           // Shortcuts use these same production classes, independent of thumbnail layout.
           const chips = document.createElement('div');
@@ -101,6 +103,31 @@ def run_category_icon_checks(page, context, url, report, checks):
         ) == plain_paths
         checks.append('Folder rules match whole names case-insensitively and give dropped categories the plain folder; packaged and inline icons match the approved drawings and stay accessible')
 
+        def assert_icon(icon, name, view_box):
+            assert icon.get_attribute('data-lucide') == name
+            assert icon.get_attribute('viewBox') == view_box
+            assert icon.get_attribute('fill') == 'currentColor'
+            assert icon.get_attribute('aria-hidden') == 'true'
+            assert icon.get_attribute('focusable') == 'false'
+            assert icon.locator('path').count() > 0
+
+        assert_icon(icon_page.locator('.mod-tray-title > svg'), 'mod-tray', '0 0 16 16')
+        for icon_class, name in (('audio-icon', 'audio-waveform'), ('animation-icon', 'animation-keyframes')):
+            card = icon_page.locator(f'#grid-area .card:has(.card-thumb > svg.{icon_class})')
+            assert_icon(card.locator(f'.card-thumb > svg.{icon_class}'), name, '0 0 48 48')
+            assert_icon(card.locator('svg.card-type-glyph'), name, '0 0 16 16')
+        icon_page.locator('#menu-btn').click()
+        audio_menu_item = icon_page.locator('#ctx-menu').get_by_role('button', name='Audio & Voice Studio…')
+        assert_icon(audio_menu_item.locator('svg'), 'audio-waveform', '0 0 16 16')
+        icon_page.keyboard.press('Escape')
+        icon_page.locator('#ctx-menu.active').wait_for(state='hidden')
+        icon_page.keyboard.press('Control+k')
+        icon_page.locator('#cmd-input').fill('audio')
+        audio_command = icon_page.get_by_role('option', name='Audio & Voice Studio…', exact=True)
+        assert_icon(audio_command.locator('svg'), 'audio-waveform', '0 0 16 16')
+        icon_page.keyboard.press('Escape')
+        checks.append('Mod tray, Audio Studio menu and command, and audio and animation cards use the custom symbols at their intended sizes')
+
         for theme in ('light', 'dark'):
             icon_page.locator('#settings-theme').select_option(theme, force=True)
             measurements = icon_page.evaluate("""() => {
@@ -122,7 +149,7 @@ def run_category_icon_checks(page, context, url, report, checks):
                   thumbWidth:el.closest('.card-thumb').getBoundingClientRect().width};
               });
             }""")
-            assert len(measurements) == 19, measurements
+            assert len(measurements) == 21, measurements
             # Brand-piece and highlighted folder emblems each have their own colour.
             colours = {m['cls']: m['color'] for m in measurements if m['emblem']}
             coloured = {cls: colours.pop(cls) for cls in (
@@ -133,8 +160,8 @@ def run_category_icon_checks(page, context, url, report, checks):
             assert len({*coloured.values(), *colours.values()}) == 7, (coloured, colours)
             assert all(m['chipEmblem'] == m['cls'] for m in measurements if m['emblem']), measurements
             assert all(m['ratio'] >= (3 if m['emblem'] else 4.5) for m in measurements), (theme, measurements)
-            # File outlines have a smaller tonal plate. Folder artwork fills 76% of the thumbnail.
-            file_types = {'curve-icon', 'unhandled-icon'}
+            # File icons have a smaller tonal plate. Folder artwork fills 76% of the thumbnail.
+            file_types = {'curve-icon', 'unhandled-icon', 'audio-icon', 'animation-icon'}
             assert all(abs(m['slot'] - m['thumbWidth'] * (.64 if m['cls'] in file_types else .76)) < .02
                        and m['cardWidth'] == 156 and m['thumbWidth'] == 130 for m in measurements), measurements
             assert all(m['glyphWidth'] >= 32 and m['plate'] not in {'transparent', 'rgba(0, 0, 0, 0)'}
