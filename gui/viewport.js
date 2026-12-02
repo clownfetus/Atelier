@@ -1690,7 +1690,8 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     const label = index === info.emiIdx ? 'Glow colour' : index === info.baseIdx ? 'Main colour' : colors[index].name.replace(/\s*-\s*ColorA$/i,' colour');
     editor.append(colorField(name,colors[index],label,true));
   }
-  const recolourSection = recolour.section(name, info);
+  const recolourFooter = guided ? $('viewport-recolour-footer') : null;
+  const recolourSection = recolour.section(name, info, recolourFooter);
   if (recolourSection) editor.append(recolourSection);
   const advanced = document.createElement('details'); advanced.className = 'vp-advanced'; advanced.open = !!advancedOpen;
   const summary = document.createElement('summary'); summary.innerHTML = `${guided?'More colour options':'Advanced parameters'} <i data-lucide="chevron-right" size="18"></i>`; advanced.append(summary);
@@ -1707,7 +1708,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   editor.append(advanced);
   const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'vp-revert-material'; reset.textContent = 'Revert material';
   reset.disabled = saving || !edited[name]; reset.addEventListener('click',()=>revertMaterial(name)); editor.append(reset);
-  window.AtelierIcons?.createIcons({nodes:[editor]});
+  window.AtelierIcons?.createIcons({nodes:recolourFooter ? [editor, recolourFooter] : [editor]});
 }
 
 function colorField(name, color, label, quick) {
@@ -2208,7 +2209,7 @@ window.addEventListener('keydown', e => {
   if (e.defaultPrevented || !$('viewport-overlay').classList.contains('active')) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
     const saveBtn = $('viewport-mat-save');
-    const applyBtn = $('viewport-material-editor')?.querySelector('.vp-recolour-apply:not(:disabled)');
+    const applyBtn = $('viewport-box').querySelector('.vp-recolour-apply:not(:disabled)');
     if (!saveBtn.disabled) {
       e.preventDefault(); e.stopPropagation();
       saveEdits();

@@ -69,8 +69,10 @@
   }
   function hasFilters() { return type !== 'all' || status !== 'all'; }
   function syncFilterControls(query) {
+    const filtering = hasFilters() || !!String(query || '').trim();
+    document.getElementById('explorer')?.classList.toggle('library-filtered', filtering);
     const clear = document.getElementById('library-clear');
-    if (clear) clear.hidden = !hasFilters() && !String(query || '').trim();
+    if (clear) clear.hidden = !filtering;
     for (const id of ['library-type', 'library-status']) {
       const control = document.getElementById(id);
       if (control) control.dataset.active = String(control.value !== 'all');

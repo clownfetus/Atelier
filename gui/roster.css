@@ -1,5 +1,5 @@
 #hero-roster { flex:0 0 auto; margin:8px 16px; min-width:0; }
-#hero-roster[hidden] { display:none; }
+#hero-roster[hidden], #explorer.library-filtered #hero-roster { display:none; }
 .roster-carousel {
   display:grid;
   grid-template-columns:28px minmax(0,1fr) 28px;

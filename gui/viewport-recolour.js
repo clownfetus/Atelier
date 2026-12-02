@@ -194,7 +194,10 @@ export function createViewportRecolour(api) {
 
   // The panel rebuilds often; only a part other than `keep` loses its draft and preview.
   function discard(keep = null) {
-    if (panel?.name !== keep) panel = null;
+    if (panel?.name !== keep) {
+      panel?.footer?.replaceChildren();
+      panel = null;
+    }
     if (preview && preview.name !== keep) restoreMap();
     for (const name of [...drafts.keys()]) if (name !== keep) drafts.delete(name);
     if (keep === null) states.clear();
@@ -274,10 +277,11 @@ export function createViewportRecolour(api) {
     row.append(caption, input); return row;
   }
 
-  function section(name, info) {
+  function section(name, info, footer = null) {
     const supported = eligible(info);
     discard(supported ? name : null);
     if (!supported) return null;
+    panel?.footer?.replaceChildren();
     const texture = textureOf(info);
     const box = document.createElement('section'); box.className = 'vp-recolour'; box.setAttribute('aria-label','Recolour texture');
     const heading = document.createElement('div'); heading.className = 'vp-recolour-heading';
@@ -324,14 +328,17 @@ export function createViewportRecolour(api) {
     restore.hidden = !saved?.edited || drafts.has(name);
     actions.append(applyButton, cancel, restore);
     const feedback = document.createElement('div'); feedback.className = 'vp-recolour-feedback'; feedback.append(status);
-    box.append(actions, feedback);
-    const controls = {name, apply:applyButton, previewLabel, status};
+    if (footer && drafts.has(name)) footer.append(feedback, actions);
+    else box.append(actions, feedback);
+    const controls = {name, apply:applyButton, previewLabel, status, footer};
     panel = controls;
 
     const changed = () => {
+      if (panel !== controls) return;
       const value = {colour:picker.value.toUpperCase(), mode:mode.value, strength:Number(strength.value) / 100, curve};
       drafts.set(name, value);
       applyButton.disabled = false; cancel.hidden = false; restore.hidden = true;
+      if (footer && actions.parentElement !== footer) footer.append(feedback, actions);
       amount.textContent = strength.value + '%';
       clearTimeout(timer);
       const ticket = ++revision;

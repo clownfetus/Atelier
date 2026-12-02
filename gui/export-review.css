@@ -64,6 +64,8 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 .export-review-meta { display: grid; grid-template-columns: 145px minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: var(--studio-text-label); }
 .export-review-meta dt { color: var(--muted); }
 .export-review-meta dd { margin: 0; overflow-wrap: anywhere; color: var(--text); }
+.export-review-meta dt:has(> label) { align-self: center; }
+#export-review-filename { width: 100%; max-width: 28rem; }
 .export-review-destination { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .export-review-destination select { width: auto; max-width: 100%; font-weight: 600; }
 .export-review-destination small { flex-basis: 100%; }

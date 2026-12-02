@@ -5,6 +5,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from PIL import Image
+from playwright.sync_api import expect
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = r"""
@@ -188,6 +189,18 @@ def run_workspace_checks(context, url, report, checks):
         page.locator('.vp-material-select').first.click()
         assert page.locator('#viewport-material-editor').get_by_role('heading', name='Body', exact=True).is_visible()
         assert page.locator('.vp-curve-preset').first.is_hidden()
+        page.set_viewport_size({'width': 1024, 'height': 768})
+        page.get_by_role('slider', name='Strength').fill('64')
+        page.get_by_text('Preview only', exact=True).wait_for()
+        apply_recolour = page.get_by_role('button', name='Apply recolour')
+        cancel_preview = page.get_by_role('button', name='Cancel preview')
+        expect(apply_recolour).to_be_enabled()
+        expect(apply_recolour).to_be_in_viewport(ratio=1)
+        expect(cancel_preview).to_be_in_viewport(ratio=1)
+        page.screenshot(path=str(report / 'recolour-draft-1024.png'), animations='disabled')
+        cancel_preview.click()
+        page.wait_for_function('!__workspace.recolouring()')
+        checks.append('At 1024×768 an active texture preview keeps Apply recolour and Cancel preview visible')
         for width, height in [(1400, 900), (1280, 720), (1024, 768), (900, 600)]:
             page.set_viewport_size({'width': width, 'height': height})
             for theme in ['light', 'dark']:
@@ -287,17 +300,29 @@ def run_workspace_checks(context, url, report, checks):
         page.evaluate('document.documentElement.dataset.theme="light"')
         page.screenshot(path=str(report / 'workspace-with-dock-1400.png'), animations='disabled')
 
+        page.set_viewport_size({'width': 1024, 'height': 768})
         page.locator('#workspace-review').click()
         page.wait_for_selector('#export-review-overlay.active')
         assert page.locator('#export-review-title').inner_text() == 'Review mod'
+        filename = page.get_by_role('dialog', name='Review mod').get_by_role('textbox', name='Mod filename')
+        expect(filename).to_be_in_viewport(ratio=1)
+        expect(filename).to_have_value('Smoke A')
+        filename.fill('Magik: Midnight')
+        expect(filename).to_have_value('Magik Midnight')
+        expect(page.get_by_role('button', name='Export mod', exact=True)).to_be_in_viewport(ratio=1)
+        page.screenshot(path=str(report / 'workspace-export-review-1024.png'), animations='disabled')
         assert page.get_by_role('combobox', name='Destination').input_value() == 'export'
         assert 'MI_Body' in page.locator('#export-review-overlay').inner_text()
         pending_exports = []
         page.route('**/api/check_mod_conflict?*', lambda route: route.fulfill(json={'default': False, 'mods': False}))
         page.route('**/api/install_mod', lambda route: pending_exports.append(route))
-        with page.expect_request('**/api/install_mod') as export_request:
+        with page.expect_request('**/api/check_mod_conflict?*') as conflict_request, \
+                page.expect_request('**/api/install_mod') as export_request:
             page.locator('#export-review-confirm').click()
+        assert parse_qs(urlparse(conflict_request.value.url).query)['mod_name'] == ['Magik Midnight']
+        assert export_request.value.post_data_json['mod_name'] == 'Magik Midnight'
         assert export_request.value.post_data_json['items'] == [body_edit['game_rel']]
+        checks.append('At 1024×768 the filename edited in Workspace review reaches both conflict checks and the build')
         overlay = page.locator('#export-review-overlay')
         overlay.get_by_role('button', name='Hide', exact=True).click()
         overlay.wait_for(state='hidden')
@@ -340,7 +365,7 @@ def run_workspace_checks(context, url, report, checks):
         section.get_by_text('Preview only', exact=True).wait_for()
         assert page.locator('#viewport-unsaved').inner_text() == 'Texture preview'
         assert page.locator('#viewport-mat-save').is_disabled()
-        section.locator('.vp-recolour-cancel').click()
+        cancel_preview.click()
         page.wait_for_function('!__workspace.recolouring()')
         assert page.locator('.vp-recolour .vp-recolour-apply').is_disabled()
         assert page.locator('#viewport-unsaved').inner_text() == 'All changes saved'
@@ -354,7 +379,7 @@ def run_workspace_checks(context, url, report, checks):
         section = page.locator('.vp-recolour')
         section.get_by_text('Tone curve', exact=True).click()
         for button in ('.vp-recolour-apply', '.vp-recolour-cancel', '.vp-curve-preset'):
-            assert section.locator(f'{button} svg').first.is_visible(), button
+            assert page.locator(f'{button} svg').first.is_visible(), button
         lighter = [[0, 0], [.5, .65], [1, 1]]
         with page.expect_request('**/api/texture_recolour/preview') as request:
             section.locator('.vp-curve-preset[data-preset="Lighter"]').click()
@@ -388,13 +413,13 @@ def run_workspace_checks(context, url, report, checks):
         page.set_viewport_size({'width': 1400, 'height': 900})
         page.evaluate('document.documentElement.dataset.theme="light"')
         reject_recolour = True
-        section.locator('.vp-recolour-apply').click()
-        section.get_by_text('The fixture could not save the recolour.', exact=True).wait_for(timeout=5000)
+        apply_recolour.click()
+        page.get_by_text('The fixture could not save the recolour.', exact=True).wait_for(timeout=5000)
         assert section.get_by_text('Preview only', exact=True).is_visible()
-        assert section.locator('.vp-recolour-apply').is_enabled()
+        assert apply_recolour.is_enabled()
         assert not recolour_saves
         reject_recolour = False
-        section.locator('.vp-recolour-apply').click()
+        page.keyboard.press('Control+s')
         page.wait_for_selector(f'.workspace-slot[data-game-rel="{texture_rel}"]')
         assert recolour_saves[-1] == {'game_rel': texture_rel, 'colour': '#2050FF', 'mode': 'hue', 'strength': .64,
                                       'curve': lighter, 'replace': False}
@@ -408,7 +433,7 @@ def run_workspace_checks(context, url, report, checks):
         page.wait_for_selector('#atelier-confirm.active')
         page.locator('#atelier-confirm-ok').click()
         page.wait_for_function('!document.querySelector(".workspace-slot")')
-        checks.append('Recolour texture previews a blend and a curve on the model, Cancel puts the map back, and Apply saves both into Your mod')
+        checks.append('Recolour texture previews a blend and a curve on the model, Cancel puts the map back, and Ctrl+S saves both into Your mod from the footer')
 
         page.locator('#viewport-model-menu > summary').click()
         page.locator('#viewport-chroma').select_option('1029002')

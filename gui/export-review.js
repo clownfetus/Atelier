@@ -224,6 +224,17 @@
     return field;
   }
 
+  function filenameChoice(snapshot) {
+    const input = el('input', undefined, 'setup-input');
+    input.type = 'text'; input.id = 'export-review-filename';
+    input.value = snapshot.modName; input.spellcheck = false; input.autocomplete = 'off';
+    const review = current;
+    review.callbacks.editFilename(input, modName => {
+      if (current === review) review.snapshot = Object.freeze({...review.snapshot, modName});
+    });
+    return input;
+  }
+
   function reviewFields(snapshot, destination = snapshot.copyToMods ? 'Export folder + ' + snapshot.modsPath : 'Export folder') {
     return [
       ['Project', snapshot.project || 'Default project'], ['Mod filename', snapshot.modName],
@@ -233,8 +244,13 @@
   function metadata(snapshot, editable = false, parent = body) {
     const dl = el('dl', undefined, 'export-review-meta');
     for (const [label, value] of reviewFields(snapshot, editable ? destinationChoice(snapshot) : undefined)) {
-      const detail = el('dd'); detail.append(value);
-      dl.append(el('dt', label), detail);
+      const term = el('dt', label), detail = el('dd');
+      if (editable && label === 'Mod filename' && current.callbacks.editFilename) {
+        const field = filenameChoice(snapshot);
+        const caption = el('label', label); caption.htmlFor = field.id;
+        term.replaceChildren(caption); detail.append(field);
+      } else detail.append(value);
+      dl.append(term, detail);
     }
     parent.append(dl);
   }
@@ -308,11 +324,17 @@
     const options = () => ({ skin_name: state.skinName, author: state.author,
       meshes: offer.meshes.map(mesh => ({ game_rel: mesh.game_rel })) });
     const target = el('dl', undefined, 'export-review-meta');
+    const folderPath = () => `/Game/Marvel/ProjectGalacta/Meshes/${offer.hero}/${offer.skin}/${current.snapshot.modName}/`;
+    const folder = el('dd', folderPath());
     for (const [label, value] of [
       ['Hero', (offer.heroLabel ? offer.heroLabel + ' · ' : '') + offer.hero],
       ['Skin', (offer.skinLabel ? offer.skinLabel + ' · ' : '') + offer.skin],
-      ['Galacta folder', `/Game/Marvel/ProjectGalacta/Meshes/${offer.hero}/${offer.skin}/${snapshot.modName}/`],
     ]) target.append(el('dt', label), el('dd', value));
+    target.append(el('dt', 'Galacta folder'), folder);
+    body.querySelector('#export-review-filename')?.addEventListener('input', () => {
+      folder.textContent = folderPath();
+      schedule();
+    });
     body.append(target, el('p', 'Hero, skin and form come from the edited mesh and cannot be changed. The mod filename is the folder name.', 'export-review-summary'));
     const field = (id, label, key) => {
       const wrap = el('label', undefined, 'skin-swapper-field'); wrap.htmlFor = id;
@@ -357,7 +379,7 @@
     }
     async function check(id) {
       let result;
-      try { result = await offer.plan(options()); } catch (error) { result = { problems: [error.message] }; }
+      try { result = await offer.plan(options(), current.snapshot.modName); } catch (error) { result = { problems: [error.message] }; }
       if (id !== request || !checks.isConnected) return;
       for (const [gameRel, form] of forms) {
         const entry = result?.entries?.find(entry => entry.game_rel === gameRel);
