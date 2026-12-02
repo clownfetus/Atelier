@@ -25,9 +25,15 @@
     },
     "retoc-rivals": {
       "repo": "https://github.com/natimerry/retoc-rivals",
-      "commit": "e6c985eac480275348976dcc6e8729c1de1bef40",
+      "commit": "5e790a297b9d665cb5cccd4ad9bcb0c29c1f913e",
       "license": "MIT OR Apache-2.0",
       "note": "Fetched as a hash-pinned archive by scripts/build_shader_tool.py; exact inputs (with repak-rivals, Rust and llvm-mingw) are in native/AtelierShader/build.lock.json."
+    },
+    "uassetapi-kawaii": {
+      "repo": "https://github.com/natimerry/UAssetAPI-Kawaii",
+      "commit": "05c608d8cb535109a691119aec69371b70733145",
+      "patches": "toolchain/patches/UAssetAPI-Kawaii",
+      "license": "MIT"
     },
     "xzoundwave": {
       "repo": "https://github.com/X-zant/XzoundWave-Rivals-Sound-Toolkit",
@@ -214,7 +220,7 @@
       "platforms": [
         "windows"
       ],
-      "version": "3.10.2-atelier.2",
+      "version": "3.10.2-atelier.3",
       "description": "Hardened retoc (full IoStore checks and path containment): native/AtelierShader on pinned upstream retoc-rivals, built with a pinned Rust/llvm-mingw toolchain",
       "files": {
         "windows": [
@@ -226,7 +232,7 @@
         ]
       },
       "reproducible": {
-        "shaders/retoc-rivals-cli.exe": "bf976b1cd2eb6a69f1d53d638f55f43d4587140c1e46c3d6f5e873a0fcad97a6"
+        "shaders/retoc-rivals-cli.exe": "9777a8f4a42670bbcf9be33d9586ecdec90f90533e61488b30dfe34d4ccc7f84"
       },
       "probe": {
         "args": [
@@ -242,7 +248,43 @@
         ]
       },
       "license": "MIT OR Apache-2.0 (retoc-rivals, repak-rivals, Atelier shader commands)",
-      "source": "native/AtelierShader on natimerry/retoc-rivals@e6c985e (inputs: native/AtelierShader/build.lock.json)"
+      "source": "native/AtelierShader on natimerry/retoc-rivals@5e790a2 (inputs: native/AtelierShader/build.lock.json)"
+    },
+    {
+      "name": "asset-repair",
+      "kind": "build",
+      "builder": "atelier-asset-repair",
+      "description": "KawaiiPhysics and per-LOD hidden material repair for staged cooked packages",
+      "files": {
+        "windows": [
+          "asset-repair/AtelierAssetRepair.exe",
+          "asset-repair/licenses/UAssetAPI-Kawaii-MIT.txt",
+          "asset-repair/licenses/DOTNET-NOTICES.txt"
+        ],
+        "linux": [
+          "asset-repair/AtelierAssetRepair",
+          "asset-repair/licenses/UAssetAPI-Kawaii-MIT.txt",
+          "asset-repair/licenses/DOTNET-NOTICES.txt"
+        ]
+      },
+      "source_archives": [
+        {
+          "git_source": "uassetapi-kawaii",
+          "name": "UAssetAPI-Kawaii.zip"
+        }
+      ],
+      "probe": {
+        "args": [
+          "--help"
+        ],
+        "expect": [
+          "AtelierAssetRepair",
+          "--kawaii",
+          "--hidden-material-mesh"
+        ]
+      },
+      "license": "GPL-3.0 (Atelier CLI); MIT (UAssetAPI-Kawaii)",
+      "source": "native/AtelierAssetRepair and natimerry/UAssetAPI-Kawaii@05c608d"
     },
     {
       "name": "texconv",

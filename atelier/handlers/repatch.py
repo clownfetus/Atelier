@@ -1,25 +1,20 @@
-"""VFX + Material Repatcher. Takes a broken/old mod (zip or .pak/.ucas/.utoc) and re-derives it for
-the CURRENT patch: unpack the mod → decode each asset back to its data → re-apply that data onto
-FRESH current-patch vanilla (via the same handlers the editors use) → repack under the current
-usmap + AES. The output is structurally native to the live patch, so it just works — unlike Repak,
-which re-encodes the old bytes (stale name map / imports) and breaks on most files + VFX.
-
-Rebuilds material overrides and textures."""
+"""Rebuild material and texture overrides and repair supported cooked assets."""
 import os
+from pathlib import Path
 import re
 import shutil
+from subprocess import SubprocessError
 import tempfile
 import zipfile
 
-from atelier import hostos, jobs
+from atelier import hostos, jobs, mod_inputs
 from atelier.config import PAKS, _CACHE, USMAP, dir_glob, get_aes_key, project_base, validate_game_rel
+from atelier.handlers import cooked_repair as cooked
 from atelier.handlers.material_rebuild import decode_source, save_rebuilt_material, stage_rebuilt_material
 from atelier.paths import pak_game_path
 from atelier.repair_mappings import OlderMappings
 from atelier.storage import container_files, publish_files
-from atelier.tools import container_retoc, retoc_unpack_failures, uat
-
-RETOC = container_retoc()
+from atelier.tools import SHADER_RETOC, container_retoc, retoc_unpack_failures, uat
 
 _PREFIX = "Marvel/Content/Marvel/"
 
@@ -90,12 +85,17 @@ def _resolve_source(mod_source, work):
             if os.path.exists(base + ext): shutil.copy(base + ext, src)
     return src
 
-def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_dir=None):
+def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_dir=None, *,
+                cooked_repair=None, package=None):
     """Repatch one mod → out_base.{pak,ucas,utoc}. Returns {ok, applied, skipped, manifest, pak}.
     unlock: password to open a mod an older Atelier locked; the repatched output is never locked.
     stage_as_project: ALSO load each asset into the active project (pre-edited) for remixing."""
+    try:
+        cooked_args = cooked.arguments(cooked_repair) if cooked_repair is not None else None
+    except ValueError as error:
+        return {"ok": False, "error": str(error)}
     from atelier.handlers import modlock
-    if modlock.is_locked(mod_source) and not modlock.unlock(mod_source, unlock):
+    if cooked_args is None and modlock.is_locked(mod_source) and not modlock.unlock(mod_source, unlock):
         return {"ok": False, "locked": True,
                 "error": "This mod is password-protected — enter the password to repatch it."}
     aes = "0x" + get_aes_key()
@@ -107,42 +107,138 @@ def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_
     if not own_work:
         shutil.rmtree(work, ignore_errors=True); os.makedirs(work)
     try:
-        return _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project)
+        return _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project,
+                                    cooked_args, package, unlock)
     finally:
         if own_work:
             shutil.rmtree(work, ignore_errors=True)
 
 
-def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project):
+def _unpack(reader, container, output, aes, *, include_shaders=False):
+    args = [reader, "-a", aes, "unpack", str(container), "--game-paks-dir", PAKS, "--full-iostore-check"]
+    if include_shaders and os.path.normcase(reader) == os.path.normcase(SHADER_RETOC):
+        args.append("--include-shaders")
+    result = hostos.run_exe([*args, "-o", str(output)],
+                           capture_output=True, text=True, errors="replace", timeout=300)
+    output = "\n".join(part for part in (result.stdout, result.stderr) if part)
+    if result.returncode != 0 or retoc_unpack_failures(output):
+        detail = output.strip()[-500:] or f"retoc exited with code {result.returncode}."
+        raise RuntimeError(f"Could not unpack {os.path.basename(container)}. {detail}")
+
+
+def _pack_cooked(reader, stage, output, aes):
+    result = hostos.run_exe([reader, "-a", aes, "pack", str(stage), "--game-paks-dir", PAKS,
+                            "-o", str(output)], capture_output=True, text=True, errors="replace", timeout=600)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "Native pack failed.").strip()
+        raise RuntimeError(detail[-800:])
+
+
+def select_package(source, package_id=None):
+    packages = mod_inputs.catalog(source)
+    if not packages:
+        raise ValueError("The source contains no mod packages.")
+    if not package_id and len(packages) == 1:
+        return packages[0], False
+    for package in packages:
+        if package.id == package_id:
+            return package, len(packages) > 1
+    raise ValueError("Choose the package you want to repatch.")
+
+
+def _restore_companion(companion, work, skipped):
+    from atelier.handlers.file_repair import restore_legacy_pak
+    from atelier.legacy_pak import PakError
+
+    if not companion:
+        return None, 0
+    staged = Path(work, "restored.pak")
     try:
-        src = _resolve_source(mod_source, work)
+        count = restore_legacy_pak(Path(companion), staged)
+    except (OSError, PakError) as error:
+        skipped.append(f"Companion PAK file list kept. {error}")
+        return companion, 0
+    return (staged, count) if count else (companion, 0)
+
+
+def _restore_standalone_pak(source, out_base, work):
+    skipped = []
+    restored, count = _restore_companion(source, work, skipped)
+    if not count:
+        return {"ok": False, "error": "No applicable PAK repair was found.", "skipped": skipped}
+    output = Path(out_base + ".pak")
+    staged = Path(work, output.name)
+    shutil.copyfile(restored, staged)
+    publish_files([str(staged)], str(output.parent))
+    return {"ok": True, "pak": str(output), "pak_only": True, "skipped": skipped, "applied": [],
+            "manifest": {"restored_pak_entries": count}}
+
+
+def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cooked_args, package, unlock):
+    combined = cooked_args is not None
+    companion = None
+    try:
+        if combined:
+            selected = package or select_package(mod_source)[0]
+            if selected.signed:
+                return {"ok": False, "error": "Repatching would invalidate this package's companion signature."}
+            files = mod_inputs.stage(selected, os.path.join(work, "src"))
+            if problem := mod_inputs.password_problem(files, unlock):
+                return {"ok": False, "locked": True, "error": problem}
+            utocs = [path for path in files if path.endswith(".utoc")]
+            companion = next((path for path in files if path.endswith(".pak")), None)
+            if len(files) == 1 and companion:
+                return _restore_standalone_pak(companion, out_base, work)
+            if not utocs or not any(path.endswith(".ucas") for path in files):
+                return {"ok": False, "error": "The selected mod needs matching .utoc and .ucas files."}
+        else:
+            src = _resolve_source(mod_source, work)
+            utocs = dir_glob(src, "**/*.utoc", recursive=True)
     except (ValueError, zipfile.BadZipFile, OSError) as error:
         return {"ok": False, "error": str(error)}
-    utocs = dir_glob(src, "**/*.utoc", recursive=True)
     if not utocs:
         return {"ok": False, "error": "no .pak/.ucas/.utoc found in the mod"}
 
-    unpacked = os.path.join(work, "unpacked"); os.makedirs(unpacked)
-    unpack_errors = []
-    for utoc in utocs:
-        result = hostos.run_exe([RETOC, "-a", aes, "unpack", utoc, "--game-paks-dir", PAKS,
-                                "--full-iostore-check", "-o", unpacked],
-                               capture_output=True, text=True, errors="replace", timeout=300)
-        output = '\n'.join(part for part in (result.stdout, result.stderr) if part)
-        if result.returncode != 0 or retoc_unpack_failures(output):
-            detail = output.strip()[-500:] or f"retoc exited with code {result.returncode}."
-            return {"ok": False, "error": f"Could not unpack {os.path.basename(utoc)}. {detail}"}
+    skipped = []
+    pair_fixes = names_restored = 0
+    if combined:
+        from atelier.handlers.file_repair import stage_confirmed_material_pair
+        jobs.progress("Checking the container's material layout…")
+        try:
+            utoc, pair_fixes = stage_confirmed_material_pair(Path(utocs[0]), Path(work, "restored-pair"))
+            utocs = [str(utoc)]
+        except (OSError, ValueError, RuntimeError) as error:
+            skipped.append(f"Original container layout kept. {error}")
+        jobs.progress("Checking the companion PAK file list…")
+        companion, names_restored = _restore_companion(companion, work, skipped)
+
+    unpacked = os.path.join(work, os.path.basename(out_base) if combined else "unpacked")
+    os.makedirs(unpacked)
+    reader = container_retoc()
+    try:
+        for utoc in utocs:
+            _unpack(reader, utoc, unpacked, aes, include_shaders=combined)
+    except (OSError, RuntimeError, SubprocessError) as error:
+        return {"ok": False, "error": str(error)}
     assets = sorted(set(dir_glob(unpacked, "**/*.uasset", recursive=True)))
     if not assets:
-        extra = f" ({'; '.join(unpack_errors[:2])})" if unpack_errors else ""
-        return {"ok": False, "error": "retoc could not unpack the mod's assets" + extra}
+        return {"ok": False, "error": "retoc could not unpack the mod's assets"}
 
     stage = os.path.join(work, "stage"); os.makedirs(stage)
-    applied, skipped = [], []
+    applied, rebuilt_assets = [], []
     project_materials, project_textures = [], []
     older_mappings = OlderMappings(USMAP)
     manifest = {"packages": len(assets), "materials": 0, "textures": 0, "skipped": 0,
                 "staged_project": 0, "recovered_materials": 0}
+    if combined:
+        manifest.update(restored_pak_entries=names_restored, repaired_material_layouts=pair_fixes)
+    if cooked_args:
+        try:
+            report, problems = cooked.apply(unpacked, USMAP, cooked_args)
+            manifest.update(report)
+            skipped.extend(problems)
+        except (OSError, RuntimeError, ValueError, SubprocessError) as error:
+            return {"ok": False, "error": f"Could not repair cooked assets. {error}"}
     for index, asset in enumerate(assets, 1):
         base = os.path.basename(asset)
         gr = _game_rel(asset)
@@ -156,6 +252,7 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project):
             if low.startswith("mi_"):
                 edits, recovered = decode_source(asset, gr, USMAP, older_mappings, work, uat)
                 rebuilt = stage_rebuilt_material(stage, gr, edits, USMAP, work)
+                rebuilt_assets.append(os.path.join(stage, *pak_game_path(gr).split("/")) + ".uasset")
                 if stage_as_project:
                     project_materials.append((gr, edits, rebuilt))
                 scalars = sum(key[0] == "scalar" for key in edits)
@@ -182,27 +279,34 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project):
                     continue
                 if stage_as_project:
                     project_textures.append((gr, mod_png))
+                rebuilt_assets.append(out_ua)
                 applied.append(f"texture {base}")
                 manifest["textures"] += 1
-            else:
+            elif not combined:
                 skipped.append(f"{base}: unsupported type")
         except Exception as error:
             skipped.append(f"{base}: {error}")
     manifest["skipped"] = len(skipped)
 
-    if not applied:
-        return {"ok": False, "error": "nothing repatched", "skipped": skipped, "manifest": manifest}
+    if not applied and not (manifest.get("assets_changed") or names_restored or pair_fixes):
+        return {"ok": False, "error": "No applicable changes were found.", "skipped": skipped, "manifest": manifest}
     try:
-        jobs.progress("Packing rebuilt files…")
-        with tempfile.TemporaryDirectory(prefix=".repatch-pack-", dir=work) as temporary:
-            packed = os.path.join(temporary, os.path.basename(out_base))
-            result = uat(["create_mod_iostore", packed, os.path.abspath(stage), "--usmap", USMAP])
-            if result.returncode != 0:
-                detail = (result.stderr or result.stdout or "native packaging failed").strip()[-500:]
-                raise RuntimeError(detail)
-            publish_files(container_files(packed), os.path.dirname(os.path.abspath(out_base)))
-    except (OSError, RuntimeError) as error:
-        return {"ok": False, "error": f"create_mod_iostore failed: {error}", "applied": applied,
+        if combined:
+            cooked.overlay_rebuilt_assets(stage, unpacked, rebuilt_assets)
+            cooked.publish(unpacked, companion, out_base, work,
+                           lambda root, target: _pack_cooked(reader, root, target, aes),
+                           lambda source, target: _unpack(reader, source, target, aes, include_shaders=True))
+        else:
+            jobs.progress("Packing rebuilt files…")
+            with tempfile.TemporaryDirectory(prefix=".repatch-pack-", dir=work) as temporary:
+                packed = os.path.join(temporary, os.path.basename(out_base))
+                result = uat(["create_mod_iostore", packed, os.path.abspath(stage), "--usmap", USMAP])
+                if result.returncode != 0:
+                    detail = (result.stderr or result.stdout or "native packaging failed").strip()[-500:]
+                    raise RuntimeError(detail)
+                publish_files(container_files(packed), os.path.dirname(os.path.abspath(out_base)))
+    except (OSError, RuntimeError, SubprocessError) as error:
+        return {"ok": False, "error": f"Could not package the repaired mod. {error}", "applied": applied,
                 "skipped": skipped, "manifest": manifest}
 
     if project_materials or project_textures:

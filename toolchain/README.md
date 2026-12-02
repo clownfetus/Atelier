@@ -9,6 +9,7 @@ step) and in CI.
 |---|---|---|
 | **AtelierNative** (mesh export, idle animations, persistent imports, mod readback check) | built from [`native/AtelierNative`](../native/AtelierNative) against CUE4Parse at a pinned commit; CUE4Parse-Natives built from the same commit | with app releases |
 | **AtelierAudioTools** (Audio Studio Vorbis and audio mod builds) | built for Windows and Linux from [the companion](../native/AtelierAudioTools) and the pinned XzoundWave engine | with app releases |
+| **AtelierAssetRepair** (KawaiiPhysics repair and per-LOD hidden materials) | built for Windows and Linux from [the companion](../native/AtelierAssetRepair) and pinned [UAssetAPI-Kawaii](https://github.com/natimerry/UAssetAPI-Kawaii) with [cooked layout fixes](patches/UAssetAPI-Kawaii) | with app releases |
 | **UAssetTool** | built from [UAssetToolRivals](https://github.com/X-zant/UAssetToolRivals) at a pinned commit + [`patches/UAssetToolRivals`](patches/UAssetToolRivals) | with app releases |
 | **retoc** (container unpack/pack) | upstream [repak-rivals](https://github.com/natimerry/repak-rivals) release, hash-pinned | **yes**: Settings > Tools |
 | **retoc-shaders** (shader dump/extract/patch, Windows) | built from [`native/AtelierShader`](../native/AtelierShader) on pinned upstream retoc-rivals with a pinned Rust (see below) | with app releases |

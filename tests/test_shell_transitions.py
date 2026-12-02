@@ -158,6 +158,34 @@ class ShellTransitionsTest(unittest.TestCase):
         page.evaluate("reply(3, {ok:true, mod:'current', manifest:{}})")
         expect(result).to_contain_text('Repatched current')
 
+    def test_repatch_sends_selected_package_and_default_repairs_together(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.evaluate('openRepatcher()')
+        page.get_by_role('button', name='Choose folder…').click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[0].options.body)'), {'folder': True})
+        page.evaluate("""reply(0, {ok: true, path: 'Mixed', packages: [
+            {id: 'first', name: 'mesh.utoc'}, {id: 'chosen', name: 'download.rar / cloth.utoc'},
+        ]})""")
+        packages = page.get_by_role('combobox', name='Mod package')
+        expect(packages).to_be_visible()
+        packages.select_option('chosen')
+        page.get_by_role('button', name='Repatch', exact=True).click()
+        self.assertEqual(page.evaluate('pending.map(request => request.url)'),
+                         ['/api/pick_mod_file', '/api/repatch'])
+        self.assertEqual(page.evaluate('JSON.parse(pending[1].options.body)'), {
+            'path': 'Mixed', 'unlock': '', 'package_id': 'chosen', 'stage_as_project': False,
+            'cooked_repair': {'kawaii': True, 'visibility': 'auto', 'rebuild_chains': False},
+        })
+        page.evaluate("""reply(1, {ok: true, mod: 'Cloth', manifest: {materials: 1,
+            ported_anim_nodes: 2, skipped_existing_chains: 3, patched_hidden_material_lods: 4,
+            restored_pak_entries: 5}})""")
+        result = page.locator('#repatch-result')
+        for text in ('2 physics nodes repaired', '3 existing physics chains kept',
+                     '4 LOD visibility masks written', '5 PAK file names restored'):
+            expect(result).to_contain_text(text)
+        expect(result).to_have_attribute('data-state', 'success')
+
 
 if __name__ == '__main__':
     unittest.main()

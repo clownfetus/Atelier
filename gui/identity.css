@@ -429,14 +429,16 @@
 .at-modopen-rows.at-setup-rows { margin-top: 0; border-top: 0; }
 .at-modopen-rows .at-setup-row[hidden] { display: none; }
 .at-modopen-rows .at-btn { height: 36px; padding: 0 18px; font-size: 14px; }
+.at-modopen-pickers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 .at-modopen-rows .at-setup-glyph { width: 37px; height: 24px; }
-#mod-open-password-field { display: flex; gap: var(--space-3); }
-#mod-open-password {
+#mod-open-password-field, #mod-open-package-field { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+#mod-open-package-field { margin-top: 0; }
+#mod-open-password, #mod-open-package {
   flex: 1; min-width: 0; max-width: 360px; height: var(--control-height); box-sizing: border-box;
   padding: 0 12px; border: 0; border-radius: var(--radius-control);
   background: var(--surface-sunk); color: var(--text); font: var(--type-data);
 }
-#mod-open-password:focus { outline: none; box-shadow: 0 0 0 var(--halo) var(--surface), 0 0 0 calc(var(--halo) + 2px) var(--drop); }
+#mod-open-password:focus, #mod-open-package:focus { outline: none; box-shadow: 0 0 0 var(--halo) var(--surface), 0 0 0 calc(var(--halo) + 2px) var(--drop); }
 .at-modopen-problems { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: var(--space-1); }
 .at-modopen-problems:empty { display: none; }
 .at-modopen-problems li { font: 400 13px/1.45 var(--font-ui); color: var(--caution-text); overflow-wrap: anywhere; }

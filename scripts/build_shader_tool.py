@@ -347,6 +347,8 @@ def build(tools, output, cache, log_path):
         checked_run([cargo, 'build', '--frozen', '--release', '-p', 'atelier-shader', '-j', '3'], project, env, log)
         print('Running native shader-format and command safety tests...', flush=True)
         checked_run([cargo, 'test', '--frozen', '--release', '-p', 'retoc', '--lib', 'atelier_tests', '-j', '3'], project, env, log)
+        checked_run([cargo, 'test', '--frozen', '--release', '-p', 'retoc', '--lib',
+                     'stock_array_wins_over_a_later_lookalike_in_mesh_data', '-j', '3'], project, env, log)
         checked_run([cargo, 'test', '--frozen', '--release', '-p', 'atelier-shader', '-j', '3'], project, env, log)
         stage = work / 'publish'
         stage.mkdir()

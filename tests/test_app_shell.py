@@ -229,6 +229,37 @@ class AppShellBrowserTest(unittest.TestCase):
         expect(self.page.locator('#mod-open-what')).to_have_text('Could not read the mod archive.')
         expect(picker).to_be_enabled()
 
+    def test_mod_reader_requires_a_package_choice_for_mixed_folders(self):
+        html = (GUI / 'index.html').read_text(encoding='utf-8')
+        overlay_id = html.index('id="mod-open-overlay"')
+        start = html.rindex('<div', 0, overlay_id)
+        self.page.set_content(html[start:html.index('\n<!--', overlay_id)])
+        self.page.evaluate('''() => {
+            window.atelierFetch = async (path, {body}) => {
+                if (path !== '/api/mod_open/pick' || !JSON.parse(body).folder) throw Error(path);
+                return {json: async () => ({ok: true, path: '/mods/mixed'})};
+            };
+            window.AtelierJobs = {
+                run: async (path, {body}) => {
+                    const {selection} = JSON.parse(body);
+                    if (!selection) return {ok: true, choices: [
+                        {id: 'first', name: 'first.pak'}, {id: 'second', name: 'second.utoc'}
+                    ]};
+                    if (path !== '/api/mod_open/read' || selection !== 'second') throw Error(path);
+                    return {ok: true, mod: {assets: [{id: 'a0', name: 'Selected package asset',
+                        kind: 'other', path: '/only-this', references: []}], containers: []}};
+                },
+            };
+        }''')
+        self.script('mod-open.js')
+        self.page.evaluate('AtelierModOpen.open()')
+        self.page.get_by_role('button', name='Choose folder…').click()
+        expect(self.page.get_by_role('combobox', name='Package')).to_be_focused()
+        expect(self.page.locator('#mod-open-what')).to_have_text('2 packages found')
+        self.page.get_by_role('combobox', name='Package').select_option('second')
+        self.page.get_by_role('button', name='Open package').click()
+        expect(self.page.get_by_text('Selected package asset')).to_be_visible()
+
     def test_activity_resumes_one_poll_after_visibility_changes_during_refresh(self):
         self.page.clock.install()
         self.page.set_content('<div id="topbar"><button id="menu-btn">Menu</button></div>')

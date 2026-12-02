@@ -2,6 +2,7 @@
 import hashlib
 import os
 from pathlib import Path
+from subprocess import CompletedProcess
 import sys
 import tempfile
 import unittest
@@ -24,6 +25,21 @@ class ModOpenUnpackTests(unittest.TestCase):
             self.assertEqual(mod_open._unpack('cape.utoc', out), ([], None))
         retoc.assert_called_once_with('retoc', ['unpack', 'cape.utoc', '--game-paks-dir',
                                                'game-paks', '--full-iostore-check', '-o', out])
+
+    def test_manifest_counts_package_names_and_ignores_unavailable_tool(self):
+        with patch('atelier.tools.RETOC', 'stock-retoc'), \
+                patch('atelier.hostos.native_tool', return_value='stock-retoc'), \
+                patch('atelier.hostos.run_exe') as run:
+            def emit(args, **kwargs):
+                Path(args[-1]).write_text(contents, encoding='utf-8')
+                return CompletedProcess(args, 0)
+
+            run.side_effect = emit
+            contents = '{"oplog":{"entries":[{"packagestoreentry":{"packagename":"/Game/A"}}]}}'
+            self.assertEqual(mod_open._manifest_package_count('mod.utoc'), 1)
+            self.assertIn('manifest', run.call_args.args[0])
+            contents = 'not JSON'
+            self.assertIsNone(mod_open._manifest_package_count('mod.utoc'))
 
 
 class ModOpenCacheTests(unittest.TestCase):
@@ -90,6 +106,44 @@ class ModOpenCacheTests(unittest.TestCase):
                 self.assertEqual(opened['assets'][0]['size'], size)
                 with patch.object(mod_open, '_unpack', side_effect=AssertionError('Cache was bypassed')):
                     self.assertEqual(self.inspect(path), opened)
+
+    def test_mixed_folder_offers_each_package_with_distinct_cache_identity(self):
+        folder = self.root / 'Mixed.Mods'
+        folder.mkdir()
+        archive = folder / 'archived.zip'
+        with zipfile.ZipFile(archive, 'w') as package:
+            package.writestr('sub/item.pak', b'archived')
+        (folder / 'loose.pak').write_bytes(b'loose')
+        picker = mod_open.read_mod(str(folder))
+        self.assertEqual([item['name'] for item in picker['choices']],
+                         ['archived.zip / sub/item.pak', 'loose.pak'])
+        keys = set()
+        for item, expected in zip(picker['choices'], (len(b'archived'), len(b'loose'))):
+            opened = mod_open.read_mod(str(folder), selection=item['id'])['manifest']
+            self.assertEqual(opened['assets'][0]['size'], expected)
+            keys.add(opened['key'])
+        self.assertEqual(len(keys), 2)
+
+    def test_read_rejects_an_archive_over_the_expanded_limit(self):
+        archive = self.root / 'large.zip'
+        with zipfile.ZipFile(archive, 'w') as package:
+            package.writestr('content/item.pak', b'large fixture')
+        with patch('atelier.mod_archive.MAX_EXPANDED_BYTES', 3):
+            result = mod_open.read_mod(str(archive))
+        self.assertFalse(result['ok'])
+        self.assertIn('limit', result['error'])
+
+    def test_selected_package_keeps_its_own_legacy_password(self):
+        archive = self.root / 'locked.zip'
+        with zipfile.ZipFile(archive, 'w') as package:
+            package.writestr('public.pak', b'ordinary fixture')
+            package.writestr('private.pak', b'mod fixtureUE5SCOtercesUE5SCO')
+        result = mod_open.read_mod(str(archive))
+        private, public = [choice['id'] for choice in result['choices']]
+        self.assertTrue(mod_open.read_mod(str(archive), selection=public)['ok'])
+        self.assertTrue(mod_open.read_mod(str(archive), selection=private)['locked'])
+        self.assertTrue(mod_open.read_mod(str(archive), 'secret', private)['ok'])
+        self.assertTrue(mod_open.read_mod(str(archive), selection=private)['locked'])
 
 
 if __name__ == '__main__':
