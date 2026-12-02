@@ -5,6 +5,23 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+- **Repatch** can repair materials, textures, physics and mesh visibility in one pass.
+  Choose **Replace original mod** to back up a loose mod or a package inside a ZIP
+  before replacing it. Repatch keeps custom textures, material parents and shader
+  settings when a rebuild would lose them.
+- **Open Mod** now accepts 7z and RAR archives and folders containing several mods.
+  Open Mod and Repatch keep numbered UCAS files together. Quick Check inspects the
+  companion PAK when you select a UTOC or UCAS file.
+- Two ZIP downloads with the same internal mod name now get separate exports.
+  You can also replace a second package in the same ZIP without reopening it.
+- **Colour regions** keeps saved edits when you switch tabs. Newly picked or detected
+  colours stay as they are until you edit them. **Apply recolour** matches the preview,
+  and the Apply and Cancel buttons stay visible on smaller screens.
+- Library matches appear below the filters. You can change the export filename in
+  **Review mod**. The app has new workflow icons and Windows Setup has new artwork.
+- The illustrated guides cover recolouring Spider-Man’s suit, retexturing Magik’s
+  Soulsword, moving it in Blender and changing the colour of Luna Snow’s buff effect.
+
 ## 1.2.14 — 2026-12-02
 
 - Add Colour regions texture recolouring and redesign README & Spider-Man tutorial
