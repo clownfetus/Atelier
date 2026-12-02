@@ -136,6 +136,8 @@ Source: "dist\Atelier\Tools\AtelierNative\CUE4Parse-Natives.dll"; DestDir: "{app
 Source: "dist\Atelier\Tools\AtelierNative\oo2core_9_win64.dll"; DestDir: "{app}\Tools\AtelierNative"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\AtelierAudioTools\AtelierAudioTools.exe"; DestDir: "{app}\Tools\AtelierAudioTools"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\AtelierAudioTools\licenses\*"; DestDir: "{app}\Tools\AtelierAudioTools\licenses"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\asset-repair\AtelierAssetRepair.exe"; DestDir: "{app}\Tools\asset-repair"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\asset-repair\licenses\*"; DestDir: "{app}\Tools\asset-repair\licenses"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\retoc\retoc-rivals-cli.exe"; DestDir: "{app}\Tools\retoc"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\shaders\retoc-rivals-cli.exe"; DestDir: "{app}\Tools\shaders"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\shaders\build-inputs.json"; DestDir: "{app}\Tools\shaders"; Flags: ignoreversion

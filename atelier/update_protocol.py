@@ -16,7 +16,7 @@ import zipfile
 SCHEMA = 1
 # Bump when the Windows updater's managed paths expand beyond the previous release's allowlist.
 # Older clients use the signed installer when the runtime ID differs.
-WINDOWS_LAYOUT = 3
+WINDOWS_LAYOUT = 4
 INVENTORY = 'Atelier.update.json'
 FEED = 'Atelier-Update.json'
 SEED = 'Tools/MarvelRivalsCharacterIDs.md'
@@ -83,6 +83,9 @@ def managed(name):
         'Tools/AtelierAudioTools/licenses/UAssetToolRivals-NOTICE.md',
         'Tools/AtelierAudioTools/licenses/DOTNET-NOTICES.txt',
         'Tools/AtelierAudioTools/AtelierAudioTools.exe',
+        'Tools/asset-repair/AtelierAssetRepair.exe',
+        'Tools/asset-repair/licenses/UAssetAPI-Kawaii-MIT.txt',
+        'Tools/asset-repair/licenses/DOTNET-NOTICES.txt',
         'Tools/shaders/retoc-rivals-cli.exe', 'Tools/shaders/build-inputs.json',
         'Tools/shaders/oo2core_9_win64.dll', 'Tools/shaders/dxc.exe',
         'Tools/shaders/dxcompiler.dll', 'Tools/shaders/dxil.dll',

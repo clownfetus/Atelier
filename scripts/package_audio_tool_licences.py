@@ -20,7 +20,7 @@ COPYRIGHT = {
 }
 
 
-def write_dotnet_notices(assets_file: Path, rid: str, output: Path) -> None:
+def write_dotnet_notices(assets_file: Path, rid: str, output: Path, *, tool="AtelierAudioTools") -> None:
     assets = json.loads(assets_file.read_bytes())
     framework = next(name for name in assets["project"]["frameworks"]
                      if f"{name}/{rid}" in assets["targets"])
@@ -31,7 +31,7 @@ def write_dotnet_notices(assets_file: Path, rid: str, output: Path) -> None:
             path = root / relative.lower()
             if path.is_dir():
                 return path
-        raise FileNotFoundError(f"The audio companion restore did not include {relative}.")
+        raise FileNotFoundError(f"The {tool} restore did not include {relative}.")
 
     def read(path: Path) -> str:
         return path.read_text(encoding="utf-8-sig").strip()
@@ -77,5 +77,5 @@ def write_dotnet_notices(assets_file: Path, rid: str, output: Path) -> None:
                     texts.setdefault(read(path), []).append(f"{key}/{name}")
     terms = [f"{name}\n\n{read(LICENSES / (name + '.txt'))}" for name in sorted(standard)]
     terms.extend(f"{', '.join(names)}\n\n{text}" for text, names in texts.items())
-    output.write_text("\n\n".join(["AtelierAudioTools .NET runtime and package notices", *packages, *terms]) + "\n",
+    output.write_text("\n\n".join([f"{tool} .NET runtime and package notices", *packages, *terms]) + "\n",
                       encoding="utf-8", newline="\n")

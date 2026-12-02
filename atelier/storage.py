@@ -10,6 +10,7 @@ import threading
 _publish_lock = threading.RLock()
 _project_tx_lock = threading.RLock()
 PUBLICATION_PREFIX = ".atelier-publish-"
+RECORDED_PUBLICATION_PREFIX = PUBLICATION_PREFIX + "replacement-"
 
 
 class PublicationRecoveryError(RuntimeError):
@@ -92,7 +93,7 @@ def recover_publications(destination):
     if not os.path.isdir(destination):
         return
     for name in os.listdir(destination):
-        if not name.startswith(PUBLICATION_PREFIX):
+        if not name.startswith(PUBLICATION_PREFIX) or name.startswith(RECORDED_PUBLICATION_PREFIX):
             continue
         folder = _filesystem_path(os.path.join(destination, name), force=True)
         if not os.path.isdir(folder) or os.path.islink(folder):
@@ -113,13 +114,73 @@ def recover_publications(destination):
                 "Close Marvel Rivals if it is running, then try again.") from error
 
 
-def publish_files(sources, destination, *, remove_names=()):
+def _remove_publication(folder, receipt=None):
+    shutil.rmtree(folder, ignore_errors=True)
+    if receipt and not os.path.lexists(folder):
+        try:
+            os.unlink(receipt)
+        except OSError:
+            pass
+
+
+def recover_recorded_publications(directory, should_recover):
+    """Recover from app-owned receipts without scanning the destination for journals."""
+    if not os.path.isdir(directory):
+        return
+    with _publish_lock, os.scandir(directory) as receipts:
+        for receipt in receipts:
+            name, suffix = os.path.splitext(receipt.name)
+            if suffix != ".json" or not name.startswith(RECORDED_PUBLICATION_PREFIX):
+                continue
+            if not receipt.is_file(follow_symlinks=False):
+                continue
+            with open(receipt.path, encoding="utf-8") as stream:
+                record = json.load(stream)
+            destination = record["destination"]
+            names, entries = record["names"], record["entries"]
+            if not should_recover(destination, names):
+                continue
+            if record["state"] not in ("preparing", "publishing", "committed"):
+                raise PublicationRecoveryError("Invalid replacement recovery state.")
+            folder = _filesystem_path(os.path.join(destination, name), force=True)
+            if os.path.islink(folder) or os.path.isjunction(folder):
+                raise PublicationRecoveryError("The replacement recovery folder changed.")
+            if record["state"] == "publishing":
+                if any(os.path.islink(path) or os.path.isjunction(path) or not os.path.isdir(path)
+                       for path in (os.path.join(folder, "new"), os.path.join(folder, "backup"))):
+                    raise PublicationRecoveryError("The replacement recovery folders are missing or changed.")
+                if set(names) != {entry["name"] for entry in entries}:
+                    raise PublicationRecoveryError("The replacement recovery file list changed.")
+                changed = []
+                for entry in entries:
+                    member = entry["name"]
+                    if not _plain_name(member):
+                        raise PublicationRecoveryError("Invalid replacement recovery filename.")
+                    target = _filesystem_path(os.path.join(destination, member))
+                    if os.path.lexists(target) and (os.path.islink(target) or not os.path.isfile(target)):
+                        raise PublicationRecoveryError(f"{member} changed since the interrupted replacement.")
+                    digest = _digest(target) if os.path.isfile(target) else None
+                    if digest not in (entry["old_sha"], entry["new_sha"]):
+                        raise PublicationRecoveryError(f"{member} changed since the interrupted replacement.")
+                    if entry["had_old"]:
+                        backup = os.path.join(folder, "backup", member)
+                        if os.path.islink(backup) or not os.path.isfile(backup) or _digest(backup) != entry["old_sha"]:
+                            raise PublicationRecoveryError(f"The recovery copy of {member} is missing or changed.")
+                    if digest != entry["old_sha"]:
+                        changed.append(entry)
+                _rollback(folder, destination, changed)
+            _remove_publication(folder, receipt.path)
+
+
+def publish_files(sources, destination, *, remove_names=(), before_replace=None, recovery_directory=None):
     """Copy, verify, back up, then replace. Restore previous files on any failure.
 
     A multi-file mod is not an atomic filesystem object. A durable journal and
     backups allow the next publication to recover after process interruption.
     Optional companion names in the destination are removed in the same
     transaction. No files outside the explicit artifact set are touched.
+    If supplied, before_replace validates the destination after staging.
+    recovery_directory records the transaction in app-owned state.
     """
     sources = [_filesystem_path(os.path.abspath(p)) for p in sources]
     names = [os.path.basename(p) for p in sources]
@@ -133,30 +194,55 @@ def publish_files(sources, destination, *, remove_names=()):
         if not os.path.isfile(p) or not os.path.getsize(p):
             raise RuntimeError("Missing or empty mod artifact: " + os.path.basename(p))
     public_destination = os.path.abspath(destination)
+    if recovery_directory:
+        public_destination = os.path.realpath(public_destination)
     destination = _filesystem_path(public_destination)
     with _publish_lock:
         os.makedirs(destination, exist_ok=True)
-        recover_publications(destination)
+        prefix = PUBLICATION_PREFIX
+        if recovery_directory:
+            prefix = RECORDED_PUBLICATION_PREFIX
+            os.makedirs(recovery_directory, exist_ok=True)
+        else:
+            recover_publications(destination)
         # Journal children add enough depth to exceed MAX_PATH even when each
         # final asset path fits. This spelling also covers rollback and cleanup.
-        folder = tempfile.mkdtemp(prefix=PUBLICATION_PREFIX, dir=_filesystem_path(destination, force=True))
-        os.makedirs(os.path.join(folder, "new"))
-        os.makedirs(os.path.join(folder, "backup"))
+        folder = tempfile.mkdtemp(prefix=prefix, dir=_filesystem_path(destination, force=True))
+        receipt = (os.path.join(recovery_directory, os.path.basename(folder) + ".json")
+                   if recovery_directory else None)
         entries, publishing = [], False
+        digests = {}
+
+        def record(state):
+            value = {"state": state, "entries": entries}
+            if receipt:
+                value.update(destination=public_destination, names=targets)
+            atomic_json(receipt or os.path.join(folder, "journal.json"), value)
+
         try:
+            if receipt:
+                record("preparing")
+            os.makedirs(os.path.join(folder, "new"))
+            os.makedirs(os.path.join(folder, "backup"))
             for src, name in zip(sources, names):
                 staged = os.path.join(folder, "new", name)
                 shutil.copy2(src, staged)
-                if _digest(src) != _digest(staged):
+                digests[name] = _digest(staged)
+                if _digest(src) != digests[name]:
                     raise RuntimeError("Artifact copy failed verification: " + name)
             for name in targets:
                 target = _filesystem_path(os.path.join(destination, name))
                 had_old = os.path.exists(target)
+                backup = os.path.join(folder, "backup", name)
                 if had_old:
-                    shutil.copy2(target, os.path.join(folder, "backup", name))
-                entries.append({"name": name, "had_old": had_old})
-            journal = os.path.join(folder, "journal.json")
-            atomic_json(journal, {"state": "publishing", "entries": entries})
+                    shutil.copy2(target, backup)
+                entry = {"name": name, "had_old": had_old}
+                if receipt:
+                    entry.update(old_sha=_digest(backup) if had_old else None, new_sha=digests.get(name))
+                entries.append(entry)
+            if before_replace is not None:
+                before_replace()
+            record("publishing")
             publishing = True
             for name in names:
                 os.replace(os.path.join(folder, "new", name), _filesystem_path(os.path.join(destination, name)))
@@ -165,7 +251,7 @@ def publish_files(sources, destination, *, remove_names=()):
                     os.remove(_filesystem_path(os.path.join(destination, name)))
                 except FileNotFoundError:
                     pass
-            atomic_json(journal, {"state": "committed", "entries": entries})
+            record("committed")
         except Exception as error:
             if publishing:
                 try:
@@ -174,10 +260,10 @@ def publish_files(sources, destination, *, remove_names=()):
                     raise PublicationRecoveryError(
                         f"Publication failed ({error}); recovery pending at {folder}: "
                         f"{rollback_error}") from error
-            shutil.rmtree(folder, ignore_errors=True)
+            _remove_publication(folder, receipt)
             raise
         # A cleanup failure after commit must not turn a successful publication into a failure.
-        shutil.rmtree(folder, ignore_errors=True)
+        _remove_publication(folder, receipt)
     return [os.path.join(public_destination, n) for n in names]
 
 

@@ -17,7 +17,8 @@
   ];
   const WHERE = {mod: 'in this mod', game: 'in the game', missing: 'not in the game'};
   const NOUN = {texture: 'texture', material: 'material'};
-  let overlay, opener = null, project = '', path = '', locked = false, phase = 'empty';
+  let overlay, opener = null, project = '', path = '', phase = 'empty';
+  let choices = [], packageId = '';
   let mod = null, selected = new Set(), outcomes = {}, busy = false, changed = false, glyphs = {}, filterQuery = '';
 
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
@@ -51,12 +52,25 @@
   function init() {
     overlay = $('mod-open-overlay');
     $('mod-open-close').addEventListener('click', close);
-    $('mod-open-pick').addEventListener('click', pick);
+    $('mod-open-pick').addEventListener('click', () => pick());
+    $('mod-open-folder').addEventListener('click', () => pick(true));
+    $('mod-open-read-package').addEventListener('click', () => {
+      packageId = $('mod-open-package').value;
+      $('mod-open-password').value = '';
+      mod = null; outcomes = {}; selected = new Set();
+      read();
+    });
     $('mod-open-unlock').addEventListener('click', () => read());
     $('mod-open-password').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); read(); } });
     $('mod-open-add').addEventListener('click', add);
     $('mod-open-save-all').addEventListener('click', () => saveJson(null));
-    overlay.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } });
+    overlay.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      if (CSS.supports('selector(select:open)') && overlay.querySelector('select:open')) return;
+      event.preventDefault();
+      close();
+    });
     window.addEventListener('atelier:preferences', remountGlyphs);
   }
 
@@ -70,7 +84,8 @@
     $('mod-open-title').focus();
   }
   function reset() {
-    path = ''; locked = false; phase = 'empty'; mod = null; selected = new Set(); outcomes = {}; filterQuery = '';
+    path = ''; phase = 'empty'; mod = null; selected = new Set(); outcomes = {}; filterQuery = '';
+    choices = []; packageId = '';
     $('mod-open-password').value = '';
   }
   function close() {
@@ -79,32 +94,38 @@
     if (opener?.isConnected) opener.focus();
   }
 
-  async function pick() {
+  async function pick(folder = false) {
     if (busy) return;
-    const result = await post('/api/mod_open/pick');
-    if (!result.ok) { phase = 'failed'; render(result.error || 'The file picker did not open.'); return; }
+    const result = await post('/api/mod_open/pick', {folder});
+    if (!result.ok) { phase = 'failed'; render(result.error || 'The picker did not open.'); return; }
     if (!result.path) return;
-    path = result.path; locked = !!result.locked; mod = null; outcomes = {}; selected = new Set();
-    $('mod-open-password').value = '';
-    if (locked) { phase = 'locked'; render(); $('mod-open-password').focus(); return; }
+    reset();
+    path = result.path;
+    if (result.locked) { phase = 'locked'; render(); $('mod-open-password').focus(); return; }
     read();
+  }
+
+  function sourceName() {
+    return choices.find(choice => choice.id === packageId)?.name || path.split(/[\\/]/).filter(Boolean).pop() || '';
   }
 
   async function read() {
     if (busy || !path) return;
     busy = true; phase = 'reading'; render();
-    const name = path.split(/[\\/]/).pop();
+    const name = sourceName();
     lede('Reading ' + name + '…');
     let errorMessage = '';
     try {
-      const result = await job('/api/mod_open/read', {path, unlock: $('mod-open-password').value}, update => {
+      const result = await job('/api/mod_open/read', {path, selection: packageId || null, unlock: $('mod-open-password').value}, update => {
         if (phase === 'reading' && update.stage) lede(update.total ? `${update.stage} (${update.current} of ${update.total})` : update.stage);
       });
       if (result.locked) {
         phase = 'locked';
+      } else if (result.choices?.length) {
+        choices = result.choices; phase = 'choosing';
       } else {
         if (!result.ok) throw new Error(result.error || 'Atelier could not read this mod.');
-        mod = result.mod; locked = false; phase = 'read'; filterQuery = '';
+        mod = result.mod; phase = 'read'; filterQuery = '';
         selected = new Set(mod.assets.filter(a => a.editable && !a.in_tray).map(a => a.id));
       }
     } catch (error) {
@@ -114,6 +135,7 @@
       busy = false;
     }
     render(errorMessage);
+    if (phase === 'choosing') $('mod-open-package').focus();
     if (phase === 'locked') {
       const password = $('mod-open-password');
       $('mod-open-password-what').textContent = password.value
@@ -312,16 +334,17 @@
 
   function render(error = '') {
     if (!overlay) return;
-    const row = $('mod-open-file-row'), name = path.split(/[\\/]/).pop();
+    const row = $('mod-open-file-row'), name = sourceName();
     const problems = (mod?.containers || []).filter(c => c.problem);
-    const state = {empty: 'waiting', locked: 'done', reading: 'pending', read: problems.length ? 'missing' : 'done', adding: 'done', failed: 'missing'}[phase];
+    const state = {empty: 'waiting', choosing: 'waiting', locked: 'missing', reading: 'pending', read: problems.length ? 'missing' : 'done', adding: 'done', failed: 'missing'}[phase];
     row.dataset.state = state;
     glyph(row.querySelector('.at-setup-glyph'), 'file', {pending: 'busy', done: 'success', missing: phase === 'failed' ? 'error' : 'warning'}[state] || null);
     const what = $('mod-open-what'), where = $('mod-open-where');
     where.textContent = path || '';
     const total = mod ? mod.assets.length : 0, editable = mod ? mod.assets.filter(a => a.editable).length : 0;
     what.textContent = {
-      empty: 'A .pak, .utoc, .ucas or .zip.',
+      empty: 'A .pak, .utoc, .ucas, .zip, .7z, .rar or folder.',
+      choosing: plural(choices.length, 'package') + ' found',
       locked: name,
       reading: 'Reading…',
       read: total ? `${plural(total, 'asset')}, ${editable} you can add to your Mod tray` + (problems.length ? `, ${plural(problems.length, 'problem')}` : '') : 'Nothing Atelier could read',
@@ -331,12 +354,23 @@
     const list = $('mod-open-problems'); list.replaceChildren();
     for (const c of problems) { const item = el('li'); item.append(el('code', null, c.name), document.createTextNode(': ' + c.problem)); list.append(item); }
     const pickButton = $('mod-open-pick');
-    pickButton.textContent = path ? 'Change' : 'Choose mod…';
     pickButton.className = 'at-btn ' + (path ? 'at-btn--quiet' : 'at-btn--primary');
     pickButton.disabled = busy;
+    $('mod-open-folder').disabled = busy;
+    const packageSelect = $('mod-open-package');
+    const chosen = packageSelect.value || packageId;
+    packageSelect.replaceChildren(...choices.map(choice => {
+      const option = el('option', null, choice.name);
+      option.value = choice.id;
+      option.selected = choice.id === chosen;
+      return option;
+    }));
+    $('mod-open-package-row').hidden = !choices.length;
+    packageSelect.disabled = $('mod-open-read-package').disabled = busy;
     $('mod-open-password-row').hidden = phase !== 'locked';
     $('mod-open-unlock').disabled = busy;
     if (phase === 'empty') lede('Choose a cooked mod. Atelier shows what each asset is, where it lives in the game and what it uses, and adds what you can edit to your Mod tray.');
+    else if (phase === 'choosing') lede('Choose the package you want to read.');
     else if (phase === 'locked') lede('This mod is locked. Enter its password to open it.');
     else if (phase === 'failed') lede('Atelier could not read ' + (name || 'this mod') + '.');
     else if (phase === 'read') lede(total ? `${name} holds ${plural(total, 'asset')}. Tick what you want in your Mod tray, or save any asset's JSON to study it.` : `Atelier found nothing it could read in ${name}.`);

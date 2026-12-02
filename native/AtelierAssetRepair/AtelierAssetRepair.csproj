@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PublishTrimmed>false</PublishTrimmed>
+    <PublishAot>false</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <Target Name="RequireUAssetSource" BeforeTargets="ResolveProjectReferences"
+          Condition="'$(UAssetKawaiiSource)' == '' Or !Exists('$(UAssetKawaiiSource)/UAssetAPI.csproj')">
+    <Error Text="Set UAssetKawaiiSource to the pinned UAssetAPI-Kawaii checkout using scripts/toolchain.py build." />
+  </Target>
+  <ItemGroup>
+    <ProjectReference Include="$(UAssetKawaiiSource)/UAssetAPI.csproj" />
+    <Compile Include="$(UAssetKawaiiSource)/KawaiiPhysicsBinding/KawaiiPhysicsBridge.cs"
+             Link="KawaiiPhysicsBridge.cs" />
+  </ItemGroup>
+</Project>

@@ -7,9 +7,9 @@
       "revision": "40e42b9130f52038a10d261f9f032e4dc661d1a2"
     },
     "retoc-rivals": {
-      "url": "https://codeload.github.com/natimerry/retoc-rivals/tar.gz/e6c985eac480275348976dcc6e8729c1de1bef40",
-      "sha256": "fff4f4364729675a3b6c3e42c11905fc6870dff20da0d94a01db1f7fcb15bfcd",
-      "revision": "e6c985eac480275348976dcc6e8729c1de1bef40"
+      "url": "https://codeload.github.com/natimerry/retoc-rivals/tar.gz/5e790a297b9d665cb5cccd4ad9bcb0c29c1f913e",
+      "sha256": "eb5b1fe5cf74c375f5a61c06e661d9726435335ebbb06233a1766b988ff3e41a",
+      "revision": "5e790a297b9d665cb5cccd4ad9bcb0c29c1f913e"
     }
   },
   "compiler": {
@@ -49,10 +49,10 @@
   "sources": {
     "Cargo.toml": "44ce96efb151c30bfe88ae3352fb63c79c8356538d95e9e9afa970abb5167c5e",
     "Cargo.lock": "8dd41f1acef03b66e34ef4798760f75e13c2ce2213292754a63b32fdfd3e5bfe",
-    "src/main.rs": "80155df1569ea901b505ef4eef63d14c4017ef8d5f2997d6826ec4b68baa8546",
+    "src/main.rs": "e15600c048316117bd7b73a34be1e62d2fc2e9052f0bbb13a40a2d3fdd675082",
     "src/shader_commands.rs": "a36ab82ce9c5ebd27f6fe35976519be3575864d41f2fed99bd8aee030da6f69e"
   },
   "recipe": {
-    "scripts/build_shader_tool.py": "f46b8797f1acf3a085bd44a31a2b874e824925967fa2a4c8e8322168148633e8"
+    "scripts/build_shader_tool.py": "f8d6de2775836e7c2a8ee7802b36a080a994ee1d8e965da7f2430182684ebd88"
   }
 }

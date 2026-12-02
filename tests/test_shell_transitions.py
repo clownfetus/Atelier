@@ -158,6 +158,70 @@ class ShellTransitionsTest(unittest.TestCase):
         page.evaluate("reply(3, {ok:true, mod:'current', manifest:{}})")
         expect(result).to_contain_text('Repatched current')
 
+    def test_repatch_sends_selected_package_and_default_repairs_together(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.evaluate('openRepatcher()')
+        page.get_by_role('button', name='Choose folder…').click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[0].options.body)'), {'folder': True})
+        page.evaluate("""reply(0, {ok: true, path: 'Mixed', packages: [
+            {id: 'first', name: 'mesh.utoc'}, {id: 'chosen', name: 'download.rar / cloth.utoc'},
+        ]})""")
+        packages = page.get_by_role('combobox', name='Mod package')
+        expect(packages).to_be_visible()
+        packages.select_option('chosen')
+        page.get_by_role('button', name='Repatch', exact=True).click()
+        self.assertEqual(page.evaluate('pending.map(request => request.url)'),
+                         ['/api/pick_mod_file', '/api/repatch'])
+        self.assertEqual(page.evaluate('JSON.parse(pending[1].options.body)'), {
+            'path': 'Mixed', 'unlock': '', 'package_id': 'chosen', 'stage_as_project': False,
+            'cooked_repair': {'kawaii': True, 'visibility': 'auto', 'rebuild_chains': False},
+        })
+        page.evaluate("""reply(1, {ok: true, mod: 'Cloth', manifest: {materials: 1,
+            ported_anim_nodes: 2, skipped_existing_chains: 3, patched_hidden_material_lods: 4,
+            restored_pak_entries: 5}})""")
+        result = page.locator('#repatch-result')
+        for text in ('2 physics nodes repaired', '3 existing physics chains kept',
+                     '4 LOD visibility masks written', '5 PAK file names restored'):
+            expect(result).to_contain_text(text)
+        expect(result).to_have_attribute('data-state', 'success')
+
+    def test_repatch_replacement_requires_opt_in_for_the_current_package(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.set_viewport_size({'width': 1024, 'height': 768})
+        page.evaluate('openRepatcher()')
+        page.get_by_role('button', name='Choose folder…').click()
+        page.evaluate("""reply(0, {ok: true, path: 'Mixed', packages: [
+            {id: 'first', name: 'outfit.utoc', can_replace: true, replace_token: 'original-outfit'},
+            {id: 'other', name: 'cape.zip / Cape.pak', can_replace: true, replace_token: 'original-cape'},
+            {id: 'rar', name: 'old.rar / Old.pak', can_replace: false,
+                replacement_reason: 'Extract the 7z or RAR and choose the loose mod files to replace them.'},
+        ]})""")
+        replacement = page.get_by_role('checkbox', name='Replace original mod')
+        packages = page.get_by_role('combobox', name='Mod package')
+        expect(replacement).not_to_be_checked()
+        replacement.check()
+        packages.select_option('rar')
+        expect(replacement).not_to_be_visible()
+        expect(page.get_by_text('Extract the 7z or RAR', exact=False)).to_be_visible()
+        packages.select_option('other')
+        expect(replacement).not_to_be_checked()
+        replacement.check()
+        page.get_by_role('button', name='Repatch and replace').click()
+        body = page.evaluate('JSON.parse(pending[1].options.body)')
+        self.assertEqual(body['package_id'], 'other')
+        self.assertIs(body['replace_original'], True)
+        self.assertEqual(body['replace_token'], 'original-cape')
+        page.evaluate("""reply(1, {ok: true, mod: 'Cape', manifest: {}, replacement: {
+            path: 'Mixed/cape.zip', backup: 'assets/repatch-backups/cape-123.zip',
+        }})""")
+        result = page.locator('#repatch-result')
+        expect(result).to_contain_text('Replaced Cape')
+        expect(result.get_by_role('link', name='Show replaced mod')).to_be_visible()
+        expect(result.get_by_role('link', name='Show backup')).to_be_visible()
+        expect(replacement).not_to_be_checked()
+
 
 if __name__ == '__main__':
     unittest.main()

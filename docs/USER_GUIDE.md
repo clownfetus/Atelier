@@ -4,6 +4,8 @@
 
 - [First-run setup](#first-run-setup) and [updates](#updates)
 - [Recolour your first costume](tutorials/first-recolour.md) and [build your first mod](#build-your-first-mod)
+- [Open a cooked mod](#open-a-cooked-mod)
+- [Repatch an older mod](#repatch-an-older-mod)
 - [Preview and edit models](#model-studio-and-showcase) and [work in Blender](BLENDER.md#send-to-blender-or-export-a-portable-scene)
 - [Edit textures and materials](#textures-and-materials) and [replace a texture with your own image](#replace-a-texture-with-your-own-image)
 - [Find and edit game audio](#game-audio)
@@ -51,6 +53,37 @@ In short windows, Audio & Voice Studio switches between **Browse sounds** and
 lets you switch between **Timeline**, **Track properties** and **Preview** while
 keeping **Save** visible.
 Motion is available in Full, Calm and Off, with optional sounds.
+
+## Open a cooked mod
+
+Choose **Open a mod** and pick a loose `.pak`, `.utoc` or `.ucas`, or a ZIP, 7z or RAR archive. Keep
+loose IoStore companions together. **Choose folder…** scans a folder and its subfolders for loose
+packages and archives. When Atelier finds multiple packages, choose the one you want and select
+**Open package**. You can then browse the assets, save their JSON or add editable assets to the Mod tray.
+
+7z and RAR require the system archive reader. If your Windows build or Linux distribution cannot
+open the archive, extract it locally and choose the resulting folder. Extract archives that need an
+archive password before opening the mod in Atelier.
+
+## Repatch an older mod
+
+Choose **Repatch a mod** from the menu and select a loose package, an archive or a folder.
+If the source contains more than one package, select the one to repair. **Repatch** rebuilds
+supported material and texture overrides, repairs eligible cooked physics and mesh visibility,
+and restores PAK file names it can recover from the local game catalogue. The result shows
+the changes applied and any skipped repairs. Atelier saves a separate copy in your export folder.
+
+Choose **Replace original mod** to update loose mod files or the selected package inside a ZIP
+in its current location. Close Marvel Rivals first when replacing an installed mod. Atelier
+keeps a ZIP backup in `assets/repatch-backups` and shows where to find it after the repair.
+Activity keeps links to the replaced mod and backup. Atelier recovers an interrupted
+replacement when it starts or when you select the mod again.
+To use replacement with a 7z or RAR download, extract it first and choose the loose mod files.
+
+**Cooked asset options** keeps existing KawaiiPhysics chains by default. Enable
+**Rebuild existing physics chains** when you need to recreate them. Use
+**Default hidden materials** to apply embedded visibility data or enter one
+comma-separated mask per LOD for a single mesh. Bit zero corresponds to material slot zero.
 
 ## Updates
 
