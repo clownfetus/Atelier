@@ -156,10 +156,15 @@ def run_export_review_checks(page, context, url, report, checks):
         assert 'changed. Refresh the review' in overlay.inner_text()
         assert not installs and not conflicts
         review.evaluate("_activeProjectName = 'Review Ω'; sidebarData.texture.selected = false; sidebarData.audio.selected = false")
+        filename = overlay.get_by_role('textbox', name='Mod filename')
+        expect(filename).to_have_value('Review fixture')
+        filename.fill('Review: renamed')
+        expect(filename).to_have_value('Review renamed')
         review.locator('#export-review-confirm').click()
-        assert not installs
+        assert not installs and not conflicts
         review.locator('#export-review-refresh').click()
         assert 'Included changes · 1' in overlay.inner_text()
+        expect(filename).to_have_value('Review renamed')
         review.locator('#export-review-confirm').click()
         review.wait_for_function("document.querySelector('.export-review-modal').dataset.state === 'busy' && document.querySelector('.export-review-stage[data-glyph-state=busy]')")
         wait_for_request(pending, 'install')
@@ -199,7 +204,7 @@ def run_export_review_checks(page, context, url, report, checks):
         assert request['headers']['x-atelier-project'] == quote('Review Ω', safe='')
         assert conflicts[-1]['x-atelier-project'] == quote('Review Ω', safe='')
         assert request['body'] == {
-            'mod_name': 'Review fixture', 'items': ['Characters/Fixture/MI_Body'],
+            'mod_name': 'Review renamed', 'items': ['Characters/Fixture/MI_Body'],
             'copy_to_mods': True, 'background': True,
         }
         pending.pop(0).fulfill(json={'ok': True, 'pak_path': 'D:/Fixture/exported/Review.pak',

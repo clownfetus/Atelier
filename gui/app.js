@@ -3358,9 +3358,13 @@ function _exportBlockReason(item) {
   return "";
 }
 
+function _exportModName(value, project) {
+  return value.trim() || project || "ModFilename";
+}
+
 function _captureExportReview() {
   const items = Object.values(sidebarData).map(item => ({...item}));
-  const modName = document.getElementById("mod-name-input").value.trim() || _activeProjectName || "ModFilename";
+  const modName = _exportModName(document.getElementById("mod-name-input").value, _activeProjectName);
   const modsPath = _modsFolderSet ? _modsFolderPath : "";
   const copyToMods = _copyToMods && !!modsPath;
   const included = [], excluded = [];
@@ -3369,9 +3373,9 @@ function _captureExportReview() {
     if (reason) excluded.push(Object.freeze({...item, reason}));
     else included.push(Object.freeze(item));
   }
-  // Destination is chosen in review. The fingerprint tracks the project and settings it relies on.
+  // Compare the editable filename separately so a rename cannot refresh stale edits or settings.
   const fingerprint = JSON.stringify({
-    project: _activeProjectName, modName, modsPath,
+    project: _activeProjectName, modsPath,
     revision: _sidebarRequest,
     items: items.sort((a,b) => String(a.game_rel).localeCompare(String(b.game_rel))),
   });
@@ -3381,7 +3385,8 @@ function _captureExportReview() {
 }
 
 function _exportReviewCurrent(snapshot) {
-  return snapshot.fingerprint === _captureExportReview().fingerprint;
+  const current = _captureExportReview();
+  return snapshot.fingerprint === current.fingerprint && snapshot.modName === current.modName;
 }
 
 function _blockExportForDrafts(snapshot = null) {
@@ -3539,6 +3544,17 @@ async function doInstallMod() {
     confirm: reviewed => _confirmExportReview(reviewed),
     batchExport: reviewed => _runBatchProfileExport(reviewed),
     refresh: doInstallMod, settings: openPaths,
+    editFilename: (input, changed) => {
+      const trayInput = document.getElementById("mod-name-input");
+      input.maxLength = trayInput.maxLength;
+      input.placeholder = _exportModName("", snapshot.project);
+      _enforceSafeName(input);
+      input.addEventListener("input", () => {
+        if (snapshot.project !== _activeProjectName) return;
+        trayInput.value = input.value;
+        changed(_exportModName(input.value, snapshot.project));
+      });
+    },
     rememberDestination: copyToMods => { _copyToMods = copyToMods; },
     decideInstall: async (token, install) => {
       const result = await api('/api/install_mod/confirm', {
@@ -3549,9 +3565,9 @@ async function doInstallMod() {
     },
     skinSwapper: swapper && {
       ...swapper,
-      plan: options => api("/api/skin_swapper/plan", {
+      plan: (options, modName) => api("/api/skin_swapper/plan", {
         project: snapshot.project, method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mod_name: snapshot.modName, ...options }),
+        body: JSON.stringify({ mod_name: modName, ...options }),
       }),
       build: (options, reviewed) => {
         try { localStorage.setItem("atelier.skinSwapper.author", options.author || ""); } catch (_) {}

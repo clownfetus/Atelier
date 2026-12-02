@@ -235,7 +235,10 @@ export function createViewportRecolour(api) {
     const switching = keep === null || (panel && panel.name !== keep) || (pickingTarget && pickingTarget.name !== keep);
     if (switching) session++;
     if (pickingTarget && pickingTarget.name !== keep) setPicking(null);
-    if (panel?.name !== keep) panel = null;
+    if (panel?.name !== keep) {
+      panel?.footer?.replaceChildren();
+      panel = null;
+    }
     if (transientNote && transientNote.name !== keep) transientNote = null;
     if (preview && preview.name !== keep) restoreMap();
     for (const name of [...drafts.keys()]) if (name !== keep) drafts.delete(name);
@@ -369,10 +372,11 @@ export function createViewportRecolour(api) {
     row.append(caption, input); return row;
   }
 
-  function section(name, info) {
+  function section(name, info, footer = null) {
     const supported = eligible(info);
     discard(supported ? name : null);
     if (!supported) return null;
+    panel?.footer?.replaceChildren();
     const texture = textureOf(info);
     const box = document.createElement('section'); box.className = 'vp-recolour'; box.setAttribute('aria-label','Recolour texture');
     const heading = document.createElement('div'); heading.className = 'vp-recolour-heading';
@@ -426,6 +430,14 @@ export function createViewportRecolour(api) {
     restore.hidden = !saved?.edited || drafts.has(name);
     actions.append(applyButton, cancel, restore);
     const feedback = document.createElement('div'); feedback.className = 'vp-recolour-feedback'; feedback.append(status);
+    const controls = {name, apply:applyButton, previewLabel, status, pickBtn: null, footer};
+    const dockActions = (active) => {
+      if (footer && active) {
+        if (actions.parentElement !== footer) footer.append(feedback, actions);
+      } else if (actions.parentElement !== box) {
+        box.append(actions, feedback);
+      }
+    };
 
     let onCurveChange = () => {};
 
@@ -452,9 +464,11 @@ export function createViewportRecolour(api) {
       box.append(fields);
 
       const changed = () => {
+        if (panel !== controls) return;
         const value = {colour:picker.value.toUpperCase(), mode:mode.value, strength:Number(strength.value) / 100, curve};
         drafts.set(name, value);
         applyButton.disabled = false; cancel.hidden = false; restore.hidden = true;
+        dockActions(true);
         amount.textContent = strength.value + '%';
         clearTimeout(timer);
         const ticket = ++revision;
@@ -480,17 +494,20 @@ export function createViewportRecolour(api) {
       }
 
       const scheduleRegionsPreview = () => {
+        if (panel !== controls) return;
         if (!rows.length) {
           drafts.delete(name);
           clearTimeout(timer);
           revision++;
           restoreMap();
           applyButton.disabled = true; cancel.hidden = true; restore.hidden = !saved?.edited;
+          dockActions(false);
           return;
         }
         const value = {regions: rows.map(cloneRegion), curve};
         drafts.set(name, value);
         applyButton.disabled = false; cancel.hidden = false; restore.hidden = true;
+        dockActions(true);
         clearTimeout(timer);
         const ticket = ++revision;
         timer = setTimeout(() => showPreview(name, info, value, ticket), 180);
@@ -500,6 +517,7 @@ export function createViewportRecolour(api) {
       const regionBox = document.createElement('div'); regionBox.className = 'vp-recolour-regions';
       const tools = document.createElement('div'); tools.className = 'vp-recolour-region-actions';
       pickBtn = iconButton('vp-recolour-pick', 'pipette', pickingTarget?.name === name ? 'Cancel pick' : 'Pick from model');
+      controls.pickBtn = pickBtn;
       pickBtn.setAttribute('aria-pressed', String(pickingTarget?.name === name));
       pickBtn.disabled = rows.length >= MAX_REGIONS && pickingTarget?.name !== name;
       pickBtn.addEventListener('click', () => {
@@ -657,11 +675,9 @@ export function createViewportRecolour(api) {
     const toneHeading = document.createElement('summary'); toneHeading.textContent = 'Tone curve';
     toneHeading.append(icon('chevron-right'));
     tone.append(toneHeading, curveEditor(curve, curveView, points => { curve = points; onCurveChange(); }));
-    box.append(tone, actions, feedback);
-
-    const controls = {name, apply:applyButton, previewLabel, status, pickBtn};
+    box.append(tone);
+    dockActions(drafts.has(name));
     panel = controls;
-
     applyButton.addEventListener('click', () => apply(name, info, controls));
     cancel.addEventListener('click', () => { discard(); api.rebuild(); });
     restore.addEventListener('click', async () => {

@@ -26,11 +26,14 @@ def run_skin_swapper_review_checks(page, context, url, report, checks):
             route.fulfill(json=result)
 
     def build(route):
-        builds.append(route.request.post_data_json)
-        route.fulfill(json={'ok': True, 'pak_path': 'D:/Fixture/RedeemedRedux_9999999_P.pak', 'skipped': [],
-                            'applied': ['mesh SK_1024_1024503 -> /Game/Marvel/ProjectGalacta/Meshes/1024/1024503/RedeemedRedux/',
-                                        'config GAL_RedeemedRedux (hero 1024, skin 1024503, form 0)'],
-                            'artifacts': [], 'galacta_folder': '/Game/Marvel/ProjectGalacta/Meshes/1024/1024503/RedeemedRedux'})
+        body = route.request.post_data_json
+        builds.append(body)
+        name = body['mod_name']
+        folder = f'/Game/Marvel/ProjectGalacta/Meshes/1024/1024503/{name}'
+        route.fulfill(json={'ok': True, 'pak_path': f'D:/Fixture/{name}_9999999_P.pak', 'skipped': [],
+                            'applied': [f'mesh SK_1024_1024503 -> {folder}/',
+                                        f'config GAL_{name} (hero 1024, skin 1024503, form 0)'],
+                            'artifacts': [], 'galacta_folder': folder})
 
     tab.route('**/api/skin_swapper/status', lambda route: route.fulfill(json=status))
     tab.route('**/api/skin_swapper/plan', plan)
@@ -105,14 +108,21 @@ def run_skin_swapper_review_checks(page, context, url, report, checks):
         assert tab.locator('.skin-swapper-mesh select').count() == 0
         assert tab.locator('.skin-swapper-form').inner_text() == 'Form 0 (default)'
         assert plans[-1]['meshes'] == [{'game_rel': MESH}], plans[-1]
+        dialog = tab.get_by_role('dialog', name='Review Skin Swapper mod')
+        filename = dialog.get_by_role('textbox', name='Mod filename')
+        filename.wait_for(timeout=5000)
+        with tab.expect_request('**/api/skin_swapper/plan') as renamed_plan:
+            filename.fill('RedeemedReduxFinal')
+        assert renamed_plan.value.post_data_json['mod_name'] == 'RedeemedReduxFinal'
+        tab.get_by_text('/Game/Marvel/ProjectGalacta/Meshes/1024/1024503/RedeemedReduxFinal/', exact=True).wait_for()
         tab.locator('#export-review-confirm').click()
         tab.wait_for_function("document.getElementById('export-review-title').textContent.startsWith('Mod exported')")
         body = builds[0]
-        assert (body['mod_name'], body['author'], body['skin_name']) == ('RedeemedRedux', 'Tendo', 'The Redeemed'), body
+        assert (body['mod_name'], body['author'], body['skin_name']) == ('RedeemedReduxFinal', 'Tendo', 'The Redeemed'), body
         assert body['copy_to_mods'] is False
         assert body['meshes'] == [{'game_rel': MESH}] and 'hero_id' not in body and 'skin_id' not in body
         result = tab.locator('#export-review-overlay').inner_text()
-        assert 'Galacta folder: /Game/Marvel/ProjectGalacta/Meshes/1024/1024503/RedeemedRedux' in result
+        assert 'Galacta folder: /Game/Marvel/ProjectGalacta/Meshes/1024/1024503/RedeemedReduxFinal' in result
         assert 'never edits skins.txt' in result
         assert tab.evaluate("localStorage.getItem('atelier.skinSwapper.author')") == 'Tendo'
         tab.screenshot(path=str(report / 'skin-swapper-result.png'))
