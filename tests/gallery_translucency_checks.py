@@ -12,7 +12,7 @@ def check(page, base):
     page.evaluate("""async () => {
       const THREE = await import('three');
       const {createViewportEffects} = await import('/static/viewport-effects.js');
-      const {applySurface, previewOpacityMap, translucentPreview} = await import('/static/viewport-materials.js');
+      const {applySurface, capeLiningSlot, previewEffects, previewOpacityMap, translucentPreview} = await import('/static/viewport-materials.js');
       const {createTranslucentShading} = await import('/static/viewport-translucency.js');
       function expect(condition, message) { if (!condition) throw Error(message); }
       const scene = new THREE.Scene(), root = new THREE.Group(), floor = new THREE.Group();
@@ -133,6 +133,57 @@ def check(page, base):
       material.translucentMaps = {galaxyCloud:originalAtlas, galaxyHaze:originalAtlas, galaxyStars:originalAtlas, galaxyCoverage:originalAtlas};
       const nebula = pixelAt(0);
       expect(nebula[2] > nebula[0] && nebula[3] > 0 && nebula[3] < 255, `Galaxy overlay should emit through translucent coverage: ${nebula}`);
+
+      const jelly = {surface:{...surface, blend_mode:'BLEND_Masked', parent:'M_Common_JellyGalaxy'},
+        textures:{BaseColor:'paint', GalaxyTex1:'cloud', GalaxyTex2:'haze', GalaxyMask:'coverage',
+          StarTex3:'stars', StarTex4:'constellations'}};
+      expect(translucentPreview(jelly)?.maps.galaxyConstellations === 'constellations', 'Jelly galaxy must bind its stars and constellations');
+      applySurface(material, jelly);
+      material.translucentMaps = {galaxyCloud:black, galaxyHaze:black, galaxyStars:originalAtlas,
+        galaxyConstellations:black, galaxyCoverage:black};
+      const covered = pixelAt(0);
+      material.translucentMaps = {...material.translucentMaps, galaxyCoverage:originalAtlas};
+      const starry = pixelAt(0);
+      expect(covered[3] === 255 && starry[3] === 255 && starry[2] > covered[2], 'Jelly galaxy must add masked starlight to the opaque body');
+
+      const shell = {surface:{...surface, blend_mode:'BLEND_Masked', parent:'M_1022506_BlackHole'},
+        textures:{CloudTex:'paint'}};
+      applySurface(material, shell);
+      material.translucentMaps = {blackHolePaint:black};
+      const darkShell = pixelAt(0);
+      material.translucentMaps = {blackHolePaint:originalAtlas};
+      const paintedShell = pixelAt(0);
+      expect(darkShell[3] === 255 && paintedShell[3] === 255 && paintedShell[0] > darkShell[0],
+        'Astral Aegis inserts must use their painted black hole texture');
+
+      const cloakFabric = {surface:{...surface, blend_mode:'BLEND_Masked', parent:'M_1025Body_1_001'},
+        textures:{'01_Tex01':'noise'}, colors:[{name:'Ceng_01_Color', rgba:[.028, .03, .042, 1]}]};
+      expect(translucentPreview(cloakFabric)?.maps.voidNoise === 'noise', 'Cloak fabric must bind its authored noise');
+      applySurface(material, cloakFabric);
+      material.translucentMaps = {voidNoise:originalAtlas};
+      const fill = new THREE.AmbientLight(0xffffff, 1);
+      picture.add(fill);
+      const fabric = pixelAt(0);
+      picture.remove(fill);
+      expect(fabric[3] === 255 && fabric[0] > 0 && fabric[0] < 100 && fabric[2] > fabric[0],
+        `Cloak fabric must retain its dark pigment: ${fabric}`);
+
+      const capeLining = {mesh_game_rel:'Characters/1025/1025001/Meshes/SK_10251_1025001',
+        surface:{...surface, blend_mode:'BLEND_Masked', two_sided:true, parent:'M_1025001_Cape'},
+        textures:{BaseColor:'outer', BackBaseColor:'inner', '0-Tex':'stars'}};
+      expect(capeLiningSlot(capeLining) === 'BackBaseColor' && previewEffects(capeLining)?.maps.liningStars === 'stars',
+        'The cape lining must use its own authored texture and stars');
+      expect(!capeLiningSlot({...capeLining, mesh_game_rel:'Characters/1025/1025001/Meshes/SK_10250_1025001'}),
+        'The Dagger body keeps its ordinary materials');
+      applySurface(material, capeLining);
+      material.translucentMaps = {liningColour:black};
+      picture.add(fill);
+      const exterior = pixelAt(0);
+      plane.rotation.y = Math.PI;
+      const lining = pixelAt(0);
+      plane.rotation.y = 0;
+      picture.remove(fill);
+      expect(lining[3] === 255 && lining[0] < exterior[0], 'The lining texture is visible only on the inside of the cape');
 
       const portal = {surface:{...surface, parent:'M_Common_BlackHole_Curve'},
         textures:{Curve:'atlas', 'Break - Texture':'break', 'Warp - Texture':'warp'},

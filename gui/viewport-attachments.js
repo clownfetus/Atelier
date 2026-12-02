@@ -39,6 +39,7 @@ export const physicalWorld = joint => physicalWorldInto(joint, new THREE.Matrix4
 export function weaponSide(name, hand='auto') {
   if(hand==='left')return 'l';
   if(hand==='right')return 'r';
+  if(/^SK_WP_1022\d{3}_Shield(?:_Lobby)?$/i.test(name || ''))return 'l';
   return /(?:^|_)(?:l|left)(?:_|$)|(?:cannon|launcher|gun|pistol|rifle|sword|katana|axe|stick|nunchaku)L(?:_|$)/i.test(name || '')?'l':'r';
 }
 
@@ -75,7 +76,15 @@ export function bindWeapon(weapon, body, hand='auto') {
       joints:shared.map(([name,joint])=>({source:joint,target:target.nodes.get(name)}))};
   }
   if (!socket) return null;
-  return {body,kind:'socket',side,socket,grip,inverseGrip:grip?.inversePhysical || new THREE.Matrix4()};
+  let inverseGrip=grip?.inversePhysical || new THREE.Matrix4();
+  // Rotate about the grip so the props stay seated in the palm. White Suit's
+  // raised baton clears her hair. Blade's left blade faces forward and clears his coat.
+  if (side==='r' && /^SK_WP_1033800_Stick_R_Anim$/i.test(weapon.name)) {
+    inverseGrip=new THREE.Matrix4().makeRotationZ(.15).multiply(inverseGrip);
+  } else if (side==='l' && /^SK_WP_1044\d{3}_Dagger1?$/i.test(weapon.name)) {
+    inverseGrip=new THREE.Matrix4().makeRotationX(.78 - Math.PI).multiply(inverseGrip);
+  }
+  return {body,kind:'socket',side,socket,grip,inverseGrip};
 }
 
 export function updateWeapon(weapon, binding) {

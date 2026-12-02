@@ -114,6 +114,20 @@ class LobbyForms(unittest.TestCase):
         self.assertEqual([[m['game_rel'] for m in form['meshes']] for form in forms],
                          [[body, dagger], [body + '_Alt']])
         self.assertTrue(forms[0]['meshes'][1]['auto_equip'])
+        self.assertEqual(forms[0]['meshes'][1]['hand'], 'both')
+
+    def test_lions_heartbeat_lobby_uses_the_batons_declared_by_its_show_actor(self):
+        skin = '1033300'
+        body = f'Characters/1033/{skin}/Meshes/SK_1033_{skin}_Lobby'
+        batons = [f'Characters/1033/{skin}/Weapons/Stick_{side}/Meshes/SK_WP_{skin}_Stick_{side}' for side in 'LR']
+        rifle = f'Characters/1033/{skin}/Weapons/ElectricRifle/Meshes/SK_WP_{skin}_ElectricRifle'
+        parts = [{'kind': 'weapon', 'game_rel': path, 'shape': '0'} for path in (*batons, rifle)]
+        parts.append({'kind': 'body', 'game_rel': body, 'shape': '0'})
+        with patch('atelier.handlers.costume_components.installed_components', return_value=parts) as resolve:
+            form, = lobby_forms.installed_forms(skin)
+        resolve.assert_called_once_with(skin, lobby=True)
+        self.assertEqual([row['game_rel'] for row in form['meshes']], [body, *batons])
+        self.assertTrue(all(row['auto_equip'] for row in form['meshes'][1:]))
 
     def test_partial_actor_decode_failure_is_not_cached(self):
         from pathlib import Path

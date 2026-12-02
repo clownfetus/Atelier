@@ -11,7 +11,7 @@ import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor } from './viewport-effects.js';
 import { galleryShade } from './viewport-gallery.js';
-import { textureRoles, cosmicSurface, characterSurfaceDetails, applyPreviewOrm, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { loadWarlockStar } from './viewport-warlock.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
@@ -1139,7 +1139,8 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
   }
   if (hasPendingEdits()) { note('Save or revert your studio changes before opening the full editor.', 'warning'); $('viewport-mat-save').focus(); return; }
   if (typeof window.openMaterialEditor !== 'function') { $('viewport-material-editor').querySelector('input')?.focus(); return; }
-  const item = {name:info.game_rel.split('/').pop(), game_rel:info.game_rel, partLabel:materialLabel(name)};
+  const partLabel = textureSlot && textureSlot === capeLiningSlot(info) ? 'Cape lining' : materialLabel(name);
+  const item = {name:info.game_rel.split('/').pop(), game_rel:info.game_rel, partLabel};
   openConnectedEditor('material-overlay',()=>window.AtelierAssetEditors?.material(item,textureSlot)
     || window.openMaterialEditor(item));
 }
@@ -1582,6 +1583,16 @@ function buildPanel() {
     }
     wrap.classList.toggle('has-hidden-section',group.some(part=>matData[part].hidden));
     list.append(wrap);
+    for (const part of group) {
+      const slot = capeLiningSlot(matData[part]);
+      if (!slot) continue;
+      const lining = document.createElement('div'); lining.className = 'vp-mat';
+      lining.dataset.search = `Cape lining ${slot}`;
+      const open = document.createElement('button'); open.type = 'button'; open.className = 'vp-material-select';
+      open.textContent = 'Cape lining';
+      open.addEventListener('click',()=>pickMaterial(part,true,null,slot));
+      lining.append(open); list.append(lining);
+    }
   }
   $('viewport-mat-count').textContent = names.length ? String(names.length) : '';
   buildMaterialInspector(names); filterMaterials();
@@ -1631,6 +1642,7 @@ async function toggleSection(name) {
 }
 
 function materialLabel(name) {
+  if (capeLiningSlot(matData[name])) return 'Cape exterior';
   name=matData[name]?.slot_name || matsByName[name]?.[0]?.userData?.slotName || name;
   const words = String(name).replace(/^(?:MI|M|Mat)[_-]/i,'').split(/[_-]+/).filter(word=>word && !/^\d{4,}$/.test(word));
   return (words.join(' ').replace(/([a-z])([A-Z])/g,'$1 $2') || 'Material').replace(/\b\w/g,letter=>letter.toUpperCase());
@@ -2083,7 +2095,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
     for(const mesh of meshes) {
       const kind=mesh.kind || (/\/weapons\//i.test(mesh.game_rel)?'weapon':'body');
       const root=new THREE.Group();root.visible=false;
-      objects.push({name:mesh.name,kind,autoEquip:mesh.auto_equip!==false,attachment:mesh.attachment,root,loaded:false,
+      objects.push({name:mesh.name,kind,autoEquip:mesh.auto_equip!==false,attachment:mesh.attachment,hand:mesh.hand,root,loaded:false,
         ...(kind==='weapon'&&mesh.game_rel===preferredMesh?{enabled:true}:{})});
       meshMeta.push({name:mesh.name,game_rel:mesh.game_rel,lobbyShape});
     }

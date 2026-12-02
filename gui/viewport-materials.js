@@ -107,6 +107,39 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview)
   }
   const ribbon = flowRibbonPreview(master, textures, scalar, colour, procedural);
   if (ribbon) return ribbon;
+  if (/^m_common_jellygalaxy$/i.test(master) && textures.has('galaxytex1') && textures.has('galaxytex2')) {
+    const galaxyUV = (name, fallback) => {
+      const [x, y, u, v] = uv(`${name}uvs`);
+      const size = Math.sqrt(Math.max(.04, scalar(`${name}size`) ?? fallback));
+      return [x / size, y / size, u, v];
+    };
+    return procedural('jellyGalaxy', {
+      galaxyCloud: 'galaxytex1', galaxyHaze: 'galaxytex2', galaxyCoverage: 'galaxymask',
+      galaxyStars: 'startex3', galaxyConstellations: 'startex4',
+    }, {
+      atelierGalaxyCloudUV: galaxyUV('galaxytex1', .2), atelierGalaxyHazeUV: galaxyUV('galaxytex2', .225),
+      atelierGalaxyStarUV: galaxyUV('startex3', .15), atelierGalaxyConstellationUV: galaxyUV('startex4', .1),
+      atelierGalaxyCloudTint: colour('galaxycolortexcolor1', [.41, .11, .55]).slice(0, 3),
+      atelierGalaxyHazeTint: colour('galaxycolortexcolor2', [0, .12, .6]).slice(0, 3),
+      atelierGalaxyStarTint: colour('startex3color', [.27, .02, 2]).slice(0, 3),
+      atelierGalaxyConstellationTint: colour('startex4color', [.2, .08, .3]).slice(0, 3),
+      atelierGalaxyCloudPower: Math.max(.05, scalar('galaxytex1power') ?? 1),
+      atelierGalaxyHazePower: Math.max(.05, scalar('galaxytex2power') ?? 3),
+    });
+  }
+  if (/^m_1022506_blackhole$/i.test(master) && textures.has('cloudtex')) {
+    return procedural('blackHolePaint', {blackHolePaint: 'cloudtex'}, {});
+  }
+  if (/^m_1025body_(?:1_00[12]|19_001)$/i.test(master)) {
+    const galaxy = /_002$/i.test(master);
+    const pigment = colour(galaxy ? 'galaxytexcolor2' : 'ceng01color', [.028, .030, .042]);
+    return procedural('cloakVoid', {voidNoise: galaxy ? 'galaxytex1' : '01tex01', voidStars: galaxy ? 'startex3' : 'glowtex'}, {
+      atelierVoidPigment: pigment.slice(0, 3),
+      atelierVoidGlow: colour(galaxy ? 'galaxytexcolor1' : 'ceng02color', pigment).slice(0, 3),
+      atelierVoidStarTint: colour(galaxy ? 'startex3color' : 'glowcolor', [0, 0, 0]).slice(0, 3),
+      atelierVoidStarUV: uv('startex3uvs'),
+    });
+  }
   if (/^m_zombieskin_(?:18_002|19_004)$/i.test(master) && textures.has('maintex') && textures.has('masktex')) {
     return procedural('zombieCloak', {cloakCoverage: 'masktex', cloakSmoke: 'maintex'}, {
       atelierSmokeUV: uv('mainuvs'),
@@ -230,18 +263,50 @@ function warlockRing(info, edits) {
 }
 
 export function previewEffects(info, edits) {
-  return warlockRing(info, edits) || translucentPreview(info);
+  return capeLiningPreview(info, edits) || warlockRing(info, edits) || translucentPreview(info);
+}
+
+export function capeLiningSlot(info) {
+  if (!info?.surface?.two_sided || info.surface.preview_omitted || !/\/SK_10251_\d+(?:_[^/]+)?$/i.test(info.mesh_game_rel || '')) return null;
+  return Object.entries(info.textures || {}).find(([name, path]) => path && canonical(name) === 'backbasecolor')?.[0] || null;
+}
+
+function capeLiningPreview(info, edits) {
+  const slot = capeLiningSlot(info);
+  if (!slot) return null;
+  const textures = new Map(Object.entries(info.textures).map(([name, path]) => [canonical(name), path]));
+  const colour = (name, fallback) => Object.entries(edits || {}).find(([param]) => canonical(param) === name)?.[1]
+    || surfaceColour(info, name) || fallback;
+  const stars = ['0tex', 'fx1025301startex'].find(name => textures.get(name));
+  const [tileX = 1, tileY = 1] = stars === '0tex' ? colour('0texuv', [0, 1, 1]).slice(1, 3) : colour('fx1025301staruvo', [6, 7]);
+  const [driftX = 0, driftY = 0] = stars === '0tex' ? colour('0texuvs', [0, 0, .01, 0]).slice(2, 4) : colour('fx1025301staruvs', [-.02, -.02]);
+  const glow = stars === '0tex' ? colour('0basecolor01', [1.5, 1.4, 2]) : colour('blackholestar2color01', [1, 0, .82]);
+  return {
+    kind: 'capeLining',
+    maps: {liningColour: info.textures[slot], ...(stars ? {liningStars: textures.get(stars)} : {})},
+    params: {liningColour: 'backbasecolor', ...(stars ? {liningStars: stars} : {})},
+    uniforms: {
+      atelierLiningTint: colour('backbasetint', [1, 1, 1]).slice(0, 3),
+      atelierLiningStarUV: [tileX, tileY, driftX, driftY], atelierLiningStarTint: glow.slice(0, 3),
+      atelierLiningRimTint: colour('fxbackrimcolor', [0, 0, 0]).slice(0, 3),
+      atelierLiningFresnel: Math.max(1, surfaceScalar(info, 'fxbackfresnelpower') ?? 8),
+    },
+  };
 }
 
 export function translucentPreview(info) {
   const surface = info.surface || {};
-  if (surface.preview_omitted || !/translucent|additive|alphacomposite/i.test(surface.blend_mode || '')) return null;
+  const master = surface.shader_master || surface.parent || '';
+  const transparent = /translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
+  const maskedEffect = /masked/i.test(surface.blend_mode || '') &&
+    /^m_(?:common_jellygalaxy|1022506_blackhole|1025body_(?:1_00[12]|19_001))$/i.test(master);
+  if (surface.preview_omitted || (!transparent && !maskedEffect)) return null;
   const textures = new Map(Object.entries(info.textures || {}).map(([name, path]) => [canonical(name), path]));
   const scalar = name => surfaceScalar(info, name);
   const colour = (name, fallback) => surfaceColour(info, name) || fallback;
-  const master = surface.shader_master || surface.parent || '';
   const procedural = proceduralTranslucency(master, textures, scalar, colour, surface.effect_preview);
   if (procedural) return procedural;
+  if (!transparent) return null;
   // The two-sided flow cloak and the colour-textured cape expose different masks.
   const cloak = textures.has('1tex') && textures.has('colortex') && textures.has('colorflowtex');
   const capeMask = textures.get('capemask');
@@ -315,6 +380,7 @@ export function characterSurfaceDetails(info, roles = textureRoles(info)) {
     anisotropy: roles.anisotropy, noise: roles.anisotropy_noise, shift: roles.anisotropy_rotation};
   const master = surface.shader_master || surface.parent || '';
   const blend = surface.blend_mode || '';
+  if (/^m_common_jellygalaxy$/i.test(master)) return {normal: roles.normal};
   const textures = Object.entries(info.textures || {}).map(([param, path]) => [canonical(param), path]);
   const explicitOrm = textures.find(([param]) => /^(?:orm|ormmap|ormtexture|arm)$/.test(param))?.[1];
   const orm = explicitOrm && explicitOrm !== roles.opacity && !/(?:^|\/)T_Common_(?:Linear)?Black$/i.test(explicitOrm) ? explicitOrm : null;
@@ -530,7 +596,8 @@ export function preparePreviewTexture(texture, slot, renderer) {
     texture.magFilter = THREE.LinearFilter;
   }
   const usesColour = ['map', 'emissiveMap', 'aoMap', 'gallerySpecularMap', translucentTextureSlot('matcap'),
-    translucentTextureSlot('reflection'), translucentTextureSlot('hologramColour')].includes(slot);
+    translucentTextureSlot('reflection'), translucentTextureSlot('hologramColour'), translucentTextureSlot('blackHolePaint'),
+    translucentTextureSlot('liningColour')].includes(slot);
   texture.colorSpace = usesColour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   if (slot === translucentTextureSlot('flipbook') || slot === 'eyeEmissiveMap') {
     // Local texture regions must keep a clean border at every distance.

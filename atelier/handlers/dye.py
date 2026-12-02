@@ -32,11 +32,22 @@ _STOCK_MASK_PLACEHOLDERS = {
     "characters/common/textures/t_common_black",
     "characters/common/textures/t_common_linearblack",
 }
-# Region 1 is the dark trouser fabric. Its diffuse already supplies the
-# intended brightness, so normalising this region washes out the fabric.
+# These regions use the diffuse's absolute shading with the authored dye.
+# Galacta's trousers need its darker cloth tones. Golden Panther's metallic
+# gold needs the smoother curve to preserve highlights over a dark diffuse.
 _DIFFUSE_SHADED_REGIONS = {
-    "characters/1022/1022102/materials/mi_1022102_body": (1,),
-    "characters/1022/1022102/materials/lobby/mi_1022102_body": (1,),
+    "characters/1022/1022102/materials/mi_1022102_body": {1: DYE_BASE},
+    "characters/1022/1022102/materials/lobby/mi_1022102_body": {1: DYE_BASE},
+    **{f"characters/1026/1026101/materials/{form}mi_1026101_{slot}": dict.fromkeys(regions, .27)
+       for form in ("", "lobby/")
+       for slot, regions in {"body": (1, 3, 4), "equip": (1, 4, 6, 7), "head": (1, 6)}.items()},
+}
+# The costumes' facial and glass materials are separate from the bodice.
+# Colour ID region 3 is the bodice, and region 5 on the glass overlay is the pale trim.
+_DAGGER_PALETTE_LIGHTING = {
+    f"characters/1025/{skin}/materials/{form}10250/mi_{skin}_10250_{slot}": regions
+    for skin in ("1025004", "1025005") for form in ("", "lobby/")
+    for slot, regions in {"equip_01": {3: 1.6}, "equip_03_01": {5: 1.45}}.items()
 }
 _CACHE_DYE = os.path.join(_CACHE, "dye")
 
@@ -285,7 +296,7 @@ def composite(mask_im, diff_im, regions, size=1024):
     return _composite(*_prepare(mask_im, diff_im, size), regions)
 
 
-def _composite(mask, diff, regions, *, diffuse_shaded_regions=()):
+def _composite(mask, diff, regions, *, diffuse_shaded_regions=None, bright_palette_regions=None):
     """The verified recipe:
          region = round(alpha / (255/7))
          target = lerp(ColorA, ColorB, R), blended toward ColorGChannel by G and ColorBChannel by B
@@ -326,6 +337,8 @@ def _composite(mask, diff, regions, *, diffuse_shaded_regions=()):
     # peak cutoff 1.6 (not 1.2): Kumiho fabric has one HDR accent at peak 1.5 and must stay NORMAL
     # (mint); metallic Ultron parts peak ~1.7+ and go DARK. mat_mean catches genuinely dark bases.
     material_dark = (mat_mean < 0.25) or (mat_peak > 1.6)
+    diffuse_shaded_regions = diffuse_shaded_regions or {}
+    bright_palette_regions = bright_palette_regions or {}
     for idx, prm in regions.items():
         m = reg == idx
         if not m.any():
@@ -354,8 +367,10 @@ def _composite(mask, diff, regions, *, diffuse_shaded_regions=()):
         # the tonemap handles it). Dark/metallic base multiplies the region down absolutely; a normal
         # neutral base mean-normalises so the region AVERAGE == the dye colour.
         mean = float(lum[m].mean())
-        if idx in diffuse_shaded_regions:
-            shade = lum[m][:, None] * DYE_BASE
+        if idx in bright_palette_regions:
+            shade = np.clip(lum[m] / max(mean, 1e-6), 0.0, 1.3)[:, None] * bright_palette_regions[idx]
+        elif idx in diffuse_shaded_regions:
+            shade = lum[m][:, None] * diffuse_shaded_regions[idx]
         elif material_dark:
             shade = lum[m][:, None] ** 2.2                          # absolute, linearised
         else:
@@ -387,7 +402,9 @@ def dye_preview(game_rel, overrides=None, size=1024, out_path=None, dye_off=Fals
     regions = dye_regions(game_rel, original=True) if original else dye_regions(game_rel)
     for k, v in (overrides or {}).items():
         regions.setdefault(int(k), {}).update(v)
-    im = _composite(mask, diff, regions, diffuse_shaded_regions=_DIFFUSE_SHADED_REGIONS.get(game_rel.casefold(), ()))
+    key = game_rel.casefold()
+    im = _composite(mask, diff, regions, diffuse_shaded_regions=_DIFFUSE_SHADED_REGIONS.get(key),
+                    bright_palette_regions=_DAGGER_PALETTE_LIGHTING.get(key))
     out = out_path or (project_base(game_rel, os.path.join(_CACHE_DYE, "original" if original else "preview")) + ".png")
     _atomic_save_png(im, out, **encoding)
     return out

@@ -13,10 +13,10 @@ from atelier.paths import pak_game_path
 _decode_lock = threading.Lock()
 _STANDING = re.compile(r"^(?:(?:lobby_)?(?:stand(?:ing)?_?idle|idle_?stand(?:ing)?)|idle_n)$", re.I)
 _COSTUME_IDLE = re.compile(r"^(?:hover_?idle|idle_?hover)$", re.I)
-# Lion's Heartbeat's gameplay body uses the baton rig. The shared lobby idles
-# are compatible with its lobby mesh and are still preferred there.
+# These gameplay bodies preview the baton pair and use its authored idle.
 _PREFERRED_GAMEPLAY_IDLES = {
-    'characters/1033/1033300/meshes/sk_1033_1033300': 'characters/1033/1033001/animations/idle_baton',
+    f'characters/1033/{skin}/meshes/sk_1033_{skin}': 'characters/1033/1033001/animations/idle_baton'
+    for skin in ('1033300', '1033501')
 }
 _EXCLUDED_ANIM = re.compile(
     r"(?:^|_)(?:half|ao|aimoffset|additive|add|face|facial|mouth|lip|eye|blink|brow|"
@@ -59,6 +59,9 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
     rig = mesh_path.split('/')[0] if '/' in mesh_path else hero
     lobby_mesh = bool(re.search(r'_lobby(?:_|$)', mesh_path.rsplit('/', 1)[-1], re.I))
     preferred_idle = _PREFERRED_GAMEPLAY_IDLES.get(mesh_rel.casefold())
+    if hero == '1044' and re.fullmatch(r'SK_1044_1044\d{3}', mesh_path.rsplit('/', 1)[-1], re.I):
+        # The standing pose keeps Blade's attached sword clear of his head.
+        preferred_idle = 'characters/1044/1044001/animations/herodetails/lobby_stand_idle'
     from atelier.index import prefix_entries
     candidates = []
     seen = set()

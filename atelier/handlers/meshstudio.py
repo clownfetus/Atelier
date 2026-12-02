@@ -28,6 +28,12 @@ _OPTIONAL_WEAPON = re.compile(r"(?:^|_)(?:DevouringSymbiote(?:_Hand)?|SpikedTent
 _HELD_WEAPON = re.compile(r"weapon|sword|blade|dagger|katana|gun|rifle|pistol|deserteagle|cannon|launcher|hammer|spear|trident|axe|shield|bow|staff|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw|slingshot|(?:^|_)arm$", re.I)
 _WEAPON_PROP = re.compile(r"container|floating|railgun|missile|projectile|bullet|tentacle|spear.?tie|spiderleg|(?:^|_)line(?:_|$)", re.I)
 BLADE_SHARED_DAGGER_SKINS = {'1044301', '1044302'}
+_WIDOW_STOCK_BATONS = frozenset(
+    f'characters/1033/1033001/weapons/stick_{side}/meshes/sk_wp_1033001_stick_{side}' for side in 'lr'
+)
+_WIDOW_WHITE_SUIT_BATONS = frozenset(
+    f'characters/1033/1033800/weapons/stick_{side}/meshes/sk_wp_1033800_stick_{side}_anim' for side in 'lr'
+)
 _MANUAL_WEAPONS = {
     # Separate left-arm rig for the No Way Home lobby reveal.
     'characters/1036/1036800/weapons/arm/meshes/sk_wp_1036800_arm',
@@ -50,7 +56,7 @@ def is_adam_staff(game_rel):
 
 
 def is_blade_dagger(game_rel):
-    return game_rel.casefold() == 'characters/1044/1044001/weapons/dagger/meshes/sk_wp_1044001_dagger'
+    return bool(re.fullmatch(r'Characters/1044/(1044\d{3})/Weapons/Dagger/Meshes/SK_WP_\1_Dagger1?', game_rel, re.I))
 
 
 def skin_meshes(skin_id):
@@ -74,6 +80,26 @@ def skin_meshes(skin_id):
         daggers = {(part['game_rel'] + '.uasset', '') for part in installed_components(skin_id)
                    if part['kind'] == 'weapon' and is_blade_dagger(part['game_rel'])}
         own.extend(_indexed_meshes(skin_id, sorted(daggers)))
+    if skin_id == '1033501' and any(row['kind'] == 'body' for row in own):
+        from atelier.handlers.costume_components import installed_components
+
+        # Mrs. Barnes inherits both batons from Widow's stock show actor.
+        batons = {part['game_rel'] for part in installed_components(skin_id, lobby=True)
+                  if part['kind'] == 'weapon' and part['game_rel'].casefold() in _WIDOW_STOCK_BATONS}
+        own.extend(_indexed_meshes(skin_id, [(path + '.uasset', '') for path in sorted(batons)]))
+    if skin_id == '1033800' and _WIDOW_WHITE_SUIT_BATONS.issubset(row['game_rel'].casefold() for row in own):
+        for row in own:
+            if row['name'].casefold() == 'sk_wp_1033800_electricrifle':
+                row['auto_equip'] = False
+    if skin_id.startswith('1044'):
+        swords = [row for row in own if is_blade_dagger(row['game_rel'])]
+        if swords:
+            # Vampire King and Blade Knight use Dagger1 in their gameplay actors.
+            primary = next((row for row in swords if row['name'].casefold().endswith('_dagger1')), swords[0])
+            primary['hand'] = 'both'
+            for row in own:
+                if row['kind'] == 'weapon':
+                    row['auto_equip'] = row is primary
     return own
 
 

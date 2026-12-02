@@ -91,7 +91,7 @@ def actor_meshes(document, actor, installed):
     return result
 
 
-def _held_weapon_forms(skin_id, includes_weapon):
+def _held_weapon_forms(skin_id, includes_weapon, hand=None):
     from atelier.handlers.costume_components import installed_components
 
     # The show actor can replace Mesh1 while inheriting its equipped weapon.
@@ -99,10 +99,12 @@ def _held_weapon_forms(skin_id, includes_weapon):
     for part in installed_components(skin_id, lobby=True):
         path, kind = part['game_rel'], part['kind']
         if kind == 'body' or includes_weapon(path):
-            grouped.setdefault(part['shape'], {}).setdefault(kind, {})[path] = {
-                'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': kind,
-                **({'auto_equip': True} if kind == 'weapon' else {}),
-            }
+            mesh = {'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': kind}
+            if kind == 'weapon':
+                mesh['auto_equip'] = True
+                if hand:
+                    mesh['hand'] = hand
+            grouped.setdefault(part['shape'], {}).setdefault(kind, {})[path] = mesh
     return [{'shape': shape, 'meshes': [*parts['body'].values(), *parts.get('weapon', {}).values()]}
             for shape, parts in sorted(grouped.items(), key=lambda item: int(item[0]))
             if len(parts.get('body', {})) == 1]
@@ -113,8 +115,12 @@ def installed_forms(skin_id):
         return []
     if skin_id.startswith('1046') and (forms := _held_weapon_forms(skin_id, meshstudio.is_adam_staff)):
         return forms
-    if skin_id in meshstudio.BLADE_SHARED_DAGGER_SKINS and (forms := _held_weapon_forms(skin_id, meshstudio.is_blade_dagger)):
+    if skin_id.startswith('1044') and (forms := _held_weapon_forms(skin_id, meshstudio.is_blade_dagger, hand='both')):
         return forms
+    if skin_id == '1033300':
+        batons = {f'characters/1033/1033300/weapons/stick_{side}/meshes/sk_wp_1033300_stick_{side}' for side in 'lr'}
+        if forms := _held_weapon_forms(skin_id, lambda path: path.casefold() in batons):
+            return forms
     from atelier.index import prefix_entries
 
     root = gallery_scene._cache_root()

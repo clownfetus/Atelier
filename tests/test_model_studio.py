@@ -588,8 +588,45 @@ class Studio(unittest.TestCase):
             resolve.assert_called_once_with('1044302')
             self.assertEqual([row['game_rel'] for row in rows], [body, dagger])
             self.assertTrue(rows[1]['auto_equip'])
+            self.assertEqual(rows[1]['hand'], 'both')
             resolve.return_value = parts[:1]
             self.assertEqual([row['game_rel'] for row in meshstudio.skin_meshes('1044302')], [body])
+
+    def test_blade_knight_equips_the_gameplay_sword_in_both_hands(self):
+        root = 'Characters/1044/1044800/'
+        body = root + 'Meshes/SK_1044_1044800'
+        lobby_sword = root + 'Weapons/Dagger/Meshes/SK_WP_1044800_Dagger'
+        gameplay_sword = lobby_sword + '1'
+        entries = [(path + '.uasset', '') for path in (body, lobby_sword, gameplay_sword)]
+        with patch('atelier.paths.skin_entries', return_value=entries):
+            rows = meshstudio.skin_meshes('1044800')
+        self.assertEqual([(row['game_rel'], row.get('hand')) for row in rows if row.get('auto_equip')],
+                         [(gameplay_sword, 'both')])
+        self.assertIn(lobby_sword, [row['game_rel'] for row in rows])
+
+    def test_mrs_barnes_loads_the_inherited_show_actor_baton_pair(self):
+        body = 'Characters/1033/1033501/Meshes/SK_1033_1033501'
+        batons = [f'Characters/1033/1033001/Weapons/Stick_{side}/Meshes/SK_WP_1033001_Stick_{side}' for side in 'LR']
+        rifle = 'Characters/1033/1033001/Weapons/ElectricRifle/Meshes/SK_WP_1033001_ElectricRifle'
+        parts = [{'kind': 'weapon', 'game_rel': path, 'shape': '0'} for path in (*batons, rifle)]
+        with (patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components', return_value=parts) as resolve):
+            rows = meshstudio.skin_meshes('1033501')
+        resolve.assert_called_once_with('1033501', lobby=True)
+        self.assertEqual([row['game_rel'] for row in rows], [body, *batons])
+        self.assertTrue(all(row['auto_equip'] for row in rows[1:]))
+
+    def test_white_suit_equips_both_batons_and_keeps_the_rifle_selectable(self):
+        root = 'Characters/1033/1033800/'
+        body = root + 'Meshes/SK_1033_1033800'
+        rifle = root + 'Weapons/ElectricRifle/Meshes/SK_WP_1033800_ElectricRifle'
+        batons = [root + f'Weapons/Stick_{side}/Meshes/SK_WP_1033800_Stick_{side}_Anim' for side in 'LR']
+        entries = [(path + '.uasset', '') for path in (body, rifle, *batons)]
+        with patch('atelier.paths.skin_entries', return_value=entries):
+            self.assertEqual({row['game_rel']: row['auto_equip'] for row in meshstudio.skin_meshes('1033800')[1:]},
+                             {rifle: False, **dict.fromkeys(batons, True)})
+            entries.pop()
+            self.assertTrue(meshstudio.skin_meshes('1033800')[1]['auto_equip'])
 
     def test_manually_selected_material_set_keeps_unique_name_match_for_unrelated_mesh(self):
         target = 'Characters/1029/1029100/Materials/MI_1029100_Body'

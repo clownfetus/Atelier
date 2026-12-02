@@ -115,6 +115,50 @@ class DyePreparation(unittest.TestCase):
         np.testing.assert_array_equal(gameplay[:, 16:], generic[:, 16:])
         np.testing.assert_array_equal(lobby, gameplay)
 
+    def test_golden_panther_uses_lighter_shading_on_the_gold_regions(self):
+        mask = np.zeros((4, 4, 4), dtype=np.uint8)
+        mask[:, :2, 3] = 36
+        mask[:, 2:, 3] = 73
+        self.images["mask"] = Image.fromarray(mask)
+        self.images["diff"] = Image.new("RGB", (4, 4), (35, 39, 37))
+        self.regions = {1: {"ColorA": [5, 3.3, 1.2, 1]}, 2: {"ColorA": [6, 6, 6, 1]}}
+        material = "Characters/1026/1026101/Materials/MI_1026101_Body"
+        generic = self.bake()
+        gameplay = self.bake(material)
+        lobby = self.bake(material.replace("/Materials/", "/Materials/Lobby/"), original=True)
+        self.assertGreater(gameplay[0, 0, 0], generic[0, 0, 0] + 45)
+        self.assertGreater(gameplay[0, 0, 1], generic[0, 0, 1] + 35)
+        np.testing.assert_array_equal(gameplay[:, 16:], generic[:, 16:])
+        np.testing.assert_array_equal(lobby, gameplay)
+
+    def test_dagger_crystal_bodice_preserves_each_costumes_colour(self):
+        mask = np.zeros((4, 4, 4), dtype=np.uint8)
+        mask[:, :2, 3] = 109
+        mask[:, 2:, 3] = 182
+        self.images["mask"] = Image.fromarray(mask)
+        self.images["diff"] = Image.new("RGB", (4, 4), (150, 102, 44))
+        self.images["diff"].paste((225, 210, 223), (2, 0, 4, 4))
+        for skin, colour, channel in (("1025004", [.05, .21, .12, 1], 1), ("1025005", [.10, .03, .03, 1], 0)):
+            with self.subTest(skin=skin):
+                self.regions = {3: {"ColorA": colour}, 5: {"ColorA": [2.5, 2.5, 2.5, 1]}}
+                generic = self.bake()
+                result = self.bake(f"Characters/1025/{skin}/Materials/10250/MI_{skin}_10250_Equip_01")
+                self.assertEqual(int(np.argmax(result[0, 0])), channel)
+                self.assertGreater(int(result[0, 0, channel]), int(generic[0, 0, channel]) + 50)
+                np.testing.assert_array_equal(result[:, 16:], generic[:, 16:])
+
+    def test_dagger_glass_brightens_white_trim_without_changing_the_coloured_crystals(self):
+        mask = np.zeros((4, 4, 4), dtype=np.uint8)
+        mask[:, :2, 3] = 182
+        mask[:, 2:, 3] = 36
+        self.images["mask"] = Image.fromarray(mask)
+        self.images["diff"] = Image.new("RGB", (4, 4), (150, 146, 150))
+        self.regions = {5: {"ColorA": [.63, .53, .45, 1]}, 1: {"ColorA": [.23, .79, .25, 1]}}
+        generic = self.bake()
+        tinted = self.bake("Characters/1025/1025004/Materials/10250/MI_1025004_10250_Equip_03_01")
+        self.assertGreater(int(tinted[0, 0, 2]), int(generic[0, 0, 2]) + 50)
+        np.testing.assert_array_equal(tinted[:, 16:], generic[:, 16:])
+
     def test_edited_png_stamp_includes_subsecond_changes(self):
         png = self.root / "edited.png"
         png.write_bytes(b"one")

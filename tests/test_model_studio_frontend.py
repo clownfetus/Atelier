@@ -272,6 +272,8 @@ const body=rig('weapon_r'),weapon=rig('grip');
 assert.equal(weaponSide('SK_WP_CannonL'),'l');assert.equal(weaponSide('SK_WP_CannonR'),'r');
 assert.equal(weaponSide('SK_WP_LauncherL'),'l');assert.equal(weaponSide('SK_WP_Stick_L_Anim'),'l');
 assert.equal(weaponSide('SK_WP_Railgun'),'r');assert.equal(weaponSide('SK_WP_CannonL','right'),'r');
+assert.equal(weaponSide('SK_WP_1022506_Shield'),'l');assert.equal(weaponSide('SK_WP_1022801_Shield_Lobby'),'l');
+assert.equal(weaponSide('SK_WP_1022506_Shield','right'),'r');assert.equal(weaponSide('SK_WP_1044001_Shield'),'r');
 // SharpGLTF's visible bind is upright even though raw joint positions are reflected.
 near(new THREE.Vector3().setFromMatrixPosition(body.socket.matrixWorld),[0,1,0]);
 near(new THREE.Vector3().setFromMatrixPosition(body.rig.nodes.get('weapon_r').physical),[0,-1,0]);

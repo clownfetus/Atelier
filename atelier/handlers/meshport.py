@@ -42,7 +42,8 @@ def attachment_transform(body, weapon, hand='auto', *, attachment=None):
     weapon_joint=lambda name: bool(re.search(r'weapon|sword|gun|blade|hammer|bow|staff|dagger|shield|pistol|spear|axe|cannon|launcher|rifle|katana|trident|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw',name,re.I)
                                   and not re.search(r'^root$|^pelvis$|^ik_|^weapon_[lr]$',name,re.I))
     candidates=[name for name in weapon_bones if name in body_bones and weapon_joint(name)]
-    side='l' if hand=='left' or (hand=='auto' and re.search(r'(?:^|_)(?:l|left)(?:_|$)|(?:cannon|launcher|gun|pistol|rifle|sword|katana|axe|stick|nunchaku)L(?:_|$)',os.path.basename(weapon.base),re.I)) else 'r'
+    left_label = r'^SK_WP_1022\d{3}_Shield(?:_Lobby)?$|(?:^|_)(?:l|left)(?:_|$)|(?:cannon|launcher|gun|pistol|rifle|sword|katana|axe|stick|nunchaku)L(?:_|$)'
+    side = 'l' if hand == 'left' or (hand == 'auto' and re.search(left_label, os.path.basename(weapon.base), re.I)) else 'r'
     socket='weapon_'+side
     alignment=next((name for name in weapon_bones if re.fullmatch(r'align(?:ment)?',name,re.I)),None)
     if alignment and any(re.match(r'hand_[lr]_cannon',name,re.I) for name in weapon_bones) and 'hand_'+side in body_bones:

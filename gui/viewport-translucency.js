@@ -67,7 +67,8 @@ function proceduralLayers(kind, has, maps) {
       emission: 'totalEmissiveRadiance += atelierSmokeEdgeTint * pow(smoke, 4.) * .2;',
     };
   }
-  if (kind === 'galaxy' && has('galaxyCloud') && has('galaxyHaze')) {
+  if ((kind === 'galaxy' || kind === 'jellyGalaxy') && has('galaxyCloud') && has('galaxyHaze')) {
+    const opaque = kind === 'jellyGalaxy';
     return {
       surface: `
         vec2 cloudUV = vAtelierFxUV * atelierGalaxyCloudUV.xy + atelierGalaxyCloudUV.zw * atelierFxTime;
@@ -75,17 +76,64 @@ function proceduralLayers(kind, has, maps) {
         float cloud = pow(texture2D(atelier_galaxyCloud, cloudUV).r, atelierGalaxyCloudPower);
         float haze = pow(texture2D(atelier_galaxyHaze, hazeUV).r, atelierGalaxyHazePower);
         float coverage = ${has('galaxyCoverage') ? 'texture2D(atelier_galaxyCoverage, vAtelierFxUV).r' : '1.0'};
-        diffuseColor.rgb = atelierGalaxyBase;
-        diffuseColor.a *= coverage * (.24 + .4 * max(cloud, haze));
+        ${opaque ? 'diffuseColor.rgb *= 1. - .24 * coverage;' : `diffuseColor.rgb = atelierGalaxyBase;
+          diffuseColor.a *= coverage * (.24 + .4 * max(cloud, haze));`}
         ${has('galaxyStars') ? `
           vec2 starUV = vAtelierFxUV * atelierGalaxyStarUV.xy + atelierGalaxyStarUV.zw * atelierFxTime;
           vec3 starRGB = texture2D(atelier_galaxyStars, starUV).rgb;
           float stars = max(max(starRGB.r, starRGB.g), starRGB.b);
         ` : ''}
+        ${has('galaxyConstellations') ? `
+          vec2 constellationUV = vAtelierFxUV * atelierGalaxyConstellationUV.xy + atelierGalaxyConstellationUV.zw * atelierFxTime;
+          float constellations = texture2D(atelier_galaxyConstellations, constellationUV).r;
+        ` : ''}
       `,
       emission: `
-        totalEmissiveRadiance += atelierGalaxyCloudTint * cloud * .3 + atelierGalaxyHazeTint * haze * .45;
-        ${has('galaxyStars') ? 'totalEmissiveRadiance += atelierGalaxyStarTint * stars;' : ''}
+        totalEmissiveRadiance += (atelierGalaxyCloudTint * cloud * .3 + atelierGalaxyHazeTint * haze * .45) ${opaque ? '* coverage' : ''};
+        ${has('galaxyStars') ? `totalEmissiveRadiance += atelierGalaxyStarTint * stars ${opaque ? '* coverage' : ''};` : ''}
+        ${has('galaxyConstellations') ? 'totalEmissiveRadiance += atelierGalaxyConstellationTint * constellations * coverage * 2.;' : ''}
+      `,
+    };
+  }
+  if (kind === 'jellyGalaxy') return {surface: '', emission: ''};
+  if (kind === 'blackHolePaint') {
+    return has('blackHolePaint') ? {
+      surface: 'vec3 blackHolePaint = texture2D(atelier_blackHolePaint, vAtelierFxUV).rgb; diffuseColor.rgb = blackHolePaint;',
+      emission: 'totalEmissiveRadiance += blackHolePaint * .35;',
+    } : {surface: 'diffuseColor.rgb = vec3(.01, .005, .025);', emission: ''};
+  }
+  if (kind === 'cloakVoid') {
+    return {
+      surface: `
+        float voidNoise = ${has('voidNoise') ? 'texture2D(atelier_voidNoise, vAtelierFxUV * 1.5 + vec2(.02, -.04) * atelierFxTime).r' : '0.0'};
+        diffuseColor.rgb = atelierVoidPigment * mix(.55, 1.15, voidNoise);
+        ${has('voidStars') ? `
+          vec2 voidStarUV = vAtelierFxUV * atelierVoidStarUV.xy + atelierVoidStarUV.zw * atelierFxTime;
+          vec3 voidStar = texture2D(atelier_voidStars, voidStarUV).rgb;
+          float voidStars = max(voidStar.r, max(voidStar.g, voidStar.b));
+        ` : ''}
+      `,
+      emission: `
+        totalEmissiveRadiance += atelierVoidGlow * smoothstep(.18, .95, voidNoise) * .22;
+        ${has('voidStars') ? 'totalEmissiveRadiance += atelierVoidStarTint * voidStars * .45;' : ''}
+      `,
+    };
+  }
+  if (kind === 'capeLining') {
+    return {
+      surface: has('liningColour') ? `
+        if (!gl_FrontFacing) diffuseColor.rgb = texture2D(atelier_liningColour, vAtelierFxUV).rgb * atelierLiningTint;
+      ` : '',
+      emission: `
+        if (!gl_FrontFacing) {
+          float liningRim = pow(1. - clamp(abs(dot(normal, normalize(vViewPosition))), 0., 1.), atelierLiningFresnel);
+          totalEmissiveRadiance += atelierLiningRimTint * liningRim;
+          ${has('liningStars') ? `
+            vec2 liningStarUV = vAtelierFxUV * atelierLiningStarUV.xy + atelierLiningStarUV.zw * atelierFxTime;
+            float liningStars = texture2D(atelier_liningStars, liningStarUV).r;
+            totalEmissiveRadiance += atelierLiningStarTint * pow(liningStars, 2.) * .24;
+          ` : ''}
+        }
       `,
     };
   }

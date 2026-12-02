@@ -73,15 +73,30 @@ class PoseBrowserTests(unittest.TestCase):
                 A.decode_animation(self.mesh, "Characters/1029/1029001/Animations/10291/Emote_Dance_01")
             run.assert_not_called()
 
-    def test_lions_heartbeat_uses_the_compatible_baton_idle_in_gameplay(self):
-        body = "Characters/1033/1033300/Meshes/SK_1033_1033300"
+    def test_widow_baton_costumes_use_the_compatible_baton_idle_in_gameplay(self):
         baton = "Characters/1033/1033001/Animations/Idle_Baton"
         lobby = "Characters/1033/1033001/Animations/HeroDetails/Lobby_Stand_Idle"
         entries = [(p + ".uasset", "pak", "Marvel/Content/Marvel/") for p in (lobby, baton)]
         with patch("atelier.index.prefix_entries", return_value=entries):
-            self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body)], [baton, lobby])
-            self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body + "_Lobby")], [lobby])
-            self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body.replace("1033300", "1033001"))], [lobby])
+            for skin in ('1033300', '1033501'):
+                with self.subTest(skin=skin):
+                    body = f"Characters/1033/{skin}/Meshes/SK_1033_{skin}"
+                    self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body)], [baton, lobby])
+                    self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body + "_Lobby")], [lobby])
+            stock = "Characters/1033/1033001/Meshes/SK_1033_1033001"
+            self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(stock)], [lobby])
+            white_suit = "Characters/1033/1033800/Meshes/SK_1033_1033800"
+            self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(white_suit)], [lobby])
+
+    def test_blade_defaults_to_the_standing_idle_that_clears_his_head(self):
+        base = "Characters/1044/1044001/Animations/"
+        gameplay, standing = base + "Idle_N", base + "HeroDetails/Lobby_Stand_Idle"
+        entries = [(p + ".uasset", "pak", "Marvel/Content/Marvel/") for p in (gameplay, standing)]
+        with patch("atelier.index.prefix_entries", return_value=entries):
+            for skin in ('1044001', '1044302', '1044800'):
+                with self.subTest(skin=skin):
+                    body = f"Characters/1044/{skin}/Meshes/SK_1044_{skin}"
+                    self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body)], [standing, gameplay])
 
 
 if __name__ == "__main__":
