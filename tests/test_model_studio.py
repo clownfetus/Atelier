@@ -382,6 +382,14 @@ class Studio(unittest.TestCase):
         with patch('atelier.paths.skin_entries', return_value=[('Characters/1029/1029001/Meshes/SK_Body.uasset','')]):
             self.assertEqual([r['kind'] for r in meshstudio.skin_meshes('1029001')], ['body'])
 
+    def test_black_panther_spear_stays_selectable_without_equipping_it_in_the_idle(self):
+        body = 'Characters/1026/1026001/Meshes/SK_1026_1026001'
+        spear = 'Characters/1026/1026001/Weapons/SK_WP_1026001_Weapon/Meshes/SK_WP_1026001_Weapon'
+        with patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', 'pak'), (spear + '.uasset', 'pak')]):
+            parts = meshstudio.skin_meshes('1026001')
+        self.assertEqual([part['game_rel'] for part in parts], [body, spear])
+        self.assertFalse(parts[1]['auto_equip'])
+
     def test_spider_oni_discovers_mask_eyes_as_a_body_attachment(self):
         prefix = 'Characters/1036/1036300/'
         paths = ['Meshes/SK_1036_1036300', 'Weapons/Eye/Meshes/SK_WP_1036300_Eye',
