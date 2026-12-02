@@ -49,6 +49,14 @@ class CostumeComponentTests(unittest.TestCase):
         self.assertEqual(costumes.gameplay_actors(table)['1046100'], [
             {'actor': first, 'shape': '0'}, {'actor': second, 'shape': '1'}])
 
+    def test_gameplay_actor_recognises_prefixed_colour_ids_without_using_the_base_skin(self):
+        first, second = JADE + '/FirstActor', JADE + '/SecondActor'
+        spec = {'Value': [field('SkinItemID', 'ps1046100'), field('BaseSkinId', 1), field('SculptSpecs', [
+            {'Value': [field('ChildActor', soft(first))]}, {'Value': [field('ChildActor', soft(second))]}])]}
+        table = {'Exports': [{'Table': {'Data': [{'Value': [field('SkinSpecs', [spec])]}]}}]}
+        self.assertEqual(costumes.gameplay_actors(table)['1046100'], [
+            {'actor': first, 'shape': '0'}, {'actor': second, 'shape': '1'}])
+
     def test_gameplay_and_lobby_retain_own_mesh_and_ordered_overrides(self):
         for lobby in (False, True):
             with self.subTest(lobby=lobby):

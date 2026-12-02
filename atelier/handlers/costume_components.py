@@ -20,9 +20,13 @@ def gameplay_actors(document):
         for hero in (export.get('Table') or {}).get('Data', ()):
             for spec in gallery_scene._properties(hero.get('Value')).get('SkinSpecs', ()):
                 skin = gallery_scene._properties(spec.get('Value'))
-                item = skin.get('SkinItemID')
-                if not isinstance(item, str) or not re.fullmatch(r'[0-9]{7}', item):
+                raw_id = skin.get('SkinItemID')
+                item = re.fullmatch(r'(?:ps)?([0-9]{7})', raw_id, re.I) if isinstance(raw_id, str) else None
+                if not item:
                     continue
+                # The studio catalogue uses numeric IDs. True colour variants
+                # keep a ps-prefixed item ID in the gameplay table.
+                item = item[1]
                 for shape, sculpt in enumerate(skin.get('SculptSpecs', ())):
                     fields = gallery_scene._properties(sculpt.get('Value'))
                     actor = gallery_scene._game_path(gallery_scene._soft_package(fields.get('ChildActor')))
@@ -196,7 +200,7 @@ def installed_components(skin_id, lobby=False):
                     raise RuntimeError('The installed gameplay skin table has no costume actors.')
                 return actors
 
-            actors = gallery_scene._cached(root, 'gameplay-costume-actors-v1', read_table).get(skin_id, [])
+            actors = gallery_scene._cached(root, 'gameplay-costume-actors-v2', read_table).get(skin_id, [])
 
         def read(actor):
             def read_record():
@@ -215,4 +219,4 @@ def installed_components(skin_id, lobby=False):
                     result.append({**row, 'shape': form['shape'], 'actor': actor})
         return result
 
-    return gallery_scene._cached(root, 'costume-components-v2:' + mode + ':' + skin_id, build)
+    return gallery_scene._cached(root, 'costume-components-v3:' + mode + ':' + skin_id, build)
