@@ -13,7 +13,7 @@ from atelier.handlers import repatch_replace
 
 class RepatchReplacementTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.downloads = self.root / "downloads"
         self.work = self.root / "work"
         self.backups = self.root / "backups"
