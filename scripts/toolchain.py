@@ -152,7 +152,7 @@ def write_notices(lock: dict, platform: str, dest: Path) -> None:
 
 def tool_build_version(lock: dict, entry: dict) -> str:
     source = {"atelier-native": "cue4parse", "uassettool": "uassettool", "ooz": "ooz",
-              "atelier-shader": "retoc-rivals"}.get(entry.get("builder"))
+              "atelier-shader": "retoc-rivals", "atelier-asset-repair": "uassetapi-kawaii"}.get(entry.get("builder"))
     return f"{source}@{lock['sources'][source]['commit'][:7]}" if source else ""
 
 
@@ -306,6 +306,26 @@ def build_uassettool(lock: dict, platform: str, dest: Path) -> None:
         shutil.copy2(Path(tmp) / name, dest / name)
 
 
+def build_atelier_asset_repair(lock: dict, platform: str, dest: Path) -> None:
+    from package_audio_tool_licences import write_dotnet_notices
+
+    src = checkout(lock["sources"]["uassetapi-kawaii"], "uassetapi-kawaii")
+    project = ROOT / "native" / "AtelierAssetRepair" / "AtelierAssetRepair.csproj"
+    name = "AtelierAssetRepair.exe" if platform == "windows" else "AtelierAssetRepair"
+    with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+        staged = Path(tmp)
+        dotnet_publish(project, platform, staged, f"-p:UAssetKawaiiSource={src}")
+        notices = staged / "licenses"
+        notices.mkdir()
+        shutil.copy2(src / "LICENSE", notices / "UAssetAPI-Kawaii-MIT.txt")
+        write_dotnet_notices(project.parent / "obj" / "project.assets.json",
+                             RID[platform], notices / "DOTNET-NOTICES.txt", tool="AtelierAssetRepair")
+        target = dest / "asset-repair"
+        target.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(staged / name, target / name)
+        shutil.copytree(notices, target / "licenses", dirs_exist_ok=True)
+
+
 def uassettool_version(src: Path) -> str:
     import re
     project = (src / "src" / "UAssetTool" / "UAssetTool.csproj").read_text(encoding="utf-8")
@@ -350,7 +370,7 @@ def build_atelier_shader(lock: dict, platform: str, dest: Path) -> None:
 
 BUILDERS = {"atelier-native": build_atelier_native, "atelier-audio-tools": build_atelier_audio_tools,
             "uassettool": build_uassettool, "ooz": build_ooz,
-            "atelier-shader": build_atelier_shader}
+            "atelier-shader": build_atelier_shader, "atelier-asset-repair": build_atelier_asset_repair}
 
 
 # ------------------------------------------------------------------------------------ commands

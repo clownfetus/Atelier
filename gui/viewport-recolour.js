@@ -8,9 +8,19 @@ const STRAIGHT = [[0,0],[1,1]];
 const PRESETS = [['Lighter',[[0,0],[.5,.65],[1,1]]],['Darker',[[0,0],[.5,.35],[1,1]]],
   ['More contrast',[[0,0],[.25,.17],[.75,.83],[1,1]]],['Less contrast',[[0,.08],[.5,.5],[1,.92]]]];
 const MAX_POINTS = 8, GAP = .03;
+const MAX_REGIONS = 6, DEFAULT_TOLERANCE = .35, DEFAULT_REGION_MODE = 'hue';
 const SVG = 'http://www.w3.org/2000/svg';
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const round = v => Math.round(v * 1000) / 1000;
+const isRegionSpec = spec => Array.isArray(spec?.regions) && spec.regions.length > 0;
+const cloneRegion = r => ({
+  source: String(r.source || '#808080').toUpperCase(),
+  colour: String(r.colour || r.source || '#808080').toUpperCase(),
+  mode: MODES.some(([m]) => m === r.mode) ? r.mode : DEFAULT_REGION_MODE,
+  strength: typeof r.strength === 'number' ? r.strength : 1,
+  tolerance: typeof r.tolerance === 'number' ? r.tolerance : DEFAULT_TOLERANCE,
+});
+const makeRegion = hex => cloneRegion({source: hex, colour: hex, mode: DEFAULT_REGION_MODE, strength: 1, tolerance: DEFAULT_TOLERANCE});
 
 // The curve through `points` as y(x): a monotone cubic (Fritsch-Carlson), the same maths
 // handlers/texture_recolour.py bakes with, so the drawn line is the one the texture gets.
@@ -156,15 +166,43 @@ function curveEditor(initial, view, onChange) {
 }
 
 export function createViewportRecolour(api) {
-  const drafts = new Map();       // material -> {colour, mode, strength}
+  const drafts = new Map();       // material -> whole recipe OR {regions, curve}
   const states = new Map();       // texture game_rel -> server state (recipe, edited, token…)
+  const tabMode = new Map();      // material -> 'whole' | 'regions'
+  const regionRows = new Map();   // material -> [{source, colour, mode, strength, tolerance}, ...]
+  const userTouched = new Set();  // materials where the user interacted with tabs/regions before async state settled
   let preview = null;             // the texture currently displayed on the model
   let panel = null;
-  let revision = 0, timer = 0;
+  let pickingTarget = null;       // {name, info, texture} when 3D/diffuse pick mode is active
+  let transientNote = null;       // {name, text} carried across one panel rebuild
+  let revision = 0, session = 0, timer = 0;
   const curveView = {open:false, toneOpen:false};
 
   const textureOf = info => info?.texture_roles?.basecolor;
   const eligible = info => !!textureOf(info) && !info.dyeable && !info.eye_preview && !info.texture_urls?.basecolor;
+
+  function syncPickUi() {
+    const active = !!pickingTarget;
+    document.getElementById('viewport-stage')?.classList.toggle('is-picking-colour', active);
+    document.getElementById('viewport-box')?.classList.toggle('is-picking-colour', active);
+    if (panel?.pickBtn) {
+      panel.pickBtn.setAttribute('aria-pressed', String(active));
+      const label = panel.pickBtn.querySelector('span');
+      if (label) label.textContent = active ? 'Cancel pick' : 'Pick from model';
+    }
+    api.pickChanged?.(active);
+  }
+
+  function setPicking(target) {
+    pickingTarget = target;
+    syncPickUi();
+  }
+
+  function cancelPick() {
+    if (!pickingTarget) return;
+    setPicking(null);
+    if (panel?.status && panel.status.textContent.startsWith('Click a colour')) panel.status.textContent = '';
+  }
 
   function refreshPreviewLabel() {
     if (panel) {
@@ -194,12 +232,19 @@ export function createViewportRecolour(api) {
 
   // The panel rebuilds often; only a part other than `keep` loses its draft and preview.
   function discard(keep = null) {
+    const switching = keep === null || (panel && panel.name !== keep) || (pickingTarget && pickingTarget.name !== keep);
+    if (switching) session++;
+    if (pickingTarget && pickingTarget.name !== keep) setPicking(null);
     if (panel?.name !== keep) {
       panel?.footer?.replaceChildren();
       panel = null;
     }
+    if (transientNote && transientNote.name !== keep) transientNote = null;
     if (preview && preview.name !== keep) restoreMap();
     for (const name of [...drafts.keys()]) if (name !== keep) drafts.delete(name);
+    for (const name of [...tabMode.keys()]) if (name !== keep) tabMode.delete(name);
+    for (const name of [...regionRows.keys()]) if (name !== keep) regionRows.delete(name);
+    for (const name of [...userTouched]) if (name !== keep) userTouched.delete(name);
     if (keep === null) states.clear();
     if (!keep || !drafts.has(keep)) { clearTimeout(timer); revision++; }
   }
@@ -239,6 +284,7 @@ export function createViewportRecolour(api) {
 
   async function apply(name, info, controls, replace = false) {
     const draft = drafts.get(name); if (!draft) return;
+    cancelPick();
     clearTimeout(timer); revision++;
     controls.apply.disabled = true; controls.status.textContent = 'Saving recolour…';
     let stopWorking = working(controls.status);
@@ -256,7 +302,7 @@ export function createViewportRecolour(api) {
       if (!result.ok) throw Error(result.error || 'Could not save the recolour');
       saved = true;
       states.delete(stateKey(textureOf(info)));
-      drafts.delete(name); revision++;
+      drafts.delete(name); userTouched.delete(name); revision++;
       await api.applied(textureOf(info), result.ver);
       if (preview?.name === name) { disposeTex(preview.texture); preview = null; refreshPreviewLabel(); }
       api.note('Recolour saved to your mod', 'success');
@@ -267,6 +313,55 @@ export function createViewportRecolour(api) {
       stopWorking();
       if (saved) api.rebuild();
       else if (panel === controls) controls.apply.disabled = !drafts.has(name);
+    }
+  }
+
+  async function handlePick({materialName, u, v} = {}) {
+    if (!pickingTarget) return;
+    const {name, info, texture} = pickingTarget;
+    if (materialName && materialName !== name) {
+      if (panel?.name === name) panel.status.textContent = 'Click on the selected surface to pick its colour.';
+      return;
+    }
+    if (typeof u !== 'number' || typeof v !== 'number' || !Number.isFinite(u) || !Number.isFinite(v)) {
+      if (panel?.name === name) panel.status.textContent = 'Could not read texture coordinates at that spot.';
+      return;
+    }
+    const reqSession = session;
+    setPicking(null);
+    if (panel?.name === name) panel.status.textContent = 'Sampling colour…';
+    try {
+      const response = await api.fetch('/api/texture_recolour/sample', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({game_rel: texture, u, v})});
+      const data = await response.json().catch(() => ({}));
+      if (reqSession !== session || panel?.name !== name) return;
+      if (!response.ok || !data.ok || !data.colour) throw Error(data.error || 'Could not sample colour.');
+      const key = stateKey(texture);
+      const saved = states.get(key);
+      const existing = regionRows.has(name)
+        ? regionRows.get(name)
+        : (isRegionSpec(drafts.get(name)) ? drafts.get(name).regions.map(cloneRegion) : null)
+        || (isRegionSpec(saved?.recipe) ? saved.recipe.regions.map(cloneRegion) : []);
+      if (existing.length >= MAX_REGIONS) {
+        if (panel?.name === name) panel.status.textContent = `Up to ${MAX_REGIONS} colour regions per texture.`;
+        return;
+      }
+      const hex = String(data.colour).toUpperCase();
+      if (existing.some(r => r.source === hex)) {
+        if (panel?.name === name) panel.status.textContent = `${hex} is already in the colour list.`;
+        return;
+      }
+      const next = [...existing, makeRegion(hex)];
+      userTouched.add(name);
+      regionRows.set(name, next);
+      tabMode.set(name, 'regions');
+      if (drafts.has(name) && isRegionSpec(drafts.get(name))) {
+        drafts.set(name, {regions: next.map(cloneRegion), curve: drafts.get(name).curve || STRAIGHT});
+      }
+      transientNote = {name, text: `Picked ${hex} — choose a target colour below.`};
+      api.rebuild();
+    } catch (error) {
+      if (reqSession === session && panel?.name === name) panel.status.textContent = error.message;
     }
   }
 
@@ -295,32 +390,39 @@ export function createViewportRecolour(api) {
 
     const key = stateKey(texture);
     const saved = states.get(key);
-    const draft = {curve:STRAIGHT, ...(drafts.get(name) || saved?.recipe || {colour:'#3F6FD8', mode:'color', strength:1})};
-    const picker = document.createElement('input'); picker.type = 'color'; picker.value = draft.colour.toLowerCase();
-    picker.setAttribute('aria-label', 'Recolour colour');
-    const hex = document.createElement('input'); hex.type = 'text'; hex.className = 'vp-hex'; hex.value = draft.colour.toUpperCase();
-    hex.maxLength = 7; hex.spellcheck = false; hex.setAttribute('aria-label','Recolour hex colour');
-    const colour = document.createElement('div'); colour.className = 'vp-color-controls'; colour.append(picker, hex);
-    const mode = document.createElement('select'); mode.setAttribute('aria-label','Blend mode');
-    mode.replaceChildren(...MODES.map(([value, text]) => new Option(text, value))); mode.value = draft.mode;
-    const strength = document.createElement('input'); strength.type = 'range'; strength.min = '0'; strength.max = '100';
-    strength.value = String(Math.round(draft.strength * 100)); strength.setAttribute('aria-label','Strength');
-    const amount = document.createElement('output'); amount.textContent = strength.value + '%';
-    const strengthRow = field('Strength', strength);
-    strengthRow.classList.add('vp-recolour-strength');
-    strengthRow.append(amount);
-    const fields = document.createElement('div'); fields.className = 'vp-recolour-fields';
-    fields.append(field('Colour', colour, 'div'), field('Blend', mode), strengthRow);
+    const currentDraft = drafts.get(name);
+    const savedRecipe = saved?.recipe;
+    const activeTab = tabMode.get(name)
+      || (isRegionSpec(currentDraft) || isRegionSpec(savedRecipe) ? 'regions' : 'whole');
+    tabMode.set(name, activeTab);
 
-    let curve = draft.curve;
-    const tone = document.createElement('details'); tone.className = 'vp-recolour-curve';
-    tone.open = curveView.toneOpen;
-    tone.addEventListener('toggle', () => { if (tone.isConnected) curveView.toneOpen = tone.open; });
-    const toneHeading = document.createElement('summary'); toneHeading.textContent = 'Tone curve';
-    toneHeading.append(icon('chevron-right'));
-    tone.append(toneHeading, curveEditor(curve, curveView, points => { curve = points; changed(); }));
-    box.append(fields, tone);
+    const tabs = document.createElement('div'); tabs.className = 'vp-recolour-tabs';
+    tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Recolour mode');
+    for (const [id, label] of [['whole', 'Whole texture'], ['regions', 'Colour regions']]) {
+      const tab = document.createElement('button'); tab.type = 'button'; tab.className = 'vp-recolour-tab';
+      tab.dataset.recolourTab = id; tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', String(activeTab === id));
+      tab.textContent = label;
+      tab.addEventListener('click', () => {
+        if (tabMode.get(name) === id) return;
+        userTouched.add(name);
+        if (id === 'whole') cancelPick();
+        // Keep the active tab UI, 3D preview, and Apply recolour in sync.
+        if (drafts.has(name)) {
+          drafts.delete(name);
+          clearTimeout(timer);
+          revision++;
+          restoreMap();
+        }
+        tabMode.set(name, id);
+        api.rebuild();
+      });
+      tabs.append(tab);
+    }
+    box.append(tabs);
 
+    let curve = (currentDraft?.curve || savedRecipe?.curve || STRAIGHT).map(p => [...p]);
+    let pickBtn = null;
     const actions = document.createElement('div'); actions.className = 'vp-recolour-actions';
     const applyButton = iconButton('vp-recolour-apply', 'check', 'Apply recolour'); applyButton.disabled = !drafts.has(name);
     const cancel = iconButton('vp-recolour-cancel', 'x', 'Cancel preview'); cancel.hidden = !drafts.has(name);
@@ -328,49 +430,288 @@ export function createViewportRecolour(api) {
     restore.hidden = !saved?.edited || drafts.has(name);
     actions.append(applyButton, cancel, restore);
     const feedback = document.createElement('div'); feedback.className = 'vp-recolour-feedback'; feedback.append(status);
-    if (footer && drafts.has(name)) footer.append(feedback, actions);
-    else box.append(actions, feedback);
-    const controls = {name, apply:applyButton, previewLabel, status, footer};
-    panel = controls;
-
-    const changed = () => {
-      if (panel !== controls) return;
-      const value = {colour:picker.value.toUpperCase(), mode:mode.value, strength:Number(strength.value) / 100, curve};
-      drafts.set(name, value);
-      applyButton.disabled = false; cancel.hidden = false; restore.hidden = true;
-      if (footer && actions.parentElement !== footer) footer.append(feedback, actions);
-      amount.textContent = strength.value + '%';
-      clearTimeout(timer);
-      const ticket = ++revision;
-      timer = setTimeout(() => showPreview(name, info, value, ticket), 180);
+    const controls = {name, apply:applyButton, previewLabel, status, pickBtn: null, footer};
+    const dockActions = (active) => {
+      if (footer && active) {
+        if (actions.parentElement !== footer) footer.append(feedback, actions);
+      } else if (actions.parentElement !== box) {
+        box.append(actions, feedback);
+      }
     };
-    picker.addEventListener('input', () => { hex.value = picker.value.toUpperCase(); changed(); });
-    hex.addEventListener('change', () => {
-      const value = hex.value.startsWith('#') ? hex.value : '#' + hex.value;
-      if (!/^#[0-9a-f]{6}$/i.test(value)) { hex.setCustomValidity('Use #RRGGBB'); hex.reportValidity(); return; }
-      hex.setCustomValidity(''); picker.value = value.toLowerCase(); hex.value = value.toUpperCase(); changed();
-    });
-    mode.addEventListener('change', changed);
-    strength.addEventListener('input', changed);
+
+    let onCurveChange = () => {};
+
+    if (activeTab === 'whole') {
+      const wholeSource = (currentDraft && !isRegionSpec(currentDraft)) ? currentDraft
+        : (savedRecipe && !isRegionSpec(savedRecipe)) ? savedRecipe
+        : {colour:'#3F6FD8', mode:'color', strength:1};
+      const draft = {colour: wholeSource.colour || '#3F6FD8', mode: wholeSource.mode || 'color', strength: wholeSource.strength ?? 1};
+      const picker = document.createElement('input'); picker.type = 'color'; picker.value = draft.colour.toLowerCase();
+      picker.setAttribute('aria-label', 'Recolour colour');
+      const hex = document.createElement('input'); hex.type = 'text'; hex.className = 'vp-hex'; hex.value = draft.colour.toUpperCase();
+      hex.maxLength = 7; hex.spellcheck = false; hex.setAttribute('aria-label','Recolour hex colour');
+      const colour = document.createElement('div'); colour.className = 'vp-color-controls'; colour.append(picker, hex);
+      const mode = document.createElement('select'); mode.setAttribute('aria-label','Blend mode');
+      mode.replaceChildren(...MODES.map(([value, text]) => new Option(text, value))); mode.value = draft.mode;
+      const strength = document.createElement('input'); strength.type = 'range'; strength.min = '0'; strength.max = '100';
+      strength.value = String(Math.round(draft.strength * 100)); strength.setAttribute('aria-label','Strength');
+      const amount = document.createElement('output'); amount.textContent = strength.value + '%';
+      const strengthRow = field('Strength', strength);
+      strengthRow.classList.add('vp-recolour-strength');
+      strengthRow.append(amount);
+      const fields = document.createElement('div'); fields.className = 'vp-recolour-fields';
+      fields.append(field('Colour', colour, 'div'), field('Blend', mode), strengthRow);
+      box.append(fields);
+
+      const changed = () => {
+        if (panel !== controls) return;
+        const value = {colour:picker.value.toUpperCase(), mode:mode.value, strength:Number(strength.value) / 100, curve};
+        drafts.set(name, value);
+        applyButton.disabled = false; cancel.hidden = false; restore.hidden = true;
+        dockActions(true);
+        amount.textContent = strength.value + '%';
+        clearTimeout(timer);
+        const ticket = ++revision;
+        timer = setTimeout(() => showPreview(name, info, value, ticket), 180);
+      };
+      onCurveChange = changed;
+      picker.addEventListener('input', () => { hex.value = picker.value.toUpperCase(); changed(); });
+      hex.addEventListener('change', () => {
+        const value = hex.value.startsWith('#') ? hex.value : '#' + hex.value;
+        if (!/^#[0-9a-f]{6}$/i.test(value)) { hex.setCustomValidity('Use #RRGGBB'); hex.reportValidity(); return; }
+        hex.setCustomValidity(''); picker.value = value.toLowerCase(); hex.value = value.toUpperCase(); changed();
+      });
+      hex.addEventListener('input', () => hex.setCustomValidity(''));
+      mode.addEventListener('change', changed);
+      strength.addEventListener('input', changed);
+    } else {
+      let rows = regionRows.has(name) ? regionRows.get(name) : null;
+      if (!rows) {
+        rows = isRegionSpec(currentDraft) ? currentDraft.regions.map(cloneRegion)
+          : isRegionSpec(savedRecipe) ? savedRecipe.regions.map(cloneRegion)
+          : [];
+        regionRows.set(name, rows);
+      }
+
+      const scheduleRegionsPreview = () => {
+        if (panel !== controls) return;
+        if (!rows.length) {
+          drafts.delete(name);
+          clearTimeout(timer);
+          revision++;
+          restoreMap();
+          applyButton.disabled = true; cancel.hidden = true; restore.hidden = !saved?.edited;
+          dockActions(false);
+          return;
+        }
+        const value = {regions: rows.map(cloneRegion), curve};
+        drafts.set(name, value);
+        applyButton.disabled = false; cancel.hidden = false; restore.hidden = true;
+        dockActions(true);
+        clearTimeout(timer);
+        const ticket = ++revision;
+        timer = setTimeout(() => showPreview(name, info, value, ticket), 180);
+      };
+      onCurveChange = () => { if (rows.length) scheduleRegionsPreview(); };
+
+      const regionBox = document.createElement('div'); regionBox.className = 'vp-recolour-regions';
+      const tools = document.createElement('div'); tools.className = 'vp-recolour-region-actions';
+      pickBtn = iconButton('vp-recolour-pick', 'pipette', pickingTarget?.name === name ? 'Cancel pick' : 'Pick from model');
+      controls.pickBtn = pickBtn;
+      pickBtn.setAttribute('aria-pressed', String(pickingTarget?.name === name));
+      pickBtn.disabled = rows.length >= MAX_REGIONS && pickingTarget?.name !== name;
+      pickBtn.addEventListener('click', () => {
+        if (pickingTarget?.name === name) { cancelPick(); return; }
+        userTouched.add(name);
+        setPicking({name, info, texture});
+        status.textContent = 'Click a colour on the model or Diffuse texture — press Esc to cancel.';
+      });
+      const detectBtn = iconButton('vp-recolour-detect', 'sparkles', 'Detect colours');
+      detectBtn.disabled = rows.length >= MAX_REGIONS;
+      detectBtn.addEventListener('click', async () => {
+        cancelPick();
+        if (rows.length >= MAX_REGIONS) {
+          status.textContent = `Up to ${MAX_REGIONS} colour regions per texture.`;
+          return;
+        }
+        const reqSession = session;
+        userTouched.add(name);
+        detectBtn.disabled = true;
+        status.textContent = 'Detecting colours…';
+        try {
+          const response = await api.fetch('/api/texture_recolour/detect', {method:'POST', headers:{'Content-Type':'application/json'},
+            body: JSON.stringify({game_rel: texture})});
+          const data = await response.json().catch(() => ({}));
+          if (reqSession !== session || panel?.name !== name || !box.isConnected) return;
+          if (!response.ok || !data.ok) throw Error(data.error || 'Could not detect colours.');
+          const found = Array.isArray(data.colours) ? data.colours : [];
+          if (!found.length) {
+            status.textContent = 'No distinct colours found — use Pick from model instead.';
+            return;
+          }
+          const next = rows.map(cloneRegion);
+          let added = 0;
+          for (const hex of found) {
+            const upper = String(hex).toUpperCase();
+            if (next.length >= MAX_REGIONS) break;
+            if (next.some(r => r.source === upper)) continue;
+            next.push(makeRegion(upper));
+            added++;
+          }
+          if (!added) {
+            status.textContent = next.length >= MAX_REGIONS
+              ? `Up to ${MAX_REGIONS} colour regions per texture.`
+              : 'Detected colours are already listed.';
+            return;
+          }
+          regionRows.set(name, next);
+          if (drafts.has(name) && isRegionSpec(drafts.get(name))) {
+            drafts.set(name, {regions: next.map(cloneRegion), curve});
+          }
+          transientNote = {name, text: `Detected ${added} colour${added === 1 ? '' : 's'} — pick a new colour for any region.`};
+          api.rebuild();
+        } catch (error) {
+          if (reqSession === session && panel?.name === name) status.textContent = error.message;
+        } finally {
+          if (detectBtn.isConnected) detectBtn.disabled = rows.length >= MAX_REGIONS;
+        }
+      });
+      tools.append(pickBtn, detectBtn);
+      regionBox.append(tools);
+
+      if (!rows.length) {
+        const empty = document.createElement('p'); empty.className = 'vp-recolour-regions-empty';
+        empty.textContent = 'Click Pick from model (or Detect colours) to isolate suit colours while keeping blacks and whites untouched.';
+        regionBox.append(empty);
+      } else {
+        const list = document.createElement('div'); list.className = 'vp-recolour-region-list';
+        rows.forEach((region, idx) => {
+          const item = document.createElement('div'); item.className = 'vp-recolour-region';
+          item.dataset.regionIndex = String(idx);
+          item.dataset.sourceColour = region.source;
+
+          const main = document.createElement('div'); main.className = 'vp-recolour-region-main';
+          const src = document.createElement('span'); src.className = 'vp-recolour-source';
+          src.style.setProperty('--vp-source-color', region.source);
+          src.title = `Original colour ${region.source}`;
+          src.setAttribute('aria-label', `Original colour ${region.source}`);
+          const arrow = document.createElement('span'); arrow.className = 'vp-recolour-arrow';
+          arrow.setAttribute('aria-hidden', 'true'); arrow.textContent = '→';
+          const target = document.createElement('input'); target.type = 'color'; target.className = 'vp-recolour-target';
+          target.value = region.colour.toLowerCase();
+          target.setAttribute('aria-label', `Region ${idx + 1} target colour`);
+          const hex = document.createElement('input'); hex.type = 'text'; hex.className = 'vp-hex vp-recolour-region-hex';
+          hex.value = region.colour.toUpperCase(); hex.maxLength = 7; hex.spellcheck = false;
+          hex.setAttribute('aria-label', `Region ${idx + 1} hex colour`);
+          const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'vp-recolour-region-remove';
+          remove.title = 'Remove colour region'; remove.setAttribute('aria-label', `Remove colour region ${idx + 1}`);
+          remove.append(icon('x'));
+          main.append(src, arrow, target, hex, remove);
+
+          const opts = document.createElement('div'); opts.className = 'vp-recolour-region-opts';
+          const modeSel = document.createElement('select'); modeSel.className = 'vp-recolour-region-mode';
+          modeSel.setAttribute('aria-label', `Region ${idx + 1} blend mode`);
+          modeSel.replaceChildren(...MODES.map(([value, text]) => new Option(text, value)));
+          modeSel.value = region.mode;
+          const tolWrap = document.createElement('label'); tolWrap.className = 'vp-recolour-tol';
+          const tolCaption = document.createElement('span'); tolCaption.textContent = 'Tolerance';
+          const tolOut = document.createElement('output'); tolOut.textContent = `${Math.round(region.tolerance * 100)}%`;
+          const tolRange = document.createElement('input'); tolRange.type = 'range'; tolRange.min = '5'; tolRange.max = '100';
+          tolRange.value = String(Math.round(region.tolerance * 100));
+          tolRange.setAttribute('aria-label', `Region ${idx + 1} tolerance`);
+          tolWrap.append(tolCaption, tolOut, tolRange);
+          opts.append(modeSel, tolWrap);
+
+          target.addEventListener('input', () => {
+            region.colour = target.value.toUpperCase();
+            hex.value = region.colour;
+            scheduleRegionsPreview();
+          });
+          hex.addEventListener('change', () => {
+            const val = hex.value.startsWith('#') ? hex.value : '#' + hex.value;
+            if (!/^#[0-9a-f]{6}$/i.test(val)) { hex.setCustomValidity('Use #RRGGBB'); hex.reportValidity(); return; }
+            hex.setCustomValidity('');
+            region.colour = val.toUpperCase();
+            target.value = val.toLowerCase();
+            hex.value = region.colour;
+            scheduleRegionsPreview();
+          });
+          hex.addEventListener('input', () => hex.setCustomValidity(''));
+          modeSel.addEventListener('change', () => {
+            region.mode = modeSel.value;
+            scheduleRegionsPreview();
+          });
+          tolRange.addEventListener('input', () => {
+            region.tolerance = Math.round(Number(tolRange.value)) / 100;
+            tolOut.textContent = `${tolRange.value}%`;
+            scheduleRegionsPreview();
+          });
+          remove.addEventListener('click', () => {
+            userTouched.add(name);
+            rows.splice(idx, 1);
+            if (!rows.length) {
+              regionRows.set(name, []);
+              drafts.delete(name);
+              clearTimeout(timer);
+              revision++;
+              restoreMap();
+            } else if (drafts.has(name) || isRegionSpec(savedRecipe)) {
+              scheduleRegionsPreview();
+            }
+            api.rebuild();
+          });
+
+          item.append(main, opts);
+          list.append(item);
+        });
+        regionBox.append(list);
+      }
+      box.append(regionBox);
+    }
+
+    const tone = document.createElement('details'); tone.className = 'vp-recolour-curve';
+    tone.open = curveView.toneOpen;
+    tone.addEventListener('toggle', () => { if (tone.isConnected) curveView.toneOpen = tone.open; });
+    const toneHeading = document.createElement('summary'); toneHeading.textContent = 'Tone curve';
+    toneHeading.append(icon('chevron-right'));
+    tone.append(toneHeading, curveEditor(curve, curveView, points => { curve = points; onCurveChange(); }));
+    box.append(tone);
+    dockActions(drafts.has(name));
+    panel = controls;
     applyButton.addEventListener('click', () => apply(name, info, controls));
     cancel.addEventListener('click', () => { discard(); api.rebuild(); });
     restore.addEventListener('click', async () => {
       if (!saved?.token || !(await window.AtelierModTray?.restore(saved.token))) return;
-      states.delete(key); api.reload();
+      states.delete(key); regionRows.delete(name); userTouched.delete(name); api.reload();
     });
 
-    if (saved) {
+    if (transientNote?.name === name) {
+      status.textContent = transientNote.text;
+      transientNote = null;
+    } else if (pickingTarget?.name === name) {
+      status.textContent = 'Click a colour on the model or Diffuse texture — press Esc to cancel.';
+    } else if (saved) {
       if (saved.hand_edited && !drafts.has(name)) status.textContent = 'This texture already has other edits. Applying a recolour replaces them.';
       else if (saved.recipe && !drafts.has(name)) status.textContent = 'This recolour is in your mod.';
     } else {
+      const reqSession = session;
       api.fetch('/api/texture_recolour?game_rel=' + encodeURIComponent(texture)).then(r => r.json()).then(data => {
         if (!data.ok) return;
         states.set(key, data);
-        if (!drafts.has(name) && box.isConnected) api.rebuild();
+        if (reqSession !== session || panel?.name !== name || !box.isConnected) return;
+        if (!drafts.has(name) && !userTouched.has(name)) {
+          if (isRegionSpec(data.recipe)) {
+            regionRows.set(name, data.recipe.regions.map(cloneRegion));
+            tabMode.set(name, 'regions');
+          } else {
+            regionRows.delete(name);
+          }
+          api.rebuild();
+        }
       }).catch(() => {});
     }
     return box;
   }
 
-  return {section, discard, eligible, previewing:() => preview?.name || null};
+  return {section, discard, eligible, previewing:() => preview?.name || null, picking:() => !!pickingTarget, handlePick, cancelPick};
 }

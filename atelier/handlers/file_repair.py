@@ -6,10 +6,12 @@ from dataclasses import asdict, dataclass
 import hashlib
 import io
 import json
+import mmap
 import os
 from pathlib import Path, PurePosixPath
 import secrets
 import stat
+import struct
 import subprocess
 import tempfile
 import threading
@@ -17,7 +19,7 @@ from typing import BinaryIO
 import zipfile
 import zlib
 
-from atelier import config, file_fixer, hostos, jobs
+from atelier import config, file_fixer, hostos, jobs, legacy_pak
 from atelier.handlers import modlock
 from atelier.storage import atomic_json
 from atelier.tools import container_retoc
@@ -28,6 +30,7 @@ _MAX_ARCHIVE_BYTES = 512 * _BLOCK
 _MAX_ZIP_DIRECTORY = 2 * _BLOCK
 _MAX_ZIP_BYTES = _MAX_ARCHIVE_BYTES + 2 * _MAX_ZIP_DIRECTORY
 _MAX_ZIP_MEMBERS = 4096
+_MAX_PAK_INDEX_BYTES = 64 * _BLOCK
 _CACHE_VERSION = 1
 _CACHE_LIMIT = 512
 _CONFIRMATION_LIMIT = 1024
@@ -63,7 +66,22 @@ class _Confirmation:
     scan: file_fixer.ScanResult
 
 
-_confirmed: OrderedDict[str, _Confirmation] = OrderedDict()
+@dataclass(frozen=True)
+class _LegacyConfirmation:
+    source: Path
+    fingerprint: str
+    names: tuple[tuple[str, int], ...]
+
+
+_confirmed: OrderedDict[str, _Confirmation | _LegacyConfirmation] = OrderedDict()
+
+
+def _confirm(confirmation):
+    token = secrets.token_urlsafe(18)
+    _confirmed[token] = confirmation
+    while len(_confirmed) > _CONFIRMATION_LIMIT:
+        _confirmed.popitem(last=False)
+    return token
 
 
 def _component_is_safe(name):
@@ -203,6 +221,33 @@ def _check_legacy_lock(utoc, ucas):
         raise _SourceIssue("review", "This mod is password-protected. Unlock it in Repatch.")
 
 
+def _write_zip_members(target, archive, members, replacements, checkpoint):
+    with zipfile.ZipFile(target, "w") as output:
+        output.comment = archive.comment
+        for name, info in members.items():
+            checkpoint()
+            # Keeping extra fields can reintroduce alternate paths or old size information.
+            copied = zipfile.ZipInfo(name, info.date_time)
+            copied.create_system = info.create_system
+            copied.external_attr = info.external_attr
+            copied.compress_type = info.compress_type
+            copied.comment = info.comment
+            replacement = replacements.get(name)
+            copied.file_size = (
+                replacement.stat().st_size if isinstance(replacement, Path)
+                else info.file_size if replacement is None else len(replacement)
+            )
+            with output.open(copied, "w") as destination:
+                if isinstance(replacement, Path):
+                    with replacement.open("rb") as restored:
+                        _copy_stream(restored, copied.file_size, checkpoint, destination)
+                elif replacement is not None:
+                    _write_bytes(destination, replacement, checkpoint)
+                else:
+                    with archive.open(info) as original:
+                        _copy_stream(original, info.file_size, checkpoint, destination)
+
+
 @contextmanager
 def _read_zip(path, checkpoint):
     with _open_file(path) as (stream, size):
@@ -222,25 +267,7 @@ def _read_zip(path, checkpoint):
             fingerprint = _copy_stream(stream, size, checkpoint)
 
             def write_zip(target, new_utoc, new_ucas):
-                replacements = {toc_name: new_utoc, data_name: new_ucas}
-                with zipfile.ZipFile(target, "w") as output:
-                    output.comment = archive.comment
-                    for name, info in members.items():
-                        checkpoint()
-                        # Keeping the original extra fields can reintroduce alternate paths
-                        # or old size information for replaced entries.
-                        copied = zipfile.ZipInfo(name, info.date_time)
-                        copied.create_system = info.create_system
-                        copied.external_attr = info.external_attr
-                        copied.compress_type = info.compress_type
-                        copied.comment = info.comment
-                        copied.file_size = len(replacements[name]) if name in replacements else info.file_size
-                        with output.open(copied, "w") as destination:
-                            if name in replacements:
-                                _write_bytes(destination, replacements[name], checkpoint)
-                            else:
-                                with archive.open(info) as original:
-                                    _copy_stream(original, info.file_size, checkpoint, destination)
+                _write_zip_members(target, archive, members, {toc_name: new_utoc, data_name: new_ucas}, checkpoint)
                 stream.seek(0)
                 if _copy_stream(stream, size, checkpoint) != fingerprint:
                     raise _SourceIssue("unreadable", _STALE)
@@ -325,6 +352,200 @@ def _answer(path, verdict=None, *, status="unreadable", reason="", token=None):
     }
 
 
+def _legacy_members(names):
+    files = [name for name in names if not name.endswith("/")]
+    if any(PurePosixPath(name).suffix.lower() in (".utoc", ".ucas") for name in files):
+        toc, data, pak = _pair_names(files)
+        return pak, (toc, data)
+    paks = [name for name in files if PurePosixPath(name).suffix.lower() == ".pak"]
+    if len(paks) > 1:
+        raise _SourceIssue("review", "The mod contains more than one possible legacy pak.")
+    return (paks[0] if paks else None), ()
+
+
+def _check_lock_file(stream, size):
+    if size:
+        with mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as view:
+            if modlock._scan_bytes(view):
+                raise _SourceIssue("review", "This mod is password-protected. Unlock it in Repatch.")
+
+
+def _catalogue_paths(checkpoint):
+    """Yield fully mounted paths from local game container indexes."""
+    if not config.PAKS or not Path(config.PAKS).is_dir():
+        return
+    from atelier import index
+
+    for path in sorted(Path(config.PAKS).iterdir()):
+        checkpoint()
+        if (path.suffix.lower() != ".pak" or not path.name.lower().startswith("pakchunk")
+                or not path.is_file() or _is_link(path)):
+            continue
+        try:
+            listing = legacy_pak.Pak(path, index_limit=_MAX_PAK_INDEX_BYTES)
+        except (OSError, RuntimeError, ValueError, struct.error):
+            continue
+        mount = listing.mount.replace("\\", "/").removeprefix("../../../").strip("/")
+        for name in listing.names:
+            yield f"{mount}/{name}" if mount else name
+    for game_rel, _container, mount in index.ensure_index():
+        yield index.mount_join(mount, game_rel).lstrip("/")
+
+
+def _legacy_directory(path):
+    try:
+        pak = legacy_pak.Pak(path, index_limit=_MAX_PAK_INDEX_BYTES)
+    except (UnicodeError, struct.error) as exc:
+        raise legacy_pak.PakError("The pak index could not be read.") from exc
+    if pak.count < 0:
+        raise legacy_pak.PakError("The pak file count is invalid.")
+    if pak.count == 0 or len(pak.names) == pak.count:
+        return None
+    return legacy_pak.DirectoryRepair(pak)
+
+
+def _write_legacy_pak(directory, destination, names, checkpoint):
+    with destination.open("xb") as output:
+        try:
+            directory.write(output, names, checkpoint)
+            output.flush()
+        except BaseException:
+            output.close()
+            destination.unlink(missing_ok=True)
+            raise
+    try:
+        listing = legacy_pak.Pak(destination, index_limit=_MAX_PAK_INDEX_BYTES)
+        if listing.count != len(names) or listing.entries != dict(names):
+            raise legacy_pak.PakError("The restored pak file list did not pass verification.")
+    except BaseException:
+        destination.unlink(missing_ok=True)
+        raise
+
+
+def restore_legacy_pak(source, destination, *, checkpoint=jobs.checkpoint):
+    """Restore a staged legacy pak to a new path. A readable or empty pak needs no copy."""
+    source, destination = Path(source), Path(destination)
+    with _open_file(source) as (_stream, size):
+        if size > _MAX_ARCHIVE_BYTES:
+            raise legacy_pak.RecoveryUnavailable("The pak exceeds the file repair limit.")
+        directory = _legacy_directory(source)
+        if directory is None:
+            return 0
+        names = directory.names_from(_catalogue_paths(checkpoint), checkpoint)
+        _write_legacy_pak(directory, destination, names, checkpoint)
+    return len(names)
+
+
+@contextmanager
+def _read_legacy_source(path, checkpoint):
+    with tempfile.TemporaryDirectory(prefix="atelier-pak-repair-") as scratch, ExitStack() as stack:
+        work = Path(scratch)
+        snapshot = work / "original.pak"
+        if path.suffix.lower() == ".zip":
+            stream, size = stack.enter_context(_open_file(path))
+            if size > _MAX_ZIP_BYTES:
+                raise _SourceIssue("review", "The ZIP exceeds the file repair limit.")
+            archive = stack.enter_context(zipfile.ZipFile(_ZipReader(stream)))
+            members = _zip_members(archive)
+            pak_name, companions = _legacy_members(members)
+            if pak_name is None:
+                yield None
+                return
+            if any(name.casefold() == pak_name[:-4].casefold() + ".sig" for name in members):
+                raise _SourceIssue("review", "This pak has a companion signature that a repair would invalidate.")
+            for name in (*companions, pak_name):
+                with archive.open(members[name]) as original, snapshot.open("w+b") as output:
+                    _copy_stream(original, members[name].file_size, checkpoint, output)
+                    output.flush()
+                    _check_lock_file(output, members[name].file_size)
+            stream.seek(0)
+            fingerprint = _copy_stream(stream, size, checkpoint).hex()
+
+            def write_zip(target, restored):
+                if sum(info.file_size for info in members.values()) - members[pak_name].file_size \
+                        + restored.stat().st_size > _MAX_ARCHIVE_BYTES:
+                    raise _SourceIssue("review", "The repaired mod exceeds the file repair limit.")
+                _write_zip_members(target, archive, members, {pak_name: restored}, checkpoint)
+                stream.seek(0)
+                if _copy_stream(stream, size, checkpoint).hex() != fingerprint:
+                    raise _SourceIssue("unreadable", _STALE)
+        else:
+            def matching_siblings():
+                return sorted(p.name for p in path.parent.iterdir()
+                              if p.stem.casefold() == path.stem.casefold()
+                              and p.suffix.lower() in (*_EXTENSIONS, ".sig"))
+
+            siblings = matching_siblings()
+            pak_name, companions = _legacy_members(siblings)
+            if (pak_name is None or not path.is_file()
+                    or not all(_component_is_safe(name) for name in (*companions, pak_name))):
+                yield None
+                return
+            if any(PurePosixPath(name).suffix.lower() == ".sig" for name in siblings):
+                raise _SourceIssue("review", "This pak has a companion signature that a repair would invalidate.")
+            inputs = {name: stack.enter_context(_open_file(path.with_name(name))) for name in (*companions, pak_name)}
+            if sum(size for _, size in inputs.values()) > _MAX_ARCHIVE_BYTES:
+                raise _SourceIssue("review", "The mod exceeds the file repair limit.")
+            digests = {}
+            for name, (stream, size) in inputs.items():
+                _check_lock_file(stream, size)
+                if name == pak_name:
+                    with snapshot.open("wb") as target:
+                        digests[name] = _copy_stream(stream, size, checkpoint, target)
+                else:
+                    digests[name] = _copy_stream(stream, size, checkpoint)
+            fingerprint = hashlib.sha256(b"".join(
+                name.encode("utf-8") + b"\0" + value for name, value in digests.items()
+            )).hexdigest()
+
+            def write_zip(target, restored):
+                if sum(inputs[name][1] for name in companions) + restored.stat().st_size > _MAX_ARCHIVE_BYTES:
+                    raise _SourceIssue("review", "The repaired mod exceeds the file repair limit.")
+                with zipfile.ZipFile(target, "w") as output:
+                    for name in companions:
+                        stream, size = inputs[name]
+                        stream.seek(0)
+                        with output.open(name, "w") as entry:
+                            if _copy_stream(stream, size, checkpoint, entry) != digests[name]:
+                                raise _SourceIssue("unreadable", _STALE)
+                    output.write(restored, pak_name)
+                stream, size = inputs[pak_name]
+                stream.seek(0)
+                if (_copy_stream(stream, size, checkpoint) != digests[pak_name]
+                        or matching_siblings() != siblings):
+                    raise _SourceIssue("unreadable", _STALE)
+        yield snapshot, work, fingerprint, write_zip
+
+
+def _scan_legacy(path, checkpoint, previous):
+    try:
+        with _read_legacy_source(path, checkpoint) as bundle:
+            if bundle is None:
+                return previous
+            source, _, fingerprint, _ = bundle
+            directory = _legacy_directory(source)
+            if directory is None:
+                if previous["reason"] == "The mod needs a matching .utoc and .ucas pair.":
+                    return _answer(path, status="clean", reason="The legacy pak does not have a missing file list.")
+                return previous
+            names = directory.names_from(_catalogue_paths(checkpoint), checkpoint)
+        token = _confirm(_LegacyConfirmation(path, fingerprint, names))
+        answer = _answer(path, status="repairable", token=token,
+                         reason=f"Found all {len(names)} file names for the legacy pak.")
+        answer["fixed"] = len(names)
+        return answer
+    except legacy_pak.RecoveryUnavailable as exc:
+        return _answer(path, status="review", reason=str(exc))
+    except legacy_pak.PakError as exc:
+        if previous["reason"] == "The mod needs a matching .utoc and .ucas pair.":
+            return _answer(path, reason=str(exc))
+        return previous
+    except _SourceIssue as exc:
+        return _answer(path, status=exc.status, reason=str(exc))
+    except (*_BAD_ARCHIVE, OSError, RuntimeError, struct.error):
+        return previous
+
+
 def _scan(path, module, checkpoint, *, names=None, cached=None):
     try:
         with _read_source(path, checkpoint, names) as bundle:
@@ -338,10 +559,7 @@ def _scan(path, module, checkpoint, *, names=None, cached=None):
             cached.move_to_end(bundle.pair_digest)
         token = None
         if verdict.status == "repairable":
-            token = secrets.token_urlsafe(18)
-            _confirmed[token] = _Confirmation(path, bundle.fingerprint, module, verdict)
-            while len(_confirmed) > _CONFIRMATION_LIMIT:
-                _confirmed.popitem(last=False)
+            token = _confirm(_Confirmation(path, bundle.fingerprint, module, verdict))
         return _answer(path, verdict, token=token)
     except _SourceIssue as error:
         return _answer(path, status=error.status, reason=str(error))
@@ -359,8 +577,12 @@ def scan_source(source, *, checkpoint=jobs.checkpoint):
         try:
             module = file_fixer.module_digest()
         except file_fixer.Unavailable:
-            return _answer(path, reason="File repair is unavailable.")
-        return _scan(path, module, checkpoint)
+            result = _answer(path, reason="Material repair is unavailable.")
+        else:
+            result = _scan(path, module, checkpoint)
+        if path.suffix.lower() in (".pak", ".zip") and result["status"] != "repairable":
+            return _scan_legacy(path, checkpoint, result)
+        return result
 
 
 def _installed_sources(folder, checkpoint):
@@ -478,11 +700,91 @@ def _native_readback(original, repaired, checkpoint):
             raise _SourceIssue("unreadable", "The repaired mod could not be verified by the container reader.")
 
 
+def _repair_material_pair(utoc, ucas, scan, checkpoint, *, unchanged_bytes=0):
+    checkpoint()
+    repaired = file_fixer.repair_pair(utoc, ucas, scan)
+    checkpoint()
+    toc_size, data_size = map(len, repaired)
+    _check_pair_size(toc_size, data_size)
+    if unchanged_bytes + toc_size + data_size > _MAX_ARCHIVE_BYTES:
+        raise _SourceIssue("review", "The repaired mod exceeds the file repair limit.")
+    verified = file_fixer.scan_pair(*repaired)
+    if verified.status != "clean" or verified.materials != scan.materials:
+        raise _SourceIssue("unreadable", "The repaired mod did not pass verification.")
+    _native_readback((utoc, ucas), repaired, checkpoint)
+    return repaired
+
+
+def stage_confirmed_material_pair(source_utoc, destination_dir, *, checkpoint=jobs.checkpoint):
+    """Stage the confirmed old material layout in private scratch for a combined Repatch."""
+    source = Path(source_utoc)
+    destination = Path(destination_dir)
+    with jobs.cancellable_lock(_WORK_LOCK):
+        try:
+            toc_name, data_name, _ = _loose_names(source)
+            if not all(_component_is_safe(name) for name in (toc_name, data_name)):
+                return source, 0
+            with _open_file(source.with_name(toc_name)) as (toc, toc_size), \
+                    _open_file(source.with_name(data_name)) as (data, data_size):
+                _check_pair_size(toc_size, data_size)
+                utoc, _ = _read_payload(toc, toc_size, checkpoint)
+                ucas, _ = _read_payload(data, data_size, checkpoint)
+                _check_legacy_lock(utoc, ucas)
+            checkpoint()
+            scan = file_fixer.scan_pair(utoc, ucas)
+        except (_SourceIssue, file_fixer.Unavailable):
+            return source, 0
+        if scan.status != "repairable":
+            return source, 0
+        repaired = _repair_material_pair(utoc, ucas, scan, checkpoint)
+        destination.mkdir(parents=True, exist_ok=True)
+        outputs = []
+        try:
+            for name, contents in zip((toc_name, data_name), repaired, strict=True):
+                output = destination / name
+                with output.open("xb") as stream:
+                    outputs.append(output)
+                    _write_bytes(stream, contents, checkpoint)
+        except BaseException:
+            for output in outputs:
+                output.unlink(missing_ok=True)
+            raise
+    return destination / toc_name, scan.fixed
+
+
 def _publish(staged, destination):
     if os.name == "nt":
         os.rename(staged, destination)  # Windows rename cannot replace an existing file.
     else:
         os.link(staged, destination)  # Publish the complete file without replacing another.
+
+
+def _stage_legacy(confirmation, output, checkpoint):
+    with _read_legacy_source(confirmation.source, checkpoint) as bundle:
+        if bundle is None or bundle[2] != confirmation.fingerprint:
+            raise _SourceIssue("unreadable", _STALE)
+        source, work, _, write_zip = bundle
+        directory = _legacy_directory(source)
+        if directory is None:
+            raise _SourceIssue("unreadable", _STALE)
+        restored = work / "restored.pak"
+        _write_legacy_pak(directory, restored, confirmation.names, checkpoint)
+        write_zip(output, restored)
+    return {"materials": 0, "fixed": len(confirmation.names), "problems": 0}
+
+
+def _stage_material(confirmation, output, checkpoint):
+    with _read_source(confirmation.source, checkpoint) as bundle:
+        if bundle.fingerprint != confirmation.fingerprint:
+            raise _SourceIssue("unreadable", _STALE)
+        scan = file_fixer.scan_pair(bundle.utoc, bundle.ucas)
+        if scan != confirmation.scan or scan.status != "repairable":
+            raise _SourceIssue("unreadable", _STALE)
+        unchanged_bytes = bundle.expanded_bytes - len(bundle.utoc) - len(bundle.ucas)
+        repaired = _repair_material_pair(bundle.utoc, bundle.ucas, scan, checkpoint,
+                                         unchanged_bytes=unchanged_bytes)
+        bundle.write_zip(output, *repaired)
+    return {"materials": scan.materials, "fixed": scan.fixed, "problems": scan.problems}
 
 
 def save_repaired(token, destination, *, checkpoint=jobs.checkpoint):
@@ -497,42 +799,27 @@ def save_repaired(token, destination, *, checkpoint=jobs.checkpoint):
         with jobs.cancellable_lock(_WORK_LOCK):
             checkpoint()
             confirmation = _confirmed.get(token) if isinstance(token, str) else None
-            if confirmation is None or file_fixer.module_digest() != confirmation.module:
+            if confirmation is None:
                 return {"ok": False, "error": "Check the mod again before saving a repaired copy."}
-            with _read_source(confirmation.source, checkpoint) as bundle:
-                if bundle.fingerprint != confirmation.fingerprint:
-                    raise _SourceIssue("unreadable", _STALE)
-                scan = file_fixer.scan_pair(bundle.utoc, bundle.ucas)
-                if scan != confirmation.scan or scan.status != "repairable":
-                    raise _SourceIssue("unreadable", _STALE)
-                checkpoint()
-                repaired = file_fixer.repair_pair(bundle.utoc, bundle.ucas, scan)
-                checkpoint()
-                toc_size, data_size = map(len, repaired)
-                _check_pair_size(toc_size, data_size)
-                unchanged_bytes = bundle.expanded_bytes - len(bundle.utoc) - len(bundle.ucas)
-                if unchanged_bytes + toc_size + data_size > _MAX_ARCHIVE_BYTES:
-                    raise _SourceIssue("review", "The repaired mod exceeds the file repair limit.")
-                verified = file_fixer.scan_pair(*repaired)
-                if verified.status != "clean" or verified.materials != scan.materials:
-                    raise _SourceIssue("unreadable", "The repaired mod did not pass verification.")
-                _native_readback((bundle.utoc, bundle.ucas), repaired, checkpoint)
-                with tempfile.NamedTemporaryFile(prefix=".atelier-repair-", suffix=".tmp",
-                                                 dir=path.parent, delete=False) as output:
-                    staged = Path(output.name)
-                    bundle.write_zip(output, *repaired)
-                    output.flush()
-                    os.fsync(output.fileno())
+            legacy = isinstance(confirmation, _LegacyConfirmation)
+            if not legacy and file_fixer.module_digest() != confirmation.module:
+                return {"ok": False, "error": "Check the mod again before saving a repaired copy."}
+            stage = _stage_legacy if legacy else _stage_material
+            with tempfile.NamedTemporaryFile(prefix=".atelier-repair-", suffix=".tmp",
+                                             dir=path.parent, delete=False) as output:
+                staged = Path(output.name)
+                statistics = stage(confirmation, output, checkpoint)
+                output.flush()
+                os.fsync(output.fileno())
             checkpoint()
             jobs.begin_publication("Saving repaired copy…")
             _publish(staged, path)
-        return {"ok": True, "status": "repaired", "name": path.name,
-                "materials": scan.materials, "fixed": scan.fixed, "problems": scan.problems}
+        return {"ok": True, "status": "repaired", "name": path.name, **statistics}
     except _SourceIssue as error:
         return {"ok": False, "error": str(error)}
     except file_fixer.Unavailable:
         return {"ok": False, "error": "File repair is unavailable."}
-    except (file_fixer.RepairError, *_BAD_ARCHIVE):
+    except (file_fixer.RepairError, legacy_pak.PakError, struct.error, *_BAD_ARCHIVE):
         return {"ok": False, "error": "The source could not be read or the repair could not be verified."}
     except FileExistsError:
         return {"ok": False, "error": "A file already exists at that destination."}

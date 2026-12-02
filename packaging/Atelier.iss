@@ -63,7 +63,7 @@ OutputBaseFilename=AtelierSetup
 Compression=lzma2
 SolidCompression=yes
 ; Native controls retain keyboard, screen-reader, high-contrast and DPI support.
-; Generated plates carry the lockup: the master A over the wordmark (scripts/installer_art.py).
+; Use the plain generated artwork until the page-specific accents are loaded (scripts/installer_art.py).
 WizardStyle=modern dynamic windows11 hidebevels
 WizardSizePercent=125,125
 DisableWelcomePage=no
@@ -122,6 +122,11 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 ; Mappings and AES_KEY.txt are game-derived and never ship; the app fetches both on first run.
 [Files]
 Source: "dist\installer-runtime.sha256"; Flags: dontcopy
+Source: "gui\brand\installer\wizard-welcome-light.png"; Flags: dontcopy
+Source: "gui\brand\installer\wizard-welcome-dark.png"; Flags: dontcopy
+Source: "gui\brand\installer\wizard-installing.png"; Flags: dontcopy
+Source: "gui\brand\installer\wizard-finished-light.png"; Flags: dontcopy
+Source: "gui\brand\installer\wizard-finished-dark.png"; Flags: dontcopy
 Source: "dist\Atelier\_internal\*"; DestDir: "{code:StagedRuntimeDir}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "dist\Atelier\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\Atelier\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -131,6 +136,8 @@ Source: "dist\Atelier\Tools\AtelierNative\CUE4Parse-Natives.dll"; DestDir: "{app
 Source: "dist\Atelier\Tools\AtelierNative\oo2core_9_win64.dll"; DestDir: "{app}\Tools\AtelierNative"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\AtelierAudioTools\AtelierAudioTools.exe"; DestDir: "{app}\Tools\AtelierAudioTools"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\AtelierAudioTools\licenses\*"; DestDir: "{app}\Tools\AtelierAudioTools\licenses"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\asset-repair\AtelierAssetRepair.exe"; DestDir: "{app}\Tools\asset-repair"; Flags: ignoreversion
+Source: "dist\Atelier\Tools\asset-repair\licenses\*"; DestDir: "{app}\Tools\asset-repair\licenses"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\retoc\retoc-rivals-cli.exe"; DestDir: "{app}\Tools\retoc"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\shaders\retoc-rivals-cli.exe"; DestDir: "{app}\Tools\shaders"; Flags: ignoreversion
 Source: "dist\Atelier\Tools\shaders\build-inputs.json"; DestDir: "{app}\Tools\shaders"; Flags: ignoreversion
@@ -203,6 +210,7 @@ Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Check: Runtim
 [Code]
 var
   StageAlternate, RuntimeVerified, Activated: Boolean;
+  PlainInstallerHeader: TBitmap;
 
 function AtelierMoveFile(Source, Destination: String; Flags: DWORD): BOOL;
   external 'MoveFileExW@kernel32.dll stdcall';
@@ -337,12 +345,82 @@ begin
   if not Activated then Result := 1;
 end;
 
+procedure LoadInstallerArtwork(Image: TBitmapImage; FileName: String);
+var
+  Path: String;
+  Artwork: TPngImage;
+begin
+  Path := ExpandConstant('{tmp}\') + FileName;
+  if not FileExists(Path) then
+    ExtractTemporaryFile(FileName);
+  // Decode separately so an invalid PNG cannot replace the native fallback.
+  Artwork := TPngImage.Create;
+  try
+    Artwork.LoadFromFile(Path);
+    Image.PngImage := Artwork;
+  finally
+    Artwork.Free;
+  end;
+end;
+
+function InstallerPlateFile(PageName: String): String;
+begin
+  if IsDarkInstallMode then
+    Result := 'wizard-' + PageName + '-dark.png'
+  else
+    Result := 'wizard-' + PageName + '-light.png';
+end;
+
+procedure UpdateInstallerArtwork(Page: Integer);
+var
+  Header: TBitmap;
+begin
+  try
+    // /SILENT still displays progress, so always decorate the Installing page.
+    if Page = wpInstalling then begin
+      if PlainInstallerHeader <> nil then Exit;
+      Header := TBitmap.Create;
+      try
+        Header.Assign(WizardForm.WizardSmallBitmapImage.Bitmap);
+        LoadInstallerArtwork(WizardForm.WizardSmallBitmapImage, 'wizard-installing.png');
+        PlainInstallerHeader := Header;
+        Header := nil;
+      finally
+        if Header <> nil then Header.Free;
+      end;
+      Exit;
+    end;
+
+    // Other inner pages share this control and keep the native mark alone.
+    if PlainInstallerHeader <> nil then begin
+      WizardForm.WizardSmallBitmapImage.Bitmap := PlainInstallerHeader;
+      PlainInstallerHeader.Free;
+      PlainInstallerHeader := nil;
+    end;
+
+    if WizardSilent then Exit;
+    if Page = wpWelcome then
+      LoadInstallerArtwork(WizardForm.WizardBitmapImage, InstallerPlateFile('welcome'))
+    else if (Page = wpFinished) and Activated then
+      LoadInstallerArtwork(WizardForm.WizardBitmapImage2, InstallerPlateFile('finished'));
+  except
+    Log('Could not display Atelier installer artwork: ' + GetExceptionMessage);
+  end;
+end;
+
+procedure DeinitializeSetup;
+begin
+  if PlainInstallerHeader <> nil then
+    PlainInstallerHeader.Free;
+end;
+
 procedure CurPageChanged(Page: Integer);
 begin
   if (Page = wpFinished) and not Activated then begin
     WizardForm.FinishedHeadingLabel.Caption := 'Atelier Setup could not finish';
     WizardForm.FinishedLabel.Caption := 'Close Atelier and run Setup again to finish the update.';
   end;
+  UpdateInstallerArtwork(Page);
 end;
 
 // Atelier can outlive its window while background work finishes. Track the

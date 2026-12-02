@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 #[derive(Parser)]
-#[command(name = "retoc-rivals-cli", version = "3.10.2-atelier.2",
+#[command(name = "retoc-rivals-cli", version = "3.10.2-atelier.3",
     about = "Atelier shader fork of Rivals retoc (source build)")]
 struct Cli {
     /// Container read key. Atelier supplies ATELIER_RETOC_AES_KEY privately.
@@ -93,6 +93,9 @@ struct Unpack {
     /// Read all game IoStore containers to resolve imported objects in patch packages.
     #[arg(long, requires = "game_paks_dir")]
     full_iostore_check: bool,
+    /// Extract shader libraries alongside selected assets.
+    #[arg(long)]
+    include_shaders: bool,
 }
 
 fn unpack_inputs(args: &Unpack) -> Result<Vec<PathBuf>> {
@@ -217,7 +220,7 @@ fn run(cli: Cli) -> Result<()> {
             let selected = inputs[0].clone();
             retoc::action_to_legacy_batch(ActionToLegacyBatch {
                 inputs, items: vec![ActionToLegacyBatchItem { inputs: vec![selected], output: args.output, filter: args.filter }],
-                no_assets: false, no_shaders: true, no_compres_shaders: true, dry_run: false,
+                no_assets: false, no_shaders: !args.include_shaders, no_compres_shaders: true, dry_run: false,
                 version: None, verbose: false, debug: false, no_parallel: false,
             }, config)
         }
@@ -257,6 +260,7 @@ mod tests {
             vec!["tool", "patch-shader", "a.utoc", "-l", "Global", "-s", "20", "-b", "blob", "-o", "stage"],
             vec!["tool", "-a", "test-read-key", "unpack", "a.utoc", "--filter", "one", "--filter", "two", "--game-paks-dir", "paks", "-o", "work"],
             vec!["tool", "unpack", "a.utoc", "--game-paks-dir", "paks", "--full-iostore-check", "-o", "work"],
+            vec!["tool", "unpack", "a.utoc", "--include-shaders", "-o", "work"],
             vec!["tool", "pack", "stage", "--game-paks-dir", "paks", "-o", "mod"],
         ] { assert!(Cli::try_parse_from(args).is_ok()); }
         assert!(Cli::try_parse_from(["tool", "extract-shader", "a.utoc", "-l", "Global", "-s", "-1", "-o", "blob"]).is_err());
@@ -276,7 +280,7 @@ mod tests {
         }
         let mut args = Unpack {
             input: selected.clone(), output: game.join("unpacked"), filter: vec![],
-            game_paks_dir: Some(game.to_path_buf()), full_iostore_check: false,
+            game_paks_dir: Some(game.to_path_buf()), full_iostore_check: false, include_shaders: false,
         };
         let selected = selected.canonicalize()?;
         let patch = patch.canonicalize()?;

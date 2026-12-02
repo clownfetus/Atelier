@@ -1,6 +1,6 @@
 """Open a mod: read a cooked mod into assets you can understand and keep.
 
-The mod's containers (.utoc/.ucas, a legacy .pak, or a .zip of them) are unpacked with retoc and
+The mod's containers are discovered in a loose package, archive or folder, unpacked with retoc, and
 every package is decoded to JSON with UAssetTool. Each asset is described by what it really is (its
 top-level export's class, not its filename prefix), where it lives in the game, whether the game has
 it, and which packages it references. Textures and material instances can then be added to the Mod
@@ -20,17 +20,17 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
-import zipfile
 
-from atelier import config, hostos, jobs
+from atelier import config, hostos, jobs, mod_inputs
 from atelier.storage import atomic_json
 from atelier.tools import retoc_unpack_failures, uat
 
-VERSION = 2
+VERSION = 3
 _KEEP = 8                  # cached reads; older ones are removed when another mod is read
 _DECODERS = 4              # UAssetTool processes decoding at once
-_CONTAINERS = ('.pak', '.ucas', '.utoc')
+_CONTAINERS = mod_inputs.CONTAINERS
 _COMPANIONS = ('.uasset', '.uexp', '.ubulk', '.uptnl')
 
 CLASS_KINDS = {
@@ -54,24 +54,21 @@ WHERE_LABELS = {'mod': 'in this mod', 'game': 'in the game', 'missing': 'not fou
 
 # ── cache ────────────────────────────────────────────────────────────────────────────────────────
 
-def _loose_containers(source):
-    stem = os.path.splitext(source)[0]
-    return [stem + ext for ext in _CONTAINERS if os.path.isfile(stem + ext)]
-
-
-def mod_key(path):
+def mod_key(path, children=None, selection=None):
     """Include the same loose companions that the unpacker will copy."""
     st = os.stat(path)
     parts = [str(VERSION), os.path.normcase(os.path.realpath(path)), str(st.st_size),
              str(st.st_mtime_ns), str(config.USMAP or '')]
-    if os.path.splitext(path)[1].lower() != '.zip':
+    if children is not None or path.lower().endswith(_CONTAINERS):
         selected = os.path.normcase(os.path.abspath(path))
-        for companion in _loose_containers(path):
+        for companion in children if children is not None else mod_inputs.loose_files(path):
             if os.path.normcase(os.path.abspath(companion)) == selected:
                 continue
             info = os.stat(companion)
             parts.extend((os.path.normcase(companion), str(info.st_dev), str(info.st_ino),
                           str(info.st_size), str(info.st_mtime_ns), str(info.st_ctime_ns)))
+    if selection:
+        parts.append(selection)
     seed = '\n'.join(parts)
     return hashlib.sha256(seed.encode('utf-8')).hexdigest()[:24]
 
@@ -119,32 +116,6 @@ def _prune(keep):
 
 # ── reading ──────────────────────────────────────────────────────────────────────────────────────
 
-def _copy_containers(source, src):
-    """Copy the mod's containers into src. A zip's members are copied by name, never by its paths."""
-    found = []
-    if source.lower().endswith('.zip'):
-        with zipfile.ZipFile(source) as archive:
-            folders = {}
-            for info in archive.infolist():
-                name = info.filename.replace('\\', '/')
-                base = name.rsplit('/', 1)[-1]
-                if info.is_dir() or not base.lower().endswith(_CONTAINERS):
-                    continue
-                # One folder per zip folder, so two mods in one zip keep their own trios.
-                folder = os.path.join(src, str(folders.setdefault(name.rsplit('/', 1)[0] if '/' in name else '', len(folders))))
-                os.makedirs(folder, exist_ok=True)
-                target = os.path.join(folder, base)
-                with archive.open(info) as data, open(target, 'wb') as out:
-                    shutil.copyfileobj(data, out, 1024 * 1024)
-                found.append(target)
-    else:
-        for container in _loose_containers(source):
-            target = os.path.join(src, os.path.basename(container))
-            shutil.copyfile(container, target)
-            found.append(target)
-    return found
-
-
 def _walk(folder):
     return [os.path.join(d, name) for d, _dirs, names in os.walk(folder) for name in names]
 
@@ -153,6 +124,27 @@ def _retoc(tool, args):
     result = hostos.run_exe([tool, '-a', '0x' + config.get_aes_key()] + args, capture_output=True, timeout=900)
     text = b'\n'.join(x for x in (result.stdout, result.stderr) if x).decode('utf-8', 'replace')
     return result.returncode, retoc_unpack_failures(text), text.strip()[-400:]
+
+
+def _manifest_package_count(container):
+    """Read the stock tool's IoStore inventory when available, independently of unpacking."""
+    from atelier import tools
+    tool = hostos.native_tool(tools.RETOC) or (tools.RETOC if os.path.isfile(tools.RETOC) else None)
+    if not tool:
+        return None
+    try:
+        with tempfile.TemporaryDirectory(prefix='atelier-mod-manifest-') as scratch:
+            output = os.path.join(scratch, 'manifest.json')
+            result = hostos.run_exe([tool, '-a', '0x' + config.get_aes_key(),
+                                     'manifest', container, '-o', output],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+            if result.returncode or os.path.getsize(output) > 16 * 1024**2:
+                return None
+            with open(output, encoding='utf-8') as stream:
+                entries = json.load(stream)['oplog']['entries']
+            return len({entry['packagestoreentry']['packagename'] for entry in entries})
+    except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
+        return None
 
 
 def _unpack(container, out):
@@ -287,37 +279,62 @@ def _editability(kind, cls, game_rel, in_game):
     return True, 'add', None
 
 
-def read_mod(source, unlock=None):
-    """Read one mod file. Returns {ok, manifest} or {ok: False, error, locked?}."""
-    from atelier.handlers import modlock
+def read_mod(source, unlock=None, selection=None):
+    """Read one package, or return the available choices for a mixed input."""
     from atelier.inflight import key_lock
-    if not source or not os.path.isfile(source):
-        return {'ok': False, 'error': 'Choose a mod file first.'}
-    if not source.lower().endswith(_CONTAINERS + ('.zip',)):
-        return {'ok': False, 'error': 'Choose a .pak, .utoc, .ucas or .zip mod file.'}
-    if modlock.is_locked(source) and not modlock.unlock(source, unlock):
-        return {'ok': False, 'locked': True,
-                'error': 'This mod is password-protected. Enter its password to open it.'}
-    key = mod_key(source)
-    work = _work(key)
-    with key_lock('mod-open', key):
-        try:
-            return {'ok': True, 'manifest': load(key)}
-        except ValueError:
-            pass
-        shutil.rmtree(work, ignore_errors=True)
-        os.makedirs(work)
-        _prune(key)
-        manifest = _read_into(source, key, work)
-        atomic_json(os.path.join(work, 'manifest.json'), manifest)
-        return {'ok': True, 'manifest': manifest}
+    if not source or not os.path.exists(source):
+        return {'ok': False, 'error': 'Choose a mod file or folder first.'}
+    if not os.path.isdir(source) and not source.lower().endswith(mod_inputs.INPUTS):
+        return {'ok': False, 'error': 'Choose a .pak, .utoc, .ucas, .zip, .7z, .rar or mod folder.'}
+    if selection is not None and (not isinstance(selection, str) or not re.fullmatch(r'[0-9a-f]{24}', selection)):
+        return {'ok': False, 'error': 'Choose a package from the mod again.'}
+    try:
+        children = mod_inputs.folder_inputs(source) if os.path.isdir(source) else None
+        key = mod_key(source, children, selection)
+        work = _work(key)
+        src = os.path.join(work, 'src')
+        with key_lock('mod-open', key):
+            try:
+                manifest = load(key)
+            except ValueError:
+                manifest = None
+            if manifest is not None and os.path.isdir(src):
+                problem = mod_inputs.password_problem(_walk(src), unlock)
+                if problem:
+                    return {'ok': False, 'locked': True, 'error': problem}
+                return {'ok': True, 'manifest': manifest}
+
+            jobs.progress('Finding mod packages…')
+            packages = mod_inputs.catalog(source, children)
+            if not packages:
+                return {'ok': False, 'error': 'There is no .pak, .ucas or .utoc in this selection.'}
+            if len(packages) > 1 and selection is None:
+                return {'ok': True, 'choices': [{'id': p.id, 'name': p.name} for p in packages]}
+            package = packages[0] if selection is None else next((p for p in packages if p.id == selection), None)
+            if package is None:
+                return {'ok': False, 'error': 'The chosen package changed. Choose the mod again.'}
+
+            shutil.rmtree(work, ignore_errors=True)
+            os.makedirs(work)
+            _prune(key)
+            try:
+                jobs.progress('Preparing the selected package…')
+                containers = mod_inputs.stage(package, src)
+                problem = mod_inputs.password_problem(containers, unlock)
+                if problem:
+                    return {'ok': False, 'locked': True, 'error': problem}
+                manifest = _read_into(source, key, work, package, containers)
+                atomic_json(os.path.join(work, 'manifest.json'), manifest)
+            finally:
+                if not os.path.isfile(os.path.join(work, 'manifest.json')):
+                    shutil.rmtree(work, ignore_errors=True)
+            return {'ok': True, 'manifest': manifest}
+    except (OSError, ValueError, RuntimeError) as error:
+        return {'ok': False, 'error': str(error)}
 
 
-def _read_into(source, key, work):
+def _read_into(source, key, work, package, containers):
     jobs.progress('Unpacking the mod…')
-    src = os.path.join(work, 'src')
-    os.makedirs(src)
-    containers = _copy_containers(source, src)
     stems = {c.rsplit('.', 1)[0].lower() for c in containers if c.lower().endswith('.utoc')}
     targets = [c for c in containers if c.lower().endswith('.utoc') or
                (c.lower().endswith('.pak') and c.rsplit('.', 1)[0].lower() not in stems)]
@@ -327,10 +344,18 @@ def _read_into(source, key, work):
     for n, container in enumerate(targets):
         jobs.checkpoint()
         out = os.path.join(work, 'unpacked', str(n))
+        extension = os.path.splitext(container)[1].lower()
+        count = _manifest_package_count(container) if extension == '.utoc' else None
+        if count:
+            jobs.progress('Unpacking %d indexed packages…' % count)
         found, problem = _unpack(container, out)
         stub = container.lower().endswith('.pak') and container.rsplit('.', 1)[0].lower() in stems
         found = [p for p in found if os.path.relpath(p, out).replace('\\', '/').lower() not in _ARTIFACTS]
-        entry = {'name': os.path.basename(container), 'files': len(found)}
+        package_stem, package_extension = os.path.splitext(package.name)
+        name = package.name if extension == package_extension.lower() else package_stem + extension
+        entry = {'name': name, 'files': len(found)}
+        if count is not None:
+            entry['indexed_packages'] = count
         if problem and not (stub and not found):
             entry['problem'] = problem
         elif not found and not stub:
@@ -339,8 +364,8 @@ def _read_into(source, key, work):
         for path in found:
             raw = os.path.relpath(path, out).replace('\\', '/')
             files[raw.lower()] = (raw, path)          # a later container wins, as in the game
-    if not containers:
-        raise ValueError('There is no .pak, .ucas or .utoc in this file.')
+    if not targets:
+        report.append({'name': package.name, 'files': 0, 'problem': 'This .ucas needs a matching .utoc file.'})
 
     packages, loose = {}, []
     for low, (raw, path) in files.items():
@@ -396,7 +421,7 @@ def _read_into(source, key, work):
             jobs.progress('Reading ' + asset['name'], done, len(decode))
             _describe(asset, doc, error, work, mod_paths, lookup)
     shutil.rmtree(os.path.join(work, 'decode'), ignore_errors=True)
-    return {'version': VERSION, 'key': key, 'name': re.sub(r'\.[^.]+$', '', os.path.basename(source)),
+    return {'version': VERSION, 'key': key, 'name': os.path.splitext(os.path.basename(package.name))[0],
             'source': source.replace('\\', '/'), 'read_at': datetime.datetime.now().isoformat(timespec='seconds'),
             'containers': report, 'assets': assets}
 

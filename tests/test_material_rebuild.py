@@ -334,6 +334,15 @@ class MaterialRebuildTests(unittest.TestCase):
         self.assertFalse(list(self.project.rglob("*.json")))
         self.assertNotIn(("pack", CURRENT_BUILD), self.native_calls)
 
+    def test_project_is_untouched_if_replacing_the_verified_package_fails(self):
+        def reject_replacement():
+            self.assertIn(("pack", CURRENT_BUILD), self.native_calls)
+            raise ValueError("The original mod changed.")
+
+        with self.assertRaisesRegex(ValueError, "original mod changed"):
+            self.repatch(stage_as_project=True, before_project_save=reject_replacement)
+        self.assertEqual(list(self.project.iterdir()), [])
+
     def test_staged_layer_edits_round_trip_through_the_existing_project_export(self):
         self.current = material(scalars=[parameter("Speed", .3), parameter("Speed", .4, "LayerParameter", 0)])
         saved = copy.deepcopy(self.current)

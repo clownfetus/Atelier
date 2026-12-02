@@ -1,0 +1,147 @@
+diff --git a/KawaiiPhysicsLegacyPorter.cs b/KawaiiPhysicsLegacyPorter.cs
+index b6bab86..988f755 100644
+--- a/KawaiiPhysicsLegacyPorter.cs
++++ b/KawaiiPhysicsLegacyPorter.cs
+@@ -88,7 +88,6 @@ public static class KawaiiPhysicsLegacyPorter
+             mutated |= PatchDefaultHiddenMaterials(asset, normalExport, options, hiddenMaterials, result);
+             if (mutated)
+             {
+-                normalExport.OriginalUnversionedHeader = null;
+                 normalExport.ResolveAncestries(asset, new AncestryInfo());
+             }
+         }
+@@ -191,6 +190,7 @@ public static class KawaiiPhysicsLegacyPorter
+             : BuildChainFromLegacyNode(asset, node, options);
+ 
+         if (chain == null) return false;
++        if (chains != null) MaterializeProperty(node, chains);
+         if (chains == null)
+         {
+             chains = new ArrayPropertyData(Name(asset, "Chains"));
+@@ -201,7 +201,6 @@ public static class KawaiiPhysicsLegacyPorter
+         chains.DummyStruct = chain;
+         chains.Value = options.ForceRebuildChain0 && hasChains ? RebuildFirstChain(chains.Value, chain) : new PropertyData[] { chain };
+         ApplyNodeStartupStabilization(asset, node, options);
+-        node._originalStructHeader = null;
+         result.PortedAnimNodes++;
+         return true;
+     }
+@@ -224,10 +223,10 @@ public static class KawaiiPhysicsLegacyPorter
+     {
+         if (existingChain is not StructPropertyData chain) return null;
+ 
++        // Keep cooked headers on unchanged structures. Recreating their layouts can reorder fields.
+         StructPropertyData rebuilt = (StructPropertyData)DeepClone(chain);
+         rebuilt.Name = Name(asset, "Chains");
+         rebuilt.StructType = Name(asset, ChainStruct);
+-        ClearCachedUnversionedHeaders(rebuilt);
+ 
+         NormalizeChainForRivals(asset, rebuilt, options);
+ 
+@@ -489,10 +488,39 @@ public static class KawaiiPhysicsLegacyPorter
+         return created;
+     }
+ 
++    private static void MaterializeProperty(StructPropertyData parent, PropertyData property)
++    {
++        if (!property.IsZero) return;
++        property.IsZero = false;
++        var header = parent._originalStructHeader;
++        var field = parent.Value.IndexOf(property);
++        if (header != null && field >= 0)
++        {
++            // Existing masked fields keep the original order. Materialise just this value.
++            int maskOffset = 0;
++            foreach (var fragment in header.Fragments)
++            {
++                if (field < fragment.ValueNum)
++                {
++                    if (fragment.bHasAnyZeroes && maskOffset + field < header.ZeroMask.Length)
++                    {
++                        header.ZeroMask[maskOffset + field] = false;
++                        return;
++                    }
++                    break;
++                }
++                if (fragment.bHasAnyZeroes) maskOffset += fragment.ValueNum;
++                field -= fragment.ValueNum;
++            }
++        }
++        parent._originalStructHeader = null;
++    }
++
+     private static void SetBool(UAsset asset, StructPropertyData property, string name, bool value)
+     {
+         if (Get(property, name) is BoolPropertyData existing)
+         {
++            MaterializeProperty(property, existing);
+             existing.Value = value;
+             return;
+         }
+@@ -504,6 +532,7 @@ public static class KawaiiPhysicsLegacyPorter
+     {
+         if (Get(property, name) is IntPropertyData existing)
+         {
++            MaterializeProperty(property, existing);
+             existing.Value = value;
+             return;
+         }
+@@ -515,6 +544,7 @@ public static class KawaiiPhysicsLegacyPorter
+     {
+         if (Get(property, name) is FloatPropertyData existing)
+         {
++            MaterializeProperty(property, existing);
+             existing.Value = value;
+             return;
+         }
+@@ -526,6 +556,7 @@ public static class KawaiiPhysicsLegacyPorter
+     {
+         if (Get(property, name) is VectorPropertyData existing)
+         {
++            MaterializeProperty(property, existing);
+             existing.Value = value;
+             return;
+         }
+@@ -684,6 +715,7 @@ public static class KawaiiPhysicsLegacyPorter
+         {
+             enumProperty.EnumType ??= EnumName(asset, enumType);
+             enumProperty.InnerType ??= EnumName(asset, "ByteProperty");
++            MaterializeProperty(property, enumProperty);
+             enumProperty.Value = EnumName(asset, normalizedValue);
+             return;
+         }
+@@ -692,6 +724,7 @@ public static class KawaiiPhysicsLegacyPorter
+         {
+             byteProperty.ByteType = BytePropertyType.FName;
+             byteProperty.EnumType = EnumName(asset, enumType);
++            MaterializeProperty(property, byteProperty);
+             byteProperty.EnumValue = EnumName(asset, normalizedValue);
+             return;
+         }
+@@ -795,11 +828,16 @@ public static class KawaiiPhysicsLegacyPorter
+         {
+             if (string.Equals(property.Value[i]?.Name?.Value?.Value, name, StringComparison.Ordinal))
+             {
++                if (property.Value[i].IsZero && !value.IsZero)
++                    MaterializeProperty(property, property.Value[i]);
++                else if (property.Value[i].IsZero != value.IsZero)
++                    property._originalStructHeader = null;
+                 property.Value[i] = value;
+                 return;
+             }
+         }
+ 
++        property._originalStructHeader = null;
+         property.Value.Add(value);
+     }
+ 
+@@ -808,7 +846,8 @@ public static class KawaiiPhysicsLegacyPorter
+         if (property.Value == null || names == null || names.Length == 0) return;
+ 
+         var removeNames = new HashSet<string>(names, StringComparer.Ordinal);
+-        property.Value.RemoveAll(child => child?.Name?.Value?.Value != null && removeNames.Contains(child.Name.Value.Value));
++        if (property.Value.RemoveAll(child => child?.Name?.Value?.Value != null && removeNames.Contains(child.Name.Value.Value)) > 0)
++            property._originalStructHeader = null;
+     }
+ 
+     private static FName Name(UAsset asset, string value)

@@ -5,11 +5,12 @@
 1. Under **Assets** on the [latest release](https://github.com/clownfetus/Atelier/releases/latest),
    download the file ending in `-x86_64.AppImage`.
 2. Install your distribution’s WebKitGTK 4.1 and GObject Introspection 2.0 runtimes,
-   `zenity` for file and folder pickers, and FUSE 2 for mounting the AppImage.
+   `zenity` for file and folder pickers, FUSE 2 for mounting the AppImage and
+   libarchive for reading 7z and RAR mods.
    On Ubuntu 24.04:
 
    ```sh
-   sudo apt install gir1.2-webkit2-4.1 libgirepository-2.0-0 zenity libfuse2t64
+   sudo apt install gir1.2-webkit2-4.1 libgirepository-2.0-0 zenity libfuse2t64 libarchive13t64
    ```
 
    Install Blender for Blender workflows.
@@ -51,7 +52,7 @@ above. Install Blender separately for model editing. Package names vary by
 distribution. On Arch:
 
 ```sh
-sudo pacman -S webkit2gtk-4.1 zenity fuse2
+sudo pacman -S webkit2gtk-4.1 zenity fuse2 libarchive
 sudo pacman -S blender          # for Blender workflows
 ```
 
@@ -59,6 +60,7 @@ sudo pacman -S blender          # for Blender workflows
 | --- | --- |
 | Desktop window | GTK/WebKitGTK 4.1 and GObject Introspection 2.0 runtimes |
 | Folder and file pickers | `zenity` |
+| Open 7z and RAR mods | System libarchive |
 | Asset reading, textures and packing | Bundled native UAssetTool, retoc and Linux Oodle inputs |
 | Model and standing-idle decoding | Bundled native `AtelierNative` (no Wine) |
 | Portable `.blend` and per-mesh editing | Native Blender executable configured in Settings |

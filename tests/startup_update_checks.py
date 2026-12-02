@@ -81,7 +81,7 @@ def run_mod_repair_checks(context, url, report, checks):
         assert [r['token'] for r in saves] == ['scan-1']
         page.screenshot(path=str(report / 'installed-mod-repair.png'))
         panel.locator('#repatch-pick').click()
-        panel.get_by_role('button', name='Check for material issues').click()
+        panel.get_by_role('button', name='Check for repairable issues').click()
         panel.get_by_text('Needs review', exact=True).wait_for()
         assert panel.get_by_role('button', name='Save repaired copy').count() == 0
         checks.append('The startup scan runs in the background and offers only confirmed repairs')

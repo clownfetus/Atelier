@@ -254,7 +254,7 @@ def run_design_checks(page, context, url, report, checks):
         page.mouse.move(1, 1)
         page.mouse.up()
     missing = page.evaluate('''() => [...document.querySelectorAll('[data-lucide]')]
-      .map(el=>el.dataset.lucide).filter(name=>!AtelierSymbolPaths[name])''')
+      .map(el=>el.dataset.lucide).filter(name=>!AtelierIcons.hasSymbol(name))''')
     assert not missing, missing
     checks.append('Keyboard menu navigation/focus return work; folder symbols fill tiles; all rendered symbols are mapped')
 

@@ -79,7 +79,7 @@
   question.addEventListener('click', async () => {
     const current = ++view;
     question.disabled = true;
-    output.replaceChildren(make('span', 'Checking for material issues…', 'muted'));
+    output.replaceChildren(make('span', 'Checking for repairable issues…', 'muted'));
     try {
       const row = await post('scan', {path: selected});
       if (current !== view) return;

@@ -64,7 +64,7 @@ def register(app, submit_job):
         if not isinstance(path, str) or not path or "\x00" in path:
             return {"ok": False, "error": "Choose a mod file first."}
         if body.get("background"):
-            return submit_job("mod-check", "Check for material issues",
+            return submit_job("mod-check", "Check for repairable issues",
                               lambda job: file_repair.scan_source(path))
         return file_repair.scan_source(path)
 

@@ -180,7 +180,7 @@
   <aside id="sidebar" aria-label="Mod tray">
     <div id="sidebar-header">
       <div class="mod-tray-title">
-        <i data-lucide="package" size="16"></i>
+        <i data-lucide="mod-tray" size="16"></i>
         <span>Mod tray</span>
       </div>
       <div id="tray-selection" hidden>
@@ -1013,22 +1013,62 @@
     </div>
     <div class="repatch-body">
       <p class="repatch-desc">
-        Decodes the mod's assets and re-applies them onto current-patch vanilla so a mod broken by a
-        game update works again (materials and textures). To inspect or edit a working mod instead, use <strong>Open a mod</strong> in the menu.
+        Rebuilds material and texture overrides for the current patch and applies available cooked physics
+        and visibility repairs. Repatch restores recoverable PAK file names and saves a separate copy by default.
       </p>
-      <button class="btn" id="repatch-pick"><i data-lucide="folder-open" size="14"></i> Choose mod…</button>
+      <div class="repatch-pickers">
+        <button class="btn" id="repatch-pick"><i data-lucide="file" size="14"></i> Choose mod…</button>
+        <button class="btn" id="repatch-pick-folder"><i data-lucide="folder-open" size="14"></i> Choose folder…</button>
+      </div>
       <div id="repatch-file" class="repatch-file-pill"></div>
+      <div id="repatch-package-row" hidden>
+        <label for="repatch-package">Mod package</label>
+        <select id="repatch-package" class="setup-input repatch-field"></select>
+      </div>
       <div id="repatch-lockrow" style="display:none">
         <label class="repatch-lock-label" for="repatch-unlock"><i data-lucide="folder-security" size="12"></i> This mod is password-protected — enter its password:</label>
         <input id="repatch-unlock" class="setup-input repatch-field" type="password" placeholder="Mod password">
       </div>
       <label class="repatch-option">
         <input type="checkbox" id="repatch-stage">
-        <span><strong>Stage as project in editor</strong><small>Load assets pre-edited so you can remix them.</small></span>
+        <span><strong>Stage as project in editor</strong><small>Load rebuilt material and texture overrides as editable project assets.</small></span>
       </label>
-      <button class="btn" id="repatch-check" disabled>Check for material issues</button>
+      <div id="repatch-replace-row" hidden>
+        <label class="repatch-option">
+          <input type="checkbox" id="repatch-replace" disabled>
+          <span><strong>Replace original mod</strong><small>Back up the selected mod, then replace it in its current location.</small></span>
+        </label>
+      </div>
+      <p class="repatch-desc" id="repatch-replace-unavailable" hidden></p>
+      <details class="repatch-repair-options">
+        <summary>Cooked asset options</summary>
+        <fieldset id="repatch-cooked-options">
+          <label><input type="checkbox" id="repatch-kawaii" checked> Repair KawaiiPhysics</label>
+          <div id="repatch-kawaii-settings">
+            <label><input type="checkbox" id="repatch-rebuild-chains"> Rebuild existing physics chains</label>
+            <label for="repatch-kawaii-json">Overrides for converted or rebuilt chains (optional JSON)</label>
+            <textarea id="repatch-kawaii-json" class="setup-input" rows="2" spellcheck="false"
+                      placeholder='{"Damping": 0.2}'></textarea>
+          </div>
+          <label for="repatch-visibility">Default hidden materials</label>
+          <select id="repatch-visibility" class="setup-input">
+            <option value="auto">Use the mesh's visibility data</option>
+            <option value="masks">Set per-LOD masks for one mesh</option>
+            <option value="off">Keep existing visibility</option>
+          </select>
+          <div id="repatch-visibility-masks" hidden>
+            <label for="repatch-visibility-mesh">Mesh path relative to Marvel content</label>
+            <input type="text" id="repatch-visibility-mesh" class="setup-input repatch-field"
+                   placeholder="Characters/…/SK_Mesh.uasset" spellcheck="false">
+            <label for="repatch-visibility-values">LOD masks in order, separated by commas</label>
+            <input type="text" id="repatch-visibility-values" class="setup-input repatch-field"
+                   placeholder="0x3, 0x1" spellcheck="false">
+          </div>
+        </fieldset>
+      </details>
+      <button class="btn" id="repatch-check" disabled>Check for repairable issues</button>
       <div id="repatch-repair-results" class="repatch-repair-results" aria-live="polite"></div>
-      <button class="btn primary" id="repatch-run" disabled><i data-lucide="wrench" size="14"></i> Repatch</button>
+      <button class="btn primary" id="repatch-run" disabled><i data-lucide="wrench" size="14"></i> <span id="repatch-run-label">Repatch</span></button>
       <div id="repatch-result" class="repatch-result-card" style="display:none"></div>
     </div>
   </div>
@@ -1048,13 +1088,26 @@
       <ul class="at-setup-rows at-modopen-rows">
         <li class="at-setup-row" id="mod-open-file-row" data-state="waiting">
           <span class="at-setup-glyph" aria-hidden="true"></span>
-          <span class="at-setup-name">Mod file</span>
+          <span class="at-setup-name">Mod source</span>
           <div class="at-setup-detail">
-            <span class="at-setup-what" id="mod-open-what">A .pak, .utoc, .ucas or .zip.</span>
+            <span class="at-setup-what" id="mod-open-what">A .pak, .utoc, .ucas, .zip, .7z, .rar or folder.</span>
             <span class="at-setup-where" id="mod-open-where"></span>
             <ul class="at-modopen-problems" id="mod-open-problems"></ul>
           </div>
-          <button type="button" class="at-btn at-btn--primary" id="mod-open-pick">Choose mod…</button>
+          <div class="at-modopen-pickers">
+            <button type="button" class="at-btn at-btn--primary" id="mod-open-pick">Choose file…</button>
+            <button type="button" class="at-btn at-btn--quiet" id="mod-open-folder">Choose folder…</button>
+          </div>
+        </li>
+        <li class="at-setup-row is-editing" id="mod-open-package-row" hidden>
+          <span class="at-setup-glyph" aria-hidden="true"></span>
+          <label class="at-setup-name" for="mod-open-package">Package</label>
+          <div class="at-setup-detail">
+            <div class="at-setup-field" id="mod-open-package-field">
+              <select id="mod-open-package"></select>
+              <button type="button" class="at-btn at-btn--primary" id="mod-open-read-package">Open package</button>
+            </div>
+          </div>
         </li>
         <li class="at-setup-row is-editing" id="mod-open-password-row" data-state="missing" hidden>
           <span class="at-setup-glyph" aria-hidden="true"></span>

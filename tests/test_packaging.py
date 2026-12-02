@@ -148,11 +148,15 @@ class InstallerInterruption(unittest.TestCase):
             payload = scratch / "dist/Atelier"
             runtime = payload / "_internal"
             for line in section("Files"):
-                file = scratch / field(line, "Source")
+                source = Path(field(line, "Source"))
+                file = scratch / source
                 if "*" in file.name:
                     file = file.parent / "fixture.bin"
                 file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_bytes(b"fixture")
+                if source.parent == Path("gui/brand/installer"):
+                    shutil.copyfile(ROOT / source, file)
+                else:
+                    file.write_bytes(b"fixture")
             (runtime / "gui").mkdir()
             (runtime / "gui/index.html").write_bytes(b"new interface")
             (runtime / "version").write_bytes(b"1.2.11")
@@ -270,6 +274,9 @@ end;
 
             subprocess.run(command, check=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
             self.assertEqual(launch(), b"new interface")
+            install_log = (scratch / "setup.log").read_text(encoding="utf-8-sig")
+            self.assertIn("wizard-installing.png", install_log)
+            self.assertNotIn("Could not display Atelier installer artwork", install_log)
             self.assertFalse(old_page.exists())
             for path in retired_files:
                 self.assertFalse(path.exists())

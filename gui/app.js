@@ -41,8 +41,8 @@ const ASSET_HANDLERS = {
   mesh:     { import_endpoint: null,                   preview: false, icon: "scan-box"     },
   curve:    { import_endpoint: "/api/curve_params",    preview: false, icon: "spline"       },
   widget:   { import_endpoint: null,                   preview: false, icon: "swatch-book" },
-  audio:    { import_endpoint: null,                   preview: false, icon: "folder-audio" },
-  animation:{ import_endpoint: null,                   preview: false, icon: "camera" },
+  audio:    { import_endpoint: null,                   preview: false, icon: "audio-waveform" },
+  animation:{ import_endpoint: null,                   preview: false, icon: "animation-keyframes" },
 };
 function handlerFor(ft) { return ASSET_HANDLERS[ft] || { import_endpoint: "/api/import", preview: false, icon: "file-question" }; }
 
@@ -70,8 +70,8 @@ const ICON_CLS_TO_LUCIDE = {
   "mesh-icon":            "scan-box",
   "curve-icon":           "spline",
   "widget-icon":          "swatch-book",
-  "audio-icon":           "folder-audio",
-  "animation-icon":       "camera",
+  "audio-icon":           "audio-waveform",
+  "animation-icon":       "animation-keyframes",
   "unhandled-icon":       "file-question",
 };
 
@@ -661,6 +661,7 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     if (card.type === 'asset') {
       const badge = document.createElement('span'); badge.className = 'card-type-badge'; badge.setAttribute('aria-hidden','true');
       const glyph = makeIcon(card); glyph.classList.remove('card-icon'); glyph.classList.add('card-type-glyph');
+      if (card.file_type === 'audio' || card.file_type === 'animation') glyph.setAttribute('size', '16');
       badge.style.color = `var(--studio-icon-${['texture','material','mesh'].includes(card.file_type) ? card.file_type : 'neutral'})`;
       badge.appendChild(glyph); thumb.appendChild(badge);
     }
@@ -4671,7 +4672,7 @@ document.getElementById("menu-btn").addEventListener("click", e => {
       { icon: "scan-box", label: "Open a mod…", title: "Inspect a .pak mod or import it into an Atelier project", action: () => window.AtelierModOpen?.open() },
       { icon: "wrench", label: "Repatch a mod…", title: "Port an older or broken mod to the current game patch", action: () => openRepatcher() },
       { icon: "shield-alert", label: "Game patch radar…", action: () => window.AtelierPatchRadar?.open() },
-      { icon: "folder-audio", label: "Audio & Voice Studio…", action: () => window.AtelierAudioStudio?.open() },
+      { icon: "audio-waveform", label: "Audio & Voice Studio…", action: () => window.AtelierAudioStudio?.open() },
       "sep",
       { heading: "Atelier" },
       { icon: "sliders-horizontal", label: "Settings…", action: () => openPaths() },
