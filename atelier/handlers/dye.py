@@ -12,10 +12,10 @@ by the user on 1060300 (Coastal Kumiho).
 Preview only — nothing here ships into a mod. Region colours are ordinary VectorParameterValues and
 are edited/shipped through the normal material path (material.save_material / stage_material).
 """
-import os, json, collections, threading
+import os, json, collections, math, re, threading
 import numpy as np
 from atelier import jobs
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from atelier.config import _CACHE, PAKS, WORK_IMPORT_ROOT, project_base
 from atelier.tools import uat
@@ -28,6 +28,9 @@ DYE_BASE = 0.35               # OPTION-3 fixed base (t12 stand-in): scales the r
                              # before clip+gamma so HDR params don't blow white. Tune 0.4–0.8.
 MASK_SLOT = "DyeingTexture"
 DIFF_SLOT = "BaseColor"
+_JERSEY_LOGO_MATERIAL = re.compile(r'characters/1057/(10571[0-9]{2})/materials/(?:lobby/)?mi_\1_equip_07')
+_DYE_LOGO_SLOTS = ("DyeingLogo1", "DyeingLogo2", "DyeingLogo3")
+_EMPTY_LOGO_TEXTURE = 'characters/common/textures/t_common_blackalpha_d'
 _STOCK_MASK_PLACEHOLDERS = {
     "characters/common/textures/t_common_black",
     "characters/common/textures/t_common_linearblack",
@@ -103,12 +106,17 @@ def is_dyeable(game_rel):
     return bool(dye_slots(game_rel)[0])
 
 
+def _dye_material(game_rel, original):
+    if original:
+        return M.read_material_original(game_rel)
+    from atelier import import_server
+    return M.read_material(game_rel, **({'cache_only': True} if import_server.available() else {}))
+
+
 def dye_regions(game_rel, original=False):
     """{region_idx: {'ColorA': rgba, 'ColorB': rgba, 'ColorGChannel': rgba, ...}} from the MI."""
-    from atelier import import_server
-    r = M.read_material_original(game_rel) if original else M.read_material(game_rel, **({'cache_only': True} if import_server.available() else {}))
     out = collections.defaultdict(dict)
-    for c in (r.get("colors") or []):
+    for c in (_dye_material(game_rel, original).get("colors") or []):
         n = c.get("name") or ""
         if not n.startswith("Region "):
             continue
@@ -386,6 +394,41 @@ def _composite(mask, diff, regions, *, diffuse_shaded_regions=None, bright_palet
     return Image.fromarray(out, "RGB")
 
 
+def jersey_logo_slots(game_rel):
+    return _DYE_LOGO_SLOTS if _JERSEY_LOGO_MATERIAL.fullmatch(game_rel.casefold()) else ()
+
+
+def _apply_jersey_logos(image, game_rel, slots, original):
+    params = _dye_material(game_rel, original)
+    colours = {row['name']: row['rgba'] for row in (params.get('colors') or ())}
+    textures = params.get('textures') or {}
+    for slot in slots:
+        placement = colours.get(slot + '_UVScaleOffet')
+        if not placement or len(placement) != 4 or not all(math.isfinite(value) for value in placement):
+            continue
+        texture = textures.get(slot)
+        source = _preview_source(game_rel, slot, texture, original)
+        if texture and texture.casefold() == _EMPTY_LOGO_TEXTURE and not source[1]:
+            continue
+        logo = _read_preview_source(source, original)
+        if logo is None:
+            continue
+        scale_u, scale_v, offset_u, offset_v = placement
+        # The artist positions the print by scaling the shirt's UVs about their centre.
+        width, height = logo.size
+        transform = (width * scale_u / image.width, 0, width * (.5 + offset_u - .5 * scale_u),
+                     0, height * scale_v / image.height, height * (.5 + offset_v - .5 * scale_v))
+        print_layer = logo.convert('RGBA').transform(image.size, Image.Transform.AFFINE, transform,
+                                                     resample=Image.Resampling.BILINEAR)
+        red, green, blue, alpha = colours.get(slot + '_Color', (1, 1, 1, 1))
+        tint = tuple(round(255 * min(max(channel, 0), 1) ** (1 / 2.2)) for channel in (red, green, blue))
+        rgb = ImageChops.multiply(print_layer.convert('RGB'), Image.new('RGB', image.size, tint))
+        coverage = print_layer.getchannel('A')
+        if alpha < 1:
+            coverage = coverage.point(lambda value: round(value * max(alpha, 0)))
+        image.paste(rgb, mask=coverage)
+
+
 def dye_preview(game_rel, overrides=None, size=1024, out_path=None, dye_off=False, original=False, *, fast_png=False):
     """Composite a dye preview. `overrides` = {region_idx: {param: rgba}} applied over the MI's own
     values so the UI can preview an unsaved colour pick. Returns the PNG path.
@@ -409,6 +452,8 @@ def dye_preview(game_rel, overrides=None, size=1024, out_path=None, dye_off=Fals
     key = game_rel.casefold()
     im = _composite(mask, diff, regions, diffuse_shaded_regions=_DIFFUSE_SHADED_REGIONS.get(key),
                     bright_palette_regions=_BRIGHT_PALETTE_REGIONS.get(key))
+    if slots := jersey_logo_slots(game_rel):
+        _apply_jersey_logos(im, game_rel, slots, original)
     out = out_path or (project_base(game_rel, os.path.join(_CACHE_DYE, "original" if original else "preview")) + ".png")
     _atomic_save_png(im, out, **encoding)
     return out

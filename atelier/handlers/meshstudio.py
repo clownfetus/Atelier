@@ -28,6 +28,7 @@ _OPTIONAL_WEAPON = re.compile(r"(?:^|_)(?:DevouringSymbiote(?:_Hand)?|SpikedTent
 _HELD_WEAPON = re.compile(r"weapon|sword|blade|dagger|katana|gun|rifle|pistol|deserteagle|cannon|launcher|hammer|spear|trident|axe|shield|bow|staff|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw|slingshot|(?:^|_)arm$", re.I)
 _WEAPON_PROP = re.compile(r"container|floating|railgun|missile|projectile|bullet|tentacle|spear.?tie|spiderleg|(?:^|_)line(?:_|$)", re.I)
 BLADE_SHARED_DAGGER_SKINS = {'1044301', '1044302'}
+_DEADPOOL_JERSEY_BODY = 'characters/1057/1057102/meshes/sk_1057_1057102'
 _WIDOW_STOCK_BATONS = frozenset(
     f'characters/1033/1033001/weapons/stick_{side}/meshes/sk_wp_1033001_stick_{side}' for side in 'lr'
 )
@@ -109,6 +110,11 @@ def skin_meshes(skin_id):
         # Ignite keeps the base weapon rig and supplies its own Weapon Colour ID material.
         own.extend(row for row in _indexed_meshes('1055001', skin_entries('1055001'))
                    if re.fullmatch(r'SK_WP_1055001_Nunchaku_[LR]', row['name'], re.I))
+    if (skin_id.startswith('1057') and not any(row.get('auto_equip') for row in own)
+            and any(row['game_rel'].casefold() == _DEADPOOL_JERSEY_BODY for row in own)):
+        # The jersey rig embeds its back swords and inherits the stock pistols.
+        own.extend(row for row in _indexed_meshes('1057001', skin_entries('1057001'))
+                   if re.fullmatch(r'SK_WP_1057001_DesertEagle_[LR]', row['name'], re.I))
     if skin_id.startswith('1044'):
         swords = [row for row in own if is_blade_dagger(row['game_rel'])]
         if swords:

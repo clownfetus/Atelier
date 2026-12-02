@@ -628,6 +628,22 @@ class Studio(unittest.TestCase):
             entries.pop()
             self.assertTrue(meshstudio.skin_meshes('1033800')[1]['auto_equip'])
 
+    def test_deadpool_jersey_body_and_its_recolours_inherit_the_pistols(self):
+        body = 'Characters/1057/1057102/Meshes/SK_1057_1057102'
+        stock = 'Characters/1057/1057001/Weapons'
+        pistols = [f'{stock}/DesertEagle_{side}/Meshes/SK_WP_1057001_DesertEagle_{side}' for side in 'LR']
+        sword = f'{stock}/Katana_L/Meshes/SK_WP_1057001_Katana_L'
+        entries = {'1057102': [(body + '.uasset', '')], '1057103': [],
+                   '1057001': [(p + '.uasset', '') for p in (*pistols, sword)]}
+        components = [{'game_rel': body, 'kind': 'body', 'materials': []}]
+        with (patch('atelier.paths.skin_entries', side_effect=entries.__getitem__),
+              patch('atelier.handlers.costume_components.installed_components', return_value=components)):
+            for skin in ('1057102', '1057103'):
+                with self.subTest(skin=skin):
+                    parts = meshstudio.skin_meshes(skin)
+                    self.assertEqual([p['game_rel'] for p in parts], [body, *pistols])
+                    self.assertTrue(all(p['auto_equip'] for p in parts[1:]))
+
     def test_ignite_daredevil_equips_reused_gameplay_nunchaku(self):
         body = 'Characters/1055/1055104/Meshes/SK_1055_1055104'
         stock = 'Characters/1055/1055001/Weapons'

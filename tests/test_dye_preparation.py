@@ -184,6 +184,28 @@ class DyePreparation(unittest.TestCase):
         self.assertGreater(int(tinted[0, 0, 2]), int(generic[0, 0, 2]) + 50)
         np.testing.assert_array_equal(tinted[:, 16:], generic[:, 16:])
 
+    def test_deadpool_jersey_bakes_the_authored_centred_logo_in_both_forms(self):
+        background = (45, 62, 81)
+        self.images['diff'] = Image.new('RGB', (16, 16), background)
+        self.images['logo'] = Image.new('RGBA', (8, 8))
+        self.images['logo'].paste((255, 255, 255, 255), (2, 2, 6, 6))
+        self.regions = {}
+        material = 'Characters/1057/1057102/Materials/MI_1057102_Equip_07'
+        authored = {'textures': {'DyeingLogo1': 'logo'}, 'colors': [
+            {'name': 'DyeingLogo1_UVScaleOffet', 'rgba': [4, 4, -1, 1]},
+            {'name': 'DyeingLogo1_Color', 'rgba': [.25, 1, 0, 1]},
+        ]}
+        with (patch.object(D.M, 'read_material', return_value=authored),
+              patch.object(D.M, 'read_material_original', return_value=authored)):
+            gameplay = self.bake(material)
+            lobby = self.bake(material.replace('/Materials/', '/Materials/Lobby/'), original=True)
+            undyed = self.bake(material, dye_off=True)
+        self.assertEqual(tuple(gameplay[8, 24]), (136, 255, 0))
+        self.assertEqual(tuple(gameplay[24, 8]), background)
+        self.assertEqual(tuple(gameplay[8, 20]), background)
+        np.testing.assert_array_equal(lobby, gameplay)
+        np.testing.assert_array_equal(undyed, np.broadcast_to(background, undyed.shape))
+
     def test_edited_png_stamp_includes_subsecond_changes(self):
         png = self.root / "edited.png"
         png.write_bytes(b"one")

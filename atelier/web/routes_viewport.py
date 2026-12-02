@@ -367,19 +367,21 @@ def register(app, R):
             return "0"
 
     def _dye_version(game_rel, texs):
-        """Cache-busting stamp for a dyed composite. It changes when the Region colours are re-saved
-        (the material's project JSON) OR when the mask/diffuse are edited — those are its three inputs."""
+        """Invalidate the composite when its material parameters or source textures change."""
+        from atelier.handlers.dye import jersey_logo_slots
+
         parts = []
         jp = R.project_base(game_rel) + ".json"
         try:
             parts.append(str(os.stat(jp).st_mtime_ns) if os.path.exists(jp) else "0")
         except OSError:
             parts.append("0")
-        for slot in ("DyeingTexture", "BaseColor"):
+        assignments = R._custom_tex.assignments(game_rel)
+        for slot in ("DyeingTexture", "BaseColor", *jersey_logo_slots(game_rel)):
             g = (texs or {}).get(slot)
             if g:
                 parts.append(_tex_version(g))
-            parts.append((R._custom_tex.assignments(game_rel).get(slot) or {}).get('file', '0'))
+            parts.append((assignments.get(slot) or {}).get('file', '0'))
         return "-".join(parts)
 
     def _texture_png(game_rel, original=False):
