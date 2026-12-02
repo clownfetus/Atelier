@@ -11,9 +11,10 @@ import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor } from './viewport-effects.js';
 import { galleryShade } from './viewport-gallery.js';
-import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, usesTorchHeat, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { loadWarlockStar } from './viewport-warlock.js';
 import { loadStrangeWristRings } from './viewport-strange.js';
+import { loadTorchFlames } from './viewport-torch.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
@@ -324,6 +325,10 @@ function pickBaseIdx(colors, explicitOnly = false) {
 function previewBaseIdx(info, colors = info.colors) {
   const master = info.surface?.shader_master || info.surface?.parent || '';
   if (/^M_1027301_Gem$/i.test(master)) return (colors || []).findIndex(row => /^Gra_DownColor$/i.test(row.name));
+  // Base_Color belongs to the Torch's heat layer. BaseTint controls the paint.
+  if (usesTorchHeat(master, info.game_rel)) return (colors || []).findIndex(row => /^BaseTint$/i.test(row.name));
+  // Iron Fist's star colours belong to the powered-up effect graph.
+  if (/^M_1052_(?:Body|Cape)$/i.test(master)) return pickBaseIdx(colors, true);
   const cosmic = cosmicSurface(info);
   if (cosmic && cosmic.baseParam !== 'bgtex') return (colors || []).findIndex(row => /^color[_ ]*overlay$/i.test(row.name));
   // Hellfire Protocol's painted crystal and skin already have the standing
@@ -564,6 +569,9 @@ function disposeTree(obj) {
       for (const value of Object.values(m)) {
         if (value?.isTexture && !keep.has(value)) dispose(value);
       }
+      if (o.userData.previewEffect) {
+        for (const texture of Object.values(m.translucentMaps || {})) if (!keep.has(texture)) dispose(texture);
+      }
       dispose(m);
     });
   });
@@ -779,6 +787,7 @@ async function preparePreviewRig(gltf, gameRel) {
   await Promise.all([
     loadWarlockStar(gameRel, gltf.scene, rig, mesh, texture, disposeTree),
     loadStrangeWristRings(gameRel, rig, texture),
+    loadTorchFlames(gameRel, rig, mesh, texture, disposeTree),
   ]);
   return rig;
 }

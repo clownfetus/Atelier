@@ -123,7 +123,9 @@ const source=fs.readFileSync(process.argv[1],'utf8');
 const start=source.indexOf('function pickBaseIdx(');
 const end=source.indexOf('// The emissive glow',start);
 assert.ok(start>=0 && end>start);
-const environment={cosmicSurface:()=>null};vm.createContext(environment);vm.runInContext(source.slice(start,end),environment);
+const torchMaterials=new Set(['M_1017001_Body_FX','M_1017001_Skin','M_1017102_Body','M_1017500_Body_FX']);
+const environment={cosmicSurface:()=>null,usesTorchHeat:master=>torchMaterials.has(master)};
+vm.createContext(environment);vm.runInContext(source.slice(start,end),environment);
 const choose=names=>environment.pickBaseIdx(names.map(name=>({name})));
 assert.equal(choose(['BaseTint','VenousGrowthBaseColor','VenousGrowthColor']),0);
 assert.equal(choose(['VenousGrowthBaseColor','BaseTint']),1,'Order must not select the effect tint');
@@ -136,6 +138,11 @@ assert.equal(choose(['BackBaseTint','FX_104451_Color']),-1,'The cape reverse tin
 assert.equal(choose(['ReflectionTint','Cube Map BaseColor','FabricTint']),2,'Reflection colours should not compete with a surface tint');
 assert.equal(choose(['Halo_Color','FX_Halo_Tint']),-1,'Mr Malignance Halo_Color belongs to an effect, not the trousers');
 assert.equal(choose(['Halo_Color','Jacket_Color']),1,'A separate fabric colour remains selectable');
+for (const parent of ['M_1052_Body', 'M_1052_Cape']) {
+  const effect = {name:'StarTex1_Color',rgba:[0,5,.36504,1]};
+  assert.equal(environment.previewBaseIdx({surface:{parent},colors:[effect]}),-1);
+  assert.equal(environment.previewBaseIdx({surface:{parent},colors:[effect,{name:'BaseTint'}]}),1);
+}
 for(const form of ['', 'Lobby/']){
   for(const slot of ['Body_01','Equip_01']){
     const game_rel='Characters/1053/1053300/Materials/'+form+'MI_1053300_'+slot;
@@ -147,6 +154,12 @@ for(const form of ['', 'Lobby/']){
 const yggrootOrb={surface:{shader_master:'M_1027301_Gem'}};
 const orbColours=[{name:'Matcap - Color'},{name:'Gra_DownColor'},{name:'FresnelColor'}];
 assert.equal(environment.previewBaseIdx(yggrootOrb,orbColours),1);
+const torchColours=[{name:'Base_Color'},{name:'Color_Fresnel'},{name:'BaseTint'}];
+for (const shader_master of torchMaterials) {
+  const torch={surface:{shader_master},colors:torchColours};
+  assert.equal(environment.previewBaseIdx(torch),2,'Human Torch uses the actual paint tint');
+  assert.equal(environment.previewBaseIdx(torch,torchColours.slice(0,2)),-1,'Heat colours must not multiply the paint');
+}
 console.log('PASS canonical base tint and effect colour selection');
 '''
         result=subprocess.run([shutil.which('node'),'-e',script,str(ROOT/'gui/viewport.js')],

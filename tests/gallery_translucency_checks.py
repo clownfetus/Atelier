@@ -135,6 +135,41 @@ def check(page, base):
           'Only the masked cracks should emit green light on opaque skin');
       }
       crackMask.dispose();
+      const torch = {surface:{blend_mode:'BLEND_Masked', parent:'M_1017001_Body_FX'},
+        textures:{'0-Tex':'cells', FX_Base01:'noise', BaseColor:'suit'},
+        colors:[{name:'Base_Color',rgba:[.25,.03,0,1]}, {name:'Color_Fresnel',rgba:[1.5,.55,.075,1]}],
+        scalars:[{name:'Base_Strength',value:7}]};
+      const heatMap = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat);
+      heatMap.needsUpdate = true;
+      applySurface(material, torch);
+      expect(material.translucency?.maps.torchCells === 'cells' && material.translucency.maps.torchNoise === 'noise',
+        'The standing heat effect should use the costume’s authored textures');
+      material.translucentMaps = {torchCells:heatMap, torchNoise:heatMap};
+      const heated = pixelAt(0);
+      expect(heated[3] === 255 && heated[0] > 40 && heated[0] > heated[2],
+        'The authored heat should emit without making the underlying body translucent');
+      expect(!translucentPreview({...torch, surface:{...torch.surface,parent:'M_Common_Body'}}),
+        'Ordinary body shaders keep their original shading');
+      const summerHair = {...torch, game_rel:'Characters/1017/1017502/Materials/Lobby/MI_1017502_Hair_01',
+        surface:{...torch.surface,parent:'M_1017001_Hair'}, colors:[{name:'0_BaseColor02',rgba:[1,.66,.22,1]}]};
+      expect(translucentPreview(summerHair)?.uniforms.atelierTorchFlame[1] === .66
+        && !translucentPreview({...summerHair,game_rel:'Characters/1017/1017502/Materials/MI_1017502_Hair_01'}),
+        'Only the affected Sunny Sizzler lobby slot uses its warm hair mask');
+      material.transparent = true;
+      material.opacity = 0;
+      material.alphaTest = 0;
+      material.depthWrite = false;
+      for (const [kind, maps] of [
+        ['torchCrownFlame', {torchCrownAtlas:'atlas'}],
+        ['torchArmFlame', {torchFlameNoise:'noise', torchFlameTrail:'trail', torchFlameMask:'mask'}],
+      ]) {
+        material.translucency = {kind, maps, uniforms:{}};
+        material.translucentMaps = {};
+        expect(pixelAt(0)[3] === 0, `${kind} needs its stock textures to show`);
+        material.translucentMaps = Object.fromEntries(Object.keys(maps).map(name => [name, heatMap]));
+        expect(pixelAt(0)[3] > 100, `${kind} should show through the transparent geometry`);
+      }
+      heatMap.dispose();
       applySurface(material, {surface, textures:{SequencesTex:'atlas'}, scalars:[
         {name:'USequences',value:2}, {name:'VSequences',value:1}], colors:[{name:'Step2Color',rgba:[0,1,0,1]}]});
       material.translucentMaps = null;

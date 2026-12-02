@@ -3,6 +3,55 @@ import { flowRibbonLayers } from './viewport-ribbon.js';
 import { compileWarlockRing } from './viewport-warlock.js';
 
 function proceduralLayers(kind, has, maps) {
+  if (kind === 'torchCrownFlame') {
+    if (!has('torchCrownAtlas')) return {surface: 'diffuseColor.a = 0.;', emission: ''};
+    return {
+      surface: `
+        float frame = mod(floor(atelierFxTime * 24.), 30.);
+        vec2 cell = vec2(mod(frame, 6.), floor(frame / 6.));
+        vec2 atlasUV = vec2(vAtelierFxUV.x, 1. - vAtelierFxUV.y);
+        vec4 fire = texture2D(atelier_torchCrownAtlas, (cell + .10 + .80 * atlasUV) / vec2(6., 5.));
+        diffuseColor.a = fire.a * smoothstep(.0, .19, vAtelierFxUV.y);
+      `,
+      emission: 'totalEmissiveRadiance += mix(vec3(.989, .219, .065), vec3(1.5, .85, .20), smoothstep(.52, .92, fire.r)) * 1.8;',
+    };
+  }
+  if (kind === 'torchArmFlame') {
+    if (!Object.keys(maps).every(has)) return {surface: 'diffuseColor.a = 0.;', emission: ''};
+    return {
+      surface: `
+        vec2 flameUV = vAtelierFxUV * vec2(2., .7) + vec2(.04, .56) * atelierFxTime;
+        float flameWarp = texture2D(atelier_torchFlameNoise, flameUV).r;
+        float trail = texture2D(atelier_torchFlameTrail, flameUV + vec2(.19 * flameWarp, .0)).r;
+        float tip = smoothstep(.0, .20, vAtelierFxUV.y) * (1. - smoothstep(.65, 1., vAtelierFxUV.y));
+        float flame = smoothstep(.27, .80, trail * .74 + flameWarp * .38);
+        diffuseColor.a = flame * tip * texture2D(atelier_torchFlameMask, vAtelierFxUV).r;
+      `,
+      emission: 'totalEmissiveRadiance += mix(vec3(1., .037, 0.), vec3(5., 3.779, 0.), flame * flame);',
+    };
+  }
+  if (kind === 'torchHeat') {
+    if (!has('torchCells')) return {surface: '', emission: ''};
+    return {
+      surface: `
+        float torchEdge = pow(1. - clamp(dot(nonPerturbedNormal, normalize(vViewPosition)), 0., 1.), 2.);
+        float torchRimCoverage = min(1., length(atelierTorchRim) * atelierTorchHeat)
+          * smoothstep(.12, .8, torchEdge);
+        diffuseColor.rgb *= 1. - .76 * torchRimCoverage;
+        diffuseColor.rgb *= mix(vec3(1.), sqrt(max(atelierTorchFlame, vec3(0.))), atelierTorchWarmth);
+      `,
+      emission: `
+        vec2 torchUV = vAtelierFxUV * 2. + vec2(0., -.15) * atelierFxTime;
+        float cells = texture2D(atelier_torchCells, torchUV).r;
+        float heatNoise = ${has('torchNoise') ? 'texture2D(atelier_torchNoise, torchUV * 1.5).r' : '.5'};
+        totalEmissiveRadiance += atelierTorchHeat * (diffuseColor.rgb * atelierTorchPaint
+          + atelierTorchBase * (.16 + .24 * heatNoise)
+          + atelierTorchFlame * atelierTorchWarmth * (.12 + .23 * heatNoise)
+          + atelierTorchRim * (.52 * torchEdge + .28 * smoothstep(.35, .8, torchEdge)
+            + .12 * smoothstep(.65, .95, cells) * heatNoise));
+      `,
+    };
+  }
   if (kind === 'infinityHulk') {
     if (!has('infinityCracks')) return {surface: '', emission: ''};
     return {

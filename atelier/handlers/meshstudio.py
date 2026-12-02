@@ -239,10 +239,10 @@ def _indexed_meshes(skin_id, entries):
         if MESH_SKIP.search(name) or _NON_PREVIEW_MESH.search(name) or '/fpphands/' in path.lower():
             continue
         gr = path[:-7]
-        # Glittering Goddess has effects in both the body and weapons folders.
-        # None is a standalone costume or needs a default hand attachment.
-        emma_effect = bool(_EMMA_ABILITY_PART.fullmatch(gr))
-        weapon = emma_effect or ("/weapons/" in path.lower() and not _BODY_FORM_PATH.search(path))
+        # Glittering Goddess and Binary Fist store effect rigs beside their bodies.
+        ability_effect = bool(_EMMA_ABILITY_PART.fullmatch(gr) or re.fullmatch(
+            r'Characters/1052/1052301/Meshes/SK_1052301_11_00[1-3]', gr, re.I))
+        weapon = ability_effect or ("/weapons/" in path.lower() and not _BODY_FORM_PATH.search(path))
         # Emotes, animation helpers and cue geometry can sit beside Meshes,
         # outside Weapons. They must not become the character's default body.
         if not weapon and (re.search(r'/(?:slots?|animations|cues)/', path, re.I) or _PROP_PATH.search(path)):
@@ -259,7 +259,7 @@ def _indexed_meshes(skin_id, entries):
                 row['body_form'] = '1011'
             attachment = body_attachment(gr)
             row['auto_equip'] = bool(attachment or (
-                not emma_effect and name.lower().startswith('sk_')
+                not ability_effect and name.lower().startswith('sk_')
                 and (_HELD_WEAPON.search(name) or is_adam_staff(gr))
                 and gr.casefold() not in _MANUAL_WEAPONS
                 and not (_OPTIONAL_WEAPON.search(name) or _WEAPON_PROP.search(name))
@@ -508,6 +508,7 @@ def preview_bindings(game_rel, requested):
 
 
 _COSTUME_PACKAGE = re.compile(r'^Characters/(\d{4})/(\d{7})/', re.I)
+_CLASSIC_CONTRAST_GLASS = 'characters/1050/1050312/materials/mi_1050312_equip_06'
 
 
 def _component_materials(skin_id, mesh_owner, record, bindings, views):
@@ -570,10 +571,37 @@ def _daredevil_weapon_material(skin_id, mesh, material, candidates):
     return gameplay[0] if len(gameplay) == 1 else None
 
 
+def _preview_material_override(source, record, material):
+    from atelier.index import index_lookup
+
+    if material.casefold() == _CLASSIC_CONTRAST_GLASS:
+        # The actor references a missing gameplay package. The shipped version
+        # in Lobby uses the same material master and this costume's highlight map.
+        packages = index_lookup()
+        if _CLASSIC_CONTRAST_GLASS + '.uasset' not in packages:
+            parent, leaf = _CLASSIC_CONTRAST_GLASS.rsplit('/', 1)
+            fallback = packages.get(f'{parent}/lobby/{leaf}.uasset')
+            return fallback[0][:-7] if fallback else None
+        return None
+    if not source:
+        return None
+    prefix = f'characters/{source[:4]}/{source}/materials/'
+    if not material.casefold().startswith(prefix):
+        return None
+    leaf = material[len(prefix):].casefold().removeprefix('lobby/')
+    lobby = record.get('lobby_shape') is not None or '/lobby/' in material.casefold()
+    packages = index_lookup()
+    folder = prefix + 'black/'
+    entry = packages.get(f'{folder}lobby/{leaf}.uasset') if lobby else None
+    entry = entry or packages.get(f'{folder}{leaf}.uasset')
+    return entry[0][:-7] if entry else None
+
+
 def material_bindings(skin_id, meshes):
     """Bind component overrides, mesh defaults and manually selected recolour materials."""
     from atelier.paths import skin_entries
     from atelier.handlers.meshvisibility import hidden_sections, is_saved
+    from atelier.handlers.costume_components import future_foundation_source
     if not isinstance(meshes, list) or len(meshes) > 32:
         raise ValueError('Invalid model list')
     for record in meshes:
@@ -602,6 +630,7 @@ def material_bindings(skin_id, meshes):
         if name.lower().startswith('mi_') and name.lower().endswith('.uasset'):
             candidates.setdefault(canon(name[:-7]), []).append(path[:-7])
     components_by_view = {}
+    colour_source = future_foundation_source(skin_id)
     for record in meshes:
         gr = record['game_rel']
         config.validate_game_rel(gr)
@@ -641,6 +670,11 @@ def material_bindings(skin_id, meshes):
                 elif matches:
                     binding['mapping_via'] = 'ambiguous'
                     binding['material_warning'] = 'This recolour has ambiguous material variants; the mesh material was kept.'
+            resolved = binding.get('game_rel')
+            if resolved and not binding.get('mapping_error'):
+                override = _preview_material_override(colour_source, record, resolved)
+                if override:
+                    binding.update(game_rel=override, material_set_override=True)
             sections = binding.get('shared_slots') or [binding]
             binding['hidden'] = all(any(is_saved(s, section.get('slot_index'), section['slot_name']) for s in saved)
                                     for section in sections)

@@ -378,6 +378,16 @@ class Studio(unittest.TestCase):
         self.assertTrue(any(r['name']=='SK_Gun_L' for r in result))
         self.assertEqual(meshstudio.skin_meshes('../skin'), [])
 
+    def test_binary_fist_opens_on_the_costume_body(self):
+        root = 'Characters/1052/1052301/Meshes'
+        body = f'{root}/SK_1052_1052301'
+        effects = [f'{root}/SK_1052301_11_{index:03}' for index in range(1, 4)]
+        with patch('atelier.paths.skin_entries', return_value=[(path + '.uasset', '') for path in (*effects, body)]):
+            primary, *parts = meshstudio.skin_meshes('1052301')
+        self.assertEqual((primary['kind'], primary['game_rel']), ('body', body))
+        self.assertEqual([part['game_rel'] for part in parts], effects)
+        self.assertTrue(all(part['kind'] == 'weapon' and not part['auto_equip'] for part in parts))
+
     def test_hawkeyes_entrance_pole_stays_available_for_manual_inspection(self):
         root = 'Characters/1021/1021302'
         body = f'{root}/Meshes/SK_1021_1021302'
@@ -635,6 +645,49 @@ class Studio(unittest.TestCase):
                 resolve.return_value = [{**binding, 'game_rel':original}]
                 result, = meshstudio.material_bindings(selected, [{'game_rel':self.gr, 'slots':[]}])
                 self.assertEqual((result['game_rel'], result['mapping_via']), (target, 'component'))
+
+    def test_future_foundation_black_colour_ids_use_their_own_materials(self):
+        for skin, base in (('1017503', '1017501'), ('1050503', '1050501')):
+            root = f'Characters/{skin[:4]}/{base}'
+            for lobby in (False, True):
+                with self.subTest(skin=skin, lobby=lobby):
+                    form = {'lobby_shape': '0'} if lobby else {}
+                    body = f'{root}/Meshes/SK_{skin[:4]}_{base}' + ('_Lobby' if lobby else '')
+                    stock = f'{root}/Materials/MI_{base}_Equip_01'
+                    black = f'{root}/Materials/Black/' + ('Lobby/' if lobby else '') + f'MI_{base}_Equip_01'
+                    mask = f'{root}/Textures/Black/T_{skin}_Equip_01_ColorID.uasset'
+                    proof = f'{root}/Materials/Black/MI_{base}_Equip_01.uasset'
+                    packages = {path.casefold(): (path, '', 'Marvel/Content/Marvel/')
+                                for path in (mask, proof, black + '.uasset')}
+                    slot = {'key': 'a', 'slot_index': 0, 'slot_name': 'Suit', 'game_rel': stock}
+                    with (patch('atelier.index.index_lookup', return_value=packages),
+                          patch('atelier.paths.skin_entries', return_value=[]),
+                          patch('atelier.import_server.available', return_value=True),
+                          patch('atelier.handlers.costume_components.installed_components', return_value=[]),
+                          patch.object(meshstudio, 'preview_bindings', side_effect=lambda *_: [slot.copy()])):
+                        rows, = meshstudio.material_bindings(skin, [{'game_rel': body, **form}])
+                        self.assertEqual(rows['game_rel'], black)
+                        rows, = meshstudio.material_bindings(base, [{'game_rel': body, **form}])
+                        self.assertEqual(rows['game_rel'], stock)
+
+    def test_classic_contrast_uses_installed_glass_when_gameplay_override_is_missing(self):
+        body = 'Characters/1050/1050310/Meshes/SK_1050_1050310'
+        stock = 'Characters/1050/1050310/Materials/MI_1050310_Equip_06'
+        missing = 'Characters/1050/1050312/Materials/MI_1050312_Equip_06'
+        glass = 'Characters/1050/1050312/Materials/Lobby/MI_1050312_Equip_06'
+        packages = {(glass + '.uasset').casefold(): (glass + '.uasset', '', 'Marvel/Content/Marvel/')}
+        slot = {'key': 'a', 'slot_index': 0, 'slot_name': 'Glass', 'game_rel': stock}
+        with (patch('atelier.index.index_lookup', return_value=packages),
+              patch('atelier.paths.skin_entries', return_value=[]),
+              patch('atelier.import_server.available', return_value=True),
+              patch('atelier.handlers.costume_components.installed_components',
+                    return_value=[{'game_rel': body, 'materials': [missing]}]),
+              patch.object(meshstudio, 'preview_bindings', side_effect=lambda *_: [slot.copy()])):
+            rows, = meshstudio.material_bindings('1050312', [{'game_rel': body}])
+            self.assertEqual(rows['game_rel'], glass)
+            packages[(missing + '.uasset').casefold()] = (missing + '.uasset', '', 'Marvel/Content/Marvel/')
+            rows, = meshstudio.material_bindings('1050312', [{'game_rel': body}])
+            self.assertEqual(rows['game_rel'], missing)
 
     def test_unreadable_component_assignments_require_retry_and_cancellation_propagates(self):
         from atelier import jobs

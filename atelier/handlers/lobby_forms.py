@@ -128,6 +128,9 @@ def _held_weapon_forms(skin_id, includes_weapon, hand=None, attachment=None):
 def installed_forms(skin_id):
     if not isinstance(skin_id, str) or not re.fullmatch(r'[0-9]{7}', skin_id):
         return []
+    from atelier.handlers.costume_components import future_foundation_source
+
+    skin_id = future_foundation_source(skin_id) or skin_id
     if skin_id.startswith('1046') and (forms := _held_weapon_forms(skin_id, meshstudio.is_adam_staff)):
         return forms
     if skin_id.startswith('1058') and (forms := _held_weapon_forms(skin_id, meshstudio.is_gambit_pole)):

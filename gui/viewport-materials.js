@@ -30,6 +30,12 @@ const empressGlowColours = {
   m_1024301_jewelry_fx: 'color',
 };
 const infinitySkinShader = /^M_1011800_(?:10112_)?Skin$/i;
+const torchHeatShader = /^M_1017(?:001_(?:Body_FX|Skin)|102_Body|500_Body_FX)$/i;
+const sunnySizzlerHair = /^Characters\/1017\/1017502\/Materials\/Lobby\/MI_1017502_Hair_01$/i;
+
+export function usesTorchHeat(master, materialPath) {
+  return torchHeatShader.test(master) || (/^M_1017001_Hair$/i.test(master) && sunnySizzlerHair.test(materialPath));
+}
 
 // The gameplay mesh merges the ten gems. The positions and colours below
 // pair its bind pose with the individual Lobby meshes and their Gra_DownColor.
@@ -145,7 +151,7 @@ export function cosmicSurface(info) {
   return {base, baseParam, galaxy, cloak: baseParam === 'basetex' && Boolean(base) && /translucent/i.test(info.surface?.blend_mode || '')};
 }
 
-function proceduralTranslucency(master, textures, scalar, colour, effectPreview) {
+function proceduralTranslucency(master, textures, scalar, colour, effectPreview, materialPath) {
   const uv = name => {
     const values = colour(name, []);
     return [values[0] ?? 1, values[1] ?? 1, values[2] ?? 0, values[3] ?? 0];
@@ -204,6 +210,19 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview)
   }
   const ribbon = flowRibbonPreview(master, textures, scalar, colour, procedural);
   if (ribbon) return ribbon;
+  if (usesTorchHeat(master, materialPath) && textures.has('0tex')) {
+    const strength = THREE.MathUtils.clamp((scalar('basestrength') ?? 0) / 7, 0, 1.6);
+    const stockHead = /^Characters\/1017\/1017001\/Materials\/(?:Lobby\/)?MI_1017001_Head$/i.test(materialPath);
+    const summerHair = sunnySizzlerHair.test(materialPath);
+    return procedural('torchHeat', {torchCells: '0tex', torchNoise: 'fxbase01'}, {
+      atelierTorchBase: colour('basecolor', [0, 0, 0]).slice(0, 3),
+      atelierTorchRim: colour('colorfresnel', [0, 0, 0]).slice(0, 3),
+      atelierTorchFlame: colour(summerHair ? '0basecolor02' : '0basecolor01', [1, .18522, .0152]).slice(0, 3),
+      atelierTorchWarmth: summerHair ? .65 : stockHead ? .52 : 0,
+      atelierTorchHeat: strength,
+      atelierTorchPaint: /_Skin$/i.test(master) ? .72 : .48,
+    });
+  }
   if (infinitySkinShader.test(master) && textures.has('fxemissivemask')) {
     const [scaleX, scaleY] = uv('fxuvtilingremissive');
     const [speedX, speedY] = uv('fxuvsoemissive');
@@ -437,12 +456,13 @@ export function translucentPreview(info) {
   const master = surface.shader_master || surface.parent || '';
   const transparent = /translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
   const maskedEffect = /masked/i.test(surface.blend_mode || '') &&
-    (infinitySkinShader.test(master) || /^m_(?:common_jellygalaxy|1018801_cloak|1022506_blackhole|1025body_(?:1_00[12]|19_001))$/i.test(master));
+    (usesTorchHeat(master, info.game_rel) || infinitySkinShader.test(master) ||
+      /^m_(?:common_jellygalaxy|1018801_cloak|1022506_blackhole|1025body_(?:1_00[12]|19_001))$/i.test(master));
   if (surface.preview_omitted || (!transparent && !maskedEffect)) return null;
   const textures = new Map(Object.entries(info.textures || {}).map(([name, path]) => [canonical(name), path]));
   const scalar = name => surfaceScalar(info, name);
   const colour = (name, fallback) => surfaceColour(info, name) || fallback;
-  const procedural = proceduralTranslucency(master, textures, scalar, colour, surface.effect_preview);
+  const procedural = proceduralTranslucency(master, textures, scalar, colour, surface.effect_preview, info.game_rel);
   if (procedural?.kind === 'jellyGalaxy' && arcanaBodyMaterial.test(info.game_rel)) {
     const rim = colour('rimlightcolor', [0, .5, .33785]), lines = colour('dynamiclinecolor', [.15553, .58325, 2.5]);
     procedural.kind = 'arcanaForearms';

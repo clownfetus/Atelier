@@ -82,6 +82,9 @@ export function createShowcaseDuo({
               if (item[key]) textures.add(item[key]);
             }
           }
+          if (node.userData.previewEffect) {
+            for (const texture of Object.values(item.translucentMaps || {})) textures.add(texture);
+          }
         }
       }
     });
@@ -232,7 +235,9 @@ export function createShowcaseDuo({
           node.raycast = () => {};
         });
 
-        if (weapon || parts.length > 1 || /^Characters\/1046\/1046302\//i.test(path)) {
+        const cosmicWarlock = /^Characters\/1046\/1046302\//i.test(path);
+        const torch = /^Characters\/1017\/1017\d{3}\/Meshes\//i.test(path);
+        if (weapon || parts.length > 1 || cosmicWarlock || torch) {
           const {attachmentRig, bindWeapon, updateWeapon} = await import('./viewport-attachments.js');
           const rig = attachmentRig(gltf);
           if (weapon) {
@@ -242,11 +247,15 @@ export function createShowcaseDuo({
             updateWeapon(original, binding);
           } else {
             body = {root: gltf.scene, rig};
-            if (/^Characters\/1046\/1046302\//i.test(path)) {
+            const originalTexture = texture => loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(texture)}&original=1`);
+            const disposeEffect = root => disposeScene(root, {disposeMaps: true});
+            if (cosmicWarlock) {
               const {loadWarlockStar} = await import('./viewport-warlock.js');
-              await loadWarlockStar(path, gltf.scene, rig, loadMesh,
-                texture => loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(texture)}&original=1`),
-                root => disposeScene(root, {disposeMaps: true}));
+              await loadWarlockStar(path, gltf.scene, rig, loadMesh, originalTexture, disposeEffect);
+            }
+            if (torch) {
+              const {loadTorchFlames} = await import('./viewport-torch.js');
+              await loadTorchFlames(path, rig, loadMesh, originalTexture, disposeEffect);
             }
             if (comparisonTextures !== textures) {
               disposeScene(group);

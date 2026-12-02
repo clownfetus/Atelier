@@ -11,6 +11,22 @@ from atelier.unreal_refs import imported_package
 _GAMEPLAY_TABLE = 'Data/DataTable/MarvelHeroSkinTable.uasset'
 _MESH_FIELDS = ('SkeletalMeshAsset_SoftPtr', 'SkeletalMeshAsset', 'SkinnedAsset', 'SkeletalMesh')
 _COMPONENT_TYPES = {'MarvelSkeletalMeshComponent', 'SkeletalMeshComponent'}
+_FUTURE_FOUNDATION_VARIANTS = {'1017503': '1017501', '1050503': '1050501'}
+
+
+def future_foundation_source(skin_id):
+    """Resolve the alternate Colour ID stored inside the original costume's folder."""
+    source = _FUTURE_FOUNDATION_VARIANTS.get(skin_id)
+    if not source:
+        return None
+    from atelier.index import index_lookup
+
+    root = f'characters/{source[:4]}/{source}'
+    packages = index_lookup()
+    if (f'{root}/textures/black/t_{skin_id}_equip_01_colorid.uasset' in packages
+            and f'{root}/materials/black/mi_{source}_equip_01.uasset' in packages):
+        return source
+    return None
 
 
 def gameplay_actors(document):
@@ -176,6 +192,7 @@ def installed_components(skin_id, lobby=False):
     """Return per-shape canonical meshes and positional MI overrides for a costume on this build."""
     if not isinstance(skin_id, str) or not re.fullmatch(r'[0-9]{7}', skin_id):
         return []
+    skin_id = future_foundation_source(skin_id) or skin_id
     from atelier.index import index_lookup
 
     packages = index_lookup()
