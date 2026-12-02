@@ -312,7 +312,7 @@
     };
     option('standard', 'Standard mod', 'Replaces the edited game assets.');
     option('skin-swapper', 'Skin Swapper mod (Project Galacta)', offer.status.available
-      ? 'Your edited mesh in its own Galacta folder, loaded by the Skin Swapper Companion App.'
+      ? 'Choose your edited mesh in the in-game Skin Swapper.'
       : 'Unavailable: ' + offer.status.reasons.join(' '), !offer.status.available);
     body.append(field);
   }
@@ -343,7 +343,7 @@
       input.addEventListener('input', () => { state[key] = input.value; schedule(); });
       wrap.append(el('span', label), input); body.append(wrap);
     };
-    field('skin-swapper-name', 'Skin name', 'skinName');
+    field('skin-swapper-name', 'Skin name in Galacta', 'skinName');
     field('skin-swapper-author', 'Author', 'author');
     const meshes = el('div', undefined, 'skin-swapper-meshes'), forms = new Map();
     for (const mesh of offer.meshes) {
@@ -379,16 +379,21 @@
     }
     async function check(id) {
       let result;
-      try { result = await offer.plan(options(), current.snapshot.modName); } catch (error) { result = { problems: [error.message] }; }
+      if (!checks.isConnected) return;
+      try { result = await offer.plan(options(), current.snapshot.modName); } catch (error) { result = { error: error.message }; }
       if (id !== request || !checks.isConnected) return;
+      const entries = Array.isArray(result?.entries) ? result.entries : [];
       for (const [gameRel, form] of forms) {
-        const entry = result?.entries?.find(entry => entry.game_rel === gameRel);
+        const entry = entries.find(entry => entry?.game_rel === gameRel);
         form.textContent = Number.isInteger(entry?.sculpt)
           ? entry.sculpt === 0 ? 'Form 0 (default)' : 'Form ' + entry.sculpt
           : 'Form unavailable';
       }
-      const problems = [...(result?.problems || ['The Skin Swapper checks could not run.']),
-        ...(result?.status && !result.status.available ? result.status.reasons : [])];
+      const problems = Array.isArray(result?.problems) ? [...result.problems] : [];
+      if (result?.status?.available === false && Array.isArray(result.status.reasons)) problems.push(...result.status.reasons);
+      const complete = result?.ok !== false && result?.status?.available === true && Array.isArray(result.problems)
+        && offer.meshes.every(mesh => entries.some(entry => entry?.game_rel === mesh.game_rel && Number.isInteger(entry.sculpt)));
+      if (!problems.length && !complete) problems.push(result?.error || 'Could not validate all meshes. Refresh the review to try again.');
       checks.replaceChildren(...problems.map(problem => el('li', problem)));
       checks.hidden = !problems.length;
       build.disabled = problems.length > 0;
@@ -552,8 +557,35 @@
     report.append(build, copy, copied);
     report.hidden = false;
   }
+  function meshPathRow(mesh) {
+    const row = document.createDocumentFragment();
+    const controls = el('div', undefined, 'skin-swapper-mesh');
+    const copy = el('button', 'Copy path', 'btn');
+    copy.type = 'button';
+    copy.setAttribute('aria-label', 'Copy mesh path for form ' + mesh.form);
+    const status = el('span');
+    status.setAttribute('role', 'status');
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(mesh.path); }
+      catch {
+        if (!copy.isConnected || !overlay.classList.contains('active')) return;
+        if (!copyWithSelection(mesh.path)) {
+          status.textContent = 'Select the path below to copy it.';
+          return;
+        }
+      }
+      status.textContent = 'Copied.';
+    });
+    controls.append(el('strong', 'Form ' + mesh.form), status, copy);
+    row.append(controls, el('code', mesh.path, 'export-review-path'));
+    return row;
+  }
+
   function renderResult() {
     const { snapshot, result, callbacks } = current;
+    const swapper = result.galacta_folder && callbacks.skinSwapper;
+    const included = swapper ? swapper.meshes : snapshot.included;
+    const leftOut = swapper ? snapshot.included.filter(item => !included.includes(item)) : [];
     const built = result.ok || result.built;
     const pending = !!result.install_token;
     const installWarning = result.install_warning;
@@ -580,9 +612,9 @@
     } else if (result.kept_export) {
       body.append(resultMessage('The files are saved in the export folder.'));
     }
-    if (built && snapshot.included.length && window.AtelierMotion?.compositionStrip) {
+    if (built && included.length && window.AtelierMotion?.compositionStrip) {
       const comp = el('div', undefined, 'export-review-comp');
-      window.AtelierMotion.compositionStrip(comp, snapshot.included);
+      window.AtelierMotion.compositionStrip(comp, included);
       body.append(comp);
     }
     const paths = [
@@ -601,8 +633,14 @@
     }
     if (result.galacta_folder) {
       paths.push(['Galacta folder', result.galacta_folder]);
-      body.append(el('p', 'Galacta folder: ' + result.galacta_folder, 'export-review-path'),
-        el('p', 'Load it with the Project Galacta Companion App. Atelier never edits skins.txt; the Companion App manages it.'));
+      body.append(el('p', 'Galacta folder: ' + result.galacta_folder, 'export-review-path'));
+      if (!pending) {
+        const install = result.installed_dir ? '' : 'Copy the exported .pak, .utoc and .ucas files into your mods folder. ';
+        const costume = swapper?.skinLabel || (swapper?.skin ? 'costume ' + swapper.skin : 'the target costume');
+        body.append(el('p', install + 'Scan mods in the Galacta Companion App, then choose Write to game in Manifest. ' +
+          'Equip ' + costume + ' and select your mod in the Skin Swapper.'));
+      }
+      list('Mesh paths for Skin VFX', result.galacta_meshes || [], meshPathRow);
     }
     if (installWarning?.conflicts?.length) {
       body.append(el('p', 'Other enabled mods contain the same packages. The game may load a different version of these packages.'));
@@ -618,7 +656,8 @@
     ];
     for (const [heading, items] of installSections) list(heading, items, String, true);
     list('Skin Swapper checks that failed', result.problems || [], String, true);
-    const reportSnapshot = result.kept_export ? {...snapshot, copyToMods: false} : snapshot;
+    const reportSnapshot = {...snapshot, included, copyToMods: snapshot.copyToMods && !result.kept_export,
+      excluded: [...snapshot.excluded, ...leftOut.map(item => ({...item, reason: 'Outside the Skin Swapper mesh export'}))]};
     buildReport(reportSnapshot, result, paths, installSections);
     current.fresh = false;
     if (pending) {
@@ -632,17 +671,17 @@
     if (built && window.AtelierMotion?.composeSpecSheet) {
       const specBtn = button('Save spec sheet', () => {
         const swatches = [...(window.AtelierProjectPalette?.colours?.() || [])];
-        for (const item of snapshot.included || []) {
+        for (const item of included) {
           for (const c of item.ui_preview?.colors || []) {
             if (!Array.isArray(c) || c.length < 3) continue;
             const peak = Math.max(1, c[0], c[1], c[2]);
             swatches.push('#' + c.slice(0, 3).map(v => Math.max(0, Math.min(255, Math.round((v / peak) * 255))).toString(16).padStart(2, '0')).join(''));
           }
         }
-        const counts = window.AtelierMotion.countPieces(snapshot.included || []);
+        const counts = window.AtelierMotion.countPieces(included);
         const canvas = window.AtelierMotion.composeSpecSheet({
           title: snapshot.modName || snapshot.project || 'Atelier Mod',
-          subtitle: `${snapshot.project || 'Default project'} · ${snapshot.included.length} ${snapshot.included.length === 1 ? 'edit' : 'edits'}`,
+          subtitle: `${snapshot.project || 'Default project'} · ${included.length} ${included.length === 1 ? 'edit' : 'edits'}`,
           swatches,
           counts,
         });
@@ -681,8 +720,13 @@
   window.AtelierExportReview = {
     open(snapshot, callbacks, note) {
       ensure(); if (busy) return;
-      const swapper = callbacks.skinSwapper?.status?.available && preferredFormat === 'skin-swapper';
-      current = { snapshot, callbacks, format: swapper ? 'skin-swapper' : 'standard' }; renderReview(note); show();
+      const offer = callbacks.skinSwapper;
+      const previous = current?.callbacks.skinSwapper;
+      const sameCostume = offer && previous && previous.hero === offer.hero && previous.skin === offer.skin;
+      const refreshing = overlay.classList.contains('active') && panel.dataset.state === 'review'
+        && current?.snapshot.project === snapshot.project && sameCostume;
+      const format = offer?.status.available && preferredFormat === 'skin-swapper' ? 'skin-swapper' : 'standard';
+      current = { snapshot, callbacks, format, swapper: refreshing ? current.swapper : null }; renderReview(note); show();
     },
     checking(snapshot) {
       if (current?.snapshot !== snapshot) return;

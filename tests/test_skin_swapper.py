@@ -109,6 +109,13 @@ class TargetSculpt(unittest.TestCase):
                      MESH.replace("SK_1024_1024503", "SK_10241_1024001")):
             self.assertEqual(S.target_sculpt(mesh), 0)
 
+    def test_canonical_mesh_folder_supplies_a_form_for_a_generic_or_unsuffixed_mesh(self):
+        folder = "Characters/1025/1025300/Meshes/10251/"
+        self.assertEqual(S.target_sculpt(folder + "SK_Shell_Lobby"), 1)
+        self.assertEqual(S.target_sculpt(folder + "SK_1025_1025300"), 1)
+        self.assertEqual(S.target_sculpt(folder.replace("/Meshes/", "/Weapons/") + "SK_Prop"), 0)
+        self.assertEqual(S.target_sculpt(folder.replace("10251/", "99991/") + "SK_Prop"), 0)
+
 
 class Plan(unittest.TestCase):
     def plan(self, meshes=None, mod="RedeemedRedux", skin="The Redeemed Redux", author="Tendo"):
@@ -129,6 +136,12 @@ class Plan(unittest.TestCase):
     def test_each_form_needs_its_own_mesh(self):
         result = self.plan([{"game_rel": form_mesh(1)}, {"game_rel": form_mesh(1) + "_Lobby"}])
         self.assertIn("Two meshes use form 1. Each form needs its own mesh.", result["problems"])
+
+    def test_conflicting_form_markers_are_reported_before_build(self):
+        path = form_mesh(2).replace("/10242/", "/10241/")
+        result = self.plan([{"game_rel": path}])
+        self.assertEqual(result["entries"], [])
+        self.assertIn("names form 2, but its mesh folder 10241 names form 1", result["problems"][0])
 
     def test_two_forms_get_two_configs(self):
         result = self.plan([{"game_rel": MESH}, {"game_rel": form_mesh(2)}])
@@ -536,7 +549,45 @@ class StageAudit(unittest.TestCase):
         self.temp.cleanup()
 
     def test_the_planned_packages_pass(self):
-        S.audit_stage(self.stage, [self.e])
+        bulk = S._stage_path(self.stage, self.e["mesh_game_rel"]) + ".ubulk"
+        Path(bulk).write_bytes(b"streamed details")
+        packed = S.audit_stage(self.stage, [self.e])
+        self.assertEqual(packed, {
+            "Marvel/Content/Marvel/" + self.e[key] + ext
+            for key, ext in (("mesh_game_rel", ".uasset"), ("mesh_game_rel", ".ubulk"),
+                             ("config_game_rel", ".uasset"))
+        })
+
+    def test_missing_empty_or_unrelated_files_at_a_planned_package_are_reported(self):
+        config = S._stage_path(self.stage, self.e["config_game_rel"])
+        Path(config + ".uexp").unlink()
+        Path(config + ".uasset").write_bytes(b"")
+        Path(config + ".json").write_text("{}")
+        with self.assertRaises(RuntimeError) as caught:
+            S.audit_stage(self.stage, [self.e])
+        for finding in (".uexp is missing", ".uasset is empty", ".json is outside"):
+            self.assertIn(finding, str(caught.exception))
+
+    def test_packed_inventory_checks_every_form_and_rejects_vanilla_overrides(self):
+        from atelier.handlers.container_merge import serialize_dir_index
+        from fake_paks import write
+        other = entry(sculpt=1)
+        expected = {"Marvel/Content/Marvel/" + e[key] + ".uasset" for e in (self.e, other)
+                    for key in ("mesh_game_rel", "config_game_rel")}
+        toc = str(Path(self.temp.name, "packed.utoc"))
+
+        def pack(paths):
+            write(toc, serialize_dir_index([(path, index) for index, path in enumerate(sorted(paths))]))
+
+        pack(expected)
+        S._check_packed_files(toc, expected)
+        missing = "Marvel/Content/Marvel/" + other["config_game_rel"] + ".uasset"
+        vanilla = "Marvel/Content/Marvel/" + MESH + ".uasset"
+        pack((expected - {missing}) | {vanilla})
+        with self.assertRaises(RuntimeError) as caught:
+            S._check_packed_files(toc, expected)
+        self.assertIn(missing + " is missing", str(caught.exception))
+        self.assertIn(vanilla + " was not planned", str(caught.exception))
 
     def test_a_game_path_override_fails(self):
         path = Path(self.stage, "Marvel", "Content", "Marvel", "Characters", "1024", "1024503", "Meshes")
@@ -572,6 +623,24 @@ class BuildGate(unittest.TestCase):
             result = S.build("Redeemed Redux", [{"game_rel": MESH, "sculpt": 0}], "Skin", "Tendo", _data.name)
         self.assertFalse(result["ok"])
         self.assertTrue(any("letters, digits and underscores" in p for p in result["problems"]))
+
+    def test_packer_failure_with_partial_output_keeps_previous_export(self):
+        def fail_after_writing(args):
+            for ext in (".pak", ".utoc", ".ucas"):
+                Path(args[1] + ext).write_bytes(b"partial")
+            return SimpleNamespace(returncode=1, stderr="Could not pack mesh", stdout="")
+
+        with tempfile.TemporaryDirectory() as destination, \
+             patch.object(S, "template_files", return_value=(__file__, __file__)), \
+             patch.object(S, "_edit_problem", return_value=None), patch.object(S, "_stage_mesh"), \
+             patch.object(S, "_stage_config"), patch.object(S, "audit_stage"), \
+             patch("atelier.tools.uat", side_effect=fail_after_writing):
+            last_build = Path(destination, "RedeemedRedux_9999999_P.utoc")
+            last_build.write_bytes(b"previous")
+            result = S.build("RedeemedRedux", [{"game_rel": MESH}], "Skin", "Tendo", destination)
+            self.assertFalse(result["ok"])
+            self.assertIn("Could not pack mesh", result["error"])
+            self.assertEqual(last_build.read_bytes(), b"previous")
 
 
 class Routes(unittest.TestCase):

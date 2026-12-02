@@ -70,15 +70,21 @@
 .skin-vfx-transform .skin-vfx-field[data-axis="y"] input { border-left: 2px solid #7cc87e; }
 .skin-vfx-transform .skin-vfx-field[data-axis="z"] input { border-left: 2px solid #61afef; }
 .skin-vfx-footer { border-top: 1px solid var(--border); display: grid; gap: 7px; }
-.skin-vfx-footer .skin-vfx-row { justify-content: space-between; }
-#viewport-box #skin-vfx-export {
+.skin-vfx-footer .skin-vfx-row { flex-wrap: wrap; justify-content: space-between; }
+.skin-vfx-footer .skin-vfx-row:has(#skin-vfx-save:not([hidden])) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.skin-vfx-footer #skin-vfx-save { grid-column: 1 / -1; width: 100%; }
+#viewport-box #skin-vfx-save, #viewport-box .skin-vfx-row:has(#skin-vfx-save[hidden]) #skin-vfx-export {
   margin-left: auto;
   color: var(--md-sys-color-on-primary);
   background: var(--md-sys-color-primary);
   border-color: var(--md-sys-color-primary);
   font-weight: 600;
 }
-#viewport-box #skin-vfx-export:hover:not(:disabled) { background: var(--studio-primary-hover); }
+#viewport-box #skin-vfx-save:hover:not(:disabled),
+#viewport-box .skin-vfx-row:has(#skin-vfx-save[hidden]) #skin-vfx-export:hover:not(:disabled) { background: var(--studio-primary-hover); }
 .skin-vfx-handoff p { margin: 5px 0 0; }
 .skin-vfx-handoff code { user-select: text; }
 

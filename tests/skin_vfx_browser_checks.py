@@ -1,6 +1,8 @@
 """Exercise the Skin VFX authoring and Galacta JSON hand-off in Model Studio."""
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 
@@ -59,6 +61,10 @@ def run_skin_vfx_checks(context, url, report, checks):
         ]})
     tab.route('**/api/search?*', search)
 
+    # Exercise the real HTTP route and filesystem publication without touching the user's game data.
+    folder = TemporaryDirectory(prefix='atelier-galacta-vfx-')
+    destination = patch('atelier.skin_vfx.setup_folder', return_value=Path(folder.name))
+    destination.start()
     try:
         tab.goto(url)
         tab.wait_for_function('window.AtelierViewport && window.atelierProject?.()')
@@ -87,6 +93,13 @@ def run_skin_vfx_checks(context, url, report, checks):
         panel.get_by_label('Target bone').fill('clavicle_l')
         guide = tab.locator('#skin-vfx-guide')
         guide.wait_for()
+        assert panel.get_by_role('button', name='Export setup').is_enabled()
+        system = panel.get_by_label('Niagara system', exact=True)
+        system.fill(f'/Game/Marvel/ProjectGalacta/VFX/1031/{SKIN}/OtherSetup/NS_Stars')
+        assert f'/1031/{SKIN}/Night_stars/' in panel.locator('#skin-vfx-status').inner_text()
+        assert panel.get_by_role('button', name='Export setup').is_disabled()
+        system.fill(f'Marvel/Content/Marvel/{EFFECT}.uasset')
+        panel.get_by_label('Target bone').focus()
         assert panel.get_by_role('button', name='Export setup').is_enabled()
         assert panel.locator('.skin-vfx-editor').evaluate('(el) => el.scrollWidth <= el.clientWidth + 1')
         active_bounds = panel.locator('#skin-vfx-placement summary').bounding_box()
@@ -144,6 +157,29 @@ def run_skin_vfx_checks(context, url, report, checks):
         assert payload['Entries'][1]['Rotation'] == 'P=0 Y=-135 R=0'
         checks.append('Effect search, bone placement, form switching, duplication and mirroring produce the expected Galacta VFX Lab JSON')
 
+        save = panel.get_by_role('button', name='Save to Galacta')
+        target = Path(folder.name, download.suggested_filename)
+        save.click()
+        tab.get_by_text('Saved ' + target.name + ' to GalactaVFX.', exact=True).wait_for()
+        assert json.loads(target.read_bytes()) == payload
+        original = target.read_bytes()
+        panel.get_by_label('Effect name').fill('Other shoulder')
+        save.click()
+        tab.get_by_role('alertdialog').get_by_role('button', name='Cancel').click()
+        assert target.read_bytes() == original
+        save.click()
+        replace = tab.get_by_role('alertdialog').get_by_role('button', name='Replace setup')
+        replace.wait_for()
+        target.write_bytes(b'{"VFXName":"Newer edit"}')
+        replace.click()
+        tab.get_by_text('The saved setup changed. Save again to review it.', exact=True).wait_for()
+        assert target.read_bytes() == b'{"VFXName":"Newer edit"}'
+        save.click()
+        replace.click()
+        tab.get_by_text('Saved ' + target.name + ' to GalactaVFX.', exact=True).wait_for()
+        assert json.loads(target.read_bytes())['Entries'][1]['EntryName'] == 'Other shoulder'
+        checks.append('Save to Galacta writes the setup directly, preserves a cancelled or stale replacement, and accepts a confirmed revision')
+
         upload = panel.locator('#skin-vfx-file')
         wrong_skin = json.dumps(dict(payload, TargetSkinID=1031314)).encode('utf-8')
         upload.set_input_files({'name': 'wrong-skin.json', 'mimeType': 'application/json', 'buffer': wrong_skin})
@@ -169,3 +205,5 @@ def run_skin_vfx_checks(context, url, report, checks):
         checks.append('The embedded Workspace exposes Skin VFX and preserves the open setup')
     finally:
         tab.close()
+        destination.stop()
+        folder.cleanup()

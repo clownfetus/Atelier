@@ -471,9 +471,9 @@ Installers require the complete pair. A custom native-tools path falls back to
 the pair in the isolated data folder or application directory; it never combines halves from
 different directories. `Setup-SkinSwapperTest.ps1 -ToolsFrom <installed-Atelier>`
 copies the bundled pair automatically; `-Template` is only a publisher override.
-Skin Swapper derives the form from the optional fifth digit of the mesh's hero
-token (`SK_10251_1025001` → hero 1025, form 1). The review shows the server's
-read-only result, and the build ignores caller-supplied form overrides.
+Skin Swapper and Skin VFX read the optional fifth digit of the hero token in
+`Meshes/10251/` or `SK_10251_1025001` as hero 1025, form 1. Both markers must
+agree when present. The build derives the form from the game asset path.
 
 Luna `SK_1031_1031305` exercises the cooked texture fallback, repeated slot keys,
 and remapped/baked lower LODs. `tests/test_cooked_texture.py` uses labelled resource

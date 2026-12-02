@@ -3491,14 +3491,16 @@ async function _skinSwapperOffer(snapshot) {
     && /^Characters\/\d{4}\/\d{7}\//.test(item.game_rel || ""));
   if (!meshes.length) return null;
   let status;
-  try { status = await api("/api/skin_swapper/status", { project: snapshot.project }); } catch (_) { return null; }
-  if (typeof status?.available !== "boolean") return null;
+  try { status = await api("/api/skin_swapper/status", { project: snapshot.project }); } catch (_) {}
+  if (typeof status?.available !== "boolean" || !Array.isArray(status.reasons)) {
+    status = {available: false, reasons: ["Could not check Galacta availability. Choose Refresh review to try again."]};
+  }
   const [, hero, skin] = meshes[0].game_rel.match(/^Characters\/(\d{4})\/(\d{7})\//);
   const skinLabel = _pathLabels[`Characters/${hero}/${skin}`] || "";
   let author = "";
   try { author = localStorage.getItem("atelier.skinSwapper.author") || ""; } catch (_) {}
   return { status, meshes, hero, skin, heroLabel: _pathLabels[`Characters/${hero}`] || "", skinLabel,
-           defaults: { skinName: skinLabel || snapshot.modName, author } };
+           defaults: { skinName: snapshot.modName, author } };
 }
 
 async function _runBatchProfileExport(snapshot) {

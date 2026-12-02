@@ -1854,6 +1854,22 @@ def _install_mod_payload(body):
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
+@app.get("/api/skin_vfx/setup")
+def api_skin_vfx_destination():
+    from atelier.skin_vfx import setup_folder
+    return {"available": setup_folder() is not None}
+
+
+@app.post("/api/skin_vfx/setup")
+def api_save_skin_vfx_setup():
+    from atelier.skin_vfx import save_setup
+    try:
+        return save_setup(request.json or {}, request.get_header("X-Atelier-Setup-Revision"))
+    except OSError as error:
+        response.status = 500
+        return {"ok": False, "error": f"Could not save in the GalactaVFX folder. {error.strerror or error}"}
+
+
 @app.get("/api/skin_swapper/status")
 def api_skin_swapper_status():
     """Whether Project Galacta Skin Swapper export is available (template installed, not revoked)."""
@@ -1904,7 +1920,8 @@ def _skin_swapper_payload(body):
                         "problems": result.get("problems") or []}
             pak = result.get("pak")
             resp = {"ok": True, "pak_path": pak.replace("\\", "/"), "applied": result.get("applied") or [],
-                    "skipped": [], "artifacts": result.get("artifacts") or [], "galacta_folder": result.get("folder")}
+                    "skipped": [], "artifacts": result.get("artifacts") or [], "galacta_folder": result.get("folder"),
+                    "galacta_meshes": result.get("meshes") or []}
             if mods:
                 return _review_built_install(resp, mod_name, out_dir, mods, body.get('replacement_check'))
             return resp

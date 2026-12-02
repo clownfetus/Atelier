@@ -37,6 +37,11 @@ const fixture = {
 const target = skinVfxTarget('Characters/1031/1031313/Meshes/SK_10311_1031313');
 assert.deepEqual(target, {hero: 1031, skin: 1031313, form: 1});
 assert.deepEqual(skinVfxTarget('Characters/1031/1031313/Meshes/SK_1031_1031313'), {...target, form: 0});
+const folder = 'Characters/1025/1025300/Meshes/10251/';
+assert.deepEqual(skinVfxTarget(folder + 'SK_Shell_Lobby'), {hero: 1025, skin: 1025300, form: 1});
+assert.equal(skinVfxTarget(folder + 'SK_1025_1025300').form, 1);
+assert.equal(skinVfxTarget(folder.replace('/Meshes/', '/Weapons/') + 'SK_Prop').form, 0);
+assert.equal(skinVfxTarget(folder + 'SK_10252_1025300'), null);
 assert.equal(skinVfxTarget('Characters/1031/1000000/Meshes/SK_1031_1000000'), null);
 assert.equal(skinVfxTarget('Characters/1031/1031313/Meshes/SM_Pedestal'), null);
 
@@ -61,6 +66,13 @@ assert.equal(setupFilename('Night / stars?').includes('/'), false);
 
 assert.equal(niagaraSystemPath(system + '.20'), fixture.Entries[0].System);
 assert.equal(niagaraSystemPath("NiagaraSystem'" + system + "'"), fixture.Entries[0].System);
+const librarySystem = system.replace('/Game/', 'Marvel/Content/') + '.uasset';
+assert.equal(niagaraSystemPath(librarySystem), fixture.Entries[0].System);
+assert.equal(niagaraSystemPath(librarySystem.replaceAll('/', '\\')), fixture.Entries[0].System);
+assert.equal(niagaraSystemPath("/Script/Niagara.NiagaraSystem'" + system + "'"), fixture.Entries[0].System);
+assert.equal(niagaraSystemPath("Texture2D'" + system + "'"), '');
+assert.equal(niagaraSystemPath('Marvel/Plugins/FX/Fireworks/Content/NS_Sparks.uasset'), '/Fireworks/NS_Sparks.NS_Sparks');
+assert.equal(niagaraSystemPath('Engine/Content/Effects/NS_Sparks.uasset'), '/Engine/Effects/NS_Sparks.NS_Sparks');
 assert.equal(niagaraSystemPath('/Game/Marvel/../NS_Effect'), '');
 assert.equal(niagaraSystemPath('/Game/Marvel/VFX/Foo.Bar'), '/Game/Marvel/VFX/Foo.Bar');
 assert.equal(indexedNiagaraPath({type: 'vfx', game_rel: system.replace('/Game/Marvel/', '')}), fixture.Entries[0].System);
@@ -74,12 +86,31 @@ const withSource = (change, expected) => {
 };
 withSource(s => { s.TargetSkinID = 1031999; }, /Open costume 1031999/);
 withSource(s => { s.TargetMesh = mesh.replaceAll('1031313', '1031999'); }, /this costume/);
+withSource(s => { s.TargetMesh = mesh.replace('NightStars/', 'NightStars/Nested/'); }, /directly inside/);
+withSource(s => { s.VFXName = '星光'; }, /mod folder/);
+const customRoot = '/Game/Marvel/ProjectGalacta/VFX/1031/1031313/Night_stars';
+withSource(s => { s.Entries[0].System = customRoot + '2/NS_FX'; }, /custom Niagara.*1031\/1031313\/Night_stars\//);
+withSource(s => { s.Entries[0].System = customRoot.replace('1031313', '1031001') + '/NS_FX'; }, /custom Niagara/);
 withSource(s => { s.Entries[0].Rotation = 'P=NaN Y=0 R=0'; }, /rotation/);
 withSource(s => { s.Entries[1].EntryName = 'left shoulder'; }, /unique name/);
 withSource(s => { s.Entries = Array.from({length: ENTRY_LIMIT + 1}, () => s.Entries[0]); }, /up to 16/);
 withSource(s => { s.Entries = []; }, /at least one effect/);
 withSource(s => { s.Entries[1].Form = -2; }, /form/);
 withSource(s => { s.Entries[1].Loop = 'false'; }, /loop/);
+withSource(s => { s.Entries[1].Loop = null; }, /loop/);
+withSource(s => { s.Entries[1].Form = null; }, /form/);
+const lab = structuredClone(fixture);
+delete lab.Entries[0].Form;
+delete lab.Entries[0].Loop;
+lab.TargetMesh = "/Script/Engine.SkeletalMesh'" + mesh + "'";
+lab.Entries[0].System = customRoot.toLowerCase() + '/Systems/NS_Aura.12';
+const labOutput = JSON.parse(encodeSetup(decodeSetup(new TextEncoder().encode(JSON.stringify(lab)), target)));
+assert.equal(labOutput.TargetMesh, fixture.TargetMesh);
+assert.equal(labOutput.Entries[0].System, customRoot.toLowerCase() + '/Systems/NS_Aura.NS_Aura');
+assert.equal(labOutput.Entries[0].Form, ALL_FORMS);
+assert.equal(labOutput.Entries[0].Loop, false);
+assert.equal(indexedNiagaraPath({type: 'vfx', game_rel: 'ProjectGalacta/VFX/1031/1031313/Night_stars/NS_Aura'}),
+             customRoot + '/NS_Aura.NS_Aura');
 assert.throws(() => decodeSetup(new Uint8Array([0xff, 0x00, 0xf8]), target), /valid Galacta VFX Lab JSON/);
 const plain = structuredClone(edit);
 plain.targetMesh = '';

@@ -208,18 +208,18 @@ def target_ids(game_rel):
 
 
 def target_sculpt(game_rel):
-    """Read the game's optional ShapeID digit from SK_{HeroID}{ShapeID}_{SkinID}.
-
-    Multi-form bodies share the same four-digit hero folder and seven-digit skin
-    folder. For example, SK_10251_1025001 is Cloak (hero 1025, form 1), while
-    SK_10250_1025001 is Dagger (form 0). Ordinary SK_1031_1031305 has no shape digit.
-    Never take the form from a caller-supplied value.
-    """
+    """Read the form digit from the game's mesh folder and/or skeletal mesh name."""
     ids = target_ids(game_rel)
-    match = re.match(r"^SK_(\d{4})(\d?)_(\d{7})(?:_|$)", os.path.basename(game_rel or ""))
-    if ids and match and (match.group(1), match.group(3)) == ids:
-        return int(match.group(2) or 0)
-    return 0
+    if not ids:
+        return 0
+    hero, skin = ids
+    parts = game_rel.split("/")
+    folder = re.fullmatch(rf"{hero}([0-9])", parts[4]) if len(parts) > 5 and parts[3] == "Meshes" else None
+    mesh = re.match(rf"^SK_{hero}([0-9])_{skin}(?:_|\.uasset$|$)", parts[-1])
+    if folder and mesh and folder[1] != mesh[1]:
+        raise ValueError(f"{parts[-1]} names form {mesh[1]}, but its mesh folder {parts[4]} names "
+                         f"form {folder[1]}. Choose a mesh with matching form markers.")
+    return int((folder or mesh)[1]) if folder or mesh else 0
 
 
 def config_name(mod_folder, sculpt):
@@ -275,7 +275,11 @@ def plan(mod_folder, meshes, skin_name, author, check_edits=True):
         if ids is None:
             problems.append(f"{label} is not a character skin mesh, so its hero and skin cannot be identified.")
             continue
-        sculpt = target_sculpt(game_rel)
+        try:
+            sculpt = target_sculpt(game_rel)
+        except ValueError as error:
+            problems.append(str(error))
+            continue
         if sculpt in sculpts:
             problems.append(f"Two meshes use form {sculpt}. Each form needs its own mesh.")
         if label in names:
@@ -497,7 +501,7 @@ def _to_json(uasset, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     r = uat(["to_json", os.path.abspath(uasset), USMAP, os.path.abspath(out_dir)])
     path = os.path.join(out_dir, os.path.basename(uasset)[:-len(".uasset")] + ".json")
-    if not os.path.isfile(path):
+    if r.returncode or not os.path.isfile(path):
         raise RuntimeError(f"could not read {os.path.basename(uasset)}: " + _uat_error(r, "no JSON"))
     with open(path, encoding="utf-8-sig") as f:
         return json.load(f), path
@@ -510,7 +514,7 @@ def _from_json(doc, json_path, uasset):
         json.dump(doc, f)
     os.makedirs(os.path.dirname(uasset), exist_ok=True)
     r = uat(["from_json", os.path.abspath(json_path), os.path.abspath(uasset), USMAP])
-    if not os.path.isfile(uasset):
+    if r.returncode or not os.path.isfile(uasset):
         raise RuntimeError(f"could not write {os.path.basename(uasset)}: " + _uat_error(r, "no package"))
 
 
@@ -574,22 +578,42 @@ def _stage_config(entry, scratch, stage, skin_name, author):
 
 
 def audit_stage(stage, entries):
-    """Rules 3 and 4: the stage holds only the planned Galacta packages, and never skins.txt."""
-    allowed = {}
+    """Check each cooked package and return the files expected in the IoStore directory index."""
+    required, optional = set(), set()
     for entry in entries:
         for key in ("mesh_game_rel", "config_game_rel"):
-            allowed[os.path.normcase(_stage_path(stage, entry[key]))] = entry[key]
+            stem = "/".join((*_STAGE_ROOT, entry[key]))
+            required.update((stem + ".uasset", stem + ".uexp"))
+            if key == "mesh_game_rel":
+                optional.update((stem + ".ubulk", stem + ".uptnl"))
     problems = []
+    staged = set()
     for dirpath, _dirs, files in os.walk(stage):
         for name in files:
             path = os.path.join(dirpath, name)
             rel = os.path.relpath(path, stage).replace("\\", "/")
+            staged.add(rel)
             if name.lower() == "skins.txt":
                 problems.append(f"{rel}: skins.txt is the Companion App's file")
-            elif os.path.normcase(os.path.splitext(path)[0]) not in allowed:
+            elif rel not in required and rel not in optional:
                 problems.append(f"{rel} is outside the planned Galacta packages")
+            elif not os.path.getsize(path):
+                problems.append(f"{rel} is empty")
+    problems.extend(f"{rel} is missing" for rel in sorted(required - staged))
     if problems:
         raise RuntimeError("The Skin Swapper stage is not clean: " + "; ".join(problems))
+    # IoStore packs the .uexp inside its .uasset chunk.
+    return {rel for rel in staged if not rel.endswith(".uexp")}
+
+
+def _check_packed_files(utoc, expected):
+    import io_lib
+    directory = io_lib.parse_dir_index(io_lib.parse_toc(utoc))
+    packed = {path.replace("\\", "/").removeprefix("../../../") for path, _index in directory}
+    problems = [f"{path} is missing" for path in sorted(expected - packed)]
+    problems.extend(f"{path} was not planned" for path in sorted(packed - expected))
+    if problems:
+        raise RuntimeError("The packed Skin Swapper mod does not match the build: " + "; ".join(problems))
 
 
 def build(mod_folder, meshes, skin_name, author, out_dir):
@@ -623,20 +647,24 @@ def build(mod_folder, meshes, skin_name, author, out_dir):
             applied.append(_stage_mesh(entry, scratch, stage))
             jobs.progress("Writing Skin Swapper config " + entry["config_name"])
             applied.append(_stage_config(entry, scratch, stage, skin_name, author))
-        audit_stage(stage, layout["entries"])
+        expected_files = audit_stage(stage, layout["entries"])
         jobs.checkpoint()
         jobs.progress("Packing the Skin Swapper container…")
         base = os.path.join(out, f"{mod_folder}_9999999_P")
         r = uat(["create_mod_iostore", os.path.abspath(base), os.path.abspath(stage), "--usmap", USMAP])
-        if not os.path.exists(base + ".utoc"):
+        if r.returncode or not os.path.exists(base + ".utoc"):
             return {"ok": False, "error": "create_mod_iostore failed: " + _uat_error(r, "no container")}
         sources = container_files(base)
+        _check_packed_files(base + ".utoc", expected_files)
         jobs.begin_publication()
         artifacts = publish_files(sources, out_dir)
         print(f"[skin_swapper] built {mod_folder}: " + "; ".join(applied), file=sys.stderr, flush=True)
         return {"ok": True, "applied": applied, "skipped": [], "artifacts": artifacts,
                 "pak": os.path.join(os.path.abspath(out_dir), os.path.basename(base) + ".pak"),
-                "folder": GAME_PREFIX + layout["entries"][0]["folder"]}
+                "folder": GAME_PREFIX + layout["entries"][0]["folder"],
+                "meshes": [{"form": entry["sculpt"],
+                            "path": GAME_PREFIX + entry["mesh_game_rel"] + "." + entry["mesh_name"]}
+                           for entry in layout["entries"]]}
     except Exception as e:
         return {"ok": False, "error": str(e)}
     finally:
