@@ -180,11 +180,11 @@ In **Model Studio**, select a surface with a base-colour (`Diffuse`) map that do
 - **Tone curve** adjusts overall brightness cleanly across channels.
 - **Apply recolour** bakes the result from the game’s original texture and stores a reversible recipe in `project.json`, so re-adjusting replaces your edit instead of stacking. Use **Cancel preview** to discard unapplied changes or **Restore original texture** to revert.
 
-Follow [Recolour your first costume](tutorials/first-recolour.md) for a step-by-step walkthrough.
+To try Colour regions, change Spider-Man’s red-and-blue suit to orange and green. [Recolour your first costume](tutorials/first-recolour.md)
 
 ### Replace a texture with your own image
 
-The [illustrated texture replacement tutorial](tutorials/replace-a-texture.md) includes a sample PNG and shows how to compare the result in Model Studio.
+Try it on Magik’s Soulsword with the sample striped PNG. You can compare the blade with the original in Model Studio. [Replace a texture with your own image](tutorials/replace-a-texture.md)
 
 In the **Library**, find the game texture you want to replace. Right-click it
 and choose **Edit this asset** to add it to your project. Right-click the
@@ -327,7 +327,7 @@ replacement. Turn off **Match original loudness** to retain the processed level.
 
 ## Batch edits and effects
 
-Follow [Change an effect’s colour](tutorials/change-an-effects-colour.md) to edit a colour track in VFX Motionboard and export it as a mod.
+For a single-track edit, turn Luna Snow’s blue buff effect amber in VFX Motionboard. [Change an effect’s colour](tutorials/change-an-effects-colour.md)
 
 Use **Bulk VFX / curves** to preview a multiplier or RGB replacement across
 supported assets in the selection or current folder. RGB edits preserve alpha.

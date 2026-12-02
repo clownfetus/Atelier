@@ -1,7 +1,6 @@
 # Change an effect’s colour
 
-Turn one of the blue colour tracks in Luna Snow’s buff effect amber. You’ll
-edit the track in VFX Motionboard, compare the colours, then export the effect.
+Change one blue track in Luna Snow’s buff effect to amber. VFX Motionboard lets you compare the two colours before you export.
 
 Finish [first-run setup](../USER_GUIDE.md#first-run-setup) before you start.
 
@@ -20,13 +19,13 @@ Finish [first-run setup](../USER_GUIDE.md#first-run-setup) before you start.
 
 1. Enter `ColorFromCurve002` in **Find a track or export**. Select
    **Ui_Sprite_Down · ColorFromCurve002 · ColorCurve**. This track has one
-   colour point, so the same colour is sampled throughout the track.
+   colour point, so changing it sets the colour for the whole track.
 2. Leave **Point** at `1`. Under **Component**, select **R** and set
    **Edited value** to `10`. Repeat for **G** with `3` and **B** with `1`.
    Leave **A** at its original value of `1`.
 3. Click **Preview selected track** to use that track for the particle preview.
-   If the preview already has a colour assigned, expand **Preview inputs** and
-   choose the selected track under **Colour**.
+   If that button is hidden, expand **Preview inputs** and choose the selected
+   track under **Colour**.
 4. Click **Compare** and move the playhead to see the original blue and the
    edited amber together. Click **Save** to add the edit to the **Mod tray**.
 
@@ -43,8 +42,7 @@ Finish [first-run setup](../USER_GUIDE.md#first-run-setup) before you start.
 
 ![Review mod with the edited Luna Snow VFX asset selected for export](../../images/tutorials/effects/review-export.png)
 
-Use the Motionboard’s particle proxy to compare the colours while you work.
-Check the effect in game after installing the mod.
+The particles in Motionboard show how the track colour changes. Install the mod and trigger Luna’s buff in game to see it on the actual effect.
 
 Next, [edit effects or materials in batches](../USER_GUIDE.md#batch-edits-and-effects).
 
