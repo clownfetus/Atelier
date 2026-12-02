@@ -28,6 +28,10 @@ DYE_BASE = 0.35               # OPTION-3 fixed base (t12 stand-in): scales the r
                              # before clip+gamma so HDR params don't blow white. Tune 0.4–0.8.
 MASK_SLOT = "DyeingTexture"
 DIFF_SLOT = "BaseColor"
+_STOCK_MASK_PLACEHOLDERS = {
+    "characters/common/textures/t_common_black",
+    "characters/common/textures/t_common_linearblack",
+}
 _CACHE_DYE = os.path.join(_CACHE, "dye")
 
 # ── ID-mask / colour-region overlay ───────────────────────────────────────────────────────────
@@ -211,14 +215,31 @@ def _prepare(mask_im, diff_im, size):
     return mask, diff
 
 
-def _prepared_arrays(game_rel, mask_gr, diff_gr, size, original):
+def _preview_source(game_rel, slot, texture, original=False):
     from atelier.handlers.custom_texture import image_path
-    def source(slot, texture):
-        custom = None if original else image_path(game_rel, slot)
-        if custom and os.path.isfile(custom):
-            return texture, custom, _file_stamp(custom)
-        return texture, None, _stamp(texture, original=original) if texture else None
-    sources = source(MASK_SLOT, mask_gr), source(DIFF_SLOT, diff_gr)
+
+    custom = None if original else image_path(game_rel, slot)
+    if custom and os.path.isfile(custom):
+        return texture, custom, _file_stamp(custom)
+    return texture, None, _stamp(texture, original=original) if texture else None
+
+
+def _read_preview_source(source, original=False, *, mask=False):
+    texture, custom, stamp = source
+    if custom:
+        with Image.open(custom) as image:
+            return image.copy()
+    if not texture:
+        return None
+    if mask and stamp[0] == "vanilla" and texture.casefold() in _STOCK_MASK_PLACEHOLDERS:
+        # A stock placeholder is opaque black. Its alpha is not a region 7 assignment.
+        return Image.new("RGBA", (1, 1))
+    return _tex_image(texture, original=True) if original else _tex_image(texture)
+
+
+def _prepared_arrays(game_rel, mask_gr, diff_gr, size, original):
+    sources = (_preview_source(game_rel, MASK_SLOT, mask_gr, original),
+               _preview_source(game_rel, DIFF_SLOT, diff_gr, original))
     key = game_rel, original, size, sources
     while True:
         with _PREPARED_LOCK:
@@ -232,14 +253,8 @@ def _prepared_arrays(game_rel, mask_gr, diff_gr, size, original):
         while not waiting.wait(.1):
             jobs.checkpoint()
     try:
-        def read(source):
-            texture, custom, _ = source
-            if custom:
-                with Image.open(custom) as image:
-                    return image.copy()
-            if texture:
-                return _tex_image(texture, original=True) if original else _tex_image(texture)
-        mask_im, diff_im = map(read, sources)
+        mask_im = _read_preview_source(sources[0], original, mask=True)
+        diff_im = _read_preview_source(sources[1], original)
         if mask_im is None:
             raise RuntimeError("could not decode the ColorID mask: " + mask_gr)
         if diff_im is None:
@@ -378,7 +393,7 @@ def dye_info(game_rel):
         return {"dyeable": False}
     regions = dye_regions(game_rel)
     used = {}
-    mask_im = _tex_image(mask_gr)
+    mask_im = _read_preview_source(_preview_source(game_rel, MASK_SLOT, mask_gr), mask=True)
     if mask_im is not None:
         a = np.asarray(mask_im.convert("RGBA").resize((256, 256), Image.NEAREST))[..., 3]
         reg = np.rint(a.astype(np.float32) / STEP).astype(np.int32)
@@ -479,7 +494,7 @@ def region_overlay(game_rel, size=1024, out_path=None, numbers=True):
     mask_gr, diff_gr = dye_slots(game_rel)
     if not mask_gr:
         raise RuntimeError("not a dyeing material (no %s slot): %s" % (MASK_SLOT, game_rel))
-    mask_im = _tex_image(mask_gr)
+    mask_im = _read_preview_source(_preview_source(game_rel, MASK_SLOT, mask_gr), mask=True)
     if mask_im is None:
         raise RuntimeError("could not decode the ColorID mask: " + mask_gr)
     diff_im = _tex_image(diff_gr) if diff_gr else None

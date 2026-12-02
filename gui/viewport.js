@@ -301,9 +301,10 @@ function pickBaseIdx(colors) {
   if (!colors || !colors.length) return -1;
   const score = n => {
     n = (n || '').toLowerCase();
-    // Reflection and halo colours can be labelled as tints but belong to effects.
+    // Effects and back-face inputs can be labelled as tints but do not colour the whole surface.
     if (/emissive|glow|spec|rim|fresnel|subsurf|sss|ambient|shadow|cube[ _-]?map|reflection|_ao\b/.test(n)
-        || /(?:^|[ _-])halo(?:[ _-]|colou?r|tint|$)/.test(n)) return -10;
+        || /(?:^|[ _-])halo(?:[ _-]|colou?r|tint|$)/.test(n)
+        || /^v?fx[ _-]|^back[ _-]?base[ _-]?(?:color|tint)$/.test(n)) return -10;
     // A global tint takes precedence over colours for a named material effect,
     // e.g. Venom's VenousGrowthBaseColor must not replace its white BaseTint.
     if (/^(?:base[ _-]?(?:color|tint)|albedo|diffuse)(?:[ _-]?color)?$/.test(n)) return 8;

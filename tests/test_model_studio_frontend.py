@@ -126,6 +126,8 @@ assert.equal(choose(['EmissiveColor','BaseColor','RimColor']),1);
 assert.equal(choose(['FabricTint','SkinColor']),1,'Retain descriptive base-colour fallback');
 assert.equal(choose(['EmissiveColor','FresnelTint']),-1,'Do not tint the whole surface from lighting colours');
 assert.equal(choose(['CubeMap_RelectionTint','EmissiveColor','FX_FlowNoiseColor']),-1,'Silver Centurion should show its untinted texture');
+assert.equal(choose(['FX_104451_Color','EmissiveColor','ExtraSpecularTint']),-1,'Blade’s ability colour should not tint his hood');
+assert.equal(choose(['BackBaseTint','FX_104451_Color']),-1,'The cape reverse tint should not tint the front');
 assert.equal(choose(['ReflectionTint','Cube Map BaseColor','FabricTint']),2,'Reflection colours should not compete with a surface tint');
 assert.equal(choose(['Halo_Color','FX_Halo_Tint']),-1,'Mr Malignance Halo_Color belongs to an effect, not the trousers');
 assert.equal(choose(['Halo_Color','Jacket_Color']),1,'A separate fabric colour remains selectable');

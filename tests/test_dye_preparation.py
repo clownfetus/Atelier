@@ -80,6 +80,23 @@ class DyePreparation(unittest.TestCase):
         expected[0, 1] = [0, 184, 0]
         np.testing.assert_array_equal(np.asarray(D._composite(mask, diffuse, regions)), expected)
 
+    def test_stock_black_placeholder_does_not_dye_the_diffuse(self):
+        placeholder = "Characters/Common/Textures/T_Common_LinearBlack"
+        self.images[placeholder] = Image.new("RGBA", (8, 8), (0, 0, 0, 255))
+        self.regions = {7: {"ColorA": [1, 1, 1, 1], "ColorB": [1, 1, 1, 1]}}
+        expected = np.asarray(self.images["diff"].resize((32, 32), Image.BILINEAR))
+        with patch.object(D, "dye_slots", return_value=(placeholder, "diff")):
+            np.testing.assert_array_equal(self.bake(), expected)
+            np.testing.assert_array_equal(self.bake(original=True), expected)
+            self.assertEqual(D.dye_info("material")["used"], {"0": 65536})
+
+            mask = self.root / "custom-mask.png"
+            self.images[placeholder].save(mask)
+            self.custom.side_effect = lambda gr, slot: str(mask) if slot == D.MASK_SLOT else None
+            self.assertFalse(np.array_equal(self.bake(), expected))
+            np.testing.assert_array_equal(self.bake(original=True), expected)
+            self.assertEqual(D.dye_info("material")["used"], {"7": 65536})
+
     def test_edited_png_stamp_includes_subsecond_changes(self):
         png = self.root / "edited.png"
         png.write_bytes(b"one")
