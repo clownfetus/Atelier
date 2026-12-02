@@ -3,11 +3,12 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from atelier import skin_vfx as vfx
+from atelier import config, skin_vfx as vfx
 
 
 def setup():
@@ -84,6 +85,89 @@ class SkinVfxSave(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "removed"):
             vfx.save_setup(second, newer["conflict"])
         self.assertEqual(list(self.folder.iterdir()), [])
+
+
+class ProtonSetupFolder(unittest.TestCase):
+    def setUp(self):
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        self.root = Path(root)
+        self.steamapps = self.root / "External Steam Library" / "steamapps"
+        self.game = self.steamapps / "common" / "MarvelRivals"
+        self.content = Path("MarvelGame/Marvel/Content/Paks")
+        self.prefix = self.steamapps / "compatdata" / "2767030" / "pfx"
+        self.user = self.prefix / "drive_c" / "users" / "steamuser"
+        self.destination = self.user / "AppData/Local/Marvel/Saved/GalactaVFX"
+        self.enterContext(patch.object(config, "PAKS", str(self.game / self.content)))
+        if sys.platform != "linux":
+            self.enterContext(patch.object(vfx, "sys", SimpleNamespace(platform="linux")))
+            self.enterContext(patch.object(vfx, "hostos", SimpleNamespace(IS_WINDOWS=False)))
+
+    def test_probe_is_read_only_and_first_save_uses_the_games_steam_library(self):
+        (self.game / self.content).mkdir(parents=True)
+        self.user.mkdir(parents=True)
+        self.assertEqual(vfx.setup_folder(), self.destination)
+        self.assertEqual(list(self.user.iterdir()), [])
+        result = vfx.save_setup(setup())
+        self.assertTrue(result["ok"])
+        self.assertEqual(json.loads((self.destination / result["filename"]).read_bytes()), setup())
+
+    def test_missing_or_uninitialised_prefix_is_never_created(self):
+        (self.game / self.content).mkdir(parents=True)
+        self.assertIsNone(vfx.setup_folder())
+        self.assertFalse((self.steamapps / "compatdata").exists())
+        self.user.parent.mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "Export setup"):
+            vfx.save_setup(setup())
+        self.assertFalse(self.user.exists())
+
+    def test_stale_or_non_steam_game_folder_cannot_select_a_prefix(self):
+        self.user.mkdir(parents=True)
+        self.assertIsNone(vfx.setup_folder())  # Configured game was moved or uninstalled.
+        standalone = self.root / "Other installation" / self.content
+        standalone.mkdir(parents=True)
+        with patch.object(config, "PAKS", str(standalone)):
+            self.assertIsNone(vfx.setup_folder())
+        self.assertFalse(self.destination.exists())
+
+    def test_game_and_prefix_links_preserve_the_configured_library(self):
+        actual_game = self.root / "games on another drive"
+        actual_prefix = self.root / "separate prefix"
+        (actual_game / self.content).mkdir(parents=True)
+        (actual_prefix / self.user.relative_to(self.prefix)).mkdir(parents=True)
+        self.game.parent.mkdir(parents=True)
+        self.prefix.parent.mkdir(parents=True)
+        for target, link in ((actual_game, self.game), (actual_prefix, self.prefix)):
+            if sys.platform == "win32":
+                # Directory junctions let the Windows test runner exercise linked libraries
+                # without requiring administrator privileges to create a symbolic link.
+                import _winapi
+                _winapi.CreateJunction(str(target), str(link))
+            else:
+                link.symlink_to(target, target_is_directory=True)
+        self.assertEqual(vfx.setup_folder().resolve(), self.destination.resolve())
+        result = vfx.save_setup(setup())
+        target = actual_prefix / self.destination.relative_to(self.prefix) / result["filename"]
+        self.assertEqual(json.loads(target.read_bytes()), setup())
+
+    def test_other_platforms_keep_portable_export(self):
+        (self.game / self.content).mkdir(parents=True)
+        self.user.mkdir(parents=True)
+        with patch.object(vfx, "sys", SimpleNamespace(platform="darwin")):
+            self.assertIsNone(vfx.setup_folder())
+        self.assertFalse(self.destination.exists())
+
+
+class WindowsSetupFolder(unittest.TestCase):
+    def test_save_uses_windows_local_app_data(self):
+        local = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(vfx.os.environ, LOCALAPPDATA=str(local)))
+        if sys.platform != "win32":
+            self.enterContext(patch.object(vfx, "hostos", SimpleNamespace(IS_WINDOWS=True)))
+        destination = local / "Marvel/Saved/GalactaVFX"
+        self.assertEqual(vfx.setup_folder(), destination)
+        self.assertFalse(destination.exists())
+        result = vfx.save_setup(setup())
+        self.assertEqual(json.loads((destination / result["filename"]).read_bytes()), setup())
 
 
 if __name__ == "__main__":

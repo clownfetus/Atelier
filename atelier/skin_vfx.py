@@ -5,9 +5,10 @@ import math
 import os
 from pathlib import Path
 import re
+import sys
 import tempfile
 
-from atelier import hostos
+from atelier import config, hostos
 from atelier.inflight import key_lock
 
 
@@ -19,10 +20,19 @@ _TRANSFORMS = {field: re.compile(r"\s+".join(axis + r"\s*=\s*" + _NUMBER for axi
 
 
 def setup_folder():
-    local = os.environ.get("LOCALAPPDATA")
-    if hostos.IS_WINDOWS and local and Path(local).is_absolute():
-        return Path(local) / "Marvel" / "Saved" / "GalactaVFX"
-    return None
+    if hostos.IS_WINDOWS:
+        local = os.environ.get("LOCALAPPDATA")
+        return Path(local) / "Marvel/Saved/GalactaVFX" if local and Path(local).is_absolute() else None
+    if sys.platform != "linux":
+        return None
+
+    paks = Path(config.PAKS)
+    if not (paks.is_absolute() and paks.match("steamapps/common/*/MarvelGame/Marvel/Content/Paks") and paks.is_dir()):
+        return None
+    # Companion uses the Steam library containing the game, even when the game folder is a symlink.
+    steamapps = paks.parents[5]
+    user = steamapps / "compatdata/2767030/pfx/drive_c/users/steamuser"
+    return user / "AppData/Local/Marvel/Saved/GalactaVFX" if user.is_dir() else None
 
 
 def _name(value, field):

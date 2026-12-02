@@ -1,7 +1,9 @@
 """Exercise the Skin VFX authoring and Galacta JSON hand-off in Model Studio."""
 import json
+from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -61,11 +63,19 @@ def run_skin_vfx_checks(context, url, report, checks):
         ]})
     tab.route('**/api/search?*', search)
 
-    # Exercise the real HTTP route and filesystem publication without touching the user's game data.
-    folder = TemporaryDirectory(prefix='atelier-galacta-vfx-')
-    destination = patch('atelier.skin_vfx.setup_folder', return_value=Path(folder.name))
-    destination.start()
+    # Exercise both HTTP routes and the actual Proton destination resolver on any host.
+    fixtures = ExitStack()
     try:
+        root = Path(fixtures.enter_context(TemporaryDirectory(prefix='atelier-galacta-vfx-')))
+        paks = Path('common/MarvelRivals/MarvelGame/Marvel/Content/Paks')
+        steamuser = Path('compatdata/2767030/pfx/drive_c/users/steamuser')
+        vfx_folder = steamuser / 'AppData/Local/Marvel/Saved/GalactaVFX'
+        library = root / 'First library/steamapps'
+        (library / paks).mkdir(parents=True)
+        fixtures.enter_context(patch('atelier.skin_vfx.hostos', SimpleNamespace(IS_WINDOWS=False)))
+        fixtures.enter_context(patch('atelier.skin_vfx.sys', SimpleNamespace(platform='linux')))
+        fixtures.enter_context(patch('atelier.config.PAKS', str(library / paks)))
+
         tab.goto(url)
         tab.wait_for_function('window.AtelierViewport && window.atelierProject?.()')
         tab.evaluate("AtelierViewport.openMesh('Meshes/SK_Standalone','Standalone preview')")
@@ -76,9 +86,13 @@ def run_skin_vfx_checks(context, url, report, checks):
 
         tab.evaluate("skin => AtelierViewport.open(skin,'Skin VFX verification fixture')", SKIN)
         toggle.wait_for()
-        toggle.click()
+        with tab.expect_response('**/api/skin_vfx/setup') as discovery:
+            toggle.click()
+        assert discovery.value.json()['available'] is False
         panel = tab.locator('#viewport-skin-vfx-panel')
         panel.wait_for()
+        save = panel.get_by_role('button', name='Save to Galacta')
+        assert save.is_hidden()
         assert panel.locator('#skin-vfx-placement').is_hidden()
         assert panel.get_by_role('button', name='Export setup').is_disabled()
         panel.get_by_label('Setup name').fill('Night stars')
@@ -157,8 +171,14 @@ def run_skin_vfx_checks(context, url, report, checks):
         assert payload['Entries'][1]['Rotation'] == 'P=0 Y=-135 R=0'
         checks.append('Effect search, bone placement, form switching, duplication and mirroring produce the expected Galacta VFX Lab JSON')
 
-        save = panel.get_by_role('button', name='Save to Galacta')
-        target = Path(folder.name, download.suggested_filename)
+        assert 'steamapps/compatdata/2767030' in panel.locator('.skin-vfx-handoff').inner_text()
+        toggle.click()
+        (library / steamuser).mkdir(parents=True)
+        toggle.click()
+        save.wait_for()
+        assert panel.get_by_label('Effect name').input_value() == 'Left shoulder copy'
+        assert not (library / vfx_folder).exists()
+        target = library / vfx_folder / download.suggested_filename
         save.click()
         tab.get_by_text('Saved ' + target.name + ' to GalactaVFX.', exact=True).wait_for()
         assert json.loads(target.read_bytes()) == payload
@@ -179,6 +199,23 @@ def run_skin_vfx_checks(context, url, report, checks):
         tab.get_by_text('Saved ' + target.name + ' to GalactaVFX.', exact=True).wait_for()
         assert json.loads(target.read_bytes())['Entries'][1]['EntryName'] == 'Other shoulder'
         checks.append('Save to Galacta writes the setup directly, preserves a cancelled or stale replacement, and accepts a confirmed revision')
+
+        next_library = root / 'Second library/steamapps'
+        (next_library / paks).mkdir(parents=True)
+        with patch('atelier.config.PAKS', str(next_library / paks)):
+            # The library changed while the editor was open. A failed save keeps the working draft.
+            save.click()
+            panel.locator('#skin-vfx-status[data-kind="error"]').wait_for()
+            save.wait_for(state='hidden')
+            assert export.is_enabled()
+            assert panel.get_by_label('Effect name').input_value() == 'Other shoulder'
+            toggle.click()
+            (next_library / steamuser).mkdir(parents=True)
+            toggle.click()
+            save.click()
+            tab.get_by_text('Saved ' + target.name + ' to GalactaVFX.', exact=True).wait_for()
+            assert (next_library / vfx_folder / target.name).read_bytes() == target.read_bytes()
+        checks.append('Portable export works before Proton initialises, and reopening Skin VFX discovers a new Steam library without losing edits')
 
         upload = panel.locator('#skin-vfx-file')
         wrong_skin = json.dumps(dict(payload, TargetSkinID=1031314)).encode('utf-8')
@@ -205,5 +242,4 @@ def run_skin_vfx_checks(context, url, report, checks):
         checks.append('The embedded Workspace exposes Skin VFX and preserves the open setup')
     finally:
         tab.close()
-        destination.stop()
-        folder.cleanup()
+        fixtures.close()

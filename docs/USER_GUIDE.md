@@ -387,11 +387,16 @@ To limit effects to one custom mesh, copy its path from **Mesh paths for Skin VF
 in the Skin Swapper export result and paste it under **Limit to a Skin Swapper mesh**.
 Leave the field empty for effects that apply across meshes for this costume.
 
-On Windows, **Save to Galacta** writes the setup to
-`%LOCALAPPDATA%\Marvel\Saved\GalactaVFX`. Atelier asks before replacing a
-different setup with the same filename. **Export setup** lets you choose another
-location or download the JSON. **Open setup** reads files from Atelier and VFX
-Lab for the costume you have open.
+**Save to Galacta** writes the setup where the Companion App looks for it.
+On Windows this is `%LOCALAPPDATA%\Marvel\Saved\GalactaVFX`. On Linux it uses
+the Steam library containing the game selected in Atelier. Within that library,
+the folder is `steamapps/compatdata/2767030/pfx/drive_c/users/steamuser/AppData/Local/Marvel/Saved/GalactaVFX`.
+If Proton has yet to create the game’s prefix, start Marvel Rivals through Steam
+once and reopen **Skin VFX**. You can also use **Export setup** to choose a
+folder or download the JSON.
+
+Atelier asks before replacing a different setup with the same filename.
+**Open setup** reads files from Atelier and VFX Lab for the costume you have open.
 
 In the Companion App, open **Skin VFX**, select the setup, enter your author
 name and choose **Build** with the game closed. Scan your mods and choose

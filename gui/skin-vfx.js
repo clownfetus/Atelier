@@ -28,7 +28,7 @@ export function createSkinVfxEditor(fetchAssets) {
   const drafts = new Map();
   let model = null, draft = null, jointName = '', output = '', exporting = false;
   let searchTimer, searchRequest, fileRequest = 0;
-  let destinationCheck;
+  let destinationRequest;
   const modelKey = value => value ? value.project + '/' + value.skin : '';
   const entry = () => draft?.setup.entries[draft.selected];
   const opened = () => !panel.hidden;
@@ -70,13 +70,16 @@ export function createSkinVfxEditor(fetchAssets) {
     download.disabled = save.disabled = exporting || !output;
   }
 
-  function checkSaveDestination() {
-    destinationCheck ??= fetchAssets('/api/skin_vfx/setup')
-      .then(async response => {
-        if (!response.ok) throw Error();
-        save.hidden = (await response.json()).available !== true;
-      })
-      .catch(() => { destinationCheck = null; });
+  async function checkSaveDestination() {
+    destinationRequest?.abort();
+    const request = destinationRequest = new AbortController();
+    try {
+      const response = await fetchAssets('/api/skin_vfx/setup', {signal: request.signal, cache: 'no-store'});
+      const available = response.ok && (await response.json()).available === true;
+      if (!request.signal.aborted) save.hidden = !available;
+    } catch {
+      if (!request.signal.aborted) save.hidden = true;
+    }
   }
 
   function validate() {
@@ -174,13 +177,20 @@ export function createSkinVfxEditor(fetchAssets) {
 
   function show(value) {
     if (value && !model) return;
+    const opening = value && !opened();
     if (value && $('viewport-uv-toggle').getAttribute('aria-expanded') === 'true') $('viewport-uv-toggle').click();
     toggle.setAttribute('aria-expanded', String(value));
     panel.hidden = !value;
     inspector.classList.toggle('skin-vfx-open', value);
     guide.hidden = true;
-    if (!value) { fileRequest++; clearSearch(); return; }
-    checkSaveDestination();
+    if (!value) {
+      fileRequest++;
+      clearSearch();
+      destinationRequest?.abort();
+      save.hidden = true;
+      return;
+    }
+    if (opening) checkSaveDestination();
     if (!draft) {
       const key = modelKey(model);
       draft = drafts.get(key) || {setup: blankSetup(model), selected: 0, dirty: false};
@@ -379,7 +389,10 @@ export function createSkinVfxEditor(fetchAssets) {
         panel.querySelector('.skin-vfx-handoff').open = true;
       }
     } catch (error) {
-      if (stillCurrent()) showStatus(error.message || 'Could not save to Galacta. Use Export setup to choose a folder.', 'error');
+      if (stillCurrent()) {
+        showStatus(error.message || 'Could not save to Galacta. Use Export setup to choose a folder.', 'error');
+        checkSaveDestination();
+      }
     } finally {
       exporting = false;
       updateSaveButtons();
