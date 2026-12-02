@@ -1,13 +1,11 @@
 # Edit a mesh in Blender
 
-Move Magik’s Soulsword a little higher in Blender, then build a mod with the
-updated weapon mesh in Atelier.
+Move Magik’s Soulsword a little higher in her hand. You’ll make one small edit in Blender and export the weapon from Atelier.
 
 Finish [first-run setup](../USER_GUIDE.md#first-run-setup) before you start.
 In **Menu → Settings → Paths**, select your Blender executable. In
 **Behaviour & motion**, turn off **Add model textures to the project when
-opening in Blender** for this exercise. Atelier will pack the images inside
-the Blender file so the mod tray contains just the mesh.
+opening in Blender** for this exercise. The images stay in the `.blend` file. The **Mod tray** should have just the weapon mesh.
 
 ## Open the weapon in Blender
 
@@ -24,16 +22,13 @@ the Blender file so the mod tray contains just the mesh.
 
 ## Move the sword mesh
 
-1. In Blender, click the **3D Viewport** with the weapon mesh selected.
+1. In Blender, select the weapon mesh and keep the pointer over the **3D Viewport** so the shortcuts below go to the right editor.
 2. Press **Tab** for **Edit Mode**, then **A** to select all vertices.
 3. Set **Transform Orientation** to **Global** in the viewport header.
    Press **G**, then **Z**, type `0.05`, and press **Enter**. This moves the
    selected vertices 0.05 Blender units along the global Z axis.
 4. Press **Tab** to return to **Object Mode**. Press **Ctrl+S** to save
-   into the project file Atelier opened.
-
-Atelier uses the saved mesh to rebuild the weapon’s levels of detail when
-you export the mod.
+   the project file Atelier opened. Atelier reads that `.blend` when you export the mod.
 
 ## Build the mesh mod
 

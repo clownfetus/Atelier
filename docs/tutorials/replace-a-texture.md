@@ -1,8 +1,6 @@
 # Replace a texture with your own image
 
-Put a teal-and-copper stripe pattern on Magik’s Soulsword. You’ll replace the
-image that supplies the blade’s colour, compare it with the original, then
-export the new texture.
+Give Magik’s Soulsword teal-and-copper stripes. The sample image is ready to use, so you can go straight to checking how it wraps around the blade.
 
 Finish [first-run setup](../USER_GUIDE.md#first-run-setup) and save the
 [sample PNG](../../images/tutorials/texture/teal-copper-stripes.png) to your
@@ -19,8 +17,7 @@ Studio, **Inspect UVs** shows which parts of the image land on the blade and hil
 3. Right-click the texture in the folder that opens and choose **Edit this
    asset**. Wait for it to appear in the **Mod tray**.
 
-This is the weapon’s diffuse texture, which supplies its base colour. The
-normal map and packed mask control other parts of the surface.
+The `_D` at the end of the name marks the diffuse texture. This is the one that gives the blade its colour.
 
 ## Replace the image and check it on the model
 
@@ -48,7 +45,7 @@ normal map and packed mask control other parts of the surface.
 
 ![Review mod showing the sword’s diffuse texture as the only included edit](../../images/tutorials/texture/review-export.png)
 
-If you already have another mod installed that replaces Magik’s Soulsword texture, disable it before trying the stripes in game.
+If another installed mod changes the Soulsword texture, disable it before you try the stripes in game. Both mods use the same texture.
 
 Next, [edit a mesh in Blender](edit-a-mesh-in-blender.md) to change the
 weapon’s geometry.

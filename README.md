@@ -49,14 +49,14 @@
    - **Linux:** download the `x86_64` AppImage and follow the [AppImage setup guide](docs/LINUX.md#install-and-update).
 2. <a id="get-marvelrivals-path"></a><a id="help"></a>**Set up your game folder.** Launch Atelier and follow the setup wizard. When you see **Ready to open Atelier**, click **Open Atelier**.
 3. **Make and export an edit.** Create a project, edit a costume, sound or effect, then tick your edits in the **Mod tray** and click **Review mod** (**Export only** or **Export and install**).
-   - New to modding? Follow the [**5-minute illustrated tutorial**](docs/tutorials/first-recolour.md) to recolour Spider-Man’s suit with **Colour regions** and export your first mod without any external tools.
+   - For a first mod, try Spider-Man’s default suit. The [**five-minute recolour tutorial**](docs/tutorials/first-recolour.md) takes you from choosing the suit to exporting the three mod files.
 
 <p align="center">
   <a href="docs/tutorials/first-recolour.md">
-    <img src="images/readme/first-recolour-before-after.png" alt="Original red-and-blue Spider-Man on the left and Solar Orange (#FF6A00) and Emerald Green (#18D858) Spider-Man on the right, isolated with no background" width="86%">
+    <img src="images/readme/first-recolour-before-after.png" alt="Spider-Man’s original red-and-blue suit on the left and the orange-and-green recolour on the right" width="86%">
   </a>
   <br>
-  <sub><em>Spider-Man before and after — recoloured in 5 minutes with Atelier’s Colour regions (black webbing and white goggles untouched). <a href="docs/tutorials/first-recolour.md">Follow the tutorial →</a></em></sub>
+  <sub><em>Colour regions changes the red and blue panels. The black webbing and white goggles keep their original colours. <a href="docs/tutorials/first-recolour.md">Follow the tutorial →</a></em></sub>
 </p>
 
 <details>
@@ -136,15 +136,15 @@
 
 | Guide | What it covers |
 | --- | --- |
-| [**Recolour your first costume**](docs/tutorials/first-recolour.md) | 5-minute illustrated walkthrough from opening a hero to exporting a playable mod inside Atelier. |
+| [**Recolour your first costume**](docs/tutorials/first-recolour.md) | Turn Spider-Man’s suit orange and green, then export it as a mod. |
 | [**Complete User Guide**](docs/USER_GUIDE.md) | Full reference covering setup, appearance, undo/trash and every studio. |
 | [**First-run setup**](docs/USER_GUIDE.md#first-run-setup) · [**Linux setup**](docs/LINUX.md#install-and-update) | Game folder detection, AES/USMAP fallbacks, Windows & Linux installation and interface scaling. |
-| [**Replace a texture**](docs/tutorials/replace-a-texture.md) · [**Parameters**](docs/USER_GUIDE.md#material-parameters) · [**Replace a material**](docs/USER_GUIDE.md#replace-a-material) | Importing painted textures, adjusting material colours & dye regions, and swapping donor material instances. |
+| [**Replace a texture**](docs/tutorials/replace-a-texture.md) · [**Parameters**](docs/USER_GUIDE.md#material-parameters) · [**Replace a material**](docs/USER_GUIDE.md#replace-a-material) | Put a stripe pattern on Magik’s Soulsword, adjust material colours or swap a material. |
 | [**Model Studio & Showcase**](docs/USER_GUIDE.md#model-studio-and-showcase) | 3D inspection, lobby forms, Compare wipe, Showcase captures and replacing models. |
-| [**Blender setup**](docs/BLENDER.md#send-to-blender-or-export-a-portable-scene) · [**Edit a mesh**](docs/tutorials/edit-a-mesh-in-blender.md) | Sending costumes live into Blender 4.2+, exporting portable `.blend` scenes and round-tripping mesh edits. |
+| [**Blender setup**](docs/BLENDER.md#send-to-blender-or-export-a-portable-scene) · [**Edit a mesh**](docs/tutorials/edit-a-mesh-in-blender.md) | Set up Blender, move Magik’s Soulsword and export the edited mesh from Atelier. |
 | [**Custom asset paths**](docs/USER_GUIDE.md#add-an-asset-at-a-custom-path) · [**HDR cubemaps**](docs/USER_GUIDE.md#hdr-cubemaps) · [**Process S maps**](docs/USER_GUIDE.md#process-s-maps) | Adding assets at custom `/Game/Marvel/…` paths, importing `.hdr`/`.dds` cubemaps and batch-blending `_S` maps. |
 | [**Audio & Voice Studio**](docs/USER_GUIDE.md#game-audio) | Searching subtitled SoundBanks, loudness-matched replacements, in-game test packs, and merging or updating audio mods. |
-| [**Change an effect’s colour**](docs/tutorials/change-an-effects-colour.md) · [**VFX Motionboard & batch edits**](docs/USER_GUIDE.md#batch-edits-and-effects) | Editing Niagara colour timelines and running bulk RGB/multiplier edits across VFX, materials and Widget Blueprints. |
+| [**Change an effect’s colour**](docs/tutorials/change-an-effects-colour.md) · [**VFX Motionboard & batch edits**](docs/USER_GUIDE.md#batch-edits-and-effects) | Turn a track in Luna Snow’s buff effect amber, or edit colours across several assets at once. |
 | [**Skin Swapper**](docs/USER_GUIDE.md#skin-swapper-mods) · [**Skin VFX attachments**](docs/USER_GUIDE.md#skin-vfx-attachments) | Exporting edited character meshes for Project Galacta’s Skin Swapper and authoring bone-attached Niagara setups. |
 
 ---
