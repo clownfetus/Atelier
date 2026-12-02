@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.13 — 2026-12-02
+
 - Bugfixes
 
 ## 1.2.12 — 2026-12-01
