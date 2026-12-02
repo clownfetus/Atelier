@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.15 — 2026-12-02
+
 - **Repatch** can repair materials, textures, physics and mesh visibility in one pass.
   Choose **Replace original mod** to back up a loose mod or a package inside a ZIP
   before replacing it. Repatch keeps custom textures, material parents and shader
