@@ -38,7 +38,7 @@ export function modelSections(objects, metadata) {
   for (const [index, owner] of objects.entries()) {
     if (!owner.root.visible || owner.loaded === false) continue;
     owner.root.traverseVisible(mesh => {
-      if (!mesh.isMesh) return;
+      if (!mesh.isMesh || mesh.userData?.previewEffect) return;
       const geometry = mesh.geometry;
       const count = geometry.index?.count ?? geometry.attributes.position?.count ?? 0;
       const groups = Array.isArray(mesh.material) ? geometry.groups : [{start:0, count, materialIndex:0}];

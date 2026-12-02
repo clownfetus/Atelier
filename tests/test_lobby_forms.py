@@ -87,6 +87,19 @@ class LobbyForms(unittest.TestCase):
         self.assertEqual(forms, [{'shape': '0', 'meshes': [
             {'name': BODY.rsplit('/', 1)[-1], 'game_rel': BODY, 'kind': 'body'}]}])
 
+    def test_adams_inherited_lobby_staff_follows_the_resolved_actor(self):
+        skin = '1046500'
+        body = 'Characters/1046/1046500/Meshes/SK_1046_1046500_Lobby'
+        staff = 'Characters/1046/1046001/Weapons/Wand/Meshes/SK_WP_1046001_Wand_1046001'
+        rows = [{'kind': 'weapon', 'game_rel': staff, 'shape': '0'},
+                {'kind': 'weapon', 'game_rel': staff.replace('/Wand/', '/Mvp/'), 'shape': '0'},
+                {'kind': 'body', 'game_rel': body, 'shape': '0'}]
+        with patch('atelier.handlers.costume_components.installed_components', return_value=rows) as resolve:
+            form = lobby_forms.installed_forms(skin)[0]
+            resolve.assert_called_once_with(skin, lobby=True)
+        self.assertEqual([m['game_rel'] for m in form['meshes']], [body, staff])
+        self.assertTrue(form['meshes'][1]['auto_equip'])
+
     def test_partial_actor_decode_failure_is_not_cached(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

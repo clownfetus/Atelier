@@ -90,6 +90,18 @@ class CostumeComponentTests(unittest.TestCase):
                 self.assertEqual([row['game_rel'] for row in rows], [BODY, weapon])
                 self.assertTrue(rows[1]['auto_equip'])
 
+    def test_adam_selects_the_costume_staff_or_inherits_the_stock_wand(self):
+        blood = 'Characters/1046/1046301/Weapons/Wand/Meshes/SK_WP_AdamWarlock_1046301'
+        for skin, local, expected in (('1046301', [blood], blood), ('1046002', [], STAFF)):
+            with self.subTest(skin=skin), patch('atelier.paths.skin_entries', side_effect=lambda sid: [
+                    (path + '.uasset', '') for path in ([STAFF] if sid == '1046001' else [
+                        f'Characters/1046/{skin}/Meshes/SK_Adam',
+                        f'Characters/1046/{skin}/Weapons/Mvp/Meshes/SK_WP_Distraction',
+                        *local])]):
+                weapons = [row for row in meshstudio.skin_meshes(skin) if row['kind'] == 'weapon']
+                self.assertEqual([row['game_rel'] for row in weapons], [expected])
+                self.assertTrue(weapons[0]['auto_equip'])
+
     def test_distinct_source_forms_dont_borrow_unqualified_equipment(self):
         form = 'Characters/1046/1046300/Meshes/SK_Other'
         with patch('atelier.paths.skin_entries', return_value=[]) as entries, patch.object(

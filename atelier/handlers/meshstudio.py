@@ -39,19 +39,33 @@ def body_attachment(game_rel):
     return None
 
 
+def is_adam_staff(game_rel):
+    return bool(re.fullmatch(r'Characters/1046/1046[0-9]{3}/Weapons/(?:Wand|Trident)/Meshes/SK_[^/]+',
+                             game_rel, re.I))
+
+
 def skin_meshes(skin_id):
     from atelier.paths import skin_entries
     if not re.fullmatch(r"\d{7}", skin_id or ""):
         return []
-    entries = skin_entries(skin_id)
-    own = _indexed_meshes(skin_id, entries)
-    if any(row['kind'] == 'body' for row in own):
-        return own
+    own = _indexed_meshes(skin_id, skin_entries(skin_id))
+    if not any(row['kind'] == 'body' for row in own):
+        own = _shared_body_rows(skin_id, own)
+    if (skin_id.startswith('1046') and sum(row['kind'] == 'body' for row in own) == 1
+            and not any(is_adam_staff(row['game_rel']) for row in own)):
+        # These costumes inherit the stock wand in their show actor. Its Align
+        # bone fits the same right-hand socket on the gameplay rigs.
+        own.extend(row for row in _indexed_meshes('1046001', skin_entries('1046001'))
+                   if is_adam_staff(row['game_rel']))
+    return own
 
+
+def _shared_body_rows(skin_id, own):
+    from atelier.paths import skin_entries
     from atelier.handlers.costume_components import installed_components
-    components = installed_components(skin_id)
+
     bodies = {}
-    for component in components:
+    for component in installed_components(skin_id):
         if component['kind'] == 'body':
             path = component['game_rel']
             bodies.setdefault(path, {'game_rel': path, 'name': path.rsplit('/', 1)[-1], 'kind': 'body'})
@@ -87,7 +101,7 @@ def _indexed_meshes(skin_id, entries):
         row = {'name': name, 'game_rel': gr, 'kind': 'weapon' if weapon else 'body'}
         if weapon:
             attachment = body_attachment(gr)
-            row['auto_equip'] = bool(attachment or (name.lower().startswith('sk_') and _HELD_WEAPON.search(name)
+            row['auto_equip'] = bool(attachment or (name.lower().startswith('sk_') and (_HELD_WEAPON.search(name) or is_adam_staff(gr))
                                                      and gr.casefold() != _MANUAL_WEB_GLOVE
                                                      and not (_OPTIONAL_WEAPON.search(name) or _WEAPON_PROP.search(name))))
             if attachment:

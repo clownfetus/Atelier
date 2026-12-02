@@ -91,9 +91,29 @@ def actor_meshes(document, actor, installed):
     return result
 
 
+def _adam_forms(skin_id):
+    from atelier.handlers.costume_components import installed_components
+
+    # Adam's ShowBP inherits the staff on the Mesh1 weapon_r socket, including
+    # for costumes that replace Mesh1 but keep the common equipment.
+    grouped = {}
+    for part in installed_components(skin_id, lobby=True):
+        path, kind = part['game_rel'], part['kind']
+        if kind == 'body' or meshstudio.is_adam_staff(path):
+            grouped.setdefault(part['shape'], {}).setdefault(kind, {})[path] = {
+                'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': kind,
+                **({'auto_equip': True} if kind == 'weapon' else {}),
+            }
+    return [{'shape': shape, 'meshes': [*parts['body'].values(), *parts.get('weapon', {}).values()]}
+            for shape, parts in sorted(grouped.items(), key=lambda item: int(item[0]))
+            if len(parts.get('body', {})) == 1]
+
+
 def installed_forms(skin_id):
     if not isinstance(skin_id, str) or not re.fullmatch(r'[0-9]{7}', skin_id):
         return []
+    if skin_id.startswith('1046') and (forms := _adam_forms(skin_id)):
+        return forms
     from atelier.index import prefix_entries
 
     root = gallery_scene._cache_root()

@@ -257,7 +257,8 @@ vm.createContext(environment);vm.runInContext(source.slice(start,end),environmen
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {attachmentRig,bindWeapon,updateWeapon,pairedWeapon,embeddedWeaponMaterials,weaponSide} from 'ATTACHMENT';
-import {applySurface,textureRoles,emissiveColorIndex,applyEmissive} from 'SURFACE';
+import {applySurface,textureRoles,emissiveColorIndex,applyEmissive,previewEffects} from 'SURFACE';
+import {loadWarlockStar,compileWarlockRing} from 'WARLOCK';
 const near=(actual,expected)=>assert.ok(actual.distanceTo(new THREE.Vector3(...expected))<1e-8,`${actual.toArray()} != ${expected}`);
 function rig(name,reflected=true){
  const scene=new THREE.Group(),root=new THREE.Bone(),socket=new THREE.Bone();root.name='root';socket.name=name;
@@ -355,6 +356,32 @@ assert.equal(material.emissiveIntensity,9);assert.deepEqual(material.emissive.to
 skin.scalars[1].value=-1;applyEmissive(material,skin);assert.equal(material.emissiveIntensity,0);
 material.emissiveMap=null;applyEmissive(material,skin);
 assert.deepEqual(material.emissive.toArray(),[0,0,0],'Removing an emissive map must clear its previous glow');
+const warlockInfo={
+ surface:{parent_path:'Characters/1046/1046CommonMaterial/302/M_1046302_Body'},
+ textures:{GalaxyMask:'mask',BaseTexture1:'trail'},
+ colors:[{name:'BlackHole_OS',rgba:[0,0,0,.13]},{name:'BlackHoleColor',rgba:[.02,0,0,1]},
+  {name:'Step2Color',rgba:[0,.4,1,1]},{name:'Step3Color',rgba:[.4,1,1,1]}],
+};
+const ring=previewEffects(warlockInfo);
+assert.equal(ring.kind,'warlockRing');
+assert.equal(ring.uniforms.atelierWarlockRing[0],.13);
+assert.deepEqual(previewEffects(warlockInfo,{Step3Color:[1,0,.5,1]}).uniforms.atelierWarlockCyan,[1,0,.5]);
+assert.equal(previewEffects({...warlockInfo,textures:{GalaxyMask:'mask'}}),null);
+assert.equal(previewEffects({...warlockInfo,surface:{parent_path:'Other/M_1046302_Body'}}),null);
+const shader={uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <opaque_fragment>'};
+compileWarlockRing(shader,{});
+assert.match(shader.vertexShader,/vWarlockPosition = position/);
+assert.match(shader.fragmentShader,/texture2D\(atelier_warlockMask/);
+const warlockRig=rig('head',false), star=new THREE.Group();
+const starPiece=new THREE.Mesh(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial());star.add(starPiece);
+await loadWarlockStar('Characters/1046/1046302/Meshes/SK_1046_1046302_Lobby',warlockRig.root,
+ warlockRig.rig,async ()=>({scene:star}),async ()=>new THREE.Texture(),()=>{});
+assert.equal(star.parent,warlockRig.socket);
+assert.equal(starPiece.userData.previewEffect,true);
+const before=star.getWorldPosition(new THREE.Vector3());
+warlockRig.socket.position.y+=.4;
+const after=star.getWorldPosition(new THREE.Vector3());
+assert.ok(after.distanceTo(before)>.39,'The game star geometry follows the head bone');
 const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(new Array(18).fill(0),3));
 geometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute([1,0,0,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],4));
 geometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute([1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0],4));
@@ -375,6 +402,7 @@ assert.equal(embeddedWeaponMaterials(sharedBody,[sharedWeapon]).size,0,
 console.log('PASS physical reference, animated socket, shared rig, independent dual clone, translucent and masked materials');
 '''
             source=source.replace('ATTACHMENT',(ROOT/'gui/viewport-attachments.js').as_uri()).replace('SURFACE',(ROOT/'gui/viewport-materials.js').as_uri())
+            source=source.replace('WARLOCK',(ROOT/'gui/viewport-warlock.js').as_uri())
             script.write_text(source,encoding='utf-8')
             result=subprocess.run([shutil.which('node'),'--no-warnings','--experimental-loader',loader.as_uri(),str(script)],capture_output=True,text=True,encoding='utf-8',timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)

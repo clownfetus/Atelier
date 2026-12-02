@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createViewportEffects } from './viewport-effects.js';
 import { createGalleryStage } from './viewport-gallery-stage.js';
-import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, translucentPreview, translucentTextureSlot, hairShadowSources, preparePreviewTexture } from './viewport-materials.js';
+import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, hairShadowSources, preparePreviewTexture } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
 const directions = {perspective:[.32,.10,1], front:[0,0,1], back:[0,0,-1], left:[-1,0,0], right:[1,0,0], top:[0,1,0]};
@@ -191,6 +191,7 @@ export function createViewportInspection(api) {
           modelRoot,
           objects: () => api.objects(),
           primaryMeshRel: () => api.primaryMeshRel?.() || '',
+          meshPath: api.meshPath,
           materials: () => api.materials(),
           textureRoles: api.textureRoles,
           applySurface: api.applySurface,
@@ -200,6 +201,7 @@ export function createViewportInspection(api) {
             const shadows = hairShadowSources(data);
             const surfaces = Object.entries(data).filter(([name, info]) => {
               if (info.mesh_game_rel && info.mesh_game_rel !== rel) return false;
+              if (info.mesh_game_rel === rel && /^Characters\/1046\//i.test(rel)) return true;
               const detail = characterSurfaceDetails(info);
               return detail.hair || detail.normal || detail.orm || info.eye_preview || eyeShadowLayer(info) ||
                 previewOpacityMap(info).role === 'highlight' || isHairSlot(info) || shadows.has(name);
@@ -504,7 +506,7 @@ export function createViewportInspection(api) {
       if (stamp !== revision) throw new DOMException('Preview changed', 'AbortError');
       const tex = result.textures || {}, roles=api.textureRoles(result);
       const detail = characterSurfaceDetails(result, roles);
-      const effectMaps = Object.entries(translucentPreview(result)?.maps || {});
+      const effectMaps = Object.entries(previewEffects(result)?.maps || {});
       const eyeUrl = `/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&original=1`;
       const emissive = roles.emissive ? originalMap(roles.emissive, 'emissiveMap')
         : result.eye_emission ? loadTexture(eyeUrl + '&layer=emissive', stamp, true, 'eyeEmissiveMap') : null;
@@ -622,6 +624,7 @@ export function createViewportInspection(api) {
       if(base.normalScale)toon.normalScale.copy(base.normalScale);toon.wireframe=false;toon.clippingPlanes=null;toon.visible=source.visible;
       toon.userData.hasShadowUV = base.userData.hasShadowUV;
       if(oldMap!==toon.map||oldAlpha!==toon.alphaTest||variant!==shaderVariant(toon))toon.needsUpdate=true;
+      if (base.translucency?.kind === 'warlockRing') effects.tint(toon, base, true);
       return toon;
     }
     const material = flat ? pair.flat : pair.standard;

@@ -11,7 +11,8 @@ import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor } from './viewport-effects.js';
 import { galleryShade } from './viewport-gallery.js';
-import { textureRoles, cosmicSurface, characterSurfaceDetails, applyPreviewOrm, previewOpacityMap, translucentPreview, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { textureRoles, cosmicSurface, characterSurfaceDetails, applyPreviewOrm, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { loadWarlockStar } from './viewport-warlock.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
@@ -335,7 +336,7 @@ function previewTextureUrl(info, role, path, param) {
 }
 
 function translucentTextures(info) {
-  const effect = translucentPreview(info);
+  const effect = previewEffects(info);
   return Object.entries(effect?.maps || {}).map(([name, path]) => [path, translucentTextureSlot(name),
     previewTextureUrl(info, null, path, effect.params[name])]);
 }
@@ -411,6 +412,7 @@ function init() {
       const idx = objects.findIndex(o => o.loaded && o.root.visible && o.kind !== 'weapon');
       return meshMeta[idx >= 0 ? idx : 0]?.game_rel || '';
     },
+    meshPath:object => meshMeta[objects.indexOf(object)]?.game_rel,
     materials:() => ({data:matData, byName:matsByName, edited}),
     context:()=>({project:viewportProject,skin:currentSkin||meshSkin}),
     beginGalleryLoad,
@@ -772,10 +774,16 @@ async function loadObject(object, gen=generation) {
     try {
       const gltf=await loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(meta.game_rel)}`);
       if(gen!==generation){disposeTree(gltf.scene);return false;}
+      const rig=attachmentRig(gltf);
+      await loadWarlockStar(meta.game_rel, gltf.scene, rig,
+        path => loader.loadAsync('/api/model_gltf?original=1&game_rel='+encodeURIComponent(path)),
+        path => texLoader.loadAsync(projectUrl('/api/texture_png?original=1&game_rel='+encodeURIComponent(path))),
+        disposeTree);
+      if(gen!==generation){disposeTree(gltf.scene);return false;}
       collectMats(gltf.scene,meta,gltf.parser);
       gltf.scene.visible=object.root.visible;
       modelRoot.remove(object.root);
-      object.root=gltf.scene;object.animations=gltf.animations;object.rig=attachmentRig(gltf);
+      object.root=gltf.scene;object.animations=gltf.animations;object.rig=rig;
       object.loaded=true;object.loadError=null;modelRoot.add(object.root);
       return true;
     } catch(error) {
@@ -1010,7 +1018,7 @@ function prepMaterial(m, meta, parser) {
 
 function collectMats(root, meta, parser) {
   root.traverse(o => {
-    if (!o.isMesh) return;
+    if (!o.isMesh || o.userData.previewEffect) return;
     o.frustumCulled = false;
     const shadowUV = hasShadowUV(o.geometry);
     for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
@@ -1029,6 +1037,8 @@ function retint(name) {
   const baseRgb = d.eye_preview ? null : paramRgb(name, d.baseIdx) || d.inherited_colors?.[previewBaseIdx(d, d.inherited_colors || [])]?.rgba;
   const emiRgb  = paramRgb(name, d.emiIdx);
   const shade = galleryShade(d, edited[name]);
+  const warlock = (matsByName[name] || []).find(material => material.translucency?.kind === 'warlockRing');
+  const effect = warlock && previewEffects(d, edited[name]);
   for (const m of (matsByName[name] || [])) {
     // albedo tint (base colour param, else white over the map / grey placeholder)
     if (baseRgb) m.color.setRGB(baseRgb[0], baseRgb[1], baseRgb[2], THREE.LinearSRGBColorSpace);
@@ -1037,6 +1047,7 @@ function retint(name) {
     applyEyeOverlay(m, d);
     m.userData ||= {};
     m.userData.galleryShade = shade;
+    if (effect) m.translucency = effect;
   }
 }
 

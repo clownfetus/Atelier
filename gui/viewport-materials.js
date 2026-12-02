@@ -206,6 +206,33 @@ function usesTransCrystal(info) {
   return /^m_common_transcrystal$/i.test(info.surface?.shader_master || info.surface?.parent || '');
 }
 
+function warlockRing(info, edits) {
+  const shader = info.surface?.shader_master_path || info.surface?.parent_path;
+  if (shader?.toLowerCase() !== 'characters/1046/1046commonmaterial/302/m_1046302_body') return null;
+  const colour = name => {
+    const field = info.colors?.find(row => canonical(row.name) === name);
+    return edits?.[field?.name] || surfaceColour(info, name);
+  };
+  const placement = colour('blackholeos');
+  const {GalaxyMask: mask, BaseTexture1: trail} = info.textures || {};
+  const dark = colour('blackholecolor'), blue = colour('step2color'), cyan = colour('step3color');
+  if (!placement || !(placement[3] > 0) || !mask || !trail || !dark || !blue || !cyan) return null;
+  const motion = colour('uvspeedoffsetbase01');
+  return {
+    kind: 'warlockRing',
+    maps: {warlockMask: mask, warlockTrail: trail},
+    params: {warlockMask: 'galaxymask', warlockTrail: 'basetexture1'},
+    uniforms: {
+      atelierWarlockDark: dark.slice(0, 3), atelierWarlockBlue: blue.slice(0, 3), atelierWarlockCyan: cyan.slice(0, 3),
+      atelierWarlockRing: [placement[3], motion?.[0] ?? 0, surfaceScalar(info, 'base01strength') ?? 1],
+    },
+  };
+}
+
+export function previewEffects(info, edits) {
+  return warlockRing(info, edits) || translucentPreview(info);
+}
+
 export function translucentPreview(info) {
   const surface = info.surface || {};
   if (surface.preview_omitted || !/translucent|additive|alphacomposite/i.test(surface.blend_mode || '')) return null;
@@ -546,7 +573,7 @@ export function applyEmissive(material, info, rgb) {
 
 export function applySurface(material, info) {
   const details = characterSurfaceDetails(info);
-  material.translucency = translucentPreview(info);
+  material.translucency = previewEffects(info);
   material.userData.hairSurface = Boolean(details.hair);
   const surface=info.surface;
   if (!surface) return;

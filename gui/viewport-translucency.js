@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { flowRibbonLayers } from './viewport-ribbon.js';
+import { compileWarlockRing } from './viewport-warlock.js';
 
 function proceduralLayers(kind, has, maps) {
   if (kind === 'stdAdv' && has('advBase') && has('advDetail') && Object.keys(maps).every(has)) {
@@ -195,7 +196,7 @@ export function createTranslucentShading() {
 
   function update(material, source, seconds) {
     time.value = seconds;
-    const effect = material.isMeshStandardMaterial && source.translucency;
+    const effect = (material.isMeshStandardMaterial || source.translucency?.kind === 'warlockRing') && source.translucency;
     const maps = source.translucentMaps;
     const previous = states.get(material);
     if ((!effect && !previous) || (previous?.effect === effect && previous.maps === maps)) return;
@@ -229,6 +230,10 @@ export function createTranslucentShading() {
     if (!state?.flags) return;
     const {effect, keys} = state;
     const has = name => keys.includes(name);
+    if (effect.kind === 'warlockRing') {
+      if (has('warlockMask') && has('warlockTrail')) compileWarlockRing(shader, state.uniforms);
+      return;
+    }
     let declarations = `varying vec2 vAtelierFxUV;\nuniform float atelierFxTime;\n${keys
       .map(name => `uniform sampler2D atelier_${name};`).join('\n')}\n`;
     let surface = '', emission = '', vertexDeclarations = '', vertexUV = '';
