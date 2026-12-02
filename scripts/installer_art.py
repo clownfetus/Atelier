@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
-"""Deterministic, DPI-ready Atelier installer plates; no runtime installer changes.
+"""Generate the default and page-specific artwork for the native Atelier installer.
 
-The plate is a plain field with the lockup on it: the master mark over the wordmark, centred.
-All copy remains native wizard text, so it scales and is available to accessibility. Run this
-script to regenerate assets; use --check to verify packaged pixels. packaging/Atelier.iss gives
-the wizard the same two field colours.
+The approved accent images live in packaging/artwork. The installer keeps its text and progress
+native and uses the same Paper and Charcoal field colours. Use --check to verify its artwork.
 """
 import argparse
 import re
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageOps
 
 import brand_mark
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'gui' / 'brand' / 'installer'
+ARTWORK = ROOT / 'packaging' / 'artwork'
 WORDMARK = ROOT / 'gui' / 'brand' / 'atelier-wordmark.svg'
 # Field and wordmark ink for each theme.
 THEMES = {'light': (brand_mark.PAPER, brand_mark.CHARCOAL), 'dark': (brand_mark.CHARCOAL, brand_mark.PAPER)}
@@ -26,6 +25,9 @@ GAP = 21                 # between the mark's foot and the wordmark's cap line
 LOCKUP_CENTRE_Y = 148    # a little above the middle, where the eye puts the centre of a tall plate
 SCALE = 4                # 4x output supplies crisp edges well beyond 200% Windows scaling
 SS = 4                   # supersampling on top of that, reduced away
+ACCENT_WIDTH, ACCENT_HEIGHT = 110, 33
+ACCENT_GAP = 20
+HEADER_SIZE, HEADER_MARK_WIDTH, HEADER_GAP = 58, 45, 4
 
 
 def _wordmark():
@@ -64,23 +66,35 @@ def _wordmark():
     return subpaths, (vw, vh), (disc.group(1), *(float(disc.group(i)) for i in (2, 3, 4)))
 
 
-def _layout():
+def _layout(with_accent=False):
     """Top left and scale of the mark and the wordmark, in plate units."""
     mw, mh = brand_mark._mark_size(brand_mark.MASTER)
     _, (vw, vh), _ = _wordmark()
     mark_h, word_h = MARK_WIDTH * mh / mw, WORD_WIDTH * vh / vw
-    top = LOCKUP_CENTRE_Y - (mark_h + GAP + word_h) / 2
-    return ((WIDTH - MARK_WIDTH) / 2, top, MARK_WIDTH / mw), ((WIDTH - WORD_WIDTH) / 2, top + mark_h + GAP, WORD_WIDTH / vw)
+    gap = ACCENT_GAP if with_accent else GAP
+    centre_y = HEIGHT / 2 if with_accent else LOCKUP_CENTRE_Y
+    accent_h = ACCENT_GAP + ACCENT_HEIGHT if with_accent else 0
+    top = centre_y - (mark_h + gap + word_h + accent_h) / 2
+    return ((WIDTH - MARK_WIDTH) / 2, top, MARK_WIDTH / mw), ((WIDTH - WORD_WIDTH) / 2, top + mark_h + gap, WORD_WIDTH / vw)
 
 
-def plate(theme):
+def _draw_accent(image, name, width, height, top, scale):
+    """Centre the transparent accent inside its box, preserving the approved proportions."""
+    with Image.open(ARTWORK / (name + '.png')) as source:
+        accent = ImageOps.contain(source.convert('RGBA'), (round(width * scale), round(height * scale)),
+                                  Image.Resampling.LANCZOS)
+    image.alpha_composite(accent, ((image.width - accent.width) // 2,
+                                   round((top + height / 2) * scale - accent.height / 2)))
+
+
+def plate(theme, accent=None):
     field, ink = THEMES[theme]
     k = SCALE * SS
-    (mx, my, ms), (wx, wy, ws) = _layout()
+    (mx, my, ms), (wx, wy, ws) = _layout(with_accent=accent is not None)
     image = Image.new('RGBA', (WIDTH * k, HEIGHT * k), brand_mark._rgb(field) + (255,))
     brand_mark.draw_mark(ImageDraw.Draw(image), brand_mark.MASTER, mx * k, my * k, ms * k)
     # Even-odd fill: letters never overlap, so each outline toggles the pixels it covers.
-    subpaths, _, (disc_fill, cx, cy, r) = _wordmark()
+    subpaths, (_, word_height), (disc_fill, cx, cy, r) = _wordmark()
     mask = Image.new('L', image.size, 0)
     for poly in subpaths:
         shape = Image.new('L', image.size, 0)
@@ -89,7 +103,24 @@ def plate(theme):
     image.paste(brand_mark._rgb(ink) + (255,), (0, 0), mask)
     x, y, rr = (wx + cx * ws) * k, (wy + cy * ws) * k, r * ws * k
     ImageDraw.Draw(image).ellipse([x - rr, y - rr, x + rr, y + rr], fill=brand_mark._rgb(disc_fill) + (255,))
+    if accent is not None:
+        _draw_accent(image, accent, ACCENT_WIDTH, ACCENT_HEIGHT, wy + word_height * ws + ACCENT_GAP, k)
     return image.reduce(SS).convert('RGB')
+
+
+def installing_header():
+    """The official mark and Fold accent in the installer’s square header slot."""
+    k = SCALE * SS
+    image = Image.new('RGBA', (HEADER_SIZE * k, HEADER_SIZE * k))
+    mw, mh = brand_mark._mark_size(brand_mark.MASTER)
+    mark_height = HEADER_MARK_WIDTH * mh / mw
+    accent_width = ACCENT_WIDTH / 2
+    accent_height = ACCENT_HEIGHT / 2
+    top = (HEADER_SIZE - mark_height - HEADER_GAP - accent_height) / 2
+    brand_mark.draw_mark(ImageDraw.Draw(image), brand_mark.MASTER, (HEADER_SIZE - HEADER_MARK_WIDTH) * k / 2,
+                         top * k, HEADER_MARK_WIDTH * k / mw)
+    _draw_accent(image, 'fold', accent_width, accent_height, top + mark_height + HEADER_GAP, k)
+    return image.reduce(SS)
 
 
 def vector(theme):
@@ -111,7 +142,10 @@ def outputs():
     for theme in THEMES:
         result[f'wizard-{theme}.png'] = brand_mark.png_bytes(plate(theme))
         result[f'wizard-{theme}.svg'] = vector(theme).encode()
+        result[f'wizard-welcome-{theme}.png'] = brand_mark.png_bytes(plate(theme, 'registration'))
+        result[f'wizard-finished-{theme}.png'] = brand_mark.png_bytes(plate(theme, 'proof-strip'))
     result['wizard-mark.png'] = brand_mark.png_bytes(brand_mark.raster(224, canvas=(256, 256)))
+    result['wizard-installing.png'] = brand_mark.png_bytes(installing_header())
     return result
 
 

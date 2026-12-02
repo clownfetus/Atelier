@@ -20,14 +20,17 @@ On Windows, run `AtelierSetup.exe`. The desktop window uses the Microsoft Edge
 WebView2 runtime. The installer is unsigned, so Windows may show an unrecognised-app
 notice. On Linux, choose the x86-64 AppImage and follow the [Linux setup guide](LINUX.md#install-and-update).
 
-1. In Atelier, follow **Find the game → Unlock the paks → Make it yours**.
-   Select your Marvel Rivals installation. In Steam, right-click the game and
-   choose **Manage → Browse local files** to find the installation folder.
-2. If Atelier asks for the game’s AES key or USMAP mapping file, supply the
-   current ones in the wizard. You can update them later in **Menu → Settings**.
+1. Open Atelier and let it check for your Marvel Rivals installation, AES key
+   and USMAP mapping file. If it asks for the game folder, right-click **Marvel
+   Rivals** in Steam and choose **Manage → Browse local files**. Select that
+   folder in Atelier.
+2. If Atelier asks for a key or mapping file, enter the current AES key or
+   choose the `.usmap` file.
    See [AES key help on Discord](https://discord.com/channels/1419106202511609958/1485413590310584374/1485417747834863616)
    and [USMAP mapping files from SpaceHost](https://spacedepot.github.io/SpaceHost/).
-3. Set your mods folder in **Menu → Settings** to enable **Export and install**.
+3. When you see **Ready to open Atelier**, click **Open Atelier**. You can
+   update the key and mapping file later in **Menu → Settings**.
+4. Set your mods folder in **Menu → Settings** to enable **Export and install**.
    Under **Paths**, you can also choose your preferred image editor and set the
    Blender executable for portable export and per-mesh editing.
 
@@ -129,8 +132,9 @@ archives. Deleting an entire project is permanent and asks for confirmation.
 
 Open a costume to inspect it in 3D. Click a part of the model to find its
 material controls, switch between **Original** and **Edited**, or drag the
-**Compare** wipe between textures. Change the lighting, isolate parts, or
-switch to **Assembly** to see the selected surface’s material and texture slots.
+**Compare** wipe between textures. Change the lighting, isolate parts, or use
+**Assembly View**’s panels (toggleable via **Hide panels**) to inspect the
+selected surface’s material and texture slots.
 
 The pose picker shows the in-game titles of emotes linked to skeletal clips,
 alongside the original clip name and costume ID. Search **Everywhere** for MVP
@@ -141,8 +145,9 @@ from the installed game. Choose a lobby rig in **Costume form**, or choose
 **Gameplay** to return to the usual model. Supported attached parts, such as
 Spider-Oni's mask eyes, follow that form into Blender.
 
-Use **Showcase** for cel lighting and a skin-colour backdrop. **Capture** can
-save a poster or turntable. Returning to **Inspect** restores the editable view.
+Use **Showcase** for cel lighting and a styled backdrop. **Capture** can save a
+poster, spec sheet, turnaround sheet or turntable. Turning off **Showcase**
+restores the editable view.
 
 - **Send to Blender (live)** imports the visible body and held weapons into an
   open Blender scene with the bundled Atelier Live Bridge enabled.
@@ -163,6 +168,19 @@ weight adjustments.
 [Set up Blender and the Live Bridge](BLENDER.md#send-to-blender-or-export-a-portable-scene)
 
 ## Textures and materials
+
+### Recolour texture
+
+In **Model Studio**, select a surface with a base-colour (`Diffuse`) map that does not use dye parameters or a custom replaced image, then scroll to **Recolour texture** in the right-hand inspector:
+
+- **Whole texture** blends one target colour across the entire `Diffuse` map using **Colour**, **Hue**, **Multiply**, **Screen**, **Overlay**, or **Soft light** at any **Strength** (`0%–100%`).
+- **Colour regions** isolates up to six individual colour panels while automatically protecting neutral blacks, charcoal seams, and whites:
+  - Click **Detect colours** to find the texture’s main hues automatically, or click **Pick from model** and sample directly on the 3D mesh or the **Diffuse** card below (press **Esc** to cancel).
+  - Set each region’s target hex colour, **Blend** mode, and **Tolerance** slider (`5%–100%`) to widen or tighten the mask.
+- **Tone curve** adjusts overall brightness cleanly across channels.
+- **Apply recolour** bakes the result from the game’s original texture and stores a reversible recipe in `project.json`, so re-adjusting replaces your edit instead of stacking. Use **Cancel preview** to discard unapplied changes or **Restore original texture** to revert.
+
+Follow [Recolour your first costume](tutorials/first-recolour.md) for a step-by-step walkthrough.
 
 ### Replace a texture with your own image
 

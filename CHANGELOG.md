@@ -5,6 +5,10 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.14 — 2026-12-02
+
+- Add Colour regions texture recolouring and redesign README & Spider-Man tutorial
+
 ## 1.2.13 — 2026-12-02
 
 - Bugfixes

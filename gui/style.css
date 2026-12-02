@@ -313,6 +313,8 @@ body {
 .card-icon.mesh-icon            { color: var(--studio-icon-mesh); }
 .card-icon.vfx-icon,
 .card-icon.curve-icon,
+.card-icon.audio-icon,
+.card-icon.animation-icon,
 .card-icon.unhandled-icon       { color: var(--studio-icon-neutral); }
 .card-icon.texture-folder-icon  { color: var(--studio-emblem-texture); }
 .card-icon.material-folder-icon { color: var(--studio-emblem-material); }
