@@ -139,12 +139,12 @@
 | [**Recolour your first costume**](docs/tutorials/first-recolour.md) | 5-minute illustrated walkthrough from opening a hero to exporting a playable mod inside Atelier. |
 | [**Complete User Guide**](docs/USER_GUIDE.md) | Full reference covering setup, appearance, undo/trash and every studio. |
 | [**First-run setup**](docs/USER_GUIDE.md#first-run-setup) · [**Linux setup**](docs/LINUX.md#install-and-update) | Game folder detection, AES/USMAP fallbacks, Windows & Linux installation and interface scaling. |
-| [**Textures & materials**](docs/USER_GUIDE.md#replace-a-texture-with-your-own-image) · [**Parameters**](docs/USER_GUIDE.md#material-parameters) · [**Replace a material**](docs/USER_GUIDE.md#replace-a-material) | Importing painted textures, adjusting material colours & dye regions, and swapping donor material instances. |
+| [**Replace a texture**](docs/tutorials/replace-a-texture.md) · [**Parameters**](docs/USER_GUIDE.md#material-parameters) · [**Replace a material**](docs/USER_GUIDE.md#replace-a-material) | Importing painted textures, adjusting material colours & dye regions, and swapping donor material instances. |
 | [**Model Studio & Showcase**](docs/USER_GUIDE.md#model-studio-and-showcase) | 3D inspection, lobby forms, Compare wipe, Showcase captures and replacing models. |
-| [**Blender setup**](docs/BLENDER.md#send-to-blender-or-export-a-portable-scene) · [**Edit a mesh**](docs/BLENDER.md#edit-a-mesh-for-a-mod) | Sending costumes live into Blender 4.2+, exporting portable `.blend` scenes and round-tripping mesh edits. |
+| [**Blender setup**](docs/BLENDER.md#send-to-blender-or-export-a-portable-scene) · [**Edit a mesh**](docs/tutorials/edit-a-mesh-in-blender.md) | Sending costumes live into Blender 4.2+, exporting portable `.blend` scenes and round-tripping mesh edits. |
 | [**Custom asset paths**](docs/USER_GUIDE.md#add-an-asset-at-a-custom-path) · [**HDR cubemaps**](docs/USER_GUIDE.md#hdr-cubemaps) · [**Process S maps**](docs/USER_GUIDE.md#process-s-maps) | Adding assets at custom `/Game/Marvel/…` paths, importing `.hdr`/`.dds` cubemaps and batch-blending `_S` maps. |
 | [**Audio & Voice Studio**](docs/USER_GUIDE.md#game-audio) | Searching subtitled SoundBanks, loudness-matched replacements, in-game test packs, and merging or updating audio mods. |
-| [**VFX Motionboard & batch edits**](docs/USER_GUIDE.md#batch-edits-and-effects) | Editing Niagara colour timelines and running bulk RGB/multiplier edits across VFX, materials and Widget Blueprints. |
+| [**Change an effect’s colour**](docs/tutorials/change-an-effects-colour.md) · [**VFX Motionboard & batch edits**](docs/USER_GUIDE.md#batch-edits-and-effects) | Editing Niagara colour timelines and running bulk RGB/multiplier edits across VFX, materials and Widget Blueprints. |
 | [**Skin Swapper**](docs/USER_GUIDE.md#skin-swapper-mods) · [**Skin VFX attachments**](docs/USER_GUIDE.md#skin-vfx-attachments) | Exporting edited character meshes for Project Galacta’s Skin Swapper and authoring bone-attached Niagara setups. |
 
 ---

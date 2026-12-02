@@ -71,6 +71,8 @@ scene selector to return to the original Atelier scene.
 
 ### Edit a mesh for a mod
 
+Follow [Edit a mesh in Blender](tutorials/edit-a-mesh-in-blender.md) to move a weapon mesh and build the result from Atelier.
+
 Set the Blender executable under **Paths**, then right-click an installed
 `SK_*` mesh and choose **Edit in Blender**. Save your changes to the project
 `.blend` to use them when building the mod. **Open in Blender** reopens the

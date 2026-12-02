@@ -7,7 +7,7 @@
 - [Open a cooked mod](#open-a-cooked-mod)
 - [Repatch an older mod](#repatch-an-older-mod)
 - [Preview and edit models](#model-studio-and-showcase) and [work in Blender](BLENDER.md#send-to-blender-or-export-a-portable-scene)
-- [Edit textures and materials](#textures-and-materials) and [replace a texture with your own image](#replace-a-texture-with-your-own-image)
+- [Edit textures and materials](#textures-and-materials) and [replace a texture with your own image](tutorials/replace-a-texture.md)
 - [Find and edit game audio](#game-audio)
 - [Edit effects and materials in batches](#batch-edits-and-effects)
 - [Export for Project Galacta’s Skin Swapper](#skin-swapper-mods)
@@ -184,6 +184,8 @@ Follow [Recolour your first costume](tutorials/first-recolour.md) for a step-by-
 
 ### Replace a texture with your own image
 
+The [illustrated texture replacement tutorial](tutorials/replace-a-texture.md) includes a sample PNG and shows how to compare the result in Model Studio.
+
 In the **Library**, find the game texture you want to replace. Right-click it
 and choose **Edit this asset** to add it to your project. Right-click the
 imported texture and choose **Replace with Image**, then select your edited
@@ -324,6 +326,8 @@ SoundBanks when you install that package.
 replacement. Turn off **Match original loudness** to retain the processed level.
 
 ## Batch edits and effects
+
+Follow [Change an effect’s colour](tutorials/change-an-effects-colour.md) to edit a colour track in VFX Motionboard and export it as a mod.
 
 Use **Bulk VFX / curves** to preview a multiplier or RGB replacement across
 supported assets in the selection or current folder. RGB edits preserve alpha.
