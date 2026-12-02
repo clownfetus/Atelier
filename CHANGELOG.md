@@ -10,8 +10,8 @@ The app, installers and update checker identify each release by its full number,
   before replacing it. Repatch keeps custom textures, material parents and shader
   settings when a rebuild would lose them.
 - **Open Mod** now accepts 7z and RAR archives and folders containing several mods.
-  Open Mod and Repatch keep numbered UCAS files together. Quick Check inspects the
-  companion PAK when you select a UTOC or UCAS file.
+  Open Mod and Repatch keep numbered UCAS files together for unsigned mods.
+  Quick Check inspects the companion PAK when you select a UTOC or UCAS file.
 - Two ZIP downloads with the same internal mod name now get separate exports.
   You can also replace a second package in the same ZIP without reopening it.
 - **Colour regions** keeps saved edits when you switch tabs. Newly picked or detected
