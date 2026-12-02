@@ -241,6 +241,82 @@ class RepatchReplacementTests(unittest.TestCase):
         with zipfile.ZipFile(replaced["replacement"]["backup"]) as archive:
             self.assertEqual(archive.read("Favourite.pak"), b"original")
 
+    def test_separate_archives_with_identical_members_keep_their_own_exports(self):
+        from atelier.web import routes
+
+        archives = [self.downloads / "Magik.zip", self.downloads / "Storm.zip",
+                    self.downloads / "older" / "Magik.zip"]
+        archives[-1].parent.mkdir()
+        for i, archive in enumerate(archives):
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("Mod.pak", bytes([i]))
+
+        def repair(source, out_base, **_options):
+            output = Path(out_base + ".pak")
+            with zipfile.ZipFile(source) as archive:
+                output.write_bytes(archive.read("Mod.pak"))
+            return {"ok": True, "pak_only": True, "pak": str(output)}
+
+        with (patch.multiple(routes, _CACHE=str(self.work), ASSETS_MODS=str(self.root / "exports")),
+              patch("atelier.handlers.repatch.repatch_mod", side_effect=repair)):
+            results = [routes._repatch_payload({"path": str(archive), "cooked_repair": {}})
+                       for archive in archives]
+        self.assertTrue(all(result["ok"] for result in results), results)
+        self.assertEqual([Path(result["pak"]).read_bytes() for result in results], [bytes([i]) for i in range(3)])
+
+    def test_second_replacement_in_the_same_archive_accepts_only_the_new_snapshot(self):
+        from atelier.web import routes
+
+        source = self.downloads / "Outfits.zip"
+        with zipfile.ZipFile(source, "w") as archive:
+            for name in ("A.pak", "B.pak"):
+                archive.writestr(name, b"original")
+        first, second = mod_inputs.catalog(source)
+        token = repatch_replace.describe(first)["replace_token"]
+        self.assertEqual(repatch_replace.describe(second)["replace_token"], token)
+
+        def repair(_source, out_base, **_options):
+            output = Path(out_base + ".pak")
+            output.write_bytes(b"updated")
+            return {"ok": True, "pak_only": True, "pak": str(output)}
+
+        request = {"path": str(source), "cooked_repair": {}, "replace_original": True}
+        with (patch.multiple(routes, _CACHE=str(self.work), ASSETS=str(self.root)),
+              patch("atelier.handlers.repatch.repatch_mod", side_effect=repair)):
+            result = routes._repatch_payload(dict(request, package_id=first.id, replace_token=token))
+            self.assertTrue(result["ok"], result)
+            fresh = result["replacement"]["selection"]["replace_token"]
+            self.assertNotEqual(fresh, token)
+            self.assertFalse(routes._repatch_payload(dict(request, package_id=second.id, replace_token=token))["ok"])
+            result = routes._repatch_payload(dict(request, package_id=second.id, replace_token=fresh))
+            self.assertTrue(result["ok"], result)
+        with zipfile.ZipFile(source) as archive:
+            self.assertEqual([archive.read("A.pak"), archive.read("B.pak")], [b"updated", b"updated"])
+
+    def test_picker_keeps_working_after_its_selected_partition_is_consolidated(self):
+        from atelier.web import routes
+
+        self.originals({"Suit.utoc": b"toc", "Suit.ucas": b"data", "Suit_s1.ucas": b"partition"})
+        selected_path = self.downloads / "Suit_s1.ucas"
+        package, = mod_inputs.catalog(selected_path)
+
+        def repair(_source, out_base, **_options):
+            for ext in mod_inputs.CONTAINERS:
+                Path(out_base + ext).write_bytes(b"repacked")
+            return {"ok": True, "pak": out_base + ".pak"}
+
+        with (patch.multiple(routes, _CACHE=str(self.work), ASSETS=str(self.root)),
+              patch("atelier.handlers.repatch.repatch_mod", side_effect=repair)):
+            result = routes._repatch_payload({"path": str(selected_path), "package_id": package.id,
+                                               "cooked_repair": {}, "replace_original": True,
+                                               "replace_token": repatch_replace.describe(package)["replace_token"]})
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(selected_path.exists())
+        replacement = result["replacement"]
+        updated, = mod_inputs.catalog(replacement["source"])
+        self.assertEqual(updated.id, package.id)
+        self.assertEqual(repatch_replace.describe(updated), replacement["selection"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -86,6 +86,24 @@ class CookedRepairTests(unittest.TestCase):
         self.assertEqual(self.output.with_suffix(".pak").read_bytes(), COMPANION)
         self.assertEqual(self.source.with_suffix(".ucas").read_bytes(), b"original data")
 
+    def test_repatch_unpacks_all_input_and_output_partitions(self):
+        self.source.with_name("Original_s1.ucas").write_bytes(b"secondary input")
+        def run_partitioned(args, **kwargs):
+            if "unpack" in args:
+                toc = Path(args[args.index("unpack") + 1])
+                part = toc.with_name(toc.stem + "_s1.ucas")
+                expected = b"secondary output" if self.calls else b"secondary input"
+                self.assertEqual(part.read_bytes(), expected)
+            result = self.run_native(args, **kwargs)
+            if "pack" in args:
+                (Path(args[-1]) / (self.output.name + "_s1.ucas")).write_bytes(b"secondary output")
+            return result
+
+        with patch.object(repatch.hostos, "run_exe", side_effect=run_partitioned):
+            result = self.repair({"kawaii": True})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.output.with_name(self.output.name + "_s1.ucas").read_bytes(), b"secondary output")
+
     def test_visibility_masks_target_one_mesh_without_enabling_physics(self):
         self.report = {**REPORT, "ported_anim_nodes": 0, "patched_hidden_material_lods": 2}
         result = self.repair({"visibility": "masks", "mesh": ASSET, "bitmaps": "0x3,4"})
@@ -130,7 +148,8 @@ class CookedRepairTests(unittest.TestCase):
         self.with_material = True
         self.report = {**REPORT, "errors": ["FX_Fixture.uasset — kept original"]}
 
-        def rebuild(stage, *_args):
+        def rebuild(stage, *_args, cooked_source):
+            self.assertIsNotNone(cooked_source)
             asset = Path(stage, MATERIAL)
             asset.parent.mkdir(parents=True)
             asset.write_bytes(b"rebuilt material")
@@ -140,7 +159,7 @@ class CookedRepairTests(unittest.TestCase):
             output.write_bytes(b"restored companion")
             return 2
 
-        with (patch.object(repatch, "decode_source", return_value=({("scalar", "Value"): 1}, False)),
+        with (patch.object(repatch, "decode_source", return_value=(({}, {}, {("scalar", "Value"): 1}), False)),
               patch.object(repatch, "stage_rebuilt_material", side_effect=rebuild),
               patch.object(repatch, "pak_game_path", side_effect=lambda path: "Marvel/Content/Marvel/" + path),
               patch("atelier.handlers.file_repair.restore_legacy_pak", side_effect=restore)):

@@ -205,25 +205,25 @@ def _decode(asset, game_rel, mapping, work, converter):
     return document, export
 
 
-def _read_source_values(asset, game_rel, mapping, work, converter):
-    _, export = _decode(asset, game_rel, mapping, work, converter)
-    values = parameter_values(export)
-    if not values:
+def _read_source(asset, game_rel, mapping, work, converter):
+    document, export = _decode(asset, game_rel, mapping, work, converter)
+    edits = parameter_values(export)
+    if not edits:
         raise ValueError("Source material has no scalar or vector overrides")
-    return values
+    return document, export, edits
 
 
 def decode_source(asset, game_rel, mapping, older_mappings, work, converter):
     """Only a confirmed raw material is eligible for older source mappings."""
     try:
-        return _read_source_values(asset, game_rel, mapping, work, converter), False
+        return _read_source(asset, game_rel, mapping, work, converter), False
     except material.UndecodedMaterial as error:
         attempts = 0
         detail = ""
         for older in older_mappings.paths():
             attempts += 1
             try:
-                return _read_source_values(asset, game_rel, older, work, converter), True
+                return _read_source(asset, game_rel, older, work, converter), True
             except material.UndecodedMaterial:
                 continue
             except (ValueError, RuntimeError, OSError) as rejected:
@@ -234,7 +234,36 @@ def decode_source(asset, game_rel, mapping, older_mappings, work, converter):
         ) from error
 
 
-def stage_rebuilt_material(stage, game_rel, edits, mapping, work):
+def _check_cooked_overrides(source, current):
+    """A numeric rebase may replace the cooked package only if its remaining contents agree."""
+    source_doc, source_export = source
+    current_doc, current_export = current
+    numeric = set(_PARAMETER_LISTS.values())
+    source_props = [p for p in source_export["Data"] if p["Name"] not in numeric]
+    current_props = [p for p in current_export["Data"] if p["Name"] not in numeric]
+    differences = []
+    if source_props != current_props:
+        names = sorted({p["Name"] for p in source_props + current_props})
+        differences.extend(name for name in names
+                           if [p for p in source_props if p["Name"] == name] !=
+                              [p for p in current_props if p["Name"] == name])
+    # Texture and parent properties may have identical numeric indices pointing to different objects.
+    if source_doc["Imports"] != current_doc["Imports"]:
+        differences.append("package references")
+    for field in ("SoftObjectPathList", "SoftPackageReferenceList", "DataResources", "BulkData"):
+        if source_doc.get(field) != current_doc.get(field):
+            differences.append(field)
+    if (source_export.get("Extras") != current_export.get("Extras") or
+            (source_export.get("Extras") and source_doc.get("NameMap") != current_doc.get("NameMap"))):
+        differences.append("cooked shader data or its name table")
+    if ([e for e in source_doc["Exports"] if e is not source_export] !=
+            [e for e in current_doc["Exports"] if e is not current_export]):
+        differences.append("additional exports")
+    if differences:
+        raise ValueError("A scalar/colour rebuild would replace " + ", ".join(differences))
+
+
+def stage_rebuilt_material(stage, game_rel, edits, mapping, work, *, cooked_source=None):
     """Build and read back the current material before adding its files to the package stage."""
     from atelier.handlers.texture import ensure_work_base, missing_reason
 
@@ -246,6 +275,8 @@ def stage_rebuilt_material(stage, game_rel, edits, mapping, work):
             if not base or not os.path.isfile(base + ".uasset"):
                 raise RuntimeError(missing_reason(game_rel, "material"))
         document, export = _decode(base + ".uasset", game_rel, mapping, temporary, material.uat)
+        if cooked_source is not None:
+            _check_cooked_overrides(cooked_source, (document, export))
         transfer_parameters(export, edits)
         name = os.path.basename(game_rel)
         converted = os.path.join(temporary, name + ".json")
@@ -254,6 +285,8 @@ def stage_rebuilt_material(stage, game_rel, edits, mapping, work):
         try:
             readback, checked = _decode(compiled, game_rel, mapping, temporary, material.uat)
             target = _matches(checked, edits, "Missing parameters: ")
+            if cooked_source is not None:
+                _check_cooked_overrides(cooked_source, (readback, checked))
         except (ValueError, RuntimeError, OSError) as error:
             raise RuntimeError(f"Rebuilt material read-back failed: {error}") from error
         mismatches = [_label(key) for key, (_, _, actual) in target.items()

@@ -1949,6 +1949,7 @@ def _repatch_payload(body):
     src  = (body.get("path") or "").strip()
     if not src or not os.path.exists(src):
         return {"ok": False, "error": "Pick a mod file first."}
+    from atelier import mod_inputs
     from atelier.handlers import repatch_replace
     from atelier.handlers.repatch import repatch_mod, select_package
     from atelier.handlers.texture import _build_lock
@@ -1964,8 +1965,15 @@ def _repatch_payload(body):
         package, multiple = select_package(src, body.get("package_id")) if cooked is not None else (None, False)
         original = repatch_replace.capture(package, expected=body.get("replace_token") or "") if replace_original else None
         stem = os.path.basename(package.name) if package else os.path.basename(src)
-        name = re.sub(r'[/\\:*?"<>|.]', '', os.path.splitext(stem)[0])[:60] or "Mod"
-        if multiple:
+        export_stem = Path(package.archive).stem if package and package.archive else os.path.splitext(stem)[0]
+        name = re.sub(r'[/\\:*?"<>|.]', '', export_stem)[:60] or "Mod"
+        if package and package.archive:
+            # Downloads can share both an archive filename and the package name inside it.
+            archive_path = os.path.normcase(os.path.abspath(package.archive))
+            member = package.files.get(".utoc") or next(iter(package.files.values()))
+            source_id = sha256(os.fsencode(archive_path) + b'\0' + member.encode()).hexdigest()[:12]
+            name = f"{name}_{source_id}"
+        elif multiple:
             name = f"{name}_{package.id[:8]}"
         repair_label = "FileListRestored" if package and package.files.keys() == {".pak"} else "Repatched"
         output_name = f"{name}_{repair_label}_9999999_P"
@@ -1984,26 +1992,31 @@ def _repatch_payload(body):
                         stage_as_project=bool(body.get("stage_as_project")),
                         work_dir=os.path.join(work, "repatch"),
                         cooked_repair=cooked, package=package,
-                        before_project_save=(lambda: replace_verified_files(container_files(out_base)))
+                        before_project_save=(lambda: replace_verified_files(mod_inputs.iostore_outputs(out_base)))
                         if replace_original else None)
         if r.get("locked"):
             return {"ok": False, "locked": True, "error": r.get("error")}
         if not r.get("ok"):
             return {"ok": False, "error": r.get("error", "Repatch failed."),
                     "manifest": r.get("manifest"), "skipped": r.get("skipped") or []}
-        staged = [r["pak"]] if r.get("pak_only") else container_files(out_base)
+        staged = [r["pak"]] if r.get("pak_only") else mod_inputs.iostore_outputs(out_base)
         result = {"ok": True, "manifest": r.get("manifest"), "skipped": r.get("skipped")}
         if original is not None:
             if replacement is None:
                 replace_verified_files(staged)
             paths, backup = replacement
             primary = next((path for path in paths if path.suffix.lower() == ".pak"), paths[0])
+            selected_path = Path(os.path.abspath(src))
+            # A loose UCAS partition selected in the picker may have been consolidated.
+            next_source = str(primary) if selected_path in original and selected_path not in paths else src
             _push_sse({"mods_changed": True})
             return {**result, "artifacts": [path.as_posix() for path in paths],
                     "mod": os.path.splitext(stem)[0],
-                    "replacement": {"path": primary.as_posix(), "backup": backup.as_posix()}}
+                    "replacement": {"path": primary.as_posix(), "backup": backup.as_posix(),
+                                    "source": next_source,
+                                    "selection": repatch_replace.describe(package, published_files=paths)}}
         jobs.begin_publication("Publishing repatched files…")
-        artifacts = publish_files(staged, ASSETS_MODS)
+        artifacts = mod_inputs.publish_outputs(staged, ASSETS_MODS)
         pak = next(p for p in artifacts if p.endswith(".pak"))
         return {**result, "pak": pak.replace("\\", "/"), "artifacts": artifacts, "mod": output_name}
     except Exception as e:

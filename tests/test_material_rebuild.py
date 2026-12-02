@@ -266,6 +266,67 @@ class MaterialRebuildTests(unittest.TestCase):
         self.assertEqual(self.native_calls, [("source", CURRENT_BUILD)])
         self.assertEqual(self.fetches, [])
 
+    def test_cooked_repatch_keeps_material_references_switches_and_shader_data(self):
+        # Include a second repair so a package is actually published. The same stage
+        # is used by the export and replace-original paths.
+        with zipfile.ZipFile(self.source, "a") as archive:
+            archive.writestr("old.ucas", b"data")
+            archive.writestr("old.pak", b"unnamed entry")
+        self.current["Imports"].extend([
+            {"ObjectName": "GameParent"}, {"ObjectName": "GameTexture"}])
+        self.current["Exports"][0]["Data"].extend([
+            {"Name": "Parent", "Value": -2},
+            {"Name": "TextureParameterValues", "Value": [{"Name": "Diffuse", "Value": -3}]},
+            {"Name": "StaticParametersRuntime", "Value": [{"Name": "UseDetail", "Value": False}]},
+        ])
+        self.cache_mapping(OLD_BUILD)
+        self.source_docs[CURRENT_BUILD] = raw_material()
+        captured = {}
+
+        def restore_companion(_companion, work, skipped):
+            restored = Path(work, "restored.pak")
+            restored.write_bytes(b"restored entry")
+            return restored, 1
+
+        def pack(_reader, source, dest, _aes):
+            captured["asset"] = (Path(source) / PREFIX / (GR + ".uasset")).read_bytes()
+            dest.mkdir()
+            for extension in (".pak", ".ucas", ".utoc"):
+                (dest / (self.output.name + extension)).write_bytes(b"packed")
+
+        with (patch.object(R, "_restore_companion", side_effect=restore_companion),
+              patch.object(R, "_pack_cooked", side_effect=pack)):
+            for label, mutate, reason in (
+                ("parent", lambda d: d["Imports"][1].update(ObjectName="DonorParent"), "package references"),
+                ("texture", lambda d: d["Imports"][2].update(ObjectName="CustomTexture"), "package references"),
+                ("static switch", lambda d: d["Exports"][0]["Data"][-1]["Value"][0].update(Value=True),
+                 "StaticParametersRuntime"),
+                ("shader", lambda d: d["Exports"][0].update(Extras="custom shader payload"), "cooked shader data"),
+            ):
+                with self.subTest(label=label):
+                    doc = copy.deepcopy(self.current)
+                    field(doc["Exports"][0]["Data"][0]["Value"][0], "ParameterValue")["Value"] = PRECISE
+                    mutate(doc)
+                    self.source_docs[OLD_BUILD] = doc
+                    result = self.repatch(cooked_repair={}, stage_as_project=True)
+                    self.assertTrue(result["ok"], result)
+                    self.assertEqual(result["manifest"]["restored_pak_entries"], 1)
+                    self.assertEqual(result["manifest"]["materials"], 0)
+                    self.assertEqual(result["manifest"]["staged_project"], 0)
+                    self.assertTrue(any("kept original cooked material" in msg and reason in msg
+                                        for msg in result["skipped"]), result)
+                    self.assertEqual(captured["asset"], b"old asset")
+
+            # The old mapping can still supply numeric edits if the rest of the
+            # material agrees. The rebuilt material uses current-patch metadata.
+            doc = copy.deepcopy(self.current)
+            field(doc["Exports"][0]["Data"][0]["Value"][0], "ParameterValue")["Value"] = PRECISE
+            self.source_docs[OLD_BUILD] = doc
+            result = self.repatch(cooked_repair={})
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(result["manifest"]["recovered_materials"], 1)
+            self.assertEqual(json.loads(captured["asset"]), doc)
+
     def test_distinct_layers_and_zero_masks_survive_precision_and_readback(self):
         masked_layer = parameter("Tint", [], "LayerParameter", 0, masked=True)
         masked_layer["Value"][0]["Value"][1].update(IsZero=True, Value=None)

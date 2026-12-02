@@ -61,6 +61,9 @@ def main():
                 shutil.copy2(ROOT / name, checkout / name)
             if suite in ("browser_smoke.py", "surfaces_checks.py"):
                 shutil.copytree(ROOT / "docs" / "review", checkout / "docs" / "review")
+            if suite in ("browser_smoke.py", "category_icon_checks.py"):
+                artwork = Path("docs/motion-v2/assets")
+                shutil.copytree(ROOT / artwork, checkout / artwork)
             env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
             env['ATELIER_CHECK_SOURCE_ROOT'] = str(ROOT)
             env['PYTHONPATH'] = str(checkout)

@@ -27,7 +27,7 @@ from atelier import config, hostos, jobs, mod_inputs
 from atelier.storage import atomic_json
 from atelier.tools import retoc_unpack_failures, uat
 
-VERSION = 3
+VERSION = 4
 _KEEP = 8                  # cached reads; older ones are removed when another mod is read
 _DECODERS = 4              # UAssetTool processes decoding at once
 _CONTAINERS = mod_inputs.CONTAINERS
@@ -345,10 +345,11 @@ def _read_into(source, key, work, package, containers):
         jobs.checkpoint()
         out = os.path.join(work, 'unpacked', str(n))
         extension = os.path.splitext(container)[1].lower()
-        count = _manifest_package_count(container) if extension == '.utoc' else None
-        if count:
-            jobs.progress('Unpacking %d indexed packages…' % count)
-        found, problem = _unpack(container, out)
+        with mod_inputs.native_input(container) as native:
+            count = _manifest_package_count(native) if extension == '.utoc' else None
+            if count:
+                jobs.progress('Unpacking %d indexed packages…' % count)
+            found, problem = _unpack(native, out)
         stub = container.lower().endswith('.pak') and container.rsplit('.', 1)[0].lower() in stems
         found = [p for p in found if os.path.relpath(p, out).replace('\\', '/').lower() not in _ARTIFACTS]
         package_stem, package_extension = os.path.splitext(package.name)

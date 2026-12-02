@@ -6,9 +6,9 @@ from pathlib import Path
 import re
 import shutil
 
-from atelier import hostos, jobs
+from atelier import hostos, jobs, mod_inputs
 from atelier.config import TOOLS, validate_game_rel
-from atelier.storage import container_files, publish_files
+from atelier.storage import publish_files
 
 _TOOL = os.path.join(TOOLS, "asset-repair", "AtelierAssetRepair.exe")
 _STATS = ("assets_changed", "visited_anim_nodes", "ported_anim_nodes",
@@ -116,7 +116,7 @@ def publish(stage, companion, output, work, pack, unpack):
     jobs.progress("Packing repaired assets…")
     pack(stage, packed_dir)
     packed = packed_dir / Path(output).name
-    artifacts = container_files(str(packed))
+    artifacts = mod_inputs.iostore_outputs(packed)
     if companion:
         shutil.copyfile(companion, packed.with_suffix(".pak"))
 

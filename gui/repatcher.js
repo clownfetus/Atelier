@@ -243,6 +243,17 @@
       result.replaceChildren(title, document.createElement("br"), counts, document.createElement("br"), open);
       if (r.replacement?.backup) {
         result.append(document.createElement("br"), revealLink("Show backup", r.replacement.backup));
+        if (r.replacement.source && selected.path !== r.replacement.source) {
+          selected.path = r.replacement.source;
+          document.getElementById("repatch-file").textContent = selected.path;
+          window.AtelierModRepair?.select(selected.path);
+        }
+        // Members of the same ZIP share a snapshot. Other archives retain their own tokens.
+        if (r.replacement.selection) {
+          for (const entry of selected.packages) {
+            if (entry.replace_token === replacementToken) Object.assign(entry, r.replacement.selection);
+          }
+        }
         resetReplacement();
       }
       showRepatchSkips(result, r.skipped);
@@ -255,7 +266,7 @@
     } finally {
       if (review === selected) {
         btn.disabled = pick.disabled = pickFolder.disabled = packageSelect.disabled = options.disabled = selected.busy = false;
-        replace.disabled = !replacementAvailable;
+        replace.disabled = !chosenPackage()?.can_replace;
       }
     }
   });
