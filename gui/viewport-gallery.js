@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { characterSurfaceDetails, surfaceScalar } from './viewport-materials.js';
 
+const ironPharaohWeapon = /^Characters\/1034\/1034302\/Weapons\/(?:EnergyBeamEmitter\/Materials\/MI_1034302_EnergyBeamEmitter_Weapon|FloatingGun\/Materials\/(?:Lobby\/)?MI_1034302_FloatingGun_Weapon_02)$/i;
+
 export function galleryShade(info, edits = {}) {
   const surface = info.surface || {};
+  const master = surface.shader_master || surface.parent || '';
   const translucent = /translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
   const details = characterSurfaceDetails(info);
   if (translucent && !details.specular) {
     const opacity = surfaceScalar(info, 'glassopacity');
-    const master = surface.shader_master || surface.parent || '';
     return opacity !== undefined && /(?:^|_)glass(?:_|$)/i.test(master)
       ? {glassOpacity: THREE.MathUtils.clamp(opacity, 0, 1)} : null;
   }
@@ -19,6 +21,11 @@ export function galleryShade(info, edits = {}) {
   const roughness = surfaceScalar(info, 'extraspecularroughness');
   const specular = tint?.length === 3 && tint.every(Number.isFinite) && roughness !== undefined
     ? {tint, roughness: THREE.MathUtils.clamp(roughness, .0525, 1)} : null;
+  // These weapon maps carry red highlights even though the costume has
+  // its own Colour IDs. Use the mapped strength with the visible paint colour.
+  if (specular && /^M_1034001_Weapon01$/i.test(master) && ironPharaohWeapon.test(info.game_rel || '')) {
+    specular.tintFromPaint = true;
+  }
   if (translucent) return specular ? {specular} : null;
   const authored = [0, 1, 2].map(i => colours.get(`mcshade${i}`));
   const bands = authored.every(band => band?.length === 4 && band.every(Number.isFinite)) &&
@@ -50,7 +57,8 @@ export function createGalleryShading() {
     const shift = hair ? material.galleryHairShift ?? null : null;
     const noise = hair ? material.galleryHairNoise ?? null : null;
     const hairUV1 = Boolean(brightness) && material.userData.hasShadowUV !== false;
-    const flags = [Boolean(shade?.bands), Boolean(specular), shade?.glassOpacity !== undefined,
+    const coat = specular ? (shade.specular.tintFromPaint ? 'paint' : 'rgb') : false;
+    const flags = [Boolean(shade?.bands), coat, shade?.glassOpacity !== undefined,
       hair, Boolean(brightness), Boolean(shift), Boolean(noise), hairUV1].join(':');
     if ((!shade && !state) || (state?.flags === flags && state.shade === shade && state.uniforms.atelierExtraSpecularMap.value === specular &&
         state.uniforms.atelierHairMap.value === brightness && state.uniforms.atelierHairShift.value === shift &&
@@ -134,7 +142,12 @@ export function createGalleryShading() {
         `$&
          PhysicalMaterial coat = material;
          coat.roughness = atelierExtraSpecularRoughness;
-         coat.specularColorBlended = saturate(texture2D(atelierExtraSpecularMap, vAtelierSpecularUv).rgb * atelierExtraSpecularTint);
+         vec3 coatSample = texture2D(atelierExtraSpecularMap, vAtelierSpecularUv).rgb;
+         ${state.shade.specular.tintFromPaint ? `
+         vec3 coatPaintColour = material.diffuseColor + .02;
+         coatSample = max3(coatSample) * coatPaintColour / max3(coatPaintColour);
+         ` : ''}
+         coat.specularColorBlended = saturate(coatSample * atelierExtraSpecularTint);
          coat.specularF90 = max3(coat.specularColorBlended);
          reflectedLight.directSpecular += irradiance * BRDF_GGX_Multiscatter(directLight.direction, geometryViewDir, geometryNormal, coat);`);
     }

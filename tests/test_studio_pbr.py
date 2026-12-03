@@ -174,14 +174,35 @@ class StudioPbrTests(unittest.TestCase):
                     ? {url: pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit: true}
                     : nextResolve(name, context);
             }});
-            const { galleryShade } = await import('./gui/viewport-gallery.js').catch(() => ({}));
+            const { MeshStandardMaterial, Texture } = await import('three');
+            const { createGalleryShading, galleryShade } = await import('./gui/viewport-gallery.js');
             const info = {surface:{parent:'M_Common_Skin'}, colors:[{name:'MC_Shade_1',rgba:[.4,.3,.2,.6]}],
                 inherited_colors:[{name:'MC_Shade_0',rgba:[1,.8,.8,.8]},{name:'MC_Shade_2',rgba:[.2,.2,.3,.2]}]};
             const shade = galleryShade?.(info, {MC_Shade_1:[.6,.5,.4,.6]});
             const partial = galleryShade?.({...info, inherited_colors:[]});
             const stockings = galleryShade?.({colors:[{name:'ExtraSpecularTint',rgba:[1,.85,0,1]}],
                 scalars:[{name:'ExtraSpecularRoughness',value:.25}]});
-            console.log(JSON.stringify({shade, partial, stockings}));
+            const specularMap = new Texture(), material = new MeshStandardMaterial();
+            material.gallerySpecularMap = specularMap;
+            const gallery = createGalleryShading();
+            const weaponRoot = 'Characters/1034/1034302/Weapons/';
+            function coat(game_rel) {
+                const info = {
+                    game_rel,
+                    surface:{parent:'M_1034001_Weapon01', blend_mode:'BLEND_Masked'},
+                    textures:{BaseColor:'Paint',Normal:'Normal',ORM:'ORM',SpecularTexture:'Specular',DyeingTexture:'ColourID'},
+                    colors:[{name:'ExtraSpecularTint',rgba:[1,1,1,1]}],
+                    scalars:[{name:'ExtraSpecularRoughness',value:.3}],
+                };
+                gallery.update(material, galleryShade(info));
+                const shader = {vertexShader:'#include <uv_vertex>', fragmentShader:'#include <lights_physical_pars_fragment>', uniforms:{}};
+                gallery.compile(shader, material);
+                return {usesPaint:shader.fragmentShader.includes('coatPaintColour'), key:gallery.flags(material)};
+            }
+            const emitter = coat(weaponRoot+'EnergyBeamEmitter/Materials/MI_1034302_EnergyBeamEmitter_Weapon');
+            const gun = coat(weaponRoot+'FloatingGun/Materials/Lobby/MI_1034302_FloatingGun_Weapon_02');
+            const stock = coat(weaponRoot.replace('1034302','1034001')+'EnergyBeamEmitter/Materials/MI_1034001_EnergyBeamEmitter_Weapon');
+            console.log(JSON.stringify({shade, partial, stockings, emitter, gun, stock}));
         """
         proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
                               capture_output=True, text=True, check=True)
@@ -189,6 +210,10 @@ class StudioPbrTests(unittest.TestCase):
         self.assertEqual(data.get('shade', {}).get('bands'), [[1, .8, .8, .8], [.6, .5, .4, .6], [.2, .2, .3, .2]])
         self.assertIsNone(data.get('partial'))
         self.assertEqual(data.get('stockings', {}).get('specular'), {"tint": [1, .85, 0], "roughness": .25})
+        self.assertTrue(data['emitter']['usesPaint'])
+        self.assertTrue(data['gun']['usesPaint'])
+        self.assertFalse(data['stock']['usesPaint'])
+        self.assertNotEqual(data['emitter']['key'], data['stock']['key'])
 
     def test_hair_shadow_follows_shared_maps_on_the_same_mesh(self):
         script = """
