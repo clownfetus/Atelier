@@ -222,6 +222,26 @@ class DyePreparation(unittest.TestCase):
                         self.bake(material.replace("/Materials/", "/Materials/Lobby/"), original=True), gameplay
                     )
 
+    def test_hood_cape_chromas_restore_the_cloth_regions_in_both_forms(self):
+        region_ids = (1, 2, 5, 6)
+        mask = np.zeros((4, 4, 4), dtype=np.uint8)
+        mask[..., 3] = [round(region * D.STEP) for region in region_ids]
+        self.images["mask"] = Image.fromarray(mask)
+        self.images["diff"] = Image.new("RGB", (4, 4), (67, 33, 28))
+        self.regions = {region: {"ColorA": [.32, .2, .6, 1]} for region in region_ids}
+        ordinary = self.bake()
+        for skin, slot, bright in (("1066100", "05", {1}), ("1066101", "04", {5, 6}), ("1066101", "05", {5, 6})):
+            with self.subTest(skin=skin, slot=slot):
+                source = f"Characters/1066/{skin}/Materials/MI_{skin}_Equip_{slot}"
+                gameplay = self.bake(source)
+                lobby = self.bake(source.replace("/Materials/", "/Materials/Lobby/"), original=True)
+                for index, region in enumerate(region_ids):
+                    if region in bright:
+                        self.assertGreater(int(gameplay[0, 8 * index, 2]), int(ordinary[0, 8 * index, 2]) + 60)
+                    else:
+                        np.testing.assert_array_equal(gameplay[:, 8 * index:8 * (index + 1)], ordinary[:, 8 * index:8 * (index + 1)])
+                np.testing.assert_array_equal(lobby, gameplay)
+
     def test_deadpool_spirit_squad_lifts_only_the_blue_undersuit_region(self):
         mask = np.zeros((4, 4, 4), dtype=np.uint8)
         mask[:, :2, 3] = round(2 * D.STEP)

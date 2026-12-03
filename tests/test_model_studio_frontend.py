@@ -879,6 +879,25 @@ for (const folder of ['Materials', 'Materials/Lobby']) {
   assert.deepEqual(galaxy.uniforms.atelierGalaxyBackConstellationTint, [.9, 2.82, 3]);
   assert.equal(previewEffects({...capeInfo, game_rel: capeInfo.game_rel.replace('Equip_05', 'Equip_04')}), null);
 }
+for (const [id, slot] of [['1066001', '05'], ['1066100', '05'], ['1066101', '04'], ['1066500', '01']]) {
+  for (const folder of ['Materials', 'Materials/Lobby']) {
+    const cloth = previewEffects({
+      game_rel: `Characters/1066/${id}/${folder}/MI_${id}_Equip_${slot}`,
+      surface: {parent: 'M_1066002_Cape', blend_mode: 'BLEND_Masked', two_sided: true},
+      textures: {BaseColor: 'exterior', BackBaseColor: `lining-${id}`, Star1Tex: 'shared-ability-stars'},
+    });
+    assert.equal(cloth?.kind, 'capeLining');
+    assert.deepEqual(cloth.maps, {liningColour: `lining-${id}`});
+  }
+}
+const capeGlass = new THREE.MeshStandardMaterial();
+applySurface(capeGlass, {
+  game_rel: 'Characters/1066/1066500/Materials/Lobby/MI_1066500_Equip_07',
+  surface: {parent: 'M_1066500_CapeGlass', blend_mode: 'BLEND_TranslucentGreyTransmittance', opacity: 1},
+  scalars: [{name: 'GlassOpacity', value: .7}],
+});
+assert.equal(capeGlass.opacity, .7);
+assert.equal(capeGlass.transparent, true);
 const shader={uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <opaque_fragment>'};
 compileWarlockRing(shader,{});
 assert.match(shader.vertexShader,/vWarlockPosition = position/);

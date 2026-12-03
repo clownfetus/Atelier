@@ -85,6 +85,11 @@ _BRIGHT_PALETTE_REGIONS = {
     # Both pyjama forms use the same face region in their cooked Colour ID mask.
     **{f"characters/1062/{skin}/material/{form}mi_{skin}_head": {region: .23}
        for skin, region in (("1062300", 3), ("1062301", 6)) for form in ("", "lobby/")},
+    # The Hood's cape recolours use their own cloth dyes on the dark shared diffuse.
+    **{f"characters/1066/1066100/materials/{form}mi_1066100_equip_05": {1: DYE_BASE}
+       for form in ("", "lobby/")},
+    **{f"characters/1066/1066101/materials/{form}mi_1066101_equip_{slot}": {5: DYE_BASE, 6: DYE_BASE}
+       for form in ("", "lobby/") for slot in ("04", "05")},
 }
 # Astral Wanderer's blue fabric needs more light in the preview. Scale the
 # existing shading on those regions so the cape keeps its dark-to-cyan gradient.

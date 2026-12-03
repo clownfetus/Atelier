@@ -626,11 +626,13 @@ function usesRogueSeasonTwoCape(info) {
 export function capeLiningSlot(info) {
   const surface = info?.surface;
   if (!surface?.two_sided || surface.preview_omitted) return null;
+  const master = surface.shader_master || surface.parent || '';
   const mesh = info.mesh_game_rel || '';
   const cloak = /\/SK_10251_\d+(?:_[^/]+)?$/i.test(mesh);
-  const moonKnightCape = /^Characters\/1030\/1030\d{3}\/Meshes\//i.test(mesh) &&
-    /^M_Common_Cape$/i.test(surface.shader_master || surface.parent || '');
-  if (!cloak && !moonKnightCape && !usesRogueSeasonTwoCape(info)) return null;
+  const moonKnightCape = /^Characters\/1030\/1030\d{3}\/Meshes\//i.test(mesh) && /^M_Common_Cape$/i.test(master);
+  const hoodCape = /^M_1066002_Cape$/i.test(master) &&
+    /^Characters\/1066\/(1066001|106610[01]|1066500)\/Materials\/(?:Lobby\/)?MI_\1_Equip_0[145]$/i.test(info.game_rel);
+  if (!cloak && !moonKnightCape && !hoodCape && !usesRogueSeasonTwoCape(info)) return null;
   return Object.entries(info.textures || {}).find(([name, path]) => path && canonical(name) === 'backbasecolor')?.[0] || null;
 }
 
@@ -1183,6 +1185,10 @@ export function applySurface(material, info) {
   }
   material.transparent=/translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
   material.opacity=surface.opacity ?? 1;
+  if (/^M_1066500_CapeGlass$/i.test(surface.shader_master || surface.parent || '') &&
+      /^Characters\/1066\/1066500\/Materials\/(?:Lobby\/)?MI_1066500_Equip_07$/i.test(info.game_rel)) {
+    material.opacity *= THREE.MathUtils.clamp(surfaceScalar(info, 'glassopacity') ?? 1, 0, 1);
+  }
   if (material.translucency?.opacity !== undefined) material.opacity *= material.translucency.opacity;
   if (cosmicSurface(info)?.cloak) material.opacity *= THREE.MathUtils.clamp(surfaceScalar(info, 'overallalpha') ?? 1, 0, 1);
   material.alphaTest=/masked/i.test(surface.blend_mode || '') ? surface.mask_clip ?? .3333 : 0;
