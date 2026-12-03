@@ -22,10 +22,12 @@ def authored_lods(objects):
     return levels
 
 
-def bake_geometry(obj, api=None):
+def bake_geometry(obj, api=None, *, basis=None):
     if api is None:
         import bpy as api
     transform = obj.matrix_world.copy()
+    if basis is not None:
+        transform = basis @ transform
     determinant = float(transform.to_3x3().determinant())
     if not math.isfinite(determinant) or abs(determinant) < 1e-12:
         raise ValueError('Replacement object has a singular or invalid scale: ' + obj.name)

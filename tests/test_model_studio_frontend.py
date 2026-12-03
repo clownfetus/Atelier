@@ -69,24 +69,201 @@ assert.equal(bindWeapon(eyes, {...body, rig:rigWithoutHead}), null, 'No palm fal
                                     capture_output=True, text=True, encoding='utf-8', timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout+'\n'+result.stderr)
 
+    def test_moon_knight_darts_follow_both_palm_grips(self):
+        vendor = (ROOT/'gui/vendor/three').as_uri()
+        script = r'''
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+const {attachmentRig, fitMoonKnightStandingCrescents, physicalWorld} = await import(process.argv[2]);
+const root = new THREE.Group();
+const bone = (parent, name, position) => {
+  const child = new THREE.Bone(); child.name = name;
+  child.position.set(...position); parent.add(child);
+  return child;
+};
+const points = [
+  ['l', [.133, -.028, -.047]],
+  ['r', [-.130, .023, .049]],
+];
+for (const [side] of points) {
+  bone(root, 'hand_' + side, [0, 1, 0]);
+  const name = side.toUpperCase();
+  const align = bone(root, 'Weapon_' + name + '_Align', [0, 2, 0]);
+  bone(align, 'Weapon_CrescentDarts_' + name, [.5, 0, .1]);
+}
+const rig = attachmentRig({scene:root});
+const body = 'Characters/1030/1030001/Meshes/SK_1030_1030001_Lobby';
+const idle = 'Characters/1030/1030001/Animations/HeroDetails/Lobby_Stand_Idle';
+assert.equal(fitMoonKnightStandingCrescents(rig, body, 'Characters/1030/1030001/Animations/Attack'), null);
+const adjust = fitMoonKnightStandingCrescents(rig, body, idle);
+assert.equal(typeof adjust, 'function');
+for (const angle of [0, .28, -.42]) {
+  for (const [side] of points) {
+    const hand = rig.nodes.get('hand_' + side).node;
+    hand.position.z = angle;
+    hand.rotation.x = side === 'r' ? angle : -angle;
+  }
+  adjust();
+  for (const [side, grip] of points) {
+    const hand = rig.nodes.get('hand_' + side);
+    const dart = rig.nodes.get('Weapon_CrescentDarts_' + side.toUpperCase());
+    const expected = new THREE.Vector3(...grip).applyMatrix4(physicalWorld(hand));
+    const actual = new THREE.Vector3(0, 0, .024).applyMatrix4(physicalWorld(dart));
+    assert.ok(actual.distanceTo(expected) < 1e-8);
+  }
+}
+'''
+        with tempfile.TemporaryDirectory(prefix='atelier-moon-grips-') as folder:
+            folder = Path(folder)
+            loader = folder/'loader.mjs'
+            loader.write_text("const base="+json.dumps(vendor)+";export async function resolve(name,context,next){"
+                              "if(name==='three')return {url:base+'/three.module.min.js',shortCircuit:true};"
+                              "if(name.startsWith('three/addons/'))return {url:base+'/jsm/'+name.slice(13),shortCircuit:true};"
+                              "return next(name,context);}", encoding='utf-8')
+            check = folder/'check.mjs'
+            check.write_text(script, encoding='utf-8')
+            result = subprocess.run([shutil.which('node'), '--no-warnings', '--experimental-loader', loader.as_uri(),
+                                     str(check), (ROOT/'gui/viewport-attachments.js').as_uri()],
+                                    capture_output=True, text=True, encoding='utf-8', timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + '\n' + result.stderr)
+
+    def test_loki_sceptre_root_follows_the_right_hand_only_in_male_standing_poses(self):
+        vendor = (ROOT/'gui/vendor/three').as_uri()
+        source = r'''
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+const {attachmentRig, fitLokiStandingSceptre, physicalWorld} = await import(process.argv[1]);
+const scene = new THREE.Group();
+const bone = (parent, name, y) => {
+    const node = new THREE.Bone(); node.name = name; node.position.y = y; parent.add(node); return node;
+};
+const hand = bone(scene, 'hand_r', 1.3);
+const socket = bone(hand, 'weapon_r', 0);
+const staff = bone(socket, 'Scepter_Root', -3);
+const align = bone(staff, 'Scepter_Align', 0.1);
+const grip = bone(align, 'Scepter_hand_ik', 0.95);
+const finial = bone(grip, 'Scepter_ball_inner', 0.6);
+const rig = attachmentRig({scene, parser:{json:{asset:{generator:'SharpGLTF'}}}});
+const root = 'Characters/1016/1016001/';
+const body = root + 'Meshes/SK_1016_1016001';
+const gameplay = root + 'Animations/Idle_N';
+const lobby = root + 'Animations/HeroDetails/Lobby_Stand_Idle';
+assert.equal(fitLokiStandingSceptre(rig, body, root + 'Animations/Idle_C'), null);
+assert.equal(fitLokiStandingSceptre(rig, body, lobby), null);
+for (const owner of ['1016001', '1016300', '1016301', '1016302', '1016500', '1016501', '1016503', '1016507', '1016800', '1016801']) {
+    const mesh = body.replaceAll('1016001', owner);
+    assert.ok(fitLokiStandingSceptre(rig, mesh, gameplay), owner + ' Gameplay');
+    assert.ok(fitLokiStandingSceptre(rig, mesh + '_Lobby', lobby), owner + ' Lobby');
+}
+for (const owner of ['1016002', '1016502', '1016504', '1016999']) {
+    const mesh = body.replaceAll('1016001', owner);
+    assert.equal(fitLokiStandingSceptre(rig, mesh, gameplay), null);
+    assert.equal(fitLokiStandingSceptre(rig, mesh + '_Lobby', lobby), null);
+}
+const finialOffset = finial.position.clone();
+for (const [mesh, clip] of [[body, gameplay], [body + '_Lobby', lobby]]) {
+    const pose = fitLokiStandingSceptre(rig, mesh, clip);
+    assert.ok(pose);
+    let first;
+    for (const x of [0.2, 0.4]) {
+        hand.position.x = x;
+        hand.rotation.z = x;
+        pose();
+        const target = physicalWorld(rig.nodes.get('weapon_r'));
+        const actual = physicalWorld(rig.nodes.get('Scepter_hand_ik'));
+        const local = target.clone().invert().multiply(actual);
+        const localGrip = new THREE.Vector3().setFromMatrixPosition(local);
+        const shaft = new THREE.Vector3(0, 1, 0).transformDirection(local);
+        assert.ok(localGrip.length() > .1 && localGrip.length() < .2);
+        assert.ok(shaft.x < -.1 && shaft.y > .9, 'The held shaft keeps its head-down angle');
+        if (first) assert.ok(localGrip.distanceTo(first) < 1e-8);
+        first = localGrip;
+        assert.ok(grip.getWorldPosition(new THREE.Vector3()).y > 1);
+        assert.deepEqual(finial.position.toArray(), finialOffset.toArray());
+    }
+}
+'''
+        loader = (
+            "const base="+json.dumps(vendor)+";export async function resolve(name,context,next){"
+            "if(name==='three')return {url:base+'/three.module.min.js',shortCircuit:true};"
+            "if(name.startsWith('three/addons/'))return {url:base+'/jsm/'+name.slice(13),shortCircuit:true};"
+            "return next(name,context);}"
+        )
+        with tempfile.TemporaryDirectory(prefix='atelier-loki-sceptre-') as folder:
+            path = Path(folder)/'loader.mjs'
+            path.write_text(loader, encoding='utf-8')
+            result = subprocess.run([shutil.which('node'), '--no-warnings', '--experimental-loader', path.as_uri(),
+                                     '--input-type=module', '-e', source, (ROOT/'gui/viewport-attachments.js').as_uri()],
+                                    capture_output=True, text=True, encoding='utf-8', timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout+'\n'+result.stderr)
+
+    def test_magik_embedded_sword_follows_the_right_hand_during_the_gameplay_idle(self):
+        source = r'''
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { pathToFileURL } from 'node:url';
+registerHooks({resolve(name, context, next) {
+    const relative = name === 'three' ? 'three.module.min.js' :
+        name.startsWith('three/addons/') ? 'jsm/' + name.slice(13) : '';
+    return relative ? {url:pathToFileURL('gui/vendor/three/' + relative).href, shortCircuit:true} : next(name, context);
+}});
+const THREE = await import('three');
+const {attachmentRig, fitMagikStandingSword, physicalWorld} = await import('./gui/viewport-attachments.js');
+const scene = new THREE.Group();
+const bone = (parent, name, y) => {
+    const node = new THREE.Bone(); node.name = name; node.position.y = y; parent.add(node); return node;
+};
+const hand = bone(scene, 'hand_r', 1.2);
+const socket = bone(hand, 'weapon_r', -.06);
+const sword = bone(scene, 'Sword_Weapon_Root', -.17);
+const align = bone(sword, 'Sword_Weapon_Align', -.35);
+const grip = bone(align, 'Sword_WeaponHandle', .2);
+const rig = attachmentRig({scene, parser:{json:{asset:{generator:'SharpGLTF'}}}});
+const mesh = 'Characters/1029/1029301/Meshes/10290/SK_10290_1029301';
+const base = 'Characters/1029/1029001/Animations/10290/';
+assert.equal(fitMagikStandingSword(rig, mesh, base + 'HeroDetails/Lobby_Stand_Idle'), null);
+assert.equal(fitMagikStandingSword(rig, mesh.replaceAll('10290','10291'), base + 'Idle_N'), null);
+const hold = fitMagikStandingSword(rig, mesh, base + 'Idle_N');
+const gripOffset = grip.position.clone();
+for (const x of [.14, -.29]) {
+    hand.position.x = x;
+    hand.rotation.z = x;
+    sword.rotation.y = -x;
+    align.position.z = x + 1;
+    hold();
+    const expected = physicalWorld(rig.nodes.get(socket.name));
+    const actual = physicalWorld(rig.nodes.get(align.name));
+    assert.ok(actual.elements.every((value, i)=>Math.abs(value - expected.elements[i]) < 1e-8));
+    assert.deepEqual(grip.position.toArray(), gripOffset.toArray());
+}
+'''
+        result = subprocess.run([shutil.which('node'), '--input-type=module', '-e', source], cwd=ROOT,
+                                capture_output=True, text=True, encoding='utf-8', timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout+'\n'+result.stderr)
+
     def test_automatic_equipment_stays_with_its_body_form(self):
         script=r'''
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync(process.argv[1],'utf8');
 const start=source.indexOf('function weaponMatchesBody('),end=source.indexOf('async function loadAutomaticWeapons',start);
-const weapon={},banner={},hulk={},flat={},shared={};
-const objects=[weapon,banner,hulk,flat,shared];
+const weapon={},banner={},hulk={},flat={},shared={},legacyGun={},legacyBanner={},legacyHulk={};
+const objects=[weapon,banner,hulk,flat,shared,legacyGun,legacyBanner,legacyHulk];
 const meshMeta=[
  {game_rel:'Characters/1011/1011001/Weapons/10110/HandGun/Meshes/SK_HandGun'},
  {game_rel:'Characters/1011/1011001/Meshes/10110/SK_10110_1011001'},
  {game_rel:'Characters/1011/1011001/Meshes/10111/SK_10111_1011001'},
  {game_rel:'Characters/1011/1011001/Meshes/SK_10110_1011001'},
- {game_rel:'Characters/1011/1011001/Weapons/Shared/Meshes/SK_Weapon'}];
+ {game_rel:'Characters/1011/1011001/Weapons/Shared/Meshes/SK_Weapon'},
+ {game_rel:'Characters/1011/1011500/Weapons/HandGun/Meshes/SK_1011500_HandGun',body_form:'1011'},
+ {game_rel:'Characters/1011/1011500/Meshes/1011/SK_1011_1011500'},
+ {game_rel:'Characters/1011/1011500/Meshes/1012/SK_1012_1012500'}];
 const environment={objects,meshMeta};vm.createContext(environment);vm.runInContext(source.slice(start,end),environment);
 assert.equal(environment.weaponMatchesBody(weapon,banner),true);
 assert.equal(environment.weaponMatchesBody(weapon,hulk),false,'Banner equipment must not attach to Hulk automatically');
 assert.equal(environment.weaponMatchesBody(weapon,flat),true,'Flat mesh layouts retain the authored body identifier');
 assert.equal(environment.weaponMatchesBody(shared,hulk),true,'A shared weapon remains available on ordinary rigs');
+assert.equal(environment.weaponMatchesBody(legacyGun,legacyBanner),true,'Punk Rage retains its own handgun on Banner');
+assert.equal(environment.weaponMatchesBody(legacyGun,legacyHulk),false,'The legacy flat weapon path also has a body form');
 console.log('PASS body-form automatic equipment identity');
 '''
         result=subprocess.run([shutil.which('node'),'-e',script,str(ROOT/'gui/viewport.js')],capture_output=True,text=True,encoding='utf-8',timeout=30)
@@ -115,10 +292,12 @@ console.log('PASS body-form materials are not mislabelled as held weapons');
         script=r'''
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync(process.argv[1],'utf8');
-const start=source.indexOf('function pickBaseIdx(colors)');
+const start=source.indexOf('function pickBaseIdx(');
 const end=source.indexOf('// The emissive glow',start);
 assert.ok(start>=0 && end>start);
-const environment={};vm.createContext(environment);vm.runInContext(source.slice(start,end),environment);
+const torchMaterials=new Set(['M_1017001_Body_FX','M_1017001_Skin','M_1017102_Body','M_1017500_Body_FX']);
+const environment={cosmicSurface:()=>null,usesTorchHeat:master=>torchMaterials.has(master)};
+vm.createContext(environment);vm.runInContext(source.slice(start,end),environment);
 const choose=names=>environment.pickBaseIdx(names.map(name=>({name})));
 assert.equal(choose(['BaseTint','VenousGrowthBaseColor','VenousGrowthColor']),0);
 assert.equal(choose(['VenousGrowthBaseColor','BaseTint']),1,'Order must not select the effect tint');
@@ -126,12 +305,62 @@ assert.equal(choose(['EmissiveColor','BaseColor','RimColor']),1);
 assert.equal(choose(['FabricTint','SkinColor']),1,'Retain descriptive base-colour fallback');
 assert.equal(choose(['EmissiveColor','FresnelTint']),-1,'Do not tint the whole surface from lighting colours');
 assert.equal(choose(['CubeMap_RelectionTint','EmissiveColor','FX_FlowNoiseColor']),-1,'Silver Centurion should show its untinted texture');
+assert.equal(choose(['FX_104451_Color','EmissiveColor','ExtraSpecularTint']),-1,'Blade’s ability colour should not tint his hood');
+assert.equal(choose(['BackBaseTint','FX_104451_Color']),-1,'The cape reverse tint should not tint the front');
 assert.equal(choose(['ReflectionTint','Cube Map BaseColor','FabricTint']),2,'Reflection colours should not compete with a surface tint');
 assert.equal(choose(['Halo_Color','FX_Halo_Tint']),-1,'Mr Malignance Halo_Color belongs to an effect, not the trousers');
 assert.equal(choose(['Halo_Color','Jacket_Color']),1,'A separate fabric colour remains selectable');
+for (const parent of ['M_1052_Body', 'M_1052_Cape']) {
+  const effect = {name:'StarTex1_Color',rgba:[0,5,.36504,1]};
+  assert.equal(environment.previewBaseIdx({surface:{parent},colors:[effect]}),-1);
+  assert.equal(environment.previewBaseIdx({surface:{parent},colors:[effect,{name:'BaseTint'}]}),1);
+}
+const reed = {surface:{parent:'M_1040001_Body'},colors:[{name:'104051_Defense_Color'},{name:'Halo_Color'}]};
+assert.equal(environment.previewBaseIdx(reed),-1,'Reed’s defence colour should not tint the suit');
+assert.equal(environment.previewBaseIdx(reed,[...reed.colors,{name:'BaseTint'}]),2,'The suit keeps its own tint');
+for(const form of ['', 'Lobby/']){
+  for(const slot of ['Body_01','Equip_01']){
+    const game_rel='Characters/1053/1053300/Materials/'+form+'MI_1053300_'+slot;
+    const colors=[{name:'BaseColor_High'},{name:'Cyr_BaseColor'},{name:'FresnelColor'}];
+    assert.equal(environment.previewBaseIdx({game_rel,colors}),-1,'Hellfire should keep the diffuse beneath its effects');
+    assert.equal(environment.previewBaseIdx({game_rel,colors:[...colors,{name:'BaseTint'}]}),3,'A global tint still applies');
+  }
+}
+const yggrootOrb={surface:{shader_master:'M_1027301_Gem'}};
+const orbColours=[{name:'Matcap - Color'},{name:'Gra_DownColor'},{name:'FresnelColor'}];
+assert.equal(environment.previewBaseIdx(yggrootOrb,orbColours),1);
+const torchColours=[{name:'Base_Color'},{name:'Color_Fresnel'},{name:'BaseTint'}];
+for (const shader_master of torchMaterials) {
+  const torch={surface:{shader_master},colors:torchColours};
+  assert.equal(environment.previewBaseIdx(torch),2,'Human Torch uses the actual paint tint');
+  assert.equal(environment.previewBaseIdx(torch,torchColours.slice(0,2)),-1,'Heat colours must not multiply the paint');
+}
 console.log('PASS canonical base tint and effect colour selection');
 '''
         result=subprocess.run([shutil.which('node'),'-e',script,str(ROOT/'gui/viewport.js')],
+                              capture_output=True,text=True,encoding='utf-8',timeout=30)
+        self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)
+
+    def test_hawkeyes_idle_stows_only_the_loose_projectile_roots(self):
+        script=r'''
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const source=fs.readFileSync(process.argv[1],'utf8');
+const start=source.indexOf('function hawkeyeSpareArrowRoots(');
+const end=source.indexOf('export function createViewportAnimation',start);
+assert.ok(start>=0 && end>start);
+const context=vm.createContext({});
+vm.runInContext(source.slice(start,end),context);
+const bow={name:'BowOfCataclysm_Align'};
+const arrow={isBone:true,parent:bow,uuid:'blast'};
+const unrelated={isBone:true,parent:{name:'quiver'},uuid:'other'};
+const root={getObjectByName:name=>({BlastArrow1_Root:arrow,HypersonicArrow:unrelated})[name]};
+const mesh='Characters/1021/1021502/Meshes/SK_1021_1021502_Lobby';
+const stand='Characters/1021/1021001/Animations/HeroDetails/Lobby_Stand_Idle';
+assert.deepEqual([...context.hawkeyeSpareArrowRoots(root,mesh,stand)],['blast']);
+assert.deepEqual([...context.hawkeyeSpareArrowRoots(root,mesh,stand.replace('Lobby_Stand_Idle','Pierce'))],[]);
+assert.deepEqual([...context.hawkeyeSpareArrowRoots(root,mesh.replace('1021','1024'),stand)],[]);
+'''
+        result=subprocess.run([shutil.which('node'),'-e',script,str(ROOT/'gui/viewport-animation.js')],
                               capture_output=True,text=True,encoding='utf-8',timeout=30)
         self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)
 
@@ -256,8 +485,11 @@ vm.createContext(environment);vm.runInContext(source.slice(start,end),environmen
             source=r'''
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {attachmentRig,bindWeapon,updateWeapon,pairedWeapon,embeddedWeaponMaterials,weaponSide} from 'ATTACHMENT';
-import {applySurface,textureRoles,emissiveColorIndex,applyEmissive} from 'SURFACE';
+import {attachmentRig,bindWeapon,updateWeapon,physicalWorld,pairedWeapon,embeddedWeaponMaterials,weaponSide,showDaredevilShortClub} from 'ATTACHMENT';
+import * as surfaceTools from 'SURFACE';
+import {applySurface,textureRoles,emissiveColorIndex,applyEmissive,previewEffects,previewPaintTint,discardParallelTangents,repairCollapsedPreviewNormals} from 'SURFACE';
+import {loadWarlockStar,compileWarlockRing} from 'WARLOCK';
+import {loadStrangeWristRings} from 'STRANGE';
 const near=(actual,expected)=>assert.ok(actual.distanceTo(new THREE.Vector3(...expected))<1e-8,`${actual.toArray()} != ${expected}`);
 function rig(name,reflected=true){
  const scene=new THREE.Group(),root=new THREE.Bone(),socket=new THREE.Bone();root.name='root';socket.name=name;
@@ -269,6 +501,8 @@ const body=rig('weapon_r'),weapon=rig('grip');
 assert.equal(weaponSide('SK_WP_CannonL'),'l');assert.equal(weaponSide('SK_WP_CannonR'),'r');
 assert.equal(weaponSide('SK_WP_LauncherL'),'l');assert.equal(weaponSide('SK_WP_Stick_L_Anim'),'l');
 assert.equal(weaponSide('SK_WP_Railgun'),'r');assert.equal(weaponSide('SK_WP_CannonL','right'),'r');
+assert.equal(weaponSide('SK_WP_1022506_Shield'),'l');assert.equal(weaponSide('SK_WP_1022801_Shield_Lobby'),'l');
+assert.equal(weaponSide('SK_WP_1022506_Shield','right'),'r');assert.equal(weaponSide('SK_WP_1044001_Shield'),'r');
 // SharpGLTF's visible bind is upright even though raw joint positions are reflected.
 near(new THREE.Vector3().setFromMatrixPosition(body.socket.matrixWorld),[0,1,0]);
 near(new THREE.Vector3().setFromMatrixPosition(body.rig.nodes.get('weapon_r').physical),[0,-1,0]);
@@ -281,12 +515,218 @@ near(new THREE.Vector3(.25,0,0).applyMatrix4(held.root.matrixWorld),[0,-1,0]);
 body.root.position.set(0,2,0);updateWeapon(held,binding);
 near(new THREE.Vector3(.25,0,0).applyMatrix4(held.root.matrixWorld),[0,1,0]);
 assert.equal(bindWeapon(held,body,'left'),null);
+const forceCompanion={...rig('head',false),name:'SK_WP_1054001_PhoenixVFX_Lobby',
+ attachment:{socket:'root',anchor:'root'}};
+const forceBinding=bindWeapon(forceCompanion,body);
+updateWeapon(forceCompanion,forceBinding);
+near(new THREE.Vector3().setFromMatrixPosition(physicalWorld(forceBinding.grip)),
+ new THREE.Vector3().setFromMatrixPosition(physicalWorld(forceBinding.socket)).toArray());
 for(const name of ['CannonRoot','WandRoot','TridentRoot','NunchakuRoot']){
  const familyRoot=new THREE.Group(),wrapper=new THREE.Bone(),joint=new THREE.Bone();
  wrapper.name='WP_Root';joint.name=name;joint.position.set(.1,0,0);familyRoot.add(wrapper);wrapper.add(joint);
  const family={name:'SK_'+name,root:familyRoot,rig:attachmentRig({scene:familyRoot})};
  assert.equal(bindWeapon(family,body,'right').grip.node,joint,`${name} must not attach its generic wrapper`);
 }
+for (const side of ['l', 'r']) {
+  const actor = rig('weapon_' + side);
+  const pistol = rig('Align');
+  const root = pistol.socket.parent;
+  root.name = 'Root';
+  pistol.socket.position.set(.046, -.017, .028);
+  pistol.socket.rotation.y = Math.PI / 2;
+  pistol.name = 'SK_WP_1066001_Gun_' + side.toUpperCase();
+  pistol.rig = attachmentRig({scene:pistol.root});
+
+  const mount = bindWeapon(pistol, actor);
+  assert.equal(mount.grip.node.name, 'Root', "The Hood's pistol must mount by its authored origin");
+  const align = pistol.rig.nodes.get('Align');
+  const relativeAlign = mount.grip.inversePhysical.clone().multiply(align.physical);
+  for (const turn of [0, .45]) {
+    actor.socket.rotation.y = turn;
+    updateWeapon(pistol, mount);
+    const expected = physicalWorld(mount.socket).multiply(relativeAlign);
+    assert.ok(physicalWorld(align).elements.every((value, index) => Math.abs(value - expected.elements[index]) < 1e-8));
+  }
+}
+for(const [side,name] of [
+ ['l','SK_WP_1055002_ShortStick_L'],
+ ['r','SK_WP_1055502_ShortStick_R_Merged'],
+]){
+ const actor=new THREE.Group(),palm=new THREE.Bone();palm.name='weapon_'+side;
+ palm.position.set(.3,1.2,.4);
+ const fingers = {};
+ for (const [name, position] of Object.entries({index_02:[.05,-.04,.02],pinky_02:[.02,.04,0],
+    middle_01:[.04,-.01,.08],middle_03:[.05,-.01,.02],ring_01:[.035,.02,.08],ring_03:[.035,.02,.02],
+    thumb_03:[-.014,-.032,.018]})) {
+    const finger=new THREE.Bone();finger.name=name+'_'+side;finger.position.set(...position);
+    palm.add(finger);fingers[name]=finger;
+ }
+ actor.add(palm);
+ const target={root:actor,rig:attachmentRig({scene:actor})};
+ const clubRoot=new THREE.Group(),handle=new THREE.Bone();handle.name='ShortStick_'+side.toUpperCase();handle.position.set(-.11,0,0);
+ clubRoot.add(handle);
+ const club={name,root:clubRoot,rig:attachmentRig({scene:clubRoot})};
+ const mount=bindWeapon(club,target);
+ const curl=new THREE.Vector3(.34,1.205,.45), thumb=fingers.thumb_03.getWorldPosition(new THREE.Vector3());
+ let previousAxis;
+ for (const displacement of [0,.02]) {
+    fingers.pinky_02.position.z=displacement;
+    updateWeapon(club,mount);
+    const worldGrip=physicalWorld(mount.grip);
+    const centre=new THREE.Vector3().setFromMatrixPosition(worldGrip);
+    assert.ok(centre.distanceTo(thumb)+.02<curl.distanceTo(thumb), 'The shaft must sit between the fingers and thumb');
+    const across=fingers.index_02.position.clone().sub(fingers.pinky_02.position).normalize();
+    const shaft=new THREE.Vector3().setFromMatrixColumn(worldGrip,0).normalize();
+    assert.ok(shaft.dot(across)>.92,'The shaft must still run across the curled fingers');
+    if (previousAxis) assert.ok(shaft.distanceTo(previousAxis)>.06,'The fit must follow the animated grip');
+    previousAxis=shaft;
+ }
+}
+const strange=new THREE.Group();
+const wrists=['l','r'].map((side,i)=>{
+  const elbow=new THREE.Bone(), hand=new THREE.Bone();
+  elbow.name='lowerarm_'+side; hand.name='hand_'+side;
+  elbow.position.set(i?-.3:.3,1.3,0); hand.position.set(0,-.3,0);
+  elbow.add(hand); strange.add(elbow); return hand;
+});
+await loadStrangeWristRings('Characters/1018/1018001/Meshes/SK_1018_1018001_Lobby',attachmentRig({scene:strange}),
+  async path=>{
+    assert.ok(path.endsWith('T_Others_2_093_M'), 'Use the cooked magical lettering');
+    return new THREE.Texture();
+  });
+for (const wrist of wrists) {
+  assert.equal(wrist.children.length,1,'Each wrist must carry its own ring');
+  assert.ok(wrist.children[0].children[0].material.alphaMap);
+  assert.equal(wrist.children[0].children[0].material.blending,THREE.NormalBlending);
+  const point=new THREE.Vector3();
+  const before=wrist.children[0].getWorldPosition(point).clone();
+  wrist.position.z+=.05;
+  near(wrist.children[0].getWorldPosition(point).sub(before),[0,0,.05]);
+}
+// The held shaft and its linked shaft can share the same cooked material slot.
+const clubGeometry=new THREE.BufferGeometry();
+clubGeometry.setIndex([0,1,2,3,4,5,6,7,8]);
+const clubPositions=new THREE.Float32BufferAttribute([
+  .125,.5,0, -.125,0,0, .0625,.25,.0625,
+  0,0,0, 0,0,0, 0,0,0,
+  0,0,0, 0,0,0, 0,0,0,
+],3);
+clubGeometry.setAttribute('position',clubPositions);
+clubGeometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(
+  [0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,2,0,0,0,2,0,0,0,2,0,0,0],4));
+clubGeometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute(
+  Array.from({length:9},()=>[1,0,0,0]).flat(),4));
+const clubPiece={isSkinnedMesh:true,geometry:clubGeometry,material:{name:'Grip'},
+  matrixWorld:new THREE.Matrix4(),
+  skeleton:{bones:[{name:'ShortStick_A1_L'},{name:'ShortStick_B1_L'},{name:'WP_Chain1_L'}]}};
+const clubModel={matrixWorld:new THREE.Matrix4(),traverse: callback=>callback(clubPiece)};
+const clubFrame=new THREE.Matrix4().makeRotationZ(Math.PI / 2).setPosition(0,.25,0);
+const clubRig={nodes:new Map([['ShortStick_L',{physical:clubFrame}]])};
+const clubFolder='Characters/1055/1055002/Weapons/';
+const clubPath=clubFolder+'ShortStick_L/Meshes/SK_WP_1055002_ShortStick_L';
+showDaredevilShortClub(clubModel,clubFolder+'ShortStick_L_Lobby/Meshes/SK_WP_1055002_Nunchaku_L_Lobby',clubRig);
+assert.equal(clubGeometry.getIndex().count,9);
+assert.equal(clubPositions.getY(0),.5);
+showDaredevilShortClub(clubModel,clubPath,clubRig);
+assert.deepEqual(Array.from(clubGeometry.getIndex().array),[0,1,2]);
+assert.ok(Math.abs(clubPositions.getY(0)-.575)<1e-6 && Math.abs(clubPositions.getY(1)+.075)<1e-6,
+  'The short club should gain length in each direction from the grip');
+assert.equal(clubPositions.getX(0),.125,'The shaft diameter must stay unchanged');
+near(new THREE.Vector3().fromBufferAttribute(clubPositions,2),[.0625,.25,.0625]);
+clubPiece.material.name='MI_Hide';
+showDaredevilShortClub(clubModel,clubPath,clubRig);
+assert.equal(clubGeometry.getIndex().count,0,'The effect shell must stay off for a short club');
+const lobbySurface=new THREE.BufferGeometry();
+lobbySurface.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,.5,0,0,1,.5,1,1,1],2));
+lobbySurface.setAttribute('normal',new THREE.Float32BufferAttribute(Array(5).fill([0,0,1]).flat(),3));
+const correct=new THREE.Float32BufferAttribute(Array(5).fill([1,0,0,1]).flat(),4);
+lobbySurface.setAttribute('tangent',correct);
+discardParallelTangents(lobbySurface);
+assert.equal(lobbySurface.getAttribute('tangent'),correct);
+lobbySurface.setAttribute('tangent',new THREE.Float32BufferAttribute([0,0,-1,-1,0,.1,1,1,1,0,0,1,1,0,0,1,1,0,0,-1],4));
+discardParallelTangents(lobbySurface);
+assert.equal(lobbySurface.hasAttribute('tangent'),false,'Degenerate Lobby tangents must fall back to UV derivatives');
+const makeLokiGeometry = () => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setIndex([0,1,2,0,3,1]);
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,1,0,0,0,1,0,0,0,1],3));
+    geometry.setAttribute('normal',new THREE.Float32BufferAttribute([
+        -.707104,.002773,-.707104, -.57735,-.57735,-.57735,
+        -.665792,.336812,-.665792, -.666957,-.332171,-.666957,
+    ],3));
+    geometry.setAttribute('tangent',new THREE.Float32BufferAttribute(Array(4).fill([1,0,0,1]).flat(),4));
+    geometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(new Uint16Array(16),4));
+    return geometry;
+};
+for (const id of ['1016001','1016801']) {
+    const path = `Characters/1016/${id}/Meshes/SK_1016_${id}`;
+    const geometry = makeLokiGeometry();
+    const index = geometry.getIndex(), position = geometry.getAttribute('position');
+    const joints = geometry.getAttribute('skinIndex');
+    assert.equal(repairCollapsedPreviewNormals(geometry,path),false);
+    assert.equal(geometry.hasAttribute('tangent'),true);
+    assert.equal(repairCollapsedPreviewNormals(geometry,path+'_Lobby'),true);
+    assert.equal(geometry.getIndex(),index);
+    assert.equal(geometry.getAttribute('position'),position);
+    assert.equal(geometry.getAttribute('skinIndex'),joints);
+    assert.equal(geometry.hasAttribute('tangent'),false);
+    const smooth = new THREE.Vector3().fromBufferAttribute(geometry.getAttribute('normal'),0);
+    assert.ok(smooth.distanceTo(new THREE.Vector3(0,Math.SQRT1_2,Math.SQRT1_2))<1e-6);
+}
+const goodLokiGeometry = makeLokiGeometry();
+goodLokiGeometry.getAttribute('normal').setXYZ(3,0,0,1);
+assert.equal(repairCollapsedPreviewNormals(goodLokiGeometry,'Characters/1016/1016801/Meshes/SK_1016_1016801_Lobby'),false);
+assert.equal(goodLokiGeometry.hasAttribute('tangent'),true);
+assert.equal(repairCollapsedPreviewNormals(makeLokiGeometry(),'Characters/1016/1016501/Meshes/SK_1016_1016501_Lobby'),false);
+for (const mesh of [
+  'Characters/1015/1015001/Meshes/SK_1015_1015001',
+  'Characters/1015/1015800/Meshes/SK_1015_1015800_Lobby',
+  'Characters/1051/1051001/Meshes/SK_1051_1051001',
+  'Characters/1051/1051102/Meshes/SK_1051_1051102',
+]) {
+  assert.equal(repairCollapsedPreviewNormals(makeLokiGeometry(),mesh),true);
+  assert.equal(repairCollapsedPreviewNormals(goodLokiGeometry,mesh),false);
+}
+for (const shader of ['M_1060FoxTail','M_1060001_FoxTail_4_001']) {
+  const tail = {surface:{shader_master:shader,blend_mode:'BLEND_Masked'},
+    textures:{SequencesTex:'TailAtlas',Mask:'TailCoverage'},
+    scalars:[{name:'USequences',value:6},{name:'VSequences',value:4}],
+    colors:[{name:'UV_OffsetR_BaseTexture',rgba:[0,0,90,0]},
+      {name:'Step3Color',rgba:[4,.5,0,1]},{name:'LinerColor02',rgba:[1,1.5,2,1]}]};
+  const material = new THREE.MeshStandardMaterial();
+  applySurface(material,tail);
+  assert.equal(material.transparent,true);
+  assert.equal(material.depthWrite,false);
+  assert.equal(material.alphaTest,0);
+  assert.equal(material.translucency.maps.flipbookMask,'TailCoverage');
+  assert.equal(material.translucency.fireRotation,Math.PI/2);
+  assert.deepEqual(material.translucency.fireTint,[1,.125,0]);
+  assert.deepEqual(material.translucency.fireHot,[.5,.75,1]);
+}
+
+const galactaTail = 'Characters/1032/1032101/Materials/Lobby/MI_1032101_Equip_04';
+const authored = [0.5, 0.5, 0.5, 1];
+const adjusted = previewPaintTint({game_rel: galactaTail}, authored);
+assert.ok(adjusted[0] > authored[0] && adjusted[2] > adjusted[0]);
+assert.equal(adjusted[3], authored[3]);
+assert.equal(previewPaintTint({game_rel: galactaTail.replace('Equip_04', 'Equip_01')}, authored), authored);
+const goldHair = [.44792, .41215, .23329, 0];
+for (const folder of ['Materials', 'Materials/Lobby']) {
+  const hair = 'Characters/1046/1046102/' + folder + '/MI_1046102_Hair_01';
+  const preview = previewPaintTint({game_rel: hair}, goldHair);
+  assert.equal(preview[3], goldHair[3]);
+  assert.ok(preview.slice(0, 3).every((value, channel) => value > goldHair[channel]));
+  assert.equal(previewPaintTint({game_rel: hair.replace('Hair_01', 'Hair_02')}, goldHair), goldHair);
+}
+const visor = previewEffects({
+  game_rel: 'Characters/1014/1014501/Materials/Lobby/MI_1014501_Equip',
+  surface: {parent: 'M_1014501_Equip', blend_mode: 'BLEND_TranslucentGreyTransmittance'},
+  textures: {'1014501_Tex01': 'sweep', '1014501_Tex02': 'hex'},
+  colors: [{name: '1014501_Color', rgba: [200, 10, 10, 0]}],
+});
+assert.equal(visor.kind, 'punisherVisor');
+assert.deepEqual(visor.maps, {visorSweep: 'sweep', visorHex: 'hex'});
+assert.deepEqual(visor.uniforms.atelierPunisherVisorTint, [1, .05, .05]);
 const alignedRoot=new THREE.Group(),align=new THREE.Bone(),cannon=new THREE.Bone();
 align.name='Align';cannon.name='Hand_l_Cannon1';cannon.quaternion.setFromAxisAngle(new THREE.Vector3(1,0,0),Math.PI);
 alignedRoot.add(align);align.add(cannon);
@@ -355,6 +795,163 @@ assert.equal(material.emissiveIntensity,9);assert.deepEqual(material.emissive.to
 skin.scalars[1].value=-1;applyEmissive(material,skin);assert.equal(material.emissiveIntensity,0);
 material.emissiveMap=null;applyEmissive(material,skin);
 assert.deepEqual(material.emissive.toArray(),[0,0,0],'Removing an emissive map must clear its previous glow');
+const gemGeometry=new THREE.BufferGeometry();
+gemGeometry.setAttribute('position',new THREE.Float32BufferAttribute([
+  -.597,1.966,.213, .275,2.193,.313, .2,1.682,-.255,
+],3));
+gemGeometry.setAttribute('uv',new THREE.Float32BufferAttribute([.5,.5, .5,.5, .5,.5],2));
+const yggrootBody='Characters/1027/1027301/Meshes/SK_1027_1027301';
+assert.ok(surfaceTools.applyYggrootGemColours(gemGeometry,yggrootBody,'MI_1027301_Gem_Merge01'));
+const gemColour=gemGeometry.getAttribute('color');
+near(new THREE.Vector3().fromBufferAttribute(gemColour,0),Array.from(new Float32Array([.94271,.02638,0])));
+near(new THREE.Vector3().fromBufferAttribute(gemColour,1),Array.from(new Float32Array([.59238,.03347,.76562])));
+assert.equal(surfaceTools.applyYggrootGemColours(gemGeometry,yggrootBody,'MI_1027301_Body'),false);
+const runeUV=gemGeometry.getAttribute('atelierRuneUV');
+assert.ok(runeUV, 'Each gem needs a UV on its own rune tile');
+assert.ok(Math.abs(runeUV.getX(0)-.875)<1e-7);
+assert.ok(Math.abs(runeUV.getX(1)-.375)<1e-7);
+const splitGem={
+ surface:{shader_master:'M_1027301_Gem',blend_mode:'BLEND_Masked'},
+ textures:{LogoTex:'authored-rune'},
+};
+assert.equal(previewEffects(splitGem)?.maps.yggrootRune,'authored-rune');
+const mergedGem={
+ surface:{shader_master:'M_1027301_Gem_Merge',blend_mode:'BLEND_Masked'},
+ game_rel:'Characters/1027/1027301/Materials/MI_1027301_Gem_Merge01',
+};
+assert.ok(previewEffects(mergedGem)?.maps.yggrootRuneAtlas);
+assert.deepEqual(previewEffects(mergedGem).params,{});
+const forceMesh='Characters/1054/1054001/Weapons/PhoenixVFX/Meshes/SK_WP_1054001_PhoenixVFX_Lobby';
+const forceFigure={
+ mesh_game_rel:forceMesh,
+ surface:{parent:'M_Phoenix_Body_1_001',blend_mode:'BLEND_Masked'},
+ textures:{GalaxyTex1:'smoke',Fresnel_Mask_Tex:'rim'},
+ colors:[{name:'GalaxyTex_Color1',rgba:[.85,.37,.07,1]}],
+};
+const forceMaterial=new THREE.MeshStandardMaterial();
+applySurface(forceMaterial,forceFigure);
+assert.equal(forceMaterial.translucency.kind,'phoenixForce');
+assert.deepEqual(forceMaterial.translucency.uniforms.atelierForceTint,[.85,.37,.07]);
+assert.equal(forceMaterial.depthWrite,true,'The figure must occlude overlapping flame cards');
+assert.equal(forceMaterial.toneMapped,false);
+assert.equal(forceMaterial.userData.skipGalleryContour,true);
+assert.equal(previewEffects({...forceFigure,mesh_game_rel:'Characters/1054/1054001/Meshes/SK_1054_1054001'}),null);
+const forceFlame={
+ mesh_game_rel:forceMesh,
+ game_rel:'VFX/Materials/Characters/1054/Materials/MI_FireHair_1_001',
+ surface:{parent:'M_1054_Fire_02',blend_mode:'BLEND_Masked'},
+ textures:{SequencesTex:'atlas',Mask:'flame'},
+ scalars:[{name:'USequences',value:5},{name:'VSequences',value:5}],
+ colors:[{name:'Step2Color',rgba:[1,1,1,1]},{name:'LinerColor01',rgba:[2,.8,.1,1]}],
+};
+const flameMaterial=new THREE.MeshStandardMaterial();
+applySurface(flameMaterial,forceFlame);
+assert.equal(flameMaterial.depthWrite,false);
+assert.deepEqual(flameMaterial.translucency.fireHot,[1,.4,.05]);
+assert.equal(flameMaterial.translucency.maps.flipbook,'atlas');
+const iceSurface={blend_mode:'BLEND_Masked'};
+const iceLegs=new THREE.MeshStandardMaterial();
+const iceRoot='Characters/1054/1054301/Materials/';
+for(const folder of ['', 'Lobby/']){
+ applySurface(iceLegs,{surface:iceSurface,game_rel:iceRoot+folder+'MI_1054301_Equip_01'});
+ assert.equal(iceLegs.userData.skipGalleryContour,true);
+}
+applySurface(iceLegs,{surface:iceSurface,game_rel:iceRoot+'MI_1054301_Equip_03'});
+assert.equal(iceLegs.userData.skipGalleryContour,false);
+const warlockInfo={
+ surface:{parent_path:'Characters/1046/1046CommonMaterial/302/M_1046302_Body'},
+ textures:{GalaxyMask:'mask',BaseTexture1:'trail'},
+ colors:[{name:'BlackHole_OS',rgba:[0,0,0,.13]},{name:'BlackHoleColor',rgba:[.02,0,0,1]},
+  {name:'Step2Color',rgba:[0,.4,1,1]},{name:'Step3Color',rgba:[.4,1,1,1]}],
+};
+const ring=previewEffects(warlockInfo);
+assert.equal(ring.kind,'warlockRing');
+assert.equal(ring.uniforms.atelierWarlockRing[0],.13);
+assert.deepEqual(previewEffects(warlockInfo,{Step3Color:[1,0,.5,1]}).uniforms.atelierWarlockCyan,[1,0,.5]);
+assert.equal(previewEffects({...warlockInfo,textures:{GalaxyMask:'mask'}}),null);
+assert.equal(previewEffects({...warlockInfo,surface:{parent_path:'Other/M_1046302_Body'}}),null);
+const astralGunOverlay = {
+  game_rel: 'Characters/1066/1066300/Weapons/Gun_L/Materials/MI_WP_1066300_03',
+  surface: {parent: 'M_1036301_Glass', blend_mode: 'BLEND_Additive'},
+  textures: {FX_FlowMask: 'pistol-pattern', FX_FlowTex: 'flow'},
+  colors: [{name: 'Glass_EmissiveColor', rgba: [.01, .195, .43, 1]}],
+};
+const pistolGlass = previewEffects(astralGunOverlay);
+assert.equal(pistolGlass.kind, 'astralGunGlass');
+assert.equal(pistolGlass.maps.astralGunMask, 'pistol-pattern');
+assert.deepEqual(pistolGlass.uniforms.atelierAstralGunTint, [.01, .195, .43]);
+const forearmGlass = previewEffects({...astralGunOverlay, game_rel: 'Characters/Common/Materials/M_Hide',
+  preview_game_rel: 'Characters/1066/1066300/Materials/MI_WP_1066300_LongGun_05',
+  textures: {...astralGunOverlay.textures, FX_FlowMask: 'forearm-pattern'}});
+assert.equal(forearmGlass.kind, 'astralGunGlass');
+assert.equal(forearmGlass.maps.astralGunMask, 'forearm-pattern');
+assert.notEqual(previewEffects({...astralGunOverlay, game_rel: 'Characters/1036/1036301/Materials/Other'}).kind,
+  'astralGunGlass');
+for (const folder of ['Materials', 'Materials/Lobby']) {
+  const capeInfo = {
+    game_rel: `Characters/1066/1066300/${folder}/MI_1066300_Equip_05`,
+    surface: {parent: 'M_1066_Galaxy_Cape', two_sided: true, blend_mode: 'BLEND_Masked'},
+    textures: {BackBaseColor: 'blue-lining', GalaxyMask: 'cape-coverage', GalaxyTex1: 'cloud',
+      GalaxyTex2: 'haze', StarTex3: 'star-field', StarTex4: 'constellations'},
+    colors: [{name: 'StarTex4_Color', rgba: [3, 1.74, .72, 1]},
+      {name: 'StarTex4_Color_Back', rgba: [.9, 2.82, 3, 1]}],
+  };
+  const galaxy = previewEffects(capeInfo);
+  assert.equal(galaxy?.kind, 'astralCapeGalaxy');
+  assert.equal(galaxy.maps.liningColour, 'blue-lining');
+  assert.equal(galaxy.maps.galaxyCoverage, 'cape-coverage');
+  assert.equal(galaxy.maps.galaxyStars, 'star-field');
+  assert.equal(galaxy.maps.galaxyConstellations, 'constellations');
+  assert.deepEqual(galaxy.uniforms.atelierGalaxyConstellationTint, [3, 1.74, .72]);
+  assert.deepEqual(galaxy.uniforms.atelierGalaxyBackConstellationTint, [.9, 2.82, 3]);
+  assert.equal(previewEffects({...capeInfo, game_rel: capeInfo.game_rel.replace('Equip_05', 'Equip_04')}), null);
+}
+for (const [id, slot] of [['1066001', '05'], ['1066100', '05'], ['1066101', '04'], ['1066500', '01']]) {
+  for (const folder of ['Materials', 'Materials/Lobby']) {
+    const cloth = previewEffects({
+      game_rel: `Characters/1066/${id}/${folder}/MI_${id}_Equip_${slot}`,
+      surface: {parent: 'M_1066002_Cape', blend_mode: 'BLEND_Masked', two_sided: true},
+      textures: {BaseColor: 'exterior', BackBaseColor: `lining-${id}`, Star1Tex: 'shared-ability-stars'},
+    });
+    assert.equal(cloth?.kind, 'capeLining');
+    assert.deepEqual(cloth.maps, {liningColour: `lining-${id}`});
+  }
+}
+for (const form of ['', '_Lobby']) {
+  const cape = {
+    mesh_game_rel: 'Characters/1046/1046001/Meshes/SK_1046_1046001' + form,
+    surface: {shader_master: 'M_Common_Cape', two_sided: true},
+    textures: {BaseColor: 'gold-exterior', BackBaseColor: 'jade-lining'},
+    colors: [{name: 'BackBaseTint', rgba: [.25, .25, .25, 0]}],
+  };
+  const lining = previewEffects(cape);
+  assert.equal(lining?.kind, 'capeLining');
+  assert.equal(lining.maps.liningColour, 'jade-lining');
+  assert.deepEqual(lining.uniforms.atelierLiningTint, [.25, .25, .25]);
+  assert.equal(previewEffects({...cape, surface: {...cape.surface, two_sided: false}}), null);
+}
+const capeGlass = new THREE.MeshStandardMaterial();
+applySurface(capeGlass, {
+  game_rel: 'Characters/1066/1066500/Materials/Lobby/MI_1066500_Equip_07',
+  surface: {parent: 'M_1066500_CapeGlass', blend_mode: 'BLEND_TranslucentGreyTransmittance', opacity: 1},
+  scalars: [{name: 'GlassOpacity', value: .7}],
+});
+assert.equal(capeGlass.opacity, .7);
+assert.equal(capeGlass.transparent, true);
+const shader={uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <opaque_fragment>'};
+compileWarlockRing(shader,{});
+assert.match(shader.vertexShader,/vWarlockPosition = position/);
+assert.match(shader.fragmentShader,/texture2D\(atelier_warlockMask/);
+const warlockRig=rig('head',false), star=new THREE.Group();
+const starPiece=new THREE.Mesh(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial());star.add(starPiece);
+await loadWarlockStar('Characters/1046/1046302/Meshes/SK_1046_1046302_Lobby',warlockRig.root,
+ warlockRig.rig,async ()=>({scene:star}),async ()=>new THREE.Texture(),()=>{});
+assert.equal(star.parent,warlockRig.socket);
+assert.equal(starPiece.userData.previewEffect,true);
+const before=star.getWorldPosition(new THREE.Vector3());
+warlockRig.socket.position.y+=.4;
+const after=star.getWorldPosition(new THREE.Vector3());
+assert.ok(after.distanceTo(before)>.39,'The game star geometry follows the head bone');
 const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(new Array(18).fill(0),3));
 geometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute([1,0,0,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],4));
 geometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute([1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0],4));
@@ -375,6 +972,7 @@ assert.equal(embeddedWeaponMaterials(sharedBody,[sharedWeapon]).size,0,
 console.log('PASS physical reference, animated socket, shared rig, independent dual clone, translucent and masked materials');
 '''
             source=source.replace('ATTACHMENT',(ROOT/'gui/viewport-attachments.js').as_uri()).replace('SURFACE',(ROOT/'gui/viewport-materials.js').as_uri())
+            source=source.replace('WARLOCK',(ROOT/'gui/viewport-warlock.js').as_uri()).replace('STRANGE',(ROOT/'gui/viewport-strange.js').as_uri())
             script.write_text(source,encoding='utf-8')
             result=subprocess.run([shutil.which('node'),'--no-warnings','--experimental-loader',loader.as_uri(),str(script)],capture_output=True,text=True,encoding='utf-8',timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)
@@ -403,7 +1001,10 @@ const env = {
   meshSkin: '1036300', objects: [{}], modelLoading: false,
 };
 vm.createContext(env);
-vm.runInContext(source.slice(start, end) + '; this.setForms = f => { lobbyForms = f; }; this.setShape = s => { lobbyShape = s; };', env);
+const labelStart = source.indexOf('function costumeFormLabel(');
+const labelEnd = source.indexOf('// One row per top-level mesh', labelStart);
+vm.runInContext(source.slice(labelStart, labelEnd) + source.slice(start, end) +
+  '; this.setForms = f => { lobbyForms = f; }; this.setShape = s => { lobbyShape = s; };', env);
 env.setForms(forms);
 env.syncLobbyForms();
 env.syncLobbyForms();

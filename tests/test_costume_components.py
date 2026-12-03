@@ -1,0 +1,190 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from atelier import jobs
+from atelier.handlers import costume_components as costumes, meshstudio
+
+
+BASE = 'Characters/1046/1046001'
+JADE = 'Characters/1046/1046100'
+BODY = BASE + '/Meshes/SK_1046_1046001'
+STAFF = BASE + '/Weapons/Wand/Meshes/SK_WP_Wand'
+
+
+def soft(path):
+    return {'AssetPath': {'PackageName': '/Game/Marvel/' + path if path else 'None'}}
+
+
+def field(name, value):
+    return {'Name': name, 'Value': value}
+
+
+def actor_document(actor, parent=None, mesh=None, materials=None, lobby=False):
+    name = actor.split('/')[-1] + '_C'
+    body = 'Mesh1' if lobby else 'Mesh'
+    component_class = 'SkeletalMeshComponent' if lobby else 'MarvelSkeletalMeshComponent'
+    imports = [{'ObjectName': component_class}]
+    if parent:
+        imports += [{'ObjectName': parent.split('/')[-1] + '_C', 'ClassName': 'BlueprintGeneratedClass',
+                     'OuterIndex': -3}, {'ObjectName': '/Game/Marvel/' + parent},
+                    {'ObjectName': body, 'OuterIndex': -3}]
+    data = [field('SkeletalMeshAsset_SoftPtr', soft(mesh))] if mesh is not None else []
+    if materials is not None:
+        data.append(field('Materials_SoftPtr', [field(str(i), soft(path)) for i, path in enumerate(materials)]))
+    return {'Imports': imports, 'Exports': [
+        {'ObjectName': 'Default__' + name, 'ClassIndex': 2, 'Data': [field(body, 3)]},
+        {'ObjectName': name, 'SuperStruct': -2 if parent else 0},
+        {'ObjectName': body, 'ClassIndex': -1, 'OuterIndex': 1, 'TemplateIndex': -4 if parent else 0,
+         'Data': data}]}
+
+
+class CostumeComponentTests(unittest.TestCase):
+    def test_gameplay_actor_comes_from_each_sculpt_not_the_shared_base_skin_id(self):
+        first, second = JADE + '/FirstActor', JADE + '/SecondActor'
+        spec = {'Value': [field('SkinItemID', '1046100'), field('BaseSkinId', 1), field('SculptSpecs', [
+            {'Value': [field('ChildActor', soft(first))]}, {'Value': [field('ChildActor', soft(second))]}])]}
+        table = {'Exports': [{'Table': {'Data': [{'Value': [field('SkinSpecs', [spec])]}]}}]}
+        self.assertEqual(costumes.gameplay_actors(table)['1046100'], [
+            {'actor': first, 'shape': '0'}, {'actor': second, 'shape': '1'}])
+
+    def test_gameplay_actor_recognises_prefixed_colour_ids_without_using_the_base_skin(self):
+        first, second = JADE + '/FirstActor', JADE + '/SecondActor'
+        spec = {'Value': [field('SkinItemID', 'ps1046100'), field('BaseSkinId', 1), field('SculptSpecs', [
+            {'Value': [field('ChildActor', soft(first))]}, {'Value': [field('ChildActor', soft(second))]}])]}
+        table = {'Exports': [{'Table': {'Data': [{'Value': [field('SkinSpecs', [spec])]}]}}]}
+        self.assertEqual(costumes.gameplay_actors(table)['1046100'], [
+            {'actor': first, 'shape': '0'}, {'actor': second, 'shape': '1'}])
+
+    def test_gameplay_and_lobby_retain_own_mesh_and_ordered_overrides(self):
+        for lobby in (False, True):
+            with self.subTest(lobby=lobby):
+                suffix = '_ShowBP' if lobby else '_ChildBP'
+                root, child = BASE + '/1046001' + suffix, JADE + '/1046100' + suffix
+                mesh = BODY + ('_Lobby' if lobby else '')
+                materials = [JADE + '/Materials/MI_Typo_Boby', None, BASE + '/Materials/MI_Eyes']
+                docs = {root: actor_document(root, mesh=mesh, lobby=lobby),
+                        child: actor_document(child, root, materials=materials, lobby=lobby)}
+
+                def read(path):
+                    return costumes.actor_record(docs[path], path, lobby)
+
+                rows = costumes._effective_components(child, read, lambda path: path, '1046')
+                self.assertEqual(rows, [{'game_rel': mesh, 'kind': 'body', 'materials': materials}])
+                docs[child]['Exports'][2]['TemplateIndex'] = 0
+                self.assertFalse(costumes._effective_components(child, read, lambda path: path, '1046'))
+
+    def test_cycle_and_missing_mesh_are_not_candidates(self):
+        actor = JADE + '/Child'
+        cyclic = {'parent': actor, 'components': {'Mesh': {'kind': 'body', 'mesh': BODY}}}
+        self.assertEqual(costumes._effective_components(actor, lambda _: cyclic, lambda path: path, '1046'), [])
+        cyclic['parent'] = None
+        self.assertEqual(costumes._effective_components(actor, lambda _: cyclic, lambda _: None, '1046'), [])
+
+    def test_own_body_wins_without_decoding_costume_actors(self):
+        with patch('atelier.paths.skin_entries', return_value=[(BODY + '.uasset', '')]), \
+                patch.object(costumes, 'installed_components') as lookup:
+            self.assertEqual(meshstudio.skin_meshes('1046001')[0]['game_rel'], BODY)
+            lookup.assert_not_called()
+
+    def test_shared_body_preserves_own_weapon_or_discovers_single_sources_allowed_equipment(self):
+        own_staff = JADE + '/Weapons/Wand/Meshes/SK_WP_1046100_Wand'
+        for target_entries, weapon in (([(own_staff + '.uasset', '')], own_staff), ([], STAFF)):
+            with self.subTest(weapon=weapon), patch.object(costumes, 'installed_components', return_value=[
+                    {'kind': 'body', 'game_rel': BODY}]), patch('atelier.paths.skin_entries',
+                    side_effect=lambda sid: target_entries if sid == '1046100' else [(STAFF + '.uasset', '')]):
+                rows = meshstudio.skin_meshes('1046100')
+                self.assertEqual([row['game_rel'] for row in rows], [BODY, weapon])
+                self.assertTrue(rows[1]['auto_equip'])
+
+    def test_devil_dinosaur_cannons_are_optional_on_stock_and_shared_bodies(self):
+        base = 'Characters/1062/1062001'
+        body = base + '/Meshes/SK_1062_1062001'
+        cannons = [f'{base}/Weapons/Gun_{side}/Meshes/SK_WP_1062001_Gun_{side}' for side in ('L', 'R')]
+        with patch.object(costumes, 'installed_components', return_value=[{'kind': 'body', 'game_rel': body}]), \
+                patch('atelier.paths.skin_entries', side_effect=lambda sid: [
+                    (path + '.uasset', '') for path in (body, *cannons)] if sid == '1062001' else []):
+            for skin in ('1062001', '1062100'):
+                with self.subTest(skin=skin):
+                    weapons = [row for row in meshstudio.skin_meshes(skin) if row['kind'] == 'weapon']
+                    self.assertEqual([row['game_rel'] for row in weapons], cannons)
+                    self.assertFalse(any(row['auto_equip'] for row in weapons))
+
+    def test_iron_samurai_mvp_polearm_remains_available_as_an_optional_prop(self):
+        costume = 'Characters/1034/1034505'
+        body = costume + '/Meshes/SK_1034_1034505'
+        polearm = costume + '/Weapons/Weapon/Meshes/SK_WP_1034505_Weapon'
+        with patch('atelier.paths.skin_entries', return_value=[(path + '.uasset', '') for path in (body, polearm)]):
+            weapons = [row for row in meshstudio.skin_meshes('1034505') if row['kind'] == 'weapon']
+        self.assertEqual([row['game_rel'] for row in weapons], [polearm])
+        self.assertFalse(weapons[0]['auto_equip'])
+
+    def test_adam_selects_the_costume_staff_or_inherits_the_stock_wand(self):
+        blood = 'Characters/1046/1046301/Weapons/Wand/Meshes/SK_WP_AdamWarlock_1046301'
+        for skin, local, expected in (('1046301', [blood], blood), ('1046002', [], STAFF)):
+            with self.subTest(skin=skin), patch('atelier.paths.skin_entries', side_effect=lambda sid: [
+                    (path + '.uasset', '') for path in ([STAFF] if sid == '1046001' else [
+                        f'Characters/1046/{skin}/Meshes/SK_Adam',
+                        f'Characters/1046/{skin}/Weapons/Mvp/Meshes/SK_WP_Distraction',
+                        *local])]):
+                weapons = [row for row in meshstudio.skin_meshes(skin) if row['kind'] == 'weapon']
+                self.assertEqual([row['game_rel'] for row in weapons], [expected])
+                self.assertTrue(weapons[0]['auto_equip'])
+
+    def test_distinct_source_forms_dont_borrow_unqualified_equipment(self):
+        form = 'Characters/1046/1046300/Meshes/SK_Other'
+        with patch('atelier.paths.skin_entries', return_value=[]) as entries, patch.object(
+                costumes, 'installed_components', return_value=[{'kind': 'body', 'game_rel': path}
+                    for path in (BODY, form, BODY)]):
+            self.assertEqual([row['game_rel'] for row in meshstudio.skin_meshes('1046100')], [BODY, form])
+            entries.assert_called_once_with('1046100')
+
+    def test_cancelled_shared_body_lookup_propagates(self):
+        with patch('atelier.paths.skin_entries', return_value=[]), \
+                patch.object(costumes, 'installed_components', side_effect=jobs.Cancelled()), \
+                self.assertRaises(jobs.Cancelled):
+            meshstudio.skin_meshes('1046100')
+
+    def test_failed_authored_read_is_distinct_from_a_costume_with_no_mesh(self):
+        with patch('atelier.paths.skin_entries', return_value=[]), patch.object(
+                costumes, 'installed_components', side_effect=RuntimeError('decode failed')), \
+                self.assertRaisesRegex(RuntimeError, 'decode failed'):
+            meshstudio.skin_meshes('1046100')
+
+    def test_one_character_batch_serves_a_requested_child_and_its_parent(self):
+        child = JADE + '/1046100_ChildBP.uasset'
+        parent = BASE + '/1046001_ChildBP.uasset'
+        paths = [(p, 'characters', 'Marvel/Content/Marvel/') for p in (child, parent)]
+
+        def extract(selected, stage):
+            for path in selected:
+                package = stage / 'Marvel/Content/Marvel' / path
+                package.parent.mkdir(parents=True, exist_ok=True)
+                package.write_text(path)
+
+        with TemporaryDirectory() as directory, patch('atelier.index.prefix_entries', return_value=paths), \
+                patch.object(costumes.gallery_scene, '_extract_packages', side_effect=extract) as unpack, \
+                patch.object(costumes.gallery_scene, '_decode_package',
+                             side_effect=lambda package, _: package.read_text()) as decode:
+            root = Path(directory)
+            self.assertEqual(costumes._costume_document(root, '1046100', child), child)
+            self.assertEqual(costumes._costume_document(root, '1046100', parent), parent)
+            unpack.assert_called_once()
+            self.assertEqual(decode.call_count, 2)
+
+    def test_unreadable_cached_actor_retries_from_the_installed_package(self):
+        path = JADE + '/1046100_ChildBP.uasset'
+        with TemporaryDirectory() as directory, patch('atelier.index.prefix_entries', return_value=[]), \
+                patch.object(costumes.gallery_scene, '_decode_package', side_effect=ValueError('bad JSON')), \
+                patch.object(costumes.gallery_scene, '_installed_documents', return_value={path: {'Exports': []}}) as read:
+            root = Path(directory)
+            cached = root / 'actor-packages-1046' / path
+            cached.parent.mkdir(parents=True)
+            cached.touch()
+            self.assertEqual(costumes._costume_document(root, '1046100', path), {'Exports': []})
+            read.assert_called_once_with([path])
+
+
+if __name__ == '__main__':
+    unittest.main()

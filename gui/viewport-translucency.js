@@ -1,7 +1,318 @@
 import * as THREE from 'three';
 import { flowRibbonLayers } from './viewport-ribbon.js';
+import { compileWarlockRing } from './viewport-warlock.js';
 
 function proceduralLayers(kind, has, maps) {
+  if (kind === 'jeffGoggleCover') {
+    // Approximate the glass cover with the authored centre and edge opacities.
+    return {surface: `
+      float coverFacing = abs(dot(normal, normalize(vViewPosition)));
+      float coverEdge = pow(1.0 - clamp(coverFacing, 0., 1.), 2.);
+      diffuseColor.a *= mix(atelierCoverMin, atelierCoverMax, coverEdge);
+    `, emission: ''};
+  }
+  if (kind === 'jeffVisor') {
+    const surface = has('visorFace') ? `
+      vec4 visorFace = texture2D(atelier_visorFace, vAtelierFxUV);
+      diffuseColor.rgb = mix(diffuseColor.rgb, visorFace.rgb, visorFace.a);
+    ` : '';
+    return {surface, emission: ''};
+  }
+  if (kind === 'astralGunGlass' && has('astralGunMask')) {
+    // The inlay adds its masked emissive light over the painted barrel.
+    return {
+      surface: `
+        vec2 gunMaskUV = vAtelierFxUV * atelierAstralGunMaskUV.xy + atelierAstralGunMaskUV.zw;
+        float gunMask = texture2D(atelier_astralGunMask, gunMaskUV).r;
+        diffuseColor.a *= atelierAstralGunOpacity * pow(gunMask, atelierAstralGunMaskPower);
+      `,
+      emission: '',
+      lighting: `
+        ${has('astralGunFlow') ? `
+          vec2 gunFlowUV = vAtelierFxUV * atelierAstralGunFlowUV.xy + atelierAstralGunFlowUV.zw * atelierFxTime;
+          float gunFlow = texture2D(atelier_astralGunFlow, fract(gunFlowUV)).r;
+        ` : 'float gunFlow = 0.0;'}
+        outgoingLight = atelierAstralGunTint + atelierAstralGunFlowTint * gunFlow * atelierAstralGunFlowStrength;
+      `,
+    };
+  }
+  if (kind === 'thorHammerDisplay' && has('hammerDisplay')) {
+    return {
+      surface: `
+        vec3 panelMask = texture2D(atelier_hammerDisplay, vAtelierFxUV).rgb;
+        float lettering = smoothstep(.05, .68, panelMask.g);
+        float panel = max(panelMask.r, panelMask.b);
+        diffuseColor.rgb = atelierHammerPanel * .18;
+        diffuseColor.a *= max(lettering, .48 * panel);
+      `,
+      emission: `
+        totalEmissiveRadiance += atelierHammerPanel * panel * atelierHammerGlow.x
+          + atelierHammerLettering * lettering * atelierHammerGlow.y;
+      `,
+    };
+  }
+  if (kind === 'punisherVisor') {
+    const layers = has('visorSweep') && has('visorHex') ? `
+      vec2 sweepUV = vAtelierFxUV * atelierPunisherSweep.xy + atelierPunisherSweep.zw;
+      vec2 hexUV = (vAtelierFxUV - .5) * atelierPunisherHex.xy;
+      hexUV = mat2(atelierPunisherHex.z, atelierPunisherHex.w, -atelierPunisherHex.w, atelierPunisherHex.z) * hexUV
+        + .5 + atelierPunisherScroll.xy * atelierFxTime;
+      float sweep = pow(texture2D(atelier_visorSweep, fract(sweepUV)).r, atelierPunisherLayers.x) * atelierPunisherLayers.y;
+      float grid = pow(texture2D(atelier_visorHex, fract(hexUV)).r, atelierPunisherLayers.z) * atelierPunisherLayers.w;
+    ` : 'float sweep = 0.0; float grid = 0.0;';
+    return {
+      surface: layers + `
+        diffuseColor.rgb = atelierPunisherVisorTint * .32;
+        diffuseColor.a *= clamp(.64 + .16 * sweep + .19 * grid, 0., .95);
+      `,
+      emission: 'totalEmissiveRadiance += atelierPunisherVisorTint * (.20 + .32 * sweep + .68 * grid);',
+    };
+  }
+  if (kind === 'lunaCrystal' && has('crystalLines')) {
+    return {
+      surface: 'diffuseColor.rgb *= mix(vec3(1.0), atelierCrystalRamp, .65);',
+      emission: `totalEmissiveRadiance += texture2D(atelier_crystalLines, vAtelierFxUV).r
+        * atelierCrystalLine * atelierCrystalEmission;`,
+    };
+  }
+  if (kind === 'chaosPhoenixFabric') {
+    // The galaxy mask isolates the fabric. Soften the bright pink highlights
+    // in the studio while retaining the painted armour and its reflection.
+    const lighting = has('chaosFabricMask') ? `
+      float fabricCoverage = smoothstep(.05, .18, texture2D(atelier_chaosFabricMask, vAtelierFxUV).r);
+      vec3 fabricLight = vec3(.43, .65, .48) * outgoingLight / (1. + 2. * outgoingLight);
+      outgoingLight = mix(outgoingLight, fabricLight, fabricCoverage);
+    ` : '';
+    return {surface: '', emission: '', lighting};
+  }
+  if (kind === 'frozenDemonVisor') {
+    return {
+      surface: `
+        float visorFacing = abs(dot(nonPerturbedNormal, normalize(vViewPosition)));
+        float visorRim = pow(1. - clamp(visorFacing, 0., 1.), atelierVisorPower);
+        diffuseColor.a = max(diffuseColor.a, .24 + visorRim * .48);
+      `,
+      emission: 'totalEmissiveRadiance += atelierVisorTint + atelierVisorRim * visorRim * .9;',
+    };
+  }
+  if (kind === 'sunshineTank') {
+    return {
+      surface: `
+        float tankFacing = abs(dot(nonPerturbedNormal, normalize(vViewPosition)));
+        float tankRim = pow(1. - clamp(tankFacing, 0., 1.), 2.);
+        diffuseColor.rgb = mix(atelierTankTint, atelierTankHighlight, .18 + .26 * tankRim);
+        diffuseColor.a = clamp(.36 + atelierTankOpacity + .18 * tankRim, 0., 1.);
+      `,
+      emission: 'totalEmissiveRadiance += atelierTankTint * .38 + atelierTankHighlight * tankRim * .13;',
+    };
+  }
+  if (kind === 'phoenixDemonShoulder' && has('phoenixFire') && has('phoenixEdge')) {
+    return {
+      surface: '',
+      emission: `
+        vec2 fireUV = vAtelierFxUV * atelierPhoenixUV.xy + atelierPhoenixUV.zw * atelierFxTime;
+        float fire = texture2D(atelier_phoenixFire, vAtelierFxUV).r;
+        float edge = texture2D(atelier_phoenixEdge, vAtelierFxUV).r;
+        float flame = ${has('phoenixNoise') ? 'texture2D(atelier_phoenixNoise, fireUV).r' : '.5'};
+        totalEmissiveRadiance += atelierPhoenixFire * fire * (1.25 + 2. * flame)
+          + atelierPhoenixEdge * edge * (.24 + .35 * flame);
+      `,
+    };
+  }
+  if (kind === 'phoenixForce' || kind === 'phoenixForceCrown') {
+    const figure = kind === 'phoenixForce';
+    const heightVarying = figure ? 'varying float vForceHeight;\n' : '';
+    return {
+      declarations: heightVarying,
+      vertexDeclarations: heightVarying,
+      vertexUV: figure ? 'vForceHeight = position.y;' : '',
+      surface: '',
+      emission: '',
+      lighting: `
+        float facing = clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
+        float rim = pow(1. - facing, 2.2);
+        float shade = smoothstep(-.35, .85, dot(normal, normalize(vec3(.22, .61, .76))));
+        ${kind === 'phoenixForceCrown' ? 'outgoingLight = atelierForceTint * (.36 + .56 * shade + .10 * rim);' : `
+          vec2 smokeUV = vAtelierFxUV * vec2(1.5, 1.1) - vec2(.035, .12) * atelierFxTime;
+          float density = ${has('forceSmoke') ? 'texture2D(atelier_forceSmoke, smokeUV).r' : '.5'};
+          float mask = ${has('forceMask') ? 'texture2D(atelier_forceMask, vAtelierFxUV).r' : '1.0'};
+          float bodyGradient = smoothstep(.21, .9, vForceHeight);
+          vec3 tail = atelierForceTail / max(1., max(atelierForceTail.r, max(atelierForceTail.g, atelierForceTail.b)));
+          vec3 pigment = mix(tail, atelierForceTint, bodyGradient);
+          outgoingLight = pigment * (.54 + .78 * shade + .19 * density)
+            + atelierForceRim * rim * (.035 + .085 * mask);
+          ${has('forceStars') ? 'outgoingLight += atelierForceStars * texture2D(atelier_forceStars, smokeUV * 1.5).r * .48;' : ''}
+        `}
+      `,
+    };
+  }
+  if (kind === 'makerFluid') {
+    // Preview the Niagara FluidCell motion inside the existing lenses with a continuous field.
+    return {
+      declarations: `
+        vec4 makerLensSample(vec4 lens, vec3 fluidUV) {
+          vec2 aperture = (vAtelierFxUV - lens.xy) / lens.zw;
+          return vec4(aperture, (aperture - fluidUV.xy) * fluidUV.z);
+        }
+        vec4 makerNearestLens(vec4 first, vec4 second) {
+          return dot(second.xy, second.xy) < dot(first.xy, first.xy) ? second : first;
+        }
+        float makerMergeCells(float a, float b) {
+          float overlap = max(.12 - abs(a - b), 0.);
+          return min(a, b) - overlap * overlap / .48;
+        }
+      `,
+      surface: `
+        vec4 makerLens = makerLensSample(atelierMakerFront, atelierMakerFluidFront);
+        makerLens = makerNearestLens(makerLens, makerLensSample(atelierMakerBack, atelierMakerFluidBack));
+        makerLens = makerNearestLens(makerLens, makerLensSample(atelierMakerClavicleFront, vec3(0., 0., 1.25)));
+        makerLens = makerNearestLens(makerLens, makerLensSample(atelierMakerClavicleBack, vec3(0., 0., 1.25)));
+        float makerRadius = length(makerLens.xy);
+        float makerCoverage = 1. - smoothstep(.91, 1., makerRadius);
+        diffuseColor.rgb *= 1. - .97 * makerCoverage;
+      `,
+      emission: `
+        if (makerCoverage > 0.) {
+          float drift = atelierFxTime * .75 + step(.5, vAtelierFxUV.y) * 1.9;
+          vec2 interior = makerLens.zw + nonPerturbedNormal.xy * vec2(.10, -.10);
+          float cells = 1.;
+          for (int i = 0; i < 6; i++) {
+            float index = float(i);
+            float phase = index * 2.4 + drift * (.74 + .15 * index);
+            vec2 orbit = vec2(cos(phase), sin(phase * .92 + index * .18));
+            float orbitRadius = mix(.14, .63, fract(index * .42 + .12));
+            float radius = mix(.058, .143, fract(index * .71 + .68));
+            radius *= 1. + .28 * sin(drift * 1.6 + index);
+            float cell = length((interior - orbitRadius * orbit) * vec2(1., 1.14)) - radius;
+            cells = makerMergeCells(cells, cell);
+          }
+          float insideCell = 1. - smoothstep(-.011, .020, cells);
+          float cellEdge = 1. - smoothstep(.008, .032, abs(cells + .014));
+          float innerLight = 1. - smoothstep(.12, 1.10, length(makerLens.zw));
+          vec3 fluid = mix(vec3(.012, .14, .37), vec3(.13, .85, 1.52), innerLight);
+          vec3 cellTint = vec3(.0008, .0015, .003) + vec3(.013, .062, .13) * cellEdge;
+          float rim = smoothstep(.69, .91, makerRadius) * (1. - smoothstep(.93, .99, makerRadius));
+          vec3 light = mix(fluid + vec3(.09, .65, 1.14) * rim, cellTint, insideCell);
+          totalEmissiveRadiance = mix(totalEmissiveRadiance, light, makerCoverage);
+        }
+      `,
+    };
+  }
+  if (kind === 'skeleSaurusGlow' && has('skeleMask') && has('skeleFlow')) {
+    return {surface: '', emission: `
+      vec2 skeleUV = vAtelierFxUV * atelierSkeleFlowUV.xy + atelierSkeleFlowUV.zw * atelierFxTime * .15;
+      float skeleFlow = texture2D(atelier_skeleFlow, skeleUV).r;
+      float skeleMask = texture2D(atelier_skeleMask, vAtelierFxUV * atelierSkeleMaskUV.xy + atelierSkeleMaskUV.zw).r;
+      ${has('skeleNoise') ? 'skeleFlow *= mix(.65, 1.0, texture2D(atelier_skeleNoise, skeleUV).r);' : ''}
+      totalEmissiveRadiance += atelierSkeleLight * atelierSkeleStrength * pow(skeleMask, atelierSkeleMaskPower)
+        * mix(.45, 1.4, skeleFlow);
+    `};
+  }
+  if (kind === 'torchCrownFlame') {
+    if (!has('torchCrownAtlas')) return {surface: 'diffuseColor.a = 0.;', emission: ''};
+    return {
+      surface: `
+        float frame = mod(floor(atelierFxTime * 24.), 30.);
+        vec2 cell = vec2(mod(frame, 6.), floor(frame / 6.));
+        vec2 atlasUV = vec2(vAtelierFxUV.x, 1. - vAtelierFxUV.y);
+        vec4 fire = texture2D(atelier_torchCrownAtlas, (cell + .10 + .80 * atlasUV) / vec2(6., 5.));
+        diffuseColor.a = fire.a * smoothstep(.0, .19, vAtelierFxUV.y);
+      `,
+      emission: 'totalEmissiveRadiance += mix(vec3(.989, .219, .065), vec3(1.5, .85, .20), smoothstep(.52, .92, fire.r)) * 1.8;',
+    };
+  }
+  if (kind === 'torchArmFlame') {
+    if (!Object.keys(maps).every(has)) return {surface: 'diffuseColor.a = 0.;', emission: ''};
+    return {
+      surface: `
+        vec2 flameUV = vAtelierFxUV * vec2(2., .7) + vec2(.04, .56) * atelierFxTime;
+        float flameWarp = texture2D(atelier_torchFlameNoise, flameUV).r;
+        float trail = texture2D(atelier_torchFlameTrail, flameUV + vec2(.19 * flameWarp, .0)).r;
+        float tip = smoothstep(.0, .20, vAtelierFxUV.y) * (1. - smoothstep(.65, 1., vAtelierFxUV.y));
+        float flame = smoothstep(.27, .80, trail * .74 + flameWarp * .38);
+        diffuseColor.a = flame * tip * texture2D(atelier_torchFlameMask, vAtelierFxUV).r;
+      `,
+      emission: 'totalEmissiveRadiance += mix(vec3(1., .037, 0.), vec3(5., 3.779, 0.), flame * flame);',
+    };
+  }
+  if (kind === 'torchHeat') {
+    if (!has('torchCells')) return {surface: '', emission: ''};
+    return {
+      surface: `
+        float torchEdge = pow(1. - clamp(dot(nonPerturbedNormal, normalize(vViewPosition)), 0., 1.), 2.);
+        float torchRimCoverage = min(1., length(atelierTorchRim) * atelierTorchHeat)
+          * smoothstep(.12, .8, torchEdge);
+        diffuseColor.rgb *= 1. - .76 * torchRimCoverage;
+        diffuseColor.rgb *= mix(vec3(1.), sqrt(max(atelierTorchFlame, vec3(0.))), atelierTorchWarmth);
+      `,
+      emission: `
+        vec2 torchUV = vAtelierFxUV * 2. + vec2(0., -.15) * atelierFxTime;
+        float cells = texture2D(atelier_torchCells, torchUV).r;
+        float heatNoise = ${has('torchNoise') ? 'texture2D(atelier_torchNoise, torchUV * 1.5).r' : '.5'};
+        totalEmissiveRadiance += atelierTorchHeat * (diffuseColor.rgb * atelierTorchPaint
+          + atelierTorchBase * (.16 + .24 * heatNoise)
+          + atelierTorchFlame * atelierTorchWarmth * (.12 + .23 * heatNoise)
+          + atelierTorchRim * (.52 * torchEdge + .28 * smoothstep(.35, .8, torchEdge)
+            + .12 * smoothstep(.65, .95, cells) * heatNoise));
+      `,
+    };
+  }
+  if (kind === 'infinityHulk') {
+    if (!has('infinityCracks')) return {surface: '', emission: ''};
+    return {
+      surface: '',
+      emission: `
+        float crack = pow(texture2D(atelier_infinityCracks, vAtelierFxUV).r, atelierInfinityPower);
+        ${has('infinityNoise') ? `
+          vec2 crackUV = vAtelierFxUV * atelierInfinityUV.xy + atelierInfinityUV.zw * atelierFxTime;
+          crack *= mix(.55, 1.0, texture2D(atelier_infinityNoise, crackUV).r);
+        ` : ''}
+        totalEmissiveRadiance += atelierInfinityTint * crack * atelierInfinityStrength;
+      `,
+    };
+  }
+  if (kind === 'gummyJelly' && has('gummyMatcap')) {
+    return {
+      surface: `
+        vec2 gummyUv = normal.xy * vec2(.49, -.49) + .5;
+        float gummyHighlight = texture2D(atelier_gummyMatcap, gummyUv).r;
+        float gummyEdge = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0),
+          atelierGummyFresnel);
+      `,
+      emission: `
+        totalEmissiveRadiance += .40 * atelierGummyTint * smoothstep(.12, .9, gummyHighlight)
+          + atelierGummyRim * gummyEdge;
+      `,
+    };
+  }
+  if (kind === 'infinityThingEyes') {
+    return {
+      surface: '',
+      emission: `
+        vec2 iris = (vAtelierFxUV - .5) / atelierIrisRadius;
+        vec2 glint = abs(iris - vec2(-.28, .30));
+        float ray = min(glint.x + 3.0 * glint.y, glint.y + 3.0 * glint.x);
+        float sparkle = (1.0 - smoothstep(.06, .39, ray)) * (1.0 - smoothstep(.74, 1.0, length(iris)));
+        totalEmissiveRadiance = mix(totalEmissiveRadiance, vec3(2.5, 3.5, 4.0), sparkle);
+      `,
+    };
+  }
+  if (kind === 'yggrootRune' || kind === 'yggrootRuneAtlas') {
+    if (!has(kind)) return {surface: '', emission: ''};
+    const atlas = kind === 'yggrootRuneAtlas';
+    return {
+      declarations: atlas ? 'varying vec2 vAtelierRuneUV;\n' : '',
+      vertexDeclarations: atlas ? 'attribute vec2 atelierRuneUV; varying vec2 vAtelierRuneUV;\n' : '',
+      vertexUV: atlas ? 'vAtelierRuneUV = atelierRuneUV;' : '',
+      surface: `
+        vec4 rune = texture2D(atelier_${kind}, ${atlas ? 'vAtelierRuneUV' : 'vAtelierFxUV'});
+        float facing = abs(dot(normal, normalize(vViewPosition)));
+        float runeLight = rune.a * smoothstep(.10, .80, facing);
+        diffuseColor.rgb *= .60 + .22 * facing;
+      `,
+      emission: 'totalEmissiveRadiance += rune.rgb * runeLight * 1.25;',
+    };
+  }
   if (kind === 'stdAdv' && has('advBase') && has('advDetail') && Object.keys(maps).every(has)) {
     const read = (sampler, uv, movement) => `texture2D(atelier_${sampler}, atelierAdvCoords(${uv}, ${movement}))`;
     return {
@@ -66,7 +377,15 @@ function proceduralLayers(kind, has, maps) {
       emission: 'totalEmissiveRadiance += atelierSmokeEdgeTint * pow(smoke, 4.) * .2;',
     };
   }
-  if (kind === 'galaxy' && has('galaxyCloud') && has('galaxyHaze')) {
+  const arcana = kind === 'arcanaForearms';
+  const astralCape = kind === 'astralCapeGalaxy';
+  const galaxyLining = has('liningColour') ? `if (!gl_FrontFacing) diffuseColor.rgb =
+    texture2D(atelier_liningColour, vAtelierFxUV).rgb${astralCape ? ' * atelierGalaxyLiningTint' : ''};` : '';
+  if ((kind === 'galaxy' || kind === 'jellyGalaxy' || arcana || astralCape) && has('galaxyCloud') && has('galaxyHaze')) {
+    const opaque = kind !== 'galaxy';
+    const tint = layer => astralCape
+      ? `(gl_FrontFacing ? atelierGalaxy${layer}Tint : atelierGalaxyBack${layer}Tint)`
+      : `atelierGalaxy${layer}Tint`;
     return {
       surface: `
         vec2 cloudUV = vAtelierFxUV * atelierGalaxyCloudUV.xy + atelierGalaxyCloudUV.zw * atelierFxTime;
@@ -74,17 +393,67 @@ function proceduralLayers(kind, has, maps) {
         float cloud = pow(texture2D(atelier_galaxyCloud, cloudUV).r, atelierGalaxyCloudPower);
         float haze = pow(texture2D(atelier_galaxyHaze, hazeUV).r, atelierGalaxyHazePower);
         float coverage = ${has('galaxyCoverage') ? 'texture2D(atelier_galaxyCoverage, vAtelierFxUV).r' : '1.0'};
-        diffuseColor.rgb = atelierGalaxyBase;
-        diffuseColor.a *= coverage * (.24 + .4 * max(cloud, haze));
+        ${galaxyLining}
+        ${opaque ? 'diffuseColor.rgb *= 1. - .24 * coverage;' : `diffuseColor.rgb = atelierGalaxyBase;
+          diffuseColor.a *= coverage * (.24 + .4 * max(cloud, haze));`}
         ${has('galaxyStars') ? `
           vec2 starUV = vAtelierFxUV * atelierGalaxyStarUV.xy + atelierGalaxyStarUV.zw * atelierFxTime;
           vec3 starRGB = texture2D(atelier_galaxyStars, starUV).rgb;
           float stars = max(max(starRGB.r, starRGB.g), starRGB.b);
         ` : ''}
+        ${has('galaxyConstellations') ? `
+          vec2 constellationUV = vAtelierFxUV * atelierGalaxyConstellationUV.xy + atelierGalaxyConstellationUV.zw * atelierFxTime;
+          float constellations = texture2D(atelier_galaxyConstellations, constellationUV).r;
+        ` : ''}
       `,
       emission: `
-        totalEmissiveRadiance += atelierGalaxyCloudTint * cloud * .3 + atelierGalaxyHazeTint * haze * .45;
-        ${has('galaxyStars') ? 'totalEmissiveRadiance += atelierGalaxyStarTint * stars;' : ''}
+        vec3 galaxyLight = ${tint('Cloud')} * cloud * .3 + ${tint('Haze')} * haze * .45;
+        ${has('galaxyStars') ? `galaxyLight += ${tint('Star')} * stars;` : ''}
+        ${has('galaxyConstellations') ? `galaxyLight += ${tint('Constellation')} * constellations * 2.;` : ''}
+        totalEmissiveRadiance += galaxyLight * atelierGalaxyIntensity ${opaque ? '* coverage' : ''}${arcana ? ' * (1. - .72 * forearm)' : ''};
+      `,
+    };
+  }
+  if (astralCape) return {surface: galaxyLining, emission: ''};
+  if (kind === 'jellyGalaxy' || arcana) return {surface: '', emission: ''};
+  if (kind === 'blackHolePaint') {
+    return has('blackHolePaint') ? {
+      surface: 'vec3 blackHolePaint = texture2D(atelier_blackHolePaint, vAtelierFxUV).rgb; diffuseColor.rgb = blackHolePaint;',
+      emission: 'totalEmissiveRadiance += blackHolePaint * .35;',
+    } : {surface: 'diffuseColor.rgb = vec3(.01, .005, .025);', emission: ''};
+  }
+  if (kind === 'cloakVoid') {
+    return {
+      surface: `
+        float voidNoise = ${has('voidNoise') ? 'texture2D(atelier_voidNoise, vAtelierFxUV * 1.5 + vec2(.02, -.04) * atelierFxTime).r' : '0.0'};
+        diffuseColor.rgb = atelierVoidPigment * mix(.55, 1.15, voidNoise);
+        ${has('voidStars') ? `
+          vec2 voidStarUV = vAtelierFxUV * atelierVoidStarUV.xy + atelierVoidStarUV.zw * atelierFxTime;
+          vec3 voidStar = texture2D(atelier_voidStars, voidStarUV).rgb;
+          float voidStars = max(voidStar.r, max(voidStar.g, voidStar.b));
+        ` : ''}
+      `,
+      emission: `
+        totalEmissiveRadiance += atelierVoidGlow * smoothstep(.18, .95, voidNoise) * .22;
+        ${has('voidStars') ? 'totalEmissiveRadiance += atelierVoidStarTint * voidStars * .45;' : ''}
+      `,
+    };
+  }
+  if (kind === 'capeLining') {
+    return {
+      surface: has('liningColour') ? `
+        if (!gl_FrontFacing) diffuseColor.rgb = texture2D(atelier_liningColour, vAtelierFxUV).rgb * atelierLiningTint;
+      ` : '',
+      emission: `
+        if (!gl_FrontFacing) {
+          float liningRim = pow(1. - clamp(abs(dot(normal, normalize(vViewPosition))), 0., 1.), atelierLiningFresnel);
+          totalEmissiveRadiance += atelierLiningRimTint * liningRim;
+          ${has('liningStars') ? `
+            vec2 liningStarUV = vAtelierFxUV * atelierLiningStarUV.xy + atelierLiningStarUV.zw * atelierFxTime;
+            float liningStars = texture2D(atelier_liningStars, liningStarUV).r;
+            totalEmissiveRadiance += atelierLiningStarTint * pow(liningStars, 2.) * .24;
+          ` : ''}
+        }
       `,
     };
   }
@@ -195,13 +564,14 @@ export function createTranslucentShading() {
 
   function update(material, source, seconds) {
     time.value = seconds;
-    const effect = material.isMeshStandardMaterial && source.translucency;
+    const effect = (material.isMeshStandardMaterial || source.translucency?.kind === 'warlockRing') && source.translucency;
     const maps = source.translucentMaps;
     const previous = states.get(material);
     if ((!effect && !previous) || (previous?.effect === effect && previous.maps === maps)) return;
     const mapNames = effect ? Object.keys(effect.maps).sort() : [];
     const keys = mapNames.filter(name => maps?.[name]);
-    const flags = effect ? JSON.stringify([effect.cloak, effect.optics, effect.fireOnly, effect.kind, mapNames, keys]) : '';
+    const flags = effect ? JSON.stringify([effect.cloak, effect.optics, effect.paintedFlow, effect.fireOnly,
+      effect.forceAtlas, effect.foxTail, Boolean(effect.fireMaskUV), effect.kind, mapNames, keys]) : '';
     if ((previous?.flags || '') !== flags) material.needsUpdate = true;
     const uniforms = previous?.uniforms || {atelierFxTime: time};
     const set = (name, value) => { (uniforms[name] ||= {}).value = value; };
@@ -218,6 +588,18 @@ export function createTranslucentShading() {
         ? new THREE.Vector4().fromArray(values) : new THREE.Vector3().fromArray(values));
     }
     set('atelierFlowAmount', effect.flowAmount);
+    if (effect.sequence) {
+      set('atelierFireCoverage', effect.fireCoverage ?? 1);
+      set('atelierFireRotation', effect.fireRotation ?? 0);
+      if (effect.fireMaskUV) {
+        set('atelierFireMaskUV', new THREE.Vector4().fromArray(effect.fireMaskUV));
+        set('atelierFireMaskShape', new THREE.Vector3().fromArray(effect.fireMaskShape));
+      }
+      if (effect.fireDissolveUV) {
+        set('atelierFireDissolveUV', new THREE.Vector4().fromArray(effect.fireDissolveUV));
+        set('atelierFireDissolveShape', new THREE.Vector3().fromArray(effect.fireDissolveShape));
+      }
+    }
     if (effect.highlightStrength) set('atelierHighlightStrength', new THREE.Vector2().fromArray(effect.highlightStrength));
     for (const [name, value] of Object.entries(effect.uniforms || {})) {
       set(name, Array.isArray(value) ? (value.length === 4 ? new THREE.Vector4() : new THREE.Vector3()).fromArray(value) : value);
@@ -229,9 +611,13 @@ export function createTranslucentShading() {
     if (!state?.flags) return;
     const {effect, keys} = state;
     const has = name => keys.includes(name);
+    if (effect.kind === 'warlockRing') {
+      if (has('warlockMask') && has('warlockTrail')) compileWarlockRing(shader, state.uniforms);
+      return;
+    }
     let declarations = `varying vec2 vAtelierFxUV;\nuniform float atelierFxTime;\n${keys
       .map(name => `uniform sampler2D atelier_${name};`).join('\n')}\n`;
-    let surface = '', emission = '', vertexDeclarations = '', vertexUV = '';
+    let surface = '', emission = '', lighting = '', vertexDeclarations = '', vertexUV = '';
     if (effect.kind) {
       for (const [name, value] of Object.entries(effect.uniforms)) {
         declarations += `uniform ${Array.isArray(value) ? `vec${value.length}` : 'float'} ${name};\n`;
@@ -240,7 +626,17 @@ export function createTranslucentShading() {
       vertexDeclarations = layers.vertexDeclarations || '';
       vertexUV = layers.vertexUV || '';
       declarations += layers.declarations || '';
-      ({surface, emission} = layers);
+      ({surface, emission, lighting = ''} = layers);
+      if (effect.kind === 'arcanaForearms') {
+        vertexDeclarations += 'attribute float atelierForearmWeight;\nvarying float vAtelierForearmWeight;\n';
+        vertexUV += '\nvAtelierForearmWeight = atelierForearmWeight;\n';
+        declarations += 'varying float vAtelierForearmWeight;\n';
+        surface +=
+          '\nfloat forearm = smoothstep(.08, .9, vAtelierForearmWeight);' +
+          '\nfloat forearmEdge = pow(1. - abs(dot(normal, normalize(vViewPosition))), 2.);' +
+          '\ndiffuseColor.rgb *= mix(vec3(1.), vec3(.14, .5, .72), forearm);\n';
+        emission += '\ntotalEmissiveRadiance += atelierForearmGlow * forearm * (.16 + .39 * forearmEdge);\n';
+      }
     }
     if (has('flow')) {
       declarations += 'uniform vec4 atelierFlowUV;\nuniform vec3 atelierFlowTint;\nuniform float atelierFlowAmount;\n';
@@ -255,6 +651,8 @@ export function createTranslucentShading() {
         surface += `diffuseColor.rgb = mix(atelierCloakDark, atelierCloakLight, clamp(.18 + flow * atelierFlowAmount, 0., 1.));
           diffuseColor.a *= .50 + .50 * flowMask;
         `;
+      } else if (effect.paintedFlow) {
+        surface += 'diffuseColor.rgb *= vec3(1.0) + atelierFlowTint * flow * atelierFlowAmount;\n';
       } else {
         surface += 'diffuseColor.rgb += atelierFlowTint * flow * atelierFlowAmount;\n';
       }
@@ -289,18 +687,48 @@ export function createTranslucentShading() {
         + atelierHighlightTint * glassHighlight * ${maskedGlint ? '1.0' : '.25'};\n`;
     }
     if (has('flipbook')) {
-      declarations += 'uniform vec4 atelierFlipbook, atelierFireUV;\nuniform vec3 atelierFireTint, atelierFireHot;\n';
+      declarations += 'uniform vec4 atelierFlipbook, atelierFireUV;\nuniform vec3 atelierFireTint, atelierFireHot;\nuniform float atelierFireCoverage, atelierFireRotation;\n';
+      const shapedMask = has('flipbookMask') && effect.fireMaskUV;
+      const fireAlpha = effect.forceAtlas || effect.foxTail || shapedMask
+        ? 'flame.a * smoothstep(.09, .47, flame.r)' : 'flame.a';
+      if (shapedMask) declarations += 'uniform vec4 atelierFireMaskUV;\nuniform vec3 atelierFireMaskShape;\n';
+      if (has('fireDissolve')) declarations += 'uniform vec4 atelierFireDissolveUV;\nuniform vec3 atelierFireDissolveShape;\n';
       surface += `
         vec2 atlasGrid = atelierFlipbook.xy;
         float frameIndex = floor(fract(atelierFxTime * atelierFlipbook.z) * atlasGrid.x * atlasGrid.y);
         vec2 cell = vec2(mod(frameIndex, atlasGrid.x), floor(frameIndex / atlasGrid.x));
         vec2 inset = min(vec2(.49), .5 * atlasGrid / vec2(textureSize(atelier_flipbook, 0)));
-        vec2 fireUV = clamp(vAtelierFxUV * atelierFireUV.xy + atelierFireUV.zw, inset, 1. - inset);
+        vec2 fireUV = vAtelierFxUV;
+        ${effect.forceAtlas || effect.foxTail ? `
+          float sine = sin(atelierFireRotation), cosine = cos(atelierFireRotation);
+          fireUV = mat2(cosine, sine, -sine, cosine) * (fireUV - .5) + .5;
+        ` : ''}
+        fireUV = clamp(fireUV * atelierFireUV.xy + atelierFireUV.zw, inset, 1. - inset);
         vec4 flame = texture2D(atelier_flipbook, (cell + fireUV) / atlasGrid);
-        float fireMask = ${has('flipbookMask') ? 'texture2D(atelier_flipbookMask, vAtelierFxUV).r' : '1.0'};
-        ${effect.fireOnly ? 'diffuseColor.rgb = vec3(0.0); diffuseColor.a *= flame.a * fireMask;' : ''}
+        ${shapedMask ? `
+          float maskSine = sin(atelierFireMaskShape.x), maskCosine = cos(atelierFireMaskShape.x);
+          vec2 maskUV = mat2(maskCosine, maskSine, -maskSine, maskCosine) * (vAtelierFxUV - .5) + .5;
+          float maskPaint = texture2D(atelier_flipbookMask, maskUV * atelierFireMaskUV.xy + atelierFireMaskUV.zw).r;
+          float fireMask = pow(maskPaint, atelierFireMaskShape.y) * atelierFireMaskShape.z;
+        ` : `float fireMask = ${has('flipbookMask') ? 'texture2D(atelier_flipbookMask, vAtelierFxUV).r' : '1.0'};`}
+        ${has('fireDissolve') ? `
+          vec2 dissolveUV = vAtelierFxUV * atelierFireDissolveUV.xy + atelierFxTime * atelierFireDissolveUV.zw;
+          float noise = pow(texture2D(atelier_fireDissolve, dissolveUV).r, atelierFireDissolveShape.z);
+          float edge = atelierFireDissolveShape.y;
+          fireMask *= smoothstep(atelierFireDissolveShape.x - edge, atelierFireDissolveShape.x + edge, noise);
+        ` : ''}
+        ${effect.fireOnly ? `diffuseColor.rgb = vec3(0.0); diffuseColor.a *= min(1., ${fireAlpha} * fireMask * atelierFireCoverage);` : ''}
       `;
-      emission += `totalEmissiveRadiance += mix(atelierFireTint, atelierFireHot, smoothstep(.08, .8, flame.r))
+      if (shapedMask) {
+        lighting += `outgoingLight = mix(atelierFireTint * .65, atelierFireHot * .9,
+          smoothstep(.18, .8, flame.r));\n`;
+      } else if (effect.foxTail) {
+        lighting += `outgoingLight = mix(atelierFireTint * mix(.62, 1., smoothstep(.08, .72, flame.r)),
+          atelierFireHot, .38 * smoothstep(.54, .89, flame.r));\n`;
+      } else if (effect.forceAtlas) {
+        lighting += `outgoingLight = mix(atelierFireTint * .76, atelierFireHot * 1.25,
+          smoothstep(.18, .71, flame.r)) * (.72 + .28 * fireMask);\n`;
+      } else emission += `totalEmissiveRadiance += mix(atelierFireTint, atelierFireHot, smoothstep(.08, .8, flame.r))
         * (.4 + flame.r * 2.) * ${effect.fireOnly ? '1.0' : 'flame.a * fireMask'} * atelierFlipbook.w;\n`;
     } else if (effect.fireOnly) surface += 'diffuseColor.a = 0.0;\n';
     Object.assign(shader.uniforms, state.uniforms);
@@ -309,6 +737,7 @@ export function createTranslucentShading() {
     shader.fragmentShader = declarations + shader.fragmentShader
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${surface}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${emission}`);
+    if (lighting) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `${lighting}\n$&`);
   }
 
   return {update, compile, flags: material => states.get(material)?.flags || ''};

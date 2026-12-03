@@ -22,7 +22,11 @@ def register(app, R):
         if not skin_id:
             return json.dumps([])
         from atelier.handlers.meshstudio import skin_meshes
-        return json.dumps(skin_meshes(skin_id))
+        try:
+            return json.dumps(skin_meshes(skin_id))
+        except (OSError, ValueError, RuntimeError) as error:
+            response.status = 503
+            return json.dumps({'ok': False, 'error': f'Could not read this costume’s model. {error}'})
 
 
     @app.get('/api/skin_lobby_forms')
@@ -169,14 +173,16 @@ def register(app, R):
         if not skin_id and not body.get('meshes'):
             return json.dumps({"ok": False, "error": "missing skin_id"})
         if body.get('meshes'):
+            from atelier.handlers.material_preview import standing_body_surface
             from atelier.handlers.meshstudio import material_bindings
             from atelier.handlers.texture import prefetch_exact
             bindings = list(material_bindings(skin_id, body['meshes']))
+            sources = [binding.get('preview_game_rel') or binding.get('game_rel') for binding in bindings]
             # A cold character preview can reference dozens of materials. Extract
             # them together instead of rescanning the game containers for each one.
             try:
                 if not R.import_server.available():
-                    prefetch_exact([binding.get('game_rel') for binding in bindings])
+                    prefetch_exact(sources)
             except R.jobs.Cancelled:
                 raise
             except Exception as exc:
@@ -189,7 +195,7 @@ def register(app, R):
                     raise
                 except Exception as exc:
                     return {'colors': [], 'scalars': [], 'textures': {}, 'material_error': str(exc)}
-            paths = list(dict.fromkeys(binding.get('game_rel') for binding in bindings if binding.get('game_rel')))
+            paths = list(dict.fromkeys(gr for gr in sources if gr))
             # Bound native conversions and preserve both project selection and preview
             # cancellation in every worker. Repeated slots share a single conversion.
             with ThreadPoolExecutor(max_workers=min(4, max(1, len(paths)))) as pool:
@@ -212,7 +218,9 @@ def register(app, R):
                 except Exception as exc:
                     print(f'[skin_materials] texture prefetch failed: {exc}', file=sys.stderr, flush=True)
             empty = {'colors': [], 'scalars': [], 'textures': {}}
-            out = {binding['key']: {**materials.get(binding.get('game_rel'), empty), **binding} for binding in bindings}
+            out = {binding['key']: standing_body_surface({**materials.get(source, empty), **binding},
+                                                         binding.get('mesh_game_rel'))
+                   for binding, source in zip(bindings, sources)}
             return json.dumps({'ok': True, 'materials': out})
         out, seen = {}, set()
         for p, _c in R.skin_entries(skin_id):
@@ -252,15 +260,21 @@ def register(app, R):
     def _viewport_material_payload(gr, params):
         import hashlib
         from atelier.handlers.meshmat import texture_role
-        from atelier.handlers.material_preview import eye_emission, eye_material
+        from atelier.handlers.material_preview import eye_emission, eye_material, luna_split_eye_textures
         params = _preview_surface(params)
-        texs = params.get('textures', {}) or {}
+        authored_textures = params.get('textures') or {}
+        atlas_textures = luna_split_eye_textures(params, gr)
+        texs = {**authored_textures, **atlas_textures}
+        surface = params.get('surface') or {}
+        master = surface.get('shader_master') or surface.get('parent') or ''
+        lobby_pbr_roles = ({'basecolormap_b': 'basecolor', 'normalmap_b': 'normal'}
+                           if master.casefold() == 'm_vfxstandard_pbr_lobby' else {})
         roles, texture_urls, texture_sources = {}, {}, []
         owners = params.get('inherited_textures', {})
         customs = {owner: R._custom_tex.assignments(owner) for owner in set(owners.values()) | ({gr} if gr else set())}
         versions = {g: _tex_version(g) for g in texs.values()}
         for name, path in texs.items():
-            role = texture_role(name)
+            role = texture_role(name) or lobby_pbr_roles.get(name.casefold())
             owner = owners.get(name, gr)
             assignment = customs.get(owner, {}).get(name)
             source_path = R._custom_tex.package_game_rel(owner, name, assignment['name'], assignment.get('folder')) if assignment else path
@@ -271,20 +285,21 @@ def register(app, R):
                                     'preview_role': role if role and role not in roles else None,
                                     'texture_class': assignment.get('texture_class', 'Texture2D') if assignment else (params.get('texture_classes') or {}).get(name),
                                     'url': source_url, 'custom': bool(assignment),
-                                    'inferred': name in owners or name in params.get('eye_defaults', [])})
+                                    'inferred': name in owners or name not in authored_textures or name in params.get('eye_defaults', [])})
             if role and role not in roles:
                 roles[role] = path
                 if assignment:
                     texture_urls[role] = source_url
         dyeable = 'DyeingTexture' in texs and 'DyeingTexture' not in owners
-        eye = eye_material(params)
+        atlas = bool(atlas_textures)
+        eye = atlas or eye_material(params)
         eye_version = hashlib.sha256(json.dumps([versions, params.get('colors'), params.get('scalars'),
             params.get('inherited_colors'), params.get('inherited_scalars'), customs], sort_keys=True).encode()).hexdigest() if eye else '0'
-        return {'game_rel': gr, 'token': R.token(gr) if gr else None, **params, 'texture_roles': roles, 'texture_urls': texture_urls,
+        return {'game_rel': gr, 'token': R.token(gr) if gr else None, **params, 'textures': texs, 'texture_roles': roles, 'texture_urls': texture_urls,
                 'texture_sources': texture_sources,
                 'tex_ver': versions, 'dyeable': dyeable,
                 'dye_ver': _dye_version(gr, texs) if dyeable else '0', 'eye_preview': eye, 'eye_ver': eye_version,
-                'eye_emission': eye and eye_emission(params)}
+                'eye_emission': eye and eye_emission(params), **({'eye_atlas': True} if atlas else {})}
 
 
     @app.post('/api/assembly_references')
@@ -363,19 +378,21 @@ def register(app, R):
             return "0"
 
     def _dye_version(game_rel, texs):
-        """Cache-busting stamp for a dyed composite. It changes when the Region colours are re-saved
-        (the material's project JSON) OR when the mask/diffuse are edited — those are its three inputs."""
+        """Invalidate the composite when its material parameters or source textures change."""
+        from atelier.handlers.dye import jersey_logo_slots
+
         parts = []
         jp = R.project_base(game_rel) + ".json"
         try:
             parts.append(str(os.stat(jp).st_mtime_ns) if os.path.exists(jp) else "0")
         except OSError:
             parts.append("0")
-        for slot in ("DyeingTexture", "BaseColor"):
+        assignments = R._custom_tex.assignments(game_rel)
+        for slot in ("DyeingTexture", "BaseColor", *jersey_logo_slots(game_rel)):
             g = (texs or {}).get(slot)
             if g:
                 parts.append(_tex_version(g))
-            parts.append((R._custom_tex.assignments(game_rel).get(slot) or {}).get('file', '0'))
+            parts.append((assignments.get(slot) or {}).get('file', '0'))
         return "-".join(parts)
 
     def _texture_png(game_rel, original=False):
@@ -703,7 +720,8 @@ def register(app, R):
     @app.get('/api/eye_texture')
     @app.post('/api/eye_preview')
     def api_eye_texture():
-        from atelier.handlers.material_preview import eye_emission, eye_emissive_mask, eye_image, eye_material
+        from contextlib import ExitStack
+        from atelier.handlers.material_preview import eye_emission, eye_emissive_mask, eye_image, eye_material, luna_split_eye_textures, split_eye_image
         from PIL import Image
         import hashlib
         body = (request.json or {}) if request.method == 'POST' else {}
@@ -716,7 +734,8 @@ def register(app, R):
         try:
             R._c.validate_game_rel(gr)
             params = _preview_surface(R.read_material_original(gr) if original else R.read_material(gr, cache_only=True), original=original)
-            if not eye_material(params):
+            atlas_textures = luna_split_eye_textures(params, gr)
+            if not atlas_textures and not eye_material(params):
                 raise ValueError('This material has no iris and sclera colour layers')
             if emissive and not eye_emission(params):
                 raise ValueError('This material has no iris emission')
@@ -733,15 +752,16 @@ def register(app, R):
                 params = {**params, 'colors': colors}
             images = []
             if not emissive:
-                for slot in ('IrisBaseColor', 'ScleraBaseColor'):
+                texture_paths = atlas_textures or {slot: params['textures'][slot] for slot in ('IrisBaseColor', 'ScleraBaseColor')}
+                for slot, texture in texture_paths.items():
                     path = None if original else R._custom_tex.image_path(params.get('inherited_textures', {}).get(slot, gr), slot)
-                    path = path or R._texture_png(params['textures'][slot], original=original)
+                    path = path or R._texture_png(texture, original=original)
                     if not path or not os.path.isfile(path):
                         raise ValueError('An eye colour texture is unavailable')
                     images.append(path)
             stamp = [(os.path.realpath(path), os.stat(path).st_mtime_ns, os.path.getsize(path)) for path in images]
             shade = [params.get(key, []) for key in ('colors', 'scalars', 'inherited_colors', 'inherited_scalars')]
-            recipe = 'eye-emissive-v1' if emissive else 'eye-v3'
+            recipe = 'eye-emissive-v1' if emissive else 'split-eye-v1' if atlas_textures else 'eye-v3'
             identity = hashlib.sha256(json.dumps([recipe, stamp, shade], sort_keys=True).encode()).hexdigest()
             directory = os.path.join(R.CACHE_3DVIEW, 'eyes')
             os.makedirs(directory, exist_ok=True)
@@ -750,8 +770,9 @@ def register(app, R):
                 if emissive:
                     image = eye_emissive_mask(params)
                 else:
-                    with Image.open(images[0]) as iris, Image.open(images[1]) as sclera:
-                        image = eye_image(iris, sclera, params)
+                    with ExitStack() as stack:
+                        layers = [stack.enter_context(Image.open(path)) for path in images]
+                        image = (split_eye_image if atlas_textures else eye_image)(*layers, params)
                 with tempfile.TemporaryDirectory(prefix='.eye-', dir=directory) as scratch:
                     temporary = os.path.join(scratch, 'eye.png')
                     image.save(temporary, 'PNG')

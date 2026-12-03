@@ -4,6 +4,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 
@@ -13,6 +14,7 @@ from atelier.storage import atomic_json, publish_project_files
 MODEL_EXTENSIONS={'.blend','.fbx','.glb','.psk','.pskx','.uasset','.zip'}
 COMPANIONS={'.uexp','.ubulk','.json','.png'}
 IMPORT_DEFAULTS={'keep_skeleton':True,'keep_weights':True,'keep_morphs':True}
+_NAMED_COSTUME_BODY = re.compile(r'Characters/(\d{4})/(\d{7})/Meshes/(SK_\1_\2(?:_Lobby)?)', re.I)
 
 
 def import_options(options=None):
@@ -53,7 +55,7 @@ def add(game_rel):
 
 
 def prepare(game_rel,source,options=None,companions=()):
-    from atelier.handlers import meshedit,mesh,meshsurvey
+    from atelier.handlers import meshedit,mesh,mesh_gltf,meshsurvey
     if Path(source).suffix.lower()=='.zip':
         from atelier.handlers.meshtextures import unpack_archive
         jobs.progress('Reading the model and textures from the ZIP…')
@@ -100,7 +102,18 @@ def prepare(game_rel,source,options=None,companions=()):
         meshedit.extract_blend(game_rel,base_path=original,blend_path=str(template),with_materials=False)
         candidate=work/(Path(base).name+'.blend');summary=work/'report.json'
         jobs.progress('Applying the character skeleton and transferring weights…')
-        meshedit._run_blender('replacement_to_blend.py',[str(template),str(imported),str(candidate),str(summary),json.dumps(options),str(reference)],'REPLACEMENT')
+        source_info = {}
+        if imported.suffix.lower() == '.glb' and mesh_gltf.is_preview_source(imported):
+            source_info['preview_basis'] = True
+            # Names such as SK_Body are reused across assets. The canonical
+            # costume name identifies the body and distinguishes its Lobby form.
+            target = _NAMED_COSTUME_BODY.fullmatch(game_rel)
+            if target and mesh_gltf.is_preview_source(imported, mesh_name=target[3]):
+                source_info['material_slots'] = mesh.material_slot_names(mesh.Mesh(original).materials)
+        meshedit._run_blender('replacement_to_blend.py', [
+            str(template), str(imported), str(candidate), str(summary), json.dumps(options), str(reference),
+            json.dumps(source_info),
+        ], 'REPLACEMENT')
         info=json.loads(summary.read_text(encoding='utf-8'))
         jobs.checkpoint();jobs.progress('Validating every LOD and the Unreal package…')
         validation=work/'validation'

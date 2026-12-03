@@ -9,6 +9,12 @@ from atelier.unreal_refs import imported_package
 _CONTENT_MOUNT = 'marvel/content/marvel/'
 _COMPONENT_CLASS = 'SkeletalMeshComponent'
 _COMPONENT_ASSETS = ('SkeletalMeshAsset_SoftPtr', 'SkeletalMeshAsset', 'SkinnedAsset', 'SkeletalMesh')
+_DAREDEVIL_LOBBY_GEAR = re.compile(
+    r'^Characters/1055/1055[0-9]{3}/Weapons/ShortStick_[LR]_Lobby/Meshes/SK_WP_[^/]+$', re.I,
+)
+_DEADPOOL_LOBBY_GEAR = re.compile(
+    r'^Characters/1057/1057[0-9]{3}/Weapons/(DesertEagle|Katana)_([LR])(?:_Lobby)?/Meshes/SK_WP_[^/]+$', re.I,
+)
 
 
 def _component_mesh(document, data, installed):
@@ -86,14 +92,97 @@ def actor_meshes(document, actor, installed):
         if not attachment or attachment['socket'] != socket or part in included:
             continue
         included.add(part)
-        result.append({'name': part.rsplit('/', 1)[-1], 'game_rel': part, 'kind': 'weapon',
-                       'auto_equip': True, 'attachment': attachment})
+        row = {'name': part.rsplit('/', 1)[-1], 'game_rel': part, 'kind': 'weapon',
+               'auto_equip': True, 'attachment': attachment}
+        if meshstudio.is_space_corsair_head(part):
+            row['preview_label'] = 'Eddie Brock head'
+        result.append(row)
     return result
+
+
+def _deadpool_attachment(path):
+    family, side = _DEADPOOL_LOBBY_GEAR.fullmatch(path).groups()
+    # The actor follows the animated position bones for both guns and back swords.
+    family = 'Katana' if family.casefold() == 'katana' else 'DesertEagle'
+    return {'socket': f'{side.upper()}_{family}_Pos', 'anchor': 'Align' if family == 'Katana' else 'Root'}
+
+
+def _held_weapon_forms(skin_id, includes_weapon, hand=None, attachment=None):
+    from atelier.handlers.costume_components import installed_components
+
+    # The show actor can replace Mesh1 while inheriting its equipped weapon.
+    grouped = {}
+    for part in installed_components(skin_id, lobby=True):
+        path, kind = part['game_rel'], part['kind']
+        if kind == 'body' or includes_weapon(path):
+            mesh = {'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': kind}
+            if kind == 'weapon':
+                mesh['auto_equip'] = True
+                if hand:
+                    mesh['hand'] = hand
+                if attachment:
+                    mesh['attachment'] = attachment(path)
+            grouped.setdefault(part['shape'], {}).setdefault(kind, {})[path] = mesh
+    return [{'shape': shape, 'meshes': [*parts['body'].values(), *parts.get('weapon', {}).values()]}
+            for shape, parts in sorted(grouped.items(), key=lambda item: int(item[0]))
+            if len(parts.get('body', {})) == 1]
 
 
 def installed_forms(skin_id):
     if not isinstance(skin_id, str) or not re.fullmatch(r'[0-9]{7}', skin_id):
         return []
+    from atelier.handlers.costume_components import future_foundation_source
+
+    skin_id = future_foundation_source(skin_id) or skin_id
+    if skin_id.startswith('1046') and (forms := _held_weapon_forms(skin_id, meshstudio.is_adam_staff)):
+        return forms
+    if skin_id.startswith('1058') and (forms := _held_weapon_forms(skin_id, meshstudio.is_gambit_pole)):
+        return forms
+    if skin_id.startswith('1054') and (forms := _held_weapon_forms(
+            skin_id, meshstudio.is_phoenix_force, attachment=meshstudio.body_attachment)):
+        return forms
+    if skin_id.startswith('1042') and (forms := _held_weapon_forms(
+            skin_id, meshstudio.is_peni_launcher, attachment=meshstudio.body_attachment)):
+        for form in forms:
+            if not meshstudio.is_peni_mech(form['meshes'][0]['game_rel']):
+                form['meshes'] = form['meshes'][:1]
+        return forms
+    if skin_id.startswith('1045') and (forms := _held_weapon_forms(skin_id, meshstudio.is_namor_trident)):
+        return forms
+    if skin_id.startswith('1044') and (forms := _held_weapon_forms(skin_id, meshstudio.is_blade_dagger, hand='both')):
+        return forms
+    if skin_id.startswith('1059') and (forms := _held_weapon_forms(
+            skin_id, meshstudio.is_elsa_gun, attachment=meshstudio.body_attachment)):
+        return forms
+    if skin_id.startswith('1043') and (forms := _held_weapon_forms(
+            skin_id, meshstudio.star_lord_gun_side, attachment=meshstudio.body_attachment)):
+        return forms
+    if skin_id.startswith('1066') and (forms := _held_weapon_forms(skin_id, meshstudio.is_hood_pistol)):
+        return forms
+    if skin_id.startswith('1014') and (forms := _held_weapon_forms(
+            skin_id, meshstudio.is_punisher_rifle, attachment=meshstudio.body_attachment)):
+        return forms
+    if skin_id.startswith('1041') and (forms := _held_weapon_forms(
+            skin_id, meshstudio.is_winter_soldier_pistol, attachment=meshstudio.body_attachment)):
+        return forms
+    if skin_id.startswith('1055') and (forms := _held_weapon_forms(skin_id, _DAREDEVIL_LOBBY_GEAR.fullmatch)):
+        # The show actor attaches the extended props. Preview the same short
+        # club pair as Gameplay and keep the actor's props selectable.
+        clubs = [part for part in meshstudio.skin_meshes(skin_id)
+                 if part.get('auto_equip') and meshstudio.is_daredevil_club(part['game_rel'])]
+        for form in forms:
+            for part in form['meshes']:
+                if part['kind'] == 'weapon':
+                    part['auto_equip'] = False
+            form['meshes'].extend(dict(part) for part in clubs)
+        return forms
+    if skin_id.startswith('1057') and (forms := _held_weapon_forms(
+            skin_id, _DEADPOOL_LOBBY_GEAR.fullmatch, attachment=_deadpool_attachment)):
+        return forms
+    if skin_id == '1033300':
+        batons = {f'characters/1033/1033300/weapons/stick_{side}/meshes/sk_wp_1033300_stick_{side}' for side in 'lr'}
+        if forms := _held_weapon_forms(skin_id, lambda path: path.casefold() in batons):
+            return forms
     from atelier.index import prefix_entries
 
     root = gallery_scene._cache_root()
@@ -102,26 +191,42 @@ def installed_forms(skin_id):
         installed = {path[:-7].casefold(): path[:-7] for path, _, mount in
                      prefix_entries(f'Characters/{skin_id[:4]}/{skin_id}/')
                      if mount.casefold().rstrip('/') == _CONTENT_MOUNT.rstrip('/') and path.lower().endswith('.uasset')}
-        actors = {}
-        for key, row in gallery_scene.installed_skin_index(root).items():
-            skin, shape = key.split(':', 1)
-            actor = row.get('actor')
-            if skin == skin_id and actor and actor.casefold() in installed:
-                actors[shape] = installed[actor.casefold()]
-        if not actors:
-            return []
-        paths = tuple(dict.fromkeys(actor + '.uasset' for actor in actors.values()))
-        documents = gallery_scene._installed_documents(paths)
+        actors = {key.split(':', 1)[1]: row['actor'] for key, row in gallery_scene.installed_skin_index(root).items()
+                  if key.startswith(skin_id + ':') and row.get('actor')}
+        local = {shape: installed[actor.casefold()] for shape, actor in actors.items() if actor.casefold() in installed}
+        paths = tuple(dict.fromkeys(actor + '.uasset' for actor in local.values()))
+        documents = gallery_scene._installed_documents(paths) if paths else {}
         if len(documents) < len(paths):
             raise RuntimeError('The installed lobby actors could not be read.')
         forms = []
-        for shape, actor in sorted(actors.items(), key=lambda item: int(item[0])):
+        for shape, actor in local.items():
             meshes = actor_meshes(documents.get(actor + '.uasset', {}), actor, installed)
             if meshes:
                 forms.append({'shape': shape, 'meshes': meshes})
-        return forms
+        # Recolours may inherit Mesh1 from a different costume's show actor.
+        # Their models live outside the selected skin folder.
+        missing = actors.keys() - {form['shape'] for form in forms}
+        if missing:
+            from atelier.handlers.costume_components import installed_components
 
-    return gallery_scene._cached(root, f'installed-lobby-forms-v1:{skin_id}', build)
+            components = installed_components(skin_id, lobby=True)
+            for shape in sorted(missing, key=int):
+                bodies = {part['game_rel'] for part in components
+                          if part['kind'] == 'body' and part['shape'] == shape}
+                if len(bodies) == 1:
+                    path = bodies.pop()
+                    forms.append({'shape': shape, 'meshes': [
+                        {'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': 'body'}]})
+        return sorted(forms, key=lambda form: int(form['shape']))
+
+    # Re-read Space Corsair's show actor to resolve its newly supported head rig.
+    version = 3 if skin_id == '1035303' else 2
+    forms = gallery_scene._cached(root, f'installed-lobby-forms-v{version}:{skin_id}', build)
+    if skin_id.startswith('1032') and forms and (pet := meshstudio.squirrel_companion(skin_id, lobby=True)):
+        return [{**form, 'meshes': [*(part for part in form['meshes']
+                                     if not meshstudio.is_squirrel_companion(part['game_rel'])), pet]}
+                for form in forms]
+    return forms
 
 
 def selected_form(game_rel, shape):

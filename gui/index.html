@@ -345,6 +345,11 @@
           </div>
           <button id="viewport-wipe" aria-pressed="false" title="Compare original and edited side by side"><i data-lucide="columns-2" size="17"></i><span>Compare</span></button>
         </div>
+        <div id="viewport-peni-forms" class="vp-segment" role="group" aria-label="Peni Parker preview" hidden>
+          <button type="button" data-peni-view="pilot" aria-pressed="false">Peni</button>
+          <button type="button" data-peni-view="mech" aria-pressed="true">SP//dr</button>
+          <button type="button" data-peni-view="both" aria-pressed="false">Both</button>
+        </div>
         <div id="viewport-tools" role="group" aria-label="Studio settings">
           <details id="viewport-model-menu" class="vp-menu"><summary><i data-lucide="layers" size="17"></i><span id="viewport-model-label">Model</span><i data-lucide="chevron-down" size="14"></i></summary><div class="vp-popover">
             <h3>Model</h3>
@@ -359,6 +364,7 @@
               <div id="viewport-obj-head"><button id="viewport-show-all" class="vp-text-button">Show all parts</button></div>
               <div id="viewport-obj-list"></div>
             </details>
+            <button id="viewport-ability-weapons" type="button" class="vp-text-button" aria-pressed="false" hidden title="Show or hide integrated ability weapons in the preview">Ability weapons</button>
             <div id="viewport-chroma-row" style="display:none"><label for="viewport-chroma">Material set</label><select id="viewport-chroma"></select></div>
             <div class="vp-popover-group vp-popover-group--sep">Blender &amp; export</div>
             <button id="viewport-mesh-edit" title="Add this model to the edit list and choose a replacement"><i data-lucide="plus" size="16"></i> Add to edit list</button>

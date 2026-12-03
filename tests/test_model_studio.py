@@ -378,9 +378,172 @@ class Studio(unittest.TestCase):
         self.assertTrue(any(r['name']=='SK_Gun_L' for r in result))
         self.assertEqual(meshstudio.skin_meshes('../skin'), [])
 
+    def test_squirrel_girl_equips_tippy_toe_and_keeps_the_team_up_arm_optional(self):
+        body = 'Characters/1032/1032001/Meshes/SK_1032_1032001'
+        arm = 'Characters/1032/1032001/Weapons/Arm/Meshes/SK_WP_1032001_Arm'
+        companion = 'Characters/1032/1032001/Weapons/Squirrel/Meshes/SK_WP_1032001_Squirrel'
+        entries = [(rel + '.uasset', '') for rel in (body, arm, companion, companion + '_Lobby')]
+        with patch('atelier.paths.skin_entries', return_value=entries):
+            meshes = {row['game_rel']: row for row in meshstudio.skin_meshes('1032001')}
+            lobby_pet = meshstudio.squirrel_companion('1032001', lobby=True)
+        self.assertFalse(meshes[arm]['auto_equip'])
+        self.assertTrue(meshes[companion]['auto_equip'])
+        self.assertEqual(meshes[companion]['attachment'], {'socket': 'root', 'anchor': 'root'})
+        self.assertEqual(lobby_pet['game_rel'], companion + '_Lobby')
+        nut_rocker = 'Characters/1032/1032300/Weapons/TippyToe/Meshes/SK_1032_1032300_Squirrel'
+        with patch('atelier.paths.skin_entries', return_value=[(nut_rocker + '.uasset', '')]):
+            self.assertEqual(meshstudio.squirrel_companion('1032300', lobby=True)['game_rel'], nut_rocker)
+
+    def test_hood_forearm_material_uses_costume_paint_and_skips_demon_body(self):
+        source = 'Characters/1066/1066300/Materials/MI_WP_1066300_LongGun_04'
+        slot = 'MI_WP_1066001_LongGun_Mesh_02'
+        lobby = 'Characters/1066/1066300/Meshes/SK_1066_1066300_Lobby'
+        demon = 'Characters/1066/1066300/Weapons/FirearmsDevil/Meshes/SK_WP_1066300_FirearmsDevil'
+        self.assertEqual(meshstudio._hood_forearm_material('1066300', lobby, slot), source)
+        self.assertIsNone(meshstudio._hood_forearm_material('1066300', demon, slot))
+
+    def test_binary_fist_opens_on_the_costume_body(self):
+        root = 'Characters/1052/1052301/Meshes'
+        body = f'{root}/SK_1052_1052301'
+        effects = [f'{root}/SK_1052301_11_{index:03}' for index in range(1, 4)]
+        with patch('atelier.paths.skin_entries', return_value=[(path + '.uasset', '') for path in (*effects, body)]):
+            primary, *parts = meshstudio.skin_meshes('1052301')
+        self.assertEqual((primary['kind'], primary['game_rel']), ('body', body))
+        self.assertEqual([part['game_rel'] for part in parts], effects)
+        self.assertTrue(all(part['kind'] == 'weapon' and not part['auto_equip'] for part in parts))
+
+    def test_bluebell_breeze_equips_its_pistol_on_the_shared_body(self):
+        skin = '1023304'
+        body = 'Characters/1023/1023302/Meshes/SK_1023_1023302'
+        pistol = 'Characters/1023/1023304/Weapon/Pistol/Meshes/SK_WP_1023304_Pistol'
+        with (patch('atelier.paths.skin_entries', return_value=[(pistol + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components',
+                    return_value=[{'kind': 'body', 'game_rel': body}])):
+            rows = meshstudio.skin_meshes(skin)
+        self.assertEqual([(row['kind'], row['game_rel']) for row in rows], [('body', body), ('weapon', pistol)])
+        self.assertTrue(rows[1]['auto_equip'])
+
+    def test_hawkeyes_entrance_pole_stays_available_for_manual_inspection(self):
+        root = 'Characters/1021/1021302'
+        body = f'{root}/Meshes/SK_1021_1021302'
+        pole = f'{root}/Weapons/HoverToFull/UtilityPole/Meshes/SK_WP_1021302_UtilityPole001'
+        with patch('atelier.paths.skin_entries', return_value=[(path + '.uasset', '') for path in (body, pole)]):
+            rows = meshstudio.skin_meshes('1021302')
+        self.assertEqual([row['game_rel'] for row in rows], [body, pole])
+        self.assertFalse(rows[1]['auto_equip'])
+
+    def test_banner_equips_the_inherited_handgun_for_shared_and_unique_bodies(self):
+        handgun = 'Characters/1011/1011001/Weapons/10110/HandGun/Meshes/SK_WP_1011001_HandGun'
+        grenade = 'Characters/1011/1011001/Weapons/10110/Grenade/Meshes/SK_WP_1011001_Grenade'
+        for skin, owner in (('1011100', '1011001'), ('1011801', '1011801')):
+            with self.subTest(skin=skin):
+                bodies = [f'Characters/1011/{owner}/Meshes/{rig}/SK_{rig}_{owner}' for rig in ('10110', '10111', '10112')]
+                actor = [{'game_rel': path, 'kind': 'body', 'shape': str(i)} for i, path in enumerate(bodies)]
+                own = [(path + '.uasset', '') for path in bodies] if skin == owner else []
+                entries = {skin: own, '1011001': [(path + '.uasset', '') for path in (handgun, grenade)]}
+                with (patch('atelier.paths.skin_entries', side_effect=entries.get),
+                      patch('atelier.handlers.costume_components.installed_components', return_value=actor)):
+                    rows = meshstudio.skin_meshes(skin)
+                self.assertEqual([row['game_rel'] for row in rows], [*bodies, handgun])
+                self.assertTrue(rows[-1]['auto_equip'])
+
+    def test_green_scar_props_stay_available_without_equipping_and_legacy_gun_has_a_body_form(self):
+        root = 'Characters/1011/1011501'
+        body = f'{root}/Meshes/10110/SK_1011_1011501'
+        gun = f'{root}/Weapons/10110/HandGun/SK_1011501_HandGun'
+        props = [f'{root}/Weapons/10111/{name}/Meshes/SK_WP_1011501_{name}' for name in ('Axe', 'Hammer', 'Shield', 'Sword01')]
+        parts = [(path + '.uasset', '') for path in (body, gun, *props)]
+        with patch('atelier.paths.skin_entries', return_value=parts):
+            rows = meshstudio.skin_meshes('1011501')
+        self.assertEqual([row['game_rel'] for row in rows], [body, gun, *props])
+        self.assertEqual([row['game_rel'] for row in rows if row.get('auto_equip')], [gun])
+
+        root = 'Characters/1011/1011500'
+        body = f'{root}/Meshes/1011/SK_1011_1011500'
+        gun = f'{root}/Weapons/HandGun/Meshes/SK_1011500_HandGun'
+        with patch('atelier.paths.skin_entries', return_value=[(path + '.uasset', '') for path in (body, gun, gun + '_01')]):
+            _, handgun, alternate = meshstudio.skin_meshes('1011500')
+        self.assertEqual(handgun.get('body_form'), '1011')
+        self.assertTrue(handgun['auto_equip'])
+        self.assertFalse(alternate['auto_equip'])
+
+    def test_mecha_flora_opens_without_its_wall_ability_meshes(self):
+        root = 'Characters/1027/1027303'
+        body = f'{root}/Meshes/SK_1027_1027303'
+        walls = [
+            f'{root}/Weapons/IronWoodenWall/Meshes/SK_EQPT_1027303_IronWoodenWall_Weapon',
+            f'{root}/Weapons/WoodeWall/Meshes/SK_EQPT_1027303_WoodeWall_Weapon_02',
+        ]
+        entries = [(path + '.uasset', '') for path in (body, *walls)]
+        with patch('atelier.paths.skin_entries', return_value=entries):
+            rows = meshstudio.skin_meshes('1027303')
+        self.assertEqual([row['game_rel'] for row in rows], [body, *walls])
+        self.assertFalse(any(row.get('auto_equip') for row in rows))
+
+    def test_gorr_keeps_ability_weapons_selectable_without_equipping_in_the_idle(self):
+        for skin in ('1067001', '1067300'):
+            with self.subTest(skin=skin):
+                root = f'Characters/1067/{skin}'
+                body = f'{root}/Meshes/SK_1067_{skin}'
+                sword = f'{root}/Weapons/Necrosword02/Meshes/SK_WP_{skin}_Sword'
+                sickle = f'{root}/Weapons/Sickle/Meshes/SK_WP_{skin}_Sickle'
+                parts = [(path + '.uasset', '') for path in (body, sword, sickle)]
+                with patch('atelier.paths.skin_entries', return_value=parts):
+                    result = meshstudio.skin_meshes(skin)
+                self.assertEqual([row['game_rel'] for row in result], [body, sword, sickle])
+                self.assertFalse(any(row.get('auto_equip') for row in result))
+
+    def test_thor_defaults_to_the_embedded_hammer_and_keeps_the_standalone_weapons_available(self):
+        root = 'Characters/1039/1039001'
+        body = f'{root}/Meshes/SK_1039_1039001'
+        hammer = f'{root}/Weapons/Hammer/Meshes/SK_WP_1039001_Hammer'
+        spear = f'{root}/Weapons/Spear/Meshes/SK_WP_1039001_Spear'
+        parts = [(path + '.uasset', '') for path in (body, hammer, spear)]
+        with patch('atelier.paths.skin_entries', return_value=parts):
+            rows = meshstudio.skin_meshes('1039001')
+        self.assertEqual([row['game_rel'] for row in rows], [body, hammer, spear])
+        self.assertFalse(any(row.get('auto_equip') for row in rows))
+
+    def test_fear_itself_keeps_the_entrance_hammer_selectable(self):
+        root = 'Characters/1051/1051504'
+        body = f'{root}/Meshes/SK_1051_1051504'
+        hammer = f'{root}/Weapons/Weapon/Meshes/SK_WP_1051504_Weapon'
+        parts = [(path + '.uasset', '') for path in (body, hammer)]
+        with patch('atelier.paths.skin_entries', return_value=parts):
+            rows = meshstudio.skin_meshes('1051504')
+        self.assertEqual([row['game_rel'] for row in rows], [body, hammer])
+        self.assertFalse(rows[1]['auto_equip'])
+
+    def test_glittering_goddess_and_recolours_open_with_the_full_body(self):
+        root = 'Characters/1053/1053303'
+        body = f'{root}/Meshes/SK_1053_1053303'
+        effects = [
+            f'{root}/Meshes/Body_VFX/SK_WP_1053303_Hand2',
+            f'{root}/Weapons/Lobby/Weapon/Meshes/SK_WP_1053303_Weapon',
+            f'{root}/Weapons/Lobby/Weapon/Meshes/SK_WP_1053303_Weapon2',
+        ]
+        entries = [(path + '.uasset', None) for path in [*effects, body]]
+        with patch('atelier.paths.skin_entries', side_effect=lambda skin: entries if skin == '1053303' else []), \
+             patch('atelier.handlers.costume_components.installed_components', return_value=[{'kind': 'body', 'game_rel': body}]):
+            for skin in ('1053303', '1053307', '1053308'):
+                with self.subTest(skin=skin):
+                    rows = meshstudio.skin_meshes(skin)
+                    self.assertEqual(rows[0]['game_rel'], body)
+                    self.assertEqual(rows[0]['kind'], 'body')
+                    self.assertEqual({row['game_rel'] for row in rows[1:]}, set(effects))
+                    self.assertTrue(all(row['kind'] == 'weapon' and row['auto_equip'] is False for row in rows[1:]))
+
     def test_skin_with_no_weapon_is_valid(self):
         with patch('atelier.paths.skin_entries', return_value=[('Characters/1029/1029001/Meshes/SK_Body.uasset','')]):
             self.assertEqual([r['kind'] for r in meshstudio.skin_meshes('1029001')], ['body'])
+
+    def test_black_panther_spear_stays_selectable_without_equipping_it_in_the_idle(self):
+        body = 'Characters/1026/1026001/Meshes/SK_1026_1026001'
+        spear = 'Characters/1026/1026001/Weapons/SK_WP_1026001_Weapon/Meshes/SK_WP_1026001_Weapon'
+        with patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', 'pak'), (spear + '.uasset', 'pak')]):
+            parts = meshstudio.skin_meshes('1026001')
+        self.assertEqual([part['game_rel'] for part in parts], [body, spear])
+        self.assertFalse(parts[1]['auto_equip'])
 
     def test_spider_oni_discovers_mask_eyes_as_a_body_attachment(self):
         prefix = 'Characters/1036/1036300/'
@@ -404,6 +567,15 @@ class Studio(unittest.TestCase):
         self.assertFalse(glove['auto_equip'])
         self.assertTrue(rows['SK_WP_1036800_Blade']['auto_equip'])
 
+    def test_sorcerer_supreme_spell_arms_are_selectable_without_automatic_equipping(self):
+        root = 'Characters/1018/1018501'
+        body = f'{root}/Meshes/SK_1018_1018501'
+        arms = f'{root}/Weapons/Arm/Meshes/SK_WP_1018501_Arm'
+        with patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', ''), (arms + '.uasset', '')]):
+            rows = meshstudio.skin_meshes('1018501')
+        self.assertEqual([row['game_rel'] for row in rows], [body, arms])
+        self.assertFalse(rows[1]['auto_equip'])
+
     def test_helpers_outside_weapons_do_not_replace_the_body(self):
         base = 'Characters/1042/1042001/'
         paths = ['Cues/104251/SM_SplineCables_RopeM2', 'Emote/Horn/Meshes/SK_Horn',
@@ -412,6 +584,57 @@ class Studio(unittest.TestCase):
         with patch('atelier.paths.skin_entries', return_value=[(base + p + '.uasset', '') for p in paths]):
             rows = meshstudio.skin_meshes('1042001')
         self.assertEqual([row['name'] for row in rows], ['SK_1042_1042001', 'SK_1042_Girl_1042001'])
+
+    def test_loki_dagger_remains_selectable_for_stock_and_recoloured_bodies(self):
+        stock = 'Characters/1016/1016001'
+        envious = 'Characters/1016/1016002'
+        entries = {
+            '1016001': [f'{stock}/Meshes/SK_1016_1016001', f'{stock}/Weapons/Dagger/Meshes/SK_1016001_Dagger'],
+            '1016002': [f'{envious}/Meshes/SK_1016_1016002', f'{envious}/Weapons/Dagger/Meshes/SK_WP_1016002_Dagger'],
+        }
+        envious_body = {'kind': 'body', 'game_rel': entries['1016002'][0]}
+        with patch('atelier.paths.skin_entries', side_effect=lambda skin: [
+                (path + '.uasset', '') for path in entries.get(skin, [])]), patch(
+                'atelier.handlers.costume_components.installed_components', return_value=[envious_body]):
+            for skin, owner in (('1016001', '1016001'), ('1016002', '1016002'), ('1016003', '1016002')):
+                with self.subTest(skin=skin):
+                    body, dagger = meshstudio.skin_meshes(skin)
+                    self.assertEqual([body['game_rel'], dagger['game_rel']], entries[owner])
+                    self.assertEqual(dagger['kind'], 'weapon')
+                    self.assertFalse(dagger['auto_equip'])
+
+    def test_presidential_attire_excludes_death_cloth_from_body_discovery(self):
+        body = 'Characters/1016/1016500/Meshes/SK_1016_1016500'
+        entries = [(path + '.uasset', '') for path in (body, body + '_DeathCloth')]
+        with patch('atelier.paths.skin_entries', return_value=entries):
+            rows = meshstudio.skin_meshes('1016500')
+        self.assertEqual([row['game_rel'] for row in rows], [body])
+
+    def test_frozen_demon_saw_chain_mounts_to_the_embedded_sword_on_both_forms(self):
+        skin = '1029301'
+        root = f'Characters/1029/{skin}'
+        body = f'{root}/Meshes/10290/SK_10290_{skin}'
+        chains = {f'{root}/Weapons/SwordChain/Meshes/{rig}/SK_WP_{rig}_{skin}_SwordChain': character
+                  for rig, character in (('10290', 'Magik'), ('10291', 'Darkchylde'))}
+        entries = [(f'{path}.uasset', '') for path in (body, *chains)]
+        with patch('atelier.paths.skin_entries', return_value=entries):
+            rows = meshstudio.skin_meshes(skin)
+        self.assertEqual({row['game_rel']: row['attachment'] for row in rows if row.get('auto_equip')},
+                         {path: {'socket': 'Sword_WeaponHandle', 'anchor': character + '_WP_301_Root'}
+                          for path, character in chains.items()})
+
+    def test_magneto_defaults_to_the_sword_and_keeps_the_cannon_selectable(self):
+        for skin, attachment, equipped in (
+            ('1037001', 'PowerfulIronCcannon/Meshes/SK_WP_1037001_PowerfulIronCcannon', False),
+            ('1037303', 'Sword/Meshes/SK_1037303_Weapon', True),
+        ):
+            root = f'Characters/1037/{skin}'
+            weapon = f'{root}/Weapons/{attachment}'
+            entries = [(path + '.uasset', '') for path in (f'{root}/Meshes/SK_1037_{skin}', weapon)]
+            with self.subTest(skin=skin), patch('atelier.paths.skin_entries', return_value=entries):
+                body, part = meshstudio.skin_meshes(skin)
+                self.assertEqual(body['kind'], 'body')
+                self.assertEqual((part['game_rel'], part['kind'], part['auto_equip']), (weapon, 'weapon', equipped))
 
     def test_ability_props_static_duplicates_and_control_rigs_do_not_auto_equip(self):
         prefix='Characters/1027/1027001/'
@@ -483,6 +706,454 @@ class Studio(unittest.TestCase):
         with patch.object(meshstudio,'cooked_slots',return_value=slots):
             out=meshstudio.preview_bindings(self.gr,[{'key':'body::0','name':'MI_Body','material_index':0}])
         self.assertEqual(out[0]['slot_name'],'MI_Body_01');self.assertEqual(out[0]['slot_index'],0)
+
+    def test_costume_component_overrides_use_cooked_slot_order_and_selected_form(self):
+        skin = '1029100'
+        root = f'Characters/1029/{skin}/Materials'
+        base = 'Characters/1029/1029001/Materials'
+        names = ['Eye', 'Body', 'Hair']
+        request = [{'key': part, 'name': part} for part in names]
+        bindings = [{'key': part, 'slot_name': part, 'slot_index': index, 'mapping_via': 'imports',
+                     'game_rel': f'{base}/MI_1029001_{part}'} for index, part in enumerate(names)]
+        entries = [(f'{root}{folder}/MI_{skin}_{part}.uasset', '') for part in names for folder in ('', '/Lobby')]
+        # The same attachment mesh can serve several lobby shapes with different assignments.
+        def components(selected, lobby):
+            self.assertEqual(selected, skin)
+            if lobby:
+                return [{'game_rel': self.gr, 'shape': shape, 'materials': [None, f'{root}/Lobby/Outfit_{shape}']}
+                        for shape in ('0', '1')]
+            return [{'game_rel': self.gr, 'shape': '0', 'materials': [None, f'{root}/Outfit']}]
+        with (patch('atelier.handlers.costume_components.installed_components', side_effect=components),
+              patch('atelier.paths.skin_entries', return_value=entries),
+              patch('atelier.import_server.available', return_value=True),
+              patch.object(meshstudio, 'preview_bindings', side_effect=lambda *_: [b.copy() for b in reversed(bindings)])):
+            for extra, expected in (({}, f'{root}/Outfit'), ({'lobby_shape':'1'}, f'{root}/Lobby/Outfit_1')):
+                rows = list(meshstudio.material_bindings(skin, [{'game_rel':self.gr, 'slots':request, **extra}]))
+                result = {r['key']: r for r in rows}
+                self.assertEqual(result['Body']['game_rel'], expected)
+                self.assertEqual(result['Body']['mapping_via'], 'component')
+                self.assertTrue(result['Body']['material_set_override'])
+                for part in ('Eye', 'Hair'):
+                    self.assertEqual(result[part]['game_rel'], f'{base}/MI_1029001_{part}')
+                    self.assertNotIn('material_set_override', result[part])
+
+    def test_costume_with_own_geometry_can_override_local_and_inherited_materials(self):
+        selected = '1029001'
+        material = 'Characters/1029/1029002/Materials/MI_Other'
+        target = 'Characters/1029/1029001/Materials/MI_Body'
+        own_material = 'Characters/1029/1029001/Materials/MI_Equip_02'
+        binding = {'key': 'a', 'slot_name':'A', 'slot_index':0, 'mapping_via':'imports'}
+        with (patch('atelier.paths.skin_entries', return_value=[]),
+              patch('atelier.import_server.available', return_value=True),
+              patch.object(meshstudio, 'preview_bindings') as resolve,
+              patch('atelier.handlers.costume_components.installed_components',
+                    return_value=[{'game_rel':self.gr, 'materials':[target]}])):
+            for original in (own_material, material):
+                resolve.return_value = [{**binding, 'game_rel':original}]
+                result, = meshstudio.material_bindings(selected, [{'game_rel':self.gr, 'slots':[]}])
+                self.assertEqual((result['game_rel'], result['mapping_via']), (target, 'component'))
+
+    def test_wolverine_forearm_hair_uses_its_own_preview_material_on_the_shared_body(self):
+        root = 'Characters/1049/1049001'
+        body = f'{root}/Meshes/SK_1049_1049001'
+        scalp = f'{root}/Materials/MI_1049001_Hair_1'
+        forearm = f'{root}/Materials/MI_1049001_Equip_05'
+        slots = [
+            {'key': 'arms', 'slot_index': 9, 'slot_name': 'MI_1049001_Equip_05', 'game_rel': scalp},
+            {'key': 'hair', 'slot_index': 8, 'slot_name': 'MI_1049001_Hair_01_AngerHair', 'game_rel': scalp},
+        ]
+        with (patch('atelier.index.index_lookup', return_value={forearm.casefold() + '.uasset': (forearm, '', '')}),
+              patch('atelier.paths.skin_entries', return_value=[]),
+              patch('atelier.import_server.available', return_value=True),
+              patch('atelier.handlers.costume_components.installed_components', return_value=[]),
+              patch.object(meshstudio, 'preview_bindings', side_effect=lambda *_: [slot.copy() for slot in slots])):
+            for skin in ('1049001', '1049100', '1049101'):
+                arms, hair = meshstudio.material_bindings(skin, [{'game_rel': body}])
+                self.assertEqual(arms['preview_game_rel'], forearm)
+                self.assertEqual(arms['game_rel'], scalp)
+                self.assertNotIn('preview_game_rel', hair)
+
+    def test_adam_inherited_lobby_wand_uses_the_costume_material_in_preview(self):
+        root = 'Characters/1046/1046001/Weapons/Wand'
+        wand = f'{root}/Meshes/SK_WP_1046001_Wand_1046001'
+        stock = f'{root}/Materials/MI_1046001_Weapon'
+        slot = {'key': 'wand', 'slot_index': 0, 'slot_name': 'MI_1046001_Weapon', 'game_rel': stock}
+        with (patch('atelier.paths.skin_entries') as entries,
+              patch('atelier.import_server.available', return_value=True),
+              patch('atelier.handlers.costume_components.installed_components',
+                    return_value=[{'game_rel': wand, 'materials': [], 'shape': '0'}]) as components,
+              patch.object(meshstudio, 'preview_bindings', side_effect=lambda *_: [slot.copy()])):
+            for skin in ('1046100', '1046102'):
+                with self.subTest(skin=skin):
+                    colour = f'Characters/1046/{skin}/Weapons/Materials/MI_{skin}_Weapon'
+                    entries.return_value = [(colour + '.uasset', '')]
+                    components.return_value[0]['materials'] = []
+                    resolved, = meshstudio.material_bindings(skin, [{'game_rel': wand, 'lobby_shape': '0'}])
+                    self.assertEqual(resolved['preview_game_rel'], colour)
+                    self.assertEqual(resolved['game_rel'], stock)
+                    selected = 'Characters/1046/1046001/Weapons/Wand/Materials/MI_Another'
+                    components.return_value[0]['materials'] = [selected]
+                    override, = meshstudio.material_bindings(skin, [{'game_rel': wand, 'lobby_shape': '0'}])
+                    self.assertEqual(override['game_rel'], selected)
+                    self.assertNotIn('preview_game_rel', override)
+
+    def test_future_foundation_black_colour_ids_use_their_own_materials(self):
+        variants = (('1017503', '1017501', '', 'Textures'), ('1036506', '1036504', '', 'Texture'),
+                    ('1040502', '1040501', '10400_', 'Textures'), ('1050503', '1050501', '', 'Textures'),
+                    ('1051503', '1051501', '', 'Texture'))
+        for skin, base, rig, texture_dir in variants:
+            root = f'Characters/{skin[:4]}/{base}'
+            for lobby in (False, True):
+                with self.subTest(skin=skin, lobby=lobby):
+                    form = {'lobby_shape': '0'} if lobby else {}
+                    body = f'{root}/Meshes/SK_{skin[:4]}_{base}' + ('_Lobby' if lobby else '')
+                    stock = f'{root}/Materials/MI_{base}_{rig}Equip_01'
+                    black = f'{root}/Materials/Black/' + ('Lobby/' if lobby else '') + f'MI_{base}_{rig}Equip_01'
+                    mask = f'{root}/{texture_dir}/Black/T_{skin}_{rig}Equip_01_ColorID.uasset'
+                    proof = f'{root}/Materials/Black/MI_{base}_{rig}Equip_01.uasset'
+                    packages = {path.casefold(): (path, '', 'Marvel/Content/Marvel/')
+                                for path in (mask, proof, black + '.uasset')}
+                    slot = {'key': 'a', 'slot_index': 0, 'slot_name': 'Suit', 'game_rel': stock}
+                    with (patch('atelier.index.index_lookup', return_value=packages),
+                          patch('atelier.paths.skin_entries',
+                                side_effect=lambda selected: [(body + '.uasset', '')] if selected == base else []),
+                          patch('atelier.import_server.available', return_value=True),
+                          patch('atelier.handlers.costume_components.installed_components', return_value=[]),
+                          patch.object(meshstudio, 'preview_bindings', side_effect=lambda *_: [slot.copy()])):
+                        rows, = meshstudio.material_bindings(skin, [{'game_rel': body, **form}])
+                        self.assertEqual(rows['game_rel'], black)
+                        rows, = meshstudio.material_bindings(base, [{'game_rel': body, **form}])
+                        self.assertEqual(rows['game_rel'], stock)
+                        if not lobby:
+                            self.assertEqual(meshstudio.skin_meshes(skin)[0]['game_rel'], body)
+
+    def test_reed_black_variant_keeps_every_body_and_maps_the_transformed_lobby_slot(self):
+        root = 'Characters/1040/1040501'
+        alternate_mask = f'{root}/Textures/Black/T_1040502_10400_Equip_01_ColorID.uasset'
+        proof = f'{root}/Materials/Black/MI_1040501_10400_Equip_01.uasset'
+        black = f'{root}/Materials/Black/10401/MI_1040501_10401_Equip_01'
+        packages = {path.casefold(): (path, '', 'Marvel/Content/Marvel/')
+                    for path in (alternate_mask, proof, black + '.uasset')}
+        base_meshes = [(f'{root}/Meshes/{rig}/SK_{rig}_1040501.uasset', '')
+                       for rig in ('10400', '10401', '10403')]
+        with (patch('atelier.index.index_lookup', return_value=packages),
+              patch('atelier.paths.skin_entries', side_effect=lambda skin: base_meshes if skin == '1040501' else [])):
+            self.assertEqual(meshstudio.skin_meshes('1040502'), meshstudio.skin_meshes('1040501'))
+            self.assertEqual(len(meshstudio.skin_meshes('1040502')), 3)
+            lobby_material = f'{root}/Materials/10401/Lobby/MI_1040501_10401_Equip_01'
+            self.assertEqual(meshstudio._preview_material_override('1040501', {'lobby_shape': '1'}, lobby_material), black)
+
+    def test_lobby_pods_alias_only_verified_iron_man_placeholder_slots(self):
+        stock = 'Characters/1034/1034001/Meshes/SK_1034_1034001_Lobby'
+        steam = 'Characters/1034/1034500/Meshes/SK_1034_1034500_Lobby'
+        endgame = 'Characters/1034/1034800/Meshes/SK_1034_1034800_Lobby'
+        for skin, mesh, slot, name, weapon in (
+            ('1034001', stock, 14, 'M_Hide_01', 'EnergyBeamEmitter'),
+            ('1034001', stock, 15, 'M_Hide_02', 'FloatingGun'),
+            ('1034100', stock, 14, 'M_Hide_01', 'EnergyBeamEmitter'),
+            ('1034100', stock, 15, 'M_Hide_02', 'FloatingGun'),
+            ('1034500', steam, 8, 'MI_WP_1034500_EnergyBeamEmitter', 'EnergyBeamEmitter'),
+            ('1034800', endgame, 8, 'MI_WP_1034800_EnergyBeamEmitter_02', None),
+        ):
+            with self.subTest(skin=skin, slot=slot):
+                placeholder = 'Characters/Common/Materials/' + ('M_Hide' if mesh == stock else 'MI_Hide')
+                binding = {'key': 'pod', 'mesh_game_rel': mesh, 'slot_index': slot, 'slot_name': name, 'game_rel': placeholder}
+                hair = {**binding, 'key': 'hair', 'slot_index': 0, 'slot_name': 'MI_1034001_Hair_01',
+                        'game_rel': 'Characters/Common/Materials/MI_Hide'}
+                wrong = {**binding, 'key': 'wrong', 'slot_name': 'Unexpected'}
+                shared = {**binding, 'key': 'shared', 'shared_slots': [binding, hair]}
+                suffix = '_02' if weapon == 'FloatingGun' else ''
+                source = f'Characters/1034/{skin}/Weapons/{weapon}/Materials/MI_{skin}_{weapon}_Weapon{suffix}'
+                entry = source + '.uasset'
+                index = {entry.casefold(): (entry, '', 'Marvel/Content/Marvel/')} if weapon else {}
+                with (patch('atelier.index.index_lookup', return_value=index), patch('atelier.paths.skin_entries', return_value=[]),
+                      patch('atelier.import_server.available', return_value=True),
+                      patch('atelier.handlers.costume_components.installed_components', return_value=[]),
+                      patch.object(meshstudio, 'preview_bindings', return_value=[binding, hair, wrong, shared])):
+                    results = list(meshstudio.material_bindings(skin, [{'game_rel': mesh, 'lobby_shape': '0'}]))
+                self.assertEqual(results[0].get('preview_game_rel'), source if weapon else None)
+                self.assertEqual(results[0]['game_rel'], placeholder)
+                self.assertTrue(all('preview_game_rel' not in row for row in results[1:]))
+
+    def test_classic_contrast_uses_installed_glass_when_gameplay_override_is_missing(self):
+        body = 'Characters/1050/1050310/Meshes/SK_1050_1050310'
+        stock = 'Characters/1050/1050310/Materials/MI_1050310_Equip_06'
+        missing = 'Characters/1050/1050312/Materials/MI_1050312_Equip_06'
+        glass = 'Characters/1050/1050312/Materials/Lobby/MI_1050312_Equip_06'
+        packages = {(glass + '.uasset').casefold(): (glass + '.uasset', '', 'Marvel/Content/Marvel/')}
+        slot = {'key': 'a', 'slot_index': 0, 'slot_name': 'Glass', 'game_rel': stock}
+        with (patch('atelier.index.index_lookup', return_value=packages),
+              patch('atelier.paths.skin_entries', return_value=[]),
+              patch('atelier.import_server.available', return_value=True),
+              patch('atelier.handlers.costume_components.installed_components',
+                    return_value=[{'game_rel': body, 'materials': [missing]}]),
+              patch.object(meshstudio, 'preview_bindings', side_effect=lambda *_: [slot.copy()])):
+            rows, = meshstudio.material_bindings('1050312', [{'game_rel': body}])
+            self.assertEqual(rows['game_rel'], glass)
+            packages[(missing + '.uasset').casefold()] = (missing + '.uasset', '', 'Marvel/Content/Marvel/')
+            rows, = meshstudio.material_bindings('1050312', [{'game_rel': body}])
+            self.assertEqual(rows['game_rel'], missing)
+
+    def test_unreadable_component_assignments_require_retry_and_cancellation_propagates(self):
+        from atelier import jobs
+        meshes = [{'game_rel': self.gr, 'slots':[{'key':'body', 'name':'Body'}]}]
+        original = self.slots[0]['mi']
+        binding = {'key':'body', 'slot_index':0, 'slot_name':'Body', 'mapping_via':'imports', 'game_rel':original}
+        failure = OSError('Costume actor could not be decoded')
+        with (patch('atelier.paths.skin_entries', return_value=[]),
+              patch('atelier.import_server.available', return_value=True),
+              patch.object(meshstudio, 'preview_bindings', side_effect=lambda *_: [binding.copy()]),
+              patch('atelier.handlers.costume_components.installed_components', side_effect=[failure, jobs.Cancelled(), []])):
+            with self.assertRaisesRegex(RuntimeError, r'1029001.*Reopen the preview to retry') as failed:
+                next(meshstudio.material_bindings('1029001', meshes))
+            self.assertIs(failed.exception.__cause__, failure)
+            with self.assertRaises(jobs.Cancelled):
+                next(meshstudio.material_bindings('1029001', meshes))
+            # A successful lookup with no authored override can now use the verified mesh default.
+            result, = meshstudio.material_bindings('1029001', meshes)
+            self.assertEqual((result['game_rel'], result['mapping_via']), (original, 'imports'))
+
+    def test_shared_glb_material_does_not_choose_between_different_component_slots(self):
+        b = {'game_rel':'Base', 'shared_slots':[{'slot_index':2}, {'slot_index':5}]}
+        meshstudio._apply_component_material(b, [[None, None, 'Second']])
+        self.assertEqual(b['game_rel'], 'Base')
+        self.assertIn('material_warning', b)
+        self.assertEqual(b['mapping_via'], 'ambiguous')
+        self.assertNotIn('mapping_error', b)
+        self.assertEqual(b['shared_slots'], [{'slot_index':2}, {'slot_index':5}])
+        self.assertNotIn('material_set_override', b)
+
+    def test_conflicting_component_shapes_preserve_visibility_without_verifying_the_material(self):
+        binding = {'game_rel':'Original', 'slot_index':0, 'mapping_via':'imports'}
+        meshstudio._apply_component_material(binding, [['ShapeOne'], ['ShapeTwo']])
+        self.assertEqual(binding['game_rel'], 'Original')
+        self.assertEqual(binding['slot_index'], 0)
+        self.assertEqual(binding['mapping_via'], 'ambiguous')
+        self.assertNotIn('mapping_error', binding)
+
+    def test_namor_inherits_the_lobby_trident_in_gameplay(self):
+        skin = '1045502'
+        body = f'Characters/1045/{skin}/Meshes/SK_1045_{skin}'
+        trident = 'Characters/1045/1045001/Weapons/Trident/Meshes/SK_WP_1045001_Trident'
+        entries = [{'kind': 'weapon', 'game_rel': trident, 'shape': '0'}]
+        with (patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components', return_value=entries)):
+            rows = meshstudio.skin_meshes(skin)
+        self.assertEqual([row['game_rel'] for row in rows], [body, trident])
+        self.assertTrue(rows[1]['auto_equip'])
+
+    def test_olives_peni_preview_restores_both_models_and_shoulder_launchers(self):
+        source = 'Characters/1042/1042001/'
+        base_mech = source + 'Meshes/SK_1042_1042001'
+        left = source + 'Weapons/Launcher_L/Meshes/SK_WP_1042001_Launcher_L'
+        pilot = 'Characters/1042/1042100/1042_Girl/Meshes/SK_1042_Girl_1042100'
+        def indexed(skin):
+            assets = [base_mech, left] if skin == '1042001' else [pilot]
+            return [(asset + '.uasset', '') for asset in assets]
+        def actor(skin, lobby=False):
+            return [{'kind': 'body', 'game_rel': pilot + '_Lobby' if lobby else base_mech, 'shape': '0'}]
+        with (patch('atelier.paths.skin_entries', side_effect=indexed),
+              patch('atelier.handlers.costume_components.installed_components', side_effect=actor),
+              patch('atelier.handlers.peni_deployables.installed_deployables', return_value=[])):
+            rows = meshstudio.skin_meshes('1042100')
+        self.assertEqual([row['game_rel'] for row in rows if row['kind'] == 'body'], [base_mech, pilot, pilot + '_Lobby'])
+        launch, = [row for row in rows if row['kind'] == 'weapon']
+        self.assertEqual(launch['attachment'], {'socket': 'L_Armor_C_pos', 'anchor': 'L_Sot_Armor_Root'})
+        self.assertTrue(launch['auto_equip'])
+
+    def test_peni_mech_loads_if_deployable_cues_are_unavailable(self):
+        body = 'Characters/1042/1042001/Meshes/SK_1042_1042001'
+        with (patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components', return_value=[]),
+              patch('atelier.handlers.peni_deployables.installed_deployables',
+                    side_effect=RuntimeError('Fixture cue decode failed'))):
+            rows = meshstudio.skin_meshes('1042001')
+        self.assertEqual([row['game_rel'] for row in rows], [body])
+
+    def test_moon_knight_keeps_the_emote_sceptre_and_ability_blade_optional(self):
+        base = 'Characters/1030/1030001/Weapons/'
+        props = [base + 'Emotes/Scepter/Meshes/SK_WP_10305032100_Scepter',
+                 base + 'MoonBlade/Meshes/SK_WP_1030001_MoonBlade']
+        rows = meshstudio._indexed_meshes('1030001', [(path + '.uasset', '') for path in props])
+        self.assertEqual([row['game_rel'] for row in rows], props)
+        self.assertFalse(any(row['auto_equip'] for row in rows))
+
+    def test_gambit_equips_the_costume_pole_stored_under_the_base_skin(self):
+        skin = '1058304'
+        body = 'Characters/1058/1058304/Meshes/SK_1058_1058304'
+        pole = 'Characters/1058/1058001/Weapons/Pole/Meshes/SK_WP_1058304_Pole'
+        cards = 'Characters/1058/1058304/Weapons/Cards/Meshes/SK_WP_1058304_Cards'
+        rows = [
+            {'kind': 'body', 'game_rel': body + '_Lobby', 'shape': '0'},
+            {'kind': 'weapon', 'game_rel': pole, 'shape': '0'},
+            {'kind': 'weapon', 'game_rel': cards, 'shape': '0'},
+        ]
+        with (patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components', return_value=rows)):
+            parts = meshstudio.skin_meshes(skin)
+        self.assertEqual([part['game_rel'] for part in parts], [body, pole])
+        self.assertTrue(parts[1]['auto_equip'])
+
+    def test_blade_keeps_the_gameplay_dagger_from_the_costume_actor(self):
+        body = 'Characters/1044/1044302/Meshes/SK_1044_1044302'
+        dagger = 'Characters/1044/1044001/Weapons/Dagger/Meshes/SK_WP_1044001_Dagger'
+        shotgun = 'Characters/1044/1044001/Weapons/Shotgun/Meshes/SK_WP_1044001_Shotgun'
+        parts = [{'kind': 'body', 'game_rel': body, 'shape': '0'},
+                 {'kind': 'weapon', 'game_rel': dagger, 'shape': '0'},
+                 {'kind': 'weapon', 'game_rel': shotgun, 'shape': '0'}]
+        with (patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components', return_value=parts) as resolve):
+            rows = meshstudio.skin_meshes('1044302')
+            resolve.assert_called_once_with('1044302')
+            self.assertEqual([row['game_rel'] for row in rows], [body, dagger])
+            self.assertTrue(rows[1]['auto_equip'])
+            self.assertEqual(rows[1]['hand'], 'both')
+            resolve.return_value = parts[:1]
+            self.assertEqual([row['game_rel'] for row in meshstudio.skin_meshes('1044302')], [body])
+
+    def test_blade_knight_equips_the_gameplay_sword_in_both_hands(self):
+        root = 'Characters/1044/1044800/'
+        body = root + 'Meshes/SK_1044_1044800'
+        lobby_sword = root + 'Weapons/Dagger/Meshes/SK_WP_1044800_Dagger'
+        gameplay_sword = lobby_sword + '1'
+        entries = [(path + '.uasset', '') for path in (body, lobby_sword, gameplay_sword)]
+        with patch('atelier.paths.skin_entries', return_value=entries):
+            rows = meshstudio.skin_meshes('1044800')
+        self.assertEqual([(row['game_rel'], row.get('hand')) for row in rows if row.get('auto_equip')],
+                         [(gameplay_sword, 'both')])
+        self.assertIn(lobby_sword, [row['game_rel'] for row in rows])
+
+    def test_mrs_barnes_loads_the_inherited_show_actor_baton_pair(self):
+        body = 'Characters/1033/1033501/Meshes/SK_1033_1033501'
+        batons = [f'Characters/1033/1033001/Weapons/Stick_{side}/Meshes/SK_WP_1033001_Stick_{side}' for side in 'LR']
+        rifle = 'Characters/1033/1033001/Weapons/ElectricRifle/Meshes/SK_WP_1033001_ElectricRifle'
+        parts = [{'kind': 'weapon', 'game_rel': path, 'shape': '0'} for path in (*batons, rifle)]
+        with (patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components', return_value=parts) as resolve):
+            rows = meshstudio.skin_meshes('1033501')
+        resolve.assert_called_once_with('1033501', lobby=True)
+        self.assertEqual([row['game_rel'] for row in rows], [body, *batons])
+        self.assertTrue(all(row['auto_equip'] for row in rows[1:]))
+
+    def test_white_suit_equips_both_batons_and_keeps_the_rifle_selectable(self):
+        root = 'Characters/1033/1033800/'
+        body = root + 'Meshes/SK_1033_1033800'
+        rifle = root + 'Weapons/ElectricRifle/Meshes/SK_WP_1033800_ElectricRifle'
+        batons = [root + f'Weapons/Stick_{side}/Meshes/SK_WP_1033800_Stick_{side}_Anim' for side in 'LR']
+        entries = [(path + '.uasset', '') for path in (body, rifle, *batons)]
+        with patch('atelier.paths.skin_entries', return_value=entries):
+            self.assertEqual({row['game_rel']: row['auto_equip'] for row in meshstudio.skin_meshes('1033800')[1:]},
+                             {rifle: False, **dict.fromkeys(batons, True)})
+            entries.pop()
+            self.assertTrue(meshstudio.skin_meshes('1033800')[1]['auto_equip'])
+
+    def test_deadpool_costumes_with_stock_weapon_rigs_inherit_both_pistols(self):
+        bodies = {skin: f'Characters/1057/{skin}/Meshes/SK_1057_{skin}'
+                  for skin in ('1057102', '1057301', '1057800')}
+        stock = 'Characters/1057/1057001/Weapons'
+        pistols = [f'{stock}/DesertEagle_{side}/Meshes/SK_WP_1057001_DesertEagle_{side}' for side in 'LR']
+        sword = f'{stock}/Katana_L/Meshes/SK_WP_1057001_Katana_L'
+        entries = {skin: [(body + '.uasset', '')] for skin, body in bodies.items()}
+        entries.update({'1057103': [], '1057001': [(p + '.uasset', '') for p in (*pistols, sword)]})
+        bodies['1057103'] = bodies['1057102']
+        components = [{'game_rel': bodies['1057102'], 'kind': 'body', 'materials': []}]
+        with (patch('atelier.paths.skin_entries', side_effect=entries.__getitem__),
+              patch('atelier.handlers.costume_components.installed_components', return_value=components)):
+            for skin, body in bodies.items():
+                with self.subTest(skin=skin):
+                    parts = meshstudio.skin_meshes(skin)
+                    self.assertEqual([p['game_rel'] for p in parts], [body, *pistols])
+                    self.assertTrue(all(p['auto_equip'] for p in parts[1:]))
+
+    def test_elsa_equips_both_guns_at_the_show_actor_sockets(self):
+        root = 'Characters/1059/1059001'
+        body = f'{root}/Meshes/SK_1059_1059001'
+        weapons = {name: f'{root}/Weapons/{name}/Meshes/SK_WP_1059001_{name}'
+                   for name in ('BreathGun', 'ElephantGun', 'ShotGun')}
+        entries = [(p + '.uasset', '') for p in (body, *weapons.values())]
+        with patch('atelier.paths.skin_entries', return_value=entries):
+            rows = meshstudio.skin_meshes('1059001')
+        self.assertEqual({row['game_rel']: row['attachment'] for row in rows if row.get('auto_equip')}, {
+            weapons['ElephantGun']: {'socket': 'weapon_root_l', 'anchor': 'Root'},
+            weapons['ShotGun']: {'socket': 'weapon_root_r', 'anchor': 'Root'},
+        })
+        self.assertFalse(next(row for row in rows if row['name'].endswith('BreathGun'))['auto_equip'])
+
+    def test_ignite_daredevil_defaults_to_the_inherited_short_club_pair(self):
+        body = 'Characters/1055/1055104/Meshes/SK_1055_1055104'
+        stock = 'Characters/1055/1055001/Weapons'
+        nunchaku = [f'{stock}/Nunchaku_{side}/Meshes/SK_WP_1055001_Nunchaku_{side}' for side in 'LR']
+        clubs = [f'{stock}/ShortStick_{side}/Meshes/SK_WP_1055001_ShortStick_{side}' for side in 'LR']
+        entries = {'1055104': [(body + '.uasset', '')],
+                   '1055001': [(p + '.uasset', '') for p in (*nunchaku, *clubs)]}
+        with patch('atelier.paths.skin_entries', side_effect=entries.__getitem__):
+            parts = meshstudio.skin_meshes('1055104')
+            entries['1055001'].pop()
+            incomplete = meshstudio.skin_meshes('1055104')
+        self.assertEqual([part['game_rel'] for part in parts], [body, *nunchaku, *clubs])
+        self.assertEqual([part['game_rel'] for part in parts if part.get('auto_equip')], clubs)
+        self.assertEqual([part['game_rel'] for part in incomplete], [body, *nunchaku])
+        self.assertFalse(any(part.get('auto_equip') for part in incomplete))
+
+    def test_daredevil_weapon_recolour_uses_the_matching_form_for_the_shared_club(self):
+        stock = 'Characters/1055/1055001/Weapons'
+        target = 'Characters/1055/1055102'
+        materials = [f'{target}/Weapons/Materials/MI_1055102_Weapons_01',
+                     f'{target}/Materials/Lobby/MI_1055102_Weapons_01']
+        entries = [(path + '.uasset', '') for path in materials]
+        cases = [('', None, materials[0]), ('', '0', materials[1]), ('_Lobby', '0', materials[1]),
+                 ('_Lobby', None, materials[1])]
+        for lobby, shape, replacement in cases:
+            with self.subTest(lobby=lobby, shape=shape):
+                club = f'{stock}/ShortStick_L{lobby}/Meshes/SK_WP_1055001_ShortStick_L{lobby}'
+                original = f'{stock}/Nunchaku_L/Materials/MI_WP_1055001_Nunchaku_L_Weapons_01'
+                metal = original[:-2] + '02'
+                binding = {'key': 'grip', 'slot_index': 0, 'slot_name': 'Grip', 'game_rel': original}
+                untreated = {'key': 'metal', 'slot_index': 1, 'slot_name': 'Metal', 'game_rel': metal}
+                actor_parts = [{'game_rel': club, 'materials': [], 'shape': '0'}] if lobby else []
+                with (patch('atelier.paths.skin_entries', return_value=entries),
+                      patch('atelier.import_server.available', return_value=True),
+                      patch.object(meshstudio, 'preview_bindings', return_value=[binding, untreated]),
+                      patch('atelier.handlers.costume_components.installed_components', return_value=actor_parts)):
+                    grip, other = meshstudio.material_bindings('1055102', [{'game_rel': club, 'slots': [],
+                                                                           'lobby_shape': shape}])
+                self.assertEqual(grip['game_rel'], replacement)
+                self.assertTrue(grip['material_set_override'])
+                self.assertEqual(other['game_rel'], metal)
+
+    def test_manually_selected_material_set_keeps_unique_name_match_for_unrelated_mesh(self):
+        target = 'Characters/1029/1029100/Materials/MI_1029100_Body'
+        original = 'Characters/1029/1029001/Materials/MI_1029001_Body'
+        binding = {'key':'body', 'slot_index':0, 'slot_name':'Body', 'game_rel':original, 'mapping_via':'imports'}
+        with (patch('atelier.paths.skin_entries', return_value=[(target+'.uasset','')]) as entries,
+              patch('atelier.import_server.available', return_value=True),
+              patch.object(meshstudio, 'preview_bindings', side_effect=lambda *_: [binding.copy()]),
+              patch('atelier.handlers.costume_components.installed_components',
+                    return_value=[{'game_rel':self.gr+'_Other','materials':[target]}])):
+            result, = meshstudio.material_bindings('1029100', [{'game_rel':self.gr, 'slots':[]}])
+            entries.return_value.append((target.replace('/Materials/', '/Materials/Lobby/')+'.uasset', ''))
+            ambiguous, = meshstudio.material_bindings('1029100', [{'game_rel':self.gr, 'slots':[]}])
+        self.assertEqual(result['game_rel'], target)
+        self.assertTrue(result['material_set_override'])
+        self.assertEqual(result['mapping_via'], 'imports')
+        self.assertEqual(ambiguous['game_rel'], original)
+        self.assertEqual(ambiguous['mapping_via'], 'ambiguous')
+        self.assertEqual(ambiguous['slot_index'], 0)
+        self.assertNotIn('mapping_error', ambiguous)
+
+    def test_shared_weapon_recolour_uses_the_weapon_material_when_lobby_name_collides(self):
+        weapon = 'Characters/1033/1033504/Weapons/Stick_L/Meshes/SK_1033504_Stick_L'
+        original = 'Characters/1033/1033504/Weapons/Stick_L/Materials/MI_1033504_Weapon_01'
+        target = 'Characters/1033/1033506/Weapons/Stick/Materials/MI_1033506_Weapon_01'
+        lobby = 'Characters/1033/1033506/Materials/Lobby/MI_1033506_Weapon_01'
+        binding = {'key': 'stick', 'slot_index': 0, 'slot_name': 'Weapon', 'game_rel': original, 'mapping_via': 'imports'}
+        with (patch('atelier.paths.skin_entries', return_value=[(p + '.uasset', '') for p in (target, lobby)]),
+              patch('atelier.import_server.available', return_value=True),
+              patch.object(meshstudio, 'preview_bindings', return_value=[binding]),
+              patch('atelier.handlers.costume_components.installed_components', return_value=[])):
+            result, = meshstudio.material_bindings('1033506', [{'game_rel': weapon, 'slots': []}])
+        self.assertEqual(result['game_rel'], target)
+        self.assertTrue(result['material_set_override'])
 
     def test_preview_batches_validated_mesh_sources_before_resolving_slots(self):
         from atelier.handlers import texture

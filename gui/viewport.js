@@ -11,8 +11,11 @@ import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor } from './viewport-effects.js';
 import { galleryShade } from './viewport-gallery.js';
-import { textureRoles, cosmicSurface, characterSurfaceDetails, applyPreviewOrm, previewOpacityMap, translucentPreview, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
-import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide } from './viewport-attachments.js';
+import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, addLunaEyeAtlasUV, repairCollapsedPreviewNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, usesTorchHeat, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { loadWarlockStar } from './viewport-warlock.js';
+import { loadStrangeWristRings } from './viewport-strange.js';
+import { loadTorchFlames } from './viewport-torch.js';
+import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre, fitMagikStandingSword, fitMoonKnightStandingCrescents, fitThorStandingHammer } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
 import { createSkinVfxEditor } from './skin-vfx.js';
@@ -44,6 +47,7 @@ let animation, skinVfx, lastFrame = 0;
 let materialTask = null;
 let materialLoad = null;
 let modelLoad = null, modelLoading = false;
+let showAbilityWeapons = false;
 const visibilityBusy = new Set();
 let meshSlots = [];
 let heroId = '';
@@ -296,16 +300,18 @@ function hexToLin(hex) {
   return [c.r,c.g,c.b].map(inverseAces);
 }
 
-function pickBaseIdx(colors) {
+function pickBaseIdx(colors, explicitOnly = false) {
   if (!colors || !colors.length) return -1;
   const score = n => {
     n = (n || '').toLowerCase();
-    // Reflection and halo colours can be labelled as tints but belong to effects.
+    // Effects and back-face inputs can be labelled as tints but do not colour the whole surface.
     if (/emissive|glow|spec|rim|fresnel|subsurf|sss|ambient|shadow|cube[ _-]?map|reflection|_ao\b/.test(n)
-        || /(?:^|[ _-])halo(?:[ _-]|colou?r|tint|$)/.test(n)) return -10;
+        || /(?:^|[ _-])halo(?:[ _-]|colou?r|tint|$)/.test(n)
+        || /^v?fx[ _-]|^back[ _-]?base[ _-]?(?:color|tint)$/.test(n)) return -10;
     // A global tint takes precedence over colours for a named material effect,
     // e.g. Venom's VenousGrowthBaseColor must not replace its white BaseTint.
     if (/^(?:base[ _-]?(?:color|tint)|albedo|diffuse)(?:[ _-]?color)?$/.test(n)) return 8;
+    if (explicitOnly) return -10;
     if (/base.?color|albedo|diffuse/.test(n)) return 6;
     if (/main.?color|body.?color|skin.?color/.test(n)) return 5;
     if (/^color$|_color\b|tint/.test(n)) return 4;
@@ -318,16 +324,25 @@ function pickBaseIdx(colors) {
 }
 
 function previewBaseIdx(info, colors = info.colors) {
+  const master = info.surface?.shader_master || info.surface?.parent || '';
+  if (/^M_1027301_Gem$/i.test(master)) return (colors || []).findIndex(row => /^Gra_DownColor$/i.test(row.name));
+  // Base_Color belongs to the Torch's heat layer. BaseTint controls the paint.
+  if (usesTorchHeat(master, info.game_rel)) return (colors || []).findIndex(row => /^BaseTint$/i.test(row.name));
+  // Iron Fist's stars and Reed's defence colour belong to their ability effects.
+  if (/^M_(?:1052_(?:Body|Cape)|1040001_Body)$/i.test(master)) return pickBaseIdx(colors, true);
   const cosmic = cosmicSurface(info);
   if (cosmic && cosmic.baseParam !== 'bgtex') return (colors || []).findIndex(row => /^color[_ ]*overlay$/i.test(row.name));
-  return pickBaseIdx(colors);
+  // Hellfire Protocol's painted crystal and skin already have the standing
+  // palette. Its purple BaseColor_High is part of the crystal effect.
+  const paintedHellfire = /^Characters\/1053\/1053300\/Materials\/(?:Lobby\/)?MI_1053300_(?:Body|Equip)_01$/i.test(info.game_rel);
+  return pickBaseIdx(colors, paintedHellfire);
 }
 
 function previewTextureUrl(info, role, path, param) {
   const url = info.texture_roles?.[role] === path && info.texture_urls?.[role];
   if (url || !info.texture_sources?.length) return url || undefined;
   const cosmic = cosmicSurface(info);
-  param ||= role === 'basecolor' && translucentPreview(info)?.crystalMask ? 'diffusetex'
+  param ||= role === 'basecolor' && (translucentPreview(info)?.crystalMask || paintedCrystalDiffuse(info)) ? 'diffusetex'
     : role === 'basecolor' && path === cosmic?.base ? cosmic?.baseParam
     : role === 'emissive' && path === cosmic?.galaxy ? 'xktex2' : null;
   return param ? info.texture_sources.find(source => source.custom
@@ -335,7 +350,7 @@ function previewTextureUrl(info, role, path, param) {
 }
 
 function translucentTextures(info) {
-  const effect = translucentPreview(info);
+  const effect = previewEffects(info);
   return Object.entries(effect?.maps || {}).map(([name, path]) => [path, translucentTextureSlot(name),
     previewTextureUrl(info, null, path, effect.params[name])]);
 }
@@ -396,7 +411,7 @@ function init() {
 
   const hemisphere = new THREE.HemisphereLight(0xffffff, 0x404050, .45); scene.add(hemisphere);
   const key  = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(1, 2, 1.5);   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xaaccff, 0.5); fill.position.set(-1.5, 0.6, -1); scene.add(fill);
+  const fill = new THREE.DirectionalLight(0xe0eaff, 0.78); fill.position.set(-1.35, 0.75, -1.7); scene.add(fill);
   const rim = new THREE.DirectionalLight(0xffffff, 0); rim.visible = false; scene.add(rim);
 
   grid = createViewportFloor();
@@ -404,14 +419,45 @@ function init() {
 
   modelRoot = new THREE.Group();
   scene.add(modelRoot);
-  animation = createViewportAnimation({objects:()=>objects.filter(object=>object.root.visible && object.kind !== 'weapon'), fetch:sceneFetch, frame:()=>{if(!preserveAnimationCamera)frameCamera();}, notify:note, changed:()=>inspection?.refresh()});
+  animation = createViewportAnimation({
+    objects:()=>objects.filter(object=>object.root.visible && object.kind !== 'weapon'),
+    fetch:sceneFetch, frame:()=>{if(!preserveAnimationCamera)frameCamera();}, notify:note, changed:()=>inspection?.refresh(),
+    companions:() => {
+      const pair = peniForms();
+      const pilot = pair && objects[pair.pilot];
+      if (pilot?.root.visible && objects[pair.mech].root.visible) {
+        return [{object:pilot, mesh:meshMeta[pair.pilot].game_rel}];
+      }
+      return objects.flatMap((object, index) => {
+        if (!object.root.visible) return [];
+        const mesh = meshMeta[index]?.game_rel;
+        const paired = /^Characters\/(?:1014\/1014\d{3}\/Weapons\/ElectronGun|1041\/1041\d{3}\/Weapons\/BoltsGun|1032\/1032\d{3}\/Weapons\/(?:Squirrel|TippyToe)|1043\/1043\d{3}\/Weapons\/Gun(?:_[LR])?)\/Meshes\//i.test(mesh);
+        const corsairHead = /^Characters\/1035\/1035303\/Weapons\/Head\/Meshes\/SK_WP_1035303_Head(?:_Inner)?$/i.test(mesh);
+        const force = /^SK_WP_1054\d{3}_PhoenixVFX_Lobby$/i.test(object.name);
+        return paired || corsairHead || force ? [{object, mesh, paired: paired || corsairHead}] : [];
+      });
+    },
+    prepareStandingAdjustment:(object, clip) => {
+      const mesh = meshMeta[objects.indexOf(object)]?.game_rel;
+      const standingGrip = fitLokiStandingSceptre(object.rig, mesh, clip)
+        || fitMoonKnightStandingCrescents(object.rig, mesh, clip)
+        || fitThorStandingHammer(object.rig, mesh, clip);
+      if (standingGrip) return standingGrip;
+      const sword = fitMagikStandingSword(object.rig, mesh, clip);
+      if (!sword) return null;
+      const separateSword = objects.some(weapon => weapon.kind === 'weapon' && weapon.root.visible &&
+        weapon.binding?.body === object && !weapon.attachment && weapon.rig?.nodes.has('Sword_WeaponHandle'));
+      return separateSword ? null : sword;
+    },
+  });
   inspection = createViewportInspection({renderer, scene, camera, controls, grid, modelRoot,
     lights:[hemisphere,key,fill,rim], objects:() => objects,
     primaryMeshRel:() => {
       const idx = objects.findIndex(o => o.loaded && o.root.visible && o.kind !== 'weapon');
       return meshMeta[idx >= 0 ? idx : 0]?.game_rel || '';
     },
-    materials:() => ({data:matData, byName:matsByName, edited}),
+    meshPath:object => meshMeta[objects.indexOf(object)]?.game_rel,
+    materials:() => ({data:matData, byName:matsByName, edited, showAbilityWeapons}),
     context:()=>({project:viewportProject,skin:currentSkin||meshSkin}),
     beginGalleryLoad,
     fetch:(url, options) => materialFetch(url, options), texture:materialTexture, url:projectUrl, hex:linToHex,
@@ -458,25 +504,20 @@ function init() {
   });
   $('viewport-mat-reset').addEventListener('click', revertEdits);
   $('viewport-material-search').addEventListener('input', filterMaterials);
-  $('viewport-model-choice').addEventListener('change', event => {
-    const value = event.target.value;
-    const targets=objects.filter((object,index)=>value==='all' || object.kind!=='weapon' && index===Number(value));
-    changeObjects(targets,()=>{
-      for (const [index, object] of objects.entries()) {
-        if (object.kind === 'weapon') { if (value === 'all') object.enabled=true; }
-        else object.root.visible = object.loaded && (value === 'all' || index === Number(value));
-      }
-      soloSnapshot = soloTarget = null;
-      selectedMaterial = null;
-    },{automatic:true}).then(() => { rememberWorkspace(); inspection?.weightedSettle?.(); });
-    $('viewport-model-menu').open = false;
+  $('viewport-peni-forms').addEventListener('click', event => {
+    const view = event.target.closest('button')?.dataset.peniView;
+    const pair = peniForms();
+    if (!view || !pair || modelLoading) return;
+    selectPreviewMesh(view === 'both' ? 'both' : String(pair[view]));
   });
+  $('viewport-model-choice').addEventListener('change', event => selectPreviewMesh(event.target.value));
   $('viewport-blender-btn').addEventListener('click', editInBlender);
   $('viewport-blender-send').addEventListener('click', sendToBlenderLive);
   $('viewport-load-lobby-forms').addEventListener('click', loadLobbyForms);
   $('viewport-lobby-form').addEventListener('change', switchLobbyForm);
   $('viewport-show-all').addEventListener('click', showAllObjects);
   $('viewport-show-hidden').addEventListener('click', showAllObjects);
+  $('viewport-ability-weapons').addEventListener('click', toggleAbilityWeapons);
 
   window.addEventListener('resize', onResize);
   new ResizeObserver(onResize).observe($('viewport-stage'));
@@ -554,6 +595,9 @@ function disposeTree(obj) {
       for (const value of Object.values(m)) {
         if (value?.isTexture && !keep.has(value)) dispose(value);
       }
+      if (o.userData.previewEffect) {
+        for (const texture of Object.values(m.translucentMaps || {})) if (!keep.has(texture)) dispose(texture);
+      }
       dispose(m);
     });
   });
@@ -628,6 +672,7 @@ function clearModel() {
   baselineMaps.clear();
   for (const ch of [...modelRoot.children]) { modelRoot.remove(ch); disposeTree(ch); }
   matsByName = {}; matData = {}; edited = {}; currentSkin = null; objects = []; meshMeta = []; meshSlots=[];
+  showAbilityWeapons = false;
   lobbyForms = []; lobbyShape = null; lobbyFormsLoading = false;
   selectedMaterial = null;
   $('viewport-material-search').value = '';
@@ -635,6 +680,7 @@ function clearModel() {
   $('viewport-material-empty').hidden = false;
   $('viewport-mat-count').textContent = '';
   $('viewport-model-choice').replaceChildren(); $('viewport-model-label').textContent = 'Model';
+  $('viewport-peni-forms').hidden = true;
   for (const menu of document.querySelectorAll('#viewport-box details')) menu.open = false;
   soloSnapshot = soloTarget = null;
   const list = $('viewport-mat-list'); if (list) list.innerHTML = '';
@@ -751,6 +797,30 @@ function updateSidebarVisibility() {
   $('viewport-model-menu').querySelector('summary').setAttribute('aria-disabled', String(!hasObjects));
   $('viewport-material-search').disabled = !hasMats;
   syncLobbyForms();
+  const abilityToggle = $('viewport-ability-weapons');
+  const visibleBodies = new Set(objects.flatMap((object, index) => object.kind === 'body' && object.root.visible
+    ? [meshMeta[index]?.game_rel] : []));
+  abilityToggle.hidden = !Object.values(matData).some(info =>
+    info.preview_ability_weapon && visibleBodies.has(info.mesh_game_rel));
+  abilityToggle.setAttribute('aria-pressed', String(showAbilityWeapons));
+  inspection?.refresh();
+}
+
+function applySectionVisibility(name, info) {
+  const visible = !info.hidden && !info.preview_hidden && (!info.preview_ability_weapon || showAbilityWeapons);
+  for (const material of matsByName[name] || []) material.visible = visible;
+}
+
+function toggleAbilityWeapons() {
+  const button = $('viewport-ability-weapons');
+  if (button.hidden || inspection?.capturing()) return;
+  showAbilityWeapons = !showAbilityWeapons;
+  button.setAttribute('aria-pressed', String(showAbilityWeapons));
+  for (const [name, info] of Object.entries(matData)) {
+    if (info.preview_ability_weapon) applySectionVisibility(name, info);
+  }
+  syncAttachments();
+  buildObjectPanel();
   inspection?.refresh();
 }
 
@@ -759,6 +829,19 @@ function showAllObjects() {
     for (const object of objects) { object.root.visible = !!object.loaded; if (object.kind==='weapon') object.enabled=true; }
     soloSnapshot = soloTarget = null;
   });
+}
+
+async function preparePreviewRig(gltf, gameRel) {
+  const rig = attachmentRig(gltf);
+  showDaredevilShortClub(gltf.scene, gameRel, rig);
+  const mesh = path => loader.loadAsync('/api/model_gltf?original=1&game_rel='+encodeURIComponent(path));
+  const texture = path => texLoader.loadAsync(projectUrl('/api/texture_png?original=1&game_rel='+encodeURIComponent(path)));
+  await Promise.all([
+    loadWarlockStar(gameRel, gltf.scene, rig, mesh, texture, disposeTree),
+    loadStrangeWristRings(gameRel, rig, texture),
+    loadTorchFlames(gameRel, rig, mesh, texture, disposeTree),
+  ]);
+  return rig;
 }
 
 // Keep alternate forms and unused attachments in the picker without decoding them.
@@ -772,10 +855,12 @@ async function loadObject(object, gen=generation) {
     try {
       const gltf=await loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(meta.game_rel)}`);
       if(gen!==generation){disposeTree(gltf.scene);return false;}
+      const rig=await preparePreviewRig(gltf, meta.game_rel);
+      if(gen!==generation){disposeTree(gltf.scene);return false;}
       collectMats(gltf.scene,meta,gltf.parser);
       gltf.scene.visible=object.root.visible;
       modelRoot.remove(object.root);
-      object.root=gltf.scene;object.animations=gltf.animations;object.rig=attachmentRig(gltf);
+      object.root=gltf.scene;object.animations=gltf.animations;object.rig=rig;
       object.loaded=true;object.loadError=null;modelRoot.add(object.root);
       return true;
     } catch(error) {
@@ -789,10 +874,11 @@ async function loadObject(object, gen=generation) {
 }
 
 function weaponMatchesBody(weapon, body) {
-  const weaponPath=meshMeta[objects.indexOf(weapon)]?.game_rel || '';
-  const form=/\/Weapons\/(\d{4,5})\//i.exec(weaponPath)?.[1];
+  const meta=meshMeta[objects.indexOf(weapon)];
+  const form=meta?.body_form || /\/Weapons\/(\d{4,5})\//i.exec(meta?.game_rel || '')?.[1];
   if(!form)return true;
   const bodyPath=meshMeta[objects.indexOf(body)]?.game_rel || '';
+  if (form === '1042') return /^Characters\/1042\/(1042\d{3})\/Meshes\/SK_1042_\1(?:_Lobby)?$/i.test(bodyPath);
   const bodyForm=/\/Meshes\/(\d{4,5})\//i.exec(bodyPath)?.[1] || /\/SK_(\d{4,5})_/i.exec(bodyPath)?.[1];
   return bodyForm===form;
 }
@@ -812,7 +898,53 @@ async function loadAutomaticWeapons(gen=generation) {
   }
 }
 
-async function changeObjects(targets, apply, {automatic=false, attachments=true}={}) {
+function peniForms() {
+  const mech = meshMeta.findIndex(meta => /^Characters\/1042\/(1042\d{3})\/Meshes\/SK_1042_\1(?:_Lobby)?$/i.test(meta.game_rel));
+  const pilotMesh = /^Characters\/1042\/1042\d{3}\/1042_Girl\/Meshes\//i;
+  const lobbyPilot = meshMeta.findIndex(meta => pilotMesh.test(meta.game_rel) && /_Lobby$/i.test(meta.game_rel));
+  const pilot = lobbyPilot >= 0 ? lobbyPilot : meshMeta.findIndex(meta => pilotMesh.test(meta.game_rel));
+  return mech >= 0 && pilot >= 0 ? {mech,pilot} : null;
+}
+
+function layoutPeniForms() {
+  const pair = peniForms();
+  if (!pair) return;
+  const pilot = objects[pair.pilot].root, mech = objects[pair.mech].root;
+  for (const body of [pilot, mech]) {
+    body.position.x -= body.userData.peniPreviewOffset || 0;
+    body.userData.peniPreviewOffset = 0;
+  }
+  if (!pilot.visible || !mech.visible) return;
+  const left = new THREE.Box3().setFromObject(pilot);
+  const right = new THREE.Box3().setFromObject(mech);
+  if (left.isEmpty() || right.isEmpty()) return;
+  const gap = .42;
+  const width = left.max.x - left.min.x + gap + right.max.x - right.min.x;
+  pilot.userData.peniPreviewOffset = -width / 2 - left.min.x;
+  mech.userData.peniPreviewOffset = width / 2 - right.max.x;
+  for (const body of [pilot, mech]) body.position.x += body.userData.peniPreviewOffset;
+}
+
+function selectPreviewMesh(value) {
+  const pair = peniForms();
+  if (value === 'both' && !pair) return;
+  const selected = value === 'both' ? [pair.mech,pair.pilot] : [Number(value)];
+  const targets = objects.filter((object,index) => value === 'all' || selected.includes(index) && object.kind !== 'weapon');
+  changeObjects(targets, () => {
+    for (const [index, object] of objects.entries()) {
+      if (object.kind === 'weapon') { if (value === 'all') object.enabled = true; }
+      else object.root.visible = object.loaded && (value === 'all' || selected.includes(index));
+    }
+    soloSnapshot = soloTarget = null;
+    selectedMaterial = null;
+  }, {automatic:true, requireAll:value === 'both'}).then(() => {
+    rememberWorkspace();
+    inspection?.weightedSettle?.();
+  });
+  $('viewport-model-menu').open = false;
+}
+
+async function changeObjects(targets, apply, {automatic=false, attachments=true, requireAll=false}={}) {
   if(modelLoading || saving || visibilityBusy.size || inspection?.capturing()){buildObjectPanel();return;}
   const gen=generation;
   const pending=targets.filter(object=>!object.loaded);
@@ -831,10 +963,14 @@ async function changeObjects(targets, apply, {automatic=false, attachments=true}
       await loadObject(object,gen);
       if(gen!==generation)return;
     }
-    if(targets.length && !targets.some(object=>object.loaded)) {
-      note('The selected mesh could not load. Select it again to retry.','warning');return;
+    const available = targets.filter(object => object.loaded).length;
+    if (targets.length && (!available || requireAll && available !== targets.length)) {
+      note(requireAll ? 'Could not load both models. Select Both to retry.' :
+        'The selected mesh could not load. Select it again to retry.', 'warning');
+      return;
     }
     apply();
+    layoutPeniForms();
     if(automatic)await loadAutomaticWeapons(gen);
     if(gen!==generation)return;
     if(attachments)syncAttachments();
@@ -852,7 +988,9 @@ async function changeObjects(targets, apply, {automatic=false, attachments=true}
 function syncPreviewAnimation() {
   animation.reset();
   for (const object of objects) if (object.root.visible && object.kind !== 'weapon') animation.register({scene:object.root, animations:object.animations || []});
-  const index = objects.findIndex(object=>object.root.visible && object.kind !== 'weapon');
+  const pair = peniForms();
+  const index = pair && objects[pair.mech].root.visible ? pair.mech :
+    objects.findIndex(object=>object.root.visible && object.kind !== 'weapon');
   if (index >= 0) animation.discover(meshMeta[index].game_rel);
 }
 
@@ -867,7 +1005,8 @@ function syncAttachments() {
       .sort((a,b)=>(b.joints?.length || 0)-(a.joints?.length || 0));
     weapon.binding=choices[0] || null;
     const side=weapon.binding?.side,automatic=weapon.autoEquip!==false && (!side || !occupied.has(side));
-    weapon.root.visible=!!weapon.binding && (weapon.enabled ?? automatic);
+    const hoodForearms = /^SK_WP_1066\d{3}_Gun_[LR]$/i.test(weapon.name) && showAbilityWeapons;
+    weapon.root.visible=!!weapon.binding && (weapon.enabled ?? (automatic && !hoodForearms));
     if(weapon.root.visible && side)occupied.add(side);
     if (weapon.root.visible) updateWeapon(weapon,weapon.binding);
     if(!weapon.attachment && weapon.hand==='both' && weapon.binding) {
@@ -896,6 +1035,18 @@ function refreshSkinVfxModel() {
   } : null);
 }
 
+function costumeFormLabel(gameRel) {
+  if (/^Characters\/1060\/1060\d{3}\/Meshes\/10601\//i.test(gameRel)) return 'Nine-tailed fox';
+  if (/^Characters\/1042\/1042\d{3}\/1042_Girl\/Meshes\//i.test(gameRel)) return 'Peni Parker';
+  if (/^Characters\/1042\/(1042\d{3})\/Meshes\/SK_1042_\1(?:_Lobby)?$/i.test(gameRel)) return 'SP//dr';
+  if (/^Characters\/1066\/(1066\d{3})\/Weapons\/FirearmsDevil\/Meshes\/SK_WP_\1_FirearmsDevil$/i.test(gameRel)) return 'Demon of the End';
+  const form = /^Characters\/1040\/1040\d{3}\/Meshes\/(10400|10401|10403)\//i.exec(gameRel)?.[1];
+  if (form === '10400') return 'Normal form';
+  if (form === '10401') return 'Big form';
+  if (form === '10403' || /^Characters\/1040\/1040303\/Meshes\/10402\//i.test(gameRel)) return 'Square form';
+  return '';
+}
+
 // One row per top-level mesh loaded into modelRoot. Toggling hides/shows that mesh and re-frames
 // the camera — some skins carry extra objects (unused attachments, effects meshes, etc.) that are
 // wildly oversized or offset, which blows up the auto-framed scale and makes orbit/pan feel broken.
@@ -903,7 +1054,7 @@ function buildObjectPanel() {
   refreshSkinVfxModel();
   const list = $('viewport-obj-list');
   list.innerHTML = '';
-  for (const o of objects) {
+  for (const [index, o] of objects.entries()) {
     const row = document.createElement('div');
     row.className = 'vp-obj' + (o.root.visible ? '' : ' hidden-obj');
     const cb = document.createElement('input');
@@ -919,12 +1070,14 @@ function buildObjectPanel() {
       });
     });
     const lbl = document.createElement('span');
-    lbl.textContent = o.attachment ? 'Mask eyes' : (o.kind==='weapon' ? 'Weapon · ' : '') + (o.name || 'Object');
+    const maskEyes = o.attachment?.socket === 'head';
+    lbl.textContent = meshMeta[index]?.previewLabel ||
+      (maskEyes ? 'Mask eyes' : (o.kind==='weapon' ? 'Weapon · ' : '') + (o.name || 'Object'));
     lbl.title = o.name || '';
     const label = document.createElement('label'); label.append(cb, lbl); row.appendChild(label);
     if (o.attachment) {
       if (!o.loaded) cb.title='Loads when selected.';
-      else if (!o.binding) cb.title='No compatible mask attachment was found on the visible body.';
+      else if (!o.binding) cb.title='No compatible attachment was found on the visible body.';
     } else if (o.kind==='weapon') {
       const hand=document.createElement('select');hand.className='vp-weapon-hand';hand.setAttribute('aria-label','Attach '+o.name);
       hand.replaceChildren(...[['auto','Match weapon rig'],['right','Right hand'],['left','Left hand'],['both','Both hands']].map(([value,label])=>new Option(label,value)));
@@ -959,12 +1112,30 @@ function buildObjectPanel() {
   const select = $('viewport-model-choice');
   select.disabled=modelLoading;
   $('viewport-chroma').disabled=modelLoading;
-  select.replaceChildren(...objects.flatMap((object,index) => object.kind==='weapon' ? [] : [new Option(`Mesh ${index + 1} · ${object.name}`, String(index))]),
+  const pair = peniForms();
+  const formLabel = index => {
+    if (bodies.length <= 1) return '';
+    const label = meshMeta[index]?.previewLabel || costumeFormLabel(meshMeta[index]?.game_rel);
+    return pair && label === 'Peni Parker' && index !== pair.pilot ? 'Peni Parker (gameplay mesh)' : label;
+  };
+  const both = pair && visible.includes(pair.pilot) && visible.includes(pair.mech);
+  const peniControl = $('viewport-peni-forms');
+  peniControl.hidden = !pair;
+  if (pair) {
+    for (const button of peniControl.querySelectorAll('button')) {
+      const view = button.dataset.peniView;
+      button.setAttribute('aria-pressed', String(view === 'both' ? both : !both && visible.includes(pair[view])));
+      button.disabled = modelLoading;
+    }
+  }
+  select.replaceChildren(...bodies.map(index => new Option(formLabel(index) || `Mesh ${index + 1} · ${objects[index].name}`, String(index))),
+    ...(pair ? [new Option('Peni Parker and SP//dr', 'both')] : []),
     new Option('All mesh parts', 'all'), new Option('Custom visibility', 'custom'));
   select.querySelector('[value="custom"]').hidden = true;
-  select.value = visible.length === 1 ? String(visible[0]) : visible.length === bodies.length ? 'all' : 'custom';
+  select.value = visible.length === 1 ? String(visible[0]) : both ? 'both' : visible.length === bodies.length ? 'all' : 'custom';
   $('viewport-model-label').textContent = bodies.length > 1
-    ? visible.length === 1 ? `Model ${bodies.indexOf(visible[0]) + 1} of ${bodies.length}` : `${visible.length} body forms` : 'Model';
+    ? visible.length === 1 ? formLabel(visible[0]) || `Model ${bodies.indexOf(visible[0]) + 1} of ${bodies.length}`
+      : `${visible.length} body forms` : 'Model';
   $('viewport-model-hint').textContent = objects.length > 1
     ? 'Choose a body form. Compatible weapons follow its rig; use the controls below for other parts.' : 'This preview contains one mesh.';
   updateSidebarVisibility();
@@ -993,7 +1164,11 @@ function prepMaterial(m, meta, parser) {
   m.name=nm;
   if (meta?.game_rel && Number.isInteger(index)) {
     let binding=meshSlots.find(item=>item.game_rel===meta.game_rel);
-    if (!binding) {binding={game_rel:meta.game_rel,slots:[]};meshSlots.push(binding);}
+    if (!binding) {
+      binding={game_rel:meta.game_rel,slots:[]};
+      if (meta.lobbyShape != null) binding.lobby_shape=meta.lobbyShape;
+      meshSlots.push(binding);
+    }
     if (!binding.slots.some(slot=>slot.key===nm)) {
       const slot = {key:nm,name:sourceName,material_index:index};
       const cooked = definition?.extras?.atelier_slot_index;
@@ -1006,11 +1181,18 @@ function prepMaterial(m, meta, parser) {
 
 function collectMats(root, meta, parser) {
   root.traverse(o => {
-    if (!o.isMesh) return;
+    if (!o.isMesh || o.userData.previewEffect) return;
     o.frustumCulled = false;
+    if (!repairCollapsedPreviewNormals(o.geometry, meta.game_rel)) discardParallelTangents(o.geometry);
+    addArcanaForearmWeights(o, meta.game_rel);
     const shadowUV = hasShadowUV(o.geometry);
     for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
       if (!Object.values(matsByName).some(ms=>ms.includes(m))) prepMaterial(m,meta,parser);
+      addLunaEyeAtlasUV(o.geometry, meta.game_rel, m.userData.slotName);
+      if (applyYggrootGemColours(o.geometry, meta.game_rel, m.userData.slotName)) {
+        m.vertexColors = m.userData.yggrootVertexColours = true;
+        m.color.setHex(0xffffff);
+      }
       if (!shadowUV) m.userData.hasShadowUV = false;
     }
   });
@@ -1022,17 +1204,21 @@ function retint(name) {
   const d = matData[name]; if (!d) return;
   const chip = [...document.querySelectorAll('.vp-mat')].find(row=>row.dataset.material===name)?.querySelector('.vp-material-chip');
   if (chip) chip.style.background=materialChipColor(name,d);
-  const baseRgb = d.eye_preview ? null : paramRgb(name, d.baseIdx) || d.inherited_colors?.[previewBaseIdx(d, d.inherited_colors || [])]?.rgba;
+  const baseRgb = d.eye_preview ? null : previewPaintTint(d,
+    paramRgb(name, d.baseIdx) || d.inherited_colors?.[previewBaseIdx(d, d.inherited_colors || [])]?.rgba);
   const emiRgb  = paramRgb(name, d.emiIdx);
   const shade = galleryShade(d, edited[name]);
+  const warlock = (matsByName[name] || []).find(material => material.translucency?.kind === 'warlockRing');
+  const effect = warlock && previewEffects(d, edited[name]);
   for (const m of (matsByName[name] || [])) {
     // albedo tint (base colour param, else white over the map / grey placeholder)
     if (baseRgb) m.color.setRGB(baseRgb[0], baseRgb[1], baseRgb[2], THREE.LinearSRGBColorSpace);
-    else m.color.setHex(m.map ? 0xffffff : 0xb8b8c0);
+    else m.color.setHex(m.map || m.vertexColors ? 0xffffff : 0xb8b8c0);
     applyEmissive(m, d, emiRgb);
     applyEyeOverlay(m, d);
     m.userData ||= {};
     m.userData.galleryShade = shade;
+    if (effect) m.translucency = effect;
   }
 }
 
@@ -1044,7 +1230,7 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
   ver = ver || '0';
   const gen = generation, matGen = materialGeneration;
   const effectKey = slot.startsWith('translucent:') ? slot.split(':')[1] : null;
-  const materialSlot = slot === 'eyeEmissiveMap' ? 'emissiveMap' : slot;
+  const materialSlot = slot === 'eyeEmissiveMap' ? 'emissiveMap' : slot === 'eyeAtlasMap' ? 'map' : slot;
   const textureKind = slot === 'emissiveMap' ? 'map' : slot;
   const key = viewportProject + ':' + textureKind + ':' + (url || texGameRel) + '@' + ver;
   let tex = texCache.get(key);
@@ -1056,7 +1242,9 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
       pending=(async()=>{
         const limit = effectKey === 'flipbook' ? '&max_dim=2048'
           : effectKey || ['normalMap', 'aoMap', 'roughnessMap', 'gallerySpecularMap', 'galleryHairMap', 'galleryHairShift', 'galleryHairNoise'].includes(slot) ? '&max_dim=1024' : '';
-        const decoded=await materialTexture(url || `/api/texture_png?game_rel=${encodeURIComponent(texGameRel)}&v=${encodeURIComponent(ver)}${limit}`,load);
+        const decoded=effectKey === 'yggrootRuneAtlas'
+          ? await loadYggrootRuneAtlas(path => materialTexture(path, load))
+          : await materialTexture(url || `/api/texture_png?game_rel=${encodeURIComponent(texGameRel)}&v=${encodeURIComponent(ver)}${limit}`,load);
         if(gen!==generation || matGen!==materialGeneration){decoded.dispose();return null;}
         const prepared = preparePreviewTexture(decoded, slot, renderer);
         texCache.set(key,prepared);
@@ -1072,14 +1260,14 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
   if (gen !== generation || matGen !== materialGeneration) { trimTextureCache(); return; }
   const mats = matsByName[name] || [];
   if (!mats.length) return;   // the current model has no slot of this name (user switched meshes)
-  const live = slot === 'map' ? liveDyeTextures.get(name) : null;
+  const live = materialSlot === 'map' ? liveDyeTextures.get(name) : null;
   for (const m of mats) {
     if (slot === 'roughnessMap') applyPreviewOrm(m, tex, matData[name]);
     else if (effectKey) m.translucentMaps = {...m.translucentMaps, [effectKey]: tex};
     else m[materialSlot] = live || tex;
     if (!effectKey) m.needsUpdate = true;
   }
-  if (slot === 'map') baselineMaps.set(name, tex);
+  if (materialSlot === 'map') baselineMaps.set(name, tex);
   retint(name);   // re-derive colour/emissive now that the map exists
   trimTextureCache();
   return true;
@@ -1091,14 +1279,16 @@ function frameCamera() {
 
 function tintOriginal(material, data) {
   const base = data.eye_preview ? null : data.colors?.[previewBaseIdx(data)] || data.inherited_colors?.[previewBaseIdx(data, data.inherited_colors || [])];
-  if (base) material.color.setRGB(...base.rgba.slice(0,3).map(v=>Math.max(0,v)), THREE.LinearSRGBColorSpace);
-  else material.color.setHex(material.map ? 0xffffff : 0xb8b8c0);
+  const tint = previewPaintTint(data, base?.rgba);
+  if (tint) material.color.setRGB(...tint.slice(0,3).map(v=>Math.max(0,v)), THREE.LinearSRGBColorSpace);
+  else material.color.setHex(material.map || material.vertexColors ? 0xffffff : 0xb8b8c0);
   applyEmissive(material, data);
   applyEyeOverlay(material, data);
   material.userData.galleryShade = galleryShade(data);
 }
 
 function pickMaterial(name, openEditor = true, surface = null, textureSlot = null) {
+  if (matData[name]?.preview_game_rel) return;
   if (surface) assembly?.surfacePicked(surface);
   if (!matData[name]) {
     selectedMaterial=assembly?.active() && matsByName[name] ? name : null;
@@ -1123,7 +1313,8 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
   }
   if (hasPendingEdits()) { note('Save or revert your studio changes before opening the full editor.', 'warning'); $('viewport-mat-save').focus(); return; }
   if (typeof window.openMaterialEditor !== 'function') { $('viewport-material-editor').querySelector('input')?.focus(); return; }
-  const item = {name:info.game_rel.split('/').pop(), game_rel:info.game_rel, partLabel:materialLabel(name)};
+  const partLabel = textureSlot && textureSlot === capeLiningSlot(info) ? 'Cape lining' : materialLabel(name);
+  const item = {name:info.game_rel.split('/').pop(), game_rel:info.game_rel, partLabel};
   openConnectedEditor('material-overlay',()=>window.AtelierAssetEditors?.material(item,textureSlot)
     || window.openMaterialEditor(item));
 }
@@ -1187,13 +1378,16 @@ async function refreshAssemblyMeshes(changed) {
   try {
     // Decode first so a failed replacement leaves the current scene inspectable.
     for (const [index, object] of objects.entries()) if (object.loaded && changed.has(meshMeta[index]?.game_rel)) {
-      const gltf = await loader.loadAsync('/api/model_gltf?game_rel='+encodeURIComponent(meshMeta[index].game_rel));
+      const meta = meshMeta[index];
+      const gltf = await loader.loadAsync('/api/model_gltf?game_rel='+encodeURIComponent(meta.game_rel));
       if(gen!==generation){disposeTree(gltf.scene);return;}
-      replacements.push({object,meta:meshMeta[index],gltf});
+      const rig = await preparePreviewRig(gltf, meta.game_rel);
+      if(gen!==generation){disposeTree(gltf.scene);return;}
+      replacements.push({object,meta,gltf,rig});
     }
     if(!replacements.length)return;
     animation.reset();inspection.clearMaterials();clearLiveDyes();
-    for(const {object,meta,gltf} of replacements) {
+    for(const {object,meta,gltf,rig} of replacements) {
       const old=object.root, materials=new Set();
       old.traverse(mesh=>{if(mesh.isMesh)for(const material of Array.isArray(mesh.material)?mesh.material:[mesh.material])materials.add(material);});
       for(const [key,list] of Object.entries(matsByName)) {
@@ -1204,7 +1398,7 @@ async function refreshAssemblyMeshes(changed) {
       collectMats(gltf.scene,meta,gltf.parser);
       gltf.scene.visible=old.visible;modelRoot.remove(old);
       if(object.paired){modelRoot.remove(object.paired.root);disposeTree(object.paired.root);object.paired=null;}
-      object.root=gltf.scene;object.animations=gltf.animations;object.rig=attachmentRig(gltf);object.binding=null;
+      object.root=gltf.scene;object.animations=gltf.animations;object.rig=rig;object.binding=null;
       modelRoot.add(gltf.scene);disposeTree(old);
       replacements.find(record=>record.gltf===gltf).installed=true;
     }
@@ -1257,12 +1451,10 @@ window.addEventListener('atelier:asset-updated', event => {
 // (#viewport-materials) appears as soon as params are back; textures fill in live on whatever
 // model is current, no reopen needed — this just keeps the user informed while that happens.
 // ── "materials from" picker ───────────────────────────────────────────────────
-// A chroma/recolour has no mesh of its own — and there's NO reliable way to spot one: some ship a
-// full mesh set, some are textures-only, some materials-only, and sibling IDs under a character
-// aren't necessarily variants of each other. So don't classify: list what exists under the character
-// and let the user point at the material set they want, applied to whatever mesh is loaded.
-let chromaSkin = null;      // the skin whose materials are currently applied (null = the mesh's own)
-let meshSkin   = null;      // the skin the loaded mesh came from
+// The selected costume may use another skin's body. Keep its identity when
+// opening, restoring the workspace or choosing a different material set.
+let chromaSkin = null;      // optional material set selected in the picker
+let meshSkin   = null;      // costume opened in Studio; geometry paths live in meshMeta
 let lobbyForms = [], lobbyShape = null, lobbyFormsLoading = false, renderedLobbyForms = null;
 
 function syncLobbyForms() {
@@ -1278,7 +1470,7 @@ function syncLobbyForms() {
   if (renderedLobbyForms !== lobbyForms) {
     renderedLobbyForms = lobbyForms;
     select.replaceChildren(new Option('Gameplay', ''), ...lobbyForms.map(form =>
-      new Option(`Lobby · ${form.meshes[0].name}`, form.shape)));
+      new Option(`Lobby · ${costumeFormLabel(form.meshes[0].game_rel) || form.meshes[0].name}`, form.shape)));
   }
   const nextValue = lobbyShape ?? '';
   if (select.value !== nextValue) select.value = nextValue;
@@ -1432,14 +1624,18 @@ async function loadMaterialSet(skinId, load, additions=null) {
   }
   const hairShadows = hairShadowSources({...matData, ...matched});
   const texJobs = [];
+  let hiddenSection = false;
   for (const [name, info] of Object.entries(matched)) {
     info.baseIdx = info.eye_preview ? -1 : previewBaseIdx(info);
     info.emiIdx  = pickEmissiveIdx(info.colors);
     matData[name] = info;
     // Unknown cooked slots keep their decoded appearance and remain read-only.
     if(!info.game_rel)continue;
+    hiddenSection ||= !!info.preview_hidden && matsByName[name]?.some(material => material.visible);
+    applySectionVisibility(name, info);
+    if (info.preview_hidden) continue;
     for (const material of matsByName[name] || []) {
-      material.visible=!info.hidden;applySurface(material,info);
+      applySurface(material,info);
       material.map=null;material.emissiveMap=null;material.alphaMap=null;
       material.translucentMaps = null;
       if (material.normalMap?.userData.surfaceDetail) material.normalMap = null;
@@ -1462,12 +1658,13 @@ async function loadMaterialSet(skinId, load, additions=null) {
     // loading BaseColor renders them all identically. Ask for the server-side composite instead.
     if (info.eye_preview) {
       const eyeUrl = `/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&v=${info.eye_ver}`;
-      texJobs.push(applyMatTexture(name, tex.ScleraBaseColor, 'map', info.eye_ver, eyeUrl));
+      texJobs.push(applyMatTexture(name, tex.ScleraBaseColor, info.eye_atlas ? 'eyeAtlasMap' : 'map', info.eye_ver, eyeUrl));
       if (info.eye_emission && !roles.emissive) texJobs.push(applyMatTexture(name, tex.IrisBaseColor,
         'eyeEmissiveMap', info.eye_ver, eyeUrl + '&layer=emissive'));
     } else if (info.dyeable) {
-      texJobs.push(applyMatTexture(name, tex.BaseColor || info.game_rel, 'map', info.dye_ver || '0',
-        `/api/dye_texture?game_rel=${encodeURIComponent(info.game_rel)}&v=${encodeURIComponent(info.dye_ver || '0')}`));
+      const materialSource = info.preview_game_rel || info.game_rel;
+      texJobs.push(applyMatTexture(name, tex.BaseColor || materialSource, 'map', info.dye_ver || '0',
+        `/api/dye_texture?game_rel=${encodeURIComponent(materialSource)}&v=${encodeURIComponent(info.dye_ver || '0')}`));
     } else if (roles.basecolor) {
       texJobs.push(applyMatTexture(name, roles.basecolor, 'map', ver[roles.basecolor], previewTextureUrl(info, 'basecolor', roles.basecolor)));
     }
@@ -1485,6 +1682,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
     const shadow = hairShadows.get(name);
     if (shadow) texJobs.push(applyMatTexture(name, shadow.path, 'aoMap', shadow.version, shadow.url));
   }
+  if (hiddenSection) inspection?.frameIfFit();
   selectedMaterial = pendingSelection;
   buildPanel();   // parameters are ready; textures may still be in flight
 
@@ -1533,7 +1731,8 @@ function buildPanel() {
   for (const object of objects) if (object.root.visible) object.root.traverseVisible(mesh => {
     if (mesh.isMesh) for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) visible.add(material.name);
   });
-  const names = Object.keys(matData).filter(name => !objects.length || visible.has(name)).sort((a,b)=>materialGroup(a).localeCompare(materialGroup(b)) || materialLabel(a).localeCompare(materialLabel(b)));
+  const names = Object.keys(matData).filter(name => !matData[name].preview_game_rel && !matData[name].preview_hidden
+    && (!objects.length || visible.has(name))).sort((a,b)=>materialGroup(a).localeCompare(materialGroup(b)) || materialLabel(a).localeCompare(materialLabel(b)));
   if (!names.includes(selectedMaterial) && !(assembly?.active() && visible.has(selectedMaterial))) selectedMaterial = null;
   const groups = new Map();
   for (const name of names) {const group=materialGroup(name);if(!groups.has(group))groups.set(group,[]);groups.get(group).push(name);}
@@ -1568,6 +1767,16 @@ function buildPanel() {
     }
     wrap.classList.toggle('has-hidden-section',group.some(part=>matData[part].hidden));
     list.append(wrap);
+    for (const part of group) {
+      const slot = capeLiningSlot(matData[part]);
+      if (!slot) continue;
+      const lining = document.createElement('div'); lining.className = 'vp-mat';
+      lining.dataset.search = `Cape lining ${slot}`;
+      const open = document.createElement('button'); open.type = 'button'; open.className = 'vp-material-select';
+      open.textContent = 'Cape lining';
+      open.addEventListener('click',()=>pickMaterial(part,true,null,slot));
+      lining.append(open); list.append(lining);
+    }
   }
   $('viewport-mat-count').textContent = names.length ? String(names.length) : '';
   buildMaterialInspector(names); filterMaterials();
@@ -1600,7 +1809,7 @@ async function toggleSection(name) {
     confirmLabel:'Hide part'}))) return;
   if (gen!==generation || project!==viewportProject) return;
   const setPreview=value=>{
-    for(const [key,data] of Object.entries(matData))if(data.mesh_game_rel===info.mesh_game_rel && data.slot_index===info.slot_index){data.hidden=value;for(const material of matsByName[key] || [])material.visible=!value;}
+    for(const [key,data] of Object.entries(matData))if(data.mesh_game_rel===info.mesh_game_rel && data.slot_index===info.slot_index){data.hidden=value;applySectionVisibility(key, data);}
   };
   setPreview(hidden);
   visibilityBusy.add(name);buildPanel();inspection.refresh();
@@ -1617,6 +1826,7 @@ async function toggleSection(name) {
 }
 
 function materialLabel(name) {
+  if (capeLiningSlot(matData[name])) return 'Cape exterior';
   name=matData[name]?.slot_name || matsByName[name]?.[0]?.userData?.slotName || name;
   const words = String(name).replace(/^(?:MI|M|Mat)[_-]/i,'').split(/[_-]+/).filter(word=>word && !/^\d{4,}$/.test(word));
   return (words.join(' ').replace(/([a-z])([A-Z])/g,'$1 $2') || 'Material').replace(/\b\w/g,letter=>letter.toUpperCase());
@@ -1626,7 +1836,7 @@ function materialGroup(name) {
   const label = materialLabel(name);
   const mesh = matData[name]?.mesh_game_rel;
   const object = mesh && objects[meshMeta.findIndex(meta=>meta.game_rel===mesh)];
-  if (object?.attachment) return 'Face';
+  if (object?.attachment?.socket === 'head') return 'Face';
   if (object?.kind === 'weapon') return 'Weapon · '+label;
   if (/^Equip\b/i.test(label)) return 'Equipment';
   if (/^Hair\b/i.test(label)) return 'Hair';
@@ -1819,10 +2029,7 @@ function dyeRebakeMesh(matName, {immediate=false}={}) {
       if (gen !== generation || matGen !== materialGeneration || revision !== _dyeMeshRevision[matName]) {
         tex.dispose(); return;
       }
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.flipY = false;
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      if (renderer) tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      preparePreviewTexture(tex, d.eye_atlas ? 'eyeAtlasMap' : 'map', renderer);
       for (const mm of (matsByName[matName] || [])) {
         mm.map = tex; mm.color.setHex(0xffffff); mm.needsUpdate = true;
       }
@@ -2057,7 +2264,8 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
     const meshes = lobbyForm ? [...lobbyForm.meshes] :
       await projectFetch(`/api/skin_meshes?skin_id=${encodeURIComponent(skinId)}`).then(r => r.json());
     if (gen !== generation) return;
-    if (!Array.isArray(meshes) || !meshes.length) {
+    if (!Array.isArray(meshes)) throw Error(meshes?.error || 'Could not read this costume’s model.');
+    if (!meshes.length) {
       setViewportLoaderState('empty');
       $('viewport-loading-msg').textContent = 'No meshes found for this skin.';
       return;
@@ -2068,9 +2276,9 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
     for(const mesh of meshes) {
       const kind=mesh.kind || (/\/weapons\//i.test(mesh.game_rel)?'weapon':'body');
       const root=new THREE.Group();root.visible=false;
-      objects.push({name:mesh.name,kind,autoEquip:mesh.auto_equip!==false,attachment:mesh.attachment,root,loaded:false,
+      objects.push({name:mesh.name,kind,autoEquip:mesh.auto_equip!==false,attachment:mesh.attachment,hand:mesh.hand,root,loaded:false,
         ...(kind==='weapon'&&mesh.game_rel===preferredMesh?{enabled:true}:{})});
-      meshMeta.push({name:mesh.name,game_rel:mesh.game_rel,lobbyShape});
+      meshMeta.push({name:mesh.name,game_rel:mesh.game_rel,lobbyShape,body_form:mesh.body_form,previewLabel:mesh.preview_label});
     }
     // Load one body, then its fixed attachments and automatically held weapons.
     // Hidden forms, duplicate static weapons and optional ability rigs stay on demand.
@@ -2301,13 +2509,14 @@ async function hotReloadTexture(gameRel, ver, project) {
     let updatedSlot = false;
     if (info.eye_preview && Object.values(tex).some(matches)) {
       info.eye_ver = stamp;
-      jobs.push(applyMatTexture(name, tex.ScleraBaseColor || gameRel, 'map', stamp,
+      jobs.push(applyMatTexture(name, tex.ScleraBaseColor || gameRel, info.eye_atlas ? 'eyeAtlasMap' : 'map', stamp,
         `/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&v=${encodeURIComponent(stamp)}`));
       updatedSlot = true;
     } else if (info.dyeable && (matches(tex.BaseColor) || matches(tex.DyeingTexture) || matches(roles.basecolor))) {
       info.dye_ver = stamp;
-      jobs.push(applyMatTexture(name, tex.BaseColor || info.game_rel, 'map', stamp,
-        `/api/dye_texture?game_rel=${encodeURIComponent(info.game_rel)}&v=${encodeURIComponent(stamp)}`));
+      const materialSource = info.preview_game_rel || info.game_rel;
+      jobs.push(applyMatTexture(name, tex.BaseColor || materialSource, 'map', stamp,
+        `/api/dye_texture?game_rel=${encodeURIComponent(materialSource)}&v=${encodeURIComponent(stamp)}`));
       updatedSlot = true;
     } else if (matches(roles.basecolor)) {
       info.tex_ver = {...(info.tex_ver || {}), [roles.basecolor]: stamp};

@@ -12,10 +12,10 @@ by the user on 1060300 (Coastal Kumiho).
 Preview only — nothing here ships into a mod. Region colours are ordinary VectorParameterValues and
 are edited/shipped through the normal material path (material.save_material / stage_material).
 """
-import os, json, collections, threading
+import os, json, collections, math, re, threading
 import numpy as np
 from atelier import jobs
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from atelier.config import _CACHE, PAKS, WORK_IMPORT_ROOT, project_base
 from atelier.tools import uat
@@ -28,6 +28,86 @@ DYE_BASE = 0.35               # OPTION-3 fixed base (t12 stand-in): scales the r
                              # before clip+gamma so HDR params don't blow white. Tune 0.4–0.8.
 MASK_SLOT = "DyeingTexture"
 DIFF_SLOT = "BaseColor"
+_JERSEY_LOGO_MATERIAL = re.compile(r'characters/1057/(10571[0-9]{2}|1057800)/materials/(?:lobby/)?mi_\1_equip_07')
+_DYE_LOGO_SLOTS = ("DyeingLogo1", "DyeingLogo2", "DyeingLogo3")
+_EMPTY_LOGO_TEXTURE = 'characters/common/textures/t_common_blackalpha_d'
+_STOCK_MASK_PLACEHOLDERS = {
+    "characters/common/textures/t_common_black",
+    "characters/common/textures/t_common_linearblack",
+}
+# These regions use the diffuse's absolute shading with the authored dye.
+# Galacta's trousers need its darker cloth tones. Golden Panther's metallic
+# gold needs the smoother curve to preserve highlights over a dark diffuse.
+_DIFFUSE_SHADED_REGIONS = {
+    "characters/1022/1022102/materials/mi_1022102_body": {1: DYE_BASE},
+    "characters/1022/1022102/materials/lobby/mi_1022102_body": {1: DYE_BASE},
+    **{f"characters/1065/1065102/materials/{form}mi_1065102_{slot}": {1: DYE_BASE}
+       for form in ("", "lobby/") for slot in ("body", "equip_02")},
+    **{f"characters/1026/1026101/materials/{form}mi_1026101_{slot}": dict.fromkeys(regions, .27)
+       for form in ("", "lobby/")
+       for slot, regions in {"body": (1, 3, 4), "equip": (1, 4, 6, 7), "head": (1, 6)}.items()},
+}
+# Match the brighter cloth and trim in the costume references while retaining diffuse contrast.
+_BRIGHT_PALETTE_REGIONS = {
+    # The shared blue diffuse crushes Hyper Orange's warm dye and Pink Bubble's leg panels.
+    **{f"characters/1035/1035102/materials/{form}mi_1035102_{slot}": dict.fromkeys(regions, DYE_BASE)
+       for form in ("", "lobby/") for slot, regions in {"head": (2,), "body": (2, 4), "equip": (2, 4)}.items()},
+    **{f"characters/1035/1035103/materials/{form}mi_1035103_{slot}": dict.fromkeys(regions, DYE_BASE)
+       for form in ("", "lobby/") for slot, regions in (("head", (2,)), ("equip", (2, 4)))},
+    # Matcha Maid and Phage Palette use different mask IDs for the same
+    # candy stripes. Preserve the separate colours across their shared mesh.
+    **{f"characters/1035/{skin}/materials/{form}mi_{skin}_equip_02": {region: DYE_BASE}
+       for form in ("", "lobby/") for skin, region in (("1035304", 6), ("1035305", 4))},
+    **{f"characters/1025/{skin}/materials/{form}10250/mi_{skin}_10250_{slot}": regions
+       for skin in ("1025004", "1025005") for form in ("", "lobby/")
+       for slot, regions in {"equip_01": {3: 1.6}, "equip_03_01": {5: 1.45}}.items()},
+    # Cyclops's Will of Galacta uses separate Colour IDs for the pink torso and trousers.
+    "characters/1063/1063102/materials/mi_1063102_equip_01": {7: DYE_BASE},
+    "characters/1063/1063102/materials/lobby/mi_1063102_equip_01": {7: DYE_BASE},
+    "characters/1063/1063102/materials/mi_1063102_equip_02": {2: DYE_BASE},
+    "characters/1063/1063102/materials/lobby/mi_1063102_equip_02": {2: DYE_BASE},
+    # Scarlet Witch's dark diffuse suppresses the authored blue fabric and magenta panels.
+    **{f"characters/1038/1038102/materials/{form}mi_1038102_equip_{slot}": dict.fromkeys(regions, DYE_BASE)
+       for form in ("", "lobby/")
+       for slot, regions in {"01": (1, 2, 3, 4), "02": (1, 2, 3, 4, 5), "03": (2, 3), "04": (1, 2, 3, 4)}.items()},
+    # Immortal Sovereign's Colour IDs carry the lighter colours on the shared cloth panels.
+    **{f"characters/1038/{skin}/materials/{form}mi_{skin}_equip_{slot}": dict.fromkeys(regions, DYE_BASE)
+       for skin in ("1038302", "1038303") for form in ("", "lobby/")
+       for slot, regions in {"01": (2, 4, 6, 7), "02": (2, 3, 4, 6), "03": (1, 2, 3, 4, 6)}.items()},
+    # The Seaside recolours use separate dyed chest and cloth regions.
+    **{f"characters/1038/{skin}/materials/{form}mi_{skin}_equip_{slot}": dict.fromkeys(regions, DYE_BASE)
+       for skin, panels in {"1038504": {"01": (2,), "03": (2,)},
+                            "1038505": {"01": (1, 3), "03": (1, 2, 3)}}.items()
+       for form in ("", "lobby/") for slot, regions in panels.items()},
+    # The Spirit Squad's undersuit uses the blue dye in Colour ID 2 on each panel.
+    **{f"characters/1057/1057800/materials/{form}mi_1057800_equip_{slot}": {2: DYE_BASE}
+       for form in ("", "lobby/") for slot in ("01", "02", "04", "05")},
+    # Magma Menace and Rosy Ruin use Colour ID 1 for the hood, body and limbs of the dragon suit.
+    **{f"characters/1047/{skin}/materials/{form}mi_{skin}_t_equip_{slot}": {1: DYE_BASE}
+       for skin in ("1047312", "1047313") for form in ("", "lobby/") for slot in ("01", "02", "03")},
+    # Keep Corporate Cruncher's silver readable beside its HDR accents.
+    "characters/1062/1062101/materials/mi_1062101_head": {2: .45},
+    "characters/1062/1062101/materials/mi_1062101_body": {2: .45, 3: .38},
+    "characters/1062/1062101/materials/mi_1062101_equip_01": {2: .45, 3: .38},
+    "characters/1062/1062101/materials/mi_1062101_equip_02": {2: .45},
+    "characters/1062/1062101/materials/mi_1062101_equip_03": {2: .45, 3: .38},
+    # Both pyjama forms use the same face region in their cooked Colour ID mask.
+    **{f"characters/1062/{skin}/material/{form}mi_{skin}_head": {region: .23}
+       for skin, region in (("1062300", 3), ("1062301", 6)) for form in ("", "lobby/")},
+    # The Hood's cape recolours use their own cloth dyes on the dark shared diffuse.
+    **{f"characters/1066/1066100/materials/{form}mi_1066100_equip_05": {1: DYE_BASE}
+       for form in ("", "lobby/")},
+    **{f"characters/1066/1066101/materials/{form}mi_1066101_equip_{slot}": {5: DYE_BASE, 6: DYE_BASE}
+       for form in ("", "lobby/") for slot in ("04", "05")},
+}
+# Astral Wanderer's blue fabric needs more light in the preview. Scale the
+# existing shading on those regions so the cape keeps its dark-to-cyan gradient.
+_DYE_REGION_GAINS = {
+    f"characters/1018/1018101/materials/{form}mi_1018101_{slot}": {region: gain}
+    for form in ("", "lobby/")
+    for slot, (region, gain) in {"body": (3, 1.4), "equip_01": (5, 1.5),
+                                 "equip_02": (4, 1.5), "equip_03": (3, 1.65)}.items()
+}
 _CACHE_DYE = os.path.join(_CACHE, "dye")
 
 # ── ID-mask / colour-region overlay ───────────────────────────────────────────────────────────
@@ -78,12 +158,17 @@ def is_dyeable(game_rel):
     return bool(dye_slots(game_rel)[0])
 
 
+def _dye_material(game_rel, original):
+    if original:
+        return M.read_material_original(game_rel)
+    from atelier import import_server
+    return M.read_material(game_rel, **({'cache_only': True} if import_server.available() else {}))
+
+
 def dye_regions(game_rel, original=False):
     """{region_idx: {'ColorA': rgba, 'ColorB': rgba, 'ColorGChannel': rgba, ...}} from the MI."""
-    from atelier import import_server
-    r = M.read_material_original(game_rel) if original else M.read_material(game_rel, **({'cache_only': True} if import_server.available() else {}))
     out = collections.defaultdict(dict)
-    for c in (r.get("colors") or []):
+    for c in (_dye_material(game_rel, original).get("colors") or []):
         n = c.get("name") or ""
         if not n.startswith("Region "):
             continue
@@ -211,14 +296,31 @@ def _prepare(mask_im, diff_im, size):
     return mask, diff
 
 
-def _prepared_arrays(game_rel, mask_gr, diff_gr, size, original):
+def _preview_source(game_rel, slot, texture, original=False):
     from atelier.handlers.custom_texture import image_path
-    def source(slot, texture):
-        custom = None if original else image_path(game_rel, slot)
-        if custom and os.path.isfile(custom):
-            return texture, custom, _file_stamp(custom)
-        return texture, None, _stamp(texture, original=original) if texture else None
-    sources = source(MASK_SLOT, mask_gr), source(DIFF_SLOT, diff_gr)
+
+    custom = None if original else image_path(game_rel, slot)
+    if custom and os.path.isfile(custom):
+        return texture, custom, _file_stamp(custom)
+    return texture, None, _stamp(texture, original=original) if texture else None
+
+
+def _read_preview_source(source, original=False, *, mask=False):
+    texture, custom, stamp = source
+    if custom:
+        with Image.open(custom) as image:
+            return image.copy()
+    if not texture:
+        return None
+    if mask and stamp[0] == "vanilla" and texture.casefold() in _STOCK_MASK_PLACEHOLDERS:
+        # A stock placeholder is opaque black. Its alpha is not a region 7 assignment.
+        return Image.new("RGBA", (1, 1))
+    return _tex_image(texture, original=True) if original else _tex_image(texture)
+
+
+def _prepared_arrays(game_rel, mask_gr, diff_gr, size, original):
+    sources = (_preview_source(game_rel, MASK_SLOT, mask_gr, original),
+               _preview_source(game_rel, DIFF_SLOT, diff_gr, original))
     key = game_rel, original, size, sources
     while True:
         with _PREPARED_LOCK:
@@ -232,14 +334,8 @@ def _prepared_arrays(game_rel, mask_gr, diff_gr, size, original):
         while not waiting.wait(.1):
             jobs.checkpoint()
     try:
-        def read(source):
-            texture, custom, _ = source
-            if custom:
-                with Image.open(custom) as image:
-                    return image.copy()
-            if texture:
-                return _tex_image(texture, original=True) if original else _tex_image(texture)
-        mask_im, diff_im = map(read, sources)
+        mask_im = _read_preview_source(sources[0], original, mask=True)
+        diff_im = _read_preview_source(sources[1], original)
         if mask_im is None:
             raise RuntimeError("could not decode the ColorID mask: " + mask_gr)
         if diff_im is None:
@@ -264,7 +360,7 @@ def composite(mask_im, diff_im, regions, size=1024):
     return _composite(*_prepare(mask_im, diff_im, size), regions)
 
 
-def _composite(mask, diff, regions):
+def _composite(mask, diff, regions, *, diffuse_shaded_regions=None, bright_palette_regions=None, region_gains=None):
     """The verified recipe:
          region = round(alpha / (255/7))
          target = lerp(ColorA, ColorB, R), blended toward ColorGChannel by G and ColorBChannel by B
@@ -286,10 +382,10 @@ def _composite(mask, diff, regions):
     # we read; feeding raw ColorA into `dye*diffuse` comes out too dark (Kumiho/Head). Until that
     # chain is reversed, keep the empirically-tuned alpha-region composite (Kumiho verified correct):
     # HDR-AWARE: accumulate LINEAR values (which can exceed 1 for HDR dye) and only collapse to
-    # displayable range at the very end via an ACES tonemap. Hard-clipping mid-pipeline (the old bug)
-    # killed every value >1 to pure white before anything could normalise it. Region 0 base is the
-    # sRGB texture -> linearise it so it's in the same space as the dyed regions.
-    out = (diff / 255.0) ** 2.2                          # ALPHA 0 = base texture (linearised)
+    # displayable range with an ACES tonemap. Keep the painted sRGB bytes anywhere no dye applies.
+    out = diff.astype(np.uint8)
+    colour_fields = {"ColorA", "ColorB", "ColorGChannel", "ColorBChannel"}
+    regions = {idx: params for idx, params in regions.items() if idx and not colour_fields.isdisjoint(params)}
     vec = lambda v: np.array((v or [1, 1, 1, 1])[:3], dtype=np.float32)
     # ── decide the shading branch ONCE PER MATERIAL, not per region ──────────────────────────────
     # A per-region branch created visible SEAMS: two same-hue regions straddling the cutoff render in
@@ -298,8 +394,6 @@ def _composite(mask, diff, regions):
     # for the whole material: DARK if ANY region's dye is HDR, or the material's overall base is dark.
     mat_peak = 0.0
     for _i, _p in regions.items():
-        if _i == 0:
-            continue
         mm = reg == _i
         if mm.any():
             mat_peak = max(mat_peak, float(vec(_p.get("ColorA")).max()), float(vec(_p.get("ColorB")).max()))
@@ -307,9 +401,10 @@ def _composite(mask, diff, regions):
     # peak cutoff 1.6 (not 1.2): Kumiho fabric has one HDR accent at peak 1.5 and must stay NORMAL
     # (mint); metallic Ultron parts peak ~1.7+ and go DARK. mat_mean catches genuinely dark bases.
     material_dark = (mat_mean < 0.25) or (mat_peak > 1.6)
+    diffuse_shaded_regions = diffuse_shaded_regions or {}
+    bright_palette_regions = bright_palette_regions or {}
+    region_gains = region_gains or {}
     for idx, prm in regions.items():
-        if idx == 0:
-            continue
         m = reg == idx
         if not m.any():
             continue
@@ -337,19 +432,56 @@ def _composite(mask, diff, regions):
         # the tonemap handles it). Dark/metallic base multiplies the region down absolutely; a normal
         # neutral base mean-normalises so the region AVERAGE == the dye colour.
         mean = float(lum[m].mean())
-        # ONE branch for the whole material (see material_dark above) so regions never seam.
-        if material_dark:
+        if idx in bright_palette_regions:
+            shade = np.clip(lum[m] / max(mean, 1e-6), 0.0, 1.3)[:, None] * bright_palette_regions[idx]
+        elif idx in diffuse_shaded_regions:
+            shade = lum[m][:, None] * diffuse_shaded_regions[idx]
+        elif material_dark:
             shade = lum[m][:, None] ** 2.2                          # absolute, linearised
         else:
             shade = np.clip(lum[m] / max(mean, 1e-6), 0.0, 1.3)[:, None] * DYE_BASE
-        out[m] = tgt * shade                                        # LINEAR, unclamped (HDR ok)
-    # collapse HDR -> displayable: ACES filmic tonemap (Narkowicz), then sRGB gamma. This rolls the
-    # highlights off smoothly instead of the old hard clip that flattened everything >1 to white.
-    x = np.maximum(out, 0.0)
-    a, b, c, d, e = 2.51, 0.03, 2.43, 0.59, 0.14
-    tm = np.clip((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0)
-    srgb = tm ** (1 / 2.2)
-    return Image.fromarray(np.clip(srgb * 255.0, 0, 255).astype(np.uint8), "RGB")
+        if idx in region_gains:
+            shade *= region_gains[idx]
+        # Tone-map the dyed texels with the ACES filmic curve, then encode them in sRGB.
+        x = np.maximum(tgt * shade, 0.0)
+        tm = np.clip((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0)
+        out[m] = (tm ** (1 / 2.2)) * 255.0
+    return Image.fromarray(out, "RGB")
+
+
+def jersey_logo_slots(game_rel):
+    return _DYE_LOGO_SLOTS if _JERSEY_LOGO_MATERIAL.fullmatch(game_rel.casefold()) else ()
+
+
+def _apply_jersey_logos(image, game_rel, slots, original):
+    params = _dye_material(game_rel, original)
+    colours = {row['name']: row['rgba'] for row in (params.get('colors') or ())}
+    textures = params.get('textures') or {}
+    for slot in slots:
+        placement = colours.get(slot + '_UVScaleOffet')
+        if not placement or len(placement) != 4 or not all(math.isfinite(value) for value in placement):
+            continue
+        texture = textures.get(slot)
+        source = _preview_source(game_rel, slot, texture, original)
+        if texture and texture.casefold() == _EMPTY_LOGO_TEXTURE and not source[1]:
+            continue
+        logo = _read_preview_source(source, original)
+        if logo is None:
+            continue
+        scale_u, scale_v, offset_u, offset_v = placement
+        # The artist positions the print by scaling the shirt's UVs about their centre.
+        width, height = logo.size
+        transform = (width * scale_u / image.width, 0, width * (.5 + offset_u - .5 * scale_u),
+                     0, height * scale_v / image.height, height * (.5 + offset_v - .5 * scale_v))
+        print_layer = logo.convert('RGBA').transform(image.size, Image.Transform.AFFINE, transform,
+                                                     resample=Image.Resampling.BILINEAR)
+        red, green, blue, alpha = colours.get(slot + '_Color', (1, 1, 1, 1))
+        tint = tuple(round(255 * min(max(channel, 0), 1) ** (1 / 2.2)) for channel in (red, green, blue))
+        rgb = ImageChops.multiply(print_layer.convert('RGB'), Image.new('RGB', image.size, tint))
+        coverage = print_layer.getchannel('A')
+        if alpha < 1:
+            coverage = coverage.point(lambda value: round(value * max(alpha, 0)))
+        image.paste(rgb, mask=coverage)
 
 
 def dye_preview(game_rel, overrides=None, size=1024, out_path=None, dye_off=False, original=False, *, fast_png=False):
@@ -372,7 +504,11 @@ def dye_preview(game_rel, overrides=None, size=1024, out_path=None, dye_off=Fals
     regions = dye_regions(game_rel, original=True) if original else dye_regions(game_rel)
     for k, v in (overrides or {}).items():
         regions.setdefault(int(k), {}).update(v)
-    im = _composite(mask, diff, regions)
+    key = game_rel.casefold()
+    im = _composite(mask, diff, regions, diffuse_shaded_regions=_DIFFUSE_SHADED_REGIONS.get(key),
+                    bright_palette_regions=_BRIGHT_PALETTE_REGIONS.get(key), region_gains=_DYE_REGION_GAINS.get(key))
+    if slots := jersey_logo_slots(game_rel):
+        _apply_jersey_logos(im, game_rel, slots, original)
     out = out_path or (project_base(game_rel, os.path.join(_CACHE_DYE, "original" if original else "preview")) + ".png")
     _atomic_save_png(im, out, **encoding)
     return out
@@ -385,7 +521,7 @@ def dye_info(game_rel):
         return {"dyeable": False}
     regions = dye_regions(game_rel)
     used = {}
-    mask_im = _tex_image(mask_gr)
+    mask_im = _read_preview_source(_preview_source(game_rel, MASK_SLOT, mask_gr), mask=True)
     if mask_im is not None:
         a = np.asarray(mask_im.convert("RGBA").resize((256, 256), Image.NEAREST))[..., 3]
         reg = np.rint(a.astype(np.float32) / STEP).astype(np.int32)
@@ -486,7 +622,7 @@ def region_overlay(game_rel, size=1024, out_path=None, numbers=True):
     mask_gr, diff_gr = dye_slots(game_rel)
     if not mask_gr:
         raise RuntimeError("not a dyeing material (no %s slot): %s" % (MASK_SLOT, game_rel))
-    mask_im = _tex_image(mask_gr)
+    mask_im = _read_preview_source(_preview_source(game_rel, MASK_SLOT, mask_gr), mask=True)
     if mask_im is None:
         raise RuntimeError("could not decode the ColorID mask: " + mask_gr)
     diff_im = _tex_image(diff_gr) if diff_gr else None

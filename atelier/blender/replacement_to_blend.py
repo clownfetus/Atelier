@@ -14,11 +14,26 @@ from mathutils.geometry import barycentric_transform
 arguments=sys.argv[sys.argv.index('--')+1:]
 template,source,destination,report=arguments[:4]
 options={'keep_skeleton':True,'keep_weights':True,'keep_morphs':True,'keep_parts':True,**(json.loads(arguments[4]) if len(arguments)>4 else {})}
+source_info = json.loads(arguments[6]) if len(arguments) > 6 else {}
+source_slots = source_info.get('material_slots', ())
 bpy.ops.wm.open_mainfile(filepath=template,load_ui=False,use_scripts=False)
 original=bpy.data.objects.get('SkeletalMesh');armature=bpy.data.objects.get('Armature')
 if not original or not armature:raise ValueError('The target character template is incomplete')
 stock_materials=list(original.data.materials)
 stock_names={mat.name:i for i,mat in enumerate(stock_materials) if mat}
+
+
+def material_name(material):
+    if material is None:
+        return ''
+    # Native Studio files can use one material name for several cooked slots.
+    # The importer passes slot names only when the source is this target mesh.
+    slot = material.get('atelier_slot_index')
+    if type(slot) is int and 0 <= slot < len(source_slots):
+        return source_slots[slot]
+    return material.name if material.name in stock_names else re.sub(r'\.\d{3}$', '', material.name)
+
+
 known={bone.name for bone in armature.data.bones}
 original.data.calc_loop_triangles()
 triangles=list(original.data.loop_triangles)
@@ -88,6 +103,9 @@ widgets={bone.custom_shape for obj in bpy.data.objects if obj.type=='ARMATURE' a
 sys.path.insert(0, os.path.dirname(__file__))
 from import_geometry import authored_lods, bake_geometry
 
+# Blender has already mapped glTF Z to its negative Y axis. Reflect Y back
+# for Studio files so the geometry and the original Unreal rig share a basis.
+source_basis = Matrix.Diagonal((1, -1, 1, 1)) if source_info.get('preview_basis') else None
 donors = authored_lods(obj for obj in bpy.data.objects if obj not in before)
 donor_objects = set(donors.values())
 meshes=[obj for obj in bpy.data.objects if obj not in before and obj not in widgets and obj.type=='MESH'
@@ -96,7 +114,7 @@ if not meshes:raise ValueError('The selected file contains no mesh geometry')
 bpy.ops.object.select_all(action='DESELECT')
 geometry_reports = []
 for obj in meshes:
-    geometry_reports.append(bake_geometry(obj))
+    geometry_reports.append(bake_geometry(obj, basis=source_basis))
 bpy.context.view_layer.update()
 bpy.ops.object.select_all(action='DESELECT')
 for obj in meshes:obj.select_set(True)
@@ -200,7 +218,7 @@ for vertex in replacement.data.vertices:
 assignments=[]
 for face in replacement.data.polygons:
     mat=replacement.data.materials[face.material_index] if face.material_index<len(replacement.data.materials) else None
-    name=(mat.name if mat.name in stock_names else re.sub(r'\.\d{3}$','',mat.name)) if mat else ''
+    name = material_name(mat)
     if name in stock_names:index=stock_names[name]
     else:
         center=sum((replacement.data.vertices[i].co for i in face.vertices),Vector())/len(face.vertices)
@@ -240,14 +258,13 @@ if missing_indices:
 for level, donor in donors.items():
     donor.hide_viewport = donor.hide_render = donor.hide_select = False
     donor.hide_set(False)
-    bake_geometry(donor)
+    bake_geometry(donor, basis=source_basis)
     # The template already owns the top-level materials, so Blender may suffix
     # those names when it appends the source. Baked materials have their own names.
     for slot in donor.material_slots:
         if not slot.material:
             continue
-        name = slot.material.name
-        original_name = name if name in stock_names else re.sub(r'\.\d{3}$', '', name)
+        original_name = material_name(slot.material)
         if original_name in stock_names:
             slot.material = stock_materials[stock_names[original_name]]
     donor.name = f'Atelier LOD {level}'

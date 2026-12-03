@@ -37,7 +37,7 @@ class ImportError(RuntimeError):
 
 
 class AssetError(ImportError):
-    """A framed failure for one asset; the provider/stream remain reusable."""
+    """A failure reported by the game asset reader."""
 
 
 def tool_path():
@@ -134,14 +134,14 @@ def _same_path(left, right):
 
 
 class _Worker:
-    def __init__(self, identity, initialization):
+    def __init__(self, identity, initialization, heap_limit):
         self.identity = identity
         self.secrets = (initialization['aes'], initialization['aes'][2:])
         self.lines = queue.Queue()
         self.errors = deque(maxlen=12)
         # Bound managed memory; provider indices stay resident while transient
         # meshes/images are collected. Native allocations remain outside this cap.
-        env = dict(os.environ, DOTNET_GCHeapHardLimit='60000000')
+        env = dict(os.environ, DOTNET_GCHeapHardLimit=heap_limit)
         self.process = hostos.popen_exe([str(tool_path()), 'serve'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, text=True, encoding='utf-8', cwd=str(tool_path().parent), env=env)
         def output():
@@ -231,32 +231,44 @@ class _Worker:
                 pass
 
 
+def _discard_worker():
+    global _worker
+    with _process_lock:
+        if _worker:
+            _worker.close()
+        _worker = None
+
+
 def _request(action, values, source=None, timeout=180):
     global _worker
     identity, root, initialization = source or _source()
     with jobs.cancellable_lock(_lock):
         if _closing:
             raise ImportError('The import server is shutting down.')
-        try:
-            if _worker is None or _worker.identity != identity or _worker.process.poll() is not None:
-                with _process_lock:
-                    if _closing:
-                        raise ImportError('The import server is shutting down.')
-                    if _worker:
-                        _worker.close()
-                    _worker = _Worker(identity, initialization)
-                _worker.initialize(initialization)
-            return _worker.request(action, values, timeout=timeout)
-        except AssetError:
-            raise
-        except BaseException:
-            # Even a late reply after cancellation/timeouts must never reach the
-            # next request. Closing only happens while this caller owns the lock.
-            with _process_lock:
-                if _worker:
-                    _worker.close()
-                _worker = None
-            raise
+        for attempt in range(2):
+            try:
+                if _worker is None or _worker.identity != identity or _worker.process.poll() is not None:
+                    with _process_lock:
+                        if _closing:
+                            raise ImportError('The import server is shutting down.')
+                        if _worker:
+                            _worker.close()
+                        # The mesh memory retry still uses one worker. Give
+                        # it room to decode assets larger than the usual cap.
+                        _worker = _Worker(identity, initialization, '90000000' if attempt else '60000000')
+                    _worker.initialize(initialization)
+                return _worker.request(action, values, timeout=timeout)
+            except AssetError as error:
+                if action != 'mesh' or 'System.OutOfMemoryException' not in str(error):
+                    raise
+                # A fresh reader can decode a large mesh after earlier assets filled the heap.
+                _discard_worker()
+                if attempt:
+                    raise
+            except BaseException:
+                # A late reply after cancellation or timeout must not reach the next caller.
+                _discard_worker()
+                raise
 
 
 def mesh(game_rel):

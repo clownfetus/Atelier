@@ -420,17 +420,51 @@ _PREVIEW_AXIS = np.array([[1, 0, 0], [0, 0, 1], [0, 1, 0]], "f8")
 PREVIEW_VERSION = 2  # 2: material names keep their FName numbers (material_fnames)
 
 
-def is_current_preview(path):
-    """Read only the GLB JSON header, so old preview caches are rebuilt once."""
+def _glb_document(path):
     try:
         with open(path, 'rb') as stream:
             magic, version, total, length, chunk = struct.unpack('<5I', stream.read(20))
-            if (magic, version, chunk) != (0x46546C67, 2, 0x4E4F534A) or length > total - 20:
-                return False
+            if ((magic, version, chunk) != (0x46546C67, 2, 0x4E4F534A)
+                    or length + 20 > min(total, os.fstat(stream.fileno()).st_size)):
+                return {}
             document = json.loads(stream.read(length))
-        return document.get('asset', {}).get('extras', {}).get('atelierPreviewVersion') == PREVIEW_VERSION
-    except (OSError, ValueError, TypeError, AttributeError, struct.error):
+        return document if isinstance(document, dict) else {}
+    except (OSError, ValueError, TypeError, struct.error):
+        return {}
+
+
+def is_current_preview(path):
+    """Read only the GLB JSON header, so old preview caches are rebuilt once."""
+    try:
+        return _glb_document(path).get('asset', {}).get('extras', {}).get('atelierPreviewVersion') == PREVIEW_VERSION
+    except AttributeError:
         return False
+
+
+def is_preview_source(path, *, mesh_name=None):
+    """Recognise the preview basis and optionally match the native mesh name."""
+    document = _glb_document(path)
+    asset = document.get('asset')
+    if not isinstance(asset, dict):
+        return False
+    extras = asset.get('extras')
+    if (mesh_name is None and asset.get('generator') == 'Atelier mesh.py' and isinstance(extras, dict)
+            and extras.get('animationSpace') == 'atelier-gltf-local'):
+        return True
+    if not str(asset.get('generator', '')).startswith('SharpGLTF'):
+        return False
+    materials = document.get('materials')
+    if not isinstance(materials, list) or not any(
+        isinstance(material, dict) and isinstance(material.get('extras'), dict)
+        and type(material['extras'].get('atelier_slot_index')) is int
+        for material in materials
+    ):
+        return False
+    if mesh_name is None:
+        return True
+    meshes = document.get('meshes')
+    return (isinstance(meshes, list) and len(meshes) == 1 and isinstance(meshes[0], dict)
+            and str(meshes[0].get('name', '')).casefold() == mesh_name.casefold())
 
 
 def _qmul(a, b):

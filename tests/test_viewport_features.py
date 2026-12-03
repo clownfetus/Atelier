@@ -166,6 +166,95 @@ class MaterialLoading(unittest.TestCase):
         seen = self.preview(OSError('Fixture native extractor unavailable'))
         self.assertEqual(len([row for row in seen if row[0] == 'read']), 2)
 
+    def test_iron_man_keeps_dissolved_ability_materials_off_only_on_the_body(self):
+        from atelier.handlers import meshstudio
+
+        stock = 'Characters/1034/1034001'
+        skin = 'Characters/1034/1034300'
+        body = skin + '/Meshes/SK_1034_1034300'
+        weapon = skin + '/Weapons/FloatingGun/Meshes/SK_WP_1034300_FloatingGun_01'
+        parent = stock + '/Weapons/FloatingGun/Materials/MI_1034001_FloatingGun_Weapon_02'
+        dormant = skin + '/Weapons/Railgun/Materials/MI_1034300_Railgun_Weapon_02'
+        active = skin + '/Weapons/Railgun/Materials/MI_Active'
+        lookalike = skin + '/Materials/MI_Lookalike'
+        masked = {'blend_mode': 'BLEND_Masked', 'opacity': 1}
+        master = {'parent': 'M_1034001_Weapon01', 'parent_path': stock + '/Materials/M_1034001_Weapon01'}
+        derived = {**masked, 'parent': parent.rsplit('/', 1)[-1], 'parent_path': parent}
+        records = {
+            parent: {'surface': {**masked, **master}, 'scalars': [{'name': 'DissolveProcess', 'value': 1}]},
+            dormant: {'surface': derived},
+            active: {'surface': derived, 'scalars': [{'name': 'DissolveProcess', 'value': 0}]},
+            lookalike: {'surface': {**masked, **master, 'parent_path': 'Other/M_1034001_Weapon01'},
+                        'scalars': [{'name': 'DissolveProcess', 'value': 1}]},
+        }
+        bindings = [
+            {'key': key, 'mesh_game_rel': mesh, 'game_rel': material, 'slot_index': i, 'hidden': key == 'saved'}
+            for i, (key, mesh, material) in enumerate((('idle', body, dormant), ('prop', weapon, dormant),
+                                                       ('active', body, active), ('custom', body, lookalike),
+                                                       ('saved', body, dormant)))
+        ]
+        data = json.dumps({'skin_id': '1034300', 'meshes': [{'game_rel': path} for path in (body, weapon)]}).encode()
+        env = {}
+        setup_testing_defaults(env)
+        env.update(PATH_INFO='/api/skin_materials', REQUEST_METHOD='POST',
+                   CONTENT_TYPE='application/json', CONTENT_LENGTH=str(len(data)), **{'wsgi.input': BytesIO(data)})
+        with patch.object(meshstudio, 'material_bindings', return_value=bindings), \
+                patch.object(R.import_server, 'available', return_value=True), \
+                patch.object(R, 'read_material', side_effect=lambda path, **_: records[path]):
+            response = R.app(env, lambda status, headers, exc_info=None: self.assertTrue(status.startswith('200')))
+            try:
+                surfaces = json.loads(b''.join(response))['materials']
+            finally:
+                if hasattr(response, 'close'):
+                    response.close()
+        for binding in bindings:
+            key = binding['key']
+            result = surfaces[key]
+            self.assertEqual({key: result.get(key) for key in binding}, binding)
+            self.assertEqual(result.get('preview_ability_weapon', False), key in ('idle', 'saved'))
+            self.assertEqual(result['surface']['opacity'], 1)
+            self.assertNotIn('preview_omitted', result['surface'])
+        self.assertEqual(records[dormant]['surface']['opacity'], 1)
+
+    def test_iron_man_lobby_reads_textured_preview_source_and_keeps_hidden_material_identity(self):
+        from atelier import config
+        from atelier.handlers import meshstudio
+
+        Path(config.project_dir('Preview batch fixture')).mkdir(parents=True, exist_ok=True)
+        stock = 'Characters/1034/1034001'
+        body = stock + '/Meshes/SK_1034_1034001_Lobby'
+        source = stock + '/Weapons/EnergyBeamEmitter/Materials/MI_1034001_EnergyBeamEmitter_Weapon'
+        diffuse = stock + '/Weapons/EnergyBeamEmitter/Textures/T_1034001_EnergyBeamEmitter_Weapon_D'
+        binding = {'key': 'body::14', 'mesh_game_rel': body, 'game_rel': 'Characters/Common/Materials/M_Hide',
+                   'slot_index': 14, 'slot_name': 'M_Hide_01', 'hidden': True, 'preview_game_rel': source}
+        params = {'surface': {'parent': 'M_1034001_Weapon01', 'parent_path': stock + '/Materials/M_1034001_Weapon01',
+                              'blend_mode': 'BLEND_Masked', 'opacity': 1},
+                  'scalars': [{'name': 'DissolveProcess', 'value': 1}], 'textures': {'BaseColor': diffuse}}
+        data = json.dumps({'skin_id': '1034001', 'meshes': [{'game_rel': body, 'lobby_shape': '0'}]}).encode()
+        env = {}
+        setup_testing_defaults(env)
+        env.update(PATH_INFO='/api/skin_materials', REQUEST_METHOD='POST',
+                   CONTENT_TYPE='application/json', CONTENT_LENGTH=str(len(data)),
+                   HTTP_X_ATELIER_PROJECT='Preview%20batch%20fixture', **{'wsgi.input': BytesIO(data)})
+        with patch.object(meshstudio, 'material_bindings', return_value=[binding]), \
+                patch.object(R.import_server, 'available', return_value=True), \
+                patch.object(R.import_server, 'source_version', return_value='fixture'), \
+                patch.object(R._custom_tex, 'assignments', return_value={
+                    'BaseColor': {'name': 'T_ProjectPod_D', 'file': 'project-pod.png'},
+                }) as assignments, \
+                patch.object(R, 'read_material', return_value=params) as read:
+            response = R.app(env, lambda status, headers, exc_info=None: self.assertTrue(status.startswith('200')))
+            material = json.loads(b''.join(response))['materials']['body::14']
+        read.assert_called_once_with(source, cache_only=True)
+        assignments.assert_called_once_with(source)
+        self.assertEqual({key: material.get(key) for key in binding}, binding)
+        self.assertNotIn('material_error', material, material.get('material_error'))
+        self.assertEqual(material['texture_roles']['basecolor'], diffuse)
+        self.assertIn('project-pod.png', material['texture_urls']['basecolor'])
+        self.assertIs(material['preview_ability_weapon'], True)
+        self.assertFalse(material.get('preview_hidden'))
+        self.assertIsNone(material['token'])
+
 
 class IdleDiscovery(unittest.TestCase):
     mesh='Characters/1029/1029100/Meshes/10291/SK_Test'
@@ -181,6 +270,18 @@ class IdleDiscovery(unittest.TestCase):
             candidates=A.idle_candidates(self.mesh)
         self.assertEqual(len(candidates),2)
         self.assertIn('/Animations/10291/',candidates[0]['game_rel'])
+
+    def test_own_hero_details_idle_is_a_fallback_when_standing_rigs_differ(self):
+        mesh = 'Characters/1056/1056501/Meshes/SK_1056_1056501_Lobby'
+        root = 'Characters/1056'
+        normal = f'{root}/1056001/Animations/HeroDetails/Lobby_Stand_Idle'
+        hover = f'{root}/1056501/Animations/HeroDetails/HoverIdle'
+        other = f'{root}/1056502/Animations/HeroDetails/HoverIdle'
+        entries = [(path + '.uasset', 'pak', 'Marvel/Content/Marvel/') for path in (normal, hover, other)]
+        with patch('atelier.index.ensure_index', return_value=entries):
+            self.assertEqual([item['game_rel'] for item in A.idle_candidates(mesh)], [normal, hover])
+            listing = {item['game_rel']: item['is_idle'] for item in A.animation_candidates(mesh, labels={})}
+            self.assertEqual(listing, {normal: True, hover: True, other: False})
 
     def test_decoder_rejects_unlisted_and_invalid_paths_before_running_native_tools(self):
         with patch.object(A,'idle_candidates',return_value=[]), patch.object(A.hostos,'run_exe') as run:
@@ -198,6 +299,26 @@ class IdleDiscovery(unittest.TestCase):
                 candidates=A.idle_candidates('Characters/1057/1057001/Meshes/'+name)
                 self.assertEqual(len(candidates),1)
                 self.assertIn('/Animations/HeroDetails/',candidates[0]['game_rel'])
+
+    def test_deadpool_prefers_the_standing_clip_that_keeps_the_katanas_on_his_back(self):
+        root = 'Characters/1057/1057001/Animations/'
+        standing = root + 'HeroDetails/Lobby_Stand_Idle'
+        gameplay = root + 'Idle_N'
+        entries = [(path + '.uasset', 'pak', 'Marvel/Content/Marvel/') for path in (gameplay, standing)]
+        with patch('atelier.index.ensure_index', return_value=entries):
+            for skin in ('1057001', '1057002'):
+                mesh = f'Characters/1057/{skin}/Meshes/SK_1057_{skin}'
+                self.assertEqual([item['game_rel'] for item in A.idle_candidates(mesh)], [standing, gameplay])
+
+    def test_white_fox_uses_the_authored_fox_idle_only_on_the_transformed_rig(self):
+        normal = 'Characters/1060/1060001/Animations/HeroDetails/Lobby_Stand_Idle'
+        fox = 'Characters/1060/1060001/Animations/10601/Idle_Fox'
+        entries = [(path + '.uasset', 'pak', 'Marvel/Content/Marvel/') for path in (normal, fox)]
+        with patch('atelier.index.ensure_index', return_value=entries):
+            body = A.idle_candidates('Characters/1060/1060501/Meshes/10600/SK_10600_1060501')
+            transformed = A.idle_candidates('Characters/1060/1060501/Meshes/10601/SK_10601_1060501')
+        self.assertEqual([row['game_rel'] for row in body], [normal])
+        self.assertEqual(transformed[0]['game_rel'], fox)
 
     def test_game_and_lobby_meshes_prefer_their_own_full_body_idle(self):
         entries=[(p,'pak','Marvel/Content/Marvel/') for p in [

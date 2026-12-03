@@ -6,6 +6,30 @@ import numpy as np
 from PIL import Image
 
 
+_IRON_MAN_DISSOLVE_MASTERS = {
+    'characters/1034/1034001/materials/m_1034001_weapon',
+    'characters/1034/1034001/materials/m_1034001_weapon01',
+    'characters/1034/1034501/materials/m_1034501_weapon',
+    'characters/1034/1034501/materials/m_1034501_weapon01',
+    'characters/1034/1034commonmaterial/m_1034502_mucusweapon',
+}
+# These baked arms share the weapon master and dissolve controls with ability geometry.
+_IRON_MAN_ARM_MATERIALS = {
+    *(f'characters/1034/{skin}/materials/{form}mi_{skin}_equip_06'
+      for skin in ('1034001', '1034100') for form in ('', 'lobby/')),
+    'characters/1034/1034500/materials/mi_1034500_equip_04',
+    'characters/1034/1034500/materials/lobby/mi_1034500_equip_03',
+}
+_BIG_SHOT_HOLOGRAM_MASTERS = {
+    'characters/1034/1034commonmaterial/m_1034503_weapon02',
+    'characters/1034/1034commonmaterial/m_1034503_weapon03',
+}
+_HIDDEN_MATERIALS = {'characters/common/materials/m_hide', 'characters/common/materials/mi_hide'}
+_LUNA_STAGE_PLATFORM = re.compile(
+    r'VFX/Materials/Characters/1031/Materials/1031313/MI_1031313_Plane_30_00[12]', re.I,
+)
+
+
 def _instance_parent(surface, find_parent):
     name = surface.get('parent', '')
     if not name.lower().startswith('mi_'):
@@ -99,6 +123,23 @@ def inherited_opacity(params, read_parent, find_parent, visited=()):
 def eye_material(params):
     textures = params.get('textures') or {}
     return bool(textures.get('IrisBaseColor') and textures.get('ScleraBaseColor') and not textures.get('BaseColor'))
+
+
+_SPLIT_EYE_SLOTS = ('IrisBaseColorLeft', 'IrisBaseColorRight', 'ScleraBaseColor')
+_LUNA_TOOTH = 'Characters/Common/Textures/Tooth/T_Common_Tooth_D_02'
+
+
+def luna_split_eye_textures(params, game_rel):
+    surface = params.get('surface') or {}
+    master = surface.get('shader_master') or surface.get('parent') or ''
+    textures = params.get('textures') or {}
+    path = r'Characters/1031/(10313(?:09|13|14|15|17|18))/Materials/(?:Lobby/)?MI_\1_Eyes_01'
+    if (master.casefold() != 'm_common_differenteye_opt' or not re.fullmatch(path, game_rel or '', re.I)
+            or not all(textures.get(slot) for slot in _SPLIT_EYE_SLOTS)):
+        return {}
+    # Night Nebula and Jade Jewel share Disco Pop's mouth UVs and omit the tooth override.
+    return {**{slot: textures[slot] for slot in _SPLIT_EYE_SLOTS},
+            'ToothBaseColor': textures.get('ToothBaseColor') or _LUNA_TOOTH}
 
 
 def eye_emission(params):
@@ -207,6 +248,120 @@ def preview_surface(params, read_parent, find_named):
     return eye_layers(effect_surface(inputs, read_parent, find_named, authored=authored), find_named)
 
 
+def standing_body_surface(params, mesh_game_rel):
+    """Identify integrated props and ability sections for the standing preview."""
+    mesh_game_rel = mesh_game_rel or ''
+    surface = params.get('surface') or {}
+    material = params.get('preview_game_rel') or params.get('game_rel') or ''
+    if (re.fullmatch(r'Characters/1048/1048301/Meshes/SK_1048_1048301(?:_Lobby)?', mesh_game_rel, re.I)
+            and re.fullmatch(r'Characters/1048/(104830[156])/(?:Weapons/)?Materials/(?:Lobby/)?MI_\1_Weapon_02', material, re.I)
+            and (params.get('slot_name') or '').casefold() == 'mi_1048301_weapon_02'):
+        # This is the drawn blade. Its dissolve normally leaves the sheathed
+        # sword visible on its separate slot in the standing preview.
+        return {**params, 'preview_ability_weapon': True}
+    if (material.casefold() == 'vfx/materials/characters/1042/materials/mi_vertexanimation_6_501'
+            and re.fullmatch(r'Characters/1042/1042\d{3}/Weapons/SpiderNest/Meshes/SK_[^/]+', mesh_game_rel, re.I)):
+        # This deployment effect duplicates the complete nest surface. It is
+        # enabled by the vertex animation and otherwise washes out the paint.
+        return {**params, 'preview_hidden': True}
+    if material.casefold() in _HIDDEN_MATERIALS and re.fullmatch(
+        r'Characters/1030/1030\d{3}/Mesh(?:e)?s/SK_[^/]+', mesh_game_rel, re.I
+    ):
+        return {**params, 'preview_hidden': True}
+    if material.casefold() in _HIDDEN_MATERIALS and re.fullmatch(
+        r'Characters/1036/(1036505|1036800)/Meshes/SK_1036_\1(?:_Lobby)?', mesh_game_rel, re.I
+    ):
+        return {**params, 'preview_hidden': True}
+    if material.casefold() in _HIDDEN_MATERIALS and re.fullmatch(
+        r'Characters/(?:(1039|1043|1066)/\1\d{3}/Meshes/SK_\1_\1\d{3}_Lobby|1043/1043502/Meshes/SK_1043_1043502)',
+        mesh_game_rel, re.I,
+    ):
+        return {**params, 'preview_hidden': True}
+    if (re.fullmatch(r'Characters/1041/(1041\d{3})/Meshes/SK_1041_\1(?:_Lobby)?', mesh_game_rel, re.I)
+            and material.rsplit('/', 1)[-1].casefold() in {'m_hide', 'mi_hide'}):
+        # The active arm uses a different slot. Some costumes author their
+        # hidden arm or tentacle sections with a local copy of M_Hide.
+        return {**params, 'preview_hidden': True}
+    if re.fullmatch(r'Characters/1049/(1049\d{3})/Meshes/SK_1049_\1(?:_Lobby)?', mesh_game_rel, re.I):
+        if material.casefold() in _HIDDEN_MATERIALS:
+            return {**params, 'preview_hidden': True}
+        if (mesh_game_rel.casefold() in (
+                'characters/1049/1049001/meshes/sk_1049_1049001',
+                'characters/1049/1049001/meshes/sk_1049_1049001_lobby',
+            )
+                and (params.get('slot_name') or '').casefold() in ('mi_1049001_hair_01_angerhair', 'mi_1049001_hair_01')
+                and re.fullmatch(r'Characters/1049/1049001/Materials/(?:Lobby/)?MI_1049001_Hair_1', material, re.I)
+                and not params.get('shared_slots') and not params.get('mapping_error')):
+            # The standing idle uses the regular hair beneath the rage layer.
+            return {**params, 'preview_hidden': True}
+    if (mesh_game_rel.casefold() == 'characters/1046/1046001/meshes/sk_1046_1046001_lobby'
+            and material.casefold() in _HIDDEN_MATERIALS
+            and (params.get('slot_name') or '').casefold() == 'mi_facial_bs'):
+        return {**params, 'preview_hidden': True}
+    if re.fullmatch(r'Characters/1014/(1014\d{3})/Meshes/SK_1014_\1(?:_Lobby)?', mesh_game_rel, re.I):
+        if material.casefold() in _HIDDEN_MATERIALS:
+            return {**params, 'preview_hidden': True}
+        if (not mesh_game_rel.casefold().endswith('_lobby') and re.fullmatch(
+                r'Characters/1014/1014\d{3}/.+/MI_(?:WP_)?1014\d{3}_GatlingGun_(?:Weapon_)?\d+', material, re.I)):
+            # The deployed turret shares the gameplay rig's mesh and has dedicated slots.
+            return {**params, 'preview_ability_weapon': True}
+    if re.fullmatch(r'Characters/1060/1060\d{3}/Meshes/(10600|10601)/SK_\1_[^/]+', mesh_game_rel, re.I):
+        master_path = surface.get('shader_master_path') or surface.get('parent_path') or ''
+        if material.casefold() in _HIDDEN_MATERIALS or master_path.casefold() in _HIDDEN_MATERIALS:
+            return {**params, 'preview_hidden': True}
+        if '/meshes/10600/' in mesh_game_rel.casefold():
+            master = (surface.get('shader_master') or surface.get('parent') or '').casefold()
+            if (mesh_game_rel.casefold() == 'characters/1060/1060302/meshes/10600/sk_10600_1060302_lobby'
+                    and material.casefold() == 'characters/1060/1060302/materials/lobby/mi_1060302_tail_01'
+                    and master == 'm_1060302_crystal'):
+                # The standing Lobby uses the single spectral tail. The
+                # crystal meshes are used by the other forms.
+                return {**params, 'preview_hidden': True}
+            spectral = master in ('m_1060foxtail', 'm_1060001_foxtail_4_001')
+            crystal = master == 'm_1060002_crystal_02' and '_tail_' in (params.get('slot_name') or '').casefold()
+            switches = (row['value'] for group in ('scalars', 'inherited_scalars') for row in params.get(group, ())
+                        if row['name'].casefold() == 'open_fx_1060')
+            # The fur is for the transformation. The Lobby MI's switch keeps
+            # its side tails inactive, including on the crystal costumes.
+            if master == 'm_1060_tailhair' or ((spectral or crystal) and next(switches, None) == 0):
+                return {**params, 'preview_hidden': True}
+
+    if re.fullmatch(r'Characters/1031/1031\d{3}/Mesh(?:e)?s/SK_[^/]+', mesh_game_rel, re.I):
+        master = surface.get('shader_master') or surface.get('parent') or ''
+        if (master.casefold() == 'm_1031001_1031_icestage_fx' or material.casefold() in _HIDDEN_MATERIALS
+                or _LUNA_STAGE_PLATFORM.fullmatch(material)):
+            return {**params, 'preview_hidden': True}
+
+    mesh = re.fullmatch(r'Characters/1034/(1034[0-9]{3})/Meshes/SK_1034_\1(?:_Lobby)?', mesh_game_rel, re.I)
+    if not mesh:
+        return params
+    material = (params.get('game_rel') or '').casefold()
+    if material in _HIDDEN_MATERIALS:
+        if params.get('preview_game_rel') and not params.get('material_error'):
+            return {**params, 'preview_ability_weapon': True, 'token': None}
+        return {**params, 'preview_hidden': True}
+    master = surface.get('shader_master_path') if surface.get('shader_master') else surface.get('parent_path')
+    master = (master or '').casefold()
+    blend = surface.get('blend_mode', '').casefold()
+    if mesh[1] == '1034503' and master in _BIG_SHOT_HOLOGRAM_MASTERS and blend == 'blend_translucentgreytransmittance':
+        # Equip_01_F can share the railgun material. Keep the coat binding and
+        # any material shared with an unresolved section outside the toggle.
+        index = params.get('slot_index')
+        if type(index) is int and index >= 0 and not params.get('shared_slots') and re.fullmatch(
+                r'MI_1034503_(?:FloatingGun|Railgun)_(?:01|02|E)', params.get('slot_name') or '', re.I):
+            return {**params, 'preview_ability_weapon': True}
+        return params
+    if (blend != 'blend_masked' or master not in _IRON_MAN_DISSOLVE_MASTERS
+            or material in _IRON_MAN_ARM_MATERIALS):
+        return params
+    scalars = {row['name'].casefold(): row['value']
+               for key in ('inherited_scalars', 'scalars') for row in params.get(key, ())}
+    dissolve = scalars.get('dissolveprocess')
+    if type(dissolve) not in (int, float) or dissolve != 1:
+        return params
+    return {**params, 'preview_ability_weapon': True}
+
+
 def _eye_inputs(params, group, field):
     return {item['name']: item[field] for key in ('inherited_' + group, group) for item in params.get(key, [])}
 
@@ -273,3 +428,11 @@ def eye_image(iris, sclera, params, size=512):
     mask = _iris_coverage(u, v, radius, border, size)[..., None]
     pixels = base * (1 - mask) + sample * max(0, brightness) * mask
     return Image.fromarray(np.rint(srgb(pixels) * 255).astype('uint8'), 'RGB')
+
+
+def split_eye_image(left, right, sclera, teeth, params, size=512):
+    atlas = Image.new('RGB', (3 * size, size))
+    atlas.paste(eye_image(left, sclera, params, size), (0, 0))
+    atlas.paste(eye_image(right, sclera, params, size), (size, 0))
+    atlas.paste(teeth.convert('RGB').resize((size, size), Image.Resampling.BILINEAR), (2 * size, 0))
+    return atlas

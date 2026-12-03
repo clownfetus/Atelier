@@ -9,6 +9,23 @@ from atelier.handlers import asset_labels
 class PoseBrowserTests(unittest.TestCase):
     mesh = "Characters/1029/1029100/Meshes/10291/SK_Test"
 
+    def test_companion_and_dual_weapon_clips_use_their_authored_pairs(self):
+        squirrel = 'Characters/1032/1032001/Weapons/Squirrel/Meshes/SK_WP_1032001_Squirrel_Lobby'
+        right = 'Characters/1043/1043001/Weapons/Gun/Meshes/SK_WP_1043_1043001_Gun_R'
+        left = 'Characters/1043/1043001/Weapons/Gun_L/Meshes/SK_WP_1043001_Gun_L'
+        motions = [
+            'Characters/1032/1032001/Weapons/Animations/HeroDetails/WP_Lobby_Stand_Idle_Squirrel',
+            'Characters/1032/1032001/Animations/Emotes/Weapons/WP_Squirrel_Emote_10320012010_Lobby',
+            'Characters/1043/1043001/Weapons/Gun/Animations/HeroDetails/WP_Lobby_Stand_Idle_Gun_01',
+            'Characters/1043/1043001/Weapons/Gun/Animations/HeroDetails/WP_Lobby_Stand_Idle_Gun_02',
+        ]
+        entries = [(path + '.uasset', '', '') for path in motions]
+        with patch('atelier.index.ensure_index', return_value=entries):
+            for mesh, clip in ((squirrel, motions[0]), (right, motions[2]), (left, motions[3])):
+                self.assertEqual([entry['game_rel'] for entry in A.idle_candidates(mesh)], [clip])
+            pets = A.animation_candidates(squirrel, labels={})
+        self.assertEqual([entry['paired_pose'] for entry in pets], ['lobby_stand_idle', 'emote_10320012010'])
+
     def test_animation_candidates_categorise_full_body_clips_and_filter_partials(self):
         entries = [(p, "pak", "Marvel/Content/Marvel/") for p in [
             "Characters/1029/1029001/Animations/10291/HeroDetails/Lobby_Stand_Idle.uasset",
@@ -72,6 +89,149 @@ class PoseBrowserTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 A.decode_animation(self.mesh, "Characters/1029/1029001/Animations/10291/Emote_Dance_01")
             run.assert_not_called()
+
+    def test_widow_baton_costumes_use_the_compatible_baton_idle_in_gameplay(self):
+        baton = "Characters/1033/1033001/Animations/Idle_Baton"
+        lobby = "Characters/1033/1033001/Animations/HeroDetails/Lobby_Stand_Idle"
+        entries = [(p + ".uasset", "pak", "Marvel/Content/Marvel/") for p in (lobby, baton)]
+        with patch("atelier.index.prefix_entries", return_value=entries):
+            for skin in ('1033300', '1033501'):
+                with self.subTest(skin=skin):
+                    body = f"Characters/1033/{skin}/Meshes/SK_1033_{skin}"
+                    self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body)], [baton, lobby])
+                    self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body + "_Lobby")], [lobby])
+            stock = "Characters/1033/1033001/Meshes/SK_1033_1033001"
+            self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(stock)], [lobby])
+            white_suit = "Characters/1033/1033800/Meshes/SK_1033_1033800"
+            self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(white_suit)], [lobby])
+
+    def test_lady_loki_costumes_prefer_the_shared_lady_loki_gameplay_idle(self):
+        loki = 'Characters/1016/1016001/Animations/Idle_N'
+        lady_loki = 'Characters/1016/1016502/Animations/Idle_N'
+        lobby = 'Characters/1016/1016001/Animations/HeroDetails/Lobby_Stand_Idle'
+        entries = [(clip + '.uasset', 'pak', 'Marvel/Content/Marvel/') for clip in (loki, lady_loki, lobby)]
+        with patch('atelier.index.prefix_entries', return_value=entries):
+            for skin in ('1016002', '1016502', '1016504'):
+                with self.subTest(skin=skin):
+                    body = f'Characters/1016/{skin}/Meshes/SK_1016_{skin}'
+                    self.assertEqual(A.idle_candidates(body)[0]['game_rel'], lady_loki)
+                    self.assertEqual(A.idle_candidates(body + '_Lobby')[0]['game_rel'], lobby)
+            stock = 'Characters/1016/1016001/Meshes/SK_1016_1016001'
+            self.assertEqual(A.idle_candidates(stock)[0]['game_rel'], loki)
+
+    def test_gala_glam_prefers_its_own_hover_idle_in_both_forms(self):
+        hover = "Characters/1053/1053304/Animations/HeroDetails/Hoverldle"
+        standing = "Characters/1053/1053001/Animations/HeroDetails/Lobby_Stand_Idle"
+        entries = [(p + ".uasset", "pak", "Marvel/Content/Marvel/") for p in (standing, hover)]
+        with patch("atelier.index.prefix_entries", return_value=entries):
+            body = "Characters/1053/1053304/Meshes/SK_1053_1053304"
+            for path in (body, body + "_Lobby"):
+                self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(path)], [hover, standing])
+            stock = "Characters/1053/1053001/Meshes/SK_1053_1053001"
+            self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(stock)], [standing])
+
+    def test_psychedelic_pulse_finds_its_hover_idle_on_singular_mesh_paths(self):
+        root = "Characters/1048/1048304/"
+        hover = root + "Animations/HeroDetails/HoverIdle"
+        standing = "Characters/1048/1048001/Animations/HeroDetails/Lobby_Stand_Idle"
+        entries = [(clip + ".uasset", "pak", "Marvel/Content/Marvel/") for clip in (standing, hover)]
+        with patch("atelier.index.prefix_entries", return_value=entries):
+            for suffix in ("", "_Lobby"):
+                body = root + "Mesh/SK_1048_1048304" + suffix
+                with self.subTest(body=body):
+                    self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body)], [hover, standing])
+
+    def test_luna_alternate_bodies_keep_their_compatible_hero_details_idles(self):
+        roster = "Characters/1031/"
+        standing = roster + "1031001/Animations/HeroDetails/Lobby_Stand_Idle"
+        cherry = roster + "1031308/Animations/HeroDetails/HoverIdle"
+        disco = roster + "1031309/Animations/HeroDetails/HoverIdle"
+        entries = [(p + ".uasset", "pak", "Marvel/Content/Marvel/") for p in (standing, cherry, disco)]
+        with patch("atelier.index.prefix_entries", return_value=entries):
+            for mesh, idle in (
+                ("1031309/Meshs/SK_1031_1031309", disco),
+                ("1031310/Meshes/SK_LunaSnow_1031310", cherry),
+                ("1031311/Meshes/SK_LunaSnow_1031311", cherry),
+            ):
+                for suffix in ("", "_Lobby"):
+                    with self.subTest(mesh=mesh, suffix=suffix):
+                        self.assertEqual(A.idle_candidates(roster + mesh + suffix)[0]["game_rel"], idle)
+
+    def test_reeds_transformed_bodies_use_their_own_idles(self):
+        root = "Characters/1040/1040001/Animations/"
+        standing = root + "10400/HeroDetails/Lobby_Stand_Idle"
+        big = root + "10401/Idle_C"
+        defence = root + "10403/Idle_C"
+        entries = [(p + ".uasset", "pak", "Marvel/Content/Marvel/") for p in (standing, big, defence)]
+        with patch("atelier.index.prefix_entries", return_value=entries):
+            bodies = "Characters/1040/1040501/Meshes/"
+            self.assertEqual(A.idle_candidates(bodies + "10401/SK_10401_1040501")[0]["game_rel"], big)
+            self.assertEqual(A.idle_candidates(bodies + "10403/SK_10403_1040501")[0]["game_rel"], defence)
+            beach = "Characters/1040/1040303/Meshes/10402/Meshes/SK_10402_1040303"
+            self.assertEqual(A.idle_candidates(beach)[0]["game_rel"], defence)
+            self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(bodies + "10400/SK_10400_1040501")], [standing])
+
+    def test_peni_pilot_and_mech_discover_their_own_standing_clips(self):
+        base = 'Characters/1042/1042001/'
+        pilot = base + '1042_Girl/Animations/HeroDetails/Lobby_Stand_Idle'
+        mech = base + 'Animations/Idle_C'
+        show = base + 'Animations/HeroDetails/Lobby_Stand_Idle'
+        entries = [(clip + '.uasset', 'pak', 'Marvel/Content/Marvel/') for clip in (pilot, show, mech)]
+        with patch('atelier.index.prefix_entries', return_value=entries):
+            self.assertEqual([row['game_rel'] for row in A.idle_candidates(
+                base + '1042_Girl/Meshes/SK_1042_Girl_1042001_Lobby')], [pilot])
+            self.assertEqual([row['game_rel'] for row in A.idle_candidates(
+                base + 'Meshes/SK_1042_1042001')], [mech, show])
+
+    def test_phoenix_force_uses_its_dedicated_idle_group(self):
+        base = 'Characters/1054/1054001/'
+        shape = 'Weapons/PhoenixVFX/'
+        player = base + 'Animations/HeroDetails/Lobby_Stand_Idle'
+        force = base + shape + 'Animations/HeroDetails/Lobby_Stand_Idle'
+        entries = [(clip + '.uasset', 'pak', 'Marvel/Content/Marvel/') for clip in (player, force)]
+        with patch('atelier.index.prefix_entries', return_value=entries):
+            self.assertEqual([row['game_rel'] for row in A.idle_candidates(
+                base + shape + 'Meshes/SK_WP_1054001_PhoenixVFX_Lobby')], [force])
+            self.assertEqual([row['game_rel'] for row in A.idle_candidates(
+                base + 'Meshes/SK_1054_1054001')], [player])
+
+    def test_hawkeye_prefers_the_standing_idle_that_holds_his_bow(self):
+        root = "Characters/1021/1021001/Animations/"
+        gameplay, standing = root + "Idle_N", root + "HeroDetails/Lobby_Stand_Idle"
+        entries = [(path + ".uasset", "pak", "Marvel/Content/Marvel/") for path in (gameplay, standing)]
+        with patch("atelier.index.prefix_entries", return_value=entries):
+            for skin in ("1021001", "1021302", "1021502"):
+                for suffix in ("", "_Lobby"):
+                    body = f"Characters/1021/{skin}/Meshes/SK_1021_{skin}{suffix}"
+                    self.assertEqual([row["game_rel"] for row in A.idle_candidates(body)], [standing, gameplay])
+
+    def test_punk_rage_selects_the_standing_idle_for_each_transformation(self):
+        animations = 'Characters/1011/1011001/Animations/'
+        poses = {form: f'{animations}{form}/HeroDetails/Lobby_Stand_Idle' for form in ('10110', '10111', '10112')}
+        entries = [(path + '.uasset', 'pak', 'Marvel/Content/Marvel/') for path in poses.values()]
+        for legacy, item, current in (('1011', '1011500', '10110'), ('1012', '1012500', '10111'), ('1013', '1013500', '10112')):
+            for suffix in ('', '_Lobby'):
+                body = f'Characters/1011/1011500/Meshes/{legacy}/SK_{legacy}_{item}{suffix}'
+                with self.subTest(body=body), patch('atelier.index.prefix_entries', return_value=entries):
+                    self.assertEqual(A.idle_candidates(body)[0]['game_rel'], poses[current])
+                    self.assertEqual(A.animation_candidates(body, labels={})[0]['game_rel'], poses[current])
+
+        legacy_idle = animations + '1013/HeroDetails/Lobby_Stand_Idle'
+        stock_body = 'Characters/1011/1011001/Meshes/10112/SK_10112_1011000'
+        legacy_body = 'Characters/1011/1011500/Meshes/1013/SK_1013_1013500'
+        with patch('atelier.index.prefix_entries', return_value=[*entries, (legacy_idle + '.uasset', 'pak', '')]):
+            self.assertEqual(A.idle_candidates(legacy_body)[0]['game_rel'], legacy_idle)
+            self.assertEqual(A.idle_candidates(stock_body)[0]['game_rel'], poses['10112'])
+
+    def test_blade_defaults_to_the_standing_idle_that_clears_his_head(self):
+        base = "Characters/1044/1044001/Animations/"
+        gameplay, standing = base + "Idle_N", base + "HeroDetails/Lobby_Stand_Idle"
+        entries = [(p + ".uasset", "pak", "Marvel/Content/Marvel/") for p in (gameplay, standing)]
+        with patch("atelier.index.prefix_entries", return_value=entries):
+            for skin in ('1044001', '1044302', '1044800'):
+                with self.subTest(skin=skin):
+                    body = f"Characters/1044/{skin}/Meshes/SK_1044_{skin}"
+                    self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body)], [standing, gameplay])
 
 
 if __name__ == "__main__":

@@ -48,13 +48,16 @@ for line in sys.stdin:
   data=dict(path=str(target.parent/'wrong.bin' if r['asset'].endswith('_BadPath') else target),
             encoding='blocks',format='DXT5',width=4,height=4)
  elif action=='mesh':
+  failures = pathlib.Path(os.environ['ATELIER_PIPE_EVENTS']).read_text().splitlines().count('mesh')
+  if r['asset'].endswith('_MemoryAlways') or (r['asset'].endswith('_MemoryOnce') and failures == 1):
+   print(json.dumps(dict(id=r['id'],ok=False,error="Exception of type 'System.OutOfMemoryException' was thrown.")),flush=True);continue
   root=pathlib.Path(root_dir);target=root/'gltf'/(r['asset']+'.glb');target.parent.mkdir(parents=True,exist_ok=True)
   body=b'{"asset":{"version":"2.0"}}';body+=b' '*((-len(body))%4)
   target.write_bytes(struct.pack('<4sII',b'glTF',2,20+len(body))+struct.pack('<I4s',len(body),b'JSON')+body)
   meta=root/'meshes'/(r['asset']+'.json');meta.parent.mkdir(parents=True,exist_ok=True)
   meta.write_text(json.dumps(dict(version=1,asset=r['asset'],slots=[dict(index=0,slot='Body',mi='Characters/Test/MI_Body',via='imports')])) )
   data={'path':str(target)}
- else:data={'pid':os.getpid(),'initializations':1,'requests':count}
+ else:data={'pid':os.getpid(),'initializations':1,'requests':count,'heap':os.environ['DOTNET_GCHeapHardLimit']}
  if action=='initialize':root_dir=r['cache_root']
  print(json.dumps(dict(id='wrong' if action=='wrong_id' else r['id'],ok=True,data=data)),flush=True)
 '''
@@ -111,6 +114,19 @@ class PersistentImports(unittest.TestCase):
         pid=S.stats()['pid']
         with self.assertRaises(S.AssetError):S._request('asset_error',{})
         self.assertEqual(S.stats()['pid'],pid)
+
+    def test_mesh_memory_pressure_retries_with_one_fresh_reader(self):
+        initial = S.stats()
+        self.assertEqual(initial['heap'], '60000000')
+        self.assertTrue(Path(S.mesh('Characters/Test/SK_Body_MemoryOnce')).is_file())
+        reloaded = S.stats()
+        self.assertNotEqual(reloaded['pid'], initial['pid'])
+        self.assertEqual(reloaded['heap'], '90000000')
+        self.assertEqual(len(self.children), 2)
+        with self.assertRaisesRegex(S.AssetError, 'OutOfMemoryException'):
+            S.mesh('Characters/Test/SK_Body_MemoryAlways')
+        self.assertEqual(len(self.children), 3)
+        self.assertIsNotNone(self.children[-1].poll())
 
     def test_bad_frames_and_timeout_drop_the_worker_before_next_request(self):
         for action in ('malformed','wrong_id','hang'):

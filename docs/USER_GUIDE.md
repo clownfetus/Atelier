@@ -136,6 +136,10 @@ material controls, switch between **Original** and **Edited**, or drag the
 **Assembly View**’s panels (toggleable via **Hide panels**) to inspect the
 selected surface’s material and texture slots.
 
+Open a recolour from its own costume tile. When the game assigns it a shared
+body, Studio loads that body with the selected costume’s materials. Costumes
+can use their own diffuse textures, colours applied through a ColorID mask, or both.
+
 The pose picker shows the in-game titles of emotes linked to skeletal clips,
 alongside the original clip name and costume ID. Search **Everywhere** for MVP
 sequence titles to find and copy their asset paths.

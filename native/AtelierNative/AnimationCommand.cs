@@ -39,7 +39,13 @@ static class AnimationCommand
                 .Where(i=>sequence.Tracks[i].KeyQuat.Length>1 || sequence.Tracks[i].KeyPos.Length>1 || sequence.Tracks[i].KeyScale.Length>1).ToArray();
             var shared = animated.Where(i=>meshParents.ContainsKey(boneInfo[i].Name.Text)).ToArray();
             var mismatches = shared.Where(i=>meshParents[boneInfo[i].Name.Text] != (boneInfo[i].ParentIndex<0 ? "" : boneInfo[boneInfo[i].ParentIndex].Name.Text)).ToArray();
-            if (shared.Length - mismatches.Length < 8 || shared.Length - mismatches.Length < meshBones.Length*.5)
+            // The Vengeance gameplay rig has extra costume joints that follow the
+            // matching parents below. Its shared standing clip keys only the body rig.
+            var vengeanceIdle = mismatches.Length == 0
+                && options["mesh"].EndsWith("/Characters/1048/1048500/Meshes/SK_1048_1048500", StringComparison.OrdinalIgnoreCase)
+                && options["animation"].EndsWith("/Characters/1048/1048001/Animations/HeroDetails/Lobby_Stand_Idle", StringComparison.OrdinalIgnoreCase);
+            var compatibleBones = shared.Length - mismatches.Length;
+            if (compatibleBones < 8 || (compatibleBones < meshBones.Length*.5 && !vengeanceIdle))
                 throw new InvalidOperationException($"Animation skeleton is incompatible: {shared.Length}/{animated.Length} shared animated bones; parents: {string.Join(',',mismatches.Take(5).Select(i=>boneInfo[i].Name.Text))}");
             if (sequence.NumFrames<2 || sequence.NumFrames>3600 || sequence.FramesPerSecond<=0)
                 throw new InvalidOperationException("Invalid or oversized idle sequence");

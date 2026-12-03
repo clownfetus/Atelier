@@ -70,14 +70,16 @@ class ShowcaseCompareTests(unittest.TestCase):
                 }
             }
 
-            const selected = [];
+            const selected = [], repairs = [];
             const comparison = createShowcaseDuo({
                 THREE, GLTFLoader: FixtureLoader, modelRoot: new THREE.Group(),
                 objects: () => [], primaryMeshRel: () => body, materials: () => ({data: materials}),
                 applySurface: (_, info) => selected.push(info.id),
+                repairPreviewNormals: (geometry, path) => repairs.push([geometry, path]),
             });
             assert.equal(await comparison.toggle(), true);
             assert.deepEqual(selected, ['coat', 'boots', 'boots', 'belt']);
+            assert.deepEqual(repairs, original.children.map(mesh => [mesh.geometry, body]));
             comparison.clear();
         """
         proc = subprocess.run(

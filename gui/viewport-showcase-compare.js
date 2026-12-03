@@ -29,9 +29,12 @@ export function createShowcaseDuo({
   modelRoot,
   objects,
   primaryMeshRel,
+  meshPath,
   materials,
   textureRoles,
   applySurface,
+  repairPreviewNormals,
+  addLunaEyeAtlasUV,
   hasShadowUV,
   originalSurfaces,
   loadTexture,
@@ -76,10 +79,13 @@ export function createShowcaseDuo({
         for (const item of (Array.isArray(m) ? m : [m])) {
           if (!item) continue;
           mats.add(item);
-          if (disposeMaps) {
+          if (disposeMaps || node.userData.previewEffect) {
             for (const key of ['map', 'emissiveMap', 'alphaMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
               if (item[key]) textures.add(item[key]);
             }
+          }
+          if (node.userData.previewEffect) {
+            for (const texture of Object.values(item.translucentMaps || {})) textures.add(texture);
           }
         }
       }
@@ -127,100 +133,154 @@ export function createShowcaseDuo({
     const width = box.isEmpty() ? 1.0 : box.getSize(new THREE.Vector3()).x;
     const { originalX, editedX } = computeDuoOffsets(width);
 
+    const parts = [{path: rel}];
+    if (/^Characters\/1046\//i.test(rel)) {
+      for (const object of visibleObjects) {
+        const path = meshPath?.(object);
+        if (object.kind === 'weapon' && /^Characters\/1046\/1046[0-9]{3}\/Weapons\/(?:Wand|Trident)\/Meshes\//i.test(path || ''))
+          parts.push({path, weapon: object});
+      }
+    }
+    const loadMesh = path => loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(path)}&original=1`);
+    const group = new THREE.Group();
     try {
-      const surfaceRead = originalSurfaces?.(rel).catch(() => null);
-      const gltf = await loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(rel)}&original=1`);
-      const surfaces = await surfaceRead;
+      const texTasks = [];
+      let body;
+      for (const {path, weapon} of parts) {
+        const surfaceRead = originalSurfaces?.(path).catch(() => null);
+        const gltf = await loadMesh(path);
+        const surfaces = await surfaceRead;
+        if (comparisonTextures !== textures) {
+          disposeScene(gltf.scene, {disposeMaps: true});
+          disposeScene(group);
+          return false;
+        }
+        group.add(gltf.scene);
+
+        const matData = materials()?.data || {};
+        const byName = new Map(), byCookedSlot = new Map();
+        for (const [slotKey, info] of Object.entries(matData)) {
+          if (!info || (info.mesh_game_rel && info.mesh_game_rel !== path)) continue;
+          const names = new Set([info.slot_name?.toLowerCase(), slotKey.includes('::') ? '' : slotKey.toLowerCase()]);
+          for (const name of names) {
+            if (name) byName.set(name, byName.has(name) ? null : info);
+          }
+          if (info.mesh_game_rel === path && Number.isInteger(info.slot_index) && info.slot_index >= 0) {
+            byCookedSlot.set(info.slot_index, info);
+          }
+        }
+
+        function loadMap(path, material, slot, srgb = true) {
+          if (!path || !loadTexture) return;
+          texTasks.push(textures.load(path, tex => {
+            tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+            tex.flipY = false;
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            material[slot] = tex;
+            if (slot === 'emissiveMap') {
+              material.emissive.setHex(0xffffff);
+              material.emissiveIntensity = 1;
+            }
+            material.needsUpdate = true;
+          }));
+        }
+        const parser = gltf.parser;
+        gltf.scene.traverse(node => {
+          if (!node.isMesh) return;
+          repairPreviewNormals?.(node.geometry, path);
+          const slotList = Array.isArray(node.material) ? node.material : [node.material];
+          const nextMats = slotList.map(origMat => {
+            const index = parser?.associations?.get(origMat)?.materials;
+            const definition = parser?.json?.materials?.[index];
+            const name = (definition?.name ?? origMat?.name ?? '').toLowerCase();
+            const slot = definition?.extras?.atelier_slot_index;
+            const hasCookedSlot = Number.isInteger(slot);
+            const info = hasCookedSlot ? byCookedSlot.get(slot) : byName.get(name);
+            const original = surfaces?.get(hasCookedSlot ? slot : name || index);
+            if (original) {
+              if (original.map?.channel === 3) addLunaEyeAtlasUV?.(node.geometry, path, name);
+              const material = original.clone();
+              material.visible = origMat.visible && !info?.preview_hidden;
+              material.gallerySpecularMap = original.gallerySpecularMap;
+              material.galleryHairMap = original.galleryHairMap;
+              material.galleryHairShift = original.galleryHairShift;
+              material.galleryHairNoise = original.galleryHairNoise;
+              material.translucency = original.translucency;
+              material.translucentMaps = original.translucentMaps;
+              material.userData.hasShadowUV = hasShadowUV(node.geometry);
+              if (info?.preview_ability_weapon) material.userData.previewAbilityWeapon = true;
+              origMat.dispose();
+              return material;
+            }
+            // Original and Edited GLBs can order their material arrays differently.
+            if (hasCookedSlot && !info) return origMat;
+            const std = new THREE.MeshStandardMaterial({
+              color: 0xffffff,
+              roughness: 0.55,
+              metalness: 0.08,
+              vertexColors: false,
+              visible: (origMat?.visible ?? true) && !info?.preview_hidden,
+            });
+            if (info) {
+              if (info.preview_ability_weapon) std.userData.previewAbilityWeapon = true;
+              applySurface?.(std, info);
+              const roles = textureRoles?.(info) || {};
+              loadMap(roles.basecolor, std, 'map', true);
+              loadMap(roles.emissive, std, 'emissiveMap', true);
+              loadMap(roles.alpha, std, 'alphaMap', false);
+            }
+            if (origMat) {
+              for (const key of ['map', 'emissiveMap', 'alphaMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
+                origMat[key]?.dispose?.();
+              }
+              origMat.dispose?.();
+            }
+            return std;
+          });
+          node.material = Array.isArray(node.material) ? nextMats : nextMats[0];
+          node.raycast = () => {};
+        });
+
+        const cosmicWarlock = /^Characters\/1046\/1046302\//i.test(path);
+        const torch = /^Characters\/1017\/1017\d{3}\/Meshes\//i.test(path);
+        if (weapon || parts.length > 1 || cosmicWarlock || torch) {
+          const {attachmentRig, bindWeapon, updateWeapon} = await import('./viewport-attachments.js');
+          const rig = attachmentRig(gltf);
+          if (weapon) {
+            const original = {name: weapon.name, root: gltf.scene, rig};
+            const binding = bindWeapon(original, body, weapon.hand || 'auto');
+            if (!binding) throw Error('The original staff has no compatible hand socket.');
+            updateWeapon(original, binding);
+          } else {
+            body = {root: gltf.scene, rig};
+            const originalTexture = texture => loadTexture(`/api/texture_png?game_rel=${encodeURIComponent(texture)}&original=1`);
+            const disposeEffect = root => disposeScene(root, {disposeMaps: true});
+            if (cosmicWarlock) {
+              const {loadWarlockStar} = await import('./viewport-warlock.js');
+              await loadWarlockStar(path, gltf.scene, rig, loadMesh, originalTexture, disposeEffect);
+            }
+            if (torch) {
+              const {loadTorchFlames} = await import('./viewport-torch.js');
+              await loadTorchFlames(path, rig, loadMesh, originalTexture, disposeEffect);
+            }
+            if (comparisonTextures !== textures) {
+              disposeScene(group);
+              return false;
+            }
+          }
+        }
+      }
+
       if (comparisonTextures !== textures) {
-        disposeScene(gltf.scene, { disposeMaps: true });
+        disposeScene(group);
         return false;
       }
-
-      const matData = materials()?.data || {};
-      const byName = new Map(), byCookedSlot = new Map();
-      for (const [slotKey, info] of Object.entries(matData)) {
-        if (!info || (info.mesh_game_rel && info.mesh_game_rel !== rel)) continue;
-        const names = new Set([info.slot_name?.toLowerCase(), slotKey.includes('::') ? '' : slotKey.toLowerCase()]);
-        for (const name of names) {
-          if (name) byName.set(name, byName.has(name) ? null : info);
-        }
-        if (info.mesh_game_rel === rel && Number.isInteger(info.slot_index) && info.slot_index >= 0) {
-          byCookedSlot.set(info.slot_index, info);
-        }
-      }
-
-      const texTasks = [];
-      function loadMap(path, material, slot, srgb = true) {
-        if (!path || !loadTexture) return;
-        texTasks.push(textures.load(path, tex => {
-          tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-          tex.flipY = false;
-          tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-          material[slot] = tex;
-          if (slot === 'emissiveMap') {
-            material.emissive.setHex(0xffffff);
-            material.emissiveIntensity = 1;
-          }
-          material.needsUpdate = true;
-        }));
-      }
-      const parser = gltf.parser;
-      gltf.scene.traverse(node => {
-        if (!node.isMesh) return;
-        const slotList = Array.isArray(node.material) ? node.material : [node.material];
-        const nextMats = slotList.map(origMat => {
-          const index = parser?.associations?.get(origMat)?.materials;
-          const definition = parser?.json?.materials?.[index];
-          const name = (definition?.name ?? origMat?.name ?? '').toLowerCase();
-          const slot = definition?.extras?.atelier_slot_index;
-          const hasCookedSlot = Number.isInteger(slot);
-          const original = surfaces?.get(hasCookedSlot ? slot : name || index);
-          if (original) {
-            const material = original.clone();
-            material.visible = origMat.visible;
-            material.gallerySpecularMap = original.gallerySpecularMap;
-            material.galleryHairMap = original.galleryHairMap;
-            material.galleryHairShift = original.galleryHairShift;
-            material.galleryHairNoise = original.galleryHairNoise;
-            material.userData.hasShadowUV = hasShadowUV(node.geometry);
-            origMat.dispose();
-            return material;
-          }
-          // Original and Edited GLBs can order their material arrays differently.
-          const info = hasCookedSlot ? byCookedSlot.get(slot) : byName.get(name);
-          if (hasCookedSlot && !info) return origMat;
-          const std = new THREE.MeshStandardMaterial({
-            color: 0xffffff,
-            roughness: 0.55,
-            metalness: 0.08,
-            vertexColors: false,
-            visible: origMat?.visible ?? true,
-          });
-          if (info) {
-            applySurface?.(std, info);
-            const roles = textureRoles?.(info) || {};
-            loadMap(roles.basecolor, std, 'map', true);
-            loadMap(roles.emissive, std, 'emissiveMap', true);
-            loadMap(roles.alpha, std, 'alphaMap', false);
-          }
-          if (origMat) {
-            for (const key of ['map', 'emissiveMap', 'alphaMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
-              origMat[key]?.dispose?.();
-            }
-            origMat.dispose?.();
-          }
-          return std;
-        });
-        node.material = Array.isArray(node.material) ? nextMats : nextMats[0];
-        node.raycast = () => {};
-      });
-
       for (const o of visibleObjects) {
         if (!savedPositions.has(o.root)) savedPositions.set(o.root, o.root.position.x);
         o.root.position.x = savedPositions.get(o.root) + editedX;
       }
 
-      duoGroup = gltf.scene;
+      duoGroup = group;
       duoGroup.name = '__atelier_showcase_duo__';
       duoGroup.position.x = originalX;
       modelRoot.add(duoGroup);
@@ -232,6 +292,7 @@ export function createShowcaseDuo({
       notify?.('Side-by-side comparison ready (Original left · Edited right)', 'success');
       return true;
     } catch (error) {
+      if (duoGroup !== group) disposeScene(group);
       if (comparisonTextures !== textures) return false;
       clear();
       notify?.(`Side-by-side comparison unavailable: ${error.message}`, 'warning');

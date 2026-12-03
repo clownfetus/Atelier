@@ -1,4 +1,4 @@
-"""Discover real standing idles and decode compatible bone tracks for the viewport."""
+"""Discover authored idles and decode compatible bone tracks for the viewport."""
 import hashlib
 import json
 import os
@@ -12,6 +12,36 @@ from atelier.paths import pak_game_path
 
 _decode_lock = threading.Lock()
 _STANDING = re.compile(r"^(?:(?:lobby_)?(?:stand(?:ing)?_?idle|idle_?stand(?:ing)?)|idle_n)$", re.I)
+_COSTUME_IDLE = re.compile(r"^(?:hover_?idle|idle_?hover)$", re.I)
+_SQUIRREL_IDLE = 'Characters/1032/1032001/Weapons/Animations/HeroDetails/WP_Lobby_Stand_Idle_Squirrel'
+_SQUIRREL_DETAIL = re.compile(
+    r'/(?:Weapons/(?:Animations/)?HeroDetails|Animations/Weapons/Squirrel)/WP_(?P<pose>[^/]+)_Squirrel$', re.I)
+_SQUIRREL_EMOTE = re.compile(
+    r'/Animations/Emotes/Weapons/WP_Squirrel_(?P<pose>(?:Emote_)?\d+)(?:_Lobby)?$', re.I)
+_STAR_LORD_GUN_DETAILS = 'Characters/1043/1043001/Weapons/Gun/Animations/HeroDetails/'
+_PUNISHER_RIFLE_DETAILS = 'Characters/1014/1014001/Weapons/Animations/HeroDetails/'
+_WINTER_SOLDIER_PISTOL_DETAILS = 'Characters/1041/1041001/Weapons/BoltsGun/Animations/HeroDetails/'
+_HOOD_DEMON_IDLE = 'Characters/1066/1066001/Weapons/FirearmsDevil/Animations/WP_106671_Idle'
+_SPACE_CORSAIR_HEAD_IDLE = 'Characters/1035/1035301/Weapons/Head/Animations/WP_Lobby_Stand_Idle_Head'
+_SPACE_CORSAIR_HEAD_DETAIL = re.compile(r'/Weapons/Head/Animations/WP_(?P<pose>[^/]+)_Head$', re.I)
+_HULK_RIG_ALIASES = {'1011': '10110', '1012': '10111', '1013': '10112'}
+# Use the authored preview idles for these bodies and their equipment.
+_PREFERRED_PREVIEW_IDLES = {
+    **{f'characters/1033/{skin}/meshes/sk_1033_{skin}': 'characters/1033/1033001/animations/idle_baton'
+       for skin in ('1033300', '1033501')},
+    **{f'characters/1053/1053304/meshes/sk_1053_1053304{suffix}':
+       'characters/1053/1053304/animations/herodetails/hoverldle' for suffix in ('', '_lobby')},
+    # These gameplay meshes share Lady Loki's movement set, including their chromas.
+    **{f'characters/1016/{skin}/meshes/sk_1016_{skin}': 'characters/1016/1016502/animations/idle_n'
+       for skin in ('1016002', '1016502', '1016504')},
+    **{f'characters/1031/{skin}/meshes/sk_lunasnow_{skin}{suffix}':
+       'characters/1031/1031308/animations/herodetails/hoveridle'
+       for skin in ('1031310', '1031311') for suffix in ('', '_lobby')},
+    **{f'characters/1031/1031309/meshs/sk_1031_1031309{suffix}':
+       'characters/1031/1031309/animations/herodetails/hoveridle' for suffix in ('', '_lobby')},
+    **{f'characters/1048/1048304/mesh/sk_1048_1048304{suffix}':
+       'characters/1048/1048304/animations/herodetails/hoveridle' for suffix in ('', '_lobby')},
+}
 _EXCLUDED_ANIM = re.compile(
     r"(?:^|_)(?:half|ao|aimoffset|additive|add|face|facial|mouth|lip|eye|blink|brow|"
     r"blendspace|bs|abp|montage|am|phys|ragdoll|rig|skel|slot|upper|lower|hand|finger|"
@@ -44,14 +74,91 @@ def _classify_animation(name: str, path: str) -> str:
     return "other"
 
 
+def _paired_animations(mesh_rel, include_all, idle_path, patterns):
+    from atelier.index import prefix_entries
+
+    hero, skin = mesh_rel.split('/')[1:3]
+    result = []
+    prefix = f'characters/{hero}/' if include_all else idle_path.rsplit('/', 1)[0] + '/'
+    for path, *_ in prefix_entries(prefix.casefold()):
+        if not path.lower().endswith('.uasset'):
+            continue
+        game_rel = path[:-7]
+        idle = game_rel.casefold() == idle_path.casefold()
+        if not include_all and not idle:
+            continue
+        pair = next((match for pattern in patterns if (match := pattern.search(game_rel))), None)
+        if not pair:
+            continue
+        pose = pair['pose']
+        result.append({
+            'name': game_rel.rsplit('/', 1)[-1], 'game_rel': game_rel,
+            'label': f'{pose} · {game_rel.split("/")[2]}',
+            'category': 'idle' if idle else _classify_animation(pose, game_rel),
+            'paired_pose': pose.casefold(), 'is_idle': idle,
+        })
+    return sorted(result, key=lambda entry: (
+        not entry['is_idle'], entry['game_rel'].split('/')[2] != skin, entry['game_rel'].casefold()))
+
+
 def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int = 24):
     config.validate_game_rel(mesh_rel)
-    match = re.match(r"Characters/(\d{4})/(\d+)/Meshes/(.+)$", mesh_rel, re.I)
+    from atelier.handlers.meshstudio import (
+        is_hood_demon, is_punisher_rifle, is_space_corsair_head, is_squirrel_companion,
+        is_winter_soldier_pistol, star_lord_gun_side,
+    )
+    if is_squirrel_companion(mesh_rel):
+        return _paired_animations(mesh_rel, include_all, _SQUIRREL_IDLE, (_SQUIRREL_DETAIL, _SQUIRREL_EMOTE))
+    if is_space_corsair_head(mesh_rel):
+        return _paired_animations(mesh_rel, False, _SPACE_CORSAIR_HEAD_IDLE, (_SPACE_CORSAIR_HEAD_DETAIL,))
+    if side := star_lord_gun_side(mesh_rel):
+        number = '01' if side == 'R' else '02'
+        pattern = re.compile(rf'/Weapons/Gun/Animations/HeroDetails/WP_(?P<pose>[^/]+)_Gun_{number}$', re.I)
+        return _paired_animations(mesh_rel, include_all,
+                                  _STAR_LORD_GUN_DETAILS + f'WP_Lobby_Stand_Idle_Gun_{number}', (pattern,))
+    if is_punisher_rifle(mesh_rel):
+        pattern = re.compile(r'/Weapons/Animations/HeroDetails/WP_(?P<pose>[^/]+)_ElectronGun$', re.I)
+        return _paired_animations(mesh_rel, include_all,
+                                  _PUNISHER_RIFLE_DETAILS + 'WP_Lobby_Stand_Idle_ElectronGun', (pattern,))
+    if is_winter_soldier_pistol(mesh_rel):
+        pattern = re.compile(r'/Weapons/(?:BoltsGun/)?Animations/HeroDetails/WP_(?P<pose>[^/]+)_BoltsGun$', re.I)
+        return _paired_animations(mesh_rel, include_all,
+                                  _WINTER_SOLDIER_PISTOL_DETAILS + 'WP_Lobby_Stand_Idle_BoltsGun', (pattern,))
+    if is_hood_demon(mesh_rel):
+        pattern = re.compile(r'/Weapons/FirearmsDevil/Animations/WP_106671_(?P<pose>Idle(?:Sky)?)$', re.I)
+        return _paired_animations(mesh_rel, include_all, _HOOD_DEMON_IDLE, (pattern,))
+    match = re.match(r"Characters/(\d{4})/(\d+)/(1042_Girl/|Weapons/PhoenixVFX/)?Mesh(?:es|s)?/(.+)$", mesh_rel, re.I)
     if not match:
         return []
-    hero, skin, mesh_path = match.groups()
-    rig = mesh_path.split('/')[0] if '/' in mesh_path else hero
-    lobby_mesh = bool(re.search(r'_lobby(?:_|$)', mesh_path.rsplit('/', 1)[-1], re.I))
+    hero, skin, rig_dir, mesh_path = match.groups()
+    nested_rig = rig_dir.casefold().strip('/').split('/') if rig_dir else []
+    if nested_rig and {'1042_girl': '1042', 'weapons': '1054'}.get(nested_rig[0]) != hero:
+        return []
+    rig = mesh_path.split('/')[0].casefold() if '/' in mesh_path else hero
+    # Older Hulk meshes use the original form IDs. Their shared idles now live
+    # under the five-digit IDs for Banner, Hero Hulk and Monster Hulk.
+    rig_alias = _HULK_RIG_ALIASES.get(rig) if hero == '1011' else None
+    # Deadpool's Hero Details standing clip keeps the embedded katanas on his back.
+    prefer_lobby_idle = hero == '1057' or bool(re.search(r'_lobby(?:_|$)', mesh_path.rsplit('/', 1)[-1], re.I))
+    preferred_idle = _PREFERRED_PREVIEW_IDLES.get(mesh_rel.casefold())
+    if hero == '1021' and re.fullmatch(r'SK_1021_1021\d{3}(?:_Lobby)?', mesh_path.rsplit('/', 1)[-1], re.I):
+        # The normal gameplay idle parks the built-in bow beside the feet.
+        preferred_idle = 'characters/1021/1021001/animations/herodetails/lobby_stand_idle'
+    if hero == '1044' and re.fullmatch(r'SK_1044_1044\d{3}', mesh_path.rsplit('/', 1)[-1], re.I):
+        # The standing pose keeps Blade's attached sword clear of his head.
+        preferred_idle = 'characters/1044/1044001/animations/herodetails/lobby_stand_idle'
+    if hero == '1042' and not nested_rig and re.fullmatch(r'SK_1042_1042\d{3}(?:_Lobby)?', mesh_path, re.I):
+        # Badlands has its own rig and Hero Details idle. The other gameplay
+        # mechs can share the stock grounded stance.
+        preferred_idle = ('characters/1042/1042305/animations/herodetails/hoveridle' if skin == '1042305'
+                          else 'characters/1042/1042001/animations/idle_c')
+    if hero == '1060' and rig == '10601':
+        preferred_idle = 'characters/1060/1060001/animations/10601/idle_fox'
+    if hero == '1040':
+        # Beach Dad's defensive actor uses the square mesh stored under 10402.
+        transformed_rig = '10403' if (skin, rig) == ('1040303', '10402') else rig
+        if transformed_rig in ('10401', '10403'):
+            preferred_idle = f'characters/1040/1040001/animations/{transformed_rig}/idle_c'
     from atelier.index import prefix_entries
     candidates = []
     seen = set()
@@ -60,21 +167,30 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
             continue
         name = os.path.basename(path)[:-7]
         relative = path.split('/')[3:]
+        if [folder.casefold() for folder in relative[:len(nested_rig)]] != nested_rig:
+            continue
+        relative = relative[len(nested_rig):]
         if not relative or relative[0].lower() != 'animations':
             continue
-        is_idle = bool(_STANDING.fullmatch(name))
+        game_rel = path[:-7]
+        key = game_rel.casefold()
+        is_preferred = key == preferred_idle
+        same_skin = path.lower().startswith(f"characters/{hero}/{skin}/")
+        # A costume's Hero Details idle can use a rig distinct from the
+        # hero's normal gameplay and lobby idles.
+        costume_idle = (same_skin and len(relative) > 2 and relative[-2].casefold() == 'herodetails'
+                        and bool(_COSTUME_IDLE.fullmatch(name)))
+        is_idle = is_preferred or bool(_STANDING.fullmatch(name)) or costume_idle
         if not include_all and not is_idle:
             continue
         if not is_idle and (_EXCLUDED_ANIM.search(name) or _EXCLUDED_PATH.search(path.lower())):
             continue
         # Show the source explicitly: names alone do not establish skeleton compatibility.
-        game_rel = path[:-7]
-        key = game_rel.casefold()
         if key in seen:
             continue
         seen.add(key)
-        same_rig = f"/animations/{rig.lower()}/" in path.lower()
-        same_skin = path.lower().startswith(f"characters/{hero}/{skin}/")
+        clip_rig = relative[1].casefold() if len(relative) > 2 else ''
+        rig_rank = 0 if clip_rig == rig else 1 if clip_rig == rig_alias else 2
         # The game body and the lobby body can use different skeletons for the
         # same costume. Idle_N is the normal gameplay idle; a lobby mesh keeps
         # preferring its full-body lobby clip. Native hierarchy checks still apply.
@@ -88,8 +204,10 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
             "is_idle": is_idle,
             "_rank": (
                 CATEGORY_ORDER.get(category, 9),
-                not same_rig,
-                gameplay_idle == lobby_mesh if is_idle else False,
+                not is_preferred,
+                costume_idle,
+                rig_rank,
+                gameplay_idle == prefer_lobby_idle if is_idle else False,
                 not same_skin,
                 path.lower(),
             ),

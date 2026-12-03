@@ -20,6 +20,7 @@ temporary = tempfile.TemporaryDirectory(prefix='atelier-material-preview-')
 os.environ['ATELIER_DATA_DIR'] = temporary.name
 from atelier.handlers.material_preview import (
     effect_surface, eye_emission, eye_emissive_mask, eye_image, eye_layers, eye_material, inherited_opacity, preview_surface,
+    luna_split_eye_textures, split_eye_image, standing_body_surface,
 )
 from atelier.web import routes as R
 
@@ -120,6 +121,21 @@ class Eyes(unittest.TestCase):
         with self.assertRaises(ValueError):
             eye_image(iris, sclera, {'scalars': [{'name': 'IrisUVRadius', 'value': float('nan')}]})
 
+    def test_luna_split_eye_preview_preserves_both_irises_and_the_mouth_tile(self):
+        material = "Characters/1031/1031314/Materials/MI_1031314_Eyes_01"
+        params = {'surface': {'parent': 'M_Common_DifferentEye_Opt'}, 'textures': {
+            'IrisBaseColorLeft': 'left', 'IrisBaseColorRight': 'right', 'ScleraBaseColor': 'sclera'}}
+        textures = luna_split_eye_textures(params, material)
+        self.assertEqual(list(textures.values())[:3], ['left', 'right', 'sclera'])
+        self.assertTrue(textures['ToothBaseColor'].endswith('T_Common_Tooth_D_02'))
+        self.assertNotIn('ToothBaseColor', params['textures'])
+        self.assertEqual(luna_split_eye_textures(params, 'Characters/1047/1047001/Materials/MI_1047001_Eyes_01'), {})
+        images = [Image.new('RGB', (32, 32), colour) for colour in ('red', 'blue', 'white', 'pink')]
+        atlas = split_eye_image(*images, params, size=32)
+        self.assertEqual(atlas.size, (96, 32))
+        self.assertEqual([atlas.getpixel((x, 16)) for x in (16, 48, 80)],
+                         [(255, 0, 0), (0, 0, 255), (255, 192, 203)])
+
     def test_detection_requires_both_eye_layers_and_preserves_ordinary_albedo(self):
         textures = {'IrisBaseColor': 'Iris', 'ScleraBaseColor': 'Sclera'}
         self.assertTrue(eye_material({'textures': textures}))
@@ -170,6 +186,199 @@ class Eyes(unittest.TestCase):
 
 
 class Effects(unittest.TestCase):
+    def test_iron_man_standing_arms_keep_their_authored_materials(self):
+        specs = (
+            ('1034001', '', '1034001', '06'),
+            ('1034001', '_Lobby', '1034001', '06'),
+            ('1034100', '', '1034100', '06'),
+            ('1034001', '_Lobby', '1034100', '06'),
+            ('1034500', '', '1034500', '04'),
+        )
+        master = 'Characters/1034/1034001/Materials/M_1034001_Weapon'
+        for body, form, skin, slot in specs:
+            with self.subTest(body=body, form=form, skin=skin):
+                mesh = f'Characters/1034/{body}/Meshes/SK_1034_{body}{form}'
+                material_dir = 'Materials/Lobby' if form else 'Materials'
+                material = f'Characters/1034/{skin}/{material_dir}/MI_{skin}_Equip_{slot}'
+                params = {'game_rel': material,
+                          'surface': {'blend_mode': 'BLEND_Masked', 'opacity': 1, 'parent_path': master},
+                          'scalars': [{'name': 'DissolveProcess', 'value': 1}]}
+                self.assertIs(standing_body_surface(params, mesh), params)
+        shell = {**params, 'game_rel': 'Characters/1034/1034501/Weapons/EnergyBeamEmitter/Materials/MI_1034501_EnergyBeamEmitter_Weapon_03'}
+        body = 'Characters/1034/1034501/Meshes/SK_1034_1034501'
+        self.assertIs(standing_body_surface(shell, body)['preview_ability_weapon'], True)
+        cuffs = {**params, 'game_rel': 'Characters/1034/1034500/Materials/Lobby/MI_1034500_Equip_03'}
+        self.assertIs(standing_body_surface(cuffs, 'Characters/1034/1034500/Meshes/SK_1034_1034500_Lobby'), cuffs)
+
+    def test_iron_man_lobby_hides_the_cooked_placeholders(self):
+        mesh = 'Characters/1034/1034001/Meshes/SK_1034_1034001_Lobby'
+        for name in ('M_Hide', 'MI_Hide'):
+            with self.subTest(name=name):
+                material = {'game_rel': f'Characters/Common/Materials/{name}', 'slot_index': 14}
+                self.assertEqual(standing_body_surface(material, mesh), {**material, 'preview_hidden': True})
+                other = {**material, 'game_rel': f'Custom/{name}'}
+                self.assertIs(standing_body_surface(other, mesh), other)
+
+    def test_spider_man_hides_cooked_placeholders_on_the_two_limb_costumes(self):
+        for skin in ('1036505', '1036800'):
+            mesh = f'Characters/1036/{skin}/Meshes/SK_1036_{skin}_Lobby'
+            for name in ('M_Hide', 'MI_Hide'):
+                with self.subTest(skin=skin, name=name):
+                    hidden = {'game_rel': f'Characters/Common/Materials/{name}'}
+                    self.assertEqual(standing_body_surface(hidden, mesh), {**hidden, 'preview_hidden': True})
+                    paint = {'game_rel': f'Characters/1036/{skin}/Materials/MI_{skin}_Body'}
+                    self.assertIs(standing_body_surface(paint, mesh), paint)
+
+    def test_big_shot_holograms_use_cooked_weapon_slots_and_preserve_the_shared_coat_material(self):
+        costume = 'Characters/1034/1034503'
+        for form, slots in (('', ((12, 'Railgun_E', '03', 0), (18, 'FloatingGun_02', '02', 1))),
+                            ('_Lobby', ((15, 'Railgun_E', '03', 0), (14, 'FloatingGun_02', '02', 0)))):
+            for index, slot, master, dissolve in slots:
+                with self.subTest(form=form, slot=slot):
+                    mesh = f'{costume}/Meshes/SK_1034_1034503{form}'
+                    ability = {'slot_index': index, 'slot_name': f'MI_1034503_{slot}',
+                               'surface': {'blend_mode': 'BLEND_TranslucentGreyTransmittance', 'opacity': .7,
+                                           'parent_path': f'Characters/1034/1034CommonMaterial/M_1034503_Weapon{master}'},
+                               'textures': {'BaseColorTex': 'Hologram/Paint', 'FadeTex': 'Hologram/Fade'},
+                               'scalars': [{'name': 'DissolveProcess', 'value': dissolve}]}
+                    self.assertEqual(standing_body_surface(ability, mesh), {**ability, 'preview_ability_weapon': True})
+                    coat = {**ability, 'slot_index': 3 if form else 9, 'slot_name': 'MI_1034503_Equip_01_F'}
+                    self.assertIs(standing_body_surface(coat, mesh), coat)
+                    shared = {**ability, 'slot_index': None, 'shared_slots': [coat, ability]}
+                    self.assertIs(standing_body_surface(shared, mesh), shared)
+                    prop = f'{costume}/Weapons/Railgun01/Meshes/SK_WP_1034503_Railgun001'
+                    self.assertIs(standing_body_surface(ability, prop), ability)
+
+    def test_iron_man_costume_specific_weapon_masters_use_authored_dissolve(self):
+        specs = (
+            ('1034501', '1034501/Materials/M_1034501_Weapon'),
+            ('1034501', '1034501/Materials/M_1034501_Weapon01'),
+            ('1034502', '1034CommonMaterial/M_1034502_MucusWeapon'),
+        )
+        for skin, master in specs:
+            with self.subTest(master=master):
+                body = f'Characters/1034/{skin}/Meshes/SK_1034_{skin}_Lobby'
+                params = {
+                    'surface': {'blend_mode': 'BLEND_Masked', 'opacity': 1,
+                                'parent_path': 'Characters/1034/' + master},
+                    'scalars': [{'name': 'DissolveProcess', 'value': 1}],
+                }
+                result = standing_body_surface(params, body)
+                self.assertIs(result['preview_ability_weapon'], True)
+                self.assertEqual(result['surface'], params['surface'])
+                partial = {**params, 'scalars': [{'name': 'DissolveProcess', 'value': .5}]}
+                self.assertIs(standing_body_surface(partial, body), partial)
+
+    def test_peni_hides_only_the_spider_nest_deployment_shell(self):
+        base = 'Characters/1042/1042001/Weapons/'
+        shell = {'game_rel': 'VFX/Materials/Characters/1042/Materials/MI_VertexAnimation_6_501'}
+        painted = {'game_rel': base + 'SpiderNest/Materials/MI_1042001_Equip'}
+        nest = base + 'SpiderNest/Meshes/SK_1042001_SpiderNest'
+        mine = base + 'SpiderMine/Meshes/SK_1042001_SpiderMine'
+        self.assertEqual(standing_body_surface(shell, nest), {**shell, 'preview_hidden': True})
+        self.assertIs(standing_body_surface(shell, mine), shell)
+        self.assertIs(standing_body_surface(painted, nest), painted)
+
+    def test_star_lord_respects_the_hidden_helmet_layer(self):
+        hide = {'game_rel': 'Characters/Common/Materials/MI_Hide'}
+        lobby = 'Characters/1043/1043001/Meshes/SK_1043_1043001_Lobby'
+        self.assertTrue(standing_body_surface(hide, lobby)['preview_hidden'])
+        starlit_outlaw = 'Characters/1043/1043502/Meshes/SK_1043_1043502'
+        self.assertTrue(standing_body_surface(hide, starlit_outlaw)['preview_hidden'])
+        paint = {'game_rel': 'Characters/1043/1043001/Materials/Lobby/MI_1043001_Equip_04'}
+        self.assertEqual(standing_body_surface(paint, lobby), paint)
+
+    def test_punisher_turret_uses_the_resolved_ability_material(self):
+        mesh = 'Characters/1014/1014302/Meshes/SK_1014_1014302'
+        turret = {'slot_name': 'MI_1014000_GatlingGun8',
+                  'game_rel': 'Characters/1014/1014302/Materials/MI_1014302_GatlingGun_Weapon_01'}
+        hidden = {**turret, 'preview_game_rel': 'Characters/Common/Materials/MI_Hide'}
+        self.assertTrue(standing_body_surface(turret, mesh)['preview_ability_weapon'])
+        self.assertTrue(standing_body_surface(hidden, mesh + '_Lobby')['preview_hidden'])
+        self.assertIs(standing_body_surface(turret, mesh.replace('Meshes/SK_1014_', 'Weapons/GatlingGun/Meshes/SK_WP_')), turret)
+
+    def test_fleeting_butterfly_keeps_the_drawn_blade_behind_the_ability_toggle(self):
+        for suffix in ('', '_Lobby'):
+            mesh = f'Characters/1048/1048301/Meshes/SK_1048_1048301{suffix}'
+            for skin in ('1048301', '1048305', '1048306'):
+                params = {
+                    'slot_name': 'MI_1048301_Weapon_02',
+                    'game_rel': f'Characters/1048/{skin}/Weapons/Materials/MI_{skin}_Weapon_02',
+                }
+                self.assertTrue(standing_body_surface(params, mesh)['preview_ability_weapon'])
+                sheathed = {**params, 'slot_name': 'MI_1048301_Weapon_01',
+                            'game_rel': params['game_rel'].replace('Weapon_02', 'Weapon_01')}
+                self.assertEqual(standing_body_surface(sheathed, mesh), sheathed)
+
+    def test_winter_soldier_hides_inactive_arm_and_tentacle_sections(self):
+        for suffix in ('', '_Lobby'):
+            body = f'Characters/1041/1041306/Meshes/SK_1041_1041306{suffix}'
+            for material in ('Characters/Common/Materials/MI_Hide',
+                             'Environment/5020/50200010/CustomProps/Materials/Activity_191/Emote_1041001217/M_Hide'):
+                hidden = {'game_rel': material}
+                self.assertTrue(standing_body_surface(hidden, body)['preview_hidden'])
+            arm = {'game_rel': 'Characters/1041/1041306/Materials/MI_1041306_Arm_01'}
+            self.assertIs(standing_body_surface(arm, body), arm)
+
+    def test_white_fox_uses_tail_switches_for_the_human_body_and_hides_authored_placeholders(self):
+        human = 'Characters/1060/1060002/Meshes/10600/SK_10600_1060002_Lobby'
+        fox = 'Characters/1060/1060002/Meshes/10601/SK_10601_1060002'
+        active = {'name': 'Open_FX_1060', 'value': 1}
+        disabled = {**active, 'value': 0}
+        for master in ('M_1060FoxTail', 'M_1060001_FoxTail_4_001', 'M_1060002_Crystal_02'):
+            with self.subTest(master=master):
+                tail = {'surface': {'shader_master': master}, 'slot_name': 'MI_10600_1060002_Tail_01',
+                        'scalars': [disabled], 'inherited_scalars': [active]}
+                self.assertTrue(standing_body_surface(tail, human)['preview_hidden'])
+                self.assertIs(standing_body_surface(tail, fox), tail)
+                shown = {**tail, 'scalars': [active]}
+                self.assertIs(standing_body_surface(shown, human), shown)
+        hide = {'game_rel': 'Characters/Common/Materials/MI_Hide'}
+        self.assertTrue(standing_body_surface(hide, fox)['preview_hidden'])
+        local = {'game_rel': 'Characters/1060/1060002/Materials/10601/MI_Hide',
+                 'surface': {'parent_path': 'Characters/Common/Materials/M_Hide'}}
+        self.assertTrue(standing_body_surface(local, fox)['preview_hidden'])
+
+    def test_wolverine_lobby_respects_the_invisible_hair_binding(self):
+        body = 'Characters/1049/1049001/Meshes/SK_1049_1049001_Lobby'
+        hidden = {'slot_name': 'MI_1049001_Hair_01', 'game_rel': 'Characters/Common/Materials/MI_Hide'}
+        hair = {**hidden, 'game_rel': 'Characters/1049/1049001/Materials/Lobby/MI_1049001_Hair_2'}
+        self.assertTrue(standing_body_surface(hidden, body)['preview_hidden'])
+        self.assertIs(standing_body_surface(hair, body), hair)
+
+    def test_wolverine_standing_pose_omits_only_the_rage_hair_layer(self):
+        body = 'Characters/1049/1049001/Meshes/SK_1049_1049001'
+        rage = {'slot_name': 'MI_1049001_Hair_01_AngerHair',
+                'game_rel': 'Characters/1049/1049001/Materials/MI_1049001_Hair_1'}
+        self.assertTrue(standing_body_surface(rage, body)['preview_hidden'])
+        lobby_rage = {'slot_name': 'MI_1049001_Hair_01',
+                      'game_rel': 'Characters/1049/1049001/Materials/Lobby/MI_1049001_Hair_1'}
+        self.assertTrue(standing_body_surface(lobby_rage, body + '_Lobby')['preview_hidden'])
+        forearms = {**rage, 'slot_name': 'MI_1049001_Equip_05'}
+        self.assertIs(standing_body_surface(forearms, body), forearms)
+
+    def test_adam_lobby_respects_the_invisible_facial_slot(self):
+        body = 'Characters/1046/1046001/Meshes/SK_1046_1046001'
+        face = {'slot_name': 'MI_Facial_BS', 'game_rel': 'Characters/Common/Materials/M_Hide'}
+        self.assertTrue(standing_body_surface(face, body + '_Lobby')['preview_hidden'])
+        self.assertIs(standing_body_surface(face, body), face)
+
+    def test_luna_ice_stage_is_preview_hidden_on_gameplay_lobby_and_shared_bodies(self):
+        ice = {'surface': {'parent': 'M_1031001_1031_IceStage_FX'}, 'game_rel': 'Characters/1031/1031001/Materials/MI_Ice'}
+        floor = {'preview_game_rel': 'VFX/Materials/Characters/1031/Materials/1031313/MI_1031313_Plane_30_002'}
+        cake = {'surface': {'parent': 'M_1031_91_001'}, 'game_rel': 'VFX/Materials/Characters/1031/Materials/1031308/MI_1031308_Cake_91_004'}
+        for body in ('1031001/Meshes/SK_1031_1031001', '1031309/Meshs/SK_1031_1031309',
+                     '1031313/Meshes/SK_1031_1031313_Lobby'):
+            mesh = 'Characters/1031/' + body
+            with self.subTest(mesh=mesh):
+                self.assertEqual(standing_body_surface(ice, mesh), {**ice, 'preview_hidden': True})
+                self.assertEqual(standing_body_surface(floor, mesh), {**floor, 'preview_hidden': True})
+                for hidden in ('M_Hide', 'MI_Hide'):
+                    lobby_ice = {'game_rel': f'Characters/Common/Materials/{hidden}'}
+                    self.assertEqual(standing_body_surface(lobby_ice, mesh), {**lobby_ice, 'preview_hidden': True})
+                self.assertIs(standing_body_surface(cake, mesh), cake)
+        self.assertIs(standing_body_surface(ice, 'Characters/1037/1037001/Meshes/SK_1037_1037001'), ice)
+
     def test_stdadv_preview_uses_inherited_recipe_and_keeps_authored_opacity(self):
         parent = {'surface': {'parent': 'M_StdAdv', 'parent_path': 'VFX/Materials/MaterialLibrary/M_StdAdv',
                               'blend_mode': 'BLEND_TranslucentGreyTransmittance', 'opacity': .4},

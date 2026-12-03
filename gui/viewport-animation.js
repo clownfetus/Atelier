@@ -11,9 +11,30 @@ const CATEGORY_LABELS = {
   other: 'Other poses',
 };
 
+const THOR_DRAPED_CAPES = new Set([
+  '1039500', '1039501', '1039502', '1039503', '1039506', '1039509', '1039510', '1039800',
+]);
+
+function holdThorStandingCape(mesh, clip) {
+  const skin = /^Characters\/1039\/(1039\d{3})\/Meshes\/SK_1039_\1(?:_Lobby|_LikeBP)?$/i.exec(mesh)?.[1];
+  return THOR_DRAPED_CAPES.has(skin) &&
+    /^Characters\/1039\/1039001\/Animations\/HeroDetails\/Lobby_Stand_Idle$/i.test(clip);
+}
+
+function hawkeyeSpareArrowRoots(root, mesh, clip) {
+  const hidden = new Set();
+  if (!/^Characters\/1021\/1021\d{3}\/Meshes\/SK_1021_1021\d{3}(?:_Lobby)?$/i.test(mesh) ||
+      !/^Characters\/1021\/1021001\/Animations\/HeroDetails\/Lobby_Stand_Idle$/i.test(clip)) return hidden;
+  for (const name of ['BlastArrow_Root', 'BlastArrow1_Root', 'BlastArrow12_Root', 'HypersonicArrow']) {
+    const bone = root.getObjectByName(name);
+    if (bone?.isBone && bone.parent?.name === 'BowOfCataclysm_Align') hidden.add(bone.uuid);
+  }
+  return hidden;
+}
+
 export function createViewportAnimation(api) {
   let generation = 0, meshRel = '', selected = '', loaded = '', loading = false, discovering = false, playing = false;
-  let mixers = [], embedded = [], entries = [];
+  let mixers = [], embedded = [], entries = [], standingAdjustments = [];
   let clipDuration = 0, currentTime = 0;
   let titlePoll = null;
   const poses = new Map();
@@ -53,6 +74,7 @@ export function createViewportAnimation(api) {
   function restore() {
     for (const mixer of mixers) { mixer.stopAllAction(); mixer.uncacheRoot(mixer.getRoot()); }
     mixers = [];
+    standingAdjustments = [];
     clipDuration = 0;
     currentTime = 0;
     for (const [node,pose] of poses) { node.position.copy(pose.position); node.quaternion.copy(pose.quaternion); node.scale.copy(pose.scale); }
@@ -79,31 +101,54 @@ export function createViewportAnimation(api) {
     playing = false;
     currentTime = clamped;
     for (const mixer of mixers) mixer.setTime(clamped);
+    for (const adjust of standingAdjustments) adjust();
     sync();
   }
 
-  function apply(data) {
+  function bindAuthoredClip(data, object, mesh, clip) {
     if (data.version !== 2 || data.space !== 'atelier-gltf-local') throw Error('Rebuild this clip with the current animation decoder');
+    const {root} = object;
+    const tracks = [];
+    const hiddenArrows = data.duration > 0 ? hawkeyeSpareArrowRoots(root, mesh, clip) : new Set();
+    const holdCape = holdThorStandingCape(mesh, clip);
+    for (const track of data.tracks || []) {
+      // The shared standing sequence folds these capes into a skewed point.
+      // Let their bind drape follow the animated spine and shoulders.
+      if (holdCape && /^Cope_/i.test(track.bone)) continue;
+      const bone = root.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(track.bone));
+      if (!bone?.isBone) continue;
+      const times = track.times;
+      if (!Array.isArray(times) || times.length<2 || !times.every(Number.isFinite)) throw Error('Invalid animation times');
+      for (const [field,property,width,Track] of [['positions','position',3,THREE.VectorKeyframeTrack],['rotations','quaternion',4,THREE.QuaternionKeyframeTrack],['scales','scale',3,THREE.VectorKeyframeTrack]]) {
+        const values = track[field];
+        if (!values || (field === 'scales' && hiddenArrows.has(bone.uuid))) continue;
+        if (values.length !== times.length*width || !values.every(Number.isFinite)) throw Error('Invalid bone track');
+        tracks.push(new Track(`${bone.uuid}.${property}`,times,values));
+      }
+    }
+    if (!tracks.length) return 0;
+    // The spare ability arrows are packed into the body rig. Scale only their
+    // roots in this idle so other poses and the quiver keep their own tracks.
+    for (const uuid of hiddenArrows) {
+      tracks.push(new THREE.VectorKeyframeTrack(`${uuid}.scale`, [0, data.duration], [0, 0, 0, 0, 0, 0]));
+    }
+    remember(root);
+    const mixer = new THREE.AnimationMixer(root);
+    mixer.clipAction(new THREE.AnimationClip(data.name,data.duration,tracks)).setLoop(THREE.LoopRepeat,Infinity).play();
+    mixer.update(0); mixers.push(mixer);
+    const adjust = api.prepareStandingAdjustment?.(object, clip);
+    if (adjust) {
+      adjust();
+      standingAdjustments.push(adjust);
+    }
+    return tracks.length;
+  }
+
+  function apply(data, companions) {
     restore();
     let count = 0;
-    for (const {root} of api.objects()) {
-      const tracks = [];
-      for (const track of data.tracks || []) {
-        const bone = root.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(track.bone));
-        if (!bone?.isBone) continue;
-        const times = track.times;
-        if (!Array.isArray(times) || times.length<2 || !times.every(Number.isFinite)) throw Error('Invalid animation times');
-        for (const [field,property,width,Track] of [['positions','position',3,THREE.VectorKeyframeTrack],['rotations','quaternion',4,THREE.QuaternionKeyframeTrack],['scales','scale',3,THREE.VectorKeyframeTrack]]) {
-          const values = track[field]; if (!values) continue;
-          if (values.length !== times.length*width || !values.every(Number.isFinite)) throw Error('Invalid bone track');
-          tracks.push(new Track(`${bone.uuid}.${property}`,times,values));
-        }
-      }
-      if (!tracks.length) continue;
-      remember(root);
-      const mixer = new THREE.AnimationMixer(root);
-      mixer.clipAction(new THREE.AnimationClip(data.name,data.duration,tracks)).setLoop(THREE.LoopRepeat,Infinity).play();
-      mixer.update(0); mixers.push(mixer); count += tracks.length;
+    for (const object of api.objects()) {
+      if (!companions.some(companion => companion.object === object)) count += bindAuthoredClip(data, object, meshRel, selected);
     }
     if (!count) throw Error('This animation has no matching bones on the loaded model');
     clipDuration = Number(data.duration) || 0;
@@ -111,12 +156,38 @@ export function createViewportAnimation(api) {
     playing = true;
   }
 
+  async function loadCompanionAnimation(companion, stamp) {
+    const {object, mesh, paired} = companion;
+    const pose = paired && selected.split('/').at(-1).toLowerCase().replace(/_lobby$/, '');
+    const all = Boolean(pose && pose !== 'lobby_stand_idle');
+    try {
+      const response = await api.fetch(`/api/idle_animations?game_rel=${encodeURIComponent(mesh)}${all ? '&all=1' : ''}`).then(result => result.json());
+      if (!response.ok || stamp !== generation) return;
+      const verified = verifiedIdles.get(mesh);
+      const matchesPose = entry => Boolean(pose && entry.paired_pose === pose);
+      const clips = response.animations.filter(entry => !all || entry.is_idle || matchesPose(entry))
+        .sort((a,b) => Number(matchesPose(b)) - Number(matchesPose(a)) ||
+          Number(b.game_rel === verified) - Number(a.game_rel === verified));
+      for (const {game_rel:clip, is_idle:idle} of clips) {
+        const result = await api.fetch('/api/idle_animation', {method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({game_rel:mesh,animation_rel:clip,...(idle === false ? {all:true} : {})})}).then(value => value.json());
+        if (stamp !== generation) return;
+        if (result.ok && bindAuthoredClip(result, object, mesh, clip)) {
+          if (idle !== false) verifiedIdles.set(mesh, clip);
+          mixers.at(-1).setTime(currentTime);
+          return;
+        }
+        if (!/skeleton is incompatible|Additive clips require/i.test(result.error || '')) break;
+      }
+    } catch (_) { /* The companion's rest pose remains available. */ }
+  }
+
   async function play({quiet = false} = {}) {
     selected = $('viewport-animation').value || entries[0]?.game_rel;
     if (!selected || loading) return;
     $('viewport-animation').value = selected;
     if (selected === loaded && mixers.length) { playing = !playing; sync(); return; }
-    const stamp = generation; loading = true; sync();
+    const stamp = generation, companions = api.companions?.() || []; loading = true; sync();
     try {
       if (selected.startsWith('embedded:')) {
         restore(); const item = embedded[Number(selected.split(':')[1])]; remember(item.root);
@@ -129,8 +200,13 @@ export function createViewportAnimation(api) {
           body:JSON.stringify({game_rel:meshRel,animation_rel:selected,...(useAll ? {all:true} : {})})}).then(r=>r.json());
         if (stamp !== generation) return;
         if (!response.ok) throw Error(response.error || 'Animation unavailable');
-        apply(response);
+        apply(response, companions);
       }
+      for (const companion of companions) {
+        await loadCompanionAnimation(companion, stamp);
+        if (stamp !== generation) return;
+      }
+      if (stamp !== generation) return;
       loaded = selected;
       const chosen = entries.find(e => e.game_rel === selected);
       if (!selected.startsWith('embedded:') && chosen?.is_idle !== false) verifiedIdles.set(meshRel, selected);
@@ -271,6 +347,7 @@ export function createViewportAnimation(api) {
     update: delta => {
       if (!playing || !mixers.length) return;
       for (const mixer of mixers) mixer.update(delta);
+      for (const adjust of standingAdjustments) adjust();
       if (clipDuration > 0) {
         currentTime = (currentTime + delta) % clipDuration;
         const scrub = $('viewport-scrub');
