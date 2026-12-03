@@ -55,6 +55,19 @@ _BRIGHT_PALETTE_REGIONS = {
     "characters/1063/1063102/materials/lobby/mi_1063102_equip_01": {7: DYE_BASE},
     "characters/1063/1063102/materials/mi_1063102_equip_02": {2: DYE_BASE},
     "characters/1063/1063102/materials/lobby/mi_1063102_equip_02": {2: DYE_BASE},
+    # Scarlet Witch's dark diffuse suppresses the authored blue fabric and magenta panels.
+    **{f"characters/1038/1038102/materials/{form}mi_1038102_equip_{slot}": dict.fromkeys(regions, DYE_BASE)
+       for form in ("", "lobby/")
+       for slot, regions in {"01": (1, 2, 3, 4), "02": (1, 2, 3, 4, 5), "03": (2, 3), "04": (1, 2, 3, 4)}.items()},
+    # Immortal Sovereign's Colour IDs carry the lighter colours on the shared cloth panels.
+    **{f"characters/1038/{skin}/materials/{form}mi_{skin}_equip_{slot}": dict.fromkeys(regions, DYE_BASE)
+       for skin in ("1038302", "1038303") for form in ("", "lobby/")
+       for slot, regions in {"01": (2, 4, 6, 7), "02": (2, 3, 4, 6), "03": (1, 2, 3, 4, 6)}.items()},
+    # The Seaside recolours use separate dyed chest and cloth regions.
+    **{f"characters/1038/{skin}/materials/{form}mi_{skin}_equip_{slot}": dict.fromkeys(regions, DYE_BASE)
+       for skin, panels in {"1038504": {"01": (2,), "03": (2,)},
+                            "1038505": {"01": (1, 3), "03": (1, 2, 3)}}.items()
+       for form in ("", "lobby/") for slot, regions in panels.items()},
     # The Spirit Squad's undersuit uses the blue dye in Colour ID 2 on each panel.
     **{f"characters/1057/1057800/materials/{form}mi_1057800_equip_{slot}": {2: DYE_BASE}
        for form in ("", "lobby/") for slot in ("01", "02", "04", "05")},

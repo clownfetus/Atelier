@@ -195,6 +195,33 @@ class DyePreparation(unittest.TestCase):
                 np.testing.assert_array_equal(gameplay[:, untouched], generic[:, untouched])
                 np.testing.assert_array_equal(lobby, gameplay)
 
+    def test_scarlet_witch_lifts_only_the_selected_dark_costume_dyes(self):
+        self.images["diff"] = Image.new("RGB", (4, 4), (23, 42, 62))
+        panels = (("1038102", "01", 3, 6), ("1038102", "02", 3, 6),
+                  ("1038102", "03", 3, 6), ("1038102", "04", 3, 6),
+                  ("1038302", "01", 2, 1), ("1038303", "02", 4, 1),
+                  ("1038504", "01", 2, 3), ("1038505", "03", 1, 4))
+        for skin, slot, restored, unchanged in panels:
+            with self.subTest(skin=skin, slot=slot):
+                mask = np.zeros((4, 4, 4), dtype=np.uint8)
+                mask[:, :2, 3] = round(restored * D.STEP)
+                mask[:, 2:, 3] = round(unchanged * D.STEP)
+                mask_name = f"mask-{restored}-{unchanged}"
+                self.images[mask_name] = Image.fromarray(mask)
+                self.regions = {
+                    restored: {"ColorA": [.45, .09, .62, 1], "ColorB": [.45, .09, .62, 1]},
+                    unchanged: {"ColorA": [.07, .38, 1, 1], "ColorB": [.07, .38, 1, 1]},
+                }
+                with patch.object(D, "dye_slots", return_value=(mask_name, "diff")):
+                    generic = self.bake()
+                    material = f"Characters/1038/{skin}/Materials/MI_{skin}_Equip_{slot}"
+                    gameplay = self.bake(material)
+                    self.assertGreater(int(gameplay[0, 0, 2]), int(generic[0, 0, 2]) + 60)
+                    np.testing.assert_array_equal(gameplay[:, 16:], generic[:, 16:])
+                    np.testing.assert_array_equal(
+                        self.bake(material.replace("/Materials/", "/Materials/Lobby/"), original=True), gameplay
+                    )
+
     def test_deadpool_spirit_squad_lifts_only_the_blue_undersuit_region(self):
         mask = np.zeros((4, 4, 4), dtype=np.uint8)
         mask[:, :2, 3] = round(2 * D.STEP)
