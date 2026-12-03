@@ -90,13 +90,31 @@ def run_audio_studio_checks(context, url, checks):
         json={'ok': True, 'clips': listed, 'has_labels': True, 'skipped_banks': 0}))
     tab.route(sheet_url, hold_startup_sheet)
     try:
-        with tab.expect_request(sheet_url, timeout=5000) as startup:
-            tab.goto(url)
-        assert startup.value.method == 'POST' and startup.value.post_data_json == {'initial': True}
+        scripts = []
+
+        def load_editor(route):
+            scripts.append(route.request.url)
+            if len(scripts) == 1:
+                route.abort()
+            else:
+                route.continue_()
+
+        tab.route('**/static/audio-studio.js', load_editor)
+        tab.goto(url)
         tab.wait_for_function('window.AtelierAudioStudio && window.atelierProject?.()')
+        assert not scripts and not startup_sheets
         tab.locator('#settings-theme').select_option('dark', force=True)
         tab.wait_for_function("document.documentElement.dataset.theme === 'dark'")
-        tab.evaluate('() => window.AtelierAudioStudio.open()')
+        tab.locator('#menu-btn').click()
+        tab.get_by_text('Audio & Voice Studio…', exact=True).click()
+        tab.get_by_text('Audio Studio could not load. Open it again to retry.').wait_for()
+        tab.locator('#ctx-menu.active').wait_for(state='hidden')
+        tab.keyboard.press('Control+k')
+        tab.get_by_role('combobox', name='Search commands').fill('Audio & Voice Studio')
+        with tab.expect_request(sheet_url, timeout=5000) as startup:
+            tab.keyboard.press('Enter')
+        assert startup.value.method == 'POST' and startup.value.post_data_json == {'initial': True}
+        assert len(scripts) == 2
         studio = tab.get_by_role('dialog', name='Audio & Voice Studio')
         studio.get_by_text('Compressed previews ready', exact=True).wait_for(timeout=3000)
         english_bank = studio.locator('[data-audio-bank="bank-en"]')
@@ -311,7 +329,12 @@ def run_audio_studio_checks(context, url, checks):
         _check_test_download(tab, studio, japanese_row, checks)
         _check_audio_mod_tools(tab, studio, checks)
         _check_project_context(tab, studio, english_row, checks)
-        tab.evaluate('AtelierAudioStudio.open()')
+        tab.locator('#menu-btn').click()
+        tab.locator('#ctx-menu').get_by_role('button', name='Audio & Voice Studio…').click()
+        expect(studio).to_be_visible()
+        assert len(scripts) == 2
+        checks.append('Audio Studio defers the editor and sheet request, retries from the keyboard palette, '
+                      'and reopens from the menu without loading the editor again')
         language.select_option(label='English')
         search = studio.get_by_role('searchbox')
         sheet_filter = studio.get_by_role('button', name='Sheet labels', exact=True)
