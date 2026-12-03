@@ -5,6 +5,14 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.16 — 2026-12-03
+
+- Polish Assembly links and clarify material colour controls
+- Fix Atelier lingering after the window closes
+- Fix intermittent desktop startup timeouts
+- Fix shared-model recolours and character previews
+- Improve Project Galacta skin export and VFX authoring
+
 ## 1.2.15 — 2026-12-02
 
 - **Repatch** can repair materials, textures, physics and mesh visibility in one pass.
