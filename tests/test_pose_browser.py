@@ -113,6 +113,36 @@ class PoseBrowserTests(unittest.TestCase):
             stock = "Characters/1053/1053001/Meshes/SK_1053_1053001"
             self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(stock)], [standing])
 
+    def test_luna_alternate_bodies_keep_their_compatible_hero_details_idles(self):
+        roster = "Characters/1031/"
+        standing = roster + "1031001/Animations/HeroDetails/Lobby_Stand_Idle"
+        cherry = roster + "1031308/Animations/HeroDetails/HoverIdle"
+        disco = roster + "1031309/Animations/HeroDetails/HoverIdle"
+        entries = [(p + ".uasset", "pak", "Marvel/Content/Marvel/") for p in (standing, cherry, disco)]
+        with patch("atelier.index.prefix_entries", return_value=entries):
+            for mesh, idle in (
+                ("1031309/Meshs/SK_1031_1031309", disco),
+                ("1031310/Meshes/SK_LunaSnow_1031310", cherry),
+                ("1031311/Meshes/SK_LunaSnow_1031311", cherry),
+            ):
+                for suffix in ("", "_Lobby"):
+                    with self.subTest(mesh=mesh, suffix=suffix):
+                        self.assertEqual(A.idle_candidates(roster + mesh + suffix)[0]["game_rel"], idle)
+
+    def test_reeds_transformed_bodies_use_their_own_idles(self):
+        root = "Characters/1040/1040001/Animations/"
+        standing = root + "10400/HeroDetails/Lobby_Stand_Idle"
+        big = root + "10401/Idle_C"
+        defence = root + "10403/Idle_C"
+        entries = [(p + ".uasset", "pak", "Marvel/Content/Marvel/") for p in (standing, big, defence)]
+        with patch("atelier.index.prefix_entries", return_value=entries):
+            bodies = "Characters/1040/1040501/Meshes/"
+            self.assertEqual(A.idle_candidates(bodies + "10401/SK_10401_1040501")[0]["game_rel"], big)
+            self.assertEqual(A.idle_candidates(bodies + "10403/SK_10403_1040501")[0]["game_rel"], defence)
+            beach = "Characters/1040/1040303/Meshes/10402/Meshes/SK_10402_1040303"
+            self.assertEqual(A.idle_candidates(beach)[0]["game_rel"], defence)
+            self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(bodies + "10400/SK_10400_1040501")], [standing])
+
     def test_hawkeye_prefers_the_standing_idle_that_holds_his_bow(self):
         root = "Characters/1021/1021001/Animations/"
         gameplay, standing = root + "Idle_N", root + "HeroDetails/Lobby_Stand_Idle"

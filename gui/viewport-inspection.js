@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createViewportEffects } from './viewport-effects.js';
 import { createGalleryStage } from './viewport-gallery-stage.js';
-import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, loadYggrootRuneAtlas, hairShadowSources, preparePreviewTexture, repairLokiLobbyNormals } from './viewport-materials.js';
+import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, loadYggrootRuneAtlas, hairShadowSources, preparePreviewTexture, repairLokiLobbyNormals, addLunaEyeAtlasUV } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
 const directions = {perspective:[.32,.10,1], front:[0,0,1], back:[0,0,-1], left:[-1,0,0], right:[1,0,0], top:[0,1,0]};
@@ -196,6 +196,7 @@ export function createViewportInspection(api) {
           textureRoles: api.textureRoles,
           applySurface: api.applySurface,
           repairPreviewNormals: repairLokiLobbyNormals,
+          addLunaEyeAtlasUV,
           hasShadowUV,
           originalSurfaces: async rel => {
             const {data, byName} = api.materials();
@@ -331,6 +332,8 @@ export function createViewportInspection(api) {
     modelRoot.updateMatrixWorld(true);
     modelRoot.traverseVisible(mesh => {
       if (!mesh.isMesh) return;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      if (!materials.some(material => material?.visible)) return;
       if (mesh.isSkinnedMesh) mesh.computeBoundingBox();
       else if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
       const box = mesh.isSkinnedMesh ? mesh.boundingBox : mesh.geometry.boundingBox;
@@ -518,7 +521,7 @@ export function createViewportInspection(api) {
         : result.eye_emission ? loadTexture(eyeUrl + '&layer=emissive', stamp, true, 'eyeEmissiveMap') : null;
       const layers = await Promise.allSettled([
         result.eye_preview
-        ? loadTexture(eyeUrl, stamp)
+        ? loadTexture(eyeUrl, stamp, true, result.eye_atlas ? 'eyeAtlasMap' : 'map')
         : tex.DyeingTexture && !result.inherited_textures?.DyeingTexture
         ? loadTexture(`/api/dye_texture?game_rel=${materialPath}&original=1`, stamp)
         : originalMap(roles.basecolor, 'map'),
@@ -1305,7 +1308,7 @@ export function createViewportInspection(api) {
     if(!appearanceGlyph&&host)try{appearanceGlyph=window.AtelierMotion?.glyph?.mount(host,{state:'busy',asset:'texture'})||null;}catch(_){appearanceGlyph=null;host.replaceChildren();}
   }
   return {frame, refresh, render, reset, clearMaterials, show, closed, keydown, materialize, setLoading,cardPoster,setShowcase,weightedSettle,
-    preserveFraming:()=>{fitOnResize=false;}, setRelated:value=>{related=value;},
+    preserveFraming:()=>{fitOnResize=false;}, frameIfFit:()=>{if(fitOnResize)frame(true);}, setRelated:value=>{related=value;},
     selectSurface:surface=>{uvSurface=surface;if(uvOpen)uvInspector?.select(surface);},
     inspectSurface:surface=>{uvSurface=surface;if(!uvOpen)openUV();else uvInspector?.select(surface);},
     retireTexture:effects.retireTexture, presentationState:()=>({...effects.state(),moving:!!cameraMove,assetsLoading,showcase:showcaseMode,grid:grid.visible,floorMode:grid.userData.getMode?.()||'grid'}),

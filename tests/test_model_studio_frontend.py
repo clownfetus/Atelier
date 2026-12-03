@@ -213,6 +213,9 @@ for (const parent of ['M_1052_Body', 'M_1052_Cape']) {
   assert.equal(environment.previewBaseIdx({surface:{parent},colors:[effect]}),-1);
   assert.equal(environment.previewBaseIdx({surface:{parent},colors:[effect,{name:'BaseTint'}]}),1);
 }
+const reed = {surface:{parent:'M_1040001_Body'},colors:[{name:'104051_Defense_Color'},{name:'Halo_Color'}]};
+assert.equal(environment.previewBaseIdx(reed),-1,'Reed’s defence colour should not tint the suit');
+assert.equal(environment.previewBaseIdx(reed,[...reed.colors,{name:'BaseTint'}]),2,'The suit keeps its own tint');
 for(const form of ['', 'Lobby/']){
   for(const slot of ['Body_01','Equip_01']){
     const game_rel='Characters/1053/1053300/Materials/'+form+'MI_1053300_'+slot;

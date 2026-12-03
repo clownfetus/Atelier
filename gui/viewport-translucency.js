@@ -18,6 +18,88 @@ function proceduralLayers(kind, has, maps) {
     ` : '';
     return {surface, emission: ''};
   }
+  if (kind === 'lunaCrystal' && has('crystalLines')) {
+    return {
+      surface: 'diffuseColor.rgb *= mix(vec3(1.0), atelierCrystalRamp, .65);',
+      emission: `totalEmissiveRadiance += texture2D(atelier_crystalLines, vAtelierFxUV).r
+        * atelierCrystalLine * atelierCrystalEmission;`,
+    };
+  }
+  if (kind === 'frozenDemonVisor') {
+    return {
+      surface: `
+        float visorFacing = abs(dot(nonPerturbedNormal, normalize(vViewPosition)));
+        float visorRim = pow(1. - clamp(visorFacing, 0., 1.), atelierVisorPower);
+        diffuseColor.a = max(diffuseColor.a, .24 + visorRim * .48);
+      `,
+      emission: 'totalEmissiveRadiance += atelierVisorTint + atelierVisorRim * visorRim * .9;',
+    };
+  }
+  if (kind === 'phoenixDemonShoulder' && has('phoenixFire') && has('phoenixEdge')) {
+    return {
+      surface: '',
+      emission: `
+        vec2 fireUV = vAtelierFxUV * atelierPhoenixUV.xy + atelierPhoenixUV.zw * atelierFxTime;
+        float fire = texture2D(atelier_phoenixFire, vAtelierFxUV).r;
+        float edge = texture2D(atelier_phoenixEdge, vAtelierFxUV).r;
+        float flame = ${has('phoenixNoise') ? 'texture2D(atelier_phoenixNoise, fireUV).r' : '.5'};
+        totalEmissiveRadiance += atelierPhoenixFire * fire * (1.25 + 2. * flame)
+          + atelierPhoenixEdge * edge * (.24 + .35 * flame);
+      `,
+    };
+  }
+  if (kind === 'makerFluid') {
+    // Preview the Niagara FluidCell motion inside the existing lenses with a continuous field.
+    return {
+      declarations: `
+        vec4 makerLensSample(vec4 lens, vec3 fluidUV) {
+          vec2 aperture = (vAtelierFxUV - lens.xy) / lens.zw;
+          return vec4(aperture, (aperture - fluidUV.xy) * fluidUV.z);
+        }
+        vec4 makerNearestLens(vec4 first, vec4 second) {
+          return dot(second.xy, second.xy) < dot(first.xy, first.xy) ? second : first;
+        }
+        float makerMergeCells(float a, float b) {
+          float overlap = max(.12 - abs(a - b), 0.);
+          return min(a, b) - overlap * overlap / .48;
+        }
+      `,
+      surface: `
+        vec4 makerLens = makerLensSample(atelierMakerFront, atelierMakerFluidFront);
+        makerLens = makerNearestLens(makerLens, makerLensSample(atelierMakerBack, atelierMakerFluidBack));
+        makerLens = makerNearestLens(makerLens, makerLensSample(atelierMakerClavicleFront, vec3(0., 0., 1.25)));
+        makerLens = makerNearestLens(makerLens, makerLensSample(atelierMakerClavicleBack, vec3(0., 0., 1.25)));
+        float makerRadius = length(makerLens.xy);
+        float makerCoverage = 1. - smoothstep(.91, 1., makerRadius);
+        diffuseColor.rgb *= 1. - .97 * makerCoverage;
+      `,
+      emission: `
+        if (makerCoverage > 0.) {
+          float drift = atelierFxTime * .75 + step(.5, vAtelierFxUV.y) * 1.9;
+          vec2 interior = makerLens.zw + nonPerturbedNormal.xy * vec2(.10, -.10);
+          float cells = 1.;
+          for (int i = 0; i < 6; i++) {
+            float index = float(i);
+            float phase = index * 2.4 + drift * (.74 + .15 * index);
+            vec2 orbit = vec2(cos(phase), sin(phase * .92 + index * .18));
+            float orbitRadius = mix(.14, .63, fract(index * .42 + .12));
+            float radius = mix(.058, .143, fract(index * .71 + .68));
+            radius *= 1. + .28 * sin(drift * 1.6 + index);
+            float cell = length((interior - orbitRadius * orbit) * vec2(1., 1.14)) - radius;
+            cells = makerMergeCells(cells, cell);
+          }
+          float insideCell = 1. - smoothstep(-.011, .020, cells);
+          float cellEdge = 1. - smoothstep(.008, .032, abs(cells + .014));
+          float innerLight = 1. - smoothstep(.12, 1.10, length(makerLens.zw));
+          vec3 fluid = mix(vec3(.012, .14, .37), vec3(.13, .85, 1.52), innerLight);
+          vec3 cellTint = vec3(.0008, .0015, .003) + vec3(.013, .062, .13) * cellEdge;
+          float rim = smoothstep(.69, .91, makerRadius) * (1. - smoothstep(.93, .99, makerRadius));
+          vec3 light = mix(fluid + vec3(.09, .65, 1.14) * rim, cellTint, insideCell);
+          totalEmissiveRadiance = mix(totalEmissiveRadiance, light, makerCoverage);
+        }
+      `,
+    };
+  }
   if (kind === 'skeleSaurusGlow' && has('skeleMask') && has('skeleFlow')) {
     return {surface: '', emission: `
       vec2 skeleUV = vAtelierFxUV * atelierSkeleFlowUV.xy + atelierSkeleFlowUV.zw * atelierFxTime * .15;

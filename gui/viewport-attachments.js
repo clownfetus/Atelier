@@ -33,6 +33,7 @@ export function pairedWeapon(weapon) {
 const weaponLabel=/weapon|sword|gun|blade|hammer|bow|staff|dagger|shield|pistol|spear|axe|cannon|launcher|rifle|katana|trident|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw/i;
 const weaponBone=name=>!/^root$|^pelvis$|^weapon_[lr]$|^ik_/i.test(name) && weaponLabel.test(name);
 const daredevilShortClub = /^SK_WP_1055\d{3}_ShortStick_([LR])(?:_Merged)?$/i;
+const magnetoSword = /^SK_(?:WP_|Magneto_)?1037\d{3}_(?:Sword|Weapon)$/i;
 const clubPreviewStretch = new THREE.Matrix4().makeScale(1.30, 1, 1);
 const _physMat = new THREE.Matrix4(), _invMat = new THREE.Matrix4(), _alignMat = new THREE.Matrix4(), _worldMat = new THREE.Matrix4(), _localMat = new THREE.Matrix4();
 const physicalWorldInto = (joint, out) => out.copy(joint.node.matrixWorld).multiply(joint.inverseExported).multiply(joint.physical);
@@ -150,6 +151,19 @@ export function weaponSide(name, hand='auto') {
   return /(?:^|_)(?:l|left)(?:_|$)|(?:cannon|launcher|gun|pistol|rifle|sword|katana|axe|stick|nunchaku)L(?:_|$)/i.test(name || '')?'l':'r';
 }
 
+function restBounds(root) {
+  root.updateWorldMatrix(true, true);
+  const inverseRoot = root.matrixWorld.clone().invert();
+  const bounds = new THREE.Box3();
+  const part = new THREE.Box3(), local = new THREE.Matrix4();
+  root.traverse(node => {
+    if (!node.isMesh) return;
+    if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+    bounds.union(part.copy(node.geometry.boundingBox).applyMatrix4(local.multiplyMatrices(inverseRoot, node.matrixWorld)));
+  });
+  return bounds;
+}
+
 export function bindWeapon(weapon, body, hand='auto') {
   const source=weapon.rig,target=body.rig;
   if (!source || !target) return null;
@@ -160,6 +174,16 @@ export function bindWeapon(weapon, body, hand='auto') {
       || [...source.nodes].find(([name]) => name.toLowerCase() === String(anchor).toLowerCase())?.[1];
     // A fixed body attachment never falls back to a hand if its rig is missing.
     return socket && grip ? {body,kind:'socket',side:null,socket,grip,inverseGrip:grip.inversePhysical} : null;
+  }
+  if (hand === 'auto' && magnetoSword.test(weapon.name) && source.nodes.has('WP_Sword') && target.nodes.has('WP_Ring')) {
+    const costume = restBounds(body.root), blade = restBounds(weapon.root);
+    if (!costume.isEmpty() && !blade.isEmpty()) {
+      const centred = costume.getCenter(new THREE.Vector3()).sub(blade.getCenter(new THREE.Vector3()));
+      // Leave space for the standing cape and keep the pommel clear of the floor.
+      const offset = new THREE.Matrix4().makeTranslation(costume.min.x - blade.max.x - .22,
+        Math.max(centred.y, costume.min.y - blade.min.y + .15), centred.z);
+      return {body, kind:'floating', offset};
+    }
   }
   const shared=[...source.nodes].filter(([name])=>weaponBone(name) && target.nodes.has(name));
   const side=weaponSide(weapon.name,hand);
@@ -205,7 +229,7 @@ export function updateWeapon(weapon, binding) {
   const root=weapon.root;
   if (!binding) return;
   binding.body.root.updateMatrixWorld(true);
-  if (binding.kind==='socket') {
+  if (binding.kind !== 'shared') {
     // Shared-rig alignment changes the weapon's bones. A hand socket places
     // the whole reference rig, so clear that pose before moving its root.
     if (weapon.poseFromBody) {
@@ -216,9 +240,14 @@ export function updateWeapon(weapon, binding) {
       }
       weapon.poseFromBody=false;
     }
-    const matrix = physicalWorldInto(binding.socket, _worldMat);
-    if (binding.clubFingers) placeShortClub(matrix, binding.clubFingers, binding.side);
-    matrix.multiply(binding.inverseGrip);
+    const matrix = _worldMat;
+    if (binding.kind === 'floating') {
+      matrix.multiplyMatrices(binding.body.root.matrixWorld, binding.offset);
+    } else {
+      physicalWorldInto(binding.socket, matrix);
+      if (binding.clubFingers) placeShortClub(matrix, binding.clubFingers, binding.side);
+      matrix.multiply(binding.inverseGrip);
+    }
     if (root.parent) matrix.premultiply(_invMat.copy(root.parent.matrixWorld).invert());
     matrix.decompose(root.position,root.quaternion,root.scale); root.updateMatrixWorld(true);
     return;

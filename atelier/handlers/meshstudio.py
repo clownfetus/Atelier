@@ -55,6 +55,9 @@ _BANNER_HANDGUN = re.compile(
     r'^Characters/1011/(1011\d{3})/Weapons/(?:10110/)?HandGun/(?:Meshes/)?SK_(?:WP_)?\1_HandGun$', re.I,
 )
 _PUNK_RAGE_HANDGUN = 'characters/1011/1011500/weapons/handgun/meshes/sk_1011500_handgun'
+_FROZEN_DEMON_CHAIN = re.compile(
+    r'^Characters/1029/1029301/Weapons/SwordChain/Meshes/(10290|10291)/SK_WP_\1_1029301_SwordChain$', re.I,
+)
 _EMMA_ABILITY_PART = re.compile(
     r'^Characters/1053/1053303/(?:Meshes/Body_VFX/SK_WP_1053303_Hand2|'
     r'Weapons/Lobby/Weapon/Meshes/SK_WP_1053303_Weapon2?)$', re.I,
@@ -92,10 +95,18 @@ _MANUAL_WEAPONS = {
     'characters/1067/1067001/weapons/sickle/meshes/sk_wp_1067001_sickle',
     'characters/1067/1067300/weapons/necrosword02/meshes/sk_wp_1067300_sword',
     'characters/1067/1067300/weapons/sickle/meshes/sk_wp_1067300_sickle',
+    # Magneto uses the detached cannon as an ability prop.
+    'characters/1037/1037001/weapons/powerfulironccannon/meshes/sk_wp_1037001_powerfulironccannon',
+    # Galactic Wings animates this fragment mesh during its Lobby entrance.
+    'characters/1020/1020300/weapons/weapon01/meshes/sk_wp_1020300_weapon01',
 }
 
 
 def body_attachment(game_rel):
+    if chain := _FROZEN_DEMON_CHAIN.fullmatch(game_rel):
+        # The costume actors attach the chain to the weapon already rigged on each body.
+        rig = 'Magik' if chain[1] == '10290' else 'Darkchylde'
+        return {'socket': 'Sword_WeaponHandle', 'anchor': f'{rig}_WP_301_Root'}
     gun = _ELSA_GUN.fullmatch(game_rel)
     if gun:
         # Match the inherited weapon components on 1059001_ShowBP.
@@ -161,6 +172,11 @@ def skin_meshes(skin_id):
         return []
     own = _indexed_meshes(skin_id, skin_entries(skin_id))
     if not any(row['kind'] == 'body' for row in own):
+        if not own:
+            from atelier.handlers.costume_components import future_foundation_source
+
+            if source := future_foundation_source(skin_id):
+                return skin_meshes(source)
         own = _shared_body_rows(skin_id, own)
     if (skin_id in ('1011100', '1011801') and any(row['kind'] == 'body' for row in own)
             and not any(_BANNER_HANDGUN.fullmatch(row['game_rel']) for row in own)):
@@ -266,6 +282,8 @@ def _indexed_meshes(skin_id, entries):
             if gr.casefold() == _PUNK_RAGE_HANDGUN:
                 # Punk Rage predates the numbered form folder in Weapons.
                 row['body_form'] = '1011'
+            if chain := _FROZEN_DEMON_CHAIN.fullmatch(gr):
+                row['body_form'] = chain[1]
             attachment = body_attachment(gr)
             row['auto_equip'] = bool(attachment or (
                 not ability_effect and name.lower().startswith('sk_')
@@ -628,10 +646,12 @@ def _preview_material_override(source, record, material):
     prefix = f'characters/{source[:4]}/{source}/materials/'
     if not material.casefold().startswith(prefix):
         return None
-    leaf = material[len(prefix):].casefold().removeprefix('lobby/')
+    parts = material[len(prefix):].casefold().split('/')
+    leaf = parts[-1]
+    subfolder = ''.join(part + '/' for part in parts[:-1] if part != 'lobby')
     lobby = record.get('lobby_shape') is not None or '/lobby/' in material.casefold()
     packages = index_lookup()
-    folder = prefix + 'black/'
+    folder = prefix + 'black/' + subfolder
     entry = packages.get(f'{folder}lobby/{leaf}.uasset') if lobby else None
     entry = entry or packages.get(f'{folder}{leaf}.uasset')
     return entry[0][:-7] if entry else None

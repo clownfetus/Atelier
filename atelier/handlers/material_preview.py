@@ -24,7 +24,10 @@ _BIG_SHOT_HOLOGRAM_MASTERS = {
     'characters/1034/1034commonmaterial/m_1034503_weapon02',
     'characters/1034/1034commonmaterial/m_1034503_weapon03',
 }
-_IRON_MAN_HIDDEN_MATERIALS = {'characters/common/materials/m_hide', 'characters/common/materials/mi_hide'}
+_HIDDEN_MATERIALS = {'characters/common/materials/m_hide', 'characters/common/materials/mi_hide'}
+_LUNA_STAGE_PLATFORM = re.compile(
+    r'VFX/Materials/Characters/1031/Materials/1031313/MI_1031313_Plane_30_00[12]', re.I,
+)
 
 
 def _instance_parent(surface, find_parent):
@@ -120,6 +123,23 @@ def inherited_opacity(params, read_parent, find_parent, visited=()):
 def eye_material(params):
     textures = params.get('textures') or {}
     return bool(textures.get('IrisBaseColor') and textures.get('ScleraBaseColor') and not textures.get('BaseColor'))
+
+
+_SPLIT_EYE_SLOTS = ('IrisBaseColorLeft', 'IrisBaseColorRight', 'ScleraBaseColor')
+_LUNA_TOOTH = 'Characters/Common/Textures/Tooth/T_Common_Tooth_D_02'
+
+
+def luna_split_eye_textures(params, game_rel):
+    surface = params.get('surface') or {}
+    master = surface.get('shader_master') or surface.get('parent') or ''
+    textures = params.get('textures') or {}
+    path = r'Characters/1031/(10313(?:09|13|14|15|17|18))/Materials/(?:Lobby/)?MI_\1_Eyes_01'
+    if (master.casefold() != 'm_common_differenteye_opt' or not re.fullmatch(path, game_rel or '', re.I)
+            or not all(textures.get(slot) for slot in _SPLIT_EYE_SLOTS)):
+        return {}
+    # Night Nebula and Jade Jewel share Disco Pop's mouth UVs and omit the tooth override.
+    return {**{slot: textures[slot] for slot in _SPLIT_EYE_SLOTS},
+            'ToothBaseColor': textures.get('ToothBaseColor') or _LUNA_TOOTH}
 
 
 def eye_emission(params):
@@ -229,16 +249,24 @@ def preview_surface(params, read_parent, find_named):
 
 
 def standing_body_surface(params, mesh_game_rel):
-    """Identify Iron Man's integrated ability weapons for the standing preview."""
-    mesh = re.fullmatch(r'Characters/1034/(1034[0-9]{3})/Meshes/SK_1034_\1(?:_Lobby)?', mesh_game_rel or '', re.I)
+    """Identify integrated props and ability sections for the standing preview."""
+    mesh_game_rel = mesh_game_rel or ''
+    surface = params.get('surface') or {}
+    if re.fullmatch(r'Characters/1031/1031\d{3}/Mesh(?:e)?s/SK_[^/]+', mesh_game_rel, re.I):
+        master = surface.get('shader_master') or surface.get('parent') or ''
+        material = params.get('preview_game_rel') or params.get('game_rel') or ''
+        if (master.casefold() == 'm_1031001_1031_icestage_fx' or material.casefold() in _HIDDEN_MATERIALS
+                or _LUNA_STAGE_PLATFORM.fullmatch(material)):
+            return {**params, 'preview_hidden': True}
+
+    mesh = re.fullmatch(r'Characters/1034/(1034[0-9]{3})/Meshes/SK_1034_\1(?:_Lobby)?', mesh_game_rel, re.I)
     if not mesh:
         return params
     material = (params.get('game_rel') or '').casefold()
-    if material in _IRON_MAN_HIDDEN_MATERIALS:
+    if material in _HIDDEN_MATERIALS:
         if params.get('preview_game_rel') and not params.get('material_error'):
             return {**params, 'preview_ability_weapon': True, 'token': None}
         return {**params, 'preview_hidden': True}
-    surface = params.get('surface') or {}
     master = surface.get('shader_master_path') if surface.get('shader_master') else surface.get('parent_path')
     master = (master or '').casefold()
     blend = surface.get('blend_mode', '').casefold()
@@ -327,3 +355,11 @@ def eye_image(iris, sclera, params, size=512):
     mask = _iris_coverage(u, v, radius, border, size)[..., None]
     pixels = base * (1 - mask) + sample * max(0, brightness) * mask
     return Image.fromarray(np.rint(srgb(pixels) * 255).astype('uint8'), 'RGB')
+
+
+def split_eye_image(left, right, sclera, teeth, params, size=512):
+    atlas = Image.new('RGB', (3 * size, size))
+    atlas.paste(eye_image(left, sclera, params, size), (0, 0))
+    atlas.paste(eye_image(right, sclera, params, size), (size, 0))
+    atlas.paste(teeth.convert('RGB').resize((size, size), Image.Resampling.BILINEAR), (2 * size, 0))
+    return atlas

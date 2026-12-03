@@ -23,6 +23,11 @@ _PREFERRED_PREVIEW_IDLES = {
     # These gameplay meshes share Lady Loki's movement set, including their chromas.
     **{f'characters/1016/{skin}/meshes/sk_1016_{skin}': 'characters/1016/1016502/animations/idle_n'
        for skin in ('1016002', '1016502', '1016504')},
+    **{f'characters/1031/{skin}/meshes/sk_lunasnow_{skin}{suffix}':
+       'characters/1031/1031308/animations/herodetails/hoveridle'
+       for skin in ('1031310', '1031311') for suffix in ('', '_lobby')},
+    **{f'characters/1031/1031309/meshs/sk_1031_1031309{suffix}':
+       'characters/1031/1031309/animations/herodetails/hoveridle' for suffix in ('', '_lobby')},
 }
 _EXCLUDED_ANIM = re.compile(
     r"(?:^|_)(?:half|ao|aimoffset|additive|add|face|facial|mouth|lip|eye|blink|brow|"
@@ -58,7 +63,7 @@ def _classify_animation(name: str, path: str) -> str:
 
 def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int = 24):
     config.validate_game_rel(mesh_rel)
-    match = re.match(r"Characters/(\d{4})/(\d+)/Meshes/(.+)$", mesh_rel, re.I)
+    match = re.match(r"Characters/(\d{4})/(\d+)/Mesh(?:e)?s/(.+)$", mesh_rel, re.I)
     if not match:
         return []
     hero, skin, mesh_path = match.groups()
@@ -75,6 +80,11 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
     if hero == '1044' and re.fullmatch(r'SK_1044_1044\d{3}', mesh_path.rsplit('/', 1)[-1], re.I):
         # The standing pose keeps Blade's attached sword clear of his head.
         preferred_idle = 'characters/1044/1044001/animations/herodetails/lobby_stand_idle'
+    if hero == '1040':
+        # Beach Dad's defensive actor uses the square mesh stored under 10402.
+        transformed_rig = '10403' if (skin, rig) == ('1040303', '10402') else rig
+        if transformed_rig in ('10401', '10403'):
+            preferred_idle = f'characters/1040/1040001/animations/{transformed_rig}/idle_c'
     from atelier.index import prefix_entries
     candidates = []
     seen = set()

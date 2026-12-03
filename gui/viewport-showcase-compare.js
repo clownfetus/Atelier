@@ -34,6 +34,7 @@ export function createShowcaseDuo({
   textureRoles,
   applySurface,
   repairPreviewNormals,
+  addLunaEyeAtlasUV,
   hasShadowUV,
   originalSurfaces,
   loadTexture,
@@ -197,6 +198,7 @@ export function createShowcaseDuo({
             const info = hasCookedSlot ? byCookedSlot.get(slot) : byName.get(name);
             const original = surfaces?.get(hasCookedSlot ? slot : name || index);
             if (original) {
+              if (original.map?.channel === 3) addLunaEyeAtlasUV?.(node.geometry, path, name);
               const material = original.clone();
               material.visible = origMat.visible && !info?.preview_hidden;
               material.gallerySpecularMap = original.gallerySpecularMap;

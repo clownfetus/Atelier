@@ -20,7 +20,7 @@ temporary = tempfile.TemporaryDirectory(prefix='atelier-material-preview-')
 os.environ['ATELIER_DATA_DIR'] = temporary.name
 from atelier.handlers.material_preview import (
     effect_surface, eye_emission, eye_emissive_mask, eye_image, eye_layers, eye_material, inherited_opacity, preview_surface,
-    standing_body_surface,
+    luna_split_eye_textures, split_eye_image, standing_body_surface,
 )
 from atelier.web import routes as R
 
@@ -120,6 +120,21 @@ class Eyes(unittest.TestCase):
         self.assertEqual(eye_image(iris, sclera, {'scalars': [{'name': 'IrisBrightness', 'value': 0}]}, 32).getpixel((16, 16)), (0, 0, 0))
         with self.assertRaises(ValueError):
             eye_image(iris, sclera, {'scalars': [{'name': 'IrisUVRadius', 'value': float('nan')}]})
+
+    def test_luna_split_eye_preview_preserves_both_irises_and_the_mouth_tile(self):
+        material = "Characters/1031/1031314/Materials/MI_1031314_Eyes_01"
+        params = {'surface': {'parent': 'M_Common_DifferentEye_Opt'}, 'textures': {
+            'IrisBaseColorLeft': 'left', 'IrisBaseColorRight': 'right', 'ScleraBaseColor': 'sclera'}}
+        textures = luna_split_eye_textures(params, material)
+        self.assertEqual(list(textures.values())[:3], ['left', 'right', 'sclera'])
+        self.assertTrue(textures['ToothBaseColor'].endswith('T_Common_Tooth_D_02'))
+        self.assertNotIn('ToothBaseColor', params['textures'])
+        self.assertEqual(luna_split_eye_textures(params, 'Characters/1047/1047001/Materials/MI_1047001_Eyes_01'), {})
+        images = [Image.new('RGB', (32, 32), colour) for colour in ('red', 'blue', 'white', 'pink')]
+        atlas = split_eye_image(*images, params, size=32)
+        self.assertEqual(atlas.size, (96, 32))
+        self.assertEqual([atlas.getpixel((x, 16)) for x in (16, 48, 80)],
+                         [(255, 0, 0), (0, 0, 255), (255, 192, 203)])
 
     def test_detection_requires_both_eye_layers_and_preserves_ordinary_albedo(self):
         textures = {'IrisBaseColor': 'Iris', 'ScleraBaseColor': 'Sclera'}
@@ -243,6 +258,22 @@ class Effects(unittest.TestCase):
                 self.assertEqual(result['surface'], params['surface'])
                 partial = {**params, 'scalars': [{'name': 'DissolveProcess', 'value': .5}]}
                 self.assertIs(standing_body_surface(partial, body), partial)
+
+    def test_luna_ice_stage_is_preview_hidden_on_gameplay_lobby_and_shared_bodies(self):
+        ice = {'surface': {'parent': 'M_1031001_1031_IceStage_FX'}, 'game_rel': 'Characters/1031/1031001/Materials/MI_Ice'}
+        floor = {'preview_game_rel': 'VFX/Materials/Characters/1031/Materials/1031313/MI_1031313_Plane_30_002'}
+        cake = {'surface': {'parent': 'M_1031_91_001'}, 'game_rel': 'VFX/Materials/Characters/1031/Materials/1031308/MI_1031308_Cake_91_004'}
+        for body in ('1031001/Meshes/SK_1031_1031001', '1031309/Meshs/SK_1031_1031309',
+                     '1031313/Meshes/SK_1031_1031313_Lobby'):
+            mesh = 'Characters/1031/' + body
+            with self.subTest(mesh=mesh):
+                self.assertEqual(standing_body_surface(ice, mesh), {**ice, 'preview_hidden': True})
+                self.assertEqual(standing_body_surface(floor, mesh), {**floor, 'preview_hidden': True})
+                for hidden in ('M_Hide', 'MI_Hide'):
+                    lobby_ice = {'game_rel': f'Characters/Common/Materials/{hidden}'}
+                    self.assertEqual(standing_body_surface(lobby_ice, mesh), {**lobby_ice, 'preview_hidden': True})
+                self.assertIs(standing_body_surface(cake, mesh), cake)
+        self.assertIs(standing_body_surface(ice, 'Characters/1037/1037001/Meshes/SK_1037_1037001'), ice)
 
     def test_stdadv_preview_uses_inherited_recipe_and_keeps_authored_opacity(self):
         parent = {'surface': {'parent': 'M_StdAdv', 'parent_path': 'VFX/Materials/MaterialLibrary/M_StdAdv',

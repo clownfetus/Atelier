@@ -271,6 +271,78 @@ class StudioPbrTests(unittest.TestCase):
         self.assertEqual(data["r2"]["orm"], "Characters/1029/1029001/Textures/T_Sword_ORM")
         self.assertEqual(data["hair"], {"opacity": "Characters/1064/1064300/Textures/T_1064300_Hair_M"})
 
+    def test_luna_preview_binds_the_cake_and_preserves_the_eye_uv_tiles(self):
+        script = """
+            import assert from 'node:assert/strict';
+            import { registerHooks } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            registerHooks({resolve(name, context, nextResolve) {
+              if (name === 'three') return {
+                url: pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit: true};
+              return nextResolve(name, context);
+            }});
+            const {BufferGeometry, Float32BufferAttribute, Texture, SRGBColorSpace} = await import('three');
+            const {addLunaEyeAtlasUV, preparePreviewTexture, textureRoles} = await import('./gui/viewport-materials.js');
+            const cake = {game_rel:'VFX/Materials/Characters/1031/Materials/1031308/MI_1031308_Cake_91_004',
+              surface:{parent:'M_1031_91_001'}, textures:{BaseTexture1:'cake-paint'}};
+            assert.deepEqual(textureRoles(cake), {basecolor:'cake-paint'});
+            const geometry = new BufferGeometry();
+            const base = new Float32BufferAttribute([.5,.5, .5,.5, 1.5,.5], 2);
+            geometry.setAttribute('uv', base);
+            geometry.setAttribute('position', new Float32BufferAttribute([1,0,0, -1,0,0, 0,0,0], 3));
+            const body = 'Characters/1031/1031309/Meshs/SK_1031_1031309';
+            addLunaEyeAtlasUV(geometry, body, 'MI_Unrelated');
+            assert.equal(geometry.getAttribute('uv3'), undefined);
+            addLunaEyeAtlasUV(geometry, body, 'MI_1031309_Eyes_01');
+            const atlas = geometry.getAttribute('uv3');
+            assert.deepEqual([0, 1, 2].map(i => Math.floor(atlas.getX(i) * 3)), [0, 1, 2]);
+            assert.equal(geometry.getAttribute('uv'), base);
+            const map = preparePreviewTexture(new Texture(), 'eyeAtlasMap');
+            assert.equal(map.channel, 3);
+            assert.equal(map.colorSpace, SRGBColorSpace);
+            assert.equal(map.generateMipmaps, false);
+        """
+        proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_maker_fluid_preview_uses_each_forms_lens_atlas(self):
+        script = """
+            import assert from 'node:assert/strict';
+            import { registerHooks } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            registerHooks({resolve(name, context, nextResolve) {
+              if (name === 'three') return {
+                url: pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit: true};
+              return nextResolve(name, context);
+            }});
+            const { MeshStandardMaterial } = await import('three');
+            const { applySurface, previewEffects } = await import('./gui/viewport-materials.js');
+            const { createTranslucentShading } = await import('./gui/viewport-translucency.js');
+            const surface = {shader_master:'M_1040001_Body', blend_mode:'BLEND_Masked'};
+            const root = 'Characters/1040/1040500/Materials/';
+            const normal = 'MI_1040500_Equip_02';
+            const lenses = [normal, 'Lobby/' + normal, '10401/MI_1040500_10401_Equip_02', '10403/MI_1040500_10403_Equip_02'];
+            const shading = createTranslucentShading();
+            const centres = lenses.map(lens => {
+              const material = new MeshStandardMaterial();
+              applySurface(material, {game_rel:root + lens, surface});
+              assert.equal(material.translucency?.kind, 'makerFluid');
+              const shader = {vertexShader:'#include <uv_vertex>',
+                fragmentShader:'#include <normal_fragment_maps>\\n#include <emissivemap_fragment>', uniforms:{}};
+              shading.update(material, material, 1.5);
+              shading.compile(shader, material);
+              assert.match(shader.fragmentShader, /totalEmissiveRadiance = mix/);
+              assert.equal(shader.uniforms.atelierFxTime.value, 1.5);
+              return shader.uniforms.atelierMakerFront.value.toArray();
+            });
+            assert.deepEqual(centres[0], centres[1]);
+            assert.equal(new Set(centres.map(centre => centre.join(','))).size, 3);
+            assert.equal(previewEffects({game_rel:root + 'MI_1040500_Equip_03', surface}), null);
+            assert.equal(previewEffects({game_rel:root + normal, surface:{...surface, preview_omitted:true}}), null);
+        """
+        proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
     def test_scaled_texture_png_downscales_large_maps_and_skips_small_ones(self):
         from atelier.web import routes
         with tempfile.TemporaryDirectory() as tmp:

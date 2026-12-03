@@ -11,7 +11,7 @@ import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor } from './viewport-effects.js';
 import { galleryShade } from './viewport-gallery.js';
-import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, repairLokiLobbyNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, usesTorchHeat, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, addLunaEyeAtlasUV, repairLokiLobbyNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, usesTorchHeat, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { loadWarlockStar } from './viewport-warlock.js';
 import { loadStrangeWristRings } from './viewport-strange.js';
 import { loadTorchFlames } from './viewport-torch.js';
@@ -328,8 +328,8 @@ function previewBaseIdx(info, colors = info.colors) {
   if (/^M_1027301_Gem$/i.test(master)) return (colors || []).findIndex(row => /^Gra_DownColor$/i.test(row.name));
   // Base_Color belongs to the Torch's heat layer. BaseTint controls the paint.
   if (usesTorchHeat(master, info.game_rel)) return (colors || []).findIndex(row => /^BaseTint$/i.test(row.name));
-  // Iron Fist's star colours belong to the powered-up effect graph.
-  if (/^M_1052_(?:Body|Cape)$/i.test(master)) return pickBaseIdx(colors, true);
+  // Iron Fist's stars and Reed's defence colour belong to their ability effects.
+  if (/^M_(?:1052_(?:Body|Cape)|1040001_Body)$/i.test(master)) return pickBaseIdx(colors, true);
   const cosmic = cosmicSurface(info);
   if (cosmic && cosmic.baseParam !== 'bgtex') return (colors || []).findIndex(row => /^color[_ ]*overlay$/i.test(row.name));
   // Hellfire Protocol's painted crystal and skin already have the standing
@@ -958,6 +958,14 @@ function refreshSkinVfxModel() {
   } : null);
 }
 
+function reedFormLabel(gameRel) {
+  const form = /^Characters\/1040\/1040\d{3}\/Meshes\/(10400|10401|10403)\//i.exec(gameRel)?.[1];
+  if (form === '10400') return 'Normal form';
+  if (form === '10401') return 'Big form';
+  if (form === '10403' || /^Characters\/1040\/1040303\/Meshes\/10402\//i.test(gameRel)) return 'Square form';
+  return '';
+}
+
 // One row per top-level mesh loaded into modelRoot. Toggling hides/shows that mesh and re-frames
 // the camera — some skins carry extra objects (unused attachments, effects meshes, etc.) that are
 // wildly oversized or offset, which blows up the auto-framed scale and makes orbit/pan feel broken.
@@ -1022,12 +1030,14 @@ function buildObjectPanel() {
   const select = $('viewport-model-choice');
   select.disabled=modelLoading;
   $('viewport-chroma').disabled=modelLoading;
-  select.replaceChildren(...objects.flatMap((object,index) => object.kind==='weapon' ? [] : [new Option(`Mesh ${index + 1} · ${object.name}`, String(index))]),
+  const formLabel = index => bodies.length > 1 ? reedFormLabel(meshMeta[index]?.game_rel) : '';
+  select.replaceChildren(...bodies.map(index => new Option(formLabel(index) || `Mesh ${index + 1} · ${objects[index].name}`, String(index))),
     new Option('All mesh parts', 'all'), new Option('Custom visibility', 'custom'));
   select.querySelector('[value="custom"]').hidden = true;
   select.value = visible.length === 1 ? String(visible[0]) : visible.length === bodies.length ? 'all' : 'custom';
   $('viewport-model-label').textContent = bodies.length > 1
-    ? visible.length === 1 ? `Model ${bodies.indexOf(visible[0]) + 1} of ${bodies.length}` : `${visible.length} body forms` : 'Model';
+    ? visible.length === 1 ? formLabel(visible[0]) || `Model ${bodies.indexOf(visible[0]) + 1} of ${bodies.length}`
+      : `${visible.length} body forms` : 'Model';
   $('viewport-model-hint').textContent = objects.length > 1
     ? 'Choose a body form. Compatible weapons follow its rig; use the controls below for other parts.' : 'This preview contains one mesh.';
   updateSidebarVisibility();
@@ -1080,6 +1090,7 @@ function collectMats(root, meta, parser) {
     const shadowUV = hasShadowUV(o.geometry);
     for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
       if (!Object.values(matsByName).some(ms=>ms.includes(m))) prepMaterial(m,meta,parser);
+      addLunaEyeAtlasUV(o.geometry, meta.game_rel, m.userData.slotName);
       if (applyYggrootGemColours(o.geometry, meta.game_rel, m.userData.slotName)) {
         m.vertexColors = m.userData.yggrootVertexColours = true;
         m.color.setHex(0xffffff);
@@ -1121,7 +1132,7 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
   ver = ver || '0';
   const gen = generation, matGen = materialGeneration;
   const effectKey = slot.startsWith('translucent:') ? slot.split(':')[1] : null;
-  const materialSlot = slot === 'eyeEmissiveMap' ? 'emissiveMap' : slot;
+  const materialSlot = slot === 'eyeEmissiveMap' ? 'emissiveMap' : slot === 'eyeAtlasMap' ? 'map' : slot;
   const textureKind = slot === 'emissiveMap' ? 'map' : slot;
   const key = viewportProject + ':' + textureKind + ':' + (url || texGameRel) + '@' + ver;
   let tex = texCache.get(key);
@@ -1151,14 +1162,14 @@ async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = 
   if (gen !== generation || matGen !== materialGeneration) { trimTextureCache(); return; }
   const mats = matsByName[name] || [];
   if (!mats.length) return;   // the current model has no slot of this name (user switched meshes)
-  const live = slot === 'map' ? liveDyeTextures.get(name) : null;
+  const live = materialSlot === 'map' ? liveDyeTextures.get(name) : null;
   for (const m of mats) {
     if (slot === 'roughnessMap') applyPreviewOrm(m, tex, matData[name]);
     else if (effectKey) m.translucentMaps = {...m.translucentMaps, [effectKey]: tex};
     else m[materialSlot] = live || tex;
     if (!effectKey) m.needsUpdate = true;
   }
-  if (slot === 'map') baselineMaps.set(name, tex);
+  if (materialSlot === 'map') baselineMaps.set(name, tex);
   retint(name);   // re-derive colour/emissive now that the map exists
   trimTextureCache();
   return true;
@@ -1515,13 +1526,16 @@ async function loadMaterialSet(skinId, load, additions=null) {
   }
   const hairShadows = hairShadowSources({...matData, ...matched});
   const texJobs = [];
+  let hiddenSection = false;
   for (const [name, info] of Object.entries(matched)) {
     info.baseIdx = info.eye_preview ? -1 : previewBaseIdx(info);
     info.emiIdx  = pickEmissiveIdx(info.colors);
     matData[name] = info;
     // Unknown cooked slots keep their decoded appearance and remain read-only.
     if(!info.game_rel)continue;
+    hiddenSection ||= !!info.preview_hidden && matsByName[name]?.some(material => material.visible);
     applySectionVisibility(name, info);
+    if (info.preview_hidden) continue;
     for (const material of matsByName[name] || []) {
       applySurface(material,info);
       material.map=null;material.emissiveMap=null;material.alphaMap=null;
@@ -1546,7 +1560,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
     // loading BaseColor renders them all identically. Ask for the server-side composite instead.
     if (info.eye_preview) {
       const eyeUrl = `/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&v=${info.eye_ver}`;
-      texJobs.push(applyMatTexture(name, tex.ScleraBaseColor, 'map', info.eye_ver, eyeUrl));
+      texJobs.push(applyMatTexture(name, tex.ScleraBaseColor, info.eye_atlas ? 'eyeAtlasMap' : 'map', info.eye_ver, eyeUrl));
       if (info.eye_emission && !roles.emissive) texJobs.push(applyMatTexture(name, tex.IrisBaseColor,
         'eyeEmissiveMap', info.eye_ver, eyeUrl + '&layer=emissive'));
     } else if (info.dyeable) {
@@ -1569,6 +1583,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
     const shadow = hairShadows.get(name);
     if (shadow) texJobs.push(applyMatTexture(name, shadow.path, 'aoMap', shadow.version, shadow.url));
   }
+  if (hiddenSection) inspection?.frameIfFit();
   selectedMaterial = pendingSelection;
   buildPanel();   // parameters are ready; textures may still be in flight
 
@@ -1915,10 +1930,7 @@ function dyeRebakeMesh(matName, {immediate=false}={}) {
       if (gen !== generation || matGen !== materialGeneration || revision !== _dyeMeshRevision[matName]) {
         tex.dispose(); return;
       }
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.flipY = false;
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      if (renderer) tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      preparePreviewTexture(tex, d.eye_atlas ? 'eyeAtlasMap' : 'map', renderer);
       for (const mm of (matsByName[matName] || [])) {
         mm.map = tex; mm.color.setHex(0xffffff); mm.needsUpdate = true;
       }
@@ -2398,7 +2410,7 @@ async function hotReloadTexture(gameRel, ver, project) {
     let updatedSlot = false;
     if (info.eye_preview && Object.values(tex).some(matches)) {
       info.eye_ver = stamp;
-      jobs.push(applyMatTexture(name, tex.ScleraBaseColor || gameRel, 'map', stamp,
+      jobs.push(applyMatTexture(name, tex.ScleraBaseColor || gameRel, info.eye_atlas ? 'eyeAtlasMap' : 'map', stamp,
         `/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&v=${encodeURIComponent(stamp)}`));
       updatedSlot = true;
     } else if (info.dyeable && (matches(tex.BaseColor) || matches(tex.DyeingTexture) || matches(roles.basecolor))) {

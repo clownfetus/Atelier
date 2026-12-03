@@ -155,6 +155,13 @@ const jellyPixelShader = /^M_(?:1047002|Common)_JellyPixel$/i;
 const jeffVisorMaterial = /^Characters\/1047\/(104700[267])\/Materials?\/(?:Lobby\/)?MI_\1_Equip_01$/i;
 const noobLobbyVisor = /^Characters\/1047\/1047002\/Materials\/Lobby\/MI_1047002_Equip_09_VFX$/i;
 const skeleSaurusSkin = /^Characters\/1062\/1062302\/Materials\/(?:Lobby\/)?MI_1062302_(?:Body_0[1-3]|Leg_0[12])$/i;
+const lunaCake = /^VFX\/Materials\/Characters\/1031\/Materials\/1031308\/MI_1031308_Cake_91_00[145]$/i;
+const lunaCrystal = (master, path) => /^M_Common_Crystal$/i.test(master) &&
+  /^Characters\/1031\/1031300\/Materials\/(?:Lobby\/)?MI_1031300_Equip_0[3-6]$/i.test(path);
+const frozenDemonVisor = (master, path) => /^M_SimpleGlass$/i.test(master) &&
+  /^Characters\/1029\/1029301\/Materials\/(?:Lobby\/)?MI_1029301_10290_Equip_05$/i.test(path);
+const phoenixDemonShoulder = (master, path) => /^M_1029502_Equip$/i.test(master) &&
+  /^Characters\/1029\/1029502\/Materials\/(?:Lobby\/)?MI_1029502_10290_Magik_Equip_01$/i.test(path);
 
 function proceduralTranslucency(master, textures, scalar, colour, effectPreview, materialPath) {
   const uv = name => {
@@ -170,6 +177,24 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview,
       (jeffVisorMaterial.test(materialPath) || noobLobbyVisor.test(materialPath))) {
     // The standing JellyPixel visors store the eyes and teeth in a separate RGBA layer.
     return procedural('jeffVisor', {visorFace: 'separationtex'}, {});
+  }
+  if (lunaCrystal(master, materialPath) && textures.has('rimline')) {
+    return procedural('lunaCrystal', {crystalLines: 'rimline'}, {
+      atelierCrystalRamp: colour('rampcolor1', [.6, .75, 1]).slice(0, 3),
+      atelierCrystalLine: colour('linespeccolor', [0, .6, 1]).slice(0, 3),
+      atelierCrystalEmission: Math.max(0, scalar('emissionweight') ?? .5),
+    });
+  }
+  if (phoenixDemonShoulder(master, materialPath) && textures.has('firetexabmask') && textures.has('meshedgemask')) {
+    const [u, v] = uv('uvtilebase01');
+    const speed = colour('uvspeedoffsetbase01', [0, .1]).slice(0, 2);
+    return procedural('phoenixDemonShoulder', {
+      phoenixFire: 'firetexabmask', phoenixEdge: 'meshedgemask', phoenixNoise: 'basetexture1',
+    }, {
+      atelierPhoenixUV: [u, v, ...speed],
+      atelierPhoenixFire: colour('fxfirestep2color', [1, .27, 0]).slice(0, 3),
+      atelierPhoenixEdge: colour('fresnelcolora', [5, 2.4, .34]).slice(0, 3),
+    });
   }
   if (/^M_Common_Skin$/i.test(master) && skeleSaurusSkin.test(materialPath) && textures.has('fxflowmask') &&
       textures.has('fxflowtex') && scalar('flownoiseswitch') === 1) {
@@ -391,13 +416,21 @@ function usesTransCrystal(info) {
   return /^m_common_transcrystal$/i.test(info.surface?.shader_master || info.surface?.parent || '');
 }
 
+function mantisChronalCrystal(info) {
+  return /^M_Common_Crystal(?:_WPO)?$/i.test(info.surface?.shader_master || info.surface?.parent || '') &&
+    /^Characters\/1020\/(102000[245])\/Materials\/(?:Lobby\/)?MI_\1_Equip_02$/i.test(info.game_rel);
+}
+
 export function paintedCrystalDiffuse(info) {
-  if (!/^Characters\/1059\/1059002\/Materials\/(?:Lobby\/)?MI_1059002_Equip_(?:09|10)$/i.test(info.game_rel) ||
-      !/^m_common_crystal$/i.test(info.surface?.shader_master || info.surface?.parent || '')) return null;
+  const rubyRadiance = /^Characters\/1059\/1059002\/Materials\/(?:Lobby\/)?MI_1059002_Equip_(?:09|10)$/i.test(info.game_rel) &&
+    /^m_common_crystal$/i.test(info.surface?.shader_master || info.surface?.parent || '');
+  if (!rubyRadiance && !mantisChronalCrystal(info)) return null;
   return Object.entries(info.textures || {}).find(([name, path]) => path && canonical(name) === 'diffusetex')?.[1] || null;
 }
 
 export function previewPaintTint(info, rgba) {
+  // These three crystal variants share a cyan refraction tint over distinct painted palettes.
+  if (mantisChronalCrystal(info) && paintedCrystalDiffuse(info)) return null;
   // These crystal layers use black in the refraction graph. Their painted
   // diffuse is the colour source when that graph is rendered as a solid surface.
   return rgba && (!paintedCrystalDiffuse(info) || rgba.slice(0, 3).some(channel => channel > 0)) ? rgba : null;
@@ -438,8 +471,37 @@ function yggrootRunePreview(info) {
   return null;
 }
 
+// UV centres and radii of the front, back and two clavicle lenses on each Maker atlas.
+const makerLensUVs = {
+  '10400': [[.333, .322, .093, .093], [.292, .730, .100, .101], [.054, .345, .033, .034], [.045, .711, .031, .032]],
+  '10401': [[.290, .780, .121, .119], [.348, .338, .153, .144], [.104, .334, .047, .047], [.040, .129, .034, .033]],
+  '10403': [[.351, .314, .137, .137], [.292, .787, .124, .122], [.116, .150, .031, .032], [.179, .454, .036, .035]],
+};
+// The inner domes use smaller UV islands than the surrounding emitters.
+const makerFluidUVs = {
+  '10400': [[.03, -.20, 1.55], [0, .03, 3.55]],
+  '10401': [[0, -.36, 1.45], [-.04, -.09, 1.60]],
+  '10403': [[.07, -.10, 1.50], [.02, -.02, 1.45]],
+};
+
+function makerFluidPreview(info) {
+  const surface = info.surface;
+  if (surface?.preview_omitted || !/^M_1040001_Body$/i.test(surface?.shader_master || surface?.parent || '')) return null;
+  const lens = /^Characters\/1040\/1040500\/Materials\/(?:1040[13]\/|Lobby\/)?MI_1040500_(?:(1040[13])_)?Equip_02$/i.exec(info.game_rel);
+  if (!lens) return null;
+  const form = lens[1] || '10400';
+  const [front, back, clavicleFront, clavicleBack] = makerLensUVs[form];
+  const [fluidFront, fluidBack] = makerFluidUVs[form];
+  return {kind: 'makerFluid', maps: {}, params: {}, uniforms: {
+    atelierMakerFront: front, atelierMakerBack: back,
+    atelierMakerClavicleFront: clavicleFront, atelierMakerClavicleBack: clavicleBack,
+    atelierMakerFluidFront: fluidFront, atelierMakerFluidBack: fluidBack,
+  }};
+}
+
 export function previewEffects(info, edits) {
-  return capeLiningPreview(info, edits) || warlockRing(info, edits) || yggrootRunePreview(info) || translucentPreview(info);
+  return capeLiningPreview(info, edits) || warlockRing(info, edits) || yggrootRunePreview(info) ||
+    makerFluidPreview(info) || translucentPreview(info);
 }
 
 export function capeLiningSlot(info) {
@@ -476,7 +538,7 @@ export function translucentPreview(info) {
   const transparent = /translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
   const maskedEffect = /masked/i.test(surface.blend_mode || '') &&
     (usesTorchHeat(master, info.game_rel) || infinitySkinShader.test(master) || jellyPixelShader.test(master) ||
-      skeleSaurusSkin.test(info.game_rel) ||
+      skeleSaurusSkin.test(info.game_rel) || lunaCrystal(master, info.game_rel) || phoenixDemonShoulder(master, info.game_rel) ||
       /^m_(?:common_jellygalaxy|1018801_cloak|1022506_blackhole|1025body_(?:1_00[12]|19_001))$/i.test(master));
   if (surface.preview_omitted || (!transparent && !maskedEffect)) return null;
   const textures = new Map(Object.entries(info.textures || {}).map(([name, path]) => [canonical(name), path]));
@@ -545,6 +607,7 @@ export function translucentPreview(info) {
   const fireHot = colour('step2color', [1, .86, .43]);
   const flowUV = colour('flowtexuvtile', cloak ? [1.5, 1.5, 0, -.2] : [1, 1, 0, -.12]);
   const paintedFlow = /^M_1024303_Glass$/i.test(master) && queenInBlackCape.test(info.game_rel);
+  const visor = frozenDemonVisor(master, info.game_rel);
   return {
     cloak, capeMask: cloak ? textures.get('1tex') : capeMask, optics, paintedFlow,
     crystalMask: crystal ? textures.get('opacitytex') : null,
@@ -566,6 +629,11 @@ export function translucentPreview(info) {
     fireTint: hatFire ? colour('linercolor01', fireTint) : fireTint,
     fireHot: colour(hatFire ? 'linercolor02' : helmetFire ? 'step3color' : 'step2color', fireHot),
     fireCoverage: helmetFire ? 8 : hatFire ? 6 : 1,
+    ...(visor ? {kind: 'frozenDemonVisor', uniforms: {
+      atelierVisorTint: colour('glassfresnelcolor', [0, 0, 0]).slice(0, 3),
+      atelierVisorRim: colour('vfxfresnelcolor', [.05, .4, 1]).slice(0, 3),
+      atelierVisorPower: Math.max(.1, scalar('glassfresnelpower') ?? 2),
+    }} : {}),
     params: {flow: cloak ? 'colorflowtex' : 'fxflowtex', flowMask: cloak ? 'colortex' : 'fxflowmask',
       flowNoise: 'fxflownoisemask', flipbook: 'sequencestex',
       flipbookMask: fireMask,
@@ -645,6 +713,22 @@ export function discardParallelTangents(geometry) {
   // Some Lobby geometry exports normals in the tangent stream. Derive a
   // tangent frame from its UVs so the normal map still has a valid basis.
   if (parallel * 3 > samples) geometry.deleteAttribute('tangent');
+}
+
+export function addLunaEyeAtlasUV(geometry, mesh, slot) {
+  const body = /^characters\/1031\/(1031309|1031313)\/mesh(?:e)?s\/sk_1031_\1(?:_lobby)?$/i.exec(mesh || '');
+  if (!body || slot?.toLowerCase() !== `mi_${body[1]}_eyes_01`) return;
+  const position = geometry.getAttribute('position'), uv = geometry.getAttribute('uv');
+  if (!position || !uv) return;
+
+  // Both eyes share the first UV tile. The mouth uses the next one.
+  const atlas = new THREE.Float32BufferAttribute(new Float32Array(uv.count * 2), 2);
+  for (let vertex = 0; vertex < uv.count; vertex++) {
+    const u = uv.getX(vertex);
+    const tile = u >= 1 ? 2 : position.getX(vertex) >= 0 ? 0 : 1;
+    atlas.setXY(vertex, (tile + u % 1) / 3, uv.getY(vertex));
+  }
+  geometry.setAttribute('uv3', atlas);
 }
 
 export function repairLokiLobbyNormals(geometry, mesh) {
@@ -745,6 +829,7 @@ export function applyEyeShadowShader(shader, uniforms) {
 export function textureRoles(info) {
   const roles = {...info.texture_roles};
   const entries = Object.entries(info.textures || {});
+  const master = info.surface?.shader_master || info.surface?.parent || '';
   const hair = usesHairMaster(info);
   for (const [name,path] of entries) {
     const canon = canonical(name);
@@ -756,6 +841,9 @@ export function textureRoles(info) {
   }
   const crystalPaint = paintedCrystalDiffuse(info);
   if (crystalPaint) roles.basecolor = crystalPaint;
+  if (lunaCake.test(info.game_rel) && /^M_(?:1047_Pumpkin_60_001|1031_91_001)$/i.test(master)) {
+    roles.basecolor = entries.find(([key, path]) => path && canonical(key) === 'basetexture1')?.[1] || roles.basecolor;
+  }
   const cosmic = cosmicSurface(info);
   if (cosmic?.base && !roles.basecolor) roles.basecolor = cosmic.base;
   if (cosmic && !roles.emissive) roles.emissive = cosmic.galaxy;
@@ -853,20 +941,21 @@ export function preparePreviewTexture(texture, slot, renderer) {
     texture.magFilter = THREE.LinearFilter;
   }
   const gemRune = [translucentTextureSlot('yggrootRune'), translucentTextureSlot('yggrootRuneAtlas')].includes(slot);
-  const usesColour = gemRune || ['map', 'emissiveMap', 'aoMap', 'gallerySpecularMap', translucentTextureSlot('matcap'),
+  const eyeAtlas = slot === 'eyeAtlasMap';
+  const usesColour = gemRune || eyeAtlas || ['map', 'emissiveMap', 'aoMap', 'gallerySpecularMap', translucentTextureSlot('matcap'),
     translucentTextureSlot('reflection'), translucentTextureSlot('hologramColour'), translucentTextureSlot('blackHolePaint'),
     translucentTextureSlot('liningColour'), translucentTextureSlot('visorFace')].includes(slot);
   texture.colorSpace = usesColour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  if (slot === translucentTextureSlot('flipbook') || slot === 'eyeEmissiveMap' || gemRune) {
+  if (slot === translucentTextureSlot('flipbook') || slot === 'eyeEmissiveMap' || eyeAtlas || gemRune) {
     // Local texture regions must keep a clean border at every distance.
     texture.generateMipmaps = false;
     texture.minFilter = THREE.LinearFilter;
   }
   if (slot === 'aoMap') texture.userData.hairDetail = true;
   if (['normalMap', 'roughnessMap', 'gallerySpecularMap', 'aoMap'].includes(slot)) texture.userData.surfaceDetail = true;
-  texture.channel = slot === 'aoMap' ? 1 : 0;
+  texture.channel = eyeAtlas ? 3 : slot === 'aoMap' ? 1 : 0;
   texture.flipY = false;
-  texture.wrapS = texture.wrapT = slot === 'eyeEmissiveMap' || gemRune ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+  texture.wrapS = texture.wrapT = slot === 'eyeEmissiveMap' || eyeAtlas || gemRune ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   if (renderer) texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
   texture.needsUpdate = true;
   return texture;

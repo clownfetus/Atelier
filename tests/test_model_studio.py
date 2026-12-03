@@ -554,6 +554,32 @@ class Studio(unittest.TestCase):
             rows = meshstudio.skin_meshes('1016500')
         self.assertEqual([row['game_rel'] for row in rows], [body])
 
+    def test_frozen_demon_saw_chain_mounts_to_the_embedded_sword_on_both_forms(self):
+        skin = '1029301'
+        root = f'Characters/1029/{skin}'
+        body = f'{root}/Meshes/10290/SK_10290_{skin}'
+        chains = {f'{root}/Weapons/SwordChain/Meshes/{rig}/SK_WP_{rig}_{skin}_SwordChain': character
+                  for rig, character in (('10290', 'Magik'), ('10291', 'Darkchylde'))}
+        entries = [(f'{path}.uasset', '') for path in (body, *chains)]
+        with patch('atelier.paths.skin_entries', return_value=entries):
+            rows = meshstudio.skin_meshes(skin)
+        self.assertEqual({row['game_rel']: row['attachment'] for row in rows if row.get('auto_equip')},
+                         {path: {'socket': 'Sword_WeaponHandle', 'anchor': character + '_WP_301_Root'}
+                          for path, character in chains.items()})
+
+    def test_magneto_defaults_to_the_sword_and_keeps_the_cannon_selectable(self):
+        for skin, attachment, equipped in (
+            ('1037001', 'PowerfulIronCcannon/Meshes/SK_WP_1037001_PowerfulIronCcannon', False),
+            ('1037303', 'Sword/Meshes/SK_1037303_Weapon', True),
+        ):
+            root = f'Characters/1037/{skin}'
+            weapon = f'{root}/Weapons/{attachment}'
+            entries = [(path + '.uasset', '') for path in (f'{root}/Meshes/SK_1037_{skin}', weapon)]
+            with self.subTest(skin=skin), patch('atelier.paths.skin_entries', return_value=entries):
+                body, part = meshstudio.skin_meshes(skin)
+                self.assertEqual(body['kind'], 'body')
+                self.assertEqual((part['game_rel'], part['kind'], part['auto_equip']), (weapon, 'weapon', equipped))
+
     def test_ability_props_static_duplicates_and_control_rigs_do_not_auto_equip(self):
         prefix='Characters/1027/1027001/'
         props=['SK_WP_IronWoodenWall','SK_WP_GiantArm_L','SK_WP_SporeBomb',
@@ -672,16 +698,16 @@ class Studio(unittest.TestCase):
                 self.assertEqual((result['game_rel'], result['mapping_via']), (target, 'component'))
 
     def test_future_foundation_black_colour_ids_use_their_own_materials(self):
-        for skin, base in (('1017503', '1017501'), ('1050503', '1050501')):
+        for skin, base, rig in (('1017503', '1017501', ''), ('1040502', '1040501', '10400_'), ('1050503', '1050501', '')):
             root = f'Characters/{skin[:4]}/{base}'
             for lobby in (False, True):
                 with self.subTest(skin=skin, lobby=lobby):
                     form = {'lobby_shape': '0'} if lobby else {}
                     body = f'{root}/Meshes/SK_{skin[:4]}_{base}' + ('_Lobby' if lobby else '')
-                    stock = f'{root}/Materials/MI_{base}_Equip_01'
-                    black = f'{root}/Materials/Black/' + ('Lobby/' if lobby else '') + f'MI_{base}_Equip_01'
-                    mask = f'{root}/Textures/Black/T_{skin}_Equip_01_ColorID.uasset'
-                    proof = f'{root}/Materials/Black/MI_{base}_Equip_01.uasset'
+                    stock = f'{root}/Materials/MI_{base}_{rig}Equip_01'
+                    black = f'{root}/Materials/Black/' + ('Lobby/' if lobby else '') + f'MI_{base}_{rig}Equip_01'
+                    mask = f'{root}/Textures/Black/T_{skin}_{rig}Equip_01_ColorID.uasset'
+                    proof = f'{root}/Materials/Black/MI_{base}_{rig}Equip_01.uasset'
                     packages = {path.casefold(): (path, '', 'Marvel/Content/Marvel/')
                                 for path in (mask, proof, black + '.uasset')}
                     slot = {'key': 'a', 'slot_index': 0, 'slot_name': 'Suit', 'game_rel': stock}
@@ -694,6 +720,22 @@ class Studio(unittest.TestCase):
                         self.assertEqual(rows['game_rel'], black)
                         rows, = meshstudio.material_bindings(base, [{'game_rel': body, **form}])
                         self.assertEqual(rows['game_rel'], stock)
+
+    def test_reed_black_variant_keeps_every_body_and_maps_the_transformed_lobby_slot(self):
+        root = 'Characters/1040/1040501'
+        alternate_mask = f'{root}/Textures/Black/T_1040502_10400_Equip_01_ColorID.uasset'
+        proof = f'{root}/Materials/Black/MI_1040501_10400_Equip_01.uasset'
+        black = f'{root}/Materials/Black/10401/MI_1040501_10401_Equip_01'
+        packages = {path.casefold(): (path, '', 'Marvel/Content/Marvel/')
+                    for path in (alternate_mask, proof, black + '.uasset')}
+        base_meshes = [(f'{root}/Meshes/{rig}/SK_{rig}_1040501.uasset', '')
+                       for rig in ('10400', '10401', '10403')]
+        with (patch('atelier.index.index_lookup', return_value=packages),
+              patch('atelier.paths.skin_entries', side_effect=lambda skin: base_meshes if skin == '1040501' else [])):
+            self.assertEqual(meshstudio.skin_meshes('1040502'), meshstudio.skin_meshes('1040501'))
+            self.assertEqual(len(meshstudio.skin_meshes('1040502')), 3)
+            lobby_material = f'{root}/Materials/10401/Lobby/MI_1040501_10401_Equip_01'
+            self.assertEqual(meshstudio._preview_material_override('1040501', {'lobby_shape': '1'}, lobby_material), black)
 
     def test_lobby_pods_alias_only_verified_iron_man_placeholder_slots(self):
         stock = 'Characters/1034/1034001/Meshes/SK_1034_1034001_Lobby'

@@ -11,20 +11,25 @@ from atelier.unreal_refs import imported_package
 _GAMEPLAY_TABLE = 'Data/DataTable/MarvelHeroSkinTable.uasset'
 _MESH_FIELDS = ('SkeletalMeshAsset_SoftPtr', 'SkeletalMeshAsset', 'SkinnedAsset', 'SkeletalMesh')
 _COMPONENT_TYPES = {'MarvelSkeletalMeshComponent', 'SkeletalMeshComponent'}
-_FUTURE_FOUNDATION_VARIANTS = {'1017503': '1017501', '1050503': '1050501'}
+_FUTURE_FOUNDATION_VARIANTS = {
+    '1017503': ('1017501', ''),
+    '1040502': ('1040501', '10400_'),
+    '1050503': ('1050501', ''),
+}
 
 
 def future_foundation_source(skin_id):
     """Resolve the alternate Colour ID stored inside the original costume's folder."""
-    source = _FUTURE_FOUNDATION_VARIANTS.get(skin_id)
-    if not source:
+    variant = _FUTURE_FOUNDATION_VARIANTS.get(skin_id)
+    if not variant:
         return None
+    source, rig_prefix = variant
     from atelier.index import index_lookup
 
     root = f'characters/{source[:4]}/{source}'
     packages = index_lookup()
-    if (f'{root}/textures/black/t_{skin_id}_equip_01_colorid.uasset' in packages
-            and f'{root}/materials/black/mi_{source}_equip_01.uasset' in packages):
+    if (f'{root}/textures/black/t_{skin_id}_{rig_prefix}equip_01_colorid.uasset' in packages
+            and f'{root}/materials/black/mi_{source}_{rig_prefix}equip_01.uasset' in packages):
         return source
     return None
 
