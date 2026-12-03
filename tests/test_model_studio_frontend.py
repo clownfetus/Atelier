@@ -487,7 +487,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {attachmentRig,bindWeapon,updateWeapon,physicalWorld,pairedWeapon,embeddedWeaponMaterials,weaponSide,showDaredevilShortClub} from 'ATTACHMENT';
 import * as surfaceTools from 'SURFACE';
-import {applySurface,textureRoles,emissiveColorIndex,applyEmissive,previewEffects,discardParallelTangents,repairLokiLobbyNormals} from 'SURFACE';
+import {applySurface,textureRoles,emissiveColorIndex,applyEmissive,previewEffects,previewPaintTint,discardParallelTangents,repairCollapsedPreviewNormals} from 'SURFACE';
 import {loadWarlockStar,compileWarlockRing} from 'WARLOCK';
 import {loadStrangeWristRings} from 'STRANGE';
 const near=(actual,expected)=>assert.ok(actual.distanceTo(new THREE.Vector3(...expected))<1e-8,`${actual.toArray()} != ${expected}`);
@@ -642,9 +642,9 @@ for (const id of ['1016001','1016801']) {
     const geometry = makeLokiGeometry();
     const index = geometry.getIndex(), position = geometry.getAttribute('position');
     const joints = geometry.getAttribute('skinIndex');
-    assert.equal(repairLokiLobbyNormals(geometry,path),false);
+    assert.equal(repairCollapsedPreviewNormals(geometry,path),false);
     assert.equal(geometry.hasAttribute('tangent'),true);
-    assert.equal(repairLokiLobbyNormals(geometry,path+'_Lobby'),true);
+    assert.equal(repairCollapsedPreviewNormals(geometry,path+'_Lobby'),true);
     assert.equal(geometry.getIndex(),index);
     assert.equal(geometry.getAttribute('position'),position);
     assert.equal(geometry.getAttribute('skinIndex'),joints);
@@ -654,9 +654,31 @@ for (const id of ['1016001','1016801']) {
 }
 const goodLokiGeometry = makeLokiGeometry();
 goodLokiGeometry.getAttribute('normal').setXYZ(3,0,0,1);
-assert.equal(repairLokiLobbyNormals(goodLokiGeometry,'Characters/1016/1016801/Meshes/SK_1016_1016801_Lobby'),false);
+assert.equal(repairCollapsedPreviewNormals(goodLokiGeometry,'Characters/1016/1016801/Meshes/SK_1016_1016801_Lobby'),false);
 assert.equal(goodLokiGeometry.hasAttribute('tangent'),true);
-assert.equal(repairLokiLobbyNormals(makeLokiGeometry(),'Characters/1016/1016501/Meshes/SK_1016_1016501_Lobby'),false);
+assert.equal(repairCollapsedPreviewNormals(makeLokiGeometry(),'Characters/1016/1016501/Meshes/SK_1016_1016501_Lobby'),false);
+for (const mesh of [
+  'Characters/1015/1015001/Meshes/SK_1015_1015001',
+  'Characters/1015/1015800/Meshes/SK_1015_1015800_Lobby',
+]) {
+  assert.equal(repairCollapsedPreviewNormals(makeLokiGeometry(),mesh),true);
+  assert.equal(repairCollapsedPreviewNormals(goodLokiGeometry,mesh),false);
+}
+const galactaTail = 'Characters/1032/1032101/Materials/Lobby/MI_1032101_Equip_04';
+const authored = [0.5, 0.5, 0.5, 1];
+const adjusted = previewPaintTint({game_rel: galactaTail}, authored);
+assert.ok(adjusted[0] > authored[0] && adjusted[2] > adjusted[0]);
+assert.equal(adjusted[3], authored[3]);
+assert.equal(previewPaintTint({game_rel: galactaTail.replace('Equip_04', 'Equip_01')}, authored), authored);
+const visor = previewEffects({
+  game_rel: 'Characters/1014/1014501/Materials/Lobby/MI_1014501_Equip',
+  surface: {parent: 'M_1014501_Equip', blend_mode: 'BLEND_TranslucentGreyTransmittance'},
+  textures: {'1014501_Tex01': 'sweep', '1014501_Tex02': 'hex'},
+  colors: [{name: '1014501_Color', rgba: [200, 10, 10, 0]}],
+});
+assert.equal(visor.kind, 'punisherVisor');
+assert.deepEqual(visor.maps, {visorSweep: 'sweep', visorHex: 'hex'});
+assert.deepEqual(visor.uniforms.atelierPunisherVisorTint, [1, .05, .05]);
 const alignedRoot=new THREE.Group(),align=new THREE.Bone(),cannon=new THREE.Bone();
 align.name='Align';cannon.name='Hand_l_Cannon1';cannon.quaternion.setFromAxisAngle(new THREE.Vector3(1,0,0),Math.PI);
 alignedRoot.add(align);align.add(cannon);

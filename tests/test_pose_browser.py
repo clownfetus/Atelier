@@ -9,6 +9,23 @@ from atelier.handlers import asset_labels
 class PoseBrowserTests(unittest.TestCase):
     mesh = "Characters/1029/1029100/Meshes/10291/SK_Test"
 
+    def test_companion_and_dual_weapon_clips_use_their_authored_pairs(self):
+        squirrel = 'Characters/1032/1032001/Weapons/Squirrel/Meshes/SK_WP_1032001_Squirrel_Lobby'
+        right = 'Characters/1043/1043001/Weapons/Gun/Meshes/SK_WP_1043_1043001_Gun_R'
+        left = 'Characters/1043/1043001/Weapons/Gun_L/Meshes/SK_WP_1043001_Gun_L'
+        motions = [
+            'Characters/1032/1032001/Weapons/Animations/HeroDetails/WP_Lobby_Stand_Idle_Squirrel',
+            'Characters/1032/1032001/Animations/Emotes/Weapons/WP_Squirrel_Emote_10320012010_Lobby',
+            'Characters/1043/1043001/Weapons/Gun/Animations/HeroDetails/WP_Lobby_Stand_Idle_Gun_01',
+            'Characters/1043/1043001/Weapons/Gun/Animations/HeroDetails/WP_Lobby_Stand_Idle_Gun_02',
+        ]
+        entries = [(path + '.uasset', '', '') for path in motions]
+        with patch('atelier.index.ensure_index', return_value=entries):
+            for mesh, clip in ((squirrel, motions[0]), (right, motions[2]), (left, motions[3])):
+                self.assertEqual([entry['game_rel'] for entry in A.idle_candidates(mesh)], [clip])
+            pets = A.animation_candidates(squirrel, labels={})
+        self.assertEqual([entry['paired_pose'] for entry in pets], ['lobby_stand_idle', 'emote_10320012010'])
+
     def test_animation_candidates_categorise_full_body_clips_and_filter_partials(self):
         entries = [(p, "pak", "Marvel/Content/Marvel/") for p in [
             "Characters/1029/1029001/Animations/10291/HeroDetails/Lobby_Stand_Idle.uasset",

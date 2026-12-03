@@ -18,6 +18,23 @@ function proceduralLayers(kind, has, maps) {
     ` : '';
     return {surface, emission: ''};
   }
+  if (kind === 'punisherVisor') {
+    const layers = has('visorSweep') && has('visorHex') ? `
+      vec2 sweepUV = vAtelierFxUV * atelierPunisherSweep.xy + atelierPunisherSweep.zw;
+      vec2 hexUV = (vAtelierFxUV - .5) * atelierPunisherHex.xy;
+      hexUV = mat2(atelierPunisherHex.z, atelierPunisherHex.w, -atelierPunisherHex.w, atelierPunisherHex.z) * hexUV
+        + .5 + atelierPunisherScroll.xy * atelierFxTime;
+      float sweep = pow(texture2D(atelier_visorSweep, fract(sweepUV)).r, atelierPunisherLayers.x) * atelierPunisherLayers.y;
+      float grid = pow(texture2D(atelier_visorHex, fract(hexUV)).r, atelierPunisherLayers.z) * atelierPunisherLayers.w;
+    ` : 'float sweep = 0.0; float grid = 0.0;';
+    return {
+      surface: layers + `
+        diffuseColor.rgb = atelierPunisherVisorTint * .32;
+        diffuseColor.a *= clamp(.64 + .16 * sweep + .19 * grid, 0., .95);
+      `,
+      emission: 'totalEmissiveRadiance += atelierPunisherVisorTint * (.20 + .32 * sweep + .68 * grid);',
+    };
+  }
   if (kind === 'lunaCrystal' && has('crystalLines')) {
     return {
       surface: 'diffuseColor.rgb *= mix(vec3(1.0), atelierCrystalRamp, .65);',

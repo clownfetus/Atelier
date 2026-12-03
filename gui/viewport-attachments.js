@@ -34,10 +34,49 @@ const weaponLabel=/weapon|sword|gun|blade|hammer|bow|staff|dagger|shield|pistol|
 const weaponBone=name=>!/^root$|^pelvis$|^weapon_[lr]$|^ik_/i.test(name) && weaponLabel.test(name);
 const daredevilShortClub = /^SK_WP_1055\d{3}_ShortStick_([LR])(?:_Merged)?$/i;
 const magnetoSword = /^SK_(?:WP_|Magneto_)?1037\d{3}_(?:Sword|Weapon)$/i;
+const starLordGun = /^SK_WP_(?:1043_)?1043\d{3}_Gun(?:_[LR])?(?:_Lobby)?$/i;
 const clubPreviewStretch = new THREE.Matrix4().makeScale(1.30, 1, 1);
 const _physMat = new THREE.Matrix4(), _invMat = new THREE.Matrix4(), _alignMat = new THREE.Matrix4(), _worldMat = new THREE.Matrix4(), _localMat = new THREE.Matrix4();
 const physicalWorldInto = (joint, out) => out.copy(joint.node.matrixWorld).multiply(joint.inverseExported).multiply(joint.physical);
 export const physicalWorld = joint => physicalWorldInto(joint, new THREE.Matrix4());
+const gunIndex = new THREE.Vector3(), gunRing = new THREE.Vector3(), gunUp = new THREE.Vector3();
+const gunForward = new THREE.Vector3(), gunAcross = new THREE.Vector3(), gunHinge = new THREE.Vector3();
+const gunPoint = new THREE.Vector3(), gunRotation = new THREE.Matrix4();
+
+function starLordGrip(source, target, side) {
+  const gun = source.nodes.get('Gun_Root_Jnt'), hinge = source.nodes.get('Grip_01_Jnt');
+  const fingers = ['index_01', 'index_02', 'middle_01', 'middle_02', 'ring_01', 'ring_02']
+    .map(name => target.nodes.get(name + '_' + side));
+  return gun && hinge && fingers.every(Boolean) ? {gun, hinge, fingers} : null;
+}
+
+function fitStarLordGun(root, fit, matrix) {
+  const point = (joint, vector) => vector.setFromMatrixPosition(physicalWorldInto(joint, _physMat));
+  const [index, indexTip, middle, middleCurl, ring, ringCurl] = fit.fingers;
+  point(index, gunIndex);
+  point(ring, gunRing);
+  gunUp.subVectors(gunIndex, gunRing);
+  const width = gunUp.length();
+  gunForward.copy(point(indexTip, gunPoint)).sub(gunIndex);
+  if (width < 1e-5 || gunForward.lengthSq() < 1e-8) return false;
+  gunForward.normalize();
+  gunAcross.crossVectors(gunUp, gunForward);
+  if (gunAcross.lengthSq() < 1e-8) return false;
+  gunAcross.normalize();
+  gunUp.crossVectors(gunForward, gunAcross);
+
+  // Locate the hinge above the curled fingers and line the barrel up with
+  // the trigger finger. Both positions follow the currently posed hand.
+  point(middle, gunHinge).add(point(middleCurl, gunPoint)).add(gunRing).add(point(ringCurl, gunPoint));
+  gunHinge.multiplyScalar(.25).addScaledVector(gunUp, width * .49).addScaledVector(gunForward, width * .08);
+  root.updateMatrixWorld(true);
+  gunRotation.extractRotation(physicalWorldInto(fit.gun, _physMat)).invert();
+  matrix.makeBasis(gunAcross, gunUp, gunForward).multiply(gunRotation);
+  gunHinge.sub(point(fit.hinge, gunPoint).applyMatrix4(matrix));
+  matrix.setPosition(gunHinge).multiply(root.matrixWorld);
+  return true;
+}
+
 const lokiStandingBodies = new Set([
   '1016001', '1016300', '1016301', '1016302', '1016500', '1016501', '1016503', '1016507', '1016800', '1016801',
 ]);
@@ -228,7 +267,8 @@ export function bindWeapon(weapon, body, hand='auto') {
       || [...source.nodes].find(([name]) => name.toLowerCase() === String(anchor).toLowerCase())?.[1];
     // A fixed body attachment never falls back to a hand if its rig is missing.
     if (!socket || !grip) return null;
-    return {body,kind:'socket',side:null,socket,grip,inverseGrip:grip.inversePhysical};
+    const gunFit = starLordGun.test(weapon.name) && starLordGrip(source, target, weapon.attachment.socket.at(-1));
+    return {body,kind:'socket',side:null,socket,grip,inverseGrip:grip.inversePhysical,gunFit};
   }
   if (hand === 'auto' && magnetoSword.test(weapon.name) && source.nodes.has('WP_Sword') && target.nodes.has('WP_Ring')) {
     const costume = restBounds(body.root), blade = restBounds(weapon.root);
@@ -298,7 +338,7 @@ export function updateWeapon(weapon, binding) {
     const matrix = _worldMat;
     if (binding.kind === 'floating') {
       matrix.multiplyMatrices(binding.body.root.matrixWorld, binding.offset);
-    } else {
+    } else if (!binding.gunFit || !fitStarLordGun(root, binding.gunFit, matrix)) {
       physicalWorldInto(binding.socket, matrix);
       if (binding.clubFingers) placeShortClub(matrix, binding.clubFingers, binding.side);
       matrix.multiply(binding.inverseGrip);

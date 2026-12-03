@@ -378,6 +378,30 @@ class Studio(unittest.TestCase):
         self.assertTrue(any(r['name']=='SK_Gun_L' for r in result))
         self.assertEqual(meshstudio.skin_meshes('../skin'), [])
 
+    def test_squirrel_girl_equips_tippy_toe_and_keeps_the_team_up_arm_optional(self):
+        body = 'Characters/1032/1032001/Meshes/SK_1032_1032001'
+        arm = 'Characters/1032/1032001/Weapons/Arm/Meshes/SK_WP_1032001_Arm'
+        companion = 'Characters/1032/1032001/Weapons/Squirrel/Meshes/SK_WP_1032001_Squirrel'
+        entries = [(rel + '.uasset', '') for rel in (body, arm, companion, companion + '_Lobby')]
+        with patch('atelier.paths.skin_entries', return_value=entries):
+            meshes = {row['game_rel']: row for row in meshstudio.skin_meshes('1032001')}
+            lobby_pet = meshstudio.squirrel_companion('1032001', lobby=True)
+        self.assertFalse(meshes[arm]['auto_equip'])
+        self.assertTrue(meshes[companion]['auto_equip'])
+        self.assertEqual(meshes[companion]['attachment'], {'socket': 'root', 'anchor': 'root'})
+        self.assertEqual(lobby_pet['game_rel'], companion + '_Lobby')
+        nut_rocker = 'Characters/1032/1032300/Weapons/TippyToe/Meshes/SK_1032_1032300_Squirrel'
+        with patch('atelier.paths.skin_entries', return_value=[(nut_rocker + '.uasset', '')]):
+            self.assertEqual(meshstudio.squirrel_companion('1032300', lobby=True)['game_rel'], nut_rocker)
+
+    def test_hood_forearm_material_uses_costume_paint_and_skips_demon_body(self):
+        source = 'Characters/1066/1066300/Materials/MI_WP_1066300_LongGun_04'
+        slot = 'MI_WP_1066001_LongGun_Mesh_02'
+        lobby = 'Characters/1066/1066300/Meshes/SK_1066_1066300_Lobby'
+        demon = 'Characters/1066/1066300/Weapons/FirearmsDevil/Meshes/SK_WP_1066300_FirearmsDevil'
+        self.assertEqual(meshstudio._hood_forearm_material('1066300', lobby, slot), source)
+        self.assertIsNone(meshstudio._hood_forearm_material('1066300', demon, slot))
+
     def test_binary_fist_opens_on_the_costume_body(self):
         root = 'Characters/1052/1052301/Meshes'
         body = f'{root}/SK_1052_1052301'

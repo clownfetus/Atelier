@@ -134,14 +134,14 @@ def _same_path(left, right):
 
 
 class _Worker:
-    def __init__(self, identity, initialization):
+    def __init__(self, identity, initialization, heap_limit):
         self.identity = identity
         self.secrets = (initialization['aes'], initialization['aes'][2:])
         self.lines = queue.Queue()
         self.errors = deque(maxlen=12)
         # Bound managed memory; provider indices stay resident while transient
         # meshes/images are collected. Native allocations remain outside this cap.
-        env = dict(os.environ, DOTNET_GCHeapHardLimit='60000000')
+        env = dict(os.environ, DOTNET_GCHeapHardLimit=heap_limit)
         self.process = hostos.popen_exe([str(tool_path()), 'serve'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, text=True, encoding='utf-8', cwd=str(tool_path().parent), env=env)
         def output():
@@ -253,7 +253,9 @@ def _request(action, values, source=None, timeout=180):
                             raise ImportError('The import server is shutting down.')
                         if _worker:
                             _worker.close()
-                        _worker = _Worker(identity, initialization)
+                        # The mesh memory retry still uses one worker. Give
+                        # it room to decode assets larger than the usual cap.
+                        _worker = _Worker(identity, initialization, '90000000' if attempt else '60000000')
                     _worker.initialize(initialization)
                 return _worker.request(action, values, timeout=timeout)
             except AssetError as error:

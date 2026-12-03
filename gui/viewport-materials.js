@@ -180,6 +180,23 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview,
     maps: Object.fromEntries(Object.entries(params).filter(([, param]) => textures.has(param))
       .map(([name, param]) => [name, textures.get(param)])),
   });
+  if (/^M_1014501_Equip$/i.test(master) &&
+      /^Characters\/1014\/1014501\/Materials\/(?:Lobby\/)?MI_1014501_Equip$/i.test(materialPath) &&
+      textures.has('1014501tex01') && textures.has('1014501tex02')) {
+    const tint = colour('1014501color', [200, 10, 10]).slice(0, 3);
+    const peak = Math.max(1, ...tint);
+    const pattern = uv('1014501tex02uvr');
+    const angle = THREE.MathUtils.degToRad(pattern[2]);
+    const speed = colour('1014501tex02uvs', [0, 0, 0, 0]);
+    return procedural('punisherVisor', {visorSweep: '1014501tex01', visorHex: '1014501tex02'}, {
+      atelierPunisherVisorTint: tint.map(channel => channel / peak),
+      atelierPunisherSweep: uv('1014501tex01uvr'),
+      atelierPunisherHex: [...pattern.slice(0, 2), Math.cos(angle), Math.sin(angle)],
+      atelierPunisherScroll: [speed[2], speed[3], 0],
+      atelierPunisherLayers: [scalar('1014501tex01power') ?? 1, scalar('1014501tex01strength') ?? 1,
+        scalar('1014501tex02power') ?? 2, scalar('1014501tex02strength') ?? 2],
+    });
+  }
   if (phoenixForce && /^M_Phoenix_Body_1_001$/i.test(master) && textures.has('galaxytex1')) {
     const tint = colour('galaxytexcolor1', [1, .35, .05]);
     const cosmic = textures.has('startex3') && textures.has('galaxycolortex');
@@ -451,6 +468,11 @@ function mantisChronalCrystal(info) {
     /^Characters\/1020\/(102000[245])\/Materials\/(?:Lobby\/)?MI_\1_Equip_02$/i.test(info.game_rel);
 }
 
+function squirrelChronalCrystal(info) {
+  return /^M_Common_Crystal(?:_WPO)?$/i.test(info.surface?.shader_master || info.surface?.parent || '') &&
+    /^Characters\/1032\/1032002\/(?:Materials\/(?:Lobby\/)?MI_(?:1032002_(?:Tail|Equip_0[34])|WP_1032002_Weapon_01)|Weapons\/Squirrel\/Materials\/MI_1032002_Equip_01)$/i.test(info.game_rel);
+}
+
 const namorChronalCrystal = /^Characters\/1045\/1045002\/(?:Materials\/(?:Lobby\/)?MI_1045002_Equip_0[345]|Weapons\/Trident\/Materials\/(?:Lobby\/)?MI_1045002_Trident_Glass(?:_01)?)$/i;
 
 function namorDitheredCrystal(info) {
@@ -467,15 +489,34 @@ function phoenixPaintedCrystal(info) {
 export function paintedCrystalDiffuse(info) {
   const rubyRadiance = /^Characters\/1059\/1059002\/Materials\/(?:Lobby\/)?MI_1059002_Equip_(?:09|10)$/i.test(info.game_rel) &&
     /^m_common_crystal$/i.test(info.surface?.shader_master || info.surface?.parent || '');
-  if (!rubyRadiance && !mantisChronalCrystal(info) && !phoenixPaintedCrystal(info) &&
+  if (!rubyRadiance && !mantisChronalCrystal(info) && !squirrelChronalCrystal(info) && !phoenixPaintedCrystal(info) &&
       !namorChronalCrystal.test(info.game_rel)) return null;
   return Object.entries(info.textures || {}).find(([name, path]) => path && canonical(name) === 'diffusetex')?.[1] || null;
 }
 
+const squirrelTailColours = {
+  '1032100': {slots: /Equip_0[34]/i, gain: [.98, 1.12, 1.25]},
+  '1032101': {slots: /Equip_0[34]/i, gain: [1.18, .98, 1.25]},
+  '1032300': {slots: /Equip_0[789]/i, gain: [1.24, 1.04, 1.14]},
+  '1032302': {slots: /Equip_0[56]/i, gain: [1.26, 1.19, 1.04]},
+  '1032305': {slots: /Equip_0[67]/i, gain: [1.24, 1.15, 1.07]},
+  '1032306': {slots: /Equip_0[56]/i, gain: [1.22, 1.12, 1.16]},
+};
+
 export function previewPaintTint(info, rgba) {
   // Use the painted palettes as-is. The tint belongs to the refraction graph.
   if (namorChronalCrystal.test(info.game_rel) ||
-      ((mantisChronalCrystal(info) || phoenixPaintedCrystal(info)) && paintedCrystalDiffuse(info))) return null;
+      ((mantisChronalCrystal(info) || squirrelChronalCrystal(info) || phoenixPaintedCrystal(info)) && paintedCrystalDiffuse(info))) return null;
+  const tail = /^Characters\/1032\/(1032\d{3})\/Materials\/(?:Lobby\/)?MI_\1_(Equip_\d{2})$/i.exec(info.game_rel || '');
+  const palette = tail && squirrelTailColours[tail[1]];
+  if (rgba && palette?.slots.test(tail[2])) {
+    // Restore the fur's costume-specific colour under the Studio lighting.
+    return [...rgba.slice(0, 3).map((channel, i) => channel * palette.gain[i]), rgba[3]];
+  }
+  if (rgba && /^Characters\/1043\/1043001\/Materials\/(?:Lobby\/)?MI_1043001_(?:Body|Equip_02)$/i.test(info.game_rel)) {
+    // Lift the stock suit's dark cloth in Studio while preserving its painted shading.
+    return [...rgba.slice(0, 3).map(channel => channel * 1.16), rgba[3]];
+  }
   // These crystal layers use black in the refraction graph. Their painted
   // diffuse is the colour source when that graph is rendered as a solid surface.
   return rgba && (!paintedCrystalDiffuse(info) || rgba.slice(0, 3).some(channel => channel > 0)) ? rgba : null;
@@ -818,12 +859,13 @@ export function addLunaEyeAtlasUV(geometry, mesh, slot) {
   geometry.setAttribute('uv3', atlas);
 }
 
-export function repairLokiLobbyNormals(geometry, mesh) {
-  if (!/^characters\/1016\/(1016001|1016801)\/meshes\/sk_1016_\1_lobby$/i.test(mesh || '')) return false;
+export function repairCollapsedPreviewNormals(geometry, mesh) {
+  const affected = /^(?:characters\/1016\/(1016001|1016801)\/meshes\/sk_1016_\1_lobby|characters\/1015\/1015\d{3}\/meshes\/sk_[^/]+)$/i;
+  if (!affected.test(mesh || '')) return false;
   const normal = geometry.getAttribute('normal');
   if (!geometry.getIndex() || !normal || normal.count !== geometry.getAttribute('position')?.count) return false;
 
-  // These Lobby exports collapse their surface normals to four diagonal vectors.
+  // Some cooked rigs decode with surface normals collapsed to four diagonal vectors.
   // Confirm the signature before rebuilding so a valid replacement keeps its normals.
   const collapsedY = [-.577350, -.332171, .002773, .336812];
   let first = -1, varied = false;

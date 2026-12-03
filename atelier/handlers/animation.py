@@ -13,6 +13,14 @@ from atelier.paths import pak_game_path
 _decode_lock = threading.Lock()
 _STANDING = re.compile(r"^(?:(?:lobby_)?(?:stand(?:ing)?_?idle|idle_?stand(?:ing)?)|idle_n)$", re.I)
 _COSTUME_IDLE = re.compile(r"^(?:hover_?idle|idle_?hover)$", re.I)
+_SQUIRREL_IDLE = 'Characters/1032/1032001/Weapons/Animations/HeroDetails/WP_Lobby_Stand_Idle_Squirrel'
+_SQUIRREL_DETAIL = re.compile(
+    r'/(?:Weapons/(?:Animations/)?HeroDetails|Animations/Weapons/Squirrel)/WP_(?P<pose>[^/]+)_Squirrel$', re.I)
+_SQUIRREL_EMOTE = re.compile(
+    r'/Animations/Emotes/Weapons/WP_Squirrel_(?P<pose>(?:Emote_)?\d+)(?:_Lobby)?$', re.I)
+_STAR_LORD_GUN_DETAILS = 'Characters/1043/1043001/Weapons/Gun/Animations/HeroDetails/'
+_PUNISHER_RIFLE_DETAILS = 'Characters/1014/1014001/Weapons/Animations/HeroDetails/'
+_HOOD_DEMON_IDLE = 'Characters/1066/1066001/Weapons/FirearmsDevil/Animations/WP_106671_Idle'
 _HULK_RIG_ALIASES = {'1011': '10110', '1012': '10111', '1013': '10112'}
 # Use the authored preview idles for these bodies and their equipment.
 _PREFERRED_PREVIEW_IDLES = {
@@ -63,8 +71,50 @@ def _classify_animation(name: str, path: str) -> str:
     return "other"
 
 
+def _paired_animations(mesh_rel, include_all, idle_path, patterns):
+    from atelier.index import prefix_entries
+
+    hero, skin = mesh_rel.split('/')[1:3]
+    result = []
+    prefix = f'characters/{hero}/' if include_all else idle_path.rsplit('/', 1)[0] + '/'
+    for path, *_ in prefix_entries(prefix.casefold()):
+        if not path.lower().endswith('.uasset'):
+            continue
+        game_rel = path[:-7]
+        idle = game_rel.casefold() == idle_path.casefold()
+        if not include_all and not idle:
+            continue
+        pair = next((match for pattern in patterns if (match := pattern.search(game_rel))), None)
+        if not pair:
+            continue
+        pose = pair['pose']
+        result.append({
+            'name': game_rel.rsplit('/', 1)[-1], 'game_rel': game_rel,
+            'label': f'{pose} · {game_rel.split("/")[2]}',
+            'category': 'idle' if idle else _classify_animation(pose, game_rel),
+            'paired_pose': pose.casefold(), 'is_idle': idle,
+        })
+    return sorted(result, key=lambda entry: (
+        not entry['is_idle'], entry['game_rel'].split('/')[2] != skin, entry['game_rel'].casefold()))
+
+
 def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int = 24):
     config.validate_game_rel(mesh_rel)
+    from atelier.handlers.meshstudio import is_hood_demon, is_punisher_rifle, is_squirrel_companion, star_lord_gun_side
+    if is_squirrel_companion(mesh_rel):
+        return _paired_animations(mesh_rel, include_all, _SQUIRREL_IDLE, (_SQUIRREL_DETAIL, _SQUIRREL_EMOTE))
+    if side := star_lord_gun_side(mesh_rel):
+        number = '01' if side == 'R' else '02'
+        pattern = re.compile(rf'/Weapons/Gun/Animations/HeroDetails/WP_(?P<pose>[^/]+)_Gun_{number}$', re.I)
+        return _paired_animations(mesh_rel, include_all,
+                                  _STAR_LORD_GUN_DETAILS + f'WP_Lobby_Stand_Idle_Gun_{number}', (pattern,))
+    if is_punisher_rifle(mesh_rel):
+        pattern = re.compile(r'/Weapons/Animations/HeroDetails/WP_(?P<pose>[^/]+)_ElectronGun$', re.I)
+        return _paired_animations(mesh_rel, include_all,
+                                  _PUNISHER_RIFLE_DETAILS + 'WP_Lobby_Stand_Idle_ElectronGun', (pattern,))
+    if is_hood_demon(mesh_rel):
+        pattern = re.compile(r'/Weapons/FirearmsDevil/Animations/WP_106671_(?P<pose>Idle(?:Sky)?)$', re.I)
+        return _paired_animations(mesh_rel, include_all, _HOOD_DEMON_IDLE, (pattern,))
     match = re.match(r"Characters/(\d{4})/(\d+)/(1042_Girl/|Weapons/PhoenixVFX/)?Mesh(?:es|s)?/(.+)$", mesh_rel, re.I)
     if not match:
         return []

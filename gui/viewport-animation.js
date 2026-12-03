@@ -130,11 +130,11 @@ export function createViewportAnimation(api) {
     return tracks.length;
   }
 
-  function apply(data, companion) {
+  function apply(data, companions) {
     restore();
     let count = 0;
     for (const object of api.objects()) {
-      if (object !== companion?.object) count += bindAuthoredClip(data, object, meshRel, selected);
+      if (!companions.some(companion => companion.object === object)) count += bindAuthoredClip(data, object, meshRel, selected);
     }
     if (!count) throw Error('This animation has no matching bones on the loaded model');
     clipDuration = Number(data.duration) || 0;
@@ -142,19 +142,24 @@ export function createViewportAnimation(api) {
     playing = true;
   }
 
-  async function loadCompanionIdle(companion, stamp) {
-    const {object, mesh} = companion;
+  async function loadCompanionAnimation(companion, stamp) {
+    const {object, mesh, paired} = companion;
+    const pose = paired && selected.split('/').at(-1).toLowerCase().replace(/_lobby$/, '');
+    const all = Boolean(pose && pose !== 'lobby_stand_idle');
     try {
-      const response = await api.fetch(`/api/idle_animations?game_rel=${encodeURIComponent(mesh)}`).then(result => result.json());
+      const response = await api.fetch(`/api/idle_animations?game_rel=${encodeURIComponent(mesh)}${all ? '&all=1' : ''}`).then(result => result.json());
       if (!response.ok || stamp !== generation) return;
       const verified = verifiedIdles.get(mesh);
-      const clips = [...response.animations].sort((a,b) => Number(b.game_rel === verified) - Number(a.game_rel === verified));
-      for (const {game_rel:clip} of clips) {
+      const matchesPose = entry => Boolean(pose && entry.paired_pose === pose);
+      const clips = response.animations.filter(entry => !all || entry.is_idle || matchesPose(entry))
+        .sort((a,b) => Number(matchesPose(b)) - Number(matchesPose(a)) ||
+          Number(b.game_rel === verified) - Number(a.game_rel === verified));
+      for (const {game_rel:clip, is_idle:idle} of clips) {
         const result = await api.fetch('/api/idle_animation', {method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({game_rel:mesh,animation_rel:clip})}).then(value => value.json());
+          body:JSON.stringify({game_rel:mesh,animation_rel:clip,...(idle === false ? {all:true} : {})})}).then(value => value.json());
         if (stamp !== generation) return;
         if (result.ok && bindAuthoredClip(result, object, mesh, clip)) {
-          verifiedIdles.set(mesh, clip);
+          if (idle !== false) verifiedIdles.set(mesh, clip);
           mixers.at(-1).setTime(currentTime);
           return;
         }
@@ -168,7 +173,7 @@ export function createViewportAnimation(api) {
     if (!selected || loading) return;
     $('viewport-animation').value = selected;
     if (selected === loaded && mixers.length) { playing = !playing; sync(); return; }
-    const stamp = generation, companion = api.companion?.(); loading = true; sync();
+    const stamp = generation, companions = api.companions?.() || []; loading = true; sync();
     try {
       if (selected.startsWith('embedded:')) {
         restore(); const item = embedded[Number(selected.split(':')[1])]; remember(item.root);
@@ -181,9 +186,12 @@ export function createViewportAnimation(api) {
           body:JSON.stringify({game_rel:meshRel,animation_rel:selected,...(useAll ? {all:true} : {})})}).then(r=>r.json());
         if (stamp !== generation) return;
         if (!response.ok) throw Error(response.error || 'Animation unavailable');
-        apply(response, companion);
+        apply(response, companions);
       }
-      if (companion) await loadCompanionIdle(companion, stamp);
+      for (const companion of companions) {
+        await loadCompanionAnimation(companion, stamp);
+        if (stamp !== generation) return;
+      }
       if (stamp !== generation) return;
       loaded = selected;
       const chosen = entries.find(e => e.game_rel === selected);

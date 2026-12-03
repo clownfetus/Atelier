@@ -24,7 +24,10 @@ _WEAPON_PATH = re.compile(r"/weapons/|^Characters/\d{4}/\d{7}/weapon/", re.I)
 _BODY_FORM_PATH = re.compile(r"/weapons?/caption/meshes/", re.I)
 # These ability/body-part rigs live under Weapons but are not held equipment.
 # Keep them selectable; attaching one automatically can dwarf the body and camera.
-_OPTIONAL_WEAPON = re.compile(r"(?:^|_)(?:DevouringSymbiote(?:_Hand)?|SpikedTentacles|Head|Plane\d*|1061\d{3}_Claw(?:01)?)(?:_|$)", re.I)
+_OPTIONAL_WEAPON = re.compile(
+    r"(?:^|_)(?:DevouringSymbiote(?:_Hand)?|SpikedTentacles|Head|Plane\d*|1061\d{3}_Claw(?:01)?|1032\d{3}_Arm)(?:_|$)",
+    re.I,
+)
 # Weapons folders also contain summons, walls, portals and effects. Keep these
 # available for replacement/inspection without putting one into a hand on open.
 _HELD_WEAPON = re.compile(r"weapon|sword|blade|dagger|katana|gun|rifle|pistol|deserteagle|cannon|launcher|hammer|spear|trident|axe|shield|bow|staff|wand|pole|rod|baton|stick|nunchaku|scepter|sickle|claw|slingshot|(?:^|_)arm$", re.I)
@@ -54,6 +57,26 @@ _DAREDEVIL_STOCK_WEAPON_DYE = re.compile(
 )
 _ELSA_GUN = re.compile(
     r'^Characters/1059/(1059\d{3})/Weapons/(ElephantGun|ShotGun)/Meshes/SK_WP_\1_\2(?:_Merged)?$', re.I,
+)
+_STAR_LORD_GUN = re.compile(
+    r'Characters/1043/1043\d{3}/Weapons/Gun(?:_[LR])?/Meshes/SK_WP_(?:1043_)?1043\d{3}_Gun(?:_([LR]))?(?:_Lobby)?',
+    re.I,
+)
+_HOOD_PISTOL = re.compile(
+    r'Characters/1066/(1066\d{3})/Weapons/Gun_([LR])/Meshes/SK_WP_\1_Gun_\2', re.I,
+)
+_HOOD_DEMON = re.compile(
+    r'Characters/1066/(1066\d{3})/Weapons/FirearmsDevil/Meshes/SK_WP_\1_FirearmsDevil', re.I,
+)
+_HOOD_HUMAN = re.compile(r'Characters/1066/(1066\d{3})/Meshes/SK_1066_\1(?:_Lobby)?', re.I)
+_HOOD_FOREARM_SLOTS = {
+    'mi_wp_1066001_longgun_mesh_01': '01',
+    'mi_wp_1066001_longgun_mesh_02': '02',
+    'mi_wp_1066_1066300_weapon_03': '02',
+    'mi_wp_1066_1066300_weapon_04': '05',
+}
+_PUNISHER_RIFLE = re.compile(
+    r'Characters/1014/(1014\d{3})/Weapons/ElectronGun/Meshes/SK_(?:WP_)?\1_ElectronGun(?:_Lobby)?', re.I,
 )
 _BANNER_HANDGUN = re.compile(
     r'^Characters/1011/(1011\d{3})/Weapons/(?:10110/)?HandGun/(?:Meshes/)?SK_(?:WP_)?\1_HandGun$', re.I,
@@ -110,8 +133,13 @@ _MANUAL_WEAPONS = {
 
 
 def body_attachment(game_rel):
-    if is_phoenix_force(game_rel):
+    if is_phoenix_force(game_rel) or is_squirrel_companion(game_rel):
         return {'socket': 'root', 'anchor': 'root'}
+    if side := star_lord_gun_side(game_rel):
+        # The clip animates the gun within its weapon root, which seats in the hand.
+        return {'socket': f'weapon_{side.lower()}', 'anchor': 'Weapon_Root'}
+    if is_punisher_rifle(game_rel):
+        return {'socket': 'weapon_r', 'anchor': 'ElectronGun_Root'}
     if launcher := _PENI_LAUNCHER.fullmatch(game_rel):
         # The show actor mounts these to the mech's upper-arm armour bones.
         side = launcher[2].upper()
@@ -144,6 +172,55 @@ def is_gambit_pole(game_rel):
 def is_phoenix_force(game_rel):
     return bool(re.fullmatch(
         r'Characters/1054/(1054\d{3})/Weapons/PhoenixVFX/Meshes/SK_WP_\1_PhoenixVFX_Lobby', game_rel, re.I))
+
+
+def star_lord_gun_side(game_rel):
+    match = _STAR_LORD_GUN.fullmatch(game_rel)
+    return (match[1] or 'R').upper() if match else None
+
+
+def is_hood_pistol(game_rel):
+    return bool(_HOOD_PISTOL.fullmatch(game_rel))
+
+
+def is_hood_demon(game_rel):
+    return bool(_HOOD_DEMON.fullmatch(game_rel))
+
+
+def _hood_forearm_material(skin_id, mesh, slot):
+    if not _HOOD_HUMAN.fullmatch(mesh):
+        return None
+    slot = slot.casefold()
+    number = _HOOD_FOREARM_SLOTS.get(slot)
+    # Astral Oblivion reuses the second section for its own galaxy layer.
+    if skin_id == '1066300' and slot == 'mi_wp_1066001_longgun_mesh_02':
+        number = '04'
+    return f'Characters/1066/{skin_id}/Materials/MI_WP_{skin_id}_LongGun_{number}' if number else None
+
+
+def is_punisher_rifle(game_rel):
+    return bool(_PUNISHER_RIFLE.fullmatch(game_rel))
+
+
+def is_squirrel_companion(game_rel):
+    return bool(re.fullmatch(
+        r'Characters/1032/1032\d{3}/Weapons/(?:Squirrel|TippyToe)/Meshes/'
+        r'SK_(?:WP_|SquirrelGirl_|1032_)1032\d{3}_Squirrel(?:_Lobby)?',
+        game_rel, re.I))
+
+
+def squirrel_companion(skin_id, *, lobby=False):
+    from atelier.paths import skin_entries
+
+    for source in dict.fromkeys((skin_id, '1032001')):
+        paths = [path[:-7] for path, _ in skin_entries(source)
+                 if path.lower().endswith('.uasset') and is_squirrel_companion(path[:-7])]
+        if paths:
+            # Lobby actors prefer the companion's show mesh when the costume has one.
+            path = min(paths, key=lambda part: (part.casefold().endswith('_lobby') != lobby, part.casefold()))
+            return {'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': 'weapon',
+                    'auto_equip': True, 'attachment': body_attachment(path), 'preview_label': 'Tippy-Toe'}
+    return None
 
 
 def is_peni_mech(game_rel):
@@ -239,6 +316,10 @@ def skin_meshes(skin_id):
             if source := future_foundation_source(skin_id):
                 return skin_meshes(source)
         own = _shared_body_rows(skin_id, own)
+    if skin_id.startswith('1032') and any(row['kind'] == 'body' for row in own):
+        if pet := squirrel_companion(skin_id):
+            own = [row for row in own if row['game_rel'].casefold() != pet['game_rel'].casefold()]
+            own.append(pet)
     if skin_id.startswith('1042'):
         from atelier.handlers.peni_deployables import installed_deployables
 
@@ -310,6 +391,27 @@ def skin_meshes(skin_id):
                 row['auto_equip'] = False
     if skin_id.startswith('1055') and any(row['kind'] == 'body' for row in own):
         _equip_daredevil_clubs(skin_id, own)
+    if (skin_id.startswith('1014') and any(row['kind'] == 'body' for row in own)
+            and not any(is_punisher_rifle(row['game_rel']) for row in own)):
+        from atelier.handlers.costume_components import installed_components
+
+        rifle = next((part['game_rel'] for part in installed_components(skin_id, lobby=True)
+                      if part['shape'] == '0' and is_punisher_rifle(part['game_rel'])), None)
+        if rifle:
+            own.append({'game_rel': rifle, 'name': rifle.rsplit('/', 1)[-1], 'kind': 'weapon',
+                        'auto_equip': True, 'attachment': body_attachment(rifle)})
+    if skin_id.startswith('1066') and any(row['kind'] == 'body' for row in own):
+        from atelier.handlers.costume_components import installed_components
+
+        # Costume actors can reuse the stock transformation with a different human body.
+        if not any(is_hood_demon(row['game_rel']) for row in own):
+            own.extend({'game_rel': path, 'name': path.rsplit('/', 1)[-1], 'kind': 'body'}
+                       for path in dict.fromkeys(part['game_rel'] for part in installed_components(skin_id)
+                                                 if part['kind'] == 'body' and is_hood_demon(part['game_rel'])))
+        if not any(is_hood_pistol(row['game_rel']) for row in own):
+            pistols = {(part['game_rel'] + '.uasset', '') for part in installed_components(skin_id, lobby=True)
+                       if part['shape'] == '0' and is_hood_pistol(part['game_rel'])}
+            own.extend(_indexed_meshes(skin_id, sorted(pistols)))
     if (skin_id.startswith('1057') and not any(row.get('auto_equip') for row in own)
             and any(row['game_rel'].casefold() in _DEADPOOL_STOCK_PISTOL_BODIES for row in own)):
         # These bodies embed their back swords and inherit the stock pistols.
@@ -358,7 +460,8 @@ def _indexed_meshes(skin_id, entries):
         # Glittering Goddess and Binary Fist store effect rigs beside their bodies.
         ability_effect = bool(_EMMA_ABILITY_PART.fullmatch(gr) or re.fullmatch(
             r'Characters/1052/1052301/Meshes/SK_1052301_11_00[1-3]', gr, re.I))
-        weapon = ability_effect or bool(_WEAPON_PATH.search(path) and not _BODY_FORM_PATH.search(path))
+        weapon = ability_effect or bool(_WEAPON_PATH.search(path) and not _BODY_FORM_PATH.search(path)
+                                       and not is_hood_demon(gr))
         # Emotes, animation helpers and cue geometry can sit beside Meshes,
         # outside Weapons. They must not become the character's default body.
         if not weapon and (re.search(r'/(?:slots?|animations|cues)/', path, re.I) or _PROP_PATH.search(path)):
@@ -386,6 +489,11 @@ def _indexed_meshes(skin_id, entries):
             ))
             if attachment:
                 row['attachment'] = attachment
+            if is_hood_pistol(gr):
+                row['body_form'] = '1066'
+            if gr.casefold().startswith('characters/1014/'):
+                # The remaining equipment belongs to combat and ability poses.
+                row['auto_equip'] = is_punisher_rifle(gr)
         result.append(row)
     canonical = f'Characters/{skin_id[:4]}/{skin_id}/Meshes/'.casefold()
     return sorted(result, key=lambda r: (r["kind"] == "weapon",
@@ -840,6 +948,19 @@ def material_bindings(skin_id, meshes):
                     binding.update(game_rel=override, material_set_override=True)
             if preview := _iron_man_lobby_pod_material(skin_id, binding):
                 binding['preview_game_rel'] = preview
+            forearm = _hood_forearm_material(skin_id, gr, binding.get('slot_name') or '')
+            if (forearm and not binding.get('mapping_error') and not binding.get('shared_slots')
+                    and forearm in candidates.get(canon(os.path.basename(forearm)), ())):
+                binding['preview_ability_weapon'] = True
+                if (resolved or '').casefold().rsplit('/', 1)[-1] in ('m_hide', 'mi_hide'):
+                    binding.update(preview_game_rel=forearm, token=None)
+            if (gr.casefold() == 'characters/1014/1014501/meshes/sk_1014_1014501'
+                    and (resolved or '').casefold() == 'characters/1014/1014501/materials/mi_1014501_equip'):
+                # The Gameplay projector supplies no patterns until its effect is active.
+                # Its Lobby instance supplies the standing visor's masks and colour.
+                visor = 'Characters/1014/1014501/Materials/Lobby/MI_1014501_Equip'
+                if visor in candidates.get(canon('MI_1014501_Equip'), ()):
+                    binding['preview_game_rel'] = visor
             sections = binding.get('shared_slots') or [binding]
             binding['hidden'] = all(any(is_saved(s, section.get('slot_index'), section['slot_name']) for s in saved)
                                     for section in sections)

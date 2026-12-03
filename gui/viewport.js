@@ -11,7 +11,7 @@ import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor } from './viewport-effects.js';
 import { galleryShade } from './viewport-gallery.js';
-import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, addLunaEyeAtlasUV, repairLokiLobbyNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, usesTorchHeat, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, addLunaEyeAtlasUV, repairCollapsedPreviewNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, usesTorchHeat, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { loadWarlockStar } from './viewport-warlock.js';
 import { loadStrangeWristRings } from './viewport-strange.js';
 import { loadTorchFlames } from './viewport-torch.js';
@@ -422,15 +422,19 @@ function init() {
   animation = createViewportAnimation({
     objects:()=>objects.filter(object=>object.root.visible && object.kind !== 'weapon'),
     fetch:sceneFetch, frame:()=>{if(!preserveAnimationCamera)frameCamera();}, notify:note, changed:()=>inspection?.refresh(),
-    companion:() => {
+    companions:() => {
       const pair = peniForms();
       const pilot = pair && objects[pair.pilot];
       if (pilot?.root.visible && objects[pair.mech].root.visible) {
-        return {object:pilot, mesh:meshMeta[pair.pilot].game_rel};
+        return [{object:pilot, mesh:meshMeta[pair.pilot].game_rel}];
       }
-      const force = objects.findIndex(object => object.root.visible &&
-        /^SK_WP_1054\d{3}_PhoenixVFX_Lobby$/i.test(object.name));
-      return force >= 0 ? {object:objects[force], mesh:meshMeta[force].game_rel} : null;
+      return objects.flatMap((object, index) => {
+        if (!object.root.visible) return [];
+        const mesh = meshMeta[index]?.game_rel;
+        const paired = /^Characters\/(?:1014\/1014\d{3}\/Weapons\/ElectronGun|1032\/1032\d{3}\/Weapons\/(?:Squirrel|TippyToe)|1043\/1043\d{3}\/Weapons\/Gun(?:_[LR])?)\/Meshes\//i.test(mesh);
+        const force = /^SK_WP_1054\d{3}_PhoenixVFX_Lobby$/i.test(object.name);
+        return paired || force ? [{object, mesh, paired}] : [];
+      });
     },
     prepareStandingAdjustment:(object, clip) => {
       const mesh = meshMeta[objects.indexOf(object)]?.game_rel;
@@ -813,6 +817,8 @@ function toggleAbilityWeapons() {
   for (const [name, info] of Object.entries(matData)) {
     if (info.preview_ability_weapon) applySectionVisibility(name, info);
   }
+  syncAttachments();
+  buildObjectPanel();
   inspection?.refresh();
 }
 
@@ -997,7 +1003,8 @@ function syncAttachments() {
       .sort((a,b)=>(b.joints?.length || 0)-(a.joints?.length || 0));
     weapon.binding=choices[0] || null;
     const side=weapon.binding?.side,automatic=weapon.autoEquip!==false && (!side || !occupied.has(side));
-    weapon.root.visible=!!weapon.binding && (weapon.enabled ?? automatic);
+    const hoodForearms = /^SK_WP_1066\d{3}_Gun_[LR]$/i.test(weapon.name) && showAbilityWeapons;
+    weapon.root.visible=!!weapon.binding && (weapon.enabled ?? (automatic && !hoodForearms));
     if(weapon.root.visible && side)occupied.add(side);
     if (weapon.root.visible) updateWeapon(weapon,weapon.binding);
     if(!weapon.attachment && weapon.hand==='both' && weapon.binding) {
@@ -1029,6 +1036,7 @@ function refreshSkinVfxModel() {
 function costumeFormLabel(gameRel) {
   if (/^Characters\/1042\/1042\d{3}\/1042_Girl\/Meshes\//i.test(gameRel)) return 'Peni Parker';
   if (/^Characters\/1042\/(1042\d{3})\/Meshes\/SK_1042_\1(?:_Lobby)?$/i.test(gameRel)) return 'SP//dr';
+  if (/^Characters\/1066\/(1066\d{3})\/Weapons\/FirearmsDevil\/Meshes\/SK_WP_\1_FirearmsDevil$/i.test(gameRel)) return 'Demon of the End';
   const form = /^Characters\/1040\/1040\d{3}\/Meshes\/(10400|10401|10403)\//i.exec(gameRel)?.[1];
   if (form === '10400') return 'Normal form';
   if (form === '10401') return 'Big form';
@@ -1171,7 +1179,7 @@ function collectMats(root, meta, parser) {
   root.traverse(o => {
     if (!o.isMesh || o.userData.previewEffect) return;
     o.frustumCulled = false;
-    if (!repairLokiLobbyNormals(o.geometry, meta.game_rel)) discardParallelTangents(o.geometry);
+    if (!repairCollapsedPreviewNormals(o.geometry, meta.game_rel)) discardParallelTangents(o.geometry);
     addArcanaForearmWeights(o, meta.game_rel);
     const shadowUV = hasShadowUV(o.geometry);
     for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
@@ -1650,8 +1658,9 @@ async function loadMaterialSet(skinId, load, additions=null) {
       if (info.eye_emission && !roles.emissive) texJobs.push(applyMatTexture(name, tex.IrisBaseColor,
         'eyeEmissiveMap', info.eye_ver, eyeUrl + '&layer=emissive'));
     } else if (info.dyeable) {
-      texJobs.push(applyMatTexture(name, tex.BaseColor || info.game_rel, 'map', info.dye_ver || '0',
-        `/api/dye_texture?game_rel=${encodeURIComponent(info.game_rel)}&v=${encodeURIComponent(info.dye_ver || '0')}`));
+      const materialSource = info.preview_game_rel || info.game_rel;
+      texJobs.push(applyMatTexture(name, tex.BaseColor || materialSource, 'map', info.dye_ver || '0',
+        `/api/dye_texture?game_rel=${encodeURIComponent(materialSource)}&v=${encodeURIComponent(info.dye_ver || '0')}`));
     } else if (roles.basecolor) {
       texJobs.push(applyMatTexture(name, roles.basecolor, 'map', ver[roles.basecolor], previewTextureUrl(info, 'basecolor', roles.basecolor)));
     }
@@ -2501,8 +2510,9 @@ async function hotReloadTexture(gameRel, ver, project) {
       updatedSlot = true;
     } else if (info.dyeable && (matches(tex.BaseColor) || matches(tex.DyeingTexture) || matches(roles.basecolor))) {
       info.dye_ver = stamp;
-      jobs.push(applyMatTexture(name, tex.BaseColor || info.game_rel, 'map', stamp,
-        `/api/dye_texture?game_rel=${encodeURIComponent(info.game_rel)}&v=${encodeURIComponent(stamp)}`));
+      const materialSource = info.preview_game_rel || info.game_rel;
+      jobs.push(applyMatTexture(name, tex.BaseColor || materialSource, 'map', stamp,
+        `/api/dye_texture?game_rel=${encodeURIComponent(materialSource)}&v=${encodeURIComponent(stamp)}`));
       updatedSlot = true;
     } else if (matches(roles.basecolor)) {
       info.tex_ver = {...(info.tex_ver || {}), [roles.basecolor]: stamp};

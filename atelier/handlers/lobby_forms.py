@@ -151,6 +151,14 @@ def installed_forms(skin_id):
     if skin_id.startswith('1059') and (forms := _held_weapon_forms(
             skin_id, meshstudio.is_elsa_gun, attachment=meshstudio.body_attachment)):
         return forms
+    if skin_id.startswith('1043') and (forms := _held_weapon_forms(
+            skin_id, meshstudio.star_lord_gun_side, attachment=meshstudio.body_attachment)):
+        return forms
+    if skin_id.startswith('1066') and (forms := _held_weapon_forms(skin_id, meshstudio.is_hood_pistol)):
+        return forms
+    if skin_id.startswith('1014') and (forms := _held_weapon_forms(
+            skin_id, meshstudio.is_punisher_rifle, attachment=meshstudio.body_attachment)):
+        return forms
     if skin_id.startswith('1055') and (forms := _held_weapon_forms(skin_id, _DAREDEVIL_LOBBY_GEAR.fullmatch)):
         # The show actor attaches the extended props. Preview the same short
         # club pair as Gameplay and keep the actor's props selectable.
@@ -205,7 +213,12 @@ def installed_forms(skin_id):
                         {'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': 'body'}]})
         return sorted(forms, key=lambda form: int(form['shape']))
 
-    return gallery_scene._cached(root, f'installed-lobby-forms-v2:{skin_id}', build)
+    forms = gallery_scene._cached(root, f'installed-lobby-forms-v2:{skin_id}', build)
+    if skin_id.startswith('1032') and forms and (pet := meshstudio.squirrel_companion(skin_id, lobby=True)):
+        return [{**form, 'meshes': [*(part for part in form['meshes']
+                                     if not meshstudio.is_squirrel_companion(part['game_rel'])), pet]}
+                for form in forms]
+    return forms
 
 
 def selected_form(game_rel, shape):

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createViewportEffects } from './viewport-effects.js';
 import { createGalleryStage } from './viewport-gallery-stage.js';
-import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, loadYggrootRuneAtlas, hairShadowSources, preparePreviewTexture, repairLokiLobbyNormals, addLunaEyeAtlasUV } from './viewport-materials.js';
+import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, loadYggrootRuneAtlas, hairShadowSources, preparePreviewTexture, repairCollapsedPreviewNormals, addLunaEyeAtlasUV } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
 const directions = {perspective:[.32,.10,1], front:[0,0,1], back:[0,0,-1], left:[-1,0,0], right:[1,0,0], top:[0,1,0]};
@@ -195,7 +195,7 @@ export function createViewportInspection(api) {
           materials: () => api.materials(),
           textureRoles: api.textureRoles,
           applySurface: api.applySurface,
-          repairPreviewNormals: repairLokiLobbyNormals,
+          repairPreviewNormals: repairCollapsedPreviewNormals,
           addLunaEyeAtlasUV,
           hasShadowUV,
           originalSurfaces: async rel => {

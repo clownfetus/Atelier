@@ -279,6 +279,24 @@ class Effects(unittest.TestCase):
         self.assertIs(standing_body_surface(shell, mine), shell)
         self.assertIs(standing_body_surface(painted, nest), painted)
 
+    def test_star_lord_respects_the_hidden_helmet_layer(self):
+        hide = {'game_rel': 'Characters/Common/Materials/MI_Hide'}
+        lobby = 'Characters/1043/1043001/Meshes/SK_1043_1043001_Lobby'
+        self.assertTrue(standing_body_surface(hide, lobby)['preview_hidden'])
+        starlit_outlaw = 'Characters/1043/1043502/Meshes/SK_1043_1043502'
+        self.assertTrue(standing_body_surface(hide, starlit_outlaw)['preview_hidden'])
+        paint = {'game_rel': 'Characters/1043/1043001/Materials/Lobby/MI_1043001_Equip_04'}
+        self.assertEqual(standing_body_surface(paint, lobby), paint)
+
+    def test_punisher_turret_uses_the_resolved_ability_material(self):
+        mesh = 'Characters/1014/1014302/Meshes/SK_1014_1014302'
+        turret = {'slot_name': 'MI_1014000_GatlingGun8',
+                  'game_rel': 'Characters/1014/1014302/Materials/MI_1014302_GatlingGun_Weapon_01'}
+        hidden = {**turret, 'preview_game_rel': 'Characters/Common/Materials/MI_Hide'}
+        self.assertTrue(standing_body_surface(turret, mesh)['preview_ability_weapon'])
+        self.assertTrue(standing_body_surface(hidden, mesh + '_Lobby')['preview_hidden'])
+        self.assertIs(standing_body_surface(turret, mesh.replace('Meshes/SK_1014_', 'Weapons/GatlingGun/Meshes/SK_WP_')), turret)
+
     def test_fleeting_butterfly_keeps_the_drawn_blade_behind_the_ability_toggle(self):
         for suffix in ('', '_Lobby'):
             mesh = f'Characters/1048/1048301/Meshes/SK_1048_1048301{suffix}'

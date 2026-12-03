@@ -57,7 +57,7 @@ for line in sys.stdin:
   meta=root/'meshes'/(r['asset']+'.json');meta.parent.mkdir(parents=True,exist_ok=True)
   meta.write_text(json.dumps(dict(version=1,asset=r['asset'],slots=[dict(index=0,slot='Body',mi='Characters/Test/MI_Body',via='imports')])) )
   data={'path':str(target)}
- else:data={'pid':os.getpid(),'initializations':1,'requests':count}
+ else:data={'pid':os.getpid(),'initializations':1,'requests':count,'heap':os.environ['DOTNET_GCHeapHardLimit']}
  if action=='initialize':root_dir=r['cache_root']
  print(json.dumps(dict(id='wrong' if action=='wrong_id' else r['id'],ok=True,data=data)),flush=True)
 '''
@@ -116,9 +116,12 @@ class PersistentImports(unittest.TestCase):
         self.assertEqual(S.stats()['pid'],pid)
 
     def test_mesh_memory_pressure_retries_with_one_fresh_reader(self):
-        first = S.stats()['pid']
+        initial = S.stats()
+        self.assertEqual(initial['heap'], '60000000')
         self.assertTrue(Path(S.mesh('Characters/Test/SK_Body_MemoryOnce')).is_file())
-        self.assertNotEqual(S.stats()['pid'], first)
+        reloaded = S.stats()
+        self.assertNotEqual(reloaded['pid'], initial['pid'])
+        self.assertEqual(reloaded['heap'], '90000000')
         self.assertEqual(len(self.children), 2)
         with self.assertRaisesRegex(S.AssetError, 'OutOfMemoryException'):
             S.mesh('Characters/Test/SK_Body_MemoryAlways')
