@@ -21,7 +21,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 _data = tempfile.TemporaryDirectory(prefix="atelier-thumbnail-tests-")
 os.environ["ATELIER_DATA_DIR"] = _data.name
-from atelier import config as C, operations as O
+from atelier import config as C, jobs, operations as O
 from atelier.web import routes as R
 
 
@@ -77,7 +77,7 @@ class Thumbnails(unittest.TestCase):
             IMPORT_ROOT=str(self.root / "imported"), _active_project="A"))
         self.stack.enter_context(patch.multiple(R, PROJECTS_ROOT=str(self.projects), IMPORT_ROOT=C.IMPORT_ROOT,
             _CACHE=str(self.cache), THUMBS_DIR=str(self.thumbs), _thumb_states={}, _thumb_files={},
-            _thumb_executor=self.executor, _push_sse=self.events.append))
+            _thumb_executor=self.executor, _thumb_cancelled=threading.Event(), _push_sse=self.events.append))
         self.pak = self.stack.enter_context(patch.object(R, "decode_thumb_from_pak", return_value=None))
         self.base = self.stack.enter_context(patch.object(R._asset_cache, "cache_base", return_value=""))
         self.extract = self.stack.enter_context(patch.object(R, "extract_many", return_value={}))
@@ -111,6 +111,12 @@ class Thumbnails(unittest.TestCase):
         base.parent.mkdir(parents=True, exist_ok=True)
         base.with_suffix(".uasset").write_bytes(b"fixture")
         return str(base)
+
+    def shutdown_thumbnails(self):
+        # Close only the test's thumbnail pool. Other tests share the process-lifetime services.
+        with patch.object(R.import_server, "shutdown"), patch.object(R, "_observer"), \
+                patch.object(R, "_png_handler"), patch("atelier.tools._shutdown"):
+            self.assertTrue(R.shutdown(1))
 
     def test_status_is_read_only_missing_after_restart_and_rejects_escape(self):
         result = self.status(["Textures/Missing"])
@@ -191,7 +197,7 @@ class Thumbnails(unittest.TestCase):
         self.decode.side_effect = fallback
         self.request([a, b, c])
         self.assertCountEqual(self.completed([a, b, c])["cached"], [a, b, c])
-        self.extract.assert_called_once_with([a, b])
+        self.extract.assert_called_once_with([a, b], stage_output=True)
         self.assertEqual(self.decode.call_count, 2)
         # Cached files become visible before their decoder's temporary directory
         # is removed. Join the batch before asserting that cleanup has finished.
@@ -225,6 +231,69 @@ class Thumbnails(unittest.TestCase):
         self.assertCountEqual(self.completed(names)["failed"], names)
         self.executor.shutdown(wait=True)
         self.assertFalse(any(event.get("thumb_ready") for event in self.events))
+
+    def test_shutdown_cancels_running_fallback_decodes_and_releases_queued_batches(self):
+        started = threading.Barrier(3, timeout=3)
+        unblock = threading.Event()
+        names = ["Textures/Running", "Textures/AlsoRunning", "Textures/Queued"]
+        self.extract.side_effect = lambda requested, **_: {gr: self.cached_uasset(gr) for gr in requested}
+
+        def decode(uasset, target):
+            started.wait()
+            deadline = time.monotonic() + 6
+            while time.monotonic() < deadline and not unblock.wait(.01):
+                jobs.checkpoint()
+            self.fail("Running decode did not receive cancellation")
+
+        self.decode.side_effect = decode
+        for name in names:
+            self.request([name])
+        try:
+            started.wait()
+            self.shutdown_thumbnails()
+            status = self.status(names)
+            self.assertEqual(status["pending"], [])
+            self.assertEqual(set(status["errors"].values()), {"Thumbnail generation cancelled."})
+            code, _, _ = call("/api/prefetch_thumbs", {"game_rels": ["Textures/TooLate"]})
+            self.assertEqual(code, 409)
+            with O.change_all():
+                pass
+            self.assertFalse(list(self.thumbs.glob(".decode-*")))
+        finally:
+            unblock.set()
+
+    def test_shutdown_leaves_the_shared_work_cache_intact_if_extraction_is_interrupted(self):
+        from atelier.handlers import texture
+        work = self.root / "work"
+        previous = work / "Textures" / "Interrupted.uasset"
+        previous.parent.mkdir(parents=True)
+        previous.write_bytes(b"complete cached asset")
+        started, unblock = threading.Event(), threading.Event()
+
+        def extract(args):
+            partial = Path(args[2]) / previous.relative_to(work)
+            partial.parent.mkdir(parents=True, exist_ok=True)
+            partial.write_bytes(b"partial native output")
+            started.set()
+            deadline = time.monotonic() + 6
+            while time.monotonic() < deadline and not unblock.wait(.01):
+                jobs.checkpoint()
+            self.fail("Running extraction did not receive cancellation")
+
+        with patch.object(R, "extract_many", texture.extract_many), \
+                patch.object(texture, "WORK_IMPORT_ROOT", str(work)), \
+                patch.object(texture, "prefers_retoc", return_value=False), \
+                patch.object(texture, "uat", side_effect=extract):
+            self.request(["Textures/Interrupted"])
+            try:
+                self.assertTrue(started.wait(3))
+                self.shutdown_thumbnails()
+                self.assertEqual(self.status(["Textures/Interrupted"])["errors"],
+                                 {"Textures/Interrupted": "Thumbnail generation cancelled."})
+                self.assertEqual(previous.read_bytes(), b"complete cached asset")
+                self.assertFalse(list(self.root.glob(".extract-*")))
+            finally:
+                unblock.set()
 
     def test_atomic_publish_keeps_old_file_until_valid_replacement(self):
         gr = "Textures/Existing"
