@@ -291,7 +291,11 @@ export function bindWeapon(weapon, body, hand='auto') {
   // sword's origin to the hand would leave its handle offset by 20 cm on Magik.
   const club = daredevilShortClub.exec(weapon.name);
   const clubGrip = club && source.nodes.get('ShortStick_' + club[1].toUpperCase());
-  const grip=clubGrip || [...source.nodes].find(([name])=>/handle|grip/i.test(name))?.[1]
+  // The Hood's ShowBP mounts each pistol component at its Root. Its child
+  // Align carries the handed grip rotation and offset within that component.
+  const hoodSide = /^SK_WP_1066\d{3}_Gun_([LR])$/i.exec(weapon.name)?.[1].toLowerCase();
+  const pistolRoot = side === hoodSide && source.nodes.get('Root');
+  const grip=clubGrip || pistolRoot || [...source.nodes].find(([name])=>/handle|grip/i.test(name))?.[1]
     || source.nodes.get('weapon_'+side)
     || alignment
     // A generic wrapper such as WP_Root is not the grip. Its first weapon

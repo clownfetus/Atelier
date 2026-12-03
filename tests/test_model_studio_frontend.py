@@ -527,6 +527,27 @@ for(const name of ['CannonRoot','WandRoot','TridentRoot','NunchakuRoot']){
  const family={name:'SK_'+name,root:familyRoot,rig:attachmentRig({scene:familyRoot})};
  assert.equal(bindWeapon(family,body,'right').grip.node,joint,`${name} must not attach its generic wrapper`);
 }
+for (const side of ['l', 'r']) {
+  const actor = rig('weapon_' + side);
+  const pistol = rig('Align');
+  const root = pistol.socket.parent;
+  root.name = 'Root';
+  pistol.socket.position.set(.046, -.017, .028);
+  pistol.socket.rotation.y = Math.PI / 2;
+  pistol.name = 'SK_WP_1066001_Gun_' + side.toUpperCase();
+  pistol.rig = attachmentRig({scene:pistol.root});
+
+  const mount = bindWeapon(pistol, actor);
+  assert.equal(mount.grip.node.name, 'Root', "The Hood's pistol must mount by its authored origin");
+  const align = pistol.rig.nodes.get('Align');
+  const relativeAlign = mount.grip.inversePhysical.clone().multiply(align.physical);
+  for (const turn of [0, .45]) {
+    actor.socket.rotation.y = turn;
+    updateWeapon(pistol, mount);
+    const expected = physicalWorld(mount.socket).multiply(relativeAlign);
+    assert.ok(physicalWorld(align).elements.every((value, index) => Math.abs(value - expected.elements[index]) < 1e-8));
+  }
+}
 for(const [side,name] of [
  ['l','SK_WP_1055002_ShortStick_L'],
  ['r','SK_WP_1055502_ShortStick_R_Merged'],
