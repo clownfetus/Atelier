@@ -778,7 +778,7 @@ export function createViewportInspection(api) {
   });
   new MutationObserver(() => grid.userData.syncTheme?.()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   const LIGHT_PRESETS = {
-    studio: { hemi: [0xffffff, 0x404050, .45], key: [0xffffff, 1.4, 1, 2, 1.5], fill: [0xaaccff, .5, -1.5, .6, -1], env: .45 },
+    studio: { hemi: [0xffffff, 0x404050, .45], key: [0xffffff, 1.4, 1, 2, 1.5], fill: [0xe0eaff, .78, -1.35, .75, -1.7], env: .45 },
     'hero-gallery': { hemi: [0xfff4e6, 0x5d5669, .76], key: [0xffeedb, 2.05, -1, 1.8, 2.1], fill: [0xeaf0ff, .55, 1.4, .7, 1.0],
       rim: [0x90e9ff, 1.18, 1, .65, -1.6], env: .48, exposure: 1.14 },
     dramatic: { hemi: [0xb8c8e8, 0x1a1d28, .24], key: [0xfff4e4, 1.75, 1.6, 2.2, 1.0], fill: [0x66aaff, 1.35, -1.8, 1.1, -1.6], env: .28 },

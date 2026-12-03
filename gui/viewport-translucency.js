@@ -45,6 +45,17 @@ function proceduralLayers(kind, has, maps) {
       emission: 'totalEmissiveRadiance += atelierVisorTint + atelierVisorRim * visorRim * .9;',
     };
   }
+  if (kind === 'sunshineTank') {
+    return {
+      surface: `
+        float tankFacing = abs(dot(nonPerturbedNormal, normalize(vViewPosition)));
+        float tankRim = pow(1. - clamp(tankFacing, 0., 1.), 2.);
+        diffuseColor.rgb = mix(atelierTankTint, atelierTankHighlight, .18 + .26 * tankRim);
+        diffuseColor.a = clamp(.36 + atelierTankOpacity + .18 * tankRim, 0., 1.);
+      `,
+      emission: 'totalEmissiveRadiance += atelierTankTint * .38 + atelierTankHighlight * tankRim * .13;',
+    };
+  }
   if (kind === 'phoenixDemonShoulder' && has('phoenixFire') && has('phoenixEdge')) {
     return {
       surface: '',

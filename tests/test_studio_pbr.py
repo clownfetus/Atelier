@@ -11,6 +11,48 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class StudioPbrTests(unittest.TestCase):
+    def test_rocket_fur_and_sunshine_tank_use_their_own_surface_inputs(self):
+        script = """
+            import assert from 'node:assert/strict';
+            import { registerHooks } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            registerHooks({resolve(name, context, nextResolve) {
+                return name === 'three'
+                    ? {url: pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit: true}
+                    : nextResolve(name, context);
+            }});
+            const { MeshStandardMaterial, Texture } = await import('three');
+            const { applyPreviewOrm, characterSurfaceDetails, translucentPreview } =
+                await import('./gui/viewport-materials.js');
+            const orm = 'Characters/1023/1023001/Textures/T_1023001_Equip_03_ORM';
+            const fur = {surface: {parent: 'M_Common_Skin', blend_mode: 'BLEND_Masked'},
+                textures: {ORM: orm, Normal: 'Fur normal', BaseColor: 'Fur paint', SpecularTexture: 'Fur specular'}};
+            assert.deepEqual(characterSurfaceDetails(fur), {normal: 'Fur normal', orm});
+            const material = new MeshStandardMaterial();
+            const texture = new Texture();
+            applyPreviewOrm(material, texture, fur);
+            assert.equal(material.aoMap, texture);
+            assert.equal(material.roughnessMap, null);
+            assert.equal(material.metalness, 0);
+            for (const directory of ['Materials', 'Materials/Lobby']) {
+                const info = {
+                    game_rel: 'Characters/1023/1023302/' + directory + '/MI_1023302_Armor_Equip_04',
+                    surface: {parent: 'M_SimpleGlass', blend_mode: 'BLEND_Translucent'},
+                    colors: [{name: 'BaseColor', rgba: [0, .12, .2, 1]},
+                             {name: 'Gradient_DownColor', rgba: [.55, .97, 1, 1]}],
+                    scalars: [{name: 'Opacity', value: .2}],
+                };
+                const glass = translucentPreview(info);
+                assert.equal(glass.kind, 'sunshineTank');
+                assert.deepEqual(glass.uniforms.atelierTankTint, [0, .12, .2]);
+                assert.deepEqual(glass.uniforms.atelierTankHighlight, [.55, .97, 1]);
+                assert.equal(translucentPreview({...info, game_rel: info.game_rel.replace('1023302', '1023304')}), null);
+            }
+        """
+        proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
     def test_rogue_season_two_cape_uses_its_gold_lining_and_emission(self):
         script = """
             import assert from 'node:assert/strict';

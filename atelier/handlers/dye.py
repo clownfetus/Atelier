@@ -41,6 +41,8 @@ _STOCK_MASK_PLACEHOLDERS = {
 _DIFFUSE_SHADED_REGIONS = {
     "characters/1022/1022102/materials/mi_1022102_body": {1: DYE_BASE},
     "characters/1022/1022102/materials/lobby/mi_1022102_body": {1: DYE_BASE},
+    **{f"characters/1065/1065102/materials/{form}mi_1065102_{slot}": {1: DYE_BASE}
+       for form in ("", "lobby/") for slot in ("body", "equip_02")},
     **{f"characters/1026/1026101/materials/{form}mi_1026101_{slot}": dict.fromkeys(regions, .27)
        for form in ("", "lobby/")
        for slot, regions in {"body": (1, 3, 4), "equip": (1, 4, 6, 7), "head": (1, 6)}.items()},

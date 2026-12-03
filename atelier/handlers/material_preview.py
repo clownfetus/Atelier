@@ -253,6 +253,12 @@ def standing_body_surface(params, mesh_game_rel):
     mesh_game_rel = mesh_game_rel or ''
     surface = params.get('surface') or {}
     material = params.get('preview_game_rel') or params.get('game_rel') or ''
+    if (re.fullmatch(r'Characters/1048/1048301/Meshes/SK_1048_1048301(?:_Lobby)?', mesh_game_rel, re.I)
+            and re.fullmatch(r'Characters/1048/(104830[156])/(?:Weapons/)?Materials/(?:Lobby/)?MI_\1_Weapon_02', material, re.I)
+            and (params.get('slot_name') or '').casefold() == 'mi_1048301_weapon_02'):
+        # This is the drawn blade. Its dissolve normally leaves the sheathed
+        # sword visible on its separate slot in the standing preview.
+        return {**params, 'preview_ability_weapon': True}
     if (material.casefold() == 'vfx/materials/characters/1042/materials/mi_vertexanimation_6_501'
             and re.fullmatch(r'Characters/1042/1042\d{3}/Weapons/SpiderNest/Meshes/SK_[^/]+', mesh_game_rel, re.I)):
         # This deployment effect duplicates the complete nest surface. It is

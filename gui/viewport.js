@@ -411,7 +411,7 @@ function init() {
 
   const hemisphere = new THREE.HemisphereLight(0xffffff, 0x404050, .45); scene.add(hemisphere);
   const key  = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(1, 2, 1.5);   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xaaccff, 0.5); fill.position.set(-1.5, 0.6, -1); scene.add(fill);
+  const fill = new THREE.DirectionalLight(0xe0eaff, 0.78); fill.position.set(-1.35, 0.75, -1.7); scene.add(fill);
   const rim = new THREE.DirectionalLight(0xffffff, 0); rim.visible = false; scene.add(rim);
 
   grid = createViewportFloor();

@@ -162,6 +162,9 @@ const chaosPhoenixFabric = (master, path) => /^M_1054300_Body$/i.test(master) &&
   /^Characters\/1054\/1054300\/Materials\/(?:(?:Lobby|105471(?:_0)?)\/)?MI_1054300_Equip_02$/i.test(path);
 const frozenDemonVisor = (master, path) => /^M_SimpleGlass$/i.test(master) &&
   /^Characters\/1029\/1029301\/Materials\/(?:Lobby\/)?MI_1029301_10290_Equip_05$/i.test(path);
+const sunshineTankGlass = (master, path) => /^M_SimpleGlass$/i.test(master) &&
+  /^Characters\/1023\/1023302\/Materials\/(?:Lobby\/)?MI_1023302_Armor_Equip_04$/i.test(path);
+const rocketTailOrm = /^Characters\/1023\/1023001\/Textures\/T_1023001_Equip_03_ORM$/i;
 const phoenixDemonShoulder = (master, path) => /^M_1029502_Equip$/i.test(master) &&
   /^Characters\/1029\/1029502\/Materials\/(?:Lobby\/)?MI_1029502_10290_Magik_Equip_01$/i.test(path);
 
@@ -600,6 +603,13 @@ export function translucentPreview(info) {
   const textures = new Map(Object.entries(info.textures || {}).map(([name, path]) => [canonical(name), path]));
   const scalar = name => surfaceScalar(info, name);
   const colour = (name, fallback) => surfaceColour(info, name) || fallback;
+  if (sunshineTankGlass(master, info.game_rel)) {
+    return {kind: 'sunshineTank', maps: {}, params: {}, uniforms: {
+      atelierTankTint: colour('basecolor', [0, .115, .203]).slice(0, 3),
+      atelierTankHighlight: colour('gradientdowncolor', [.551, .97, 1]).slice(0, 3),
+      atelierTankOpacity: THREE.MathUtils.clamp(scalar('opacity') ?? .2, 0, 1),
+    }};
+  }
   const procedural = proceduralTranslucency(master, textures, scalar, colour, surface.effect_preview, info.game_rel, phoenixForce);
   if (procedural?.kind === 'jellyGalaxy' && arcanaBodyMaterial.test(info.game_rel)) {
     const rim = colour('rimlightcolor', [0, .5, .33785]), lines = colour('dynamiclinecolor', [.15553, .58325, 2.5]);
@@ -748,6 +758,7 @@ export function characterSurfaceDetails(info, roles = textureRoles(info)) {
   }
   if (/translucent|additive|alphacomposite/i.test(blend)) return {};
   const cosmicBody = cosmicSurface(info)?.base && /starrybody/i.test(master);
+  if (rocketTailOrm.test(orm || '')) return {normal: roles.normal, orm};
   if (cosmicBody || /(?:^|_)(?:skin|body|fluff)(?:_|$)/i.test(master)) return {normal: roles.normal, orm, specular: roles.specular};
   const twoFaceCape = /(?:^|_)(?:cape|cloak)(?:_|$)/i.test(master) && textures.some(([param, path]) => param === 'backbasecolor' && path);
   const hasEyeLayers = textures.some(([param, path]) => path && (param === 'basecoloriris' || param === 'basecoloreye'));
@@ -759,8 +770,15 @@ export function characterSurfaceDetails(info, roles = textureRoles(info)) {
 }
 
 export function applyPreviewOrm(material, texture, info) {
-  material.roughnessMap = material.metalnessMap = texture;
   if (!material.aoMap?.userData.hairDetail) material.aoMap = texture;
+  if (rocketTailOrm.test(characterSurfaceDetails(info).orm || '')) {
+    // Keep the fur relief and occlusion while suppressing the hard studio highlight.
+    material.roughnessMap = material.metalnessMap = null;
+    material.roughness = .9;
+    material.metalness = 0;
+    return;
+  }
+  material.roughnessMap = material.metalnessMap = texture;
   material.roughness = 1;
   const metallic = surfaceScalar(info, 'metallic') ?? surfaceScalar(info, 'metailic') ?? 1;
   material.metalness = THREE.MathUtils.clamp(metallic, 0, 1);

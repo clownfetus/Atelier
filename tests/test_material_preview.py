@@ -279,6 +279,19 @@ class Effects(unittest.TestCase):
         self.assertIs(standing_body_surface(shell, mine), shell)
         self.assertIs(standing_body_surface(painted, nest), painted)
 
+    def test_fleeting_butterfly_keeps_the_drawn_blade_behind_the_ability_toggle(self):
+        for suffix in ('', '_Lobby'):
+            mesh = f'Characters/1048/1048301/Meshes/SK_1048_1048301{suffix}'
+            for skin in ('1048301', '1048305', '1048306'):
+                params = {
+                    'slot_name': 'MI_1048301_Weapon_02',
+                    'game_rel': f'Characters/1048/{skin}/Weapons/Materials/MI_{skin}_Weapon_02',
+                }
+                self.assertTrue(standing_body_surface(params, mesh)['preview_ability_weapon'])
+                sheathed = {**params, 'slot_name': 'MI_1048301_Weapon_01',
+                            'game_rel': params['game_rel'].replace('Weapon_02', 'Weapon_01')}
+                self.assertEqual(standing_body_surface(sheathed, mesh), sheathed)
+
     def test_luna_ice_stage_is_preview_hidden_on_gameplay_lobby_and_shared_bodies(self):
         ice = {'surface': {'parent': 'M_1031001_1031_IceStage_FX'}, 'game_rel': 'Characters/1031/1031001/Materials/MI_Ice'}
         floor = {'preview_game_rel': 'VFX/Materials/Characters/1031/Materials/1031313/MI_1031313_Plane_30_002'}
