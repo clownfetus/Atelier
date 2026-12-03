@@ -384,6 +384,8 @@ If this format is disabled by Project Galacta, the build review explains why.
 
 With Project Galacta v1.6.0, open a rigged costume in **Model Studio → Skin VFX**.
 Search for a Niagara system or paste its object path, then choose a target bone.
+From the Library, right-click a Niagara system and choose **Copy object path**
+to paste its reference into the **Niagara system** field or Project Galacta’s VFX Lab.
 Expand **Placement and playback** to set the bone-local offset, rotation, scale,
 loop and form. Use VFX Lab in game to preview the particles.
 

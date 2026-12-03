@@ -959,7 +959,7 @@ async function openBlend(game_rel) {
 }
 
 function handleAssetClick(item) {
-  if (item.read_only) return copyLibraryAssetPath(item.asset_path);
+  if (item.read_only) return copyLibraryPath(item.asset_path);
   if (item.file_type === 'widget') { _openWidgetBatch(item); return; }
   if ((item.file_type || "") === "mesh") {
     if (window.AtelierViewport) window.AtelierViewport.openMesh(item.game_rel, item.name, skinIdFromPath(nav.path));
