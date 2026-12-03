@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HOOK = r"""
 (() => {
   const renderers=new Set();
-  let disposed=0;
+  let disposed=0, renders=0, countedRenderer;
   loader.loadAsync=async()=>{
     const group=new THREE.Group();
     const material=new THREE.MeshStandardMaterial();material.name='MI_Body';
@@ -27,6 +27,21 @@ HOOK = r"""
   };
   window.__workspace={
     async settled(){await materialTask;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));},
+    renderCount(){
+      if(countedRenderer!==renderer){
+        countedRenderer=renderer;
+        const render=renderer.render.bind(renderer);
+        renderer.render=(...args)=>{renders++;return render(...args);};
+      }
+      return renders;
+    },
+    async settleAnimation(){
+      const object=objects[0];
+      animation.register({scene:object.root,animations:[new THREE.AnimationClip('Fixture idle',1,[
+        new THREE.NumberKeyframeTrack('.rotation[y]',[0,.5,1],[0,.2,0])
+      ])]});
+      await animation.discover(meshMeta[0].game_rel);
+    },
     stats(){renderers.add(renderer);return {renderers:renderers.size,textures:renderer.info.memory.textures,
       geometries:renderer.info.memory.geometries,cached:texCache.size,disposed,animating:!!raf};},
     state:()=>({skin:meshSkin,materialSet:chromaSkin,project:viewportProject}),
@@ -61,6 +76,12 @@ def run_workspace_checks(context, url, report, checks):
             'texture_roles': {'basecolor': f'Characters/1029/{skin}/Textures/T_Body'}, 'tex_ver': {}}
             for name in ['MI_Body'] + [f'MI_Equip_{i:02}' for i in range(1, 9)]}})
     page.route('**/api/skin_materials', materials)
+    page.route('**/api/material_original?*', lambda route: route.fulfill(json={
+        'ok': True,
+        'colors': [{'name': 'BaseTint', 'rgba': [.5, .6, .85, 1]}], 'scalars': [],
+        'textures': {'BaseColor': 'Characters/1029/1029001/Textures/T_Body'},
+        'texture_roles': {'basecolor': 'Characters/1029/1029001/Textures/T_Body'},
+    }))
     def texture(route):
         texture_reads.append(route.request.url)
         route.fulfill(body=png.getvalue(), content_type='image/png')
@@ -462,6 +483,41 @@ def run_workspace_checks(context, url, report, checks):
         assert page.locator('#viewport-blender-send').is_visible()
         assert page.locator('#viewport-mesh-edit').is_visible()
         page.locator('#viewport-model-menu > summary').click()
+        def rendered():
+            return page.evaluate('__workspace.renderCount()')
+
+        def sleep_when_static():
+            page.wait_for_function('!__workspace.stats().animating')
+            before = rendered()
+            page.evaluate("""new Promise(resolve=>{let frames=8; const tick=()=>{
+                if(--frames)requestAnimationFrame(tick);else resolve();
+            };requestAnimationFrame(tick);})""")
+            assert rendered() == before, 'The idle viewport issued extra renders'
+            return before
+
+        rendered()  # Start counting actual Three.js draws after the initial scene is visible.
+        page.mouse.move(0, 0)
+        before = sleep_when_static()
+        page.locator('#viewport-wipe').click()
+        page.wait_for_function("document.getElementById('viewport-wipe').getAttribute('aria-pressed')==='true'")
+        page.wait_for_function('n=>__workspace.renderCount()>=n', arg=before+2)
+        before = sleep_when_static()
+        page.locator('#viewport-wipe-range').fill('63')
+        page.wait_for_function('n=>__workspace.renderCount()>=n', arg=before+2)
+        before = sleep_when_static()
+        page.locator('#viewport-edited').click()
+        page.wait_for_function('n=>__workspace.renderCount()>n', arg=before)
+        before = sleep_when_static()
+        page.evaluate('__workspace.settleAnimation()')
+        page.wait_for_function('n=>__workspace.renderCount()>=n', arg=before+4)
+        page.locator('#viewport-play').evaluate('el=>el.click()')
+        assert page.locator('#viewport-play').get_attribute('aria-pressed') == 'false'
+        before = sleep_when_static()
+        page.locator('#viewport-scrub').evaluate("""el=>{el.value='0.75';el.dispatchEvent(new Event('input',{bubbles:true}));}""")
+        page.wait_for_function('n=>__workspace.renderCount()>n', arg=before)
+        sleep_when_static()
+        checks.append('Static and paused Model Studio stop drawing; comparison, divider changes, playback and scrubbing restart rendering')
+
         page.locator('#viewport-settings-menu > summary').click()
         page.locator('#viewport-wireframe').click()
         assert page.locator('#viewport-wireframe').get_attribute('aria-pressed') == 'true'

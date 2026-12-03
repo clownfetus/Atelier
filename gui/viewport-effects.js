@@ -131,7 +131,12 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
   syncAccent();
   const themeObserver = new MutationObserver(syncAccent);
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
-  function tint(display, source, instant=false, emissiveOnly=false, useGallery=false) {
+  let moving = false;
+  function visibleInStage(object) {
+    for (; object; object = object.parent) if (!object.visible) return false;
+    return true;
+  }
+  function tint(display, source, instant=false, emissiveOnly=false, useGallery=false, mesh) {
     gallery.update(display, useGallery ? source.userData.galleryShade : null);
     const eyelid = source.userData.eyeShadowHeight;
     let shadowUniforms = eyeShadows.get(display);
@@ -163,7 +168,7 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     let state=colors.get(source);
     if(!state) {
       state={color:source.color.clone(),emissive:emissive.clone(),fromColor:source.color.clone(),fromEmissive:emissive.clone(),
-        targetColor:source.color.clone(),targetEmissive:emissive.clone(),start:now,map:source.map,mapStart:now-150,
+        targetColor:source.color.clone(),targetEmissive:emissive.clone(),start:now-150,map:source.map,mapStart:now-150,
         uniforms:{atelierPreviousMap:{value:source.map},atelierMapMix:{value:1}}};
       colors.set(source,state);
     }
@@ -181,6 +186,12 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
       state.mapStart=state.map&&source.map?now:now-220;state.map=source.map;
     }
     const wipeRaw = instant||reduced.matches||document.hidden||display.map!==source.map?1:Math.min(1,(now-state.mapStart)/220);
+    const fx = source.translucency, maps = source.translucentMaps;
+    // View-dependent glass reacts to camera invalidations, not to elapsed time.
+    const timeDependent = !instant && !reduced.matches && display.isMeshStandardMaterial && fx &&
+      (fx.kind || (maps?.flow && (fx.flowUV?.[2] || fx.flowUV?.[3])) ||
+        (maps?.flipbook && fx.sequence?.[2] > 0));
+    moving ||= (amount < 1 || wipeRaw < 1 || timeDependent) && visibleInStage(mesh);
     // Register ease-out for the zero-blend drafting wipe.
     state.uniforms.atelierMapMix.value = wipeRaw >= 1 ? 1 : 1 - Math.pow(1 - wipeRaw, 3);
     if(state.uniforms.atelierMapMix.value===1)state.uniforms.atelierPreviousMap.value=source.map;
@@ -338,7 +349,7 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
   function clear(){colors.clear();for(const outline of outlines.values())outline.dispose();outlines.clear();for(const [texture,timer]of retired){clearTimeout(timer);texture.dispose();}retired.clear();releaseBloom();}
   function destroy(){themeObserver.disconnect();clear();invisible.dispose();grid.userData.dispose?.();}
   window.addEventListener('pagehide',destroy,{once:true});
-  return {tint,retireTexture,drawOutline,renderGallery,drawBloom,clear,setBloom:value=>{bloomEnabled=value;if(!value)releaseBloom();},
+  return {tint,beginFrame:()=>{moving=false;},moving:()=>moving,retireTexture,drawOutline,renderGallery,drawBloom,clear,setBloom:value=>{bloomEnabled=value;if(!value)releaseBloom();},
     configureHairColour:material=>{
       material.onBeforeCompile = shader => applyHairShadowShader(shader, material);
       material.customProgramCacheKey = () => hairShadowShaderKey(material);
