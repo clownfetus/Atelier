@@ -219,6 +219,16 @@ class Effects(unittest.TestCase):
                 other = {**material, 'game_rel': f'Custom/{name}'}
                 self.assertIs(standing_body_surface(other, mesh), other)
 
+    def test_spider_man_hides_cooked_placeholders_on_the_two_limb_costumes(self):
+        for skin in ('1036505', '1036800'):
+            mesh = f'Characters/1036/{skin}/Meshes/SK_1036_{skin}_Lobby'
+            for name in ('M_Hide', 'MI_Hide'):
+                with self.subTest(skin=skin, name=name):
+                    hidden = {'game_rel': f'Characters/Common/Materials/{name}'}
+                    self.assertEqual(standing_body_surface(hidden, mesh), {**hidden, 'preview_hidden': True})
+                    paint = {'game_rel': f'Characters/1036/{skin}/Materials/MI_{skin}_Body'}
+                    self.assertIs(standing_body_surface(paint, mesh), paint)
+
     def test_big_shot_holograms_use_cooked_weapon_slots_and_preserve_the_shared_coat_material(self):
         costume = 'Characters/1034/1034503'
         for form, slots in (('', ((12, 'Railgun_E', '03', 0), (18, 'FloatingGun_02', '02', 1))),

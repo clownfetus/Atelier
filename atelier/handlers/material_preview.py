@@ -262,6 +262,10 @@ def standing_body_surface(params, mesh_game_rel):
         r'Characters/1030/1030\d{3}/Mesh(?:e)?s/SK_[^/]+', mesh_game_rel, re.I
     ):
         return {**params, 'preview_hidden': True}
+    if material.casefold() in _HIDDEN_MATERIALS and re.fullmatch(
+        r'Characters/1036/(1036505|1036800)/Meshes/SK_1036_\1(?:_Lobby)?', mesh_game_rel, re.I
+    ):
+        return {**params, 'preview_hidden': True}
     if re.fullmatch(r'Characters/1031/1031\d{3}/Mesh(?:e)?s/SK_[^/]+', mesh_game_rel, re.I):
         master = surface.get('shader_master') or surface.get('parent') or ''
         if (master.casefold() == 'm_1031001_1031_icestage_fx' or material.casefold() in _HIDDEN_MATERIALS
