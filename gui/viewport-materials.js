@@ -168,6 +168,7 @@ const rocketTailOrm = /^Characters\/1023\/1023001\/Textures\/T_1023001_Equip_03_
 const phoenixDemonShoulder = (master, path) => /^M_1029502_Equip$/i.test(master) &&
   /^Characters\/1029\/1029502\/Materials\/(?:Lobby\/)?MI_1029502_10290_Magik_Equip_01$/i.test(path);
 
+const astralGunGlass = /^Characters\/1066\/1066300\/(?:Weapons\/Gun_[LR]\/Materials\/MI_WP_1066300_03|Materials\/MI_WP_1066300_LongGun_05)$/i;
 const phoenixForceMesh = /^Characters\/1054\/(1054\d{3})\/Weapons\/PhoenixVFX\/Meshes\/SK_WP_\1_PhoenixVFX_Lobby$/i;
 
 function proceduralTranslucency(master, textures, scalar, colour, effectPreview, materialPath, phoenixForce) {
@@ -180,6 +181,19 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview,
     maps: Object.fromEntries(Object.entries(params).filter(([, param]) => textures.has(param))
       .map(([name, param]) => [name, textures.get(param)])),
   });
+  if (/^M_1036301_Glass$/i.test(master) && astralGunGlass.test(materialPath) && textures.has('fxflowmask')) {
+    const tint = colour('glassemissivecolor', [0, 0, 0]);
+    return procedural('astralGunGlass', {astralGunMask: 'fxflowmask', astralGunFlow: 'fxflowtex'}, {
+      atelierAstralGunMaskUV: uv('fxflowmaskuvtile'),
+      atelierAstralGunFlowUV: uv('flowtexuvtile'),
+      atelierAstralGunTint: tint.slice(0, 3),
+      atelierAstralGunFlowTint: colour('fxflownoisecolor', tint).slice(0, 3),
+      atelierAstralGunMaskPower: Math.max(.05, scalar('flowmaskpower') ?? 1),
+      // Keep the glass readable over the blue pattern already painted on the barrels.
+      atelierAstralGunOpacity: THREE.MathUtils.clamp(.28 * (scalar('flowmaskintensity') ?? 1), 0, .5),
+      atelierAstralGunFlowStrength: Math.max(0, scalar('fxflownoisestrength') ?? 0),
+    });
+  }
   if (/^M_1014501_Equip$/i.test(master) &&
       /^Characters\/1014\/1014501\/Materials\/(?:Lobby\/)?MI_1014501_Equip$/i.test(materialPath) &&
       textures.has('1014501tex01') && textures.has('1014501tex02')) {
@@ -651,7 +665,8 @@ export function translucentPreview(info) {
       atelierTankOpacity: THREE.MathUtils.clamp(scalar('opacity') ?? .2, 0, 1),
     }};
   }
-  const procedural = proceduralTranslucency(master, textures, scalar, colour, surface.effect_preview, info.game_rel, phoenixForce);
+  const procedural = proceduralTranslucency(master, textures, scalar, colour, surface.effect_preview,
+    info.preview_game_rel || info.game_rel, phoenixForce);
   if (procedural?.kind === 'jellyGalaxy' && arcanaBodyMaterial.test(info.game_rel)) {
     const rim = colour('rimlightcolor', [0, .5, .33785]), lines = colour('dynamiclinecolor', [.15553, .58325, 2.5]);
     procedural.kind = 'arcanaForearms';

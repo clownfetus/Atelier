@@ -843,6 +843,23 @@ assert.equal(ring.uniforms.atelierWarlockRing[0],.13);
 assert.deepEqual(previewEffects(warlockInfo,{Step3Color:[1,0,.5,1]}).uniforms.atelierWarlockCyan,[1,0,.5]);
 assert.equal(previewEffects({...warlockInfo,textures:{GalaxyMask:'mask'}}),null);
 assert.equal(previewEffects({...warlockInfo,surface:{parent_path:'Other/M_1046302_Body'}}),null);
+const astralGunOverlay = {
+  game_rel: 'Characters/1066/1066300/Weapons/Gun_L/Materials/MI_WP_1066300_03',
+  surface: {parent: 'M_1036301_Glass', blend_mode: 'BLEND_Additive'},
+  textures: {FX_FlowMask: 'pistol-pattern', FX_FlowTex: 'flow'},
+  colors: [{name: 'Glass_EmissiveColor', rgba: [.01, .195, .43, 1]}],
+};
+const pistolGlass = previewEffects(astralGunOverlay);
+assert.equal(pistolGlass.kind, 'astralGunGlass');
+assert.equal(pistolGlass.maps.astralGunMask, 'pistol-pattern');
+assert.deepEqual(pistolGlass.uniforms.atelierAstralGunTint, [.01, .195, .43]);
+const forearmGlass = previewEffects({...astralGunOverlay, game_rel: 'Characters/Common/Materials/M_Hide',
+  preview_game_rel: 'Characters/1066/1066300/Materials/MI_WP_1066300_LongGun_05',
+  textures: {...astralGunOverlay.textures, FX_FlowMask: 'forearm-pattern'}});
+assert.equal(forearmGlass.kind, 'astralGunGlass');
+assert.equal(forearmGlass.maps.astralGunMask, 'forearm-pattern');
+assert.notEqual(previewEffects({...astralGunOverlay, game_rel: 'Characters/1036/1036301/Materials/Other'}).kind,
+  'astralGunGlass');
 const shader={uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <opaque_fragment>'};
 compileWarlockRing(shader,{});
 assert.match(shader.vertexShader,/vWarlockPosition = position/);

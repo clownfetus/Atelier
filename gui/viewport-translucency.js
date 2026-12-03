@@ -18,6 +18,24 @@ function proceduralLayers(kind, has, maps) {
     ` : '';
     return {surface, emission: ''};
   }
+  if (kind === 'astralGunGlass' && has('astralGunMask')) {
+    // The inlay adds its masked emissive light over the painted barrel.
+    return {
+      surface: `
+        vec2 gunMaskUV = vAtelierFxUV * atelierAstralGunMaskUV.xy + atelierAstralGunMaskUV.zw;
+        float gunMask = texture2D(atelier_astralGunMask, gunMaskUV).r;
+        diffuseColor.a *= atelierAstralGunOpacity * pow(gunMask, atelierAstralGunMaskPower);
+      `,
+      emission: '',
+      lighting: `
+        ${has('astralGunFlow') ? `
+          vec2 gunFlowUV = vAtelierFxUV * atelierAstralGunFlowUV.xy + atelierAstralGunFlowUV.zw * atelierFxTime;
+          float gunFlow = texture2D(atelier_astralGunFlow, fract(gunFlowUV)).r;
+        ` : 'float gunFlow = 0.0;'}
+        outgoingLight = atelierAstralGunTint + atelierAstralGunFlowTint * gunFlow * atelierAstralGunFlowStrength;
+      `,
+    };
+  }
   if (kind === 'punisherVisor') {
     const layers = has('visorSweep') && has('visorHex') ? `
       vec2 sweepUV = vAtelierFxUV * atelierPunisherSweep.xy + atelierPunisherSweep.zw;
