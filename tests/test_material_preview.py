@@ -339,6 +339,30 @@ class Effects(unittest.TestCase):
                  'surface': {'parent_path': 'Characters/Common/Materials/M_Hide'}}
         self.assertTrue(standing_body_surface(local, fox)['preview_hidden'])
 
+    def test_wolverine_lobby_respects_the_invisible_hair_binding(self):
+        body = 'Characters/1049/1049001/Meshes/SK_1049_1049001_Lobby'
+        hidden = {'slot_name': 'MI_1049001_Hair_01', 'game_rel': 'Characters/Common/Materials/MI_Hide'}
+        hair = {**hidden, 'game_rel': 'Characters/1049/1049001/Materials/Lobby/MI_1049001_Hair_2'}
+        self.assertTrue(standing_body_surface(hidden, body)['preview_hidden'])
+        self.assertIs(standing_body_surface(hair, body), hair)
+
+    def test_wolverine_standing_pose_omits_only_the_rage_hair_layer(self):
+        body = 'Characters/1049/1049001/Meshes/SK_1049_1049001'
+        rage = {'slot_name': 'MI_1049001_Hair_01_AngerHair',
+                'game_rel': 'Characters/1049/1049001/Materials/MI_1049001_Hair_1'}
+        self.assertTrue(standing_body_surface(rage, body)['preview_hidden'])
+        lobby_rage = {'slot_name': 'MI_1049001_Hair_01',
+                      'game_rel': 'Characters/1049/1049001/Materials/Lobby/MI_1049001_Hair_1'}
+        self.assertTrue(standing_body_surface(lobby_rage, body + '_Lobby')['preview_hidden'])
+        forearms = {**rage, 'slot_name': 'MI_1049001_Equip_05'}
+        self.assertIs(standing_body_surface(forearms, body), forearms)
+
+    def test_adam_lobby_respects_the_invisible_facial_slot(self):
+        body = 'Characters/1046/1046001/Meshes/SK_1046_1046001'
+        face = {'slot_name': 'MI_Facial_BS', 'game_rel': 'Characters/Common/Materials/M_Hide'}
+        self.assertTrue(standing_body_surface(face, body + '_Lobby')['preview_hidden'])
+        self.assertIs(standing_body_surface(face, body), face)
+
     def test_luna_ice_stage_is_preview_hidden_on_gameplay_lobby_and_shared_bodies(self):
         ice = {'surface': {'parent': 'M_1031001_1031_IceStage_FX'}, 'game_rel': 'Characters/1031/1031001/Materials/MI_Ice'}
         floor = {'preview_game_rel': 'VFX/Materials/Characters/1031/Materials/1031313/MI_1031313_Plane_30_002'}

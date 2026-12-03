@@ -753,6 +753,50 @@ class Studio(unittest.TestCase):
                 result, = meshstudio.material_bindings(selected, [{'game_rel':self.gr, 'slots':[]}])
                 self.assertEqual((result['game_rel'], result['mapping_via']), (target, 'component'))
 
+    def test_wolverine_forearm_hair_uses_its_own_preview_material_on_the_shared_body(self):
+        root = 'Characters/1049/1049001'
+        body = f'{root}/Meshes/SK_1049_1049001'
+        scalp = f'{root}/Materials/MI_1049001_Hair_1'
+        forearm = f'{root}/Materials/MI_1049001_Equip_05'
+        slots = [
+            {'key': 'arms', 'slot_index': 9, 'slot_name': 'MI_1049001_Equip_05', 'game_rel': scalp},
+            {'key': 'hair', 'slot_index': 8, 'slot_name': 'MI_1049001_Hair_01_AngerHair', 'game_rel': scalp},
+        ]
+        with (patch('atelier.index.index_lookup', return_value={forearm.casefold() + '.uasset': (forearm, '', '')}),
+              patch('atelier.paths.skin_entries', return_value=[]),
+              patch('atelier.import_server.available', return_value=True),
+              patch('atelier.handlers.costume_components.installed_components', return_value=[]),
+              patch.object(meshstudio, 'preview_bindings', side_effect=lambda *_: [slot.copy() for slot in slots])):
+            for skin in ('1049001', '1049100', '1049101'):
+                arms, hair = meshstudio.material_bindings(skin, [{'game_rel': body}])
+                self.assertEqual(arms['preview_game_rel'], forearm)
+                self.assertEqual(arms['game_rel'], scalp)
+                self.assertNotIn('preview_game_rel', hair)
+
+    def test_adam_inherited_lobby_wand_uses_the_costume_material_in_preview(self):
+        root = 'Characters/1046/1046001/Weapons/Wand'
+        wand = f'{root}/Meshes/SK_WP_1046001_Wand_1046001'
+        stock = f'{root}/Materials/MI_1046001_Weapon'
+        slot = {'key': 'wand', 'slot_index': 0, 'slot_name': 'MI_1046001_Weapon', 'game_rel': stock}
+        with (patch('atelier.paths.skin_entries') as entries,
+              patch('atelier.import_server.available', return_value=True),
+              patch('atelier.handlers.costume_components.installed_components',
+                    return_value=[{'game_rel': wand, 'materials': [], 'shape': '0'}]) as components,
+              patch.object(meshstudio, 'preview_bindings', side_effect=lambda *_: [slot.copy()])):
+            for skin in ('1046100', '1046102'):
+                with self.subTest(skin=skin):
+                    colour = f'Characters/1046/{skin}/Weapons/Materials/MI_{skin}_Weapon'
+                    entries.return_value = [(colour + '.uasset', '')]
+                    components.return_value[0]['materials'] = []
+                    resolved, = meshstudio.material_bindings(skin, [{'game_rel': wand, 'lobby_shape': '0'}])
+                    self.assertEqual(resolved['preview_game_rel'], colour)
+                    self.assertEqual(resolved['game_rel'], stock)
+                    selected = 'Characters/1046/1046001/Weapons/Wand/Materials/MI_Another'
+                    components.return_value[0]['materials'] = [selected]
+                    override, = meshstudio.material_bindings(skin, [{'game_rel': wand, 'lobby_shape': '0'}])
+                    self.assertEqual(override['game_rel'], selected)
+                    self.assertNotIn('preview_game_rel', override)
+
     def test_future_foundation_black_colour_ids_use_their_own_materials(self):
         variants = (('1017503', '1017501', '', 'Textures'), ('1036506', '1036504', '', 'Texture'),
                     ('1040502', '1040501', '10400_', 'Textures'), ('1050503', '1050501', '', 'Textures'),

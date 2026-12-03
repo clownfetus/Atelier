@@ -980,6 +980,27 @@ def material_bindings(skin_id, meshes):
                     binding.update(game_rel=override, material_set_override=True)
             if preview := _iron_man_lobby_pod_material(skin_id, binding):
                 binding['preview_game_rel'] = preview
+            if (skin_id in ('1046100', '1046102') and record.get('lobby_shape') is not None
+                    and is_adam_staff(gr)
+                    and (resolved or '').casefold() == 'characters/1046/1046001/weapons/wand/materials/mi_1046001_weapon'
+                    and not binding.get('mapping_error') and not binding.get('shared_slots')
+                    and binding.get('mapping_via') != 'ambiguous'):
+                # The inherited Lobby wand retains the stock material. Its
+                # Colour ID material also fits the inherited mesh.
+                wand = f'Characters/1046/{skin_id}/Weapons/Materials/MI_{skin_id}_Weapon'
+                if wand in candidates.get(canon(os.path.basename(wand)), ()):
+                    binding['preview_game_rel'] = wand
+            if (gr.casefold() == 'characters/1049/1049001/meshes/sk_1049_1049001'
+                    and (resolved or '').casefold() == 'characters/1049/1049001/materials/mi_1049001_hair_1'
+                    and (binding.get('slot_name') or '').casefold() == 'mi_1049001_equip_05'
+                    and not binding.get('mapping_error') and not binding.get('shared_slots')):
+                # The arm-hair cards use their own diffuse and mask. The
+                # resolved scalp material wraps the wrong atlas over them.
+                from atelier.index import index_lookup
+
+                forearm_hair = 'Characters/1049/1049001/Materials/MI_1049001_Equip_05'
+                if forearm_hair.casefold() + '.uasset' in index_lookup():
+                    binding['preview_game_rel'] = forearm_hair
             if (skin_id == '1060100' and not binding.get('mapping_error') and not binding.get('shared_slots')
                     and re.fullmatch(r'Characters/1060/1060001/Meshes/10600/SK_10600_1060001(?:_Lobby)?', gr, re.I)
                     and re.fullmatch(r'Characters/1060/1060001/Materials/10600/(?:Lobby/)?MI_10600_1060001_Hair_02',

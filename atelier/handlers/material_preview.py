@@ -282,6 +282,22 @@ def standing_body_surface(params, mesh_game_rel):
         # The active arm uses a different slot. Some costumes author their
         # hidden arm or tentacle sections with a local copy of M_Hide.
         return {**params, 'preview_hidden': True}
+    if re.fullmatch(r'Characters/1049/(1049\d{3})/Meshes/SK_1049_\1(?:_Lobby)?', mesh_game_rel, re.I):
+        if material.casefold() in _HIDDEN_MATERIALS:
+            return {**params, 'preview_hidden': True}
+        if (mesh_game_rel.casefold() in (
+                'characters/1049/1049001/meshes/sk_1049_1049001',
+                'characters/1049/1049001/meshes/sk_1049_1049001_lobby',
+            )
+                and (params.get('slot_name') or '').casefold() in ('mi_1049001_hair_01_angerhair', 'mi_1049001_hair_01')
+                and re.fullmatch(r'Characters/1049/1049001/Materials/(?:Lobby/)?MI_1049001_Hair_1', material, re.I)
+                and not params.get('shared_slots') and not params.get('mapping_error')):
+            # The standing idle uses the regular hair beneath the rage layer.
+            return {**params, 'preview_hidden': True}
+    if (mesh_game_rel.casefold() == 'characters/1046/1046001/meshes/sk_1046_1046001_lobby'
+            and material.casefold() in _HIDDEN_MATERIALS
+            and (params.get('slot_name') or '').casefold() == 'mi_facial_bs'):
+        return {**params, 'preview_hidden': True}
     if re.fullmatch(r'Characters/1014/(1014\d{3})/Meshes/SK_1014_\1(?:_Lobby)?', mesh_game_rel, re.I):
         if material.casefold() in _HIDDEN_MATERIALS:
             return {**params, 'preview_hidden': True}

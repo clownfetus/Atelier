@@ -710,6 +710,14 @@ const adjusted = previewPaintTint({game_rel: galactaTail}, authored);
 assert.ok(adjusted[0] > authored[0] && adjusted[2] > adjusted[0]);
 assert.equal(adjusted[3], authored[3]);
 assert.equal(previewPaintTint({game_rel: galactaTail.replace('Equip_04', 'Equip_01')}, authored), authored);
+const goldHair = [.44792, .41215, .23329, 0];
+for (const folder of ['Materials', 'Materials/Lobby']) {
+  const hair = 'Characters/1046/1046102/' + folder + '/MI_1046102_Hair_01';
+  const preview = previewPaintTint({game_rel: hair}, goldHair);
+  assert.equal(preview[3], goldHair[3]);
+  assert.ok(preview.slice(0, 3).every((value, channel) => value > goldHair[channel]));
+  assert.equal(previewPaintTint({game_rel: hair.replace('Hair_01', 'Hair_02')}, goldHair), goldHair);
+}
 const visor = previewEffects({
   game_rel: 'Characters/1014/1014501/Materials/Lobby/MI_1014501_Equip',
   surface: {parent: 'M_1014501_Equip', blend_mode: 'BLEND_TranslucentGreyTransmittance'},
@@ -908,6 +916,19 @@ for (const [id, slot] of [['1066001', '05'], ['1066100', '05'], ['1066101', '04'
     assert.equal(cloth?.kind, 'capeLining');
     assert.deepEqual(cloth.maps, {liningColour: `lining-${id}`});
   }
+}
+for (const form of ['', '_Lobby']) {
+  const cape = {
+    mesh_game_rel: 'Characters/1046/1046001/Meshes/SK_1046_1046001' + form,
+    surface: {shader_master: 'M_Common_Cape', two_sided: true},
+    textures: {BaseColor: 'gold-exterior', BackBaseColor: 'jade-lining'},
+    colors: [{name: 'BackBaseTint', rgba: [.25, .25, .25, 0]}],
+  };
+  const lining = previewEffects(cape);
+  assert.equal(lining?.kind, 'capeLining');
+  assert.equal(lining.maps.liningColour, 'jade-lining');
+  assert.deepEqual(lining.uniforms.atelierLiningTint, [.25, .25, .25]);
+  assert.equal(previewEffects({...cape, surface: {...cape.surface, two_sided: false}}), null);
 }
 const capeGlass = new THREE.MeshStandardMaterial();
 applySurface(capeGlass, {

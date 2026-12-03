@@ -574,6 +574,10 @@ export function previewPaintTint(info, rgba) {
     const tint = rgba || [1, 1, 1, 1];
     return [...tint.slice(0, 3).map(channel => channel * 1.24), tint[3]];
   }
+  if (rgba && /^Characters\/1046\/1046102\/Materials\/(?:Lobby\/)?MI_1046102_Hair_01$/i.test(info.game_rel)) {
+    // Restore the gold highlights on the solid hair cards under Studio lighting.
+    return [...rgba.slice(0, 3).map(channel => channel * 1.6), rgba[3]];
+  }
   const tail = /^Characters\/1032\/(1032\d{3})\/Materials\/(?:Lobby\/)?MI_\1_(Equip_\d{2})$/i.exec(info.game_rel || '');
   const palette = tail && squirrelTailColours[tail[1]];
   if (rgba && palette?.slots.test(tail[2])) {
@@ -677,9 +681,11 @@ export function capeLiningSlot(info) {
   const mesh = info.mesh_game_rel || '';
   const cloak = /\/SK_10251_\d+(?:_[^/]+)?$/i.test(mesh);
   const moonKnightCape = /^Characters\/1030\/1030\d{3}\/Meshes\//i.test(mesh) && /^M_Common_Cape$/i.test(master);
+  const warlockCape = /^Characters\/1046\/1046001\/Meshes\/SK_1046_1046001(?:_Lobby)?$/i.test(mesh) &&
+    /^M_Common_Cape$/i.test(master);
   const hoodCape = /^M_1066002_Cape$/i.test(master) &&
     /^Characters\/1066\/(1066001|106610[01]|1066500)\/Materials\/(?:Lobby\/)?MI_\1_Equip_0[145]$/i.test(info.game_rel);
-  if (!cloak && !moonKnightCape && !hoodCape && !usesRogueSeasonTwoCape(info)) return null;
+  if (!cloak && !moonKnightCape && !warlockCape && !hoodCape && !usesRogueSeasonTwoCape(info)) return null;
   return Object.entries(info.textures || {}).find(([name, path]) => path && canonical(name) === 'backbasecolor')?.[0] || null;
 }
 
