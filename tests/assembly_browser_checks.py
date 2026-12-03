@@ -123,6 +123,14 @@ def run_assembly_checks(context, url, report, checks):
           };
         }""")
         point = tab.evaluate('__assembly.point()'); tab.mouse.click(point['x'],point['y'])
+        tab.wait_for_selector('#assembly-links.is-linking', state='visible', timeout=3000)
+        highlights = tab.locator('#assembly-links .assembly-link-glint').evaluate_all(
+            'paths=>paths.map(path=>{const s=getComputedStyle(path);return [s.stroke,s.filter,s.animationName,s.animationIterationCount]})')
+        assert len(highlights) == 2 and highlights[0][0] != highlights[1][0], highlights
+        assert all(halo.startswith('drop-shadow(') and animation == 'assembly-link-glint' and repeats == '1'
+                   for _, halo, animation, repeats in highlights), highlights
+        tab.wait_for_selector('#assembly-links', state='hidden')
+        checks.append('Verified links carry distinct material and texture highlights and retract after one draw')
         tab.wait_for_selector('.assembly-texture-card')
         assert tab.locator('.assembly-texture-card').count() == 4
         tab.wait_for_function('__thumbOpenings.length>0')
@@ -132,6 +140,8 @@ def run_assembly_checks(context, url, report, checks):
         assert tab.evaluate('__assembly.state().surface') == 'Torso fixture'
         inspector = tab.locator('#assembly-material-context')
         assert inspector.get_by_role('heading', name='Body', exact=True).is_visible()
+        assert tab.get_by_text('Material tint', exact=True).is_visible()
+        assert tab.get_by_text('Target colour', exact=True).is_visible()
         assert 'Affects 3 visible sections' in inspector.inner_text()
         assert inspector.get_by_role('button', name='Edit material', exact=True).is_visible()
         material_path = inspector.get_by_text('Materials/MI_Body', exact=True)
@@ -176,6 +186,20 @@ def run_assembly_checks(context, url, report, checks):
         tab.wait_for_selector('#material-overlay.active')
         assert tab.locator('#mat-title').inner_text() == 'Body'
         assert tab.locator('#mat-sub').inner_text() == 'Materials/MI_Body'
+        material_editor = tab.locator('#material-overlay .mat-modal')
+        gradients = []
+        tab.mouse.move(0, 0)
+        for theme in ('light', 'dark'):
+            tab.locator('#settings-theme').evaluate(
+                '(control, theme)=>{control.value=theme;control.dispatchEvent(new Event("change"));}', theme)
+            assert tab.locator('html').get_attribute('data-theme') == theme
+            gradient, size = material_editor.evaluate(
+                'editor=>{const style=getComputedStyle(editor);return [style.backgroundImage,style.backgroundSize]}')
+            assert gradient.startswith('linear-gradient(') and size == '100% 3px', (gradient, size)
+            gradients.append(gradient)
+            material_editor.screenshot(path=str(report/f'assembly-material-edge-{theme}.png'), animations='disabled')
+        assert gradients[0] != gradients[1]
+        checks.append('The material editor renders a different three-pixel copper-to-peach edge in light and dark')
         tab.locator('#mat-close').click()
         tab.wait_for_selector('#viewport-overlay.active')
         tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
@@ -193,6 +217,9 @@ def run_assembly_checks(context, url, report, checks):
         tab.locator('.assembly-section').filter(has_text='Unknown').click()
         tab.wait_for_function("document.getElementById('assembly-material-context').textContent.includes('Reference unverified')")
         assert 'Reference unverified' in tab.locator('#assembly-material-context').inner_text()
+        assert tab.locator('#assembly-stage-selection [data-piece]').count() == 1
+        assert not tab.locator('#assembly-material-context h3[data-piece], #assembly-textures h3[data-piece]').count()
+        assert not tab.locator('#assembly-links').is_visible()
         assert not tab.locator('.assembly-texture-card').count()
         assert tab.locator('#viewport-material-editor').is_hidden()
         assert 'Materials/MI_Unknown' in tab.locator('#assembly-material-context').inner_text()
@@ -269,7 +296,24 @@ def run_assembly_checks(context, url, report, checks):
         assert_brand_presentation(tab)
         checks.append('Assembly uses the approved mesh band, typography and contrast across all six presets in light and dark')
         tab.set_viewport_size({'width':1024,'height':768})
+        tab.mouse.move(0, 0)
         tab.screenshot(path=str(report/'assembly-light-1024.png'))
+        markers = tab.evaluate('''() => {
+          const signature = element => {
+            const {content, backgroundColor, clipPath, borderRadius} = getComputedStyle(element, '::before');
+            return content === 'none' ? null : [backgroundColor, clipPath, borderRadius];
+          };
+          return ['.assembly-section[aria-pressed="true"] small', '#assembly-material-context h3', '#assembly-textures h3']
+            .map((selector, index) => {
+              const piece = ['mesh', 'material', 'texture'][index];
+              return [signature(document.querySelector(selector)),
+                signature(document.querySelector('#assembly-stage-selection [data-piece="' + piece + '"]'))];
+            });
+        }''')
+        assert all(panel and panel == trail for panel, trail in markers), markers
+        assert len({tuple(panel[1:]) for panel, _ in markers}) == 3, markers
+        assert not tab.locator('#assembly-links').is_visible()
+        checks.append('In a 1024×768 reduced-motion window, the chosen row, inspector and texture shelf match the trail by shape and colour')
         assert tab.locator('#viewport-box').evaluate('el=>el.scrollWidth<=el.clientWidth+2')
         assert tab.locator('#viewport-body').evaluate('el=>el.scrollWidth<=el.clientWidth+2')
         assert tab.locator('.assembly-geometry-actions > button, .assembly-model-actions > summary').evaluate_all('controls=>controls.every(control=>{const r=control.getBoundingClientRect(),panel=control.closest(".assembly-sidebar-content").getBoundingClientRect();return r.top>=panel.top&&r.bottom<=panel.bottom;})'), 'Compact geometry actions must remain visible'
@@ -280,6 +324,18 @@ def run_assembly_checks(context, url, report, checks):
         tab.locator('#viewport-showcase').click()
         assert tab.locator('#viewport-uv-toggle').is_enabled() and tab.locator('.assembly-section').first.is_visible()
         checks.append('Assembly supports light/dark and reduced motion, fits 1024px, and keeps the editing layout when toggling Showcase')
+
+        tab.emulate_media(reduced_motion='no-preference')
+        motion = tab.locator('#settings-motion')
+        previous_motion = motion.input_value()
+        motion.select_option('off', force=True)
+        tab.locator('.assembly-section').filter(has_text='Trim').click()
+        tab.wait_for_function("document.querySelector('#assembly-texture-cards').textContent.includes('No texture slots')")
+        assert tab.locator('#assembly-material-context h3[data-piece="material"]').is_visible()
+        assert not tab.locator('#assembly-textures h3[data-piece]').count()
+        assert not tab.locator('#assembly-links').is_visible()
+        motion.select_option(previous_motion, force=True)
+        checks.append('Motion Off keeps the verified material marker and omits the texture marker when there are no slots')
 
         effects = [{'name':f'NS_AssemblyFixture_LongEffectName_{i:02d}',
                     'game_rel':f'VFX/NS_AssemblyFixture_{i:02d}', 'sources':[MESH]} for i in range(1, 31)]

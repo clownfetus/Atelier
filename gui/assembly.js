@@ -8,6 +8,11 @@ const make = (tag, text, cls) => {
   if (cls) node.className = cls;
   return node;
 };
+function pieceLabel(tag, text, piece) {
+  const node = make(tag, text, 'assembly-piece');
+  if (piece) node.dataset.piece = piece;
+  return node;
+}
 const leaf = path => String(path || '').split('/').pop();
 const roleLabel = source => ({basecolor:'Diffuse', specular:'Specular', normal:'Normal', orm:'Packed mask',
   dye:'ColorID', emissive:'Emissive', opacity:'Opacity', ao:'Occlusion'}[source.role] || source.slot);
@@ -52,10 +57,11 @@ export function createAssemblyView(api) {
 
   const shelf = make('section', null, 'assembly-textures'); shelf.id = 'assembly-textures';
   shelf.setAttribute('aria-label', 'Connected textures');
-  shelf.innerHTML = `<div class="assembly-panel-head"><span class="assembly-number">03</span><h3>Textures</h3><span id="assembly-texture-count" class="assembly-count"></span><span id="assembly-texture-context"></span><button id="assembly-textures-collapse" class="assembly-icon" aria-label="Collapse textures" aria-expanded="true"><i data-lucide="chevron-down" size="16"></i></button></div>
+  shelf.innerHTML = `<div class="assembly-panel-head"><h3 class="assembly-piece">Textures</h3><span id="assembly-texture-count" class="assembly-count"></span><span id="assembly-texture-context"></span><button id="assembly-textures-collapse" class="assembly-icon" aria-label="Collapse textures" aria-expanded="true"><i data-lucide="chevron-down" size="16"></i></button></div>
     <div id="assembly-texture-cards" role="group" aria-label="Material texture bindings"></div>
     <div id="assembly-texture-actions" hidden></div>`;
   body.append(shelf);
+  const textureHeading = shelf.querySelector('h3');
 
   const context = make('div'); context.id = 'assembly-material-context';
   $('viewport-material-editor').before(context);
@@ -67,8 +73,17 @@ export function createAssemblyView(api) {
   const links = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   links.id = 'assembly-links'; links.setAttribute('aria-hidden', 'true');
   // The two dashed links draw out from the part through a solid mask that grows along them (P4b.7).
-  links.innerHTML = '<g mask="url(#assembly-link-mask)"><path/><path/><circle r="4"/></g>' +
-    '<defs><mask id="assembly-link-mask" maskUnits="userSpaceOnUse"><path pathLength="1"/><path pathLength="1"/></mask></defs>';
+  links.innerHTML = `
+    <defs><mask id="assembly-link-mask" maskUnits="userSpaceOnUse">
+      <path data-link="material" pathLength="1"/><path data-link="texture" pathLength="1"/>
+    </mask></defs>
+    <g mask="url(#assembly-link-mask)">
+      <path data-link="material"/><path data-link="texture"/><circle r="4"/>
+      <path class="assembly-link-glint" data-link="material" pathLength="1"/>
+      <path class="assembly-link-glint" data-link="texture" pathLength="1"/>
+    </g>`;
+  const materialLinks = links.querySelectorAll('[data-link="material"]');
+  const textureLinks = links.querySelectorAll('[data-link="texture"]');
   stage.append(links);
   const focusPanel = make('button', 'Geometry & Effects', 'assembly-geometry-reopen'); focusPanel.id = 'assembly-geometry-reopen';
   focusPanel.type = 'button'; focusPanel.setAttribute('aria-controls', geometry.id); stage.append(focusPanel);
@@ -119,12 +134,14 @@ export function createAssemblyView(api) {
       for (const section of entries) {
         const row = button('', () => choose(section), 'assembly-section');
         row.dataset.section = section.id; row.dataset.material = section.name;
-        row.setAttribute('aria-pressed', String(picked?.id === section.id && selected === section.name));
+        const isPicked = picked?.id === section.id && selected === section.name;
+        row.setAttribute('aria-pressed', String(isPicked));
         const dot = make('span', null, 'assembly-section-dot');
         const info = data[section.name];
         if (info?.colors?.length) dot.style.background = api.swatch(section.name, info);
         const name = make('span', api.label(section.name));
-        row.append(dot, name, make('small', String(sections.indexOf(section)+1).padStart(2,'0')));
+        const number = String(sections.indexOf(section)+1).padStart(2,'0');
+        row.append(dot, name, pieceLabel('small', number, isPicked ? 'mesh' : ''));
         row.title = `${section.owner.name} · Preview section ${section.groupIndex + 1} · ${info?.slot_name || section.name}`;
         row.classList.toggle('is-hidden', !section.material.visible);
         list.append(row);
@@ -199,7 +216,7 @@ export function createAssemblyView(api) {
     meta.append(make('span', section ? 'Selected surface' : 'Selected material', 'vp-selection-label'));
     if (edited[selected]) meta.append(make('span', 'Unsaved changes', 'vp-selection-state vp-draft-state'));
     else if (trusted) meta.append(make('span', ownership(info.game_rel), 'vp-selection-state'));
-    summary.append(meta, make('h3', api.label(selected)));
+    summary.append(meta, pieceLabel('h3', api.label(selected), trusted ? 'material' : ''));
     context.append(summary);
     if (!info && api.state().loading) {
       context.append(make('p', 'Reading material references…', 'assembly-empty'));
@@ -306,6 +323,8 @@ export function createAssemblyView(api) {
   function renderTextures(force = false) {
     const info = selectedInfo(), sources = boundTextures(info);
     const {project, selected, loading} = api.state();
+    if (sources.length) textureHeading.dataset.piece = 'texture';
+    else delete textureHeading.dataset.piece;
     if (!info && selected && loading) return;
     const trusted = verifiedBinding(info), owners = sources.map(source => ownership(source.game_rel, source.custom));
     const signature = JSON.stringify([project, selected, sources, owners, texturesCollapsed]);
@@ -411,9 +430,10 @@ export function createAssemblyView(api) {
     if (!selected) {
       selection.append(make('span', 'Select a surface to see its material and textures.'));
     } else {
-      const meshNode = make('strong', api.label(selected), 'assembly-trail-node'); meshNode.dataset.piece = 'mesh';
-      const matNode = make('span', verifiedBinding(info) ? leaf(info.game_rel) : 'Reference unverified', 'assembly-trail-node'); matNode.dataset.piece = 'material';
-      const texNode = make('span', texture ? `${texture.slot} · ${names.size} slot(s)` : `${boundTextures(info).length} textures`, 'assembly-trail-node'); texNode.dataset.piece = 'texture';
+      const trusted = verifiedBinding(info), textureCount = boundTextures(info).length;
+      const meshNode = pieceLabel('strong', api.label(selected), picked ? 'mesh' : '');
+      const matNode = pieceLabel('span', trusted ? leaf(info.game_rel) : 'Reference unverified', trusted ? 'material' : '');
+      const texNode = pieceLabel('span', texture ? `${texture.slot} · ${names.size} slot(s)` : `${textureCount} textures`, textureCount ? 'texture' : '');
       selection.append(meshNode, make('span', '→', 'assembly-connection-arrow'),
         matNode, make('span', '→', 'assembly-connection-arrow'), texNode);
     }
@@ -458,18 +478,24 @@ export function createAssemblyView(api) {
     inspect.disabled = !section?.mesh_game_rel || !!effectsRequest; host.append(inspect);
   }
 
+  function clearLink() {
+    clearTimeout(linkTimer);
+    links.classList.remove('is-linking');
+  }
+
   function pulse() {
-    if (!active || panels.getAttribute('aria-expanded') === 'false' || !surface || !verifiedBinding(selectedInfo())) return;
-    clearTimeout(linkTimer); links.classList.remove('is-linking');
+    clearLink();
+    const info = selectedInfo();
+    if (!active || panels.getAttribute('aria-expanded') === 'false' || !surface || !verifiedBinding(info)) return;
     if (window.AtelierMotionPolicy?.allows(1) === false || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const bounds = new THREE.Box3().setFromObject(surface.object), point = bounds.getCenter(new THREE.Vector3()).project(api.camera);
     if (![point.x, point.y, point.z].every(Number.isFinite) || point.z < -1 || point.z > 1 || Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return;
     const w = stage.clientWidth, h = stage.clientHeight, x = (point.x + 1)*w/2, y = 58 + (1-point.y)*(h-58)/2;
     links.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    const paths = links.querySelectorAll('path');
-    paths[0].setAttribute('d', `M${x},${y} C${x+40},${y} ${w-60},${h*.5} ${w},${h*.5}`);
-    paths[1].setAttribute('d', `M${x},${y} C${x},${y+40} ${w*.5},${h-20} ${w*.5},${h}`);
-    paths[2]?.setAttribute('d', paths[0].getAttribute('d')); paths[3]?.setAttribute('d', paths[1].getAttribute('d'));
+    const materialPath = `M${x},${y} C${x+40},${y} ${w-60},${h*.5} ${w},${h*.5}`;
+    const texturePath = boundTextures(info).length ? `M${x},${y} C${x},${y+40} ${w*.5},${h-20} ${w*.5},${h}` : '';
+    for (const path of materialLinks) path.setAttribute('d', materialPath);
+    for (const path of textureLinks) path.setAttribute('d', texturePath);
     links.querySelector('circle').setAttribute('cx', x); links.querySelector('circle').setAttribute('cy', y);
     void links.getBoundingClientRect(); links.classList.add('is-linking');
     linkTimer = setTimeout(() => links.classList.remove('is-linking'), 770);
@@ -478,7 +504,15 @@ export function createAssemblyView(api) {
   function sync() {
     if (!active) return;
     const state = api.state(); sections = modelSections(state.objects, state.metadata);
-    if (state.selected !== lastMaterial) { if (surface?.name !== state.selected) surface = null; texture = null; materialFocus = false; lastMaterial = state.selected; }
+    if (state.selected !== lastMaterial) {
+      if (surface?.name !== state.selected) {
+        surface = null;
+        clearLink();
+      }
+      texture = null;
+      materialFocus = false;
+      lastMaterial = state.selected;
+    }
     if (surface && !hitSection(sections, surface)) surface = null;
     renderGeometry(); renderMaterial(); renderTextures(); renderEffects(); updateRelationships();
     window.AtelierIcons?.createIcons({nodes:[geometry, context]});
@@ -568,7 +602,7 @@ export function createAssemblyView(api) {
     setPanelsVisible(true);
     materialBrowse.setAttribute('aria-expanded', 'false');
     effectsRequest?.abort(); effectsRequest = null; query = ''; $('assembly-search').value = '';
-    releaseThumbnails(); shelfSignature = ''; clearTimeout(linkTimer); links.classList.remove('is-linking'); api.highlight(null); schedule();
+    releaseThumbnails(); shelfSignature = ''; clearLink(); api.highlight(null); schedule();
   }
   window.addEventListener('atelier:project-assets', schedule);
   window.addEventListener('pagehide', () => { reset(); cancelAnimationFrame(syncFrame); });

@@ -1,5 +1,21 @@
 /* Material workflow: compact groups, explicit reference values and draft state. */
-#material-overlay .mat-modal { max-width: 900px; }
+#material-overlay .mat-modal {
+  max-width: 900px;
+  border-top-color: transparent;
+  background-image: linear-gradient(90deg, #C66C49, #DB9870);
+  background-repeat: no-repeat;
+  background-size: 100% 3px;
+  background-origin: border-box;
+}
+:root[data-theme="dark"] #material-overlay .mat-modal {
+  background-image: linear-gradient(90deg, var(--atelier-material), #FFCA9E);
+}
+@media (forced-colors: active) {
+  :root[data-theme] #material-overlay .mat-modal {
+    border-top-color: CanvasText;
+    background-image: none;
+  }
+}
 #material-overlay .mat-body { max-height: 67vh; padding-top: 12px; }
 #material-overlay .mat-head-titles { min-width: 0; }
 #material-overlay .mat-tool-label { margin-bottom: 3px; color: var(--muted); font: var(--studio-type-detail); }
