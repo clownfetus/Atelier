@@ -5,7 +5,7 @@ import threading
 import traceback
 import os
 import datetime
-from concurrent.futures import Future
+from concurrent.futures import Future, wait
 from pathlib import Path
 from atelier.updates import recover_interrupted
 
@@ -41,6 +41,9 @@ _ROOT = (os.path.dirname(sys.executable) if getattr(sys, "frozen", False)
          else os.path.dirname(os.path.abspath(__file__)))
 _DATA_ROOT = os.path.realpath(os.environ["ATELIER_DATA_DIR"]) if os.environ.get("ATELIER_DATA_DIR") else _ROOT
 URL = frontend_url(os.path.join(getattr(sys, "_MEIPASS", _ROOT), "gui"))
+
+_STARTUP_NOTICE_AFTER = 15
+_STARTUP_TIMEOUT = 90
 
 
 def _show_launch_toast():
@@ -103,6 +106,44 @@ def _run_server(startup):
         startup.set_exception(error)
 
 
+def _show_startup_error(message):
+    print(message, file=sys.stderr)
+    if os.name == "nt":
+        import ctypes
+        logs = os.path.join(_DATA_ROOT, "_logs")
+        ctypes.windll.user32.MessageBoxW(
+            None, f"{message}\n\nSee the latest log in this folder.\n{logs}", "Atelier startup", 0x10,
+        )
+    else:
+        hostos.notify("Atelier startup", message)
+
+
+def _start_server():
+    # A cold backend can take longer than the notice delay. Open the window
+    # as soon as the listener is ready, leaving time for updater health checks.
+    deadline = time.monotonic() + _STARTUP_TIMEOUT
+    startup = Future()
+    server = threading.Thread(target=_run_server, args=(startup,), name="atelier-server", daemon=True)
+    server.start()
+    if not wait((startup,), timeout=_STARTUP_NOTICE_AFTER).done:
+        print("Atelier is still starting its local server.", file=sys.stderr)
+        _show_launch_toast()
+        if not wait((startup,), timeout=max(0, deadline - time.monotonic())).done:
+            frame = sys._current_frames().get(server.ident)
+            if frame is not None:
+                traceback.print_stack(frame, file=sys.stderr)
+            _show_startup_error("Server did not start in time.")
+            return False
+
+    try:
+        startup.result()
+    except Exception:
+        traceback.print_exc()
+        _show_startup_error("Could not start Atelier's local server.")
+        return False
+    return True
+
+
 def main():
     from atelier.windows_runtime import launch_issue
     issue = launch_issue()
@@ -116,18 +157,7 @@ def main():
     webview.settings['ALLOW_DOWNLOADS'] = True  # Viewer captures use the native Save As dialog.
     _setup_logging()
 
-    # The listener can signal readiness directly, avoiding localhost's IPv6 fallback
-    # while keeping the browser URL (and its saved profile) on the existing origin.
-    startup = Future()
-    threading.Thread(target=_run_server, args=(startup,), daemon=True).start()
-    try:
-        startup.result(timeout=15)
-    except TimeoutError:
-        print("Server did not start in time.", file=sys.stderr)
-        return 1
-    except Exception:
-        print("Could not start Atelier's local server.", file=sys.stderr)
-        traceback.print_exc()
+    if not _start_server():
         return 1
 
     appearance = WindowTheme(_DATA_ROOT)
