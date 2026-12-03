@@ -660,12 +660,14 @@ export function createViewportInspection(api) {
   function renderPass(original = false, showcase = false, comic=false,canonical=false) {
     const restore = [];
     const gridVisible=grid.visible,toon=comic&&lighting!=='hero-gallery'&&(canonical||!['flat','emissive'].includes(lighting));
+    const {showAbilityWeapons} = api.materials();
     try {
     if(canonical)grid.visible=false;
     modelRoot.traverse(mesh => {
       if (!mesh.isMesh) return;
       restore.push([mesh, mesh.material]);
-      const shown = m => m.userData?.heldDuplicate ? replacedCopy : !m.visible ? m : displayMaterial(m, original, showcase,toon);
+      const shown = m => m.userData?.heldDuplicate || (m.userData?.previewAbilityWeapon && !showAbilityWeapons)
+        ? replacedCopy : !m.visible ? m : displayMaterial(m, original, showcase,toon);
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(shown) : shown(mesh.material);
     });
       const previousClear = renderer.autoClear;

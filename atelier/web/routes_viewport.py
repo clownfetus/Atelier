@@ -173,6 +173,7 @@ def register(app, R):
         if not skin_id and not body.get('meshes'):
             return json.dumps({"ok": False, "error": "missing skin_id"})
         if body.get('meshes'):
+            from atelier.handlers.material_preview import standing_body_surface
             from atelier.handlers.meshstudio import material_bindings
             from atelier.handlers.texture import prefetch_exact
             bindings = list(material_bindings(skin_id, body['meshes']))
@@ -216,7 +217,9 @@ def register(app, R):
                 except Exception as exc:
                     print(f'[skin_materials] texture prefetch failed: {exc}', file=sys.stderr, flush=True)
             empty = {'colors': [], 'scalars': [], 'textures': {}}
-            out = {binding['key']: {**materials.get(binding.get('game_rel'), empty), **binding} for binding in bindings}
+            out = {binding['key']: standing_body_surface({**materials.get(binding.get('game_rel'), empty), **binding},
+                                                         binding.get('mesh_game_rel'))
+                   for binding in bindings}
             return json.dumps({'ok': True, 'materials': out})
         out, seen = {}, set()
         for p, _c in R.skin_entries(skin_id):

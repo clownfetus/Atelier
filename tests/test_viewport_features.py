@@ -166,6 +166,56 @@ class MaterialLoading(unittest.TestCase):
         seen = self.preview(OSError('Fixture native extractor unavailable'))
         self.assertEqual(len([row for row in seen if row[0] == 'read']), 2)
 
+    def test_iron_man_keeps_dissolved_ability_materials_off_only_on_the_body(self):
+        from atelier.handlers import meshstudio
+
+        stock = 'Characters/1034/1034001'
+        skin = 'Characters/1034/1034300'
+        body = skin + '/Meshes/SK_1034_1034300'
+        weapon = skin + '/Weapons/FloatingGun/Meshes/SK_WP_1034300_FloatingGun_01'
+        parent = stock + '/Weapons/FloatingGun/Materials/MI_1034001_FloatingGun_Weapon_02'
+        dormant = skin + '/Weapons/Railgun/Materials/MI_1034300_Railgun_Weapon_02'
+        active = skin + '/Weapons/Railgun/Materials/MI_Active'
+        lookalike = skin + '/Materials/MI_Lookalike'
+        masked = {'blend_mode': 'BLEND_Masked', 'opacity': 1}
+        master = {'parent': 'M_1034001_Weapon01', 'parent_path': stock + '/Materials/M_1034001_Weapon01'}
+        derived = {**masked, 'parent': parent.rsplit('/', 1)[-1], 'parent_path': parent}
+        records = {
+            parent: {'surface': {**masked, **master}, 'scalars': [{'name': 'DissolveProcess', 'value': 1}]},
+            dormant: {'surface': derived},
+            active: {'surface': derived, 'scalars': [{'name': 'DissolveProcess', 'value': 0}]},
+            lookalike: {'surface': {**masked, **master, 'parent_path': 'Other/M_1034001_Weapon01'},
+                        'scalars': [{'name': 'DissolveProcess', 'value': 1}]},
+        }
+        bindings = [
+            {'key': key, 'mesh_game_rel': mesh, 'game_rel': material, 'slot_index': i, 'hidden': key == 'saved'}
+            for i, (key, mesh, material) in enumerate((('idle', body, dormant), ('prop', weapon, dormant),
+                                                       ('active', body, active), ('custom', body, lookalike),
+                                                       ('saved', body, dormant)))
+        ]
+        data = json.dumps({'skin_id': '1034300', 'meshes': [{'game_rel': path} for path in (body, weapon)]}).encode()
+        env = {}
+        setup_testing_defaults(env)
+        env.update(PATH_INFO='/api/skin_materials', REQUEST_METHOD='POST',
+                   CONTENT_TYPE='application/json', CONTENT_LENGTH=str(len(data)), **{'wsgi.input': BytesIO(data)})
+        with patch.object(meshstudio, 'material_bindings', return_value=bindings), \
+                patch.object(R.import_server, 'available', return_value=True), \
+                patch.object(R, 'read_material', side_effect=lambda path, **_: records[path]):
+            response = R.app(env, lambda status, headers, exc_info=None: self.assertTrue(status.startswith('200')))
+            try:
+                surfaces = json.loads(b''.join(response))['materials']
+            finally:
+                if hasattr(response, 'close'):
+                    response.close()
+        for binding in bindings:
+            key = binding['key']
+            result = surfaces[key]
+            self.assertEqual({key: result.get(key) for key in binding}, binding)
+            self.assertEqual(result.get('preview_ability_weapon', False), key in ('idle', 'saved'))
+            self.assertEqual(result['surface']['opacity'], 1)
+            self.assertNotIn('preview_omitted', result['surface'])
+        self.assertEqual(records[dormant]['surface']['opacity'], 1)
+
 
 class IdleDiscovery(unittest.TestCase):
     mesh='Characters/1029/1029100/Meshes/10291/SK_Test'

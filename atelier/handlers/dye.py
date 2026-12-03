@@ -58,6 +58,17 @@ _BRIGHT_PALETTE_REGIONS = {
     # The Spirit Squad's undersuit uses the blue dye in Colour ID 2 on each panel.
     **{f"characters/1057/1057800/materials/{form}mi_1057800_equip_{slot}": {2: DYE_BASE}
        for form in ("", "lobby/") for slot in ("01", "02", "04", "05")},
+    # Magma Menace and Rosy Ruin use Colour ID 1 for the hood, body and limbs of the dragon suit.
+    **{f"characters/1047/{skin}/materials/{form}mi_{skin}_t_equip_{slot}": {1: DYE_BASE}
+       for skin in ("1047312", "1047313") for form in ("", "lobby/") for slot in ("01", "02", "03")},
+    # Keep Corporate Cruncher's silver readable beside its HDR accents.
+    "characters/1062/1062101/materials/mi_1062101_head": {2: .45},
+    "characters/1062/1062101/materials/mi_1062101_body": {2: .45, 3: .38},
+    "characters/1062/1062101/materials/mi_1062101_equip_01": {2: .45, 3: .38},
+    "characters/1062/1062101/materials/mi_1062101_equip_02": {2: .45},
+    "characters/1062/1062101/materials/mi_1062101_equip_03": {2: .45, 3: .38},
+    "characters/1062/1062300/material/mi_1062300_head": {3: .23},
+    "characters/1062/1062301/material/mi_1062301_head": {6: .23},
 }
 # Astral Wanderer's blue fabric needs more light in the preview. Scale the
 # existing shading on those regions so the cape keeps its dark-to-cyan gradient.

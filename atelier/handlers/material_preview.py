@@ -6,6 +6,27 @@ import numpy as np
 from PIL import Image
 
 
+_IRON_MAN_DISSOLVE_MASTERS = {
+    'characters/1034/1034001/materials/m_1034001_weapon',
+    'characters/1034/1034001/materials/m_1034001_weapon01',
+    'characters/1034/1034501/materials/m_1034501_weapon',
+    'characters/1034/1034501/materials/m_1034501_weapon01',
+    'characters/1034/1034commonmaterial/m_1034502_mucusweapon',
+}
+# These baked arms share the weapon master and dissolve controls with ability geometry.
+_IRON_MAN_ARM_MATERIALS = {
+    *(f'characters/1034/{skin}/materials/{form}mi_{skin}_equip_06'
+      for skin in ('1034001', '1034100') for form in ('', 'lobby/')),
+    'characters/1034/1034500/materials/mi_1034500_equip_04',
+    'characters/1034/1034500/materials/lobby/mi_1034500_equip_03',
+}
+_BIG_SHOT_HOLOGRAM_MASTERS = {
+    'characters/1034/1034commonmaterial/m_1034503_weapon02',
+    'characters/1034/1034commonmaterial/m_1034503_weapon03',
+}
+_IRON_MAN_HIDDEN_MATERIALS = {'characters/common/materials/m_hide', 'characters/common/materials/mi_hide'}
+
+
 def _instance_parent(surface, find_parent):
     name = surface.get('parent', '')
     if not name.lower().startswith('mi_'):
@@ -205,6 +226,37 @@ def preview_surface(params, read_parent, find_named):
     authored = inherited_opacity(params, read_parent, find_named)
     inputs = preview_inputs(authored, read_parent, find_named)
     return eye_layers(effect_surface(inputs, read_parent, find_named, authored=authored), find_named)
+
+
+def standing_body_surface(params, mesh_game_rel):
+    """Identify Iron Man's integrated ability weapons for the standing preview."""
+    mesh = re.fullmatch(r'Characters/1034/(1034[0-9]{3})/Meshes/SK_1034_\1(?:_Lobby)?', mesh_game_rel or '', re.I)
+    if not mesh:
+        return params
+    material = (params.get('game_rel') or '').casefold()
+    if material in _IRON_MAN_HIDDEN_MATERIALS:
+        return {**params, 'preview_hidden': True}
+    surface = params.get('surface') or {}
+    master = surface.get('shader_master_path') if surface.get('shader_master') else surface.get('parent_path')
+    master = (master or '').casefold()
+    blend = surface.get('blend_mode', '').casefold()
+    if mesh[1] == '1034503' and master in _BIG_SHOT_HOLOGRAM_MASTERS and blend == 'blend_translucentgreytransmittance':
+        # Equip_01_F can share the railgun material. Keep the coat binding and
+        # any material shared with an unresolved section outside the toggle.
+        index = params.get('slot_index')
+        if type(index) is int and index >= 0 and not params.get('shared_slots') and re.fullmatch(
+                r'MI_1034503_(?:FloatingGun|Railgun)_(?:01|02|E)', params.get('slot_name') or '', re.I):
+            return {**params, 'preview_ability_weapon': True}
+        return params
+    if (blend != 'blend_masked' or master not in _IRON_MAN_DISSOLVE_MASTERS
+            or material in _IRON_MAN_ARM_MATERIALS):
+        return params
+    scalars = {row['name'].casefold(): row['value']
+               for key in ('inherited_scalars', 'scalars') for row in params.get(key, ())}
+    dissolve = scalars.get('dissolveprocess')
+    if type(dissolve) not in (int, float) or dissolve != 1:
+        return params
+    return {**params, 'preview_ability_weapon': True}
 
 
 def _eye_inputs(params, group, field):

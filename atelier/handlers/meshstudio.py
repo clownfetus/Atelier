@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 from atelier import config, jobs
 
-MESH_SKIP = re.compile(r"skeleton|physics|collision|ctrlrig|shell|_lobby|lobby_|_vfx|vfxmesh|_lod", re.I)
+MESH_SKIP = re.compile(r"skeleton|physics|collision|ctrlrig|shell|_lobby|lobby_|_vfx|vfxmesh|_lod|_deathcloth$", re.I)
 _NON_PREVIEW_MESH = re.compile(r"(?:^|_)(?:pa|fa|1p|fpp|fpphands)(?:_|$)", re.I)
 _PROP_PATH = re.compile(r"(?:^|/)(?:emote|mvp|bullet\w*|projectile\w*|turret\w*|effects?|vfx|summons?|minions?|pets?|demon)(?:/|$)", re.I)
 # Capwolf stores its full human transformation mesh beside its shield in Weapons.
@@ -60,10 +60,19 @@ _EMMA_ABILITY_PART = re.compile(
     r'Weapons/Lobby/Weapon/Meshes/SK_WP_1053303_Weapon2?)$', re.I,
 )
 _MANUAL_WEAPONS = {
+    # Loki's standing actor keeps DaggerMesh hidden until Backstab.
+    *(f'characters/1016/{skin}/weapons/dagger/meshes/sk_{skin}_dagger'
+      for skin in ('1016001', '1016302', '1016501')),
+    *(f'characters/1016/{skin}/weapons/dagger/meshes/sk_wp_{skin}_dagger'
+      for skin in ('1016002', '1016300', '1016301', '1016500', '1016502', '1016504', '1016507')),
     # Doctor Strange's spell arms are only posed by the ability animation.
     'characters/1018/1018501/weapons/arm/meshes/sk_wp_1018501_arm',
     # Elsa's breath gun is a show effect; the two carried guns fit the artwork.
     'characters/1059/1059001/weapons/breathgun/meshes/sk_wp_1059001_breathgun',
+    # Devil Dinosaur gains these cannons when Primal Punishment activates.
+    *(f'characters/1062/1062001/weapons/gun_{side}/meshes/sk_wp_1062001_gun_{side}' for side in 'lr'),
+    # Iron Samurai's MVP animation uses this separate polearm.
+    'characters/1034/1034505/weapons/weapon/meshes/sk_wp_1034505_weapon',
     # Separate left-arm rig for the No Way Home lobby reveal.
     'characters/1036/1036800/weapons/arm/meshes/sk_wp_1036800_arm',
     # Black Panther's Spear Toss prop is used for the ability pose.

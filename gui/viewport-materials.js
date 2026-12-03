@@ -151,6 +151,11 @@ export function cosmicSurface(info) {
   return {base, baseParam, galaxy, cloak: baseParam === 'basetex' && Boolean(base) && /translucent/i.test(info.surface?.blend_mode || '')};
 }
 
+const jellyPixelShader = /^M_(?:1047002|Common)_JellyPixel$/i;
+const jeffVisorMaterial = /^Characters\/1047\/(104700[267])\/Materials?\/(?:Lobby\/)?MI_\1_Equip_01$/i;
+const noobLobbyVisor = /^Characters\/1047\/1047002\/Materials\/Lobby\/MI_1047002_Equip_09_VFX$/i;
+const skeleSaurusSkin = /^Characters\/1062\/1062302\/Materials\/(?:Lobby\/)?MI_1062302_(?:Body_0[1-3]|Leg_0[12])$/i;
+
 function proceduralTranslucency(master, textures, scalar, colour, effectPreview, materialPath) {
   const uv = name => {
     const values = colour(name, []);
@@ -161,6 +166,20 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview,
     maps: Object.fromEntries(Object.entries(params).filter(([, param]) => textures.has(param))
       .map(([name, param]) => [name, textures.get(param)])),
   });
+  if (jellyPixelShader.test(master) && textures.has('separationtex') &&
+      (jeffVisorMaterial.test(materialPath) || noobLobbyVisor.test(materialPath))) {
+    // The standing JellyPixel visors store the eyes and teeth in a separate RGBA layer.
+    return procedural('jeffVisor', {visorFace: 'separationtex'}, {});
+  }
+  if (/^M_Common_Skin$/i.test(master) && skeleSaurusSkin.test(materialPath) && textures.has('fxflowmask') &&
+      textures.has('fxflowtex') && scalar('flownoiseswitch') === 1) {
+    return procedural('skeleSaurusGlow', {skeleMask: 'fxflowmask', skeleFlow: 'fxflowtex', skeleNoise: 'fxflownoisemask'}, {
+      atelierSkeleMaskUV: uv('fxflowmaskuvtile'), atelierSkeleFlowUV: uv('flowtexuvtile'),
+      atelierSkeleLight: colour('fxflownoisecolor', [0, 0, 0]).slice(0, 3),
+      atelierSkeleStrength: Math.max(0, scalar('flownoiseintensity') ?? 0),
+      atelierSkeleMaskPower: Math.max(.01, scalar('flowmaskpower') ?? 1),
+    });
+  }
   if (effectPreview === 'stdAdv' && master.toLowerCase() === 'm_stdadv') {
     const transform = name => {
       const [x, y, angle = 0] = uv(name);
@@ -456,7 +475,8 @@ export function translucentPreview(info) {
   const master = surface.shader_master || surface.parent || '';
   const transparent = /translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
   const maskedEffect = /masked/i.test(surface.blend_mode || '') &&
-    (usesTorchHeat(master, info.game_rel) || infinitySkinShader.test(master) ||
+    (usesTorchHeat(master, info.game_rel) || infinitySkinShader.test(master) || jellyPixelShader.test(master) ||
+      skeleSaurusSkin.test(info.game_rel) ||
       /^m_(?:common_jellygalaxy|1018801_cloak|1022506_blackhole|1025body_(?:1_00[12]|19_001))$/i.test(master));
   if (surface.preview_omitted || (!transparent && !maskedEffect)) return null;
   const textures = new Map(Object.entries(info.textures || {}).map(([name, path]) => [canonical(name), path]));
@@ -471,6 +491,16 @@ export function translucentPreview(info) {
   if (procedural) return procedural;
   if (!transparent) return null;
   const masterPath = surface.shader_master_path || surface.parent_path || '';
+  if (masterPath.toLowerCase() === 'characters/1047/1047commonmaterial/300/m_300_glasscover') {
+    const min = scalar('coveropacitymin');
+    const max = scalar('coveropacitymax');
+    if (Number.isFinite(min) && Number.isFinite(max)) {
+      return {kind: 'jeffGoggleCover', maps: {}, params: {}, uniforms: {
+        atelierCoverMin: THREE.MathUtils.clamp(min, 0, 1),
+        atelierCoverMax: THREE.MathUtils.clamp(max, 0, 1),
+      }};
+    }
+  }
   if (masterPath.toLowerCase() === 'characters/1024/1024001/materials/m_1024001_cloak01_timea') {
     // Will of Galacta's outer cape uses these cooked master inputs without instance overrides.
     for (const [name, path] of [
@@ -800,7 +830,7 @@ export function preparePreviewTexture(texture, slot, renderer) {
   const gemRune = [translucentTextureSlot('yggrootRune'), translucentTextureSlot('yggrootRuneAtlas')].includes(slot);
   const usesColour = gemRune || ['map', 'emissiveMap', 'aoMap', 'gallerySpecularMap', translucentTextureSlot('matcap'),
     translucentTextureSlot('reflection'), translucentTextureSlot('hologramColour'), translucentTextureSlot('blackHolePaint'),
-    translucentTextureSlot('liningColour')].includes(slot);
+    translucentTextureSlot('liningColour'), translucentTextureSlot('visorFace')].includes(slot);
   texture.colorSpace = usesColour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   if (slot === translucentTextureSlot('flipbook') || slot === 'eyeEmissiveMap' || gemRune) {
     // Local texture regions must keep a clean border at every distance.

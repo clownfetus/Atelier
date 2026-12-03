@@ -37,7 +37,7 @@ class ImportError(RuntimeError):
 
 
 class AssetError(ImportError):
-    """A framed failure for one asset; the provider/stream remain reusable."""
+    """A failure reported by the game asset reader."""
 
 
 def tool_path():
@@ -231,32 +231,42 @@ class _Worker:
                 pass
 
 
+def _discard_worker():
+    global _worker
+    with _process_lock:
+        if _worker:
+            _worker.close()
+        _worker = None
+
+
 def _request(action, values, source=None, timeout=180):
     global _worker
     identity, root, initialization = source or _source()
     with jobs.cancellable_lock(_lock):
         if _closing:
             raise ImportError('The import server is shutting down.')
-        try:
-            if _worker is None or _worker.identity != identity or _worker.process.poll() is not None:
-                with _process_lock:
-                    if _closing:
-                        raise ImportError('The import server is shutting down.')
-                    if _worker:
-                        _worker.close()
-                    _worker = _Worker(identity, initialization)
-                _worker.initialize(initialization)
-            return _worker.request(action, values, timeout=timeout)
-        except AssetError:
-            raise
-        except BaseException:
-            # Even a late reply after cancellation/timeouts must never reach the
-            # next request. Closing only happens while this caller owns the lock.
-            with _process_lock:
-                if _worker:
-                    _worker.close()
-                _worker = None
-            raise
+        for attempt in range(2):
+            try:
+                if _worker is None or _worker.identity != identity or _worker.process.poll() is not None:
+                    with _process_lock:
+                        if _closing:
+                            raise ImportError('The import server is shutting down.')
+                        if _worker:
+                            _worker.close()
+                        _worker = _Worker(identity, initialization)
+                    _worker.initialize(initialization)
+                return _worker.request(action, values, timeout=timeout)
+            except AssetError as error:
+                if action != 'mesh' or 'System.OutOfMemoryException' not in str(error):
+                    raise
+                # A fresh reader can decode a large mesh after earlier assets filled the heap.
+                _discard_worker()
+                if attempt:
+                    raise
+            except BaseException:
+                # A late reply after cancellation or timeout must not reach the next caller.
+                _discard_worker()
+                raise
 
 
 def mesh(game_rel):

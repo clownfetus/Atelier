@@ -3,6 +3,31 @@ import { flowRibbonLayers } from './viewport-ribbon.js';
 import { compileWarlockRing } from './viewport-warlock.js';
 
 function proceduralLayers(kind, has, maps) {
+  if (kind === 'jeffGoggleCover') {
+    // Approximate the glass cover with the authored centre and edge opacities.
+    return {surface: `
+      float coverFacing = abs(dot(normal, normalize(vViewPosition)));
+      float coverEdge = pow(1.0 - clamp(coverFacing, 0., 1.), 2.);
+      diffuseColor.a *= mix(atelierCoverMin, atelierCoverMax, coverEdge);
+    `, emission: ''};
+  }
+  if (kind === 'jeffVisor') {
+    const surface = has('visorFace') ? `
+      vec4 visorFace = texture2D(atelier_visorFace, vAtelierFxUV);
+      diffuseColor.rgb = mix(diffuseColor.rgb, visorFace.rgb, visorFace.a);
+    ` : '';
+    return {surface, emission: ''};
+  }
+  if (kind === 'skeleSaurusGlow' && has('skeleMask') && has('skeleFlow')) {
+    return {surface: '', emission: `
+      vec2 skeleUV = vAtelierFxUV * atelierSkeleFlowUV.xy + atelierSkeleFlowUV.zw * atelierFxTime * .15;
+      float skeleFlow = texture2D(atelier_skeleFlow, skeleUV).r;
+      float skeleMask = texture2D(atelier_skeleMask, vAtelierFxUV * atelierSkeleMaskUV.xy + atelierSkeleMaskUV.zw).r;
+      ${has('skeleNoise') ? 'skeleFlow *= mix(.65, 1.0, texture2D(atelier_skeleNoise, skeleUV).r);' : ''}
+      totalEmissiveRadiance += atelierSkeleLight * atelierSkeleStrength * pow(skeleMask, atelierSkeleMaskPower)
+        * mix(.45, 1.4, skeleFlow);
+    `};
+  }
   if (kind === 'torchCrownFlame') {
     if (!has('torchCrownAtlas')) return {surface: 'diffuseColor.a = 0.;', emission: ''};
     return {

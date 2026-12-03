@@ -47,6 +47,7 @@ let animation, skinVfx, lastFrame = 0;
 let materialTask = null;
 let materialLoad = null;
 let modelLoad = null, modelLoading = false;
+let showAbilityWeapons = false;
 const visibilityBusy = new Set();
 let meshSlots = [];
 let heroId = '';
@@ -426,7 +427,7 @@ function init() {
       return meshMeta[idx >= 0 ? idx : 0]?.game_rel || '';
     },
     meshPath:object => meshMeta[objects.indexOf(object)]?.game_rel,
-    materials:() => ({data:matData, byName:matsByName, edited}),
+    materials:() => ({data:matData, byName:matsByName, edited, showAbilityWeapons}),
     context:()=>({project:viewportProject,skin:currentSkin||meshSkin}),
     beginGalleryLoad,
     fetch:(url, options) => materialFetch(url, options), texture:materialTexture, url:projectUrl, hex:linToHex,
@@ -492,6 +493,7 @@ function init() {
   $('viewport-lobby-form').addEventListener('change', switchLobbyForm);
   $('viewport-show-all').addEventListener('click', showAllObjects);
   $('viewport-show-hidden').addEventListener('click', showAllObjects);
+  $('viewport-ability-weapons').addEventListener('click', toggleAbilityWeapons);
 
   window.addEventListener('resize', onResize);
   new ResizeObserver(onResize).observe($('viewport-stage'));
@@ -646,6 +648,7 @@ function clearModel() {
   baselineMaps.clear();
   for (const ch of [...modelRoot.children]) { modelRoot.remove(ch); disposeTree(ch); }
   matsByName = {}; matData = {}; edited = {}; currentSkin = null; objects = []; meshMeta = []; meshSlots=[];
+  showAbilityWeapons = false;
   lobbyForms = []; lobbyShape = null; lobbyFormsLoading = false;
   selectedMaterial = null;
   $('viewport-material-search').value = '';
@@ -769,6 +772,28 @@ function updateSidebarVisibility() {
   $('viewport-model-menu').querySelector('summary').setAttribute('aria-disabled', String(!hasObjects));
   $('viewport-material-search').disabled = !hasMats;
   syncLobbyForms();
+  const abilityToggle = $('viewport-ability-weapons');
+  const visibleBodies = new Set(objects.flatMap((object, index) => object.kind === 'body' && object.root.visible
+    ? [meshMeta[index]?.game_rel] : []));
+  abilityToggle.hidden = !Object.values(matData).some(info =>
+    info.preview_ability_weapon && visibleBodies.has(info.mesh_game_rel));
+  abilityToggle.setAttribute('aria-pressed', String(showAbilityWeapons));
+  inspection?.refresh();
+}
+
+function applySectionVisibility(name, info) {
+  const visible = !info.hidden && !info.preview_hidden && (!info.preview_ability_weapon || showAbilityWeapons);
+  for (const material of matsByName[name] || []) material.visible = visible;
+}
+
+function toggleAbilityWeapons() {
+  const button = $('viewport-ability-weapons');
+  if (button.hidden || inspection?.capturing()) return;
+  showAbilityWeapons = !showAbilityWeapons;
+  button.setAttribute('aria-pressed', String(showAbilityWeapons));
+  for (const [name, info] of Object.entries(matData)) {
+    if (info.preview_ability_weapon) applySectionVisibility(name, info);
+  }
   inspection?.refresh();
 }
 
@@ -1491,8 +1516,9 @@ async function loadMaterialSet(skinId, load, additions=null) {
     matData[name] = info;
     // Unknown cooked slots keep their decoded appearance and remain read-only.
     if(!info.game_rel)continue;
+    applySectionVisibility(name, info);
     for (const material of matsByName[name] || []) {
-      material.visible=!info.hidden;applySurface(material,info);
+      applySurface(material,info);
       material.map=null;material.emissiveMap=null;material.alphaMap=null;
       material.translucentMaps = null;
       if (material.normalMap?.userData.surfaceDetail) material.normalMap = null;
@@ -1663,7 +1689,7 @@ async function toggleSection(name) {
     confirmLabel:'Hide part'}))) return;
   if (gen!==generation || project!==viewportProject) return;
   const setPreview=value=>{
-    for(const [key,data] of Object.entries(matData))if(data.mesh_game_rel===info.mesh_game_rel && data.slot_index===info.slot_index){data.hidden=value;for(const material of matsByName[key] || [])material.visible=!value;}
+    for(const [key,data] of Object.entries(matData))if(data.mesh_game_rel===info.mesh_game_rel && data.slot_index===info.slot_index){data.hidden=value;applySectionVisibility(key, data);}
   };
   setPreview(hidden);
   visibilityBusy.add(name);buildPanel();inspection.refresh();

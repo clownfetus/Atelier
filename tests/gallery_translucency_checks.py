@@ -135,6 +135,20 @@ def check(page, base):
           'Only the masked cracks should emit green light on opaque skin');
       }
       crackMask.dispose();
+      const skeleSaurus = {game_rel:'Characters/1062/1062302/Materials/MI_1062302_Body_02',
+        surface:{blend_mode:'BLEND_Masked',parent:'M_Common_Skin'},
+        textures:{FX_FlowMask:'ribs',FX_FlowTex:'flow'},
+        scalars:[{name:'FlowNoiseSwitch',value:1},{name:'FlowNoiseIntensity',value:.5}],
+        colors:[{name:'FX_FlowNoiseColor',rgba:[.04282,1.2,.693,1]}]};
+      const boneMask = new THREE.DataTexture(new Uint8Array([0,255]), 2, 1, THREE.RedFormat);
+      boneMask.needsUpdate = true;
+      applySurface(material, skeleSaurus);
+      expect(material.translucency?.maps.skeleMask === 'ribs', 'The body should use its authored Skele-Saurus mask');
+      material.translucentMaps = {skeleMask:boneMask,skeleFlow:boneMask};
+      const bone = pixelAt(0, 2), glow = pixelAt(0, 13);
+      expect(bone[3] === 255 && glow[3] === 255 && glow[1] > bone[1] + 60 && glow[2] > glow[0],
+        'The ribs should glow teal where the mask allows it');
+      boneMask.dispose();
       const torch = {surface:{blend_mode:'BLEND_Masked', parent:'M_1017001_Body_FX'},
         textures:{'0-Tex':'cells', FX_Base01:'noise', BaseColor:'suit'},
         colors:[{name:'Base_Color',rgba:[.25,.03,0,1]}, {name:'Color_Fresnel',rgba:[1.5,.55,.075,1]}],

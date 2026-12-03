@@ -98,6 +98,28 @@ class CostumeComponentTests(unittest.TestCase):
                 self.assertEqual([row['game_rel'] for row in rows], [BODY, weapon])
                 self.assertTrue(rows[1]['auto_equip'])
 
+    def test_devil_dinosaur_cannons_are_optional_on_stock_and_shared_bodies(self):
+        base = 'Characters/1062/1062001'
+        body = base + '/Meshes/SK_1062_1062001'
+        cannons = [f'{base}/Weapons/Gun_{side}/Meshes/SK_WP_1062001_Gun_{side}' for side in ('L', 'R')]
+        with patch.object(costumes, 'installed_components', return_value=[{'kind': 'body', 'game_rel': body}]), \
+                patch('atelier.paths.skin_entries', side_effect=lambda sid: [
+                    (path + '.uasset', '') for path in (body, *cannons)] if sid == '1062001' else []):
+            for skin in ('1062001', '1062100'):
+                with self.subTest(skin=skin):
+                    weapons = [row for row in meshstudio.skin_meshes(skin) if row['kind'] == 'weapon']
+                    self.assertEqual([row['game_rel'] for row in weapons], cannons)
+                    self.assertFalse(any(row['auto_equip'] for row in weapons))
+
+    def test_iron_samurai_mvp_polearm_remains_available_as_an_optional_prop(self):
+        costume = 'Characters/1034/1034505'
+        body = costume + '/Meshes/SK_1034_1034505'
+        polearm = costume + '/Weapons/Weapon/Meshes/SK_WP_1034505_Weapon'
+        with patch('atelier.paths.skin_entries', return_value=[(path + '.uasset', '') for path in (body, polearm)]):
+            weapons = [row for row in meshstudio.skin_meshes('1034505') if row['kind'] == 'weapon']
+        self.assertEqual([row['game_rel'] for row in weapons], [polearm])
+        self.assertFalse(weapons[0]['auto_equip'])
+
     def test_adam_selects_the_costume_staff_or_inherits_the_stock_wand(self):
         blood = 'Characters/1046/1046301/Weapons/Wand/Meshes/SK_WP_AdamWarlock_1046301'
         for skin, local, expected in (('1046301', [blood], blood), ('1046002', [], STAFF)):

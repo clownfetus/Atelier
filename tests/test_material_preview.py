@@ -20,6 +20,7 @@ temporary = tempfile.TemporaryDirectory(prefix='atelier-material-preview-')
 os.environ['ATELIER_DATA_DIR'] = temporary.name
 from atelier.handlers.material_preview import (
     effect_surface, eye_emission, eye_emissive_mask, eye_image, eye_layers, eye_material, inherited_opacity, preview_surface,
+    standing_body_surface,
 )
 from atelier.web import routes as R
 
@@ -170,6 +171,79 @@ class Eyes(unittest.TestCase):
 
 
 class Effects(unittest.TestCase):
+    def test_iron_man_standing_arms_keep_their_authored_materials(self):
+        specs = (
+            ('1034001', '', '1034001', '06'),
+            ('1034001', '_Lobby', '1034001', '06'),
+            ('1034100', '', '1034100', '06'),
+            ('1034001', '_Lobby', '1034100', '06'),
+            ('1034500', '', '1034500', '04'),
+        )
+        master = 'Characters/1034/1034001/Materials/M_1034001_Weapon'
+        for body, form, skin, slot in specs:
+            with self.subTest(body=body, form=form, skin=skin):
+                mesh = f'Characters/1034/{body}/Meshes/SK_1034_{body}{form}'
+                material_dir = 'Materials/Lobby' if form else 'Materials'
+                material = f'Characters/1034/{skin}/{material_dir}/MI_{skin}_Equip_{slot}'
+                params = {'game_rel': material,
+                          'surface': {'blend_mode': 'BLEND_Masked', 'opacity': 1, 'parent_path': master},
+                          'scalars': [{'name': 'DissolveProcess', 'value': 1}]}
+                self.assertIs(standing_body_surface(params, mesh), params)
+        shell = {**params, 'game_rel': 'Characters/1034/1034501/Weapons/EnergyBeamEmitter/Materials/MI_1034501_EnergyBeamEmitter_Weapon_03'}
+        body = 'Characters/1034/1034501/Meshes/SK_1034_1034501'
+        self.assertIs(standing_body_surface(shell, body)['preview_ability_weapon'], True)
+        cuffs = {**params, 'game_rel': 'Characters/1034/1034500/Materials/Lobby/MI_1034500_Equip_03'}
+        self.assertIs(standing_body_surface(cuffs, 'Characters/1034/1034500/Meshes/SK_1034_1034500_Lobby'), cuffs)
+
+    def test_iron_man_lobby_hides_the_cooked_placeholders(self):
+        mesh = 'Characters/1034/1034001/Meshes/SK_1034_1034001_Lobby'
+        for name in ('M_Hide', 'MI_Hide'):
+            with self.subTest(name=name):
+                material = {'game_rel': f'Characters/Common/Materials/{name}', 'slot_index': 14}
+                self.assertEqual(standing_body_surface(material, mesh), {**material, 'preview_hidden': True})
+                other = {**material, 'game_rel': f'Custom/{name}'}
+                self.assertIs(standing_body_surface(other, mesh), other)
+
+    def test_big_shot_holograms_use_cooked_weapon_slots_and_preserve_the_shared_coat_material(self):
+        costume = 'Characters/1034/1034503'
+        for form, slots in (('', ((12, 'Railgun_E', '03', 0), (18, 'FloatingGun_02', '02', 1))),
+                            ('_Lobby', ((15, 'Railgun_E', '03', 0), (14, 'FloatingGun_02', '02', 0)))):
+            for index, slot, master, dissolve in slots:
+                with self.subTest(form=form, slot=slot):
+                    mesh = f'{costume}/Meshes/SK_1034_1034503{form}'
+                    ability = {'slot_index': index, 'slot_name': f'MI_1034503_{slot}',
+                               'surface': {'blend_mode': 'BLEND_TranslucentGreyTransmittance', 'opacity': .7,
+                                           'parent_path': f'Characters/1034/1034CommonMaterial/M_1034503_Weapon{master}'},
+                               'textures': {'BaseColorTex': 'Hologram/Paint', 'FadeTex': 'Hologram/Fade'},
+                               'scalars': [{'name': 'DissolveProcess', 'value': dissolve}]}
+                    self.assertEqual(standing_body_surface(ability, mesh), {**ability, 'preview_ability_weapon': True})
+                    coat = {**ability, 'slot_index': 3 if form else 9, 'slot_name': 'MI_1034503_Equip_01_F'}
+                    self.assertIs(standing_body_surface(coat, mesh), coat)
+                    shared = {**ability, 'slot_index': None, 'shared_slots': [coat, ability]}
+                    self.assertIs(standing_body_surface(shared, mesh), shared)
+                    prop = f'{costume}/Weapons/Railgun01/Meshes/SK_WP_1034503_Railgun001'
+                    self.assertIs(standing_body_surface(ability, prop), ability)
+
+    def test_iron_man_costume_specific_weapon_masters_use_authored_dissolve(self):
+        specs = (
+            ('1034501', '1034501/Materials/M_1034501_Weapon'),
+            ('1034501', '1034501/Materials/M_1034501_Weapon01'),
+            ('1034502', '1034CommonMaterial/M_1034502_MucusWeapon'),
+        )
+        for skin, master in specs:
+            with self.subTest(master=master):
+                body = f'Characters/1034/{skin}/Meshes/SK_1034_{skin}_Lobby'
+                params = {
+                    'surface': {'blend_mode': 'BLEND_Masked', 'opacity': 1,
+                                'parent_path': 'Characters/1034/' + master},
+                    'scalars': [{'name': 'DissolveProcess', 'value': 1}],
+                }
+                result = standing_body_surface(params, body)
+                self.assertIs(result['preview_ability_weapon'], True)
+                self.assertEqual(result['surface'], params['surface'])
+                partial = {**params, 'scalars': [{'name': 'DissolveProcess', 'value': .5}]}
+                self.assertIs(standing_body_surface(partial, body), partial)
+
     def test_stdadv_preview_uses_inherited_recipe_and_keeps_authored_opacity(self):
         parent = {'surface': {'parent': 'M_StdAdv', 'parent_path': 'VFX/Materials/MaterialLibrary/M_StdAdv',
                               'blend_mode': 'BLEND_TranslucentGreyTransmittance', 'opacity': .4},

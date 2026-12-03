@@ -80,6 +80,91 @@ class StudioPbrTests(unittest.TestCase):
         self.assertAlmostEqual(data['opacity'], .945 * .25)
         self.assertEqual(data['color'], 0x0b0710)
 
+    def test_jeff_visor_composites_the_authored_face_texture(self):
+        script = """
+            import { registerHooks } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            registerHooks({resolve(name, context, nextResolve) {
+                return name === 'three'
+                    ? {url: pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit: true}
+                    : nextResolve(name, context);
+            }});
+            const { MeshStandardMaterial, Texture, SRGBColorSpace } = await import('three');
+            const { applySurface, preparePreviewTexture, textureRoles, translucentTextureSlot } =
+                await import('./gui/viewport-materials.js');
+            const { createTranslucentShading } = await import('./gui/viewport-translucency.js');
+            function check(path, master) {
+                const info = {
+                    game_rel:`Characters/1047/${path}`,
+                    surface:{shader_master:master, blend_mode:'BLEND_Masked'},
+                    textures:{BaseColor:'visor', SeparationTex:'face'},
+                };
+                const material = new MeshStandardMaterial();
+                applySurface(material, info);
+                const face = preparePreviewTexture(new Texture(), translucentTextureSlot('visorFace'));
+                material.translucentMaps = {visorFace:face};
+                const renderer = createTranslucentShading();
+                renderer.update(material, material, 0);
+                const shader = {vertexShader:'#include <uv_vertex>',
+                    fragmentShader:'#include <normal_fragment_maps>', uniforms:{}};
+                renderer.compile(shader, material);
+                return {
+                    base:textureRoles(info).basecolor,
+                    face:material.translucency?.maps.visorFace ?? null,
+                    composite:shader.fragmentShader.includes('mix(diffuseColor.rgb, visorFace.rgb, visorFace.a)'),
+                    srgb:face.colorSpace === SRGBColorSpace,
+                };
+            }
+            console.log(JSON.stringify({
+                gameplay:check('1047002/Materials/MI_1047002_Equip_01','M_1047002_JellyPixel'),
+                lobbyChroma:check('1047007/Material/Lobby/MI_1047007_Equip_01','M_Common_JellyPixel'),
+                lobbyVfx:check('1047002/Materials/Lobby/MI_1047002_Equip_09_VFX','M_Common_JellyPixel'),
+                lobbyBase:check('1047002/Materials/Lobby/MI_1047002_Equip_01','M_Common_Jelly'),
+            }));
+        """
+        proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
+                              capture_output=True, text=True, check=True)
+        result = json.loads(proc.stdout)
+        expected = {'base': 'visor', 'face': 'face', 'composite': True, 'srgb': True}
+        self.assertEqual(result['gameplay'], expected)
+        self.assertEqual(result['lobbyChroma'], expected)
+        self.assertEqual(result['lobbyVfx'], expected)
+        self.assertEqual(result['lobbyBase'], {**expected, 'face': None, 'composite': False})
+
+    def test_jeff_goggle_cover_respects_the_authored_opacity_range(self):
+        script = """
+            import { registerHooks } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            registerHooks({resolve(name, context, nextResolve) {
+                return name === 'three'
+                    ? {url: pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit: true}
+                    : nextResolve(name, context);
+            }});
+            const { MeshStandardMaterial } = await import('three');
+            const { applySurface } = await import('./gui/viewport-materials.js');
+            const { createTranslucentShading } = await import('./gui/viewport-translucency.js');
+            const info = {
+                surface:{parent:'M_300_GlassCover', blend_mode:'BLEND_TranslucentGreyTransmittance',
+                    parent_path:'Characters/1047/1047CommonMaterial/300/M_300_GlassCover'},
+                scalars:[{name:'Cover - OpacityMin', value:.14},{name:'Cover - OpacityMax', value:.94542}],
+            };
+            const material = new MeshStandardMaterial();
+            applySurface(material, info);
+            const renderer = createTranslucentShading();
+            renderer.update(material, material, 0);
+            const shader = {vertexShader:'#include <uv_vertex>',
+                fragmentShader:'#include <normal_fragment_maps>', uniforms:{}};
+            renderer.compile(shader, material);
+            const min = shader.uniforms.atelierCoverMin?.value ?? null;
+            const max = shader.uniforms.atelierCoverMax?.value ?? null;
+            const gradient = shader.fragmentShader.includes('diffuseColor.a *= mix(atelierCoverMin, atelierCoverMax, coverEdge)');
+            console.log(JSON.stringify({min, max, gradient, transparent:material.transparent, depthWrite:material.depthWrite}));
+        """
+        proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
+                              capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(proc.stdout), {'min': .14, 'max': .94542, 'gradient': True,
+                                                   'transparent': True, 'depthWrite': False})
+
     def test_gallery_shading_uses_authored_colours_and_live_overrides(self):
         script = """
             import { registerHooks } from 'node:module';

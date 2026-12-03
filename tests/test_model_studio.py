@@ -529,6 +529,31 @@ class Studio(unittest.TestCase):
             rows = meshstudio.skin_meshes('1042001')
         self.assertEqual([row['name'] for row in rows], ['SK_1042_1042001', 'SK_1042_Girl_1042001'])
 
+    def test_loki_dagger_remains_selectable_for_stock_and_recoloured_bodies(self):
+        stock = 'Characters/1016/1016001'
+        envious = 'Characters/1016/1016002'
+        entries = {
+            '1016001': [f'{stock}/Meshes/SK_1016_1016001', f'{stock}/Weapons/Dagger/Meshes/SK_1016001_Dagger'],
+            '1016002': [f'{envious}/Meshes/SK_1016_1016002', f'{envious}/Weapons/Dagger/Meshes/SK_WP_1016002_Dagger'],
+        }
+        envious_body = {'kind': 'body', 'game_rel': entries['1016002'][0]}
+        with patch('atelier.paths.skin_entries', side_effect=lambda skin: [
+                (path + '.uasset', '') for path in entries.get(skin, [])]), patch(
+                'atelier.handlers.costume_components.installed_components', return_value=[envious_body]):
+            for skin, owner in (('1016001', '1016001'), ('1016002', '1016002'), ('1016003', '1016002')):
+                with self.subTest(skin=skin):
+                    body, dagger = meshstudio.skin_meshes(skin)
+                    self.assertEqual([body['game_rel'], dagger['game_rel']], entries[owner])
+                    self.assertEqual(dagger['kind'], 'weapon')
+                    self.assertFalse(dagger['auto_equip'])
+
+    def test_presidential_attire_excludes_death_cloth_from_body_discovery(self):
+        body = 'Characters/1016/1016500/Meshes/SK_1016_1016500'
+        entries = [(path + '.uasset', '') for path in (body, body + '_DeathCloth')]
+        with patch('atelier.paths.skin_entries', return_value=entries):
+            rows = meshstudio.skin_meshes('1016500')
+        self.assertEqual([row['game_rel'] for row in rows], [body])
+
     def test_ability_props_static_duplicates_and_control_rigs_do_not_auto_equip(self):
         prefix='Characters/1027/1027001/'
         props=['SK_WP_IronWoodenWall','SK_WP_GiantArm_L','SK_WP_SporeBomb',

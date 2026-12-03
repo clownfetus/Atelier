@@ -192,10 +192,11 @@ export function createShowcaseDuo({
             const name = (definition?.name ?? origMat?.name ?? '').toLowerCase();
             const slot = definition?.extras?.atelier_slot_index;
             const hasCookedSlot = Number.isInteger(slot);
+            const info = hasCookedSlot ? byCookedSlot.get(slot) : byName.get(name);
             const original = surfaces?.get(hasCookedSlot ? slot : name || index);
             if (original) {
               const material = original.clone();
-              material.visible = origMat.visible;
+              material.visible = origMat.visible && !info?.preview_hidden;
               material.gallerySpecularMap = original.gallerySpecularMap;
               material.galleryHairMap = original.galleryHairMap;
               material.galleryHairShift = original.galleryHairShift;
@@ -203,20 +204,21 @@ export function createShowcaseDuo({
               material.translucency = original.translucency;
               material.translucentMaps = original.translucentMaps;
               material.userData.hasShadowUV = hasShadowUV(node.geometry);
+              if (info?.preview_ability_weapon) material.userData.previewAbilityWeapon = true;
               origMat.dispose();
               return material;
             }
             // Original and Edited GLBs can order their material arrays differently.
-            const info = hasCookedSlot ? byCookedSlot.get(slot) : byName.get(name);
             if (hasCookedSlot && !info) return origMat;
             const std = new THREE.MeshStandardMaterial({
               color: 0xffffff,
               roughness: 0.55,
               metalness: 0.08,
               vertexColors: false,
-              visible: origMat?.visible ?? true,
+              visible: (origMat?.visible ?? true) && !info?.preview_hidden,
             });
             if (info) {
+              if (info.preview_ability_weapon) std.userData.previewAbilityWeapon = true;
               applySurface?.(std, info);
               const roles = textureRoles?.(info) || {};
               loadMap(roles.basecolor, std, 'map', true);
