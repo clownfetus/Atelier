@@ -235,6 +235,8 @@ def standing_body_surface(params, mesh_game_rel):
         return params
     material = (params.get('game_rel') or '').casefold()
     if material in _IRON_MAN_HIDDEN_MATERIALS:
+        if params.get('preview_game_rel') and not params.get('material_error'):
+            return {**params, 'preview_ability_weapon': True, 'token': None}
         return {**params, 'preview_hidden': True}
     surface = params.get('surface') or {}
     master = surface.get('shader_master_path') if surface.get('shader_master') else surface.get('parent_path')

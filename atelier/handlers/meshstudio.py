@@ -518,6 +518,19 @@ def preview_bindings(game_rel, requested):
 
 _COSTUME_PACKAGE = re.compile(r'^Characters/(\d{4})/(\d{7})/', re.I)
 _CLASSIC_CONTRAST_GLASS = 'characters/1050/1050312/materials/mi_1050312_equip_06'
+_IRON_MAN_LOBBY_PODS = {
+    'characters/1034/1034001/meshes/sk_1034_1034001_lobby': (
+        ('1034001', '1034100'), {
+            (14, 'm_hide_01', 'characters/common/materials/m_hide'): ('EnergyBeamEmitter', ''),
+            (15, 'm_hide_02', 'characters/common/materials/m_hide'): ('FloatingGun', '_02'),
+        },
+    ),
+    'characters/1034/1034500/meshes/sk_1034_1034500_lobby': (
+        ('1034500',), {
+            (8, 'mi_wp_1034500_energybeamemitter', 'characters/common/materials/mi_hide'): ('EnergyBeamEmitter', ''),
+        },
+    ),
+}
 
 
 def _component_materials(skin_id, mesh_owner, record, bindings, views):
@@ -578,6 +591,24 @@ def _daredevil_weapon_material(skin_id, mesh, material, candidates):
             return lobby[0] if len(lobby) == 1 else None
     gameplay = [name for name in matches if '/weapons/' in name.casefold() and '/lobby/' not in name.casefold()]
     return gameplay[0] if len(gameplay) == 1 else None
+
+
+def _iron_man_lobby_pod_material(skin_id, binding):
+    # These Lobby overlays have the Gameplay pods' UVs and skin weights. Use
+    # those textures for inspection while keeping the authored hide materials.
+    skins, slots = _IRON_MAN_LOBBY_PODS.get((binding.get('mesh_game_rel') or '').casefold(), ((), {}))
+    if skin_id not in skins or binding.get('mapping_error') or binding.get('shared_slots') or binding.get('mapping_via') == 'ambiguous':
+        return None
+    key = binding.get('slot_index'), (binding.get('slot_name') or '').casefold(), (binding.get('game_rel') or '').casefold()
+    pod = slots.get(key)
+    if not pod:
+        return None
+    from atelier.index import index_lookup
+
+    weapon, suffix = pod
+    source = f'Characters/1034/{skin_id}/Weapons/{weapon}/Materials/MI_{skin_id}_{weapon}_Weapon{suffix}.uasset'
+    entry = index_lookup().get(source.casefold())
+    return entry[0][:-7] if entry and entry[2].casefold().rstrip('/') == 'marvel/content/marvel' else None
 
 
 def _preview_material_override(source, record, material):
@@ -684,6 +715,8 @@ def material_bindings(skin_id, meshes):
                 override = _preview_material_override(colour_source, record, resolved)
                 if override:
                     binding.update(game_rel=override, material_set_override=True)
+            if preview := _iron_man_lobby_pod_material(skin_id, binding):
+                binding['preview_game_rel'] = preview
             sections = binding.get('shared_slots') or [binding]
             binding['hidden'] = all(any(is_saved(s, section.get('slot_index'), section['slot_name']) for s in saved)
                                     for section in sections)

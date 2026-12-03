@@ -201,6 +201,7 @@ export function createViewportInspection(api) {
             const shadows = hairShadowSources(data);
             const surfaces = Object.entries(data).filter(([name, info]) => {
               if (info.mesh_game_rel && info.mesh_game_rel !== rel) return false;
+              if (info.preview_ability_weapon) return true;
               if (info.mesh_game_rel === rel && /^Characters\/1046\//i.test(rel)) return true;
               const detail = characterSurfaceDetails(info);
               return detail.hair || detail.normal || detail.orm || info.eye_preview || eyeShadowLayer(info) ||
@@ -479,8 +480,9 @@ export function createViewportInspection(api) {
     if (originalPromise) return originalPromise;
     const stamp = revision, {data, byName} = api.materials();
     const reads = new Map(Object.keys(byName).filter(name => data[name]?.game_rel).map(name => {
-      const {game_rel, mesh_game_rel, slot_name} = data[name];
-      const read = api.fetch(`/api/material_original?game_rel=${encodeURIComponent(game_rel)}`).then(r => r.json())
+      const {game_rel, preview_game_rel, mesh_game_rel, slot_name} = data[name];
+      const materialPath = preview_game_rel || game_rel;
+      const read = api.fetch(`/api/material_original?game_rel=${encodeURIComponent(materialPath)}`).then(r => r.json())
         .then(result => {
           if (!result.ok) throw Error(result.error || 'Original material unavailable');
           return {...result, mesh_game_rel, slot_name};
@@ -509,14 +511,15 @@ export function createViewportInspection(api) {
       const tex = result.textures || {}, roles=api.textureRoles(result);
       const detail = characterSurfaceDetails(result, roles);
       const effectMaps = Object.entries(previewEffects(result)?.maps || {});
-      const eyeUrl = `/api/eye_texture?game_rel=${encodeURIComponent(info.game_rel)}&original=1`;
+      const materialPath = encodeURIComponent(info.preview_game_rel || info.game_rel);
+      const eyeUrl = `/api/eye_texture?game_rel=${materialPath}&original=1`;
       const emissive = roles.emissive ? originalMap(roles.emissive, 'emissiveMap')
         : result.eye_emission ? loadTexture(eyeUrl + '&layer=emissive', stamp, true, 'eyeEmissiveMap') : null;
       const layers = await Promise.allSettled([
         result.eye_preview
         ? loadTexture(eyeUrl, stamp)
         : tex.DyeingTexture && !result.inherited_textures?.DyeingTexture
-        ? loadTexture(`/api/dye_texture?game_rel=${encodeURIComponent(info.game_rel)}&original=1`, stamp)
+        ? loadTexture(`/api/dye_texture?game_rel=${materialPath}&original=1`, stamp)
         : originalMap(roles.basecolor, 'map'),
         emissive, originalMap(previewOpacityMap(result, roles).path, 'alphaMap'),
         originalMap(detail.normal, 'normalMap', '&max_dim=1024'),

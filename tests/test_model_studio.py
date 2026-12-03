@@ -695,6 +695,38 @@ class Studio(unittest.TestCase):
                         rows, = meshstudio.material_bindings(base, [{'game_rel': body, **form}])
                         self.assertEqual(rows['game_rel'], stock)
 
+    def test_lobby_pods_alias_only_verified_iron_man_placeholder_slots(self):
+        stock = 'Characters/1034/1034001/Meshes/SK_1034_1034001_Lobby'
+        steam = 'Characters/1034/1034500/Meshes/SK_1034_1034500_Lobby'
+        endgame = 'Characters/1034/1034800/Meshes/SK_1034_1034800_Lobby'
+        for skin, mesh, slot, name, weapon in (
+            ('1034001', stock, 14, 'M_Hide_01', 'EnergyBeamEmitter'),
+            ('1034001', stock, 15, 'M_Hide_02', 'FloatingGun'),
+            ('1034100', stock, 14, 'M_Hide_01', 'EnergyBeamEmitter'),
+            ('1034100', stock, 15, 'M_Hide_02', 'FloatingGun'),
+            ('1034500', steam, 8, 'MI_WP_1034500_EnergyBeamEmitter', 'EnergyBeamEmitter'),
+            ('1034800', endgame, 8, 'MI_WP_1034800_EnergyBeamEmitter_02', None),
+        ):
+            with self.subTest(skin=skin, slot=slot):
+                placeholder = 'Characters/Common/Materials/' + ('M_Hide' if mesh == stock else 'MI_Hide')
+                binding = {'key': 'pod', 'mesh_game_rel': mesh, 'slot_index': slot, 'slot_name': name, 'game_rel': placeholder}
+                hair = {**binding, 'key': 'hair', 'slot_index': 0, 'slot_name': 'MI_1034001_Hair_01',
+                        'game_rel': 'Characters/Common/Materials/MI_Hide'}
+                wrong = {**binding, 'key': 'wrong', 'slot_name': 'Unexpected'}
+                shared = {**binding, 'key': 'shared', 'shared_slots': [binding, hair]}
+                suffix = '_02' if weapon == 'FloatingGun' else ''
+                source = f'Characters/1034/{skin}/Weapons/{weapon}/Materials/MI_{skin}_{weapon}_Weapon{suffix}'
+                entry = source + '.uasset'
+                index = {entry.casefold(): (entry, '', 'Marvel/Content/Marvel/')} if weapon else {}
+                with (patch('atelier.index.index_lookup', return_value=index), patch('atelier.paths.skin_entries', return_value=[]),
+                      patch('atelier.import_server.available', return_value=True),
+                      patch('atelier.handlers.costume_components.installed_components', return_value=[]),
+                      patch.object(meshstudio, 'preview_bindings', return_value=[binding, hair, wrong, shared])):
+                    results = list(meshstudio.material_bindings(skin, [{'game_rel': mesh, 'lobby_shape': '0'}]))
+                self.assertEqual(results[0].get('preview_game_rel'), source if weapon else None)
+                self.assertEqual(results[0]['game_rel'], placeholder)
+                self.assertTrue(all('preview_game_rel' not in row for row in results[1:]))
+
     def test_classic_contrast_uses_installed_glass_when_gameplay_override_is_missing(self):
         body = 'Characters/1050/1050310/Meshes/SK_1050_1050310'
         stock = 'Characters/1050/1050310/Materials/MI_1050310_Equip_06'

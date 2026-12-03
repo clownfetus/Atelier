@@ -216,6 +216,45 @@ class MaterialLoading(unittest.TestCase):
             self.assertNotIn('preview_omitted', result['surface'])
         self.assertEqual(records[dormant]['surface']['opacity'], 1)
 
+    def test_iron_man_lobby_reads_textured_preview_source_and_keeps_hidden_material_identity(self):
+        from atelier import config
+        from atelier.handlers import meshstudio
+
+        Path(config.project_dir('Preview batch fixture')).mkdir(parents=True, exist_ok=True)
+        stock = 'Characters/1034/1034001'
+        body = stock + '/Meshes/SK_1034_1034001_Lobby'
+        source = stock + '/Weapons/EnergyBeamEmitter/Materials/MI_1034001_EnergyBeamEmitter_Weapon'
+        diffuse = stock + '/Weapons/EnergyBeamEmitter/Textures/T_1034001_EnergyBeamEmitter_Weapon_D'
+        binding = {'key': 'body::14', 'mesh_game_rel': body, 'game_rel': 'Characters/Common/Materials/M_Hide',
+                   'slot_index': 14, 'slot_name': 'M_Hide_01', 'hidden': True, 'preview_game_rel': source}
+        params = {'surface': {'parent': 'M_1034001_Weapon01', 'parent_path': stock + '/Materials/M_1034001_Weapon01',
+                              'blend_mode': 'BLEND_Masked', 'opacity': 1},
+                  'scalars': [{'name': 'DissolveProcess', 'value': 1}], 'textures': {'BaseColor': diffuse}}
+        data = json.dumps({'skin_id': '1034001', 'meshes': [{'game_rel': body, 'lobby_shape': '0'}]}).encode()
+        env = {}
+        setup_testing_defaults(env)
+        env.update(PATH_INFO='/api/skin_materials', REQUEST_METHOD='POST',
+                   CONTENT_TYPE='application/json', CONTENT_LENGTH=str(len(data)),
+                   HTTP_X_ATELIER_PROJECT='Preview%20batch%20fixture', **{'wsgi.input': BytesIO(data)})
+        with patch.object(meshstudio, 'material_bindings', return_value=[binding]), \
+                patch.object(R.import_server, 'available', return_value=True), \
+                patch.object(R.import_server, 'source_version', return_value='fixture'), \
+                patch.object(R._custom_tex, 'assignments', return_value={
+                    'BaseColor': {'name': 'T_ProjectPod_D', 'file': 'project-pod.png'},
+                }) as assignments, \
+                patch.object(R, 'read_material', return_value=params) as read:
+            response = R.app(env, lambda status, headers, exc_info=None: self.assertTrue(status.startswith('200')))
+            material = json.loads(b''.join(response))['materials']['body::14']
+        read.assert_called_once_with(source, cache_only=True)
+        assignments.assert_called_once_with(source)
+        self.assertEqual({key: material.get(key) for key in binding}, binding)
+        self.assertNotIn('material_error', material, material.get('material_error'))
+        self.assertEqual(material['texture_roles']['basecolor'], diffuse)
+        self.assertIn('project-pod.png', material['texture_urls']['basecolor'])
+        self.assertIs(material['preview_ability_weapon'], True)
+        self.assertFalse(material.get('preview_hidden'))
+        self.assertIsNone(material['token'])
+
 
 class IdleDiscovery(unittest.TestCase):
     mesh='Characters/1029/1029100/Meshes/10291/SK_Test'

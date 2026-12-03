@@ -1175,6 +1175,7 @@ function tintOriginal(material, data) {
 }
 
 function pickMaterial(name, openEditor = true, surface = null, textureSlot = null) {
+  if (matData[name]?.preview_game_rel) return;
   if (surface) assembly?.surfacePicked(surface);
   if (!matData[name]) {
     selectedMaterial=assembly?.active() && matsByName[name] ? name : null;
@@ -1612,7 +1613,8 @@ function buildPanel() {
   for (const object of objects) if (object.root.visible) object.root.traverseVisible(mesh => {
     if (mesh.isMesh) for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) visible.add(material.name);
   });
-  const names = Object.keys(matData).filter(name => !objects.length || visible.has(name)).sort((a,b)=>materialGroup(a).localeCompare(materialGroup(b)) || materialLabel(a).localeCompare(materialLabel(b)));
+  const names = Object.keys(matData).filter(name => !matData[name].preview_game_rel && !matData[name].preview_hidden
+    && (!objects.length || visible.has(name))).sort((a,b)=>materialGroup(a).localeCompare(materialGroup(b)) || materialLabel(a).localeCompare(materialLabel(b)));
   if (!names.includes(selectedMaterial) && !(assembly?.active() && visible.has(selectedMaterial))) selectedMaterial = null;
   const groups = new Map();
   for (const name of names) {const group=materialGroup(name);if(!groups.has(group))groups.set(group,[]);groups.get(group).push(name);}

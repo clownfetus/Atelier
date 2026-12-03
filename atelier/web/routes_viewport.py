@@ -177,11 +177,12 @@ def register(app, R):
             from atelier.handlers.meshstudio import material_bindings
             from atelier.handlers.texture import prefetch_exact
             bindings = list(material_bindings(skin_id, body['meshes']))
+            sources = [binding.get('preview_game_rel') or binding.get('game_rel') for binding in bindings]
             # A cold character preview can reference dozens of materials. Extract
             # them together instead of rescanning the game containers for each one.
             try:
                 if not R.import_server.available():
-                    prefetch_exact([binding.get('game_rel') for binding in bindings])
+                    prefetch_exact(sources)
             except R.jobs.Cancelled:
                 raise
             except Exception as exc:
@@ -194,7 +195,7 @@ def register(app, R):
                     raise
                 except Exception as exc:
                     return {'colors': [], 'scalars': [], 'textures': {}, 'material_error': str(exc)}
-            paths = list(dict.fromkeys(binding.get('game_rel') for binding in bindings if binding.get('game_rel')))
+            paths = list(dict.fromkeys(gr for gr in sources if gr))
             # Bound native conversions and preserve both project selection and preview
             # cancellation in every worker. Repeated slots share a single conversion.
             with ThreadPoolExecutor(max_workers=min(4, max(1, len(paths)))) as pool:
@@ -217,9 +218,9 @@ def register(app, R):
                 except Exception as exc:
                     print(f'[skin_materials] texture prefetch failed: {exc}', file=sys.stderr, flush=True)
             empty = {'colors': [], 'scalars': [], 'textures': {}}
-            out = {binding['key']: standing_body_surface({**materials.get(binding.get('game_rel'), empty), **binding},
+            out = {binding['key']: standing_body_surface({**materials.get(source, empty), **binding},
                                                          binding.get('mesh_game_rel'))
-                   for binding in bindings}
+                   for binding, source in zip(bindings, sources)}
             return json.dumps({'ok': True, 'materials': out})
         out, seen = {}, set()
         for p, _c in R.skin_entries(skin_id):
