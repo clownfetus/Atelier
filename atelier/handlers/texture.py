@@ -477,6 +477,7 @@ def _extraction_output(staged):
 
 
 def _collect_extracted(game_rels, *, staging=None, search=False):
+    from atelier.jobs import checkpoint
     found = {}
     work = {"work_root": staging} if staging else {}
     for gr in game_rels:
@@ -486,6 +487,7 @@ def _collect_extracted(game_rels, *, staging=None, search=False):
         if not stem or not os.path.isfile(stem + ".uasset"):
             continue
         if staging:
+            checkpoint()
             final_stem = os.path.join(WORK_IMPORT_ROOT, os.path.relpath(stem, staging))
             extensions = [ext for ext in _WORK_EXTS if os.path.isfile(stem + ext)]
             files = [stem + ext for ext in extensions]
@@ -496,8 +498,8 @@ def _collect_extracted(game_rels, *, staging=None, search=False):
     return found
 
 
-def _extract_legacy(game_rels, *, serial=False, search=False):
-    staged = any(_is_mesh(gr) for gr in game_rels)
+def _extract_legacy(game_rels, *, serial=False, search=False, stage_output=False):
+    staged = stage_output or any(_is_mesh(gr) for gr in game_rels)
     with _extraction_output(staged) as output:
         arguments = ["extract_iostore_legacy", PAKS, output] + uat_filter(game_rels)
         if serial:
@@ -515,7 +517,7 @@ def _extract_legacy(game_rels, *, serial=False, search=False):
         return _collect_extracted(game_rels, staging=output if staged else None, search=search)
 
 
-def extract_via_retoc(game_rels):
+def extract_via_retoc(game_rels, *, stage_output=False):
     """Unpack assets by their FULL mount paths. Takes one game_rel or many.
 
     Returns {game_rel: (stem, pak, pfx)}. Locating the extracted file already costs an index
@@ -563,7 +565,7 @@ def extract_via_retoc(game_rels):
         full_scan = any(_needs_mesh_dependencies(gr) for gr in todo)
         if full_scan:
             args.append("--full-iostore-check")
-        staged = any(_is_mesh(gr) for gr in todo)
+        staged = stage_output or any(_is_mesh(gr) for gr in todo)
         with _extraction_output(staged) as output:
             try:
                 r = hostos.run_exe(args + ["-o", output], capture_output=True, text=True)
@@ -582,11 +584,12 @@ def extract_via_retoc(game_rels):
     return found
 
 
-def extract_many(game_rels):
+def extract_many(game_rels, *, stage_output=False):
     """Extract a batch and record it in the asset cache. {game_rel: stem} for everything that landed.
 
     The batch entry point for import-all / thumbnail prefetch / export, so those paths get retoc's
     one-call extract on Linux instead of a per-asset UAssetTool scan.
+    Cancellable thumbnail batches stage their extraction before publishing it to the work cache.
     """
     import atelier.asset_cache as _ac
     game_rels = [g for g in (game_rels or []) if g]
@@ -594,10 +597,10 @@ def extract_many(game_rels):
         return {}
     found = {}  # game_rel -> (stem, pak, pfx)
     if prefers_retoc() or any(is_plugin_asset(g) for g in game_rels):
-        found = extract_via_retoc(game_rels)
+        found = extract_via_retoc(game_rels, stage_output=stage_output)
     missing = [g for g in game_rels if g not in found]
     if missing and not prefers_retoc():
-        found.update(_extract_legacy(missing))
+        found.update(_extract_legacy(missing, stage_output=stage_output))
     entries = [(gr, stem, pak or "", pfx or "") for gr, (stem, pak, pfx) in found.items()]
     if entries:
         _ac.record_many(entries)

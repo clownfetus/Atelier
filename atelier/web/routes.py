@@ -555,6 +555,7 @@ _thumb_lock = threading.RLock()
 _thumb_states = {}  # cache path -> {state, error, updated}; independent of browser/project navigation
 _thumb_files = {}   # verified PNG path -> (mtime_ns, size)
 _thumb_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="atelier-thumbs")
+_thumb_cancelled = threading.Event()
 _THUMB_RETRY_SECONDS = 30
 
 
@@ -714,6 +715,7 @@ def _decode_cached_thumb(gr, stem, run):
             decoded = os.path.join(scratch, "preview.png")
             if not decode_thumb(stem + ".uasset", decoded) or not os.path.isfile(decoded):
                 raise ValueError("This texture could not be decoded for preview.")
+            jobs.checkpoint()
             _publish_thumb(gr, decoded)
         _finish_thumb(gr, run=run)
     except Exception as error:
@@ -721,45 +723,57 @@ def _decode_cached_thumb(gr, stem, run):
 
 
 def _run_thumb_batch(pending, release, run):
+    unfinished_error = "Thumbnail generation did not complete. Retry preview."
     try:
-        fallback = []
-        for gr in pending:
-            try:
-                if _valid_thumb(_thumb_path(gr)):
-                    _finish_thumb(gr, run=run)
-                    continue
+        with jobs.cancellation_scope(_thumb_cancelled):
+            fallback = []
+            for gr in pending:
+                jobs.checkpoint()
                 try:
-                    png = decode_thumb_from_pak(gr)
-                    if png:
-                        _publish_thumb(gr, png)
+                    if _valid_thumb(_thumb_path(gr)):
                         _finish_thumb(gr, run=run)
                         continue
+                    try:
+                        png = decode_thumb_from_pak(gr)
+                        if png:
+                            jobs.checkpoint()
+                            _publish_thumb(gr, png)
+                            _finish_thumb(gr, run=run)
+                            continue
+                    except Exception as error:
+                        print(f"[PREFETCH] pak preview failed for {gr}: {error}", file=sys.stderr, flush=True)
+                    stem = _asset_cache.cache_base(gr)
+                    if stem and os.path.isfile(stem + ".uasset"):
+                        _decode_cached_thumb(gr, stem, run)
+                    else:
+                        fallback.append(gr)
                 except Exception as error:
-                    print(f"[PREFETCH] pak preview failed for {gr}: {error}", file=sys.stderr, flush=True)
-                stem = _asset_cache.cache_base(gr)
-                if stem and os.path.isfile(stem + ".uasset"):
-                    _decode_cached_thumb(gr, stem, run)
+                    _finish_thumb(gr, error, run)
+            if fallback:
+                # Preserve one native extraction per batch/container. Keep interrupted output off the shared cache.
+                jobs.checkpoint()
+                try:
+                    found = extract_many(fallback, stage_output=True)
+                except Exception as error:
+                    for gr in fallback: _finish_thumb(gr, error, run)
                 else:
-                    fallback.append(gr)
-            except Exception as error:
-                _finish_thumb(gr, error, run)
-        if fallback:
-            # Preserve one native extraction per batch/container, rather than one per tile.
-            try:
-                found = extract_many(fallback)
-            except Exception as error:
-                for gr in fallback: _finish_thumb(gr, error, run)
-            else:
-                with ThreadPoolExecutor(max_workers=4) as executor:
-                    list(executor.map(lambda gr: _decode_cached_thumb(gr, found.get(gr) or
-                                      _asset_cache.cache_base(gr), run), fallback))
+                    def decode(gr):
+                        jobs.checkpoint()
+                        _decode_cached_thumb(gr, found.get(gr) or _asset_cache.cache_base(gr), run)
+
+                    with ThreadPoolExecutor(max_workers=4) as executor:
+                        futures = [executor.submit(copy_context().run, decode, gr) for gr in fallback]
+                        for future in futures:
+                            future.result()
+    except jobs.Cancelled:
+        unfinished_error = "Thumbnail generation cancelled."
     finally:
         # Unexpected batch errors must not strand any remaining assets in pending.
         for gr in pending:
             with _thumb_lock:
                 job = _thumb_states.get(_thumb_key(gr), {})
                 unfinished = job.get("run") is run and job.get("state") == "pending"
-            if unfinished: _finish_thumb(gr, "Thumbnail generation did not complete. Retry preview.", run)
+            if unfinished: _finish_thumb(gr, unfinished_error, run)
         release()
 
 
@@ -769,6 +783,8 @@ def api_prefetch_thumbs():
     game_rels = _requested_thumbs(body)
     candidates = [gr for gr in game_rels if not _thumb_source(gr)]
     with _thumb_lock:
+        if _thumb_cancelled.is_set():
+            raise jobs.Cancelled()
         now = time.monotonic()
         pending = []
         for gr in candidates:
@@ -2416,10 +2432,13 @@ def api_asset_opts_save():
 
 def shutdown(timeout=15):
     """Stop admission, drain managed jobs, then release native worker/watchers."""
+    with _thumb_lock:
+        _thumb_cancelled.set()
     if not jobs.shutdown(timeout):
         return False
+    # Let queued batches observe cancellation and release their cache reservations too.
+    _thumb_executor.shutdown(wait=True)
     import_server.shutdown()
-    _thumb_executor.shutdown(wait=False, cancel_futures=True)
     _observer.stop()
     _observer.join(timeout=5)
     _png_handler.cancel_pending()
