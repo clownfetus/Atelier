@@ -647,6 +647,31 @@ export function discardParallelTangents(geometry) {
   if (parallel * 3 > samples) geometry.deleteAttribute('tangent');
 }
 
+export function repairLokiLobbyNormals(geometry, mesh) {
+  if (!/^characters\/1016\/(1016001|1016801)\/meshes\/sk_1016_\1_lobby$/i.test(mesh || '')) return false;
+  const normal = geometry.getAttribute('normal');
+  if (!geometry.getIndex() || !normal || normal.count !== geometry.getAttribute('position')?.count) return false;
+
+  // These Lobby exports collapse their surface normals to four diagonal vectors.
+  // Confirm the signature before rebuilding so a valid replacement keeps its normals.
+  const collapsedY = [-.577350, -.332171, .002773, .336812];
+  let first = -1, varied = false;
+  for (let vertex = 0; vertex < normal.count; vertex++) {
+    const x = normal.getX(vertex), y = normal.getY(vertex), z = normal.getZ(vertex);
+    if (!(x < -.5 && Math.abs(x - z) < .00001)) return false;
+    const direction = collapsedY.findIndex(value => Math.abs(y - value) < .00001);
+    if (direction < 0) return false;
+    if (first < 0) first = direction;
+    else if (direction !== first) varied = true;
+  }
+  if (!varied) return false;
+
+  // The existing index splits preserve the smoothed and hard-seam vertices.
+  geometry.computeVertexNormals();
+  geometry.deleteAttribute('tangent');
+  return true;
+}
+
 function usesHairMaster(info) {
   if (/(?:^|_)hair(?:_|$)/i.test(info.surface?.shader_master || info.surface?.parent || '')) return true;
   const names = Object.keys(info.textures || {}).map(canonical);

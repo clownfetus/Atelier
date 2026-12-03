@@ -382,7 +382,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {attachmentRig,bindWeapon,updateWeapon,physicalWorld,pairedWeapon,embeddedWeaponMaterials,weaponSide,showDaredevilShortClub} from 'ATTACHMENT';
 import * as surfaceTools from 'SURFACE';
-import {applySurface,textureRoles,emissiveColorIndex,applyEmissive,previewEffects,discardParallelTangents} from 'SURFACE';
+import {applySurface,textureRoles,emissiveColorIndex,applyEmissive,previewEffects,discardParallelTangents,repairLokiLobbyNormals} from 'SURFACE';
 import {loadWarlockStar,compileWarlockRing} from 'WARLOCK';
 import {loadStrangeWristRings} from 'STRANGE';
 const near=(actual,expected)=>assert.ok(actual.distanceTo(new THREE.Vector3(...expected))<1e-8,`${actual.toArray()} != ${expected}`);
@@ -514,6 +514,38 @@ assert.equal(lobbySurface.getAttribute('tangent'),correct);
 lobbySurface.setAttribute('tangent',new THREE.Float32BufferAttribute([0,0,-1,-1,0,.1,1,1,1,0,0,1,1,0,0,1,1,0,0,-1],4));
 discardParallelTangents(lobbySurface);
 assert.equal(lobbySurface.hasAttribute('tangent'),false,'Degenerate Lobby tangents must fall back to UV derivatives');
+const makeLokiGeometry = () => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setIndex([0,1,2,0,3,1]);
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,1,0,0,0,1,0,0,0,1],3));
+    geometry.setAttribute('normal',new THREE.Float32BufferAttribute([
+        -.707104,.002773,-.707104, -.57735,-.57735,-.57735,
+        -.665792,.336812,-.665792, -.666957,-.332171,-.666957,
+    ],3));
+    geometry.setAttribute('tangent',new THREE.Float32BufferAttribute(Array(4).fill([1,0,0,1]).flat(),4));
+    geometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(new Uint16Array(16),4));
+    return geometry;
+};
+for (const id of ['1016001','1016801']) {
+    const path = `Characters/1016/${id}/Meshes/SK_1016_${id}`;
+    const geometry = makeLokiGeometry();
+    const index = geometry.getIndex(), position = geometry.getAttribute('position');
+    const joints = geometry.getAttribute('skinIndex');
+    assert.equal(repairLokiLobbyNormals(geometry,path),false);
+    assert.equal(geometry.hasAttribute('tangent'),true);
+    assert.equal(repairLokiLobbyNormals(geometry,path+'_Lobby'),true);
+    assert.equal(geometry.getIndex(),index);
+    assert.equal(geometry.getAttribute('position'),position);
+    assert.equal(geometry.getAttribute('skinIndex'),joints);
+    assert.equal(geometry.hasAttribute('tangent'),false);
+    const smooth = new THREE.Vector3().fromBufferAttribute(geometry.getAttribute('normal'),0);
+    assert.ok(smooth.distanceTo(new THREE.Vector3(0,Math.SQRT1_2,Math.SQRT1_2))<1e-6);
+}
+const goodLokiGeometry = makeLokiGeometry();
+goodLokiGeometry.getAttribute('normal').setXYZ(3,0,0,1);
+assert.equal(repairLokiLobbyNormals(goodLokiGeometry,'Characters/1016/1016801/Meshes/SK_1016_1016801_Lobby'),false);
+assert.equal(goodLokiGeometry.hasAttribute('tangent'),true);
+assert.equal(repairLokiLobbyNormals(makeLokiGeometry(),'Characters/1016/1016501/Meshes/SK_1016_1016501_Lobby'),false);
 const alignedRoot=new THREE.Group(),align=new THREE.Bone(),cannon=new THREE.Bone();
 align.name='Align';cannon.name='Hand_l_Cannon1';cannon.quaternion.setFromAxisAngle(new THREE.Vector3(1,0,0),Math.PI);
 alignedRoot.add(align);align.add(cannon);

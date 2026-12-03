@@ -33,6 +33,7 @@ export function createShowcaseDuo({
   materials,
   textureRoles,
   applySurface,
+  repairPreviewNormals,
   hasShadowUV,
   originalSurfaces,
   loadTexture,
@@ -185,6 +186,7 @@ export function createShowcaseDuo({
         const parser = gltf.parser;
         gltf.scene.traverse(node => {
           if (!node.isMesh) return;
+          repairPreviewNormals?.(node.geometry, path);
           const slotList = Array.isArray(node.material) ? node.material : [node.material];
           const nextMats = slotList.map(origMat => {
             const index = parser?.associations?.get(origMat)?.materials;
