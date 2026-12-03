@@ -19,33 +19,51 @@ export function skinVfxTarget(gameRel) {
   const ids = /^Characters\/(\d{4})\/(\d{7})\/(?:[^/]+\/)*SK_[^/]+$/i.exec(gameRel || '');
   if (!ids || !ids[2].startsWith(ids[1])) return null;
   const [, hero, skin] = ids;
-  const body = /\/SK_(\d{4})(\d?)_(\d{7})(?:_|\.uasset$|$)/i.exec(gameRel);
-  const form = body?.[1] === hero && body[3] === skin ? Number(body[2] || 0) : 0;
+  const parts = gameRel.split('/');
+  const folderMatch = parts[3].toLowerCase() === 'meshes' ? /^(\d{4})(\d)$/.exec(parts[4]) : null;
+  const folder = folderMatch?.[1] === hero ? folderMatch[2] : '';
+  const body = /^SK_(\d{4})(\d)_(\d{7})(?:_|\.uasset$|$)/i.exec(parts[parts.length - 1]);
+  const named = body?.[1] === hero && body[3] === skin ? body[2] : '';
+  if (folder && named && folder !== named) return null;
+  const form = Number(folder || named || 0);
   return {hero: Number(hero), skin: Number(skin), form};
 }
 
-export function niagaraSystemPath(value) {
-  const path = typeof value === 'string' ? value.trim() : '';
-  const quoted = /^(?:NiagaraSystem)?(['"])(.*)\1$/i.exec(path);
-  const match = assetPath.exec(quoted?.[2] ?? path);
+function objectPath(value, assetClass) {
+  if (typeof value !== 'string') return '';
+  const path = value.trim().replace(/\\/g, '/');
+  const quoted = /^(?:(?:\/Script\/\w+\.)?(\w+))?(['"])(.+)\2$/i.exec(path);
+  if (quoted?.[1] && quoted[1].toLowerCase() !== assetClass.toLowerCase()) return '';
+  // The Library copies mounted filenames, Unreal copies class-qualified references,
+  // and FModel object paths can end in a numeric export index.
+  const packagePath = (quoted?.[3] ?? path)
+    .replace(/^\/?Marvel\/Content\//i, '/Game/')
+    .replace(/^\/?Engine\/Content\//i, '/Engine/')
+    .replace(/^\/?(?:Marvel|Engine)\/Plugins\/(?:[\w-]+\/)*?([\w-]+)\/Content\//i, '/$1/')
+    .replace(/\.uasset$/i, '');
+  const match = assetPath.exec(packagePath);
   if (!match) return '';
   const [, pkg, object] = match;
   return pkg + '.' + (object && !/^\d+$/.test(object) ? object : pkg.split('/').pop());
 }
 
+export function niagaraSystemPath(value) {
+  return objectPath(value, 'NiagaraSystem');
+}
+
 export function indexedNiagaraPath(item) {
   const relative = item?.game_rel;
   // Atelier's index groups emitters, curves and other effect assets here too.
-  if (item?.type !== 'vfx' || !/^(?:VFX|Characters)\/(?:[^/]+\/)*NS_[^/]+$/i.test(relative)) return '';
+  if (item?.type !== 'vfx' || !/^(?:VFX|Characters|ProjectGalacta\/VFX)\/(?:[^/]+\/)*NS_[^/]+$/i.test(relative)) return '';
   return niagaraSystemPath('/Game/Marvel/' + relative);
 }
 
 function targetMeshPath(path, hero, skin) {
   if (path === '') return path;
-  const mesh = niagaraSystemPath(path);
+  const mesh = objectPath(path, 'SkeletalMesh');
   const prefix = '/Game/Marvel/ProjectGalacta/Meshes/' + hero + '/' + skin + '/';
-  if (!mesh.toLowerCase().startsWith(prefix.toLowerCase()) || mesh.slice(prefix.length).split('/').length < 2) {
-    throw Error('Use a Project Galacta Skin Swapper mesh for this costume.');
+  if (!mesh.toLowerCase().startsWith(prefix.toLowerCase()) || mesh.slice(prefix.length).split('/').length !== 2) {
+    throw Error('For this costume, choose a mesh directly inside ' + prefix + '{ModFolder}/.');
   }
   return mesh;
 }
@@ -80,19 +98,25 @@ export function blankEntry(name, bone = '') {
 }
 
 export function setupFilename(name) {
-  const stem = name.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 100).trim();
+  const safe = name.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+  const stem = Array.from(safe).slice(0, 100).join('').trim();
   return 'GalactaVFX_' + stem + '.json';
 }
 
 export function encodeSetup(setup) {
   const name = requiredName(setup.name, 'The setup');
   if (!/[\p{L}\p{N}]/u.test(name)) throw Error('Use at least one letter or digit in the setup name.');
+  // The Companion App turns spaces into underscores and drops other characters
+  // outside ASCII letters, digits and underscores when naming the mod folder.
+  const folder = name.replace(/ /g, '_').replace(/[^A-Za-z0-9_]/g, '');
+  if (!folder) throw Error('Add a letter A–Z or a digit to the setup name so Galacta can name its mod folder.');
   const {hero, skin} = setup;
   if (!Number.isInteger(hero) || !Number.isInteger(skin) || !/^\d{4}$/.test(hero)
       || !/^\d{7}$/.test(skin) || !String(skin).startsWith(String(hero))) {
     throw Error('Choose a character costume in Model Studio.');
   }
   const mesh = targetMeshPath(setup.targetMesh, hero, skin);
+  const customFolder = '/Game/Marvel/ProjectGalacta/VFX/' + hero + '/' + skin + '/' + folder + '/';
   if (!setup.entries.length) throw Error('Add at least one effect.');
   if (setup.entries.length > ENTRY_LIMIT) throw Error('A setup can contain up to 16 effects.');
   const names = new Set();
@@ -104,6 +128,9 @@ export function encodeSetup(setup) {
     names.add(key);
     const system = niagaraSystemPath(entry.system);
     if (!system) throw Error(entryName + ' needs a Niagara system path.');
+    if (/^\/Game\/Marvel\/ProjectGalacta\//i.test(system) && !system.toLowerCase().startsWith(customFolder.toLowerCase())) {
+      throw Error('Place the custom Niagara system for ' + entryName + ' under ' + customFolder + ' or change the setup name to match its folder.');
+    }
     const bone = requiredName(entry.bone, 'The target bone for ' + entryName);
     if (/^none$/i.test(bone)) throw Error('Choose a target bone for ' + entryName + '.');
     if (!Number.isInteger(entry.form) || entry.form < ALL_FORMS || entry.form > 9) {
@@ -143,7 +170,8 @@ export function decodeSetup(buffer, target) {
     if (!value || typeof value !== 'object') throw Error('An effect entry could not be read.');
     const entry = {
       name: value.EntryName, system: niagaraSystemPath(value.System), bone: value.Bone,
-      loop: value.Loop, form: value.Form,
+      loop: value.Loop === undefined ? false : value.Loop,
+      form: value.Form === undefined ? ALL_FORMS : value.Form,
     };
     for (const [key, property, components, label] of transformFields) {
       entry[key] = transformNumbers(value[property], components, label);

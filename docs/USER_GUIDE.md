@@ -349,25 +349,31 @@ values above 1 where the asset stores RGB together.
 
 ## Skin Swapper mods
 
-Atelier can export your edited character mesh for Project Galacta’s Skin
-Swapper. Add the resulting mod in the Companion App.
+Atelier can package an edited character mesh for the in-game Skin Swapper.
 
 1. Edit a skin’s mesh in Blender or choose **Replace model…** and import your
    own BLEND, FBX, GLB or PSK file. Select it under **Mod tray**.
 2. Set the mod filename. It becomes the Galacta folder name and accepts letters,
    digits and underscores.
 3. Click **Review mod** and choose **Skin Swapper mod (Project Galacta)**. Enter
-   the skin name and author. Atelier takes the hero, skin and form from the mesh.
-   Multi-form mesh names supply their ShapeID. Without one, Atelier uses form 0.
-4. Click **Build Skin Swapper mod**, then add the mod in the Companion App.
+   the name players will see and your author name. Check the target costume and
+   the detected form beside each mesh. Atelier reads the form digit from the mesh
+   folder or filename and uses form 0 when both omit it. Select one mesh per form.
+4. Choose **Export and install**, or use **Export mod** and copy the three exported
+   files (`.pak`, `.utoc`, `.ucas`) into your mods folder.
+5. Scan your mods in the Galacta Companion App, check **Manifest → Preview** and
+   choose **Write to game**. Equip the target costume in game and choose your
+   mod in the Skin Swapper. **Default** restores the original mesh.
 
 The export contains your mesh and its Galacta config in
 `/Game/Marvel/ProjectGalacta/Meshes/{HeroID}/{SkinID}/{ModFolder}/`. It requires
 geometry that differs from the game’s mesh. Imports must come from a supported
 modelling format such as FBX. Re-saving in Blender or recooking alone is
-insufficient. The Companion App manages `skins.txt`. If this format is disabled
-by Project Galacta, the build review explains why.
+insufficient. Other selected edits, including materials and textures, are listed
+under **Left out of this Skin Swapper mod**. The Companion App manages `skins.txt`.
+If this format is disabled by Project Galacta, the build review explains why.
 
+[Project Galacta Skin Swapping guide](https://projectgalacta.dev/docs/skin-swapping/) ·
 [Skin Swapper integration testing](skin-swapper-testing.md)
 
 ## Skin VFX attachments
@@ -377,11 +383,26 @@ Search for a Niagara system or paste its object path, then choose a target bone.
 Expand **Placement and playback** to set the bone-local offset, rotation, scale,
 loop and form. Use VFX Lab in game to preview the particles.
 
-Use **Export setup** to save a `GalactaVFX_*.json` file in the game's
-`Saved/GalactaVFX` folder. On Windows, that is
-`%LOCALAPPDATA%\Marvel\Saved\GalactaVFX`. Build it under **Skin VFX** in the
-Galacta Companion App, then scan and write to game from **Manifest**. Use
-**Open setup** to edit files from Atelier and VFX Lab for the costume you have open.
+To limit effects to one custom mesh, copy its path from **Mesh paths for Skin VFX**
+in the Skin Swapper export result and paste it under **Limit to a Skin Swapper mesh**.
+Leave the field empty for effects that apply across meshes for this costume.
+
+**Save to Galacta** writes the setup where the Companion App looks for it.
+On Windows this is `%LOCALAPPDATA%\Marvel\Saved\GalactaVFX`. On Linux it uses
+the Steam library containing the game selected in Atelier. Within that library,
+the folder is `steamapps/compatdata/2767030/pfx/drive_c/users/steamuser/AppData/Local/Marvel/Saved/GalactaVFX`.
+If Proton has yet to create the game’s prefix, start Marvel Rivals through Steam
+once and reopen **Skin VFX**. You can also use **Export setup** to choose a
+folder or download the JSON.
+
+Atelier asks before replacing a different setup with the same filename.
+**Open setup** reads files from Atelier and VFX Lab for the costume you have open.
+
+In the Companion App, open **Skin VFX**, select the setup, enter your author
+name and choose **Build** with the game closed. Scan your mods and choose
+**Manifest → Write to game**. Equip the costume and open **VFX** on the Galacta
+wheel to toggle each effect. If you use a custom Niagara system, install its
+cooked asset package and ship it alongside the generated VFX mod.
 
 ![Skin VFX editor with a Niagara system and its attachment point selected on Magik’s costume](../images/readme-skin-vfx.png)
 

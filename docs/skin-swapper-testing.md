@@ -83,20 +83,23 @@ To start Atelier again later:
    The mesh then appears under **Mod tray** on the right.
 3. **Name the mod.** Under **Mod filename**, type the name. It becomes the Galacta folder name,
    so use letters, digits and underscores only, for example `RedeemedRedux`.
-4. **Choose the format.** Click **Build mod**, then **Skin Swapper mod (Project Galacta)**. The
+4. **Choose the format.** Click **Review mod**, then **Skin Swapper mod (Project Galacta)**. The
    review shows:
    - the hero and skin, read-only;
    - the Galacta folder the mod will use;
-   - **Skin name** and **Author**;
-   - a read-only **Form** for each mesh, detected from the optional fifth digit of
-     `SK_{HeroID}{ShapeID}_{SkinID}`. For example, `SK_10251_1025001` is Cloak,
-     hero 1025, form 1. Without a fifth digit, the form is 0. Use one mesh per form.
+   - **Skin name in Galacta** and **Author**;
+   - a read-only **Form** for each mesh. Atelier reads the form digit from
+     `Meshes/{HeroID}{digit}/` or `SK_{HeroID}{digit}_{SkinID}`. For example,
+     `Meshes/10251/SK_10251_1025001` is Cloak, hero 1025, form 1. When both
+     digits are present they must match. With neither marker, the form is 0.
+     Use one mesh per form.
 
-   Any rule the mod breaks is listed, and **Build Skin Swapper mod** stays disabled until it is
-   fixed.
-5. **Build.** Click **Build Skin Swapper mod**. The result shows the Galacta folder and output
+   Resolve any issues listed before exporting.
+5. **Build.** Choose **Export mod** or **Export and install**. The result shows the Galacta folder and output
    path. **Show exported files** opens `<DataDir>\assets\exported`.
-6. **Load it.** Add the mod in the Companion App and test it in game.
+6. **Load it.** For an export-only build, copy the three files to your mods folder.
+   In the Companion App, scan and choose **Manifest → Write to game**. Equip the
+   target costume and select the mod in the Skin Swapper.
 
 ## What Atelier builds
 
@@ -119,7 +122,7 @@ and checked before it can ship:
 | Default object import | `Default__GAL_ModSkinConfig_C` (class `GAL_ModSkinConfig_C`) in the same package |
 | `TargetHeroID` | int, 4 digits, from the mesh path |
 | `TargetSkinID` | int, 7 digits, from the mesh path |
-| `TargetSculptID` | int 0 to 9, the form chosen in the review |
+| `TargetSculptID` | int 0 to 9, the form detected from the mesh path |
 | `SkinName`, `Author` | strings from the review, one line, at most 64 characters |
 | `MeshToSwap` | hard reference to the mesh package in the same folder |
 

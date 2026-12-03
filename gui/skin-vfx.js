@@ -24,9 +24,11 @@ export function createSkinVfxEditor(fetchAssets) {
   const entryName = control('entry-name'), form = control('form'), loop = control('loop');
   const status = control('status'), previewNote = control('preview-note');
   const download = control('export'), file = control('file'), mirror = control('mirror');
+  const save = control('save');
   const drafts = new Map();
   let model = null, draft = null, jointName = '', output = '', exporting = false;
   let searchTimer, searchRequest, fileRequest = 0;
+  let destinationRequest;
   const modelKey = value => value ? value.project + '/' + value.skin : '';
   const entry = () => draft?.setup.entries[draft.selected];
   const opened = () => !panel.hidden;
@@ -64,6 +66,22 @@ export function createSkinVfxEditor(fetchAssets) {
     status.hidden = !message;
   }
 
+  function updateSaveButtons() {
+    download.disabled = save.disabled = exporting || !output;
+  }
+
+  async function checkSaveDestination() {
+    destinationRequest?.abort();
+    const request = destinationRequest = new AbortController();
+    try {
+      const response = await fetchAssets('/api/skin_vfx/setup', {signal: request.signal, cache: 'no-store'});
+      const available = response.ok && (await response.json()).available === true;
+      if (!request.signal.aborted) save.hidden = !available;
+    } catch {
+      if (!request.signal.aborted) save.hidden = true;
+    }
+  }
+
   function validate() {
     const setup = draft.setup;
     output = '';
@@ -73,7 +91,7 @@ export function createSkinVfxEditor(fetchAssets) {
       catch (error) { message = error.message; }
     }
     showStatus(message, message ? 'error' : '');
-    download.disabled = exporting || !output;
+    updateSaveButtons();
     control('new').hidden = !setup.name && !setup.targetMesh && !setup.entries.length;
     control('add').disabled = setup.entries.length >= ENTRY_LIMIT;
     control('duplicate').disabled = control('add').disabled;
@@ -159,12 +177,20 @@ export function createSkinVfxEditor(fetchAssets) {
 
   function show(value) {
     if (value && !model) return;
+    const opening = value && !opened();
     if (value && $('viewport-uv-toggle').getAttribute('aria-expanded') === 'true') $('viewport-uv-toggle').click();
     toggle.setAttribute('aria-expanded', String(value));
     panel.hidden = !value;
     inspector.classList.toggle('skin-vfx-open', value);
     guide.hidden = true;
-    if (!value) { fileRequest++; clearSearch(); return; }
+    if (!value) {
+      fileRequest++;
+      clearSearch();
+      destinationRequest?.abort();
+      save.hidden = true;
+      return;
+    }
+    if (opening) checkSaveDestination();
     if (!draft) {
       const key = modelKey(model);
       draft = drafts.get(key) || {setup: blankSetup(model), selected: 0, dirty: false};
@@ -333,13 +359,53 @@ export function createSkinVfxEditor(fetchAssets) {
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
+  save.addEventListener('click', async () => {
+    if (exporting || !output) return;
+    const current = draft, json = output, project = model.project;
+    const stillCurrent = () => opened() && draft === current && output === json;
+    const write = async revision => {
+      const headers = {'Content-Type': 'application/json'};
+      if (revision) headers['X-Atelier-Setup-Revision'] = revision;
+      const response = await fetchAssets('/api/skin_vfx/setup', {method: 'POST', headers, body: json}, project);
+      return response.json();
+    };
+    exporting = true;
+    updateSaveButtons();
+    try {
+      let result = await write();
+      if (result.conflict && stillCurrent()) {
+        const confirmed = await window.AtelierDialog.confirm({
+          title: 'Replace saved VFX setup?',
+          body: result.filename + ' already exists in the GalactaVFX folder.',
+          confirmLabel: 'Replace setup', tone: 'danger',
+        });
+        if (!confirmed || !stillCurrent()) return;
+        result = await write(result.conflict);
+      }
+      if (!result.ok) throw Error(result.conflict ? 'The saved setup changed. Save again to review it.' : result.error);
+      if (draft === current && output === json) current.dirty = false;
+      if (stillCurrent()) {
+        showStatus('Saved ' + result.filename + ' to GalactaVFX.');
+        panel.querySelector('.skin-vfx-handoff').open = true;
+      }
+    } catch (error) {
+      if (stillCurrent()) {
+        showStatus(error.message || 'Could not save to Galacta. Use Export setup to choose a folder.', 'error');
+        checkSaveDestination();
+      }
+    } finally {
+      exporting = false;
+      updateSaveButtons();
+    }
+  });
+
   download.addEventListener('click', async () => {
     if (exporting || !output) return;
     const current = draft, json = output;
     const filename = setupFilename(current.setup.name);
     const blob = new Blob([json], {type: 'application/json'});
     exporting = true;
-    download.disabled = true;
+    updateSaveButtons();
     try {
       if (typeof window.showSaveFilePicker === 'function') {
         let location;
@@ -367,7 +433,7 @@ export function createSkinVfxEditor(fetchAssets) {
       if (opened() && current === draft) showStatus('The setup could not be saved. Choose another save location.', 'error');
     } finally {
       exporting = false;
-      download.disabled = !output;
+      updateSaveButtons();
     }
   });
 

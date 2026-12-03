@@ -33,7 +33,8 @@ def run_skin_swapper_review_checks(page, context, url, report, checks):
         route.fulfill(json={'ok': True, 'pak_path': f'D:/Fixture/{name}_9999999_P.pak', 'skipped': [],
                             'applied': [f'mesh SK_1024_1024503 -> {folder}/',
                                         f'config GAL_{name} (hero 1024, skin 1024503, form 0)'],
-                            'artifacts': [], 'galacta_folder': folder})
+                            'artifacts': [], 'galacta_folder': folder,
+                            'galacta_meshes': [{'form': 0, 'path': f'{folder}/SK_1024_1024503.SK_1024_1024503'}]})
 
     tab.route('**/api/skin_swapper/status', lambda route: route.fulfill(json=status))
     tab.route('**/api/skin_swapper/plan', plan)
@@ -109,6 +110,12 @@ def run_skin_swapper_review_checks(page, context, url, report, checks):
         assert tab.locator('.skin-swapper-form').inner_text() == 'Form 0 (default)'
         assert plans[-1]['meshes'] == [{'game_rel': MESH}], plans[-1]
         dialog = tab.get_by_role('dialog', name='Review Skin Swapper mod')
+        assert dialog.get_by_label('Skin name in Galacta').input_value() == 'RedeemedRedux'
+        dialog.get_by_label('Skin name in Galacta').fill('Redeemed Redux')
+        with tab.expect_response('**/api/skin_swapper/status'):
+            dialog.get_by_role('button', name='Refresh review').click()
+        tab.wait_for_function("document.querySelector('#skin-swapper-name')?.value === 'Redeemed Redux' && !document.querySelector('#export-review-confirm').disabled")
+        assert dialog.get_by_label('Author', exact=True).input_value() == 'Tendo'
         filename = dialog.get_by_role('textbox', name='Mod filename')
         filename.wait_for(timeout=5000)
         with tab.expect_request('**/api/skin_swapper/plan') as renamed_plan:
@@ -118,12 +125,17 @@ def run_skin_swapper_review_checks(page, context, url, report, checks):
         tab.locator('#export-review-confirm').click()
         tab.wait_for_function("document.getElementById('export-review-title').textContent.startsWith('Mod exported')")
         body = builds[0]
-        assert (body['mod_name'], body['author'], body['skin_name']) == ('RedeemedReduxFinal', 'Tendo', 'The Redeemed'), body
+        assert (body['mod_name'], body['author'], body['skin_name']) == ('RedeemedReduxFinal', 'Tendo', 'Redeemed Redux'), body
         assert body['copy_to_mods'] is False
         assert body['meshes'] == [{'game_rel': MESH}] and 'hero_id' not in body and 'skin_id' not in body
         result = tab.locator('#export-review-overlay').inner_text()
         assert 'Galacta folder: /Game/Marvel/ProjectGalacta/Meshes/1024/1024503/RedeemedReduxFinal' in result
-        assert 'never edits skins.txt' in result
+        assert 'Copy the exported .pak, .utoc and .ucas' in result and 'Write to game' in result and 'Equip The Redeemed' in result
+        tab.get_by_text('Mesh paths for Skin VFX', exact=False).click()
+        assert '1 texture' not in tab.locator('.export-review-comp').inner_text()
+        tab.evaluate("Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText: async v => window.copiedPath = v}})")
+        tab.get_by_role('button', name='Copy mesh path for form 0').click()
+        assert tab.evaluate('window.copiedPath').endswith('/RedeemedReduxFinal/SK_1024_1024503.SK_1024_1024503')
         assert tab.evaluate("localStorage.getItem('atelier.skinSwapper.author')") == 'Tendo'
         tab.screenshot(path=str(report / 'skin-swapper-result.png'))
 
@@ -150,6 +162,10 @@ def run_skin_swapper_review_checks(page, context, url, report, checks):
         assert 'switched Skin Swapper export off' in tab.locator('.export-format').inner_text()
         assert tab.locator('input[name="export-format"][value="standard"]').is_checked()
         tab.screenshot(path=str(report / 'skin-swapper-unavailable.png'))
+        tab.route('**/api/skin_swapper/status', lambda route: route.fulfill(status=503, json={'error': 'Offline'}))
+        tab.locator('#export-review-refresh').click()
+        tab.get_by_text('Could not check Galacta availability.', exact=False).wait_for()
+        assert tab.locator('input[name="export-format"][value="skin-swapper"]').is_disabled()
         assert len(builds) == 1 and not errors, (builds, errors)
         checks.append('Skin Swapper review shows hero/skin read-only from the mesh, gates Build on live rule checks, '
                       'reads Cloak form 1 and Dagger form 0 from the server without a dropdown or caller-supplied IDs/forms, and explains a revoked switch')
