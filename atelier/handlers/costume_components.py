@@ -13,6 +13,7 @@ _MESH_FIELDS = ('SkeletalMeshAsset_SoftPtr', 'SkeletalMeshAsset', 'SkinnedAsset'
 _COMPONENT_TYPES = {'MarvelSkeletalMeshComponent', 'SkeletalMeshComponent'}
 _FUTURE_FOUNDATION_VARIANTS = {
     '1017503': ('1017501', ''),
+    '1036506': ('1036504', ''),
     '1040502': ('1040501', '10400_'),
     '1050503': ('1050501', ''),
 }
@@ -28,8 +29,10 @@ def future_foundation_source(skin_id):
 
     root = f'characters/{source[:4]}/{source}'
     packages = index_lookup()
-    if (f'{root}/textures/black/t_{skin_id}_{rig_prefix}equip_01_colorid.uasset' in packages
-            and f'{root}/materials/black/mi_{source}_{rig_prefix}equip_01.uasset' in packages):
+    black_mask = f'black/t_{skin_id}_{rig_prefix}equip_01_colorid.uasset'
+    black_material = f'{root}/materials/black/mi_{source}_{rig_prefix}equip_01.uasset'
+    if black_material in packages and any(f'{root}/{folder}/{black_mask}' in packages
+                                           for folder in ('textures', 'texture')):
         return source
     return None
 

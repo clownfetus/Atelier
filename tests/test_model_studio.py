@@ -709,7 +709,9 @@ class Studio(unittest.TestCase):
                 self.assertEqual((result['game_rel'], result['mapping_via']), (target, 'component'))
 
     def test_future_foundation_black_colour_ids_use_their_own_materials(self):
-        for skin, base, rig in (('1017503', '1017501', ''), ('1040502', '1040501', '10400_'), ('1050503', '1050501', '')):
+        variants = (('1017503', '1017501', '', 'Textures'), ('1036506', '1036504', '', 'Texture'),
+                    ('1040502', '1040501', '10400_', 'Textures'), ('1050503', '1050501', '', 'Textures'))
+        for skin, base, rig, texture_dir in variants:
             root = f'Characters/{skin[:4]}/{base}'
             for lobby in (False, True):
                 with self.subTest(skin=skin, lobby=lobby):
@@ -717,13 +719,14 @@ class Studio(unittest.TestCase):
                     body = f'{root}/Meshes/SK_{skin[:4]}_{base}' + ('_Lobby' if lobby else '')
                     stock = f'{root}/Materials/MI_{base}_{rig}Equip_01'
                     black = f'{root}/Materials/Black/' + ('Lobby/' if lobby else '') + f'MI_{base}_{rig}Equip_01'
-                    mask = f'{root}/Textures/Black/T_{skin}_{rig}Equip_01_ColorID.uasset'
+                    mask = f'{root}/{texture_dir}/Black/T_{skin}_{rig}Equip_01_ColorID.uasset'
                     proof = f'{root}/Materials/Black/MI_{base}_{rig}Equip_01.uasset'
                     packages = {path.casefold(): (path, '', 'Marvel/Content/Marvel/')
                                 for path in (mask, proof, black + '.uasset')}
                     slot = {'key': 'a', 'slot_index': 0, 'slot_name': 'Suit', 'game_rel': stock}
                     with (patch('atelier.index.index_lookup', return_value=packages),
-                          patch('atelier.paths.skin_entries', return_value=[]),
+                          patch('atelier.paths.skin_entries',
+                                side_effect=lambda selected: [(body + '.uasset', '')] if selected == base else []),
                           patch('atelier.import_server.available', return_value=True),
                           patch('atelier.handlers.costume_components.installed_components', return_value=[]),
                           patch.object(meshstudio, 'preview_bindings', side_effect=lambda *_: [slot.copy()])):
@@ -731,6 +734,8 @@ class Studio(unittest.TestCase):
                         self.assertEqual(rows['game_rel'], black)
                         rows, = meshstudio.material_bindings(base, [{'game_rel': body, **form}])
                         self.assertEqual(rows['game_rel'], stock)
+                        if not lobby:
+                            self.assertEqual(meshstudio.skin_meshes(skin)[0]['game_rel'], body)
 
     def test_reed_black_variant_keeps_every_body_and_maps_the_transformed_lobby_slot(self):
         root = 'Characters/1040/1040501'
