@@ -473,9 +473,9 @@ export function createViewportRecolour(api) {
         : {colour:'#3F6FD8', mode:'color', strength:1};
       const draft = {colour: wholeSource.colour || '#3F6FD8', mode: wholeSource.mode || 'color', strength: wholeSource.strength ?? 1};
       const picker = document.createElement('input'); picker.type = 'color'; picker.value = draft.colour.toLowerCase();
-      picker.setAttribute('aria-label', 'Recolour colour');
+      picker.setAttribute('aria-label', 'Target colour');
       const hex = document.createElement('input'); hex.type = 'text'; hex.className = 'vp-hex'; hex.value = draft.colour.toUpperCase();
-      hex.maxLength = 7; hex.spellcheck = false; hex.setAttribute('aria-label','Recolour hex colour');
+      hex.maxLength = 7; hex.spellcheck = false; hex.setAttribute('aria-label','Target hex colour');
       const colour = document.createElement('div'); colour.className = 'vp-color-controls'; colour.append(picker, hex);
       const mode = document.createElement('select'); mode.setAttribute('aria-label','Blend mode');
       mode.replaceChildren(...MODES.map(([value, text]) => new Option(text, value))); mode.value = draft.mode;
@@ -486,7 +486,7 @@ export function createViewportRecolour(api) {
       strengthRow.classList.add('vp-recolour-strength');
       strengthRow.append(amount);
       const fields = document.createElement('div'); fields.className = 'vp-recolour-fields';
-      fields.append(field('Colour', colour, 'div'), field('Blend', mode), strengthRow);
+      fields.append(field('Target colour', colour, 'div'), field('Blend', mode), strengthRow);
       box.append(fields);
 
       const changed = () => {

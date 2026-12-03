@@ -78,7 +78,7 @@ def run_material_workflow_checks(page, context, url, report, checks):
         tab.goto(url)
         tab.wait_for_function('window.atelierProject?.() && window.__materialWorkflowViewport')
         open_editor()
-        assert tab.get_by_label('Main colour', exact=True).is_visible()
+        assert tab.get_by_label('Material tint', exact=True).is_visible()
         assert tab.get_by_label('Specular tint', exact=True).is_visible()
         assert tab.locator('#matalpha0').is_hidden()
         tab.locator('#matrow0').get_by_text('Intensity and alpha', exact=True).click()

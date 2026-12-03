@@ -1849,7 +1849,7 @@ function matColourGroupsHtml(colors, expanded) {
   const featured = new Map(), groups = new Map();
   const names = colors.map(c => String(c.name ?? "").toLowerCase().replace(/[\s_-]+/g, ""));
   for (const [pattern, label] of [
-    [/^(?:basetint|basecolor|basecolour|maincolor|maincolour|albedo(?:color)?|diffuse(?:color)?|tint)$/, "Main colour"],
+    [/^(?:basetint|basecolor|basecolour|maincolor|maincolour|albedo(?:color)?|diffuse(?:color)?|tint)$/, "Material tint"],
     [/^(?:extra)?specular(?:tint|color|colour)$/, "Specular tint"],
     [/^(?:emissive|glow)(?:tint|color|colour)$/, "Glow colour"],
   ]) {

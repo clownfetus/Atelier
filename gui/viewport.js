@@ -1902,7 +1902,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     hint.textContent = guided ? 'More colour options are available below. Some colours only appear in the game.' : 'This material uses shader-specific colours. Open Advanced parameters to edit them.'; editor.append(hint);
   }
   for (const index of common) {
-    const label = index === info.emiIdx ? 'Glow colour' : index === info.baseIdx ? 'Main colour' : colors[index].name.replace(/\s*-\s*ColorA$/i,' colour');
+    const label = index === info.emiIdx ? 'Glow colour' : index === info.baseIdx ? 'Material tint' : colors[index].name.replace(/\s*-\s*ColorA$/i,' colour');
     editor.append(colorField(name,colors[index],label,true));
   }
   const recolourFooter = guided ? $('viewport-recolour-footer') : null;
