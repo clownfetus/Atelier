@@ -75,6 +75,28 @@ export function fitLokiStandingSceptre(rig, mesh, clip) {
   };
 }
 
+export function fitMagikStandingSword(rig, mesh, clip) {
+  if (!/^Characters\/1029\/(1029\d{3})\/Meshes\/10290\/SK_10290_\1(?:_Lobby)?$/i.test(mesh || '') ||
+      clip?.toLowerCase() !== 'characters/1029/1029001/animations/10290/idle_n' || !rig) return null;
+
+  const socket = rig.nodes.get('weapon_r');
+  const align = rig.nodes.get('Sword_Weapon_Align');
+  const handle = rig.nodes.get('Sword_WeaponHandle');
+  const parent = align?.node.parent;
+  if (!socket || parent?.name !== 'Sword_Weapon_Root' || handle?.node.parent !== align.node) return null;
+
+  // The Hero Details idle places this alignment bone directly on the palm socket.
+  const target = new THREE.Matrix4(), local = new THREE.Matrix4();
+  return () => {
+    socket.node.updateWorldMatrix(true, false);
+    parent.updateWorldMatrix(true, false);
+    physicalWorldInto(socket, target);
+    local.copy(parent.matrixWorld).invert().multiply(target).multiply(align.inversePhysical).multiply(align.exported);
+    local.decompose(align.node.position, align.node.quaternion, align.node.scale);
+    align.node.updateMatrixWorld(true);
+  };
+}
+
 export function showDaredevilShortClub(root, gameRel, rig) {
   const match = /^Characters\/1055\/(1055\d{3})\/Weapons\/ShortStick_([LR])\/Meshes\/SK_WP_\1_ShortStick_\2(?:_Merged)?$/i.exec(gameRel);
   if (!match) return;

@@ -139,6 +139,50 @@ for (const [mesh, clip] of [[body, gameplay], [body + '_Lobby', lobby]]) {
                                     capture_output=True, text=True, encoding='utf-8', timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout+'\n'+result.stderr)
 
+    def test_magik_embedded_sword_follows_the_right_hand_during_the_gameplay_idle(self):
+        source = r'''
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { pathToFileURL } from 'node:url';
+registerHooks({resolve(name, context, next) {
+    const relative = name === 'three' ? 'three.module.min.js' :
+        name.startsWith('three/addons/') ? 'jsm/' + name.slice(13) : '';
+    return relative ? {url:pathToFileURL('gui/vendor/three/' + relative).href, shortCircuit:true} : next(name, context);
+}});
+const THREE = await import('three');
+const {attachmentRig, fitMagikStandingSword, physicalWorld} = await import('./gui/viewport-attachments.js');
+const scene = new THREE.Group();
+const bone = (parent, name, y) => {
+    const node = new THREE.Bone(); node.name = name; node.position.y = y; parent.add(node); return node;
+};
+const hand = bone(scene, 'hand_r', 1.2);
+const socket = bone(hand, 'weapon_r', -.06);
+const sword = bone(scene, 'Sword_Weapon_Root', -.17);
+const align = bone(sword, 'Sword_Weapon_Align', -.35);
+const grip = bone(align, 'Sword_WeaponHandle', .2);
+const rig = attachmentRig({scene, parser:{json:{asset:{generator:'SharpGLTF'}}}});
+const mesh = 'Characters/1029/1029301/Meshes/10290/SK_10290_1029301';
+const base = 'Characters/1029/1029001/Animations/10290/';
+assert.equal(fitMagikStandingSword(rig, mesh, base + 'HeroDetails/Lobby_Stand_Idle'), null);
+assert.equal(fitMagikStandingSword(rig, mesh.replaceAll('10290','10291'), base + 'Idle_N'), null);
+const hold = fitMagikStandingSword(rig, mesh, base + 'Idle_N');
+const gripOffset = grip.position.clone();
+for (const x of [.14, -.29]) {
+    hand.position.x = x;
+    hand.rotation.z = x;
+    sword.rotation.y = -x;
+    align.position.z = x + 1;
+    hold();
+    const expected = physicalWorld(rig.nodes.get(socket.name));
+    const actual = physicalWorld(rig.nodes.get(align.name));
+    assert.ok(actual.elements.every((value, i)=>Math.abs(value - expected.elements[i]) < 1e-8));
+    assert.deepEqual(grip.position.toArray(), gripOffset.toArray());
+}
+'''
+        result = subprocess.run([shutil.which('node'), '--input-type=module', '-e', source], cwd=ROOT,
+                                capture_output=True, text=True, encoding='utf-8', timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout+'\n'+result.stderr)
+
     def test_automatic_equipment_stays_with_its_body_form(self):
         script=r'''
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');

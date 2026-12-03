@@ -15,7 +15,7 @@ import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, a
 import { loadWarlockStar } from './viewport-warlock.js';
 import { loadStrangeWristRings } from './viewport-strange.js';
 import { loadTorchFlames } from './viewport-torch.js';
-import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre } from './viewport-attachments.js';
+import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre, fitMagikStandingSword } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
 import { createSkinVfxEditor } from './skin-vfx.js';
@@ -422,7 +422,16 @@ function init() {
   animation = createViewportAnimation({
     objects:()=>objects.filter(object=>object.root.visible && object.kind !== 'weapon'),
     fetch:sceneFetch, frame:()=>{if(!preserveAnimationCamera)frameCamera();}, notify:note, changed:()=>inspection?.refresh(),
-    prepareStandingAdjustment:(object, clip)=>fitLokiStandingSceptre(object.rig, meshMeta[objects.indexOf(object)]?.game_rel, clip),
+    prepareStandingAdjustment:(object, clip) => {
+      const mesh = meshMeta[objects.indexOf(object)]?.game_rel;
+      const sceptre = fitLokiStandingSceptre(object.rig, mesh, clip);
+      if (sceptre) return sceptre;
+      const sword = fitMagikStandingSword(object.rig, mesh, clip);
+      if (!sword) return null;
+      const separateSword = objects.some(weapon => weapon.kind === 'weapon' && weapon.root.visible &&
+        weapon.binding?.body === object && !weapon.attachment && weapon.rig?.nodes.has('Sword_WeaponHandle'));
+      return separateSword ? null : sword;
+    },
   });
   inspection = createViewportInspection({renderer, scene, camera, controls, grid, modelRoot,
     lights:[hemisphere,key,fill,rim], objects:() => objects,
