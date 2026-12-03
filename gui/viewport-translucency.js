@@ -25,6 +25,16 @@ function proceduralLayers(kind, has, maps) {
         * atelierCrystalLine * atelierCrystalEmission;`,
     };
   }
+  if (kind === 'chaosPhoenixFabric') {
+    // The galaxy mask isolates the fabric. Soften the bright pink highlights
+    // in the studio while retaining the painted armour and its reflection.
+    const lighting = has('chaosFabricMask') ? `
+      float fabricCoverage = smoothstep(.05, .18, texture2D(atelier_chaosFabricMask, vAtelierFxUV).r);
+      vec3 fabricLight = vec3(.43, .65, .48) * outgoingLight / (1. + 2. * outgoingLight);
+      outgoingLight = mix(outgoingLight, fabricLight, fabricCoverage);
+    ` : '';
+    return {surface: '', emission: '', lighting};
+  }
   if (kind === 'frozenDemonVisor') {
     return {
       surface: `
@@ -45,6 +55,33 @@ function proceduralLayers(kind, has, maps) {
         float flame = ${has('phoenixNoise') ? 'texture2D(atelier_phoenixNoise, fireUV).r' : '.5'};
         totalEmissiveRadiance += atelierPhoenixFire * fire * (1.25 + 2. * flame)
           + atelierPhoenixEdge * edge * (.24 + .35 * flame);
+      `,
+    };
+  }
+  if (kind === 'phoenixForce' || kind === 'phoenixForceCrown') {
+    const figure = kind === 'phoenixForce';
+    const heightVarying = figure ? 'varying float vForceHeight;\n' : '';
+    return {
+      declarations: heightVarying,
+      vertexDeclarations: heightVarying,
+      vertexUV: figure ? 'vForceHeight = position.y;' : '',
+      surface: '',
+      emission: '',
+      lighting: `
+        float facing = clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
+        float rim = pow(1. - facing, 2.2);
+        float shade = smoothstep(-.35, .85, dot(normal, normalize(vec3(.22, .61, .76))));
+        ${kind === 'phoenixForceCrown' ? 'outgoingLight = atelierForceTint * (.36 + .56 * shade + .10 * rim);' : `
+          vec2 smokeUV = vAtelierFxUV * vec2(1.5, 1.1) - vec2(.035, .12) * atelierFxTime;
+          float density = ${has('forceSmoke') ? 'texture2D(atelier_forceSmoke, smokeUV).r' : '.5'};
+          float mask = ${has('forceMask') ? 'texture2D(atelier_forceMask, vAtelierFxUV).r' : '1.0'};
+          float bodyGradient = smoothstep(.21, .9, vForceHeight);
+          vec3 tail = atelierForceTail / max(1., max(atelierForceTail.r, max(atelierForceTail.g, atelierForceTail.b)));
+          vec3 pigment = mix(tail, atelierForceTint, bodyGradient);
+          outgoingLight = pigment * (.54 + .78 * shade + .19 * density)
+            + atelierForceRim * rim * (.035 + .085 * mask);
+          ${has('forceStars') ? 'outgoingLight += atelierForceStars * texture2D(atelier_forceStars, smokeUV * 1.5).r * .48;' : ''}
+        `}
       `,
     };
   }
@@ -439,7 +476,7 @@ export function createTranslucentShading() {
     if ((!effect && !previous) || (previous?.effect === effect && previous.maps === maps)) return;
     const mapNames = effect ? Object.keys(effect.maps).sort() : [];
     const keys = mapNames.filter(name => maps?.[name]);
-    const flags = effect ? JSON.stringify([effect.cloak, effect.optics, effect.paintedFlow, effect.fireOnly, effect.kind, mapNames, keys]) : '';
+    const flags = effect ? JSON.stringify([effect.cloak, effect.optics, effect.paintedFlow, effect.fireOnly, effect.forceAtlas, effect.kind, mapNames, keys]) : '';
     if ((previous?.flags || '') !== flags) material.needsUpdate = true;
     const uniforms = previous?.uniforms || {atelierFxTime: time};
     const set = (name, value) => { (uniforms[name] ||= {}).value = value; };
@@ -456,7 +493,10 @@ export function createTranslucentShading() {
         ? new THREE.Vector4().fromArray(values) : new THREE.Vector3().fromArray(values));
     }
     set('atelierFlowAmount', effect.flowAmount);
-    if (effect.sequence) set('atelierFireCoverage', effect.fireCoverage ?? 1);
+    if (effect.sequence) {
+      set('atelierFireCoverage', effect.fireCoverage ?? 1);
+      set('atelierFireRotation', effect.fireRotation ?? 0);
+    }
     if (effect.highlightStrength) set('atelierHighlightStrength', new THREE.Vector2().fromArray(effect.highlightStrength));
     for (const [name, value] of Object.entries(effect.uniforms || {})) {
       set(name, Array.isArray(value) ? (value.length === 4 ? new THREE.Vector4() : new THREE.Vector3()).fromArray(value) : value);
@@ -474,7 +514,7 @@ export function createTranslucentShading() {
     }
     let declarations = `varying vec2 vAtelierFxUV;\nuniform float atelierFxTime;\n${keys
       .map(name => `uniform sampler2D atelier_${name};`).join('\n')}\n`;
-    let surface = '', emission = '', vertexDeclarations = '', vertexUV = '';
+    let surface = '', emission = '', lighting = '', vertexDeclarations = '', vertexUV = '';
     if (effect.kind) {
       for (const [name, value] of Object.entries(effect.uniforms)) {
         declarations += `uniform ${Array.isArray(value) ? `vec${value.length}` : 'float'} ${name};\n`;
@@ -483,7 +523,7 @@ export function createTranslucentShading() {
       vertexDeclarations = layers.vertexDeclarations || '';
       vertexUV = layers.vertexUV || '';
       declarations += layers.declarations || '';
-      ({surface, emission} = layers);
+      ({surface, emission, lighting = ''} = layers);
       if (effect.kind === 'arcanaForearms') {
         vertexDeclarations += 'attribute float atelierForearmWeight;\nvarying float vAtelierForearmWeight;\n';
         vertexUV += '\nvAtelierForearmWeight = atelierForearmWeight;\n';
@@ -544,18 +584,27 @@ export function createTranslucentShading() {
         + atelierHighlightTint * glassHighlight * ${maskedGlint ? '1.0' : '.25'};\n`;
     }
     if (has('flipbook')) {
-      declarations += 'uniform vec4 atelierFlipbook, atelierFireUV;\nuniform vec3 atelierFireTint, atelierFireHot;\nuniform float atelierFireCoverage;\n';
+      declarations += 'uniform vec4 atelierFlipbook, atelierFireUV;\nuniform vec3 atelierFireTint, atelierFireHot;\nuniform float atelierFireCoverage, atelierFireRotation;\n';
+      const fireAlpha = effect.forceAtlas ? 'flame.a * smoothstep(.09, .47, flame.r)' : 'flame.a';
       surface += `
         vec2 atlasGrid = atelierFlipbook.xy;
         float frameIndex = floor(fract(atelierFxTime * atelierFlipbook.z) * atlasGrid.x * atlasGrid.y);
         vec2 cell = vec2(mod(frameIndex, atlasGrid.x), floor(frameIndex / atlasGrid.x));
         vec2 inset = min(vec2(.49), .5 * atlasGrid / vec2(textureSize(atelier_flipbook, 0)));
-        vec2 fireUV = clamp(vAtelierFxUV * atelierFireUV.xy + atelierFireUV.zw, inset, 1. - inset);
+        vec2 fireUV = vAtelierFxUV;
+        ${effect.forceAtlas ? `
+          float sine = sin(atelierFireRotation), cosine = cos(atelierFireRotation);
+          fireUV = mat2(cosine, sine, -sine, cosine) * (fireUV - .5) + .5;
+        ` : ''}
+        fireUV = clamp(fireUV * atelierFireUV.xy + atelierFireUV.zw, inset, 1. - inset);
         vec4 flame = texture2D(atelier_flipbook, (cell + fireUV) / atlasGrid);
         float fireMask = ${has('flipbookMask') ? 'texture2D(atelier_flipbookMask, vAtelierFxUV).r' : '1.0'};
-        ${effect.fireOnly ? 'diffuseColor.rgb = vec3(0.0); diffuseColor.a *= min(1., flame.a * fireMask * atelierFireCoverage);' : ''}
+        ${effect.fireOnly ? `diffuseColor.rgb = vec3(0.0); diffuseColor.a *= min(1., ${fireAlpha} * fireMask * atelierFireCoverage);` : ''}
       `;
-      emission += `totalEmissiveRadiance += mix(atelierFireTint, atelierFireHot, smoothstep(.08, .8, flame.r))
+      if (effect.forceAtlas) {
+        lighting += `outgoingLight = mix(atelierFireTint * .76, atelierFireHot * 1.25,
+          smoothstep(.18, .71, flame.r)) * (.72 + .28 * fireMask);\n`;
+      } else emission += `totalEmissiveRadiance += mix(atelierFireTint, atelierFireHot, smoothstep(.08, .8, flame.r))
         * (.4 + flame.r * 2.) * ${effect.fireOnly ? '1.0' : 'flame.a * fireMask'} * atelierFlipbook.w;\n`;
     } else if (effect.fireOnly) surface += 'diffuseColor.a = 0.0;\n';
     Object.assign(shader.uniforms, state.uniforms);
@@ -564,6 +613,7 @@ export function createTranslucentShading() {
     shader.fragmentShader = declarations + shader.fragmentShader
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${surface}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${emission}`);
+    if (lighting) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `${lighting}\n$&`);
   }
 
   return {update, compile, flags: material => states.get(material)?.flags || ''};

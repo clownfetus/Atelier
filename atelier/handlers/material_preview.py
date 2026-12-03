@@ -252,9 +252,18 @@ def standing_body_surface(params, mesh_game_rel):
     """Identify integrated props and ability sections for the standing preview."""
     mesh_game_rel = mesh_game_rel or ''
     surface = params.get('surface') or {}
+    material = params.get('preview_game_rel') or params.get('game_rel') or ''
+    if (material.casefold() == 'vfx/materials/characters/1042/materials/mi_vertexanimation_6_501'
+            and re.fullmatch(r'Characters/1042/1042\d{3}/Weapons/SpiderNest/Meshes/SK_[^/]+', mesh_game_rel, re.I)):
+        # This deployment effect duplicates the complete nest surface. It is
+        # enabled by the vertex animation and otherwise washes out the paint.
+        return {**params, 'preview_hidden': True}
+    if material.casefold() in _HIDDEN_MATERIALS and re.fullmatch(
+        r'Characters/1030/1030\d{3}/Mesh(?:e)?s/SK_[^/]+', mesh_game_rel, re.I
+    ):
+        return {**params, 'preview_hidden': True}
     if re.fullmatch(r'Characters/1031/1031\d{3}/Mesh(?:e)?s/SK_[^/]+', mesh_game_rel, re.I):
         master = surface.get('shader_master') or surface.get('parent') or ''
-        material = params.get('preview_game_rel') or params.get('game_rel') or ''
         if (master.casefold() == 'm_1031001_1031_icestage_fx' or material.casefold() in _HIDDEN_MATERIALS
                 or _LUNA_STAGE_PLATFORM.fullmatch(material)):
             return {**params, 'preview_hidden': True}

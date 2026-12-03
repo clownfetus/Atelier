@@ -97,6 +97,38 @@ export function fitMagikStandingSword(rig, mesh, clip) {
   };
 }
 
+export function fitMoonKnightStandingCrescents(rig, mesh, clip) {
+  const costume = /^Characters\/1030\/(1030\d{3})\/Meshes\/SK_1030_\1(?:_Lobby)?$/i.exec(mesh || '');
+  if (!costume || !rig || clip?.toLowerCase() !== 'characters/1030/1030001/animations/herodetails/lobby_stand_idle') return null;
+
+  // The standing clip floats the darts outside the fists. Use the same
+  // orientation and move the centre of each curved grip under the fingers.
+  const gripDepth = {'1030302': .041, '1030800': .051}[costume[1]] ?? .024;
+  const crescents = [];
+  for (const [side, handGrip] of [['l', [.133, -.028, -.047]], ['r', [-.130, .023, .049]]]) {
+    const hand = rig.nodes.get('hand_' + side);
+    const dart = rig.nodes.get('Weapon_CrescentDarts_' + side.toUpperCase());
+    if (!hand || dart?.node.parent?.name !== 'Weapon_' + side.toUpperCase() + '_Align') continue;
+    crescents.push({hand, dart, handGrip: new THREE.Vector3(...handGrip)});
+  }
+  if (!crescents.length) return null;
+
+  const target = new THREE.Matrix4(), local = new THREE.Matrix4(), grip = new THREE.Vector3(), point = new THREE.Vector3();
+  return () => {
+    rig.root.updateMatrixWorld(true);
+    for (const {hand, dart, handGrip} of crescents) {
+      physicalWorldInto(hand, local);
+      grip.copy(handGrip).applyMatrix4(local);
+      physicalWorldInto(dart, target);
+      grip.sub(point.set(0, 0, gripDepth).applyMatrix4(target));
+      target.setPosition(point.setFromMatrixPosition(target).add(grip));
+      local.copy(dart.node.parent.matrixWorld).invert().multiply(target).multiply(dart.inversePhysical).multiply(dart.exported);
+      local.decompose(dart.node.position, dart.node.quaternion, dart.node.scale);
+      dart.node.updateMatrixWorld(true);
+    }
+  };
+}
+
 export function showDaredevilShortClub(root, gameRel, rig) {
   const match = /^Characters\/1055\/(1055\d{3})\/Weapons\/ShortStick_([LR])\/Meshes\/SK_WP_\1_ShortStick_\2(?:_Merged)?$/i.exec(gameRel);
   if (!match) return;
@@ -195,7 +227,8 @@ export function bindWeapon(weapon, body, hand='auto') {
     const grip = source.nodes.get(anchor)
       || [...source.nodes].find(([name]) => name.toLowerCase() === String(anchor).toLowerCase())?.[1];
     // A fixed body attachment never falls back to a hand if its rig is missing.
-    return socket && grip ? {body,kind:'socket',side:null,socket,grip,inverseGrip:grip.inversePhysical} : null;
+    if (!socket || !grip) return null;
+    return {body,kind:'socket',side:null,socket,grip,inverseGrip:grip.inversePhysical};
   }
   if (hand === 'auto' && magnetoSword.test(weapon.name) && source.nodes.has('WP_Sword') && target.nodes.has('WP_Ring')) {
     const costume = restBounds(body.root), blade = restBounds(weapon.root);

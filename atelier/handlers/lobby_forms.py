@@ -135,6 +135,17 @@ def installed_forms(skin_id):
         return forms
     if skin_id.startswith('1058') and (forms := _held_weapon_forms(skin_id, meshstudio.is_gambit_pole)):
         return forms
+    if skin_id.startswith('1054') and (forms := _held_weapon_forms(
+            skin_id, meshstudio.is_phoenix_force, attachment=meshstudio.body_attachment)):
+        return forms
+    if skin_id.startswith('1042') and (forms := _held_weapon_forms(
+            skin_id, meshstudio.is_peni_launcher, attachment=meshstudio.body_attachment)):
+        for form in forms:
+            if not meshstudio.is_peni_mech(form['meshes'][0]['game_rel']):
+                form['meshes'] = form['meshes'][:1]
+        return forms
+    if skin_id.startswith('1045') and (forms := _held_weapon_forms(skin_id, meshstudio.is_namor_trident)):
+        return forms
     if skin_id.startswith('1044') and (forms := _held_weapon_forms(skin_id, meshstudio.is_blade_dagger, hand='both')):
         return forms
     if skin_id.startswith('1059') and (forms := _held_weapon_forms(

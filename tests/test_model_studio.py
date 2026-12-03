@@ -825,6 +825,53 @@ class Studio(unittest.TestCase):
         self.assertEqual(binding['mapping_via'], 'ambiguous')
         self.assertNotIn('mapping_error', binding)
 
+    def test_namor_inherits_the_lobby_trident_in_gameplay(self):
+        skin = '1045502'
+        body = f'Characters/1045/{skin}/Meshes/SK_1045_{skin}'
+        trident = 'Characters/1045/1045001/Weapons/Trident/Meshes/SK_WP_1045001_Trident'
+        entries = [{'kind': 'weapon', 'game_rel': trident, 'shape': '0'}]
+        with (patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components', return_value=entries)):
+            rows = meshstudio.skin_meshes(skin)
+        self.assertEqual([row['game_rel'] for row in rows], [body, trident])
+        self.assertTrue(rows[1]['auto_equip'])
+
+    def test_olives_peni_preview_restores_both_models_and_shoulder_launchers(self):
+        source = 'Characters/1042/1042001/'
+        base_mech = source + 'Meshes/SK_1042_1042001'
+        left = source + 'Weapons/Launcher_L/Meshes/SK_WP_1042001_Launcher_L'
+        pilot = 'Characters/1042/1042100/1042_Girl/Meshes/SK_1042_Girl_1042100'
+        def indexed(skin):
+            assets = [base_mech, left] if skin == '1042001' else [pilot]
+            return [(asset + '.uasset', '') for asset in assets]
+        def actor(skin, lobby=False):
+            return [{'kind': 'body', 'game_rel': pilot + '_Lobby' if lobby else base_mech, 'shape': '0'}]
+        with (patch('atelier.paths.skin_entries', side_effect=indexed),
+              patch('atelier.handlers.costume_components.installed_components', side_effect=actor),
+              patch('atelier.handlers.peni_deployables.installed_deployables', return_value=[])):
+            rows = meshstudio.skin_meshes('1042100')
+        self.assertEqual([row['game_rel'] for row in rows if row['kind'] == 'body'], [base_mech, pilot, pilot + '_Lobby'])
+        launch, = [row for row in rows if row['kind'] == 'weapon']
+        self.assertEqual(launch['attachment'], {'socket': 'L_Armor_C_pos', 'anchor': 'L_Sot_Armor_Root'})
+        self.assertTrue(launch['auto_equip'])
+
+    def test_peni_mech_loads_if_deployable_cues_are_unavailable(self):
+        body = 'Characters/1042/1042001/Meshes/SK_1042_1042001'
+        with (patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components', return_value=[]),
+              patch('atelier.handlers.peni_deployables.installed_deployables',
+                    side_effect=RuntimeError('Fixture cue decode failed'))):
+            rows = meshstudio.skin_meshes('1042001')
+        self.assertEqual([row['game_rel'] for row in rows], [body])
+
+    def test_moon_knight_keeps_the_emote_sceptre_and_ability_blade_optional(self):
+        base = 'Characters/1030/1030001/Weapons/'
+        props = [base + 'Emotes/Scepter/Meshes/SK_WP_10305032100_Scepter',
+                 base + 'MoonBlade/Meshes/SK_WP_1030001_MoonBlade']
+        rows = meshstudio._indexed_meshes('1030001', [(path + '.uasset', '') for path in props])
+        self.assertEqual([row['game_rel'] for row in rows], props)
+        self.assertFalse(any(row['auto_equip'] for row in rows))
+
     def test_gambit_equips_the_costume_pole_stored_under_the_base_skin(self):
         skin = '1058304'
         body = 'Characters/1058/1058304/Meshes/SK_1058_1058304'

@@ -143,6 +143,30 @@ class PoseBrowserTests(unittest.TestCase):
             self.assertEqual(A.idle_candidates(beach)[0]["game_rel"], defence)
             self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(bodies + "10400/SK_10400_1040501")], [standing])
 
+    def test_peni_pilot_and_mech_discover_their_own_standing_clips(self):
+        base = 'Characters/1042/1042001/'
+        pilot = base + '1042_Girl/Animations/HeroDetails/Lobby_Stand_Idle'
+        mech = base + 'Animations/Idle_C'
+        show = base + 'Animations/HeroDetails/Lobby_Stand_Idle'
+        entries = [(clip + '.uasset', 'pak', 'Marvel/Content/Marvel/') for clip in (pilot, show, mech)]
+        with patch('atelier.index.prefix_entries', return_value=entries):
+            self.assertEqual([row['game_rel'] for row in A.idle_candidates(
+                base + '1042_Girl/Meshes/SK_1042_Girl_1042001_Lobby')], [pilot])
+            self.assertEqual([row['game_rel'] for row in A.idle_candidates(
+                base + 'Meshes/SK_1042_1042001')], [mech, show])
+
+    def test_phoenix_force_uses_its_dedicated_idle_group(self):
+        base = 'Characters/1054/1054001/'
+        shape = 'Weapons/PhoenixVFX/'
+        player = base + 'Animations/HeroDetails/Lobby_Stand_Idle'
+        force = base + shape + 'Animations/HeroDetails/Lobby_Stand_Idle'
+        entries = [(clip + '.uasset', 'pak', 'Marvel/Content/Marvel/') for clip in (player, force)]
+        with patch('atelier.index.prefix_entries', return_value=entries):
+            self.assertEqual([row['game_rel'] for row in A.idle_candidates(
+                base + shape + 'Meshes/SK_WP_1054001_PhoenixVFX_Lobby')], [force])
+            self.assertEqual([row['game_rel'] for row in A.idle_candidates(
+                base + 'Meshes/SK_1054_1054001')], [player])
+
     def test_hawkeye_prefers_the_standing_idle_that_holds_his_bow(self):
         root = "Characters/1021/1021001/Animations/"
         gameplay, standing = root + "Idle_N", root + "HeroDetails/Lobby_Stand_Idle"

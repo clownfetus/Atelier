@@ -31,6 +31,8 @@ _GAMBIT_POLE = re.compile(
     r'^Characters/1058/1058[0-9]{3}/Weapons/Pole/Meshes/SK_WP_1058[0-9]{3}_Pole$', re.I,
 )
 BLADE_SHARED_DAGGER_SKINS = {'1044301', '1044302'}
+_NAMOR_SHARED_TRIDENT_SKINS = frozenset({'1045500', '1045501', '1045502', '1045503'})
+_PENI_LAUNCHER = re.compile(r'Characters/1042/(1042\d{3})/Weapons/Launcher_([LR])/Meshes/SK_WP_\1_Launcher_\2', re.I)
 _DEADPOOL_STOCK_PISTOL_BODIES = frozenset(
     f'characters/1057/{skin}/meshes/sk_1057_{skin}' for skin in ('1057102', '1057301', '1057800')
 )
@@ -97,12 +99,21 @@ _MANUAL_WEAPONS = {
     'characters/1067/1067300/weapons/sickle/meshes/sk_wp_1067300_sickle',
     # Magneto uses the detached cannon as an ability prop.
     'characters/1037/1037001/weapons/powerfulironccannon/meshes/sk_wp_1037001_powerfulironccannon',
+    # Moon Knight holds the crescents integrated into his body mesh.
+    'characters/1030/1030001/weapons/emotes/scepter/meshes/sk_wp_10305032100_scepter',
+    'characters/1030/1030001/weapons/moonblade/meshes/sk_wp_1030001_moonblade',
     # Galactic Wings animates this fragment mesh during its Lobby entrance.
     'characters/1020/1020300/weapons/weapon01/meshes/sk_wp_1020300_weapon01',
 }
 
 
 def body_attachment(game_rel):
+    if is_phoenix_force(game_rel):
+        return {'socket': 'root', 'anchor': 'root'}
+    if launcher := _PENI_LAUNCHER.fullmatch(game_rel):
+        # The show actor mounts these to the mech's upper-arm armour bones.
+        side = launcher[2].upper()
+        return {'socket': f'{side}_Armor_C_pos', 'anchor': f'{side}_Sot_Armor_Root'}
     if chain := _FROZEN_DEMON_CHAIN.fullmatch(game_rel):
         # The costume actors attach the chain to the weapon already rigged on each body.
         rig = 'Magik' if chain[1] == '10290' else 'Darkchylde'
@@ -126,6 +137,24 @@ def is_adam_staff(game_rel):
 
 def is_gambit_pole(game_rel):
     return bool(_GAMBIT_POLE.fullmatch(game_rel))
+
+
+def is_phoenix_force(game_rel):
+    return bool(re.fullmatch(
+        r'Characters/1054/(1054\d{3})/Weapons/PhoenixVFX/Meshes/SK_WP_\1_PhoenixVFX_Lobby', game_rel, re.I))
+
+
+def is_peni_mech(game_rel):
+    return bool(re.fullmatch(r'Characters/1042/(1042\d{3})/Meshes/SK_1042_\1(?:_Lobby)?', game_rel, re.I))
+
+
+def is_peni_launcher(game_rel):
+    return bool(_PENI_LAUNCHER.fullmatch(game_rel))
+
+
+def is_namor_trident(game_rel):
+    return bool(re.fullmatch(
+        r'Characters/1045/(1045\d{3})/Weapons/Trident/Meshes/SK_WP_\1_Trident(?:_Lobby)?$', game_rel, re.I))
 
 
 def is_blade_dagger(game_rel):
@@ -166,6 +195,36 @@ def _equip_daredevil_clubs(skin_id, rows):
             row['auto_equip'] = row['game_rel'].casefold() in club_paths
 
 
+def _complete_peni_forms(skin_id, rows):
+    from atelier.handlers.costume_components import installed_components
+    from atelier.paths import skin_entries
+
+    if not any(is_peni_mech(row['game_rel']) for row in rows):
+        for part in installed_components(skin_id):
+            path = part['game_rel']
+            if part['kind'] != 'body' or not is_peni_mech(path):
+                continue
+            source = path.split('/')[2]
+            inherited = _indexed_meshes(source, skin_entries(source))
+            mech = next((row for row in inherited if path.casefold() == row['game_rel'].casefold()), None)
+            if mech:
+                existing = {row['game_rel'].casefold() for row in rows}
+                launchers = [row for row in inherited if is_peni_launcher(row['game_rel'])
+                             and row['game_rel'].casefold() not in existing]
+                rows = [mech, *rows, *launchers]
+                break
+    for part in installed_components(skin_id, lobby=True):
+        path = part['game_rel']
+        if part['kind'] == 'body' and re.fullmatch(
+            r'Characters/1042/(1042\d{3})/1042_Girl/Meshes/SK_1042_Girl_\1_Lobby', path, re.I
+        ):
+            # Use the pilot rig with its authored standing animation and
+            # keep the original gameplay mesh available in the model picker.
+            rows.append({'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': 'body'})
+            break
+    return rows
+
+
 def skin_meshes(skin_id):
     from atelier.paths import skin_entries
     if not re.fullmatch(r"\d{7}", skin_id or ""):
@@ -178,6 +237,28 @@ def skin_meshes(skin_id):
             if source := future_foundation_source(skin_id):
                 return skin_meshes(source)
         own = _shared_body_rows(skin_id, own)
+    if skin_id.startswith('1042'):
+        from atelier.handlers.peni_deployables import installed_deployables
+
+        own = _complete_peni_forms(skin_id, own)
+        try:
+            deployables = installed_deployables(skin_id)
+        except (OSError, ValueError, RuntimeError) as error:
+            print(f'[skin_meshes] Could not read Peni Parker deployables for {skin_id}: {error}')
+            deployables = []
+        selected = {part['game_rel'].casefold() for part in deployables}
+        own = [row for row in own if row['game_rel'].casefold() not in selected]
+        own.extend({'name': part['game_rel'].rsplit('/', 1)[-1], 'game_rel': part['game_rel'],
+                    'kind': 'deployable', 'preview_label': part['role']} for part in deployables)
+    if skin_id.startswith('1054') and any(row['kind'] == 'body' for row in own):
+        from atelier.handlers.costume_components import installed_components
+
+        for part in installed_components(skin_id, lobby=True):
+            path = part['game_rel']
+            if part['shape'] == '0' and part['kind'] == 'weapon' and is_phoenix_force(path):
+                own.append({'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': 'weapon',
+                            'auto_equip': True, 'attachment': body_attachment(path)})
+                break
     if (skin_id in ('1011100', '1011801') and any(row['kind'] == 'body' for row in own)
             and not any(_BANNER_HANDGUN.fullmatch(row['game_rel']) for row in own)):
         # These costumes inherit the stock Banner actor's handgun.
@@ -198,6 +279,14 @@ def skin_meshes(skin_id):
         poles = {(part['game_rel'] + '.uasset', '') for part in installed_components(skin_id, lobby=True)
                  if part['kind'] == 'weapon' and part['shape'] == '0' and is_gambit_pole(part['game_rel'])}
         own.extend(_indexed_meshes(skin_id, sorted(poles)))
+    if (skin_id in _NAMOR_SHARED_TRIDENT_SKINS and any(row['kind'] == 'body' for row in own)
+            and not any(is_namor_trident(row['game_rel']) for row in own)):
+        from atelier.handlers.costume_components import installed_components
+
+        # These costumes declare the equipped trident on their show actor.
+        tridents = {(part['game_rel'] + '.uasset', '') for part in installed_components(skin_id, lobby=True)
+                    if part['shape'] == '0' and part['kind'] == 'weapon' and is_namor_trident(part['game_rel'])}
+        own.extend(_indexed_meshes(skin_id, sorted(tridents)))
     if (skin_id in BLADE_SHARED_DAGGER_SKINS and sum(row['kind'] == 'body' for row in own) == 1
             and not any(row.get('auto_equip') for row in own)):
         from atelier.handlers.costume_components import installed_components
@@ -279,6 +368,8 @@ def _indexed_meshes(skin_id, entries):
         seen.add(gr.casefold())
         row = {'name': name, 'game_rel': gr, 'kind': 'weapon' if weapon else 'body'}
         if weapon:
+            if is_peni_launcher(gr):
+                row['body_form'] = '1042'
             if gr.casefold() == _PUNK_RAGE_HANDGUN:
                 # Punk Rage predates the numbered form folder in Weapons.
                 row['body_form'] = '1011'
@@ -558,8 +649,18 @@ def _component_materials(skin_id, mesh_owner, record, bindings, views):
     if not any('slot_index' in b or b.get('shared_slots') for b in bindings):
         return []
     game_rel = record['game_rel']
+    if skin_id.startswith('1042') and re.search(r'/Weapons/Spider(?:Nest|Mine)/Meshes/', game_rel, re.I):
+        from atelier.handlers.peni_deployables import installed_deployables
+
+        if 'deployables' not in views:
+            views['deployables'] = installed_deployables(skin_id)
+        return [part['materials'] for part in views['deployables'] if part['game_rel'].casefold() == game_rel.casefold()]
     shape = record.get('lobby_shape')
     lobby = shape is not None or bool(re.search(r'(?:/lobby/|_lobby(?:_|$))', game_rel, re.I))
+    if not lobby and skin_id in _NAMOR_SHARED_TRIDENT_SKINS and is_namor_trident(game_rel):
+        lobby, shape = True, '0'
+    if not lobby and is_peni_launcher(game_rel):
+        lobby, shape = True, '1'
     if lobby not in views:
         try:
             views[lobby] = installed_components(skin_id, lobby=lobby)

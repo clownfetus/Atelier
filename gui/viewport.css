@@ -62,6 +62,10 @@
 #viewport-inspect-tools > button, #viewport-tools > .vp-menu > summary {background:color-mix(in srgb,var(--bg2) 88%,transparent);border-color:color-mix(in srgb,var(--border2) 76%,transparent);box-shadow:0 4px 14px rgb(0 0 0 / 16%);}
 #viewport-stage.vp-showcase #viewport-inspect-tools > button {background:color-mix(in srgb,var(--bg2) 88%,transparent);}
 #viewport-tools { right:22px; }
+#viewport-peni-forms { position:absolute;z-index:5;top:70px;left:22px;
+  background:color-mix(in srgb,var(--bg2) 88%,transparent);box-shadow:0 4px 14px rgb(0 0 0 / 16%); }
+#viewport-box #viewport-peni-forms button { min-width:0;min-height:32px;padding:5px 12px; }
+#viewport-peni-forms button:focus-visible { outline-offset:-3px; }
 .vp-segment { display:flex; border:1px solid var(--border2); border-radius:var(--studio-shape-small); background:var(--bg2); overflow:hidden; }
 #viewport-box .vp-segment button { border:0; border-radius:0; min-width:78px; background:transparent; }
 #viewport-box .vp-segment button[aria-pressed=true] { background:var(--md-sys-color-primary); color:var(--md-sys-color-on-primary); }

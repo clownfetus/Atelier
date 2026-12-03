@@ -63,10 +63,13 @@ def _classify_animation(name: str, path: str) -> str:
 
 def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int = 24):
     config.validate_game_rel(mesh_rel)
-    match = re.match(r"Characters/(\d{4})/(\d+)/Mesh(?:e)?s/(.+)$", mesh_rel, re.I)
+    match = re.match(r"Characters/(\d{4})/(\d+)/(1042_Girl/|Weapons/PhoenixVFX/)?Mesh(?:e)?s/(.+)$", mesh_rel, re.I)
     if not match:
         return []
-    hero, skin, mesh_path = match.groups()
+    hero, skin, rig_dir, mesh_path = match.groups()
+    nested_rig = rig_dir.casefold().strip('/').split('/') if rig_dir else []
+    if nested_rig and {'1042_girl': '1042', 'weapons': '1054'}.get(nested_rig[0]) != hero:
+        return []
     rig = mesh_path.split('/')[0].casefold() if '/' in mesh_path else hero
     # Older Hulk meshes use the original form IDs. Their shared idles now live
     # under the five-digit IDs for Banner, Hero Hulk and Monster Hulk.
@@ -80,6 +83,11 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
     if hero == '1044' and re.fullmatch(r'SK_1044_1044\d{3}', mesh_path.rsplit('/', 1)[-1], re.I):
         # The standing pose keeps Blade's attached sword clear of his head.
         preferred_idle = 'characters/1044/1044001/animations/herodetails/lobby_stand_idle'
+    if hero == '1042' and not nested_rig and re.fullmatch(r'SK_1042_1042\d{3}(?:_Lobby)?', mesh_path, re.I):
+        # Badlands has its own rig and Hero Details idle. The other gameplay
+        # mechs can share the stock grounded stance.
+        preferred_idle = ('characters/1042/1042305/animations/herodetails/hoveridle' if skin == '1042305'
+                          else 'characters/1042/1042001/animations/idle_c')
     if hero == '1040':
         # Beach Dad's defensive actor uses the square mesh stored under 10402.
         transformed_rig = '10403' if (skin, rig) == ('1040303', '10402') else rig
@@ -93,6 +101,9 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
             continue
         name = os.path.basename(path)[:-7]
         relative = path.split('/')[3:]
+        if [folder.casefold() for folder in relative[:len(nested_rig)]] != nested_rig:
+            continue
+        relative = relative[len(nested_rig):]
         if not relative or relative[0].lower() != 'animations':
             continue
         game_rel = path[:-7]

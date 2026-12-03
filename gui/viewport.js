@@ -15,7 +15,7 @@ import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, a
 import { loadWarlockStar } from './viewport-warlock.js';
 import { loadStrangeWristRings } from './viewport-strange.js';
 import { loadTorchFlames } from './viewport-torch.js';
-import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre, fitMagikStandingSword } from './viewport-attachments.js';
+import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre, fitMagikStandingSword, fitMoonKnightStandingCrescents } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
 import { createSkinVfxEditor } from './skin-vfx.js';
@@ -422,10 +422,21 @@ function init() {
   animation = createViewportAnimation({
     objects:()=>objects.filter(object=>object.root.visible && object.kind !== 'weapon'),
     fetch:sceneFetch, frame:()=>{if(!preserveAnimationCamera)frameCamera();}, notify:note, changed:()=>inspection?.refresh(),
+    companion:() => {
+      const pair = peniForms();
+      const pilot = pair && objects[pair.pilot];
+      if (pilot?.root.visible && objects[pair.mech].root.visible) {
+        return {object:pilot, mesh:meshMeta[pair.pilot].game_rel};
+      }
+      const force = objects.findIndex(object => object.root.visible &&
+        /^SK_WP_1054\d{3}_PhoenixVFX_Lobby$/i.test(object.name));
+      return force >= 0 ? {object:objects[force], mesh:meshMeta[force].game_rel} : null;
+    },
     prepareStandingAdjustment:(object, clip) => {
       const mesh = meshMeta[objects.indexOf(object)]?.game_rel;
-      const sceptre = fitLokiStandingSceptre(object.rig, mesh, clip);
-      if (sceptre) return sceptre;
+      const standingGrip = fitLokiStandingSceptre(object.rig, mesh, clip)
+        || fitMoonKnightStandingCrescents(object.rig, mesh, clip);
+      if (standingGrip) return standingGrip;
       const sword = fitMagikStandingSword(object.rig, mesh, clip);
       if (!sword) return null;
       const separateSword = objects.some(weapon => weapon.kind === 'weapon' && weapon.root.visible &&
@@ -487,19 +498,13 @@ function init() {
   });
   $('viewport-mat-reset').addEventListener('click', revertEdits);
   $('viewport-material-search').addEventListener('input', filterMaterials);
-  $('viewport-model-choice').addEventListener('change', event => {
-    const value = event.target.value;
-    const targets=objects.filter((object,index)=>value==='all' || object.kind!=='weapon' && index===Number(value));
-    changeObjects(targets,()=>{
-      for (const [index, object] of objects.entries()) {
-        if (object.kind === 'weapon') { if (value === 'all') object.enabled=true; }
-        else object.root.visible = object.loaded && (value === 'all' || index === Number(value));
-      }
-      soloSnapshot = soloTarget = null;
-      selectedMaterial = null;
-    },{automatic:true}).then(() => { rememberWorkspace(); inspection?.weightedSettle?.(); });
-    $('viewport-model-menu').open = false;
+  $('viewport-peni-forms').addEventListener('click', event => {
+    const view = event.target.closest('button')?.dataset.peniView;
+    const pair = peniForms();
+    if (!view || !pair || modelLoading) return;
+    selectPreviewMesh(view === 'both' ? 'both' : String(pair[view]));
   });
+  $('viewport-model-choice').addEventListener('change', event => selectPreviewMesh(event.target.value));
   $('viewport-blender-btn').addEventListener('click', editInBlender);
   $('viewport-blender-send').addEventListener('click', sendToBlenderLive);
   $('viewport-load-lobby-forms').addEventListener('click', loadLobbyForms);
@@ -669,6 +674,7 @@ function clearModel() {
   $('viewport-material-empty').hidden = false;
   $('viewport-mat-count').textContent = '';
   $('viewport-model-choice').replaceChildren(); $('viewport-model-label').textContent = 'Model';
+  $('viewport-peni-forms').hidden = true;
   for (const menu of document.querySelectorAll('#viewport-box details')) menu.open = false;
   soloSnapshot = soloTarget = null;
   const list = $('viewport-mat-list'); if (list) list.innerHTML = '';
@@ -864,6 +870,7 @@ function weaponMatchesBody(weapon, body) {
   const form=meta?.body_form || /\/Weapons\/(\d{4,5})\//i.exec(meta?.game_rel || '')?.[1];
   if(!form)return true;
   const bodyPath=meshMeta[objects.indexOf(body)]?.game_rel || '';
+  if (form === '1042') return /^Characters\/1042\/(1042\d{3})\/Meshes\/SK_1042_\1(?:_Lobby)?$/i.test(bodyPath);
   const bodyForm=/\/Meshes\/(\d{4,5})\//i.exec(bodyPath)?.[1] || /\/SK_(\d{4,5})_/i.exec(bodyPath)?.[1];
   return bodyForm===form;
 }
@@ -883,7 +890,53 @@ async function loadAutomaticWeapons(gen=generation) {
   }
 }
 
-async function changeObjects(targets, apply, {automatic=false, attachments=true}={}) {
+function peniForms() {
+  const mech = meshMeta.findIndex(meta => /^Characters\/1042\/(1042\d{3})\/Meshes\/SK_1042_\1(?:_Lobby)?$/i.test(meta.game_rel));
+  const pilotMesh = /^Characters\/1042\/1042\d{3}\/1042_Girl\/Meshes\//i;
+  const lobbyPilot = meshMeta.findIndex(meta => pilotMesh.test(meta.game_rel) && /_Lobby$/i.test(meta.game_rel));
+  const pilot = lobbyPilot >= 0 ? lobbyPilot : meshMeta.findIndex(meta => pilotMesh.test(meta.game_rel));
+  return mech >= 0 && pilot >= 0 ? {mech,pilot} : null;
+}
+
+function layoutPeniForms() {
+  const pair = peniForms();
+  if (!pair) return;
+  const pilot = objects[pair.pilot].root, mech = objects[pair.mech].root;
+  for (const body of [pilot, mech]) {
+    body.position.x -= body.userData.peniPreviewOffset || 0;
+    body.userData.peniPreviewOffset = 0;
+  }
+  if (!pilot.visible || !mech.visible) return;
+  const left = new THREE.Box3().setFromObject(pilot);
+  const right = new THREE.Box3().setFromObject(mech);
+  if (left.isEmpty() || right.isEmpty()) return;
+  const gap = .42;
+  const width = left.max.x - left.min.x + gap + right.max.x - right.min.x;
+  pilot.userData.peniPreviewOffset = -width / 2 - left.min.x;
+  mech.userData.peniPreviewOffset = width / 2 - right.max.x;
+  for (const body of [pilot, mech]) body.position.x += body.userData.peniPreviewOffset;
+}
+
+function selectPreviewMesh(value) {
+  const pair = peniForms();
+  if (value === 'both' && !pair) return;
+  const selected = value === 'both' ? [pair.mech,pair.pilot] : [Number(value)];
+  const targets = objects.filter((object,index) => value === 'all' || selected.includes(index) && object.kind !== 'weapon');
+  changeObjects(targets, () => {
+    for (const [index, object] of objects.entries()) {
+      if (object.kind === 'weapon') { if (value === 'all') object.enabled = true; }
+      else object.root.visible = object.loaded && (value === 'all' || selected.includes(index));
+    }
+    soloSnapshot = soloTarget = null;
+    selectedMaterial = null;
+  }, {automatic:true, requireAll:value === 'both'}).then(() => {
+    rememberWorkspace();
+    inspection?.weightedSettle?.();
+  });
+  $('viewport-model-menu').open = false;
+}
+
+async function changeObjects(targets, apply, {automatic=false, attachments=true, requireAll=false}={}) {
   if(modelLoading || saving || visibilityBusy.size || inspection?.capturing()){buildObjectPanel();return;}
   const gen=generation;
   const pending=targets.filter(object=>!object.loaded);
@@ -902,10 +955,14 @@ async function changeObjects(targets, apply, {automatic=false, attachments=true}
       await loadObject(object,gen);
       if(gen!==generation)return;
     }
-    if(targets.length && !targets.some(object=>object.loaded)) {
-      note('The selected mesh could not load. Select it again to retry.','warning');return;
+    const available = targets.filter(object => object.loaded).length;
+    if (targets.length && (!available || requireAll && available !== targets.length)) {
+      note(requireAll ? 'Could not load both models. Select Both to retry.' :
+        'The selected mesh could not load. Select it again to retry.', 'warning');
+      return;
     }
     apply();
+    layoutPeniForms();
     if(automatic)await loadAutomaticWeapons(gen);
     if(gen!==generation)return;
     if(attachments)syncAttachments();
@@ -923,7 +980,9 @@ async function changeObjects(targets, apply, {automatic=false, attachments=true}
 function syncPreviewAnimation() {
   animation.reset();
   for (const object of objects) if (object.root.visible && object.kind !== 'weapon') animation.register({scene:object.root, animations:object.animations || []});
-  const index = objects.findIndex(object=>object.root.visible && object.kind !== 'weapon');
+  const pair = peniForms();
+  const index = pair && objects[pair.mech].root.visible ? pair.mech :
+    objects.findIndex(object=>object.root.visible && object.kind !== 'weapon');
   if (index >= 0) animation.discover(meshMeta[index].game_rel);
 }
 
@@ -967,7 +1026,9 @@ function refreshSkinVfxModel() {
   } : null);
 }
 
-function reedFormLabel(gameRel) {
+function costumeFormLabel(gameRel) {
+  if (/^Characters\/1042\/1042\d{3}\/1042_Girl\/Meshes\//i.test(gameRel)) return 'Peni Parker';
+  if (/^Characters\/1042\/(1042\d{3})\/Meshes\/SK_1042_\1(?:_Lobby)?$/i.test(gameRel)) return 'SP//dr';
   const form = /^Characters\/1040\/1040\d{3}\/Meshes\/(10400|10401|10403)\//i.exec(gameRel)?.[1];
   if (form === '10400') return 'Normal form';
   if (form === '10401') return 'Big form';
@@ -1039,11 +1100,27 @@ function buildObjectPanel() {
   const select = $('viewport-model-choice');
   select.disabled=modelLoading;
   $('viewport-chroma').disabled=modelLoading;
-  const formLabel = index => bodies.length > 1 ? reedFormLabel(meshMeta[index]?.game_rel) : '';
+  const pair = peniForms();
+  const formLabel = index => {
+    if (bodies.length <= 1) return '';
+    const label = meshMeta[index]?.previewLabel || costumeFormLabel(meshMeta[index]?.game_rel);
+    return pair && label === 'Peni Parker' && index !== pair.pilot ? 'Peni Parker (gameplay mesh)' : label;
+  };
+  const both = pair && visible.includes(pair.pilot) && visible.includes(pair.mech);
+  const peniControl = $('viewport-peni-forms');
+  peniControl.hidden = !pair;
+  if (pair) {
+    for (const button of peniControl.querySelectorAll('button')) {
+      const view = button.dataset.peniView;
+      button.setAttribute('aria-pressed', String(view === 'both' ? both : !both && visible.includes(pair[view])));
+      button.disabled = modelLoading;
+    }
+  }
   select.replaceChildren(...bodies.map(index => new Option(formLabel(index) || `Mesh ${index + 1} · ${objects[index].name}`, String(index))),
+    ...(pair ? [new Option('Peni Parker and SP//dr', 'both')] : []),
     new Option('All mesh parts', 'all'), new Option('Custom visibility', 'custom'));
   select.querySelector('[value="custom"]').hidden = true;
-  select.value = visible.length === 1 ? String(visible[0]) : visible.length === bodies.length ? 'all' : 'custom';
+  select.value = visible.length === 1 ? String(visible[0]) : both ? 'both' : visible.length === bodies.length ? 'all' : 'custom';
   $('viewport-model-label').textContent = bodies.length > 1
     ? visible.length === 1 ? formLabel(visible[0]) || `Model ${bodies.indexOf(visible[0]) + 1} of ${bodies.length}`
       : `${visible.length} body forms` : 'Model';
@@ -1381,7 +1458,7 @@ function syncLobbyForms() {
   if (renderedLobbyForms !== lobbyForms) {
     renderedLobbyForms = lobbyForms;
     select.replaceChildren(new Option('Gameplay', ''), ...lobbyForms.map(form =>
-      new Option(`Lobby · ${form.meshes[0].name}`, form.shape)));
+      new Option(`Lobby · ${costumeFormLabel(form.meshes[0].game_rel) || form.meshes[0].name}`, form.shape)));
   }
   const nextValue = lobbyShape ?? '';
   if (select.value !== nextValue) select.value = nextValue;
@@ -2188,7 +2265,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
       const root=new THREE.Group();root.visible=false;
       objects.push({name:mesh.name,kind,autoEquip:mesh.auto_equip!==false,attachment:mesh.attachment,hand:mesh.hand,root,loaded:false,
         ...(kind==='weapon'&&mesh.game_rel===preferredMesh?{enabled:true}:{})});
-      meshMeta.push({name:mesh.name,game_rel:mesh.game_rel,lobbyShape,body_form:mesh.body_form});
+      meshMeta.push({name:mesh.name,game_rel:mesh.game_rel,lobbyShape,body_form:mesh.body_form,previewLabel:mesh.preview_label});
     }
     // Load one body, then its fixed attachments and automatically held weapons.
     // Hidden forms, duplicate static weapons and optional ability rigs stay on demand.

@@ -259,6 +259,16 @@ class Effects(unittest.TestCase):
                 partial = {**params, 'scalars': [{'name': 'DissolveProcess', 'value': .5}]}
                 self.assertIs(standing_body_surface(partial, body), partial)
 
+    def test_peni_hides_only_the_spider_nest_deployment_shell(self):
+        base = 'Characters/1042/1042001/Weapons/'
+        shell = {'game_rel': 'VFX/Materials/Characters/1042/Materials/MI_VertexAnimation_6_501'}
+        painted = {'game_rel': base + 'SpiderNest/Materials/MI_1042001_Equip'}
+        nest = base + 'SpiderNest/Meshes/SK_1042001_SpiderNest'
+        mine = base + 'SpiderMine/Meshes/SK_1042001_SpiderMine'
+        self.assertEqual(standing_body_surface(shell, nest), {**shell, 'preview_hidden': True})
+        self.assertIs(standing_body_surface(shell, mine), shell)
+        self.assertIs(standing_body_surface(painted, nest), painted)
+
     def test_luna_ice_stage_is_preview_hidden_on_gameplay_lobby_and_shared_bodies(self):
         ice = {'surface': {'parent': 'M_1031001_1031_IceStage_FX'}, 'game_rel': 'Characters/1031/1031001/Materials/MI_Ice'}
         floor = {'preview_game_rel': 'VFX/Materials/Characters/1031/Materials/1031313/MI_1031313_Plane_30_002'}
