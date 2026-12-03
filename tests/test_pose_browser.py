@@ -113,6 +113,17 @@ class PoseBrowserTests(unittest.TestCase):
             stock = "Characters/1053/1053001/Meshes/SK_1053_1053001"
             self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(stock)], [standing])
 
+    def test_psychedelic_pulse_finds_its_hover_idle_on_singular_mesh_paths(self):
+        root = "Characters/1048/1048304/"
+        hover = root + "Animations/HeroDetails/HoverIdle"
+        standing = "Characters/1048/1048001/Animations/HeroDetails/Lobby_Stand_Idle"
+        entries = [(clip + ".uasset", "pak", "Marvel/Content/Marvel/") for clip in (standing, hover)]
+        with patch("atelier.index.prefix_entries", return_value=entries):
+            for suffix in ("", "_Lobby"):
+                body = root + "Mesh/SK_1048_1048304" + suffix
+                with self.subTest(body=body):
+                    self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body)], [hover, standing])
+
     def test_luna_alternate_bodies_keep_their_compatible_hero_details_idles(self):
         roster = "Characters/1031/"
         standing = roster + "1031001/Animations/HeroDetails/Lobby_Stand_Idle"

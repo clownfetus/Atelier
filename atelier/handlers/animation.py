@@ -28,6 +28,8 @@ _PREFERRED_PREVIEW_IDLES = {
        for skin in ('1031310', '1031311') for suffix in ('', '_lobby')},
     **{f'characters/1031/1031309/meshs/sk_1031_1031309{suffix}':
        'characters/1031/1031309/animations/herodetails/hoveridle' for suffix in ('', '_lobby')},
+    **{f'characters/1048/1048304/mesh/sk_1048_1048304{suffix}':
+       'characters/1048/1048304/animations/herodetails/hoveridle' for suffix in ('', '_lobby')},
 }
 _EXCLUDED_ANIM = re.compile(
     r"(?:^|_)(?:half|ao|aimoffset|additive|add|face|facial|mouth|lip|eye|blink|brow|"
@@ -63,7 +65,7 @@ def _classify_animation(name: str, path: str) -> str:
 
 def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int = 24):
     config.validate_game_rel(mesh_rel)
-    match = re.match(r"Characters/(\d{4})/(\d+)/(1042_Girl/|Weapons/PhoenixVFX/)?Mesh(?:e)?s/(.+)$", mesh_rel, re.I)
+    match = re.match(r"Characters/(\d{4})/(\d+)/(1042_Girl/|Weapons/PhoenixVFX/)?Mesh(?:es|s)?/(.+)$", mesh_rel, re.I)
     if not match:
         return []
     hero, skin, rig_dir, mesh_path = match.groups()
