@@ -22,6 +22,8 @@ _STAR_LORD_GUN_DETAILS = 'Characters/1043/1043001/Weapons/Gun/Animations/HeroDet
 _PUNISHER_RIFLE_DETAILS = 'Characters/1014/1014001/Weapons/Animations/HeroDetails/'
 _WINTER_SOLDIER_PISTOL_DETAILS = 'Characters/1041/1041001/Weapons/BoltsGun/Animations/HeroDetails/'
 _HOOD_DEMON_IDLE = 'Characters/1066/1066001/Weapons/FirearmsDevil/Animations/WP_106671_Idle'
+_SPACE_CORSAIR_HEAD_IDLE = 'Characters/1035/1035301/Weapons/Head/Animations/WP_Lobby_Stand_Idle_Head'
+_SPACE_CORSAIR_HEAD_DETAIL = re.compile(r'/Weapons/Head/Animations/WP_(?P<pose>[^/]+)_Head$', re.I)
 _HULK_RIG_ALIASES = {'1011': '10110', '1012': '10111', '1013': '10112'}
 # Use the authored preview idles for these bodies and their equipment.
 _PREFERRED_PREVIEW_IDLES = {
@@ -102,10 +104,13 @@ def _paired_animations(mesh_rel, include_all, idle_path, patterns):
 def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int = 24):
     config.validate_game_rel(mesh_rel)
     from atelier.handlers.meshstudio import (
-        is_hood_demon, is_punisher_rifle, is_squirrel_companion, is_winter_soldier_pistol, star_lord_gun_side,
+        is_hood_demon, is_punisher_rifle, is_space_corsair_head, is_squirrel_companion,
+        is_winter_soldier_pistol, star_lord_gun_side,
     )
     if is_squirrel_companion(mesh_rel):
         return _paired_animations(mesh_rel, include_all, _SQUIRREL_IDLE, (_SQUIRREL_DETAIL, _SQUIRREL_EMOTE))
+    if is_space_corsair_head(mesh_rel):
+        return _paired_animations(mesh_rel, False, _SPACE_CORSAIR_HEAD_IDLE, (_SPACE_CORSAIR_HEAD_DETAIL,))
     if side := star_lord_gun_side(mesh_rel):
         number = '01' if side == 'R' else '02'
         pattern = re.compile(rf'/Weapons/Gun/Animations/HeroDetails/WP_(?P<pose>[^/]+)_Gun_{number}$', re.I)

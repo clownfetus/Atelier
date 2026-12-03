@@ -295,6 +295,12 @@ def standing_body_surface(params, mesh_game_rel):
             return {**params, 'preview_hidden': True}
         if '/meshes/10600/' in mesh_game_rel.casefold():
             master = (surface.get('shader_master') or surface.get('parent') or '').casefold()
+            if (mesh_game_rel.casefold() == 'characters/1060/1060302/meshes/10600/sk_10600_1060302_lobby'
+                    and material.casefold() == 'characters/1060/1060302/materials/lobby/mi_1060302_tail_01'
+                    and master == 'm_1060302_crystal'):
+                # The standing Lobby uses the single spectral tail. The
+                # crystal meshes are used by the other forms.
+                return {**params, 'preview_hidden': True}
             spectral = master in ('m_1060foxtail', 'm_1060001_foxtail_4_001')
             crystal = master == 'm_1060002_crystal_02' and '_tail_' in (params.get('slot_name') or '').casefold()
             switches = (row['value'] for group in ('scalars', 'inherited_scalars') for row in params.get(group, ())

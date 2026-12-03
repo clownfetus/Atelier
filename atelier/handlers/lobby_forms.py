@@ -92,8 +92,11 @@ def actor_meshes(document, actor, installed):
         if not attachment or attachment['socket'] != socket or part in included:
             continue
         included.add(part)
-        result.append({'name': part.rsplit('/', 1)[-1], 'game_rel': part, 'kind': 'weapon',
-                       'auto_equip': True, 'attachment': attachment})
+        row = {'name': part.rsplit('/', 1)[-1], 'game_rel': part, 'kind': 'weapon',
+               'auto_equip': True, 'attachment': attachment}
+        if meshstudio.is_space_corsair_head(part):
+            row['preview_label'] = 'Eddie Brock head'
+        result.append(row)
     return result
 
 
@@ -216,7 +219,9 @@ def installed_forms(skin_id):
                         {'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': 'body'}]})
         return sorted(forms, key=lambda form: int(form['shape']))
 
-    forms = gallery_scene._cached(root, f'installed-lobby-forms-v2:{skin_id}', build)
+    # Re-read Space Corsair's show actor to resolve its newly supported head rig.
+    version = 3 if skin_id == '1035303' else 2
+    forms = gallery_scene._cached(root, f'installed-lobby-forms-v{version}:{skin_id}', build)
     if skin_id.startswith('1032') and forms and (pet := meshstudio.squirrel_companion(skin_id, lobby=True)):
         return [{**form, 'meshes': [*(part for part in form['meshes']
                                      if not meshstudio.is_squirrel_companion(part['game_rel'])), pet]}

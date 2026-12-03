@@ -30,6 +30,14 @@ const empressGlowColours = {
   m_1024301_jewelry_fx: 'color',
 };
 const infinitySkinShader = /^M_1011800_(?:10112_)?Skin$/i;
+const gummySkinMaterial = /^Characters\/1035\/(103530[245])\/Materials\/(?:Lobby\/)?MI_\1_(?:Body|Equip_0[34])$/i;
+const gummyGlassMaterial = /^Characters\/1035\/(103530[245])\/Materials\/(?:Lobby\/)?MI_\1_Equip_06$/i;
+const rebornVenomShoulder = /^VFX\/Materials\/Characters\/1035\/1035301\/(?:Materials\/)?MI_Fire_30_00[245]$/i;
+
+function cosmicFoxMedallion(master, path) {
+  return /^M_1060302_BlackHole$/i.test(master) &&
+    /^Characters\/1060\/1060302\/Materials\/MI_10600_1060302_BlackHole_0[123]$/i.test(path);
+}
 const torchHeatShader = /^M_1017(?:001_(?:Body_FX|Skin)|102_Body|500_Body_FX)$/i;
 const sunnySizzlerHair = /^Characters\/1017\/1017502\/Materials\/Lobby\/MI_1017502_Hair_01$/i;
 
@@ -351,6 +359,15 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview,
       atelierInfinityStrength: Math.min(5, .5 * Math.sqrt(amount)) * Math.max(0, scalar('fxemissivemaskstrength') ?? 1),
     });
   }
+  if (/^M_Jelly$/i.test(master) && gummySkinMaterial.test(materialPath) && textures.has('matcaptex')) {
+    const tint = colour('matcapcolor', [1, 1, 1]).slice(0, 3);
+    const peak = Math.max(1, ...tint);
+    return procedural('gummyJelly', {gummyMatcap: 'matcaptex'}, {
+      atelierGummyTint: tint.map(value => Math.max(0, value) / peak),
+      atelierGummyRim: colour('rimlightcolor', [0, 0, 0]).slice(0, 3),
+      atelierGummyFresnel: Math.max(1, scalar('rimfresnelpower') ?? 3),
+    });
+  }
   const arcanaCape = /^m_1018801_cloak$/i.test(master);
   const astralCape = astralGalaxyCape(master, materialPath);
   if ((arcanaCape || astralCape || /^m_common_jellygalaxy$/i.test(master)) &&
@@ -386,7 +403,7 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview,
       } : {}),
     });
   }
-  if (/^m_1022506_blackhole$/i.test(master) && textures.has('cloudtex')) {
+  if ((/^m_1022506_blackhole$/i.test(master) || cosmicFoxMedallion(master, materialPath)) && textures.has('cloudtex')) {
     return procedural('blackHolePaint', {blackHolePaint: 'cloudtex'}, {});
   }
   if (/^m_1025body_(?:1_00[12]|19_001)$/i.test(master)) {
@@ -552,6 +569,11 @@ export function previewPaintTint(info, rgba) {
   if (namorChronalCrystal.test(info.game_rel) ||
       ((mantisChronalCrystal(info) || squirrelChronalCrystal(info) || phoenixPaintedCrystal(info) || whiteFoxCrystalPaint(info)) &&
        paintedCrystalDiffuse(info))) return null;
+  if (/^Characters\/1060\/1060100\/Materials\/10600\/(?:Lobby\/)?MI_10600_1060100_Hair_0[12]$/i
+    .test(info.preview_game_rel || info.game_rel)) {
+    const tint = rgba || [1, 1, 1, 1];
+    return [...tint.slice(0, 3).map(channel => channel * 1.24), tint[3]];
+  }
   const tail = /^Characters\/1032\/(1032\d{3})\/Materials\/(?:Lobby\/)?MI_\1_(Equip_\d{2})$/i.exec(info.game_rel || '');
   const palette = tail && squirrelTailColours[tail[1]];
   if (rgba && palette?.slots.test(tail[2])) {
@@ -631,6 +653,13 @@ function makerFluidPreview(info) {
 }
 
 export function previewEffects(info, edits) {
+  if (info.eye_emission && /^Characters\/1051\/1051505\/Materials\/(?:Lobby\/)?MI_1051505_Eyes_01$/i.test(info.game_rel)) {
+    const radius = surfaceScalar(info, 'irisuvradius');
+    if (radius > 0) {
+      return {kind: 'infinityThingEyes', maps: {}, params: {},
+        uniforms: {atelierIrisRadius: Math.min(radius, .5)}};
+    }
+  }
   return capeLiningPreview(info, edits) || warlockRing(info, edits) || yggrootRunePreview(info) ||
     makerFluidPreview(info) || translucentPreview(info);
 }
@@ -685,7 +714,8 @@ export function translucentPreview(info) {
   const phoenixForce = phoenixForceMesh.test(info.mesh_game_rel || '');
   const foxTail = /^M_1060(?:FoxTail|001_FoxTail_4_001)$/i.test(master);
   const maskedEffect = /masked/i.test(surface.blend_mode || '') &&
-    (phoenixForce || foxTail || usesTorchHeat(master, info.game_rel) || infinitySkinShader.test(master) || jellyPixelShader.test(master) ||
+    (phoenixForce || foxTail || gummySkinMaterial.test(materialPath) || cosmicFoxMedallion(master, materialPath) || usesTorchHeat(master, info.game_rel) ||
+      infinitySkinShader.test(master) || jellyPixelShader.test(master) ||
       skeleSaurusSkin.test(info.game_rel) || lunaCrystal(master, info.game_rel) || chaosPhoenixFabric(master, info.game_rel) ||
       phoenixDemonShoulder(master, info.game_rel) || astralGalaxyCape(master, materialPath) ||
       /^m_(?:common_jellygalaxy|1018801_cloak|1022506_blackhole|1025body_(?:1_00[12]|19_001))$/i.test(master));
@@ -755,7 +785,11 @@ export function translucentPreview(info) {
   const hatFire = fireCard && /^MI_1061303_Fire_25_00[123]$/i.test(materialName);
   const helmetFire = fireCard && /^MI_1026302_Fire_18_00[15]$/i.test(materialName);
   const headFire = hatFire || helmetFire;
-  const fireMask = (headFire || phoenixForce || foxTail) && textures.has('mask') ? 'mask'
+  const shoulderFire = fireOnly && rebornVenomShoulder.test(materialPath) &&
+    /^M_(?:1035301_Fire|StdMoAni)$/i.test(master);
+  const shoulderMask = shoulderFire && textures.has('mask');
+  const shoulderDissolve = shoulderMask && textures.get('dissolve01');
+  const fireMask = (headFire || phoenixForce || foxTail || shoulderMask) && textures.has('mask') ? 'mask'
     : textures.has('fxlobbymask') ? 'fxlobbymask' : 'dissolve01';
   const opaqueTint = colour('color2', [0, .08, .10]);
   const brightTint = colour('color1', [0, .7, .43]);
@@ -775,6 +809,8 @@ export function translucentPreview(info) {
   const tailTint = foxTail && forceColour(colour('step3color', fireTint));
   const tailRim = foxTail && forceColour(colour('linercolor02', fireHot));
   const fireOffset = colour('uvoffsetrbasetexture', [0, 0]);
+  const maskTiling = shoulderMask && colour('uvtilingrmask', [1, 1, 0]);
+  const maskOffsets = shoulderMask && colour('uvsomask', [0, 0, 0, 0]);
   const flowUV = colour('flowtexuvtile', cloak ? [1.5, 1.5, 0, -.2] : [1, 1, 0, -.12]);
   const paintedFlow = /^M_1024303_Glass$/i.test(master) && queenInBlackCape.test(info.game_rel);
   const visor = frozenDemonVisor(master, info.game_rel);
@@ -798,7 +834,19 @@ export function translucentPreview(info) {
     fireUV: [...colour('uvsbasetexture', [1, 1]).slice(0, 2), ...fireOffset.slice(0, 2)],
     fireTint: tailTint || forceTip || (hatFire ? colour('linercolor01', fireTint) : fireTint),
     fireHot: tailRim || forceCore || colour(hatFire ? 'linercolor02' : helmetFire ? 'step3color' : 'step2color', fireHot),
-    fireCoverage: helmetFire ? 8 : hatFire ? 6 : forceAtlas ? 2.1 : foxTail ? 1.9 : 1,
+    fireCoverage: helmetFire ? 8 : hatFire ? 6 : forceAtlas ? 2.1 : foxTail ? 1.9
+      : shoulderFire ? THREE.MathUtils.clamp(scalar('step1alpha') ?? 1, 0, 1) : 1,
+    ...(shoulderMask ? {
+      fireMaskUV: [...maskTiling.slice(0, 2), ...maskOffsets.slice(2, 4)],
+      fireMaskShape: [THREE.MathUtils.degToRad(maskTiling[2] ?? 0),
+        Math.max(.05, scalar('maskpower') ?? 1), Math.max(0, scalar('maskstrength') ?? 1)],
+    } : {}),
+    ...(shoulderDissolve ? {
+      fireDissolveUV: [...colour('uvtilingrdissolve01', [1, 1]).slice(0, 2),
+        ...colour('uvsodissolve01', [0, 0]).slice(0, 2)],
+      fireDissolveShape: [THREE.MathUtils.clamp(scalar('dissolve') ?? 0, 0, 1),
+        1 / Math.max(1, scalar('edgesharpness') ?? 5), Math.max(.05, scalar('dissolvemaskpower') ?? 1)],
+    } : {}),
     fireRotation: forceAtlas || foxTail ? THREE.MathUtils.degToRad(fireOffset[2] ?? 0) : 0,
     ...(visor ? {kind: 'frozenDemonVisor', uniforms: {
       atelierVisorTint: colour('glassfresnelcolor', [0, 0, 0]).slice(0, 3),
@@ -807,12 +855,12 @@ export function translucentPreview(info) {
     }} : {}),
     params: {flow: cloak ? 'colorflowtex' : 'fxflowtex', flowMask: cloak ? 'colortex' : 'fxflowmask',
       flowNoise: 'fxflownoisemask', flipbook: 'sequencestex',
-      flipbookMask: fireMask,
+      flipbookMask: fireMask, fireDissolve: 'dissolve01',
       matcap: 'matcaptex', reflection: crystal ? 'reflectiontex' : 'fakereflection2d', highlight: 'highlightmask'},
     maps: Object.fromEntries(Object.entries({
       flow, flowMask: cloak ? textures.get('colortex') : flow && textures.get('fxflowmask'),
       flowNoise: flow && !cloak && textures.get('fxflownoisemask'),
-      flipbook, flipbookMask: flipbook && textures.get(fireMask),
+      flipbook, flipbookMask: flipbook && textures.get(fireMask), fireDissolve: shoulderDissolve,
       matcap, reflection, highlight,
     }).filter(([, path]) => path)),
   };
@@ -1185,6 +1233,10 @@ export function applyEmissive(material, info, rgb) {
   const scalar = info.scalars?.find(scalar => /^emissivestrength$/i.test((scalar.name || '').replace(/[^a-z0-9]/gi, '')))
     ?? info.scalars?.find(scalar => /emiss.*stre|glow.*stre/i.test(scalar.name || ''));
   let strength = scalar?.value ?? surfaceScalar(info, 'emissivestrength');
+  if (material.translucency?.kind === 'infinityThingEyes' && Number.isFinite(strength)) {
+    // Tone down the game's HDR emission so the small white glint is visible.
+    strength = Math.sqrt(Math.max(0, strength)) * .36;
+  }
   // The plain emissive map supplies coverage. The cape's flow supplies the glow colour and gain.
   if (rogueCape) strength ??= surfaceScalar(info, 'flownoiseswitch') === 0 ? 0 : surfaceScalar(info, 'flownoiseintensity');
   // Zero disables emission. A minimum brightness turns unused skin masks into
@@ -1208,6 +1260,10 @@ export function applySurface(material, info) {
   material.opacity=surface.opacity ?? 1;
   if (/^M_1066500_CapeGlass$/i.test(surface.shader_master || surface.parent || '') &&
       /^Characters\/1066\/1066500\/Materials\/(?:Lobby\/)?MI_1066500_Equip_07$/i.test(info.game_rel)) {
+    material.opacity *= THREE.MathUtils.clamp(surfaceScalar(info, 'glassopacity') ?? 1, 0, 1);
+  }
+  if (/^M_Common_Glass$/i.test(surface.shader_master || surface.parent || '') &&
+      gummyGlassMaterial.test(info.game_rel)) {
     material.opacity *= THREE.MathUtils.clamp(surfaceScalar(info, 'glassopacity') ?? 1, 0, 1);
   }
   if (material.translucency?.opacity !== undefined) material.opacity *= material.translucency.opacity;

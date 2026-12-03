@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from atelier.handlers import lobby_forms, meshport
+from atelier.handlers import animation, lobby_forms, meshport, meshstudio
 
 
 ACTOR = 'Characters/1036/1036300/1036300_ShowBP'
@@ -18,18 +18,19 @@ def export(name, cls, outer=0, **values):
     return {'ObjectName': name, 'ClassIndex': cls, 'OuterIndex': outer, 'Data': props(**values)}
 
 
-def actor_document():
+def actor_document(actor=ACTOR, body=BODY, attached=EYES):
+    class_name = actor.rsplit('/', 1)[-1] + '_C'
     imports = [{'ObjectName': name} for name in ('SkeletalMeshComponent', 'SimpleConstructionScript', 'SCS_Node')]
-    imports.extend([{'ObjectName': '/Game/Marvel/' + EYES},
-                    {'ObjectName': EYES.split('/')[-1], 'ClassName': 'SkeletalMesh', 'OuterIndex': -4}])
+    imports.extend([{'ObjectName': '/Game/Marvel/' + attached},
+                    {'ObjectName': attached.rsplit('/', 1)[-1], 'ClassName': 'SkeletalMesh', 'OuterIndex': -4}])
     return {'Imports': imports, 'Exports': [
-        export('1036300_ShowBP_C', -99, SimpleConstructionScript=4),
-        export('Default__1036300_ShowBP_C', 1, Mesh1=3),
-        export('Mesh1', -1, 2, SkeletalMeshAsset_SoftPtr={'AssetPath': {'PackageName': '/Game/Marvel/' + BODY,
-                                                                    'AssetName': BODY.split('/')[-1]}}),
+        export(class_name, -99, SimpleConstructionScript=4),
+        export('Default__' + class_name, 1, Mesh1=3),
+        export('Mesh1', -1, 2, SkeletalMeshAsset_SoftPtr={'AssetPath': {'PackageName': '/Game/Marvel/' + body,
+                                                                    'AssetName': body.rsplit('/', 1)[-1]}}),
         export('SimpleConstructionScript_0', -2, 1, AllNodes=props(**{'0': 5})),
         export('SCS_Node_1', -3, 4, ParentComponentOrVariableName='Mesh1', AttachToName='head', ComponentTemplate=6),
-        export('SK_WP_1036300_Eye_GEN_VARIABLE', -1, 1, SkinnedAsset=-5),
+        export(attached.rsplit('/', 1)[-1] + '_GEN_VARIABLE', -1, 1, SkinnedAsset=-5),
     ]}
 
 
@@ -39,6 +40,33 @@ class LobbyForms(unittest.TestCase):
         self.assertEqual([r['game_rel'] for r in actual], [BODY, EYES])
         self.assertEqual(actual[0]['kind'], 'body')
         self.assertEqual(actual[1]['attachment'], {'socket': 'head', 'anchor': 'Mask'})
+
+    def test_space_corsair_equips_one_head_per_form_with_the_authored_idle(self):
+        skin = '1035303'
+        root = f'Characters/1035/{skin}'
+        actor = f'{root}/{skin}_ShowBP'
+        body = f'{root}/Meshes/SK_1035_{skin}'
+        lobby_body = body + '_Lobby'
+        head = f'{root}/Weapons/Head/Meshes/SK_WP_{skin}_Head'
+        inner = head + '_Inner'
+        installed = {p.casefold(): p for p in (lobby_body, head, inner)}
+        clip = 'Characters/1035/1035301/Weapons/Head/Animations/WP_Lobby_Stand_Idle_Head'
+        attachment = {'socket': 'head', 'anchor': 'Head_Root'}
+
+        meshes = lobby_forms.actor_meshes(actor_document(actor, lobby_body, head), actor, installed)
+        self.assertEqual([row['game_rel'] for row in meshes], [lobby_body, head])
+        self.assertTrue(meshes[1]['auto_equip'])
+        self.assertEqual(meshes[1]['attachment'], attachment)
+
+        with patch('atelier.paths.skin_entries', return_value=[(p + '.uasset', '') for p in (body, head, inner)]):
+            gameplay = meshstudio.skin_meshes(skin)
+        self.assertEqual([row['game_rel'] for row in gameplay if row.get('auto_equip')], [inner])
+        self.assertEqual(next(row for row in gameplay if row['game_rel'] == inner)['attachment'], attachment)
+
+        with patch('atelier.index.ensure_index', return_value=[(clip + '.uasset', '', '')]):
+            for mesh in (head, inner):
+                options = animation.idle_candidates(mesh)
+                self.assertEqual([(row['game_rel'], row['paired_pose']) for row in options], [(clip, 'lobby_stand_idle')])
 
     def test_unbound_hidden_and_uninstalled_props_are_not_added(self):
         for property_name, value in [('AttachToName', 'hand_r'), ('ParentComponentOrVariableName', 'Scene')]:

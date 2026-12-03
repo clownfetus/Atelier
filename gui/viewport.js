@@ -432,8 +432,9 @@ function init() {
         if (!object.root.visible) return [];
         const mesh = meshMeta[index]?.game_rel;
         const paired = /^Characters\/(?:1014\/1014\d{3}\/Weapons\/ElectronGun|1041\/1041\d{3}\/Weapons\/BoltsGun|1032\/1032\d{3}\/Weapons\/(?:Squirrel|TippyToe)|1043\/1043\d{3}\/Weapons\/Gun(?:_[LR])?)\/Meshes\//i.test(mesh);
+        const corsairHead = /^Characters\/1035\/1035303\/Weapons\/Head\/Meshes\/SK_WP_1035303_Head(?:_Inner)?$/i.test(mesh);
         const force = /^SK_WP_1054\d{3}_PhoenixVFX_Lobby$/i.test(object.name);
-        return paired || force ? [{object, mesh, paired}] : [];
+        return paired || corsairHead || force ? [{object, mesh, paired: paired || corsairHead}] : [];
       });
     },
     prepareStandingAdjustment:(object, clip) => {
@@ -1053,7 +1054,7 @@ function buildObjectPanel() {
   refreshSkinVfxModel();
   const list = $('viewport-obj-list');
   list.innerHTML = '';
-  for (const o of objects) {
+  for (const [index, o] of objects.entries()) {
     const row = document.createElement('div');
     row.className = 'vp-obj' + (o.root.visible ? '' : ' hidden-obj');
     const cb = document.createElement('input');
@@ -1070,7 +1071,8 @@ function buildObjectPanel() {
     });
     const lbl = document.createElement('span');
     const maskEyes = o.attachment?.socket === 'head';
-    lbl.textContent = maskEyes ? 'Mask eyes' : (o.kind==='weapon' ? 'Weapon · ' : '') + (o.name || 'Object');
+    lbl.textContent = meshMeta[index]?.previewLabel ||
+      (maskEyes ? 'Mask eyes' : (o.kind==='weapon' ? 'Weapon · ' : '') + (o.name || 'Object'));
     lbl.title = o.name || '';
     const label = document.createElement('label'); label.append(cb, lbl); row.appendChild(label);
     if (o.attachment) {

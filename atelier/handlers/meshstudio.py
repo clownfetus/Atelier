@@ -95,6 +95,9 @@ _EMMA_ABILITY_PART = re.compile(
     r'^Characters/1053/1053303/(?:Meshes/Body_VFX/SK_WP_1053303_Hand2|'
     r'Weapons/Lobby/Weapon/Meshes/SK_WP_1053303_Weapon2?)$', re.I,
 )
+_SPACE_CORSAIR_HEAD = re.compile(
+    r'Characters/1035/1035303/Weapons/Head/Meshes/SK_WP_1035303_Head(?:_Inner)?', re.I,
+)
 _MANUAL_WEAPONS = {
     # Loki's standing actor keeps DaggerMesh hidden until Backstab.
     *(f'characters/1016/{skin}/weapons/dagger/meshes/sk_{skin}_dagger'
@@ -168,7 +171,14 @@ def body_attachment(game_rel):
     # authored for the body's identity head_Socket on both costume skeletons.
     if game_rel.casefold() == 'characters/1036/1036300/weapons/eye/meshes/sk_wp_1036300_eye':
         return {'socket': 'head', 'anchor': 'Mask'}
+    if is_space_corsair_head(game_rel):
+        # Both costume actors mount the Eddie Brock mesh at the head bone.
+        return {'socket': 'head', 'anchor': 'Head_Root'}
     return None
+
+
+def is_space_corsair_head(game_rel):
+    return bool(_SPACE_CORSAIR_HEAD.fullmatch(game_rel))
 
 
 def is_adam_staff(game_rel):
@@ -507,6 +517,10 @@ def _indexed_meshes(skin_id, entries):
             ))
             if attachment:
                 row['attachment'] = attachment
+            if is_space_corsair_head(gr):
+                # The ChildBP uses the lower-detail Inner mesh for Gameplay.
+                inner = name.casefold().endswith('_inner')
+                row.update(auto_equip=inner, preview_label='Eddie Brock head' if inner else 'Eddie Brock head (Lobby)')
             if is_hood_pistol(gr):
                 row['body_form'] = '1066'
             if gr.casefold().startswith('characters/1014/'):
@@ -966,6 +980,16 @@ def material_bindings(skin_id, meshes):
                     binding.update(game_rel=override, material_set_override=True)
             if preview := _iron_man_lobby_pod_material(skin_id, binding):
                 binding['preview_game_rel'] = preview
+            if (skin_id == '1060100' and not binding.get('mapping_error') and not binding.get('shared_slots')
+                    and re.fullmatch(r'Characters/1060/1060001/Meshes/10600/SK_10600_1060001(?:_Lobby)?', gr, re.I)
+                    and re.fullmatch(r'Characters/1060/1060001/Materials/10600/(?:Lobby/)?MI_10600_1060001_Hair_02',
+                                     resolved or '', re.I)):
+                # The shared human mesh retains a stock hair card in both
+                # forms. Its original UVs also fit Rosy Recon's hair paint.
+                form = 'Lobby/' if gr.casefold().endswith('_lobby') else ''
+                rosy = f'Characters/1060/1060100/Materials/10600/{form}MI_10600_1060100_Hair_02'
+                if rosy in candidates.get(canon('MI_10600_1060100_Hair_02'), ()):
+                    binding['preview_game_rel'] = rosy
             forearm = _hood_forearm_material(skin_id, gr, binding.get('slot_name') or '')
             if (forearm and not binding.get('mapping_error') and not binding.get('shared_slots')
                     and forearm in candidates.get(canon(os.path.basename(forearm)), ())):

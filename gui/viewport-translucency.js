@@ -271,6 +271,32 @@ function proceduralLayers(kind, has, maps) {
       `,
     };
   }
+  if (kind === 'gummyJelly' && has('gummyMatcap')) {
+    return {
+      surface: `
+        vec2 gummyUv = normal.xy * vec2(.49, -.49) + .5;
+        float gummyHighlight = texture2D(atelier_gummyMatcap, gummyUv).r;
+        float gummyEdge = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0),
+          atelierGummyFresnel);
+      `,
+      emission: `
+        totalEmissiveRadiance += .40 * atelierGummyTint * smoothstep(.12, .9, gummyHighlight)
+          + atelierGummyRim * gummyEdge;
+      `,
+    };
+  }
+  if (kind === 'infinityThingEyes') {
+    return {
+      surface: '',
+      emission: `
+        vec2 iris = (vAtelierFxUV - .5) / atelierIrisRadius;
+        vec2 glint = abs(iris - vec2(-.28, .30));
+        float ray = min(glint.x + 3.0 * glint.y, glint.y + 3.0 * glint.x);
+        float sparkle = (1.0 - smoothstep(.06, .39, ray)) * (1.0 - smoothstep(.74, 1.0, length(iris)));
+        totalEmissiveRadiance = mix(totalEmissiveRadiance, vec3(2.5, 3.5, 4.0), sparkle);
+      `,
+    };
+  }
   if (kind === 'yggrootRune' || kind === 'yggrootRuneAtlas') {
     if (!has(kind)) return {surface: '', emission: ''};
     const atlas = kind === 'yggrootRuneAtlas';
@@ -544,7 +570,8 @@ export function createTranslucentShading() {
     if ((!effect && !previous) || (previous?.effect === effect && previous.maps === maps)) return;
     const mapNames = effect ? Object.keys(effect.maps).sort() : [];
     const keys = mapNames.filter(name => maps?.[name]);
-    const flags = effect ? JSON.stringify([effect.cloak, effect.optics, effect.paintedFlow, effect.fireOnly, effect.forceAtlas, effect.foxTail, effect.kind, mapNames, keys]) : '';
+    const flags = effect ? JSON.stringify([effect.cloak, effect.optics, effect.paintedFlow, effect.fireOnly,
+      effect.forceAtlas, effect.foxTail, Boolean(effect.fireMaskUV), effect.kind, mapNames, keys]) : '';
     if ((previous?.flags || '') !== flags) material.needsUpdate = true;
     const uniforms = previous?.uniforms || {atelierFxTime: time};
     const set = (name, value) => { (uniforms[name] ||= {}).value = value; };
@@ -564,6 +591,14 @@ export function createTranslucentShading() {
     if (effect.sequence) {
       set('atelierFireCoverage', effect.fireCoverage ?? 1);
       set('atelierFireRotation', effect.fireRotation ?? 0);
+      if (effect.fireMaskUV) {
+        set('atelierFireMaskUV', new THREE.Vector4().fromArray(effect.fireMaskUV));
+        set('atelierFireMaskShape', new THREE.Vector3().fromArray(effect.fireMaskShape));
+      }
+      if (effect.fireDissolveUV) {
+        set('atelierFireDissolveUV', new THREE.Vector4().fromArray(effect.fireDissolveUV));
+        set('atelierFireDissolveShape', new THREE.Vector3().fromArray(effect.fireDissolveShape));
+      }
     }
     if (effect.highlightStrength) set('atelierHighlightStrength', new THREE.Vector2().fromArray(effect.highlightStrength));
     for (const [name, value] of Object.entries(effect.uniforms || {})) {
@@ -653,7 +688,11 @@ export function createTranslucentShading() {
     }
     if (has('flipbook')) {
       declarations += 'uniform vec4 atelierFlipbook, atelierFireUV;\nuniform vec3 atelierFireTint, atelierFireHot;\nuniform float atelierFireCoverage, atelierFireRotation;\n';
-      const fireAlpha = effect.forceAtlas || effect.foxTail ? 'flame.a * smoothstep(.09, .47, flame.r)' : 'flame.a';
+      const shapedMask = has('flipbookMask') && effect.fireMaskUV;
+      const fireAlpha = effect.forceAtlas || effect.foxTail || shapedMask
+        ? 'flame.a * smoothstep(.09, .47, flame.r)' : 'flame.a';
+      if (shapedMask) declarations += 'uniform vec4 atelierFireMaskUV;\nuniform vec3 atelierFireMaskShape;\n';
+      if (has('fireDissolve')) declarations += 'uniform vec4 atelierFireDissolveUV;\nuniform vec3 atelierFireDissolveShape;\n';
       surface += `
         vec2 atlasGrid = atelierFlipbook.xy;
         float frameIndex = floor(fract(atelierFxTime * atelierFlipbook.z) * atlasGrid.x * atlasGrid.y);
@@ -666,10 +705,24 @@ export function createTranslucentShading() {
         ` : ''}
         fireUV = clamp(fireUV * atelierFireUV.xy + atelierFireUV.zw, inset, 1. - inset);
         vec4 flame = texture2D(atelier_flipbook, (cell + fireUV) / atlasGrid);
-        float fireMask = ${has('flipbookMask') ? 'texture2D(atelier_flipbookMask, vAtelierFxUV).r' : '1.0'};
+        ${shapedMask ? `
+          float maskSine = sin(atelierFireMaskShape.x), maskCosine = cos(atelierFireMaskShape.x);
+          vec2 maskUV = mat2(maskCosine, maskSine, -maskSine, maskCosine) * (vAtelierFxUV - .5) + .5;
+          float maskPaint = texture2D(atelier_flipbookMask, maskUV * atelierFireMaskUV.xy + atelierFireMaskUV.zw).r;
+          float fireMask = pow(maskPaint, atelierFireMaskShape.y) * atelierFireMaskShape.z;
+        ` : `float fireMask = ${has('flipbookMask') ? 'texture2D(atelier_flipbookMask, vAtelierFxUV).r' : '1.0'};`}
+        ${has('fireDissolve') ? `
+          vec2 dissolveUV = vAtelierFxUV * atelierFireDissolveUV.xy + atelierFxTime * atelierFireDissolveUV.zw;
+          float noise = pow(texture2D(atelier_fireDissolve, dissolveUV).r, atelierFireDissolveShape.z);
+          float edge = atelierFireDissolveShape.y;
+          fireMask *= smoothstep(atelierFireDissolveShape.x - edge, atelierFireDissolveShape.x + edge, noise);
+        ` : ''}
         ${effect.fireOnly ? `diffuseColor.rgb = vec3(0.0); diffuseColor.a *= min(1., ${fireAlpha} * fireMask * atelierFireCoverage);` : ''}
       `;
-      if (effect.foxTail) {
+      if (shapedMask) {
+        lighting += `outgoingLight = mix(atelierFireTint * .65, atelierFireHot * .9,
+          smoothstep(.18, .8, flame.r));\n`;
+      } else if (effect.foxTail) {
         lighting += `outgoingLight = mix(atelierFireTint * mix(.62, 1., smoothstep(.08, .72, flame.r)),
           atelierFireHot, .38 * smoothstep(.54, .89, flame.r));\n`;
       } else if (effect.forceAtlas) {

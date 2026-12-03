@@ -11,6 +11,16 @@ const CATEGORY_LABELS = {
   other: 'Other poses',
 };
 
+const THOR_DRAPED_CAPES = new Set([
+  '1039500', '1039501', '1039502', '1039503', '1039506', '1039509', '1039510', '1039800',
+]);
+
+function holdThorStandingCape(mesh, clip) {
+  const skin = /^Characters\/1039\/(1039\d{3})\/Meshes\/SK_1039_\1(?:_Lobby|_LikeBP)?$/i.exec(mesh)?.[1];
+  return THOR_DRAPED_CAPES.has(skin) &&
+    /^Characters\/1039\/1039001\/Animations\/HeroDetails\/Lobby_Stand_Idle$/i.test(clip);
+}
+
 function hawkeyeSpareArrowRoots(root, mesh, clip) {
   const hidden = new Set();
   if (!/^Characters\/1021\/1021\d{3}\/Meshes\/SK_1021_1021\d{3}(?:_Lobby)?$/i.test(mesh) ||
@@ -100,7 +110,11 @@ export function createViewportAnimation(api) {
     const {root} = object;
     const tracks = [];
     const hiddenArrows = data.duration > 0 ? hawkeyeSpareArrowRoots(root, mesh, clip) : new Set();
+    const holdCape = holdThorStandingCape(mesh, clip);
     for (const track of data.tracks || []) {
+      // The shared standing sequence folds these capes into a skewed point.
+      // Let their bind drape follow the animated spine and shoulders.
+      if (holdCape && /^Cope_/i.test(track.bone)) continue;
       const bone = root.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(track.bone));
       if (!bone?.isBone) continue;
       const times = track.times;

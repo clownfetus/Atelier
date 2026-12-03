@@ -52,8 +52,12 @@ _BRIGHT_PALETTE_REGIONS = {
     # The shared blue diffuse crushes Hyper Orange's warm dye and Pink Bubble's leg panels.
     **{f"characters/1035/1035102/materials/{form}mi_1035102_{slot}": dict.fromkeys(regions, DYE_BASE)
        for form in ("", "lobby/") for slot, regions in {"head": (2,), "body": (2, 4), "equip": (2, 4)}.items()},
-    **{f"characters/1035/1035103/materials/{form}mi_1035103_equip": dict.fromkeys((2, 4), DYE_BASE)
-       for form in ("", "lobby/")},
+    **{f"characters/1035/1035103/materials/{form}mi_1035103_{slot}": dict.fromkeys(regions, DYE_BASE)
+       for form in ("", "lobby/") for slot, regions in (("head", (2,)), ("equip", (2, 4)))},
+    # Matcha Maid and Phage Palette use different mask IDs for the same
+    # candy stripes. Preserve the separate colours across their shared mesh.
+    **{f"characters/1035/{skin}/materials/{form}mi_{skin}_equip_02": {region: DYE_BASE}
+       for form in ("", "lobby/") for skin, region in (("1035304", 6), ("1035305", 4))},
     **{f"characters/1025/{skin}/materials/{form}10250/mi_{skin}_10250_{slot}": regions
        for skin in ("1025004", "1025005") for form in ("", "lobby/")
        for slot, regions in {"equip_01": {3: 1.6}, "equip_03_01": {5: 1.45}}.items()},
