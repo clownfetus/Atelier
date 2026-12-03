@@ -67,8 +67,9 @@ _BRIGHT_PALETTE_REGIONS = {
     "characters/1062/1062101/materials/mi_1062101_equip_01": {2: .45, 3: .38},
     "characters/1062/1062101/materials/mi_1062101_equip_02": {2: .45},
     "characters/1062/1062101/materials/mi_1062101_equip_03": {2: .45, 3: .38},
-    "characters/1062/1062300/material/mi_1062300_head": {3: .23},
-    "characters/1062/1062301/material/mi_1062301_head": {6: .23},
+    # Both pyjama forms use the same face region in their cooked Colour ID mask.
+    **{f"characters/1062/{skin}/material/{form}mi_{skin}_head": {region: .23}
+       for skin, region in (("1062300", 3), ("1062301", 6)) for form in ("", "lobby/")},
 }
 # Astral Wanderer's blue fabric needs more light in the preview. Scale the
 # existing shading on those regions so the cape keeps its dark-to-cyan gradient.

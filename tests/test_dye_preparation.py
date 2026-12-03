@@ -115,6 +115,26 @@ class DyePreparation(unittest.TestCase):
         np.testing.assert_array_equal(gameplay[:, 16:], generic[:, 16:])
         np.testing.assert_array_equal(lobby, gameplay)
 
+    def test_dinosaur_pyjama_lobby_applies_the_head_palette_to_the_same_region(self):
+        self.images["diff"] = Image.new("RGB", (4, 4), (36, 34, 39))
+        for skin, region, dye in (("1062300", 3, [.3, 1.06, 1.5, 1]),
+                                  ("1062301", 6, [.525, .15, .6, 1])):
+            mask = np.zeros((4, 4, 4), dtype=np.uint8)
+            mask[:, :2, 3] = round(region * D.STEP)
+            mask[:, 2:, 3] = round(D.STEP)
+            self.images["mask"] = Image.fromarray(mask)
+            self.regions = {region: {"ColorA": dye}, 1: {"ColorA": [1, .2, .1, 1]}}
+            material = f"Characters/1062/{skin}/Material/MI_{skin}_Head"
+            with self.subTest(skin=skin):
+                D._PREPARED.clear()
+                D._IMCACHE.clear()
+                generic = self.bake()
+                gameplay = self.bake(material)
+                lobby = self.bake(material.replace("/Material/", "/Material/Lobby/"))
+                self.assertGreater(int(lobby[0, 0, 2]), int(generic[0, 0, 2]) + 60)
+                np.testing.assert_array_equal(lobby, gameplay)
+                np.testing.assert_array_equal(lobby[:, 16:], generic[:, 16:])
+
     def test_jeff_dragon_chromas_normalise_only_the_primary_fur(self):
         mask = np.zeros((4, 4, 4), dtype=np.uint8)
         mask[:, :2, 3] = 36
