@@ -860,6 +860,25 @@ assert.equal(forearmGlass.kind, 'astralGunGlass');
 assert.equal(forearmGlass.maps.astralGunMask, 'forearm-pattern');
 assert.notEqual(previewEffects({...astralGunOverlay, game_rel: 'Characters/1036/1036301/Materials/Other'}).kind,
   'astralGunGlass');
+for (const folder of ['Materials', 'Materials/Lobby']) {
+  const capeInfo = {
+    game_rel: `Characters/1066/1066300/${folder}/MI_1066300_Equip_05`,
+    surface: {parent: 'M_1066_Galaxy_Cape', two_sided: true, blend_mode: 'BLEND_Masked'},
+    textures: {BackBaseColor: 'blue-lining', GalaxyMask: 'cape-coverage', GalaxyTex1: 'cloud',
+      GalaxyTex2: 'haze', StarTex3: 'star-field', StarTex4: 'constellations'},
+    colors: [{name: 'StarTex4_Color', rgba: [3, 1.74, .72, 1]},
+      {name: 'StarTex4_Color_Back', rgba: [.9, 2.82, 3, 1]}],
+  };
+  const galaxy = previewEffects(capeInfo);
+  assert.equal(galaxy?.kind, 'astralCapeGalaxy');
+  assert.equal(galaxy.maps.liningColour, 'blue-lining');
+  assert.equal(galaxy.maps.galaxyCoverage, 'cape-coverage');
+  assert.equal(galaxy.maps.galaxyStars, 'star-field');
+  assert.equal(galaxy.maps.galaxyConstellations, 'constellations');
+  assert.deepEqual(galaxy.uniforms.atelierGalaxyConstellationTint, [3, 1.74, .72]);
+  assert.deepEqual(galaxy.uniforms.atelierGalaxyBackConstellationTint, [.9, 2.82, 3]);
+  assert.equal(previewEffects({...capeInfo, game_rel: capeInfo.game_rel.replace('Equip_05', 'Equip_04')}), null);
+}
 const shader={uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <opaque_fragment>'};
 compileWarlockRing(shader,{});
 assert.match(shader.vertexShader,/vWarlockPosition = position/);

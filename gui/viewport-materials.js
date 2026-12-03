@@ -169,6 +169,8 @@ const phoenixDemonShoulder = (master, path) => /^M_1029502_Equip$/i.test(master)
   /^Characters\/1029\/1029502\/Materials\/(?:Lobby\/)?MI_1029502_10290_Magik_Equip_01$/i.test(path);
 
 const astralGunGlass = /^Characters\/1066\/1066300\/(?:Weapons\/Gun_[LR]\/Materials\/MI_WP_1066300_03|Materials\/MI_WP_1066300_LongGun_05)$/i;
+const astralGalaxyCape = (master, path) => /^M_1066_Galaxy_Cape$/i.test(master) &&
+  /^Characters\/1066\/1066300\/Materials\/(?:Lobby\/)?MI_1066300_Equip_05$/i.test(path);
 const phoenixForceMesh = /^Characters\/1054\/(1054\d{3})\/Weapons\/PhoenixVFX\/Meshes\/SK_WP_\1_PhoenixVFX_Lobby$/i;
 
 function proceduralTranslucency(master, textures, scalar, colour, effectPreview, materialPath, phoenixForce) {
@@ -341,27 +343,38 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview,
     });
   }
   const arcanaCape = /^m_1018801_cloak$/i.test(master);
-  if ((arcanaCape || /^m_common_jellygalaxy$/i.test(master)) && textures.has('galaxytex1') && textures.has('galaxytex2')) {
+  const astralCape = astralGalaxyCape(master, materialPath);
+  if ((arcanaCape || astralCape || /^m_common_jellygalaxy$/i.test(master)) &&
+      textures.has('galaxytex1') && textures.has('galaxytex2')) {
     const galaxyUV = (name, fallback) => {
       const [x, y, u, v] = uv(`${name}uvs`);
       const size = Math.sqrt(Math.max(.04, scalar(`${name}size`) ?? fallback));
       return [x / size, y / size, u, v];
     };
-    return procedural('jellyGalaxy', {
+    const cloudTint = colour('galaxycolortexcolor1', [.41, .11, .55]).slice(0, 3);
+    const hazeTint = colour('galaxycolortexcolor2', [0, .12, .6]).slice(0, 3);
+    const starTint = colour('startex3color', [.27, .02, 2]).slice(0, 3);
+    const constellationTint = colour('startex4color', [.2, .08, .3]).slice(0, 3);
+    return procedural(astralCape ? 'astralCapeGalaxy' : 'jellyGalaxy', {
       galaxyCloud: 'galaxytex1', galaxyHaze: 'galaxytex2', galaxyCoverage: 'galaxymask',
       galaxyStars: 'startex3', galaxyConstellations: 'startex4',
-      ...(arcanaCape ? {liningColour: 'backbasecolor'} : {}),
+      ...(arcanaCape || astralCape ? {liningColour: 'backbasecolor'} : {}),
     }, {
       atelierGalaxyCloudUV: galaxyUV('galaxytex1', .2), atelierGalaxyHazeUV: galaxyUV('galaxytex2', .225),
       atelierGalaxyStarUV: galaxyUV('startex3', .15), atelierGalaxyConstellationUV: galaxyUV('startex4', .1),
-      atelierGalaxyCloudTint: colour('galaxycolortexcolor1', [.41, .11, .55]).slice(0, 3),
-      atelierGalaxyHazeTint: colour('galaxycolortexcolor2', [0, .12, .6]).slice(0, 3),
-      atelierGalaxyStarTint: colour('startex3color', [.27, .02, 2]).slice(0, 3),
-      atelierGalaxyConstellationTint: colour('startex4color', [.2, .08, .3]).slice(0, 3),
+      atelierGalaxyCloudTint: cloudTint, atelierGalaxyHazeTint: hazeTint,
+      atelierGalaxyStarTint: starTint, atelierGalaxyConstellationTint: constellationTint,
       // Keep the painted folds visible under the cape's brighter galaxy layers.
-      atelierGalaxyIntensity: arcanaCape ? .32 : 1,
+      atelierGalaxyIntensity: arcanaCape || astralCape ? .32 : 1,
       atelierGalaxyCloudPower: Math.max(.05, scalar('galaxytex1power') ?? 1),
       atelierGalaxyHazePower: Math.max(.05, scalar('galaxytex2power') ?? 3),
+      ...(astralCape ? {
+        atelierGalaxyLiningTint: colour('backbasetint', [1, 1, 1]).slice(0, 3),
+        atelierGalaxyBackCloudTint: colour('galaxycolortexcolor1back', cloudTint).slice(0, 3),
+        atelierGalaxyBackHazeTint: colour('galaxycolortexcolor2back', hazeTint).slice(0, 3),
+        atelierGalaxyBackStarTint: colour('startex3colorback', starTint).slice(0, 3),
+        atelierGalaxyBackConstellationTint: colour('startex4colorback', constellationTint).slice(0, 3),
+      } : {}),
     });
   }
   if (/^m_1022506_blackhole$/i.test(master) && textures.has('cloudtex')) {
@@ -647,12 +660,13 @@ function capeLiningPreview(info, edits) {
 export function translucentPreview(info) {
   const surface = info.surface || {};
   const master = surface.shader_master || surface.parent || '';
+  const materialPath = info.preview_game_rel || info.game_rel;
   const transparent = /translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
   const phoenixForce = phoenixForceMesh.test(info.mesh_game_rel || '');
   const maskedEffect = /masked/i.test(surface.blend_mode || '') &&
     (phoenixForce || usesTorchHeat(master, info.game_rel) || infinitySkinShader.test(master) || jellyPixelShader.test(master) ||
       skeleSaurusSkin.test(info.game_rel) || lunaCrystal(master, info.game_rel) || chaosPhoenixFabric(master, info.game_rel) ||
-      phoenixDemonShoulder(master, info.game_rel) ||
+      phoenixDemonShoulder(master, info.game_rel) || astralGalaxyCape(master, materialPath) ||
       /^m_(?:common_jellygalaxy|1018801_cloak|1022506_blackhole|1025body_(?:1_00[12]|19_001))$/i.test(master));
   if (surface.preview_omitted || (!transparent && !maskedEffect)) return null;
   const textures = new Map(Object.entries(info.textures || {}).map(([name, path]) => [canonical(name), path]));
@@ -665,8 +679,7 @@ export function translucentPreview(info) {
       atelierTankOpacity: THREE.MathUtils.clamp(scalar('opacity') ?? .2, 0, 1),
     }};
   }
-  const procedural = proceduralTranslucency(master, textures, scalar, colour, surface.effect_preview,
-    info.preview_game_rel || info.game_rel, phoenixForce);
+  const procedural = proceduralTranslucency(master, textures, scalar, colour, surface.effect_preview, materialPath, phoenixForce);
   if (procedural?.kind === 'jellyGalaxy' && arcanaBodyMaterial.test(info.game_rel)) {
     const rim = colour('rimlightcolor', [0, .5, .33785]), lines = colour('dynamiclinecolor', [.15553, .58325, 2.5]);
     procedural.kind = 'arcanaForearms';

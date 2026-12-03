@@ -337,8 +337,14 @@ function proceduralLayers(kind, has, maps) {
     };
   }
   const arcana = kind === 'arcanaForearms';
-  if ((kind === 'galaxy' || kind === 'jellyGalaxy' || arcana) && has('galaxyCloud') && has('galaxyHaze')) {
+  const astralCape = kind === 'astralCapeGalaxy';
+  const galaxyLining = has('liningColour') ? `if (!gl_FrontFacing) diffuseColor.rgb =
+    texture2D(atelier_liningColour, vAtelierFxUV).rgb${astralCape ? ' * atelierGalaxyLiningTint' : ''};` : '';
+  if ((kind === 'galaxy' || kind === 'jellyGalaxy' || arcana || astralCape) && has('galaxyCloud') && has('galaxyHaze')) {
     const opaque = kind !== 'galaxy';
+    const tint = layer => astralCape
+      ? `(gl_FrontFacing ? atelierGalaxy${layer}Tint : atelierGalaxyBack${layer}Tint)`
+      : `atelierGalaxy${layer}Tint`;
     return {
       surface: `
         vec2 cloudUV = vAtelierFxUV * atelierGalaxyCloudUV.xy + atelierGalaxyCloudUV.zw * atelierFxTime;
@@ -346,7 +352,7 @@ function proceduralLayers(kind, has, maps) {
         float cloud = pow(texture2D(atelier_galaxyCloud, cloudUV).r, atelierGalaxyCloudPower);
         float haze = pow(texture2D(atelier_galaxyHaze, hazeUV).r, atelierGalaxyHazePower);
         float coverage = ${has('galaxyCoverage') ? 'texture2D(atelier_galaxyCoverage, vAtelierFxUV).r' : '1.0'};
-        ${has('liningColour') ? 'if (!gl_FrontFacing) diffuseColor.rgb = texture2D(atelier_liningColour, vAtelierFxUV).rgb;' : ''}
+        ${galaxyLining}
         ${opaque ? 'diffuseColor.rgb *= 1. - .24 * coverage;' : `diffuseColor.rgb = atelierGalaxyBase;
           diffuseColor.a *= coverage * (.24 + .4 * max(cloud, haze));`}
         ${has('galaxyStars') ? `
@@ -360,13 +366,14 @@ function proceduralLayers(kind, has, maps) {
         ` : ''}
       `,
       emission: `
-        vec3 galaxyLight = atelierGalaxyCloudTint * cloud * .3 + atelierGalaxyHazeTint * haze * .45;
-        ${has('galaxyStars') ? 'galaxyLight += atelierGalaxyStarTint * stars;' : ''}
-        ${has('galaxyConstellations') ? 'galaxyLight += atelierGalaxyConstellationTint * constellations * 2.;' : ''}
+        vec3 galaxyLight = ${tint('Cloud')} * cloud * .3 + ${tint('Haze')} * haze * .45;
+        ${has('galaxyStars') ? `galaxyLight += ${tint('Star')} * stars;` : ''}
+        ${has('galaxyConstellations') ? `galaxyLight += ${tint('Constellation')} * constellations * 2.;` : ''}
         totalEmissiveRadiance += galaxyLight * atelierGalaxyIntensity ${opaque ? '* coverage' : ''}${arcana ? ' * (1. - .72 * forearm)' : ''};
       `,
     };
   }
+  if (astralCape) return {surface: galaxyLining, emission: ''};
   if (kind === 'jellyGalaxy' || arcana) return {surface: '', emission: ''};
   if (kind === 'blackHolePaint') {
     return has('blackHolePaint') ? {
