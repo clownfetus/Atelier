@@ -546,6 +546,12 @@ export function previewEffects(info, edits) {
     makerFluidPreview(info) || translucentPreview(info);
 }
 
+function usesRogueSeasonTwoCape(info) {
+  const master = info.surface?.shader_master || info.surface?.parent || '';
+  return /^M_1065800_Cape_01$/i.test(master) &&
+    /^Characters\/1065\/1065800\/Meshes\/SK_Rogue_1065800(?:_Lobby)?$/i.test(info.mesh_game_rel || '');
+}
+
 export function capeLiningSlot(info) {
   const surface = info?.surface;
   if (!surface?.two_sided || surface.preview_omitted) return null;
@@ -553,7 +559,7 @@ export function capeLiningSlot(info) {
   const cloak = /\/SK_10251_\d+(?:_[^/]+)?$/i.test(mesh);
   const moonKnightCape = /^Characters\/1030\/1030\d{3}\/Meshes\//i.test(mesh) &&
     /^M_Common_Cape$/i.test(surface.shader_master || surface.parent || '');
-  if (!cloak && !moonKnightCape) return null;
+  if (!cloak && !moonKnightCape && !usesRogueSeasonTwoCape(info)) return null;
   return Object.entries(info.textures || {}).find(([name, path]) => path && canonical(name) === 'backbasecolor')?.[0] || null;
 }
 
@@ -1060,12 +1066,16 @@ export function applyEmissive(material, info, rgb) {
     material.userData.cosmicLuma = Boolean(empressTint);
     return;
   }
+  const rogueCape = usesRogueSeasonTwoCape(info);
+  const flowTint = rogueCape ? surfaceColour(info, 'fxflownoisecolor') : undefined;
   const color = rgb ?? info.colors?.[emissiveColorIndex(info.colors)]?.rgba ??
-    info.inherited_colors?.[emissiveColorIndex(info.inherited_colors)]?.rgba ?? [1, 1, 1];
+    info.inherited_colors?.[emissiveColorIndex(info.inherited_colors)]?.rgba ?? flowTint ?? [1, 1, 1];
   material.emissive.setRGB(...color.slice(0, 3).map(value => Math.max(0, value)), THREE.LinearSRGBColorSpace);
   const scalar = info.scalars?.find(scalar => /^emissivestrength$/i.test((scalar.name || '').replace(/[^a-z0-9]/gi, '')))
     ?? info.scalars?.find(scalar => /emiss.*stre|glow.*stre/i.test(scalar.name || ''));
-  const strength = scalar?.value ?? surfaceScalar(info, 'emissivestrength');
+  let strength = scalar?.value ?? surfaceScalar(info, 'emissivestrength');
+  // The plain emissive map supplies coverage. The cape's flow supplies the glow colour and gain.
+  if (rogueCape) strength ??= surfaceScalar(info, 'flownoiseswitch') === 0 ? 0 : surfaceScalar(info, 'flownoiseintensity');
   // Zero disables emission. A minimum brightness turns unused skin masks into
   // white tattoos, and also brightens effects authored with a small strength.
   material.emissiveIntensity = Number.isFinite(strength) ? Math.max(0, strength) : 1;

@@ -11,6 +11,44 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class StudioPbrTests(unittest.TestCase):
+    def test_rogue_season_two_cape_uses_its_gold_lining_and_emission(self):
+        script = """
+            import assert from 'node:assert/strict';
+            import { registerHooks } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            registerHooks({resolve(name, context, nextResolve) {
+                return name === 'three'
+                    ? {url: pathToFileURL('./gui/vendor/three/three.module.min.js').href, shortCircuit: true}
+                    : nextResolve(name, context);
+            }});
+            const { MeshStandardMaterial, Texture } = await import('three');
+            const { applyEmissive, applySurface, capeLiningSlot } = await import('./gui/viewport-materials.js');
+            const gold = [.83333,.5657,.09177,1];
+            for (const suffix of ['', '_Lobby']) {
+                const info = {
+                    mesh_game_rel: 'Characters/1065/1065800/Meshes/SK_Rogue_1065800' + suffix,
+                    surface: { parent:'M_1065800_Cape_01', blend_mode:'BLEND_Masked', two_sided:true },
+                    textures: { BaseColor:'exterior', BackBaseColor:'lining', Emissive:'mask' },
+                    colors: [{name:'BackBaseTint',rgba:[.6,.6,.6,0]}, {name:'FX_FlowNoiseColor',rgba:gold}],
+                    scalars: [{name:'FlowNoiseSwitch',value:1}, {name:'FlowNoiseIntensity',value:.75}],
+                };
+                assert.equal(capeLiningSlot(info), 'BackBaseColor');
+                const material = new MeshStandardMaterial();
+                material.emissiveMap = new Texture();
+                applySurface(material, info);
+                applyEmissive(material, info);
+                assert.equal(material.translucency.maps.liningColour, 'lining');
+                assert.deepEqual(material.translucency.uniforms.atelierLiningTint, [.6,.6,.6]);
+                assert.deepEqual(material.emissive.toArray(), gold.slice(0,3));
+                assert.equal(material.emissiveIntensity, .75);
+                applyEmissive(material, info, [1,0,0]);
+                assert.deepEqual(material.emissive.toArray(), [1,0,0]);
+            }
+        """
+        proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
     def test_gallery_hair_uses_noise_or_direction_without_a_brightness_texture(self):
         script = """
             import { registerHooks } from 'node:module';
