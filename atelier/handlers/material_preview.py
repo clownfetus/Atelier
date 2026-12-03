@@ -273,9 +273,14 @@ def standing_body_surface(params, mesh_game_rel):
     ):
         return {**params, 'preview_hidden': True}
     if material.casefold() in _HIDDEN_MATERIALS and re.fullmatch(
-        r'Characters/(?:(1043|1066)/\1\d{3}/Meshes/SK_\1_\1\d{3}_Lobby|1043/1043502/Meshes/SK_1043_1043502)',
+        r'Characters/(?:(1039|1043|1066)/\1\d{3}/Meshes/SK_\1_\1\d{3}_Lobby|1043/1043502/Meshes/SK_1043_1043502)',
         mesh_game_rel, re.I,
     ):
+        return {**params, 'preview_hidden': True}
+    if (re.fullmatch(r'Characters/1041/(1041\d{3})/Meshes/SK_1041_\1(?:_Lobby)?', mesh_game_rel, re.I)
+            and material.rsplit('/', 1)[-1].casefold() in {'m_hide', 'mi_hide'}):
+        # The active arm uses a different slot. Some costumes author their
+        # hidden arm or tentacle sections with a local copy of M_Hide.
         return {**params, 'preview_hidden': True}
     if re.fullmatch(r'Characters/1014/(1014\d{3})/Meshes/SK_1014_\1(?:_Lobby)?', mesh_game_rel, re.I):
         if material.casefold() in _HIDDEN_MATERIALS:
@@ -284,6 +289,21 @@ def standing_body_surface(params, mesh_game_rel):
                 r'Characters/1014/1014\d{3}/.+/MI_(?:WP_)?1014\d{3}_GatlingGun_(?:Weapon_)?\d+', material, re.I)):
             # The deployed turret shares the gameplay rig's mesh and has dedicated slots.
             return {**params, 'preview_ability_weapon': True}
+    if re.fullmatch(r'Characters/1060/1060\d{3}/Meshes/(10600|10601)/SK_\1_[^/]+', mesh_game_rel, re.I):
+        master_path = surface.get('shader_master_path') or surface.get('parent_path') or ''
+        if material.casefold() in _HIDDEN_MATERIALS or master_path.casefold() in _HIDDEN_MATERIALS:
+            return {**params, 'preview_hidden': True}
+        if '/meshes/10600/' in mesh_game_rel.casefold():
+            master = (surface.get('shader_master') or surface.get('parent') or '').casefold()
+            spectral = master in ('m_1060foxtail', 'm_1060001_foxtail_4_001')
+            crystal = master == 'm_1060002_crystal_02' and '_tail_' in (params.get('slot_name') or '').casefold()
+            switches = (row['value'] for group in ('scalars', 'inherited_scalars') for row in params.get(group, ())
+                        if row['name'].casefold() == 'open_fx_1060')
+            # The fur is for the transformation. The Lobby MI's switch keeps
+            # its side tails inactive, including on the crystal costumes.
+            if master == 'm_1060_tailhair' or ((spectral or crystal) and next(switches, None) == 0):
+                return {**params, 'preview_hidden': True}
+
     if re.fullmatch(r'Characters/1031/1031\d{3}/Mesh(?:e)?s/SK_[^/]+', mesh_game_rel, re.I):
         master = surface.get('shader_master') or surface.get('parent') or ''
         if (master.casefold() == 'm_1031001_1031_icestage_fx' or material.casefold() in _HIDDEN_MATERIALS

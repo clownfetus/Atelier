@@ -310,6 +310,35 @@ class Effects(unittest.TestCase):
                             'game_rel': params['game_rel'].replace('Weapon_02', 'Weapon_01')}
                 self.assertEqual(standing_body_surface(sheathed, mesh), sheathed)
 
+    def test_winter_soldier_hides_inactive_arm_and_tentacle_sections(self):
+        for suffix in ('', '_Lobby'):
+            body = f'Characters/1041/1041306/Meshes/SK_1041_1041306{suffix}'
+            for material in ('Characters/Common/Materials/MI_Hide',
+                             'Environment/5020/50200010/CustomProps/Materials/Activity_191/Emote_1041001217/M_Hide'):
+                hidden = {'game_rel': material}
+                self.assertTrue(standing_body_surface(hidden, body)['preview_hidden'])
+            arm = {'game_rel': 'Characters/1041/1041306/Materials/MI_1041306_Arm_01'}
+            self.assertIs(standing_body_surface(arm, body), arm)
+
+    def test_white_fox_uses_tail_switches_for_the_human_body_and_hides_authored_placeholders(self):
+        human = 'Characters/1060/1060002/Meshes/10600/SK_10600_1060002_Lobby'
+        fox = 'Characters/1060/1060002/Meshes/10601/SK_10601_1060002'
+        active = {'name': 'Open_FX_1060', 'value': 1}
+        disabled = {**active, 'value': 0}
+        for master in ('M_1060FoxTail', 'M_1060001_FoxTail_4_001', 'M_1060002_Crystal_02'):
+            with self.subTest(master=master):
+                tail = {'surface': {'shader_master': master}, 'slot_name': 'MI_10600_1060002_Tail_01',
+                        'scalars': [disabled], 'inherited_scalars': [active]}
+                self.assertTrue(standing_body_surface(tail, human)['preview_hidden'])
+                self.assertIs(standing_body_surface(tail, fox), tail)
+                shown = {**tail, 'scalars': [active]}
+                self.assertIs(standing_body_surface(shown, human), shown)
+        hide = {'game_rel': 'Characters/Common/Materials/MI_Hide'}
+        self.assertTrue(standing_body_surface(hide, fox)['preview_hidden'])
+        local = {'game_rel': 'Characters/1060/1060002/Materials/10601/MI_Hide',
+                 'surface': {'parent_path': 'Characters/Common/Materials/M_Hide'}}
+        self.assertTrue(standing_body_surface(local, fox)['preview_hidden'])
+
     def test_luna_ice_stage_is_preview_hidden_on_gameplay_lobby_and_shared_bodies(self):
         ice = {'surface': {'parent': 'M_1031001_1031_IceStage_FX'}, 'game_rel': 'Characters/1031/1031001/Materials/MI_Ice'}
         floor = {'preview_game_rel': 'VFX/Materials/Characters/1031/Materials/1031313/MI_1031313_Plane_30_002'}

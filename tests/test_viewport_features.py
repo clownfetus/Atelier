@@ -310,6 +310,16 @@ class IdleDiscovery(unittest.TestCase):
                 mesh = f'Characters/1057/{skin}/Meshes/SK_1057_{skin}'
                 self.assertEqual([item['game_rel'] for item in A.idle_candidates(mesh)], [standing, gameplay])
 
+    def test_white_fox_uses_the_authored_fox_idle_only_on_the_transformed_rig(self):
+        normal = 'Characters/1060/1060001/Animations/HeroDetails/Lobby_Stand_Idle'
+        fox = 'Characters/1060/1060001/Animations/10601/Idle_Fox'
+        entries = [(path + '.uasset', 'pak', 'Marvel/Content/Marvel/') for path in (normal, fox)]
+        with patch('atelier.index.ensure_index', return_value=entries):
+            body = A.idle_candidates('Characters/1060/1060501/Meshes/10600/SK_10600_1060501')
+            transformed = A.idle_candidates('Characters/1060/1060501/Meshes/10601/SK_10601_1060501')
+        self.assertEqual([row['game_rel'] for row in body], [normal])
+        self.assertEqual(transformed[0]['game_rel'], fox)
+
     def test_game_and_lobby_meshes_prefer_their_own_full_body_idle(self):
         entries=[(p,'pak','Marvel/Content/Marvel/') for p in [
             'Characters/1024/1024001/Animations/HeroDetails/Lobby_Stand_Idle.uasset',

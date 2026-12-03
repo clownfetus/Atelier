@@ -15,7 +15,7 @@ import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, a
 import { loadWarlockStar } from './viewport-warlock.js';
 import { loadStrangeWristRings } from './viewport-strange.js';
 import { loadTorchFlames } from './viewport-torch.js';
-import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre, fitMagikStandingSword, fitMoonKnightStandingCrescents } from './viewport-attachments.js';
+import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre, fitMagikStandingSword, fitMoonKnightStandingCrescents, fitThorStandingHammer } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
 import { createSkinVfxEditor } from './skin-vfx.js';
@@ -431,7 +431,7 @@ function init() {
       return objects.flatMap((object, index) => {
         if (!object.root.visible) return [];
         const mesh = meshMeta[index]?.game_rel;
-        const paired = /^Characters\/(?:1014\/1014\d{3}\/Weapons\/ElectronGun|1032\/1032\d{3}\/Weapons\/(?:Squirrel|TippyToe)|1043\/1043\d{3}\/Weapons\/Gun(?:_[LR])?)\/Meshes\//i.test(mesh);
+        const paired = /^Characters\/(?:1014\/1014\d{3}\/Weapons\/ElectronGun|1041\/1041\d{3}\/Weapons\/BoltsGun|1032\/1032\d{3}\/Weapons\/(?:Squirrel|TippyToe)|1043\/1043\d{3}\/Weapons\/Gun(?:_[LR])?)\/Meshes\//i.test(mesh);
         const force = /^SK_WP_1054\d{3}_PhoenixVFX_Lobby$/i.test(object.name);
         return paired || force ? [{object, mesh, paired}] : [];
       });
@@ -439,7 +439,8 @@ function init() {
     prepareStandingAdjustment:(object, clip) => {
       const mesh = meshMeta[objects.indexOf(object)]?.game_rel;
       const standingGrip = fitLokiStandingSceptre(object.rig, mesh, clip)
-        || fitMoonKnightStandingCrescents(object.rig, mesh, clip);
+        || fitMoonKnightStandingCrescents(object.rig, mesh, clip)
+        || fitThorStandingHammer(object.rig, mesh, clip);
       if (standingGrip) return standingGrip;
       const sword = fitMagikStandingSword(object.rig, mesh, clip);
       if (!sword) return null;
@@ -1034,6 +1035,7 @@ function refreshSkinVfxModel() {
 }
 
 function costumeFormLabel(gameRel) {
+  if (/^Characters\/1060\/1060\d{3}\/Meshes\/10601\//i.test(gameRel)) return 'Nine-tailed fox';
   if (/^Characters\/1042\/1042\d{3}\/1042_Girl\/Meshes\//i.test(gameRel)) return 'Peni Parker';
   if (/^Characters\/1042\/(1042\d{3})\/Meshes\/SK_1042_\1(?:_Lobby)?$/i.test(gameRel)) return 'SP//dr';
   if (/^Characters\/1066\/(1066\d{3})\/Weapons\/FirearmsDevil\/Meshes\/SK_WP_\1_FirearmsDevil$/i.test(gameRel)) return 'Demon of the End';

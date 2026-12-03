@@ -78,6 +78,12 @@ _HOOD_FOREARM_SLOTS = {
 _PUNISHER_RIFLE = re.compile(
     r'Characters/1014/(1014\d{3})/Weapons/ElectronGun/Meshes/SK_(?:WP_)?\1_ElectronGun(?:_Lobby)?', re.I,
 )
+_WINTER_SOLDIER_PISTOL = re.compile(
+    r'Characters/1041/(1041\d{3})/Weapons/BoltsGun/Meshes/SK_WP_\1_BoltsGun', re.I,
+)
+_THOR_SEPARATE_WEAPONS = re.compile(
+    r'Characters/1039/1039\d{3}/Weapons/(Hammer|Spear)/Meshes/SK_WP_1039\d{3}_\1', re.I,
+)
 _BANNER_HANDGUN = re.compile(
     r'^Characters/1011/(1011\d{3})/Weapons/(?:10110/)?HandGun/(?:Meshes/)?SK_(?:WP_)?\1_HandGun$', re.I,
 )
@@ -127,6 +133,8 @@ _MANUAL_WEAPONS = {
     # Moon Knight holds the crescents integrated into his body mesh.
     'characters/1030/1030001/weapons/emotes/scepter/meshes/sk_wp_10305032100_scepter',
     'characters/1030/1030001/weapons/moonblade/meshes/sk_wp_1030001_moonblade',
+    # Fear Itself's hammer belongs to its entrance and MVP animations.
+    'characters/1051/1051504/weapons/weapon/meshes/sk_wp_1051504_weapon',
     # Galactic Wings animates this fragment mesh during its Lobby entrance.
     'characters/1020/1020300/weapons/weapon01/meshes/sk_wp_1020300_weapon01',
 }
@@ -140,6 +148,9 @@ def body_attachment(game_rel):
         return {'socket': f'weapon_{side.lower()}', 'anchor': 'Weapon_Root'}
     if is_punisher_rifle(game_rel):
         return {'socket': 'weapon_r', 'anchor': 'ElectronGun_Root'}
+    if is_winter_soldier_pistol(game_rel):
+        # The paired standing clip animates the gun around its authored grip.
+        return {'socket': 'weapon_r', 'anchor': 'BoltsGun_Align'}
     if launcher := _PENI_LAUNCHER.fullmatch(game_rel):
         # The show actor mounts these to the mech's upper-arm armour bones.
         side = launcher[2].upper()
@@ -200,6 +211,10 @@ def _hood_forearm_material(skin_id, mesh, slot):
 
 def is_punisher_rifle(game_rel):
     return bool(_PUNISHER_RIFLE.fullmatch(game_rel))
+
+
+def is_winter_soldier_pistol(game_rel):
+    return bool(_WINTER_SOLDIER_PISTOL.fullmatch(game_rel))
 
 
 def is_squirrel_companion(game_rel):
@@ -454,7 +469,8 @@ def _indexed_meshes(skin_id, entries):
         if not name.lower().startswith(("sk_", "sm_")) or not name.lower().endswith(".uasset"):
             continue
         name = name[:-7]
-        if MESH_SKIP.search(name) or _NON_PREVIEW_MESH.search(name) or '/fpphands/' in path.lower():
+        if (MESH_SKIP.search(name) or _NON_PREVIEW_MESH.search(name) or '/fpphands/' in path.lower()
+                or path.casefold() == 'characters/1041/1041306/animations/herodetails/weapons/sk_weapon1_root_norotate_001.uasset'):
             continue
         gr = path[:-7]
         # Glittering Goddess and Binary Fist store effect rigs beside their bodies.
@@ -485,6 +501,8 @@ def _indexed_meshes(skin_id, entries):
                 not ability_effect and name.lower().startswith('sk_')
                 and (_HELD_WEAPON.search(name) or is_adam_staff(gr))
                 and gr.casefold() not in _MANUAL_WEAPONS
+                # Thor already carries the costume hammer in the body rig.
+                and not _THOR_SEPARATE_WEAPONS.fullmatch(gr)
                 and not (_OPTIONAL_WEAPON.search(name) or _WEAPON_PROP.search(name))
             ))
             if attachment:

@@ -196,6 +196,15 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview,
       atelierAstralGunFlowStrength: Math.max(0, scalar('fxflownoisestrength') ?? 0),
     });
   }
+  if (/^M_1039504_Weapon$/i.test(master) && textures.has('glowtex')) {
+    const panel = colour('basecolor01', [0, .5, 1]).slice(0, 3);
+    const peak = Math.max(1, ...panel);
+    return procedural('thorHammerDisplay', {hammerDisplay: 'glowtex'}, {
+      atelierHammerPanel: panel.map(channel => channel / peak),
+      atelierHammerLettering: colour('glowcolor', panel).slice(0, 3),
+      atelierHammerGlow: [scalar('glowmin') ?? .3, scalar('glowmax') ?? 1, 0],
+    });
+  }
   if (/^M_1014501_Equip$/i.test(master) &&
       /^Characters\/1014\/1014501\/Materials\/(?:Lobby\/)?MI_1014501_Equip$/i.test(materialPath) &&
       textures.has('1014501tex01') && textures.has('1014501tex02')) {
@@ -513,11 +522,19 @@ function phoenixPaintedCrystal(info) {
     /^Characters\/1054\/(1054(?:001|10[012]))\/Materials?\/(?:(?:Lobby|105471(?:_0)?)\/)?MI_\1_Equip_02$/i.test(info.game_rel);
 }
 
+function whiteFoxCrystalPaint(info) {
+  const master = info.surface?.shader_master || info.surface?.parent || '';
+  return (/^M_(?:Common_Crystal(?:_02)?|1060002_Crystal_02)$/i.test(master) &&
+    /^Characters\/1060\/1060003\/Materials\/10600\/(?:Lobby\/)?MI_10600_1060003_(?:Equip_02|Tail)$/i.test(info.game_rel)) ||
+    (/^M_1060302_Crystal$/i.test(master) &&
+      /^Characters\/1060\/1060302\/Materials\/(?:Lobby\/MI_1060302_Tail_01|10601\/MI_WP_1060302_SpiritualFox_Equip_02)$/i.test(info.game_rel));
+}
+
 export function paintedCrystalDiffuse(info) {
   const rubyRadiance = /^Characters\/1059\/1059002\/Materials\/(?:Lobby\/)?MI_1059002_Equip_(?:09|10)$/i.test(info.game_rel) &&
     /^m_common_crystal$/i.test(info.surface?.shader_master || info.surface?.parent || '');
   if (!rubyRadiance && !mantisChronalCrystal(info) && !squirrelChronalCrystal(info) && !phoenixPaintedCrystal(info) &&
-      !namorChronalCrystal.test(info.game_rel)) return null;
+      !whiteFoxCrystalPaint(info) && !namorChronalCrystal.test(info.game_rel)) return null;
   return Object.entries(info.textures || {}).find(([name, path]) => path && canonical(name) === 'diffusetex')?.[1] || null;
 }
 
@@ -533,7 +550,8 @@ const squirrelTailColours = {
 export function previewPaintTint(info, rgba) {
   // Use the painted palettes as-is. The tint belongs to the refraction graph.
   if (namorChronalCrystal.test(info.game_rel) ||
-      ((mantisChronalCrystal(info) || squirrelChronalCrystal(info) || phoenixPaintedCrystal(info)) && paintedCrystalDiffuse(info))) return null;
+      ((mantisChronalCrystal(info) || squirrelChronalCrystal(info) || phoenixPaintedCrystal(info) || whiteFoxCrystalPaint(info)) &&
+       paintedCrystalDiffuse(info))) return null;
   const tail = /^Characters\/1032\/(1032\d{3})\/Materials\/(?:Lobby\/)?MI_\1_(Equip_\d{2})$/i.exec(info.game_rel || '');
   const palette = tail && squirrelTailColours[tail[1]];
   if (rgba && palette?.slots.test(tail[2])) {
@@ -665,8 +683,9 @@ export function translucentPreview(info) {
   const materialPath = info.preview_game_rel || info.game_rel;
   const transparent = /translucent|additive|alphacomposite/i.test(surface.blend_mode || '');
   const phoenixForce = phoenixForceMesh.test(info.mesh_game_rel || '');
+  const foxTail = /^M_1060(?:FoxTail|001_FoxTail_4_001)$/i.test(master);
   const maskedEffect = /masked/i.test(surface.blend_mode || '') &&
-    (phoenixForce || usesTorchHeat(master, info.game_rel) || infinitySkinShader.test(master) || jellyPixelShader.test(master) ||
+    (phoenixForce || foxTail || usesTorchHeat(master, info.game_rel) || infinitySkinShader.test(master) || jellyPixelShader.test(master) ||
       skeleSaurusSkin.test(info.game_rel) || lunaCrystal(master, info.game_rel) || chaosPhoenixFabric(master, info.game_rel) ||
       phoenixDemonShoulder(master, info.game_rel) || astralGalaxyCape(master, materialPath) ||
       /^m_(?:common_jellygalaxy|1018801_cloak|1022506_blackhole|1025body_(?:1_00[12]|19_001))$/i.test(master));
@@ -688,7 +707,7 @@ export function translucentPreview(info) {
     procedural.uniforms.atelierForearmGlow = rim.slice(0, 3).map((channel, i) => channel + lines[i] * .28);
   }
   if (procedural) return procedural;
-  if (!transparent && !phoenixForce) return null;
+  if (!transparent && !phoenixForce && !foxTail) return null;
   const masterPath = surface.shader_master_path || surface.parent_path || '';
   if (masterPath.toLowerCase() === 'characters/1047/1047commonmaterial/300/m_300_glasscover') {
     const min = scalar('coveropacitymin');
@@ -736,7 +755,7 @@ export function translucentPreview(info) {
   const hatFire = fireCard && /^MI_1061303_Fire_25_00[123]$/i.test(materialName);
   const helmetFire = fireCard && /^MI_1026302_Fire_18_00[15]$/i.test(materialName);
   const headFire = hatFire || helmetFire;
-  const fireMask = (headFire || phoenixForce) && textures.has('mask') ? 'mask'
+  const fireMask = (headFire || phoenixForce || foxTail) && textures.has('mask') ? 'mask'
     : textures.has('fxlobbymask') ? 'fxlobbymask' : 'dissolve01';
   const opaqueTint = colour('color2', [0, .08, .10]);
   const brightTint = colour('color1', [0, .7, .43]);
@@ -753,6 +772,8 @@ export function translucentPreview(info) {
   };
   const forceCore = forceAtlas && (cosmicFlame ? [.14, .68, .87] : forceColour(colour('linercolor01', fireHot)));
   const forceTip = forceAtlas && (cosmicFlame ? [.35, .19, .64] : forceColour(colour('linercolor02', fireTint)));
+  const tailTint = foxTail && forceColour(colour('step3color', fireTint));
+  const tailRim = foxTail && forceColour(colour('linercolor02', fireHot));
   const fireOffset = colour('uvoffsetrbasetexture', [0, 0]);
   const flowUV = colour('flowtexuvtile', cloak ? [1.5, 1.5, 0, -.2] : [1, 1, 0, -.12]);
   const paintedFlow = /^M_1024303_Glass$/i.test(master) && queenInBlackCape.test(info.game_rel);
@@ -773,12 +794,12 @@ export function translucentPreview(info) {
     highlightStrength: [THREE.MathUtils.clamp(scalar('opacityhighlight') ?? 0, 0, 1),
       Math.max(0, highlightIntensity) / (Math.max(0, highlightIntensity) + 2)],
     sequence: flipbook ? [columns, rows, Math.max(0, scalar('bpplayspeed') ?? 1), scalar('sequencestexstrength') ?? 1] : null,
-    fireOnly, forceAtlas,
+    fireOnly, forceAtlas, foxTail,
     fireUV: [...colour('uvsbasetexture', [1, 1]).slice(0, 2), ...fireOffset.slice(0, 2)],
-    fireTint: forceTip || (hatFire ? colour('linercolor01', fireTint) : fireTint),
-    fireHot: forceCore || colour(hatFire ? 'linercolor02' : helmetFire ? 'step3color' : 'step2color', fireHot),
-    fireCoverage: helmetFire ? 8 : hatFire ? 6 : forceAtlas ? 2.1 : 1,
-    fireRotation: forceAtlas ? THREE.MathUtils.degToRad(fireOffset[2] ?? 0) : 0,
+    fireTint: tailTint || forceTip || (hatFire ? colour('linercolor01', fireTint) : fireTint),
+    fireHot: tailRim || forceCore || colour(hatFire ? 'linercolor02' : helmetFire ? 'step3color' : 'step2color', fireHot),
+    fireCoverage: helmetFire ? 8 : hatFire ? 6 : forceAtlas ? 2.1 : foxTail ? 1.9 : 1,
+    fireRotation: forceAtlas || foxTail ? THREE.MathUtils.degToRad(fireOffset[2] ?? 0) : 0,
     ...(visor ? {kind: 'frozenDemonVisor', uniforms: {
       atelierVisorTint: colour('glassfresnelcolor', [0, 0, 0]).slice(0, 3),
       atelierVisorRim: colour('vfxfresnelcolor', [.05, .4, 1]).slice(0, 3),
@@ -807,7 +828,7 @@ export function characterSurfaceDetails(info, roles = textureRoles(info)) {
     anisotropy: roles.anisotropy, noise: roles.anisotropy_noise, shift: roles.anisotropy_rotation};
   const master = surface.shader_master || surface.parent || '';
   const blend = surface.blend_mode || '';
-  if (/^m_common_jellygalaxy$/i.test(master)) return {normal: roles.normal};
+  if (/^m_(?:common_jellygalaxy|vfxstandard_pbr_lobby)$/i.test(master)) return {normal: roles.normal};
   const textures = Object.entries(info.textures || {}).map(([param, path]) => [canonical(param), path]);
   const explicitOrm = textures.find(([param]) => /^(?:orm|ormmap|ormtexture|arm)$/.test(param))?.[1];
   const orm = explicitOrm && explicitOrm !== roles.opacity && !/(?:^|\/)T_Common_(?:Linear)?Black$/i.test(explicitOrm) ? explicitOrm : null;
@@ -890,7 +911,7 @@ export function addLunaEyeAtlasUV(geometry, mesh, slot) {
 }
 
 export function repairCollapsedPreviewNormals(geometry, mesh) {
-  const affected = /^(?:characters\/1016\/(1016001|1016801)\/meshes\/sk_1016_\1_lobby|characters\/1015\/1015\d{3}\/meshes\/sk_[^/]+)$/i;
+  const affected = /^(?:characters\/1016\/(1016001|1016801)\/meshes\/sk_1016_\1_lobby|characters\/(1015|1051)\/\2\d{3}\/meshes\/sk_[^/]+)$/i;
   if (!affected.test(mesh || '')) return false;
   const normal = geometry.getAttribute('normal');
   if (!geometry.getIndex() || !normal || normal.count !== geometry.getAttribute('position')?.count) return false;
@@ -1192,6 +1213,10 @@ export function applySurface(material, info) {
   if (material.translucency?.opacity !== undefined) material.opacity *= material.translucency.opacity;
   if (cosmicSurface(info)?.cloak) material.opacity *= THREE.MathUtils.clamp(surfaceScalar(info, 'overallalpha') ?? 1, 0, 1);
   material.alphaTest=/masked/i.test(surface.blend_mode || '') ? surface.mask_clip ?? .3333 : 0;
+  if (material.translucency?.foxTail) {
+    material.transparent = true;
+    material.alphaTest = 0;
+  }
   if (namorDitheredCrystal(info)) {
     material.transparent = true;
     material.opacity *= .65;

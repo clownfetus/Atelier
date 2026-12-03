@@ -36,6 +36,21 @@ function proceduralLayers(kind, has, maps) {
       `,
     };
   }
+  if (kind === 'thorHammerDisplay' && has('hammerDisplay')) {
+    return {
+      surface: `
+        vec3 panelMask = texture2D(atelier_hammerDisplay, vAtelierFxUV).rgb;
+        float lettering = smoothstep(.05, .68, panelMask.g);
+        float panel = max(panelMask.r, panelMask.b);
+        diffuseColor.rgb = atelierHammerPanel * .18;
+        diffuseColor.a *= max(lettering, .48 * panel);
+      `,
+      emission: `
+        totalEmissiveRadiance += atelierHammerPanel * panel * atelierHammerGlow.x
+          + atelierHammerLettering * lettering * atelierHammerGlow.y;
+      `,
+    };
+  }
   if (kind === 'punisherVisor') {
     const layers = has('visorSweep') && has('visorHex') ? `
       vec2 sweepUV = vAtelierFxUV * atelierPunisherSweep.xy + atelierPunisherSweep.zw;
@@ -529,7 +544,7 @@ export function createTranslucentShading() {
     if ((!effect && !previous) || (previous?.effect === effect && previous.maps === maps)) return;
     const mapNames = effect ? Object.keys(effect.maps).sort() : [];
     const keys = mapNames.filter(name => maps?.[name]);
-    const flags = effect ? JSON.stringify([effect.cloak, effect.optics, effect.paintedFlow, effect.fireOnly, effect.forceAtlas, effect.kind, mapNames, keys]) : '';
+    const flags = effect ? JSON.stringify([effect.cloak, effect.optics, effect.paintedFlow, effect.fireOnly, effect.forceAtlas, effect.foxTail, effect.kind, mapNames, keys]) : '';
     if ((previous?.flags || '') !== flags) material.needsUpdate = true;
     const uniforms = previous?.uniforms || {atelierFxTime: time};
     const set = (name, value) => { (uniforms[name] ||= {}).value = value; };
@@ -638,14 +653,14 @@ export function createTranslucentShading() {
     }
     if (has('flipbook')) {
       declarations += 'uniform vec4 atelierFlipbook, atelierFireUV;\nuniform vec3 atelierFireTint, atelierFireHot;\nuniform float atelierFireCoverage, atelierFireRotation;\n';
-      const fireAlpha = effect.forceAtlas ? 'flame.a * smoothstep(.09, .47, flame.r)' : 'flame.a';
+      const fireAlpha = effect.forceAtlas || effect.foxTail ? 'flame.a * smoothstep(.09, .47, flame.r)' : 'flame.a';
       surface += `
         vec2 atlasGrid = atelierFlipbook.xy;
         float frameIndex = floor(fract(atelierFxTime * atelierFlipbook.z) * atlasGrid.x * atlasGrid.y);
         vec2 cell = vec2(mod(frameIndex, atlasGrid.x), floor(frameIndex / atlasGrid.x));
         vec2 inset = min(vec2(.49), .5 * atlasGrid / vec2(textureSize(atelier_flipbook, 0)));
         vec2 fireUV = vAtelierFxUV;
-        ${effect.forceAtlas ? `
+        ${effect.forceAtlas || effect.foxTail ? `
           float sine = sin(atelierFireRotation), cosine = cos(atelierFireRotation);
           fireUV = mat2(cosine, sine, -sine, cosine) * (fireUV - .5) + .5;
         ` : ''}
@@ -654,7 +669,10 @@ export function createTranslucentShading() {
         float fireMask = ${has('flipbookMask') ? 'texture2D(atelier_flipbookMask, vAtelierFxUV).r' : '1.0'};
         ${effect.fireOnly ? `diffuseColor.rgb = vec3(0.0); diffuseColor.a *= min(1., ${fireAlpha} * fireMask * atelierFireCoverage);` : ''}
       `;
-      if (effect.forceAtlas) {
+      if (effect.foxTail) {
+        lighting += `outgoingLight = mix(atelierFireTint * mix(.62, 1., smoothstep(.08, .72, flame.r)),
+          atelierFireHot, .38 * smoothstep(.54, .89, flame.r));\n`;
+      } else if (effect.forceAtlas) {
         lighting += `outgoingLight = mix(atelierFireTint * .76, atelierFireHot * 1.25,
           smoothstep(.18, .71, flame.r)) * (.72 + .28 * fireMask);\n`;
       } else emission += `totalEmissiveRadiance += mix(atelierFireTint, atelierFireHot, smoothstep(.08, .8, flame.r))

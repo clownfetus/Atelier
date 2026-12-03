@@ -136,6 +136,27 @@ export function fitMagikStandingSword(rig, mesh, clip) {
   };
 }
 
+export function fitThorStandingHammer(rig, mesh, clip) {
+  if (!/^Characters\/1039\/(1039\d{3})\/Meshes\/SK_1039_\1(?:_Lobby|_LikeBP)?$/i.test(mesh || '') ||
+      !/^Characters\/1039\/1039\d{3}\/Animations\/HeroDetails\/Lobby_Stand_Idle$/i.test(clip || '') || !rig) return null;
+
+  const socket = rig.nodes.get('weapon_r'), hammer = rig.nodes.get('Weapon_Root');
+  const parent = hammer?.node.parent;
+  if (!socket || !parent || !rig.nodes.get('Weapon_Align') || !rig.nodes.get('Weapon_Hammer')) return null;
+
+  // The standing clip parks the embedded hammer by his feet. Seat its root
+  // in the animated palm while keeping each costume's hammer joints and materials.
+  const target = new THREE.Matrix4(), local = new THREE.Matrix4();
+  return () => {
+    socket.node.updateWorldMatrix(true, false);
+    parent.updateWorldMatrix(true, false);
+    physicalWorldInto(socket, target);
+    local.copy(parent.matrixWorld).invert().multiply(target).multiply(hammer.inversePhysical).multiply(hammer.exported);
+    local.decompose(hammer.node.position, hammer.node.quaternion, hammer.node.scale);
+    hammer.node.updateMatrixWorld(true);
+  };
+}
+
 export function fitMoonKnightStandingCrescents(rig, mesh, clip) {
   const costume = /^Characters\/1030\/(1030\d{3})\/Meshes\/SK_1030_\1(?:_Lobby)?$/i.exec(mesh || '');
   if (!costume || !rig || clip?.toLowerCase() !== 'characters/1030/1030001/animations/herodetails/lobby_stand_idle') return null;

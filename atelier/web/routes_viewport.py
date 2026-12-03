@@ -265,12 +265,16 @@ def register(app, R):
         authored_textures = params.get('textures') or {}
         atlas_textures = luna_split_eye_textures(params, gr)
         texs = {**authored_textures, **atlas_textures}
+        surface = params.get('surface') or {}
+        master = surface.get('shader_master') or surface.get('parent') or ''
+        lobby_pbr_roles = ({'basecolormap_b': 'basecolor', 'normalmap_b': 'normal'}
+                           if master.casefold() == 'm_vfxstandard_pbr_lobby' else {})
         roles, texture_urls, texture_sources = {}, {}, []
         owners = params.get('inherited_textures', {})
         customs = {owner: R._custom_tex.assignments(owner) for owner in set(owners.values()) | ({gr} if gr else set())}
         versions = {g: _tex_version(g) for g in texs.values()}
         for name, path in texs.items():
-            role = texture_role(name)
+            role = texture_role(name) or lobby_pbr_roles.get(name.casefold())
             owner = owners.get(name, gr)
             assignment = customs.get(owner, {}).get(name)
             source_path = R._custom_tex.package_game_rel(owner, name, assignment['name'], assignment.get('folder')) if assignment else path

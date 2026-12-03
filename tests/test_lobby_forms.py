@@ -133,6 +133,17 @@ class LobbyForms(unittest.TestCase):
             {'socket': 'weapon_root_l', 'anchor': 'Root'}, {'socket': 'weapon_root_r', 'anchor': 'Root'},
         ])
 
+    def test_winter_soldier_lobby_equips_the_pistol_inherited_by_a_colour_id(self):
+        body = 'Characters/1041/1041306/Meshes/SK_1041_1041306_Lobby'
+        gun = 'Characters/1041/1041306/Weapons/BoltsGun/Meshes/SK_WP_1041306_BoltsGun'
+        prop = 'Characters/1041/1041306/Weapons/Tentacle/Meshes/SK_WP_1041306_Tentacle'
+        parts = [{'kind': kind, 'game_rel': path, 'shape': '0'}
+                 for kind, path in (('body', body), ('weapon', gun), ('weapon', prop))]
+        with patch('atelier.handlers.costume_components.installed_components', return_value=parts):
+            form, = lobby_forms.installed_forms('1041307')
+        self.assertEqual([row['game_rel'] for row in form['meshes']], [body, gun])
+        self.assertEqual(form['meshes'][1]['attachment'], {'socket': 'weapon_r', 'anchor': 'BoltsGun_Align'})
+
     def test_deadpool_lobby_assembles_the_actor_weapons_at_their_animated_sockets(self):
         root = 'Characters/1057/1057001'
         body = f'{root}/Meshes/SK_1057_1057001_Lobby'

@@ -681,10 +681,29 @@ assert.equal(repairCollapsedPreviewNormals(makeLokiGeometry(),'Characters/1016/1
 for (const mesh of [
   'Characters/1015/1015001/Meshes/SK_1015_1015001',
   'Characters/1015/1015800/Meshes/SK_1015_1015800_Lobby',
+  'Characters/1051/1051001/Meshes/SK_1051_1051001',
+  'Characters/1051/1051102/Meshes/SK_1051_1051102',
 ]) {
   assert.equal(repairCollapsedPreviewNormals(makeLokiGeometry(),mesh),true);
   assert.equal(repairCollapsedPreviewNormals(goodLokiGeometry,mesh),false);
 }
+for (const shader of ['M_1060FoxTail','M_1060001_FoxTail_4_001']) {
+  const tail = {surface:{shader_master:shader,blend_mode:'BLEND_Masked'},
+    textures:{SequencesTex:'TailAtlas',Mask:'TailCoverage'},
+    scalars:[{name:'USequences',value:6},{name:'VSequences',value:4}],
+    colors:[{name:'UV_OffsetR_BaseTexture',rgba:[0,0,90,0]},
+      {name:'Step3Color',rgba:[4,.5,0,1]},{name:'LinerColor02',rgba:[1,1.5,2,1]}]};
+  const material = new THREE.MeshStandardMaterial();
+  applySurface(material,tail);
+  assert.equal(material.transparent,true);
+  assert.equal(material.depthWrite,false);
+  assert.equal(material.alphaTest,0);
+  assert.equal(material.translucency.maps.flipbookMask,'TailCoverage');
+  assert.equal(material.translucency.fireRotation,Math.PI/2);
+  assert.deepEqual(material.translucency.fireTint,[1,.125,0]);
+  assert.deepEqual(material.translucency.fireHot,[.5,.75,1]);
+}
+
 const galactaTail = 'Characters/1032/1032101/Materials/Lobby/MI_1032101_Equip_04';
 const authored = [0.5, 0.5, 0.5, 1];
 const adjusted = previewPaintTint({game_rel: galactaTail}, authored);

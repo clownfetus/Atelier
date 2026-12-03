@@ -493,6 +493,27 @@ class Studio(unittest.TestCase):
                 self.assertEqual([row['game_rel'] for row in result], [body, sword, sickle])
                 self.assertFalse(any(row.get('auto_equip') for row in result))
 
+    def test_thor_defaults_to_the_embedded_hammer_and_keeps_the_standalone_weapons_available(self):
+        root = 'Characters/1039/1039001'
+        body = f'{root}/Meshes/SK_1039_1039001'
+        hammer = f'{root}/Weapons/Hammer/Meshes/SK_WP_1039001_Hammer'
+        spear = f'{root}/Weapons/Spear/Meshes/SK_WP_1039001_Spear'
+        parts = [(path + '.uasset', '') for path in (body, hammer, spear)]
+        with patch('atelier.paths.skin_entries', return_value=parts):
+            rows = meshstudio.skin_meshes('1039001')
+        self.assertEqual([row['game_rel'] for row in rows], [body, hammer, spear])
+        self.assertFalse(any(row.get('auto_equip') for row in rows))
+
+    def test_fear_itself_keeps_the_entrance_hammer_selectable(self):
+        root = 'Characters/1051/1051504'
+        body = f'{root}/Meshes/SK_1051_1051504'
+        hammer = f'{root}/Weapons/Weapon/Meshes/SK_WP_1051504_Weapon'
+        parts = [(path + '.uasset', '') for path in (body, hammer)]
+        with patch('atelier.paths.skin_entries', return_value=parts):
+            rows = meshstudio.skin_meshes('1051504')
+        self.assertEqual([row['game_rel'] for row in rows], [body, hammer])
+        self.assertFalse(rows[1]['auto_equip'])
+
     def test_glittering_goddess_and_recolours_open_with_the_full_body(self):
         root = 'Characters/1053/1053303'
         body = f'{root}/Meshes/SK_1053_1053303'
@@ -734,7 +755,8 @@ class Studio(unittest.TestCase):
 
     def test_future_foundation_black_colour_ids_use_their_own_materials(self):
         variants = (('1017503', '1017501', '', 'Textures'), ('1036506', '1036504', '', 'Texture'),
-                    ('1040502', '1040501', '10400_', 'Textures'), ('1050503', '1050501', '', 'Textures'))
+                    ('1040502', '1040501', '10400_', 'Textures'), ('1050503', '1050501', '', 'Textures'),
+                    ('1051503', '1051501', '', 'Texture'))
         for skin, base, rig, texture_dir in variants:
             root = f'Characters/{skin[:4]}/{base}'
             for lobby in (False, True):

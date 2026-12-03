@@ -20,6 +20,7 @@ _SQUIRREL_EMOTE = re.compile(
     r'/Animations/Emotes/Weapons/WP_Squirrel_(?P<pose>(?:Emote_)?\d+)(?:_Lobby)?$', re.I)
 _STAR_LORD_GUN_DETAILS = 'Characters/1043/1043001/Weapons/Gun/Animations/HeroDetails/'
 _PUNISHER_RIFLE_DETAILS = 'Characters/1014/1014001/Weapons/Animations/HeroDetails/'
+_WINTER_SOLDIER_PISTOL_DETAILS = 'Characters/1041/1041001/Weapons/BoltsGun/Animations/HeroDetails/'
 _HOOD_DEMON_IDLE = 'Characters/1066/1066001/Weapons/FirearmsDevil/Animations/WP_106671_Idle'
 _HULK_RIG_ALIASES = {'1011': '10110', '1012': '10111', '1013': '10112'}
 # Use the authored preview idles for these bodies and their equipment.
@@ -100,7 +101,9 @@ def _paired_animations(mesh_rel, include_all, idle_path, patterns):
 
 def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int = 24):
     config.validate_game_rel(mesh_rel)
-    from atelier.handlers.meshstudio import is_hood_demon, is_punisher_rifle, is_squirrel_companion, star_lord_gun_side
+    from atelier.handlers.meshstudio import (
+        is_hood_demon, is_punisher_rifle, is_squirrel_companion, is_winter_soldier_pistol, star_lord_gun_side,
+    )
     if is_squirrel_companion(mesh_rel):
         return _paired_animations(mesh_rel, include_all, _SQUIRREL_IDLE, (_SQUIRREL_DETAIL, _SQUIRREL_EMOTE))
     if side := star_lord_gun_side(mesh_rel):
@@ -112,6 +115,10 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
         pattern = re.compile(r'/Weapons/Animations/HeroDetails/WP_(?P<pose>[^/]+)_ElectronGun$', re.I)
         return _paired_animations(mesh_rel, include_all,
                                   _PUNISHER_RIFLE_DETAILS + 'WP_Lobby_Stand_Idle_ElectronGun', (pattern,))
+    if is_winter_soldier_pistol(mesh_rel):
+        pattern = re.compile(r'/Weapons/(?:BoltsGun/)?Animations/HeroDetails/WP_(?P<pose>[^/]+)_BoltsGun$', re.I)
+        return _paired_animations(mesh_rel, include_all,
+                                  _WINTER_SOLDIER_PISTOL_DETAILS + 'WP_Lobby_Stand_Idle_BoltsGun', (pattern,))
     if is_hood_demon(mesh_rel):
         pattern = re.compile(r'/Weapons/FirearmsDevil/Animations/WP_106671_(?P<pose>Idle(?:Sky)?)$', re.I)
         return _paired_animations(mesh_rel, include_all, _HOOD_DEMON_IDLE, (pattern,))
@@ -140,6 +147,8 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
         # mechs can share the stock grounded stance.
         preferred_idle = ('characters/1042/1042305/animations/herodetails/hoveridle' if skin == '1042305'
                           else 'characters/1042/1042001/animations/idle_c')
+    if hero == '1060' and rig == '10601':
+        preferred_idle = 'characters/1060/1060001/animations/10601/idle_fox'
     if hero == '1040':
         # Beach Dad's defensive actor uses the square mesh stored under 10402.
         transformed_rig = '10403' if (skin, rig) == ('1040303', '10402') else rig
