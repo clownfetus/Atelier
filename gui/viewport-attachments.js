@@ -37,6 +37,42 @@ const clubPreviewStretch = new THREE.Matrix4().makeScale(1.30, 1, 1);
 const _physMat = new THREE.Matrix4(), _invMat = new THREE.Matrix4(), _alignMat = new THREE.Matrix4(), _worldMat = new THREE.Matrix4(), _localMat = new THREE.Matrix4();
 const physicalWorldInto = (joint, out) => out.copy(joint.node.matrixWorld).multiply(joint.inverseExported).multiply(joint.physical);
 export const physicalWorld = joint => physicalWorldInto(joint, new THREE.Matrix4());
+const lokiStandingBodies = new Set([
+  '1016001', '1016300', '1016301', '1016302', '1016500', '1016501', '1016503', '1016507', '1016800', '1016801',
+]);
+// Lady Loki's authored Idle_N grip, rotated about the same palm contact to clear
+// the longer male sceptres and their coats. The translation is in metres.
+const lokiStandingGrip = new THREE.Matrix4().set(
+  -.21302844, -.14408895, .96636287, -.02873503,
+  -.01595864, .98944688, .14401262, .15352812,
+  -.97691520, .01525730, -.21308003, -.03374332,
+   0, 0, 0, 1,
+);
+
+export function fitLokiStandingSceptre(rig, mesh, clip) {
+  const match = /^characters\/1016\/(1016\d{3})\/meshes\/sk_1016_\1(_lobby)?$/i.exec(mesh || '');
+  if (!match || !rig) return null;
+  const [, skin, lobby] = match;
+  const idle = lobby ? 'herodetails/lobby_stand_idle' : 'idle_n';
+  if (!lokiStandingBodies.has(skin) || clip?.toLowerCase() !== 'characters/1016/1016001/animations/' + idle) return null;
+
+  const socket = rig.nodes.get('weapon_r');
+  const staff = rig.nodes.get('Scepter_Root')?.node;
+  const align = rig.nodes.get('Scepter_Align')?.node;
+  const grip = rig.nodes.get('Scepter_hand_ik');
+  if (!socket || !staff || !align || !grip ||
+      staff.parent !== socket.node || align.parent !== staff || grip.node.parent !== align) return null;
+
+  const target = new THREE.Matrix4(), inverseGrip = new THREE.Matrix4(), local = new THREE.Matrix4();
+  return () => {
+    grip.node.updateWorldMatrix(true, false);
+    physicalWorldInto(socket, target).multiply(lokiStandingGrip);
+    physicalWorldInto(grip, inverseGrip).invert();
+    local.copy(socket.node.matrixWorld).invert().multiply(target).multiply(inverseGrip).multiply(staff.matrixWorld);
+    local.decompose(staff.position, staff.quaternion, staff.scale);
+    staff.updateMatrixWorld(true);
+  };
+}
 
 export function showDaredevilShortClub(root, gameRel, rig) {
   const match = /^Characters\/1055\/(1055\d{3})\/Weapons\/ShortStick_([LR])\/Meshes\/SK_WP_\1_ShortStick_\2(?:_Merged)?$/i.exec(gameRel);

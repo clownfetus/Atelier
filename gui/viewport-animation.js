@@ -24,7 +24,7 @@ function hawkeyeSpareArrowRoots(root, mesh, clip) {
 
 export function createViewportAnimation(api) {
   let generation = 0, meshRel = '', selected = '', loaded = '', loading = false, discovering = false, playing = false;
-  let mixers = [], embedded = [], entries = [];
+  let mixers = [], embedded = [], entries = [], standingAdjustments = [];
   let clipDuration = 0, currentTime = 0;
   let titlePoll = null;
   const poses = new Map();
@@ -64,6 +64,7 @@ export function createViewportAnimation(api) {
   function restore() {
     for (const mixer of mixers) { mixer.stopAllAction(); mixer.uncacheRoot(mixer.getRoot()); }
     mixers = [];
+    standingAdjustments = [];
     clipDuration = 0;
     currentTime = 0;
     for (const [node,pose] of poses) { node.position.copy(pose.position); node.quaternion.copy(pose.quaternion); node.scale.copy(pose.scale); }
@@ -90,6 +91,7 @@ export function createViewportAnimation(api) {
     playing = false;
     currentTime = clamped;
     for (const mixer of mixers) mixer.setTime(clamped);
+    for (const adjust of standingAdjustments) adjust();
     sync();
   }
 
@@ -97,7 +99,8 @@ export function createViewportAnimation(api) {
     if (data.version !== 2 || data.space !== 'atelier-gltf-local') throw Error('Rebuild this clip with the current animation decoder');
     restore();
     let count = 0;
-    for (const {root} of api.objects()) {
+    for (const object of api.objects()) {
+      const {root} = object;
       const tracks = [];
       const hiddenArrows = data.duration > 0 ? hawkeyeSpareArrowRoots(root, meshRel, selected) : new Set();
       for (const track of data.tracks || []) {
@@ -122,6 +125,11 @@ export function createViewportAnimation(api) {
       const mixer = new THREE.AnimationMixer(root);
       mixer.clipAction(new THREE.AnimationClip(data.name,data.duration,tracks)).setLoop(THREE.LoopRepeat,Infinity).play();
       mixer.update(0); mixers.push(mixer); count += tracks.length;
+      const adjust = api.prepareStandingAdjustment?.(object, selected);
+      if (adjust) {
+        adjust();
+        standingAdjustments.push(adjust);
+      }
     }
     if (!count) throw Error('This animation has no matching bones on the loaded model');
     clipDuration = Number(data.duration) || 0;
@@ -289,6 +297,7 @@ export function createViewportAnimation(api) {
     update: delta => {
       if (!playing || !mixers.length) return;
       for (const mixer of mixers) mixer.update(delta);
+      for (const adjust of standingAdjustments) adjust();
       if (clipDuration > 0) {
         currentTime = (currentTime + delta) % clipDuration;
         const scrub = $('viewport-scrub');

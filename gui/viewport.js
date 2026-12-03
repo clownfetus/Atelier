@@ -15,7 +15,7 @@ import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, a
 import { loadWarlockStar } from './viewport-warlock.js';
 import { loadStrangeWristRings } from './viewport-strange.js';
 import { loadTorchFlames } from './viewport-torch.js';
-import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub } from './viewport-attachments.js';
+import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
 import { createSkinVfxEditor } from './skin-vfx.js';
@@ -419,7 +419,11 @@ function init() {
 
   modelRoot = new THREE.Group();
   scene.add(modelRoot);
-  animation = createViewportAnimation({objects:()=>objects.filter(object=>object.root.visible && object.kind !== 'weapon'), fetch:sceneFetch, frame:()=>{if(!preserveAnimationCamera)frameCamera();}, notify:note, changed:()=>inspection?.refresh()});
+  animation = createViewportAnimation({
+    objects:()=>objects.filter(object=>object.root.visible && object.kind !== 'weapon'),
+    fetch:sceneFetch, frame:()=>{if(!preserveAnimationCamera)frameCamera();}, notify:note, changed:()=>inspection?.refresh(),
+    prepareStandingAdjustment:(object, clip)=>fitLokiStandingSceptre(object.rig, meshMeta[objects.indexOf(object)]?.game_rel, clip),
+  });
   inspection = createViewportInspection({renderer, scene, camera, controls, grid, modelRoot,
     lights:[hemisphere,key,fill,rim], objects:() => objects,
     primaryMeshRel:() => {

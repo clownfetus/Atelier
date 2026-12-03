@@ -69,6 +69,76 @@ assert.equal(bindWeapon(eyes, {...body, rig:rigWithoutHead}), null, 'No palm fal
                                     capture_output=True, text=True, encoding='utf-8', timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout+'\n'+result.stderr)
 
+    def test_loki_sceptre_root_follows_the_right_hand_only_in_male_standing_poses(self):
+        vendor = (ROOT/'gui/vendor/three').as_uri()
+        source = r'''
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+const {attachmentRig, fitLokiStandingSceptre, physicalWorld} = await import(process.argv[1]);
+const scene = new THREE.Group();
+const bone = (parent, name, y) => {
+    const node = new THREE.Bone(); node.name = name; node.position.y = y; parent.add(node); return node;
+};
+const hand = bone(scene, 'hand_r', 1.3);
+const socket = bone(hand, 'weapon_r', 0);
+const staff = bone(socket, 'Scepter_Root', -3);
+const align = bone(staff, 'Scepter_Align', 0.1);
+const grip = bone(align, 'Scepter_hand_ik', 0.95);
+const finial = bone(grip, 'Scepter_ball_inner', 0.6);
+const rig = attachmentRig({scene, parser:{json:{asset:{generator:'SharpGLTF'}}}});
+const root = 'Characters/1016/1016001/';
+const body = root + 'Meshes/SK_1016_1016001';
+const gameplay = root + 'Animations/Idle_N';
+const lobby = root + 'Animations/HeroDetails/Lobby_Stand_Idle';
+assert.equal(fitLokiStandingSceptre(rig, body, root + 'Animations/Idle_C'), null);
+assert.equal(fitLokiStandingSceptre(rig, body, lobby), null);
+for (const owner of ['1016001', '1016300', '1016301', '1016302', '1016500', '1016501', '1016503', '1016507', '1016800', '1016801']) {
+    const mesh = body.replaceAll('1016001', owner);
+    assert.ok(fitLokiStandingSceptre(rig, mesh, gameplay), owner + ' Gameplay');
+    assert.ok(fitLokiStandingSceptre(rig, mesh + '_Lobby', lobby), owner + ' Lobby');
+}
+for (const owner of ['1016002', '1016502', '1016504', '1016999']) {
+    const mesh = body.replaceAll('1016001', owner);
+    assert.equal(fitLokiStandingSceptre(rig, mesh, gameplay), null);
+    assert.equal(fitLokiStandingSceptre(rig, mesh + '_Lobby', lobby), null);
+}
+const finialOffset = finial.position.clone();
+for (const [mesh, clip] of [[body, gameplay], [body + '_Lobby', lobby]]) {
+    const pose = fitLokiStandingSceptre(rig, mesh, clip);
+    assert.ok(pose);
+    let first;
+    for (const x of [0.2, 0.4]) {
+        hand.position.x = x;
+        hand.rotation.z = x;
+        pose();
+        const target = physicalWorld(rig.nodes.get('weapon_r'));
+        const actual = physicalWorld(rig.nodes.get('Scepter_hand_ik'));
+        const local = target.clone().invert().multiply(actual);
+        const localGrip = new THREE.Vector3().setFromMatrixPosition(local);
+        const shaft = new THREE.Vector3(0, 1, 0).transformDirection(local);
+        assert.ok(localGrip.length() > .1 && localGrip.length() < .2);
+        assert.ok(shaft.x < -.1 && shaft.y > .9, 'The held shaft keeps its head-down angle');
+        if (first) assert.ok(localGrip.distanceTo(first) < 1e-8);
+        first = localGrip;
+        assert.ok(grip.getWorldPosition(new THREE.Vector3()).y > 1);
+        assert.deepEqual(finial.position.toArray(), finialOffset.toArray());
+    }
+}
+'''
+        loader = (
+            "const base="+json.dumps(vendor)+";export async function resolve(name,context,next){"
+            "if(name==='three')return {url:base+'/three.module.min.js',shortCircuit:true};"
+            "if(name.startsWith('three/addons/'))return {url:base+'/jsm/'+name.slice(13),shortCircuit:true};"
+            "return next(name,context);}"
+        )
+        with tempfile.TemporaryDirectory(prefix='atelier-loki-sceptre-') as folder:
+            path = Path(folder)/'loader.mjs'
+            path.write_text(loader, encoding='utf-8')
+            result = subprocess.run([shutil.which('node'), '--no-warnings', '--experimental-loader', path.as_uri(),
+                                     '--input-type=module', '-e', source, (ROOT/'gui/viewport-attachments.js').as_uri()],
+                                    capture_output=True, text=True, encoding='utf-8', timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout+'\n'+result.stderr)
+
     def test_automatic_equipment_stays_with_its_body_form(self):
         script=r'''
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
