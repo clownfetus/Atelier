@@ -388,6 +388,17 @@ class Studio(unittest.TestCase):
         self.assertEqual([part['game_rel'] for part in parts], effects)
         self.assertTrue(all(part['kind'] == 'weapon' and not part['auto_equip'] for part in parts))
 
+    def test_bluebell_breeze_equips_its_pistol_on_the_shared_body(self):
+        skin = '1023304'
+        body = 'Characters/1023/1023302/Meshes/SK_1023_1023302'
+        pistol = 'Characters/1023/1023304/Weapon/Pistol/Meshes/SK_WP_1023304_Pistol'
+        with (patch('atelier.paths.skin_entries', return_value=[(pistol + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components',
+                    return_value=[{'kind': 'body', 'game_rel': body}])):
+            rows = meshstudio.skin_meshes(skin)
+        self.assertEqual([(row['kind'], row['game_rel']) for row in rows], [('body', body), ('weapon', pistol)])
+        self.assertTrue(rows[1]['auto_equip'])
+
     def test_hawkeyes_entrance_pole_stays_available_for_manual_inspection(self):
         root = 'Characters/1021/1021302'
         body = f'{root}/Meshes/SK_1021_1021302'

@@ -17,9 +17,11 @@ from atelier import config, jobs
 MESH_SKIP = re.compile(r"skeleton|physics|collision|ctrlrig|shell|_lobby|lobby_|_vfx|vfxmesh|_lod|_deathcloth$", re.I)
 _NON_PREVIEW_MESH = re.compile(r"(?:^|_)(?:pa|fa|1p|fpp|fpphands)(?:_|$)", re.I)
 _PROP_PATH = re.compile(r"(?:^|/)(?:emote|mvp|bullet\w*|projectile\w*|turret\w*|effects?|vfx|summons?|minions?|pets?|demon)(?:/|$)", re.I)
+# Some costumes use a singular Weapon directory at the costume root.
+_WEAPON_PATH = re.compile(r"/weapons/|^Characters/\d{4}/\d{7}/weapon/", re.I)
 # Capwolf stores its full human transformation mesh beside its shield in Weapons.
 # This is a selectable body form, not equipment to attach over the current body.
-_BODY_FORM_PATH = re.compile(r"/weapons/caption/meshes/", re.I)
+_BODY_FORM_PATH = re.compile(r"/weapons?/caption/meshes/", re.I)
 # These ability/body-part rigs live under Weapons but are not held equipment.
 # Keep them selectable; attaching one automatically can dwarf the body and camera.
 _OPTIONAL_WEAPON = re.compile(r"(?:^|_)(?:DevouringSymbiote(?:_Hand)?|SpikedTentacles|Head|Plane\d*|1061\d{3}_Claw(?:01)?)(?:_|$)", re.I)
@@ -356,7 +358,7 @@ def _indexed_meshes(skin_id, entries):
         # Glittering Goddess and Binary Fist store effect rigs beside their bodies.
         ability_effect = bool(_EMMA_ABILITY_PART.fullmatch(gr) or re.fullmatch(
             r'Characters/1052/1052301/Meshes/SK_1052301_11_00[1-3]', gr, re.I))
-        weapon = ability_effect or ("/weapons/" in path.lower() and not _BODY_FORM_PATH.search(path))
+        weapon = ability_effect or bool(_WEAPON_PATH.search(path) and not _BODY_FORM_PATH.search(path))
         # Emotes, animation helpers and cue geometry can sit beside Meshes,
         # outside Weapons. They must not become the character's default body.
         if not weapon and (re.search(r'/(?:slots?|animations|cues)/', path, re.I) or _PROP_PATH.search(path)):
