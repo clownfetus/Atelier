@@ -284,7 +284,7 @@ def run_audio_studio_checks(context, url, checks):
             window.resumeDecodedAudio();
             await new Promise(requestAnimationFrame);
         }""")
-        replacement_stays_with_clip = studio.get_by_role('group', name='Preview version').get_by_role(
+        replacement_stays_with_clip = studio.get_by_role('group', name='Audio preview source').get_by_role(
             'button', name='Edited', exact=True).is_disabled()
         expected_link = {'expanded': True, 'selected': True}
         regressions = {
@@ -305,6 +305,38 @@ def run_audio_studio_checks(context, url, checks):
         }, (regressions, play_contrast)
         checks.append('Audio Studio reveals later SoundBanks, follows canonical and legacy language-specific clips, '
                       'keeps Play legible, and ignores a delayed clip or replacement from an earlier selection')
+        english_row.click()
+        expect(studio.get_by_text('SoundBank: Voices', exact=False)).to_be_visible()
+        edit_state = studio.locator('.as-edit-state')
+        expect(edit_state).to_have_text('Saved to Mod tray')
+        test_wav = io.BytesIO()
+        with wave.open(test_wav, 'wb') as wav:
+            wav.setparams((1, 2, 48000, 48000, 'NONE', 'not compressed'))
+            wav.writeframes(bytes(96000))
+        tab.route('**/api/audio/wav?*', lambda route: route.fulfill(body=test_wav.getvalue(), content_type='audio/wav'))
+        studio.locator('#as-ver-orig').click()
+        wrap = studio.locator('#as-wave-wrap')
+        wrap.scroll_into_view_if_needed()
+        bounds = wrap.bounding_box()
+        wrap.click(position={'x': bounds['width'] / 2, 'y': bounds['height'] / 2})
+        half_second = re.compile(r'^0:00\.(?:4[89]|5[012]) / 0:01\.00$')
+        expect(studio.locator('#as-time')).to_have_text(half_second)
+        scrubbed = studio.locator('#as-time').inner_text()
+        studio.locator('#as-ver-edit').click()
+        expect(studio.locator('#as-time')).to_have_text(scrubbed)
+        expect(studio.locator('#as-ver-edit')).to_be_focused()
+        studio.get_by_text('Fine-tune gain, trim & fades').click()
+        studio.locator('#as-gain').fill('2')
+        expect(edit_state).to_have_text('Unsaved mix changes')
+        studio.locator('#as-gain').fill('0')
+        expect(edit_state).to_have_text('Saved to Mod tray')
+        studio.locator('#as-file-input').set_input_files(
+            {'name': 'audit.wav', 'mimeType': 'audio/wav', 'buffer': test_wav.getvalue()})
+        expect(edit_state).to_have_text('Unsaved replacement')
+        studio.locator('#as-clear-file-btn').click()
+        expect(edit_state).to_have_text('Saved to Mod tray')
+        tab.unroute('**/api/audio/wav?*')
+        checks.append('Audio Studio identifies the active bank and save state, preserves A/B position and keyboard focus, and labels unsaved mix/replacement edits')
         _check_clip_writes(tab, studio, english_row, japanese_row, clips['bank-en'], sample.getvalue(), checks)
         _check_subtitle_search(tab, studio, english_row, checks)
         _check_sheet_labels(tab, studio, english_row, clips['bank-en'], sample.getvalue(), checks)

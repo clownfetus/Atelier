@@ -70,6 +70,8 @@ def run_motionboard_checks(page, context, url, report, checks):
             tab.wait_for_function("document.getElementById('mb-play').getAttribute('aria-pressed')==='false' && Number(document.getElementById('mb-scrub').value)===1")
             tab.locator('#mb-back').click();assert .91<float(tab.locator('#mb-scrub').input_value())<.92
             tab.locator('#mb-forward').click();assert float(tab.locator('#mb-scrub').input_value())==1
+            # .37 s avoids a whole-cycle step at the 100 ms low-FPS delta cap.
+            tab.locator('#mb-duration').fill('.37');tab.locator('#mb-duration').press('Tab')
             tab.locator('#mb-loop').check();scrub(.98);tab.locator('#mb-speed').select_option('2');tab.locator('#mb-play').click()
             tab.wait_for_function("Number(document.getElementById('mb-scrub').value)<.7 && document.getElementById('mb-play').getAttribute('aria-pressed')==='true'")
             tab.locator('#mb-play').click();tab.locator('#mb-duration').fill('2');tab.locator('#mb-duration').press('Tab')
@@ -94,9 +96,16 @@ def run_motionboard_checks(page, context, url, report, checks):
             scrub(.5)
             tab.get_by_role('button',name='Original',exact=True).click()
             assert tab.locator('#mb-value').is_disabled()
+            expect(tab.locator('#mb-view-source')).to_have_text('Original')
+            assert float(tab.locator('#mb-value').input_value()) == .5
+            expect(tab.locator('.mb-track-select[aria-current=true]')).to_have_count(1)
+            expect(tab.locator('#mb-track-source')).to_have_text('Export 3')
+            expect(tab.locator('#mb-dirty')).to_have_attribute('data-state', 'draft')
             assert tab.evaluate('vfxEditor.groups[1].original_samples[2][0]')==.5
             compare = tab.get_by_role('button', name='Compare', exact=True)
             compare.click()
+            expect(tab.locator('#mb-view-source')).to_have_text('Original / Edited')
+            assert float(tab.locator('#mb-scrub').input_value()) == .5
             assert tab.locator('.mb-reference-line').count()>0
             tab.mouse.move(5,5);tab.wait_for_function("!document.querySelector('.toast')")
             tab.wait_for_selector('.mb-compare.is-detent-active .at-detent-plate')

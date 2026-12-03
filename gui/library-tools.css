@@ -67,6 +67,21 @@
   align-items: flex-start;
   gap: var(--studio-space-3);
 }
+/* Quiet selection: only the input/preview target gets the clipped halftone. */
+#grid-area button.card:is(:focus-visible,[data-preview-active]) {
+  outline:2px solid var(--library-piece,var(--acc));outline-offset:-2px;
+}
+#grid-area button.card[data-library-kind=texture] { --library-piece:var(--studio-emblem-texture); }
+#grid-area button.card[data-library-kind=mesh] { --library-piece:var(--studio-emblem-mesh); }
+#grid-area button.card[data-library-kind=material] { --library-piece:var(--studio-emblem-material); }
+#grid-area button.card:is(:focus-visible,[data-preview-active]) .card-thumb::before {
+  content:'';position:absolute;bottom:2px;right:2px;width:22px;height:14px;z-index:1;pointer-events:none;
+  background:radial-gradient(circle,color-mix(in srgb,var(--library-piece,var(--acc)) 78%,transparent) 1.4px,transparent 1.7px) 0 0 / 5px 5px;
+}
+@media(forced-colors:active) {
+  #grid-area button.card:is(:focus-visible,[data-preview-active]) { outline-color:Highlight; }
+  #grid-area button.card:is(:focus-visible,[data-preview-active]) .card-thumb::before { display:none; }
+}
 .library-preview-button { position: absolute; top: 16px; left: 16px; z-index: 1; width: 26px; height: 26px; padding: 4px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: var(--studio-shape-small); background: var(--md-sys-color-surface-container-lowest); color: var(--text); cursor: pointer; opacity: 0; pointer-events: none; }
 .asset-card-wrap:hover .library-preview-button, .asset-card-wrap:focus-within .library-preview-button,
 .folder-card-wrap:hover .library-preview-button, .folder-card-wrap:focus-within .library-preview-button { opacity: 1; pointer-events: auto; }

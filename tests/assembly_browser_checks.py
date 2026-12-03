@@ -122,15 +122,22 @@ def run_assembly_checks(context, url, report, checks):
             return result;
           };
         }""")
+        tab.evaluate("""() => {
+          window.__bindingPulses = [];
+          document.addEventListener('animationstart', event => {
+            const cue = event.target;
+            if (event.animationName !== 'assembly-worklight') return;
+            window.__bindingPulses.push([cue.dataset.piece, cue.parentElement.className,
+              getComputedStyle(cue).animationIterationCount, !!cue.closest('#viewport-stage')]);
+          });
+        }""")
         point = tab.evaluate('__assembly.point()'); tab.mouse.click(point['x'],point['y'])
-        tab.wait_for_selector('#assembly-links.is-linking', state='visible', timeout=3000)
-        highlights = tab.locator('#assembly-links .assembly-link-glint').evaluate_all(
-            'paths=>paths.map(path=>{const s=getComputedStyle(path);return [s.stroke,s.filter,s.animationName,s.animationIterationCount]})')
-        assert len(highlights) == 2 and highlights[0][0] != highlights[1][0], highlights
-        assert all(halo.startswith('drop-shadow(') and animation == 'assembly-link-glint' and repeats == '1'
-                   for _, halo, animation, repeats in highlights), highlights
-        tab.wait_for_selector('#assembly-links', state='hidden')
-        checks.append('Verified links carry distinct material and texture highlights and retract after one draw')
+        tab.wait_for_function('__bindingPulses.some(pulse => pulse[0] === "material")', timeout=5000)
+        assert len(tab.evaluate('__bindingPulses')) == 1
+        assert tab.evaluate('__bindingPulses[0]') == ['material','assembly-material-card','1',False]
+        assert not tab.locator('#assembly-links').count()
+        tab.locator('.assembly-worklight').wait_for(state='detached')
+        checks.append('A verified surface pulses the material card once, without animation over the model')
         tab.wait_for_selector('.assembly-texture-card')
         assert tab.locator('.assembly-texture-card').count() == 4
         tab.wait_for_function('__thumbOpenings.length>0')
@@ -162,6 +169,9 @@ def run_assembly_checks(context, url, report, checks):
         checks.append('Hiding and restoring panels gives the model more room and preserves the selected surface and camera')
         tab.locator('.assembly-texture-card').first.click()
         assert not image_actions
+        tab.wait_for_function("__bindingPulses.at(-1)?.[0] === 'texture'")
+        assert tab.evaluate("__bindingPulses.at(-1)[1]").startswith("assembly-texture-card")
+        assert not tab.evaluate("__bindingPulses.at(-1)[3]")
         assert tab.locator('.assembly-section.is-related').count() == 3, 'Torso and two arms share the exact material texture'
         assert not tab.locator('.assembly-section.is-related').filter(has_text='Same').count(), 'Same texture filename in another folder is unrelated'
         tab.wait_for_function("[...document.querySelectorAll('.assembly-texture-preview img')].some(img=>img.complete&&img.naturalWidth)")
@@ -219,7 +229,7 @@ def run_assembly_checks(context, url, report, checks):
         assert 'Reference unverified' in tab.locator('#assembly-material-context').inner_text()
         assert tab.locator('#assembly-stage-selection [data-piece]').count() == 1
         assert not tab.locator('#assembly-material-context h3[data-piece], #assembly-textures h3[data-piece]').count()
-        assert not tab.locator('#assembly-links').is_visible()
+        assert not tab.locator('.assembly-worklight').count()
         assert not tab.locator('.assembly-texture-card').count()
         assert tab.locator('#viewport-material-editor').is_hidden()
         assert 'Materials/MI_Unknown' in tab.locator('#assembly-material-context').inner_text()
@@ -283,7 +293,7 @@ def run_assembly_checks(context, url, report, checks):
         tab.wait_for_function("document.querySelector('.assembly-texture-card[data-slot=BaseColor]').textContent.includes('In project')")
         checks.append('Assembly texture clicks select a slot. The context menu prepares the project image before opening it')
         tab.emulate_media(reduced_motion='reduce'); tab.locator('.assembly-section').first.click()
-        assert not tab.locator('#assembly-links').is_visible()
+        assert not tab.locator('.assembly-worklight').count()
         for theme in ('dark','light'):
             tab.evaluate('(theme)=>{localStorage.setItem("atelier.theme",theme);location.reload()}',theme)
             tab.wait_for_function('window.__assembly && window.atelierProject?.()')
@@ -312,7 +322,7 @@ def run_assembly_checks(context, url, report, checks):
         }''')
         assert all(panel and panel == trail for panel, trail in markers), markers
         assert len({tuple(panel[1:]) for panel, _ in markers}) == 3, markers
-        assert not tab.locator('#assembly-links').is_visible()
+        assert not tab.locator('.assembly-worklight').count()
         checks.append('In a 1024×768 reduced-motion window, the chosen row, inspector and texture shelf match the trail by shape and colour')
         assert tab.locator('#viewport-box').evaluate('el=>el.scrollWidth<=el.clientWidth+2')
         assert tab.locator('#viewport-body').evaluate('el=>el.scrollWidth<=el.clientWidth+2')
@@ -333,7 +343,7 @@ def run_assembly_checks(context, url, report, checks):
         tab.wait_for_function("document.querySelector('#assembly-texture-cards').textContent.includes('No texture slots')")
         assert tab.locator('#assembly-material-context h3[data-piece="material"]').is_visible()
         assert not tab.locator('#assembly-textures h3[data-piece]').count()
-        assert not tab.locator('#assembly-links').is_visible()
+        assert not tab.locator('.assembly-worklight').count()
         motion.select_option(previous_motion, force=True)
         checks.append('Motion Off keeps the verified material marker and omits the texture marker when there are no slots')
 

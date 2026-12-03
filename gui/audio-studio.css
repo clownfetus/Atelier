@@ -870,3 +870,9 @@
   justify-content: space-between;
   gap: 10px;
 }
+
+/* Saved and pending audio are distinct even when auditioning Original. */
+.as-selected-clip { color: var(--muted); font-size: var(--studio-text-micro); }
+.as-edit-state { display: inline-block; margin-top: 7px; color: var(--muted); font: var(--studio-type-detail); }
+.as-edit-state[data-state="saved"] { color: var(--studio-success); }
+.as-edit-state[data-state="draft"] { color: var(--studio-warning); }

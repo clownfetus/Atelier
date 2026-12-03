@@ -4,7 +4,7 @@
   const active = new Set(['queued', 'running', 'cancelling']);
   const live = new Map();
   const liveSig = new Map();
-  let timer = 0, polling = false, hidden = false, overlay, body, activityButton, rendered = '', lastActivityKey = '';
+  let timer = 0, polling = false, hidden = false, overlay, body, activityButton, rendered = '', lastActivityKey = '', renderedStructure = '';
   // Row glyphs: a job's glyph animates only when its state changes. Each job keeps its glyph across
   // refreshes, so a progress tick doesn't restart its motion and a result lets the piece in flight land
   // before the glyph moves to it (D7). The row's text updates at once.
@@ -85,6 +85,13 @@
     const progress = determinate
       ? Math.min(100, jobs.reduce((n, j) => n + Math.max(0, Number(j.current) || 0), 0) / jobs.reduce((n, j) => n + Number(j.total), 0) * 100) + '%'
       : '';
+    const queued = jobs.filter(job => job.state === 'queued').length;
+    const cancelling = jobs.filter(job => job.state === 'cancelling').length;
+    const running = jobs.length - queued - cancelling;
+    const parts = [[running,'running'],[queued,'queued'],[cancelling,'cancelling']]
+      .filter(([count])=>count).map(([count,label])=>count+' '+label);
+    const label = parts.length ? 'Activity · ' + parts.join(', ') : 'Activity';
+    if(activityButton.getAttribute('aria-label')!==label)activityButton.setAttribute('aria-label',label);
     const structureKey = `${jobs.length}:${determinate}`;
     if (structureKey === lastActivityKey) {
       if (determinate) {
@@ -99,7 +106,6 @@
     const previous = activityButton.querySelector('.activity-pip')?.textContent || '';
     const working = activityButton.querySelector('.activity-ring.indeterminate');
     activityButton.replaceChildren(document.createTextNode('Activity'));
-    activityButton.setAttribute('aria-label', jobs.length ? `Activity · ${jobs.length} running` : 'Activity');
     if (!jobs.length) return;
     // Uncounted work is the working glyph, kept across refreshes so its motion doesn't restart.
     const ring = !determinate && working || el('span', undefined, determinate ? 'activity-ring' : 'activity-ring indeterminate spinner');
@@ -118,10 +124,70 @@
     if (response.job) notify(response.job);
     return response;
   }
+  function updateRowProgress(row, job) {
+    const stage = row.querySelector('.job-stage'), counts = row.querySelector('.job-count');
+    const step = job.stage || '';
+    const total = Number(job.total), current = Number(job.current) || 0;
+    if (stage.textContent !== step) stage.textContent = step;
+    const countText = total > 0 ? current + ' / ' + total : '';
+    if (counts.textContent !== countText) counts.textContent = countText;
+    if (counts.hidden !== !countText) counts.hidden = !countText;
+  }
+  const knownAssetJobs = new Set(['asset-add', 'asset-revert', 'mesh-replace']);
+  const supportedEditors = new Set(['texture', 'material', 'curve', 'vfx', 'widget', 'mesh', 'audio']);
+  function finishedAsset(job) {
+    const result = job.result;
+    if (job.state !== 'succeeded' || !result?.ok) return null;
+    const record = knownAssetJobs.has(job.kind) ? result
+      : job.kind === 'import' && result.results?.length === 1 ? result.results[0]
+      : job.kind === 'mod-add' && result.added?.length === 1 ? result.added[0] : null;
+    return typeof record?.game_rel === 'string' && record.game_rel ? record : null;
+  }
+  function actionForAsset(job, record) {
+    const action = el('button','Go to asset','btn');
+    action.title = record.name || record.game_rel;
+    const notice = el('p',undefined,'warning');notice.setAttribute('role','status');notice.hidden=true;
+    action.addEventListener('click', () => {
+      if (job.project !== window.atelierProject()) return;
+      const matches = (window.AtelierModTray?.items() || []).filter(item =>
+        item.game_rel === record.game_rel && (!record.token || item.token === record.token));
+      const item = matches.length === 1 ? matches[0] : null;
+      const token = item?.token && CSS.escape(item.token);
+      const row = token && [...document.querySelectorAll(
+        `#workspace-dock .workspace-slot[data-token="${token}"], #sidebar-list .sb-item[data-token="${token}"]`
+      )].find(node=>node.dataset.gameRel===item.game_rel && node.getClientRects().length);
+      const canOpen = item && supportedEditors.has(item.file_type) && typeof window.handleImportedFileAction==='function';
+      if (!row && !canOpen) {
+        notice.hidden=false;
+        notice.textContent=item ? 'This asset is hidden by the current Mod tray view.' : 'This asset is no longer in the project’s Mod tray.';
+        return;
+      }
+      overlay.classList.remove('active');
+      shownJobs = null;
+      if (row) {
+        if (!row.hasAttribute('tabindex')) row.tabIndex=-1;
+        row.focus({preventScroll:true});row.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+      } else {
+        activityButton.focus({preventScroll:true});
+        window.handleImportedFileAction(item);
+      }
+    });
+    return [action,notice];
+  }
   function render(rows) {
     const signature = JSON.stringify([window.atelierProject(), rows]);
     if (signature === rendered) return;
+    const structure = JSON.stringify([window.atelierProject(), rows.map(({stage, current, total, updated, updated_at, ...job})=>job)]);
     rendered = signature;
+    if (structure === renderedStructure) {
+      const byId = new Map(rows.map(job=>[job.id,job]));
+      for (const row of body.querySelectorAll('.job-row')) {
+        const job = byId.get(row.dataset.jobId);
+        if (job) updateRowProgress(row,job);
+      }
+      return;
+    }
+    renderedStructure = structure;
     const focusedRow = document.activeElement.closest?.('.job-row');
     const focusJob = focusedRow?.dataset.jobId;
     const focusLabel = focusedRow ? document.activeElement.textContent : null;
@@ -137,8 +203,8 @@
       if (warned) state.dataset.outcome = 'warning';
       row.append(el('strong', job.label), state);
       decorateState(row, job);
-      const stage = el('p', job.stage); stage.setAttribute('role', 'status'); row.append(stage);
-      if (job.total) row.append(el('p', job.current + ' / ' + job.total));
+      const stage = el('p', undefined,'job-stage'); stage.setAttribute('role', 'status');
+      row.append(stage,el('p',undefined,'job-count'));updateRowProgress(row,job);
       if (job.error) row.append(el('p', job.error, 'warning'));
       const result = job.result || {};
       if (job.kind === 's-map-process' && result.ok) {
@@ -176,6 +242,8 @@
           }
         }
       }
+      const asset = finishedAsset(job);
+      if(asset)row.append(...actionForAsset(job,asset));
       body.append(row);
     }
     for (const [id, kept] of rowGlyphs) if (!kept.used) { try { kept.glyph.destroy(); } catch (_) {} rowGlyphs.delete(id); }
@@ -187,11 +255,19 @@
       (buttons.find(node => node.textContent === focusLabel) || buttons[0] || body.parentElement).focus();
     }
   }
+  function connectionNotice(message = '') {
+    const existing=body.querySelector('.job-connection-notice');
+    if(!message) { existing?.remove();return; }
+    if(existing) { if(existing.textContent!==message)existing.textContent=message;return; }
+    const notice=el('p',message,'warning job-connection-notice');
+    notice.setAttribute('role','status');body.prepend(notice);
+  }
   async function refresh() {
     if (!window.atelierFetch) return;
     const project = window.atelierProject();
     const result = await request('/api/jobs', {}, project);
     if (project !== window.atelierProject()) return;
+    connectionNotice();
     for (const job of result.jobs || []) notify(job, {update: false});
     updateActivity();
     render(result.jobs || []);
@@ -201,7 +277,7 @@
     if (hidden || document.hidden || polling) return;
     polling = true;
     try { await refresh(); }
-    catch (_) { if (overlay?.classList.contains('active')) { rendered = ''; body.replaceChildren(el('p', 'Connection unavailable. Activity will reconnect automatically.', 'warning')); } }
+    catch (_) { if (overlay?.classList.contains('active')) connectionNotice('Connection unavailable. Activity will reconnect automatically.'); }
     finally {
       polling = false;
       if (!hidden && !document.hidden) timer = setTimeout(tick, 2200);
@@ -233,7 +309,7 @@
     window.lucide?.createIcons({nodes: [dismiss]});
     activityButton.addEventListener('click', async () => {
       overlay.classList.add('active'); panel.focus(); shownJobs = null;
-      try { await refresh(); } catch (error) { body.replaceChildren(el('p', error.message, 'warning')); }
+      try { await refresh(); } catch (error) { connectionNotice(error.message); }
       // The rows the panel opened on are its baseline, even when the refresh found nothing new to draw.
       if (overlay.classList.contains('active') && !shownJobs) seatNewRows(window.atelierProject());
     });

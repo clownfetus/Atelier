@@ -3529,6 +3529,26 @@ async function _runBatchProfileExport(snapshot) {
   );
 }
 
+// Expose a safe action for this exact texture, not a new filename-based navigator.
+function locateExportTexture(project, snapshotItem) {
+  if (project !== _activeProjectName) return null;
+  const {token, game_rel} = snapshotItem;
+  const item = Object.values(sidebarData).find(asset => asset.token === token
+    && asset.game_rel === game_rel && asset.file_type === 'texture');
+  if (!item) return null;
+  return () => {
+    const safeToken = CSS.escape(token);
+    const row = Array.from(document.querySelectorAll(
+      `#workspace-dock .workspace-slot[data-token="${safeToken}"], #sidebar-list .sb-item[data-token="${safeToken}"]`
+    )).find(el => el.getClientRects().length);
+    if (row) {
+      if (row.tabIndex < 0) row.tabIndex = -1;
+      row.focus({preventScroll:true});
+      row.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
+    } else handleImportedFileAction(item);
+  };
+}
+
 async function doInstallMod() {
   if (_exportRunningCount || _exportReviewChecking) return;
   if (_blockExportForDrafts()) return;
@@ -3547,6 +3567,7 @@ async function doInstallMod() {
     confirm: reviewed => _confirmExportReview(reviewed),
     batchExport: reviewed => _runBatchProfileExport(reviewed),
     refresh: doInstallMod, settings: openPaths,
+    locateTexture: item => locateExportTexture(snapshot.project, item),
     editFilename: (input, changed) => {
       const trayInput = document.getElementById("mod-name-input");
       input.maxLength = trayInput.maxLength;

@@ -363,6 +363,7 @@ def run_workspace_checks(context, url, report, checks):
         section.locator('select').select_option('multiply')
         page.wait_for_function('__workspace.recolouring()')
         section.get_by_text('Preview only', exact=True).wait_for()
+        assert not section.locator("[data-worklight]").count()
         assert page.locator('#viewport-unsaved').inner_text() == 'Texture preview'
         assert page.locator('#viewport-mat-save').is_disabled()
         cancel_preview.click()
@@ -418,6 +419,8 @@ def run_workspace_checks(context, url, report, checks):
         assert section.get_by_text('Preview only', exact=True).is_visible()
         assert apply_recolour.is_enabled()
         assert not recolour_saves
+        assert not section.locator('[data-worklight]').count()
+        assert section.get_by_text('Saved to mod', exact=True).is_hidden()
         reject_recolour = False
         page.keyboard.press('Control+s')
         page.wait_for_selector(f'.workspace-slot[data-game-rel="{texture_rel}"]')
@@ -425,6 +428,7 @@ def run_workspace_checks(context, url, report, checks):
                                       'curve': lighter, 'replace': False}
         assert not page.evaluate('__workspace.recolouring()')
         page.wait_for_function('document.querySelector(".vp-recolour-status")?.textContent==="This recolour is in your mod."')
+        expect(section.get_by_text('Saved to mod', exact=True)).to_be_visible()
         assert page.locator('.vp-recolour .vp-hex').input_value() == '#2050FF'
         assert page.locator('.vp-recolour .vp-recolour-restore').is_visible()
         assert page.locator('.vp-curve-preset[data-preset="Lighter"]').get_attribute('aria-pressed') == 'true'

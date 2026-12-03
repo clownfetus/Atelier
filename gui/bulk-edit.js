@@ -1,12 +1,13 @@
 /* Review each affected file before committing a recoverable batch save. */
 (function () {
   'use strict';
-  let overlay, panel, body, controls, choices, status, applyButton, previewButton, title, intro, hint;
+  let overlay, panel, body, controls, choices, status, applyButton, previewButton, title, intro, hint, reviewedCount, errorAction;
   let source, operation, scope, factor, color, value, parameter, materialSource, sourceResults;
   let preserveIntensity, propertyFilter;
   let selectAll, selectNone, selectionCount, sourceTimer, searchRevision = 0;
   let project, sources, items = [], previewId, busy = false, opener, projectLine, materials = false, widgets = false;
   let phase, counted, progress, stopWorking;
+  let reviewedAssets = [];
   const el = (...args) => window.AtelierJobDialogs.el(...args);
   function select(id, label, values) {
     const wrapper = el('label', label), input = el('select'); input.id = id;
@@ -15,6 +16,8 @@
   }
   function invalidate() {
     previewId = null; applyButton.disabled = true;
+    reviewedAssets = []; reviewedCount.textContent = ''; reviewedCount.hidden = true; status.removeAttribute('title'); errorAction.hidden = true;
+    panel.removeAttribute('data-batch-result');
     factor.parentElement.hidden = operation.value !== 'multiply';
     scope.parentElement.hidden = operation.value !== 'multiply';
     color.parentElement.hidden = operation.value !== 'recolor';
@@ -61,6 +64,7 @@
   function hide() {
     clearTimeout(sourceTimer); ++searchRevision;
     stopMotion();
+    panel.removeAttribute('data-batch-result');
     overlay.classList.remove('active'); if (opener?.isConnected) opener.focus();
   }
   function stopMotion() {
@@ -154,14 +158,25 @@
     selectionTools.append(selectionCount, selectAll, selectNone);
     choices = el('div', undefined, 'bulk-list'); choices.id = 'bulk-list';
     choices.setAttribute('role', 'group'); choices.setAttribute('aria-label', 'Assets to edit');
-    body = el('div', undefined, 'bulk-body'); body.id = 'bulk-results';
+    body = el('div', undefined, 'bulk-body'); body.id = 'bulk-results'; body.tabIndex = -1;
+    body.setAttribute('role', 'region'); body.setAttribute('aria-label', 'Reviewed assets');
     status = el('p'); status.id = 'bulk-status'; status.setAttribute('role', 'status');
     const feedback = el('div', undefined, 'bulk-feedback'); feedback.append(status);
+    errorAction = el('button', 'Show reviewed assets', 'btn');
+    errorAction.type = 'button'; errorAction.hidden = true;
+    errorAction.addEventListener('click', () => body.focus());
+    feedback.append(errorAction);
     const actions = el('div', undefined, 'bulk-actions'), close = el('button', 'Close', 'btn'); close.id = 'bulk-close'; close.addEventListener('click', hide);
     const activity = el('button', 'Activity', 'btn'); activity.addEventListener('click', () => { hide(); document.getElementById('job-activity').click(); });
     previewButton = el('button', 'Review batch', 'btn'); previewButton.id = 'bulk-preview'; previewButton.addEventListener('click', preview);
     applyButton = el('button', 'Save reviewed edits', 'btn primary'); applyButton.id = 'bulk-apply'; applyButton.disabled = true; applyButton.addEventListener('click', apply);
-    actions.append(activity, close, previewButton, applyButton); panel.append(title, projectLine, intro, controls, hint, selectionTools, choices, body, feedback, actions); overlay.append(panel); document.body.append(overlay);
+    reviewedCount = el('span', undefined, 'bulk-reviewed-count');
+    reviewedCount.id = 'bulk-reviewed-count'; reviewedCount.hidden = true;
+    applyButton.setAttribute('aria-describedby', reviewedCount.id);
+    for (const eventName of ['animationend', 'animationcancel']) title.addEventListener(eventName, event => {
+      if (event.animationName === 'bulk-material-confirmed') panel.removeAttribute('data-batch-result');
+    });
+    actions.append(activity, close, previewButton, reviewedCount, applyButton); panel.append(title, projectLine, intro, controls, hint, selectionTools, choices, body, feedback, actions); overlay.append(panel); document.body.append(overlay);
     panel.addEventListener('keydown', event => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault(); event.stopPropagation();
@@ -239,7 +254,8 @@
   }
   async function preview() {
     if (busy) return;
-    previewId = null;
+    previewId = null; reviewedAssets = []; reviewedCount.hidden = true; status.removeAttribute('title'); errorAction.hidden = true;
+    panel.removeAttribute('data-batch-result');
     try {
       if (project !== window.atelierProject()) throw new Error('Project changed. Close and reopen the batch editor.');
       const selected = [...choices.querySelectorAll('input:checked')].map(input => input.value);
@@ -266,6 +282,11 @@
         table.append(tr);
       }
       body.append(table); previewId = result.changed_assets ? result.preview_id : null;
+      reviewedAssets = result.assets.filter(asset => asset.changes > 0);
+      if (previewId) {
+        reviewedCount.textContent = `${result.changed_assets} asset${result.changed_assets === 1 ? '' : 's'} · ${result.changed_values} value${result.changed_values === 1 ? '' : 's'}`;
+        reviewedCount.hidden = false;
+      }
       if (discovery) {
         const count = result.assets.reduce((sum, row) => sum + (row.colour_count || 0), 0);
         status.textContent = `Found ${count} editable ${count === 1 ? 'colour' : 'colours'}.`;
@@ -284,10 +305,22 @@
       const result = await run('/api/bulk/apply', {preview_id:previewId});
       previewId = null;
       if (!result.ok) throw new Error(result.error || 'Save failed');
-      status.textContent = 'Saved ' + result.changed_assets + ' assets. Export the project to build a mod.';
+      status.textContent = `Saved ${result.changed_assets} asset${result.changed_assets === 1 ? '' : 's'}. Export the project to build a mod.`;
+      reviewedCount.textContent = '';
+      reviewedCount.hidden = true;
+      const motion = window.AtelierMotionPolicy?.mode?.();
+      if (materials && result.changed_assets > 0 && project === window.atelierProject() &&
+          overlay.classList.contains('active') && ['full', 'calm'].includes(motion)) panel.dataset.batchResult = motion;
       window.dispatchEvent(new CustomEvent('atelier-bulk-saved', {detail:{project, assets: result.assets}}));
-    } catch (error) { previewId = null; status.textContent = error.message; }
-    finally { setBusy(false); }
+    } catch (error) {
+      previewId = null;
+      const only = reviewedAssets.length === 1 ? reviewedAssets[0].game_rel : '';
+      status.textContent = (only ? only.split('/').pop() + ': ' : '') + String(error.message).replace(/[.!?]?$/, '.') +
+        (/review the batch/i.test(error.message) ? '' : ' Review the batch again before saving.');
+      status.title = only;
+      reviewedCount.textContent = ''; reviewedCount.hidden = true;
+      errorAction.hidden = reviewedAssets.length <= 1 || !body.hasChildNodes();
+    } finally { setBusy(false); }
   }
   window.AtelierBulkEdit = {
     open(selection, projectName, options = {}) {

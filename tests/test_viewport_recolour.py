@@ -6,7 +6,7 @@ from playwright.sync_api import expect, sync_playwright
 
 
 GUI = Path(__file__).resolve().parents[1] / 'gui'
-HTML = '''<main></main>
+HTML = '''<link rel="stylesheet" href="/viewport.css"><script src="/preferences.js"></script><main></main>
 <script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>'''
 
 
@@ -26,6 +26,7 @@ class ColourRegionsBrowserTest(unittest.TestCase):
         page.route('http://atelier.test/', lambda route: route.fulfill(body=HTML, content_type='text/html'))
         page.route('http://atelier.test/**/*.js', lambda route: route.fulfill(
             path=GUI / route.request.url.removeprefix('http://atelier.test/'), content_type='text/javascript'))
+        page.route('http://atelier.test/viewport.css', lambda route: route.fulfill(path=GUI / 'viewport.css', content_type='text/css'))
         page.goto('http://atelier.test/')
         page.evaluate("""async () => {
           const {createViewportRecolour} = await import('/viewport-recolour.js');
@@ -46,7 +47,9 @@ class ColourRegionsBrowserTest(unittest.TestCase):
                 if (state.holdPreview) await new Promise(done => state.releasePreview = done);
                 return {ok:true, blob:async () => new Blob()};
               }
-              state.writes.push(recipe); return json({ok:true});
+              state.writes.push(recipe);
+              if (state.holdSave) return new Promise(done => state.releaseSave = body => done(json(body)));
+              return json({ok:true});
             },
           };
           const editor = state.editor = createViewportRecolour(api);
@@ -69,6 +72,98 @@ class ColourRegionsBrowserTest(unittest.TestCase):
     def start_sample(self):
         self.page.get_by_role('button', name='Pick from model').click()
         self.page.evaluate("() => {fixture.editor.handlePick({materialName:'Body', u:0.5, v:0.5});}")
+
+    def draft(self):
+        self.page.get_by_label('Target colour', exact=True).fill('#558811')
+        expect(self.page.get_by_text('Preview only', exact=True)).to_be_visible()
+
+    def expect_save(self, mode, reduced=False):
+        page = self.page
+        self.load()
+        page.emulate_media(reduced_motion='reduce' if reduced else 'no-preference')
+        page.evaluate("""mode => {
+          const root = document.documentElement;
+          window.dispatchEvent(new StorageEvent('storage', {key:'atelier.motion', newValue:mode}));
+          fixture.animationStarts = [];
+          document.addEventListener('animationstart', e => {
+            if (e.animationName === 'vp-worklight-fade') fixture.animationStarts.push(e.target.dataset.worklight);
+          });
+        }""", mode)
+        self.draft()
+        expect(page.locator('[data-worklight]')).to_have_count(0)
+        self.apply.click()
+        page.wait_for_function('fixture.reads.length === 1')
+        expect(page.get_by_text('Saved to mod', exact=True)).to_have_count(0)
+        self.load({'colour':'#558811', 'mode':'color', 'strength':1})
+        expect(page.get_by_role('status').get_by_text('Saved to mod', exact=True)).to_be_visible()
+        expected = [] if reduced or mode == 'off' else [mode]
+        if expected:
+            page.wait_for_function('fixture.animationStarts.length === 1')
+        expect(page.locator('[data-worklight]')).to_have_count(0)
+        page.get_by_role('tab', name='Colour regions').click()
+        expect(page.get_by_text('Saved to mod', exact=True)).to_be_visible()
+        self.assertEqual(page.evaluate('fixture.animationStarts'), expected)
+
+    def test_confirmed_save_pulses_once_in_full_mode(self):
+        self.expect_save('full')
+
+    def test_calm_save_uses_quiet_pulse(self):
+        self.expect_save('calm')
+
+    def test_motion_off_keeps_saved_text_and_outline_only(self):
+        self.expect_save('off')
+
+    def test_os_reduced_motion_overrides_full(self):
+        self.expect_save('full', reduced=True)
+
+    def test_cancelled_or_failed_save_never_shows_success(self):
+        page = self.page
+        self.load()
+        self.draft()
+        page.evaluate('fixture.holdSave = true')
+        self.apply.click()
+        page.wait_for_function('typeof fixture.releaseSave === "function"')
+        expect(page.get_by_text('Saved to mod', exact=True)).to_have_count(0)
+        page.evaluate('fixture.releaseSave({ok:false,error:"Write failed"})')
+        expect(page.get_by_text('Write failed', exact=True)).to_be_visible()
+        expect(self.apply).to_be_enabled()
+        expect(page.get_by_text('Preview only', exact=True)).to_be_visible()
+        page.get_by_role('button', name='Cancel preview').click()
+        expect(page.get_by_text('Preview only', exact=True)).to_have_count(0)
+        expect(page.locator('[data-worklight]')).to_have_count(0)
+        expect(page.get_by_text('Saved to mod', exact=True)).to_have_count(0)
+        self.load()
+
+    def test_late_save_on_other_texture_does_not_pulse_or_clear_new_draft(self):
+        page = self.page
+        self.load()
+        self.draft()
+        page.evaluate('fixture.holdSave = true')
+        self.apply.click()
+        page.wait_for_function('typeof fixture.releaseSave === "function"')
+        page.evaluate('fixture.selectTexture("Fixture/Other")')
+        self.load()
+        self.draft()
+        page.evaluate('fixture.releaseSave({ok:true})')
+        expect(page.get_by_text('Preview only', exact=True)).to_be_visible()
+        expect(self.apply).to_be_enabled()
+        expect(page.locator('[data-worklight]')).to_have_count(0)
+
+    def test_new_draft_in_same_panel_survives_in_flight_save(self):
+        page = self.page
+        self.load()
+        self.draft()
+        page.evaluate('fixture.holdSave = true')
+        self.apply.click()
+        page.wait_for_function('typeof fixture.releaseSave === "function"')
+        page.get_by_label('Target colour', exact=True).fill('#112255')
+        page.evaluate('fixture.releaseSave({ok:true})')
+        page.wait_for_function('fixture.reads.length === 1')
+        self.load({'colour':'#558811', 'mode':'color', 'strength':1})
+        expect(page.get_by_label('Target colour', exact=True)).to_have_value('#112255')
+        expect(self.apply).to_be_enabled()
+        expect(page.get_by_text('Saved to mod', exact=True)).to_have_count(0)
+        expect(page.locator('[data-worklight]')).to_have_count(0)
 
     def test_early_tab_selection_preserves_saved_regions_and_their_settings(self):
         saved = {'source':'#FF0000', 'colour':'#223388', 'mode':'overlay', 'strength':.43, 'tolerance':.72}

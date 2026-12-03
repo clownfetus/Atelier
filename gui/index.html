@@ -325,7 +325,7 @@
       <details id="viewport-capture-menu" class="vp-menu"><summary title="Capture an image or turntable"><i data-lucide="camera" size="18"></i><span>Capture</span></summary><div class="vp-popover vp-capture-panel">
         <h3>Capture this view</h3>
         <label>Image name<input id="viewport-capture-name" maxlength="100" placeholder="Edited skin"></label>
-        <button id="viewport-poster">Save poster PNG</button><button id="viewport-spec-sheet">Save spec sheet PNG</button><button id="viewport-turnaround">Save turnaround sheet PNG</button><button id="viewport-turntable">Save turntable WebP</button><button id="viewport-turntable-webm">Save turntable WebM</button>
+        <button id="viewport-poster">Save poster PNG</button><button id="viewport-share-card" type="button" title="Use a static halftone trim in the footer only">Save share card PNG</button><button id="viewport-spec-sheet">Save spec sheet PNG</button><button id="viewport-turnaround">Save turnaround sheet PNG</button><button id="viewport-turntable">Save turntable WebP</button><button id="viewport-turntable-webm">Save turntable WebM</button>
         <p>Includes the current palette. Save a single view, four angles on one sheet, or a full 360° turntable.</p>
       </div></details>
       <button class="sb-clear" id="viewport-expand" title="Expand workspace" aria-label="Expand workspace" aria-pressed="false"><i data-lucide="square" size="16"></i></button>
@@ -417,10 +417,10 @@
         </div>
       </details>
       <p id="viewport-showcase-note" hidden>Turn off Showcase to use wireframe, dye regions, mesh QA or texture comparison.</p>
-      <details class="vp-shortcuts"><summary>Navigation &amp; shortcuts</summary><p>Drag to orbit · Right-drag to pan · Scroll to zoom<br>F — fit · W — wireframe · G — grid<br>1 — front · 3 — right · 7 — top<br>Double-click a part to frame it.</p><span id="viewport-stats" role="status">No model loaded</span></details>
+      <details class="vp-shortcuts"><summary>Navigation &amp; shortcuts</summary><p>Drag to orbit · Right-drag to pan · Scroll to zoom<br>Arrow keys pan · Shift + arrows orbit (focus the model)<br>F — fit · W — wireframe · G — grid<br>1 — front · 3 — right · 7 — top<br>Double-click a part to frame it.</p><span id="viewport-stats" role="status">No model loaded</span></details>
       </div></details>
         </div>
-        <canvas id="viewport-canvas" tabindex="0" aria-label="3D model. Drag to orbit, right-drag to pan, scroll to zoom. F fits the model; 1, 3 and 7 select front, right and top views; W toggles wireframe; G toggles grid." aria-describedby="viewport-navigation"></canvas>
+        <canvas id="viewport-canvas" tabindex="0" aria-label="3D model. Drag to orbit, right-drag to pan, scroll to zoom. Arrow keys pan; Shift plus arrows orbits. F fits the model; 1, 3 and 7 select front, right and top views; W toggles wireframe; G toggles grid." aria-describedby="viewport-navigation"></canvas>
         <div id="skin-vfx-guide" aria-hidden="true" hidden><span class="skin-vfx-guide-link"></span><span class="skin-vfx-guide-bone"></span><span class="skin-vfx-guide-point"></span></div>
         <div id="viewport-appearance" hidden><span class="viewport-appearance-glyph" aria-hidden="true"></span><span>Loading model appearance…</span></div>
         <div id="viewport-hidden" hidden><span>All objects are hidden</span><button id="viewport-show-hidden">Show all objects</button></div>

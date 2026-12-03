@@ -56,6 +56,7 @@ let assembly, connectedEditorPending = false, assemblyRefreshTimer = 0;
 const recolour = createViewportRecolour({
   materials:name => matsByName[name] || [], baseline:name => baselineMaps.get(name), loader:texLoader,
   fetch:(url, options) => projectFetch(url, options), retint:name => retint(name), note:(message, kind) => note(message, kind),
+  pulseTarget:() => $('viewport-status').dataset.kind === 'success' ? $('viewport-head') : null,
   project:() => viewportProject, retireTexture:tex => inspection?.retireTexture ? inspection.retireTexture(tex) : tex?.dispose?.(),
   rebuild:() => buildPanel(), reload:() => reloadMaterials(),
   previewChanged:() => refreshViewportEditStatus(),
@@ -406,6 +407,8 @@ function init() {
   camera = new THREE.PerspectiveCamera(40, 1, 0.1, 1e6);
 
   controls = new OrbitControls(camera, canvas);
+  // Only the focused canvas receives arrow keys; text fields and sliders keep theirs.
+  controls.listenToKeyEvents(canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
 
@@ -458,6 +461,7 @@ function init() {
     },
     meshPath:object => meshMeta[objects.indexOf(object)]?.game_rel,
     materials:() => ({data:matData, byName:matsByName, edited, showAbilityWeapons}),
+    selectedPart:() => selectedMaterial,
     context:()=>({project:viewportProject,skin:currentSkin||meshSkin}),
     beginGalleryLoad,
     fetch:(url, options) => materialFetch(url, options), texture:materialTexture, url:projectUrl, hex:linToHex,
@@ -2060,7 +2064,14 @@ async function dyeDownloadMesh(matName) {
 }
 
 function pendingColourCount() {
-  return Object.values(edited).reduce((count, params) => count + Object.keys(params).length, 0);
+  // Shared geometry slots mirror one write per material and parameter (materialPeers).
+  const byAsset = new Map();
+  for (const [name, params] of Object.entries(edited)) {
+    const id = matData[name]?.game_rel || name;
+    if (!byAsset.has(id)) byAsset.set(id, new Set());
+    for (const parameter of Object.keys(params)) byAsset.get(id).add(parameter);
+  }
+  return [...byAsset.values()].reduce((total, parameters) => total + parameters.size, 0);
 }
 
 function refreshViewportEditStatus(count = pendingColourCount()) {
@@ -2104,6 +2115,7 @@ function refreshFoot() {
   const selectionState = $('viewport-material-editor').querySelector('.vp-selection-state');
   if (selectionState) selectionState.hidden = !edited[selectedMaterial];
   refreshViewportEditStatus(n);
+  inspection?.refreshProof();
   if (!n) $('viewport-save-message').textContent = '';
   assembly?.sync();
 }
@@ -2115,7 +2127,8 @@ async function saveEdits() {
   const draft = edited, gen = generation, project = viewportProject;
   const submitted = JSON.parse(JSON.stringify(edited));
   const targets = Object.fromEntries(names.map(name => [name, matData[name]]));
-  const savedPaths=new Set();
+  const labels = Object.fromEntries(names.map(name => [name, materialLabel(name)]));
+  const attemptedPaths = new Set();
   const saveMessage = $('viewport-save-message');
   saveMessage.textContent = '';
   saving = true; refreshFoot();
@@ -2130,7 +2143,8 @@ async function saveEdits() {
   try {
     for (const name of names) {
       const d = targets[name];
-      if(savedPaths.has(d.game_rel))continue;
+      if (attemptedPaths.has(d.game_rel)) continue;
+      attemptedPaths.add(d.game_rel);
       try {
         const r = await projectFetch('/api/material_save', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2138,7 +2152,7 @@ async function saveEdits() {
         }, project).then(r => r.json());
         if (!r || !r.ok) throw new Error(r?.error || 'Save failed');
         window.AtelierRoster?.rememberEditor(d.game_rel,'studio',project);
-        ok++;savedPaths.add(d.game_rel);
+        ok++;
         for(const key of names.filter(key=>targets[key].game_rel===d.game_rel)) {
           const target=targets[key];
           target.colors=r.colors || target.colors.map(col=>({...col,rgba:submitted[key][col.name]?.slice() || col.rgba}));
@@ -2157,10 +2171,12 @@ async function saveEdits() {
   }
   const ownsView = gen === generation && edited === draft && project === viewportProject;
   const newerEdits = ownsView && Object.values(edited).some(params => Object.keys(params).length);
+  const failedLabels = failed.map(name => labels[name]);
+  const failedTarget = failedLabels[0] && ` ${failedLabels[0]}${failedLabels.length > 1 ? ` and ${failedLabels.length - 1} more` : ''} did not save.`;
   const failureSummary = ok ? `Saved ${ok} of ${ok + failed.length} materials.` : 'Could not save changes.';
   const failureReason = reason && reason !== 'Save failed' ? ` ${reason.replace(/\.?$/, '.')}` : '';
   const message = failed.length
-    ? `${failureSummary}${failureReason} Unsaved recolours are retained. Select Save changes to retry.`
+    ? `${failureSummary}${failedTarget || ''}${failureReason} Unsaved recolours are retained. Select Save changes to retry.`
     : newerEdits ? 'Submitted changes saved; newer edits remain unsaved.'
     : `Saved recolours to ${ok} material${ok !== 1 ? 's' : ''}`;
   const state = failed.length || newerEdits ? 'warning' : 'success';
@@ -2216,6 +2232,7 @@ function revertEdits() {
 
 function note(msg, kind) {
   if (msg && !$('viewport-overlay').classList.contains('active') && typeof window.toast === 'function') window.toast(String(msg).replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])), kind);
+  $('viewport-head').removeAttribute('data-worklight');
   $('viewport-status').textContent = msg;
   $('viewport-status').dataset.kind = kind || 'info';
 }
@@ -2419,8 +2436,16 @@ async function close({navigate=true}={}) {
 $('viewport-close').addEventListener('click', close);
 $('viewport-overlay').addEventListener('click', e => { if (e.target.id === 'viewport-overlay') close(); });
 window.addEventListener('keydown', e => {
-  if (e.defaultPrevented || !$('viewport-overlay').classList.contains('active')) return;
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
+  const overlay = $('viewport-overlay');
+  const saveKey = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's';
+  // Disabling Apply while a texture saves can move focus to the body. Keep the normal
+  // retry shortcut there, but never claim a shortcut from another active dialog or control.
+  const bodySave = saveKey && e.target === document.body &&
+    !document.querySelector('.overlay.active:not(#viewport-overlay), dialog[open]');
+  if (e.defaultPrevented || !overlay.classList.contains('active') ||
+      (overlay.classList.contains('mounted') && !bodySave && !(e.target instanceof Node && $('viewport-box').contains(e.target))) ||
+      document.querySelector('#material-overlay.active, #bulk-overlay.active')) return;
+  if (saveKey) {
     const saveBtn = $('viewport-mat-save');
     const applyBtn = $('viewport-box').querySelector('.vp-recolour-apply:not(:disabled)');
     if (!saveBtn.disabled) {
@@ -2442,7 +2467,7 @@ window.addEventListener('keydown', e => {
     if (skinVfx?.dismiss()) return;
     close();
   }
-  else if(!$('viewport-overlay').classList.contains('mounted') || $('viewport-box').contains(e.target)) inspection?.keydown(e);
+  else inspection?.keydown(e);
 });
 
 window.addEventListener('beforeunload', event => {
