@@ -449,6 +449,11 @@ def run_assembly_checks(context, url, report, checks):
         checks.append('At 1024×768 the travelling cells and clipped swatch handoff work in light and dark')
 
         tab.set_viewport_size({'width':700,'height':1000})
+        tab.wait_for_function('''() => {
+          const [width, height, clientWidth, clientHeight] = __assembly.state().canvas;
+          return clientWidth > 650 && Math.abs(width - clientWidth * devicePixelRatio) < 2
+            && Math.abs(height - clientHeight * devicePixelRatio) < 2;
+        }''')
         click_surface()
         tab.wait_for_function('__compactWorklight.length === 3')
         pulse = tab.evaluate('__compactWorklight.at(-1)')
@@ -796,6 +801,7 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     assert expected_lobby['mesh'] == MESH + '_Lobby'
     reveal.click()
     expect(exact_card).to_be_focused()
+    tab.wait_for_function('!__assembly.state().handoffPending')
     exact_card.press('Space')
     tab.locator('#library-preview').get_by_role('button', name='Show on model', exact=True).press('Enter')
     expect(reveal).to_be_focused()
