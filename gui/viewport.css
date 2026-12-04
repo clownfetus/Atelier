@@ -251,6 +251,37 @@
 .vp-recolour-heading { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px 10px; margin-bottom:10px; }
 .vp-recolour h4 { margin:0; font-size:16px; font-weight:600; }
 .vp-recolour-preview { display:inline-flex; align-items:center; gap:7px; color:var(--studio-info); font:var(--studio-type-detail); }
+/* Worklight belongs to the texture controls, not to the rendered texture. */
+.vp-recolour-heading, #viewport-head[data-worklight] { position:relative; isolation:isolate; }
+.vp-recolour-preview[data-state=saved] {
+  color:var(--studio-success);
+  padding:1px 7px; border-radius:999px;
+  outline:1px solid color-mix(in srgb,var(--studio-success) 48%,transparent);
+}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  :root[data-motion-mode=full] :is(.vp-recolour-heading,#viewport-head)[data-worklight=full]::before,
+  :root[data-motion-mode=calm] :is(.vp-recolour-heading,#viewport-head)[data-worklight=calm]::before {
+    content:''; position:absolute; inset:auto 0 0 auto; width:min(30%,270px); height:18px;
+    z-index:-1; pointer-events:none;
+    background:linear-gradient(90deg,transparent,#4f80cc8c);
+    mask-image:linear-gradient(0deg,#000,transparent);
+    animation:vp-worklight-fade 420ms ease-out both;
+  }
+  :root[data-motion-mode=full] :is(.vp-recolour-heading,#viewport-head)[data-worklight=full]::before {
+    width:min(72%,780px); height:min(100%,41px);
+    background:
+      radial-gradient(circle,#a5ecff 1.8px,transparent 2.35px) 0 0 / 12px 12px,
+      radial-gradient(circle,#6da7ff 2.2px,transparent 2.85px) 6px 6px / 12px 12px,
+      radial-gradient(ellipse at 78% 100%,#51a3ebc0,transparent 67%);
+    mask-image:radial-gradient(ellipse at 80% 118%,#000 26%,#000c 46%,transparent 73%);
+    animation-duration:940ms;
+  }
+}
+/* Keep the light inside the chrome so it never changes the observed model colours. */
+@keyframes vp-worklight-fade {
+  0%,100% { opacity:0; }
+  20%,43% { opacity:1; }
+}
 .vp-recolour-tabs {
   display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:3px; margin-bottom:12px;
   background:color-mix(in srgb,var(--bg3) 82%,var(--bg2));
@@ -374,9 +405,10 @@
 /* The status, with the texture loader beside it while a recolour saves (Model Studio's 74 x 36 badge). */
 .vp-recolour-feedback { display:flex; align-items:center; gap:8px; min-width:0; margin:12px 0 0; }
 .vp-recolour-feedback .material-save-badge { flex-basis:74px; width:74px; height:36px; }
-.vp-recolour-status { flex:1; min-width:0; min-height:1.4em; margin:0; font-size:var(--studio-text-detail); color:var(--muted); }
-.vp-recolour-status:empty { min-height:0; }
-.vp-recolour-feedback:has(> .vp-recolour-status:only-child:empty) { margin-top:0; }
+.vp-recolour-message { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-width:0; margin:0; }
+.vp-recolour-status { font-size:var(--studio-text-detail); color:var(--muted); }
+.vp-recolour-preview[data-state=failed] { color:var(--status-error-text); font-weight:600; }
+.vp-recolour-message > :empty, .vp-recolour-feedback:not(:has(.vp-recolour-message > :not(:empty), .material-save-badge)) { display:none; }
 .vp-advanced { border-top:1px solid var(--border); border-bottom:1px solid var(--border); margin-top:8px; }
 #viewport-box .vp-advanced > summary { font-size:var(--studio-text-body); font-weight:500; cursor:pointer; padding:19px 0; display:flex; justify-content:space-between; align-items:center; }
 #viewport-box .vp-advanced[open] > summary svg { transform:rotate(90deg); }
@@ -409,7 +441,6 @@
 #viewport-recolour-footer:empty { display:none; }
 #viewport-recolour-footer :is(.vp-recolour-actions,.vp-recolour-feedback) { margin:0; }
 #viewport-recolour-footer .vp-recolour-feedback { max-width:min(30ch,100%); overflow-wrap:anywhere; }
-#viewport-recolour-footer .vp-recolour-feedback:has(> .vp-recolour-status:only-child:empty) { display:none; }
 #viewport-status:has(> button) { display:flex; align-items:center; justify-content:flex-end; gap:8px; flex:1 1 100%; max-width:100%; overflow:visible; white-space:normal; }
 #viewport-status > button { flex:none; }
 #viewport-status[data-kind=success] { color:var(--vp-success); }
@@ -577,3 +608,15 @@
 :root[data-palette=studio] #viewport-unsaved.is-dirty,
 :root[data-palette=studio] .vp-material-select .vp-draft-marker,
 :root[data-palette=studio] .vp-color-field.is-modified .vp-color-label::after { font-weight:600; }
+
+/* Comparison evidence lives in the chrome, not over the model or UVs. */
+#viewport-proof:not([hidden]) { display:flex; align-items:baseline; gap:4px var(--studio-space-3); flex-wrap:wrap;
+  flex:none; padding:6px 16px; background:var(--bg2); color:var(--muted); border-block-end:1px solid var(--border);
+  font:var(--studio-type-detail); overflow-wrap:anywhere; }
+#viewport-proof strong { color:var(--text); }
+#viewport-proof ul { display:flex; flex-wrap:wrap; gap:3px var(--studio-space-3); list-style:none; margin:0; padding:0; min-width:0; }
+#viewport-proof li { min-width:0; }
+#viewport-proof code { font:inherit; color:var(--text); }
+
+#viewport-canvas:focus-visible { outline:2px solid var(--acc); outline-offset:-3px; }
+@media (forced-colors:active) { #viewport-canvas:focus-visible { outline-color:Highlight; } }

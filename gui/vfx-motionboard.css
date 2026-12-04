@@ -214,3 +214,10 @@
 #vfx-body[data-vision-lens] :is(.vfx-grad, .vmb-canvas, canvas, .vmb-preview-stage, .vmb-swatch) {
   filter: var(--vfx-lens-filter);
 }
+
+/* Track identity and audition source are still text, never part of the proxy or timeline. */
+.mb-stage-identity { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; font-weight: 600; }
+#mb-view-source, #mb-track-source { color: var(--muted); font-size: var(--studio-text-micro); font-weight: 400; }
+#mb-track-source { margin: 3px 0 0; overflow-wrap: anywhere; }
+#mb-dirty[data-state="saved"] { color: var(--studio-success); }
+#mb-dirty[data-state="draft"] { color: var(--studio-warning); }

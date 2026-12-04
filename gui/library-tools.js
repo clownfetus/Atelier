@@ -10,7 +10,7 @@
     if (sizes.has(saved?.size)) prefs.size = saved.size;
     if (sorts.has(saved?.sort)) prefs.sort = saved.sort;
   } catch (_) {}
-  let type = 'all', status = 'all', callbacks = {}, previewDialog, previewOpener, previewReveal;
+  let type = 'all', status = 'all', callbacks = {}, previewDialog, previewOpener, previewReveal, previewReturn;
   let hudModulePromise = null;
   const UI_TEXTURE_RE = /(?:^|\/)(?:ui|nameplates?|sprays?|crosshairs?|reticles?)(?:\/|$)|(?:nameplateframe|playerheadframe|herohead|herogallery|killicon|item_kill|item_herohead|lordicon|abilityicon|skillicon|crosshair|reticle)/i;
   function isUiTexture(path) { return UI_TEXTURE_RE.test(String(path || '').replace(/\\/g, '/')); }
@@ -111,6 +111,7 @@
   function decorate(card, button, wrapper) {
     items.set(button, card);
     button.dataset.libraryPath = card.rel_path || card.game_rel || card.label;
+    if (card.type === 'asset') button.dataset.libraryKind = card.file_type || 'asset';
     button.tabIndex = -1;
     button.addEventListener('focus', () => {
       const grid = button.closest('.grid');
@@ -389,6 +390,21 @@
     renderPreview();
   }
 
+  function restorePreviewFocus() {
+    previewReturn?.button.removeAttribute('data-preview-active');
+    if (previewOpener?.isConnected && previewOpener.getClientRects().length) {
+      previewOpener.focus({preventScroll: true});
+    } else if (previewReturn && previewReturn.project === window.atelierProject?.() && !document.getElementById('body')?.hidden) {
+      const {key} = previewReturn;
+      const grid = document.querySelector('#grid-area > .grid');
+      const replacement = grid && [...grid.querySelectorAll('.card[data-library-path]')]
+        .find(button => button.dataset.libraryPath === key);
+      if (replacement) replacement.focus({preventScroll: true});
+      else if (!grid?._libraryWindow?.focusPath(key)) document.getElementById('search-input')?.focus({preventScroll: true});
+    }
+    previewOpener = previewReturn = null;
+  }
+
   function previewImage({label, path, src, caption, isTexture = false, originalSrc = '', actions = []}, opener) {
     if (!previewDialog) {
       previewDialog = document.createElement('dialog'); previewDialog.id = 'library-preview';
@@ -487,12 +503,18 @@
       previewDialog.addEventListener('close', () => {
         if (previewDialog.open) return; // A previous close can arrive after a new preview opens.
         clearPreview();
-        if (previewOpener?.isConnected) previewOpener.focus();
+        restorePreviewFocus();
       });
       previewDialog.addEventListener('keydown', e => { if (e.key === 'Escape') e.stopPropagation(); });
     }
     clearPreview();
+    previewReturn?.button.removeAttribute('data-preview-active');
     previewOpener = opener;
+    const button = opener?.closest?.('button.card[data-library-path]')
+      || opener?.parentElement?.querySelector(':scope > button.card[data-library-path]');
+    previewReturn = button ? {button, key:button.dataset.libraryPath, project:window.atelierProject?.()} : null;
+    button?.setAttribute('data-preview-active','');
+
     const img = previewElement('edited').querySelector('img');
     img.alt = label;
     previewState = {

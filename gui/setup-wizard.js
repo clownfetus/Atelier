@@ -16,11 +16,12 @@
     map:{prefill:'Mapping file found',fetched:'Latest mapping downloaded',user:'Mapping file chosen'},
   };
   const NOUN={game:'the game folder',key:'the key',map:'the mapping file'};
+  const ACTION={game:'Find game folder',key:'Enter unlock key',map:'Choose mapping file'};
   const GLYPH={pending:'busy',missing:'warning'};   // a passed row has its block and its sentence, and no glyph
   const BLOCK={key:'texture',map:'mesh',game:'material'};   // one block to a stage, in the mark's order: tile, mesh, disc
   let initialized=false, settings=true, page='checking', error='';
   let valid={}, validated=false, editing={}, prefill={}, fetched={}, retrieval={}, awaiting={};
-  let overlay, modal, hero, pageEl, check=null, checkHost=null, moved=[], glyphs={};
+  let overlay, modal, hero, pageEl, nextActions, check=null, checkHost=null, moved=[], glyphs={};
   let nextBlock=0;
 
   const join=items=>items.length<2?items.join(''):items.slice(0,-1).join(', ')+' and '+items[items.length-1];
@@ -31,6 +32,9 @@
   function init() {
     if(initialized)return; initialized=true;
     overlay=$('setup-overlay');modal=overlay.querySelector('.setup-modal');hero=$('setup-hero');pageEl=$('setup-page');
+    nextActions=document.createElement('div');nextActions.className='at-setup-actions';
+    nextActions.setAttribute('role','group');nextActions.setAttribute('aria-label','Setup needs your attention');
+    $('setup-page-lede').after(nextActions);
     for(const name of NAMES) {
       const row=ROWS[name], el=pageEl.querySelector(`[data-row="${name}"]`);
       Object.assign(row,{el,block:el.querySelector('.at-setup-block'),glyph:el.querySelector('.at-setup-glyph'),what:el.querySelector('.at-setup-what'),
@@ -38,6 +42,10 @@
         controls:$(row.input).closest('.setup-row')});
       row.change.addEventListener('click',()=>{editing[name]=true;render();$(row.input).focus();});
       row.block.dataset.piece=BLOCK[name];
+      const jump=document.createElement('button');jump.type='button';jump.className='at-btn at-btn--quiet';
+      jump.textContent=ACTION[name];jump.hidden=true; jump.setAttribute('aria-controls',row.input);
+      jump.addEventListener('click',()=>$(row.input).focus());
+      nextActions.append(jump);row.jump=jump;
     }
     new MutationObserver(syncCheck).observe(overlay,{attributes:true,attributeFilter:['class']});
   }
@@ -98,7 +106,7 @@
     if(page==='failed')return ["Couldn't check your setup","Atelier's background service couldn't finish the check. Checking changes nothing, so your projects and files are as you left them.",''];
     const missing=NAMES.filter(n=>states[n]==='missing'), pending=NAMES.filter(n=>states[n]==='pending'), later=' Appearance and motion are in Settings.';
     if(missing.length)return [`Atelier needs ${['one thing','two things','three things'][missing.length-1]} from you`,
-      capital(join(missing.map(reason)))+'.',`Ready once ${join(missing.map(n=>NOUN[n]))} ${missing.length>1?'are':'is'} in.`+later];
+      capital(join(missing.map(reason)))+'.'+(pending.length?' Other checks are still running.':''),`Ready once ${join(missing.map(n=>NOUN[n]))} ${missing.length>1?'are':'is'} in.`+later];
     if(pending.length)return [states.game==='done'?'Found Marvel Rivals':'Checking your setup',
       `Atelier is fetching ${join(pending.map(n=>n==='key'?'the key that unlocks the game files':'the latest mapping file'))}. You don't need to do anything.`,
       `Ready when ${join(pending.map(n=>NOUN[n]))} ${pending.length>1?'arrive':'arrives'}.`+later];
@@ -131,8 +139,11 @@
       }
       setText(row.where,state==='done'?where(name):'');row.where.title=state==='done'&&name!=='key'?value(name):'';
       row.field.hidden=!open;row.change.hidden=state!=='done'||open;
+      row.jump.hidden=state!=='missing';
     }
     const [title,lede,note]=summary(states);
+    const needsAction=NAMES.some(name=>states[name]==='missing');
+    nextActions.hidden=!needsAction;nextActions.style.display=needsAction?'':'none';
     setText($('setup-page-title'),title);setText($('setup-page-lede'),lede);setText($('setup-page-note'),note);
     $('setup-rows').hidden=page==='failed';$('setup-failure').hidden=page!=='failed';$('setup-page-foot').hidden=page!=='first-run';
     setText($('setup-page-error'),error);

@@ -225,3 +225,15 @@ button.tray-hero-chip[aria-pressed="true"] {
   gap: 6px;
   flex-shrink: 0;
 }
+
+#tray-visibility {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 6px 12px;
+  border-block-end: 1px solid var(--border);
+  color: var(--muted);
+  font: var(--studio-type-detail);
+}
+#tray-visibility[hidden] { display: none; }

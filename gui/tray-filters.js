@@ -19,6 +19,7 @@
   let type = 'all';
   let hero = '';
   let lastLibraryQuery = '';
+  let showAll = false;
   let activeProject = '';
   let profilesOverlay = null;
   let profilesOpener = null;
@@ -44,6 +45,7 @@
     type = 'all';
     hero = '';
     lastLibraryQuery = '';
+    showAll = false;
     const input = document.getElementById('tray-search');
     if (input) input.value = '';
     syncHeroChips();
@@ -59,6 +61,7 @@
   }
 
   function toggleHero(heroId) {
+    showAll = false;
     hero = hero === heroId ? '' : (heroId || '');
     syncHeroChips();
     window.renderSidebar?.();
@@ -73,9 +76,12 @@
   function filter(allItems, libraryQuery = '') {
     if (type !== 'all' && !allItems.some(item => itemType(item) === type)) type = 'all';
     if (hero && !allItems.some(item => window.AtelierCatalogueArt?.heroId(item) === hero)) hero = '';
+    const libQ = String(libraryQuery || '').trim();
+    if (libQ !== lastLibraryQuery) showAll = false;
+    if (showAll) return allItems;
     let result = allItems;
-    if (libraryQuery) {
-      result = result.filter(i => window.AtelierLibraryTools?.matches(i, libraryQuery));
+    if (libQ) {
+      result = result.filter(i => window.AtelierLibraryTools?.matches(i, libQ));
     }
     const q = query.trim().toLowerCase();
     if (q) {
@@ -95,7 +101,21 @@
     if (!bar) return;
     const libQ = String(libraryQuery || '').trim();
     lastLibraryQuery = libQ;
-    const filtered = hasActiveFilter() || !!libQ;
+    const filtered = !showAll && (hasActiveFilter() || !!libQ);
+    const visibility = document.getElementById('tray-visibility');
+    if (visibility) {
+      const toggle = document.getElementById('tray-show-all');
+      const hiddenIncluded = libQ && !showAll ? allItems.filter(item => item.selected &&
+        !window.AtelierLibraryTools?.matches(item, libQ)).length : 0;
+      visibility.hidden = !showAll && !hiddenIncluded;
+      document.getElementById('tray-hidden-included').textContent = showAll
+        ? 'Showing all tray assets' : hiddenIncluded ? `${hiddenIncluded} included hidden by Library search` : '';
+      const label = showAll ? 'Return to filtered tray' : 'Show all tray assets';
+      if (toggle.textContent !== label) toggle.textContent = label;
+      if (visibility.hidden && document.activeElement === toggle) {
+        document.getElementById('tray-controls-toggle')?.focus();
+      }
+    }
     const status = document.getElementById('tray-controls-status');
     if (status) status.textContent = filtered ? 'Filters active' : '';
     if (allItems.length < 2 && !filtered) {
@@ -126,6 +146,7 @@
             btn.dataset.type = key;
             btn.textContent = TYPE_LABELS[key];
             btn.addEventListener('click', () => {
+              showAll = false;
               type = key;
               window.renderSidebar?.();
             });
@@ -144,16 +165,19 @@
         summary.replaceChildren();
         const span = document.createElement('span');
         span.textContent = `Showing ${visibleItems.length} of ${allItems.length}` + (libQ ? ' (Library filter)' : '');
-        const inc = document.createElement('button');
-        inc.type = 'button'; inc.className = 'tray-filter-link'; inc.textContent = 'Include shown';
-        inc.addEventListener('click', () => setShownSelection(visibleItems, true));
-        const exc = document.createElement('button');
-        exc.type = 'button'; exc.className = 'tray-filter-link'; exc.textContent = 'Exclude shown';
-        exc.addEventListener('click', () => setShownSelection(visibleItems, false));
-        const clr = document.createElement('button');
-        clr.type = 'button'; clr.className = 'tray-filter-link'; clr.textContent = 'Clear';
-        clr.addEventListener('click', clear);
-        summary.append(span, inc, exc, clr);
+        summary.append(span);
+        if (visibleItems.length) {
+          const inc = document.createElement('button');
+          inc.type = 'button'; inc.className = 'tray-filter-link'; inc.textContent = 'Include shown';
+          inc.addEventListener('click', () => setShownSelection(visibleItems, true));
+          const exc = document.createElement('button');
+          exc.type = 'button'; exc.className = 'tray-filter-link'; exc.textContent = 'Exclude shown';
+          exc.addEventListener('click', () => setShownSelection(visibleItems, false));
+          const clr = document.createElement('button');
+          clr.type = 'button'; clr.className = 'tray-filter-link'; clr.textContent = 'Clear';
+          clr.addEventListener('click', clear);
+          summary.append(inc, exc, clr);
+        }
       }
     }
     syncHeroChips();
@@ -394,10 +418,15 @@
       shortWindow.addEventListener('change', useDefault);
       useDefault();
     }
+    document.getElementById('tray-show-all')?.addEventListener('click', () => {
+      showAll = !showAll;
+      window.renderSidebar?.();
+    });
     const input = document.getElementById('tray-search');
     if (input) {
       input.addEventListener('input', () => {
         query = input.value;
+        showAll = false;
         clearTimeout(searchTimer);
         searchTimer = setTimeout(() => { searchTimer = 0; window.renderSidebar?.(); }, 100);
       });
@@ -409,6 +438,7 @@
         clearTimeout(searchTimer);
         searchTimer = 0;
         activeProject = next;
+        showAll = false;
         knownProfileCount = 0;
         if (next) refreshProfileCount(next);
         query = '';

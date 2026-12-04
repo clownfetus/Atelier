@@ -159,6 +159,11 @@ function textureEditorMenuItem(item) {
 // adapters add navigation context only; asset publication stays with each editor.
 window.AtelierAssetEditors = Object.freeze({
   projectAssets:()=>Object.values(sidebarData),
+  revealLibraryAsset,
+  showOnModelAction(item) {
+    if (!window.AtelierViewport?.canShowOnModel?.(item)) return null;
+    return {icon:'box', label:'Show on model', action:() => window.AtelierViewport?.showLibraryAsset?.(item, libraryAssetVisit(item))};
+  },
   async material(item, slot) {
     await openMaterialEditor(item);
     if (!slot || matEditor?.game_rel !== item.game_rel) return;
@@ -292,6 +297,8 @@ function _ctxItemsCard(card) {
     icon: 'copy', label: 'Copy asset path',
     action: () => copyLibraryAssetPath(card.asset_path),
   });
+  const showOnModel = window.AtelierAssetEditors?.showOnModelAction?.(card);
+  if (showOnModel) items.push(showOnModel);
   if (card.readOnly) return items;
   if (card.file_type === 'texture' && card.game_rel) {
     items.push(textureEditorMenuItem(card));
@@ -319,6 +326,9 @@ function _ctxItemsCard(card) {
   if (card.imported && card.file_type === "texture" && card.game_rel) {
     if (items.length) items.push("sep");
     items.push({ icon: "image-plus", label: "Replace with Image", action: () => { _ctxFileTarget = card.game_rel; _ctxFileInput.click(); } });
+    if (window.AtelierSMapsUI?.eligible(card)) items.push({
+      icon: 'palette', label: 'Process matching project S map…', action: () => processSMaps(card.game_rel),
+    });
   }
   if (card.imported && card.token) {
     if (items.length && items[items.length - 1] !== "sep") items.push("sep");
@@ -343,6 +353,9 @@ function _ctxItemsSidebar(item) {
     if (items.length) items.push("sep");
     items.push(textureEditorMenuItem({...item, imported:true}));
     items.push({ icon: "image-plus", label: "Replace with Image", action: () => { _ctxFileTarget = item.game_rel; _ctxFileInput.click(); } });
+    if (window.AtelierSMapsUI?.eligible(item)) items.push({
+      icon: 'palette', label: 'Process matching project S map…', action: () => processSMaps(item.game_rel),
+    });
     items.push({ icon: "sliders-horizontal", label: "Export options…", action: () => openTexOpts(item) });
   }
   if (items.length) items.push("sep");

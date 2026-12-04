@@ -20,6 +20,23 @@ export function boundTextures(info) {
   return (info.texture_sources || []).filter(source => source.game_rel && source.url && !source.inferred);
 }
 
+// A file can describe several surfaces. A Library handoff starts with one
+// explicitly selected primitive and a cooked slot on that primitive's mesh.
+export function libraryBinding(section, info, texture = null) {
+  if (!section?.mesh_game_rel || !section.id || !section.material.visible || !verifiedBinding(info)
+      || info.preview_game_rel || info.preview_hidden || info.shared_slots?.length
+      || info.mesh_game_rel !== section.mesh_game_rel || !Number.isInteger(info.slot_index)
+      || info.slot_index < 0 || !info.slot_name) return null;
+  if (texture) {
+    if (!texture.slot || texture.custom || texture.inferred) return null;
+    const slots = boundTextures(info).filter(source => source.slot === texture.slot);
+    if (slots.length !== 1 || slots[0].custom || slots[0].game_rel !== texture.game_rel) return null;
+  }
+  return {sectionId:section.id, mesh:section.mesh_game_rel, material:info.game_rel,
+    slot:info.slot_name, slotIndex:info.slot_index, textureSlot:texture?.slot || null,
+    gameRel:texture?.game_rel || info.game_rel, fileType:texture ? 'texture' : 'material'};
+}
+
 export function relatedMaterials(data, path) {
   const key = assetKey(path);
   return Object.keys(data).filter(name => verifiedBinding(data[name]) && assetKey(data[name].game_rel) === key);

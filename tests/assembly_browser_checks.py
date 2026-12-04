@@ -1,7 +1,11 @@
 """Assembly interactions in Chromium, using clearly labelled synthetic geometry."""
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
+from unittest.mock import patch
+
+from playwright.sync_api import expect
 import json
 from PIL import Image
 
@@ -12,9 +16,11 @@ window.__assembly = {
  refresh:()=>refreshAssemblyMeshes(new Set(meshMeta.map(meta=>meta.game_rel))),
  orbitAndOpen:()=>{controls.rotateLeft(.12);const before=window.__assembly.state();document.querySelector('#assembly-material-context .assembly-primary').click();return before;},
  state:()=>({camera:camera.position.toArray(),target:controls.target.toArray(),selected:selectedMaterial,raf,
+   form:lobbyShape, handoffPending:!!libraryHandoff?.busy, mesh:matData[selectedMaterial]?.mesh_game_rel, instance:assembly.selectedSurface()?.object?.uuid,
    canvas:[renderer.domElement.width,renderer.domElement.height,renderer.domElement.clientWidth,renderer.domElement.clientHeight],
    surface:assembly.selectedSurface()?.object?.name,project:viewportProject,decodes:window.__assemblyDecodes||0}),
- point:()=>{const p=new THREE.Vector3(0,1.5,.3).project(camera),r=renderer.domElement.getBoundingClientRect();
+ point:(name)=>{const world=name ? modelRoot.getObjectByName(name).getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0,1.5,.3);
+   const p=world.project(camera),r=renderer.domElement.getBoundingClientRect();
    return {x:r.x+(p.x+1)*r.width/2,y:r.y+(1-p.y)*r.height/2};},
 };
 loader.loadAsync = async url=>{
@@ -51,16 +57,23 @@ def run_assembly_checks(context, url, report, checks):
         ('BaseColor', texture, 'basecolor'), ('SpecularTexture', 'Textures/T_Specular', 'specular'),
         ('Normal', 'MyMod/T_PaintedNormal', 'normal'), ('DyeingTexture', 'Textures/T_ColorID', 'dye')]]
     maps[2].update(custom=True, url='/api/material_custom_texture/preview?game_rel=Materials/MI_Body&slot=Normal&v=custom')
+    binding = {'path': texture, 'held': [], 'hold': False, 'fail': False}
     def materials(route):
+        if binding['hold']:
+            binding['held'].append(route)
+            return
+        if binding['fail']:
+            route.fulfill(json={'ok':False, 'error':'Fixture material read failed'})
+            return
         result = {}
         for model in route.request.post_data_json['meshes']:
             for slot in model['slots']:
                 index = slot['material_index']
                 result[slot['key']] = dict(game_rel=('Weapon/Materials/MI_Same' if index == 2 else 'Materials/'+slot['name']),
                     mesh_game_rel=model['game_rel'], slot_name=slot['name'], slot_index=index,
-                    mapping_via='name' if index == 3 else 'imports', colors=[{'name':'BaseTint','rgba':[.1,.3,.65,1]}],
+                    mapping_via='name' if index == 3 or model['game_rel'].endswith('_Lobby_Unverified') else 'imports', colors=[{'name':'BaseTint','rgba':[.1,.3,.65,1]}],
                     scalars=[], surface={'parent':'M_Character','blend':'BLEND_Opaque'},
-                    textures={'BaseColor':texture}, texture_sources=maps if index == 0 else [dict(maps[0],game_rel='Other/Textures/T_Shared')] if index == 2 else [],
+                    textures={'BaseColor':binding['path']}, texture_sources=[dict(maps[0],game_rel=binding['path']), *maps[1:]] if index == 0 else [dict(maps[0],game_rel='Other/Textures/T_Shared')] if index == 2 else [],
                     texture_roles={'basecolor':texture}, tex_ver={texture:'0'})
         route.fulfill(json={'ok':True,'materials':result})
     tab.route('**/api/skin_materials', materials)
@@ -89,6 +102,15 @@ def run_assembly_checks(context, url, report, checks):
     tab.route('**/api/texture_png?*', lambda route: route.fulfill(body=diffuse,content_type='image/png'))
     tab.route('**/api/assembly_thumbnail?*', lambda route: (thumbnails.append(route.request.url),route.fulfill(body=png((132,115,207,255)) if 'slot=Normal' in route.request.url else diffuse,content_type='image/png')))
     tab.route('**/api/assembly_references', lambda route: (effects_reads.append(route.request.post_data_json),route.fulfill(json={'ok':True,'effects':[],'warnings':[],'scope':'Direct outgoing package references only; reverse VFX references are not indexed.'})))
+
+    def click_surface(name=None):
+        point = tab.wait_for_function('''name=>{
+          const point = __assembly.point(name);
+          return document.elementFromPoint(point.x, point.y)?.id === 'viewport-canvas' && point;
+        }''', arg=name).json_value()
+        tab.mouse.click(point['x'], point['y'])
+        return point
+
     try:
         tab.goto(url); tab.wait_for_function('window.__assembly && window.atelierProject?.()')
         tab.wait_for_selector('#grid-area .card')
@@ -122,16 +144,81 @@ def run_assembly_checks(context, url, report, checks):
             return result;
           };
         }""")
-        point = tab.evaluate('__assembly.point()'); tab.mouse.click(point['x'],point['y'])
-        tab.wait_for_selector('#assembly-links.is-linking', state='visible', timeout=3000)
-        highlights = tab.locator('#assembly-links .assembly-link-glint').evaluate_all(
-            'paths=>paths.map(path=>{const s=getComputedStyle(path);return [s.stroke,s.filter,s.animationName,s.animationIterationCount]})')
-        assert len(highlights) == 2 and highlights[0][0] != highlights[1][0], highlights
-        assert all(halo.startswith('drop-shadow(') and animation == 'assembly-link-glint' and repeats == '1'
-                   for _, halo, animation, repeats in highlights), highlights
-        tab.wait_for_selector('#assembly-links', state='hidden')
-        checks.append('Verified links carry distinct material and texture highlights and retract after one draw')
+        tab.evaluate("""() => {
+          window.__bindingPulses = [];
+          document.addEventListener('animationstart', event => {
+            const cue = event.target;
+            if (event.animationName !== 'assembly-worklight') return;
+            const route = cue.querySelector('.assembly-worklight-route');
+            const flight = cue.querySelector('.assembly-worklight-flight');
+            const flightStyle = flight && getComputedStyle(flight);
+            const travel = flight?.getAnimations().find(animation => animation.animationName === 'assembly-worklight-travel');
+            const rect = cue.getBoundingClientRect();
+            const card = document.querySelector('.assembly-material-card');
+            const target = card?.querySelector('.assembly-material-swatch')?.getBoundingClientRect();
+            const end = route?.getPointAtLength(route.getTotalLength());
+            const start = route?.getPointAtLength(0);
+            if (window.__holdWorklight) cue.getAnimations().forEach(animation => animation.pause());
+            window.__bindingPulses.push({piece:cue.dataset.piece, count:getComputedStyle(cue).animationIterationCount,
+              routes:cue.querySelectorAll('.assembly-worklight-route').length, cellSize:cue.querySelector('.assembly-worklight-cells circle').r.baseVal.value,
+              material:card?.dataset.asset, travel:travel?.animationName, travelDuration:travel?.effect.getTiming().duration,
+              duration:parseFloat(getComputedStyle(cue).animationDuration) * 1000, rounded:route?.getAttribute('d').includes(' A'),
+              packet:flight && flight.getAttribute('stroke-dasharray').split(' ').map(Number),
+              sharesRoute:flight?.getAttribute('d') === route?.getAttribute('d'),
+              width:flightStyle && parseFloat(flightStyle.strokeWidth),
+              source:start && {x:rect.left + start.x, y:rect.top + start.y},
+              targetError:end ? Math.hypot(rect.left + end.x - target.left - 1, rect.top + end.y - target.top - target.height / 2) : null});
+          });
+        }""")
+        click_surface()
+        tab.wait_for_function('__bindingPulses.length === 1', timeout=5000)
+        pulse = tab.evaluate('__bindingPulses[0]')
+        assert (pulse['piece'], pulse['count'], pulse['routes']) == ('material','1',1), pulse
+        assert pulse['material'] == 'Materials/MI_Body' and pulse['travel'] == 'assembly-worklight-travel', pulse
+        assert pulse['cellSize'] >= 3 and pulse['targetError'] < 1, pulse
+        tail, gap1, middle, gap2, lead, return_gap = pulse['packet']
+        assert pulse['sharesRoute'] and pulse['duration'] == 680 and tail < middle < lead, pulse
+        assert pulse['rounded'] and 0 < pulse['travelDuration'] < pulse['duration'], pulse
+        assert gap1 > gap2 > pulse['width'] and return_gap > gap1 + gap2, pulse
+        tab.locator('.assembly-worklight').wait_for(state='detached')
+        assert len(tab.evaluate('__bindingPulses')) == 1
+        checks.append('The actual model click draws one SVG path to the verified material swatch and settles without replay')
+        checks.append('Three broad, unequally spaced cells travel on the same verified route in the 680 ms cue')
         tab.wait_for_selector('.assembly-texture-card')
+        tab.evaluate('window.__holdWorklight = true')
+        arm = click_surface('Arm fixture 1')
+        tab.wait_for_function('__bindingPulses.length === 2')
+        assert tab.evaluate('__assembly.state().surface') == 'Arm fixture 1'
+        source = tab.evaluate('__bindingPulses.at(-1).source')
+        assert abs(source['x'] - arm['x']) < 2 and abs(source['y'] - arm['y']) < 2, (source, arm)
+        tab.evaluate("""() => {
+          const cue = document.querySelector('.assembly-worklight');
+          if (cue) cue.getAnimations().forEach(animation => animation.cancel());
+        }""")
+        tab.locator('.assembly-worklight').wait_for(state='detached')
+        assert len(tab.evaluate('__bindingPulses')) == 2
+        click_surface()
+        tab.wait_for_function('__bindingPulses.length === 3')
+        tab.emulate_media(reduced_motion='reduce')
+        tab.locator('.assembly-worklight').wait_for(state='detached')
+        tab.emulate_media(reduced_motion='no-preference')
+        tab.wait_for_function("__assembly.state().surface === 'Torso fixture'")
+        assert len(tab.evaluate('__bindingPulses')) == 3 and not tab.locator('.assembly-worklight').count()
+        motion = tab.locator('#settings-motion')
+        set_motion = '(control, mode)=>{control.value=mode;control.dispatchEvent(new Event("change"));}'
+        motion.evaluate(set_motion, 'calm')
+        tab.wait_for_function("document.documentElement.dataset.motionMode === 'calm'")
+        click_surface()
+        tab.wait_for_function('__bindingPulses.length === 4')
+        pulse = tab.evaluate('__bindingPulses.at(-1)')
+        assert pulse['routes'] == 1 and pulse['packet'] is None, pulse
+        motion.evaluate(set_motion, 'off')
+        tab.locator('.assembly-worklight').wait_for(state='detached')
+        motion.evaluate(set_motion, 'full')
+        tab.evaluate('window.__holdWorklight = false')
+        assert len(tab.evaluate('__bindingPulses')) == 4 and not tab.locator('.assembly-worklight').count()
+        checks.append('Shared material anchors follow the clicked primitive, and cancelling or changing OS motion does not replay the cue')
+        checks.append('Calm shows the same one-shot route without travel, and Motion Off removes it immediately')
         assert tab.locator('.assembly-texture-card').count() == 4
         tab.wait_for_function('__thumbOpenings.length>0')
         opening = tab.evaluate('__thumbOpenings[0]')
@@ -162,6 +249,8 @@ def run_assembly_checks(context, url, report, checks):
         checks.append('Hiding and restoring panels gives the model more room and preserves the selected surface and camera')
         tab.locator('.assembly-texture-card').first.click()
         assert not image_actions
+        tab.wait_for_function("__bindingPulses.at(-1)?.piece === 'texture'")
+        assert tab.evaluate("__bindingPulses.at(-1).routes") == 0
         assert tab.locator('.assembly-section.is-related').count() == 3, 'Torso and two arms share the exact material texture'
         assert not tab.locator('.assembly-section.is-related').filter(has_text='Same').count(), 'Same texture filename in another folder is unrelated'
         tab.wait_for_function("[...document.querySelectorAll('.assembly-texture-preview img')].some(img=>img.complete&&img.naturalWidth)")
@@ -214,12 +303,14 @@ def run_assembly_checks(context, url, report, checks):
         tab.wait_for_selector('#material-overlay.active'); tab.wait_for_selector('#mattex0')
         tab.locator('#mat-close').click(); tab.wait_for_selector('#viewport-overlay.active')
         tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
-        tab.locator('.assembly-section').filter(has_text='Unknown').click()
+        count = tab.evaluate('__bindingPulses.length')
+        click_surface('Unverified fixture')
         tab.wait_for_function("document.getElementById('assembly-material-context').textContent.includes('Reference unverified')")
+        assert tab.evaluate('__bindingPulses.length') == count
         assert 'Reference unverified' in tab.locator('#assembly-material-context').inner_text()
         assert tab.locator('#assembly-stage-selection [data-piece]').count() == 1
         assert not tab.locator('#assembly-material-context h3[data-piece], #assembly-textures h3[data-piece]').count()
-        assert not tab.locator('#assembly-links').is_visible()
+        assert not tab.locator('.assembly-worklight').count()
         assert not tab.locator('.assembly-texture-card').count()
         assert tab.locator('#viewport-material-editor').is_hidden()
         assert 'Materials/MI_Unknown' in tab.locator('#assembly-material-context').inner_text()
@@ -283,7 +374,7 @@ def run_assembly_checks(context, url, report, checks):
         tab.wait_for_function("document.querySelector('.assembly-texture-card[data-slot=BaseColor]').textContent.includes('In project')")
         checks.append('Assembly texture clicks select a slot. The context menu prepares the project image before opening it')
         tab.emulate_media(reduced_motion='reduce'); tab.locator('.assembly-section').first.click()
-        assert not tab.locator('#assembly-links').is_visible()
+        assert not tab.locator('.assembly-worklight').count()
         for theme in ('dark','light'):
             tab.evaluate('(theme)=>{localStorage.setItem("atelier.theme",theme);location.reload()}',theme)
             tab.wait_for_function('window.__assembly && window.atelierProject?.()')
@@ -312,7 +403,7 @@ def run_assembly_checks(context, url, report, checks):
         }''')
         assert all(panel and panel == trail for panel, trail in markers), markers
         assert len({tuple(panel[1:]) for panel, _ in markers}) == 3, markers
-        assert not tab.locator('#assembly-links').is_visible()
+        assert not tab.locator('.assembly-worklight').count()
         checks.append('In a 1024×768 reduced-motion window, the chosen row, inspector and texture shelf match the trail by shape and colour')
         assert tab.locator('#viewport-box').evaluate('el=>el.scrollWidth<=el.clientWidth+2')
         assert tab.locator('#viewport-body').evaluate('el=>el.scrollWidth<=el.clientWidth+2')
@@ -333,9 +424,43 @@ def run_assembly_checks(context, url, report, checks):
         tab.wait_for_function("document.querySelector('#assembly-texture-cards').textContent.includes('No texture slots')")
         assert tab.locator('#assembly-material-context h3[data-piece="material"]').is_visible()
         assert not tab.locator('#assembly-textures h3[data-piece]').count()
-        assert not tab.locator('#assembly-links').is_visible()
+        assert not tab.locator('.assembly-worklight').count()
         motion.select_option(previous_motion, force=True)
         checks.append('Motion Off keeps the verified material marker and omits the texture marker when there are no slots')
+
+        tab.evaluate("""() => {
+          window.__compactWorklight = [];
+          document.addEventListener('animationstart', event => {
+            if (event.animationName !== 'assembly-worklight') return;
+            const cue = event.target;
+            window.__compactWorklight.push({theme:document.documentElement.dataset.theme,
+              flight:cue.querySelectorAll('.assembly-worklight-flight').length,
+              route:cue.querySelectorAll('.assembly-worklight-route').length,
+              clipped:getComputedStyle(cue.querySelector('.assembly-worklight-cells')).clipPath.startsWith('inset(')});
+          });
+        }""")
+        for theme in ('dark', 'light'):
+            tab.locator('#settings-theme').evaluate(set_motion, theme)
+            click_surface()
+            tab.wait_for_function("theme=>__compactWorklight.some(cue=>cue.theme===theme)", arg=theme)
+            pulse = tab.evaluate('__compactWorklight.at(-1)')
+            assert pulse == {'theme':theme, 'flight':1, 'route':1, 'clipped':True}, pulse
+            tab.locator('.assembly-worklight').wait_for(state='detached')
+        checks.append('At 1024×768 the travelling cells and clipped swatch handoff work in light and dark')
+
+        tab.set_viewport_size({'width':700,'height':1000})
+        tab.wait_for_function('''() => {
+          const [width, height, clientWidth, clientHeight] = __assembly.state().canvas;
+          return clientWidth > 650 && Math.abs(width - clientWidth * devicePixelRatio) < 2
+            && Math.abs(height - clientHeight * devicePixelRatio) < 2;
+        }''')
+        click_surface()
+        tab.wait_for_function('__compactWorklight.length === 3')
+        pulse = tab.evaluate('__compactWorklight.at(-1)')
+        assert pulse == {'theme':'light', 'flight':0, 'route':0, 'clipped':True}, pulse
+        tab.locator('.assembly-worklight').wait_for(state='detached')
+        tab.set_viewport_size({'width':1024,'height':768})
+        checks.append('A stacked 700px inspector keeps the swatch pulse without a route through the texture shelf')
 
         effects = [{'name':f'NS_AssemblyFixture_LongEffectName_{i:02d}',
                     'game_rel':f'VFX/NS_AssemblyFixture_{i:02d}', 'sources':[MESH]} for i in range(1, 31)]
@@ -365,9 +490,11 @@ def run_assembly_checks(context, url, report, checks):
         geometry_tab.click()
         assert tab.evaluate('__assembly.state().surface') == before['surface']
         checks.append('A long Effects list wraps, scrolls and opens its last VFX from the keyboard in a 1024×510 window')
+        run_library_roundtrip_checks(tab, report, checks, texture, binding, materials, png)
         assert not errors,errors
     except Exception:
-        (report/'assembly-failure.json').write_text(json.dumps({'state':tab.evaluate('__assembly.state()'),'errors':errors},indent=2))
+        (report/'assembly-failure.json').write_text(json.dumps({'state':tab.evaluate('__assembly.state()'),'errors':errors,
+            'focus':tab.evaluate('document.activeElement?.outerHTML?.slice(0,300)')},indent=2))
         tab.screenshot(path=str(report/'assembly-failure.png')); raise
     finally:
         tab.close()
@@ -406,3 +533,288 @@ def assert_brand_presentation(tab):
             assert (styles['size'],styles['height'],styles['title']) == ('13px','36px','20px'), styles
             assert (styles['previewRadius'],styles['swatchRadius']) == ('6px','4px'), styles
             assert 'Fragment Mono' in styles['path'] and styles['divider'] and styles['handle'] >= 3, styles
+
+
+def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_materials, png):
+    from atelier import config, legacy_pak, project_meta
+    from atelier.handlers.wwise_pak import PakReader, write_loose_pak
+    from atelier.web import routes
+
+    project = tab.evaluate('atelierProject()')
+    # The fixture writes baseline PNGs out of band. Keep those writes from
+    # racing the browser's in-app replacement and material revalidation.
+    tab.evaluate('_eventSource?.close()')
+    project_root = config.project_dir(project)
+    other = 'Other/Textures/T_Shared'
+    material = 'Materials/MI_Body'
+    base = texture.rsplit('/', 1)[0]
+    game_prefix = 'Marvel/Content/Marvel/'
+    before_pixels = png((45, 103, 163, 255))
+    authored_pixels = png((178, 74, 109, 201))
+    texture_path = Path(config.project_base(texture, project_root) + '.png')
+    for asset in (texture, other):
+        path = Path(config.project_base(asset, project_root) + '.png')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(before_pixels)
+    project_meta.set_deselected(project_root, [texture, other])
+    exports, requests = [], []
+
+    def browse(route):
+        path = parse_qs(urlsplit(route.request.url).query).get('path', [''])[0]
+        assets = {base: (texture, 'texture'), 'Other/Textures': (other, 'texture'),
+                  'Materials': (material, 'material')}
+        if path not in assets:
+            return route.fallback()
+        asset, file_type = assets[path]
+        route.fulfill(json=[{'name': asset.split('/')[-1], 'game_rel': asset, 'rel_path': asset,
+                             'type': 'asset', 'file_type': file_type, 'imported': file_type == 'texture',
+                             'token': routes.token(asset), 'asset_path': '../../../' + game_prefix + asset + '.uasset'}])
+
+    def find(route):
+        query = parse_qs(urlsplit(route.request.url).query)['q'][0]
+        assets = [{'game_rel': path, 'name': 'T_Shared', 'parent': path.rsplit('/', 1)[0],
+                   'file_type': 'texture'} for path in (texture, other) if query.casefold() in path.casefold()]
+        route.fulfill(json={'heroes':[], 'skins':[], 'folders':[], 'assets':assets, 'totals':{'assets':len(assets)}})
+
+    def dispatch(route):
+        body = route.request.post_data_json
+        assert body['items'] == [texture] and body['copy_to_mods'] is False
+        requests.append({'project': route.request.headers['x-atelier-project'], 'body': body})
+        route.continue_()
+
+    def pack_fixture(mod_name, textures, materials, out_dir, **options):
+        # The app's real HTTP export dispatch runs through this replacement at the cooker boundary.
+        # This container uses Atelier's real loose-PAK format and holds the authored PNG bytes.
+        assert textures == [texture] and not materials and not any(options.get(key) for key in
+            ('curve_items', 'vfx_items', 'mesh_items', 'audio_items'))
+        assert Path(config.get_import_root()).resolve() == Path(project_root).resolve()
+        pak = report / f'entry-{len(exports)+1}-png-fixture.pak'
+        entry = game_prefix + texture + '.png'
+        authored = texture_path.read_bytes()
+        write_loose_pak(pak, {entry: authored})
+        names, problem = legacy_pak.check(str(pak))
+        assert problem is None and names == [entry], (names, problem)
+        assert PakReader(pak).read_file(entry) == authored
+        with Image.open(BytesIO(authored)) as image:
+            assert image.getpixel((0,0)) == (178, 74, 109, 201)
+        exports.append({'entry': entry, 'png_sha256': sha256(authored).hexdigest(),
+                        'pak_sha256': sha256(pak.read_bytes()).hexdigest()})
+        return {'ok':True, 'pak':str(pak), 'artifacts':[str(pak)], 'applied':['Fixture PNG · ' + texture]}
+
+    tab.route('**/api/browse?*', browse)
+    tab.route('**/api/search?*', find)
+    tab.route('**/api/check_mod_conflict?*', lambda route: route.fulfill(json={'default':False,'mods':False}))
+    tab.route('**/api/install_mod', dispatch)
+    tab.route('**/api/texture_recolour?*', lambda route: route.fulfill(json={'ok': True, 'recipe':None}))
+    tab.route('**/api/texture_recolour/preview', lambda route: route.fulfill(body=authored_pixels, content_type='image/png'))
+    tab.set_viewport_size({'width': 1024, 'height': 768})
+    tab.emulate_media(reduced_motion='reduce')
+    tab.evaluate('loadSidebar()')
+    tray = tab.locator(f'#sidebar-list .sb-item[data-game-rel="{texture}"]')
+    expect(tray).to_be_visible()
+    slots = tab.locator('#assembly-texture-actions')
+    diffuse = tab.locator('.assembly-texture-card[data-slot="BaseColor"]')
+    reveal = slots.get_by_role('button',name='Reveal in Library',exact=True)
+    exact_card = tab.locator(f'#grid-area .card[data-library-path="{texture}"]')
+    show = tab.get_by_role('button', name='Show on model', exact=True)
+    view = tab.locator('#viewport-overlay')
+    review = tab.locator('#export-review-overlay')
+
+    def model_point():
+        return tab.evaluate('''async () => {
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return __assembly.point();
+        }''')
+
+    def pick_visual_diffuse():
+        point = model_point()
+        tab.mouse.click(point['x'],point['y'])
+        tab.wait_for_function("__assembly.state().surface === 'Torso fixture'")
+        diffuse.click()
+        expect(reveal).to_be_visible()
+
+    def find_exact_path():
+        field = tab.locator('#search-input')
+        field.fill(texture)
+        expect(tab.locator('#search-results').get_by_role('option')).to_have_count(1)
+        field.press('ArrowDown')
+        field.press('Enter')
+        expect(exact_card).to_be_focused()
+
+    def use_file_chooser(action):
+        with tab.expect_response('**/api/replace_texture') as response:
+            with tab.expect_file_chooser() as chooser:
+                action()
+            chooser.value.set_files({'name':'authored-diffuse.png','mimeType':'image/png','buffer':authored_pixels})
+        result = response.value.json()
+        assert result['ok'] and result['game_rel'] == texture
+        assert response.value.request.headers['x-atelier-project'] == quote(project, safe='')
+
+    def export():
+        tab.locator('#install-btn').click()
+        expect(review.get_by_text(texture, exact=True)).to_have_count(1)
+        expect(review.get_by_text(other, exact=True)).to_have_count(1)
+        expect(review.get_by_text('Included changes · 1', exact=True)).to_be_visible()
+        expect(review.get_by_text('Excluded changes · 1', exact=True)).to_be_visible()
+        review.get_by_role('button', name='Export mod', exact=True).click()
+        expect(review.get_by_role('heading', name='Mod exported', exact=True)).to_be_visible(timeout=15000)
+        tab.keyboard.press('Escape')
+        expect(review).to_be_hidden()
+
+    pick_visual_diffuse()
+    details = tab.locator('.assembly-material-details')
+    details.locator('summary').press('Enter')
+    reveal_material = details.get_by_role('button', name='Reveal in Library', exact=True)
+    reveal_material.press('Enter')
+    material_card = tab.locator(f'#grid-area .card[data-library-path="{material}"]')
+    expect(material_card).to_be_focused()
+    material_card.press('Shift+F10')
+    show.press('Enter')
+    expect(reveal_material).to_be_focused()
+    expect(tab.locator('#assembly-material-context')).to_contain_text(material)
+    checks.append('The selected material reveals its exact folder and returns keyboard focus to the same material details')
+
+    pick_visual_diffuse()
+    before = tab.evaluate('__assembly.state()')
+    tab.get_by_label('Target hex colour', exact=True).fill('#BB4466')
+    tab.get_by_label('Target hex colour', exact=True).press('Tab')
+    expect(tab.get_by_role('button', name='Cancel preview', exact=True)).to_be_visible()
+    reveal.press('Enter')
+    expect(view).to_be_visible()
+    expect(tab.locator('#viewport-status')).to_contain_text('Save or cancel')
+    tab.get_by_role('button', name='Cancel preview', exact=True).click()
+    diffuse.click()
+    tab.locator('.assembly-texture-card[data-slot="Normal"]').click()
+    expect(reveal).to_have_count(0)
+    expect(slots).to_contain_text('This image belongs to the material slot.')
+    diffuse.click()
+    reveal.press('Enter')
+    expect(exact_card).to_be_focused()
+    expect(tab.locator('#sel-count')).to_have_text('0 of 2 included')
+    expect(tab.locator('#install-btn')).to_be_disabled()
+    tab.evaluate("""() => Object.defineProperty(navigator,'clipboard',{configurable:true,
+        value:{writeText:async value=>window.copiedLibraryPath=value}})""")
+    exact_card.press('Shift+F10')
+    tab.get_by_role('button', name='Copy asset path', exact=True).click()
+    assert tab.evaluate('window.copiedLibraryPath') == '../../../' + game_prefix + texture + '.uasset'
+
+    # Enter through full-path search in Library, then restore the explicitly chosen target
+    # even though Torso and two arms share it.
+    find_exact_path()
+    exact_card.press('Shift+F10')
+    show.press('Enter')
+    expect(view).to_be_visible()
+    expect(reveal).to_be_focused()
+    after = tab.evaluate('__assembly.state()')
+    assert all(before[key] == after[key] for key in ('surface','instance','mesh','form','selected','project','decodes'))
+    assert all(abs(a-b) < 1e-9 for a,b in zip(before['camera'],after['camera']))
+    expect(diffuse).to_have_attribute('aria-pressed','true')
+    tab.screenshot(path=str(report / 'assembly-library-return-1024.png'), animations='disabled')
+    checks.append('The keyboard Library round-trip preserves the explicitly clicked instance, form, slot and clipboard path, with shared surfaces and excluded edits')
+
+    with patch.object(routes, 'build_mod', side_effect=pack_fixture):
+        pick_visual_diffuse()
+        use_file_chooser(lambda: slots.get_by_role('button', name='Replace texture', exact=True).click())
+        tab.locator('#viewport-close').click()
+        expect(exact_card).to_be_focused()
+        expect(tab.locator('#sel-count')).to_have_text('0 of 2 included')
+        tray.locator('.sb-check').click()
+        export()
+
+        # Start again with original project pixels and enter directly from the full Library path.
+        texture_path.write_bytes(before_pixels)
+        tab.set_viewport_size({'width':1400,'height':900})
+        find_exact_path()
+        exact_card.press('Shift+F10')
+        expect(show).to_have_count(0)
+        use_file_chooser(lambda: tab.get_by_role('button',name='Replace with Image',exact=True).click())
+        export()
+    assert requests[0] == requests[1] and requests[0]['project'] == quote(project, safe='')
+    assert exports[0] == exports[1], exports
+    (report/'same-asset-exports.json').write_text(json.dumps({
+        'project':project, 'routes': ['visual surface and slot', 'Library path and texture menu'],
+        'asset':texture, 'omitted_asset':other, 'requests':requests, 'archives':exports,
+        'actions_to_file_chooser': {'visual': ['click surface', 'click Diffuse', 'click Replace texture'],
+            'library': ['fill full path', 'ArrowDown', 'Enter', 'Shift+F10', 'activate Replace with Image']},
+        'archive_kind':'native UE5 v11 loose PAK containing project PNG bytes; cooked IoStore build not exercised',
+    }, indent=2))
+    checks.append('Visual and cold file-first replacement send the same reviewed project and exact asset list, with byte-identical native PNG fixture PAKs')
+
+    tab.evaluate(f"AtelierViewport.openMesh('{MESH}', 'Assembly verification')")
+    tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
+    pick_visual_diffuse()
+    reveal.click()
+    expect(exact_card).to_be_focused()
+    binding['hold'] = True
+    exact_card.press('Shift+F10')
+    show.press('Enter')
+    for _ in range(40):
+        if binding['held']:
+            break
+        tab.wait_for_timeout(50)
+    assert len(binding['held']) == 1
+    tab.locator('#btn-back').click()
+    binding['hold'] = False
+    reply_materials(binding['held'].pop())
+    tab.wait_for_function('!__assembly.state().handoffPending')
+    expect(view).to_be_hidden()
+    find_exact_path()
+    exact_card.press('Shift+F10')
+    binding['fail'] = True
+    show.press('Enter')
+    expect(tab.locator('#toast-area')).to_contain_text('Materials could not be loaded')
+    tab.wait_for_function('!__assembly.state().handoffPending')
+    expect(view).to_be_hidden()
+    binding['fail'] = False
+    exact_card.press('Shift+F10')
+    expect(show).to_be_visible()
+    binding['path'] = other
+    show.press('Enter')
+    expect(tab.locator('#toast-area')).to_contain_text('The file no longer matches the verified model slot.')
+    expect(view).to_be_hidden()
+    exact_card.press('Shift+F10')
+    expect(show).to_have_count(0)
+    tab.keyboard.press('Escape')
+    binding['path'] = texture
+    checks.append('A stale or failed read keeps Library active; a failed read permits retry and a changed binding never selects a same-named file')
+
+    tab.route('**/api/skin_lobby_forms?*', lambda route: route.fulfill(json={'ok':True, 'forms':[
+        {'shape':'1', 'meshes':[{'game_rel':MESH+'_Lobby','kind':'body','name':'Verified lobby'}]},
+        {'shape':'2', 'meshes':[{'game_rel':MESH+'_Lobby_Unverified','kind':'body','name':'Unverified lobby'}]},
+    ]}))
+    tab.evaluate(f"AtelierViewport.openMesh('{MESH}', 'Assembly verification')")
+    tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
+    models = tab.locator('#viewport-model-menu')
+    models.locator('summary').first.click()
+    tab.get_by_role('button', name='Load lobby forms', exact=True).click()
+    tab.locator('#viewport-lobby-form').select_option('2')
+    tab.wait_for_function("__assembly.state().form === '2' && document.getElementById('viewport-canvas').getAttribute('aria-busy') === 'false'")
+    point = model_point()
+    tab.mouse.click(point['x'], point['y'])
+    expect(tab.locator('#assembly-material-context')).to_contain_text('Reference unverified')
+    expect(tab.get_by_role('button', name='Reveal in Library',exact=True)).to_have_count(0)
+    models.locator('summary').first.click()
+    tab.locator('#viewport-lobby-form').select_option('1')
+    tab.wait_for_function("__assembly.state().form === '1' && document.getElementById('viewport-canvas').getAttribute('aria-busy') === 'false'")
+    pick_visual_diffuse()
+    expected_lobby = tab.evaluate('__assembly.state()')
+    assert expected_lobby['mesh'] == MESH + '_Lobby'
+    reveal.click()
+    expect(exact_card).to_be_focused()
+    tab.wait_for_function('!__assembly.state().handoffPending')
+    exact_card.press('Space')
+    tab.locator('#library-preview').get_by_role('button', name='Show on model', exact=True).press('Enter')
+    expect(reveal).to_be_focused()
+    restored_lobby = tab.evaluate('__assembly.state()')
+    assert [expected_lobby[key] for key in ('mesh','form','instance')] == [
+        restored_lobby[key] for key in ('mesh','form','instance')]
+    reveal.click()
+    expect(exact_card).to_be_focused()
+    tab.evaluate("_selectProject('Smoke B')")
+    tab.wait_for_function("atelierProject() === 'Smoke B' && !_projectOpening")
+    find_exact_path()
+    exact_card.press('Shift+F10')
+    expect(show).to_have_count(0)
+    tab.keyboard.press('Escape')
+    expect(view).to_be_hidden()
+    checks.append('A verified Lobby form round-trips its own instance; unverified forms and other projects offer no model link')

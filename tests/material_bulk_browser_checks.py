@@ -86,6 +86,7 @@ def run_material_bulk_checks(page, context, url, report, checks):
             assert not any(path.exists() for path in paths)
             assert "No existing scalar override" in tab.locator("#bulk-results").inner_text()
             assert "2 assets" in tab.locator("#bulk-status").inner_text()
+            assert tab.locator("#bulk-reviewed-count").inner_text() == "2 assets · 2 values"
             tab.locator("#bulk-value").fill("0.2")
             assert tab.locator("#bulk-apply").is_disabled()
             assert tab.locator("#bulk-results table").count() == 0
@@ -98,11 +99,34 @@ def run_material_bulk_checks(page, context, url, report, checks):
             bounds = tab.locator(".bulk-modal").bounding_box()
             assert bounds["x"] >= 0 and bounds["y"] >= 0 and bounds["y"] + bounds["height"] <= 768
             tab.screenshot(path=str(report / "material-bulk-compact.png"))
+            tab.evaluate("""() => {
+              window.__bulkConfirmations = [];
+              document.getElementById('bulk-title').addEventListener('animationstart', event => {
+                if (event.animationName === 'bulk-material-confirmed') window.__bulkConfirmations.push(event.pseudoElement);
+              });
+            }""")
             save(2)
+            tab.wait_for_function("window.__bulkConfirmations.length === 1")
+            assert tab.locator("#bulk-reviewed-count").is_hidden()
             for gr in assets[:2]:
                 assert M._mat_params(read(gr))[1][-1]["value"] == 0
             assert not paths[-1].exists()
             checks.append("Real HTTP jobs review without importing, save both opacity spellings to zero and report missing parameters; edited controls invalidate the review")
+
+            # Change the reviewed snapshot after review, not the material data.
+            stamps = tab.evaluate("window.__bulkConfirmations.length")
+            tab.locator("#bulk-select-none").click()
+            tab.locator("#bulk-list input").first.check()
+            tab.locator("#bulk-value").fill("0.5")
+            review()
+            paths[0].write_text(paths[0].read_text(encoding="utf-8") + "\n", encoding="utf-8")
+            tab.locator("#bulk-apply").click()
+            tab.wait_for_function("document.getElementById('bulk-status').textContent.startsWith('MI_One:')")
+            assert "Review the batch again" in tab.locator("#bulk-status").text_content()
+            assert tab.evaluate("window.__bulkConfirmations.length") == stamps
+            assert tab.locator("#bulk-apply").is_disabled()
+            assert M._mat_params(read(assets[0]))[1][-1]["value"] == 0
+            checks.append("A stale single-material review names the affected asset and asks for a new review without playing a success pulse")
 
             tab.keyboard.press("Escape")
             assert tab.locator("#bulk-material-open").evaluate("node => node === document.activeElement")

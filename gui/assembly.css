@@ -10,7 +10,7 @@
   width:min(98vw,1920px); height:97vh; font:var(--studio-type-body);
 }
 #viewport-box.is-assembly.expanded,:root[data-theme] #viewport-box.is-assembly.expanded { width:100vw; height:100vh; }
-.is-assembly #viewport-body { display:grid; grid-template-columns:minmax(160px,var(--assembly-geometry-width)) minmax(0,1fr) minmax(260px,var(--assembly-material-width)); grid-template-rows:minmax(160px,1fr) auto; gap:1px; background:var(--studio-workspace-gutter); }
+.is-assembly #viewport-body { position:relative; display:grid; grid-template-columns:minmax(160px,var(--assembly-geometry-width)) minmax(0,1fr) minmax(260px,var(--assembly-material-width)); grid-template-rows:minmax(160px,1fr) auto; gap:1px; background:var(--studio-workspace-gutter); }
 .is-assembly #viewport-head { min-height:56px; padding:var(--studio-space-2) var(--studio-space-3); gap:var(--studio-space-3); }
 .is-assembly .vp-workspace-label { font-size:var(--studio-text-detail); }
 .is-assembly .vp-workspace-label > svg { display:none; }
@@ -102,52 +102,70 @@
   clip-path:polygon(30% 8%,82% 8%,82% 38%,64% 50%,82% 62%,82% 92%,20% 92%,20% 28%,30% 28%);
 }
 .assembly-connection-arrow { color:var(--acc); flex:none; opacity:.65; }
-/* The link draws out from the part to its panels (280ms), holds, then retracts into them (190ms). It sits at
-   65% ink the whole time and never fades (P4b.7). */
-#assembly-links { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:2; visibility:hidden; opacity:.65; overflow:visible; }
-#assembly-links path { fill:none; stroke:var(--acc); stroke-width:1; stroke-dasharray:3 5; }
-#assembly-links > g > path {
-  filter:drop-shadow(0 0 1px var(--assembly-link-glow)) drop-shadow(0 0 4px var(--assembly-link-glow));
+.assembly-worklight { display:none; }
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  :root[data-motion-mode=full] .assembly-worklight[data-mode=full],
+  :root[data-motion-mode=calm] .assembly-worklight[data-mode=calm] {
+    display:block; position:absolute; inset:0; width:100%; height:100%;
+    pointer-events:none; z-index:3;
+    --worklight-duration:680ms;
+    animation:assembly-worklight var(--worklight-duration) linear both;
+  }
+  :root[data-motion-mode=calm] .assembly-worklight[data-mode=calm] { --worklight-duration:420ms; }
+  .assembly-worklight[data-piece=material] { color:var(--atelier-material); }
+  .assembly-worklight[data-piece=texture] { color:var(--atelier-texture); }
+  :is(.assembly-worklight-route,.assembly-worklight-flight) { fill:none; stroke:currentColor; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+  .assembly-worklight-source { fill:var(--atelier-mesh); stroke:var(--bg2); stroke-width:1; }
+  .assembly-worklight-cells { overflow:hidden; fill:currentColor; }
+  .assembly-worklight[data-piece=material] .assembly-worklight-cells { clip-path:inset(1px round var(--studio-shape-xs)); }
+  .assembly-worklight:has(.assembly-worklight-flight) { --worklight-rest-opacity:1; }
+  .assembly-worklight[data-mode=full] .assembly-worklight-route {
+    stroke-width:1.5;
+    animation:assembly-worklight-trace var(--worklight-duration) linear both;
+  }
+  .assembly-worklight-flight {
+    stroke-width:7;
+    animation:assembly-worklight-travel var(--studio-motion-travel) var(--studio-easing) both,
+      assembly-worklight-pass var(--worklight-duration) linear both;
+  }
+  .assembly-worklight[data-mode=full] .assembly-worklight-source {
+    animation:assembly-worklight-depart var(--worklight-duration) linear both;
+  }
+  .assembly-worklight[data-mode=full]:has(.assembly-worklight-route) .assembly-worklight-cells {
+    animation:assembly-worklight-arrive var(--worklight-duration) linear both;
+  }
 }
-#assembly-links [data-link="material"] {
-  --assembly-link-glow:var(--studio-emblem-material);
-  --assembly-link-highlight:#AB481F;
+@keyframes assembly-worklight {
+  0%,100% { opacity:var(--worklight-rest-opacity,0); }
+  12%,73% { opacity:1; }
 }
-#assembly-links [data-link="texture"] {
-  --assembly-link-glow:var(--studio-emblem-texture);
-  --assembly-link-highlight:#216A9B;
+@keyframes assembly-worklight-trace {
+  0% { stroke-opacity:.32; animation-timing-function:var(--studio-easing); }
+  13% { stroke-opacity:.64; }
+  55% { stroke-opacity:.64; animation-timing-function:var(--studio-easing-exit); }
+  88%,100% { stroke-opacity:0; }
 }
-:root[data-theme="dark"] #assembly-links [data-link="material"] { --assembly-link-highlight:#FFCA9E; }
-:root[data-theme="dark"] #assembly-links [data-link="texture"] { --assembly-link-highlight:#9BDEFF; }
-#assembly-links .assembly-link-glint {
-  stroke:var(--assembly-link-highlight);
-  stroke-width:2.5;
-  stroke-linecap:round;
-  stroke-dasharray:.09 2;
-  stroke-dashoffset:.09;
+@keyframes assembly-worklight-travel {
+  from { stroke-dashoffset:var(--worklight-span); }
+  to { stroke-dashoffset:var(--worklight-end); }
 }
-@media (forced-colors: active) {
-  .assembly-piece[data-piece]::before { forced-color-adjust:none; background:CanvasText; }
-  #assembly-links > g > path { filter:none; }
-  #assembly-links .assembly-link-glint { display:none; }
+@keyframes assembly-worklight-pass {
+  0% { stroke-opacity:1; }
+  48% { stroke-opacity:1; animation-timing-function:var(--studio-easing-exit); }
+  72%,100% { stroke-opacity:0; }
 }
-#assembly-links circle { fill:var(--acc); stroke:var(--bg2); stroke-width:2; }
-#assembly-link-mask path { fill:none; stroke:#fff; stroke-width:14; stroke-dasharray:1 1; stroke-dashoffset:1; }
-#assembly-links.is-linking { visibility:visible; }
-#assembly-links.is-linking #assembly-link-mask path { animation:assembly-link-draw 750ms linear both; }
-@keyframes assembly-link-draw {
-  0% { stroke-dashoffset:1; animation-timing-function:var(--studio-easing-unfold); }
-  37.3% { stroke-dashoffset:0; }
-  74.7% { stroke-dashoffset:0; animation-timing-function:var(--studio-easing-exit); }
-  100% { stroke-dashoffset:-1; }
+@keyframes assembly-worklight-depart {
+  0% { opacity:1; }
+  40% { opacity:1; animation-timing-function:var(--studio-easing-exit); }
+  64%,100% { opacity:0; }
 }
-/* The short highlight rides the front of the same reveal, then leaves with the retract. */
-#assembly-links.is-linking .assembly-link-glint { animation:assembly-link-glint 750ms linear both; }
-@keyframes assembly-link-glint {
-  0% { stroke-dashoffset:.09; animation-timing-function:var(--studio-easing-unfold); }
-  37.3% { stroke-dashoffset:-.91; }
-  74.7% { stroke-dashoffset:-.91; animation-timing-function:var(--studio-easing-exit); }
-  100% { stroke-dashoffset:-1; }
+/* The standard travel curve reaches 94% at 326ms. Keep the handoff on the same SVG paint. */
+@keyframes assembly-worklight-arrive {
+  0% { fill-opacity:0; }
+  48% { fill-opacity:0; animation-timing-function:var(--studio-easing); }
+  60% { fill-opacity:1; }
+  68% { fill-opacity:1; animation-timing-function:var(--studio-easing-exit); }
+  91%,100% { fill-opacity:0; }
 }
 .assembly-textures { grid-column:2; grid-row:2; background:var(--bg2); min-width:0; }
 .assembly-count { color:var(--muted); font-size:var(--studio-text-micro); }
@@ -238,7 +256,6 @@
 }
 .assembly-textures-collapsed #assembly-texture-cards,.assembly-textures-collapsed #assembly-texture-actions { display:none; }
 .assembly-textures-collapsed #assembly-textures-collapse svg { transform:rotate(180deg); }
-:root[data-motion-mode=off] #assembly-links,:root[data-motion=reduce] #assembly-links { display:none; }
 @media (max-width:1400px) {
   #viewport-box.is-assembly,:root[data-theme] #viewport-box.is-assembly { --assembly-geometry-width:190px; --assembly-material-width:292px; }
   .is-assembly #viewport-tools { right:10px; }
@@ -288,5 +305,4 @@
   .is-assembly #viewport-foot { min-height:46px; }
 }
 #viewport-box.is-assembly.assembly-panels-hidden #viewport-body { display:flex; }
-#viewport-box.is-assembly.assembly-panels-hidden :is(.assembly-geometry,.assembly-textures,#viewport-materials,#assembly-stage-selection,#assembly-links,#assembly-geometry-reopen) { display:none; }
-@media (prefers-reduced-motion:reduce) { #assembly-links { display:none; } }
+#viewport-box.is-assembly.assembly-panels-hidden :is(.assembly-geometry,.assembly-textures,#viewport-materials,#assembly-stage-selection,#assembly-geometry-reopen) { display:none; }

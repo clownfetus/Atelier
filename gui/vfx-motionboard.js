@@ -35,7 +35,7 @@
     root.innerHTML = `
       <div class="mb-controls">
         <div class="mb-toolbar"><div class="mb-identity"><span class="mb-kicker">VFX Motionboard</span><span id="mb-dirty" role="status"></span></div>
-          <div class="mb-compare" role="group" aria-label="Preview comparison"><button type="button" data-mb-compare="edited" aria-pressed="true">Edited</button><button type="button" data-mb-compare="original" aria-pressed="false">Original</button><button type="button" data-mb-compare="compare" aria-pressed="false">Compare</button></div>
+          <div class="mb-compare" role="group" aria-label="Particle preview source"><button type="button" data-mb-compare="edited" aria-pressed="true">Edited</button><button type="button" data-mb-compare="original" aria-pressed="false">Original</button><button type="button" data-mb-compare="compare" aria-pressed="false">Compare</button></div>
         </div>
         <div class="mb-compact-nav" role="group" aria-label="Motionboard panels">
           <button type="button" data-mb-pane="timeline" aria-controls="mb-timeline-panel" aria-pressed="true">Timeline</button>
@@ -45,19 +45,19 @@
       </div>
       <div class="mb-workspace" data-pane="timeline">
         <section class="mb-stage-panel" id="mb-stage-panel" aria-label="Particle proxy preview">
-          <div class="mb-stage-heading"><span>Particle proxies</span><div class="mb-stage-controls"><button id="mb-reticle" type="button" aria-pressed="true" title="Toggle polar calibration reticle">Reticle</button><label>Arrangement <select id="mb-arrangement"><option value="burst">Burst</option><option value="trail">Trail</option><option value="smoke">Smoke</option><option value="continuous">Continuous</option><option value="ribbon">Ribbon (onion-skin)</option></select></label></div></div>
+          <div class="mb-stage-heading"><div class="mb-stage-identity"><span>Particle proxies</span><span id="mb-view-source"></span></div><div class="mb-stage-controls"><button id="mb-reticle" type="button" aria-pressed="true" title="Toggle polar calibration reticle">Reticle</button><label>Arrangement <select id="mb-arrangement"><option value="burst">Burst</option><option value="trail">Trail</option><option value="smoke">Smoke</option><option value="continuous">Continuous</option><option value="ribbon">Ribbon (onion-skin)</option></select></label></div></div>
           <div class="mb-stage"><canvas id="mb-canvas" tabindex="0" aria-label="Artistic particle proxy preview; Space plays or pauses"></canvas><span class="mb-stage-badge">2D PROXY · NOT UNREAL RENDERING</span><div id="mb-stage-prompt" class="mb-stage-prompt" hidden><span id="mb-stage-prompt-text"></span><button id="mb-stage-bind" type="button">Preview selected track</button></div><span id="mb-preview-caption"></span></div>
           <p class="mb-preview-note">Artistic proxy: curves are sampled over a simulated lifetime. Layouts and motion are preview choices; ambiguous tracks stay unassigned.</p>
         </section>
         <aside class="mb-inspector" id="mb-inspector" aria-label="Track properties">
-          <div class="mb-inspector-heading"><span class="mb-kicker">Selected track</span><h3 id="mb-track-name"></h3><span id="mb-binding-badge" class="mb-binding-badge"></span></div>
+          <div class="mb-inspector-heading inspector-heading"><span class="mb-kicker">Selected track</span><h3 id="mb-track-name"></h3><span id="mb-binding-badge" class="mb-binding-badge"></span><p id="mb-track-source"></p></div>
           <div class="mb-point-navigation"><label>Point <input id="mb-point" type="number" min="1" step="1"></label><span id="mb-point-time"></span></div>
           <div class="mb-field"><span>Component</span><div class="mb-channel-wrap"><select id="mb-channel" class="mb-channel-native" aria-label="Component" tabindex="-1"></select><div id="mb-channel-pills" class="mb-channel-pills" role="group" aria-label="Component"></div></div></div>
           <label class="mb-field">Edited value <input id="mb-value" type="number" step="any"></label>
           <div id="mb-reference-values" class="mb-reference-values"></div>
           <div class="mb-reset-actions"><button id="mb-reset-point" type="button">Restore point</button><button id="mb-original-point" type="button">Game value</button><button id="mb-reset-track" type="button">Restore track</button><button id="mb-original-track" type="button">Game original</button></div>
           <p id="mb-edit-note" role="status" class="mb-edit-note"></p>
-          <details class="mb-details" open><summary>Preview inputs</summary><div id="mb-bindings"></div><p>One curve per input. Named bindings are selected only when unambiguous. Other assignments are manual preview choices.</p><p>Opacity uses a scalar or A; scale uses X/Y or a uniform scalar. Emission uses RGB peak or a scalar; rate controls relative proxy density.</p></details>
+          <details class="mb-details inspector-section" open><summary>Preview inputs</summary><div id="mb-bindings"></div><p>One curve per input. Named bindings are selected only when unambiguous. Other assignments are manual preview choices.</p><p>Opacity uses a scalar or A; scale uses X/Y or a uniform scalar. Emission uses RGB peak or a scalar; rate controls relative proxy density.</p></details>
           <details class="mb-details"><summary>Gradient & numeric controls</summary><label class="mb-all-controls"><input id="mb-all-controls" type="checkbox"> Show every track’s controls</label><div id="mb-legacy-controls"></div></details>
           <details class="mb-details"><summary>Source & limits</summary><div id="mb-source"></div><p>Editing points are uniformly spaced LUT stops. Their times cannot move; export rebuilds the native sample count with linear interpolation. Authored Niagara keys, tangents and full simulation are unavailable.</p><p>Proxy size and density share a scale across original and edited data. Negative size/rates and opacity are clamped for display; HDR colour is normalized. Source values are retained.</p><p id="mb-unsupported"></p></details>
         </aside>
@@ -135,6 +135,9 @@
       const info = D.binding(g), badge = get('mb-binding-badge');
       badge.textContent = info.role ? 'Named binding · ' + roleNames[info.role] : info.source === 'ambiguous' ? 'Ambiguous binding' : 'Unbound · no automatic preview';
       badge.title = info.note;
+      const trackSource = get('mb-track-source');
+      const indices = g.export_indices || [];
+      trackSource.textContent = indices.length ? 'Export' + (indices.length === 1 ? ' ' : 's ') + indices.join(', ') : 'Export source unavailable';
       const point = get('mb-point'); point.max = g.stops.length;
       if (document.activeElement !== point) point.value = state.point + 1;
       const time = g.stops.length === 1 ? 0 : state.point / (g.stops.length - 1);
@@ -156,16 +159,21 @@
       }
       channel.value = String(state.channel);
       for (const btn of pills.querySelectorAll('.mb-channel-pill')) btn.setAttribute('aria-pressed', String(Number(btn.dataset.mbChannelPill) === state.channel));
-      if (forceValue || document.activeElement !== get('mb-value')) get('mb-value').value = g.stops[state.point][state.channel];
       const saved = callbacks.savedGroup(i), original = D.original(g);
       const gameValue = original ? D.sample(original, time)[state.channel] : null;
+      const readOnly = state.compare === 'original';
+      if (forceValue || document.activeElement !== get('mb-value')) {
+        get('mb-value').value = readOnly && gameValue != null ? gameValue : g.stops[state.point][state.channel];
+      }
       get('mb-reference-values').textContent = 'Saved: ' + fmt(D.sample(saved.stops, time)[state.channel]) + ' · Game: ' + fmt(gameValue);
-      const readOnly=state.compare==='original';
       get('mb-value').disabled=readOnly;
       get('mb-original-point').disabled = readOnly || !original; get('mb-original-track').disabled = readOnly || !g.original_stops;
       get('mb-reset-point').disabled=get('mb-reset-track').disabled=readOnly;
       const count = groups.filter(D.modified).length;
-      get('mb-dirty').textContent = callbacks.isDirty() ? 'Unsaved changes' : count ? count + ' saved edited tracks' : 'Game original';
+      const dirty = get('mb-dirty'), hasDraft = callbacks.isDirty();
+      dirty.dataset.state = hasDraft ? 'draft' : count ? 'saved' : 'original';
+      dirty.textContent = hasDraft ? 'Unsaved changes' : count ? count + (count === 1 ? ' saved track' : ' saved tracks') : 'Game original';
+      get('mb-view-source').textContent = {original:'Original', edited:'Edited', compare:'Original / Edited'}[state.compare];
       for (const node of legacy.querySelectorAll('[data-vfx-group]')) node.hidden = !get('mb-all-controls').checked && Number(node.dataset.vfxGroup) !== i;
       if (rebuild) {
         const source = get('mb-source'); source.replaceChildren();
@@ -177,7 +185,12 @@
           source.append(make('p', (binding.source === 'binding' ? 'Binding: ' : 'Owner only: ') + ((binding.names || []).join(' · ') || binding.label || 'Unavailable')));
         }
       }
-      for (const [key, row] of rows) row.element.classList.toggle('mb-selected', key === state.selected);
+      for (const [key, row] of rows) {
+        const selected = key === state.selected;
+        row.element.classList.toggle('mb-selected', selected);
+        if (selected) row.element.querySelector('.mb-track-select').setAttribute('aria-current', 'true');
+        else row.element.querySelector('.mb-track-select').removeAttribute('aria-current');
+      }
     }
     function choose(key, point = 0, channel = state.channel) {
       if (!byKey.has(key)) return;
@@ -568,6 +581,7 @@
       get('mb-reset-point').disabled=get('mb-reset-track').disabled=state.compare==='original';
       get('mb-original-point').disabled=state.compare==='original' || !D.original(activeGroup().g);
       get('mb-original-track').disabled=state.compare==='original' || !activeGroup().g.original_stops;
+      refreshInspector();
       for (const key of rows.keys()) plot(key); updateTime(true); schedule();
     });
     on(root, 'keydown', event => {

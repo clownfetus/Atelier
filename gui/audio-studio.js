@@ -198,6 +198,7 @@
     loadingClip: false,
     version: 'original', // 'original' | 'edited'
     loop: false,
+    auditionTime: 0,
     pendingWavBytes: null,
     pendingWavUrl: '',
     pendingFileName: '',
@@ -265,8 +266,11 @@
   }
 
   let audioVersion = 0;
+  let pendingSeek = null;
 
-  function stopPlayback() {
+  function stopPlayback({ keepPosition = false } = {}) {
+    state.auditionTime = keepPosition ? auditionPosition() : 0;
+    pendingSeek = null;
     ++audioVersion;
     if (rafId) {
       cancelAnimationFrame(rafId);
@@ -294,11 +298,20 @@
       drawWaveform();
     });
     audioEl.addEventListener('ended', () => {
+      if (audioEl.dataset.srcKey === auditionKey()) state.auditionTime = audioEl.currentTime || 0;
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       updateTransportReadout();
       drawWaveform();
     });
-    audioEl.addEventListener('timeupdate', () => updateTransportReadout());
+    audioEl.addEventListener('timeupdate', () => {
+      if (!audioEl.paused && audioEl.dataset.srcKey === auditionKey()) state.auditionTime = auditionPosition();
+      updateTransportReadout();
+    });
+    audioEl.addEventListener('loadedmetadata', () => {
+      applyAuditionSeek();
+      updateTransportReadout();
+      drawWaveform();
+    });
     audioEl.addEventListener('error', () => {
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       updateTransportReadout();
@@ -343,9 +356,41 @@
     return `/api/audio/wav?game_rel=${encodeURIComponent(state.clip.game_rel)}&version=original&_project=${proj}`;
   }
 
+  const auditionKey = () => state.clip && `${state.clip.game_rel}:${state.version}:${audioVersion}:${state.pendingWavUrl || state.clip.edited}`;
+  function auditionDuration() {
+    return audioEl?.dataset.srcKey && audioEl.dataset.srcKey === auditionKey() && Number.isFinite(audioEl.duration) && audioEl.duration > 0
+      ? audioEl.duration : activeWave()?.duration || state.clip?.wem?.duration || 0;
+  }
+
+  function auditionPosition() {
+    const key = auditionKey();
+    const cursor = pendingSeek?.key === key ? pendingSeek.at
+      : audioEl?.dataset.srcKey && audioEl.dataset.srcKey === key && audioEl.readyState >= 1 && !audioEl.paused
+        ? audioEl.currentTime : state.auditionTime;
+    const duration = auditionDuration();
+    return duration > 0 ? Math.min(duration, cursor || 0) : (cursor || 0);
+  }
+
+  function applyAuditionSeek() {
+    if (!pendingSeek || pendingSeek.key !== auditionKey() || audioEl.dataset.srcKey !== pendingSeek.key ||
+        audioEl.readyState < 1) return;
+    const offset = auditionPosition();
+    pendingSeek = null;
+    audioEl.currentTime = offset;
+  }
+
+  function prepareAudition(el, url) {
+    const key = auditionKey();
+    if (el.dataset.srcKey === key) return;
+    pendingSeek = {key, at: auditionPosition()};
+    el.dataset.srcKey = key;
+    el.src = url;
+  }
+
   async function togglePlay() {
     const el = ensureAudioEl();
     if (!el.paused) {
+      state.auditionTime = auditionPosition();
       el.pause();
       return;
     }
@@ -354,37 +399,33 @@
       setStatus('No preview audio available for this version yet.');
       return;
     }
-    const srcKey = `${state.clip.game_rel}:${state.version}:${audioVersion}:${state.pendingWavUrl || state.clip.edited}`;
-    if (el.dataset.srcKey !== srcKey) {
-      el.src = url;
-      el.dataset.srcKey = srcKey;
-    }
+    prepareAudition(el, url);
     el.loop = state.loop;
-    try {
-      await el.play();
-    } catch (err) {
-      setStatus(`Playback unavailable: ${err.message}`);
-    }
+    try { await el.play(); }
+    catch (err) { setStatus(`Playback unavailable: ${err.message}`); }
   }
 
   function seekToFraction(frac) {
-    const wave = activeWave();
-    const dur = (audioEl && Number.isFinite(audioEl.duration) && audioEl.duration > 0)
-      ? audioEl.duration
-      : (wave?.duration || 0);
+    const dur = auditionDuration();
     if (!dur) return;
-    const clamped = Math.max(0, Math.min(1, frac));
-    const el = ensureAudioEl();
     const url = activeAudioUrl();
     if (!url) return;
-    const key = `${state.clip.game_rel}:${state.version}:${audioVersion}:${state.pendingWavUrl || state.clip.edited}`;
-    if (el.dataset.srcKey !== key) {
-      el.src = url;
-      el.dataset.srcKey = key;
-    }
-    el.currentTime = clamped * dur;
+    const el = ensureAudioEl();
+    const at = Math.max(0, Math.min(1, frac)) * dur;
+    prepareAudition(el, url);
+    state.auditionTime = at;
+    pendingSeek = {key: auditionKey(), at};
+    applyAuditionSeek();
     drawWaveform();
     updateTransportReadout();
+  }
+
+  function chooseAudition(version, focusId) {
+    if (version === state.version) return;
+    stopPlayback({keepPosition: true});
+    state.version = version;
+    renderStage();
+    dlg.querySelector('#' + focusId)?.focus({preventScroll: true});
   }
 
   let _cachedWaveThemeKey = '';
@@ -413,7 +454,6 @@
     if (!dlg) return;
     const btn = dlg.querySelector('#as-play-btn');
     const timeEl = dlg.querySelector('#as-time');
-    const wave = activeWave();
     const playing = !!(audioEl && !audioEl.paused && !audioEl.ended);
     if (btn) {
       const wantState = playing ? 'playing' : 'paused';
@@ -424,10 +464,8 @@
       btn.disabled = !activeAudioUrl();
     }
     if (timeEl) {
-      const dur = (audioEl && Number.isFinite(audioEl.duration) && audioEl.duration > 0)
-        ? audioEl.duration
-        : (wave?.duration || state.clip?.wem?.duration || 0);
-      const cur = audioEl ? (audioEl.currentTime || 0) : 0;
+      const dur = auditionDuration();
+      const cur = auditionPosition();
       timeEl.textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
     }
   }
@@ -465,10 +503,8 @@
 
     const wave = activeWave();
     const peaks = wave?.peaks || [];
-    const dur = (audioEl && Number.isFinite(audioEl.duration) && audioEl.duration > 0)
-      ? audioEl.duration
-      : (wave?.duration || 0);
-    const progress = (dur > 0 && audioEl) ? Math.max(0, Math.min(1, (audioEl.currentTime || 0) / dur)) : 0;
+    const dur = auditionDuration();
+    const progress = dur > 0 ? auditionPosition() / dur : 0;
 
     if (!peaks.length) {
       ctx.fillStyle = muted;
@@ -1687,16 +1723,19 @@
     head.innerHTML = `
       <div>
         <div class="as-clip-crumb"></div>
+        <div class="as-selected-clip">Selected clip</div>
         <h3 class="as-clip-heading"></h3>
         <div class="as-specs"></div>
+        <div class="as-edit-state" role="status"></div>
       </div>
-      <div class="as-ab-segment" role="group" aria-label="Preview version">
+      <div class="as-ab-segment" role="group" aria-label="Audio preview source">
         <button type="button" id="as-ver-orig" aria-pressed="${state.version === 'original'}">Original</button>
         <button type="button" id="as-ver-edit" aria-pressed="${state.version === 'edited'}" ${hasEdited ? '' : 'disabled'}>Edited</button>
       </div>
     `;
     head.querySelector('.as-clip-crumb').textContent =
-      [clip.group_label, clip.bank_stem || 'Stream', clip.locale || clip.source_folder, `#${clip.media_id}`]
+      [clip.kind === 'bank' ? 'SoundBank: ' + (clip.bank_stem || clip.group_label || 'Unknown') : 'Streamed audio',
+        clip.group_label === clip.bank_stem ? null : clip.group_label, clip.locale || clip.source_folder, `#${clip.media_id}`]
         .filter(Boolean).join(' · ');
     displayClipHeading(head.querySelector('.as-clip-heading'), clip);
     const specs = head.querySelector('.as-specs');
@@ -1713,18 +1752,21 @@
       chip.textContent = text;
       specs.append(chip);
     }
-    head.querySelector('#as-ver-orig').addEventListener('click', () => {
-      if (state.version === 'original') return;
-      stopPlayback();
-      state.version = 'original';
-      renderStage();
-    });
+    head.querySelector('#as-ver-orig').addEventListener('click', () => chooseAudition('original', 'as-ver-orig'));
     head.querySelector('#as-ver-edit').addEventListener('click', () => {
-      if (!hasEdited || state.version === 'edited') return;
-      stopPlayback();
-      state.version = 'edited';
-      renderStage();
+      if (hasEdited) chooseAudition('edited', 'as-ver-edit');
     });
+    const editState = head.querySelector('.as-edit-state');
+    const updateEditState = () => {
+      const savedDsp = {...DEFAULT_DSP, ...(clip.dsp || {})};
+      const dirtyMix = clip.edited && Object.keys(DEFAULT_DSP).some(key => state.dsp[key] !== savedDsp[key]);
+      const mode = state.pendingFileName ? 'draft' : dirtyMix ? 'draft' : clip.edited ? 'saved' : 'original';
+      const label = state.pendingFileName ? 'Unsaved replacement'
+        : dirtyMix ? 'Unsaved mix changes' : clip.edited ? 'Saved to Mod tray' : 'No replacement';
+      editState.dataset.state = mode;
+      if (editState.textContent !== label) editState.textContent = label;
+    };
+    updateEditState();
     stage.append(head);
 
     // 2. Waveform Stage & Transport (immediately playable at the top)
@@ -1861,9 +1903,10 @@
     fadeIn.value = String(state.dsp.fade_in_ms ?? 0);
     fadeOut.value = String(state.dsp.fade_out_ms ?? 15);
 
-    lufsChk.addEventListener('change', () => { state.dsp.match_lufs = lufsChk.checked; });
+    lufsChk.addEventListener('change', () => { state.dsp.match_lufs = lufsChk.checked; updateEditState(); });
     gainInput.addEventListener('input', () => {
       state.dsp.gain_db = parseFloat(gainInput.value) || 0;
+      updateEditState();
       gainOut.textContent = `${state.dsp.gain_db >= 0 ? '+' : ''}${state.dsp.gain_db.toFixed(1)} dB`;
     });
     const syncOverlay = () => {
@@ -1871,6 +1914,7 @@
       state.dsp.trim_end = Math.max(0, parseFloat(trimEnd.value) || 0);
       state.dsp.fade_in_ms = Math.max(0, parseFloat(fadeIn.value) || 0);
       state.dsp.fade_out_ms = Math.max(0, parseFloat(fadeOut.value) || 0);
+      updateEditState();
       drawWaveform();
     };
     trimStart.addEventListener('input', syncOverlay);

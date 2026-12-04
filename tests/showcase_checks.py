@@ -1,5 +1,5 @@
 """Toon display restoration, client-only cards and opt-in audio with synthetic geometry."""
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from pathlib import Path
 from io import BytesIO
 from struct import pack
@@ -20,7 +20,7 @@ def comparison_model():
 
 def run_showcase_checks(page,context,url,report,checks):
     from viewport_inspection_checks import HOOK
-    from PIL import Image
+    from PIL import Image, ImageChops
     root=Path(__file__).resolve().parents[1]
     tab=context.new_page();errors=[];writes=[];stored=None
     tab.on('pageerror',lambda error:errors.append(str(error)))
@@ -124,6 +124,37 @@ window.__showcase={
         assert tab.evaluate('[cardPoster.width,cardPoster.height]')==[1000,1000]
         assert all(abs(a-b)<1e-10 for a,b in zip(before['position'],after['position']))
         assert tab.evaluate('__showcase.failedPoster()') and tab.evaluate('__showcase.snapshot()')==baseline
+        # The trim belongs only to the explicitly requested share-card footer.
+        tab.evaluate("""() => {
+          window.__capturedPoster = null;
+          const click = HTMLAnchorElement.prototype.click;
+          HTMLAnchorElement.prototype.click = function() {
+            if (!this.href.startsWith('blob:') || !this.download.endsWith('.png')) return click.call(this);
+            const name = this.download;
+            fetch(this.href).then(r => r.blob()).then(blob => {
+              const reader = new FileReader();
+              reader.onload = () => { window.__capturedPoster = {name, data:reader.result.split(',')[1]}; };
+              reader.readAsDataURL(blob);
+            });
+          };
+        }""")
+        shots = []
+        for control, name in (('viewport-poster', 'plain-poster.png'), ('viewport-share-card', 'share-card.png')):
+            tab.evaluate('window.__capturedPoster = null')
+            tab.locator('#viewport-capture-menu').evaluate('node => node.open = true')
+            tab.locator('#' + control).evaluate('node => node.click()')
+            tab.wait_for_function("window.__capturedPoster && document.getElementById('viewport-capture-cancel').hidden")
+            result = tab.evaluate('window.__capturedPoster')
+            if control == 'viewport-share-card':
+                assert result['name'].endswith('-share-card.png')
+            (report / name).write_bytes(b64decode(result['data']))
+            shots.append(Image.open(report / name).convert('RGB'))
+        plain, share = shots
+        assert plain.size == share.size == (1400, 1520)
+        changed = ImageChops.difference(plain, share).getbbox()
+        assert changed and changed[0] >= 1022 and changed[1] >= 1400, changed
+        checks.append('Opt-in share cards use a static footer-edge trim; the standard poster and model pixels are unchanged')
+
         tab.evaluate("const native=Element.prototype.animate;Element.prototype.animate=()=>{throw Error('No WAAPI');};try{const toggle=document.getElementById('viewport-showcase');toggle.click();toggle.click();}finally{Element.prototype.animate=native;}")
         assert tab.evaluate('__audio.created')==0 and not tab.evaluate('AtelierFoley.enabled()')
         motion('full')
