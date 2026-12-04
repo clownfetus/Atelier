@@ -159,6 +159,11 @@ function textureEditorMenuItem(item) {
 // adapters add navigation context only; asset publication stays with each editor.
 window.AtelierAssetEditors = Object.freeze({
   projectAssets:()=>Object.values(sidebarData),
+  revealLibraryAsset,
+  showOnModelAction(item) {
+    if (!window.AtelierViewport?.canShowOnModel?.(item)) return null;
+    return {icon:'box', label:'Show on model', action:() => window.AtelierViewport?.showLibraryAsset?.(item, libraryAssetVisit(item))};
+  },
   async material(item, slot) {
     await openMaterialEditor(item);
     if (!slot || matEditor?.game_rel !== item.game_rel) return;
@@ -292,6 +297,8 @@ function _ctxItemsCard(card) {
     icon: 'copy', label: 'Copy asset path',
     action: () => copyLibraryAssetPath(card.asset_path),
   });
+  const showOnModel = window.AtelierAssetEditors?.showOnModelAction?.(card);
+  if (showOnModel) items.push(showOnModel);
   if (card.readOnly) return items;
   if (card.file_type === 'texture' && card.game_rel) {
     items.push(textureEditorMenuItem(card));

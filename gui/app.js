@@ -290,6 +290,52 @@ function pushNav(newNav, {focusPath = '__first__'} = {}) {
   return rendered;
 }
 
+function focusLibraryAsset(cardPath) {
+  if (!_gridWindow?.focusPath(cardPath)) {
+    const card = [...document.querySelectorAll('#grid-area .card')].find(el => el.dataset.libraryPath === cardPath);
+    card?.focus();
+  }
+}
+
+function exactLibraryAsset(path, fileType) {
+  const matches = allItems.filter(item => item.game_rel === path);
+  return matches.length === 1 && matches[0].file_type === fileType ? matches[0] : null;
+}
+
+async function revealLibraryAsset(target, project) {
+  if (project !== _activeProjectName || document.body.dataset.page !== 'library') return 'superseded';
+  const interaction = new AbortController();
+  let interacted = false;
+  const stopFocus = () => { interacted = true; };
+  const options = {capture:true, once:true, signal:interaction.signal};
+  document.addEventListener('pointerdown', stopFocus, options);
+  document.addEventListener('keydown', stopFocus, options);
+  const pending = pushNav({path:target.gameRel.split('/').slice(0, -1).join('/')}, {focusPath:null});
+  const request = _gridRequest;
+  try { await pending; } finally { interaction.abort(); }
+  if (request !== _gridRequest || project !== _activeProjectName || document.body.dataset.page !== 'library') return 'superseded';
+  const canFocus = !interacted && !document.querySelector('.overlay.active, dialog[open]');
+  const asset = exactLibraryAsset(target.gameRel, target.fileType);
+  if (_gridStatus !== 'ready' || !asset) return canFocus ? 'unavailable' : 'superseded';
+  if (canFocus) focusLibraryAsset(asset.rel_path || asset.game_rel);
+  return 'found';
+}
+
+function libraryAssetVisit(item) {
+  const request = _gridRequest, project = _activeProjectName;
+  const search = document.getElementById('search-input'), query = search.value, scope = window.AtelierSearch?.scope();
+  const opener = document.activeElement;
+  return () => {
+    const focused = document.activeElement;
+    return request === _gridRequest && project === _activeProjectName && !_projectOpening
+      && document.body.dataset.page === 'library' && _gridStatus === 'ready'
+      && search.value === query && window.AtelierSearch?.scope() === scope
+      && (focused === opener || focused === document.body || focused?._libraryCard?.game_rel === item.game_rel)
+      && !document.querySelector('.overlay.active, dialog[open]')
+      && !!exactLibraryAsset(item.game_rel, item.file_type);
+  };
+}
+
 function updateNavBtns() {
   document.getElementById("btn-back").disabled    = histIdx <= 0;
   document.getElementById("btn-forward").disabled = histIdx >= history.length - 1;
@@ -793,6 +839,8 @@ function previewLibraryCard(card, opener) {
   const src = card.thumbnail || (imported ? `/api/preview?${query}` : isTexture ? gameTexture : `/api/thumb?${query}`);
   const originalSrc = isTexture && imported ? gameTexture : '';
   const actions = [];
+  const showOnModel = window.AtelierAssetEditors?.showOnModelAction?.(card);
+  if (showOnModel) actions.push(showOnModel);
   if (isTexture) {
     if (imported) {
       actions.push({ label: 'Replace image…', action: () => window.AtelierAssetEditors?.replaceTexture(card.game_rel) });
@@ -836,9 +884,7 @@ AtelierLibraryTools.init({
 window.AtelierSearch?.init({changed:applyLibraryView, open:async (group,item)=>{
   if(group==='assets') {
     await pushNav({path:item.parent},{focusPath:item.game_rel});
-    if (!_gridWindow?.focusPath(item.game_rel)) {
-      [...document.querySelectorAll('#grid-area .card')].find(card=>card.dataset.libraryPath===item.game_rel)?.focus();
-    }
+    focusLibraryAsset(item.game_rel);
   } else await pushNav({path:item.path});
 }});
 document.getElementById("search-input").addEventListener("input", () => {

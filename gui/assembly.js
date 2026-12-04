@@ -1,4 +1,4 @@
-import {assetKey, verifiedBinding, bindingNotice, boundTextures, relatedMaterials, textureUsers, modelSections, hitSection} from './assembly-data.js';
+import {assetKey, verifiedBinding, bindingNotice, boundTextures, libraryBinding, relatedMaterials, textureUsers, modelSections, hitSection} from './assembly-data.js';
 
 const $ = id => document.getElementById(id);
 const make = (tag, text, cls) => {
@@ -255,6 +255,7 @@ export function createAssemblyView(api) {
     const details = make('details', null, 'assembly-material-details');
     details.open = !!detailsOpen;
     details.append(make('summary', 'Material details'), path, used, shader);
+    appendLibraryAction(details, info);
     if (info.visibility_warning) details.append(make('p', info.visibility_warning, 'assembly-empty'));
     const inferred = (info.texture_sources || []).filter(source => source.inferred);
     if (inferred.length) details.append(make('p', `${inferred.length} preview shader default${inferred.length === 1 ? '' : 's'} omitted from connected slots: ${inferred.map(s=>s.slot).join(', ')}.`, 'assembly-empty'));
@@ -403,7 +404,56 @@ export function createAssemblyView(api) {
       host.append(replace);
     }
     if (info?.game_rel) host.append(button('Edit material slot', () => api.editMaterial(selected, texture.slot)));
+    appendLibraryAction(host, info, texture);
     const path = make('span', texture.game_rel, 'assembly-texture-path'); path.title = texture.game_rel; host.append(path);
+  }
+
+  function appendLibraryAction(host, info, source = null) {
+    const target = libraryBinding(hitSection(sections, surface), info, source);
+    if (target) {
+      host.append(button('Reveal in Library', () => {
+        const current = libraryBinding(hitSection(sections, surface), selectedInfo(), source ? texture : null);
+        if (sameLibraryBinding(current, target)) api.revealAsset(target);
+      }, 'assembly-library-reveal'));
+    } else {
+      const reason = source?.custom ? 'This image belongs to the material slot.'
+        : 'This selection has no verified Library link.';
+      host.append(make('p', reason, 'assembly-empty'));
+    }
+  }
+
+  function resolveLibraryBinding(target) {
+    const {objects, metadata, data} = api.state();
+    const section = modelSections(objects, metadata).find(item => item.id === target.sectionId);
+    if (!section) return null;
+    const info = data[section.name];
+    const source = target.textureSlot && boundTextures(info).find(item =>
+      item.slot === target.textureSlot && item.game_rel === target.gameRel);
+    if (target.textureSlot && !source) return null;
+    const actual = libraryBinding(section, info, source || null);
+    return sameLibraryBinding(actual, target) ? {section, source} : null;
+  }
+
+  function sameLibraryBinding(actual, target) {
+    return actual && Object.keys(target).every(key => target[key] === actual[key]);
+  }
+
+  function restoreLibraryBinding({section, source}) {
+    lastMaterial = section.name;
+    surface = section;
+    texture = source || null;
+    materialFocus = false;
+    api.restoreSurface(section);
+    cancelAnimationFrame(syncFrame);
+    syncFrame = 0;
+    sync();
+    let host = $('assembly-texture-actions');
+    if (!texture) {
+      host = context.querySelector('.assembly-material-details');
+      if (host) host.open = true;
+    }
+    const reveal = host?.querySelector('.assembly-library-reveal');
+    return reveal?.getClientRects().length ? reveal : $('viewport-canvas');
   }
 
   function updateRelationships() {
@@ -605,7 +655,7 @@ export function createAssemblyView(api) {
   window.addEventListener('atelier:project-assets', schedule);
   window.addEventListener('pagehide', () => { reset(); cancelAnimationFrame(syncFrame); });
   setActive(false);
-  return {setActive, sync:schedule, reset, canEditCandidate, surfacePicked(hit) { surface = hit; texture = null; materialFocus = false; lastMaterial = hit.name; cueSurface = hit; schedule(); },
+  return {setActive, sync:schedule, reset, canEditCandidate, resolveLibraryBinding, restoreLibraryBinding, surfacePicked(hit) { surface = hit; texture = null; materialFocus = false; lastMaterial = hit.name; cueSurface = hit; schedule(); },
     invalidateReferences() {effectsRequest?.abort();effectsRequest=null;effectResults.clear();},
     active:() => active, selectedSurface:() => hitSection(sections, surface) ? surface : currentSection()};
 }

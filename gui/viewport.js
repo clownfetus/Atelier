@@ -53,6 +53,7 @@ let meshSlots = [];
 let heroId = '';
 let selectedMaterial = null;
 let assembly, connectedEditorPending = false, assemblyRefreshTimer = 0;
+let libraryHandoff = null;
 const recolour = createViewportRecolour({
   materials:name => matsByName[name] || [], baseline:name => baselineMaps.get(name), loader:texLoader,
   fetch:(url, options) => projectFetch(url, options), retint:name => retint(name),
@@ -490,6 +491,8 @@ function init() {
       window.AtelierAssetEditors?.textureMenu(event,source.game_rel);
     },
     replaceTexture:source=>replaceAssemblyTexture(source),
+    revealAsset:revealAssemblyAsset,
+    restoreSurface:surface=>{inspection.selectSurface(surface);pickMaterial(surface.name,false);},
     blender:gameRel=>{if(!hasPendingEdits())window.meshBlendExtract?.(gameRel,gameRel.split('/').pop());else focusPendingEdits();},
     replaceMesh:editAssemblyMesh,
     effect:effect=>openConnectedEditor('vfx-overlay',()=>window.openVfxEditor?.(effect), false),
@@ -656,6 +659,7 @@ function setViewportLoaderState(state) {
 }
 
 function clearModel() {
+  libraryHandoff = null;
   skinVfx?.setModel(null);
   connectedEditorPending = false; clearTimeout(assemblyRefreshTimer);
   modelLoading=false;
@@ -1323,15 +1327,7 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
     || window.openMaterialEditor(item));
 }
 
-// Keep one scene alive while the established editor owns its ordinary modal.
-// Returning refreshes material metadata while retaining camera, part and rig pose.
-async function openConnectedEditor(overlayId, openEditor, refresh = true) {
-  if (connectedEditorPending) return;
-  if (modelLoading) {note('Wait for the model to finish loading before opening an editor.','info');return;}
-  if (inspection?.capturing()) {note('Wait for the capture to finish before opening an editor.','info');return;}
-  if (hasPendingEdits()) { note('Save or revert your studio changes before opening another editor.','warning');focusPendingEdits();return; }
-  const gen = generation, project = viewportProject;
-  connectedEditorPending = true;
+function pausePreview() {
   const playing = animation.pause();
   // Discard residual orbit inertia at the exact pose handed to the editor.
   // Otherwise the first resumed frames continue a drag made before the handoff.
@@ -1342,6 +1338,101 @@ async function openConnectedEditor(overlayId, openEditor, refresh = true) {
   inspection.preserveFraming(); cancelMaterialLoad();
   $('viewport-overlay').classList.remove('active');
   if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  return playing;
+}
+
+function currentLibraryHandoff(handoff) {
+  return !!handoff && libraryHandoff === handoff && generation === handoff.generation
+    && lobbyShape === handoff.form && viewportProject === handoff.project
+    && handoff.project === window.atelierProject?.();
+}
+
+async function revealAssemblyAsset(target) {
+  if (!assembly.active() || !$('viewport-overlay').classList.contains('active') ||
+      viewportProject !== window.atelierProject?.() || !assembly.resolveLibraryBinding(target)) return;
+  if (hasPendingEdits() || recolour.pending() || skinVfx?.dirty()) {
+    note('Save or cancel the pending model edits before revealing this file.', 'warning'); return;
+  }
+  if (connectedEditorPending || modelLoading || materialTask || inspection.capturing()) {
+    note('Wait for the model preview to finish before revealing this file.', 'info'); return;
+  }
+
+  recolour.cancelPick();
+  const handoff = {target, generation, form:lobbyShape, project:viewportProject, playing:pausePreview(), busy:true};
+  libraryHandoff = handoff;
+  let result;
+  try { result = await window.AtelierAssetEditors.revealLibraryAsset(target, handoff.project); }
+  catch { result = 'unavailable'; }
+  if (!currentLibraryHandoff(handoff)) return;
+  handoff.busy = false;
+  if (result === 'unavailable') {
+    const binding = assembly.resolveLibraryBinding(target);
+    if (binding) {
+      resumeLibraryHandoff(handoff, binding);
+      note('This exact asset could not be located in Library.', 'warning');
+    }
+  }
+}
+
+function canShowOnModel(item) {
+  const handoff = libraryHandoff;
+  return currentLibraryHandoff(handoff) && !handoff.busy
+    && handoff.target.gameRel === item.game_rel && handoff.target.fileType === item.file_type;
+}
+
+function resumeLibraryHandoff(handoff, binding) {
+  libraryHandoff = null;
+  inspection.show();
+  const focus = assembly.restoreLibraryBinding(binding);
+  requestAnimationFrame(() => {
+    onResize();
+    if (focus.isConnected) focus.focus({preventScroll:true});
+  });
+  if (!raf) animate();
+  animation.resume(handoff.playing);
+}
+
+async function showLibraryAsset(item, currentVisit) {
+  if (!canShowOnModel(item) || !currentVisit()) return;
+  const handoff = libraryHandoff;
+  handoff.busy = true;
+  try {
+    // File-first edits may have changed the material links while the scene was paused.
+    // Re-read the live project's bindings and restore the same primitive and form.
+    assembly.invalidateReferences();
+    const loaded = await loadMaterials(chromaSkin || meshSkin);
+    if (!currentLibraryHandoff(handoff) || !currentVisit()) return;
+    // A failed material read leaves the suspended scene available for retry.
+    // A readable material set that no longer matches invalidates the link.
+    if (loaded === false && !Object.keys(matData).length) return;
+    const binding = assembly.resolveLibraryBinding(handoff.target);
+    if (binding) { resumeLibraryHandoff(handoff, binding); return; }
+    throw Error('The file no longer matches the verified model slot. Reopen the model to inspect it.');
+  } catch (error) {
+    if (currentLibraryHandoff(handoff) && currentVisit()) {
+      clearModel();
+      window.toast?.(error.message || 'Could not verify this file on the model.', 'warning');
+    }
+  } finally {
+    handoff.busy = false;
+  }
+}
+
+window.addEventListener('atelier:project-assets', event => {
+  if (libraryHandoff && event.detail?.project === window.atelierProject?.() &&
+      event.detail.project !== libraryHandoff.project) clearModel();
+});
+
+// Keep one scene alive while the established editor owns its ordinary modal.
+// Returning refreshes material metadata while retaining camera, part and rig pose.
+async function openConnectedEditor(overlayId, openEditor, refresh = true) {
+  if (connectedEditorPending) return;
+  if (modelLoading) {note('Wait for the model to finish loading before opening an editor.','info');return;}
+  if (inspection?.capturing()) {note('Wait for the capture to finish before opening an editor.','info');return;}
+  if (hasPendingEdits()) { note('Save or revert your studio changes before opening another editor.','warning');focusPendingEdits();return; }
+  const gen = generation, project = viewportProject;
+  connectedEditorPending = true;
+  const playing = pausePreview();
   let returned = false, opened = false;
   materialReturnObserver?.disconnect();
   const resume = async () => {
@@ -2608,4 +2699,4 @@ function workspaceSkinId() {
   return meshSkin || '';
 }
 
-window.AtelierViewport = { open, openMesh, close, mount, hasPendingEdits, focusPendingEdits,captureModPoster, reloadMaterials, hotReloadTexture, workspaceSkinId, label:materialLabel };
+window.AtelierViewport = { open, openMesh, close, mount, canShowOnModel, showLibraryAsset, hasPendingEdits, focusPendingEdits,captureModPoster, reloadMaterials, hotReloadTexture, workspaceSkinId, label:materialLabel };

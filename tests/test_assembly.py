@@ -93,6 +93,21 @@ const owner={loaded:true,root:{visible:true,traverseVisible:fn=>fn(mesh)}};
 const sections=D.modelSections([owner],[{game_rel:'Meshes/SK_Actual'}]);
 assert.equal(sections.length,2);
 assert.notEqual(sections[0].id,sections[1].id);
+const bound = {...exact,mesh_game_rel:'Meshes/SK_Actual',slot_name:'MI_Body',slot_index:0};
+const target = D.libraryBinding(sections[1],bound,exact.texture_sources[0]);
+assert.deepEqual(target,{sectionId:sections[1].id,mesh:'Meshes/SK_Actual',material:'Body/Materials/MI_Same',
+ slot:'MI_Body',slotIndex:0,textureSlot:'BaseColor',gameRel:'Body/Textures/T_Same',fileType:'texture'});
+assert.equal(D.libraryBinding(sections[1],bound).gameRel,'Body/Materials/MI_Same');
+assert.equal(D.libraryBinding(sections[0],bound,exact.texture_sources[0]).sectionId,sections[0].id);
+assert.equal(D.libraryBinding(null,bound,exact.texture_sources[0]),null);
+assert.equal(D.libraryBinding(sections[1],{...bound,mesh_game_rel:'Meshes/SK_Lobby'},exact.texture_sources[0]),null);
+assert.equal(D.libraryBinding(sections[1],{...bound,shared_slots:[0,1]},exact.texture_sources[0]),null);
+assert.equal(D.libraryBinding(sections[1],{...bound,mapping_via:'name'},exact.texture_sources[0]),null);
+assert.equal(D.libraryBinding(sections[1],bound,exact.texture_sources[1]),null);
+assert.equal(D.libraryBinding(sections[1],{...bound,texture_sources:[...bound.texture_sources,
+ {...bound.texture_sources[0],game_rel:'Weapon/Textures/T_Same'}]},exact.texture_sources[0]),null);
+assert.equal(D.libraryBinding(sections[1],{...bound,texture_sources:[
+ {...bound.texture_sources[0],custom:true}]},exact.texture_sources[0]),null);
 assert.equal(D.hitSection(sections,{object:mesh,face:{materialIndex:0},faceIndex:1}),sections[1]);
 assert.equal(D.hitSection(sections,{object:{...mesh},face:{materialIndex:0},faceIndex:1}),null);
 mesh.material=material;assert.equal(D.modelSections([owner],[{}]).length,1,'Single-material meshes follow Three draw semantics');

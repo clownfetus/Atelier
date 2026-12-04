@@ -797,5 +797,6 @@ export function createViewportRecolour(api) {
     return box;
   }
 
-  return {section, discard, eligible, previewing:() => preview?.name || null, picking:() => !!pickingTarget, handlePick, cancelPick};
+  return {section, discard, eligible, previewing:() => preview?.name || null, picking:() => !!pickingTarget,
+    pending:() => drafts.size > 0 || savingKeys.size > 0, handlePick, cancelPick};
 }
