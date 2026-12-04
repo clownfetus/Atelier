@@ -150,6 +150,8 @@ def run_assembly_checks(context, url, report, checks):
             const cue = event.target;
             if (event.animationName !== 'assembly-worklight') return;
             const route = cue.querySelector('.assembly-worklight-route');
+            const flight = cue.querySelector('.assembly-worklight-flight');
+            const flightStyle = flight && getComputedStyle(flight);
             const rect = cue.getBoundingClientRect();
             const card = document.querySelector('.assembly-material-card');
             const target = card?.querySelector('.assembly-material-swatch')?.getBoundingClientRect();
@@ -157,8 +159,11 @@ def run_assembly_checks(context, url, report, checks):
             const start = route?.getPointAtLength(0);
             if (window.__holdWorklight) cue.getAnimations().forEach(animation => animation.pause());
             window.__bindingPulses.push({piece:cue.dataset.piece, count:getComputedStyle(cue).animationIterationCount,
-              routes:cue.querySelectorAll('path').length, cellSize:cue.querySelector('.assembly-worklight-cells circle').r.baseVal.value,
-              material:card?.dataset.asset, travel:route && getComputedStyle(route).animationName,
+              routes:cue.querySelectorAll('.assembly-worklight-route').length, cellSize:cue.querySelector('.assembly-worklight-cells circle').r.baseVal.value,
+              material:card?.dataset.asset, travel:flightStyle?.animationName, duration:flight?.getAnimations()[0]?.effect.getTiming().duration,
+              packet:flight && flight.getAttribute('stroke-dasharray').split(' ').map(Number),
+              sharesRoute:flight?.getAttribute('d') === route?.getAttribute('d'),
+              width:flightStyle && parseFloat(flightStyle.strokeWidth),
               source:start && {x:rect.left + start.x, y:rect.top + start.y},
               targetError:end ? Math.hypot(rect.left + end.x - target.left - 1, rect.top + end.y - target.top - target.height / 2) : null});
           });
@@ -169,9 +174,13 @@ def run_assembly_checks(context, url, report, checks):
         assert (pulse['piece'], pulse['count'], pulse['routes']) == ('material','1',1), pulse
         assert pulse['material'] == 'Materials/MI_Body' and pulse['travel'] == 'assembly-worklight-travel', pulse
         assert pulse['cellSize'] >= 3 and pulse['targetError'] < 1, pulse
+        tail, gap1, middle, gap2, lead, return_gap = pulse['packet']
+        assert pulse['sharesRoute'] and pulse['duration'] == 680 and tail < middle < lead, pulse
+        assert gap1 > gap2 > pulse['width'] and return_gap > gap1 + gap2, pulse
         tab.locator('.assembly-worklight').wait_for(state='detached')
         assert len(tab.evaluate('__bindingPulses')) == 1
         checks.append('The actual model click draws one SVG path to the verified material swatch and settles without replay')
+        checks.append('Three broad, unequally spaced cells travel on the same verified route in the 680 ms cue')
         tab.wait_for_selector('.assembly-texture-card')
         tab.evaluate('window.__holdWorklight = true')
         arm = click_surface('Arm fixture 1')
@@ -199,7 +208,7 @@ def run_assembly_checks(context, url, report, checks):
         click_surface()
         tab.wait_for_function('__bindingPulses.length === 4')
         pulse = tab.evaluate('__bindingPulses.at(-1)')
-        assert pulse['routes'] == 1 and pulse['travel'] == 'none', pulse
+        assert pulse['routes'] == 1 and pulse['packet'] is None, pulse
         motion.evaluate(set_motion, 'off')
         tab.locator('.assembly-worklight').wait_for(state='detached')
         motion.evaluate(set_motion, 'full')
@@ -415,6 +424,35 @@ def run_assembly_checks(context, url, report, checks):
         assert not tab.locator('.assembly-worklight').count()
         motion.select_option(previous_motion, force=True)
         checks.append('Motion Off keeps the verified material marker and omits the texture marker when there are no slots')
+
+        tab.evaluate("""() => {
+          window.__compactWorklight = [];
+          document.addEventListener('animationstart', event => {
+            if (event.animationName !== 'assembly-worklight') return;
+            const cue = event.target;
+            window.__compactWorklight.push({theme:document.documentElement.dataset.theme,
+              flight:cue.querySelectorAll('.assembly-worklight-flight').length,
+              route:cue.querySelectorAll('.assembly-worklight-route').length,
+              clipped:getComputedStyle(cue.querySelector('.assembly-worklight-cells')).clipPath.startsWith('inset(')});
+          });
+        }""")
+        for theme in ('dark', 'light'):
+            tab.locator('#settings-theme').evaluate(set_motion, theme)
+            click_surface()
+            tab.wait_for_function("theme=>__compactWorklight.some(cue=>cue.theme===theme)", arg=theme)
+            pulse = tab.evaluate('__compactWorklight.at(-1)')
+            assert pulse == {'theme':theme, 'flight':1, 'route':1, 'clipped':True}, pulse
+            tab.locator('.assembly-worklight').wait_for(state='detached')
+        checks.append('At 1024×768 the travelling cells and clipped swatch handoff work in light and dark')
+
+        tab.set_viewport_size({'width':700,'height':1000})
+        click_surface()
+        tab.wait_for_function('__compactWorklight.length === 3')
+        pulse = tab.evaluate('__compactWorklight.at(-1)')
+        assert pulse == {'theme':'light', 'flight':0, 'route':0, 'clipped':True}, pulse
+        tab.locator('.assembly-worklight').wait_for(state='detached')
+        tab.set_viewport_size({'width':1024,'height':768})
+        checks.append('A stacked 700px inspector keeps the swatch pulse without a route through the texture shelf')
 
         effects = [{'name':f'NS_AssemblyFixture_LongEffectName_{i:02d}',
                     'game_rel':f'VFX/NS_AssemblyFixture_{i:02d}', 'sources':[MESH]} for i in range(1, 31)]

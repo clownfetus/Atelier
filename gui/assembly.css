@@ -114,13 +114,17 @@
   :root[data-motion-mode=calm] .assembly-worklight[data-mode=calm] { --worklight-duration:420ms; }
   .assembly-worklight[data-piece=material] { color:var(--atelier-material); }
   .assembly-worklight[data-piece=texture] { color:var(--atelier-texture); }
-  .assembly-worklight-route { fill:none; stroke:currentColor; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+  :is(.assembly-worklight-route,.assembly-worklight-flight) { fill:none; stroke:currentColor; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
   .assembly-worklight-source { fill:var(--atelier-mesh); stroke:var(--bg2); stroke-width:1; }
   .assembly-worklight-cells { overflow:hidden; fill:currentColor; }
   .assembly-worklight[data-piece=material] .assembly-worklight-cells { clip-path:inset(1px round var(--studio-shape-xs)); }
   .assembly-worklight[data-mode=full] .assembly-worklight-route {
-    stroke-dasharray:1;
-    animation:assembly-worklight-travel var(--worklight-duration) ease-in-out both;
+    stroke-width:1.5;
+    animation:assembly-worklight-trace var(--worklight-duration) linear both;
+  }
+  .assembly-worklight-flight {
+    stroke-width:7;
+    animation:assembly-worklight-travel var(--worklight-duration) linear both;
   }
   .assembly-worklight[data-mode=full] .assembly-worklight-source {
     animation:assembly-worklight-depart var(--worklight-duration) linear both;
@@ -130,9 +134,14 @@
   }
 }
 @keyframes assembly-worklight { 0%,100% { opacity:0; } 12%,73% { opacity:1; } }
-@keyframes assembly-worklight-travel { 0% { stroke-dashoffset:1; } 40%,64% { stroke-dashoffset:0; } 100% { stroke-dashoffset:-1; } }
+@keyframes assembly-worklight-trace { 0%,100% { opacity:0; } 16%,67% { opacity:.64; } }
+@keyframes assembly-worklight-travel {
+  0% { stroke-dashoffset:var(--worklight-span); animation-timing-function:cubic-bezier(.32,.05,.62,1); }
+  49% { stroke-dashoffset:calc(var(--worklight-span) - var(--worklight-length)); animation-timing-function:ease-out; }
+  61%,100% { stroke-dashoffset:calc(-1 * var(--worklight-length)); }
+}
 @keyframes assembly-worklight-depart { 0%,64% { opacity:1; } 76%,100% { opacity:0; } }
-@keyframes assembly-worklight-arrive { 0%,32% { opacity:0; } 44%,100% { opacity:1; } }
+@keyframes assembly-worklight-arrive { 0%,48% { opacity:0; } 58%,100% { opacity:1; } }
 .assembly-textures { grid-column:2; grid-row:2; background:var(--bg2); min-width:0; }
 .assembly-count { color:var(--muted); font-size:var(--studio-text-micro); }
 #assembly-texture-context { color:var(--muted); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

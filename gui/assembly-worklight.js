@@ -62,10 +62,22 @@ export function drawWorklight(body, target, piece, mode, hit, breadcrumbTop) {
   const cue = svg('svg', {class:'assembly-worklight', 'data-piece':piece, 'data-mode':mode, 'aria-hidden':'true'});
   const points = hit && route(hit, target, breadcrumbTop);
   if (points) {
-    const d = points.map(({x, y}) => `${x - origin.left},${y - origin.top}`).join(' L');
-    cue.append(svg('path', {class:'assembly-worklight-route', d:`M${d}`, pathLength:1}),
+    const d = `M${points.map(({x, y}) => `${x - origin.left},${y - origin.top}`).join(' L')}`;
+    cue.append(svg('path', {class:'assembly-worklight-route', d}),
       svg('circle', {class:'assembly-worklight-source', cx:points[0].x - origin.left,
         cy:points[0].y - origin.top, r:4}));
+    if (mode === 'full') {
+      const length = points.slice(1).reduce((distance, point, index) =>
+        distance + Math.hypot(point.x - points[index].x, point.y - points[index].y), 0);
+      // Dash lengths and gaps are in CSS pixels. The final gap spans the entire route.
+      const cells = [4, 17, 7, 12, 12];
+      const span = cells.reduce((total, value) => total + value, 0);
+      const flight = svg('path', {class:'assembly-worklight-flight', d,
+        'stroke-dasharray':[...cells, length].join(' ')});
+      flight.style.setProperty('--worklight-span', `${span}px`);
+      flight.style.setProperty('--worklight-length', `${length}px`);
+      cue.append(flight);
+    }
   }
 
   const material = piece === 'material';
