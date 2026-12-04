@@ -1871,7 +1871,7 @@ function matColourGroupsHtml(colors, expanded) {
   }
   for (const [name, rows] of groups) {
     const open = expanded.get(name) ?? (name.startsWith("Dye region ") || !featured.size);
-    h += `<details class="mat-parameter-group" data-mat-group="${name}" ${open ? "open" : ""}>
+    h += `<details class="mat-parameter-group inspector-section" data-mat-group="${name}" ${open ? "open" : ""}>
       <summary>${name}<span>${rows.length}</span></summary>
       ${rows.map(i => matColourParameterHtml(colors[i], i, expanded)).join("")}
     </details>`;

@@ -60,6 +60,7 @@
 <link rel="stylesheet" href="/static/patch-radar.css">
 <link rel="stylesheet" href="/static/hero-themes.css">
 <link rel="stylesheet" href="/static/audio-studio.css">
+<link rel="stylesheet" href="/static/workbench.css">
 </head>
 <body data-page="library">
 
@@ -72,13 +73,6 @@
     <div class="studio-brand" role="img" aria-label="Atelier"><img src="/static/brand/atelier-mark.svg" alt="" width="49" height="32"><svg class="studio-wordmark" role="img" aria-label="Atelier" focusable="false"><use href="#atelier-wordmark"/></svg></div>
     <button class="project-chip" id="project-chip" type="button" title="Switch project" hidden><i data-lucide="folder-open" size="15"></i><span id="project-chip-name"></span><span id="project-chip-count" class="project-chip-count"></span></button>
     <nav id="app-pages" aria-label="Main navigation"><button id="page-library" type="button" aria-current="page">Library</button><button id="page-workspace" type="button" title="Guided costume and colour editing">Recolour costume</button></nav>
-  </div>
-  <div id="searchbar">
-    <i data-lucide="search" size="15"></i>
-    <input id="search-input" type="search" aria-label="Search heroes, skins, assets and IDs" placeholder="Search heroes, skins, assets or IDs" aria-keyshortcuts="Control+f Meta+f">
-    <button id="search-scope" class="search-scope" type="button" aria-label="Search scope: Everywhere">Everywhere</button>
-    <kbd>Ctrl+F</kbd>
-    <div id="search-results" role="listbox" aria-label="Search results" hidden></div>
   </div>
   <div class="launch-split">
     <button class="menu-btn" id="launch-game" type="button" aria-disabled="true" title="Launch Marvel Rivals from the desktop app" hidden>
@@ -126,15 +120,30 @@
 
   <!-- explorer -->
   <main id="explorer" aria-label="Asset library">
-    <div class="library-location">
-      <div id="nav-btns">
-        <button class="nav-btn" id="btn-back" title="Back" disabled><i data-lucide="arrow-left" size="15"></i></button>
-        <button class="nav-btn" id="btn-forward" title="Forward" disabled><i data-lucide="arrow-right" size="15"></i></button>
+    <header class="library-header">
+      <div class="library-heading">
+        <h1>Asset library</h1>
+        <span id="library-count" aria-live="polite"></span>
+        <span id="library-category-line" class="card-icon folder-icon" aria-hidden="true"></span>
       </div>
-      <nav id="breadcrumbs" aria-label="Asset location"></nav>
-    </div>
+      <div id="searchbar">
+        <i data-lucide="search" size="15"></i>
+        <input id="search-input" type="search" aria-label="Search heroes, skins, assets and IDs" placeholder="Search heroes, skins, assets or IDs" aria-keyshortcuts="Control+f Meta+f">
+        <button id="search-scope" class="search-scope" type="button" aria-label="Search scope: Everywhere">Everywhere</button>
+        <kbd>Ctrl+F</kbd>
+        <div id="search-results" role="listbox" aria-label="Search results" hidden></div>
+      </div>
+
+      <div class="library-location">
+        <div id="nav-btns">
+          <button class="nav-btn" id="btn-back" title="Back" disabled><i data-lucide="arrow-left" size="15"></i></button>
+          <button class="nav-btn" id="btn-forward" title="Forward" disabled><i data-lucide="arrow-right" size="15"></i></button>
+        </div>
+        <nav id="breadcrumbs" aria-label="Asset location"></nav>
+      </div>
+    </header>
     <div id="startup-splash" role="status"><img src="/static/brand/atelier-mark.svg" alt=""><span id="startup-label">Opening your library…</span><progress id="startup-progress" aria-label="Container indexing"></progress></div>
-    <div class="library-heading"><h1>Asset library</h1><span id="library-count" aria-live="polite"></span><span id="library-category-line" class="card-icon folder-icon" aria-hidden="true"></span></div>
+
     <section id="library-hero" aria-label="Current character" hidden></section>
     <section id="continue-ribbon" aria-label="Continue editing" hidden></section>
     <div class="library-controls" role="group" aria-label="Library view controls">
@@ -151,7 +160,6 @@
       <label>Sort <select id="library-sort" aria-label="Sort assets"><option value="recommended">Recommended</option><option value="name">Name A–Z</option><option value="name-desc">Name Z–A</option><option value="type">Asset type</option><option value="edited">Edited first</option></select></label>
       <label>Size <select id="library-size" aria-label="Thumbnail size"><option value="128">Compact</option><option value="156">Standard</option><option value="196">Large</option><option value="236">Extra large</option></select></label>
       </div>
-      <span class="library-scope" title="Search and filters apply to the current folder. Sort and size are remembered.">This folder</span>
     </div>
     <section id="home-pins" aria-label="Pinned folders" hidden></section>
     <section id="hero-roster" aria-label="Character roster" hidden></section>

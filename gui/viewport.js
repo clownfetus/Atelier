@@ -1861,6 +1861,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   const editor = $('viewport-material-editor'), info = matData[selectedMaterial];
   const guided = $('viewport-overlay').classList.contains('mounted');
   const advancedOpen = editor.querySelector('.vp-advanced')?.open && editor.dataset.material === selectedMaterial;
+  const detailsOpen = editor.querySelector('.vp-target-details')?.open && editor.dataset.material === selectedMaterial;
   editor.replaceChildren(); editor.hidden = !info; $('viewport-material-empty').hidden = !!info;
   editor.dataset.material = selectedMaterial || '';
   if (!info) { recolour.discard(); return; }
@@ -1876,6 +1877,22 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     const label = document.createElement('span'); label.className = 'vp-selection-label'; label.textContent = 'Selected part';
     title.textContent = materialLabel(name);
     identity.append(label, title);
+    if (guided && info.game_rel) {
+      const details = document.createElement('details');
+      details.className = 'vp-target-details';
+      details.open = !!detailsOpen;
+      const summary = document.createElement('summary');
+      summary.textContent = 'Material details';
+      const path = document.createElement('code');
+      path.textContent = info.game_rel;
+      details.append(summary, path);
+      if (info.slot_name || Number.isInteger(info.slot_index)) {
+        const slot = document.createElement('p');
+        slot.textContent = ['Slot', Number.isInteger(info.slot_index) ? info.slot_index : '', info.slot_name].filter(value => value !== '' && value != null).join(' ');
+        details.append(slot);
+      }
+      identity.append(details);
+    }
     const state = document.createElement('span'); state.className = 'vp-selection-state vp-draft-state';
     state.textContent = 'Unsaved changes'; state.hidden = !edited[name];
     heading.append(identity, state);
@@ -1912,9 +1929,9 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   const recolourFooter = guided ? $('viewport-recolour-footer') : null;
   const recolourSection = recolour.section(name, info, recolourFooter);
   if (recolourSection) editor.append(recolourSection);
-  const advanced = document.createElement('details'); advanced.className = 'vp-advanced'; advanced.open = !!advancedOpen;
-  const summary = document.createElement('summary'); summary.innerHTML = `${guided?'More colour options':'Advanced parameters'} <i data-lucide="chevron-right" size="18"></i>`; advanced.append(summary);
-  const hint = document.createElement('p'); hint.textContent = guided ? 'Extra colours for this part. Some changes only appear in the game.' : 'Exact shader parameters. Some colours are saved for the game and may not have a faithful live preview.'; advanced.append(hint);
+  const advanced = document.createElement('details'); advanced.className = guided ? 'vp-advanced inspector-section' : 'vp-advanced'; advanced.open = !!advancedOpen;
+  const summary = document.createElement('summary'); summary.innerHTML = `${guided?'Advanced material colours':'Advanced parameters'} <i data-lucide="chevron-right" size="18"></i>`; advanced.append(summary);
+  const hint = document.createElement('p'); hint.textContent = guided ? 'Some shader colours only appear in the game.' : 'Exact shader parameters. Some colours are saved for the game and may not have a faithful live preview.'; advanced.append(hint);
   for (const [index,color] of colors.entries()) if (!common.has(index)) advanced.append(colorField(name,color,color.name,false));
   const source = document.createElement('p'); source.className = 'vp-source-name'; source.textContent = name; source.title = info.game_rel;
   advanced.append(source);

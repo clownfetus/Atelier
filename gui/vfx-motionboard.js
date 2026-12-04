@@ -50,14 +50,14 @@
           <p class="mb-preview-note">Artistic proxy: curves are sampled over a simulated lifetime. Layouts and motion are preview choices; ambiguous tracks stay unassigned.</p>
         </section>
         <aside class="mb-inspector" id="mb-inspector" aria-label="Track properties">
-          <div class="mb-inspector-heading"><span class="mb-kicker">Selected track</span><h3 id="mb-track-name"></h3><span id="mb-binding-badge" class="mb-binding-badge"></span><p id="mb-track-source"></p></div>
+          <div class="mb-inspector-heading inspector-heading"><span class="mb-kicker">Selected track</span><h3 id="mb-track-name"></h3><span id="mb-binding-badge" class="mb-binding-badge"></span><p id="mb-track-source"></p></div>
           <div class="mb-point-navigation"><label>Point <input id="mb-point" type="number" min="1" step="1"></label><span id="mb-point-time"></span></div>
           <div class="mb-field"><span>Component</span><div class="mb-channel-wrap"><select id="mb-channel" class="mb-channel-native" aria-label="Component" tabindex="-1"></select><div id="mb-channel-pills" class="mb-channel-pills" role="group" aria-label="Component"></div></div></div>
           <label class="mb-field">Edited value <input id="mb-value" type="number" step="any"></label>
           <div id="mb-reference-values" class="mb-reference-values"></div>
           <div class="mb-reset-actions"><button id="mb-reset-point" type="button">Restore point</button><button id="mb-original-point" type="button">Game value</button><button id="mb-reset-track" type="button">Restore track</button><button id="mb-original-track" type="button">Game original</button></div>
           <p id="mb-edit-note" role="status" class="mb-edit-note"></p>
-          <details class="mb-details" open><summary>Preview inputs</summary><div id="mb-bindings"></div><p>One curve per input. Named bindings are selected only when unambiguous. Other assignments are manual preview choices.</p><p>Opacity uses a scalar or A; scale uses X/Y or a uniform scalar. Emission uses RGB peak or a scalar; rate controls relative proxy density.</p></details>
+          <details class="mb-details inspector-section" open><summary>Preview inputs</summary><div id="mb-bindings"></div><p>One curve per input. Named bindings are selected only when unambiguous. Other assignments are manual preview choices.</p><p>Opacity uses a scalar or A; scale uses X/Y or a uniform scalar. Emission uses RGB peak or a scalar; rate controls relative proxy density.</p></details>
           <details class="mb-details"><summary>Gradient & numeric controls</summary><label class="mb-all-controls"><input id="mb-all-controls" type="checkbox"> Show every track’s controls</label><div id="mb-legacy-controls"></div></details>
           <details class="mb-details"><summary>Source & limits</summary><div id="mb-source"></div><p>Editing points are uniformly spaced LUT stops. Their times cannot move; export rebuilds the native sample count with linear interpolation. Authored Niagara keys, tangents and full simulation are unavailable.</p><p>Proxy size and density share a scale across original and edited data. Negative size/rates and opacity are clamped for display; HDR colour is normalized. Source values are retained.</p><p id="mb-unsupported"></p></details>
         </aside>

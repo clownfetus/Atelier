@@ -129,7 +129,7 @@ def run_library_workflow_checks(page, context, url, report, checks):
                   const box = bar.getBoundingClientRect();
                   const [type, status, sort, size] = [...bar.querySelectorAll('select')].map(field => field.getBoundingClientRect());
                   const view = bar.querySelector('.library-view-group');
-                  return {fits: [...bar.querySelectorAll('select, button:not([hidden]), .library-scope')].every(field => {
+                  return {fits: [...bar.querySelectorAll('select, button:not([hidden])')].every(field => {
                             const rect = field.getBoundingClientRect();
                             return rect.left >= box.left && rect.right <= box.right + 1;
                           }), aligned: type.top === status.top && sort.top === size.top &&
