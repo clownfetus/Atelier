@@ -10,7 +10,7 @@
   width:min(98vw,1920px); height:97vh; font:var(--studio-type-body);
 }
 #viewport-box.is-assembly.expanded,:root[data-theme] #viewport-box.is-assembly.expanded { width:100vw; height:100vh; }
-.is-assembly #viewport-body { display:grid; grid-template-columns:minmax(160px,var(--assembly-geometry-width)) minmax(0,1fr) minmax(260px,var(--assembly-material-width)); grid-template-rows:minmax(160px,1fr) auto; gap:1px; background:var(--studio-workspace-gutter); }
+.is-assembly #viewport-body { position:relative; display:grid; grid-template-columns:minmax(160px,var(--assembly-geometry-width)) minmax(0,1fr) minmax(260px,var(--assembly-material-width)); grid-template-rows:minmax(160px,1fr) auto; gap:1px; background:var(--studio-workspace-gutter); }
 .is-assembly #viewport-head { min-height:56px; padding:var(--studio-space-2) var(--studio-space-3); gap:var(--studio-space-3); }
 .is-assembly .vp-workspace-label { font-size:var(--studio-text-detail); }
 .is-assembly .vp-workspace-label > svg { display:none; }
@@ -102,30 +102,37 @@
   clip-path:polygon(30% 8%,82% 8%,82% 38%,64% 50%,82% 62%,82% 92%,20% 92%,20% 28%,30% 28%);
 }
 .assembly-connection-arrow { color:var(--acc); flex:none; opacity:.65; }
-/* The link draws out from the part to its panels (280ms), holds, then retracts into them (190ms). It sits at
-   65% ink the whole time and never fades (P4b.7). */
-/* Bindings light up the destination card, never the model or a guessed connection. */
-#viewport-box :is(.assembly-material-card,.assembly-texture-card) { position:relative; isolation:isolate; }
 .assembly-worklight { display:none; }
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
   :root[data-motion-mode=full] .assembly-worklight[data-mode=full],
   :root[data-motion-mode=calm] .assembly-worklight[data-mode=calm] {
-    display:block; position:absolute; inset:auto 0 0 auto; width:85%; height:24px;
-    pointer-events:none; z-index:-1; border-radius:inherit;
-    background:linear-gradient(90deg,transparent,var(--worklight-halo));
-    mask-image:linear-gradient(0deg,#000,transparent);
-    animation:assembly-worklight 420ms ease-out both;
+    display:block; position:absolute; inset:0; width:100%; height:100%;
+    pointer-events:none; z-index:3;
+    --worklight-duration:680ms;
+    animation:assembly-worklight var(--worklight-duration) linear both;
   }
-  .assembly-worklight[data-piece=material] { --worklight-ink:#f6c1a8; --worklight-halo:var(--studio-emblem-material); }
-  .assembly-worklight[data-piece=texture] { --worklight-ink:#a5ecff; --worklight-halo:var(--studio-emblem-texture); }
-  :root[data-motion-mode=full] .assembly-worklight[data-mode=full] {
-    background:radial-gradient(circle,var(--worklight-ink) 1.5px,transparent 2px) 0 0 / 8px 8px,
-      radial-gradient(ellipse at 85% 100%,var(--worklight-halo),transparent 75%);
-    mask-image:radial-gradient(ellipse at 84% 100%,#000 34%,transparent 73%);
-    animation-duration:680ms;
+  :root[data-motion-mode=calm] .assembly-worklight[data-mode=calm] { --worklight-duration:420ms; }
+  .assembly-worklight[data-piece=material] { color:var(--atelier-material); }
+  .assembly-worklight[data-piece=texture] { color:var(--atelier-texture); }
+  .assembly-worklight-route { fill:none; stroke:currentColor; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+  .assembly-worklight-source { fill:var(--atelier-mesh); stroke:var(--bg2); stroke-width:1; }
+  .assembly-worklight-cells { overflow:hidden; fill:currentColor; }
+  .assembly-worklight[data-piece=material] .assembly-worklight-cells { clip-path:inset(1px round var(--studio-shape-xs)); }
+  .assembly-worklight[data-mode=full] .assembly-worklight-route {
+    stroke-dasharray:1;
+    animation:assembly-worklight-travel var(--worklight-duration) ease-in-out both;
+  }
+  .assembly-worklight[data-mode=full] .assembly-worklight-source {
+    animation:assembly-worklight-depart var(--worklight-duration) linear both;
+  }
+  .assembly-worklight[data-mode=full]:has(.assembly-worklight-route) .assembly-worklight-cells {
+    animation:assembly-worklight-arrive var(--worklight-duration) linear both;
   }
 }
-@keyframes assembly-worklight { 0%,100% { opacity:0; } 24%,42% { opacity:1; } }
+@keyframes assembly-worklight { 0%,100% { opacity:0; } 12%,73% { opacity:1; } }
+@keyframes assembly-worklight-travel { 0% { stroke-dashoffset:1; } 40%,64% { stroke-dashoffset:0; } 100% { stroke-dashoffset:-1; } }
+@keyframes assembly-worklight-depart { 0%,64% { opacity:1; } 76%,100% { opacity:0; } }
+@keyframes assembly-worklight-arrive { 0%,32% { opacity:0; } 44%,100% { opacity:1; } }
 .assembly-textures { grid-column:2; grid-row:2; background:var(--bg2); min-width:0; }
 .assembly-count { color:var(--muted); font-size:var(--studio-text-micro); }
 #assembly-texture-context { color:var(--muted); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

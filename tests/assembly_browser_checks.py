@@ -19,7 +19,8 @@ window.__assembly = {
    form:lobbyShape, handoffPending:!!libraryHandoff?.busy, mesh:matData[selectedMaterial]?.mesh_game_rel, instance:assembly.selectedSurface()?.object?.uuid,
    canvas:[renderer.domElement.width,renderer.domElement.height,renderer.domElement.clientWidth,renderer.domElement.clientHeight],
    surface:assembly.selectedSurface()?.object?.name,project:viewportProject,decodes:window.__assemblyDecodes||0}),
- point:()=>{const p=new THREE.Vector3(0,1.5,.3).project(camera),r=renderer.domElement.getBoundingClientRect();
+ point:(name)=>{const world=name ? modelRoot.getObjectByName(name).getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0,1.5,.3);
+   const p=world.project(camera),r=renderer.domElement.getBoundingClientRect();
    return {x:r.x+(p.x+1)*r.width/2,y:r.y+(1-p.y)*r.height/2};},
 };
 loader.loadAsync = async url=>{
@@ -101,6 +102,15 @@ def run_assembly_checks(context, url, report, checks):
     tab.route('**/api/texture_png?*', lambda route: route.fulfill(body=diffuse,content_type='image/png'))
     tab.route('**/api/assembly_thumbnail?*', lambda route: (thumbnails.append(route.request.url),route.fulfill(body=png((132,115,207,255)) if 'slot=Normal' in route.request.url else diffuse,content_type='image/png')))
     tab.route('**/api/assembly_references', lambda route: (effects_reads.append(route.request.post_data_json),route.fulfill(json={'ok':True,'effects':[],'warnings':[],'scope':'Direct outgoing package references only; reverse VFX references are not indexed.'})))
+
+    def click_surface(name=None):
+        point = tab.wait_for_function('''name=>{
+          const point = __assembly.point(name);
+          return document.elementFromPoint(point.x, point.y)?.id === 'viewport-canvas' && point;
+        }''', arg=name).json_value()
+        tab.mouse.click(point['x'], point['y'])
+        return point
+
     try:
         tab.goto(url); tab.wait_for_function('window.__assembly && window.atelierProject?.()')
         tab.wait_for_selector('#grid-area .card')
@@ -139,18 +149,64 @@ def run_assembly_checks(context, url, report, checks):
           document.addEventListener('animationstart', event => {
             const cue = event.target;
             if (event.animationName !== 'assembly-worklight') return;
-            window.__bindingPulses.push([cue.dataset.piece, cue.parentElement.className,
-              getComputedStyle(cue).animationIterationCount, !!cue.closest('#viewport-stage')]);
+            const route = cue.querySelector('.assembly-worklight-route');
+            const rect = cue.getBoundingClientRect();
+            const card = document.querySelector('.assembly-material-card');
+            const target = card?.querySelector('.assembly-material-swatch')?.getBoundingClientRect();
+            const end = route?.getPointAtLength(route.getTotalLength());
+            const start = route?.getPointAtLength(0);
+            if (window.__holdWorklight) cue.getAnimations().forEach(animation => animation.pause());
+            window.__bindingPulses.push({piece:cue.dataset.piece, count:getComputedStyle(cue).animationIterationCount,
+              routes:cue.querySelectorAll('path').length, cellSize:cue.querySelector('.assembly-worklight-cells circle').r.baseVal.value,
+              material:card?.dataset.asset, travel:route && getComputedStyle(route).animationName,
+              source:start && {x:rect.left + start.x, y:rect.top + start.y},
+              targetError:end ? Math.hypot(rect.left + end.x - target.left - 1, rect.top + end.y - target.top - target.height / 2) : null});
           });
         }""")
-        point = tab.evaluate('__assembly.point()'); tab.mouse.click(point['x'],point['y'])
-        tab.wait_for_function('__bindingPulses.some(pulse => pulse[0] === "material")', timeout=5000)
-        assert len(tab.evaluate('__bindingPulses')) == 1
-        assert tab.evaluate('__bindingPulses[0]') == ['material','assembly-material-card','1',False]
-        assert not tab.locator('#assembly-links').count()
+        click_surface()
+        tab.wait_for_function('__bindingPulses.length === 1', timeout=5000)
+        pulse = tab.evaluate('__bindingPulses[0]')
+        assert (pulse['piece'], pulse['count'], pulse['routes']) == ('material','1',1), pulse
+        assert pulse['material'] == 'Materials/MI_Body' and pulse['travel'] == 'assembly-worklight-travel', pulse
+        assert pulse['cellSize'] >= 3 and pulse['targetError'] < 1, pulse
         tab.locator('.assembly-worklight').wait_for(state='detached')
-        checks.append('A verified surface pulses the material card once, without animation over the model')
+        assert len(tab.evaluate('__bindingPulses')) == 1
+        checks.append('The actual model click draws one SVG path to the verified material swatch and settles without replay')
         tab.wait_for_selector('.assembly-texture-card')
+        tab.evaluate('window.__holdWorklight = true')
+        arm = click_surface('Arm fixture 1')
+        tab.wait_for_function('__bindingPulses.length === 2')
+        assert tab.evaluate('__assembly.state().surface') == 'Arm fixture 1'
+        source = tab.evaluate('__bindingPulses.at(-1).source')
+        assert abs(source['x'] - arm['x']) < 2 and abs(source['y'] - arm['y']) < 2, (source, arm)
+        tab.evaluate("""() => {
+          const cue = document.querySelector('.assembly-worklight');
+          if (cue) cue.getAnimations().forEach(animation => animation.cancel());
+        }""")
+        tab.locator('.assembly-worklight').wait_for(state='detached')
+        assert len(tab.evaluate('__bindingPulses')) == 2
+        click_surface()
+        tab.wait_for_function('__bindingPulses.length === 3')
+        tab.emulate_media(reduced_motion='reduce')
+        tab.locator('.assembly-worklight').wait_for(state='detached')
+        tab.emulate_media(reduced_motion='no-preference')
+        tab.wait_for_function("__assembly.state().surface === 'Torso fixture'")
+        assert len(tab.evaluate('__bindingPulses')) == 3 and not tab.locator('.assembly-worklight').count()
+        motion = tab.locator('#settings-motion')
+        set_motion = '(control, mode)=>{control.value=mode;control.dispatchEvent(new Event("change"));}'
+        motion.evaluate(set_motion, 'calm')
+        tab.wait_for_function("document.documentElement.dataset.motionMode === 'calm'")
+        click_surface()
+        tab.wait_for_function('__bindingPulses.length === 4')
+        pulse = tab.evaluate('__bindingPulses.at(-1)')
+        assert pulse['routes'] == 1 and pulse['travel'] == 'none', pulse
+        motion.evaluate(set_motion, 'off')
+        tab.locator('.assembly-worklight').wait_for(state='detached')
+        motion.evaluate(set_motion, 'full')
+        tab.evaluate('window.__holdWorklight = false')
+        assert len(tab.evaluate('__bindingPulses')) == 4 and not tab.locator('.assembly-worklight').count()
+        checks.append('Shared material anchors follow the clicked primitive, and cancelling or changing OS motion does not replay the cue')
+        checks.append('Calm shows the same one-shot route without travel, and Motion Off removes it immediately')
         assert tab.locator('.assembly-texture-card').count() == 4
         tab.wait_for_function('__thumbOpenings.length>0')
         opening = tab.evaluate('__thumbOpenings[0]')
@@ -181,9 +237,8 @@ def run_assembly_checks(context, url, report, checks):
         checks.append('Hiding and restoring panels gives the model more room and preserves the selected surface and camera')
         tab.locator('.assembly-texture-card').first.click()
         assert not image_actions
-        tab.wait_for_function("__bindingPulses.at(-1)?.[0] === 'texture'")
-        assert tab.evaluate("__bindingPulses.at(-1)[1]").startswith("assembly-texture-card")
-        assert not tab.evaluate("__bindingPulses.at(-1)[3]")
+        tab.wait_for_function("__bindingPulses.at(-1)?.piece === 'texture'")
+        assert tab.evaluate("__bindingPulses.at(-1).routes") == 0
         assert tab.locator('.assembly-section.is-related').count() == 3, 'Torso and two arms share the exact material texture'
         assert not tab.locator('.assembly-section.is-related').filter(has_text='Same').count(), 'Same texture filename in another folder is unrelated'
         tab.wait_for_function("[...document.querySelectorAll('.assembly-texture-preview img')].some(img=>img.complete&&img.naturalWidth)")
@@ -236,8 +291,10 @@ def run_assembly_checks(context, url, report, checks):
         tab.wait_for_selector('#material-overlay.active'); tab.wait_for_selector('#mattex0')
         tab.locator('#mat-close').click(); tab.wait_for_selector('#viewport-overlay.active')
         tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
-        tab.locator('.assembly-section').filter(has_text='Unknown').click()
+        count = tab.evaluate('__bindingPulses.length')
+        click_surface('Unverified fixture')
         tab.wait_for_function("document.getElementById('assembly-material-context').textContent.includes('Reference unverified')")
+        assert tab.evaluate('__bindingPulses.length') == count
         assert 'Reference unverified' in tab.locator('#assembly-material-context').inner_text()
         assert tab.locator('#assembly-stage-selection [data-piece]').count() == 1
         assert not tab.locator('#assembly-material-context h3[data-piece], #assembly-textures h3[data-piece]').count()

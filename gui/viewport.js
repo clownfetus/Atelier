@@ -475,7 +475,8 @@ function init() {
   skinVfx = createSkinVfxEditor(projectFetch);
   assembly = createAssemblyView({
     state:()=>({data:matData, edited, selected:selectedMaterial, objects, metadata:meshMeta, project:viewportProject, loading:modelLoading || !!materialTask}),
-    camera, label:materialLabel, group:materialGroup, swatch:materialChipColor, fetch:projectFetch, url:projectUrl,
+    label:materialLabel, group:materialGroup, swatch:materialChipColor, fetch:projectFetch, url:projectUrl,
+    worklightGeometry:hit=>{onResize();return inspection.worklightGeometry(hit);},
     pickingColour:() => recolour.picking(),
     pickDiffuseUV:(u, v) => recolour.handlePick({materialName: selectedMaterial, u, v}),
     sectionControl:name=>matData[name] ? sectionEye(name) : null,
@@ -497,6 +498,7 @@ function init() {
     replaceMesh:editAssemblyMesh,
     effect:effect=>openConnectedEditor('vfx-overlay',()=>window.openVfxEditor?.(effect), false),
   });
+  controls.addEventListener('change', assembly.clearWorklight);
   $('viewport-showcase').addEventListener('click', () => {
     if (inspection.capturing()) return;
     inspection.setShowcase($('viewport-showcase').getAttribute('aria-pressed') !== 'true');
@@ -1298,6 +1300,7 @@ function tintOriginal(material, data) {
 function pickMaterial(name, openEditor = true, surface = null, textureSlot = null) {
   if (matData[name]?.preview_game_rel) return;
   if (surface) assembly?.surfacePicked(surface);
+  else assembly?.clearWorklight();
   if (!matData[name]) {
     selectedMaterial=assembly?.active() && matsByName[name] ? name : null;
     buildPanel();note('This part has no editable material parameters.', 'warning');return;
@@ -1328,6 +1331,7 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
 }
 
 function pausePreview() {
+  assembly?.clearWorklight();
   const playing = animation.pause();
   // Discard residual orbit inertia at the exact pose handed to the editor.
   // Otherwise the first resumed frames continue a drag made before the handoff.

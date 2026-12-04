@@ -353,6 +353,26 @@ export function createViewportInspection(api) {
   }
   const bounds = () => worldBoxes().reduce((box,part)=>box.union(part),new THREE.Box3());
 
+  function worklightGeometry(hit) {
+    const canvas = renderer.domElement.getBoundingClientRect();
+    const projected = new THREE.Vector3();
+    camera.updateMatrixWorld();
+    const screenPoint = point => ({x:canvas.left + (point.x + 1) * canvas.width / 2,
+      y:canvas.top + (1 - point.y) * canvas.height / 2});
+    const point = screenPoint(projected.copy(hit.point).project(camera));
+    const parts = worldBoxes().map(box => {
+      const corners = [];
+      for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+        projected.set(x,y,z).project(camera);
+        if (projected.z < -1 || projected.z > 1) return canvas;
+        corners.push(screenPoint(projected));
+      }
+      return {left:Math.min(...corners.map(corner => corner.x)), right:Math.max(...corners.map(corner => corner.x)),
+        top:Math.min(...corners.map(corner => corner.y)), bottom:Math.max(...corners.map(corner => corner.y))};
+    });
+    return {point, canvas, bounds:parts};
+  }
+
   function frame(keepDirection = false, smooth = false, focusBox = null) {
     const parts = focusBox ? [focusBox] : worldBoxes();
     const box = parts.reduce((box,part)=>box.union(part),new THREE.Box3());
@@ -1368,7 +1388,7 @@ export function createViewportInspection(api) {
     if(!appearanceGlyph&&host)try{appearanceGlyph=window.AtelierMotion?.glyph?.mount(host,{state:'busy',asset:'texture'})||null;}catch(_){appearanceGlyph=null;host.replaceChildren();}
   }
   return {frame, refresh, render, reset, clearMaterials, show, closed, keydown, materialize, setLoading,cardPoster,setShowcase,weightedSettle,
-    refreshProof:syncComparisonChrome,
+    refreshProof:syncComparisonChrome, worklightGeometry,
     preserveFraming:()=>{fitOnResize=false;}, frameIfFit:()=>{if(fitOnResize)frame(true);}, setRelated:value=>{related=value;},
     selectSurface:surface=>{uvSurface=surface;if(uvOpen)uvInspector?.select(surface);},
     inspectSurface:surface=>{uvSurface=surface;if(!uvOpen)openUV();else uvInspector?.select(surface);},
