@@ -102,17 +102,19 @@
     const libQ = String(libraryQuery || '').trim();
     lastLibraryQuery = libQ;
     const filtered = !showAll && (hasActiveFilter() || !!libQ);
-    const hiddenIncluded = libQ && !showAll ? allItems.filter(item => item.selected &&
-      !window.AtelierLibraryTools?.matches(item, libQ)).length : 0;
     const visibility = document.getElementById('tray-visibility');
-    const toggle = document.getElementById('tray-show-all');
-    visibility.hidden = !showAll && !hiddenIncluded;
-    document.getElementById('tray-hidden-included').textContent = showAll
-      ? 'Showing all tray assets' : hiddenIncluded ? `${hiddenIncluded} included hidden by Library search` : '';
-    const label = showAll ? 'Return to filtered tray' : 'Show all tray assets';
-    if (toggle.textContent !== label) toggle.textContent = label;
-    if (visibility.hidden && document.activeElement === toggle) {
-      document.getElementById('tray-controls-toggle').focus();
+    if (visibility) {
+      const toggle = document.getElementById('tray-show-all');
+      const hiddenIncluded = libQ && !showAll ? allItems.filter(item => item.selected &&
+        !window.AtelierLibraryTools?.matches(item, libQ)).length : 0;
+      visibility.hidden = !showAll && !hiddenIncluded;
+      document.getElementById('tray-hidden-included').textContent = showAll
+        ? 'Showing all tray assets' : hiddenIncluded ? `${hiddenIncluded} included hidden by Library search` : '';
+      const label = showAll ? 'Return to filtered tray' : 'Show all tray assets';
+      if (toggle.textContent !== label) toggle.textContent = label;
+      if (visibility.hidden && document.activeElement === toggle) {
+        document.getElementById('tray-controls-toggle')?.focus();
+      }
     }
     const status = document.getElementById('tray-controls-status');
     if (status) status.textContent = filtered ? 'Filters active' : '';
@@ -163,16 +165,19 @@
         summary.replaceChildren();
         const span = document.createElement('span');
         span.textContent = `Showing ${visibleItems.length} of ${allItems.length}` + (libQ ? ' (Library filter)' : '');
-        const inc = document.createElement('button');
-        inc.type = 'button'; inc.className = 'tray-filter-link'; inc.textContent = 'Include shown';
-        inc.addEventListener('click', () => setShownSelection(visibleItems, true));
-        const exc = document.createElement('button');
-        exc.type = 'button'; exc.className = 'tray-filter-link'; exc.textContent = 'Exclude shown';
-        exc.addEventListener('click', () => setShownSelection(visibleItems, false));
-        const clr = document.createElement('button');
-        clr.type = 'button'; clr.className = 'tray-filter-link'; clr.textContent = 'Clear';
-        clr.addEventListener('click', clear);
-        summary.append(span, inc, exc, clr);
+        summary.append(span);
+        if (visibleItems.length) {
+          const inc = document.createElement('button');
+          inc.type = 'button'; inc.className = 'tray-filter-link'; inc.textContent = 'Include shown';
+          inc.addEventListener('click', () => setShownSelection(visibleItems, true));
+          const exc = document.createElement('button');
+          exc.type = 'button'; exc.className = 'tray-filter-link'; exc.textContent = 'Exclude shown';
+          exc.addEventListener('click', () => setShownSelection(visibleItems, false));
+          const clr = document.createElement('button');
+          clr.type = 'button'; clr.className = 'tray-filter-link'; clr.textContent = 'Clear';
+          clr.addEventListener('click', clear);
+          summary.append(inc, exc, clr);
+        }
       }
     }
     syncHeroChips();
@@ -413,7 +418,7 @@
       shortWindow.addEventListener('change', useDefault);
       useDefault();
     }
-    document.getElementById('tray-show-all').addEventListener('click', () => {
+    document.getElementById('tray-show-all')?.addEventListener('click', () => {
       showAll = !showAll;
       window.renderSidebar?.();
     });

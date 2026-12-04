@@ -46,6 +46,8 @@ def run_empty_assets_motion_checks(page, context, url, report, checks):
         empty_page.locator('#search-scope').click()
         empty_page.locator('#search-input').fill('unmatched-asset')
         assert 'No Mod tray assets match the filter.' in empty_page.locator('#sidebar-list').inner_text()
+        assert not empty_page.get_by_role('button', name='Include shown', exact=True).is_visible()
+        assert not empty_page.get_by_role('button', name='Exclude shown', exact=True).is_visible()
         assert empty_page.locator('#sidebar-list .empty-state-glyph').count() == 0
         empty_page.locator('#search-input').fill('')
         fixture['data'] = []
