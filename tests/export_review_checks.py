@@ -1,4 +1,5 @@
 """Export review/recovery contracts; all builds and file-manager actions are intercepted."""
+import json
 from urllib.parse import quote
 from playwright.sync_api import expect
 
@@ -125,10 +126,58 @@ def run_export_review_checks(page, context, url, report, checks):
         assert review.locator('#install-btn').evaluate('el => el === document.activeElement')
         checks.append('Export review lists included/excluded types and paths, keeps credentials private and supports keyboard cancellation')
 
+        # Folder search only changes which rows are visible. Package review
+        # and dispatch must still use the project-wide inclusion selection.
+        review.set_viewport_size({'width': 1024, 'height': 768})
+        review.route('**/api/project/asset_selection', lambda route: route.fulfill(json={'ok': True}))
+        review.evaluate("""() => {
+          for (const [token, item] of Object.entries(sidebarData)) item.token = token;
+          renderSidebar();
+        }""")
+        review.locator('#search-scope').click()
+        search = review.locator('#search-input')
+        search.fill('MI_Body')
+        expect(review.locator('#sidebar-list .sb-item')).to_have_count(1)
+        expect(review.locator('#tray-hidden-included')).to_have_text('3 included hidden by Library search')
+        expect(review.locator('#sel-count')).to_have_text('4 of 5 included')
+        override = review.get_by_role('button', name='Show all tray assets')
+        override.focus()
+        review.keyboard.press('Enter')
+        expect(review.locator('#sidebar-list .sb-item')).to_have_count(5)
+        expect(review.locator('#sel-count')).to_have_text('4 of 5 included')
+        expect(search).to_have_value('MI_Body')
+        expect(review.locator('#search-scope')).to_have_text('This folder')
+        expect(review.get_by_role('button', name='Return to filtered tray')).to_be_focused()
+        review.keyboard.press('Enter')
+        expect(review.locator('#sidebar-list .sb-item')).to_have_count(1)
+        expect(override).to_be_focused()
+        review.screenshot(path=str(report / 'tray-hidden-included-1024.png'), animations='disabled')
+        review.locator('#install-btn').click()
+        destination.select_option('export')
+        expect(overlay.get_by_text('Included changes · 3', exact=True)).to_be_visible()
+        confirm.click()
+        wait_for_request(pending, 'export with hidden tray rows')
+        expected = ['Characters/Fixture/MI_Body', 'Characters/Fixture/T_Body', 'Audio/Banks/bank-fixture/42']
+        request = installs.pop()
+        assert request['body']['items'] == expected
+        assert request['body']['copy_to_mods'] is False
+        assert request['headers']['x-atelier-project'] == quote('Review Ω', safe='')
+        pending.pop().fulfill(json={'ok': True, 'pak_path': 'D:/Fixture/exported/Filtered.pak', 'applied': expected})
+        expect(overlay.get_by_role('heading', name='Mod exported with warnings')).to_be_visible()
+        (report / 'filtered-tray-export.json').write_text(json.dumps(request['body'], indent=2))
+        review.keyboard.press('Escape')
+        overlay.wait_for(state='hidden')
+        search.fill('')
+        expect(review.locator('#sidebar-list .sb-item')).to_have_count(5)
+        review.set_viewport_size({'width': 1400, 'height': 900})
+        conflicts.clear()
+        checks.append('Tray visibility round-trips with keyboard at 1024×768; filtered export sends the exact three exportable included paths and exports only')
+
         # A draft created after reviewing, or while the conflict request is in flight,
         # must not silently export the last saved material values.
         review.locator('#install-btn').click()
-        assert destination.input_value() == 'install'
+        assert destination.input_value() == 'export'
+        destination.select_option('install')
         review.evaluate('seedExportDraft()')
         review.locator('#export-review-confirm').click()
         assert not installs and not conflicts

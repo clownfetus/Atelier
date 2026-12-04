@@ -55,8 +55,8 @@ let selectedMaterial = null;
 let assembly, connectedEditorPending = false, assemblyRefreshTimer = 0;
 const recolour = createViewportRecolour({
   materials:name => matsByName[name] || [], baseline:name => baselineMaps.get(name), loader:texLoader,
-  fetch:(url, options) => projectFetch(url, options), retint:name => retint(name), note:(message, kind) => note(message, kind),
-  pulseTarget:() => $('viewport-status').dataset.kind === 'success' ? $('viewport-head') : null,
+  fetch:(url, options) => projectFetch(url, options), retint:name => retint(name),
+  pulseTarget:() => $('viewport-head'),
   project:() => viewportProject, retireTexture:tex => inspection?.retireTexture ? inspection.retireTexture(tex) : tex?.dispose?.(),
   rebuild:() => buildPanel(), reload:() => reloadMaterials(),
   previewChanged:() => refreshViewportEditStatus(),

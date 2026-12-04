@@ -197,6 +197,9 @@ def run_workspace_checks(context, url, report, checks):
         expect(apply_recolour).to_be_enabled()
         expect(apply_recolour).to_be_in_viewport(ratio=1)
         expect(cancel_preview).to_be_in_viewport(ratio=1)
+        expect(page.locator('#viewport-recolour-footer').get_by_role('status')).to_have_text('Preview only')
+        page.locator('#viewport-materials').evaluate('el => el.scrollTop = el.scrollHeight')
+        expect(page.get_by_text('Preview only', exact=True)).to_be_in_viewport(ratio=1)
         page.screenshot(path=str(report / 'recolour-draft-1024.png'), animations='disabled')
         cancel_preview.click()
         page.wait_for_function('!__workspace.recolouring()')
@@ -362,7 +365,7 @@ def run_workspace_checks(context, url, report, checks):
         assert section.locator('.vp-recolour-apply').is_disabled()
         section.locator('select').select_option('multiply')
         page.wait_for_function('__workspace.recolouring()')
-        section.get_by_text('Preview only', exact=True).wait_for()
+        page.get_by_text('Preview only', exact=True).wait_for()
         assert not section.locator("[data-worklight]").count()
         assert page.locator('#viewport-unsaved').inner_text() == 'Texture preview'
         assert page.locator('#viewport-mat-save').is_disabled()
@@ -376,7 +379,7 @@ def run_workspace_checks(context, url, report, checks):
         section.get_by_label('Strength', exact=True).fill('64')
         section.locator('.vp-hex').fill('#2050ff')
         section.locator('.vp-hex').press('Tab')
-        section.get_by_text('Preview only', exact=True).wait_for()
+        page.get_by_text('Preview only', exact=True).wait_for()
         section = page.locator('.vp-recolour')
         section.get_by_text('Tone curve', exact=True).click()
         for button in ('.vp-recolour-apply', '.vp-recolour-cancel', '.vp-curve-preset'):
@@ -403,7 +406,7 @@ def run_workspace_checks(context, url, report, checks):
         assert section.locator('.vp-curve-point').count() == 2
         assert section.locator('.vp-curve-reset').is_hidden()
         section.locator('.vp-curve-preset[data-preset="Lighter"]').click()
-        section.get_by_text('Preview only', exact=True).wait_for()
+        page.get_by_text('Preview only', exact=True).wait_for()
         # A tall window so the whole section fits in the inspector for review.
         page.set_viewport_size({'width': 1400, 'height': 1900})
         for theme in ['light', 'dark']:
@@ -411,26 +414,34 @@ def run_workspace_checks(context, url, report, checks):
             for state, open_ in (('', False), ('-curve', True)):
                 section.locator('.vp-curve-custom').evaluate('(e,o)=>{e.open=o}', open_)
                 section.screenshot(path=str(report / f'recolour-panel{state}-{theme}.png'), animations='disabled')
-        page.set_viewport_size({'width': 1400, 'height': 900})
+        page.set_viewport_size({'width': 1024, 'height': 768})
         page.evaluate('document.documentElement.dataset.theme="light"')
+        page.emulate_media(reduced_motion='reduce')
         reject_recolour = True
-        apply_recolour.click()
-        page.get_by_text('The fixture could not save the recolour.', exact=True).wait_for(timeout=5000)
-        assert section.get_by_text('Preview only', exact=True).is_visible()
+        apply_recolour.focus()
+        page.keyboard.press('Enter')
+        footer = page.locator('#viewport-recolour-footer')
+        expect(footer.get_by_text('Failed', exact=True)).to_be_in_viewport(ratio=1)
+        expect(footer.get_by_text('The fixture could not save the recolour.', exact=True)).to_be_visible()
         assert apply_recolour.is_enabled()
         assert not recolour_saves
-        assert not section.locator('[data-worklight]').count()
-        assert section.get_by_text('Saved to mod', exact=True).is_hidden()
+        assert not page.locator('#viewport-head[data-worklight]').count()
+        page.screenshot(path=str(report / 'recolour-failed-1024.png'), animations='disabled')
         reject_recolour = False
         page.keyboard.press('Control+s')
         page.wait_for_selector(f'.workspace-slot[data-game-rel="{texture_rel}"]')
         assert recolour_saves[-1] == {'game_rel': texture_rel, 'colour': '#2050FF', 'mode': 'hue', 'strength': .64,
                                       'curve': lighter, 'replace': False}
         assert not page.evaluate('__workspace.recolouring()')
-        page.wait_for_function('document.querySelector(".vp-recolour-status")?.textContent==="This recolour is in your mod."')
-        expect(section.get_by_text('Saved to mod', exact=True)).to_be_visible()
+        expect(footer.get_by_role('status')).to_have_text('Saved to project')
+        expect(footer.get_by_text('Saved to project', exact=True)).to_be_in_viewport(ratio=1)
+        expect(footer.get_by_role('button', name='Apply recolour')).to_be_in_viewport(ratio=1)
+        assert not page.locator('#viewport-head[data-worklight]').count()
+        page.screenshot(path=str(report / 'recolour-saved-1024.png'), animations='disabled')
+        page.emulate_media(reduced_motion='no-preference')
+        page.set_viewport_size({'width': 1400, 'height': 900})
         assert page.locator('.vp-recolour .vp-hex').input_value() == '#2050FF'
-        assert page.locator('.vp-recolour .vp-recolour-restore').is_visible()
+        expect(footer.get_by_role('button', name='Restore original texture')).to_be_visible()
         assert page.locator('.vp-curve-preset[data-preset="Lighter"]').get_attribute('aria-pressed') == 'true'
         page.screenshot(path=str(report / 'workspace-recoloured-1400.png'), animations='disabled')
         page.locator(f'.workspace-slot[data-game-rel="{texture_rel}"] .workspace-restore').click()

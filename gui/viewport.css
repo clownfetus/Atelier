@@ -405,9 +405,10 @@
 /* The status, with the texture loader beside it while a recolour saves (Model Studio's 74 x 36 badge). */
 .vp-recolour-feedback { display:flex; align-items:center; gap:8px; min-width:0; margin:12px 0 0; }
 .vp-recolour-feedback .material-save-badge { flex-basis:74px; width:74px; height:36px; }
-.vp-recolour-status { flex:1; min-width:0; min-height:1.4em; margin:0; font-size:var(--studio-text-detail); color:var(--muted); }
-.vp-recolour-status:empty { min-height:0; }
-.vp-recolour-feedback:has(> .vp-recolour-status:only-child:empty) { margin-top:0; }
+.vp-recolour-message { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-width:0; margin:0; }
+.vp-recolour-status { font-size:var(--studio-text-detail); color:var(--muted); }
+.vp-recolour-preview[data-state=failed] { color:var(--status-error-text); font-weight:600; }
+.vp-recolour-message > :empty, .vp-recolour-feedback:not(:has(.vp-recolour-message > :not(:empty), .material-save-badge)) { display:none; }
 .vp-advanced { border-top:1px solid var(--border); border-bottom:1px solid var(--border); margin-top:8px; }
 #viewport-box .vp-advanced > summary { font-size:var(--studio-text-body); font-weight:500; cursor:pointer; padding:19px 0; display:flex; justify-content:space-between; align-items:center; }
 #viewport-box .vp-advanced[open] > summary svg { transform:rotate(90deg); }
@@ -440,7 +441,6 @@
 #viewport-recolour-footer:empty { display:none; }
 #viewport-recolour-footer :is(.vp-recolour-actions,.vp-recolour-feedback) { margin:0; }
 #viewport-recolour-footer .vp-recolour-feedback { max-width:min(30ch,100%); overflow-wrap:anywhere; }
-#viewport-recolour-footer .vp-recolour-feedback:has(> .vp-recolour-status:only-child:empty) { display:none; }
 #viewport-status:has(> button) { display:flex; align-items:center; justify-content:flex-end; gap:8px; flex:1 1 100%; max-width:100%; overflow:visible; white-space:normal; }
 #viewport-status > button { flex:none; }
 #viewport-status[data-kind=success] { color:var(--vp-success); }
