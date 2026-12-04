@@ -2123,8 +2123,14 @@ async function replaceMaterialFromSource() {
   const source = document.getElementById("mat-source-path").value.trim();
   const status = document.getElementById("mat-status");
   if (!source) { status.textContent = "Choose or paste a source material path."; return; }
-  if (!(await _confirmAction(`Replace ${editor.name} with ${source}? This saves immediately, replacing the parameters and clearing custom images assigned to individual slots.`
-    + (materialDirtyCount() ? " Unsaved parameter changes will be discarded." : ""), 'Replace material?', 'Replace'))) return;
+  const customSlots = Object.keys(editor.custom || {}).sort();
+  const consequences = [
+    `Replace ${editor.game_rel} with ${source}?`,
+    "This saves immediately and replaces the target’s parameters. The original diffuse link is kept when its edited _D texture is in this project and the source provides a compatible base-colour slot.",
+  ];
+  if (customSlots.length) consequences.push(`Clears custom images from these slots: ${customSlots.join(', ')}.`);
+  if (materialDirtyCount()) consequences.push("Unsaved parameter changes will be discarded.");
+  if (!(await _confirmAction(consequences.join(' '), 'Replace material?', 'Replace'))) return;
   if (matEditor !== editor || project !== _activeProjectName || _materialSaving.has(editor)) return;
   const current = () => matEditor === editor && project === _activeProjectName;
   _materialSaving.add(editor); _matRefreshDirty();
@@ -2570,12 +2576,13 @@ window.addEventListener('atelier-asset-added', async event => {
     toast(`Added ${result.name} to ${result.game_rel.split('/').slice(0, -1).join('/') || '/Game/Marvel'}.`, 'success', 6000);
   } catch (error) { toast('Asset added; could not refresh the library: ' + error.message, 'warning', 8000); }
 });
-document.getElementById('process-s-maps').addEventListener('click', () => {
+function processSMaps(source = null) {
   if (matEditor || curveEditor || vfxEditor || window.AtelierViewport?.hasPendingEdits?.()) {
     toast('Close the asset editor and resolve its drafts before processing S maps.', 'warning'); return;
   }
-  window.AtelierSMapsUI.process();
-});
+  return window.AtelierSMapsUI.process(source);
+}
+document.getElementById('process-s-maps').addEventListener('click', () => processSMaps());
 window.addEventListener('atelier-s-maps-error', event => {
   if (event.detail.project === _activeProjectName) toast(event.detail.error, 'warning', 8000);
 });

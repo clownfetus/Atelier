@@ -72,12 +72,14 @@ def pair_maps(edited, available):
     return [{'s': s, 'candidates': ds} for s, ds in sorted(pairs.items())], skipped
 
 
-def plan():
+def plan(source=None):
     from atelier.web.browse import all_imported
     edited = [item['game_rel'] for item in all_imported() if item['file_type'] == 'texture']
     diffuse = [gr for gr in edited if gr.lower().endswith('_d')]
     if not diffuse:
         raise ValueError('Add a texture ending in _D to Edited Assets first.')
+    if source is not None and source not in diffuse:
+        raise ValueError('Choose an edited D map in this project.')
     folders = {os.path.dirname(gr).casefold() for gr in diffuse}
     # Existing project maps take precedence over spelling from the game index.
     edited_s = [gr for gr in edited if gr.lower().endswith('_s')]
@@ -86,8 +88,24 @@ def plan():
                  if gr.lower().endswith('_s.uasset') and os.path.dirname(gr).casefold() in folders
                  and gr[:-7].casefold() not in project_names]
     pairs, skipped = pair_maps(diffuse, available + edited_s)
+    if source is not None:
+        skipped = [row for row in skipped if row['d'] == source]
+        scoped_pairs = []
+        for row in pairs:
+            if source not in row['candidates']:
+                continue
+            if len(row['candidates']) > 1:
+                skipped.append({'d': source, 'reason': 'This S map is shared. Use the Mod tray batch action to choose its D map.'})
+            elif row['s'] not in edited_s:
+                skipped.append({'d': source, 'reason': 'Its matching S map is outside this project. Add it to the project before processing it here.'})
+            else:
+                scoped_pairs.append(row)
+        pairs = scoped_pairs
+        diffuse = [source]
     root = C.get_import_root()
     before = {gr: digest(project_png(gr, root)) for gr in diffuse + [row['s'] for row in pairs]}
+    if source is not None and any(value is None for value in before.values()):
+        raise ValueError('The D or S map is no longer in this project. Refresh the tray and try again.')
     identifier = str(uuid.uuid4())
     with _lock:
         for key in list(_plans):

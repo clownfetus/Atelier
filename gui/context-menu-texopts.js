@@ -319,6 +319,9 @@ function _ctxItemsCard(card) {
   if (card.imported && card.file_type === "texture" && card.game_rel) {
     if (items.length) items.push("sep");
     items.push({ icon: "image-plus", label: "Replace with Image", action: () => { _ctxFileTarget = card.game_rel; _ctxFileInput.click(); } });
+    if (window.AtelierSMapsUI?.eligible(card)) items.push({
+      icon: 'palette', label: 'Process matching project S map…', action: () => processSMaps(card.game_rel),
+    });
   }
   if (card.imported && card.token) {
     if (items.length && items[items.length - 1] !== "sep") items.push("sep");
@@ -343,6 +346,9 @@ function _ctxItemsSidebar(item) {
     if (items.length) items.push("sep");
     items.push(textureEditorMenuItem({...item, imported:true}));
     items.push({ icon: "image-plus", label: "Replace with Image", action: () => { _ctxFileTarget = item.game_rel; _ctxFileInput.click(); } });
+    if (window.AtelierSMapsUI?.eligible(item)) items.push({
+      icon: 'palette', label: 'Process matching project S map…', action: () => processSMaps(item.game_rel),
+    });
     items.push({ icon: "sliders-horizontal", label: "Export options…", action: () => openTexOpts(item) });
   }
   if (items.length) items.push("sep");

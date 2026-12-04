@@ -3,6 +3,7 @@
   'use strict';
   const button = document.getElementById('process-s-maps'), wrap = document.getElementById('process-s-maps-wrap');
   const hint = document.getElementById('process-s-maps-hint');
+  const eligible = item => item.file_type === 'texture' && /_d$/i.test(item.game_rel);
   const PAIRING = 'Recolours each S map from the D map in its folder (bicubic resize, Color blend at 100%; S size and alpha are kept). Keep both the D and S maps ticked in your Mod tray so the mod ships them together.';
   wrap.title = hint.textContent = PAIRING;
   let busy = false, hasDiffuse = false, plan = null, project = '', overlay, panel, rows, status, applyButton;
@@ -88,16 +89,24 @@
     finally { setBusy(false); }
   }
   window.AtelierSMapsUI = {
+    eligible,
     update(items) {
-      hasDiffuse = items.some(item => item.file_type === 'texture' && /_d$/i.test(item.game_rel));
+      hasDiffuse = items.some(eligible);
       setBusy(busy);
     },
-    async process() {
+    async process(source = null) {
       if (busy || !hasDiffuse) return;
       project = window.atelierProject(); plan = null; setBusy(true);
       try {
-        const result = await run('/api/s_maps/plan');
+        const result = await run('/api/s_maps/plan', source ? {source} : {});
         if (project !== window.atelierProject()) throw Error('Project changed. Click Process S maps again.');
+        if (source) {
+          const target = result.pairs[0]?.s;
+          if (!target) throw Error(result.skipped[0]?.reason || 'This texture has no eligible S map in the project.');
+          const confirmed = await window.AtelierDialog.confirm({title:'Process this S map?', confirmLabel:'Process S map',
+            body:`Use ${source} to recolour ${target}. This saves to the existing S map. Materials that reference it share the change if you export it. Its Mod tray inclusion setting stays the same.`});
+          if (!confirmed) { setBusy(false); return; }
+        }
         plan = result; setBusy(false);
         if (result.pairs.some(row => row.candidates.length > 1)) showPairing(result);
         else await apply();

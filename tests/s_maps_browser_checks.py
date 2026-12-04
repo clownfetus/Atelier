@@ -42,6 +42,17 @@ def run_s_maps_checks(page, context, url, report, checks):
                 tab.locator('#page-library').click()
                 button = tab.locator('#process-s-maps')
                 assert button.is_enabled()
+                tab.evaluate('folder => pushNav({path: folder})', folder.rstrip('/'))
+
+                def process_one(path):
+                    card = tab.locator(f'#grid-area .card[data-library-path="{path}"]')
+                    card.focus()
+                    card.press('Shift+F10')
+                    tab.get_by_role('button', name='Process matching project S map…').click()
+
+                process_one(d)
+                tab.wait_for_function("document.getElementById('toast-area').textContent.includes('matching S map is outside this project')")
+                assert not Path(C.project_base(s, str(root)) + '.png').exists()
                 # Export selection has no effect on the all-edited-D processing scope.
                 tab.evaluate('() => { Object.values(sidebarData).forEach(i => i.selected = false); renderSidebar(); }')
                 button.click()
@@ -58,11 +69,33 @@ def run_s_maps_checks(page, context, url, report, checks):
                 tab.locator('#job-overlay .job-modal > button').click()
                 checks.append('One click runs real S-map jobs, imports the matching game S map, retains alpha/D files and lists unmatched maps in Activity')
 
+                s_path = Path(C.project_base(s, str(root)) + '.png')
+                tab.locator(f'#sidebar-list .sb-item[data-game-rel="{s}"] .sb-check').click()
+                selection = tab.evaluate('Object.fromEntries(Object.values(sidebarData).map(i => [i.game_rel, i.selected]))')
+                assert selection[s] is False
+                before_pilot = s_path.read_bytes()
+                Image.new('RGBA', (16, 12), '#20cc50').save(d_path)
+                process_one(d)
+                dialog_text = tab.locator('#atelier-confirm').inner_text()
+                assert d in dialog_text and s in dialog_text
+                tab.locator('#atelier-confirm-cancel').click()
+                assert s_path.read_bytes() == before_pilot
+                process_one(d)
+                tab.locator('#atelier-confirm-ok').click()
+                tab.wait_for_function("document.getElementById('process-s-maps').textContent === 'Process S maps'")
+                assert s_path.read_bytes() != before_pilot
+                assert tab.evaluate('Object.fromEntries(Object.values(sidebarData).map(i => [i.game_rel, i.selected]))') == selection
+                (report / 'scoped-s-map.json').write_text(json.dumps({'source': d, 'target': s, 'included': selection[s]}, indent=2))
+                checks.append('Keyboard S-map pilot previews exact paths, refuses to add an outside dependency, and keeps the updated S map excluded')
+
                 first, _ = image('T_Equip_01_D', '#dd2200')
                 second, _ = image('T_Equip_02_D', '#0044dd')
                 shared, shared_path = image('T_Equip_S', '#777777')
                 before = shared_path.read_bytes()
                 tab.evaluate('async () => { await loadSidebar(); await renderGrid(); }')
+                process_one(first)
+                tab.wait_for_function("document.getElementById('toast-area').textContent.includes('This S map is shared')")
+                assert shared_path.read_bytes() == before
                 button.click(); tab.locator('#s-maps-overlay.active').wait_for()
                 apply = tab.locator('#s-maps-overlay .btn.primary')
                 assert apply.is_disabled() and shared_path.read_bytes() == before

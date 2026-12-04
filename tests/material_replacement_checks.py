@@ -63,7 +63,12 @@ def run_material_replacement_checks(page, context, url, report, checks):
         tab.wait_for_selector("#mat-source-results option")
         tab.locator("#mat-source-results").select_option(SOURCE)
         assert tab.locator("#mat-source-path").input_value() == SOURCE
+        tab.evaluate("matEditor.custom = {Diffuse: {name:'fixture.png'}}")
         tab.locator("#mat-use-source").click()
+        consequences = tab.locator("#atelier-confirm").inner_text()
+        assert TARGET in consequences and SOURCE in consequences
+        assert 'Clears custom images from these slots: Diffuse.' in consequences
+        assert 'compatible base-colour slot' in consequences
         tab.locator("#atelier-confirm-cancel").click()
         assert not writes
         tab.locator("#mat-use-source").click()
