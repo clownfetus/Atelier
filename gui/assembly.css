@@ -118,13 +118,15 @@
   .assembly-worklight-source { fill:var(--atelier-mesh); stroke:var(--bg2); stroke-width:1; }
   .assembly-worklight-cells { overflow:hidden; fill:currentColor; }
   .assembly-worklight[data-piece=material] .assembly-worklight-cells { clip-path:inset(1px round var(--studio-shape-xs)); }
+  .assembly-worklight:has(.assembly-worklight-flight) { --worklight-rest-opacity:1; }
   .assembly-worklight[data-mode=full] .assembly-worklight-route {
     stroke-width:1.5;
     animation:assembly-worklight-trace var(--worklight-duration) linear both;
   }
   .assembly-worklight-flight {
     stroke-width:7;
-    animation:assembly-worklight-travel var(--worklight-duration) linear both;
+    animation:assembly-worklight-travel var(--studio-motion-travel) var(--studio-easing) both,
+      assembly-worklight-pass var(--worklight-duration) linear both;
   }
   .assembly-worklight[data-mode=full] .assembly-worklight-source {
     animation:assembly-worklight-depart var(--worklight-duration) linear both;
@@ -133,15 +135,38 @@
     animation:assembly-worklight-arrive var(--worklight-duration) linear both;
   }
 }
-@keyframes assembly-worklight { 0%,100% { opacity:0; } 12%,73% { opacity:1; } }
-@keyframes assembly-worklight-trace { 0%,100% { opacity:0; } 16%,67% { opacity:.64; } }
-@keyframes assembly-worklight-travel {
-  0% { stroke-dashoffset:var(--worklight-span); animation-timing-function:cubic-bezier(.32,.05,.62,1); }
-  49% { stroke-dashoffset:calc(var(--worklight-span) - var(--worklight-length)); animation-timing-function:ease-out; }
-  61%,100% { stroke-dashoffset:calc(-1 * var(--worklight-length)); }
+@keyframes assembly-worklight {
+  0%,100% { opacity:var(--worklight-rest-opacity,0); }
+  12%,73% { opacity:1; }
 }
-@keyframes assembly-worklight-depart { 0%,64% { opacity:1; } 76%,100% { opacity:0; } }
-@keyframes assembly-worklight-arrive { 0%,48% { opacity:0; } 58%,100% { opacity:1; } }
+@keyframes assembly-worklight-trace {
+  0% { stroke-opacity:.32; animation-timing-function:var(--studio-easing); }
+  13% { stroke-opacity:.64; }
+  55% { stroke-opacity:.64; animation-timing-function:var(--studio-easing-exit); }
+  88%,100% { stroke-opacity:0; }
+}
+@keyframes assembly-worklight-travel {
+  from { stroke-dashoffset:var(--worklight-span); }
+  to { stroke-dashoffset:var(--worklight-end); }
+}
+@keyframes assembly-worklight-pass {
+  0% { stroke-opacity:1; }
+  48% { stroke-opacity:1; animation-timing-function:var(--studio-easing-exit); }
+  72%,100% { stroke-opacity:0; }
+}
+@keyframes assembly-worklight-depart {
+  0% { opacity:1; }
+  40% { opacity:1; animation-timing-function:var(--studio-easing-exit); }
+  64%,100% { opacity:0; }
+}
+/* The standard travel curve reaches 94% at 326ms. Keep the handoff on the same SVG paint. */
+@keyframes assembly-worklight-arrive {
+  0% { fill-opacity:0; }
+  48% { fill-opacity:0; animation-timing-function:var(--studio-easing); }
+  60% { fill-opacity:1; }
+  68% { fill-opacity:1; animation-timing-function:var(--studio-easing-exit); }
+  91%,100% { fill-opacity:0; }
+}
 .assembly-textures { grid-column:2; grid-row:2; background:var(--bg2); min-width:0; }
 .assembly-count { color:var(--muted); font-size:var(--studio-text-micro); }
 #assembly-texture-context { color:var(--muted); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

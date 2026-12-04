@@ -152,6 +152,7 @@ def run_assembly_checks(context, url, report, checks):
             const route = cue.querySelector('.assembly-worklight-route');
             const flight = cue.querySelector('.assembly-worklight-flight');
             const flightStyle = flight && getComputedStyle(flight);
+            const travel = flight?.getAnimations().find(animation => animation.animationName === 'assembly-worklight-travel');
             const rect = cue.getBoundingClientRect();
             const card = document.querySelector('.assembly-material-card');
             const target = card?.querySelector('.assembly-material-swatch')?.getBoundingClientRect();
@@ -160,7 +161,8 @@ def run_assembly_checks(context, url, report, checks):
             if (window.__holdWorklight) cue.getAnimations().forEach(animation => animation.pause());
             window.__bindingPulses.push({piece:cue.dataset.piece, count:getComputedStyle(cue).animationIterationCount,
               routes:cue.querySelectorAll('.assembly-worklight-route').length, cellSize:cue.querySelector('.assembly-worklight-cells circle').r.baseVal.value,
-              material:card?.dataset.asset, travel:flightStyle?.animationName, duration:flight?.getAnimations()[0]?.effect.getTiming().duration,
+              material:card?.dataset.asset, travel:travel?.animationName, travelDuration:travel?.effect.getTiming().duration,
+              duration:parseFloat(getComputedStyle(cue).animationDuration) * 1000, rounded:route?.getAttribute('d').includes(' A'),
               packet:flight && flight.getAttribute('stroke-dasharray').split(' ').map(Number),
               sharesRoute:flight?.getAttribute('d') === route?.getAttribute('d'),
               width:flightStyle && parseFloat(flightStyle.strokeWidth),
@@ -176,6 +178,7 @@ def run_assembly_checks(context, url, report, checks):
         assert pulse['cellSize'] >= 3 and pulse['targetError'] < 1, pulse
         tail, gap1, middle, gap2, lead, return_gap = pulse['packet']
         assert pulse['sharesRoute'] and pulse['duration'] == 680 and tail < middle < lead, pulse
+        assert pulse['rounded'] and 0 < pulse['travelDuration'] < pulse['duration'], pulse
         assert gap1 > gap2 > pulse['width'] and return_gap > gap1 + gap2, pulse
         tab.locator('.assembly-worklight').wait_for(state='detached')
         assert len(tab.evaluate('__bindingPulses')) == 1
