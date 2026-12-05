@@ -49,10 +49,14 @@ def _parse():
             continue
         cid, cname, sid, sname = cells[0], cells[1], cells[2], cells[3]
         if re.fullmatch(r"\d{4}", cid):           # a character row sets the running character
-            cur_char, cur_name = cid, cname
-            chars[cid] = cname
-        if re.fullmatch(r"\d{6,7}", sid):         # a skin row (present on both char and skin lines)
-            skins[sid] = {"skin": correct_skin_name(sid, sname), "char": cur_char, "char_name": cur_name}
+            # Historical aliases must not replace current names or lend a
+            # character identity to the following historical costume rows.
+            cur_char = None
+            if cname and "(old)" not in cname.casefold() and cid not in chars:
+                cur_char, cur_name = cid, cname
+                chars[cid] = cname
+        if cur_char and sname and re.fullmatch(r"\d{6,7}", sid):
+            skins.setdefault(sid, {"skin": correct_skin_name(sid, sname), "char": cur_char, "char_name": cur_name})
     return {"skins": skins, "chars": chars}
 
 
