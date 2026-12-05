@@ -14,6 +14,20 @@ Use the release instructions and workflow from the source being verified. Read t
 - For a run in progress, use `gh run watch <run-id> --exit-status`. If it fails, start with `gh run view <run-id> --log-failed`. For backend, browser, or packaged-app failures, use `release-windows-reports` or `release-linux-reports`. For installer failures, use `release-installer-<runner>`. For updater handoff failures, use `in-app-update-<runner>` and check the `results.json`, error, and transaction journal files that were produced.
 - A green workflow can produce a draft or a verify-only bundle. Check the prepare and publication steps for an automatic run that selected no work or was superseded by a newer commit. For verify-only, the final artifact is the expected result. For a requested draft or stable release, check the publication step and the actual GitHub release state.
 
+## Agent skill maintenance
+
+Resolve the exact candidate commit from the prepared release evidence or the requested pull request head. Use the [shared workflow map](../../../../docs/ATELIER_AGENT_WORKFLOW.md) at that SHA. Review the user-facing change against **Design System**, **Mod Workflows** and **Release Verification**, and record one verdict per pillar.
+
+| Verdict | Required evidence |
+| --- | --- |
+| Updated | Name the updated files and runner, and include the checked result from the candidate SHA. |
+| No impact | Explain why the candidate leaves this pillar's instructions and supported workflows accurate. Name the reference checked. |
+| Blocked | Record the mismatch, missing prerequisite or unverified behaviour, the affected pillar and the check needed to clear it. |
+
+Run the local link and tool contract check and examine the exact-head **Agent skills and SDK stdio** job in [Checks](../../../../.github/workflows/checks.yml). Compare the package names, metadata, icons and linked helpers with the source SHA for any bundled or exported skills being shipped. Record the artifact digest and check its extracted links. See [Export the three skills](../../../../docs/ATELIER_AGENT_WORKFLOW.md#export-the-three-skills).
+
+A known mismatch blocks release readiness. Update the owning skill or reference and retest the resulting candidate before recording a ready verdict. Record this maintenance evidence in the PR or verification report. Follow the separate [release policy](../../../../docs/automatic-releases.md) for workflow dispatch and publication.
+
 ## Spot-check changed workflows
 
 Choose the checks that cover the change. Use configured, isolated app data and a fresh report directory for native tests. [Development guide](../../../../docs/DEVELOPMENT.md)
@@ -33,12 +47,13 @@ Report the version, source SHA, Actions run, release URL or artifact, gate resul
 
 | Evidence | Establishes | Record |
 | --- | --- | --- |
-| Backend, stdio or browser fixture | Exact exercised logic, protocol, or browser surface with controlled data | Source SHA, command, fixture source, doubles if any, and observed outputs. For MCP, state whether the client was Codex or the SDK. |
+| Backend, SDK stdio or browser fixture | Exact exercised logic, protocol, or browser surface with controlled data | Source SHA, command, fixture source, doubles if any, and observed outputs. The **Agent skills and SDK stdio** job runs the SDK protocol fixture on Windows. |
+| Local Codex client | The tools actually called by the named Codex build in the isolated configuration | Codex version, OS, source SHA, calls and outputs observed. Report a configuration or startup failure at the step where it occurred. |
 | Source native desktop | The named interaction in Windows WebView2 or Linux GTK/WebKit, with the stated inputs | OS, runtime, source SHA, selector/workflow, report and any missing fixture. |
 | Packaged application | A specific installer, portable build or AppImage passed the named launch, upgrade or updater check | Workflow run and attempt, artifact hash, platform, package type, gate, and prior version where relevant. |
 | Native mod package readback | The selected assets, actual package files and readback on the stated native toolchain | Cooked IoStore companions or a loose PAK as applicable, file hashes, applied/skipped receipt, selected and excluded paths, and recovered assets. |
 | Live game | The observed result on a specific installed game build | Game build, platform, exact mod artifact and evidence from the authorised test. |
 
-For a verification-only dispatch, inspect the workflow's inputs at `main`, choose a numeric version above the latest stable, and verify the chosen ref. For an explicitly requested main verification run, use `gh workflow run release.yml --repo clownfetus/Atelier --ref main -f version=VERSION -f verify_only=true -f publish=false`. A full browser run may be requested with `-f full_browser=true`. Use `gh run list --repo clownfetus/Atelier --workflow release.yml --limit 10` and `gh run view RUN_ID --repo clownfetus/Atelier --json attempt,event,headBranch,headSha,status,conclusion,url,jobs` to identify the exact attempt. Download `release-inputs` and the final bundle from that run into scratch, and check the result per platform.
+For a verification-only dispatch, inspect the workflow's inputs at `main`, choose a numeric version above the latest stable, and verify the chosen ref. For an explicitly requested main verification run, use `gh workflow run release.yml --repo clownfetus/Atelier --ref main -f version=VERSION -f verify_only=true -f publish=false`. A full browser run may be requested with `-f full_browser=true`. Use `gh run list --repo clownfetus/Atelier --workflow release.yml --limit 10` to find the run, then `gh api repos/clownfetus/Atelier/actions/runs/RUN_ID --jq '{run_attempt,event,head_branch,head_sha,status,conclusion,html_url}'` to identify its attempt. Download `release-inputs` and the final bundle from that run into scratch, and check the result per platform.
 
 For a specific installer pair, use the candidate's [installer workflow](../../../../.github/workflows/windows-installer.yml) and [test harness](../../../../tests/installer_smoke.py). Compare each input's size and SHA-256 with the manifest, then use the required disposable Windows runners. For historical evidence, interpret the workflow that produced the bundle; updater-specific work can also use [Update checks](../../../../.github/workflows/update-checks.yml). A fork check whose failure is solely the upstream publication identity guard needs the actual logs and comparison to upstream. Keep that guard intact.
