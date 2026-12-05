@@ -3,7 +3,7 @@
   'use strict';
   let overlay, panel, banner, koStamp, body, title, count, report, actions, opener, stageHost, glyph = null;
   let current = null, busy = false, lastResult = null, preferredFormat = 'standard', includeReleaseKit = false, bannerToken = 0;
-  let hiddenByUser = false;
+  let hiddenByUser = false, glyphStill = false;
   const receiptButtons = [];
 
   function el(tag, text, className) {
@@ -30,6 +30,12 @@
     koStamp.setAttribute('aria-hidden', 'true'); koStamp.hidden = true;
     banner.append(koStamp);
     const header = el('div', undefined, 'export-review-header');
+    const clearWorklight = event => {
+      if (event.animationName === 'export-worklight') panel.removeAttribute('data-worklight');
+    };
+    header.addEventListener('animationend', clearWorklight);
+    header.addEventListener('animationcancel', clearWorklight);
+    window.addEventListener('atelier:preferences', () => panel.removeAttribute('data-worklight'));
     title = el('h2'); title.id = 'export-review-title';
     count = el('span', undefined, 'export-review-count'); count.hidden = true;
     header.append(title, count);
@@ -104,6 +110,7 @@
   function closeDialog() {
     if (!overlay.classList.contains('active')) return;
     overlay.classList.remove('active');
+    panel.removeAttribute('data-worklight');
     announce();
     if (opener?.getClientRects().length && !opener.disabled) opener.focus();
     else (receiptButtons.find(receipt => receipt.getClientRects().length) ||
@@ -160,29 +167,35 @@
       koProbe.src = koUrl;
     }
   }
-  function reset(heading, state, {stageState = state, result = false} = {}) {
+  function reset(heading, state, {stageState = state, result = false, worklight = false} = {}) {
     title.textContent = heading; body.replaceChildren(); actions.replaceChildren();
     count.hidden = true; report.hidden = true; report.replaceChildren();
     panel.classList.toggle('export-review-result', result);
     panel.querySelector('.export-review-content').scrollTop = 0;
     panel.dataset.state = state; panel.setAttribute('aria-busy', String(state === 'busy'));
     updateBanner(current?.snapshot, state);
-    showStage(stageState);
+    panel.removeAttribute('data-worklight');
+    showStage(stageState, result);
+    if (worklight && current?.fresh) {
+      const mode = window.AtelierMotionPolicy?.mode();
+      if (['full','calm'].includes(mode) && !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) panel.dataset.worklight = mode;
+    }
   }
   // The build runs in the glyph, which then forms its result. Decorative only; the progress bar and
   // status text stay the accessible record of the build.
-  function showStage(state) {
+  function showStage(state, terminal = false) {
     if (!/^(busy|success|warning|error|info)$/.test(state) || !window.AtelierMotion?.glyph) {
       glyph?.destroy(); glyph = null;
       return;
     }
-    // Busy after busy (checking straight into the build) carries on, and a result takes over from
-    // wherever the pieces are. Only a just-finished build performs its result; a reopened one is still.
-    const still = state !== 'busy' && !current?.fresh;
+    // Checking straight into the build keeps its working glyph. Terminal glyphs are
+    // still; the header alone marks a fresh, clean success.
+    const still = state !== 'busy' && (terminal || !current?.fresh);
     try {
-      if (glyph && (!still || glyph.state === state)) { if (!still) glyph.set(state); return; }
+      if (glyph && glyphStill === still && (!still || glyph.state === state)) { if (!still) glyph.set(state); return; }
       glyph?.destroy();
       glyph = window.AtelierMotion.glyph.mount(stageHost, {state, size: state === 'busy' ? 216 : 156, still});
+      glyphStill = still;
     } catch (_) {
       glyph = null; stageHost.replaceChildren();
     }
@@ -465,6 +478,9 @@
       current.retry = () => callbacks.confirm(reviewed); current.retry();
     }, true);
     build.id = 'export-review-confirm';
+    const n = snapshot.included.length, omitted = snapshot.excluded.length;
+    const scope = el('p', `${n} saved edit${n === 1 ? '' : 's'} to export${omitted ? ` · ${omitted} excluded` : ''}`, 'export-review-action-scope');
+    actions.prepend(scope);
     build.disabled = !snapshot.included.length;
     syncBatchExport(window.AtelierTrayFilters?.profileCount(snapshot.project) ?? snapshot.profileCount ?? 0);
   }
@@ -476,7 +492,7 @@
   }
   function warningMessage(snapshot, skipped, copyError) {
     const note = el('div', undefined, 'export-review-warning');
-    let heading, message, nextStep;
+    let heading, message, nextStep, texture;
     if (copyError) {
       heading = 'Installation failed';
       message = copyError;
@@ -487,6 +503,7 @@
       const matching = unreadable && snapshot.included.filter(item =>
         fileName(item.game_rel) === unreadable[1] && item.file_type === 'texture');
       if (skipped.length === 1 && !snapshot.skipped && matching?.length === 1) {
+        texture = matching[0];
         heading = '1 texture skipped';
         message = assetName(matching[0]) + ' could not be read.';
         nextStep = /^PNG missing/i.test(unreadable[2]) ? 'Re-import this texture and export again.' :
@@ -503,6 +520,21 @@
       nextStep = 'Review the build report before testing this mod.';
     }
     note.append(el('strong', heading), resultMessage(message), el('p', nextStep));
+    const resolve = current.callbacks.locateTexture;
+    if (texture?.game_rel && resolve?.(texture)) {
+      const jump = el('button', 'Go to texture', 'btn export-warning-jump'); jump.type = 'button';
+      jump.addEventListener('click', () => {
+        const open = resolve(texture);
+        if (!open) {
+          jump.disabled = true;
+          note.append(resultMessage('This texture is no longer in this project. Use the build report for its path.'));
+          return;
+        }
+        closeDialog();
+        open();
+      });
+      note.append(jump);
+    }
     return note;
   }
   function copyWithSelection(text) {
@@ -598,7 +630,7 @@
       ? `${result.built_count || 0} of ${result.total_count || 0} variants exported` + suffix
       : result.installed_dir ? 'Mod installed' + suffix : result.ok ? 'Mod exported' + suffix : 'Export built; copy failed';
     reset(pending ? 'Review install warnings' : built ? builtHeading : result.cancelled ? 'Export cancelled' : 'Export failed',
-      built ? warning ? 'warning' : 'success' : 'error', {result: true, stageState: result.cancelled && !built ? 'info' : undefined});
+      built ? warning ? 'warning' : 'success' : 'error', {result: true, stageState: result.cancelled && !built ? 'info' : undefined, worklight: Boolean(built && !warning && !result.cancelled)});
     if (pending) {
       body.append(resultMessage(result.error || 'The built files are in the export folder. Choose whether to copy them to your mods folder.'));
     } else if (built && (!result.ok || buildWarnings)) {

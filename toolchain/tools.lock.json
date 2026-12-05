@@ -584,12 +584,12 @@
     {
       "name": "character-ids",
       "kind": "release",
-      "version": "568aa23",
+      "version": "da0877f",
       "description": "Seed of the character/skin name catalogue (the app refreshes it at runtime)",
       "assets": {
         "any": {
-          "url": "https://raw.githubusercontent.com/donutman07/MarvelRivalsCharacterIDs/568aa2378c6d750ba79fa5ecea2205698e76571b/MarvelRivalsCharacterIDs.md",
-          "sha256": "6ec76627a396285aff194fa6234c35c747582d12fe7cb6cc6dfa68eb2f90dc5b",
+          "url": "https://raw.githubusercontent.com/donutman07/MarvelRivalsCharacterIDs/da0877fd26049944d1348d915bb1feeff1b01fac/MarvelRivalsCharacterIDs.md",
+          "sha256": "43a61044ad4daafff4e483a95943332c8e841c078630fe5d13d1c0987bc916dc",
           "to": "MarvelRivalsCharacterIDs.md"
         }
       },

@@ -351,13 +351,15 @@ def detect_colours(image_or_path, limit=4):
     return colours
 
 
-def preview(source_png, spec, cache_dir, size=PREVIEW_SIZE):
+def preview(source_png, spec, cache_dir, size=PREVIEW_SIZE, *, source_revision=None):
     """Path of a reduced-size preview, cached by source stamp and recipe."""
     from PIL import Image
     st = os.stat(source_png)
     spec_key = json.dumps(spec, sort_keys=True, separators=(",", ":"))
-    key = hashlib.sha256(repr((os.path.realpath(source_png), st.st_mtime_ns, st.st_size, size,
-                               spec_key)).encode()).hexdigest()
+    identity = (os.path.realpath(source_png), st.st_mtime_ns, st.st_size, size, spec_key)
+    if source_revision is not None:
+        identity += (source_revision,)
+    key = hashlib.sha256(repr(identity).encode()).hexdigest()
     os.makedirs(cache_dir, exist_ok=True)
     target = os.path.join(cache_dir, key + ".png")
     if not os.path.isfile(target):
@@ -394,7 +396,7 @@ def stamp(path):
     return [st.st_mtime_ns, st.st_size]
 
 
-def save(source_png, target_png, spec):
+def save(source_png, target_png, spec, *, before_replace=None):
     """Write the full-size bake to the project PNG atomically; returns its stamp."""
     from PIL import Image
     with Image.open(source_png) as source:
@@ -406,6 +408,8 @@ def save(source_png, target_png, spec):
     os.close(fd)
     try:
         result.save(temporary, "PNG")
+        if before_replace is not None:
+            before_replace()
         os.replace(temporary, target_png)
     finally:
         if os.path.exists(temporary):

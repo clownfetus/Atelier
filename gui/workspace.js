@@ -1,6 +1,10 @@
 (() => {
   const $ = id => document.getElementById(id);
-  let catalogue, loading, creating=false, choosing=false, busy=false, session=0, selectedHero='', heroArtToken=0;
+  let catalogue, loading, creating=false, choosing=false, busy=false, session=0, selectedHero='', heroArtToken=0, choiceError='';
+  const choiceTrail=document.createElement('p');
+  choiceTrail.className='workspace-choice-trail';choiceTrail.hidden=true;
+  const choiceTitle=$('workspace-choice-title'), choiceCopy=document.createElement('div');
+  choiceTitle.before(choiceCopy);choiceCopy.append(choiceTitle,choiceTrail);
   function decorateChoiceHeading(hero) {
     const heading = document.querySelector('#workspace-choice .workspace-choice-heading');
     if (!heading) return;
@@ -130,7 +134,7 @@
   async function choose(fresh=false) {
     if(await window.AtelierViewport?.close({navigate:false})===false)return;
     opening();
-    const ticket=++session; creating=fresh; choosing=true; page('workspace');
+    const ticket=++session; creating=fresh; choosing=true; choiceError=''; page('workspace');
     $('project-overlay').classList.remove('active');
     $('workspace-stage').hidden=true; $('workspace-choice').hidden=false; $('workspace-choose').hidden=true;
     $('workspace').classList.remove('is-editing');
@@ -156,10 +160,15 @@
     const query=search.value.trim().toLowerCase();
     const heroes=(catalogue?.heroes || []).filter(h=>h.name.toLowerCase().includes(query)||(h.skins||[]).some(s=>s.name.toLowerCase().includes(query)));
     const hero=heroes.find(h=>h.path===selectedHero) || heroes[0];
-    selectedHero=hero?.path || '';
+    const nextHero=hero?.path || '';
+    if (nextHero!==selectedHero || !hero) choiceError='';
+    selectedHero=nextHero;
+    choiceTrail.hidden=!hero;
+    choiceTrail.textContent=hero ? 'Hero: '+hero.name : '';
     decorateChoiceHeading(hero);
     heroList.replaceChildren(); costumeList.replaceChildren();
     $('workspace-choice-status').textContent=heroes.length?(hero.skins?.length?'':'No costumes are available for this hero yet.'):query?'No heroes or costumes match. Try another name.':'The costume library is not ready yet. Try again after indexing.';
+    if(choiceError) $('workspace-choice-status').textContent=choiceError;
     if(!heroes.length&&!query) {
       const retry=document.createElement('button');retry.className='at-btn';retry.textContent='Try again';retry.onclick=()=>{catalogue=null;choose(creating);};$('workspace-choice-status').append(' ',retry);
     }
@@ -168,7 +177,7 @@
       const image=document.createElement('img');image.alt='';image.loading='lazy';image.src=item.avatar || item.thumbnail || '/api/catalogue/hero/'+encodeURIComponent(item.path.split('/').pop())+'/avatar';
       image.onerror=()=>image.hidden=true;button.append(image,document.createTextNode(item.name));
       button.dataset.path=item.path;
-      button.onclick=()=>{window.AtelierRoster?.hideHoverCard?.();selectedHero=item.path;render();};heroList.append(button);
+      button.onclick=()=>{window.AtelierRoster?.hideHoverCard?.();selectedHero=item.path;choiceError='';render();};heroList.append(button);
       const cid=item.path?.split('/').pop()||'';
       const costumeCount=item.skins?.length||0;
       window.AtelierRoster?.attachHoverCard?.(button,()=>({
@@ -205,7 +214,9 @@
     }
   }
   async function select(hero,skin) {
-    if(busy)return;busy=true;render();
+    if(busy)return;busy=true;choiceError='';render();
+    $('workspace-costumes').setAttribute('aria-busy','true');
+    $('workspace-choice-status').textContent=creating?'Creating the project…':'Opening '+skin.name+'…';
     const ticket=session, state={skin_id:skin.path.split('/').pop(),title:`${hero.name} / ${skin.name}`};
     try {
       if(creating) {
@@ -221,8 +232,15 @@
         if(ticket!==session)return;
         present(); await window.AtelierViewport.open(state.skin_id,state.title);
       }
-    } catch(error) {toast(error.message,'warning');}
-    finally {busy=false;if(choosing)render();}
+    } catch(error) {
+      if(ticket!==session)return;
+      if(choosing)choiceError='Could not open '+skin.name+'. Select it again to retry. '+error.message;
+      else {opening('error');$('workspace-retry').focus({preventScroll:true});}
+    } finally {
+      $('workspace-costumes').removeAttribute('aria-busy');
+      busy=false;
+      if(choosing)render();
+    }
   }
   function remember(state) {
     if(!$('viewport-overlay').classList.contains('mounted'))return;
@@ -245,7 +263,7 @@
   $('workspace-advanced').onclick=()=>library();
   $('workspace-retry').onclick=resume;
   $('page-workspace').onclick=()=>document.body.dataset.page==='workspace'?null:resume();
-  $('workspace-choose').onclick=()=>choose(); $('workspace-search').oninput=render;
+  $('workspace-choose').onclick=()=>choose(); $('workspace-search').oninput=()=>{choiceError='';render();};
   window.AtelierWorkspace={start,resume,present,library,remember};
   page('library');
 })();

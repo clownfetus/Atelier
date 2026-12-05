@@ -176,6 +176,10 @@ export function createViewportRecolour(api) {
   let preview = null;             // the texture currently displayed on the model
   let panel = null;
   let pickingTarget = null;       // {name, info, texture} when 3D/diffuse pick mode is active
+  let savePulse = null;          // one fresh, verified save in the current panel session
+  const savingKeys = new Set();
+  let stopPulse = () => {};
+  let saveFailure = null;
   let transientNote = null;       // {name, text} carried across one panel rebuild
   let revision = 0, session = 0, pickRevision = 0, timer = 0;
   const curveView = {open:false, toneOpen:false};
@@ -210,12 +214,45 @@ export function createViewportRecolour(api) {
     }
   }
 
-  function refreshPreviewLabel() {
-    if (panel) {
-      const active = preview?.name === panel.name;
-      panel.previewLabel.textContent = active ? 'Preview only' : '';
-      panel.previewLabel.title = active ? 'Preview only — click Apply recolour (or press Ctrl+S) to save to your mod.' : '';
+  function syncStateLabel(controls) {
+    const {name, key, previewLabel, heading} = controls;
+    const draft = drafts.get(name);
+    const failed = saveFailure?.key === key && saveFailure.draft === draft;
+    const state = failed ? 'failed' : savingKeys.has(key) ? ''
+      : draft ? (preview?.name === name ? 'preview' : 'draft')
+      : states.get(key)?.recipe ? 'saved' : '';
+    previewLabel.dataset.state = state;
+    const label = {preview:'Preview only', draft:'Unsaved', saved:'Saved to project', failed:'Failed'}[state] || '';
+    if (previewLabel.textContent !== label) previewLabel.textContent = label;
+    previewLabel.title = state === 'preview' ? 'Click Apply recolour (or press Ctrl+S) to save to your project.' : '';
+    if (draft) stopPulse();
+    if (state === 'saved' && savePulse?.key === key && savePulse.name === name) {
+      const fresh = performance.now() - savePulse.at < 2000;
+      savePulse = null; // Never replay when the panel rebuilds or the texture reopens.
+      const mode = window.AtelierMotionPolicy?.mode();
+      if (fresh && !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches && (mode === 'full' || mode === 'calm')) {
+        // The workspace header remains visible when the inspector scrolls.
+        const target = api.pulseTarget ? api.pulseTarget() : heading;
+        if (!target) return;
+        stopPulse();
+        const clear = event => {
+          if (event.target === target && event.animationName === 'vp-worklight-fade') stopPulse();
+        };
+        stopPulse = () => {
+          target.removeEventListener('animationend', clear);
+          target.removeEventListener('animationcancel', clear);
+          target.removeAttribute('data-worklight');
+          stopPulse = () => {};
+        };
+        target.addEventListener('animationend', clear);
+        target.addEventListener('animationcancel', clear);
+        target.dataset.worklight = mode;
+      }
     }
+  }
+
+  function refreshPreviewLabel() {
+    if (panel) syncStateLabel(panel);
     api.previewChanged?.();
   }
 
@@ -239,7 +276,7 @@ export function createViewportRecolour(api) {
   // The panel rebuilds often; only a part other than `keep` loses its draft and preview.
   function discard(keep = null) {
     const switching = keep === null || (panel && panel.name !== keep) || (pickingTarget && pickingTarget.name !== keep);
-    if (switching) { session++; stateRequest = null; }
+    if (switching) { session++; stateRequest = null; savePulse = null; saveFailure = null; stopPulse(); }
     if (pickingTarget && pickingTarget.name !== keep) setPicking(null);
     if (panel?.name !== keep) {
       panel?.footer?.replaceChildren();
@@ -274,50 +311,82 @@ export function createViewportRecolour(api) {
       preview = {name, texture};
       api.retint(name);
       refreshPreviewLabel();
-      if (panel?.name === name && panel.apply && !panel.apply.disabled) panel.status.textContent = 'Preview active — click Apply recolour (or Ctrl+S) to save.';
+      if (panel?.name === name && panel.apply && !panel.apply.disabled) panel.status.textContent = '';
     } catch (error) {
       if (ticket === revision && panel?.name === name && panel.apply && !panel.apply.disabled) panel.status.textContent = error.message;
     }
   }
 
-  // The texture loader beside the status while the recolour saves (D16). It reports the wait only:
-  // the status line and the note carry the result.
+  // The texture loader is decorative. The live feedback beside Apply carries the result.
   function working(status) {
     try { return window.AtelierMaterialSaveFeedback?.saving(status, () => status.isConnected, 'texture') || (() => {}); }
     catch (_) { return () => {}; }
   }
 
   async function apply(name, info, controls, replace = false) {
-    const draft = drafts.get(name); if (!draft) return;
+    const draft = drafts.get(name);
+    const key = controls.key, startedIn = session;
+    if (!draft || savingKeys.has(key)) return;
+    const current = () => session === startedIn && panel?.key === key && panel.name === name;
+    savingKeys.add(key);
     cancelPick();
     clearTimeout(timer); revision++;
+    saveFailure = null;
     controls.apply.disabled = true; controls.status.textContent = 'Saving recolour…';
-    let stopWorking = working(controls.status);
-    let saved = false;
+    syncStateLabel(controls);
+    let stopWorking = working(controls.message);
+    let saved = false, completed = false;
     try {
       const result = await api.fetch('/api/texture_recolour', {method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({game_rel:textureOf(info), ...draft, replace})}).then(r => r.json());
       stopWorking(); stopWorking = () => {};
       if (result.needs_replace) {
+        if (!current() || drafts.get(name) !== draft) return;
         const ok = await window.AtelierDialog.confirm({title:'Replace edited texture?', confirmLabel:'Replace', tone:'danger',
           body:'This texture has edits made another way, such as painting or a replacement. Recolouring replaces them with the game texture plus this colour.'});
-        if (ok) return await apply(name, info, controls, true);
-        controls.status.textContent = 'Recolour not applied.'; return;
+        if (ok && current() && drafts.get(name) === draft) {
+          savingKeys.delete(key);
+          return await apply(name, info, controls, true);
+        }
+        if (current()) panel.status.textContent = 'Recolour not applied.';
+        return;
       }
       if (!result.ok) throw Error(result.error || 'Could not save the recolour');
       saved = true;
-      states.delete(stateKey(textureOf(info)));
-      drafts.delete(name); regionRows.delete(name); revision++;
-      await api.applied(textureOf(info), result.ver);
-      if (preview?.name === name) { disposeTex(preview.texture); preview = null; refreshPreviewLabel(); }
-      api.note('Recolour saved to your mod', 'success');
-      await window.loadSidebar?.();
+      if (stateRequest?.key === key) stateRequest = null;
+      if (stateKey(textureOf(info)) !== key) return; // The original project saved; don't touch the new one.
+      states.set(key, {...states.get(key), recipe:result.recipe || draft, edited:true, hand_edited:false, token:result.token});
+      // Keep any newer draft, including a preview still being prepared while the write settles.
+      try { await api.applied(textureOf(info), result.ver); }
+      catch (error) { console.warn('Could not refresh the saved recolour on the model', error); }
+      if (current() && drafts.get(name) === draft) {
+        drafts.delete(name); regionRows.delete(name); revision++;
+        completed = true;
+        panel.status.textContent = '';
+        if (preview?.name === name) restoreMap();
+      } else if (panel?.key === key && preview?.name === panel.name && drafts.has(panel.name)) {
+        // Uploading the saved baseline must not visually replace a newer live draft.
+        for (const material of api.materials(panel.name)) {
+          material.map = preview.texture; material.needsUpdate = true;
+        }
+        api.retint(panel.name);
+      }
+      if (stateKey(textureOf(info)) === key) await window.loadSidebar?.();
     } catch (error) {
-      controls.status.textContent = error.message;
+      if (current() && !saved && drafts.get(name) === draft) {
+        saveFailure = {key, draft, message:error.message};
+        panel.status.textContent = error.message;
+      }
     } finally {
       stopWorking();
-      if (saved) api.rebuild();
-      else if (panel === controls) controls.apply.disabled = !drafts.has(name);
+      savingKeys.delete(key);
+      if (current() && panel.apply) {
+        panel.apply.disabled = !drafts.has(name);
+        if (panel.status.textContent === 'Saving recolour…') panel.status.textContent = '';
+        syncStateLabel(panel);
+      }
+      if (completed && current()) savePulse = {key, name, at:performance.now()};
+      if (saved && panel?.key === key) api.rebuild();
     }
   }
 
@@ -396,11 +465,15 @@ export function createViewportRecolour(api) {
     const heading = document.createElement('div'); heading.className = 'vp-recolour-heading';
     const title = document.createElement('h4'); title.textContent = 'Recolour texture';
     const previewLabel = document.createElement('span'); previewLabel.className = 'vp-recolour-preview';
-    previewLabel.setAttribute('role','status');
-    previewLabel.textContent = preview?.name === name ? 'Preview only' : '';
-    const status = document.createElement('p'); status.className = 'vp-recolour-status'; status.setAttribute('role','status');
-    heading.append(title, previewLabel);
+    const status = document.createElement('span'); status.className = 'vp-recolour-status';
+    const message = document.createElement('p'); message.className = 'vp-recolour-message'; message.setAttribute('role','status');
+    message.append(previewLabel, status);
+    heading.append(title);
     box.append(heading);
+    if (footer) {
+      const path = document.createElement('code'); path.className = 'vp-recolour-file';
+      path.textContent = texture; path.title = texture; box.append(path);
+    }
 
     const saved = states.get(key);
     const currentDraft = drafts.get(name);
@@ -435,10 +508,11 @@ export function createViewportRecolour(api) {
     box.addEventListener('input', cancelPick, true);
     box.addEventListener('change', cancelPick, true);
     if (!saved) {
-      panel = {name, key, status, previewLabel, footer};
+      panel = {name, key, status, previewLabel, heading, footer};
+      syncStateLabel(panel);
       if (stateRequest?.key !== key) readState(key, texture);
       status.textContent = stateRequest?.error || 'Loading saved recolour…';
-      box.append(status);
+      box.append(message);
       if (stateRequest?.error) {
         const retry = iconButton('vp-recolour-retry', 'rotate-ccw', 'Retry');
         retry.addEventListener('click', () => { stateRequest = null; api.rebuild(); });
@@ -450,19 +524,20 @@ export function createViewportRecolour(api) {
     let curve = (currentDraft?.curve || savedRecipe?.curve || STRAIGHT).map(p => [...p]);
     let pickBtn = null;
     const actions = document.createElement('div'); actions.className = 'vp-recolour-actions';
-    const applyButton = iconButton('vp-recolour-apply', 'check', 'Apply recolour'); applyButton.disabled = !drafts.has(name);
+    const applyButton = iconButton('vp-recolour-apply', 'check', 'Apply recolour'); applyButton.disabled = savingKeys.has(key) || !drafts.has(name);
     const cancel = iconButton('vp-recolour-cancel', 'x', 'Cancel preview'); cancel.hidden = !drafts.has(name);
     const restore = iconButton('vp-recolour-restore', 'rotate-ccw', 'Restore original texture');
     restore.hidden = !saved?.edited || drafts.has(name);
     actions.append(applyButton, cancel, restore);
-    const feedback = document.createElement('div'); feedback.className = 'vp-recolour-feedback'; feedback.append(status);
-    const controls = {name, key, apply:applyButton, previewLabel, status, pickBtn: null, footer};
-    const dockActions = (active) => {
-      if (footer && active) {
-        if (actions.parentElement !== footer) footer.append(feedback, actions);
-      } else if (actions.parentElement !== box) {
-        box.append(actions, feedback);
-      }
+    const feedback = document.createElement('div'); feedback.className = 'vp-recolour-feedback'; feedback.append(message);
+    const controls = {name, key, apply:applyButton, previewLabel, heading, status, message, pickBtn: null, footer};
+    const dockActions = (pending) => {
+      // Dock the existing controls, not a duplicate. Once saved, retain only
+      // the non-interactive status in the footer; Restore stays in the inspector.
+      const actionHost = footer && pending ? footer : box;
+      const feedbackHost = footer && (pending || saved.recipe) ? footer : box;
+      if (feedback.parentElement !== feedbackHost) feedbackHost.append(feedback);
+      if (actions.parentElement !== actionHost) actionHost.append(actions);
     };
 
     let onCurveChange = () => {};
@@ -492,8 +567,10 @@ export function createViewportRecolour(api) {
       const changed = () => {
         if (panel !== controls) return;
         const value = {colour:picker.value.toUpperCase(), mode:mode.value, strength:Number(strength.value) / 100, curve};
+        if (saveFailure?.key === key) { saveFailure = null; status.textContent = ''; }
         drafts.set(name, value);
-        applyButton.disabled = false; cancel.hidden = false; restore.hidden = true;
+        applyButton.disabled = savingKeys.has(key); cancel.hidden = false; restore.hidden = true;
+        syncStateLabel(controls);
         dockActions(true);
         amount.textContent = strength.value + '%';
         clearTimeout(timer);
@@ -529,13 +606,16 @@ export function createViewportRecolour(api) {
           revision++;
           restoreMap();
           applyButton.disabled = true; cancel.hidden = true; restore.hidden = !saved?.edited;
+          syncStateLabel(controls);
           dockActions(false);
           return;
         }
         // A tone curve can be saved on its own using the existing zero-strength whole-texture recipe.
         const value = regions.length ? {regions, curve} : {colour:'#FFFFFF', mode:'multiply', strength:0, curve};
+        if (saveFailure?.key === key) { saveFailure = null; status.textContent = ''; }
         drafts.set(name, value);
-        applyButton.disabled = false; cancel.hidden = false; restore.hidden = true;
+        applyButton.disabled = savingKeys.has(key); cancel.hidden = false; restore.hidden = true;
+        syncStateLabel(controls);
         dockActions(true);
         clearTimeout(timer);
         const ticket = ++revision;
@@ -698,8 +778,9 @@ export function createViewportRecolour(api) {
     toneHeading.append(icon('chevron-right'));
     tone.append(toneHeading, curveEditor(curve, curveView, points => { curve = points; onCurveChange(); }));
     box.append(tone);
-    dockActions(drafts.has(name));
+    dockActions(drafts.has(name) || savingKeys.has(key));
     panel = controls;
+    syncStateLabel(controls);
     applyButton.addEventListener('click', () => apply(name, info, controls));
     cancel.addEventListener('click', () => { discard(); api.rebuild(); });
     restore.addEventListener('click', async () => {
@@ -707,18 +788,21 @@ export function createViewportRecolour(api) {
       states.delete(key); regionRows.delete(name); api.reload();
     });
 
-    if (transientNote?.name === name) {
+    if (saveFailure?.key === key && saveFailure.draft === currentDraft) {
+      status.textContent = saveFailure.message;
+    } else if (savingKeys.has(key)) {
+      status.textContent = 'Saving recolour…';
+    } else if (transientNote?.name === name) {
       status.textContent = transientNote.text;
       transientNote = null;
     } else if (pickingTarget?.name === name) {
       status.textContent = 'Click a colour on the model or Diffuse texture — press Esc to cancel.';
     } else if (saved.hand_edited && !drafts.has(name)) {
       status.textContent = 'This texture already has other edits. Applying a recolour replaces them.';
-    } else if (saved.recipe && !drafts.has(name)) {
-      status.textContent = 'This recolour is in your mod.';
     }
     return box;
   }
 
-  return {section, discard, eligible, previewing:() => preview?.name || null, picking:() => !!pickingTarget, handlePick, cancelPick};
+  return {section, discard, eligible, previewing:() => preview?.name || null, picking:() => !!pickingTarget,
+    pending:() => drafts.size > 0 || savingKeys.size > 0, handlePick, cancelPick};
 }

@@ -1,5 +1,5 @@
-import * as THREE from 'three';
-import {assetKey, verifiedBinding, bindingNotice, boundTextures, relatedMaterials, textureUsers, modelSections, hitSection} from './assembly-data.js';
+import {assetKey, verifiedBinding, bindingNotice, boundTextures, libraryBinding, relatedMaterials, textureUsers, modelSections, hitSection} from './assembly-data.js';
+import {drawWorklight, worklightTarget} from './assembly-worklight.js';
 
 const $ = id => document.getElementById(id);
 const make = (tag, text, cls) => {
@@ -24,10 +24,12 @@ export function createAssemblyView(api) {
   let candidateMaterial = null;
   let query = '', effectsKey = '', effectsRequest = null, effectResults = new Map(), materialFocus = false;
   let thumbnails = new Map(), thumbPending = new Map(), thumbQueue = [], thumbReaders = 0, thumbGeneration = 0;
-  let imageObserver = null, shelfSignature = '', syncFrame = 0, linkTimer = 0;
+  let imageObserver = null, shelfSignature = '', syncFrame = 0;
+  let worklight = null, cueSurface = null, returnedBinding = null, returnedCard = null;
   let geometryCollapsed = false, compactSidebarOpen = false, texturesCollapsed = false, resizeState = null;
   let lastGeometrySection = null;
   const compactSidebar = matchMedia('(max-width:850px)');
+  const stillWorklight = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
   const geometry = make('aside', null, 'assembly-geometry'); geometry.id = 'assembly-geometry';
   geometry.setAttribute('aria-label', 'Geometry and effects');
   geometry.innerHTML = `
@@ -70,21 +72,6 @@ export function createAssemblyView(api) {
 
   const selection = make('div', null, 'assembly-stage-selection'); selection.id = 'assembly-stage-selection';
   selection.setAttribute('aria-live', 'polite'); stage.append(selection);
-  const links = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  links.id = 'assembly-links'; links.setAttribute('aria-hidden', 'true');
-  // The two dashed links draw out from the part through a solid mask that grows along them (P4b.7).
-  links.innerHTML = `
-    <defs><mask id="assembly-link-mask" maskUnits="userSpaceOnUse">
-      <path data-link="material" pathLength="1"/><path data-link="texture" pathLength="1"/>
-    </mask></defs>
-    <g mask="url(#assembly-link-mask)">
-      <path data-link="material"/><path data-link="texture"/><circle r="4"/>
-      <path class="assembly-link-glint" data-link="material" pathLength="1"/>
-      <path class="assembly-link-glint" data-link="texture" pathLength="1"/>
-    </g>`;
-  const materialLinks = links.querySelectorAll('[data-link="material"]');
-  const textureLinks = links.querySelectorAll('[data-link="texture"]');
-  stage.append(links);
   const focusPanel = make('button', 'Geometry & Effects', 'assembly-geometry-reopen'); focusPanel.id = 'assembly-geometry-reopen';
   focusPanel.type = 'button'; focusPanel.setAttribute('aria-controls', geometry.id); stage.append(focusPanel);
 
@@ -106,7 +93,7 @@ export function createAssemblyView(api) {
   function selectedInfo() { return api.state().data[api.state().selected]; }
   function choose(section) {
     surface = section; texture = null; materialFocus = false;
-    api.choose(section.name, section); pulse();
+    api.choose(section.name, section);
   }
   function selectTexture(source) {
     texture = source; updateRelationships(); renderTextureActions(); pulse();
@@ -225,6 +212,7 @@ export function createAssemblyView(api) {
 
     const card = button('', () => { materialFocus = true; texture = null; updateRelationships(); renderTextureActions(); pulse(); }, 'assembly-material-card');
     card.setAttribute('aria-label', 'Highlight sections using this material'); card.disabled = !trusted;
+    if (trusted) card.dataset.asset = info.game_rel;
     const swatch = make('span', null, 'assembly-material-swatch');
     const description = make('span', null, 'assembly-material-description');
     description.id = 'assembly-material-description';
@@ -266,6 +254,7 @@ export function createAssemblyView(api) {
     const details = make('details', null, 'assembly-material-details');
     details.open = !!detailsOpen;
     details.append(make('summary', 'Material details'), path, used, shader);
+    appendLibraryAction(details, info);
     if (info.visibility_warning) details.append(make('p', info.visibility_warning, 'assembly-empty'));
     const inferred = (info.texture_sources || []).filter(source => source.inferred);
     if (inferred.length) details.append(make('p', `${inferred.length} preview shader default${inferred.length === 1 ? '' : 's'} omitted from connected slots: ${inferred.map(s=>s.slot).join(', ')}.`, 'assembly-empty'));
@@ -334,7 +323,7 @@ export function createAssemblyView(api) {
     if (signature === shelfSignature && !force) { renderTextureActions(); return; }
     shelfSignature = signature; clearThumbnailWork();
     const cards = $('assembly-texture-cards'); cards.replaceChildren();
-    if (texture && info) texture = sources.find(source => source.slot === texture.slot) || null;
+    if (texture && info) texture = sources.find(source => source.slot === texture.slot && assetKey(source.game_rel) === assetKey(texture.game_rel)) || null;
     if (texturesCollapsed || !active) return;
     if (!sources.length) {
       const message = trusted ? 'No texture slots were found for this material.'
@@ -414,10 +403,96 @@ export function createAssemblyView(api) {
       host.append(replace);
     }
     if (info?.game_rel) host.append(button('Edit material slot', () => api.editMaterial(selected, texture.slot)));
+    appendLibraryAction(host, info, texture);
     const path = make('span', texture.game_rel, 'assembly-texture-path'); path.title = texture.game_rel; host.append(path);
   }
 
+  function appendLibraryAction(host, info, source = null) {
+    const target = libraryBinding(hitSection(sections, surface), info, source);
+    if (target) {
+      host.append(button('Reveal in Library', () => {
+        const current = libraryBinding(hitSection(sections, surface), selectedInfo(), source ? texture : null);
+        if (sameLibraryBinding(current, target)) api.revealAsset(target);
+      }, 'assembly-library-reveal'));
+    } else {
+      const reason = source?.custom ? 'This image belongs to the material slot.'
+        : 'This selection has no verified Library link.';
+      host.append(make('p', reason, 'assembly-empty'));
+    }
+  }
+
+  function resolveLibraryBinding(target) {
+    const {objects, metadata, data} = api.state();
+    const section = modelSections(objects, metadata).find(item => item.id === target.sectionId);
+    if (!section) return null;
+    const info = data[section.name];
+    const source = target.textureSlot && boundTextures(info).find(item =>
+      item.slot === target.textureSlot && item.game_rel === target.gameRel);
+    if (target.textureSlot && !source) return null;
+    const actual = libraryBinding(section, info, source || null);
+    return sameLibraryBinding(actual, target) ? {section, source} : null;
+  }
+
+  function sameLibraryBinding(actual, target) {
+    return actual && Object.keys(target).every(key => target[key] === actual[key]);
+  }
+
+  function restoreLibraryBinding({section, source}, returnedFromLibrary = false) {
+    clearLink();
+    returnedBinding = null;
+    lastMaterial = section.name;
+    surface = section;
+    texture = source || null;
+    materialFocus = false;
+    api.restoreSurface(section);
+    cancelAnimationFrame(syncFrame);
+    syncFrame = 0;
+    sync();
+    const target = libraryBinding(hitSection(sections, surface), selectedInfo(), texture);
+    // The next resize or reference refresh can rebuild both panels. Resolve the
+    // current node when focus is applied, not the one made by this sync.
+    return () => {
+      const reveal = libraryRevealControl(target, true);
+      if (returnedFromLibrary && reveal) {
+        returnedBinding = target;
+        updateReturnedFile();
+      }
+      return reveal || $('viewport-canvas');
+    };
+  }
+
+  function libraryRevealControl(target, openDetails = false) {
+    if (!target) return null;
+    const source = target.textureSlot ? texture : null;
+    if (target.textureSlot && !source) return null;
+    if (!sameLibraryBinding(libraryBinding(hitSection(sections, surface), selectedInfo(), source), target)) return null;
+    const host = source ? $('assembly-texture-actions') : context.querySelector('.assembly-material-details');
+    if (openDetails && !source && host) host.open = true;
+    const reveal = host?.querySelector('.assembly-library-reveal');
+    return reveal?.getClientRects().length ? reveal : null;
+  }
+
+  // An exact return is a stationary file marker, not another model-selection ray.
+  // Reapply it after a same-binding refresh, but discard it on a different slot or surface.
+  function updateReturnedFile() {
+    if (returnedBinding && !sameLibraryBinding(libraryBinding(hitSection(sections, surface), selectedInfo(), texture), returnedBinding)) {
+      returnedBinding = null;
+    }
+    let card = null;
+    if (returnedBinding?.textureSlot) {
+      card = Array.from($('assembly-texture-cards').children).find(node =>
+        node.dataset.asset === returnedBinding.gameRel && node.dataset.slot === returnedBinding.textureSlot);
+    } else if (returnedBinding) {
+      card = context.querySelector('.assembly-material-card');
+    }
+    if (card === returnedCard) return;
+    returnedCard?.removeAttribute('data-library-returned');
+    card?.setAttribute('data-library-returned', '');
+    returnedCard = card || null;
+  }
+
   function updateRelationships() {
+    updateReturnedFile();
     const {data, selected} = api.state(), info = data[selected], picked = currentSection();
     const names = new Set(texture ? textureUsers(data, texture) : verifiedBinding(info) ? relatedMaterials(data, info.game_rel) : []);
     for (const row of $('assembly-sections').querySelectorAll('[data-material]')) row.classList.toggle('is-related', names.has(row.dataset.material));
@@ -479,30 +554,43 @@ export function createAssemblyView(api) {
   }
 
   function clearLink() {
-    clearTimeout(linkTimer);
-    links.classList.remove('is-linking');
+    cueSurface = null;
+    worklight?.cue.remove(); worklight = null;
   }
 
-  function pulse() {
+  function destination() {
+    const {selected, data} = api.state();
+    if (context.dataset.material !== selected) return null;
+    const card = texture
+      ? Array.from($('assembly-texture-cards').children).find(node =>
+          texture.slot && texture.game_rel && node.dataset.slot === texture.slot && assetKey(node.dataset.asset) === assetKey(texture.game_rel))
+      : context.querySelector('.assembly-material-card:not(:disabled)');
+    if (!texture && assetKey(card?.dataset.asset) !== assetKey(data[selected]?.game_rel)) return null;
+    return worklightTarget(card, texture ? 'texture' : 'material');
+  }
+
+  function pulse(hit = null) {
     clearLink();
-    const info = selectedInfo();
-    if (!active || panels.getAttribute('aria-expanded') === 'false' || !surface || !verifiedBinding(info)) return;
-    if (window.AtelierMotionPolicy?.allows(1) === false || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const bounds = new THREE.Box3().setFromObject(surface.object), point = bounds.getCenter(new THREE.Vector3()).project(api.camera);
-    if (![point.x, point.y, point.z].every(Number.isFinite) || point.z < -1 || point.z > 1 || Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return;
-    const w = stage.clientWidth, h = stage.clientHeight, x = (point.x + 1)*w/2, y = 58 + (1-point.y)*(h-58)/2;
-    links.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    const materialPath = `M${x},${y} C${x+40},${y} ${w-60},${h*.5} ${w},${h*.5}`;
-    const texturePath = boundTextures(info).length ? `M${x},${y} C${x},${y+40} ${w*.5},${h-20} ${w*.5},${h}` : '';
-    for (const path of materialLinks) path.setAttribute('d', materialPath);
-    for (const path of textureLinks) path.setAttribute('d', texturePath);
-    links.querySelector('circle').setAttribute('cx', x); links.querySelector('circle').setAttribute('cy', y);
-    void links.getBoundingClientRect(); links.classList.add('is-linking');
-    linkTimer = setTimeout(() => links.classList.remove('is-linking'), 770);
+    const info = selectedInfo(), mode = window.AtelierMotionPolicy?.mode();
+    if (!active || document.hidden || panels.getAttribute('aria-expanded') === 'false' || !surface ||
+        !verifiedBinding(info) || stillWorklight.matches || !['calm','full'].includes(mode)) return;
+    const target = destination();
+    if (!target) return;
+    const geometry = hit?.point && api.worklightGeometry(hit);
+    const cue = drawWorklight(body, target, texture ? 'texture' : 'material', mode, geometry,
+      geometry && selection.getBoundingClientRect().top);
+    const settle = event => { if (event.target === cue && worklight?.cue === cue) clearLink(); };
+    cue.addEventListener('animationend', settle);
+    cue.addEventListener('animationcancel', settle);
+    worklight = {cue, target, material:assetKey(info.game_rel), texture};
   }
 
   function sync() {
     if (!active) return;
+    const focusedReveal = document.activeElement?.closest('.assembly-library-reveal');
+    const revealSource = focusedReveal && $('assembly-texture-actions').contains(focusedReveal) ? texture : null;
+    const revealBinding = focusedReveal
+      ? libraryBinding(hitSection(sections, surface), selectedInfo(), revealSource) : null;
     const state = api.state(); sections = modelSections(state.objects, state.metadata);
     if (state.selected !== lastMaterial) {
       if (surface?.name !== state.selected) {
@@ -513,8 +601,23 @@ export function createAssemblyView(api) {
       materialFocus = false;
       lastMaterial = state.selected;
     }
-    if (surface && !hitSection(sections, surface)) surface = null;
+    if (surface && !hitSection(sections, surface)) { surface = null; clearLink(); }
     renderGeometry(); renderMaterial(); renderTextures(); renderEffects(); updateRelationships();
+    if (focusedReveal && !focusedReveal.isConnected && document.activeElement === document.body) {
+      libraryRevealControl(revealBinding)?.focus({preventScroll:true});
+    }
+    const info = state.data[state.selected];
+    if (worklight) {
+      const target = destination();
+      if (!verifiedBinding(info) || worklight.material !== assetKey(info.game_rel) || !target ||
+          worklight.texture?.slot !== texture?.slot || assetKey(worklight.texture?.game_rel) !== assetKey(texture?.game_rel) ||
+          ['x','y','width','height'].some(key => Math.abs(target[key] - worklight.target[key]) > 1)) clearLink();
+    }
+    if (cueSurface) {
+      const {hit, material} = cueSurface; cueSurface = null;
+      if (surface === hit && state.selected === hit.name && hitSection(sections, hit)?.material.visible &&
+          verifiedBinding(info) && material === assetKey(info.game_rel)) pulse(hit);
+    }
     window.AtelierIcons?.createIcons({nodes:[geometry, context]});
   }
   function schedule() { if (!active || syncFrame) return; syncFrame = requestAnimationFrame(() => { syncFrame = 0; sync(); }); }
@@ -535,6 +638,7 @@ export function createAssemblyView(api) {
     selectSidebarTab(next); next.focus();
   });
   function layout() {
+    clearLink();
     const sidebarExpanded = compactSidebar.matches ? compactSidebarOpen : !geometryCollapsed;
     box.classList.toggle('assembly-geometry-collapsed', geometryCollapsed);
     box.classList.toggle('assembly-sidebar-open', compactSidebarOpen);
@@ -558,9 +662,9 @@ export function createAssemblyView(api) {
     else geometryCollapsed = false;
     layout(); schedule(); sidebarTabs.find(tab => tab.tabIndex === 0)?.focus();
   });
-  $('assembly-textures-collapse').addEventListener('click', () => { texturesCollapsed = !texturesCollapsed; layout(); renderTextures(true); });
+  $('assembly-textures-collapse').addEventListener('click', () => { texturesCollapsed = !texturesCollapsed; layout(); renderTextures(true); updateReturnedFile(); });
   function mountResize(handle, property, minimum, maximum, direction) {
-    const set = value => { const clamped = Math.round(Math.max(minimum, Math.min(maximum, value))); box.style.setProperty(property, `${clamped}px`); handle.setAttribute('aria-valuenow', clamped); api.resize(); };
+    const set = value => { clearLink(); const clamped = Math.round(Math.max(minimum, Math.min(maximum, value))); box.style.setProperty(property, `${clamped}px`); handle.setAttribute('aria-valuenow', clamped); api.resize(); };
     handle.setAttribute('aria-valuemin', minimum); handle.setAttribute('aria-valuemax', maximum);
     handle.addEventListener('pointerdown', event => {
       if (event.button !== 0) return;
@@ -579,6 +683,7 @@ export function createAssemblyView(api) {
   mountResize(resourceResize, '--assembly-material-width', 260, 460, -1);
   function setPanelsVisible(visible) {
     if (panels.getAttribute('aria-expanded') === String(visible)) return;
+    if (!visible) clearLink();
     panels.setAttribute('aria-expanded', String(visible));
     panels.textContent = visible ? 'Hide panels' : 'Show panels';
     box.classList.toggle('assembly-panels-hidden', !visible);
@@ -590,12 +695,13 @@ export function createAssemblyView(api) {
   });
   function setActive(value) {
     active = !!value; box.classList.toggle('is-assembly', active);
-    geometry.hidden = shelf.hidden = context.hidden = resourceResize.hidden = selection.hidden = links.hidden = focusPanel.hidden = materialBrowse.hidden = !active;
-    if (!active) { clearThumbnailWork(); effectsRequest?.abort(); effectsRequest = null; api.highlight(null); }
+    geometry.hidden = shelf.hidden = context.hidden = resourceResize.hidden = selection.hidden = focusPanel.hidden = materialBrowse.hidden = !active;
+    if (!active) { returnedBinding = null; updateReturnedFile(); clearLink(); clearThumbnailWork(); effectsRequest?.abort(); effectsRequest = null; api.highlight(null); }
     else { shelfSignature = ''; layout(); sync(); }
   }
   function reset() {
-    surface = texture = null; materialFocus = false; lastMaterial = null; sections = []; effectsKey = ''; effectResults.clear();
+    returnedBinding = null; updateReturnedFile();
+    surface = texture = cueSurface = null; materialFocus = false; lastMaterial = null; sections = []; effectsKey = ''; effectResults.clear();
     candidateMaterial = null;
     compactSidebarOpen = false;
     selectSidebarTab(geometryTab);
@@ -604,10 +710,24 @@ export function createAssemblyView(api) {
     effectsRequest?.abort(); effectsRequest = null; query = ''; $('assembly-search').value = '';
     releaseThumbnails(); shelfSignature = ''; clearLink(); api.highlight(null); schedule();
   }
+  window.addEventListener('atelier:preferences', clearLink);
+  stillWorklight.addEventListener('change', clearLink);
+  window.addEventListener('resize', clearLink);
+  document.addEventListener('visibilitychange', clearLink);
+  $('viewport-canvas').addEventListener('pointerdown', clearLink);
+  $('viewport-mat-section').addEventListener('scroll', clearLink);
+  $('assembly-texture-cards').addEventListener('scroll', () => { if (texture) clearLink(); });
   window.addEventListener('atelier:project-assets', schedule);
   window.addEventListener('pagehide', () => { reset(); cancelAnimationFrame(syncFrame); });
   setActive(false);
-  return {setActive, sync:schedule, reset, canEditCandidate, surfacePicked(hit) { surface = hit; texture = null; materialFocus = false; lastMaterial = hit.name; schedule(); requestAnimationFrame(pulse); },
+  return {setActive, sync:schedule, reset, canEditCandidate, resolveLibraryBinding, restoreLibraryBinding, clearWorklight:clearLink, surfacePicked(hit) {
+    clearLink();
+    surface = hit; texture = null; materialFocus = false; lastMaterial = hit.name;
+    const info = api.state().data[hit.name];
+    if (verifiedBinding(info)) cueSurface = {hit, material:assetKey(info.game_rel)};
+    updateReturnedFile();
+    schedule();
+  },
     invalidateReferences() {effectsRequest?.abort();effectsRequest=null;effectResults.clear();},
     active:() => active, selectedSurface:() => hitSection(sections, surface) ? surface : currentSection()};
 }

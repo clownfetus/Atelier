@@ -91,6 +91,10 @@ window.__inspection = {
     return result;
   },
   tint:rgb=>matsByName.MI_Body[0].color.setRGB(...rgb),
+  proofScalar:value=>{
+    matData.MI_Body.scalars.find(parameter=>parameter.name==='ExtraSpecularRoughness').value=value;
+    inspection.refreshProof();
+  },
   glow:value=>{for(const m of Object.values(matsByName).flat()){m.emissive.setRGB(value,value*.3,value*.05);m.emissiveIntensity=1;}},
   swapMap:color=>{const m=matsByName.MI_Body[0],t=new THREE.DataTexture(new Uint8Array([...color,255]),1,1);t.needsUpdate=true;
     (window.__fixtureTextures||=[]).push(t);m.map=t;m.needsUpdate=true;},
@@ -322,6 +326,10 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
             unmapped_reads.append(route.request.url)
             return route.fulfill(json={'ok':False,'error':'Unknown slots have no material asset'})
         original_hair = {**hair, 'textures':{**hair['textures'], 'ShadowColor(UV1)':'FixtureHairShadowOriginal'}}
+        if 'MI_Body' in route.request.url:
+            return route.fulfill(json={'ok':True,'colors':[{'name':'Tint','rgba':[.05,.4,.8,1]},
+                {'name':'ExtraSpecularTint','rgba':[.85,.65,0,1]}],
+                'scalars':[{'name':'ExtraSpecularRoughness','value':.75}],'textures':{}})
         return route.fulfill(json={'ok':True,'colors':[{'name':'Tint','rgba':[.05,.4,.8,1]}],'scalars':[],'textures':{},
                                    **(original_hair if 'MI_Hair_01' in route.request.url else edge if 'MI_Hair_02' in route.request.url else {})})
     tab.route('**/api/material_original?*', original_material)
@@ -536,16 +544,68 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         assert tab.locator('#viewport-wireframe').get_attribute('aria-pressed') == 'true'
         assert tab.locator('#viewport-view').input_value() == 'front'
         tab.keyboard.press('w'); tab.keyboard.press('g')
+        tab.wait_for_function('!__inspection.presentation().moving')
+        start_target=tab.evaluate('__inspection.state().target')
+        tab.keyboard.press('ArrowRight')
+        tab.wait_for_function('start => JSON.stringify(__inspection.state().target) !== JSON.stringify(start)',arg=start_target)
+        start_position=tab.evaluate('__inspection.state().position')
+        tab.keyboard.press('Shift+ArrowRight')
+        tab.wait_for_function('start => JSON.stringify(__inspection.state().position) !== JSON.stringify(start)',arg=start_position)
+        tab.evaluate("__inspection.pick('MI_Body',false)")
         for mode in ('original','wipe','edited'):
             tab.locator('#viewport-'+mode).click()
             tab.wait_for_function('(mode)=>document.getElementById("viewport-"+mode).getAttribute("aria-pressed")==="true"',arg=mode)
             if mode=='wipe':
+                proof=tab.locator('#viewport-proof')
+                expect(proof).to_contain_text('Material values · Body')
+                expect(proof).to_contain_text('Tint RGBA 0.05, 0.4, 0.8, 1 → RGBA 0.6, 0.2, 0.15, 1')
+                assert proof.evaluate("el => !el.closest('#viewport-stage')")
+                extra = proof.get_by_role('list', name='Additional changed values, original to edited', include_hidden=True)
+                more = proof.get_by_role('button', name='Show 1 more changed value', exact=True)
+                expect(more).to_have_attribute('aria-expanded', 'false')
+                expect(extra).to_be_hidden()
                 tab.locator('#viewport-wipe-range').fill('25')
+                more.focus()
+                tab.keyboard.press('Enter')
+                fewer = proof.get_by_role('button', name='Show fewer changed values')
+                expect(fewer).to_be_focused()
+                expect(fewer).to_have_attribute('aria-expanded', 'true')
+                expect(extra).to_contain_text('ExtraSpecularRoughness 0.75 → 0.25')
+                assert tab.locator('#viewport-wipe-range').input_value() == '25'
+                tab.evaluate('__inspection.proofScalar(.125)')
+                expect(extra).to_contain_text('ExtraSpecularRoughness 0.75 → 0.125')
+                expect(fewer).to_be_focused()
+                expect(fewer).to_have_attribute('aria-expanded', 'true')
+                tab.evaluate('__inspection.proofScalar(.25)')
+                tab.set_viewport_size({'width':700, 'height':510})
+                expect(fewer).to_be_in_viewport()
+                expect(extra).to_be_in_viewport()
+                assert proof.evaluate('el=>el.scrollWidth===el.clientWidth')
+                tab.screenshot(path=str(report/'viewer-comparison-expanded-compact.png'))
+                assert tab.locator('#viewport-box').evaluate('el=>el.scrollWidth===el.clientWidth')
+                tab.set_viewport_size({'width':1400, 'height':900})
+                tab.keyboard.press('Space')
+                expect(more).to_be_focused()
+                expect(extra).to_be_hidden()
+                tab.keyboard.press('Space')
+                expect(extra).to_be_visible()
+                tab.evaluate("__inspection.pick('MI_Cape',false)")
+                expect(proof).to_contain_text('Material values · Cape')
+                expect(fewer).to_have_count(0)
+                tab.evaluate("__inspection.pick('MI_Body',false)")
+                expect(more).to_have_attribute('aria-expanded', 'false')
+                expect(extra).to_be_hidden()
+                checks.append('Compare reveals real additional values by keyboard, preserves focus and wipe across a same-part refresh, resets on changed part, and fits compact')
+                tab.locator('#viewport-wipe-range').fill('25')
+                tab.locator('#viewport-wipe-range').focus()
+                tab.keyboard.press('ArrowRight')
+                assert int(tab.locator('#viewport-wipe-range').input_value()) > 25
                 line=tab.locator('#viewport-wipe-line').bounding_box(); stage=tab.locator('#viewport-stage').bounding_box()
                 tab.mouse.move(line['x']+10,line['y']+80); tab.mouse.down()
                 tab.mouse.move(stage['x']+stage['width']*.65,line['y']+80); tab.mouse.up()
                 assert 63 <= int(tab.locator('#viewport-wipe-range').input_value()) <= 67
                 tab.screenshot(path=str(report/'viewer-comparison.png'))
+        expect(tab.locator('#viewport-proof')).to_be_hidden()
         assert baseline == tab.evaluate('__inspection.state().materials')
         assert not unmapped_reads,'Original comparison must preserve unknown slots without requesting a null asset'
         settings()

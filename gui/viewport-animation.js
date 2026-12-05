@@ -344,6 +344,7 @@ export function createViewportAnimation(api) {
     discover,
     seek,
     loading: () => loading || discovering,
+    playing: () => playing && mixers.length > 0,
     update: delta => {
       if (!playing || !mixers.length) return;
       for (const mixer of mixers) mixer.update(delta);

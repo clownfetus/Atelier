@@ -90,13 +90,31 @@ def run_audio_studio_checks(context, url, checks):
         json={'ok': True, 'clips': listed, 'has_labels': True, 'skipped_banks': 0}))
     tab.route(sheet_url, hold_startup_sheet)
     try:
-        with tab.expect_request(sheet_url, timeout=5000) as startup:
-            tab.goto(url)
-        assert startup.value.method == 'POST' and startup.value.post_data_json == {'initial': True}
+        scripts = []
+
+        def load_editor(route):
+            scripts.append(route.request.url)
+            if len(scripts) == 1:
+                route.abort()
+            else:
+                route.continue_()
+
+        tab.route('**/static/audio-studio.js', load_editor)
+        tab.goto(url)
         tab.wait_for_function('window.AtelierAudioStudio && window.atelierProject?.()')
+        assert not scripts and not startup_sheets
         tab.locator('#settings-theme').select_option('dark', force=True)
         tab.wait_for_function("document.documentElement.dataset.theme === 'dark'")
-        tab.evaluate('() => window.AtelierAudioStudio.open()')
+        tab.locator('#menu-btn').click()
+        tab.get_by_text('Audio & Voice Studio…', exact=True).click()
+        tab.get_by_text('Audio Studio could not load. Open it again to retry.').wait_for()
+        tab.locator('#ctx-menu.active').wait_for(state='hidden')
+        tab.keyboard.press('Control+k')
+        tab.get_by_role('combobox', name='Search commands').fill('Audio & Voice Studio')
+        with tab.expect_request(sheet_url, timeout=5000) as startup:
+            tab.keyboard.press('Enter')
+        assert startup.value.method == 'POST' and startup.value.post_data_json == {'initial': True}
+        assert len(scripts) == 2
         studio = tab.get_by_role('dialog', name='Audio & Voice Studio')
         studio.get_by_text('Compressed previews ready', exact=True).wait_for(timeout=3000)
         english_bank = studio.locator('[data-audio-bank="bank-en"]')
@@ -284,7 +302,7 @@ def run_audio_studio_checks(context, url, checks):
             window.resumeDecodedAudio();
             await new Promise(requestAnimationFrame);
         }""")
-        replacement_stays_with_clip = studio.get_by_role('group', name='Preview version').get_by_role(
+        replacement_stays_with_clip = studio.get_by_role('group', name='Audio preview source').get_by_role(
             'button', name='Edited', exact=True).is_disabled()
         expected_link = {'expanded': True, 'selected': True}
         regressions = {
@@ -305,13 +323,78 @@ def run_audio_studio_checks(context, url, checks):
         }, (regressions, play_contrast)
         checks.append('Audio Studio reveals later SoundBanks, follows canonical and legacy language-specific clips, '
                       'keeps Play legible, and ignores a delayed clip or replacement from an earlier selection')
+        english_row.click()
+        expect(studio.get_by_text('SoundBank: Voices', exact=False)).to_be_visible()
+        edit_state = studio.locator('.as-edit-state')
+        expect(edit_state).to_have_text('Saved to Mod tray')
+        test_wav = io.BytesIO()
+        with wave.open(test_wav, 'wb') as wav:
+            wav.setparams((1, 2, 48000, 48000, 'NONE', 'not compressed'))
+            wav.writeframes(bytes(96000))
+        tab.route('**/api/audio/wav?*', lambda route: route.fulfill(body=test_wav.getvalue(), content_type='audio/wav'))
+        studio.locator('#as-ver-orig').click()
+        wrap = studio.locator('#as-wave-wrap')
+        wrap.scroll_into_view_if_needed()
+        bounds = wrap.bounding_box()
+        wrap.click(position={'x': bounds['width'] / 2, 'y': bounds['height'] / 2})
+        half_second = re.compile(r'^0:00\.(?:4[89]|5[012]) / 0:01\.00$')
+        expect(studio.locator('#as-time')).to_have_text(half_second)
+        seek = studio.get_by_role('slider', name='Playback position')
+        studio.get_by_role('button', name='Original', exact=True).focus()
+        tab.keyboard.press('Tab')
+        # Focus order can include Edited and the existing gain control; the seek
+        # surface itself must be reachable without clicking the waveform.
+        for _ in range(15):
+            if seek.evaluate('el => document.activeElement === el'):
+                break
+            tab.keyboard.press('Tab')
+        expect(seek).to_be_focused()
+        expect(seek).to_be_in_viewport()
+        expect(seek).to_have_attribute('aria-valuenow', '50')
+        expect(seek).to_have_attribute('aria-valuetext', '0:00.50 of 0:01.00')
+        seek.press('ArrowRight')
+        expect(seek).to_have_attribute('aria-valuenow', '51')
+        seek.press('PageDown')
+        expect(seek).to_have_attribute('aria-valuenow', '41')
+        seek.press('End')
+        expect(studio.locator('#as-time')).to_have_text('0:01.00 / 0:01.00')
+        seek.press('Home')
+        expect(studio.locator('#as-time')).to_have_text('0:00.00 / 0:01.00')
+        seek.press('Space')
+        expect(studio.get_by_role('button', name='Pause', exact=True)).to_be_visible()
+        seek.press('Space')
+        expect(studio.get_by_role('button', name='Play', exact=True)).to_be_visible()
+        wrap.click(position={'x': bounds['width'] / 2, 'y': bounds['height'] / 2})
+        expect(studio.locator('#as-time')).to_have_text(half_second)
+        checks.append('Waveform is keyboard-reachable at 1024x600: arrow, page and endpoint keys seek, Space still plays/pauses, and pointer seeking still works')
+        scrubbed = studio.locator('#as-time').inner_text()
+        studio.locator('#as-ver-edit').click()
+        expect(studio.locator('#as-time')).to_have_text(scrubbed)
+        expect(studio.locator('#as-ver-edit')).to_be_focused()
+        studio.get_by_text('Fine-tune gain, trim & fades').click()
+        studio.locator('#as-gain').fill('2')
+        expect(edit_state).to_have_text('Unsaved mix changes')
+        studio.locator('#as-gain').fill('0')
+        expect(edit_state).to_have_text('Saved to Mod tray')
+        studio.locator('#as-file-input').set_input_files(
+            {'name': 'audit.wav', 'mimeType': 'audio/wav', 'buffer': test_wav.getvalue()})
+        expect(edit_state).to_have_text('Unsaved replacement')
+        studio.locator('#as-clear-file-btn').click()
+        expect(edit_state).to_have_text('Saved to Mod tray')
+        tab.unroute('**/api/audio/wav?*')
+        checks.append('Audio Studio identifies the active bank and save state, preserves A/B position and keyboard focus, and labels unsaved mix/replacement edits')
         _check_clip_writes(tab, studio, english_row, japanese_row, clips['bank-en'], sample.getvalue(), checks)
         _check_subtitle_search(tab, studio, english_row, checks)
         _check_sheet_labels(tab, studio, english_row, clips['bank-en'], sample.getvalue(), checks)
         _check_test_download(tab, studio, japanese_row, checks)
         _check_audio_mod_tools(tab, studio, checks)
         _check_project_context(tab, studio, english_row, checks)
-        tab.evaluate('AtelierAudioStudio.open()')
+        tab.locator('#menu-btn').click()
+        tab.locator('#ctx-menu').get_by_role('button', name='Audio & Voice Studio…').click()
+        expect(studio).to_be_visible()
+        assert len(scripts) == 2
+        checks.append('Audio Studio defers the editor and sheet request, retries from the keyboard palette, '
+                      'and reopens from the menu without loading the editor again')
         language.select_option(label='English')
         search = studio.get_by_role('searchbox')
         sheet_filter = studio.get_by_role('button', name='Sheet labels', exact=True)

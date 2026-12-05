@@ -65,7 +65,8 @@ class AutomaticReleases(unittest.TestCase):
     def test_changelog_sync_commit_does_not_queue_another_patch_release(self):
         for changed, expected in [('CHANGELOG.md\n', False), ('CHANGELOG.md\ngui/app.js\n', True)]:
             with self.subTest(changed=changed), \
-                 patch.dict(A.os.environ, {'GITHUB_EVENT_NAME': 'workflow_run', 'GITHUB_EVENT_PATH': 'event.json'}), \
+                 patch.dict(A.os.environ, {'GITHUB_REPOSITORY': A.REPOSITORY,
+                                           'GITHUB_EVENT_NAME': 'workflow_run', 'GITHUB_EVENT_PATH': 'event.json'}), \
                  patch.object(A.Path, 'read_bytes', return_value=json.dumps({'workflow_run': checks()}).encode()), \
                  patch.object(A, 'api', side_effect=[{'object': {'sha': SHA}}, {'tag_name': 'v1.1.7'}, []]), \
                  patch.object(A, 'latest_checks', return_value=checks()), \
@@ -80,7 +81,7 @@ class AutomaticReleases(unittest.TestCase):
             self.assertIsNone(A.latest_checks(SHA))
 
     def test_publication_rechecks_main_after_building(self):
-        with patch.dict(A.os.environ, {'GITHUB_EVENT_NAME': 'workflow_run'}), \
+        with patch.dict(A.os.environ, {'GITHUB_REPOSITORY': A.REPOSITORY, 'GITHUB_EVENT_NAME': 'workflow_run'}), \
              patch.object(A.sys, 'argv', ['release_automation.py', '--publishable', SHA]), \
              patch.object(A, 'api', return_value={'object': {'sha': 'c' * 40}}), \
              patch.object(A, 'outputs') as output, patch.object(A, 'latest_checks') as current:
@@ -88,8 +89,19 @@ class AutomaticReleases(unittest.TestCase):
             output.assert_called_once_with({'publishable': False})
             current.assert_not_called()
 
+    def test_foreign_repository_stops_before_release_io(self):
+        with patch.dict(A.os.environ, {'GITHUB_REPOSITORY': 'example-fork/Atelier',
+                                       'GITHUB_EVENT_NAME': 'workflow_run'}), \
+             patch.object(A.sys, 'argv', ['release_automation.py', '--publishable', SHA]), \
+             patch.object(A, 'api') as api, patch.object(A, 'outputs') as output:
+            with self.assertRaisesRegex(ValueError, 'Release automation only runs in'):
+                A.main()
+            api.assert_not_called()
+            output.assert_not_called()
+
     def test_invalid_manual_version_cannot_write_workflow_outputs(self):
-        with patch.dict(A.os.environ, {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_SHA': SHA,
+        with patch.dict(A.os.environ, {'GITHUB_REPOSITORY': A.REPOSITORY,
+                                       'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_SHA': SHA,
                                        'RELEASE_VERSION': '1.1.6\nsource_commit=other'}), \
              patch.object(A.sys, 'argv', ['release_automation.py']), patch.object(A, 'outputs') as output:
             with self.assertRaises(ValueError):

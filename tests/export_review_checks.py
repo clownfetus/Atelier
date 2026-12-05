@@ -1,4 +1,5 @@
 """Export review/recovery contracts; all builds and file-manager actions are intercepted."""
+import json
 from urllib.parse import quote
 from playwright.sync_api import expect
 
@@ -125,10 +126,58 @@ def run_export_review_checks(page, context, url, report, checks):
         assert review.locator('#install-btn').evaluate('el => el === document.activeElement')
         checks.append('Export review lists included/excluded types and paths, keeps credentials private and supports keyboard cancellation')
 
+        # Folder search only changes which rows are visible. Package review
+        # and dispatch must still use the project-wide inclusion selection.
+        review.set_viewport_size({'width': 1024, 'height': 768})
+        review.route('**/api/project/asset_selection', lambda route: route.fulfill(json={'ok': True}))
+        review.evaluate("""() => {
+          for (const [token, item] of Object.entries(sidebarData)) item.token = token;
+          renderSidebar();
+        }""")
+        review.locator('#search-scope').click()
+        search = review.locator('#search-input')
+        search.fill('MI_Body')
+        expect(review.locator('#sidebar-list .sb-item')).to_have_count(1)
+        expect(review.locator('#tray-hidden-included')).to_have_text('3 included hidden by Library search')
+        expect(review.locator('#sel-count')).to_have_text('4 of 5 included')
+        override = review.get_by_role('button', name='Show all tray assets')
+        override.focus()
+        review.keyboard.press('Enter')
+        expect(review.locator('#sidebar-list .sb-item')).to_have_count(5)
+        expect(review.locator('#sel-count')).to_have_text('4 of 5 included')
+        expect(search).to_have_value('MI_Body')
+        expect(review.locator('#search-scope')).to_have_text('This folder')
+        expect(review.get_by_role('button', name='Return to filtered tray')).to_be_focused()
+        review.keyboard.press('Enter')
+        expect(review.locator('#sidebar-list .sb-item')).to_have_count(1)
+        expect(override).to_be_focused()
+        review.screenshot(path=str(report / 'tray-hidden-included-1024.png'), animations='disabled')
+        review.locator('#install-btn').click()
+        destination.select_option('export')
+        expect(overlay.get_by_text('Included changes · 3', exact=True)).to_be_visible()
+        confirm.click()
+        wait_for_request(pending, 'export with hidden tray rows')
+        expected = ['Characters/Fixture/MI_Body', 'Characters/Fixture/T_Body', 'Audio/Banks/bank-fixture/42']
+        request = installs.pop()
+        assert request['body']['items'] == expected
+        assert request['body']['copy_to_mods'] is False
+        assert request['headers']['x-atelier-project'] == quote('Review Ω', safe='')
+        pending.pop().fulfill(json={'ok': True, 'pak_path': 'D:/Fixture/exported/Filtered.pak', 'applied': expected})
+        expect(overlay.get_by_role('heading', name='Mod exported with warnings')).to_be_visible()
+        (report / 'filtered-tray-export.json').write_text(json.dumps(request['body'], indent=2))
+        review.keyboard.press('Escape')
+        overlay.wait_for(state='hidden')
+        search.fill('')
+        expect(review.locator('#sidebar-list .sb-item')).to_have_count(5)
+        review.set_viewport_size({'width': 1400, 'height': 900})
+        conflicts.clear()
+        checks.append('Tray visibility round-trips with keyboard at 1024×768; filtered export sends the exact three exportable included paths and exports only')
+
         # A draft created after reviewing, or while the conflict request is in flight,
         # must not silently export the last saved material values.
         review.locator('#install-btn').click()
-        assert destination.input_value() == 'install'
+        assert destination.input_value() == 'export'
+        destination.select_option('install')
         review.evaluate('seedExportDraft()')
         review.locator('#export-review-confirm').click()
         assert not installs and not conflicts
@@ -457,7 +506,7 @@ def run_export_review_glyph_checks(context, url, report, checks):
         tab.evaluate(f"""() => {{
           window.reviewSnapshot = Object.freeze({SNAPSHOT});
           document.getElementById('update-overlay')?.remove();
-          AtelierExportReview.open(reviewSnapshot, {{confirm(){{}}, refresh(){{}}, settings(){{}}, reveal(){{}}}});
+          AtelierExportReview.open(reviewSnapshot, {{confirm(){{}}, refresh(){{}}, settings(){{}}, reveal(){{}}, locateTexture(item){{ return () => window.openedWarningPath = item.game_rel; }}}});
         }}""")
         assert tab.evaluate(f"{stage}.childNodes.length") == 0, 'The review itself shows no glyph'
 
@@ -470,7 +519,8 @@ def run_export_review_glyph_checks(context, url, report, checks):
         assert not tab.evaluate(settled), 'Working should keep moving'
         tab.evaluate("AtelierExportReview.finish(reviewSnapshot, {ok:true, pak_path:'D:/Fixture/Glyph.pak', applied:[], skipped:[]})")
         done = tab.evaluate(f"({{same: {stage}.querySelector('svg') === reviewSvg, state: {stage}.dataset.glyphState, staging: AtelierExportReview.staging('success')}})")
-        assert done == {'same': True, 'state': 'success', 'staging': True}, done
+        assert done == {'same': False, 'state': 'success', 'staging': True}, done
+        assert tab.locator('.export-review-modal').get_attribute('data-worklight') == 'full'
         # Complete has short holds of its own, so wait until nothing has changed for longer than any of them.
         for _ in range(12):
             if tab.evaluate(settled.replace('250', '800')):
@@ -481,7 +531,7 @@ def run_export_review_glyph_checks(context, url, report, checks):
         probe = tab.evaluate("(c)=>{const d=document.createElement('div');d.style.color=c;document.body.append(d);const v=getComputedStyle(d).color;d.remove();return v}", halo[0])
         assert probe == tab.evaluate("(c)=>{const d=document.createElement('div');d.style.color=c;document.body.append(d);const v=getComputedStyle(d).color;d.remove();return v}", halo[1]), halo
         tab.locator('.export-review-modal').screenshot(path=str(report / 'export-review-glyph-success.png'))
-        checks.append('Export review: busy carries on through checking and building, and the same glyph forms the real result on the dialog\'s own surface')
+        checks.append('Export review: busy carries on through checking and building, then the finished glyph sits still while a single Worklight pulse marks a clean result')
 
         # A reopened result is still.
         tab.keyboard.press('Escape')
@@ -489,10 +539,11 @@ def run_export_review_glyph_checks(context, url, report, checks):
         tab.locator('#export-last-result').click(force=True)
         assert tab.evaluate(f"{stage}.dataset.glyphState") == 'success'
         assert tab.evaluate(settled)
+        assert tab.locator('.export-review-modal').get_attribute('data-worklight') is None
         # From the review, which has no glyph, the result mounts already finished.
         tab.evaluate("""() => {
           document.querySelector('#export-review-overlay').classList.remove('active');
-          AtelierExportReview.open(reviewSnapshot, {confirm(){}, refresh(){}, settings(){}, reveal(){}});
+          AtelierExportReview.open(reviewSnapshot, {confirm(){}, refresh(){}, settings(){}, reveal(){}, locateTexture(item){ return () => window.openedWarningPath = item.game_rel; }});
         }""")
         assert tab.evaluate(f"{stage}.childNodes.length") == 0
         tab.evaluate("document.getElementById('export-last-result').click()")
@@ -508,7 +559,11 @@ def run_export_review_glyph_checks(context, url, report, checks):
         ):
             tab.evaluate("AtelierExportReview.start(reviewSnapshot)")
             assert tab.evaluate(f"{stage}.dataset.glyphState") == 'busy'
-            assert not tab.evaluate(settled), 'A new build after a still result moves again'
+            tab.wait_for_function(f"""() => {{
+              const svg={stage}.querySelector('svg');
+              if (window.lastBusyGlyph !== svg) {{ window.lastBusyGlyph = svg; window.lastBusyMark = svg.innerHTML; }}
+              return svg.innerHTML !== window.lastBusyMark;
+            }}""", timeout=4500)
             tab.evaluate(f"AtelierExportReview.finish(reviewSnapshot, {result})")
             got = tab.evaluate(f"({{state: {stage}.dataset.glyphState, title: document.getElementById('export-review-title').textContent}})")
             assert got == {'state': want, 'title': title}, got
@@ -516,9 +571,40 @@ def run_export_review_glyph_checks(context, url, report, checks):
                 assert tab.get_by_text('1 texture skipped', exact=True).is_visible()
                 assert tab.get_by_text('Cape texture could not be read.', exact=True).is_visible()
                 assert tab.get_by_text('Re-import this texture and export again.', exact=True).is_visible()
+                assert tab.locator('.export-review-modal').get_attribute('data-worklight') is None
+                tab.get_by_role('button',name='Go to texture',exact=True).click()
+                assert tab.evaluate('openedWarningPath') == 'Characters/1015/1015101/Textures/T_1015101_Cape_D'
+                tab.locator('#export-last-result').click(force=True)
             tab.wait_for_timeout(1500)
             tab.locator('.export-review-modal').screenshot(path=str(report / f'export-review-glyph-{want}-{title.split()[1].strip(";")}.png'))
         checks.append('Export review: a reopened result is still; warnings, a failed copy, failure and cancelling each draw their own state, and a new build moves again')
+        tab.evaluate("""() => {
+          _activeProjectName = 'Smoke A';
+          const item = {...reviewSnapshot.included[1], token:'verified'};
+          sidebarData = {verified:item};
+          const row = document.createElement('div');
+          row.className = 'sb-item'; row.dataset.token = item.token;
+          row.textContent = 'Verified texture row'; document.getElementById('sidebar-list').append(row);
+          const open = locateExportTexture('Smoke A',item);
+          window.warningFocus = {action:!!open, stale:!!locateExportTexture('Smoke B',item),
+            wrongPath:!!locateExportTexture('Smoke A',{...item,game_rel:'Characters/Elsewhere/T_1015101_Cape_D'})};
+          window.nextWarning = (dupe=false) => {
+            const snapshot = Object.freeze({...reviewSnapshot, included:dupe
+              ? [item,{...item,token:'other',game_rel:'Other/T_1015101_Cape_D'}] : [item]});
+            AtelierExportReview.open(snapshot,
+              {confirm(){}, refresh(){}, settings(){}, reveal(){}, locateTexture:i=>locateExportTexture('Smoke A',i)});
+            AtelierExportReview.start(snapshot);
+            AtelierExportReview.finish(snapshot, {ok:true, skipped:['T_1015101_Cape_D: PNG missing and decode failed']});
+          };
+        }""")
+        assert tab.evaluate('warningFocus') == {'action': True, 'stale': False, 'wrongPath': False}
+        tab.evaluate('nextWarning()')
+        tab.get_by_role('button', name='Go to texture', exact=True).click()
+        assert tab.evaluate('document.activeElement.dataset.token') == 'verified'
+        tab.evaluate('nextWarning(true)')
+        assert not tab.get_by_role('button', name='Go to texture', exact=True).count()
+        assert tab.get_by_text('Review the build report before testing this mod.', exact=True).is_visible()
+        checks.append('A single exact skipped texture goes to the same-project Mod tray row with focus; duplicate paths and changed projects do not guess')
         assert not errors, errors
     finally:
         tab.close()

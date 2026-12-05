@@ -230,6 +230,7 @@ def run_navigation_checks(context, url, report, checks):
         storm.focus()
         storm.press('Enter')
         assert storm.evaluate('el=>el===document.activeElement && el.getAttribute("aria-pressed")==="true"')
+        expect(page.locator('.workspace-choice-trail')).to_have_text('Hero: Storm')
         search = page.locator('#workspace-search')
         search.fill('Storm')
         storm.focus()

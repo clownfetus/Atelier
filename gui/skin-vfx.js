@@ -12,7 +12,7 @@ const element = (tag, text, className) => {
   return node;
 };
 
-export function createSkinVfxEditor(fetchAssets) {
+export function createSkinVfxEditor(fetchAssets, invalidate = () => {}) {
   const toggle = $('viewport-skin-vfx-toggle');
   const panel = $('viewport-skin-vfx-panel');
   const inspector = $('viewport-materials');
@@ -99,6 +99,7 @@ export function createSkinVfxEditor(fetchAssets) {
   }
 
   function refreshPlacement() {
+    invalidate();
     const effect = entry();
     const typed = effect?.bone.trim();
     const bones = model?.rig.nodes;

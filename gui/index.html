@@ -60,6 +60,8 @@
 <link rel="stylesheet" href="/static/patch-radar.css">
 <link rel="stylesheet" href="/static/hero-themes.css">
 <link rel="stylesheet" href="/static/audio-studio.css">
+<link rel="stylesheet" href="/static/workbench.css">
+<link rel="stylesheet" href="/static/contact-trace.css">
 </head>
 <body data-page="library">
 
@@ -72,13 +74,6 @@
     <div class="studio-brand" role="img" aria-label="Atelier"><img src="/static/brand/atelier-mark.svg" alt="" width="49" height="32"><svg class="studio-wordmark" role="img" aria-label="Atelier" focusable="false"><use href="#atelier-wordmark"/></svg></div>
     <button class="project-chip" id="project-chip" type="button" title="Switch project" hidden><i data-lucide="folder-open" size="15"></i><span id="project-chip-name"></span><span id="project-chip-count" class="project-chip-count"></span></button>
     <nav id="app-pages" aria-label="Main navigation"><button id="page-library" type="button" aria-current="page">Library</button><button id="page-workspace" type="button" title="Guided costume and colour editing">Recolour costume</button></nav>
-  </div>
-  <div id="searchbar">
-    <i data-lucide="search" size="15"></i>
-    <input id="search-input" type="search" aria-label="Search heroes, skins, assets and IDs" placeholder="Search heroes, skins, assets or IDs" aria-keyshortcuts="Control+f Meta+f">
-    <button id="search-scope" class="search-scope" type="button" aria-label="Search scope: Everywhere">Everywhere</button>
-    <kbd>Ctrl+F</kbd>
-    <div id="search-results" role="listbox" aria-label="Search results" hidden></div>
   </div>
   <div class="launch-split">
     <button class="menu-btn" id="launch-game" type="button" aria-disabled="true" title="Launch Marvel Rivals from the desktop app" hidden>
@@ -126,15 +121,30 @@
 
   <!-- explorer -->
   <main id="explorer" aria-label="Asset library">
-    <div class="library-location">
-      <div id="nav-btns">
-        <button class="nav-btn" id="btn-back" title="Back" disabled><i data-lucide="arrow-left" size="15"></i></button>
-        <button class="nav-btn" id="btn-forward" title="Forward" disabled><i data-lucide="arrow-right" size="15"></i></button>
+    <header class="library-header">
+      <div class="library-heading">
+        <h1>Asset library</h1>
+        <span id="library-count" aria-live="polite"></span>
+        <span id="library-category-line" class="card-icon folder-icon" aria-hidden="true"></span>
       </div>
-      <nav id="breadcrumbs" aria-label="Asset location"></nav>
-    </div>
+      <div id="searchbar">
+        <i data-lucide="search" size="15"></i>
+        <input id="search-input" type="search" aria-label="Search heroes, skins, assets and IDs" placeholder="Search heroes, skins, assets or IDs" aria-keyshortcuts="Control+f Meta+f">
+        <button id="search-scope" class="search-scope" type="button" aria-label="Search scope: Everywhere">Everywhere</button>
+        <kbd>Ctrl+F</kbd>
+        <div id="search-results" role="listbox" aria-label="Search results" hidden></div>
+      </div>
+
+      <div class="library-location">
+        <div id="nav-btns">
+          <button class="nav-btn" id="btn-back" title="Back" disabled><i data-lucide="arrow-left" size="15"></i></button>
+          <button class="nav-btn" id="btn-forward" title="Forward" disabled><i data-lucide="arrow-right" size="15"></i></button>
+        </div>
+        <nav id="breadcrumbs" aria-label="Asset location"></nav>
+      </div>
+    </header>
     <div id="startup-splash" role="status"><img src="/static/brand/atelier-mark.svg" alt=""><span id="startup-label">Opening your library…</span><progress id="startup-progress" aria-label="Container indexing"></progress></div>
-    <div class="library-heading"><h1>Asset library</h1><span id="library-count" aria-live="polite"></span><span id="library-category-line" class="card-icon folder-icon" aria-hidden="true"></span></div>
+
     <section id="library-hero" aria-label="Current character" hidden></section>
     <section id="continue-ribbon" aria-label="Continue editing" hidden></section>
     <div class="library-controls" role="group" aria-label="Library view controls">
@@ -151,7 +161,6 @@
       <label>Sort <select id="library-sort" aria-label="Sort assets"><option value="recommended">Recommended</option><option value="name">Name A–Z</option><option value="name-desc">Name Z–A</option><option value="type">Asset type</option><option value="edited">Edited first</option></select></label>
       <label>Size <select id="library-size" aria-label="Thumbnail size"><option value="128">Compact</option><option value="156">Standard</option><option value="196">Large</option><option value="236">Extra large</option></select></label>
       </div>
-      <span class="library-scope" title="Search and filters apply to the current folder. Sort and size are remembered.">This folder</span>
     </div>
     <section id="home-pins" aria-label="Pinned folders" hidden></section>
     <section id="hero-roster" aria-label="Character roster" hidden></section>
@@ -210,6 +219,10 @@
             <div class="tray-filter-summary" hidden></div>
           </div>
         </div>
+      </div>
+      <div id="tray-visibility" hidden>
+        <span id="tray-hidden-included"></span>
+        <button type="button" id="tray-show-all" class="tray-filter-link" aria-controls="sidebar-list">Show all tray assets</button>
       </div>
       <div id="tray-progress" aria-label="Asset preparation" aria-live="polite"></div>
       <div id="sidebar-list"></div>
@@ -325,7 +338,7 @@
       <details id="viewport-capture-menu" class="vp-menu"><summary title="Capture an image or turntable"><i data-lucide="camera" size="18"></i><span>Capture</span></summary><div class="vp-popover vp-capture-panel">
         <h3>Capture this view</h3>
         <label>Image name<input id="viewport-capture-name" maxlength="100" placeholder="Edited skin"></label>
-        <button id="viewport-poster">Save poster PNG</button><button id="viewport-spec-sheet">Save spec sheet PNG</button><button id="viewport-turnaround">Save turnaround sheet PNG</button><button id="viewport-turntable">Save turntable WebP</button><button id="viewport-turntable-webm">Save turntable WebM</button>
+        <button id="viewport-poster">Save poster PNG</button><button id="viewport-share-card" type="button" title="Use a static halftone trim in the footer only">Save share card PNG</button><button id="viewport-spec-sheet">Save spec sheet PNG</button><button id="viewport-turnaround">Save turnaround sheet PNG</button><button id="viewport-turntable">Save turntable WebP</button><button id="viewport-turntable-webm">Save turntable WebM</button>
         <p>Includes the current palette. Save a single view, four angles on one sheet, or a full 360° turntable.</p>
       </div></details>
       <button class="sb-clear" id="viewport-expand" title="Expand workspace" aria-label="Expand workspace" aria-pressed="false"><i data-lucide="square" size="16"></i></button>
@@ -417,10 +430,10 @@
         </div>
       </details>
       <p id="viewport-showcase-note" hidden>Turn off Showcase to use wireframe, dye regions, mesh QA or texture comparison.</p>
-      <details class="vp-shortcuts"><summary>Navigation &amp; shortcuts</summary><p>Drag to orbit · Right-drag to pan · Scroll to zoom<br>F — fit · W — wireframe · G — grid<br>1 — front · 3 — right · 7 — top<br>Double-click a part to frame it.</p><span id="viewport-stats" role="status">No model loaded</span></details>
+      <details class="vp-shortcuts"><summary>Navigation &amp; shortcuts</summary><p>Drag to orbit · Right-drag to pan · Scroll to zoom<br>Arrow keys pan · Shift + arrows orbit (focus the model)<br>F — fit · W — wireframe · G — grid<br>1 — front · 3 — right · 7 — top<br>Double-click a part to frame it.</p><span id="viewport-stats" role="status">No model loaded</span></details>
       </div></details>
         </div>
-        <canvas id="viewport-canvas" tabindex="0" aria-label="3D model. Drag to orbit, right-drag to pan, scroll to zoom. F fits the model; 1, 3 and 7 select front, right and top views; W toggles wireframe; G toggles grid." aria-describedby="viewport-navigation"></canvas>
+        <canvas id="viewport-canvas" tabindex="0" aria-label="3D model. Drag to orbit, right-drag to pan, scroll to zoom. Arrow keys pan; Shift plus arrows orbits. F fits the model; 1, 3 and 7 select front, right and top views; W toggles wireframe; G toggles grid." aria-describedby="viewport-navigation"></canvas>
         <div id="skin-vfx-guide" aria-hidden="true" hidden><span class="skin-vfx-guide-link"></span><span class="skin-vfx-guide-bone"></span><span class="skin-vfx-guide-point"></span></div>
         <div id="viewport-appearance" hidden><span class="viewport-appearance-glyph" aria-hidden="true"></span><span>Loading model appearance…</span></div>
         <div id="viewport-hidden" hidden><span>All objects are hidden</span><button id="viewport-show-hidden">Show all objects</button></div>
@@ -1217,7 +1230,7 @@
 <script src="/static/asset-refs.js"></script>
 <script src="/static/patch-radar.js"></script>
 <script src="/static/hero-themes.js"></script>
-<script src="/static/audio-studio.js"></script>
+<script src="/static/audio-studio-entry.js"></script>
 <script src="/static/audio-mod-tools.js"></script>
 <script src="/static/vision-lens.js"></script>
 <script src="/static/workspace.js"></script>

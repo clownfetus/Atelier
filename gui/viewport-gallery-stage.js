@@ -140,5 +140,5 @@ export function createGalleryStage(element, changed, reduced, beginLoad) {
     return true;
   }
 
-  return {use, draw, redraw, render};
+  return {use, draw, redraw, render, moving: () => !!scene?.moving && !reduced()};
 }

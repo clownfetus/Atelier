@@ -1,116 +1,12 @@
-// Audio & Voice Line Studio — zero-CLI Wwise .bnk / .wem browser, waveform editor & subtitle linker.
-(() => {
-  'use strict';
+// Audio & Voice Line Studio editor, registered on first use.
+'use strict';
 
-  const DEFAULT_DSP = Object.freeze({
-    match_lufs: true,
-    gain_db: 0,
-    trim_start: 0,
-    trim_end: 0,
-    fade_in_ms: 0,
-    fade_out_ms: 15,
-  });
-
-  // ── Pure testable audio & filter helpers ───────────────────────────────────
-  function encodePcm16Wav(channels, sampleRate) {
-    const chList = Array.isArray(channels) && channels.length ? channels : [new Float32Array(0)];
-    const numCh = chList.length;
-    const rate = Math.max(8000, Math.round(Number(sampleRate) || 48000));
-    const numFrames = chList[0].length;
-    const dataBytes = numFrames * numCh * 2;
-    const buf = new ArrayBuffer(44 + dataBytes);
-    const view = new DataView(buf);
-    const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
-    writeStr(0, 'RIFF');
-    view.setUint32(4, 36 + dataBytes, true);
-    writeStr(8, 'WAVE');
-    writeStr(12, 'fmt ');
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true); // PCM
-    view.setUint16(22, numCh, true);
-    view.setUint32(24, rate, true);
-    view.setUint32(28, rate * numCh * 2, true);
-    view.setUint16(32, numCh * 2, true);
-    view.setUint16(34, 16, true);
-    writeStr(36, 'data');
-    view.setUint32(40, dataBytes, true);
-
-    let offset = 44;
-    for (let i = 0; i < numFrames; i++) {
-      for (let c = 0; c < numCh; c++) {
-        let s = chList[c][i] || 0;
-        if (s > 1) s = 1;
-        else if (s < -1) s = -1;
-        view.setInt16(offset, s < 0 ? Math.round(s * 32768) : Math.round(s * 32767), true);
-        offset += 2;
-      }
-    }
-    return new Uint8Array(buf);
-  }
-
-  function peaksFromChannels(channels, sampleRate, bars = 120) {
-    const chList = Array.isArray(channels) && channels.length ? channels : [new Float32Array(0)];
-    const numCh = chList.length;
-    const frames = chList[0].length;
-    const rate = Math.max(1, Number(sampleRate) || 48000);
-    const duration = frames / rate;
-    if (!frames) return { peaks: [], duration: 0, peak_db: -120, lufs: null };
-    const n = Math.max(8, Math.min(bars, frames));
-    const peaks = new Array(n);
-    let globalPeak = 0;
-    for (let i = 0; i < n; i++) {
-      const start = Math.floor((i * frames) / n);
-      const end = Math.max(start + 1, Math.floor(((i + 1) * frames) / n));
-      let mx = 0;
-      for (let j = start; j < end; j++) {
-        let sum = 0;
-        for (let c = 0; c < numCh; c++) sum += Math.abs(chList[c][j] || 0);
-        const avg = sum / numCh;
-        if (avg > mx) mx = avg;
-      }
-      if (mx > globalPeak) globalPeak = mx;
-      peaks[i] = Math.round(Math.min(1, mx) * 10000) / 10000;
-    }
-    const peakDb = globalPeak > 1e-6 ? Math.round(20 * Math.log10(globalPeak) * 100) / 100 : -120;
-    return { peaks, duration: Math.round(duration * 1000) / 1000, peak_db: peakDb, lufs: null };
-  }
-
-  function uint8ToBase64(bytes) {
-    let bin = '';
-    const chunk = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunk) {
-      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-    }
-    return typeof btoa === 'function' ? btoa(bin) : Buffer.from(bytes).toString('base64');
-  }
-
-  function formatTime(sec) {
-    const s = Math.max(0, Number(sec) || 0);
-    const mins = Math.floor(s / 60);
-    const rem = s - mins * 60;
-    const whole = Math.floor(rem);
-    const hundredths = Math.floor((rem - whole) * 100);
-    return `${mins}:${String(whole).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
-  }
-
-  function searchTerms(query) {
-    return String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-  }
-
-  function termsOutsideBank(bank, terms) {
-    if (!terms.length) return terms;
-    const text = [bank.stem, bank.group_label, bank.bank_type, bank.hero_id, bank.skin_id, bank.locale,
-      bank.source_folder || bank.bank_rel]
-      .join(' ').toLowerCase();
-    return terms.filter(term => !text.includes(term));
-  }
-
-  function clipMatches(clip, terms) {
-    const text = [clip.media_id, clip.subtitle, clip.label, clip.group_label, clip.bank_stem, clip.locale,
-      clip.voice_category, clip.event, clip.codec, ...(clip.event_names || [])]
-      .join(' ').toLowerCase();
-    return terms.every(term => text.includes(term));
-  }
+if (typeof module !== 'undefined' && module.exports && typeof window === 'undefined') {
+  module.exports = require('./audio-studio-entry.js');
+}
+if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
+  DEFAULT_DSP, bankKey, encodePcm16Wav, peaksFromChannels, uint8ToBase64, formatTime, filterClips, filterBanks,
+}) => {
 
   function labelContext(clip) {
     return [clip.label_source === 'sheet' ? 'Community spreadsheet label' : '', ...(clip.event_names || [])]
@@ -121,40 +17,6 @@
     heading.textContent = clip.label || (clip.subtitle ? clip.subtitle.slice(0, 48) : `Clip #${clip.media_id}`);
     heading.title = labelContext(clip);
   }
-
-  function filterClips(clips, rawQuery, bank) {
-    const query = searchTerms(rawQuery);
-    const terms = bank ? termsOutsideBank(bank, query) : query;
-    if (!terms.length) return clips || [];
-    return (clips || []).filter(clip => clipMatches(clip, terms));
-  }
-
-  function bankKey(bank) {
-    return bank?.bank_id || bank?.bank_rel || '';
-  }
-
-  function filterBanks(banks, rawQuery, category, clipsByBank = {}) {
-    const terms = searchTerms(rawQuery);
-    return (banks || []).filter(bank => {
-      if (category && category !== 'all' && category !== 'edited' && bank.category !== category) return false;
-      const remaining = termsOutsideBank(bank, terms);
-      return !remaining.length || clipsByBank[bankKey(bank)]?.some(clip => clipMatches(clip, remaining));
-    });
-  }
-
-  // Export pure helpers immediately in Node test environments.
-  if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {
-      DEFAULT_DSP,
-      encodePcm16Wav,
-      peaksFromChannels,
-      uint8ToBase64,
-      formatTime,
-      filterClips,
-      filterBanks,
-    };
-  }
-  if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
   // ── Browser Studio UI ──────────────────────────────────────────────────────
   const fetchApi = (path, opts, project) => (
@@ -198,6 +60,7 @@
     loadingClip: false,
     version: 'original', // 'original' | 'edited'
     loop: false,
+    auditionTime: 0,
     pendingWavBytes: null,
     pendingWavUrl: '',
     pendingFileName: '',
@@ -265,8 +128,11 @@
   }
 
   let audioVersion = 0;
+  let pendingSeek = null;
 
-  function stopPlayback() {
+  function stopPlayback({ keepPosition = false } = {}) {
+    state.auditionTime = keepPosition ? auditionPosition() : 0;
+    pendingSeek = null;
     ++audioVersion;
     if (rafId) {
       cancelAnimationFrame(rafId);
@@ -294,11 +160,20 @@
       drawWaveform();
     });
     audioEl.addEventListener('ended', () => {
+      if (audioEl.dataset.srcKey === auditionKey()) state.auditionTime = audioEl.currentTime || 0;
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       updateTransportReadout();
       drawWaveform();
     });
-    audioEl.addEventListener('timeupdate', () => updateTransportReadout());
+    audioEl.addEventListener('timeupdate', () => {
+      if (!audioEl.paused && audioEl.dataset.srcKey === auditionKey()) state.auditionTime = auditionPosition();
+      updateTransportReadout();
+    });
+    audioEl.addEventListener('loadedmetadata', () => {
+      applyAuditionSeek();
+      updateTransportReadout();
+      drawWaveform();
+    });
     audioEl.addEventListener('error', () => {
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       updateTransportReadout();
@@ -343,9 +218,41 @@
     return `/api/audio/wav?game_rel=${encodeURIComponent(state.clip.game_rel)}&version=original&_project=${proj}`;
   }
 
+  const auditionKey = () => state.clip && `${state.clip.game_rel}:${state.version}:${audioVersion}:${state.pendingWavUrl || state.clip.edited}`;
+  function auditionDuration() {
+    return audioEl?.dataset.srcKey && audioEl.dataset.srcKey === auditionKey() && Number.isFinite(audioEl.duration) && audioEl.duration > 0
+      ? audioEl.duration : activeWave()?.duration || state.clip?.wem?.duration || 0;
+  }
+
+  function auditionPosition() {
+    const key = auditionKey();
+    const cursor = pendingSeek?.key === key ? pendingSeek.at
+      : audioEl?.dataset.srcKey && audioEl.dataset.srcKey === key && audioEl.readyState >= 1 && !audioEl.paused
+        ? audioEl.currentTime : state.auditionTime;
+    const duration = auditionDuration();
+    return duration > 0 ? Math.min(duration, cursor || 0) : (cursor || 0);
+  }
+
+  function applyAuditionSeek() {
+    if (!pendingSeek || pendingSeek.key !== auditionKey() || audioEl.dataset.srcKey !== pendingSeek.key ||
+        audioEl.readyState < 1) return;
+    const offset = auditionPosition();
+    pendingSeek = null;
+    audioEl.currentTime = offset;
+  }
+
+  function prepareAudition(el, url) {
+    const key = auditionKey();
+    if (el.dataset.srcKey === key) return;
+    pendingSeek = {key, at: auditionPosition()};
+    el.dataset.srcKey = key;
+    el.src = url;
+  }
+
   async function togglePlay() {
     const el = ensureAudioEl();
     if (!el.paused) {
+      state.auditionTime = auditionPosition();
       el.pause();
       return;
     }
@@ -354,37 +261,33 @@
       setStatus('No preview audio available for this version yet.');
       return;
     }
-    const srcKey = `${state.clip.game_rel}:${state.version}:${audioVersion}:${state.pendingWavUrl || state.clip.edited}`;
-    if (el.dataset.srcKey !== srcKey) {
-      el.src = url;
-      el.dataset.srcKey = srcKey;
-    }
+    prepareAudition(el, url);
     el.loop = state.loop;
-    try {
-      await el.play();
-    } catch (err) {
-      setStatus(`Playback unavailable: ${err.message}`);
-    }
+    try { await el.play(); }
+    catch (err) { setStatus(`Playback unavailable: ${err.message}`); }
   }
 
   function seekToFraction(frac) {
-    const wave = activeWave();
-    const dur = (audioEl && Number.isFinite(audioEl.duration) && audioEl.duration > 0)
-      ? audioEl.duration
-      : (wave?.duration || 0);
+    const dur = auditionDuration();
     if (!dur) return;
-    const clamped = Math.max(0, Math.min(1, frac));
-    const el = ensureAudioEl();
     const url = activeAudioUrl();
     if (!url) return;
-    const key = `${state.clip.game_rel}:${state.version}:${audioVersion}:${state.pendingWavUrl || state.clip.edited}`;
-    if (el.dataset.srcKey !== key) {
-      el.src = url;
-      el.dataset.srcKey = key;
-    }
-    el.currentTime = clamped * dur;
+    const el = ensureAudioEl();
+    const at = Math.max(0, Math.min(1, frac)) * dur;
+    prepareAudition(el, url);
+    state.auditionTime = at;
+    pendingSeek = {key: auditionKey(), at};
+    applyAuditionSeek();
     drawWaveform();
     updateTransportReadout();
+  }
+
+  function chooseAudition(version, focusId) {
+    if (version === state.version) return;
+    stopPlayback({keepPosition: true});
+    state.version = version;
+    renderStage();
+    dlg.querySelector('#' + focusId)?.focus({preventScroll: true});
   }
 
   let _cachedWaveThemeKey = '';
@@ -413,7 +316,6 @@
     if (!dlg) return;
     const btn = dlg.querySelector('#as-play-btn');
     const timeEl = dlg.querySelector('#as-time');
-    const wave = activeWave();
     const playing = !!(audioEl && !audioEl.paused && !audioEl.ended);
     if (btn) {
       const wantState = playing ? 'playing' : 'paused';
@@ -424,11 +326,25 @@
       btn.disabled = !activeAudioUrl();
     }
     if (timeEl) {
-      const dur = (audioEl && Number.isFinite(audioEl.duration) && audioEl.duration > 0)
-        ? audioEl.duration
-        : (wave?.duration || state.clip?.wem?.duration || 0);
-      const cur = audioEl ? (audioEl.currentTime || 0) : 0;
-      timeEl.textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
+      const dur = auditionDuration();
+      const cur = auditionPosition();
+      const time = `${formatTime(cur)} / ${formatTime(dur)}`;
+      if (timeEl.textContent !== time) timeEl.textContent = time;
+      const seek = dlg.querySelector('#as-wave-wrap');
+      const available = dur > 0 && !!activeAudioUrl();
+      if (seek && seek.dataset.seekAvailable !== String(available)) {
+        seek.dataset.seekAvailable = String(available);
+        seek.setAttribute('aria-disabled', String(!available));
+        seek.tabIndex = available ? 0 : -1;
+      }
+      if (seek) {
+        const percent = String(dur > 0 ? Math.round(cur / dur * 100) : 0);
+        if (seek.getAttribute('aria-valuenow') !== percent) {
+          seek.setAttribute('aria-valuenow', percent);
+        }
+        const spoken = `${formatTime(Math.round(cur * 10) / 10)} of ${formatTime(dur)}`;
+        if (seek.getAttribute('aria-valuetext') !== spoken) seek.setAttribute('aria-valuetext', spoken);
+      }
     }
   }
 
@@ -465,10 +381,8 @@
 
     const wave = activeWave();
     const peaks = wave?.peaks || [];
-    const dur = (audioEl && Number.isFinite(audioEl.duration) && audioEl.duration > 0)
-      ? audioEl.duration
-      : (wave?.duration || 0);
-    const progress = (dur > 0 && audioEl) ? Math.max(0, Math.min(1, (audioEl.currentTime || 0) / dur)) : 0;
+    const dur = auditionDuration();
+    const progress = dur > 0 ? auditionPosition() / dur : 0;
 
     if (!peaks.length) {
       ctx.fillStyle = muted;
@@ -1687,16 +1601,19 @@
     head.innerHTML = `
       <div>
         <div class="as-clip-crumb"></div>
+        <div class="as-selected-clip">Selected clip</div>
         <h3 class="as-clip-heading"></h3>
         <div class="as-specs"></div>
+        <div class="as-edit-state" role="status"></div>
       </div>
-      <div class="as-ab-segment" role="group" aria-label="Preview version">
+      <div class="as-ab-segment" role="group" aria-label="Audio preview source">
         <button type="button" id="as-ver-orig" aria-pressed="${state.version === 'original'}">Original</button>
         <button type="button" id="as-ver-edit" aria-pressed="${state.version === 'edited'}" ${hasEdited ? '' : 'disabled'}>Edited</button>
       </div>
     `;
     head.querySelector('.as-clip-crumb').textContent =
-      [clip.group_label, clip.bank_stem || 'Stream', clip.locale || clip.source_folder, `#${clip.media_id}`]
+      [clip.kind === 'bank' ? 'SoundBank: ' + (clip.bank_stem || clip.group_label || 'Unknown') : 'Streamed audio',
+        clip.group_label === clip.bank_stem ? null : clip.group_label, clip.locale || clip.source_folder, `#${clip.media_id}`]
         .filter(Boolean).join(' · ');
     displayClipHeading(head.querySelector('.as-clip-heading'), clip);
     const specs = head.querySelector('.as-specs');
@@ -1713,18 +1630,21 @@
       chip.textContent = text;
       specs.append(chip);
     }
-    head.querySelector('#as-ver-orig').addEventListener('click', () => {
-      if (state.version === 'original') return;
-      stopPlayback();
-      state.version = 'original';
-      renderStage();
-    });
+    head.querySelector('#as-ver-orig').addEventListener('click', () => chooseAudition('original', 'as-ver-orig'));
     head.querySelector('#as-ver-edit').addEventListener('click', () => {
-      if (!hasEdited || state.version === 'edited') return;
-      stopPlayback();
-      state.version = 'edited';
-      renderStage();
+      if (hasEdited) chooseAudition('edited', 'as-ver-edit');
     });
+    const editState = head.querySelector('.as-edit-state');
+    const updateEditState = () => {
+      const savedDsp = {...DEFAULT_DSP, ...(clip.dsp || {})};
+      const dirtyMix = clip.edited && Object.keys(DEFAULT_DSP).some(key => state.dsp[key] !== savedDsp[key]);
+      const mode = state.pendingFileName ? 'draft' : dirtyMix ? 'draft' : clip.edited ? 'saved' : 'original';
+      const label = state.pendingFileName ? 'Unsaved replacement'
+        : dirtyMix ? 'Unsaved mix changes' : clip.edited ? 'Saved to Mod tray' : 'No replacement';
+      editState.dataset.state = mode;
+      if (editState.textContent !== label) editState.textContent = label;
+    };
+    updateEditState();
     stage.append(head);
 
     // 2. Waveform Stage & Transport (immediately playable at the top)
@@ -1732,8 +1652,10 @@
     waveCard.className = 'as-wave-card';
     waveCard.setAttribute('aria-label', 'Audio waveform preview');
     waveCard.innerHTML = `
-      <div class="as-wave-canvas-wrap" id="as-wave-wrap" title="Click anywhere on the waveform to seek">
-        <canvas id="as-wave-canvas"></canvas>
+      <div class="as-wave-canvas-wrap" id="as-wave-wrap" role="slider" aria-label="Playback position"
+           aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-disabled="true" tabindex="-1"
+           title="Click or use arrow keys to seek">
+        <canvas id="as-wave-canvas" aria-hidden="true"></canvas>
       </div>
       ${state.version === 'original' && clip.original_error ? `<div class="as-wave-notice"></div>` : ''}
       <div class="as-transport">
@@ -1768,6 +1690,20 @@
     wrap.addEventListener('click', e => {
       const r = wrap.getBoundingClientRect();
       seekToFraction((e.clientX - r.left) / Math.max(1, r.width));
+    });
+    wrap.addEventListener('keydown', e => {
+      if (e.altKey || e.ctrlKey || e.metaKey || wrap.dataset.seekAvailable !== 'true') return;
+      const dur = auditionDuration();
+      if (!dur) return;
+      const current = auditionPosition() / dur;
+      const target = {
+        ArrowLeft: current - .01, ArrowDown: current - .01,
+        ArrowRight: current + .01, ArrowUp: current + .01,
+        PageDown: current - .1, PageUp: current + .1, Home: 0, End: 1,
+      }[e.key];
+      if (target === undefined) return;
+      e.preventDefault();
+      seekToFraction(target);
     });
     stage.append(waveCard);
 
@@ -1861,9 +1797,10 @@
     fadeIn.value = String(state.dsp.fade_in_ms ?? 0);
     fadeOut.value = String(state.dsp.fade_out_ms ?? 15);
 
-    lufsChk.addEventListener('change', () => { state.dsp.match_lufs = lufsChk.checked; });
+    lufsChk.addEventListener('change', () => { state.dsp.match_lufs = lufsChk.checked; updateEditState(); });
     gainInput.addEventListener('input', () => {
       state.dsp.gain_db = parseFloat(gainInput.value) || 0;
+      updateEditState();
       gainOut.textContent = `${state.dsp.gain_db >= 0 ? '+' : ''}${state.dsp.gain_db.toFixed(1)} dB`;
     });
     const syncOverlay = () => {
@@ -1871,6 +1808,7 @@
       state.dsp.trim_end = Math.max(0, parseFloat(trimEnd.value) || 0);
       state.dsp.fade_in_ms = Math.max(0, parseFloat(fadeIn.value) || 0);
       state.dsp.fade_out_ms = Math.max(0, parseFloat(fadeOut.value) || 0);
+      updateEditState();
       drawWaveform();
     };
     trimStart.addEventListener('input', syncOverlay);
@@ -2019,16 +1957,6 @@
     if (dlg?.open) dlg.close();
   }
 
-  window.AtelierAudioStudio = Object.freeze({
-    open,
-    openClip,
-    close,
-    encodePcm16Wav,
-    peaksFromChannels,
-    uint8ToBase64,
-    formatTime,
-    filterClips,
-    filterBanks,
-  });
   initialSheetLoad = loadSheetLabels();
-})();
+  return { open, openClip, close };
+});

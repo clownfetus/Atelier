@@ -564,6 +564,14 @@
   height: 108px;
   cursor: pointer;
 }
+.as-wave-canvas-wrap[aria-disabled="true"] { cursor: default; }
+.as-wave-canvas-wrap:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: -3px;
+}
+@media (forced-colors: active) {
+  .as-wave-canvas-wrap:focus-visible { outline-color: Highlight; }
+}
 #as-wave-canvas {
   display: block;
   width: 100%;
@@ -870,3 +878,9 @@
   justify-content: space-between;
   gap: 10px;
 }
+
+/* Saved and pending audio are distinct even when auditioning Original. */
+.as-selected-clip { color: var(--muted); font-size: var(--studio-text-micro); }
+.as-edit-state { display: inline-block; margin-top: 7px; color: var(--muted); font: var(--studio-type-detail); }
+.as-edit-state[data-state="saved"] { color: var(--studio-success); }
+.as-edit-state[data-state="draft"] { color: var(--studio-warning); }

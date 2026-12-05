@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HOOK = r"""
 (() => {
   const renderers=new Set();
-  let disposed=0;
+  let disposed=0, renders=0, countedRenderer;
   loader.loadAsync=async()=>{
     const group=new THREE.Group();
     const material=new THREE.MeshStandardMaterial();material.name='MI_Body';
@@ -27,6 +27,21 @@ HOOK = r"""
   };
   window.__workspace={
     async settled(){await materialTask;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));},
+    renderCount(){
+      if(countedRenderer!==renderer){
+        countedRenderer=renderer;
+        const render=renderer.render.bind(renderer);
+        renderer.render=(...args)=>{renders++;return render(...args);};
+      }
+      return renders;
+    },
+    async settleAnimation(){
+      const object=objects[0];
+      animation.register({scene:object.root,animations:[new THREE.AnimationClip('Fixture idle',1,[
+        new THREE.NumberKeyframeTrack('.rotation[y]',[0,.5,1],[0,.2,0])
+      ])]});
+      await animation.discover(meshMeta[0].game_rel);
+    },
     stats(){renderers.add(renderer);return {renderers:renderers.size,textures:renderer.info.memory.textures,
       geometries:renderer.info.memory.geometries,cached:texCache.size,disposed,animating:!!raf};},
     state:()=>({skin:meshSkin,materialSet:chromaSkin,project:viewportProject}),
@@ -56,11 +71,17 @@ def run_workspace_checks(context, url, report, checks):
         skin = route.request.post_data_json['skin_id']
         route.fulfill(json={'ok': True, 'materials': {name: {
             'game_rel': f'Characters/1029/{skin}/Materials/{name}',
-            'colors': [{'name': 'BaseTint', 'rgba': [.6, .6, .9, 1]}], 'scalars': [],
+            'colors': [{'name': 'BaseTint', 'rgba': [.6, .6, .9, 1]}, {'name': 'DetailTint', 'rgba': [.1, .2, .3, 1]}], 'scalars': [],
             'textures': {'BaseColor': f'Characters/1029/{skin}/Textures/T_Body'},
             'texture_roles': {'basecolor': f'Characters/1029/{skin}/Textures/T_Body'}, 'tex_ver': {}}
             for name in ['MI_Body'] + [f'MI_Equip_{i:02}' for i in range(1, 9)]}})
     page.route('**/api/skin_materials', materials)
+    page.route('**/api/material_original?*', lambda route: route.fulfill(json={
+        'ok': True,
+        'colors': [{'name': 'BaseTint', 'rgba': [.5, .6, .85, 1]}], 'scalars': [],
+        'textures': {'BaseColor': 'Characters/1029/1029001/Textures/T_Body'},
+        'texture_roles': {'basecolor': 'Characters/1029/1029001/Textures/T_Body'},
+    }))
     def texture(route):
         texture_reads.append(route.request.url)
         route.fulfill(body=png.getvalue(), content_type='image/png')
@@ -188,7 +209,27 @@ def run_workspace_checks(context, url, report, checks):
         assert page.locator('#workspace-review').is_disabled()
         page.locator('.vp-material-select').first.click()
         assert page.locator('#viewport-material-editor').get_by_role('heading', name='Body', exact=True).is_visible()
+        details = page.locator('.vp-target-details')
+        details.locator('summary').focus()
+        page.keyboard.press('Enter')
+        expect(details.locator('code')).to_have_text('Characters/1029/1029001/Materials/MI_Body')
+        expect(details.locator('code')).to_be_visible()
+        page.keyboard.press('Enter')
+        expect(details.locator('code')).to_be_hidden()
         assert page.locator('.vp-curve-preset').first.is_hidden()
+        editor = page.locator('#viewport-material-editor')
+        expect(editor.locator('.vp-recolour-file')).to_have_text(texture_rel)
+        expect(editor.get_by_role('tab', name='Colour regions')).to_be_visible()
+        expect(editor.get_by_role('heading', name='Material colours', exact=True)).to_be_visible()
+        assert editor.locator('.vp-recolour').evaluate("el => el.nextElementSibling.matches('.vp-material-colours')")
+        expect(editor.get_by_role('button', name='Open full material editor')).to_be_visible()
+        shader_toggle = editor.locator('.vp-advanced > summary')
+        expect(shader_toggle).to_contain_text('Shader colours')
+        shader_toggle.press('Enter')
+        expect(editor.locator('.vp-advanced input[type=color]').first).to_be_visible()
+        shader_toggle.press('Enter')
+        expect(editor.locator('.vp-advanced input[type=color]').first).to_be_hidden()
+        checks.append('The exact recolour target and whole/region controls lead; quick material controls and full editor stay discoverable; only additional shader colours are disclosed')
         page.set_viewport_size({'width': 1024, 'height': 768})
         page.get_by_role('slider', name='Strength').fill('64')
         page.get_by_text('Preview only', exact=True).wait_for()
@@ -197,9 +238,13 @@ def run_workspace_checks(context, url, report, checks):
         expect(apply_recolour).to_be_enabled()
         expect(apply_recolour).to_be_in_viewport(ratio=1)
         expect(cancel_preview).to_be_in_viewport(ratio=1)
+        expect(page.locator('#viewport-recolour-footer').get_by_role('status')).to_have_text('Preview only')
+        page.locator('#viewport-materials').evaluate('el => el.scrollTop = el.scrollHeight')
+        expect(page.get_by_text('Preview only', exact=True)).to_be_in_viewport(ratio=1)
         page.screenshot(path=str(report / 'recolour-draft-1024.png'), animations='disabled')
         cancel_preview.click()
         page.wait_for_function('!__workspace.recolouring()')
+        expect(page.locator('#viewport-recolour-footer').get_by_role('button')).to_have_count(0)
         checks.append('At 1024×768 an active texture preview keeps Apply recolour and Cancel preview visible')
         for width, height in [(1400, 900), (1280, 720), (1024, 768), (900, 600)]:
             page.set_viewport_size({'width': width, 'height': height})
@@ -215,7 +260,7 @@ def run_workspace_checks(context, url, report, checks):
                 assert page.locator('#viewport-skin-card').is_hidden()
                 assert page.locator('#viewport-material-editor').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
                 for selector in ('.vp-recolour .vp-hex', '.vp-recolour select', '.vp-recolour-strength input',
-                                 '.vp-recolour-curve > summary', '.vp-advanced > summary'):
+                                 '.vp-recolour-curve > summary', '#viewport-material-editor .vp-material-edit'):
                     control = page.locator(selector)
                     control.scroll_into_view_if_needed()
                     bounds = control.evaluate('''el=>{
@@ -234,8 +279,9 @@ def run_workspace_checks(context, url, report, checks):
                 page.locator('.vp-material-select').first.click()
         checks.append('Nine-material inspector keeps full-sized controls, reachable advanced settings and selectable last sections at 900x600 through 1400x900 in both themes')
         page.set_viewport_size({'width': 1400, 'height': 900})
-        page.locator('.vp-hex').first.fill('#9644CC')
-        page.locator('.vp-hex').first.press('Tab')
+        material_hex = page.locator('.vp-quick-colour .vp-hex').first
+        material_hex.fill('#9644CC')
+        material_hex.press('Tab')
         assert page.locator('#viewport-mat-save').is_enabled()
         assert page.locator('#viewport-material-editor').get_by_text('Unsaved changes', exact=True).is_visible()
         assert page.locator('.vp-saved-hex').first.is_visible()
@@ -258,7 +304,7 @@ def run_workspace_checks(context, url, report, checks):
         notice_box, button_box = issue.bounding_box(), save_button.bounding_box()
         assert 0 <= notice_box['y'] - button_box['y'] < 72
         assert notice_box['y'] + notice_box['height'] <= 600
-        assert page.locator('.vp-hex').first.input_value() == '#9644CC'
+        assert material_hex.input_value() == '#9644CC'
         assert page.evaluate('AtelierViewport.hasPendingEdits()')
         assert not imported
         page.screenshot(path=str(report / 'workspace-save-failure-900.png'), animations='disabled')
@@ -309,6 +355,11 @@ def run_workspace_checks(context, url, report, checks):
         expect(filename).to_have_value('Smoke A')
         filename.fill('Magik: Midnight')
         expect(filename).to_have_value('Magik Midnight')
+        expect(page.get_by_role('button', name='Export mod', exact=True)).to_be_in_viewport(ratio=1)
+        footer_scope = page.locator('.export-review-action-scope')
+        expect(footer_scope).to_have_text('1 saved edit to export')
+        page.locator('.export-review-content').evaluate('el => el.scrollTop = el.scrollHeight')
+        expect(footer_scope).to_be_in_viewport(ratio=1)
         expect(page.get_by_role('button', name='Export mod', exact=True)).to_be_in_viewport(ratio=1)
         page.screenshot(path=str(report / 'workspace-export-review-1024.png'), animations='disabled')
         assert page.get_by_role('combobox', name='Destination').input_value() == 'export'
@@ -362,7 +413,8 @@ def run_workspace_checks(context, url, report, checks):
         assert section.locator('.vp-recolour-apply').is_disabled()
         section.locator('select').select_option('multiply')
         page.wait_for_function('__workspace.recolouring()')
-        section.get_by_text('Preview only', exact=True).wait_for()
+        page.get_by_text('Preview only', exact=True).wait_for()
+        assert not section.locator("[data-worklight]").count()
         assert page.locator('#viewport-unsaved').inner_text() == 'Texture preview'
         assert page.locator('#viewport-mat-save').is_disabled()
         cancel_preview.click()
@@ -375,7 +427,7 @@ def run_workspace_checks(context, url, report, checks):
         section.get_by_label('Strength', exact=True).fill('64')
         section.locator('.vp-hex').fill('#2050ff')
         section.locator('.vp-hex').press('Tab')
-        section.get_by_text('Preview only', exact=True).wait_for()
+        page.get_by_text('Preview only', exact=True).wait_for()
         section = page.locator('.vp-recolour')
         section.get_by_text('Tone curve', exact=True).click()
         for button in ('.vp-recolour-apply', '.vp-recolour-cancel', '.vp-curve-preset'):
@@ -402,7 +454,7 @@ def run_workspace_checks(context, url, report, checks):
         assert section.locator('.vp-curve-point').count() == 2
         assert section.locator('.vp-curve-reset').is_hidden()
         section.locator('.vp-curve-preset[data-preset="Lighter"]').click()
-        section.get_by_text('Preview only', exact=True).wait_for()
+        page.get_by_text('Preview only', exact=True).wait_for()
         # A tall window so the whole section fits in the inspector for review.
         page.set_viewport_size({'width': 1400, 'height': 1900})
         for theme in ['light', 'dark']:
@@ -410,23 +462,35 @@ def run_workspace_checks(context, url, report, checks):
             for state, open_ in (('', False), ('-curve', True)):
                 section.locator('.vp-curve-custom').evaluate('(e,o)=>{e.open=o}', open_)
                 section.screenshot(path=str(report / f'recolour-panel{state}-{theme}.png'), animations='disabled')
-        page.set_viewport_size({'width': 1400, 'height': 900})
+        page.set_viewport_size({'width': 1024, 'height': 768})
         page.evaluate('document.documentElement.dataset.theme="light"')
+        page.emulate_media(reduced_motion='reduce')
         reject_recolour = True
-        apply_recolour.click()
-        page.get_by_text('The fixture could not save the recolour.', exact=True).wait_for(timeout=5000)
-        assert section.get_by_text('Preview only', exact=True).is_visible()
+        apply_recolour.focus()
+        page.keyboard.press('Enter')
+        footer = page.locator('#viewport-recolour-footer')
+        expect(footer.get_by_text('Failed', exact=True)).to_be_in_viewport(ratio=1)
+        expect(footer.get_by_text('The fixture could not save the recolour.', exact=True)).to_be_visible()
         assert apply_recolour.is_enabled()
         assert not recolour_saves
+        assert not page.locator('#viewport-head[data-worklight]').count()
+        page.screenshot(path=str(report / 'recolour-failed-1024.png'), animations='disabled')
         reject_recolour = False
         page.keyboard.press('Control+s')
         page.wait_for_selector(f'.workspace-slot[data-game-rel="{texture_rel}"]')
         assert recolour_saves[-1] == {'game_rel': texture_rel, 'colour': '#2050FF', 'mode': 'hue', 'strength': .64,
                                       'curve': lighter, 'replace': False}
         assert not page.evaluate('__workspace.recolouring()')
-        page.wait_for_function('document.querySelector(".vp-recolour-status")?.textContent==="This recolour is in your mod."')
+        expect(footer.get_by_role('status')).to_have_text('Saved to project')
+        expect(footer.get_by_text('Saved to project', exact=True)).to_be_in_viewport(ratio=1)
+        expect(footer.get_by_role('button')).to_have_count(0)
+        expect(apply_recolour).to_be_disabled()
+        assert not page.locator('#viewport-head[data-worklight]').count()
+        page.screenshot(path=str(report / 'recolour-saved-1024.png'), animations='disabled')
+        page.emulate_media(reduced_motion='no-preference')
+        page.set_viewport_size({'width': 1400, 'height': 900})
         assert page.locator('.vp-recolour .vp-hex').input_value() == '#2050FF'
-        assert page.locator('.vp-recolour .vp-recolour-restore').is_visible()
+        expect(section.get_by_role('button', name='Restore original texture')).to_be_visible()
         assert page.locator('.vp-curve-preset[data-preset="Lighter"]').get_attribute('aria-pressed') == 'true'
         page.screenshot(path=str(report / 'workspace-recoloured-1400.png'), animations='disabled')
         page.locator(f'.workspace-slot[data-game-rel="{texture_rel}"] .workspace-restore').click()
@@ -462,6 +526,41 @@ def run_workspace_checks(context, url, report, checks):
         assert page.locator('#viewport-blender-send').is_visible()
         assert page.locator('#viewport-mesh-edit').is_visible()
         page.locator('#viewport-model-menu > summary').click()
+        def rendered():
+            return page.evaluate('__workspace.renderCount()')
+
+        def sleep_when_static():
+            page.wait_for_function('!__workspace.stats().animating')
+            before = rendered()
+            page.evaluate("""new Promise(resolve=>{let frames=8; const tick=()=>{
+                if(--frames)requestAnimationFrame(tick);else resolve();
+            };requestAnimationFrame(tick);})""")
+            assert rendered() == before, 'The idle viewport issued extra renders'
+            return before
+
+        rendered()  # Start counting actual Three.js draws after the initial scene is visible.
+        page.mouse.move(0, 0)
+        before = sleep_when_static()
+        page.locator('#viewport-wipe').click()
+        page.wait_for_function("document.getElementById('viewport-wipe').getAttribute('aria-pressed')==='true'")
+        page.wait_for_function('n=>__workspace.renderCount()>=n', arg=before+2)
+        before = sleep_when_static()
+        page.locator('#viewport-wipe-range').fill('63')
+        page.wait_for_function('n=>__workspace.renderCount()>=n', arg=before+2)
+        before = sleep_when_static()
+        page.locator('#viewport-edited').click()
+        page.wait_for_function('n=>__workspace.renderCount()>n', arg=before)
+        before = sleep_when_static()
+        page.evaluate('__workspace.settleAnimation()')
+        page.wait_for_function('n=>__workspace.renderCount()>=n', arg=before+4)
+        page.locator('#viewport-play').evaluate('el=>el.click()')
+        assert page.locator('#viewport-play').get_attribute('aria-pressed') == 'false'
+        before = sleep_when_static()
+        page.locator('#viewport-scrub').evaluate("""el=>{el.value='0.75';el.dispatchEvent(new Event('input',{bubbles:true}));}""")
+        page.wait_for_function('n=>__workspace.renderCount()>n', arg=before)
+        sleep_when_static()
+        checks.append('Static and paused Model Studio stop drawing; comparison, divider changes, playback and scrubbing restart rendering')
+
         page.locator('#viewport-settings-menu > summary').click()
         page.locator('#viewport-wireframe').click()
         assert page.locator('#viewport-wireframe').get_attribute('aria-pressed') == 'true'

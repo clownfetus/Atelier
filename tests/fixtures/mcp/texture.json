@@ -1,0 +1,179 @@
+{
+  "$type": "UAssetAPI.UAsset, UAssetAPI",
+  "NameMap": [
+    "/Script/Engine",
+    "/Script/CoreUObject",
+    "Package",
+    "Texture2D",
+    "Class",
+    "None",
+    "PF_B8G8R8A8",
+    "T_Fixture"
+  ],
+  "CustomSerializationFlags": "None",
+  "UseSeparateBulkDataFiles": true,
+  "IsUnversioned": false,
+  "FileVersionLicenseeUE": 0,
+  "ObjectVersion": "VER_UE4_CORRECT_LICENSEE_FLAG",
+  "ObjectVersionUE5": "DATA_RESOURCES",
+  "Exports": [
+    {
+      "$type": "UAssetAPI.ExportTypes.Texture.TextureExport, UAssetAPI",
+      "PlatformData": {
+        "$type": "UAssetAPI.ExportTypes.Texture.FTexturePlatformData, UAssetAPI",
+        "SizeX": 8,
+        "SizeY": 8,
+        "PackedData": 1,
+        "PixelFormat": "PF_B8G8R8A8",
+        "OptData": {
+          "$type": "UAssetAPI.ExportTypes.Texture.FOptTexturePlatformData, UAssetAPI",
+          "ExtData": 0,
+          "NumMipsInTail": 0
+        },
+        "FirstMipToSerialize": 0,
+        "Mips": [
+          {
+            "$type": "UAssetAPI.ExportTypes.Texture.FTexture2DMipMap, UAssetAPI",
+            "BulkData": {
+              "$type": "UAssetAPI.ExportTypes.Texture.FByteBulkData, UAssetAPI",
+              "Header": {
+                "$type": "UAssetAPI.ExportTypes.Texture.FByteBulkDataHeader, UAssetAPI",
+                "BulkDataFlags": "BULKDATA_ForceInlinePayload",
+                "ElementCount": 256,
+                "SizeOnDisk": 256,
+                "OffsetInFile": 1497,
+                "CookedIndex": 0,
+                "DataResourceIndex": -1,
+                "IsInline": true,
+                "IsInSeparateFile": false,
+                "IsOptional": false
+              },
+              "Data": "KBTI/ygoyP8oPMj/KFDI/yhkyP8oeMj/KIzI/yigyP8yFMj/MijI/zI8yP8yUMj/MmTI/zJ4yP8yjMj/MqDI/zwUyP88KMj/PDzI/zxQyP88ZMj/PHjI/zyMyP88oMj/RhTI/0YoyP9GPMj/RlDI/0ZkyP9GeMj/RozI/0agyP9QFMj/UCjI/1A8yP9QUMj/UGTI/1B4yP9QjMj/UKDI/1oUyP9aKMj/WjzI/1pQyP9aZMj/WnjI/1qMyP9aoMj/ZBTI/2QoyP9kPMj/ZFDI/2RkyP9keMj/ZIzI/2SgyP9uFMj/bijI/248yP9uUMj/bmTI/254yP9ujMj/bqDI/w==",
+              "HasData": true
+            },
+            "SizeX": 8,
+            "SizeY": 8,
+            "SizeZ": 1
+          }
+        ],
+        "PlaceholderBytes": "AAAAAAAAAAAAAAAAAAAAAA==",
+        "bIsVirtual": false,
+        "PlaceholderByteCount": 16
+      },
+      "IsTexture2D": true,
+      "StripDataFlags1": 1,
+      "StripDataFlags2": 0,
+      "bCooked": true,
+      "bSerializeMipData": true,
+      "PixelFormatNameId": 0,
+      "SkipOffset": 628,
+      "StripDataFlags3": 1,
+      "StripDataFlags4": 0,
+      "UnknownUint32": 0,
+      "PixelFormatFName": "PF_B8G8R8A8",
+      "Data": [],
+      "SerializationControl": "NoExtension",
+      "Operation": "None",
+      "OriginalUnversionedHeader": {
+        "$type": "UAssetAPI.Unversioned.FUnversionedHeader, UAssetAPI",
+        "bHasNonZeroValues": false
+      },
+      "ObjectName": "T_Fixture",
+      "OuterIndex": 0,
+      "ClassIndex": -2,
+      "SuperIndex": 0,
+      "TemplateIndex": 0,
+      "ObjectFlags": "RF_Public, RF_Standalone",
+      "SerialSize": 648,
+      "SerialOffset": 849,
+      "ScriptSerializationStartOffset": 0,
+      "ScriptSerializationEndOffset": 0,
+      "bForcedExport": false,
+      "bNotForClient": false,
+      "bNotForServer": false,
+      "PackageGuid": "{00000000-0000-0000-0000-000000000000}",
+      "IsInheritedInstance": false,
+      "PackageFlags": "PKG_None",
+      "bNotAlwaysLoadedForEditorGame": false,
+      "bIsAsset": false,
+      "GeneratePublicHash": false,
+      "SerializationBeforeSerializationDependencies": [],
+      "CreateBeforeSerializationDependencies": [],
+      "SerializationBeforeCreateDependencies": [],
+      "CreateBeforeCreateDependencies": [],
+      "Extras": "",
+      "MipCount": 1,
+      "PixelFormat": "PF_B8G8R8A8",
+      "HasExternalBulkData": false
+    }
+  ],
+  "AppendedNullBytes": 0,
+  "OtherAssetsFailedToAccess": [],
+  "LegacyFileVersion": -8,
+  "DataResourceVersion": "Invalid",
+  "DataResources": [],
+  "UsesEventDrivenLoader": false,
+  "WillSerializeNameHashes": true,
+  "Imports": [
+    {
+      "$type": "UAssetAPI.Import, UAssetAPI",
+      "ObjectName": "/Script/Engine",
+      "OuterIndex": 0,
+      "ClassPackage": "/Script/CoreUObject",
+      "ClassName": "Package",
+      "bImportOptional": false
+    },
+    {
+      "$type": "UAssetAPI.Import, UAssetAPI",
+      "ObjectName": "Texture2D",
+      "OuterIndex": -1,
+      "ClassPackage": "/Script/CoreUObject",
+      "ClassName": "Class",
+      "bImportOptional": false
+    }
+  ],
+  "AssetRegistryData": "",
+  "BulkData": "",
+  "Generations": [
+    {
+      "$type": "UAssetAPI.FGenerationInfo, UAssetAPI",
+      "ExportCount": 1,
+      "NameCount": 8
+    }
+  ],
+  "PackageGuid": "{00000000-0000-0000-0000-000000000000}",
+  "PersistentGuid": "{00000000-0000-0000-0000-000000000000}",
+  "RecordedEngineVersion": {
+    "$type": "UAssetAPI.FEngineVersion, UAssetAPI",
+    "Major": 5,
+    "Minor": 3,
+    "Patch": 2,
+    "Changelist": 0,
+    "Branch": "++UE5+Release-5.3"
+  },
+  "RecordedCompatibleWithEngineVersion": {
+    "$type": "UAssetAPI.FEngineVersion, UAssetAPI",
+    "Major": 5,
+    "Minor": 3,
+    "Patch": 2,
+    "Changelist": 0,
+    "Branch": "++UE5+Release-5.3"
+  },
+  "ChunkIDs": [],
+  "PackageSource": 0,
+  "FolderName": "/Game/Marvel/UI/Textures/T_Fixture",
+  "SoftObjectPathsCount": 0,
+  "SoftObjectPathsOffset": 0,
+  "SearchableNamesOffset": 0,
+  "ThumbnailTableOffset": 0,
+  "CompressionFlags": 0,
+  "AdditionalPackagesToCook": [],
+  "NamesReferencedFromExportDataCount": 8,
+  "PayloadTocOffset": 0,
+  "DataResourceOffset": 841,
+  "doWeHaveAssetRegistryData": false,
+  "doWeHaveWorldTileInfo": false,
+  "PackageFlags": "PKG_Cooked, PKG_FilterEditorOnly",
+  "HasUnversionedProperties": false,
+  "IsFilterEditorOnly": true
+}

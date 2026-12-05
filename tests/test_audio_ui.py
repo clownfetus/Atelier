@@ -93,7 +93,7 @@ console.log(JSON.stringify({ ok: true }));
     def test_frontend_wiring_and_vendored_icons(self):
         html = (ROOT / "gui" / "index.html").read_text(encoding="utf-8")
         self.assertIn("/static/audio-studio.css", html)
-        self.assertIn("/static/audio-studio.js", html)
+        self.assertIn("/static/audio-studio-entry.js", html)
 
         app_js = (ROOT / "gui" / "app.js").read_text(encoding="utf-8")
         self.assertIn('case "audio":', app_js)
@@ -122,6 +122,34 @@ class AudioStudioBrowserTests(unittest.TestCase):
         self.page = self.browser.new_page()
         self.addCleanup(self.page.close)
         self.page.set_content('<!doctype html><body></body>')
+
+    def test_concurrent_launches_share_the_editor_request(self):
+        self.page.route('http://atelier.test/', lambda route: route.fulfill(
+            content_type='text/html', body='<!doctype html><body></body>'))
+        requests = []
+        def serve_editor(route):
+            requests.append(route.request.url)
+            route.fulfill(content_type='application/javascript', body="""
+                AtelierAudioStudio.register(() => ({
+                    open: () => calls.push('open'),
+                    openClip: path => calls.push(path),
+                }));
+            """)
+
+        self.page.route('**/static/audio-studio.js', serve_editor)
+        self.page.goto('http://atelier.test/')
+        self.page.add_script_tag(path=ROOT / 'gui/audio-studio-entry.js')
+        with self.page.expect_request('**/static/audio-studio.js'):
+            self.page.evaluate("""() => {
+                window.calls = [];
+                window.ready = Promise.all([
+                    AtelierAudioStudio.open(), AtelierAudioStudio.openClip('fixture'),
+                ]);
+            }""")
+        self.page.evaluate('window.ready')
+        self.page.evaluate('AtelierAudioStudio.open()')
+        self.assertEqual(self.page.evaluate('calls'), ['fixture', 'open'])
+        self.assertEqual(len(requests), 1)
 
     def open_mod_tools(self):
         self.page.evaluate('''() => {
@@ -208,6 +236,7 @@ class AudioStudioBrowserTests(unittest.TestCase):
                 return ctx && Array.from(ctx.getImageData(1, 1, 1, 1).data);
             };
         }''')
+        self.page.add_script_tag(path=ROOT / 'gui/audio-studio-entry.js')
         self.page.add_script_tag(path=ROOT / 'gui/audio-studio.js')
         self.page.evaluate("AtelierAudioStudio.openClip('Audio/Fixture')")
         self.page.wait_for_function('waveformPixel()?.join() === "17,34,51,255"')
@@ -243,6 +272,7 @@ class AudioStudioBrowserTests(unittest.TestCase):
                 return { ok: true, json: async () => result };
             };
         }''', delay_initial_sheet)
+        self.page.add_script_tag(path=ROOT / 'gui/audio-studio-entry.js')
         self.page.add_script_tag(path=ROOT / 'gui/audio-studio.js')
         self.page.evaluate('() => AtelierAudioStudio.open()')
         self.page.get_by_role('button', name='Sheet labels', exact=True).click()

@@ -148,6 +148,17 @@
       else if(event.key==='Enter'&&active>=0){event.preventDefault();rows()[active]?.click();}
     });
     const bar=$('searchbar');
+    const header=bar.parentElement, location=header.querySelector('.library-location');
+    const topbar=$('topbar'), actions=topbar.querySelector('.launch-split');
+    const compact=matchMedia('(max-width: 760px)');
+    const placeSearch=()=>{
+      const focused=bar.contains(document.activeElement)?document.activeElement:null;
+      if(compact.matches)topbar.insertBefore(bar,actions);
+      else header.insertBefore(bar,location);
+      focused?.focus({preventScroll:true});
+    };
+    compact.addEventListener('change',placeSearch);
+    placeSearch();
     bar.addEventListener('focusout',event=>{if(!bar.contains(event.relatedTarget))reset();});
     document.addEventListener('pointerdown',event=>{if(!event.target.closest('#searchbar'))reset();});
     window.addEventListener('resize', () => { const panel = $('search-results'); if (open(panel)) fitResults(panel); });

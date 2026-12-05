@@ -1,4 +1,6 @@
 import os, json, shutil, tempfile, threading, hashlib, copy
+from pathlib import Path
+from struct import error as StructError
 from atelier.added_assets import recorded_file_type
 from atelier.storage import atomic_json, publish_files, publish_project_json
 from atelier.config import (WORK_IMPORT_ROOT, PAKS, USMAP, _CACHE, CACHE_3DVIEW, get_import_root, validate_game_rel,
@@ -359,6 +361,111 @@ def read_material_original(game_rel):
     d = _original_document(game_rel)
     colors, scalars = _mat_params(d)
     return {"colors": colors, "scalars": scalars, "textures": _mat_textures(d), "surface": _mat_surface(d)}
+
+
+def _material_container_stamp(source):
+    paths = (source, source.with_suffix('.ucas'))
+    return tuple((info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+                 for info in (path.stat() for path in paths))
+
+
+def _indexed_material_source(source, game_rel, mount):
+    """Check the exact directory entry in the selected TOC and fingerprint its payload."""
+    import io_lib
+    from atelier.index import _virtual_path
+
+    try:
+        stamp = _material_container_stamp(source)
+        entries = io_lib.parse_dir_index(io_lib.parse_toc(source))
+    except (OSError, IndexError, ValueError, StructError) as error:
+        raise ValueError(f'Indexed source container {source.name} is unavailable or unreadable. '
+                         'Check the scratch Paks and key, then restart the scratch server.') from error
+    matches = [path for path, _ in entries if _virtual_path(path) == (game_rel + '.uasset', mount)]
+    if len(matches) != 1:
+        raise ValueError(f'Indexed source container {source.name} lacks a unique exact mounted material '
+                         f'entry for {game_rel}. Restart the scratch server with the matching Paks.')
+    return matches[0], stamp
+
+
+def _extract_indexed_material(source, raw_path, game_rel, mount, temporary):
+    import io_lib
+    from atelier import hostos
+    from atelier.config import get_aes_key
+    from atelier.handlers.texture import _uat_candidates, prefers_retoc
+    from atelier.index import mount_join
+    from atelier.tools import container_retoc, retoc_unpack_failures
+
+    # Give each extractor only the selected container and the optional global
+    # script metadata. A Paks-directory sweep could otherwise select another asset.
+    metadata = temporary / 'metadata'
+    metadata.mkdir()
+    global_toc = source.with_name('global.utoc')
+    has_global = global_toc.is_file() and global_toc.with_suffix('.ucas').is_file()
+    if has_global:
+        toc = io_lib.parse_toc(global_toc)
+        # The UE5 ExportBundleData chunk type carries cooked asset packages.
+        if any(chunk[-1] == 1 for chunk in toc.chunk_ids):
+            raise ValueError('The global metadata container has asset packages. Check the scratch source Paks.')
+    is_patch = source.name.lower().endswith('_p.utoc')
+    if prefers_retoc():
+        if has_global:
+            for path in (global_toc, global_toc.with_suffix('.ucas')):
+                # Keep scratch link-free even if the client kills an active read.
+                shutil.copyfile(path, metadata / path.name)
+        output = temporary / 'retoc'
+        args = [container_retoc(), '-a', '0x' + get_aes_key(), 'unpack', str(source), '--filter',
+                raw_path, '--game-paks-dir', str(metadata), '-o', str(output)]
+        try:
+            result = hostos.run_exe(args, capture_output=True, text=True)
+        except OSError:
+            pass  # The legacy reader below still uses only the selected container.
+        else:
+            if result.returncode == 0 and not retoc_unpack_failures((result.stdout or '') + (result.stderr or '')):
+                for base in _uat_candidates(game_rel, mount, is_patch, output):
+                    if os.path.isfile(base + '.uasset'):
+                        return base
+
+    empty = temporary / 'legacy-input'
+    empty.mkdir()
+    output = temporary / 'legacy'
+    args = ['extract_iostore_legacy', str(empty), str(output), '--mod', str(source),
+            '--filter', mount_join(mount, game_rel) + '.uasset']
+    if has_global:
+        args += ['--global', str(global_toc)]
+    result = uat(args)
+    if result.returncode == 0:
+        for base in _uat_candidates(game_rel, mount, is_patch, output):
+            if os.path.isfile(base + '.uasset'):
+                return base
+    raise ValueError(f'Could not extract {game_rel} from indexed source container {source.name}. '
+                     'Check the pinned native tools and matching source files.')
+
+
+def read_indexed_material_parameters(game_rel, container, mount):
+    """Read only authored parameters from the indexed cooked material instance."""
+    from atelier.added_assets import _read_package
+    from atelier.tools import tex_semaphore
+
+    source = (Path(PAKS) / container).absolute()
+    os.makedirs(CACHE_3DVIEW, exist_ok=True)
+    with tex_semaphore, tempfile.TemporaryDirectory(prefix='.indexed-material-', dir=CACHE_3DVIEW) as directory:
+        temporary = Path(directory)
+        raw_path, stamp = _indexed_material_source(source, game_rel, mount)
+        base = _extract_indexed_material(source, raw_path, game_rel, mount, temporary)
+        document = _read_package(base, temporary / 'json')
+        try:
+            unchanged = _material_container_stamp(source) == stamp
+        except OSError:
+            unchanged = False
+        if not unchanged:
+            raise ValueError(f'Indexed source container {container} changed during inspection. '
+                             'Restart the scratch server once the source is stable.')
+    try:
+        export = _material_export(document, game_rel)
+    except ValueError as error:
+        raise ValueError("The indexed package does not contain the requested MaterialInstanceConstant.") from error
+    selected = _require_decoded({"Exports": [export]}, game_rel)
+    return _mat_params(selected, precision=None)
 
 
 def _material_path(game_rel, *, allow_base=False):

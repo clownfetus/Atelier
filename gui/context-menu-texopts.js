@@ -159,6 +159,11 @@ function textureEditorMenuItem(item) {
 // adapters add navigation context only; asset publication stays with each editor.
 window.AtelierAssetEditors = Object.freeze({
   projectAssets:()=>Object.values(sidebarData),
+  revealLibraryAsset,
+  showOnModelAction(item) {
+    if (!window.AtelierViewport?.canShowOnModel?.(item)) return null;
+    return {icon:'box', label:'Show on model', action:() => window.AtelierViewport?.showLibraryAsset?.(item, libraryAssetVisit(item))};
+  },
   async material(item, slot) {
     await openMaterialEditor(item);
     if (!slot || matEditor?.game_rel !== item.game_rel) return;
@@ -249,7 +254,16 @@ async function revertImported(item) {
   } catch (error) { progress.resolve(`Could not restore original: ${error.message}`, 'error'); }
 }
 
-async function copyLibraryAssetPath(path) {
+function libraryObjectPath(assetPath) {
+  const match = /^(Marvel|Engine)(?:\/Plugins\/(?:[^/]+\/)*?([^/]+))?\/Content\/(.+)\.uasset$/i.exec(assetPath);
+  if (!match) return '';
+  const [, owner, plugin, packagePath] = match;
+  const root = plugin || (owner.toLowerCase() === 'marvel' ? 'Game' : 'Engine');
+  const assetName = packagePath.split('/').pop();
+  return `/${root}/${packagePath}.${assetName}`;
+}
+
+async function copyLibraryPath(path, label = 'Asset path') {
   try {
     await navigator.clipboard.writeText(path);
   } catch {
@@ -269,11 +283,11 @@ async function copyLibraryAssetPath(path) {
       previous?.focus({preventScroll: true});
     }
     if (!copied) {
-      toast('Could not copy the asset path.', 'warning');
+      toast(`Could not copy the ${label.toLowerCase()}.`, 'warning');
       return;
     }
   }
-  toast('Asset path copied.', 'success');
+  toast(`${label} copied.`, 'success');
 }
 
 function _ctxItemsCard(card) {
@@ -288,10 +302,15 @@ function _ctxItemsCard(card) {
     });
     return items;
   }
-  if (card.asset_path) items.push({
-    icon: 'copy', label: 'Copy asset path',
-    action: () => copyLibraryAssetPath(card.asset_path),
-  });
+  if (card.asset_path) {
+    items.push({icon: 'copy', label: 'Copy asset path', action: () => copyLibraryPath(card.asset_path)});
+    const objectPath = libraryObjectPath(card.asset_path);
+    if (objectPath) items.push({
+      icon: 'copy', label: 'Copy object path', action: () => copyLibraryPath(objectPath, 'Object path'),
+    });
+  }
+  const showOnModel = window.AtelierAssetEditors?.showOnModelAction?.(card);
+  if (showOnModel) items.push(showOnModel);
   if (card.readOnly) return items;
   if (card.file_type === 'texture' && card.game_rel) {
     items.push(textureEditorMenuItem(card));
@@ -319,6 +338,9 @@ function _ctxItemsCard(card) {
   if (card.imported && card.file_type === "texture" && card.game_rel) {
     if (items.length) items.push("sep");
     items.push({ icon: "image-plus", label: "Replace with Image", action: () => { _ctxFileTarget = card.game_rel; _ctxFileInput.click(); } });
+    if (window.AtelierSMapsUI?.eligible(card)) items.push({
+      icon: 'palette', label: 'Process matching project S map…', action: () => processSMaps(card.game_rel),
+    });
   }
   if (card.imported && card.token) {
     if (items.length && items[items.length - 1] !== "sep") items.push("sep");
@@ -343,6 +365,9 @@ function _ctxItemsSidebar(item) {
     if (items.length) items.push("sep");
     items.push(textureEditorMenuItem({...item, imported:true}));
     items.push({ icon: "image-plus", label: "Replace with Image", action: () => { _ctxFileTarget = item.game_rel; _ctxFileInput.click(); } });
+    if (window.AtelierSMapsUI?.eligible(item)) items.push({
+      icon: 'palette', label: 'Process matching project S map…', action: () => processSMaps(item.game_rel),
+    });
     items.push({ icon: "sliders-horizontal", label: "Export options…", action: () => openTexOpts(item) });
   }
   if (items.length) items.push("sep");

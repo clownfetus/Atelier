@@ -129,8 +129,10 @@ def run_job_bulk_checks(page, context, url, report, checks):
         started = threading.Event()
         def slow_export(body):
             started.set()
+            tick = 0
             while True:
-                J.progress('Encoding fixture texture…')
+                tick += 1
+                J.progress('Encoding fixture texture…', tick, 1000)
                 time.sleep(.04)
         with patch.object(R,'_install_mod_payload',side_effect=slow_export):
             tab.evaluate("""() => {
@@ -142,7 +144,12 @@ def run_job_bulk_checks(page, context, url, report, checks):
             tab.locator('#job-activity').click()
             tab.wait_for_function("[...document.querySelectorAll('.job-row')].some(n=>n.textContent.includes('Encoding fixture texture'))")
             assert started.is_set()
-            tab.locator('.job-row').filter(has_text='Cancelable fixture').get_by_role('button',name='Cancel',exact=True).click()
+            running = tab.locator('.job-row').filter(has_text='Cancelable fixture')
+            sample = running.locator('.job-count').inner_text()
+            running.evaluate('el => {window.originalJobRow=el;}')
+            tab.wait_for_function('old=>document.querySelector(".job-row .job-count")?.textContent !== old', arg=sample)
+            assert running.evaluate('el=>el === window.originalJobRow'), 'Counting progress should not replace the active row'
+            running.get_by_role('button',name='Cancel',exact=True).click()
             tab.wait_for_function('window.__jobResult?.cancelled===true')
             tab.wait_for_function("[...document.querySelectorAll('.job-state')].some(n=>n.textContent==='cancelled')")
         assert 'never-store-this-input' not in ''.join(p.read_text() for p in J.manager().directory.glob('*.json'))
@@ -156,6 +163,26 @@ def run_job_bulk_checks(page, context, url, report, checks):
         tab.screenshot(path=str(report/'activity-history.png'))
         checks.append('Reloading restores project job history and cancelled/failed outcomes without resubmitting work')
         tab.locator('#job-overlay').get_by_role('button',name='Close',exact=True).click()
+        record = tab.evaluate("""() => AtelierModTray.items().find(item=>item.game_rel==='Fixture/C_BulkOne')""")
+        assert record
+        def asset_jobs(route):
+            route.fulfill(json={'ok':True,'jobs':[
+                {'id':'asset-link', 'project':'Smoke A', 'kind':'asset-revert','label':'Restored exact asset',
+                 'state':'succeeded', 'result':{'ok':True,'game_rel':record['game_rel']}},
+                {'id':'asset-ambiguous', 'project':'Smoke A', 'kind':'import','label':'Multiple assets',
+                 'state':'succeeded', 'result':{'ok':True,'results':[{'game_rel':record['game_rel']},
+                 {'game_rel':'Fixture/Different'}]}},
+            ]})
+        tab.route('**/api/jobs',asset_jobs)
+        tab.locator('#job-activity').click()
+        linked = tab.locator('.job-row').filter(has_text='Restored exact asset')
+        linked.get_by_role('button',name='Go to asset').wait_for()
+        assert tab.locator('.job-row').filter(has_text='Multiple assets').get_by_role('button',name='Go to asset').count() == 0
+        linked.get_by_role('button',name='Go to asset').click()
+        tab.locator('#job-overlay').wait_for(state='hidden')
+        assert tab.locator('#sidebar-list .sb-item').filter(has_text='C_BulkOne').evaluate('el => document.activeElement === el')
+        tab.unroute('**/api/jobs',asset_jobs)
+        checks.append('Activity returns keyboard focus to the exact edited asset; a multi-asset result does not guess')
         with patch.object(R,'read_curve',return_value={'ok':True,'channels':{'R':[{'time':0,'value':1}]},'stops':[]}):
             tab.evaluate('(item)=>openCurveEditor(item)',items[0])
             tab.wait_for_selector('#bulk-edit-open:not([hidden])')
