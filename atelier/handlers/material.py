@@ -410,7 +410,8 @@ def _extract_indexed_material(source, raw_path, game_rel, mount, temporary):
     if prefers_retoc():
         if has_global:
             for path in (global_toc, global_toc.with_suffix('.ucas')):
-                (metadata / path.name).symlink_to(path)
+                # Keep scratch link-free even if the client kills an active read.
+                shutil.copyfile(path, metadata / path.name)
         output = temporary / 'retoc'
         args = [container_retoc(), '-a', '0x' + get_aes_key(), 'unpack', str(source), '--filter',
                 raw_path, '--game-paks-dir', str(metadata), '-o', str(output)]
