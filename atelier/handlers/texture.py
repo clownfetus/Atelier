@@ -498,10 +498,13 @@ def _collect_extracted(game_rels, *, staging=None, search=False):
     return found
 
 
-def _extract_legacy(game_rels, *, serial=False, search=False, stage_output=False):
+def _extract_legacy(game_rels, *, serial=False, search=False, stage_output=False, source_container=None):
     staged = stage_output or any(_is_mesh(gr) for gr in game_rels)
     with _extraction_output(staged) as output:
-        arguments = ["extract_iostore_legacy", PAKS, output] + uat_filter(game_rels)
+        arguments = ["extract_iostore_legacy", PAKS, output]
+        if source_container is not None:
+            arguments += ["--mod", source_container]
+        arguments += uat_filter(game_rels)
         if serial:
             from atelier import jobs
             with jobs.cancellable_lock(_model_extract_lock):
@@ -1362,13 +1365,13 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
         if ares.get("ok") and ares.get("pak"):
             audio_out.append(ares["pak"])
     if not applied:
-        return {"ok": False, "error": "nothing staged: " + "; ".join(skipped)}
+        return {"ok": False, "error": "nothing staged: " + "; ".join(skipped), "skipped": skipped}
     os.makedirs(out_dir, exist_ok=True)
     if staged_any:
         jobs.progress("Packing mod containers…")
         uat(["create_mod_iostore", os.path.abspath(base), os.path.abspath(stage), "--usmap", USMAP])
         if not os.path.exists(base + ".utoc"):
-            return {"ok": False, "error": "create_mod_iostore failed"}
+            return {"ok": False, "error": "create_mod_iostore failed", "skipped": skipped}
     pak = (base + ".pak") if staged_any else (audio_out[0] if audio_out else base + ".pak")
     return {"ok": True, "applied": applied, "skipped": skipped, "pak": pak, "audio_mods": audio_out}
 

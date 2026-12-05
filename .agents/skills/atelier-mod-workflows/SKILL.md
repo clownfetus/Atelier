@@ -1,0 +1,11 @@
+---
+name: atelier-mod-workflows
+description: Find exact Atelier assets and follow the real desktop or local MCP workflows for preview, editing, save and export. Use for Library, Model Studio, Assembly, the Mod tray and specialist mod tools.
+---
+
+# Atelier mod workflows
+
+1. Confirm the checkout and exact asset, project and destination. Use the [shared workflow map](../../../docs/ATELIER_AGENT_WORKFLOW.md) and the [surface register](references/surfaces.md) to choose the runner.
+2. For the local MCP texture workflow, use a fresh absolute scratch directory, the matching source runtime and any native tools needed for extraction or export. Follow the [setup and tool contract](../../../docs/ATELIER_MCP.md). Show the texture PNG, use its preview identity for the explicit save, and send the exact saved asset paths selected for export.
+3. For an approved original material path, use the [read-only stdio inspection](../../../docs/ATELIER_MCP.md#run-the-task) for authored values and swatches. Record asset-only provenance and leave mesh or texture-slot binding unverified. Use the [desktop controls](references/surfaces.md) for material editing and the [Hero Audit specialist reference](references/hero-audit.md) for costume, form and material parity work.
+4. If the texture changes after preview or a save requires explicit replacement consent, follow the [recovery table](../../../docs/ATELIER_MCP.md#recover-a-workflow). Review what was saved and selected, then record the actual outputs and runner. Pass the [skill maintenance gate](../atelier-release-verification/references/release-gates.md#agent-skill-maintenance).

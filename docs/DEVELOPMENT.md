@@ -121,6 +121,35 @@ On Linux: `.venv/bin/python scripts/build.py --platform linux` (see [LINUX.md](L
 
 ## Automated checks
 
+### Agent skills and SDK stdio
+
+The [Checks workflow](../.github/workflows/checks.yml) runs these two scripts in
+**Agent skills and SDK stdio** on Windows. The job checks out and logs the exact PR
+head SHA (or the push SHA on `main`). Install the optional MCP SDK in your source
+venv to repeat the protocol fixture locally.
+
+```text
+python tests/atelier_agent_skills.py
+python -m pip install -r requirements-mcp.txt
+python tests/mcp_texture_smoke.py --report-dir mcp-sdk-report
+```
+
+Choose a fresh report path on repeat runs. The first script verifies local links,
+the three skill packages and the tool names in the workflow map. The SDK script
+starts a local stdio process over an isolated protocol fixture and records the
+result and stderr in the `mcp-sdk-report` artifact. Use the actual run and attempt
+when recording [Agent skill maintenance](../.agents/skills/atelier-release-verification/references/release-gates.md#agent-skill-maintenance).
+
+```text
+gh run list --repo clownfetus/Atelier --workflow checks.yml --commit <full-sha>
+gh api repos/clownfetus/Atelier/actions/runs/<run-id> --jq '{run_attempt,head_sha,status,conclusion,html_url}'
+gh run view <run-id> --repo clownfetus/Atelier --json jobs
+```
+
+Use the [native fixture runner](ATELIER_MCP.md#proof-and-limits) for cooked package
+readback and the [local setup](ATELIER_MCP.md#set-up-an-isolated-instance) for a
+Codex client test. Record those results with their platform, client and source SHA.
+
 ### Blender export and Live Bridge
 
 Run the native Blender suite with an installed Blender 4.2 LTS or 5.x executable.
