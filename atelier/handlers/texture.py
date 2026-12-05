@@ -498,13 +498,10 @@ def _collect_extracted(game_rels, *, staging=None, search=False):
     return found
 
 
-def _extract_legacy(game_rels, *, serial=False, search=False, stage_output=False, source_container=None):
+def _extract_legacy(game_rels, *, serial=False, search=False, stage_output=False):
     staged = stage_output or any(_is_mesh(gr) for gr in game_rels)
     with _extraction_output(staged) as output:
-        arguments = ["extract_iostore_legacy", PAKS, output]
-        if source_container is not None:
-            arguments += ["--mod", source_container]
-        arguments += uat_filter(game_rels)
+        arguments = ["extract_iostore_legacy", PAKS, output] + uat_filter(game_rels)
         if serial:
             from atelier import jobs
             with jobs.cancellable_lock(_model_extract_lock):
