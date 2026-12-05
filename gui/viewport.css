@@ -263,17 +263,16 @@
   :root[data-motion-mode=calm] :is(.vp-recolour-heading,#viewport-head)[data-worklight=calm]::before {
     content:''; position:absolute; inset:auto 0 0 auto; width:min(30%,270px); height:18px;
     z-index:-1; pointer-events:none;
-    background:linear-gradient(90deg,transparent,#4f80cc8c);
-    mask-image:linear-gradient(0deg,#000,transparent);
+    --ct-cue:var(--atelier-texture);
+    background:var(--ct-cell-field);
+    mask-image:var(--ct-cell-clip);
     animation:vp-worklight-fade 420ms ease-out both;
   }
   :root[data-motion-mode=full] :is(.vp-recolour-heading,#viewport-head)[data-worklight=full]::before {
-    width:min(72%,780px); height:min(100%,41px);
-    background:
-      radial-gradient(circle,#a5ecff 1.8px,transparent 2.35px) 0 0 / 12px 12px,
-      radial-gradient(circle,#6da7ff 2.2px,transparent 2.85px) 6px 6px / 12px 12px,
-      radial-gradient(ellipse at 78% 100%,#51a3ebc0,transparent 67%);
-    mask-image:radial-gradient(ellipse at 80% 118%,#000 26%,#000c 46%,transparent 73%);
+    --ct-cue:var(--atelier-texture);
+    width:min(46%,352px); height:min(100%,32px);
+    background:var(--ct-cell-field);
+    mask-image:var(--ct-cell-clip);
     animation-duration:940ms;
   }
 }

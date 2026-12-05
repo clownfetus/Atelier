@@ -88,7 +88,10 @@ export function drawWorklight(body, target, piece, mode, hit, breadcrumbTop) {
     cue.append(svg('path', {class:'assembly-worklight-route', d}));
     if (mode === 'full') {
       // The leading cell reaches the swatch at 94% of the eased distance on any route.
-      const cells = [4, 17, 7, 12, 12];
+      // Round, near-zero-length dashes read as lights rather than bars.
+      // Short paths get fewer lights without squeezing them into a solid stroke.
+      const cellCount = Math.min(7, Math.max(2, Math.floor(length / 22)));
+      const cells = Array.from({length: cellCount * 2 - 1}, (_, i) => i % 2 ? 12 : .15);
       const span = cells.reduce((total, value) => total + value, 0);
       const travel = length / .94;
       const flight = svg('path', {class:'assembly-worklight-flight', d,

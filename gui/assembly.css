@@ -120,15 +120,18 @@
   .assembly-worklight[data-piece=material] .assembly-worklight-cells { clip-path:inset(1px round var(--studio-shape-xs)); }
   .assembly-worklight:has(.assembly-worklight-flight) { --worklight-rest-opacity:1; }
   .assembly-worklight[data-mode=full] .assembly-worklight-route {
+    stroke:var(--ct-route);
     stroke-width:1.5;
     animation:assembly-worklight-trace var(--worklight-duration) linear both;
   }
   .assembly-worklight-flight {
-    stroke-width:7;
+    stroke:var(--ct-light);
+    stroke-width:8;
     animation:assembly-worklight-travel var(--studio-motion-travel) var(--studio-easing) both,
       assembly-worklight-pass var(--worklight-duration) linear both;
   }
   .assembly-worklight[data-mode=full] .assembly-worklight-source {
+    fill:var(--ct-light);
     animation:assembly-worklight-depart var(--worklight-duration) linear both;
   }
   .assembly-worklight[data-mode=full]:has(.assembly-worklight-route) .assembly-worklight-cells {
