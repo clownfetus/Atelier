@@ -42,7 +42,10 @@ class FindTexture(AssetRequest):
 
 
 class InspectMaterial(AssetRequest):
-    """Read authored values and swatches for one approved material instance without editing."""
+    """Read authored values and swatches from one original MaterialInstanceConstant.
+
+    Supply its exact approved indexed path, including folders and case.
+    """
 
 
 class PreviewTexture(AssetRequest):
@@ -137,7 +140,7 @@ class AssetSession:
 
     def inspect_material(self, request):
         _, container, mount = self._exact(request.asset, kind="material")
-        colors, scalars = material.read_indexed_material_parameters(request.asset, container)
+        colors, scalars = material.read_indexed_material_parameters(request.asset, container, mount)
         return {"project": self.project, "asset": request.asset, "kind": "MaterialInstanceConstant",
                 "provenance": {"source": "original_indexed_package", "container": container, "mount": mount,
                                "reader": "UAssetTool", "parameters": "authored_instance_overrides",

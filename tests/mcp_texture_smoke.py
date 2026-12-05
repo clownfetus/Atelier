@@ -26,6 +26,8 @@ FIRST = "UI/Textures/T_AtelierSelected"
 SECOND = "UI/Textures/T_AtelierExcluded"
 MATERIAL = "UI/Materials/MI_AtelierFixture"
 MATERIAL_TWIN = "UI/OtherMaterials/MI_AtelierFixture"
+SOURCE_STEM = "pakchunkFixture-Windows"
+ALTERNATE_STEM = "pakchunkAlternate-Windows"
 FIXTURE = ROOT / "tests" / "fixtures" / "mcp"
 CWD_DATA = ("assets", "_cache", "mr_config.json", "Tools")
 COMMON = {"project": PROJECT, "asset": FIRST}
@@ -78,11 +80,33 @@ def prepare_native(tools, work, data):
     paks = data / "fixture-paks"
     for companion in ("global.utoc", "global.ucas"):
         shutil.copy2(FIXTURE / companion, paks / companion)
-    run(uat, "create_mod_iostore", paks / "pakchunkFixture-Windows", source)
+    run(uat, "create_mod_iostore", paks / SOURCE_STEM, source)
+    alternate = work / "alternate-source"
+    alternate_asset = alternate / "Marvel/Content/Marvel" / (MATERIAL + ".uasset")
+    alternate_asset.parent.mkdir(parents=True)
+    alternate_document = work / "alternate-material.json"
+    alternate_document.write_text(authored.replace("0.12345679", "0.75"), encoding="utf-8")
+    run(uat, "from_json", alternate_document, alternate_asset)
+    run(uat, "create_mod_iostore", paks / ALTERNATE_STEM, alternate)
+    assert MATERIAL in run(uat, "list_iostore", paks / (ALTERNATE_STEM + ".utoc"))
     original = work / "original.png"
     run(uat, "extract_texture", source / "Marvel/Content/Marvel" / (FIRST + ".uasset"),
         original, "--format", "PNG")
     return uat, original
+
+
+async def material_only(data, stderr):
+    params = StdioServerParameters(command=sys.executable, args=["-m", "atelier.mcp_stdio", "serve"],
+                                   cwd=str(ROOT), env={"ATELIER_DATA_DIR": str(data)})
+    async with stdio_client(params, errlog=stderr) as streams:
+        async with ClientSession(*streams) as client:
+            await client.initialize()
+            listed = {tool.name for tool in (await client.list_tools()).tools}
+            assert "inspect_material" in listed
+            inspected = await client.call_tool("inspect_material", MATERIAL_REQUEST)
+            assert inspected.isError and "No catalogued material" in inspected.content[0].text, inspected
+            denied = await client.call_tool("find_texture", COMMON)
+            assert denied.isError and "outside the approved texture list" in denied.content[0].text, denied
 
 
 async def exercise(work, data, uat, original, stderr):
@@ -137,7 +161,7 @@ async def exercise(work, data, uat, original, stderr):
             observed = (await tool("inspect_material", MATERIAL_REQUEST)).structuredContent
             assert observed["asset"] == MATERIAL and observed["kind"] == "MaterialInstanceConstant", observed
             assert observed["provenance"] == {"source": "original_indexed_package",
-                                              "container": "pakchunkFixture-Windows.utoc",
+                                              "container": SOURCE_STEM + ".utoc",
                                               "mount": "Marvel/Content/Marvel/", "reader": "UAssetTool",
                                               "parameters": "authored_instance_overrides",
                                               "scope": "asset_only", "binding": "unverified"}, observed
@@ -220,6 +244,28 @@ async def exercise(work, data, uat, original, stderr):
             readback = work / "readback.png"
             run(uat, "extract_texture", cooked[0], readback, "--format", "PNG")
             assert Image.open(readback).convert("RGBA").tobytes() == recoloured_pixels
+
+            # After the catalogue is loaded, leave the same exact material in a real
+            # sibling container while removing or replacing its indexed TOC.
+            paks = data / "fixture-paks"
+            selected_source = [paks / (SOURCE_STEM + ext) for ext in (".utoc", ".ucas")]
+            parked_source = [work / path.name for path in selected_source]
+            for path, parked in zip(selected_source, parked_source):
+                path.replace(parked)
+            try:
+                unavailable = await tool("inspect_material", MATERIAL_REQUEST, error="is unavailable or unreadable")
+                assert unavailable.structuredContent is None
+                for path in selected_source:
+                    shutil.copy2(next(output for output in outputs if output.suffix == path.suffix), path)
+                stale = await tool("inspect_material", MATERIAL_REQUEST, error="lacks a unique exact mounted material")
+                assert stale.structuredContent is None
+                assert snapshot(project) == before_export
+            finally:
+                for path, parked in zip(selected_source, parked_source):
+                    parked.replace(path)
+            evidence["material_source_boundaries"] = {"missing_indexed_container": "rejected",
+                                                       "stale_indexed_container": "rejected",
+                                                       "same_path_in_other_container": "never returned"}
             evidence.update(receipt=receipt, package_inventory=listing, image_pixels="match saved PNG",
                             tools_version=run(uat, "version").strip())
             return evidence
@@ -252,10 +298,18 @@ def check(work, tools):
     source_before = snapshot(data / "fixture-paks")
     with (work / "mcp-stderr.log").open("w", encoding="utf-8") as stderr:
         evidence = asyncio.run(exercise(work, data, uat, original, stderr))
+    material_data = work / "material-only"
+    run(sys.executable, "-m", "atelier.mcp_stdio", "init", "--project", PROJECT, "--material", MATERIAL,
+        env={**env, "ATELIER_DATA_DIR": str(material_data)})
+    material_projects = material_data / "assets" / "projects"
+    material_before = snapshot(material_projects)
+    with (work / "material-only-stderr.log").open("w", encoding="utf-8") as stderr:
+        asyncio.run(material_only(material_data, stderr))
+    assert snapshot(material_projects) == material_before
     assert snapshot(normal) == normal_before
     assert snapshot(data / "fixture-paks") == source_before
     assert {name: (ROOT / name).exists() for name in CWD_DATA} == repo_before
-    evidence.update(source_paks_unchanged=True, desktop_and_mods_canaries_unchanged=True,
+    evidence.update(material_only_protocol=True, source_paks_unchanged=True, desktop_and_mods_canaries_unchanged=True,
                     checkout_data_unchanged=True, native_fixture=bool(tools))
     (work / "result.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     print("PASS MCP SDK initialize/list/call, scratch boundaries" +

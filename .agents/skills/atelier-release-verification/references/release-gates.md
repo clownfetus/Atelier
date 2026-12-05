@@ -16,7 +16,7 @@ Use the release instructions and workflow from the source being verified. Read t
 
 ## Agent skill maintenance
 
-Resolve the exact candidate commit from the prepared release evidence or the requested pull request head. Use the [shared workflow map](../../../../docs/ATELIER_AGENT_WORKFLOW.md) at that SHA. Review the user-facing change against **Design System**, **Mod Workflows** and **Release Verification**, and record one verdict per pillar.
+Resolve the exact candidate commit from the prepared release evidence or the requested pull request head. Use the [shared workflow map](../../../../docs/ATELIER_AGENT_WORKFLOW.md) at that SHA. Review the effect of source, skill and documentation changes on **Design System**, **Mod Workflows** and **Release Verification**. Update affected guidance and record one verdict for every pillar at that candidate.
 
 | Verdict | Required evidence |
 | --- | --- |
@@ -24,7 +24,7 @@ Resolve the exact candidate commit from the prepared release evidence or the req
 | No impact | Explain why the candidate leaves this pillar's instructions and supported workflows accurate. Name the reference checked. |
 | Blocked | Record the mismatch, missing prerequisite or unverified behaviour, the affected pillar and the check needed to clear it. |
 
-Run the local link and tool contract check and examine the exact-head **Agent skills and SDK stdio** job in [Checks](../../../../.github/workflows/checks.yml). Compare the package names, metadata, icons and linked helpers with the source SHA for any bundled or exported skills being shipped. Record the artifact digest and check its extracted links. See [Export the three skills](../../../../docs/ATELIER_AGENT_WORKFLOW.md#export-the-three-skills).
+Run the local link and tool contract check and examine the exact-head **Agent skills and SDK stdio** job in [Checks](../../../../.github/workflows/checks.yml). For a canonical archive, compare extracted paths and bytes with the source SHA. For a portable reference pack, check the source and archived file digests, open the extracted links and record the ZIP digest in the handoff. See [Export the three skills](../../../../docs/ATELIER_AGENT_WORKFLOW.md#export-the-three-skills).
 
 A known mismatch blocks release readiness. Update the owning skill or reference and retest the resulting candidate before recording a ready verdict. Record this maintenance evidence in the PR or verification report. Follow the separate [release policy](../../../../docs/automatic-releases.md) for workflow dispatch and publication.
 
