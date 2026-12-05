@@ -617,6 +617,17 @@
 #viewport-proof ul { display:flex; flex-wrap:wrap; gap:3px var(--studio-space-3); list-style:none; margin:0; padding:0; min-width:0; }
 #viewport-proof li { min-width:0; }
 #viewport-proof code { font:inherit; color:var(--text); }
+#viewport-box #viewport-proof button { color:var(--text); font:inherit; line-height:1.25; min-height:28px; padding:4px 8px; }
+#viewport-proof #viewport-proof-extra {
+  flex:0 0 100%; display:flex; flex-direction:column; flex-wrap:nowrap;
+  max-height:clamp(48px, 18vh, 160px); overflow:auto; overscroll-behavior:contain;
+  border-block-start:1px solid var(--border); padding:4px; scroll-padding:4px;
+}
+#viewport-proof :is(strong,#viewport-proof-extra):focus-visible { outline:2px solid var(--acc); outline-offset:-2px; }
+@media (forced-colors:active) {
+  #viewport-proof :is(strong,#viewport-proof-extra):focus-visible, #viewport-box #viewport-proof button:focus-visible { outline-color:Highlight; }
+}
+
 
 #viewport-canvas:focus-visible { outline:2px solid var(--acc); outline-offset:-3px; }
 @media (forced-colors:active) { #viewport-canvas:focus-visible { outline-color:Highlight; } }

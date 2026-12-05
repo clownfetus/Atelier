@@ -33,7 +33,33 @@ export function createViewportInspection(api) {
   proof.setAttribute('role', 'group');
   proof.setAttribute('aria-label', 'Material comparison evidence');
   $('viewport-body').before(proof);
-  let proofSignature = '';
+  const proofLabel = document.createElement('strong');
+  proofLabel.tabIndex = -1;
+  const proofNote = document.createElement('span');
+  const proofSummary = document.createElement('ul');
+  proofSummary.setAttribute('aria-label', 'Changed values, original to edited');
+  const proofToggle = document.createElement('button');
+  proofToggle.type = 'button';
+  proofToggle.setAttribute('aria-controls', 'viewport-proof-extra');
+  const proofExtra = document.createElement('ul');
+  proofExtra.id = 'viewport-proof-extra';
+  proofExtra.tabIndex = 0;
+  proofExtra.setAttribute('aria-label', 'Additional changed values, original to edited');
+  proof.append(proofLabel, proofNote, proofSummary, proofToggle, proofExtra);
+  let proofTarget = '', proofSignature = '', proofExpanded = false, proofExtraCount = 0;
+  function syncProofDisclosure() {
+    proofToggle.hidden = proofExtraCount === 0;
+    proofExtra.hidden = !proofExpanded || !proofExtraCount;
+    proofToggle.setAttribute('aria-expanded', String(!proofExtra.hidden));
+    const title = proofExtraCount === 1 ? 'changed value' : 'changed values';
+    proofToggle.textContent = proofExtra.hidden ? `+${proofExtraCount} more` : 'Show fewer';
+    proofToggle.setAttribute('aria-label', proofExtra.hidden ? `Show ${proofExtraCount} more ${title}` : 'Show fewer changed values');
+  }
+  proofToggle.addEventListener('click', () => {
+    proofExpanded = !proofExpanded;
+    if (!proofExpanded) proofExtra.scrollTop = 0;
+    syncProofDisclosure();
+  });
   const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
   let down = null, opener = null, assetsLoading = false;
   let related = null;
@@ -503,47 +529,48 @@ export function createViewportInspection(api) {
     const visible = comparison === 'wipe' && !showcaseMode;
     $('viewport-comparison').hidden = !visible;
     proof.hidden = !visible;
-    if (!visible) {
-      if (proofSignature) { proofSignature = ''; proof.replaceChildren(); }
-      return;
-    }
     const {data, edited} = api.materials();
     const part = api.selectedPart?.();
-    const baseline = originalProof.get(part);
     const current = data[part];
+    const {project, skin} = api.context?.() || {};
+    const target = JSON.stringify([project, skin, part, current?.mesh_game_rel, current?.slot_name, current?.game_rel]);
+    if (target !== proofTarget) {
+      proofTarget = target;
+      proofSignature = '';
+      proofExpanded = false;
+      proofExtra.scrollTop = 0;
+      if (visible && document.activeElement === proofExtra) proofToggle.focus({preventScroll: true});
+    }
+    if (!visible) return;
+    const baseline = originalProof.get(part);
     const values = !current || !baseline ? [] : materialProofRows(baseline, current, edited[part]);
     const title = current ? `Material values · ${api.label(part)}` : 'Material values';
     const empty = !current ? 'Select a part to compare its known values.'
       : !baseline ? 'Original values unavailable for this part.'
       : 'No changed values shared by the original and edited material.';
-    const signature = JSON.stringify([title, empty, values]);
+    const signature = JSON.stringify([target, title, empty, values]);
     if (signature === proofSignature) return;
     proofSignature = signature;
-    const label = document.createElement('strong');
-    label.textContent = title;
-    proof.replaceChildren(label);
-    if (!values.length) {
-      const note = document.createElement('span');
-      note.textContent = empty;
-      proof.append(note);
-      return;
-    }
-    const list = document.createElement('ul');
-    list.setAttribute('aria-label', 'Changed values, original to edited');
-    for (const {name, before, after} of values.slice(0, 2)) {
+    proofLabel.textContent = title;
+    proofNote.textContent = empty;
+    proofNote.hidden = !!values.length;
+    proofSummary.hidden = !values.length;
+    const row = ({name, before, after}) => {
       const item = document.createElement('li');
       item.append(name + ' ');
       const delta = document.createElement('code');
       delta.textContent = `${before} → ${after}`;
       item.append(delta);
-      list.append(item);
+      return item;
+    };
+    proofSummary.replaceChildren(...values.slice(0, 2).map(row));
+    proofExtra.replaceChildren(...values.slice(2).map(row));
+    proofExtraCount = Math.max(0, values.length - 2);
+    if (!proofExtraCount) {
+      proofExpanded = false;
+      if (document.activeElement === proofToggle || document.activeElement === proofExtra) proofLabel.focus({preventScroll: true});
     }
-    if (values.length > 2) {
-      const more = document.createElement('li');
-      more.textContent = `+${values.length - 2} more`;
-      list.append(more);
-    }
-    proof.append(list);
+    syncProofDisclosure();
   }
 
   function setComparison(mode) {
@@ -1355,6 +1382,7 @@ export function createViewportInspection(api) {
     for (const material of originals.values()) material.dispose();
     for (const texture of textures) texture.dispose();
     variants.clear(); originals.clear(); originalProof.clear(); overlays.clear(); textures.clear(); originalTextures.clear();
+    proofSignature = ''; proofExpanded = false; proofExtra.scrollTop = 0;
     originalPromise = regionPromise = null; regions = false; updateRegions(); setComparison('edited'); clearHover();
   }
   function reset() {
