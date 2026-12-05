@@ -98,7 +98,30 @@ def run_material_bulk_checks(page, context, url, report, checks):
             tab.set_viewport_size({"width": 1024, "height": 768})
             bounds = tab.locator(".bulk-modal").bounding_box()
             assert bounds["x"] >= 0 and bounds["y"] >= 0 and bounds["y"] + bounds["height"] <= 768
+            def actions_in_view():
+                return tab.evaluate("""() => ['#bulk-close', '#bulk-preview', '#bulk-apply'].every(selector => {
+                    const button = document.querySelector(selector);
+                    const {left, top, right, bottom, width, height} = button.getBoundingClientRect();
+                    return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight &&
+                        button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+                })""")
+
+            assert actions_in_view(), "Material Batch actions should be visible immediately at 1024×768"
             tab.screenshot(path=str(report / "material-bulk-compact.png"))
+            tab.set_viewport_size({"width": 800, "height": 600})
+            assert actions_in_view(), "Material Batch actions should fit in a short window"
+            scroller = tab.locator(".bulk-content")
+            assert scroller.evaluate("node => node.scrollHeight > node.clientHeight")
+            assert scroller.evaluate("""node => ['#bulk-list', '#bulk-results'].every(
+                selector => getComputedStyle(node.querySelector(selector)).overflowY === 'visible')""")
+            scroller.evaluate("node => { node.scrollTop = node.scrollHeight; }")
+            assert scroller.evaluate("node => node.scrollTop > 0")
+            assert actions_in_view(), "Scrolling the reviewed assets must not move or obscure the actions"
+            assert tab.locator("#bulk-apply").is_enabled()
+            assert tab.locator("#bulk-preview").is_enabled()
+            tab.screenshot(path=str(report / "material-bulk-scrolled.png"))
+            tab.set_viewport_size({"width": 1024, "height": 768})
+            checks.append("At 1024×768 and 800×600, Close, Review batch and Save stay in view while selections and results share one scroll area")
             tab.evaluate("""() => {
               window.__bulkConfirmations = [];
               document.getElementById('bulk-title').addEventListener('animationstart', event => {
