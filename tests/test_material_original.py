@@ -92,6 +92,37 @@ class MaterialOriginal(unittest.TestCase):
         self.stack.close()
         self.temp.cleanup()
 
+    def test_indexed_retoc_staging_stays_link_free_if_the_worker_stops(self):
+        import io_lib
+        from atelier import hostos
+
+        source = self.root / "paks" / "pakchunkFixture.utoc"
+        source.parent.mkdir()
+        global_toc = source.with_name("global.utoc")
+        global_data = source.with_name("global.ucas")
+        global_toc.write_bytes(b"toc")
+        global_data.write_bytes(b"metadata")
+        temporary = self.cache / ".indexed-material-interrupted"
+        temporary.mkdir()
+
+        def stop_after_staging(command, **kwargs):
+            staged = Path(command[command.index("--game-paks-dir") + 1])
+            self.assertEqual(sorted(p.name for p in staged.iterdir()), ["global.ucas", "global.utoc"])
+            for original in (global_toc, global_data):
+                copy = staged / original.name
+                self.assertFalse(copy.is_symlink())
+                self.assertEqual(copy.read_bytes(), original.read_bytes())
+            raise KeyboardInterrupt
+
+        with patch.object(T, "prefers_retoc", return_value=True), \
+                patch.object(io_lib, "parse_toc", return_value=SimpleNamespace(chunk_ids=[])), \
+                patch("atelier.tools.container_retoc", return_value="fixture-retoc"), \
+                patch.object(hostos, "run_exe", side_effect=stop_after_staging):
+            with self.assertRaises(KeyboardInterrupt):
+                M._extract_indexed_material(source, self.game_rel + ".uasset", self.game_rel,
+                                            "Marvel/Content/Marvel/", temporary)
+        self.assertTrue(all(not p.is_symlink() for p in temporary.rglob("*")))
+
     def write_json(self, path, data):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data), encoding="utf-8")
