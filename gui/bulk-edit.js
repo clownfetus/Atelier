@@ -1,7 +1,7 @@
 /* Review each affected file before committing a recoverable batch save. */
 (function () {
   'use strict';
-  let overlay, panel, body, controls, choices, status, applyButton, previewButton, title, intro, hint, reviewedCount, errorAction;
+  let overlay, panel, content, body, controls, choices, status, applyButton, previewButton, title, intro, hint, reviewedCount, errorAction;
   let source, operation, scope, factor, color, value, parameter, materialSource, sourceResults;
   let preserveIntensity, propertyFilter;
   let selectAll, selectNone, selectionCount, sourceTimer, searchRevision = 0;
@@ -161,6 +161,9 @@
     body = el('div', undefined, 'bulk-body'); body.id = 'bulk-results'; body.tabIndex = -1;
     body.setAttribute('role', 'region'); body.setAttribute('aria-label', 'Reviewed assets');
     status = el('p'); status.id = 'bulk-status'; status.setAttribute('role', 'status');
+    content = el('div', undefined, 'bulk-content');
+    content.append(projectLine, intro, controls, hint, selectionTools, choices, body);
+    const footer = el('div', undefined, 'bulk-footer');
     const feedback = el('div', undefined, 'bulk-feedback'); feedback.append(status);
     errorAction = el('button', 'Show reviewed assets', 'btn');
     errorAction.type = 'button'; errorAction.hidden = true;
@@ -176,7 +179,8 @@
     for (const eventName of ['animationend', 'animationcancel']) title.addEventListener(eventName, event => {
       if (event.animationName === 'bulk-material-confirmed') panel.removeAttribute('data-batch-result');
     });
-    actions.append(activity, close, previewButton, reviewedCount, applyButton); panel.append(title, projectLine, intro, controls, hint, selectionTools, choices, body, feedback, actions); overlay.append(panel); document.body.append(overlay);
+    actions.append(activity, close, previewButton, reviewedCount, applyButton); footer.append(feedback, actions);
+    panel.append(title, content, footer); overlay.append(panel); document.body.append(overlay);
     panel.addEventListener('keydown', event => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault(); event.stopPropagation();
@@ -345,7 +349,7 @@
       propertyFilter.value = '';
       projectLine.textContent = projectName || 'Default project';
       source.value = options.source || (selection.edited.length ? 'edited' : 'folder');
-      body.replaceChildren(); listItems(); overlay.classList.add('active'); panel.focus();
+      body.replaceChildren(); listItems(); overlay.classList.add('active'); content.scrollTop = 0; panel.focus();
     },
   };
 })();
