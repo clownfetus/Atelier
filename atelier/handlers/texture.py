@@ -1362,13 +1362,13 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
         if ares.get("ok") and ares.get("pak"):
             audio_out.append(ares["pak"])
     if not applied:
-        return {"ok": False, "error": "nothing staged: " + "; ".join(skipped)}
+        return {"ok": False, "error": "nothing staged: " + "; ".join(skipped), "skipped": skipped}
     os.makedirs(out_dir, exist_ok=True)
     if staged_any:
         jobs.progress("Packing mod containers…")
         uat(["create_mod_iostore", os.path.abspath(base), os.path.abspath(stage), "--usmap", USMAP])
         if not os.path.exists(base + ".utoc"):
-            return {"ok": False, "error": "create_mod_iostore failed"}
+            return {"ok": False, "error": "create_mod_iostore failed", "skipped": skipped}
     pak = (base + ".pak") if staged_any else (audio_out[0] if audio_out else base + ".pak")
     return {"ok": True, "applied": applied, "skipped": skipped, "pak": pak, "audio_mods": audio_out}
 

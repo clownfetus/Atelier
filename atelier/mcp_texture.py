@@ -1,0 +1,233 @@
+"""Narrow texture operations for a validated scratch instance."""
+
+import asyncio
+from base64 import b64encode
+from collections import OrderedDict
+from dataclasses import dataclass
+import hashlib
+from io import TextIOWrapper
+import json
+import os
+from pathlib import Path
+import secrets
+from typing import Annotated, Literal
+
+import anyio
+from mcp import types
+from mcp.server import Server
+from mcp.server.stdio import stdio_server
+from pydantic import BaseModel, ConfigDict, Field
+
+from atelier import config, index, operations, project_meta
+from atelier.handlers import hdr_texture, texture, texture_recolour
+from atelier.storage import recover_project_writes
+from atelier.web import routes
+from atelier.web.browse import _classify_file
+
+
+Asset = Annotated[str, Field(min_length=1, max_length=300)]
+BlendMode = Literal["multiply", "screen", "overlay", "soft_light", "hue", "color"]
+
+
+class FindTexture(BaseModel):
+    """Find one exact approved catalogued texture and report its scratch edit state."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    project: str
+    asset: Asset
+
+
+class PreviewTexture(FindTexture):
+    """Bake a whole-texture colour preview. Returns a PNG and the identity required to save it."""
+    colour: Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+    mode: BlendMode
+    strength: Annotated[float, Field(ge=0, le=1)]
+
+
+class SaveTexture(FindTexture):
+    """Save an exact preview. Supply replacement consent only for an existing hand edit reviewed in that preview."""
+    preview_id: str
+    replace_hand_edit: bool = False
+
+
+class ExportTextures(BaseModel):
+    """Build a cooked package from the explicitly selected, saved scratch recolours."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    project: str
+    selected_assets: Annotated[list[Asset], Field(min_length=1, max_length=32)]
+    name: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")]
+
+
+@dataclass(frozen=True)
+class TextureState:
+    edited: bool
+    hand_edited: bool
+    hdr: bool
+    dds_override: bool
+    png_digest: str | None
+
+    @property
+    def saved_recolour(self):
+        return self.edited and not (self.hand_edited or self.hdr or self.dds_override)
+
+
+@dataclass(frozen=True)
+class PendingPreview:
+    asset: str
+    source: str
+    source_hash: str
+    edit_state: TextureState
+    recipe: dict
+
+
+def _digest(path):
+    with open(path, "rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+class TextureSession:
+    def __init__(self, root, instance):
+        self.project = instance["project"]
+        self.assets = frozenset(instance["assets"])
+        self.previews = OrderedDict()
+        self.root = Path(config.project_dir(self.project, must_exist=True))
+        self.exports = Path(config.ASSETS_MODS)
+        if Path(config.DATA_ROOT) != root or not self.root.resolve().is_relative_to(root):
+            raise ValueError("Atelier did not initialise with the requested scratch instance.")
+        self.tools = {
+            "find_texture": (FindTexture, self.find),
+            "preview_texture_recolour": (PreviewTexture, self.preview),
+            "save_texture_recolour": (SaveTexture, self.save),
+            "export_texture_mod": (ExportTextures, self.export),
+        }
+
+    def _exact(self, asset):
+        if asset not in self.assets:
+            raise ValueError("That exact game path is outside the approved texture list.")
+        config.validate_game_rel(asset)
+        row = index.index_lookup().get((asset + ".uasset").lower())
+        if not row or row[0] != asset + ".uasset" or _classify_file(asset.rsplit("/", 1)[-1], asset) != "texture":
+            raise ValueError("No catalogued texture matches that exact game path.")
+
+    def _edit_state(self, asset):
+        state = routes._recolour_state(asset)
+        base = routes._import_base(asset)
+        return TextureState(state["edited"], state["hand_edited"], state["hdr"], Path(base + ".dds").exists(),
+                            _digest(base + ".png") if state["edited"] else None)
+
+    def find(self, request):
+        self._exact(request.asset)
+        state = self._edit_state(request.asset)
+        return {"asset": request.asset, "project": self.project, "kind": "texture", "edited": state.edited,
+                "hand_edited": state.hand_edited, "saved_recolour": state.saved_recolour,
+                "hdr": state.hdr, "dds_override": state.dds_override}
+
+    def preview(self, request):
+        self._exact(request.asset)
+        spec = texture_recolour.recipe(request.colour, request.mode, request.strength)
+        state = self._edit_state(request.asset)
+        if state.hdr or state.dds_override:
+            raise ValueError("Use the desktop texture editor for HDR or a DDS override.")
+        work_base = texture.ensure_work_base(request.asset, prefer_exact=True)
+        if work_base and hdr_texture.candidate(work_base):
+            raise ValueError("Use the desktop texture editor for cubemaps.")
+        _, source = routes._recolour_source({"game_rel": request.asset})
+        source_hash = _digest(source)
+        cache = os.path.join(config.CACHE_3DVIEW, "recolour")
+        png = Path(texture_recolour.preview(source, spec, cache, source_revision=source_hash)).read_bytes()
+        if _digest(source) != source_hash:
+            raise ValueError("The original changed during preview. Make a fresh preview.")
+        preview_id = secrets.token_hex(16)
+        self.previews[preview_id] = PendingPreview(request.asset, source, source_hash, state, spec)
+        if len(self.previews) > 24:
+            self.previews.popitem(last=False)
+        return {"asset": request.asset, "preview_id": preview_id, "recipe": spec,
+                "hand_edited": state.hand_edited, "saved": False}, types.ImageContent(
+                    type="image", mimeType="image/png", data=b64encode(png).decode("ascii"))
+
+    def save(self, request):
+        self._exact(request.asset)
+        pending = self.previews.get(request.preview_id)
+        if not pending or pending.asset != request.asset:
+            raise ValueError("Preview identity is missing, expired or belongs to another texture.")
+
+        def confirm_current_preview():
+            if self._edit_state(request.asset) != pending.edit_state or _digest(pending.source) != pending.source_hash:
+                self.previews.pop(request.preview_id, None)
+                raise ValueError("The texture changed since preview. Make a fresh preview before saving.")
+
+        confirm_current_preview()
+        result = routes._save_recolour(request.asset, pending.recipe, pending.source,
+                                       replace=request.replace_hand_edit,
+                                       before_replace=confirm_current_preview)
+        if not result["ok"]:
+            return result
+        del self.previews[request.preview_id]
+        return {"ok": True, "project": self.project, "asset": request.asset,
+                "saved": True, "replaced_hand_edit": pending.edit_state.hand_edited}
+
+    def export(self, request):
+        selected = request.selected_assets
+        if len(selected) != len(set(selected)):
+            raise ValueError("Select each saved texture once.")
+        for asset in selected:
+            self._exact(asset)
+            if not self._edit_state(asset).saved_recolour:
+                raise ValueError(f"{asset} requires a current saved PNG recolour with no DDS override.")
+
+        self.exports.mkdir(parents=True, exist_ok=True)
+        destination = Path(config.project_dir(request.name, root=self.exports))
+        if any(path.name.casefold() == request.name.casefold() for path in self.exports.iterdir()):
+            raise ValueError("That export name already exists. Choose a new name.")
+        destination.mkdir()
+        try:
+            result = texture.build_mod(request.name, selected, [], str(destination), force=False)
+            if not result["ok"]:
+                return {"ok": False, "project": self.project, "selected_assets": selected,
+                        "error": result["error"], "applied": [], "skipped": result.get("skipped", []),
+                        "artifacts": []}
+            artifacts = [{"path": str(path), "size": path.stat().st_size, "sha256": _digest(path)}
+                         for path in map(Path, result["artifacts"])]
+            return {"ok": True, "project": self.project, "format": "cooked_iostore",
+                    "selected_assets": selected, "applied": result.get("applied", []),
+                    "skipped": result.get("skipped", []), "artifacts": artifacts}
+        finally:
+            if not any(destination.iterdir()):
+                destination.rmdir()
+
+
+def run(root, instance, protocol_out):
+    session = TextureSession(root, instance)
+    server = Server("atelier-textures", version="0.1.0")
+
+    @server.list_tools()
+    async def list_tools():
+        return [types.Tool(name=name, description=schema.__doc__, inputSchema=schema.model_json_schema())
+                for name, (schema, _) in session.tools.items()]
+
+    @server.call_tool()
+    async def call_tool(name, arguments):
+        schema, handler = session.tools[name]
+        request = schema.model_validate(arguments)
+        if request.project != session.project:
+            raise ValueError("Supply the exact scratch project configured at init.")
+        project_root = str(session.root)
+        with operations.project_use(project_root, write=name != "find_texture"), config.project_context(project_root):
+            recover_project_writes(project_root)
+            result = handler(request)
+        if isinstance(result, tuple):
+            data, preview = result
+        else:
+            data, preview = result, None
+        content = [types.TextContent(type="text", text=json.dumps(data))]
+        if preview:
+            content.append(preview)
+        return types.CallToolResult(isError=data.get("ok") is False, structuredContent=data, content=content)
+
+    async def serve():
+        stdout = anyio.wrap_file(TextIOWrapper(protocol_out.buffer, encoding="utf-8"))
+        async with stdio_server(stdout=stdout) as streams:
+            await server.run(*streams, server.create_initialization_options())
+
+    asyncio.run(serve())

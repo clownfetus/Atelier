@@ -687,32 +687,35 @@ def register(app, R):
         return static_file(os.path.basename(path), root=os.path.dirname(path), mimetype="image/png")
 
 
+    def _save_recolour(gr, spec, source, *, replace=False, before_replace=None):
+        from atelier.handlers import texture_recolour
+        state = _recolour_state(gr)
+        if state["hdr"]:
+            raise ValueError("HDR textures can't be recoloured here.")
+        if state["hand_edited"] and replace is not True:
+            return {"ok": False, "needs_replace": True,
+                    "error": "This texture has other edits. Recolouring replaces them."}
+        cb = R.ensure_work_base(gr)
+        if not cb or not os.path.exists(cb + ".uasset"):
+            raise ValueError("The game texture could not be extracted, so it can't ship in a mod.")
+        target = R._import_base(gr) + ".png"
+        stamp = texture_recolour.save(source, target, spec, before_replace=before_replace)
+        R._project_meta.set_recolour(R.get_import_root(), gr, {**spec, "stamp": stamp})
+        thumb = os.path.join(R.THUMBS_DIR, *gr.split("/")) + ".png"
+        try:
+            if os.path.exists(thumb): os.remove(thumb)
+        except OSError:
+            pass
+        items = R._imported_items(gr)
+        return {"ok": True, "token": R.token(gr), "game_rel": gr, "ver": _tex_version(gr),
+                "imported": items[0] if items else None}
+
     @app.post("/api/texture_recolour")
     def api_texture_recolour_save():
-        from atelier.handlers import texture_recolour
         response.content_type = "application/json"
         try:
             gr, spec, source, body = _recolour_request()
-            state = _recolour_state(gr)
-            if state["hdr"]:
-                raise ValueError("HDR textures can't be recoloured here.")
-            if state["hand_edited"] and body.get("replace") is not True:
-                return json.dumps({"ok": False, "needs_replace": True,
-                                   "error": "This texture has other edits. Recolouring replaces them."})
-            cb = R.ensure_work_base(gr)
-            if not cb or not os.path.exists(cb + ".uasset"):
-                raise ValueError("The game texture could not be extracted, so it can't ship in a mod.")
-            target = R._import_base(gr) + ".png"
-            stamp = texture_recolour.save(source, target, spec)
-            R._project_meta.set_recolour(R.get_import_root(), gr, {**spec, "stamp": stamp})
-            thumb = os.path.join(R.THUMBS_DIR, *gr.split("/")) + ".png"
-            try:
-                if os.path.exists(thumb): os.remove(thumb)
-            except OSError:
-                pass
-            items = R._imported_items(gr)
-            return json.dumps({"ok": True, "token": R.token(gr), "game_rel": gr, "ver": _tex_version(gr),
-                               "imported": items[0] if items else None})
+            return json.dumps(_save_recolour(gr, spec, source, replace=body.get("replace")))
         except Exception as e:
             return json.dumps({"ok": False, "error": str(e)})
 
@@ -926,7 +929,9 @@ def register(app, R):
         "_model_glb": _model_glb,
         "_preview_surface": _preview_surface,
         "_recolour_request": _recolour_request,
+        "_recolour_source": _recolour_source,
         "_recolour_state": _recolour_state,
+        "_save_recolour": _save_recolour,
         "_scaled_texture_png": _scaled_texture_png,
         "_showcase_texture_slots": _showcase_texture_slots,
         "_tex_version": _tex_version,
