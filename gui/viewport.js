@@ -1416,8 +1416,11 @@ function resumeLibraryHandoff(handoff, binding) {
   inspection.show();
   const focus = assembly.restoreLibraryBinding(binding);
   requestAnimationFrame(() => {
+    if (generation !== handoff.generation || lobbyShape !== handoff.form
+        || viewportProject !== handoff.project || window.atelierProject?.() !== handoff.project
+        || !$('viewport-overlay').classList.contains('active')) return;
     onResize();
-    if (focus.isConnected) focus.focus({preventScroll:true});
+    focus().focus({preventScroll:true});
   });
   invalidateFrame();
   animation.resume(handoff.playing);

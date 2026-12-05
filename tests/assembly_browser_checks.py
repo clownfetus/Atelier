@@ -671,6 +671,8 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     material_card.press('Shift+F10')
     show.press('Enter')
     expect(reveal_material).to_be_focused()
+    tab.evaluate("() => new Promise(resolve => {window.dispatchEvent(new Event('atelier:project-assets')); requestAnimationFrame(() => requestAnimationFrame(resolve));})")
+    expect(reveal_material).to_be_focused()
     expect(tab.locator('#assembly-material-context')).to_contain_text(material)
     checks.append('The selected material reveals its exact folder and returns keyboard focus to the same material details')
 
@@ -704,6 +706,8 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     exact_card.press('Shift+F10')
     show.press('Enter')
     expect(view).to_be_visible()
+    expect(reveal).to_be_focused()
+    tab.evaluate("() => new Promise(resolve => {window.dispatchEvent(new Event('atelier:project-assets')); requestAnimationFrame(() => requestAnimationFrame(resolve));})")
     expect(reveal).to_be_focused()
     after = tab.evaluate('__assembly.state()')
     assert all(before[key] == after[key] for key in ('surface','instance','mesh','form','selected','project','decodes'))

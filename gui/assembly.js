@@ -446,13 +446,22 @@ export function createAssemblyView(api) {
     cancelAnimationFrame(syncFrame);
     syncFrame = 0;
     sync();
-    let host = $('assembly-texture-actions');
-    if (!texture) {
-      host = context.querySelector('.assembly-material-details');
-      if (host) host.open = true;
-    }
+    const target = libraryBinding(hitSection(sections, surface), selectedInfo(), texture);
+    // The next resize or reference refresh can rebuild both panels. Resolve the
+    // current node when focus is applied, not the one made by this sync.
+    return () => libraryRevealControl(target, true)
+      || $('viewport-canvas');
+  }
+
+  function libraryRevealControl(target, openDetails = false) {
+    if (!target) return null;
+    const source = target.textureSlot ? texture : null;
+    if (target.textureSlot && !source) return null;
+    if (!sameLibraryBinding(libraryBinding(hitSection(sections, surface), selectedInfo(), source), target)) return null;
+    const host = source ? $('assembly-texture-actions') : context.querySelector('.assembly-material-details');
+    if (openDetails && !source && host) host.open = true;
     const reveal = host?.querySelector('.assembly-library-reveal');
-    return reveal?.getClientRects().length ? reveal : $('viewport-canvas');
+    return reveal?.getClientRects().length ? reveal : null;
   }
 
   function updateRelationships() {
@@ -550,6 +559,10 @@ export function createAssemblyView(api) {
 
   function sync() {
     if (!active) return;
+    const focusedReveal = document.activeElement?.closest('.assembly-library-reveal');
+    const revealSource = focusedReveal && $('assembly-texture-actions').contains(focusedReveal) ? texture : null;
+    const revealBinding = focusedReveal
+      ? libraryBinding(hitSection(sections, surface), selectedInfo(), revealSource) : null;
     const state = api.state(); sections = modelSections(state.objects, state.metadata);
     if (state.selected !== lastMaterial) {
       if (surface?.name !== state.selected) {
@@ -562,6 +575,9 @@ export function createAssemblyView(api) {
     }
     if (surface && !hitSection(sections, surface)) { surface = null; clearLink(); }
     renderGeometry(); renderMaterial(); renderTextures(); renderEffects(); updateRelationships();
+    if (focusedReveal && !focusedReveal.isConnected && document.activeElement === document.body) {
+      libraryRevealControl(revealBinding)?.focus({preventScroll:true});
+    }
     const info = state.data[state.selected];
     if (worklight) {
       const target = destination();
