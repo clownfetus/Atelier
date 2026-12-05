@@ -8,7 +8,7 @@ const directions = {perspective:[.32,.10,1], front:[0,0,1], back:[0,0,-1], left:
 
 // Presentation owns disposable variants, never the model's editable materials or project files.
 export function createViewportInspection(api) {
-  const {renderer, scene, camera, controls, grid, modelRoot, lights} = api;
+  const {renderer, scene, camera, controls, grid, modelRoot, lights, invalidate} = api;
   let view = 'perspective', fitOnResize = true, wireframe = false, showGrid = true;
   let gameGrid = false;
   const gameStage = createGalleryStage($('viewport-stage'), refresh, () => reducedMotion.matches, api.beginGalleryLoad);
@@ -39,6 +39,7 @@ export function createViewportInspection(api) {
   scene.add(uvMarker);
   const _uvA = new THREE.Vector3(), _uvB = new THREE.Vector3(), _uvC = new THREE.Vector3();
   function showUvMarker(payload) {
+    invalidate();
     if (!payload || !uvOpen || showcaseMode) { uvMarker.visible = false; return; }
     const { u, v, layout, surface } = payload;
     const geom = surface?.object?.geometry;
@@ -81,6 +82,7 @@ export function createViewportInspection(api) {
     uvMarker.visible = false;
   }
   async function openUV() {
+    invalidate();
     if (showcaseMode && !uvOpen) return;
     const request = ++uvRequest;
     uvOpen = !uvOpen;
@@ -130,6 +132,7 @@ export function createViewportInspection(api) {
     return meshQaPromise;
   }
   function syncMeshQaUI() {
+    invalidate();
     const summary = $('viewport-qa-summary');
     const ghostBtn = $('viewport-qa-ghost');
     const backBtn = $('viewport-qa-backfaces');
@@ -233,6 +236,7 @@ export function createViewportInspection(api) {
     return showcaseDuoPromise;
   }
   function syncShowcaseDuoUI() {
+    invalidate();
     const btn = $('viewport-showcase-duo');
     if (!btn) return;
     btn.hidden = !showcaseMode;
@@ -324,7 +328,7 @@ export function createViewportInspection(api) {
   }
   // The loaded appearance simply replaces the old one; Showcase rebuilds its toon variants from it.
   function materialize() { if(showcaseMode)setShowcase(true); }
-  reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) finishCamera(); });
+  reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) finishCamera(); invalidate(); });
   window.addEventListener('pagehide', () => {toonGradient.dispose();replacedCopy.dispose();}, {once:true});
 
   function worldBoxes() {
@@ -383,6 +387,7 @@ export function createViewportInspection(api) {
     camera.updateProjectionMatrix();
     if (!focusBox) { grid.position.set(center.x, box.min.y - scale * .001, center.z); grid.scale.setScalar(scale / 200); }
     fitOnResize = true;
+    invalidate();
   }
 
   function finishCamera(complete = true) {
@@ -400,6 +405,7 @@ export function createViewportInspection(api) {
     const baseOffset = camera.position.clone().sub(controls.target);
     if (!baseOffset.lengthSq()) return;
     weightedMotion = { start: performance.now(), dur: 380, baseOffset, rad: THREE.MathUtils.degToRad(deltaDeg) };
+    invalidate();
   }
   const _yAxis = new THREE.Vector3(0, 1, 0), _weightedOff = new THREE.Vector3();
   const _axisInv = new THREE.Quaternion(), _axisVec = new THREE.Vector3(), _axisLastQ = new THREE.Quaternion(NaN, NaN, NaN, NaN);
@@ -438,6 +444,7 @@ export function createViewportInspection(api) {
   }
 
   function refresh() {
+    invalidate();
     syncGameStage();
     const objects = api.objects(), visible = objects.filter(o => o.root.visible);
     let triangles = 0;
@@ -463,6 +470,7 @@ export function createViewportInspection(api) {
   }
 
   function setComparison(mode) {
+    invalidate();
     comparison = mode;
     for (const value of ['edited','original','wipe']) $('viewport-' + value).setAttribute('aria-pressed', String(value === mode));
     $('viewport-comparison').hidden = mode !== 'wipe';
@@ -606,6 +614,7 @@ export function createViewportInspection(api) {
   }
 
   function updateRegions() {
+    invalidate();
     $('viewport-regions').setAttribute('aria-pressed', String(regions));
     $('viewport-region-legend').hidden = !regions || showcaseMode;
   }
@@ -615,7 +624,7 @@ export function createViewportInspection(api) {
   // must be rebuilt: otherwise a late black emissive mask leaves the whole part glowing white.
   const variantSlots=['map','alphaMap','emissiveMap','normalMap','bumpMap','aoMap','lightMap','roughnessMap','metalnessMap','displacementMap','specularMap','gradientMap'];
   const shaderVariant=m=>variantSlots.map(key=>m[key]?`${m[key].channel}:${m[key].format}`:'-').join('/')+[m.side,m.transparent,m.blending,m.vertexColors,m.flatShading,m.alphaHash,m.premultipliedAlpha,m.toneMapped,m.aoMap?.userData.hairDetail,m.userData.hasShadowUV].join();
-  function displayMaterial(source, original, showcase,comic=false) {
+  function displayMaterial(source, original, showcase, comic, mesh) {
     if (!source.visible) return source;
     const base = original ? originals.get(source) || source : source;
     const overlay = !showcase && regions && overlays.get(source.name);
@@ -658,7 +667,7 @@ export function createViewportInspection(api) {
     }
     material.wireframe = !showcase && wireframe;material.visible=source.visible;
     // Tween disposable display colors in linear space, preserving exact saved values.
-    if (!overlay) effects.tint(material,base,showcase,lighting==='emissive',lighting==='hero-gallery' && material.isMeshStandardMaterial);
+    if (!overlay) effects.tint(material,base,showcase,lighting==='emissive',lighting==='hero-gallery' && material.isMeshStandardMaterial, mesh);
     if (oldMap !== material.map || oldWireframe !== material.wireframe || variant !== shaderVariant(material)) material.needsUpdate = true;
     return material;
   }
@@ -674,7 +683,7 @@ export function createViewportInspection(api) {
       if (!mesh.isMesh) return;
       restore.push([mesh, mesh.material]);
       const shown = m => m.userData?.heldDuplicate || (m.userData?.previewAbilityWeapon && !showAbilityWeapons)
-        ? replacedCopy : !m.visible ? m : displayMaterial(m, original, showcase,toon);
+        ? replacedCopy : !m.visible ? m : displayMaterial(m, original, showcase, toon, mesh);
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(shown) : shown(mesh.material);
     });
       const previousClear = renderer.autoClear;
@@ -691,6 +700,8 @@ export function createViewportInspection(api) {
 
   function render(showcase = false,comic=showcaseMode,canonical=false) {
     const captured=showcase;
+    const moving = () => !!cameraMove || !!weightedMotion || effects.moving() || (gameBackdrop() && gameStage.moving());
+    effects.beginFrame();
     showcase ||= comic;
     if (!captured) { updateCamera(); updateAxes(); }
     if (!captured) window.AtelierMotion?.viewportPoster?.frame(assetsLoading);
@@ -698,7 +709,7 @@ export function createViewportInspection(api) {
     if (comparison !== 'wipe' || showcase) {
       renderPass(!showcase && comparison === 'original', showcase,comic,canonical);
       if (!showcase) effects.drawOutline(related || hovered, comparison === 'original' ? originalFor : null);
-      return;
+      return moving();
     }
     const size = renderer.getSize(new THREE.Vector2());
     const divider = Math.round(size.x * Number($('viewport-wipe-range').value) / 100);
@@ -707,6 +718,7 @@ export function createViewportInspection(api) {
       renderer.setScissor(0, 0, divider, size.y); renderPass(true); effects.drawOutline(related || hovered, originalFor);
       renderer.setScissor(divider, 0, size.x - divider, size.y); renderPass(false); effects.drawOutline(related || hovered);
     } finally { renderer.setScissorTest(false); }
+    return moving();
   }
 
   function pick(event) {
@@ -726,11 +738,13 @@ export function createViewportInspection(api) {
     return null;
   }
 
-  function clearHover() { hovered = null; $('viewport-hover').hidden = true; if (uvOpen) uvInspector?.hover?.(null); }
+  function clearHover() { if (hovered) invalidate(); hovered = null; $('viewport-hover').hidden = true; if (uvOpen) uvInspector?.hover?.(null); }
   renderer.domElement.addEventListener('pointermove', event => {
     if (event.buttons || capture) { clearHover(); return; }
     const hit = pick(event);
-    hovered = hit?.name || null;
+    const next = hit?.name || null;
+    if (hovered !== next) invalidate();
+    hovered = next;
     if (uvOpen) uvInspector?.hover?.(hit);
     const hint = $('viewport-hover'); hint.hidden = !hovered;
     if (api.pickingColour?.()) {
@@ -765,7 +779,7 @@ export function createViewportInspection(api) {
   function chooseView(value) { view = value; $('viewport-view').value = value; frame(); }
   $('viewport-view').addEventListener('change', event => chooseView(event.target.value));
   $('viewport-fit').addEventListener('click', () => frame(true,true));
-  $('viewport-wireframe').addEventListener('click', () => { wireframe = !wireframe; $('viewport-wireframe').setAttribute('aria-pressed', String(wireframe)); });
+  $('viewport-wireframe').addEventListener('click', () => { wireframe = !wireframe; $('viewport-wireframe').setAttribute('aria-pressed', String(wireframe)); invalidate(); });
   $('viewport-grid').addEventListener('click', () => {
     if (gameBackdrop()) gameGrid = !gameGrid;
     else if (showcaseMode) showcaseGrid = !showcaseGrid;
@@ -774,9 +788,11 @@ export function createViewportInspection(api) {
   });
   $('viewport-floor-style')?.addEventListener('change', event => {
     grid.userData.setMode?.(event.target.value);
+    invalidate();
     if (!showGrid && !showcaseMode) { showGrid = true; refresh(); }
   });
-  new MutationObserver(() => grid.userData.syncTheme?.()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  new MutationObserver(() => { grid.userData.syncTheme?.(); invalidate(); }).observe(document.documentElement,
+    { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
   const LIGHT_PRESETS = {
     studio: { hemi: [0xffffff, 0x404050, .45], key: [0xffffff, 1.4, 1, 2, 1.5], fill: [0xe0eaff, .78, -1.35, .75, -1.7], env: .45 },
     'hero-gallery': { hemi: [0xfff4e6, 0x5d5669, .76], key: [0xffeedb, 2.05, -1, 1.8, 2.1], fill: [0xeaf0ff, .55, 1.4, .7, 1.0],
@@ -810,6 +826,7 @@ export function createViewportInspection(api) {
   $('viewport-lighting').addEventListener('change', event => applyLighting(event.target.value));
   $('viewport-bloom').addEventListener('click', event => {
     const enabled = event.currentTarget.getAttribute('aria-pressed') !== 'true';
+    invalidate();
     try { effects.setBloom(enabled); event.currentTarget.setAttribute('aria-pressed',String(enabled)); }
     catch (error) { effects.setBloom(false); event.currentTarget.setAttribute('aria-pressed','false'); api.notify('Bloom unavailable on this renderer','warning'); }
   });
@@ -825,12 +842,16 @@ export function createViewportInspection(api) {
   $('viewport-backdrop-color').addEventListener('input',backdrop); backdrop();
   for (const mode of ['edited','original','wipe']) $('viewport-' + mode).addEventListener('click', () => chooseComparison(mode));
   $('viewport-regions').addEventListener('click', toggleRegions);
-  $('viewport-wipe-range').addEventListener('input', event => $('viewport-comparison').style.setProperty('--wipe', event.target.value + '%'));
+  $('viewport-wipe-range').addEventListener('input', event => {
+    $('viewport-comparison').style.setProperty('--wipe', event.target.value + '%');
+    invalidate();
+  });
   const wipeLine = $('viewport-wipe-line');
   const moveWipe = event => {
     const rect = $('viewport-stage').getBoundingClientRect();
     const percent = Math.round(Math.max(0,Math.min(100,(event.clientX-rect.left)/rect.width*100)));
     $('viewport-wipe-range').value = String(percent); $('viewport-comparison').style.setProperty('--wipe',percent+'%');
+    invalidate();
   };
   wipeLine.addEventListener('pointerdown',event=>{wipeLine.setPointerCapture(event.pointerId);moveWipe(event);event.preventDefault();});
   wipeLine.addEventListener('pointermove',event=>{if(wipeLine.hasPointerCapture(event.pointerId)) moveWipe(event);});
@@ -1298,6 +1319,7 @@ export function createViewportInspection(api) {
   // While the model's appearance loads, the texture loader works Inline in the stage's corner and the model stays in view.
   let appearanceGlyph = null;
   function setLoading(value) {
+    invalidate();
     assetsLoading=!!value;
     renderer.domElement.setAttribute('aria-busy',String(assetsLoading));
     $('viewport-stage').classList.toggle('vp-assets-loading',assetsLoading);
@@ -1308,7 +1330,7 @@ export function createViewportInspection(api) {
     if(!appearanceGlyph&&host)try{appearanceGlyph=window.AtelierMotion?.glyph?.mount(host,{state:'busy',asset:'texture'})||null;}catch(_){appearanceGlyph=null;host.replaceChildren();}
   }
   return {frame, refresh, render, reset, clearMaterials, show, closed, keydown, materialize, setLoading,cardPoster,setShowcase,weightedSettle,
-    preserveFraming:()=>{fitOnResize=false;}, frameIfFit:()=>{if(fitOnResize)frame(true);}, setRelated:value=>{related=value;},
+    preserveFraming:()=>{fitOnResize=false;}, frameIfFit:()=>{if(fitOnResize)frame(true);}, setRelated:value=>{if(related!==value)invalidate();related=value;},
     selectSurface:surface=>{uvSurface=surface;if(uvOpen)uvInspector?.select(surface);},
     inspectSurface:surface=>{uvSurface=surface;if(!uvOpen)openUV();else uvInspector?.select(surface);},
     retireTexture:effects.retireTexture, presentationState:()=>({...effects.state(),moving:!!cameraMove,assetsLoading,showcase:showcaseMode,grid:grid.visible,floorMode:grid.userData.getMode?.()||'grid'}),

@@ -41,7 +41,7 @@ const texCache  = new Map();   // texGameRel -> THREE.Texture, shared/reused acr
 const texPending = new Map();
 
 let renderer, scene, camera, controls, grid, modelRoot;
-let raf = 0, inited = false;
+let raf = 0, inited = false, contextLost = false;
 let inspection, soloSnapshot = null, soloTarget = null, materialReturnObserver = null;
 let animation, skinVfx, lastFrame = 0;
 let materialTask = null;
@@ -58,7 +58,7 @@ const recolour = createViewportRecolour({
   fetch:(url, options) => projectFetch(url, options), retint:name => retint(name), note:(message, kind) => note(message, kind),
   project:() => viewportProject, retireTexture:tex => inspection?.retireTexture ? inspection.retireTexture(tex) : tex?.dispose?.(),
   rebuild:() => buildPanel(), reload:() => reloadMaterials(),
-  previewChanged:() => refreshViewportEditStatus(),
+  previewChanged:() => { refreshViewportEditStatus(); invalidateFrame(); },
   // A saved recolour replaces the map on every part that draws this texture.
   applied:(texture, ver) => Promise.all(Object.entries(matData).filter(([, info]) => info.texture_roles?.basecolor === texture)
     .map(([name, info]) => { info.tex_ver = {...info.tex_ver, [texture]:ver}; return applyMatTexture(name, texture, 'map', ver); })),
@@ -83,6 +83,7 @@ const pbrOwnedTextures = new Set();
 const pbrMaterialDefaults = new WeakMap();
 
 function clearPbrDetail() {
+  invalidateFrame();
   pbrRevision++;
   for (const mats of Object.values(matsByName)) {
     for (const m of mats) {
@@ -159,6 +160,7 @@ async function applyPbrDetail(enabled) {
         m.needsUpdate = true;
       }
       count++;
+      invalidateFrame();
     };
     if (roles.normal && !detail.normal) jobs.push(loadMap(roles.normal, 'normal').catch(() => {}));
     if (roles.orm && !detail.orm) jobs.push(loadMap(roles.orm, 'orm').catch(() => {}));
@@ -391,16 +393,18 @@ function init() {
   window.addEventListener('pagehide', () => environment?.dispose(), {once:true});
   canvas.addEventListener('webglcontextlost', event => {
     event.preventDefault();
-    if (raf) { cancelAnimationFrame(raf); raf = null; }
+    contextLost = true;
+    stopFrames();
     note('Graphics context paused — waiting for GPU recovery…', 'warning');
   });
   canvas.addEventListener('webglcontextrestored', () => {
+    contextLost = false;
     buildEnvironment();
     for (const tex of texCache.values()) tex.needsUpdate = true;
     for (const tex of liveDyeTextures.values()) tex.needsUpdate = true;
     for (const tex of pbrOwnedTextures) tex.needsUpdate = true;
     onResize();
-    if ($('viewport-overlay')?.classList.contains('active') && !raf) raf = requestAnimationFrame(animate);
+    invalidateFrame();
     note('3D graphics context restored.', 'info');
   });
   camera = new THREE.PerspectiveCamera(40, 1, 0.1, 1e6);
@@ -408,6 +412,7 @@ function init() {
   controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
+  controls.addEventListener('change', invalidateFrame);
 
   const hemisphere = new THREE.HemisphereLight(0xffffff, 0x404050, .45); scene.add(hemisphere);
   const key  = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(1, 2, 1.5);   scene.add(key);
@@ -466,8 +471,11 @@ function init() {
     pickColour:hit => recolour.handlePick({materialName: hit.name, u: hit.uv?.x, v: hit.uv?.y}),
     cancelPickColour:() => recolour.cancelPick(),
     ready:()=>!modelLoading && !materialTask && !animation.loading() && !saving && !visibilityBusy.size, refreshEdits:refreshFoot,
-    pauseAnimation:()=>animation.pause(), resumeAnimation:state=>animation.resume(state)});
-  skinVfx = createSkinVfxEditor(projectFetch);
+    pauseAnimation:()=>{
+      if (inspection?.capturing()) skinVfx?.drawGuide(camera, false);
+      return animation.pause();
+    }, resumeAnimation:state=>animation.resume(state), invalidate:invalidateFrame});
+  skinVfx = createSkinVfxEditor(projectFetch, invalidateFrame);
   assembly = createAssemblyView({
     state:()=>({data:matData, edited, selected:selectedMaterial, objects, metadata:meshMeta, project:viewportProject, loading:modelLoading || !!materialTask}),
     camera, label:materialLabel, group:materialGroup, swatch:materialChipColor, fetch:projectFetch, url:projectUrl,
@@ -551,6 +559,7 @@ function onResize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   inspection?.resized();
+  invalidateFrame();
 }
 
 function fitViewportMenu(menu) {
@@ -559,10 +568,26 @@ function fitViewportMenu(menu) {
   menu.style.setProperty('--vp-popover-room', `${Math.max(0, Math.floor(room))}px`);
 }
 
-function animate() {
-  if (document.hidden) { raf = 0; lastFrame = 0; return; }
-  raf = requestAnimationFrame(animate);
-  const now = performance.now();
+function canRender() {
+  return inited && !document.hidden && !contextLost &&
+    $('viewport-overlay')?.classList.contains('active') && !inspection?.capturing();
+}
+
+// A dormant scene uses no animation frame callbacks. Mutations coalesce into one frame,
+// which keeps ticking only while orbit damping, playback or a presentation effect needs it.
+function invalidateFrame() {
+  if (!raf && canRender()) raf = requestAnimationFrame(animate);
+}
+
+function stopFrames() {
+  if (raf) cancelAnimationFrame(raf);
+  raf = 0;
+  lastFrame = 0;
+}
+
+function animate(now) {
+  raf = 0;
+  if (!canRender()) { lastFrame = 0; return; }
   animation.update(lastFrame ? Math.min((now-lastFrame)/1000,.05) : 0); lastFrame = now;
   for (const object of objects) if (object.kind === 'weapon') {
     if(object.paired)object.paired.root.visible=object.root.visible && object.hand==='both' && !!object.paired.binding;
@@ -570,14 +595,14 @@ function animate() {
     if(object.paired?.root.visible)updateWeapon(object.paired,object.paired.binding);
   }
   controls.update();
-  inspection.render();
-  skinVfx.drawGuide(camera, !inspection.capturing() && $('viewport-showcase').getAttribute('aria-pressed') !== 'true');
+  const moving = inspection.render();
+  skinVfx.drawGuide(camera, $('viewport-showcase').getAttribute('aria-pressed') !== 'true');
+  if (moving || animation.playing()) invalidateFrame();
+  if (!raf) lastFrame = 0;
 }
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && inited && !raf && $('viewport-overlay')?.classList.contains('active')) {
-    lastFrame = 0;
-    animate();
-  }
+  if (document.hidden) stopFrames();
+  else invalidateFrame();
 });
 
 function disposeTree(obj) {
@@ -862,6 +887,7 @@ async function loadObject(object, gen=generation) {
       modelRoot.remove(object.root);
       object.root=gltf.scene;object.animations=gltf.animations;object.rig=rig;
       object.loaded=true;object.loadError=null;modelRoot.add(object.root);
+      invalidateFrame();
       return true;
     } catch(error) {
       if(gen!==generation)return false;
@@ -1220,6 +1246,7 @@ function retint(name) {
     m.userData.galleryShade = shade;
     if (effect) m.translucency = effect;
   }
+  invalidateFrame();
 }
 
 async function applyMatTexture(name, texGameRel, slot = 'map', ver = '0', url = null) {
@@ -1337,7 +1364,7 @@ async function openConnectedEditor(overlayId, openEditor, refresh = true) {
   controls.enableDamping = damping;
   inspection.preserveFraming(); cancelMaterialLoad();
   $('viewport-overlay').classList.remove('active');
-  if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  stopFrames();
   let returned = false, opened = false;
   materialReturnObserver?.disconnect();
   const resume = async () => {
@@ -1347,7 +1374,7 @@ async function openConnectedEditor(overlayId, openEditor, refresh = true) {
     materialReturnObserver?.disconnect(); materialReturnObserver = null;
     if (gen !== generation || project !== (window.atelierProject?.() || '')) return;
     $('viewport-overlay').classList.add('active'); requestAnimationFrame(onResize);
-    if (!raf) animate();
+    invalidateFrame();
     try {
       if (typeof refresh === 'function') await refresh();
       else if (refresh) {assembly?.invalidateReferences();await loadMaterials(chromaSkin || meshSkin);}
@@ -2035,6 +2062,7 @@ function dyeRebakeMesh(matName, {immediate=false}={}) {
       }
       inspection.retireTexture(liveDyeTextures.get(matName));
       liveDyeTextures.set(matName, tex);
+      invalidateFrame();
     } catch (e) { /* keep the last good bake */ }
     finally { if (blobUrl) URL.revokeObjectURL(blobUrl); }
   };
@@ -2246,7 +2274,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
   inspection.show();
   $('viewport-loading').style.display = 'flex';
   requestAnimationFrame(onResize);
-  if (!raf) animate();
+  invalidateFrame();
   clearModel();
   lobbyForms = lobby?.forms ?? [];
   lobbyShape = lobby?.shape ?? null;
@@ -2342,7 +2370,7 @@ async function openMesh(gameRel, name, skinId) {
   $('viewport-loading').style.display = 'flex';
   $('viewport-loading-msg').textContent = `Decoding ${name || 'mesh'}… first time can take a moment`;
   requestAnimationFrame(onResize);
-  if (!raf) animate();
+  invalidateFrame();
   clearModel();
   const gen = generation;
   modelLoading=true;modelLoad={id:crypto.randomUUID(),project:viewportProject};
@@ -2409,7 +2437,7 @@ async function close({navigate=true}={}) {
   if (inited) { clearModel(); trimTextureCache(0); }
   window.AtelierMotion?.viewportPoster?.end();
   $('viewport-overlay').classList.remove('active');
-  if (raf) { cancelAnimationFrame(raf); raf = 0; }   // stop rendering while hidden (frees the GPU)
+  stopFrames();
   inspection?.closed();
   window.AtelierViewportIdentity?.clear();
   if(navigate && $('viewport-overlay').classList.contains('mounted'))window.AtelierWorkspace?.library({closed:true});
@@ -2452,7 +2480,7 @@ window.addEventListener('beforeunload', event => {
 });
 window.addEventListener('pagehide', () => {
   if(inited)clearModel();
-  if(raf){cancelAnimationFrame(raf);raf=0;}
+  stopFrames();
   inspection?.closed();window.AtelierViewportIdentity?.clear();
 });
 
@@ -2472,7 +2500,7 @@ function focusPendingEdits() {
   else { status.tabIndex = -1; status.focus(); }
   if (inited) {
     requestAnimationFrame(onResize);
-    if (!raf) animate();
+    invalidateFrame();
   }
 }
 
