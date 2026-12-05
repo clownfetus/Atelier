@@ -320,7 +320,8 @@ def run_assembly_checks(context, url, report, checks):
         assert tab.locator('#viewport-material-editor').is_hidden()
         assert 'Materials/MI_Unknown' in tab.locator('#assembly-material-context').inner_text()
         tab.get_by_role('button', name='Show colour controls').click()
-        hex_colour = tab.locator('#viewport-material-editor .vp-hex').first
+        assert not tab.locator('#viewport-material-editor .vp-recolour').count()
+        hex_colour = tab.locator('#viewport-material-editor .vp-quick-colour .vp-hex').first
         hex_colour.fill('#2E69A4')
         hex_colour.press('Tab')
         tab.locator('#viewport-mat-save').click()

@@ -71,7 +71,7 @@ def run_workspace_checks(context, url, report, checks):
         skin = route.request.post_data_json['skin_id']
         route.fulfill(json={'ok': True, 'materials': {name: {
             'game_rel': f'Characters/1029/{skin}/Materials/{name}',
-            'colors': [{'name': 'BaseTint', 'rgba': [.6, .6, .9, 1]}], 'scalars': [],
+            'colors': [{'name': 'BaseTint', 'rgba': [.6, .6, .9, 1]}, {'name': 'DetailTint', 'rgba': [.1, .2, .3, 1]}], 'scalars': [],
             'textures': {'BaseColor': f'Characters/1029/{skin}/Textures/T_Body'},
             'texture_roles': {'basecolor': f'Characters/1029/{skin}/Textures/T_Body'}, 'tex_ver': {}}
             for name in ['MI_Body'] + [f'MI_Equip_{i:02}' for i in range(1, 9)]}})
@@ -217,6 +217,19 @@ def run_workspace_checks(context, url, report, checks):
         page.keyboard.press('Enter')
         expect(details.locator('code')).to_be_hidden()
         assert page.locator('.vp-curve-preset').first.is_hidden()
+        editor = page.locator('#viewport-material-editor')
+        expect(editor.locator('.vp-recolour-file')).to_have_text(texture_rel)
+        expect(editor.get_by_role('tab', name='Colour regions')).to_be_visible()
+        expect(editor.get_by_role('heading', name='Material colours', exact=True)).to_be_visible()
+        assert editor.locator('.vp-recolour').evaluate("el => el.nextElementSibling.matches('.vp-material-colours')")
+        expect(editor.get_by_role('button', name='Open full material editor')).to_be_visible()
+        shader_toggle = editor.locator('.vp-advanced > summary')
+        expect(shader_toggle).to_contain_text('Shader colours')
+        shader_toggle.press('Enter')
+        expect(editor.locator('.vp-advanced input[type=color]').first).to_be_visible()
+        shader_toggle.press('Enter')
+        expect(editor.locator('.vp-advanced input[type=color]').first).to_be_hidden()
+        checks.append('The exact recolour target and whole/region controls lead; quick material controls and full editor stay discoverable; only additional shader colours are disclosed')
         page.set_viewport_size({'width': 1024, 'height': 768})
         page.get_by_role('slider', name='Strength').fill('64')
         page.get_by_text('Preview only', exact=True).wait_for()
@@ -247,7 +260,7 @@ def run_workspace_checks(context, url, report, checks):
                 assert page.locator('#viewport-skin-card').is_hidden()
                 assert page.locator('#viewport-material-editor').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
                 for selector in ('.vp-recolour .vp-hex', '.vp-recolour select', '.vp-recolour-strength input',
-                                 '.vp-recolour-curve > summary', '.vp-advanced > summary'):
+                                 '.vp-recolour-curve > summary', '#viewport-material-editor .vp-material-edit'):
                     control = page.locator(selector)
                     control.scroll_into_view_if_needed()
                     bounds = control.evaluate('''el=>{
@@ -266,8 +279,9 @@ def run_workspace_checks(context, url, report, checks):
                 page.locator('.vp-material-select').first.click()
         checks.append('Nine-material inspector keeps full-sized controls, reachable advanced settings and selectable last sections at 900x600 through 1400x900 in both themes')
         page.set_viewport_size({'width': 1400, 'height': 900})
-        page.locator('.vp-hex').first.fill('#9644CC')
-        page.locator('.vp-hex').first.press('Tab')
+        material_hex = page.locator('.vp-quick-colour .vp-hex').first
+        material_hex.fill('#9644CC')
+        material_hex.press('Tab')
         assert page.locator('#viewport-mat-save').is_enabled()
         assert page.locator('#viewport-material-editor').get_by_text('Unsaved changes', exact=True).is_visible()
         assert page.locator('.vp-saved-hex').first.is_visible()
@@ -290,7 +304,7 @@ def run_workspace_checks(context, url, report, checks):
         notice_box, button_box = issue.bounding_box(), save_button.bounding_box()
         assert 0 <= notice_box['y'] - button_box['y'] < 72
         assert notice_box['y'] + notice_box['height'] <= 600
-        assert page.locator('.vp-hex').first.input_value() == '#9644CC'
+        assert material_hex.input_value() == '#9644CC'
         assert page.evaluate('AtelierViewport.hasPendingEdits()')
         assert not imported
         page.screenshot(path=str(report / 'workspace-save-failure-900.png'), animations='disabled')
@@ -341,6 +355,11 @@ def run_workspace_checks(context, url, report, checks):
         expect(filename).to_have_value('Smoke A')
         filename.fill('Magik: Midnight')
         expect(filename).to_have_value('Magik Midnight')
+        expect(page.get_by_role('button', name='Export mod', exact=True)).to_be_in_viewport(ratio=1)
+        footer_scope = page.locator('.export-review-action-scope')
+        expect(footer_scope).to_have_text('1 saved edit to export')
+        page.locator('.export-review-content').evaluate('el => el.scrollTop = el.scrollHeight')
+        expect(footer_scope).to_be_in_viewport(ratio=1)
         expect(page.get_by_role('button', name='Export mod', exact=True)).to_be_in_viewport(ratio=1)
         page.screenshot(path=str(report / 'workspace-export-review-1024.png'), animations='disabled')
         assert page.get_by_role('combobox', name='Destination').input_value() == 'export'

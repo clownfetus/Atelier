@@ -478,6 +478,9 @@
       current.retry = () => callbacks.confirm(reviewed); current.retry();
     }, true);
     build.id = 'export-review-confirm';
+    const n = snapshot.included.length, omitted = snapshot.excluded.length;
+    const scope = el('p', `${n} saved edit${n === 1 ? '' : 's'} to export${omitted ? ` · ${omitted} excluded` : ''}`, 'export-review-action-scope');
+    actions.prepend(scope);
     build.disabled = !snapshot.included.length;
     syncBatchExport(window.AtelierTrayFilters?.profileCount(snapshot.project) ?? snapshot.profileCount ?? 0);
   }

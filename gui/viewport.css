@@ -250,6 +250,10 @@
 .vp-recolour { border-top:1px solid var(--border); padding:14px 0 6px; margin-top:14px; container:recolour-controls / inline-size; }
 .vp-recolour-heading { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px 10px; margin-bottom:10px; }
 .vp-recolour h4 { margin:0; font-size:16px; font-weight:600; }
+.vp-recolour-file { display:block; margin:0 0 10px; font:400 var(--studio-text-micro)/1.45 var(--studio-mono); color:var(--muted); overflow-wrap:anywhere; user-select:text; }
+.vp-material-colours { display:block; border-top:1px solid var(--border); margin:10px 0; padding-top:10px; }
+.vp-material-colours h4 { margin:0 0 10px; font:var(--studio-type-label); font-weight:600; }
+#viewport-material-editor > .vp-material-edit, #viewport-material-editor > .vp-mat-dl { display:block; margin:8px 0; }
 .vp-recolour-preview { display:inline-flex; align-items:center; gap:7px; color:var(--studio-info); font:var(--studio-type-detail); }
 /* Worklight belongs to the texture controls, not to the rendered texture. */
 .vp-recolour-heading, #viewport-head[data-worklight] { position:relative; isolation:isolate; }

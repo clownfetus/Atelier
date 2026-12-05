@@ -94,7 +94,7 @@ body[data-page=workspace] .topbar-navigation { margin-right:auto; }
 #workspace #viewport-head { min-height:60px; padding:10px 16px; }
 #workspace :is(#viewport-close,#viewport-expand,.vp-workspace-label) { display:none; }
 /* Workspace exposes colour editing and comparison. The full model tools are in Library. */
-#workspace :is(#viewport-view-actions,.vp-uv-toggle,#viewport-skin-card,#viewport-mesh-edit,#viewport-blender-send,#viewport-blender-btn,.vp-blender-help,.vp-source-name,.vp-material-edit,.vp-mat-dl,#viewport-wireframe,#viewport-regions) { display:none; }
+#workspace :is(#viewport-view-actions,.vp-uv-toggle,#viewport-skin-card,#viewport-mesh-edit,#viewport-blender-send,#viewport-blender-btn,.vp-blender-help,#viewport-wireframe,#viewport-regions) { display:none; }
 #workspace #viewport-playback:has(#viewport-play:disabled) { display:none; }
 #workspace #viewport-status { margin-left:auto; }
 #workspace #viewport-head #viewport-mat-save { background:var(--drop); border-color:var(--drop); color:var(--on-drop); }
