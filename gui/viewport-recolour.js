@@ -527,12 +527,13 @@ export function createViewportRecolour(api) {
     actions.append(applyButton, cancel, restore);
     const feedback = document.createElement('div'); feedback.className = 'vp-recolour-feedback'; feedback.append(message);
     const controls = {name, key, apply:applyButton, previewLabel, heading, status, message, pickBtn: null, footer};
-    const dockActions = (active) => {
-      if (footer && active) {
-        if (actions.parentElement !== footer) footer.append(feedback, actions);
-      } else if (actions.parentElement !== box) {
-        box.append(actions, feedback);
-      }
+    const dockActions = (pending) => {
+      // Dock the existing controls, not a duplicate. Once saved, retain only
+      // the non-interactive status in the footer; Restore stays in the inspector.
+      const actionHost = footer && pending ? footer : box;
+      const feedbackHost = footer && (pending || saved.recipe) ? footer : box;
+      if (feedback.parentElement !== feedbackHost) feedbackHost.append(feedback);
+      if (actions.parentElement !== actionHost) actionHost.append(actions);
     };
 
     let onCurveChange = () => {};
@@ -601,7 +602,8 @@ export function createViewportRecolour(api) {
           revision++;
           restoreMap();
           applyButton.disabled = true; cancel.hidden = true; restore.hidden = !saved?.edited;
-          dockActions(!!saved.recipe);
+          syncStateLabel(controls);
+          dockActions(false);
           return;
         }
         // A tone curve can be saved on its own using the existing zero-strength whole-texture recipe.
@@ -772,7 +774,7 @@ export function createViewportRecolour(api) {
     toneHeading.append(icon('chevron-right'));
     tone.append(toneHeading, curveEditor(curve, curveView, points => { curve = points; onCurveChange(); }));
     box.append(tone);
-    dockActions(drafts.has(name) || !!saved.recipe);
+    dockActions(drafts.has(name) || savingKeys.has(key));
     panel = controls;
     syncStateLabel(controls);
     applyButton.addEventListener('click', () => apply(name, info, controls));

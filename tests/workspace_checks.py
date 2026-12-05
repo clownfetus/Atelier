@@ -231,6 +231,7 @@ def run_workspace_checks(context, url, report, checks):
         page.screenshot(path=str(report / 'recolour-draft-1024.png'), animations='disabled')
         cancel_preview.click()
         page.wait_for_function('!__workspace.recolouring()')
+        expect(page.locator('#viewport-recolour-footer').get_by_role('button')).to_have_count(0)
         checks.append('At 1024×768 an active texture preview keeps Apply recolour and Cancel preview visible')
         for width, height in [(1400, 900), (1280, 720), (1024, 768), (900, 600)]:
             page.set_viewport_size({'width': width, 'height': height})
@@ -463,13 +464,14 @@ def run_workspace_checks(context, url, report, checks):
         assert not page.evaluate('__workspace.recolouring()')
         expect(footer.get_by_role('status')).to_have_text('Saved to project')
         expect(footer.get_by_text('Saved to project', exact=True)).to_be_in_viewport(ratio=1)
-        expect(footer.get_by_role('button', name='Apply recolour')).to_be_in_viewport(ratio=1)
+        expect(footer.get_by_role('button')).to_have_count(0)
+        expect(apply_recolour).to_be_disabled()
         assert not page.locator('#viewport-head[data-worklight]').count()
         page.screenshot(path=str(report / 'recolour-saved-1024.png'), animations='disabled')
         page.emulate_media(reduced_motion='no-preference')
         page.set_viewport_size({'width': 1400, 'height': 900})
         assert page.locator('.vp-recolour .vp-hex').input_value() == '#2050FF'
-        expect(footer.get_by_role('button', name='Restore original texture')).to_be_visible()
+        expect(section.get_by_role('button', name='Restore original texture')).to_be_visible()
         assert page.locator('.vp-curve-preset[data-preset="Lighter"]').get_attribute('aria-pressed') == 'true'
         page.screenshot(path=str(report / 'workspace-recoloured-1400.png'), animations='disabled')
         page.locator(f'.workspace-slot[data-game-rel="{texture_rel}"] .workspace-restore').click()

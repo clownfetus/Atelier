@@ -2051,7 +2051,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     const label = index === info.emiIdx ? 'Glow colour' : index === info.baseIdx ? 'Material tint' : colors[index].name.replace(/\s*-\s*ColorA$/i,' colour');
     editor.append(colorField(name,colors[index],label,true));
   }
-  const recolourFooter = guided ? $('viewport-recolour-footer') : null;
+  const recolourFooter = guided || assembly?.active() ? $('viewport-recolour-footer') : null;
   const recolourSection = recolour.section(name, info, recolourFooter);
   if (recolourSection) editor.append(recolourSection);
   const advanced = document.createElement('details'); advanced.className = guided ? 'vp-advanced inspector-section' : 'vp-advanced'; advanced.open = !!advancedOpen;
