@@ -179,7 +179,7 @@ def run_job_bulk_checks(page, context, url, report, checks):
         linked.get_by_role('button',name='Go to asset').wait_for()
         assert tab.locator('.job-row').filter(has_text='Multiple assets').get_by_role('button',name='Go to asset').count() == 0
         linked.get_by_role('button',name='Go to asset').click()
-        assert tab.locator('#job-overlay').is_hidden()
+        tab.locator('#job-overlay').wait_for(state='hidden')
         assert tab.locator('#sidebar-list .sb-item').filter(has_text='C_BulkOne').evaluate('el => document.activeElement === el')
         tab.unroute('**/api/jobs',asset_jobs)
         checks.append('Activity returns keyboard focus to the exact edited asset; a multi-asset result does not guess')
