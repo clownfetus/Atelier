@@ -328,7 +328,23 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     if (timeEl) {
       const dur = auditionDuration();
       const cur = auditionPosition();
-      timeEl.textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
+      const time = `${formatTime(cur)} / ${formatTime(dur)}`;
+      if (timeEl.textContent !== time) timeEl.textContent = time;
+      const seek = dlg.querySelector('#as-wave-wrap');
+      const available = dur > 0 && !!activeAudioUrl();
+      if (seek && seek.dataset.seekAvailable !== String(available)) {
+        seek.dataset.seekAvailable = String(available);
+        seek.setAttribute('aria-disabled', String(!available));
+        seek.tabIndex = available ? 0 : -1;
+      }
+      if (seek) {
+        const percent = String(dur > 0 ? Math.round(cur / dur * 100) : 0);
+        if (seek.getAttribute('aria-valuenow') !== percent) {
+          seek.setAttribute('aria-valuenow', percent);
+        }
+        const spoken = `${formatTime(Math.round(cur * 10) / 10)} of ${formatTime(dur)}`;
+        if (seek.getAttribute('aria-valuetext') !== spoken) seek.setAttribute('aria-valuetext', spoken);
+      }
     }
   }
 
@@ -1636,8 +1652,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     waveCard.className = 'as-wave-card';
     waveCard.setAttribute('aria-label', 'Audio waveform preview');
     waveCard.innerHTML = `
-      <div class="as-wave-canvas-wrap" id="as-wave-wrap" title="Click anywhere on the waveform to seek">
-        <canvas id="as-wave-canvas"></canvas>
+      <div class="as-wave-canvas-wrap" id="as-wave-wrap" role="slider" aria-label="Playback position"
+           aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-disabled="true" tabindex="-1"
+           title="Click or use arrow keys to seek">
+        <canvas id="as-wave-canvas" aria-hidden="true"></canvas>
       </div>
       ${state.version === 'original' && clip.original_error ? `<div class="as-wave-notice"></div>` : ''}
       <div class="as-transport">
@@ -1672,6 +1690,20 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     wrap.addEventListener('click', e => {
       const r = wrap.getBoundingClientRect();
       seekToFraction((e.clientX - r.left) / Math.max(1, r.width));
+    });
+    wrap.addEventListener('keydown', e => {
+      if (e.altKey || e.ctrlKey || e.metaKey || wrap.dataset.seekAvailable !== 'true') return;
+      const dur = auditionDuration();
+      if (!dur) return;
+      const current = auditionPosition() / dur;
+      const target = {
+        ArrowLeft: current - .01, ArrowDown: current - .01,
+        ArrowRight: current + .01, ArrowUp: current + .01,
+        PageDown: current - .1, PageUp: current + .1, Home: 0, End: 1,
+      }[e.key];
+      if (target === undefined) return;
+      e.preventDefault();
+      seekToFraction(target);
     });
     stage.append(waveCard);
 

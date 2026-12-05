@@ -564,6 +564,14 @@
   height: 108px;
   cursor: pointer;
 }
+.as-wave-canvas-wrap[aria-disabled="true"] { cursor: default; }
+.as-wave-canvas-wrap:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: -3px;
+}
+@media (forced-colors: active) {
+  .as-wave-canvas-wrap:focus-visible { outline-color: Highlight; }
+}
 #as-wave-canvas {
   display: block;
   width: 100%;
