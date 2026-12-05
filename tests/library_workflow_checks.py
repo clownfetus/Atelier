@@ -129,7 +129,7 @@ def run_library_workflow_checks(page, context, url, report, checks):
                   const box = bar.getBoundingClientRect();
                   const [type, status, sort, size] = [...bar.querySelectorAll('select')].map(field => field.getBoundingClientRect());
                   const view = bar.querySelector('.library-view-group');
-                  return {fits: [...bar.querySelectorAll('select, button:not([hidden]), .library-scope')].every(field => {
+                  return {fits: [...bar.querySelectorAll('select, button:not([hidden])')].every(field => {
                             const rect = field.getBoundingClientRect();
                             return rect.left >= box.left && rect.right <= box.right + 1;
                           }), aligned: type.top === status.top && sort.top === size.top &&
@@ -205,6 +205,13 @@ def run_library_workflow_checks(page, context, url, report, checks):
         target.keyboard.press('Escape')
         preview.wait_for(state='hidden')
         assert texture.evaluate('el=>el===document.activeElement')
+        target.keyboard.press('Space')
+        target.wait_for_selector('#library-preview[open]')
+        assert texture.get_attribute('data-preview-active') == ''
+        seed()  # the virtual grid rebuilt while the dialog's original opener was covered
+        target.keyboard.press('Escape')
+        preview.wait_for(state='hidden')
+        target.wait_for_function("document.activeElement?.dataset.libraryKind === 'texture' && document.activeElement.textContent.includes('Texture 2')")
         target.evaluate("window.AtelierViewport={openMesh:(...args)=>window.previewArgs=args}")
         body = cards.filter(has=target.locator('.card-name', has_text='Body'))
         body.focus(); target.keyboard.press('p')

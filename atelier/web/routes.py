@@ -255,8 +255,8 @@ def api_s_maps_plan():
     from atelier import s_maps
     body = request.json or {}
     if body.get('background'):
-        return _submit_job('s-map-plan', 'Find D/S texture pairs', lambda job: s_maps.plan())
-    return s_maps.plan()
+        return _submit_job('s-map-plan', 'Find D/S texture pairs', lambda job: s_maps.plan(body.get('source')))
+    return s_maps.plan(body.get('source'))
 
 
 @app.post('/api/s_maps/process')

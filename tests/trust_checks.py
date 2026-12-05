@@ -228,6 +228,12 @@ def _setup(context,url,report,checks):
                 assert "couldn't be reached" in tab.locator('[data-row=key] .at-setup-what').inner_text()
                 assert tab.locator('#setup-page-title').inner_text()=='Atelier needs two things from you'
                 assert tab.locator('#setup-save').is_disabled() and tab.locator('#setup-aes').is_visible()
+                next_steps = tab.get_by_role('group', name='Setup needs your attention')
+                assert next_steps.get_by_role('button').count() == 2
+                next_steps.get_by_role('button', name='Choose mapping file').click()
+                assert tab.locator('#setup-usmap').evaluate('input => document.activeElement === input')
+                next_steps.get_by_role('button', name='Enter unlock key').click()
+                assert tab.locator('#setup-aes').evaluate('input => document.activeElement === input')
                 tab.locator('#setup-aes').fill('0x'+'a'*64);tab.locator('#setup-usmap').fill('Fixture.usmap')
                 tab.wait_for_function(rows+"==='done,done,done'")
                 tab.wait_for_function(shown+"==='1,1,1'",timeout=8000)

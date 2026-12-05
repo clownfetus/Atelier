@@ -712,7 +712,7 @@ def register(app, R):
                 pass
             items = R._imported_items(gr)
             return json.dumps({"ok": True, "token": R.token(gr), "game_rel": gr, "ver": _tex_version(gr),
-                               "imported": items[0] if items else None})
+                               "imported": items[0] if items else None, "recipe": spec})
         except Exception as e:
             return json.dumps({"ok": False, "error": str(e)})
 

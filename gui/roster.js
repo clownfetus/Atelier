@@ -335,12 +335,22 @@
     const content=document.createElement('div');content.className='roster-content';content.id='home-heroes-content';
     details.append(heading,content);root.append(details);
     root.classList.toggle('roster-collapsed',!heroesOpen);
+    root.classList.toggle('roster-offline', !data.heroes?.length);
     content.hidden=!heroesOpen;
     toggle.setAttribute('aria-expanded',String(heroesOpen));
     window.AtelierIcons?.createIcons({nodes:[heading]});
     if (!heroesOpen) { heroesRendered = false; return; }
     heroesRendered = true;
-    if (!data.heroes?.length) { window.AtelierPolish?.empty(content,'Catalogue unavailable','Browse the library folders below. Saved artwork will return when available.'); return; }
+    if (!data.heroes?.length) {
+      const notice = document.createElement('p');
+      notice.className = 'roster-offline-note';
+      notice.setAttribute('role', 'status');
+      const title = document.createElement('strong');
+      title.textContent = 'Catalogue unavailable';
+      notice.append(title, 'Browse assets in the folders below.');
+      content.append(notice);
+      return;
+    }
     const filters=document.createElement('div');filters.className='roster-filters';filters.setAttribute('role','group');filters.setAttribute('aria-label','Filter heroes');
     for(const [value,label] of [['all','All'],['edited','Edited'],['recent','Recently opened']]) {
       const button=document.createElement('button');button.className='btn';button.textContent=label;button.setAttribute('aria-pressed',String(value===filter));button.addEventListener('click',()=>{filter=value;render();});filters.append(button);

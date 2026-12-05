@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { createViewportEffects } from './viewport-effects.js';
 import { createGalleryStage } from './viewport-gallery-stage.js';
+import { drawShareCardTrim } from './viewport-share-card.js';
+import { materialProofRows } from './viewport-proof.js';
 import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, loadYggrootRuneAtlas, hairShadowSources, preparePreviewTexture, repairCollapsedPreviewNormals, addLunaEyeAtlasUV } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
@@ -24,6 +26,14 @@ export function createViewportInspection(api) {
   const originals = new Map(), overlays = new Map(), variants = new Map(), textures = new Set();
   const replacedCopy=new THREE.MeshBasicMaterial({visible:false});
   const originalTextures = new Set();
+  const originalProof = new Map();
+  const proof = document.createElement('div');
+  proof.id = 'viewport-proof';
+  proof.hidden = true;
+  proof.setAttribute('role', 'group');
+  proof.setAttribute('aria-label', 'Material comparison evidence');
+  $('viewport-body').before(proof);
+  let proofSignature = '';
   const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
   let down = null, opener = null, assetsLoading = false;
   let related = null;
@@ -324,7 +334,7 @@ export function createViewportInspection(api) {
     }
     syncShowcaseDuoUI();
     updateRegions();refresh();
-    $('viewport-comparison').hidden=comparison!=='wipe' || showcaseMode;
+    syncComparisonChrome();
   }
   // The loaded appearance simply replaces the old one; Showcase rebuilds its toon variants from it.
   function materialize() { if(showcaseMode)setShowcase(true); }
@@ -346,6 +356,26 @@ export function createViewportInspection(api) {
     return boxes;
   }
   const bounds = () => worldBoxes().reduce((box,part)=>box.union(part),new THREE.Box3());
+
+  function worklightGeometry(hit) {
+    const canvas = renderer.domElement.getBoundingClientRect();
+    const projected = new THREE.Vector3();
+    camera.updateMatrixWorld();
+    const screenPoint = point => ({x:canvas.left + (point.x + 1) * canvas.width / 2,
+      y:canvas.top + (1 - point.y) * canvas.height / 2});
+    const point = screenPoint(projected.copy(hit.point).project(camera));
+    const parts = worldBoxes().map(box => {
+      const corners = [];
+      for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+        projected.set(x,y,z).project(camera);
+        if (projected.z < -1 || projected.z > 1) return canvas;
+        corners.push(screenPoint(projected));
+      }
+      return {left:Math.min(...corners.map(corner => corner.x)), right:Math.max(...corners.map(corner => corner.x)),
+        top:Math.min(...corners.map(corner => corner.y)), bottom:Math.max(...corners.map(corner => corner.y))};
+    });
+    return {point, canvas, bounds:parts};
+  }
 
   function frame(keepDirection = false, smooth = false, focusBox = null) {
     const parts = focusBox ? [focusBox] : worldBoxes();
@@ -455,8 +485,8 @@ export function createViewportInspection(api) {
     $('viewport-hidden').hidden = !objects.length || !!visible.length;
     const floor = gameBackdrop() ? gameGrid : showcaseMode ? showcaseGrid : showGrid;
     grid.visible = floor && !!visible.length; $('viewport-grid').setAttribute('aria-pressed', String(floor));
-    for (const id of ['viewport-fit','viewport-view','viewport-wireframe','viewport-poster','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm','viewport-qa-ghost','viewport-qa-backfaces','viewport-qa-stress']) if ($(id)) $(id).disabled = !visible.length;
-    for (const id of ['viewport-poster','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm']) if ($(id)) $(id).disabled ||= !api.ready();
+    for (const id of ['viewport-fit','viewport-view','viewport-wireframe','viewport-poster','viewport-share-card','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm','viewport-qa-ghost','viewport-qa-backfaces','viewport-qa-stress']) if ($(id)) $(id).disabled = !visible.length;
+    for (const id of ['viewport-poster','viewport-share-card','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm']) if ($(id)) $(id).disabled ||= !api.ready();
     for (const id of ['viewport-edited','viewport-original','viewport-wipe']) $(id).disabled = !Object.keys(api.materials().data).length;
     $('viewport-regions').disabled = !Object.values(api.materials().data).some(d => d.dyeable);
     for (const [id,title] of editingControls) {
@@ -469,11 +499,58 @@ export function createViewportInspection(api) {
     $('viewport-show-all').disabled = objects.every(o => o.root.visible);
   }
 
+  function syncComparisonChrome() {
+    const visible = comparison === 'wipe' && !showcaseMode;
+    $('viewport-comparison').hidden = !visible;
+    proof.hidden = !visible;
+    if (!visible) {
+      if (proofSignature) { proofSignature = ''; proof.replaceChildren(); }
+      return;
+    }
+    const {data, edited} = api.materials();
+    const part = api.selectedPart?.();
+    const baseline = originalProof.get(part);
+    const current = data[part];
+    const values = !current || !baseline ? [] : materialProofRows(baseline, current, edited[part]);
+    const title = current ? `Material values · ${api.label(part)}` : 'Material values';
+    const empty = !current ? 'Select a part to compare its known values.'
+      : !baseline ? 'Original values unavailable for this part.'
+      : 'No changed values shared by the original and edited material.';
+    const signature = JSON.stringify([title, empty, values]);
+    if (signature === proofSignature) return;
+    proofSignature = signature;
+    const label = document.createElement('strong');
+    label.textContent = title;
+    proof.replaceChildren(label);
+    if (!values.length) {
+      const note = document.createElement('span');
+      note.textContent = empty;
+      proof.append(note);
+      return;
+    }
+    const list = document.createElement('ul');
+    list.setAttribute('aria-label', 'Changed values, original to edited');
+    for (const {name, before, after} of values.slice(0, 2)) {
+      const item = document.createElement('li');
+      item.append(name + ' ');
+      const delta = document.createElement('code');
+      delta.textContent = `${before} → ${after}`;
+      item.append(delta);
+      list.append(item);
+    }
+    if (values.length > 2) {
+      const more = document.createElement('li');
+      more.textContent = `+${values.length - 2} more`;
+      list.append(more);
+    }
+    proof.append(list);
+  }
+
   function setComparison(mode) {
     invalidate();
     comparison = mode;
     for (const value of ['edited','original','wipe']) $('viewport-' + value).setAttribute('aria-pressed', String(value === mode));
-    $('viewport-comparison').hidden = mode !== 'wipe';
+    syncComparisonChrome();
   }
 
   async function loadTexture(url, stamp, original = true, slot = 'map') {
@@ -520,6 +597,7 @@ export function createViewportInspection(api) {
       }
       const [result, shadows] = await Promise.all([reads.get(name), originalShadows]);
       if (stamp !== revision) throw new DOMException('Preview changed', 'AbortError');
+      originalProof.set(name, {colors: result.colors || [], scalars: result.scalars || []});
       const tex = result.textures || {}, roles=api.textureRoles(result);
       const detail = characterSurfaceDetails(result, roles);
       const effectMaps = Object.entries(previewEffects(result)?.maps || {});
@@ -572,7 +650,7 @@ export function createViewportInspection(api) {
       if (failure) {
         if (stamp === revision) {
           originalPromise = null;
-          for (const material of originals.values()) material.dispose(); originals.clear();
+          for (const material of originals.values()) material.dispose(); originals.clear(); originalProof.clear();
           for (const texture of originalTextures) { textures.delete(texture); texture.dispose(); } originalTextures.clear();
         }
         throw failure.reason;
@@ -882,15 +960,16 @@ export function createViewportInspection(api) {
     }
   }
 
-  function posterCanvas(size, footer = 96,art=showcaseArt(),canonical=false) {
+  function posterCanvas(size, footer = 96,art=showcaseArt(),canonical=false,shareCard=false) {
     const output = document.createElement('canvas'); output.width = size; output.height = size + footer;
     const context = output.getContext('2d');
     context.fillStyle = '#101217'; context.fillRect(0,size,size,footer);
     drawCaptureBackdrop(context, size, size, art, canonical);
     context.drawImage(renderer.domElement, 0,0,size,size);
     if(footer<=0)return output;
+    if(shareCard) drawShareCardTrim(context, size, footer);
     context.fillStyle = '#e5e2e4'; context.font = `500 ${Math.round(size*.025)}px Inter, sans-serif`;
-    context.fillText(($('viewport-capture-name').value.trim() || $('viewport-title').textContent).slice(0,100), size*.035, size+footer*.38, size*.85);
+    context.fillText(($('viewport-capture-name').value.trim() || $('viewport-title').textContent).slice(0,100), size*.035, size+footer*.38, size*(shareCard ? .68 : .85));
     palette().forEach((color,i) => { context.fillStyle = color; context.fillRect(size*.035 + i*size*.045, size+footer*.6, size*.032, footer*.18); });
     return output;
   }
@@ -1067,7 +1146,7 @@ export function createViewportInspection(api) {
     anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
-  async function captureShowcase(turntable) {
+  async function captureShowcase(turntable, shareCard = false) {
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
     const controller = new AbortController(); capture = controller;
@@ -1087,9 +1166,9 @@ export function createViewportInspection(api) {
       near:camera.near, far:camera.far, fitOnResize, enabled:controls.enabled, min:controls.minDistance, max:controls.maxDistance};
     const animationState = api.pauseAnimation?.();
     controls.enabled = false; clearHover();
-    const captureType = turntable ? 'Turntable' : 'Poster';
+    const captureType = turntable ? 'Turntable' : shareCard ? 'Share card' : 'Poster';
     let completed = false;
-    api.notify(`Capturing ${turntable ? 'turntable' : 'poster'}…`);
+    api.notify(`Capturing ${captureType.toLowerCase()}…`);
     try {
       const width = turntable ? 720 : 1400;
       renderer.setPixelRatio(1); renderer.setSize(width,width,false); camera.aspect = 1; camera.updateProjectionMatrix(); frame(true);
@@ -1104,12 +1183,12 @@ export function createViewportInspection(api) {
         if (controller.signal.aborted) throw new DOMException('Capture cancelled', 'AbortError');
         if (turntable) camera.position.copy(controls.target).add(offset.clone().applyAxisAngle(new THREE.Vector3(0,1,0), i*Math.PI*2/48));
         camera.lookAt(controls.target); render(true);
-        const blob = await toBlob(posterCanvas(width, turntable ? 80 : 120), turntable ? 'image/webp' : 'image/png');
+        const blob = await toBlob(posterCanvas(width, turntable ? 80 : 120, showcaseArt(), false, shareCard), turntable ? 'image/webp' : 'image/png');
         if (turntable) {
           const length = new Uint8Array(4); new DataView(length.buffer).setUint32(0,blob.size,true);
           frames.push(length,blob);
           api.notify(`Capturing ${i+1} of 48 turntable frames…`);
-        } else if (!controller.signal.aborted) download(blob, '.png');
+        } else if (!controller.signal.aborted) download(blob, shareCard ? '-share-card.png' : '.png');
         await new Promise(requestAnimationFrame);
       }
       if (turntable) {
@@ -1260,6 +1339,7 @@ export function createViewportInspection(api) {
     }
   }
   $('viewport-poster').addEventListener('click', () => captureShowcase(false));
+  $('viewport-share-card')?.addEventListener('click', () => captureShowcase(false, true));
   $('viewport-spec-sheet')?.addEventListener('click', () => captureSpecSheet());
   $('viewport-turnaround')?.addEventListener('click', () => captureTurnaroundSheet());
   $('viewport-turntable').addEventListener('click', () => captureShowcase(true));
@@ -1274,7 +1354,7 @@ export function createViewportInspection(api) {
     for (const pair of variants.values()) { pair.standard.dispose(); pair.flat.dispose();pair.toon.dispose(); }
     for (const material of originals.values()) material.dispose();
     for (const texture of textures) texture.dispose();
-    variants.clear(); originals.clear(); overlays.clear(); textures.clear(); originalTextures.clear();
+    variants.clear(); originals.clear(); originalProof.clear(); overlays.clear(); textures.clear(); originalTextures.clear();
     originalPromise = regionPromise = null; regions = false; updateRegions(); setComparison('edited'); clearHover();
   }
   function reset() {
@@ -1311,7 +1391,7 @@ export function createViewportInspection(api) {
       return;
     }
     if (capture) return;
-    if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest('input,select,textarea,[contenteditable="true"]')) return;
+    if (event.target !== renderer.domElement || event.ctrlKey || event.metaKey || event.altKey) return;
     const key = event.key.toLowerCase(), shortcuts = {f:'viewport-fit',w:'viewport-wireframe',g:'viewport-grid'};
     if (shortcuts[key]) { event.preventDefault(); $(shortcuts[key]).click(); }
     else if (['1','3','7'].includes(key) && !bounds().isEmpty()) { event.preventDefault(); chooseView({'1':'front','3':'right','7':'top'}[key]); }
@@ -1330,6 +1410,7 @@ export function createViewportInspection(api) {
     if(!appearanceGlyph&&host)try{appearanceGlyph=window.AtelierMotion?.glyph?.mount(host,{state:'busy',asset:'texture'})||null;}catch(_){appearanceGlyph=null;host.replaceChildren();}
   }
   return {frame, refresh, render, reset, clearMaterials, show, closed, keydown, materialize, setLoading,cardPoster,setShowcase,weightedSettle,
+    refreshProof:syncComparisonChrome, worklightGeometry,
     preserveFraming:()=>{fitOnResize=false;}, frameIfFit:()=>{if(fitOnResize)frame(true);}, setRelated:value=>{if(related!==value)invalidate();related=value;},
     selectSurface:surface=>{uvSurface=surface;if(uvOpen)uvInspector?.select(surface);},
     inspectSurface:surface=>{uvSurface=surface;if(!uvOpen)openUV();else uvInspector?.select(surface);},

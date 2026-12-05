@@ -174,3 +174,26 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
   .export-review-report { grid-template-columns: minmax(0, 1fr); }
   .export-review-copy { justify-self: start; }
 }
+
+
+/* The longest Worklight moment replaces the animated result glyph, not the build progress. */
+.export-review-header { position:relative; isolation:isolate; }
+.export-warning-jump { align-self:flex-start; margin-top:8px; }
+:is(#workspace-dock .workspace-slot,#sidebar-list .sb-item)[tabindex="-1"]:focus {
+  outline:2px solid var(--acc); outline-offset:-2px;
+}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  :root[data-motion-mode=full] .export-review-modal[data-worklight=full] .export-review-header::before,
+  :root[data-motion-mode=calm] .export-review-modal[data-worklight=calm] .export-review-header::before {
+    content:''; position:absolute; inset:0 0 -5px 25%; z-index:-1; pointer-events:none;
+    background:radial-gradient(ellipse at 90% 100%,color-mix(in srgb,var(--studio-success) 55%,transparent),transparent 70%);
+    animation:export-worklight 480ms ease-out both;
+  }
+  :root[data-motion-mode=full] .export-review-modal[data-worklight=full] .export-review-header::before {
+    background:radial-gradient(circle at center,var(--studio-success) 1.55px,transparent 2px) 0 0 / 9px 9px,
+      radial-gradient(ellipse at 85% 100%,color-mix(in srgb,var(--studio-success) 55%,transparent),transparent 75%);
+    mask-image:radial-gradient(ellipse at 85% 112%,#000 25%,transparent 74%);
+    animation-duration:1050ms;
+  }
+}
+@keyframes export-worklight { 0%,100% { opacity:0; } 22%,42% { opacity:1; } }
