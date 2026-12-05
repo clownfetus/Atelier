@@ -162,6 +162,7 @@ def run_library_workflow_checks(page, context, url, report, checks):
         cards = target.locator('#grid-area button.card')
         context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url)
         copy_path = target.get_by_role('button', name='Copy asset path', exact=True)
+        copy_object = target.get_by_role('button', name='Copy object path', exact=True)
         plugin_path = 'Marvel/Plugins/MarvelGAS/Content/UI/Textures/T_Icon.uasset'
         game_path = 'Marvel/Content/Marvel/Characters/1015/1015502/Textures/T_2.uasset'
         seed([fixtures[0], {**fixtures[1], 'asset_path': plugin_path},
@@ -171,15 +172,45 @@ def run_library_workflow_checks(page, context, url, report, checks):
         copy_path.click()
         target.get_by_text('Asset path copied.', exact=True).wait_for()
         assert target.evaluate('navigator.clipboard.readText()') == plugin_path
+        cards.filter(has_text='Texture 10').click(button='right')
+        copy_object.click(timeout=3000)
+        assert target.evaluate('navigator.clipboard.readText()') == '/MarvelGAS/UI/Textures/T_Icon.T_Icon'
+
         target.evaluate("Object.defineProperty(navigator, 'clipboard', {configurable:true, value:undefined})")
         cards.filter(has=target.get_by_text('Texture 2', exact=True)).click(button='right')
         copy_path.click()
         target.evaluate('delete navigator.clipboard')
         assert target.evaluate('navigator.clipboard.readText()') == game_path
+
+        effect = 'VFX/Particles/NS_BodyStar_01'
+        seed([fixtures[0], fixtures[4],
+              {'type': 'asset', 'name': 'Body stars', 'file_type': 'vfx', 'game_rel': effect,
+               'asset_path': f'Marvel/Content/Marvel/{effect}.uasset'},
+              {**fixtures[1], 'asset_path': 'Marvel/Content/Marvel_LQ/UI/Textures/T_Icon.uasset'},
+              {**fixtures[2], 'asset_path': 'Engine/Content/EngineSky/T_Stars.uasset'}])
+        vfx_card = cards.filter(has_text='Body stars')
+        vfx_card.focus()
+        target.keyboard.press('Shift+F10')
+        target.evaluate("Object.defineProperty(navigator, 'clipboard', {configurable:true, value:undefined})")
+        copy_object.click()
+        target.evaluate('delete navigator.clipboard')
+        target.get_by_text('Object path copied.', exact=True).last.wait_for()
+        assert target.evaluate('navigator.clipboard.readText()') == f'/Game/Marvel/{effect}.NS_BodyStar_01'
+        assert vfx_card.evaluate('card => card === document.activeElement')
+
+        for name, expected in (('Texture 10', '/Game/Marvel_LQ/UI/Textures/T_Icon.T_Icon'),
+                               ('Texture 2', '/Engine/EngineSky/T_Stars.T_Stars')):
+            cards.filter(has=target.get_by_text(name, exact=True)).click(button='right')
+            copy_object.click()
+            assert target.evaluate('navigator.clipboard.readText()') == expected
+
         cards.filter(has_text='Materials').click(button='right')
-        assert copy_path.count() == 0
+        assert copy_path.count() == copy_object.count() == 0
         target.keyboard.press('Escape')
-        checks.append('Library copies the mounted package path with either clipboard method and omits the action on folders')
+        cards.filter(has=target.get_by_text('Body', exact=True)).click(button='right')
+        assert copy_object.count() == 0
+        target.keyboard.press('Escape')
+        checks.append('Library copies mounted filenames and Unreal object paths with either clipboard method, including Niagara, Marvel_LQ, Engine and plugin assets')
 
         seed()
         cards.first.focus(); target.keyboard.press('ArrowRight')

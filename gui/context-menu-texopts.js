@@ -254,7 +254,16 @@ async function revertImported(item) {
   } catch (error) { progress.resolve(`Could not restore original: ${error.message}`, 'error'); }
 }
 
-async function copyLibraryAssetPath(path) {
+function libraryObjectPath(assetPath) {
+  const match = /^(Marvel|Engine)(?:\/Plugins\/(?:[^/]+\/)*?([^/]+))?\/Content\/(.+)\.uasset$/i.exec(assetPath);
+  if (!match) return '';
+  const [, owner, plugin, packagePath] = match;
+  const root = plugin || (owner.toLowerCase() === 'marvel' ? 'Game' : 'Engine');
+  const assetName = packagePath.split('/').pop();
+  return `/${root}/${packagePath}.${assetName}`;
+}
+
+async function copyLibraryPath(path, label = 'Asset path') {
   try {
     await navigator.clipboard.writeText(path);
   } catch {
@@ -274,11 +283,11 @@ async function copyLibraryAssetPath(path) {
       previous?.focus({preventScroll: true});
     }
     if (!copied) {
-      toast('Could not copy the asset path.', 'warning');
+      toast(`Could not copy the ${label.toLowerCase()}.`, 'warning');
       return;
     }
   }
-  toast('Asset path copied.', 'success');
+  toast(`${label} copied.`, 'success');
 }
 
 function _ctxItemsCard(card) {
@@ -293,10 +302,13 @@ function _ctxItemsCard(card) {
     });
     return items;
   }
-  if (card.asset_path) items.push({
-    icon: 'copy', label: 'Copy asset path',
-    action: () => copyLibraryAssetPath(card.asset_path),
-  });
+  if (card.asset_path) {
+    items.push({icon: 'copy', label: 'Copy asset path', action: () => copyLibraryPath(card.asset_path)});
+    const objectPath = libraryObjectPath(card.asset_path);
+    if (objectPath) items.push({
+      icon: 'copy', label: 'Copy object path', action: () => copyLibraryPath(objectPath, 'Object path'),
+    });
+  }
   const showOnModel = window.AtelierAssetEditors?.showOnModelAction?.(card);
   if (showOnModel) items.push(showOnModel);
   if (card.readOnly) return items;
