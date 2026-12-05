@@ -15,6 +15,29 @@ class SkinNameCorrectionTests(unittest.TestCase):
     def test_unrelated_skin(self):
         self.assertEqual(correct_skin_name('1011001', 'Default'), 'Default')
 
+    def test_offline_reference_prefers_current_ids_over_historical_aliases(self):
+        from atelier.handlers import skinnames
+
+        reference = (
+            "| 1063 | Cyclops | 1063100 | SHADOWED NEMESIS |\n"
+            "| 1068 | Nightcrawler | 1068002 | STEADFAST SWORDSMAN\n"
+            "| | | 1068005 | AURORA TWILIGHT |\n"
+            "| | | 1068005 | Duplicate alias |\n"
+            "| 1063 | Nightcrawler (Old) | 1063100 | Renamed |\n"
+            "| | | 1063999 | Historical only |\n"
+            "| 1068 | Hive (Old) | | |\n"
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "MarvelRivalsCharacterIDs.md"
+            source.write_text(reference, encoding="utf-8")
+            with patch.object(skinnames, "_md_path", return_value=source):
+                parsed = skinnames._parse()
+        self.assertEqual(parsed["chars"], {"1063": "Cyclops", "1068": "Nightcrawler"})
+        self.assertEqual(parsed["skins"]["1063100"]["skin"], "Shadowed Gaze")
+        self.assertEqual(parsed["skins"]["1068002"]["char_name"], "Nightcrawler")
+        self.assertEqual(parsed["skins"]["1068005"]["skin"], "AURORA TWILIGHT")
+        self.assertNotIn("1063999", parsed["skins"])
+
     def test_catalogue_updates_names_and_preserves_the_offline_reference(self):
         from atelier.catalogue import catalogue
         from atelier.handlers import skinnames
