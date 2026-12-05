@@ -34,7 +34,9 @@ def _initialise(args, root):
         raise ValueError("Use a short scratch project name with letters, numbers, spaces, _ or -.")
     if re.fullmatch(r"(?i:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])", args.project):
         raise ValueError("Choose a non-reserved project name.")
-    if len(args.asset) != len(set(args.asset)):
+    if not args.asset and not args.material:
+        raise ValueError("Approve at least one exact texture or material path.")
+    if len(args.asset + args.material) != len(set(args.asset + args.material)):
         raise ValueError("List each approved asset once.")
     paks = _absolute(args.paks) if args.paks else root / "fixture-paks"
     if args.paks and (not paks.is_dir() or root == paks or paks in root.parents):
@@ -50,7 +52,7 @@ def _initialise(args, root):
         (root / "mr_config.json").write_text(json.dumps({"paks": paks.as_posix()}, indent=2) + "\n",
                                             encoding="utf-8")
         json.dump({"version": 1, "root": str(root), "project": args.project, "assets": args.asset,
-                   "paks": str(paks)}, marker)
+                   "materials": args.material, "paks": str(paks)}, marker)
 
 
 def _read_instance(root):
@@ -92,7 +94,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     init = commands.add_parser("init", help="Create an isolated instance and approve exact asset paths.")
     init.add_argument("--project", required=True)
-    init.add_argument("--asset", action="append", required=True, help="Exact mounted game path, no extension. Repeat to approve multiple textures.")
+    init.add_argument("--asset", action="append", default=[], help="Exact texture path without extension. Repeat to approve multiple textures.")
+    init.add_argument("--material", action="append", default=[], help="Exact material path without extension, approved for inspection only. Repeat as needed.")
     init.add_argument("--paks", help="Absolute read-only source Paks directory. Omit for fixtures.")
     commands.add_parser("serve", help="Run the local stdio server for this instance.")
     args = parser.parse_args()

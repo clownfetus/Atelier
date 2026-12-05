@@ -295,19 +295,22 @@ def _import_parameters(game_rel, original=False):
     except import_server.ImportError:
         return None  # Unsupported material layouts retain the exact editor reader.
 
-def _original_document(game_rel):
+def _original_document(game_rel, *, indexed_container=None):
     """Read a pristine document without creating, changing or resetting a project copy.
 
     mat_json() deliberately prioritizes project edits, even for cache-only reads, so
     original comparison must use the vanilla viewport cache/extractor directly.
     Native output is parsed before atomic publication; failure keeps every existing
     project file and cache entry intact, and the next request can retry.
+
+    Indexed reads extract from the selected source container with exact mount
+    paths and skip renderer JSON caches and project additions.
     """
-    from atelier.handlers.texture import ensure_work_base, missing_reason
+    from atelier.handlers.texture import _extract_legacy, ensure_work_base, extract_via_retoc, missing_reason
     from atelier.tools import tex_semaphore
 
     from atelier.added_assets import source_base
-    added = source_base(game_rel)
+    added = source_base(game_rel) if indexed_container is None else None
     if added:
         # Added packages may share a path in different projects; their originals are project-owned.
         from atelier.added_assets import _read_package
@@ -327,13 +330,21 @@ def _original_document(game_rel):
     # One original conversion at a time prevents duplicate work and same-asset
     # races without an unbounded table of per-asset locks.
     with _original_lock:
-        if os.path.isfile(jp):
+        if indexed_container is None and os.path.isfile(jp):
             try:
                 return read(jp)
             except (json.JSONDecodeError, KeyError, IndexError, TypeError, UndecodedMaterial):
                 pass  # An incomplete or undecoded old cache can be repaired after a successful decode.
         with tex_semaphore:
-            work_base = ensure_work_base(game_rel)
+            if indexed_container is None:
+                work_base = ensure_work_base(game_rel)
+            else:
+                source = os.path.join(PAKS, indexed_container)
+                found = extract_via_retoc([game_rel], stage_output=True)
+                if game_rel not in found:
+                    found = _extract_legacy([game_rel], serial=True, stage_output=True, source_container=source)
+                hit = found.get(game_rel)
+                work_base = hit[0] if hit and hit[1] == indexed_container else None
             if not work_base or not os.path.isfile(work_base + ".uasset"):
                 raise RuntimeError(missing_reason(game_rel, "material"))
             os.makedirs(CACHE_3DVIEW, exist_ok=True)
@@ -346,9 +357,12 @@ def _original_document(game_rel):
                 output = os.path.join(temporary, os.path.basename(jp))
                 if not os.path.isfile(output):
                     raise RuntimeError("Original material conversion produced no JSON")
-                data = read(output)
-                atomic_json(jp, data)
-                return data
+                if indexed_container is None:
+                    data = read(output)
+                    atomic_json(jp, data)
+                    return data
+                with open(output, encoding="utf-8-sig") as stream:
+                    return json.load(stream)
 
 
 def read_material_original(game_rel):
@@ -359,6 +373,17 @@ def read_material_original(game_rel):
     d = _original_document(game_rel)
     colors, scalars = _mat_params(d)
     return {"colors": colors, "scalars": scalars, "textures": _mat_textures(d), "surface": _mat_surface(d)}
+
+
+def read_indexed_material_parameters(game_rel, container):
+    """Read only authored parameters from the indexed cooked material instance."""
+    document = _original_document(game_rel, indexed_container=container)
+    try:
+        export = _material_export(document, game_rel)
+    except ValueError as error:
+        raise ValueError("The indexed package does not contain the requested MaterialInstanceConstant.") from error
+    selected = _require_decoded({"Exports": [export]}, game_rel)
+    return _mat_params(selected, precision=None)
 
 
 def _material_path(game_rel, *, allow_base=False):

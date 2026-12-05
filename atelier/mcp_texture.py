@@ -1,4 +1,4 @@
-"""Narrow texture operations for a validated scratch instance."""
+"""Texture editing and original material inspection for a validated scratch instance."""
 
 import asyncio
 from base64 import b64encode
@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import hashlib
 from io import TextIOWrapper
 import json
+import math
 import os
 from pathlib import Path
 import secrets
@@ -18,8 +19,8 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from pydantic import BaseModel, ConfigDict, Field
 
-from atelier import config, index, operations, project_meta
-from atelier.handlers import hdr_texture, texture, texture_recolour
+from atelier import config, index, operations
+from atelier.handlers import hdr_texture, material, texture, texture_recolour
 from atelier.storage import recover_project_writes
 from atelier.web import routes
 from atelier.web.browse import _classify_file
@@ -29,22 +30,29 @@ Asset = Annotated[str, Field(min_length=1, max_length=300)]
 BlendMode = Literal["multiply", "screen", "overlay", "soft_light", "hue", "color"]
 
 
-class FindTexture(BaseModel):
-    """Find one exact approved catalogued texture and report its scratch edit state."""
+class AssetRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     project: str
     asset: Asset
 
 
-class PreviewTexture(FindTexture):
+class FindTexture(AssetRequest):
+    """Find one exact approved catalogued texture and report its scratch edit state."""
+
+
+class InspectMaterial(AssetRequest):
+    """Read authored values and swatches for one approved material instance without editing."""
+
+
+class PreviewTexture(AssetRequest):
     """Bake a whole-texture colour preview. Returns a PNG and the identity required to save it."""
     colour: Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
     mode: BlendMode
     strength: Annotated[float, Field(ge=0, le=1)]
 
 
-class SaveTexture(FindTexture):
+class SaveTexture(AssetRequest):
     """Save an exact preview. Supply replacement consent only for an existing hand edit reviewed in that preview."""
     preview_id: str
     replace_hand_edit: bool = False
@@ -86,10 +94,24 @@ def _digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-class TextureSession:
+def _swatch(row):
+    rgba = [value if math.isfinite(value) else None for value in row["rgba"]]
+    rgb = rgba[:3]
+    status, hex_colour = "out_of_range", None
+    if None in rgba:
+        status = "non_finite"
+    elif all(0 <= value <= 1 for value in rgb):
+        srgb = [12.92 * value if value <= .0031308 else 1.055 * value ** (1 / 2.4) - .055 for value in rgb]
+        status = "in_range"
+        hex_colour = "#" + "".join(f"{math.floor(value * 255 + .5):02X}" for value in srgb)
+    return {"name": row["name"], "linear_rgba": rgba, "srgb_hex": hex_colour, "swatch_status": status}
+
+
+class AssetSession:
     def __init__(self, root, instance):
         self.project = instance["project"]
-        self.assets = frozenset(instance["assets"])
+        self.textures = frozenset(instance["assets"])
+        self.materials = frozenset(instance.get("materials", ()))
         self.previews = OrderedDict()
         self.root = Path(config.project_dir(self.project, must_exist=True))
         self.exports = Path(config.ASSETS_MODS)
@@ -97,18 +119,33 @@ class TextureSession:
             raise ValueError("Atelier did not initialise with the requested scratch instance.")
         self.tools = {
             "find_texture": (FindTexture, self.find),
+            "inspect_material": (InspectMaterial, self.inspect_material),
             "preview_texture_recolour": (PreviewTexture, self.preview),
             "save_texture_recolour": (SaveTexture, self.save),
             "export_texture_mod": (ExportTextures, self.export),
         }
 
-    def _exact(self, asset):
-        if asset not in self.assets:
-            raise ValueError("That exact game path is outside the approved texture list.")
+    def _exact(self, asset, *, kind="texture"):
+        allowed = self.textures if kind == "texture" else self.materials
+        if asset not in allowed:
+            raise ValueError(f"That exact game path is outside the approved {kind} list.")
         config.validate_game_rel(asset)
         row = index.index_lookup().get((asset + ".uasset").lower())
-        if not row or row[0] != asset + ".uasset" or _classify_file(asset.rsplit("/", 1)[-1], asset) != "texture":
-            raise ValueError("No catalogued texture matches that exact game path.")
+        if not row or row[0] != asset + ".uasset" or _classify_file(asset.rsplit("/", 1)[-1], asset) != kind:
+            raise ValueError(f"No catalogued {kind} matches that exact game path.")
+        return row
+
+    def inspect_material(self, request):
+        _, container, mount = self._exact(request.asset, kind="material")
+        colors, scalars = material.read_indexed_material_parameters(request.asset, container)
+        return {"project": self.project, "asset": request.asset, "kind": "MaterialInstanceConstant",
+                "provenance": {"source": "original_indexed_package", "container": container, "mount": mount,
+                               "reader": "UAssetTool", "parameters": "authored_instance_overrides",
+                               "scope": "asset_only", "binding": "unverified"},
+                "authored_vectors": [_swatch(row) for row in colors],
+                "authored_scalars": [{"name": row["name"],
+                                      "value": row["value"] if math.isfinite(row["value"]) else None}
+                                     for row in scalars]}
 
     def _edit_state(self, asset):
         state = routes._recolour_state(asset)
@@ -198,7 +235,7 @@ class TextureSession:
 
 
 def run(root, instance, protocol_out):
-    session = TextureSession(root, instance)
+    session = AssetSession(root, instance)
     server = Server("atelier-textures", version="0.1.0")
 
     @server.list_tools()
@@ -213,8 +250,10 @@ def run(root, instance, protocol_out):
         if request.project != session.project:
             raise ValueError("Supply the exact scratch project configured at init.")
         project_root = str(session.root)
-        with operations.project_use(project_root, write=name != "find_texture"), config.project_context(project_root):
-            recover_project_writes(project_root)
+        read_only = name in {"find_texture", "inspect_material"}
+        with operations.project_use(project_root, write=not read_only), config.project_context(project_root):
+            if name != "inspect_material":
+                recover_project_writes(project_root)
             result = handler(request)
         if isinstance(result, tuple):
             data, preview = result

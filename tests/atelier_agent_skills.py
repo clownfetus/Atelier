@@ -17,6 +17,7 @@ PILLARS = {
 }
 MCP_TOOLS = {
     "find_texture", "preview_texture_recolour", "save_texture_recolour", "export_texture_mod",
+    "inspect_material",
 }
 
 
@@ -73,7 +74,7 @@ def verify():
                       and any(isinstance(t, ast.Attribute) and t.attr == "tools" for t in node.targets))
     assert {key.value for key in registered.keys} == MCP_TOOLS
     for path in (workflow, setup, SKILLS / "atelier-mod-workflows" / "references" / "surfaces.md"):
-        found = set(re.findall(r"`((?:find|preview|save|export)_[a-z_]+)`", path.read_text(encoding="utf-8")))
+        found = set(re.findall(r"`((?:find|preview|save|export|inspect)_[a-z_]+)`", path.read_text(encoding="utf-8")))
         assert found - {"preview_id"} == MCP_TOOLS, (path, found)
     print("PASS three skills, metadata, exact SVG geometry, local links and documented MCP tool names")
 

@@ -1,4 +1,4 @@
-"""Local stdio SDK smoke. Add --tools to build and read back a synthetic cooked texture mod."""
+"""Local SDK smoke. Add --tools for cooked texture readback and original material inspection."""
 
 import argparse
 import asyncio
@@ -24,9 +24,12 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT = "Texture Lab"
 FIRST = "UI/Textures/T_AtelierSelected"
 SECOND = "UI/Textures/T_AtelierExcluded"
+MATERIAL = "UI/Materials/MI_AtelierFixture"
+MATERIAL_TWIN = "UI/OtherMaterials/MI_AtelierFixture"
 FIXTURE = ROOT / "tests" / "fixtures" / "mcp"
 CWD_DATA = ("assets", "_cache", "mr_config.json", "Tools")
 COMMON = {"project": PROJECT, "asset": FIRST}
+MATERIAL_REQUEST = {"project": PROJECT, "asset": MATERIAL}
 
 
 def run(*args, env=None):
@@ -64,6 +67,14 @@ def prepare_native(tools, work, data):
         document = work / f"{file.stem}.json"
         document.write_text(template.replace("T_Fixture", file.stem), encoding="utf-8")
         run(uat, "from_json", document, file)
+    authored = (FIXTURE / "material.json").read_text(encoding="utf-8")
+    for asset in (MATERIAL, MATERIAL_TWIN):
+        file = source / "Marvel/Content/Marvel" / (asset + ".uasset")
+        file.parent.mkdir(parents=True, exist_ok=True)
+        document = work / (asset.replace("/", "_") + ".json")
+        template_material = authored if asset == MATERIAL else authored.replace(MATERIAL, asset).replace("0.12345679", "0.25")
+        document.write_text(template_material, encoding="utf-8")
+        run(uat, "from_json", document, file)
     paks = data / "fixture-paks"
     for companion in ("global.utoc", "global.ucas"):
         shutil.copy2(FIXTURE / companion, paks / companion)
@@ -86,6 +97,7 @@ async def exercise(work, data, uat, original, stderr):
             identities = {tool.name: tool.inputSchema["required"] for tool in listing}
             assert "preview_id" in identities["save_texture_recolour"]
             assert "selected_assets" in identities["export_texture_mod"]
+            assert "asset" in identities["inspect_material"]
 
             async def tool(name, payload, *, error=None):
                 result = await client.call_tool(name, payload)
@@ -99,16 +111,46 @@ async def exercise(work, data, uat, original, stderr):
             await tool("find_texture", {**COMMON, "asset": "UI/Textures/T_Unapproved"}, error="outside the approved")
             await tool("save_texture_recolour", COMMON, error="preview_id")
             await tool("export_texture_mod", {"project": PROJECT, "name": "Proof"}, error="selected_assets")
+            await tool("inspect_material", {**MATERIAL_REQUEST, "project": "Desktop"}, error="exact scratch project")
+            await tool("inspect_material", {**MATERIAL_REQUEST, "asset": "MI_AtelierFixture"}, error="outside the approved")
+            await tool("inspect_material", {**MATERIAL_REQUEST, "asset": MATERIAL_TWIN}, error="outside the approved")
+            await tool("inspect_material", {**MATERIAL_REQUEST, "asset": MATERIAL.lower()}, error="outside the approved")
+            await tool("inspect_material", COMMON, error="outside the approved")
+            await tool("find_texture", MATERIAL_REQUEST, error="outside the approved")
+            await tool("export_texture_mod", {"project": PROJECT, "name": "Proof", "selected_assets": [MATERIAL]},
+                       error="outside the approved")
 
             evidence = {"mcp": info.model_dump(mode="json"), "tools": sorted(MCP_TOOLS),
                         "client": "Python MCP SDK", "live_game": False}
             if not uat:
                 await tool("find_texture", COMMON, error="No catalogued texture")
+                await tool("inspect_material", MATERIAL_REQUEST, error="No catalogued material")
                 return evidence
 
             project = data / "assets" / "projects" / PROJECT
             target = project / (FIRST + ".png")
             original_pixels = Image.open(original).convert("RGBA").tobytes()
+            shadow = project / (MATERIAL + ".json")
+            shadow.parent.mkdir(parents=True)
+            shadow.write_text('{"project_edit_canary": true}\n', encoding="utf-8")
+            before_inspection = snapshot(project)
+            observed = (await tool("inspect_material", MATERIAL_REQUEST)).structuredContent
+            assert observed["asset"] == MATERIAL and observed["kind"] == "MaterialInstanceConstant", observed
+            assert observed["provenance"] == {"source": "original_indexed_package",
+                                              "container": "pakchunkFixture-Windows.utoc",
+                                              "mount": "Marvel/Content/Marvel/", "reader": "UAssetTool",
+                                              "parameters": "authored_instance_overrides",
+                                              "scope": "asset_only", "binding": "unverified"}, observed
+            assert observed["authored_vectors"] == [
+                {"name": "Tint", "linear_rgba": [0.125, 0.25, 0.5, 0.75],
+                 "srgb_hex": "#6389BC", "swatch_status": "in_range"},
+                {"name": "HDRTint", "linear_rgba": [2.5, -0.125, 0.0, 1.0],
+                 "srgb_hex": None, "swatch_status": "out_of_range"},
+            ], observed
+            scalar, = observed["authored_scalars"]
+            assert scalar["name"] == "Opacity" and abs(scalar["value"] - 0.12345679) < 1e-8, observed
+            assert snapshot(project) == before_inspection
+            evidence["material_inspection"] = observed
 
             async def preview(asset):
                 before = snapshot(project)
@@ -202,7 +244,7 @@ def check(work, tools):
         assert refused.returncode == 1 and not refused.stdout and message in refused.stderr, refused
     repo_before = {name: (ROOT / name).exists() for name in CWD_DATA}
     run(sys.executable, "-m", "atelier.mcp_stdio", "init", "--project", PROJECT,
-        "--asset", FIRST, "--asset", SECOND, env=env)
+        "--asset", FIRST, "--asset", SECOND, "--material", MATERIAL, env=env)
     if tools:
         uat, original = prepare_native(tools, work, data)
     else:
@@ -217,7 +259,7 @@ def check(work, tools):
                     checkout_data_unchanged=True, native_fixture=bool(tools))
     (work / "result.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     print("PASS MCP SDK initialize/list/call, scratch boundaries" +
-          (", real PNG preview/save, selected-only cooked export and pixel readback" if tools
+          (", original material swatches, real PNG preview/save, selected-only cooked export and pixel readback" if tools
            else " (protocol only, native fixture requires --tools)"))
 
 
