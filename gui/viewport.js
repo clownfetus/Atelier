@@ -1411,10 +1411,10 @@ function canShowOnModel(item) {
     && handoff.target.gameRel === item.game_rel && handoff.target.fileType === item.file_type;
 }
 
-function resumeLibraryHandoff(handoff, binding) {
+function resumeLibraryHandoff(handoff, binding, returnedFromLibrary = false) {
   libraryHandoff = null;
   inspection.show();
-  const focus = assembly.restoreLibraryBinding(binding);
+  const focus = assembly.restoreLibraryBinding(binding, returnedFromLibrary);
   requestAnimationFrame(() => {
     if (generation !== handoff.generation || lobbyShape !== handoff.form
         || viewportProject !== handoff.project || window.atelierProject?.() !== handoff.project
@@ -1440,7 +1440,7 @@ async function showLibraryAsset(item, currentVisit) {
     // A readable material set that no longer matches invalidates the link.
     if (loaded === false && !Object.keys(matData).length) return;
     const binding = assembly.resolveLibraryBinding(handoff.target);
-    if (binding) { resumeLibraryHandoff(handoff, binding); return; }
+    if (binding) { resumeLibraryHandoff(handoff, binding, true); return; }
     throw Error('The file no longer matches the verified model slot. Reopen the model to inspect it.');
   } catch (error) {
     if (currentLibraryHandoff(handoff) && currentVisit()) {

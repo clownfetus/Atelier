@@ -205,6 +205,16 @@
 .assembly-selection-meta { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 10px; }
 #viewport-box .assembly-material-card { display:flex; align-items:center; gap:8px; margin:10px 0; padding:0; width:100%; justify-content:flex-start; border:0; background:transparent; text-align:left; }
 .assembly-material-card strong { display:block; overflow-wrap:anywhere; }
+/* Distinct from keyboard focus and the texture's pressed state; no motion or layout shift. */
+#viewport-box :is(.assembly-material-card,.assembly-texture-card)[data-library-returned]:not(:focus-visible) {
+  outline:2px dashed var(--acc);
+  outline-offset:-3px;
+}
+@media (forced-colors:active) {
+  #viewport-box :is(.assembly-material-card,.assembly-texture-card)[data-library-returned]:not(:focus-visible) {
+    outline-color:LinkText;
+  }
+}
 .assembly-material-description { min-width:0; }
 .assembly-material-scope { display:block; margin-top:3px; color:var(--muted); font:var(--studio-type-detail); }
 .assembly-material-swatch { display:block; flex:none; width:27px; height:27px; border-radius:var(--studio-shape-xs); border:1px solid var(--border2); background:var(--bg3); }

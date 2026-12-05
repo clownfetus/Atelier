@@ -25,7 +25,7 @@ export function createAssemblyView(api) {
   let query = '', effectsKey = '', effectsRequest = null, effectResults = new Map(), materialFocus = false;
   let thumbnails = new Map(), thumbPending = new Map(), thumbQueue = [], thumbReaders = 0, thumbGeneration = 0;
   let imageObserver = null, shelfSignature = '', syncFrame = 0;
-  let worklight = null, cueSurface = null;
+  let worklight = null, cueSurface = null, returnedBinding = null, returnedCard = null;
   let geometryCollapsed = false, compactSidebarOpen = false, texturesCollapsed = false, resizeState = null;
   let lastGeometrySection = null;
   const compactSidebar = matchMedia('(max-width:850px)');
@@ -437,7 +437,9 @@ export function createAssemblyView(api) {
     return actual && Object.keys(target).every(key => target[key] === actual[key]);
   }
 
-  function restoreLibraryBinding({section, source}) {
+  function restoreLibraryBinding({section, source}, returnedFromLibrary = false) {
+    clearLink();
+    returnedBinding = null;
     lastMaterial = section.name;
     surface = section;
     texture = source || null;
@@ -449,8 +451,14 @@ export function createAssemblyView(api) {
     const target = libraryBinding(hitSection(sections, surface), selectedInfo(), texture);
     // The next resize or reference refresh can rebuild both panels. Resolve the
     // current node when focus is applied, not the one made by this sync.
-    return () => libraryRevealControl(target, true)
-      || $('viewport-canvas');
+    return () => {
+      const reveal = libraryRevealControl(target, true);
+      if (returnedFromLibrary && reveal) {
+        returnedBinding = target;
+        updateReturnedFile();
+      }
+      return reveal || $('viewport-canvas');
+    };
   }
 
   function libraryRevealControl(target, openDetails = false) {
@@ -464,7 +472,27 @@ export function createAssemblyView(api) {
     return reveal?.getClientRects().length ? reveal : null;
   }
 
+  // An exact return is a stationary file marker, not another model-selection ray.
+  // Reapply it after a same-binding refresh, but discard it on a different slot or surface.
+  function updateReturnedFile() {
+    if (returnedBinding && !sameLibraryBinding(libraryBinding(hitSection(sections, surface), selectedInfo(), texture), returnedBinding)) {
+      returnedBinding = null;
+    }
+    let card = null;
+    if (returnedBinding?.textureSlot) {
+      card = Array.from($('assembly-texture-cards').children).find(node =>
+        node.dataset.asset === returnedBinding.gameRel && node.dataset.slot === returnedBinding.textureSlot);
+    } else if (returnedBinding) {
+      card = context.querySelector('.assembly-material-card');
+    }
+    if (card === returnedCard) return;
+    returnedCard?.removeAttribute('data-library-returned');
+    card?.setAttribute('data-library-returned', '');
+    returnedCard = card || null;
+  }
+
   function updateRelationships() {
+    updateReturnedFile();
     const {data, selected} = api.state(), info = data[selected], picked = currentSection();
     const names = new Set(texture ? textureUsers(data, texture) : verifiedBinding(info) ? relatedMaterials(data, info.game_rel) : []);
     for (const row of $('assembly-sections').querySelectorAll('[data-material]')) row.classList.toggle('is-related', names.has(row.dataset.material));
@@ -634,7 +662,7 @@ export function createAssemblyView(api) {
     else geometryCollapsed = false;
     layout(); schedule(); sidebarTabs.find(tab => tab.tabIndex === 0)?.focus();
   });
-  $('assembly-textures-collapse').addEventListener('click', () => { texturesCollapsed = !texturesCollapsed; layout(); renderTextures(true); });
+  $('assembly-textures-collapse').addEventListener('click', () => { texturesCollapsed = !texturesCollapsed; layout(); renderTextures(true); updateReturnedFile(); });
   function mountResize(handle, property, minimum, maximum, direction) {
     const set = value => { clearLink(); const clamped = Math.round(Math.max(minimum, Math.min(maximum, value))); box.style.setProperty(property, `${clamped}px`); handle.setAttribute('aria-valuenow', clamped); api.resize(); };
     handle.setAttribute('aria-valuemin', minimum); handle.setAttribute('aria-valuemax', maximum);
@@ -668,10 +696,11 @@ export function createAssemblyView(api) {
   function setActive(value) {
     active = !!value; box.classList.toggle('is-assembly', active);
     geometry.hidden = shelf.hidden = context.hidden = resourceResize.hidden = selection.hidden = focusPanel.hidden = materialBrowse.hidden = !active;
-    if (!active) { clearLink(); clearThumbnailWork(); effectsRequest?.abort(); effectsRequest = null; api.highlight(null); }
+    if (!active) { returnedBinding = null; updateReturnedFile(); clearLink(); clearThumbnailWork(); effectsRequest?.abort(); effectsRequest = null; api.highlight(null); }
     else { shelfSignature = ''; layout(); sync(); }
   }
   function reset() {
+    returnedBinding = null; updateReturnedFile();
     surface = texture = cueSurface = null; materialFocus = false; lastMaterial = null; sections = []; effectsKey = ''; effectResults.clear();
     candidateMaterial = null;
     compactSidebarOpen = false;
@@ -696,6 +725,7 @@ export function createAssemblyView(api) {
     surface = hit; texture = null; materialFocus = false; lastMaterial = hit.name;
     const info = api.state().data[hit.name];
     if (verifiedBinding(info)) cueSurface = {hit, material:assetKey(info.game_rel)};
+    updateReturnedFile();
     schedule();
   },
     invalidateReferences() {effectsRequest?.abort();effectsRequest=null;effectResults.clear();},
