@@ -1,0 +1,71 @@
+/* Contact Trace study: a common working surface, one visible cue per confirmed action.
+   No mark, asset texture, selection, navigation, or job semantics change here. */
+:root {
+  --ct-surface: var(--md-sys-color-surface-container-low, var(--bg2));
+  --ct-deck: var(--md-sys-color-surface-container, var(--bg2));
+  --ct-rule: color-mix(in srgb, var(--text) 15%, var(--border));
+  --ct-route: color-mix(in srgb, var(--text) 82%, var(--bg2));
+  --ct-light: color-mix(in srgb, currentColor 84%, var(--text));
+  /* Small static rasters, not a full-surface glow. Only their opacity animates. */
+  --ct-cell-field:
+    radial-gradient(circle, color-mix(in srgb, var(--ct-cue) 87%, var(--text)) 2px, transparent 2.5px) 0 0 / 14px 14px,
+    radial-gradient(circle, color-mix(in srgb, var(--ct-cue) 66%, var(--text)) 1.4px, transparent 1.9px) 7px 7px / 14px 14px;
+  --ct-cell-clip: linear-gradient(82deg, transparent 0%, #000 35%, #000 82%, transparent);
+}
+
+/* One calm deck for navigation and browse controls; the gallery remains its own surface. */
+:root[data-palette=studio] #topbar { background:var(--ct-deck); border-block-end-color:var(--ct-rule); }
+:root[data-palette=studio] #explorer > .library-header { background:var(--ct-surface); border-block-end-color:var(--ct-rule); }
+:root[data-palette=studio] #explorer .library-header h1 { font-weight:650; letter-spacing:-.025em; }
+:root[data-palette=studio] #explorer > .library-controls { background:var(--ct-deck); border-block-end-color:var(--ct-rule); }
+:root[data-palette=studio] #explorer .library-header .library-location { box-shadow:inset 0 1px var(--ct-rule); }
+
+/* Repeat that surface/substrate division in tool heads and action decks.
+   Keep alternative palettes and their existing foreground pairing intact. */
+:root[data-palette=studio] :is(#workspace #viewport-head, #viewport-box.is-assembly #viewport-head,
+    #material-overlay .mat-head, #vfx-overlay .mat-head, #audio-studio-dialog .as-head,
+    #texopt-overlay .setup-head, #setup-dialog .settings-tabs,
+    #sidebar-header, #sidebar-footer, #repatch-overlay .repatch-head,
+    #viewport-skin-vfx-panel .skin-vfx-header, .mb-toolbar) {
+  background:var(--ct-deck);
+  border-block-end-color:var(--ct-rule);
+}
+:root[data-palette=studio] :is(#workspace-dock, #material-overlay .mat-foot, #vfx-overlay .mat-foot,
+    #audio-studio-dialog .as-foot, #setup-page-foot, #setup-dialog .setup-foot,
+    #prog-box .at-import-actions, #viewport-skin-vfx-panel .skin-vfx-footer) {
+  background-color:var(--ct-surface);
+  border-color:var(--ct-rule);
+}
+:root[data-palette=studio] :is(#workspace #viewport-head, #viewport-box.is-assembly #viewport-head,
+    #material-overlay .mat-head, #vfx-overlay .mat-head, #audio-studio-dialog .as-head) {
+  box-shadow:inset 0 -1px var(--ct-rule);
+}
+:root[data-palette=studio] :is(#material-overlay .mat-head h2, #vfx-overlay .mat-head h2, #audio-studio-dialog .as-head h2) {
+  font-weight:650;
+  letter-spacing:-.013em;
+}
+:root[data-palette=studio] :is(#sidebar-list .sb-item, #setup-rows .at-setup-row, #viewport-box .inspector-section) {
+  border-block-end-color:var(--ct-rule);
+}
+:root[data-palette=studio] #setup-rows .at-setup-row .at-setup-name { font-weight:650; }
+:root[data-palette=studio] #setup-dialog .settings-tab[aria-selected=true] { box-shadow:inset 0 -2px var(--acc); }
+:root[data-palette=studio] #export-review-overlay .export-review-header { box-shadow:inset 0 -1px var(--ct-rule); }
+:root[data-palette=studio] .export-review-modal[data-state=success] {
+  /* The label and edge carry success; the report surface stays neutral. */
+  --glyph-halo:var(--ct-surface);
+  background:var(--ct-surface);
+}
+/* Keep longer and less visible workflows legible in the same system. */
+:root[data-palette=studio] #job-overlay .job-row { background:var(--ct-surface); border-color:var(--ct-rule); box-shadow:none; }
+:root[data-palette=studio] .bulk-modal :is(.bulk-list,.bulk-body) { border-color:var(--ct-rule); }
+:root[data-palette=studio] #mods-drawer-panel { background:var(--ct-surface); border-color:var(--ct-rule); }
+:root[data-palette=studio] #prog-box .at-import-status { border-color:var(--ct-rule); }
+:root[data-palette=studio] #workspace:not(.is-editing) .workspace-heading h1 { letter-spacing:-.025em; }
+@media (forced-colors:active) {
+  :is(#explorer .library-header .library-location, #workspace #viewport-head,
+      #viewport-box.is-assembly #viewport-head, #material-overlay .mat-head,
+      #vfx-overlay .mat-head, #audio-studio-dialog .as-head,
+      #setup-dialog .settings-tab[aria-selected=true], #export-review-overlay .export-review-header) {
+    box-shadow:none;
+  }
+}

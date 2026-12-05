@@ -1985,6 +1985,7 @@ function filterMaterials() {
 function buildMaterialInspector(names = Object.keys(matData)) {
   const editor = $('viewport-material-editor'), info = matData[selectedMaterial];
   const guided = $('viewport-overlay').classList.contains('mounted');
+  const contextual = guided || assembly?.active();
   const advancedOpen = editor.querySelector('.vp-advanced')?.open && editor.dataset.material === selectedMaterial;
   const detailsOpen = editor.querySelector('.vp-target-details')?.open && editor.dataset.material === selectedMaterial;
   editor.replaceChildren(); editor.hidden = !info; $('viewport-material-empty').hidden = !!info;
@@ -2043,28 +2044,52 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   const colors = info.colors || [];
   const primary = info.baseIdx >= 0 ? info.baseIdx : colors.findIndex(color=>/^Region\s+\d+\s*-\s*ColorA$/i.test(color.name));
   const common = new Set([primary,info.emiIdx].filter(index=>index >= 0));
-  if (!common.size) {
+  const extra = colors.filter((_, index) => !common.has(index));
+  const recolourFooter = contextual ? $('viewport-recolour-footer') : null;
+  // An unverified Assembly match can explicitly edit the named material,
+  // but must not be presented as a verified texture link.
+  const textureTarget = assembly?.active() && !verifiedBinding(info) ? null : info;
+  const recolourSection = recolour.section(name, textureTarget, recolourFooter);
+  if (contextual && recolourSection) editor.append(recolourSection);
+  if (!common.size && (!contextual || extra.length)) {
     const hint = document.createElement('p'); hint.className = 'vp-inspector-hint';
-    hint.textContent = guided ? 'More colour options are available below. Some colours only appear in the game.' : 'This material uses shader-specific colours. Open Advanced parameters to edit them.'; editor.append(hint);
+    hint.textContent = contextual ? 'This material uses shader-specific colours. Open Shader colours below to edit them.'
+      : 'This material uses shader-specific colours. Open Advanced parameters to edit them.';
+    editor.append(hint);
+  }
+  let colourHost = editor;
+  if (contextual && common.size) {
+    colourHost = document.createElement('section'); colourHost.className = 'vp-material-colours';
+    const label = document.createElement('h4'); label.textContent = 'Material colours';
+    colourHost.append(label); editor.append(colourHost);
   }
   for (const index of common) {
     const label = index === info.emiIdx ? 'Glow colour' : index === info.baseIdx ? 'Material tint' : colors[index].name.replace(/\s*-\s*ColorA$/i,' colour');
-    editor.append(colorField(name,colors[index],label,true));
+    colourHost.append(colorField(name,colors[index],label,true));
   }
-  const recolourFooter = guided || assembly?.active() ? $('viewport-recolour-footer') : null;
-  const recolourSection = recolour.section(name, info, recolourFooter);
-  if (recolourSection) editor.append(recolourSection);
+  if (!contextual && recolourSection) editor.append(recolourSection);
   const advanced = document.createElement('details'); advanced.className = guided ? 'vp-advanced inspector-section' : 'vp-advanced'; advanced.open = !!advancedOpen;
-  const summary = document.createElement('summary'); summary.innerHTML = `${guided?'Advanced material colours':'Advanced parameters'} <i data-lucide="chevron-right" size="18"></i>`; advanced.append(summary);
-  const hint = document.createElement('p'); hint.textContent = guided ? 'Some shader colours only appear in the game.' : 'Exact shader parameters. Some colours are saved for the game and may not have a faithful live preview.'; advanced.append(hint);
+  const summary = document.createElement('summary');
+  const advancedLabel = contextual ? (extra.length ? `Shader colours · ${extra.length}` : 'Material file details') : 'Advanced parameters';
+  summary.innerHTML = `${advancedLabel} <i data-lucide="chevron-right" size="18" aria-hidden="true"></i>`; advanced.append(summary);
+  if (!contextual || extra.length) {
+    const hint = document.createElement('p');
+    hint.textContent = 'Exact shader parameters. Some colours are saved for the game and may not have a faithful live preview.';
+    advanced.append(hint);
+  }
   for (const [index,color] of colors.entries()) if (!common.has(index)) advanced.append(colorField(name,color,color.name,false));
-  const source = document.createElement('p'); source.className = 'vp-source-name'; source.textContent = name; source.title = info.game_rel;
+  const source = document.createElement('p'); source.className = 'vp-source-name';
+  source.textContent = contextual && info.game_rel ? info.game_rel : name; source.title = info.game_rel;
   advanced.append(source);
   const full = document.createElement('button'); full.type = 'button'; full.className = 'vp-material-edit'; full.textContent = 'Open full material editor';
-  full.addEventListener('click',()=>pickMaterial(name,true)); advanced.append(full);
+  full.addEventListener('click',()=>pickMaterial(name,true));
+  const canOpenFull = info.game_rel && !info.preview_game_rel &&
+    (!assembly?.active() || verifiedBinding(info) || assembly.canEditCandidate(info));
+  if (!contextual || canOpenFull) (contextual ? editor : advanced).append(full);
   if (info.dyeable) {
     const download = document.createElement('button'); download.type = 'button'; download.className = 'vp-mat-dl';
-    download.textContent = 'Download dyed texture'; download.addEventListener('click',()=>dyeDownloadMesh(name)); advanced.append(download);
+    download.textContent = 'Download dyed texture'; download.addEventListener('click',()=>dyeDownloadMesh(name));
+    (contextual ? editor : advanced).append(download);
   }
   editor.append(advanced);
   const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'vp-revert-material'; reset.textContent = 'Revert material';

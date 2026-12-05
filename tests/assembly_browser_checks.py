@@ -176,14 +176,19 @@ def run_assembly_checks(context, url, report, checks):
         assert (pulse['piece'], pulse['count'], pulse['routes']) == ('material','1',1), pulse
         assert pulse['material'] == 'Materials/MI_Body' and pulse['travel'] == 'assembly-worklight-travel', pulse
         assert pulse['cellSize'] >= 3 and pulse['targetError'] < 1, pulse
-        tail, gap1, middle, gap2, lead, return_gap = pulse['packet']
-        assert pulse['sharesRoute'] and pulse['duration'] == 680 and tail < middle < lead, pulse
+        cells, gaps = pulse['packet'][:-1:2], pulse['packet'][1::2]
+        assert pulse['sharesRoute'] and pulse['duration'] == 680 and 2 <= len(cells) <= 7, pulse
         assert pulse['rounded'] and 0 < pulse['travelDuration'] < pulse['duration'], pulse
-        assert gap1 > gap2 > pulse['width'] and return_gap > gap1 + gap2, pulse
-        tab.locator('.assembly-worklight').wait_for(state='detached')
+        assert all(0 < cell < 1 for cell in cells) and pulse['width'] >= 7, pulse
+        assert all(gap > pulse['width'] for gap in gaps), pulse
+        cue = tab.locator('.assembly-worklight')
+        cue.evaluate("el => el.getAnimations({subtree:true}).forEach(a => {a.pause(); a.currentTime=210;})")
+        tab.screenshot(path=str(report / 'assembly-contact-trace-peak.png'))
+        cue.evaluate("el => el.getAnimations({subtree:true}).forEach(a => a.play())")
+        cue.wait_for(state='detached')
         assert len(tab.evaluate('__bindingPulses')) == 1
         checks.append('The actual model click draws one SVG path to the verified material swatch and settles without replay')
-        checks.append('Three broad, unequally spaced cells travel on the same verified route in the 680 ms cue')
+        checks.append('Discrete Contact Trace cells travel on the same verified 680 ms route without joining into a dash')
         tab.wait_for_selector('.assembly-texture-card')
         tab.evaluate('window.__holdWorklight = true')
         arm = click_surface('Arm fixture 1')
@@ -315,7 +320,8 @@ def run_assembly_checks(context, url, report, checks):
         assert tab.locator('#viewport-material-editor').is_hidden()
         assert 'Materials/MI_Unknown' in tab.locator('#assembly-material-context').inner_text()
         tab.get_by_role('button', name='Show colour controls').click()
-        hex_colour = tab.locator('#viewport-material-editor .vp-hex').first
+        assert not tab.locator('#viewport-material-editor .vp-recolour').count()
+        hex_colour = tab.locator('#viewport-material-editor .vp-quick-colour .vp-hex').first
         hex_colour.fill('#2E69A4')
         hex_colour.press('Tab')
         tab.locator('#viewport-mat-save').click()

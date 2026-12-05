@@ -470,6 +470,10 @@ export function createViewportRecolour(api) {
     message.append(previewLabel, status);
     heading.append(title);
     box.append(heading);
+    if (footer) {
+      const path = document.createElement('code'); path.className = 'vp-recolour-file';
+      path.textContent = texture; path.title = texture; box.append(path);
+    }
 
     const saved = states.get(key);
     const currentDraft = drafts.get(name);

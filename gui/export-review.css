@@ -79,7 +79,8 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 .export-review-asset-path { display: block; }
 .export-review-path { overflow-wrap: anywhere; font-family: var(--studio-font-mono, monospace); font-size: var(--studio-text-detail) !important; }
 .export-review-notice { color: var(--yellow) !important; padding: 12px 12px; border-left: 3px solid var(--yellow); background: var(--bg); }
-.export-review-actions { flex-wrap: wrap; flex-shrink: 0; }
+.export-review-actions { flex-wrap: wrap; flex-shrink: 0; align-items:center; }
+.export-review-actions .export-review-action-scope { margin:0 auto 0 0; color:var(--text); font:var(--studio-type-detail); }
 .export-review-result .export-review-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 188px;
@@ -186,13 +187,14 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
   :root[data-motion-mode=full] .export-review-modal[data-worklight=full] .export-review-header::before,
   :root[data-motion-mode=calm] .export-review-modal[data-worklight=calm] .export-review-header::before {
     content:''; position:absolute; inset:0 0 -5px 25%; z-index:-1; pointer-events:none;
-    background:radial-gradient(ellipse at 90% 100%,color-mix(in srgb,var(--studio-success) 55%,transparent),transparent 70%);
+    --ct-cue:var(--studio-success);
+    inset:auto 0 -3px auto; width:min(34%,200px); height:19px;
+    background:var(--ct-cell-field);
+    mask-image:var(--ct-cell-clip);
     animation:export-worklight 480ms ease-out both;
   }
   :root[data-motion-mode=full] .export-review-modal[data-worklight=full] .export-review-header::before {
-    background:radial-gradient(circle at center,var(--studio-success) 1.55px,transparent 2px) 0 0 / 9px 9px,
-      radial-gradient(ellipse at 85% 100%,color-mix(in srgb,var(--studio-success) 55%,transparent),transparent 75%);
-    mask-image:radial-gradient(ellipse at 85% 112%,#000 25%,transparent 74%);
+    width:min(55%,300px); height:37px;
     animation-duration:1050ms;
   }
 }
