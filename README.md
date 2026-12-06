@@ -23,6 +23,7 @@
     · <a href="#build-your-first-mod">Build your first mod</a>
     · <a href="#learn-to-mod">Browse the guides</a>
     · <a href="docs/USER_GUIDE.md">User guide</a>
+    · <a href="#agent-skills">Agent skills</a>
     · <a href="CHANGELOG.md">Changelog</a>
   </p>
 </div>
@@ -146,6 +147,29 @@
 | [**Audio & Voice Studio**](docs/USER_GUIDE.md#game-audio) | Searching subtitled SoundBanks, loudness-matched replacements, in-game test packs, and merging or updating audio mods. |
 | [**Change an effect’s colour**](docs/tutorials/change-an-effects-colour.md) · [**VFX Motionboard & batch edits**](docs/USER_GUIDE.md#batch-edits-and-effects) | Turn a track in Luna Snow’s buff effect amber, or edit colours across several assets at once. |
 | [**Skin Swapper**](docs/USER_GUIDE.md#skin-swapper-mods) · [**Skin VFX attachments**](docs/USER_GUIDE.md#skin-vfx-attachments) | Exporting edited character meshes for Project Galacta’s Skin Swapper and authoring bone-attached Niagara setups. |
+
+---
+
+## Agent skills
+
+**One mark, three jobs.** The skills tell a coding agent which Atelier workflow to use, what it can do on its host, and what to verify before it calls the work done.
+
+<table>
+  <tr>
+    <td align="center" width="88"><img src=".agents/skills/atelier-design-system/assets/icon.svg" alt="" width="64" height="64"></td>
+    <td><strong><a href=".agents/skills/atelier-design-system/SKILL.md">Design System</a></strong><br>Keep Atelier’s brand, layout, motion and accessibility consistent as the interface changes.</td>
+  </tr>
+  <tr>
+    <td align="center" width="88"><img src=".agents/skills/atelier-mod-workflows/assets/icon.svg" alt="" width="64" height="64"></td>
+    <td><strong><a href=".agents/skills/atelier-mod-workflows/SKILL.md">Mod Workflows</a></strong><br>Find the exact asset, choose the right editor, and verify what was previewed, saved and exported.</td>
+  </tr>
+  <tr>
+    <td align="center" width="88"><img src=".agents/skills/atelier-release-verification/assets/icon.svg" alt="" width="64" height="64"></td>
+    <td><strong><a href=".agents/skills/atelier-release-verification/SKILL.md">Release Verification</a></strong><br>Check the source, builds, installers and updater before calling a release ready.</td>
+  </tr>
+</table>
+
+Start with the [agent workflow map](docs/ATELIER_AGENT_WORKFLOW.md). The skills are plain Markdown and work as references without a connection to the app. To run a supported local texture task from an agent, follow the separate [MCP setup guide](docs/ATELIER_MCP.md). Other editor workflows still use the desktop app.
 
 ---
 

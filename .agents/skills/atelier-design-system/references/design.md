@@ -13,7 +13,7 @@ Use these references at the task's Git revision. The [brand bible](../../../../d
 
 Classify new effects as shipped, implemented draft, approved prototype or exploration. Contact Trace and Worklight are exploration until an approved implementation is verified at the target release source. Keep interaction-level exploration in its own design evidence. When a canonical rule changes, update its owning source and the map if the supported runner changes.
 
-For the three repository skill icons, use the approved SVG pair in each skill. On the large variants, warm tracing paper and pencil marks identify Design System, a petrol blueprint grid identifies Mod Workflows, and a plum scan frame identifies Release Verification. Each icon uses a single filled mark piece, with the other two outlined. Inspect at 16, 24, 32 and 64 px, checking silhouette, contrast and clearance. [Pillar handoff and patch checks](../../../../docs/ATELIER_AGENT_WORKFLOW.md)
+For the three repository skill icons, use the approved SVG pair in each skill. On the large variants, cobalt drafting film identifies Design System, a jade blueprint grid identifies Mod Workflows, and a burnt-copper scan frame identifies Release Verification. The compact variants retain only the high-contrast mark on the matching ground. Each icon uses a single filled mark piece, with the other two outlined. Inspect at 16, 24, 32 and 64 px, checking silhouette, contrast and clearance. [Pillar handoff and patch checks](../../../../docs/ATELIER_AGENT_WORKFLOW.md)
 
 ## Verify the changed interaction
 
