@@ -108,8 +108,8 @@ def main():
                     form = update['forms'].get(key, {})
                     views = {angle: (retake.parent / name).resolve() for angle, name in form.get('views', {}).items()}
                     if {'front', 'back'} <= views.keys() and all(frame.is_file() for frame in views.values()):
-                        record['forms'][key] = {**form, 'views': views}
-                        record['review'][key] = review
+                        record.setdefault('forms', {})[key] = {**form, 'views': views}
+                        record.setdefault('review', {})[key] = review
             groups[(hero_id, item['hero'])].append((path.parent, record))
     output = args.out / 'contact-sheets'
     output.mkdir(exist_ok=True)
