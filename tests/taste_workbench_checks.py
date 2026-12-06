@@ -69,10 +69,10 @@ def run_taste_workbench_checks(context, url, report, checks):
     tab.route('**/api/imported*', lambda route: route.fulfill(json=saved))
     tab.route('**/api/texture_recolour/preview', lambda route: route.fulfill(body=png, content_type='image/png'))
     def save_texture(route):
-        if not any(item['game_rel'] == texture for item in saved):
-            saved.append({'game_rel':texture, 'file_type':'texture', 'name':'T_Body', 'token':'body', 'selected':True})
+        if edits.count('/api/texture_recolour') == 1:
             route.fulfill(json={'ok':False, 'error':'Fixture write failed'})
         else:
+            saved.append({'game_rel':texture, 'file_type':'texture', 'name':'T_Body', 'token':'body', 'selected':True})
             route.fulfill(json={'ok':True, 'ver':'1', 'token':'body', 'recipe':route.request.post_data_json})
     tab.route('**/api/texture_recolour', save_texture)
     tab.route('**/api/texture_recolour?*', lambda route: route.fulfill(json={'ok': True, 'edited': False, 'recipe': None}))
