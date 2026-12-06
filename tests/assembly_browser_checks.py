@@ -84,11 +84,11 @@ def run_assembly_checks(context, url, report, checks):
         route.fulfill(json={'ok':True, 'imported':{'game_rel':path, 'token':'assembly-texture',
                       'name':'T_Shared', 'file_type':'texture', 'selected':True}})
     def open_texture(route):
-        path = parse_qs(urlsplit(route.request.url).query)['game_rel'][0]
+        path = route.request.post_data_json['game_rel']
         image_actions.append(('open', path))
         route.fulfill(json={'ok':True})
     tab.route('**/api/import_texture', import_texture)
-    tab.route('**/api/open_with?*', open_texture)
+    tab.route('**/api/open_with', open_texture)
     def save_material(route):
         material_saves.append(route.request.post_data_json)
         route.fulfill(json={'ok':True})
@@ -374,7 +374,7 @@ def run_assembly_checks(context, url, report, checks):
         checks.append('Geometry and Effects open over the model at narrow widths, and panels resize from the keyboard at desktop widths')
         texture_card = tab.locator('.assembly-texture-card[data-slot="BaseColor"]')
         texture_card.click(button='right')
-        with tab.expect_response('**/api/open_with?*'):
+        with tab.expect_response('**/api/open_with'):
             tab.get_by_role('button',name='Open in default image app').click()
         assert image_actions == [('prepare',texture), ('open',texture)]
         tab.wait_for_function("document.querySelector('.assembly-texture-card[data-slot=BaseColor]').textContent.includes('In project')")

@@ -141,7 +141,7 @@ async function _confirmAction(body, title = 'Discard edits?', confirmLabel = 'Co
 // firing and forgetting — a silent no-op here was reported as "Open in Explorer does nothing".
 async function revealInExplorer(gameRel, project) {
   try {
-    const r = await projectFetch(`/api/open_explorer?game_rel=${encodeURIComponent(gameRel)}`, {}, project);
+    const r = await projectFetch("/api/open_explorer", {method:"POST", body:JSON.stringify({game_rel:gameRel})}, project);
     const d = await r.json();
     if (!d.ok) toast(d.error || "Could not open the file manager", "warning", 6000);
   } catch (e) {
@@ -3654,7 +3654,7 @@ async function doInstallMod() {
     },
     reveal: async () => {
       try {
-        const result = await api("/api/open_export_folder", {project: snapshot.project});
+        const result = await api("/api/open_export_folder", {project: snapshot.project, method:"POST", body:"{}"});
         if (!result.ok) window.AtelierExportReview.notice(result.error || "Could not open the export folder.");
       } catch (error) { window.AtelierExportReview.notice(error.message); }
     },
@@ -4744,7 +4744,13 @@ document.getElementById("menu-btn").addEventListener("click", e => {
       { icon: "rotate-ccw", label: "Recently deleted…", action: () => window.AtelierTrash?.open() },
       { icon: "refresh-cw", label: "Refresh view", action: () => renderGrid().then(() => toast("Refreshed view", "success")) },
       { icon: "folder-search", label: "Show in Explorer", action: () => { projectFetch("/api/open_projects_folder"); toast("Explorer opened", "success"); } },
-      { icon: "package-open", label: "Open export folder", action: () => { projectFetch("/api/open_export_folder"); toast("Export folder opened", "success"); } },
+      { icon: "package-open", label: "Open export folder", action: async () => {
+        try {
+          const result = await api("/api/open_export_folder", {method:"POST", body:"{}"});
+          if (result.ok) toast("Export folder opened", "success");
+          else toast(result.error || "Could not open the export folder.", "warning");
+        } catch (_) { toast("Could not open the export folder.", "warning"); }
+      } },
       "sep",
       { heading: "Mod tools" },
       { icon: "scan-box", label: "Open a mod…", title: "Inspect a .pak mod or import it into an Atelier project", action: () => window.AtelierModOpen?.open() },

@@ -146,7 +146,7 @@ function textureEditorMenuItem(item) {
     const name = item.name || item.label || gameRel.split('/').pop();
     if (!(await prepareTextureForOpen(item, project))) return;
     try {
-      const result = await api(`/api/open_with?game_rel=${encodeURIComponent(gameRel)}`, {project});
+      const result = await api("/api/open_with", {project, method:"POST", body:JSON.stringify({game_rel:gameRel})});
       if (!result.ok) throw Error(result.error || (editor ? 'Check the image editor in Settings.' : 'Check your system’s default image app.'));
       if (project === _activeProjectName) window.AtelierRoster?.rememberEditor(gameRel, 'texture', project);
     } catch (error) {

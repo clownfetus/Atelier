@@ -78,7 +78,14 @@
       { group: 'Tools', icon: 'sliders-horizontal', label: 'Settings…', keywords: 'appearance theme palette scale zoom paths blender motion', action: () => window.openPaths?.() },
       { group: 'Tools', icon: 'link-2', label: 'Set up agent connection (MCP)', keywords: 'codex model context protocol stdio', action: () => window.openPaths?.({field: 'agent-setup-open'}) },
       { group: 'Tools', icon: 'folder', label: 'Show project folder in Explorer', keywords: 'files folder open', action: () => window.atelierFetch?.('/api/open_projects_folder') },
-      { group: 'Tools', icon: 'external-link', label: 'Open export folder', keywords: 'exported mods paks', action: () => window.atelierFetch?.('/api/open_export_folder') },
+      { group: 'Tools', icon: 'external-link', label: 'Open export folder', keywords: 'exported mods paks', action: async () => {
+        try {
+          const response = await window.atelierFetch?.('/api/open_export_folder', {method:'POST', body:'{}'});
+          if (!response) return;
+          const result = await response.json();
+          if (!result.ok) window.toast?.(result.error || 'Could not open the export folder.', 'warning');
+        } catch (_) { window.toast?.('Could not open the export folder.', 'warning'); }
+      } },
       { group: 'Tools', icon: 'book-open', label: 'What’s new…', keywords: 'changelog release notes', action: () => window.AtelierChangelog?.show() },
       { group: 'Tools', icon: 'keyboard', label: 'Keyboard shortcuts…', shortcut: '?', keywords: 'keys hotkeys help', action: () => openShortcuts() },
     ];
