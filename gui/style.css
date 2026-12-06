@@ -1895,7 +1895,9 @@ select:focus-visible { border-color: var(--acc); }
 .search-thumb-emblem { width: 17px; height: 17px; fill: currentColor; }
 .search-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .search-copy strong { font-size: var(--studio-text-label); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.search-copy span { color: var(--muted); font: 400 var(--studio-text-micro)/1.35 var(--studio-mono); overflow-wrap: anywhere; }
+.search-copy :is(span, .search-exact-path) { color: var(--muted); font: 400 var(--studio-text-micro)/1.35 var(--studio-mono); overflow-wrap: anywhere; }
+.search-exact-path { display: none; }
+.search-active .search-exact-path { display: block; color: var(--text); }
 .search-result:hover, .search-active { background: var(--bg3); border-left-color: var(--acc); outline: 1px solid color-mix(in srgb, var(--acc) 45%, transparent); }
 .search-no-results { display: block; margin: 8px; color: var(--charge); }
 :root[data-motion=reduce] .search-no-results { display: none; }
