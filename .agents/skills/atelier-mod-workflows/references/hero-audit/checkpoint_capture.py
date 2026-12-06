@@ -212,7 +212,7 @@ def run(args, costumes, source):
                         })
                         capture.write_json(checkpoint, record)
             except Exception as error:
-                record['error'] = str(error).splitlines()[0]
+                record['error'] = (str(error).splitlines() or [type(error).__name__])[0]
                 if page is not None:
                     page.context.close()
                     page = None
@@ -247,6 +247,7 @@ def main():
     parser.add_argument('--timeout', type=float, default=95)
     parser.add_argument('--channel', default='msedge' if os.name == 'nt' else 'chromium')
     args = parser.parse_args()
+    args.url = args.url.rstrip('/')
     if not re.fullmatch(r'http://(?:127\.0\.0\.1|localhost):\d+', args.url):
         parser.error('--url must identify the local Atelier server.')
     args.settings = {'lighting': args.lighting, 'pose': args.pose, 'lobby': args.lobby}
@@ -254,7 +255,14 @@ def main():
         args.settings['pbr'] = True
     if args.ability_weapons:
         args.settings['ability_weapons'] = True
-    ids = list(dict.fromkeys([*args.skin, *(read(args.manifest) if args.manifest else [])]))
+    manifest_ids = []
+    if args.manifest:
+        manifest_ids = read(args.manifest)
+        if not isinstance(manifest_ids, list) or not all(
+            isinstance(sid, str) and re.fullmatch(r'[0-9]{7}', sid) for sid in manifest_ids
+        ):
+            parser.error('The manifest must contain a JSON list of seven-digit costume IDs.')
+    ids = list(dict.fromkeys([*args.skin, *manifest_ids]))
     if not ids:
         parser.error('Provide costume IDs or a manifest.')
     catalogue = capture.request_json(args.url, '/api/catalogue/library')

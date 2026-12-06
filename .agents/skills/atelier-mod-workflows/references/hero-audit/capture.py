@@ -388,6 +388,7 @@ def main():
     parser.add_argument('--timeout', type=float, default=95, help='Seconds to wait for each form')
     parser.add_argument('--channel', default='msedge' if os.name == 'nt' else 'chromium')
     args = parser.parse_args()
+    args.url = args.url.rstrip('/')
     if not re.fullmatch(r'http://(?:127\.0\.0\.1|localhost):\d+', args.url):
         parser.error('--url must be the local Atelier server.')
     if not args.list and args.out is None:
@@ -425,7 +426,7 @@ def main():
                 try:
                     capture_costume(page, costume, folder, args, result['forms'])
                 except Exception as error:
-                    result['error'] = str(error).splitlines()[0]
+                    result['error'] = (str(error).splitlines() or [type(error).__name__])[0]
                     page.context.close()
                     page = None
                 result['events'] = events.copy()
