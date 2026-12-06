@@ -634,3 +634,35 @@
 
 #viewport-canvas:focus-visible { outline:2px solid var(--acc); outline-offset:-3px; }
 @media (forced-colors:active) { #viewport-canvas:focus-visible { outline-color:Highlight; } }
+
+/* Signal Rail: colour identifies the file type; state is always written out. */
+#viewport-signal:not([hidden]) {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--studio-space-2);
+  flex:none; padding:var(--studio-space-2) var(--studio-space-3);
+  margin:0; list-style:none; background:var(--bg2); border-block-start:1px solid var(--border);
+}
+#viewport-signal li {
+  display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap;
+  column-gap:var(--studio-space-2); padding:3px var(--studio-space-2); min-width:0;
+  background:var(--bg); border-block-start:2px solid var(--signal-piece,var(--border2));
+  border-radius:var(--studio-shape-xs); color:var(--muted); font:var(--studio-type-detail);
+}
+#viewport-signal strong { color:var(--text); font-weight:600; }
+#viewport-signal [data-asset-type=texture] { --signal-piece:var(--studio-emblem-texture); }
+#viewport-signal [data-asset-type=mesh] { --signal-piece:var(--studio-emblem-mesh); }
+#viewport-signal [data-asset-type=material] { --signal-piece:var(--studio-emblem-material); }
+.signal-owns-preview-label #viewport-unsaved { display:none; }
+
+/* Proof Bench, inside Compare. The viewport remains an original/current wipe. */
+#viewport-proof .viewport-proof-scope { flex:1 1 220px; }
+#viewport-proof[data-pinned=true] :is(#viewport-proof-extra, ul:not([id])) { flex:0 0 100%; padding:0; gap:4px; }
+#viewport-proof[data-pinned=true] li {
+  display:grid; grid-template-columns:minmax(80px,1fr) repeat(2,minmax(0,2fr)); gap:var(--studio-space-2);
+  color:var(--text); align-items:center;
+}
+#viewport-proof[data-pinned=true] li > span {
+  display:grid; border-inline-start:2px solid var(--studio-emblem-texture);
+  border-radius:var(--studio-shape-xs); background:var(--bg); padding:2px 6px;
+}
+#viewport-proof[data-pinned=true] li > span:last-child { border-inline-start-color:var(--studio-emblem-material); }
+#viewport-proof[data-pinned=true] li > span > span { color:var(--muted); }

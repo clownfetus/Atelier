@@ -96,7 +96,7 @@ export function createAssemblyView(api) {
     api.choose(section.name, section);
   }
   function selectTexture(source) {
-    texture = source; updateRelationships(); renderTextureActions(); pulse();
+    texture = source; updateRelationships(); renderTextureActions(); api.signalChanged?.(); pulse();
   }
 
   function renderGeometry() {
@@ -210,7 +210,7 @@ export function createAssemblyView(api) {
       return;
     }
 
-    const card = button('', () => { materialFocus = true; texture = null; updateRelationships(); renderTextureActions(); pulse(); }, 'assembly-material-card');
+    const card = button('', () => { materialFocus = true; texture = null; updateRelationships(); renderTextureActions(); api.signalChanged?.(); pulse(); }, 'assembly-material-card');
     card.setAttribute('aria-label', 'Highlight sections using this material'); card.disabled = !trusted;
     if (trusted) card.dataset.asset = info.game_rel;
     const swatch = make('span', null, 'assembly-material-swatch');
@@ -508,7 +508,7 @@ export function createAssemblyView(api) {
       const trusted = verifiedBinding(info), textureCount = boundTextures(info).length;
       const meshNode = pieceLabel('strong', api.label(selected), picked ? 'mesh' : '');
       const matNode = pieceLabel('span', trusted ? leaf(info.game_rel) : 'Reference unverified', trusted ? 'material' : '');
-      const texNode = pieceLabel('span', texture ? `${texture.slot} · ${names.size} slot(s)` : `${textureCount} textures`, textureCount ? 'texture' : '');
+      const texNode = pieceLabel('span', texture ? `${texture.slot} · ${names.size} slot(s)` : `${textureCount} texture${textureCount === 1 ? '' : 's'}`, textureCount ? 'texture' : '');
       selection.append(meshNode, make('span', '→', 'assembly-connection-arrow'),
         matNode, make('span', '→', 'assembly-connection-arrow'), texNode);
     }
@@ -603,6 +603,7 @@ export function createAssemblyView(api) {
     }
     if (surface && !hitSection(sections, surface)) { surface = null; clearLink(); }
     renderGeometry(); renderMaterial(); renderTextures(); renderEffects(); updateRelationships();
+    api.signalChanged?.();
     if (focusedReveal && !focusedReveal.isConnected && document.activeElement === document.body) {
       libraryRevealControl(revealBinding)?.focus({preventScroll:true});
     }
@@ -729,5 +730,5 @@ export function createAssemblyView(api) {
     schedule();
   },
     invalidateReferences() {effectsRequest?.abort();effectsRequest=null;effectResults.clear();},
-    active:() => active, selectedSurface:() => hitSection(sections, surface) ? surface : currentSection()};
+    active:() => active, selectedTexture:() => texture, selectedSurface:() => hitSection(sections, surface) ? surface : currentSection()};
 }

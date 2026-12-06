@@ -20,7 +20,7 @@ import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
 import { createSkinVfxEditor } from './skin-vfx.js';
 import { skinVfxTarget } from './skin-vfx-data.js';
-import { verifiedBinding } from './assembly-data.js';
+import { assetKey, boundTextures, verifiedBinding } from './assembly-data.js';
 
 const $ = id => document.getElementById(id);
 // The server says why a model is unavailable in the JSON body; three.js only reports the status
@@ -468,6 +468,8 @@ function init() {
     meshPath:object => meshMeta[objects.indexOf(object)]?.game_rel,
     materials:() => ({data:matData, byName:matsByName, edited, showAbilityWeapons}),
     selectedPart:() => selectedMaterial,
+    savedMaterial:info => Boolean(savedProjectAsset('material', info.game_rel)),
+    comparisonChanged:refreshSignalRail,
     context:()=>({project:viewportProject,skin:currentSkin||meshSkin}),
     beginGalleryLoad,
     fetch:(url, options) => materialFetch(url, options), texture:materialTexture, url:projectUrl, hex:linToHex,
@@ -489,6 +491,7 @@ function init() {
     pickDiffuseUV:(u, v) => recolour.handlePick({materialName: selectedMaterial, u, v}),
     sectionControl:name=>matData[name] ? sectionEye(name) : null,
     projectAssets:()=>window.AtelierAssetEditors?.projectAssets() || [],
+    signalChanged:refreshSignalRail,
     choose:(name,surface)=>{inspection.selectSurface(surface);pickMaterial(name,false,surface);},
     highlight:value=>inspection.setRelated(value),
     resize:()=>{inspection.preserveFraming();requestAnimationFrame(onResize);},
@@ -728,6 +731,7 @@ function clearModel() {
   assembly?.reset();
   const guided = $('viewport-overlay').classList.contains('mounted');
   assembly?.setActive(!guided);
+  refreshSignalRail();
   $('viewport-workspace-label').textContent = guided ? 'Model Studio' : 'Assembly View';
 }
 
@@ -1455,6 +1459,10 @@ async function showLibraryAsset(item, currentVisit) {
 window.addEventListener('atelier:project-assets', event => {
   if (libraryHandoff && event.detail?.project === window.atelierProject?.() &&
       event.detail.project !== libraryHandoff.project) clearModel();
+  if (event.detail?.project === viewportProject) {
+    refreshSignalRail();
+    inspection?.refreshProof();
+  }
 });
 
 // Keep one scene alive while the established editor owns its ordinary modal.
@@ -2242,6 +2250,57 @@ function pendingColourCount() {
   return [...byAsset.values()].reduce((total, parameters) => total + parameters.size, 0);
 }
 
+function readProjectAssets() {
+  const editors = window.AtelierAssetEditors;
+  return editors?.projectAssetsReady?.(viewportProject) ? editors.projectAssets() : null;
+}
+function savedProjectAsset(type, path, assets = readProjectAssets()) {
+  const key = assetKey(path);
+  return key && assets?.find(item => item.file_type === type && assetKey(item.game_rel) === key);
+}
+function refreshSignalRail() {
+  const rail = $('viewport-signal');
+  const info = matData[selectedMaterial];
+  const box = $('viewport-box');
+  const editingView = $('viewport-original').getAttribute('aria-pressed') !== 'true';
+  rail.hidden = !selectedMaterial || !box.classList.contains('is-assembly') ||
+    $('viewport-stage').classList.contains('vp-showcase') || !editingView;
+  if (rail.hidden) {
+    box.classList.remove('signal-owns-preview-label');
+    return;
+  }
+  const verified = verifiedBinding(info) && !info.preview_game_rel;
+  const assets = readProjectAssets();
+  const diffuse = info?.texture_roles?.basecolor || '';
+  const sources = boundTextures(info);
+  const selected = assembly?.selectedTexture();
+  const matches = selected
+    ? sources.filter(source => source.slot === selected.slot && source.game_rel === selected.game_rel)
+    : sources.filter(source => source.preview_role === 'basecolor' && source.game_rel === diffuse);
+  const source = matches.length === 1 ? matches[0] : null;
+  const texture = source?.game_rel || '';
+  const hasDraft = !!Object.keys(edited[selectedMaterial] || {}).length;
+  const textureState = diffuse && (!selected || texture === diffuse) ? recolour.signalStatus(selectedMaterial, diffuse) : '';
+  const slots = {
+    texture: source?.custom ? 'Material image' : textureState === 'Saved to mod' && !texture ? 'Unverified' : textureState,
+    material: hasDraft ? 'Preview only' : '',
+    mesh: '',
+  };
+  const paths = {texture, mesh:info?.mesh_game_rel, material:verified ? info.game_rel : ''};
+  rail.setAttribute('aria-label', `Edit state for ${materialLabel(selectedMaterial)}`);
+  for (const row of rail.children) {
+    const type = row.dataset.assetType, path = paths[type];
+    const saved = savedProjectAsset(type, path, assets);
+    const label = slots[type] || (!path ? 'Unverified' :
+      saved ? 'Saved to mod' : (assets ? 'No edits' : 'Not checked'));
+    const field = row.querySelector('span');
+    if (field.textContent !== label) field.textContent = label;
+    const title = path ? `${path} · ${label}` : label;
+    if (row.title !== title) row.title = title;
+  }
+  // Do not hide the global count: it can include other parts, unlike this rail.
+  box.classList.toggle('signal-owns-preview-label', !pendingColourCount() && textureState === 'Preview only');
+}
 function refreshViewportEditStatus(count = pendingColourCount()) {
   const hint = $('viewport-unsaved');
   const texturePreview = selectedMaterial && recolour.previewing() === selectedMaterial;
@@ -2252,6 +2311,7 @@ function refreshViewportEditStatus(count = pendingColourCount()) {
     ? 'Texture recolour is preview-only — click Apply recolour (or press Ctrl+S) to save it to your mod.'
     : '';
   if (hint.textContent !== message) hint.textContent = message;
+  refreshSignalRail();
 }
 
 function refreshFoot() {

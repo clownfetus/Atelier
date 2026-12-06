@@ -475,6 +475,24 @@ let _gridThumbs = null;
 let _gridWindow = null;
 let _gridStatus = 'ready';
 let _gridRenderedPath = '';
+let librarySpecimen = null;
+const libraryKindLabel = card => ({
+  texture:'Texture', mesh:'Mesh', material:'Material', audio:'Audio', animation:'Animation',
+  curve:'Curve', vfx:'VFX', widget:'Widget Blueprint', world:'World', text:'Text',
+}[card.file_type] || 'Asset');
+function showLibrarySpecimen(card) {
+  const shelf = document.getElementById('library-specimen');
+  const path = card?.type === 'asset' && (card.asset_path || card.game_rel);
+  librarySpecimen = path ? {key:card.game_rel || card.rel_path, path, project:_activeProjectName} : null;
+  shelf.hidden = !path;
+  document.getElementById('library-specimen-type').textContent = path
+    ? libraryKindLabel(card) + (card.imported ? ' · Edited' : '') : '';
+  document.getElementById('library-specimen-label').textContent = path ? card.displayName || card.label : '';
+  document.getElementById('library-specimen-path').textContent = path || '';
+}
+document.getElementById('library-specimen-copy').addEventListener('click', () => {
+  if (librarySpecimen) copyLibraryPath(librarySpecimen.path);
+});
 const libraryLoading = document.querySelector('#grid-area > .library-loading');
 function renderLibraryBanner(path) {
   const skinId = skinIdFromPath(path);
@@ -508,6 +526,7 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
     document.getElementById('bulk-material-open').hidden = true;
     document.getElementById('bulk-widget-open').hidden = true;
   }
+  if (_gridRenderedPath !== path || librarySpecimen?.project !== project) showLibrarySpecimen(null);
   const position = savedPosition ?? (_gridRenderedPath === path ? _gridWindow?.capture() : null);
   releaseGrid({preserveRows: true});
   renderHomePins();
@@ -593,6 +612,8 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
   const q = _libraryQuery().toLowerCase();
   const focusPath = navigationFocus || (area.contains(document.activeElement) ? document.activeElement.closest('.card')?.dataset.libraryPath : null);
   const filtered = AtelierLibraryTools.sort(AtelierLibraryTools.filter(cards, q), {home: !nav.path});
+  showLibrarySpecimen(filtered.find(card => card.type === 'asset' &&
+    (focusPath ? [card.rel_path, card.game_rel].includes(focusPath) : (card.game_rel || card.rel_path) === librarySpecimen?.key)));
   document.getElementById('bulk-material-open').hidden = !filtered.some(card => card.file_type === 'material' && card.game_rel);
   document.getElementById('bulk-widget-open').hidden = !filtered.some(card => card.file_type === 'widget' && card.game_rel);
   const narrowed = !!q || AtelierLibraryTools.hasFilters();
@@ -697,20 +718,25 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
       context.textContent = card.contextLabel; el.appendChild(context);
     }
     el.appendChild(name);
-    if (card.imported) {
-      const editing = document.createElement('span');
-      editing.className = 'card-editing-badge'; editing.textContent = 'Edited';
-      thumb.appendChild(editing);
-      el.title += '\nIn your edit list';
-    } else if (card.type === 'folder') {
-      _applySubtreePips(card, thumb, Object.values(sidebarData));
-    }
+    if (card.type === 'folder') _applySubtreePips(card, thumb, Object.values(sidebarData));
     if (card.type === 'asset') {
       const badge = document.createElement('span'); badge.className = 'card-type-badge'; badge.setAttribute('aria-hidden','true');
       const glyph = makeIcon(card); glyph.classList.remove('card-icon'); glyph.classList.add('card-type-glyph');
       if (card.file_type === 'audio' || card.file_type === 'animation') glyph.setAttribute('size', '16');
       badge.style.color = `var(--studio-icon-${['texture','material','mesh'].includes(card.file_type) ? card.file_type : 'neutral'})`;
-      badge.appendChild(glyph); thumb.appendChild(badge);
+      badge.appendChild(glyph);
+      const meta = document.createElement('span'); meta.className = 'card-specimen-meta';
+      meta.append(badge, libraryKindLabel(card));
+      if (card.imported) {
+        const editing = document.createElement('span');
+        editing.className = 'card-editing-badge'; editing.textContent = 'Edited';
+        meta.append(editing);
+        el.title += '\nIn your edit list';
+      }
+      el.insertBefore(meta, name);
+      el.addEventListener('focus', () => showLibrarySpecimen(card));
+      el.addEventListener('pointerdown', () => showLibrarySpecimen(card));
+      el.addEventListener('contextmenu', () => showLibrarySpecimen(card));
     }
     if (card.type === "asset" && card.file_type === "mesh") {
       el.addEventListener("click", e => _ctxShow(e, _ctxItemsCard(card)));
@@ -720,8 +746,14 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     if (card.type === "asset" || card.type === "folder") {
       el.addEventListener("contextmenu", e => _ctxShow(e, _ctxItemsCard(card)));
     }
+    if (card.type === 'folder') el.addEventListener('focus', () => showLibrarySpecimen(null));
     const wrapper = window.AtelierLibraryPins?.decorate(card, el) || el;
-    return AtelierLibraryTools.decorate(card, el, wrapper);
+    const decorated = AtelierLibraryTools.decorate(card, el, wrapper);
+    if (card.type === 'asset' && decorated !== el) {
+      decorated.addEventListener('focusin', () => showLibrarySpecimen(card));
+      decorated.addEventListener('pointerdown', () => showLibrarySpecimen(card));
+    }
+    return decorated;
   }
 
   if (nav.path && filtered.length > 120 && window.AtelierLibraryWindow) {
@@ -782,8 +814,9 @@ function updateImportedCard(gameRel, record) {
     button.classList.add('imported');
     if (!button.querySelector('.card-editing-badge')) {
       const badge=document.createElement('span');badge.className='card-editing-badge';badge.textContent='Edited';
-      button.querySelector('.card-thumb').append(badge);button.title+='\nIn your edit list';
+      button.querySelector('.card-specimen-meta').append(badge);button.title+='\nIn your edit list';
     }
+    if (librarySpecimen?.key === gameRel) showLibrarySpecimen(button._libraryCard);
     const image=button.querySelector('img[data-game-rel]');if(image)image.dataset.token=record.token;
   }
   const q=_libraryQuery().toLowerCase();
@@ -2761,7 +2794,10 @@ document.getElementById("usmap-update-dismiss").addEventListener("click", () => 
 });
 
 // ── sidebar / export ──────────────────────────────────────────────────────────
-let _sidebarRequest = 0;
+let _sidebarRequest = 0, _sidebarReadProject = null;
+function projectAssetsReady(project) {
+  return project === _activeProjectName && project === _sidebarReadProject;
+}
 
 async function _readSidebarItems(project) {
   const data = await api("/api/imported", {project}).catch(() => null);
@@ -2773,7 +2809,9 @@ async function loadSidebar() {
   window.AtelierEmptyAssetsUI?.begin();
   const data = await _readSidebarItems(project);
   if (requestId !== _sidebarRequest || project !== _activeProjectName) return;
+  _sidebarReadProject = data ? project : null;
   if (!data) {
+    window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project}}));
     toast("Could not refresh the Mod tray.", "warning");
     return;
   }

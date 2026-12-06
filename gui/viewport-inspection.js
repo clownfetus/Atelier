@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { createViewportEffects } from './viewport-effects.js';
 import { createGalleryStage } from './viewport-gallery-stage.js';
 import { drawShareCardTrim } from './viewport-share-card.js';
-import { materialProofRows } from './viewport-proof.js';
+import { verifiedBinding } from './assembly-data.js';
+import { materialProofRows, materialProofSnapshot } from './viewport-proof.js';
 import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, loadYggrootRuneAtlas, hairShadowSources, preparePreviewTexture, repairCollapsedPreviewNormals, addLunaEyeAtlasUV } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
@@ -45,7 +46,23 @@ export function createViewportInspection(api) {
   proofExtra.id = 'viewport-proof-extra';
   proofExtra.tabIndex = 0;
   proofExtra.setAttribute('aria-label', 'Additional changed values, original to edited');
-  proof.append(proofLabel, proofNote, proofSummary, proofToggle, proofExtra);
+  const proofPin = document.createElement('button');
+  proofPin.type = 'button';
+  const proofScope = document.createElement('span');
+  proofScope.className = 'viewport-proof-scope';
+  proofScope.id = 'viewport-proof-scope';
+  proofScope.setAttribute('role', 'status');
+  proofPin.setAttribute('aria-describedby', proofScope.id);
+  proof.append(proofLabel, proofPin, proofScope, proofNote, proofSummary, proofToggle, proofExtra);
+  let pinnedProof = null;
+  proofPin.addEventListener('click', () => {
+    const current = api.materials().data[api.selectedPart?.()];
+    if (pinnedProof) pinnedProof = null;
+    else if (verifiedBinding(current) && !current.preview_game_rel && api.savedMaterial?.(current) && api.ready()) {
+      pinnedProof = materialProofSnapshot(current);
+    }
+    syncComparisonChrome();
+  });
   let proofTarget = '', proofSignature = '', proofExpanded = false, proofExtraCount = 0;
   function syncProofDisclosure() {
     proofToggle.hidden = proofExtraCount === 0;
@@ -523,6 +540,8 @@ export function createViewportInspection(api) {
     }
     if (meshQa && $('viewport-qa-section')?.open) syncMeshQaUI();
     $('viewport-show-all').disabled = objects.every(o => o.root.visible);
+    syncComparisonChrome();
+    api.comparisonChanged?.();
   }
 
   function syncComparisonChrome() {
@@ -533,24 +552,41 @@ export function createViewportInspection(api) {
     const part = api.selectedPart?.();
     const current = data[part];
     const {project, skin} = api.context?.() || {};
-    const target = JSON.stringify([project, skin, part, current?.mesh_game_rel, current?.slot_name, current?.game_rel]);
+    const target = JSON.stringify([project, skin, part, current?.mesh_game_rel, current?.slot_index, current?.slot_name, current?.game_rel]);
     if (target !== proofTarget) {
       proofTarget = target;
+      pinnedProof = null;
       proofSignature = '';
       proofExpanded = false;
       proofExtra.scrollTop = 0;
       if (visible && document.activeElement === proofExtra) proofToggle.focus({preventScroll: true});
     }
     if (!visible) return;
-    const baseline = originalProof.get(part);
+    const canPin = verifiedBinding(current) && !current.preview_game_rel && api.savedMaterial?.(current)
+      && !!(current.colors?.length || current.scalars?.length);
+    const pinLabel = pinnedProof ? 'Clear reference' : 'Pin saved values';
+    if (proofPin.textContent !== pinLabel) proofPin.textContent = pinLabel;
+    proofPin.disabled = !pinnedProof && (!canPin || !api.ready());
+    const scope = pinnedProof ? 'Saved values pinned for this part. The model still shows game original versus current preview.'
+      : !current ? 'Choose a model part to pin a reference.'
+      : !canPin ? 'No verified saved values to pin. Comparing with the game original.'
+      : 'Pin the saved values to compare them with your current edits.';
+    if (proofScope.textContent !== scope) proofScope.textContent = scope;
+    const baseline = pinnedProof || originalProof.get(part);
     const values = !current || !baseline ? [] : materialProofRows(baseline, current, edited[part]);
     const title = current ? `Material values · ${api.label(part)}` : 'Material values';
     const empty = !current ? 'Select a part to compare its known values.'
       : !baseline ? 'Original values unavailable for this part.'
+      : pinnedProof ? 'No known values differ from the reference.'
       : 'No changed values shared by the original and edited material.';
-    const signature = JSON.stringify([target, title, empty, values]);
+    const signature = JSON.stringify([target, title, empty, values, !!pinnedProof]);
     if (signature === proofSignature) return;
     proofSignature = signature;
+    proof.dataset.pinned = String(!!pinnedProof);
+    const pair = pinnedProof ? 'pinned saved to current preview' : 'original to edited';
+    proofSummary.setAttribute('aria-label', `Changed values, ${pair}`);
+    proofExtra.setAttribute('aria-label', `Additional changed values, ${pair}`);
+    if (proofPin.disabled && document.activeElement === proofPin) proofLabel.focus({preventScroll: true});
     proofLabel.textContent = title;
     proofNote.textContent = empty;
     proofNote.hidden = !!values.length;
@@ -558,9 +594,21 @@ export function createViewportInspection(api) {
     const row = ({name, before, after}) => {
       const item = document.createElement('li');
       item.append(name + ' ');
-      const delta = document.createElement('code');
-      delta.textContent = `${before} → ${after}`;
-      item.append(delta);
+      if (pinnedProof) {
+        for (const [label, value] of [['Pinned saved', before], ['Current preview', after]]) {
+          const cell = document.createElement('span');
+          const header = document.createElement('span');
+          header.textContent = label;
+          const detail = document.createElement('code');
+          detail.textContent = value;
+          cell.append(header, detail);
+          item.append(cell);
+        }
+      } else {
+        const delta = document.createElement('code');
+        delta.textContent = `${before} → ${after}`;
+        item.append(delta);
+      }
       return item;
     };
     proofSummary.replaceChildren(...values.slice(0, 2).map(row));
@@ -578,6 +626,7 @@ export function createViewportInspection(api) {
     comparison = mode;
     for (const value of ['edited','original','wipe']) $('viewport-' + value).setAttribute('aria-pressed', String(value === mode));
     syncComparisonChrome();
+    api.comparisonChanged?.();
   }
 
   async function loadTexture(url, stamp, original = true, slot = 'map') {
@@ -1382,7 +1431,7 @@ export function createViewportInspection(api) {
     for (const material of originals.values()) material.dispose();
     for (const texture of textures) texture.dispose();
     variants.clear(); originals.clear(); originalProof.clear(); overlays.clear(); textures.clear(); originalTextures.clear();
-    proofSignature = ''; proofExpanded = false; proofExtra.scrollTop = 0;
+    pinnedProof = null; proofSignature = ''; proofExpanded = false; proofExtra.scrollTop = 0;
     originalPromise = regionPromise = null; regions = false; updateRegions(); setComparison('edited'); clearHover();
   }
   function reset() {
@@ -1407,7 +1456,7 @@ export function createViewportInspection(api) {
     $('viewport-overlay').classList.add('active');
     requestAnimationFrame(() => { if ($('viewport-overlay').classList.contains('active')) renderer.domElement.focus({preventScroll:true}); });
   }
-  function closed() { gameStage.use(''); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
+  function closed() { pinnedProof = null; syncComparisonChrome(); gameStage.use(''); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
   function keydown(event) {
     if (event.defaultPrevented || document.querySelector('#material-overlay.active')) return;
     if (event.key === 'Tab') {

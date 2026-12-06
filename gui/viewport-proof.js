@@ -10,6 +10,15 @@ function format(values, precise = false) {
     .map(value => precise ? String(value) : String(Number(value.toPrecision(5)))).join(', ');
 }
 
+// Freeze scalar / colour parameters, not mutable preview textures or rendered pixels.
+export function materialProofSnapshot(material) {
+  const colors = (material?.colors || []).filter(({rgba}) => Array.isArray(rgba) && vector(rgba))
+    .map(({name, rgba}) => ({name, rgba:[...rgba]}));
+  const scalars = (material?.scalars || []).filter(({value}) => Number.isFinite(value))
+    .map(({name, value}) => ({name, value}));
+  return colors.length || scalars.length ? {colors, scalars} : null;
+}
+
 export function materialProofRows(original, current, draft = {}) {
   const rows = [];
   for (const [kind, value] of [['colors', 'rgba'], ['scalars', 'value']]) {

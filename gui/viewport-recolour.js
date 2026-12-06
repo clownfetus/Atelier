@@ -333,7 +333,7 @@ export function createViewportRecolour(api) {
     clearTimeout(timer); revision++;
     saveFailure = null;
     controls.apply.disabled = true; controls.status.textContent = 'Saving recolour…';
-    syncStateLabel(controls);
+    refreshPreviewLabel();
     let stopWorking = working(controls.message);
     let saved = false, completed = false;
     try {
@@ -383,7 +383,7 @@ export function createViewportRecolour(api) {
       if (current() && panel.apply) {
         panel.apply.disabled = !drafts.has(name);
         if (panel.status.textContent === 'Saving recolour…') panel.status.textContent = '';
-        syncStateLabel(panel);
+        refreshPreviewLabel();
       }
       if (completed && current()) savePulse = {key, name, at:performance.now()};
       if (saved && panel?.key === key) api.rebuild();
@@ -803,6 +803,15 @@ export function createViewportRecolour(api) {
     return box;
   }
 
-  return {section, discard, eligible, previewing:() => preview?.name || null, picking:() => !!pickingTarget,
+  const signalStatus = (name, texture) => {
+    const key = stateKey(texture);
+    if (savingKeys.has(key)) return 'Saving…';
+    if (drafts.has(name) && panel?.key === key) {
+      if (saveFailure?.key === key) return 'Not saved';
+      return preview?.name === name ? 'Preview only' : 'Unsaved';
+    }
+    return states.get(key)?.recipe ? 'Saved to mod' : '';
+  };
+  return {section, discard, eligible, signalStatus, previewing:() => preview?.name || null, picking:() => !!pickingTarget,
     pending:() => drafts.size > 0 || savingKeys.size > 0, handlePick, cancelPick};
 }
