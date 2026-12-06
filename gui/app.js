@@ -4063,7 +4063,8 @@ _enforceSafeName(document.getElementById("mod-name-input"));
 
 async function checkProject(onReady = () => {}) {
   const res = await api("/api/projects");
-  if (res.active && res.projects.find(p => p.name === res.active)) {
+  const active = res.projects?.find(p => p.name === res.active);
+  if (active && !active.metadata_error) {
     _applyActiveProject(res.active);
     await window.AtelierWorkspace?.library({closed:true});
     onReady();
@@ -4074,6 +4075,7 @@ async function checkProject(onReady = () => {}) {
     _renderProjectPicker(res.projects || []);
     document.getElementById("project-overlay").classList.add("active");
     document.getElementById("proj-new-btn").focus();
+    if (active?.metadata_error) _projStatus(active.name, ": " + active.metadata_error, "fault");
     onReady();
   });
 }
@@ -4551,7 +4553,12 @@ async function _selectProject(name, workspace=null) {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
   });
-  if (!r.ok) { toast(`Failed to open project: ${r.error}`, "warning"); return; }
+  if (!r.ok) {
+    if (document.getElementById("project-overlay").classList.contains("active")) {
+      _projStatus(name, ": " + (r.error || "Could not open the project."), "fault");
+    } else toast(`Failed to open project: ${r.error}`, "warning");
+    return;
+  }
   suppressChangeToastUntil = Date.now() + 2500;
   toast(`Project: ${name}`, "success");
   _applyActiveProject(name);
