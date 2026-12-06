@@ -2288,18 +2288,23 @@ function refreshSignalRail() {
   };
   const paths = {texture, mesh:info?.mesh_game_rel, material:verified ? info.game_rel : ''};
   rail.setAttribute('aria-label', `Edit state for ${materialLabel(selectedMaterial)}`);
+  let visibleStates = 0;
   for (const row of rail.children) {
     const type = row.dataset.assetType, path = paths[type];
     const saved = savedProjectAsset(type, path, assets);
     const label = slots[type] || (!path ? 'Unverified' :
       saved ? 'Saved to mod' : (assets ? 'No edits' : 'Not checked'));
+    const useful = !['No edits', 'Unverified', 'Not checked'].includes(label);
+    row.hidden = !useful;
+    if (useful) visibleStates++;
     const field = row.querySelector('span');
     if (field.textContent !== label) field.textContent = label;
     const title = path ? `${path} · ${label}` : label;
     if (row.title !== title) row.title = title;
   }
+  rail.hidden = visibleStates === 0;
   // Do not hide the global count: it can include other parts, unlike this rail.
-  box.classList.toggle('signal-owns-preview-label', !pendingColourCount() && textureState === 'Preview only');
+  box.classList.toggle('signal-owns-preview-label', !rail.hidden && !pendingColourCount() && textureState === 'Preview only');
 }
 function refreshViewportEditStatus(count = pendingColourCount()) {
   const hint = $('viewport-unsaved');

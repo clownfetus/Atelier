@@ -52,7 +52,6 @@ export function createViewportInspection(api) {
   proofScope.className = 'viewport-proof-scope';
   proofScope.id = 'viewport-proof-scope';
   proofScope.setAttribute('role', 'status');
-  proofPin.setAttribute('aria-describedby', proofScope.id);
   proof.append(proofLabel, proofPin, proofScope, proofNote, proofSummary, proofToggle, proofExtra);
   let pinnedProof = null;
   proofPin.addEventListener('click', () => {
@@ -566,12 +565,15 @@ export function createViewportInspection(api) {
       && !!(current.colors?.length || current.scalars?.length);
     const pinLabel = pinnedProof ? 'Clear reference' : 'Pin saved values';
     if (proofPin.textContent !== pinLabel) proofPin.textContent = pinLabel;
-    proofPin.disabled = !pinnedProof && (!canPin || !api.ready());
-    const scope = pinnedProof ? 'Saved values pinned for this part. The model still shows game original versus current preview.'
-      : !current ? 'Choose a model part to pin a reference.'
-      : !canPin ? 'No verified saved values to pin. Comparing with the game original.'
-      : 'Pin the saved values to compare them with your current edits.';
+    const hidePin = !pinnedProof && (!canPin || !api.ready());
+    if (hidePin && document.activeElement === proofPin) proofLabel.focus({preventScroll: true});
+    proofPin.hidden = hidePin;
+    proofScope.hidden = !pinnedProof;
+    const scope = pinnedProof
+      ? 'Saved values pinned for this part. The model still shows game original versus current preview.' : '';
     if (proofScope.textContent !== scope) proofScope.textContent = scope;
+    if (pinnedProof) proofPin.setAttribute('aria-describedby', proofScope.id);
+    else proofPin.removeAttribute('aria-describedby');
     const baseline = pinnedProof || originalProof.get(part);
     const values = !current || !baseline ? [] : materialProofRows(baseline, current, edited[part]);
     const title = current ? `Material values · ${api.label(part)}` : 'Material values';
@@ -586,7 +588,6 @@ export function createViewportInspection(api) {
     const pair = pinnedProof ? 'pinned saved to current preview' : 'original to edited';
     proofSummary.setAttribute('aria-label', `Changed values, ${pair}`);
     proofExtra.setAttribute('aria-label', `Additional changed values, ${pair}`);
-    if (proofPin.disabled && document.activeElement === proofPin) proofLabel.focus({preventScroll: true});
     proofLabel.textContent = title;
     proofNote.textContent = empty;
     proofNote.hidden = !!values.length;
