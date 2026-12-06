@@ -28,7 +28,24 @@ or by searching for **MCP** in the **Ctrl+K** command palette. Expand **Set up a
    ```
 
 3. For real asset extraction, inspection or export, install the [pinned native tools](../toolchain/README.md) with `python scripts/toolchain.py install --dest <absolute-scratch-dir>/Tools` and run `python scripts/toolchain.py verify --dest <absolute-scratch-dir>/Tools`. The Windows UAssetTool source build used the .NET 8 SDK. For the full toolchain, follow the [build prerequisites](DEVELOPMENT.md#recreate-the-environment). Use an authorised source Paks directory for reads. Obtain the matching AES key and mapping through the [first-run guide](USER_GUIDE.md#first-run-setup) using a separate setup instance if needed. Put the permitted mapping into `Tools/Mappings` under the scratch root and add `aes_key` to the scratch `mr_config.json` locally when required. Preserve the `paks` value created by init. Keep this directory, the mapping and settings private. Do not point a desktop session at the MCP instance or copy a desktop config into it.
-4. Start one Codex invocation with session-scoped config. The child needs the checkout as its working directory and the scratch path in its environment. Use absolute paths and replace the examples. In TOML use forward slashes for Windows paths or escape backslashes. The following syntax is shown for Bash:
+## Connect a local MCP client
+
+Use the following settings in a client that can launch a **local stdio** subprocess on the host with the source checkout. Match the field names to the client's own configuration; formats vary. No HTTP or remote endpoint is provided. Use the desktop workflow if the client cannot run the local process.
+
+| Setting | Value |
+| --- | --- |
+| Transport | stdio |
+| Command | Absolute path to the source environment's Python interpreter |
+| Arguments | `-m`, `atelier.mcp_stdio`, `serve` (three separate arguments) |
+| Working directory | Absolute path to the matching source checkout |
+| Environment for this subprocess | `ATELIER_DATA_DIR`: absolute path to the separately initialised scratch workspace |
+| Tool timeout | 300 seconds if supported |
+
+Discover the tool list with the client's normal MCP interface. Check one approved path using `find_texture` or `inspect_material` for the selected asset type. Treat discovery, an actual tool result, and a model-driven client turn as separate evidence.
+
+### Codex example
+
+   For one Codex session, use the scoped command below. In TOML use forward slashes for Windows paths or escape backslashes. Bash:
 
    ```bash
    codex \
