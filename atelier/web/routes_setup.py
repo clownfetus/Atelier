@@ -3,6 +3,30 @@ import os, sys, json, threading, time
 
 
 def register(app, R):
+    @app.get("/api/agent_setup_info")
+    def api_agent_setup_info():
+        # Inspect only this process and its checkout; no arbitrary paths, secrets or subprocesses.
+        from importlib import metadata
+        from pathlib import Path
+
+        R.response.content_type = "application/json"
+        R.response.set_header("Cache-Control", "no-store")
+        if getattr(sys, "frozen", False):
+            return json.dumps({"source": False})
+        checkout = Path(R.ROOT)
+        reqs = checkout / "requirements-mcp.txt"
+        if not reqs.is_file() or not (checkout / "atelier" / "mcp_stdio.py").is_file():
+            return json.dumps({"source": False})
+        pin = next((line.partition("==")[2].strip() for line in reqs.read_text(encoding="utf-8").splitlines()
+                    if line.startswith("mcp==")), "")
+        try:
+            sdk_ready = bool(pin) and metadata.version("mcp") == pin
+        except metadata.PackageNotFoundError:
+            sdk_ready = False
+        return json.dumps({"source": True, "sdk_ready": sdk_ready,
+                           "platform": "windows" if os.name == "nt" else "posix",
+                           "checkout": checkout.as_posix(), "python": Path(sys.executable).as_posix()})
+
     @app.get("/api/prereqs")
     def api_prereqs():
         R.response.content_type = "application/json"
