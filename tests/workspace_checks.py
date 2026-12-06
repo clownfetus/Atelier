@@ -35,6 +35,26 @@ HOOK = r"""
       }
       return renders;
     },
+    setRelatedFixture(active){inspection.setRelated(active ? new Set(['MI_Body']) : null);},
+    abilityMaterialVisible(enabled){
+      const mesh=objects[0].root.children[0], original=mesh.material;
+      const previousFlag=original.userData.previewAbilityWeapon;
+      const previousToggle=showAbilityWeapons, render=renderer.render;
+      let visible;
+      original.userData.previewAbilityWeapon=true;
+      showAbilityWeapons=enabled;
+      renderer.render=function(world,...args){
+        if(world===scene) visible=mesh.material.visible;
+        return render.call(this,world,...args);
+      };
+      try { inspection.render(); return visible; }
+      finally {
+        if(previousFlag===undefined) delete original.userData.previewAbilityWeapon;
+        else original.userData.previewAbilityWeapon=previousFlag;
+        showAbilityWeapons=previousToggle;
+        renderer.render=render;
+      }
+    },
     async settleAnimation(){
       const object=objects[0];
       animation.register({scene:object.root,animations:[new THREE.AnimationClip('Fixture idle',1,[
@@ -540,6 +560,14 @@ def run_workspace_checks(context, url, report, checks):
 
         rendered()  # Start counting actual Three.js draws after the initial scene is visible.
         page.mouse.move(0, 0)
+        before = sleep_when_static()
+        assert page.evaluate('__workspace.abilityMaterialVisible(false)') is False, 'Hidden ability material rendered'
+        assert page.evaluate('__workspace.abilityMaterialVisible(true)') is True, 'Enabled ability material was hidden'
+        for related in (True, False):
+            before = sleep_when_static()
+            page.evaluate('active => __workspace.setRelatedFixture(active)', related)
+            page.wait_for_function('n=>__workspace.renderCount()>n', arg=before, timeout=3000)
+        checks.append('Ability material visibility and related highlighting work without continuous idle redraws')
         before = sleep_when_static()
         page.locator('#viewport-wipe').click()
         page.wait_for_function("document.getElementById('viewport-wipe').getAttribute('aria-pressed')==='true'")
