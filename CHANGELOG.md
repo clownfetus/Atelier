@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.17 — 2026-12-06
+
 This one's about making the mod feel less like a scavenger hunt. The file you're editing, the changes you've saved and what goes into the export should all be obvious.
 
 - **Recolour stays focused on the file.** Pick a part and you'll see the exact texture you're editing. Material colours sit separately, and the full editor is still there when you need it. On smaller windows, **Apply recolour** and **Cancel preview** stay within reach.
