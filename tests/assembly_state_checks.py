@@ -330,6 +330,35 @@ def _preview(context, url, report, checks):
     checks.append('Glyph: Preview motion runs five states, three loaders and the logo entrance in Settings')
 
 
+def _chroma(context, url, report, checks):
+    # Stage Contact Light (D21): ignites on Stage Full success and settles cleanly back to 0 + flat CAT;
+    # stays 0 at Inline, Micro, Calm, and Off.
+    for motion, size, want_active in (('full', 128, True), ('full', 48, False), ('full', 16, False), ('calm', 128, False), ('off', 128, False)):
+        tab, errors = open_glyph_page(context, url, clock=True, motion=motion)
+        tab.evaluate(HELPERS)
+        res = tab.evaluate("""async([size,dt])=>{
+          const g=__mount(size,{state:'busy'}),e=g.engine;await __step(dt,40);
+          g.set('success');let peak=0,sawDom=false,t=0;
+          while(!e.settled&&t<8000){
+            await __step(dt);t+=dt;
+            if((e.fx.chroma||0)>peak)peak=e.fx.chroma;
+            if(document.querySelector('[data-chroma-active="true"]'))sawDom=true;
+          }
+          const out={peak,sawDom,end:e.fx.chroma||0,settled:e.settled,cat:__cat(e),
+            domEnd:!!document.querySelector('[data-chroma-active="true"]'),
+            clips:[...e.view.svg.querySelectorAll('clipPath circle')].length};
+          g.destroy();return out}""", [size, FRAME])
+        assert res['settled'], (motion, size, res)
+        assert res['end'] == 0 and not res['domEnd'], (motion, size, res)
+        if want_active:
+            assert res['peak'] > 0.5 and res['sawDom'] and res['cat'], (motion, size, res)
+        else:
+            assert res['peak'] == 0 and not res['sawDom'], (motion, size, res)
+        assert not errors, errors
+        tab.close()
+    checks.append('Glyph: Contact Light (D21) ignites at Stage Full success, settles cleanly to flat CAT, and stays off at Inline/Micro/Calm/Off')
+
+
 def run_assembly_state_checks(context, url, report, checks):
     _api(context, url, report, checks)
     _earned(context, url, report, checks)
@@ -337,6 +366,7 @@ def run_assembly_state_checks(context, url, report, checks):
     _rim(context, url, report, checks)
     _lands(context, url, report, checks)
     _settles(context, url, report, checks)
+    _chroma(context, url, report, checks)
     _policy(context, url, report, checks)
     _hidden(context, url, report, checks)
     _entrance(context, url, report, checks)

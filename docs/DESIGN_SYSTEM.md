@@ -35,7 +35,7 @@ This is a desktop adaptation of [Material 3 color roles](https://m3.material.io/
 Other shared tokens:
 
 - **Elevation:** `--studio-elevation-card`, `-menu` (menus, popups, toasts; `--studio-shadow` is its alias) and `-dialog`, redefined for dark surfaces where light-theme shadows would vanish.
-- **Shape:** `--studio-shape-xs` (4px: badges, chips, swatches), `-small` (6px: controls, previews, panels), `-medium` (8px: menus and intermediate surfaces), `-dialog` and `-full`. Only 2px hairlines stay literal.
+- **Shape:** `--studio-shape-xs` (4px: badges, chips, swatches), `--studio-shape-small` (8px: fields, thumbnails, secondary buttons), `--studio-shape-medium` & `--studio-shape-large` (12px: panes, cards, toasts, ribbons), `--studio-shape-dialog` (18px: dialogs, Command Palette, Model Studio), and `--studio-shape-full` (999px: `#searchbar`, `#app-pages`, `.project-chip`, filter pills and primary commit CTAs). Only 2px hairlines stay literal.
 - **Text size:** `--studio-text-micro` (11px, the floor), `-detail` (12px), `-label` (13px) and `-body` (14px); display sizes stay with their components.
 - **Layers:** `--studio-layer-float`, `-overlay`, `-toast`, `-menu`, `-workspace` (Model Studio) and `-top` (tooltips). Neighbours are offsets from a band; local stacking keeps small numbers.
 
@@ -72,11 +72,27 @@ Resting asset cards enclose the preview and label in a low-container surface wit
 a visible border, quiet hover fill and distinct imported-state outline.
 Left-aligned names occupy two lines so long explanatory
 folder labels do not stretch an entire row; full names remain in the card title
-and accessible name, and search still uses the complete text. Shape roles are
-6px for controls/previews and workspace panels/dialogs, and 8px for intermediate
-control surfaces. Dark workspace gutters use the lowest surface between panels.
-Switches retain their rounded tracks. Hero portraits and category artwork keep
-their existing dimensions.
+and accessible name, and search still uses the complete text. Shape roles follow
+a unified Google AI-era contour scale: 999px pills for search, navigation switcher,
+project chip, filter pills and primary commit actions; 8px for fields and preview
+plates; 12px for workspace panes and cards; and 18px for floating overlays,
+Command Palette and dialogs. Floating layers (Command Palette, search results,
+context menus, Model Studio popovers and HUD, Mods drawer, modals and tooltips)
+use frosted translucent glass (`backdrop-filter: blur(20px)`) with a 1px specular
+hairline, while resting reading panes and all artwork/swatch surfaces remain
+solid and colour-accurate. Dark workspace gutters use the lowest surface between
+panels. Switches retain their rounded tracks. Hero portraits and category artwork
+keep their existing dimensions.
+
+Earned Google AI-era glows (`gui/ai-glow.css`) stay invisible at rest (`opacity: 0`)
+and appear strictly during active intent or computation: transient prismatic
+halos pulse once on search/Command Palette focus or entry into hover or keyboard
+focus on an enabled primary commit action. The 640 ms opacity pulse ends even if
+the interaction continues; the normal keyboard outline remains. Other cues include soft ambient bottom uplighting and `1.5px`
+luminous rims on `#sidebar-footer`, stage wells, `#library-hero` and
+`#continue-ribbon`; and subtle energy shimmer on active indeterminate progress.
+Glows never appear on asset cards, swatches, texture previews or the 3D canvas,
+and are suppressed in `Calm`, `Off`, `prefers-reduced-motion` and `forced-colors`.
 
 Native buttons, selects and inputs provide keyboard behavior. Asset cards and breadcrumb ancestors are keyboard-operable buttons. Context menus support arrows, Home/End, Escape and focus return. Focus rings remain visible. Image previews use a native modal dialog; export review contains keyboard focus. Full legacy-modal focus containment, screen-reader workflow auditing, high-contrast mode and smaller windows remain follow-up work.
 
@@ -134,7 +150,7 @@ Names and counts keep theme text on a plain panel. Missing artwork retains the
 normal surface. The Hood uses the
 published 0011 avatar because its default 0010 asset is a blank silhouette.
 
-High contrast, Blueprint and Comic ink extend the preset list. Comfortable keeps
+High contrast, Blueprint, Comic ink and Atmospheric extend the preset list. Comfortable keeps
 the existing density; Compact reduces control and row padding. Preferences use
 `atelier.motion` and `atelier.density`, remain local to the browser profile and
 synchronize across its windows. **Hero and skin colours are decoration only.**

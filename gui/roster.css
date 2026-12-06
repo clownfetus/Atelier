@@ -16,13 +16,14 @@
 .roster-scroll:hover:not(:disabled) { border-color:var(--acc);color:var(--acc);background:var(--bg3); }
 .roster-scroll:disabled { opacity:.3;cursor:default; }
 .roster-scroll:focus-visible,.roster-portrait:focus-visible,.roster-skin:focus-visible { outline:2px solid var(--acc);outline-offset:2px; }
-.roster-portrait,.roster-skin,.roster-open { border:1px solid var(--border); background:var(--bg2); color:var(--text); border-radius:var(--studio-shape-small); cursor:pointer; flex-shrink:0; font:inherit; }
+.roster-portrait,.roster-skin,.roster-open { border:1px solid var(--border); background:var(--bg2); color:var(--text); border-radius:var(--studio-shape-medium); cursor:pointer; flex-shrink:0; font:inherit; }
 .roster-portrait[aria-pressed=true] { border-color:var(--acc); outline:1px solid var(--acc); outline-offset:-2px; }
 .roster-skin, .roster-open {
   display:inline-flex;
   align-items:center;
   min-height:var(--studio-control-height);
-  padding:4px 12px;
+  padding:4px 14px;
+  border-radius:var(--studio-shape-full);
   font:var(--studio-type-detail);
   font-weight:500;
 }
@@ -33,7 +34,7 @@
 .roster-skin:hover { border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc); }
 .roster-skin span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .roster-skin:has(.roster-skin-icon) { padding-left:4px; gap:8px; }
-.roster-skin-icon { width:26px; height:26px; flex:0 0 26px; border-radius:var(--studio-shape-xs); object-fit:cover; object-position:center 20%; background:var(--bg3); }
+.roster-skin-icon { width:26px; height:26px; flex:0 0 26px; border-radius:var(--studio-shape-full); object-fit:cover; object-position:center 20%; background:var(--bg3); }
 /* Size (library-tools.js --card-w) scales heroes too: 156 Standard keeps the original 112px column. */
 .roster-strip {
   display:grid;
@@ -42,10 +43,10 @@
   align-content:start;
   max-height:40vh;
   overflow-y:auto;
-  padding:4px;
-  border:1px solid var(--border);
-  border-radius:var(--studio-shape-small);
-  background:var(--bg);
+  padding:2px 0 4px;
+  border:0;
+  border-radius:var(--studio-shape-medium);
+  background:transparent;
   scrollbar-width:thin;
 }
 .roster-strip::-webkit-scrollbar { display:block; }
@@ -84,7 +85,7 @@
 .roster-counts > span { white-space:nowrap; }
 .roster-edit-count { font-weight:600; color:var(--text); }
 .roster-portrait.has-edits::after { content:''; position:absolute; top:0; right:0; width:20px; height:20px; background:var(--charge,var(--acc)); clip-path:polygon(0 0,100% 0,100% 100%); }
-.roster-filters { display:flex; align-items:center; flex-wrap:wrap; gap:4px; width:fit-content; max-width:100%; padding:4px; background:var(--bg2); border:1px solid var(--border); border-radius:var(--studio-shape-small); }
+.roster-filters { display:flex; align-items:center; flex-wrap:wrap; gap:4px; width:fit-content; max-width:100%; padding:3px; background:var(--md-sys-color-surface-container); border:1px solid color-mix(in srgb, var(--border) 65%, transparent); border-radius:var(--studio-shape-full); }
 .roster-heading { margin:0 0 8px; }
 .roster-toggle {
   display:flex;
@@ -92,10 +93,10 @@
   justify-content:space-between;
   width:100%;
   min-height:var(--studio-control-height);
-  padding:0 10px;
-  border:1px solid color-mix(in srgb,var(--border) 75%,transparent);
-  border-radius:var(--studio-shape-small);
-  background:color-mix(in srgb,var(--bg2) 65%,transparent);
+  padding:0 12px;
+  border:1px solid transparent;
+  border-radius:var(--studio-shape-full);
+  background:transparent;
   color:var(--text);
   font:var(--studio-type-body);
   font-weight:600;
@@ -106,11 +107,11 @@
 .roster-toggle:focus-visible { outline:2px solid var(--acc);outline-offset:2px; }
 .roster-disclosure { flex:none; color:var(--muted); transition:transform var(--studio-motion-fast) var(--studio-easing); }
 .roster-toggle[aria-expanded=true] .roster-disclosure { transform:rotate(90deg); }
-.roster-filters .btn { padding:3px 12px; min-height:28px; font-size:var(--studio-text-detail); border-color:transparent; background:transparent; }
+.roster-filters .btn { padding:3px 14px; min-height:28px; border-radius:var(--studio-shape-full); font-size:var(--studio-text-detail); border-color:transparent; background:transparent; }
 .roster-filters .btn:hover { background:var(--bg3); }
 .roster-filters [aria-pressed=true] { color:var(--md-sys-color-on-primary-container); background:var(--md-sys-color-primary-container); }
 .roster-filter-empty { padding:12px; color:var(--muted); }
-#continue-ribbon { display:flex; flex:0 0 auto; align-items:center; gap:12px; margin:12px 16px; padding:12px; background:var(--bg2); border:1px solid var(--border); border-radius:var(--studio-shape-small); transition:border-color var(--studio-motion-fast) var(--studio-easing); }
+#continue-ribbon { display:flex; flex:0 0 auto; align-items:center; gap:12px; margin:12px 16px; padding:12px 14px; background:var(--bg2); border:1px solid var(--border); border-radius:var(--studio-shape-medium); transition:border-color var(--studio-motion-fast) var(--studio-easing); }
 #continue-ribbon:hover { border-color:var(--border2); }
 #continue-ribbon[hidden] { display:none; }
 #continue-ribbon.has-skin-colour {

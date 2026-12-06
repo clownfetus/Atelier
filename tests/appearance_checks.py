@@ -113,7 +113,61 @@ def run_eyedropper_checks(context, url, checks):
         tab.close()
 
 
+def run_invocation_halo_checks(context, url, checks):
+    tab = context.new_page()
+    try:
+        tab.emulate_media(reduced_motion='no-preference', forced_colors='none')
+        tab.goto(url)
+        tab.wait_for_selector('#grid-area .card')
+        tab.evaluate("document.documentElement.dataset.motionMode = 'full'")
+        def one_pulse(target, pseudo):
+            assert target.evaluate("""(el, pseudo) => {
+                const css = getComputedStyle(el, pseudo)
+                return [css.animationName, css.animationDuration, css.animationIterationCount]
+            }""", pseudo) == ['ai-invocation-pulse', '0.64s', '1']
+            tab.wait_for_function("([selector,pseudo]) => Number(getComputedStyle(document.querySelector(selector),pseudo).opacity) > .04", arg=['#'+target.get_attribute('id'), pseudo])
+            tab.wait_for_function("""([selector, pseudo]) => {
+                const style = getComputedStyle(document.querySelector(selector), pseudo)
+                return Number(style.opacity) === 0
+            }""", arg=['#'+target.get_attribute('id'), pseudo])
+        search = tab.locator('#searchbar')
+        tab.locator('#search-input').focus()
+        one_pulse(search, '::before')
+        assert search.evaluate("(el) => el.matches(':focus-within') && getComputedStyle(el).outlineStyle === 'solid'")
+        tab.evaluate("AtelierCommands.openPalette()")
+        palette = tab.locator('.cmd-search-bar')
+        palette.evaluate("el => el.id = 'fixture-palette-search'")
+        one_pulse(palette, '::after')
+        tab.evaluate("AtelierCommands.closePalette()")
+        # Exercise the app stylesheet's commit selector on a fixture; never trigger an export.
+        tab.evaluate("""() => {
+            document.getElementById('install-btn').id = 'fixture-original-install'
+            const b = Object.assign(document.createElement('button'), {id:'install-btn',textContent:'Fixture'})
+            b.style.cssText = 'position:fixed;top:100px;left:40px;z-index:999999'
+            document.body.append(b)
+        }""")
+        button = tab.locator('#install-btn')
+        button.hover()
+        one_pulse(button, '::after')
+        assert button.evaluate("(el) => el.matches(':hover')")
+        button.evaluate("el => el.disabled = true")
+        assert button.evaluate("(el) => getComputedStyle(el, '::after').animationName") == 'none'
+        for mode in ('calm', 'off'):
+            tab.evaluate("mode => document.documentElement.dataset.motionMode = mode", mode)
+            tab.locator('#search-input').blur()
+            tab.locator('#search-input').focus()
+            assert search.evaluate("(el) => getComputedStyle(el, '::before').animationName") == 'none'
+        for state in ({'reduced_motion':'reduce'}, {'reduced_motion':'no-preference','forced_colors':'active'}):
+            tab.emulate_media(**state)
+            tab.evaluate("document.documentElement.dataset.motionMode = 'full'")
+            assert search.evaluate("(el) => getComputedStyle(el, '::before').animationName") == 'none'
+        checks.append('Search, Command Palette and commit halos run one short pulse; focus stays visible and quiet modes skip it')
+    finally:
+        tab.close()
+
+
 def run_appearance_checks(page, context, url, report, checks):
+    run_invocation_halo_checks(context, url, checks)
     run_eyedropper_checks(context, url, checks)
     tab = context.new_page()
     failures = []
@@ -148,7 +202,7 @@ def run_appearance_checks(page, context, url, report, checks):
         assert picker.locator('option').all_text_contents() == ['Light', 'Dark', 'System']
         for mode in ('dark', 'light'):
             picker.select_option(mode)
-            for preset in ('studio', 'darcula', 'repak', 'contrast', 'blueprint', 'comic'):
+            for preset in ('studio', 'darcula', 'repak', 'contrast', 'blueprint', 'comic', 'atmospheric'):
                 button = tab.locator(f'[data-theme-preset="{preset}"]')
                 button.click()
                 tab.wait_for_function("([mode,preset])=>document.documentElement.dataset.theme===mode && document.documentElement.dataset.palette===preset", arg=[mode,preset])
@@ -172,7 +226,7 @@ def run_appearance_checks(page, context, url, report, checks):
                 assert_brand_follows_theme(tab)
                 tab.screenshot(path=str(report / f'appearance-{preset}-{mode}.png'), animations='disabled')
         assert_lockups(tab)
-        checks.append('Settings presets show four swatches; all six presets pass contrast checks in light and dark, keep the piece colours fixed and fit status colours by lightness only; native selects/options follow the theme, and the logo keeps its colours with its letters in the text colour')
+        checks.append('Settings presets show four swatches; all seven presets pass contrast checks in light and dark, keep the piece colours fixed and fit status colours by lightness only; native selects/options follow the theme, and the logo keeps its colours with its letters in the text colour')
 
         # Real popup interaction keeps native focus, selection and dismissal behavior.
         picker.click()

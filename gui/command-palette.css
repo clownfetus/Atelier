@@ -6,6 +6,11 @@
   flex-direction: column;
   padding: 0;
   overflow: hidden;
+  border-radius: var(--studio-shape-dialog);
+  background: var(--studio-glass-surface-strong);
+  border-color: var(--studio-glass-border);
+  backdrop-filter: blur(var(--studio-glass-blur)) saturate(135%);
+  -webkit-backdrop-filter: blur(var(--studio-glass-blur)) saturate(135%);
   transition: width var(--studio-motion-fast) var(--studio-easing);
 }
 .cmd-modal.has-preview {
@@ -19,12 +24,13 @@
 }
 
 .cmd-search-bar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 16px;
+  padding: 14px 18px;
   border-bottom: 1px solid var(--border);
-  background: var(--bg2);
+  background: transparent;
 }
 
 .cmd-search-bar input {
@@ -140,11 +146,10 @@
 }
 
 .cmd-group-label {
-  padding: 6px 10px 4px;
-  font-size: var(--studio-text-micro);
+  padding: 8px 10px 4px;
+  font-size: var(--studio-text-detail);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: var(--studio-label-tracking);
+  letter-spacing: 0;
   color: var(--muted);
 }
 
@@ -277,9 +282,9 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 8px 14px;
+  padding: 10px 16px;
   border-top: 1px solid var(--border);
-  background: var(--bg2);
+  background: color-mix(in srgb, var(--bg2) 60%, transparent);
   font-size: var(--studio-text-micro);
   color: var(--muted);
 }
@@ -327,10 +332,9 @@
   margin: 0 0 10px;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--border);
-  font-size: var(--studio-text-micro);
+  font-size: var(--studio-text-detail);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: var(--studio-label-tracking);
+  letter-spacing: 0;
   color: var(--muted);
 }
 

@@ -21,6 +21,7 @@
     contrast: {light:['#ffffff','#ededed','#000000','#003c99'], dark:['#080808','#181818','#ffffff','#afd2ff']},
     blueprint: {light:['#edf4fa','#dce8f2','#152e48','#215f9b'], dark:['#102235','#1b344c','#e4eff9','#88c5ff']},
     comic: {light:['#faf5e8','#e9e0ca','#201d17','#a12b24'], dark:['#201e19','#343028','#fff3d7','#ff9a80']},
+    atmospheric: {light:['#f6f8fc','#e7eefc','#111318','#2b7fff'], dark:['#03060e','#141a2b','#f5f7fb','#69c9ff']},
   };
   // Status colours and small category icons (SPEC section 2). Other palettes move only their lightness.
   // The mark's own colours are in tokens.css, and no theme ever touches them.

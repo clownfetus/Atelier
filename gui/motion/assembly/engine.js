@@ -77,7 +77,7 @@
       this.cur = clone(tier === 'micro' ? micro().info : rest());
       this.box = this.frameFor('info');
       this.cols = {...CAT};
-      this.fx = {punch: 1, dsx: 1, dsy: 1, ringR: 0, ringW: 0, ringOp: 0};
+      this.fx = {punch: 1, dsx: 1, dsy: 1, ringR: 0, ringW: 0, ringOp: 0, chroma: 0, chromaAge: 0};
       this.after = {}; // what runs on after a landing, drawn over the pose: a tip or a nudge
       this.afterTok = {blue: 0, teal: 0, disc: 0};
       this.bend = null; // the disc's stretch or squash: {sx along ang, sy across}
@@ -385,6 +385,7 @@
       this.formed = false;
       if (this.moving) await this.moving; // let the piece in flight land first
       if (tk !== this.token) return;
+      if (state !== 'success') { this.fx.chroma = 0; this.fx.chromaAge = 0; }
       // A nudge isn't a move in flight: the pieces just step back to their seats, at most 1.5 px.
       if (this.nudging) { this.place(clone(this.nudging)); this.nudging = null; }
       this.pace = 1;
@@ -430,7 +431,7 @@
       const change = () => {
         this.unbend();
         this.load = null;
-        this.fx = {punch: 1, dsx: 1, dsy: 1, ringR: 0, ringW: 0, ringOp: 0};
+        this.fx = {punch: 1, dsx: 1, dsy: 1, ringR: 0, ringW: 0, ringOp: 0, chroma: 0, chromaAge: 0};
         this.cols = this.heldColours(state);
         this.frameName = state === 'busy' ? (this.asset ? 'row' : 'busy') : state === 'warning' || state === 'error' ? `${state}-formed` : state;
         this.box = this.frameFor(this.frameName);
@@ -564,21 +565,33 @@
       if (!await this.tweenTo(nudge(M, 16), 110, E.out, tk)) return; // the mesh comes in, already wound up
       if (!await this.tweenTo(nudge(M, -3), 80, E.snap, tk)) return; // snap: the mesh presses 3u past its seat
       this.formed = true;
-      const effects = this.impact();
+      const effects = this.impact(tk);
       if (!await this.tweenTo(nudge(M, 1), 110, E.recoil, tk)) return; // recoil
       if (!await this.tweenTo(M, 130, E.rest, tk)) return; // rest
       await Promise.all([effects, framed]);
       if (!await this.sleep(160, tk)) return;
       await this.colourTo(CAT, 380);
+      if (this.chromaTask) await this.chromaTask;
+      if (tk === this.token) { this.fx.chroma = 0; this.fx.chromaAge = 0; this.touch(); }
     }
-    // The click: hard contact, squash and punch and ripple, colour spreading from the disc.
+    // The click: hard contact, squash, punch, ripple, and Stage Contact Light (SPEC §4.3, D21).
     // Impact effects always finish: cutting them off would pop.
-    impact() {
+    impact(tk = this.token) {
       const {fx} = this, green = this.view.status().complete, colour = this.colourTo(all(green), 220, {disc: 0, blue: 60, teal: 120});
+      this.chromaTask = null;
       if (this.modeNow !== 'full') return colour; // Calm: the shape and the colour, without the flourish
       window.AtelierFoley?.click();
       fx.dsx = .88; fx.dsy = 1.12; fx.punch = 1; fx.ringC = green;
       const ripple = this.tier !== 'stage' ? null : this.animate(620, E.out, (e, p) => { fx.ringR = 60 + e * 140; fx.ringW = 12 * Math.pow(1 - p, .6); fx.ringOp = Math.pow(1 - p, 1.4); });
+      if (this.tier === 'stage') {
+        const smooth = x => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
+        this.chromaTask = this.animate(1160, E.linear, (_e, p) => {
+          const age = p * 1160;
+          fx.chromaAge = age;
+          fx.chroma = smooth(age / 140) * (1 - smooth((age - 620) / 540));
+        }, () => tk === this.token && this.modeNow === 'full' && this.tier === 'stage')
+          .then(() => { fx.chroma = 0; fx.chromaAge = 0; this.touch(); });
+      }
       const squash = this.animate(300, E.punchBack, e => { fx.dsx = .88 + (1 - .88) * e; fx.dsy = 1.12 + (1 - 1.12) * e; });
       const punch = this.animate(70, E.punchOut, e => { fx.punch = 1 + .045 * e; })
         .then(() => this.animate(260, E.punchBack, e => { fx.punch = 1.045 - .045 * e; }));

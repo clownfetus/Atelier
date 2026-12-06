@@ -5,6 +5,7 @@
   align-items: center;
 }
 .launch-split #launch-game {
+  border-radius: var(--studio-shape-full);
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
@@ -16,8 +17,9 @@
   position: relative;
   width: auto;
   height: 36px;
-  padding: 0 9px;
+  padding: 0 11px 0 9px;
   min-width: 0;
+  border-radius: var(--studio-shape-full);
 }
 #launch-game:not([hidden]) + #mods-drawer-btn {
   margin-left: -1px;
@@ -53,11 +55,13 @@
   max-height: min(72vh, 560px, var(--mods-drawer-room, 72vh));
   display: flex;
   flex-direction: column;
-  background: var(--bg2);
+  background: var(--studio-glass-surface-strong);
+  backdrop-filter: blur(var(--studio-glass-blur)) saturate(135%);
+  -webkit-backdrop-filter: blur(var(--studio-glass-blur)) saturate(135%);
   color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--studio-shape-medium);
-  box-shadow: var(--studio-elevation-menu);
+  border: 1px solid var(--studio-glass-border);
+  border-radius: var(--studio-shape-dialog);
+  box-shadow: var(--studio-glass-specular), var(--studio-elevation-menu);
   overflow: hidden;
 }
 #mods-drawer-panel[hidden] { display: none; }
@@ -68,9 +72,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 14px 10px;
+  padding: 12px 16px 10px;
   border-bottom: 1px solid var(--border);
-  background: var(--md-sys-color-surface-container, var(--bg2));
+  background: transparent;
 }
 .md-title-wrap {
   display: flex;
