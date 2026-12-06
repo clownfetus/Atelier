@@ -169,7 +169,7 @@
   </tr>
 </table>
 
-Start with the [agent workflow map](docs/ATELIER_AGENT_WORKFLOW.md). The skills are plain Markdown and work as references without a connection to the app. To run a supported local texture task from an agent, follow the separate [MCP setup guide](docs/ATELIER_MCP.md). Other editor workflows still use the desktop app.
+Browse the [skills index](.agents/skills/README.md) or start with the [agent workflow map](docs/ATELIER_AGENT_WORKFLOW.md). The skills are plain Markdown and work as references without a connection to the app. To run a supported local texture task from an agent, follow the separate [MCP setup guide](docs/ATELIER_MCP.md). Other editor workflows still use the desktop app.
 
 ---
 
