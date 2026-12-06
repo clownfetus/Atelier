@@ -393,7 +393,9 @@ def run_settings_navigation_checks(context, url, report, checks):
                 manifest = json.loads((scratch_dir / '.atelier-mcp.json').read_text(encoding='utf-8'))
                 assert manifest['assets'] == ['UI/Textures/T_One']
                 assert manifest['materials'] == ['UI/Materials/MI_One']
-                assert Path(manifest['paks']) == paks_dir
+                # Windows runners can expose the same temporary directory under
+                # a short (8.3) path while the CLI records its canonical path.
+                assert Path(manifest['paks']).samefile(paks_dir), (manifest['paks'], paks_dir)
                 assert not tuple(paks_dir.iterdir())
                 checks.append('The copied setup command creates only the selected scratch project with exact approved assets')
         page.keyboard.press('Escape')

@@ -163,8 +163,8 @@ def run_model_studio_export_browser_checks(page, context, url, report, checks):
         checks.append('Lobby forms load on request, keep their exact body and shape in both Blender jobs, and return to gameplay independently')
         tab.evaluate('AtelierViewport.close()')
         tab.locator('#job-activity').click()
-        tab.wait_for_function("document.querySelectorAll('.job-row').length>=3")
-        assert tab.locator('.job-row').filter(has_text='Export model to Blender').count() == 4
+        from playwright.sync_api import expect
+        expect(tab.locator('.job-row').filter(has_text='Export model to Blender')).to_have_count(4)
         assert 'Fixture texture could not be packed' in tab.locator('#job-overlay').inner_text()
         tab.screenshot(path=str(report / 'model-blender-activity.png'))
         assert not errors, errors

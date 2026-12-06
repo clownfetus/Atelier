@@ -129,6 +129,12 @@
   .library-header #searchbar { min-width:0; }
   .library-controls { grid-template-columns:minmax(0,1fr); }
 }
+@container library (max-width:320px) {
+  /* Give the editable field priority over the decorative icon and extra gutters. */
+  .library-header #searchbar { gap:4px; padding-inline:6px; }
+  .library-header #searchbar > svg { display:none; }
+  .library-header #search-scope { flex-shrink:1; min-inline-size:0; overflow:hidden; }
+}
 @media (max-height:500px) {
   #sidebar-header { min-height:0; }
 }
