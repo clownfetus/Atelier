@@ -1623,6 +1623,7 @@ function _dyeLegendHtml(m) {
 // which is the workaround already circulating by hand, made one click and explained in place.
 function _dyeOffHtml(m) {
   const on = !!m.dyeOff;
+  const hasMask = typeof m.dyeMask === "string" && !!m.dyeMask;
   return `<div class="opt-row" style="margin:16px 0 4px">
       <label class="toggle-row ${on ? "on" : ""}">
         <span class="switch"><input type="checkbox" ${on ? "checked" : ""}
@@ -1634,8 +1635,8 @@ function _dyeOffHtml(m) {
         <b>BaseColor</b> is overpainted by the Region colours above and only shows on parts the mask
         leaves undyed. Switching this on ships a <b>neutral ColorID mask</b> beside the material, so
         every texel is undyed and your painted texture ships as painted. The Region colours stay
-        saved — they simply stop applying.${m.dyeMask
-          ? `<br><span class="muted">Adds to the mod: <b>${m.dyeMask.split("/").pop()}</b></span>` : ""}</div>
+        saved — they simply stop applying.${hasMask
+          ? `<br><span class="muted">Adds to the mod: <b data-dye-mask-name></b></span>` : ""}</div>
     </div>`;
 }
 
@@ -2072,6 +2073,8 @@ function renderMatEditor() {
   if (!m.colors.length && !m.scalars.length)
     h += `<div class="mat-empty">This material exposes no editable colour or scalar parameters.</div>`;
   body.innerHTML = h;
+  const maskName = body.querySelector("[data-dye-mask-name]");
+  if (maskName) maskName.textContent = m.dyeMask.split("/").pop();
   lucide.createIcons({ nodes: [body] });
   window.AtelierPolish?.swatchesAfter(previousSwatches, m.colors);
   m.colors.forEach((c, i) => {
