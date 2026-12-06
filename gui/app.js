@@ -2415,8 +2415,6 @@ function _otherEditorsDirty() {
 window.addEventListener("beforeunload", event => {
   if (materialDirtyCount() || (matEditor && _materialSaving.has(matEditor))) {
     event.preventDefault(); event.returnValue = "Material parameters have unsaved changes.";
-  } else if (_otherEditorsDirty() || curveEditor && _curveSaving.has(curveEditor) || vfxEditor && _vfxSaving.has(vfxEditor)) {
-    event.preventDefault(); event.returnValue = "An editor has unsaved changes.";
   }
 });
 window.addEventListener("keydown", event => {

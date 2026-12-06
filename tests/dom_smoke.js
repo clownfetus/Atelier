@@ -43,7 +43,13 @@ sandbox.document = {
 };
 // Browser classic scripts share the window and global namespace. Shared modules
 // publish their registry on window; app.js uses the corresponding global name.
-Object.assign(sandbox, { addEventListener(){}, dispatchEvent(){ return true; }, location: { href: "" }, matchMedia: () => ({matches:false, addEventListener(){}}) });
+const beforeUnloadListeners = [];
+const dispatchBeforeUnload = () => {
+  const event = { defaultPrevented: false, preventDefault(){ this.defaultPrevented = true; } };
+  beforeUnloadListeners.forEach(listener => listener(event));
+  return event.defaultPrevented;
+};
+Object.assign(sandbox, { addEventListener(type, listener){ if (type === "beforeunload") beforeUnloadListeners.push(listener); }, dispatchEvent(){ return true; }, location: { href: "" }, matchMedia: () => ({matches:false, addEventListener(){}}) });
 sandbox.window = sandbox;
 sandbox.CustomEvent = class { constructor(type, init = {}) { this.type = type; this.detail = init.detail ?? null; } };
 sandbox.localStorage = { _d:{}, getItem(k){return this._d[k] ?? null;}, setItem(k,v){this._d[k]=String(v);} };
@@ -65,6 +71,17 @@ sandbox.cancelAnimationFrame = clearTimeout;
 vm.createContext(sandbox);
 // Same shared-service order as index.html. Motion/SVG rendering is covered by the
 // real-browser suite; this harness exercises the existing editor render assertions.
-for (const filename of ["folder-icons.js", "library-pins.js", "thumbnails.js", "library-tools.js", "job-tools.js", "export-review.js", "app.js", "curve-vfx-editors.js", "setup-settings.js", "context-menu-texopts.js"])
+for (const filename of ["folder-icons.js", "library-pins.js", "thumbnails.js", "library-tools.js", "job-tools.js", "export-review.js", "app.js", "curve-vfx-editors.js", "setup-settings.js", "context-menu-texopts.js"]) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, "gui", filename), "utf8"), sandbox, { filename: "gui/" + filename });
+  if (filename === "app.js") {
+    // Upgraded WebView2 can reload between these two parser-blocking scripts.
+    if (dispatchBeforeUnload()) throw new Error("early reload was unexpectedly blocked");
+  }
+}
+if (dispatchBeforeUnload()) throw new Error("clean editor state blocked reload after boot");
+vm.runInContext('curveEditor = { savedChannels: {}, channels: {} }; _curveSaving.add(curveEditor);', sandbox);
+if (!dispatchBeforeUnload()) throw new Error("an in-flight curve save must still block reload");
+vm.runInContext('curveEditor = null; vfxEditor = {}; _vfxSaving.add(vfxEditor);', sandbox);
+if (!dispatchBeforeUnload()) throw new Error("an in-flight VFX save must still block reload");
+vm.runInContext('vfxEditor = null;', sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, "dom_checks.js"), "utf8"), sandbox, { filename: "tests/dom_checks.js" });
