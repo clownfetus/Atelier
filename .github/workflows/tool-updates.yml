@@ -31,25 +31,28 @@ jobs:
           python scripts/toolchain.py outdated | tee outdated.txt
           changes=$(grep -- ' -> ' outdated.txt || true)
           if [ -z "$changes" ]; then echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          updated=()
           while read -r name have arrow latest; do
-            python scripts/toolchain.py bump "${name%:}" "$latest"
+            tool="${name%:}"
+            python scripts/toolchain.py bump -- "$tool" "$latest"
+            updated+=("$tool")
           done <<< "$changes"
           python scripts/toolchain.py channel
           python scripts/toolchain.py fetch --dest "$RUNNER_TEMP/tools"
-          python scripts/toolchain.py verify --dest "$RUNNER_TEMP/tools" --only $(echo "$changes" | cut -d: -f1)
-          {
-            echo "changed=true"
-            echo "summary<<EOF"; echo "$changes"; echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+          python scripts/toolchain.py verify --dest "$RUNNER_TEMP/tools" --only "${updated[@]}"
+          # Share upstream release text as data, not as a workflow output or shell source.
+          printf '%s\n' "$changes" > "$RUNNER_TEMP/atelier-tool-update-summary.txt"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
       - name: Open a pull request
         if: steps.bump.outputs.changed == 'true'
         shell: bash
         run: |
+          summary=$(cat "$RUNNER_TEMP/atelier-tool-update-summary.txt")
           branch="tool-updates/$(date +%Y%m%d)"
           git config user.name "atelier-bot"
           git config user.email "atelier-bot@users.noreply.github.com"
           git checkout -B "$branch"
           git add toolchain/tools.lock.json toolchain/channel.json
-          git commit -m "Update pinned tools" -m "${{ steps.bump.outputs.summary }}"
+          git commit -m "Update pinned tools" -m "$summary"
           git push --force origin "$branch"
-          gh pr create --head "$branch" --title "Update pinned tools" --body "$(printf 'Upstream released newer builds of updatable tools:\n\n```\n%s\n```\n\nHashes were recomputed from the release downloads and each new build passed its command probe on Windows. Before merging, run the native suites (tests/native_*.py) against a real game install: merging publishes this to every Atelier through Settings > Tools.' "${{ steps.bump.outputs.summary }}")" || echo "A pull request for $branch already exists"
+          gh pr create --head "$branch" --title "Update pinned tools" --body "$(printf 'Upstream released newer builds of updatable tools:\n\n```\n%s\n```\n\nHashes were recomputed from the release downloads and each new build passed its command probe on Windows. Before merging, run the native suites (tests/native_*.py) against a real game install: merging publishes this to every Atelier through Settings > Tools.' "$summary")" || echo "A pull request for $branch already exists"
