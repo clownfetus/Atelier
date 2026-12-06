@@ -187,6 +187,8 @@ Purposeful choreography follows `docs/motion-v2/SPEC.md`. Pop-ups unfold out of 
 
 - **Prismatic invocation halo:** A single 640 ms opacity pulse over a static spectrum stays at zero opacity before and after activation. It fires on entry into `:focus-within` of `#searchbar`/Command Palette or `:hover`/`:focus-visible` of enabled primary commit CTAs.
 - **Stage Contact Light (D21):** At `Stage` tier (`>= 96 px`) in `Full` motion, a confirmed `succeeded` click ignites a pure-SVG jewel fill, seam-originating 26° comic halftone, luminous rim, and ambient stage aura that settles cleanly back to flat opaque category colours.
+- **Audio save feedback:** One short pulse on Save edit after the current clip's save is confirmed, in Full only. Keep the saved text and leave the waveform neutral.
+- **VFX track link:** Repeat the selected track's quiet edge in the inspector heading. Nothing moves or tints the plot or particle preview.
 - **Motion policy:** `Full`, `Calm` (no flourish/spin/Contact Light), and `Off` / `prefers-reduced-motion: reduce` (instant static states).
 
 ```yaml

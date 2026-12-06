@@ -94,6 +94,13 @@ luminous rims on `#sidebar-footer`, stage wells, `#library-hero` and
 Glows never appear on asset cards, swatches, texture previews or the 3D canvas,
 and are suppressed in `Calm`, `Off`, `prefers-reduced-motion` and `forced-colors`.
 
+Audio Studio uses a flat bank list and confines Atmospheric glass to the header.
+A confirmed save of the current clip can briefly light the Save edit control in
+Full motion, without replaying on stale saves or covering the waveform. VFX
+Motionboard uses matching static edges on the selected track and its inspector,
+not on the curve plot or particle preview. Both editors retain text and keyboard
+feedback without decoration.
+
 Native buttons, selects and inputs provide keyboard behavior. Asset cards and breadcrumb ancestors are keyboard-operable buttons. Context menus support arrows, Home/End, Escape and focus return. Focus rings remain visible. Image previews use a native modal dialog; export review contains keyboard focus. Full legacy-modal focus containment, screen-reader workflow auditing, high-contrast mode and smaller windows remain follow-up work.
 
 ## Theme and motion

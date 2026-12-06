@@ -226,10 +226,7 @@
 }
 .as-bank {
   flex-shrink: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--studio-shape-small);
-  background: var(--bg2);
-  overflow: hidden;
+  border-bottom: 1px solid var(--border);
 }
 .as-bank-btn {
   width: 100%;
@@ -271,9 +268,8 @@
 }
 .as-bank.is-open .as-bank-chev { transform: rotate(180deg); }
 .as-bank-clips {
-  border-top: 1px solid var(--border);
   background: var(--bg);
-  padding: 4px;
+  padding: 3px 4px 6px 10px;
   display: grid;
   gap: 2px;
 }
@@ -884,3 +880,34 @@
 .as-edit-state { display: inline-block; margin-top: 7px; color: var(--muted); font: var(--studio-type-detail); }
 .as-edit-state[data-state="saved"] { color: var(--studio-success); }
 .as-edit-state[data-state="draft"] { color: var(--studio-warning); }
+
+/* Keep Atmospheric's material on the studio frame, not the waveform. */
+:root[data-palette="atmospheric"] #audio-studio-dialog .as-head {
+  background: var(--studio-glass-surface-strong);
+  border-bottom-color: var(--studio-glass-border);
+  box-shadow: var(--studio-glass-specular);
+  backdrop-filter: blur(var(--studio-glass-blur)) saturate(135%);
+}
+.as-bank-btn:focus-visible { outline-offset: -3px; }
+#as-save-btn { position: relative; }
+.as-save-pulse {
+  position: absolute;
+  inset: -3px;
+  border: 2px solid var(--status-complete);
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  --ai-halo-peak: 0.85;
+}
+:root[data-motion-mode="full"] .as-save-pulse {
+  animation: ai-invocation-pulse 640ms var(--studio-easing) 1 both;
+}
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  :root[data-motion-mode="full"] .as-save-pulse { animation: none; }
+}
+@media (forced-colors: active) {
+  :root[data-palette="atmospheric"] #audio-studio-dialog .as-head {
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+}
