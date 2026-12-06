@@ -10,6 +10,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from atelier.update_protocol import version
+from sync_release_changelog import matches_published_changelog
 
 REPOSITORY = 'clownfetus/Atelier'
 CHECKS_PATH = '.github/workflows/checks.yml'
@@ -69,6 +70,28 @@ def automatic_plan(event, main_commit, checks, previous, previous_commit, tags=(
             'version': next_patch(previous['tag_name'], tags), 'reason': 'Release latest verified main.'}
 
 
+def only_published_metadata(changed, commit, previous):
+    changed = set(changed)
+    # Keep the existing no-op for a changelog-only edit. Extending it to the
+    # version stamp requires exact matching metadata from the latest release.
+    if not changed - {'CHANGELOG.md'}:
+        return True
+    if changed - {'CHANGELOG.md', 'version'}:
+        return False
+    tag = previous.get('tag_name', '')
+    if not re.fullmatch(r'v[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,2}', tag):
+        return False
+    for path in ('CHANGELOG.md', 'version'):
+        obj = subprocess.check_output(['git', 'ls-tree', commit, '--', path], cwd=ROOT, text=True)
+        if not re.fullmatch(r'100644 blob [0-9a-f]{40}\t' + re.escape(path) + r'\n', obj):
+            return False
+    stamp = subprocess.check_output(['git', 'show', commit + ':version'], cwd=ROOT)
+    if stamp != (tag[1:] + '\n').encode('ascii'):
+        return False
+    changelog = subprocess.check_output(['git', 'show', commit + ':CHANGELOG.md'], cwd=ROOT)
+    return matches_published_changelog(previous, changelog)
+
+
 def outputs(values):
     print(json.dumps(values, indent=2))
     if os.environ.get('GITHUB_OUTPUT'):
@@ -119,8 +142,12 @@ def main():
         subprocess.run(['git', 'merge-base', '--is-ancestor', previous_commit, commit], cwd=ROOT, check=True)
         changed = subprocess.check_output(['git', 'diff', '--name-only', previous_commit, commit],
                                           cwd=ROOT, text=True).splitlines()
-        if not set(changed) - {'CHANGELOG.md'}:
-            plan = {'release': False, 'reason': 'Only the published changelog changed.'}
+        if only_published_metadata(changed, commit, previous):
+            plan = {'release': False, 'reason': 'Only release metadata changed.'}
+        elif 'version' in changed and not set(changed) - {'CHANGELOG.md', 'version'}:
+            # An unexpected stamp or changelog is neither a proven sync nor
+            # user-facing app work. Stop for review instead of making a patch.
+            raise ValueError('Source-only release metadata does not match the published release.')
     outputs(plan)
 
 
