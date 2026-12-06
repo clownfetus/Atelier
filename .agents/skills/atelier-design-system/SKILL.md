@@ -9,6 +9,12 @@ Read this Markdown and its references in any agent that can access them. Client-
 
 **Pillar boundary:** Use this skill for UI, brand, copy, accessibility, icons, Contact Trace, Worklight, and motion-v2 glyph work. Hand off asset editing, previews, or mod export to `atelier-mod-workflows`, and release, installer, or updater checks to `atelier-release-verification`.
 
+## Check whether the skill is current
+
+- For work that depends on current Atelier behaviour, identify this copy's source commit in `source-manifest.json` (ZIP) or Git `HEAD` (checkout). Resolve the [official upstream main commit](https://github.com/clownfetus/Atelier/commits/main/) using read-only Git or GitHub access. Compare the relevant skill, references and owning source, not just the commit numbers. For a named release or candidate, use that exact source instead of latest `main`.
+- If a difference changes the task, say which guidance is stale and use the relevant verified source. Propose a replacement pack or maintainer correction; never silently overwrite the installed copy. A check does not install skills, push changes, merge, or publish a patch.
+- If you cannot reach upstream or identify either revision, say that freshness is unverified. Use the supplied copy as a reference only; do not present it as current.
+
 ## Workflow
 
 1. Confirm the target checkout, source revision, and working tree. Choose your runner in the [shared workflow map](../../../docs/ATELIER_AGENT_WORKFLOW.md).
