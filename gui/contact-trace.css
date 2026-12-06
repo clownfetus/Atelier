@@ -16,7 +16,6 @@
 /* One calm deck for navigation and browse controls; the gallery remains its own surface. */
 :root[data-palette=studio] #topbar { background:var(--ct-deck); border-block-end-color:var(--ct-rule); }
 :root[data-palette=studio] #explorer > .library-header { background:var(--ct-surface); border-block-end-color:var(--ct-rule); }
-:root[data-palette=studio] #explorer .library-header h1 { font-weight:650; }
 :root[data-palette=studio] #explorer > .library-controls { background:var(--ct-deck); border-block-end-color:var(--ct-rule); }
 :root[data-palette=studio] #explorer .library-header .library-location { box-shadow:inset 0 1px var(--ct-rule); }
 
@@ -39,9 +38,6 @@
 :root[data-palette=studio] :is(#workspace #viewport-head, #viewport-box.is-assembly #viewport-head,
     #material-overlay .mat-head, #vfx-overlay .mat-head, #audio-studio-dialog .as-head) {
   box-shadow:inset 0 -1px var(--ct-rule);
-}
-:root[data-palette=studio] :is(#material-overlay .mat-head h2, #vfx-overlay .mat-head h2, #audio-studio-dialog .as-head h2) {
-  font-weight:650;
 }
 :root[data-palette=studio] :is(#sidebar-list .sb-item, #setup-rows .at-setup-row, #viewport-box .inspector-section) {
   border-block-end-color:var(--ct-rule);
