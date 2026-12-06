@@ -245,7 +245,7 @@ renderMatEditor();
 let mh = document.getElementById("mat-body").innerHTML.replace(/\s+/g, " ");
 if (!mh.includes("turn this skin's dyeing off"))
   throw new Error("the dye-off toggle is missing from a dyeing material: ");
-if (!mh.includes("T_X_ColorID"))
+if (!mh.includes("data-dye-mask-name") || document.getElementById("mat-body").querySelector("[data-dye-mask-name]").textContent !== "T_X_ColorID")
   throw new Error("the toggle must name the asset it adds to the mod");
 if (!mh.includes("Download all textures"))
   throw new Error("#23's button is missing");

@@ -2073,7 +2073,7 @@ function renderMatEditor() {
   if (!m.colors.length && !m.scalars.length)
     h += `<div class="mat-empty">This material exposes no editable colour or scalar parameters.</div>`;
   body.innerHTML = h;
-  const maskName = body.querySelector("[data-dye-mask-name]");
+  const maskName = typeof m.dyeMask === "string" && m.dyeMask ? body.querySelector("[data-dye-mask-name]") : null;
   if (maskName) maskName.textContent = m.dyeMask.split("/").pop();
   lucide.createIcons({ nodes: [body] });
   window.AtelierPolish?.swatchesAfter(previousSwatches, m.colors);
