@@ -854,10 +854,15 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
         restored_lobby[key] for key in ('mesh','form','instance')]
     reveal.click()
     expect(exact_card).to_be_focused()
-    tab.evaluate("_selectProject('Smoke B')")
-    tab.wait_for_function("atelierProject() === 'Smoke B' && !_projectOpening")
+    # The full suite may enter with Smoke B already active. A reselect
+    # must not be mistaken for crossing a project boundary.
+    other_project = 'Smoke B' if project == 'Smoke A' else 'Smoke A'
+    assert tab.evaluate('atelierProject()') == project
+    tab.evaluate("name => _selectProject(name)", other_project)
+    tab.wait_for_function("name => atelierProject() === name && !_projectOpening", arg=other_project)
     find_exact_path()
     exact_card.press('Shift+F10')
+    expect(tab.locator('#ctx-menu')).to_be_visible()
     expect(show).to_have_count(0)
     tab.keyboard.press('Escape')
     expect(view).to_be_hidden()
