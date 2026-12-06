@@ -5,10 +5,17 @@ def run_retired_surfaces_checks(context, url, report, checks):
     tab = context.new_page()
     errors = []
     tab.on('pageerror', lambda error: errors.append(str(error)))
+    # Browse can finish before the initial tray load. Wait for the real tray
+    # to render a known server response before injecting the animation fixture.
+    tab.route('**/api/imported', lambda route: route.fulfill(json=[{
+        'token': 'baseline', 'game_rel': 'Fixture/MI_Baseline', 'name': 'Existing material',
+        'file_type': 'material', 'selected': True,
+    }]))
     try:
         tab.goto(url)
         tab.wait_for_function('window.AtelierPolish && window.AtelierMotion?.glyph && window.atelierProject?.()')
         tab.wait_for_selector('#grid-area .card')
+        tab.locator('#sidebar-list .sb-item[data-token="baseline"]').wait_for(state='attached')
 
         gone = tab.evaluate("""() => {
           const scripts = ['working-panels', 'workflow-surfaces', 'texture-reconstruction'];
@@ -28,13 +35,14 @@ def run_retired_surfaces_checks(context, url, report, checks):
         # travels in, snaps 3 px past its well and settles, and the text wipes in. A re-save only re-seats.
         # Nothing fades, and no ink is drawn across the screen.
         arrival = tab.evaluate("""async () => {
-          sidebarData = {m: {token: 'm', game_rel: 'Fixture/MI_Fixture', name: 'Material fixture', file_type: 'material', selected: true}};
+          sidebarData.m = {token: 'm', game_rel: 'Fixture/MI_Fixture', name: 'Material fixture', file_type: 'material', selected: true};
           const take = async () => {
             renderSidebar();
             AtelierPolish.fly('Fixture/MI_Fixture');
             await new Promise(requestAnimationFrame);
             await new Promise(requestAnimationFrame);
             const row = document.querySelector('.sb-item[data-game-rel="Fixture/MI_Fixture"]');
+            if (!row) throw new Error('The saved material must be present in the Mod tray');
             const all = row.getAnimations({subtree: true}), thumb = row.querySelector('.sb-thumb').getAnimations()[0];
             const frames = thumb?.effect.getKeyframes() || [];
             const out = {count: all.length, duration: thumb?.effect.getTiming().duration,

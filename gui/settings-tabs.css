@@ -79,6 +79,29 @@
   display: none;
 }
 
+#setup-agent-title {
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+#setup-agent-guide {
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+#agent-setup > summary {
+  cursor: pointer;
+  color: var(--text);
+  padding: 6px 0;
+}
+#agent-setup > :not(summary) { margin-top: 8px; }
+#agent-setup .setup-field[hidden] { display: none; }
+#agent-setup textarea { min-height: 42px; resize: vertical; }
+#agent-setup .setup-field > button { align-self: start; }
+#agent-setup .setup-row { flex-wrap: wrap; }
+#agent-setup .setup-label-link { margin-left: 0; }
+
 #setup-dialog[data-settings-tab="appearance"] .setup-body > :not([data-settings-group="appearance"]),
 #setup-dialog[data-settings-tab="paths"] .setup-body > :not([data-settings-group="paths"]),
 #setup-dialog[data-settings-tab="export"] .setup-body > :not([data-settings-group="export"]),

@@ -824,6 +824,47 @@
           <button class="btn" id="setup-mods-browse"><i data-lucide="folder" size="14"></i> Browse…</button>
         </div>
       </div>
+      <section class="setup-field" id="setup-agent-row" style="display:none" data-settings-group="export" aria-labelledby="setup-agent-title">
+        <h3 class="setup-label" id="setup-agent-title">Agent connection (MCP)</h3>
+        <p class="opt-help">Optional. Connect an agent to selected textures or read original material values.</p>
+        <details id="agent-setup">
+          <summary id="agent-setup-open">Set up agent connection</summary>
+          <p class="opt-help" id="agent-setup-status" role="status"></p>
+          <div class="setup-row">
+            <button type="button" class="btn" id="agent-setup-recheck">Check again</button>
+            <a id="setup-agent-guide" class="setup-label-link" href="https://github.com/clownfetus/Atelier/blob/main/docs/ATELIER_MCP.md#set-up-an-isolated-instance" target="_blank" rel="noopener">Open MCP setup guide</a>
+          </div>
+          <div class="setup-field" id="agent-setup-install-row" hidden>
+            <label class="setup-label" for="agent-setup-install">Install command</label>
+            <textarea class="setup-input" id="agent-setup-install" readonly rows="2"></textarea>
+            <button type="button" class="btn" id="agent-setup-copy-install">Copy install command</button>
+          </div>
+          <div class="setup-field" id="agent-setup-fields" hidden>
+            <p class="opt-help">Use a new empty folder, not your Atelier project folder. Copy exact indexed asset paths from Library without the extension or /Game/Marvel/ prefix. Only the paths below will be available.</p>
+            <label class="setup-label" for="agent-setup-scratch">New working folder</label>
+            <input class="setup-input" type="text" id="agent-setup-scratch" spellcheck="false" autocomplete="off">
+            <label class="setup-label" for="agent-setup-paks">Source Paks folder (read-only)</label>
+            <input class="setup-input" type="text" id="agent-setup-paks" spellcheck="false" autocomplete="off">
+            <label class="setup-label" for="agent-setup-project">Scratch project name</label>
+            <input class="setup-input" type="text" id="agent-setup-project" value="Texture Lab" maxlength="64" autocomplete="off">
+            <label class="setup-label" for="agent-setup-textures">Approved texture paths (one per line)</label>
+            <textarea class="setup-input" id="agent-setup-textures" rows="2" maxlength="16416" spellcheck="false" placeholder="UI/Textures/T_Example"></textarea>
+            <label class="setup-label" for="agent-setup-materials">Approved material paths (read-only, one per line)</label>
+            <textarea class="setup-input" id="agent-setup-materials" rows="2" maxlength="16416" spellcheck="false" placeholder="UI/Materials/MI_Example"></textarea>
+            <p class="opt-help" id="agent-setup-input-status" role="status"></p>
+          </div>
+          <div class="setup-field" id="agent-setup-output" hidden>
+            <p class="opt-help">Run the setup command first, then follow the guide for native tools, keys and mappings. Paste the config into your client only when you want it to connect.</p>
+            <label class="setup-label" for="agent-setup-command">Setup command</label>
+            <textarea class="setup-input" id="agent-setup-command" readonly rows="4"></textarea>
+            <button type="button" class="btn" id="agent-setup-copy-init">Copy setup command</button>
+            <label class="setup-label" for="agent-setup-config">Codex config (TOML)</label>
+            <textarea class="setup-input" id="agent-setup-config" readonly rows="5"></textarea>
+            <button type="button" class="btn" id="agent-setup-copy-config">Copy Codex config</button>
+          </div>
+          <p class="opt-help" id="agent-setup-copy-status" role="status"></p>
+        </details>
+      </section>
       <div class="setup-section" id="setup-mounts-section" style="display:none" data-settings-group="export">Installed content</div>
       <div class="setup-field" id="setup-mounts-row" style="display:none" data-settings-group="export">
         <div class="setup-label"><span>Content mounts Atelier read from your paks</span></div>
@@ -1201,6 +1242,7 @@
 <script src="/static/modal-trap.js"></script>
 <script src="/static/trash-dialog.js"></script>
 <script src="/static/settings-tabs.js"></script>
+<script src="/static/agent-setup.js"></script>
 <script src="/static/interface-scale.js" defer></script>
 <script src="/static/project-palette.js"></script>
 <script src="/static/tray-filters.js"></script>

@@ -5,6 +5,16 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+This one's about making the mod feel less like a scavenger hunt. The file you're editing, the changes you've saved and what goes into the export should all be obvious.
+
+- **Recolour stays focused on the file.** Pick a part and you'll see the exact texture you're editing. Material colours sit separately, and the full editor is still there when you need it. On smaller windows, **Apply recolour** and **Cancel preview** stay within reach.
+- **Follow the connection.** Click a part in Assembly and a short trail of light leads to its material or texture swatch. Saves and clean exports get a cue when they actually finish. With motion off, the selection and status are still clear.
+- **Compare shows what changed.** Expand the extra values without closing the before-and-after wipe. When you return from Library, Atelier highlights the same file and puts keyboard focus back where you left it.
+- **Check what's going into the mod.** Review mod shows the included and excluded edit counts beside the export button. Material Batch keeps its save controls visible while you scroll the results.
+- **Less work in the background.** Model Studio stops redrawing when the scene is still. Audio Studio loads when you first open it, and you can now seek through the waveform with the keyboard.
+- **A couple of useful shortcuts.** Right-click a Library asset to **Copy object path** for Skin VFX or Project Galacta. The offline catalogue now includes Nightcrawler and four costumes.
+- **Optional agent setup.** If you run Atelier from source, the MCP setup under **Settings → Export & tools** checks the local runtime and helps you prepare a connection for the exact assets you choose. Nothing connects automatically.
+
 ## 1.2.16 — 2026-12-03
 
 - Polish Assembly links and clarify material colour controls

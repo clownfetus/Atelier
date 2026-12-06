@@ -33,7 +33,7 @@ def _check_project_card_artwork(page, checks):
 
 
 def run_navigation_checks(context, url, report, checks):
-    run_settings_navigation_checks(context, url, checks)
+    run_settings_navigation_checks(context, url, report, checks)
     from project_race_checks import run_project_race_checks
     run_project_race_checks(context, url, report, checks)
     run_home_folder_checks(context, url, report, checks)
@@ -262,7 +262,7 @@ def run_navigation_checks(context, url, report, checks):
         page.close()
 
 
-def run_settings_navigation_checks(context, url, checks):
+def run_settings_navigation_checks(context, url, report, checks):
     page = context.new_page()
     mods = 'D:/Fixture/Paks/~mods'
     setup = {'configured': True, 'paks_prefill': 'D:/Fixture/Paks',
@@ -274,6 +274,8 @@ def run_settings_navigation_checks(context, url, checks):
          'file_type': 'material', 'selected': True}
     ]))
     saves = []
+    ready = {'source': False}
+    page.route('**/api/agent_setup_info', lambda route: route.fulfill(json=ready))
 
     def save(route):
         saves.append(route.request.post_data_json)
@@ -291,12 +293,116 @@ def run_settings_navigation_checks(context, url, checks):
         assert page.get_by_role('dialog', name='Settings').count() == 1
         assert settings.evaluate('el=>el.contains(document.activeElement)')
         page.wait_for_function("!document.getElementById('setup-save').disabled")
+        settings.get_by_role('tab', name='Export & tools').click()
+        agent = settings.get_by_role('region', name='Agent connection (MCP)')
+        setup_agent = agent.get_by_text('Set up agent connection', exact=True)
+        expect(setup_agent).to_be_visible()
+        expect(agent.locator('input:visible')).to_have_count(0)
+        prior_theme = page.locator('html').get_attribute('data-theme')
+        for theme in ('light', 'dark'):
+            page.evaluate('theme => { document.documentElement.dataset.theme = theme; }', theme)
+            setup_agent.scroll_into_view_if_needed()
+            settings.screenshot(path=str(report / f'agent-connection-{theme}.png'), animations='disabled')
+        page.evaluate("(theme) => { if (theme) document.documentElement.dataset.theme = theme; else delete document.documentElement.dataset.theme; }", prior_theme)
+        settings.get_by_role('tab', name='Appearance').click()
+        expect(agent).to_be_hidden()
         settings.locator('.setup-help-btn').focus()
         page.keyboard.press('Shift+Tab')
         assert page.locator('#setup-save').evaluate('el=>el===document.activeElement')
         page.keyboard.press('Escape')
         settings.wait_for(state='hidden')
         assert menu.evaluate('el=>el===document.activeElement')
+
+        page.keyboard.press('Control+k')
+        command = page.get_by_role('combobox', name='Search commands')
+        command.fill('MCP')
+        expect(page.get_by_role('option', name='Set up agent connection (MCP)')).to_be_visible()
+        command.press('Enter')
+        expect(setup_agent).to_be_focused()
+        assert setup_agent.evaluate("""el=>{
+            const link=el.getBoundingClientRect(), body=el.closest('.setup-body').getBoundingClientRect();
+            return link.top >= body.top && link.bottom <= body.bottom;
+        }""")
+        setup_agent.press('Enter')
+        guide = agent.get_by_role('link', name='Open MCP setup guide')
+        expect(guide).to_have_attribute('href',
+            'https://github.com/clownfetus/Atelier/blob/main/docs/ATELIER_MCP.md#set-up-an-isolated-instance')
+        expect(agent.get_by_text('This build does not include MCP.', exact=False)).to_be_visible()
+        expect(agent.locator('input:visible')).to_have_count(0)
+        ready.update(source=True, sdk_ready=False, platform='windows',
+                     checkout="C:/Atelier's source", python='C:/Env with spaces/python.exe')
+        agent.get_by_role('button', name='Check again').click()
+        expect(agent.get_by_label('Install command', exact=True)).to_have_value(
+            "& 'C:/Env with spaces/python.exe' '-m' 'pip' 'install' '-r' 'C:/Atelier''s source/requirements-mcp.txt'")
+        ready['sdk_ready'] = True
+        agent.get_by_role('button', name='Check again').click()
+        expect(agent.get_by_text('Source checkout and MCP package found.', exact=False)).to_be_visible()
+        expect(agent.get_by_label('Install command', exact=True)).to_be_hidden()
+        agent.get_by_label('New working folder').fill('D:/Game/Content/Paks/Nested scratch')
+        agent.get_by_label('Source Paks folder (read-only)').fill('D:/Game/Content/Paks')
+        expect(agent.get_by_text('Use a new working folder outside', exact=False)).to_be_visible()
+        agent.get_by_label('New working folder').fill("D:/Agent scratch's data")
+        textures = agent.get_by_label('Approved texture paths', exact=False)
+        materials = agent.get_by_label('Approved material paths', exact=False)
+        textures.fill('UI/Textures/T_One\nUI/Textures/T_One')
+        expect(agent.get_by_label('Setup command', exact=True)).to_be_hidden()
+        materials.fill('UI/Materials/MI_One')
+        textures.fill('UI/Textures/T_One')
+        command_value = agent.get_by_label('Setup command', exact=True).input_value()
+        assert "'D:/Agent scratch''s data'" in command_value
+        assert "'--asset' 'UI/Textures/T_One'" in command_value
+        assert "'--material' 'UI/Materials/MI_One'" in command_value
+        from tomllib import loads
+        raw_config = agent.get_by_label('Codex config (TOML)', exact=True).input_value()
+        config = loads(raw_config)['mcp_servers']['atelier_textures']
+        assert config['args'] == ['-m', 'atelier.mcp_stdio', 'serve']
+        assert config['command'] == ready['python'] and config['cwd'] == ready['checkout']
+        assert config['env'] == {'ATELIER_DATA_DIR': "D:/Agent scratch's data"}
+        # Exercise the copy interaction even when the browser host denies clipboard access.
+        page.evaluate("""() => Object.defineProperty(navigator, 'clipboard', {
+            configurable: true, value: {writeText: async text => {window.__copiedAgentConfig = text;}}
+        })""")
+        agent.get_by_role('button', name='Copy Codex config').click()
+        expect(agent.get_by_text('Codex config copied.', exact=True)).to_be_visible()
+        assert page.evaluate('window.__copiedAgentConfig') == raw_config
+        import os
+        import shutil
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        shell = shutil.which('pwsh' if os.name == 'nt' else 'bash')
+        if shell:
+            with TemporaryDirectory(prefix="atelier agent's test ") as temp:
+                root = Path(temp)
+                paks_dir = root / 'synthetic Paks'
+                paks_dir.mkdir()
+                scratch_dir = root / 'new workspace'
+                ready.update(checkout=Path(__file__).resolve().parents[1].as_posix(),
+                             python=Path(sys.executable).as_posix(),
+                             platform='windows' if os.name == 'nt' else 'posix')
+                agent.get_by_role('button', name='Check again').click()
+                agent.get_by_label('New working folder').fill(scratch_dir.as_posix())
+                agent.get_by_label('Source Paks folder (read-only)').fill(paks_dir.as_posix())
+                command_value = agent.get_by_label('Setup command', exact=True).input_value()
+                assert not scratch_dir.exists()
+                options = ['-NoProfile', '-NonInteractive', '-Command'] if os.name == 'nt' else ['-c']
+                subprocess.run([shell, *options, command_value], check=True, capture_output=True, timeout=30)
+                import json
+                manifest = json.loads((scratch_dir / '.atelier-mcp.json').read_text(encoding='utf-8'))
+                assert manifest['assets'] == ['UI/Textures/T_One']
+                assert manifest['materials'] == ['UI/Materials/MI_One']
+                # Windows runners can expose the same temporary directory under
+                # a short (8.3) path while the CLI records its canonical path.
+                assert Path(manifest['paks']).samefile(paks_dir), (manifest['paks'], paks_dir)
+                assert not tuple(paks_dir.iterdir())
+                checks.append('The copied setup command creates only the selected scratch project with exact approved assets')
+        page.keyboard.press('Escape')
+        settings.wait_for(state='hidden')
+        expect(menu).to_be_focused()
+        assert not saves
+        checks.append('MCP setup checks source and SDK, respects exact scope and copies valid opt-in config without changing Settings')
 
         review_button = page.locator('#install-btn')
         review_button.click()

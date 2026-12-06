@@ -143,7 +143,10 @@ def run_library_workflow_checks(page, context, url, report, checks):
                     target.screenshot(path=str(report / f'library-workflow-{theme}.png'), animations='disabled')
         target.evaluate("document.getElementById('sidebar').style.width = ''")
         target.set_viewport_size({'width': 540, 'height': 768})
-        assert search.bounding_box()['width'] >= 100
+        narrow_search = search.bounding_box()
+        assert narrow_search['width'] >= 100, narrow_search
+        assert target.locator('#search-scope').is_visible()
+        assert narrow_search['x'] + narrow_search['width'] <= target.locator('#search-scope').bounding_box()['x']
         menu = target.locator('#menu-btn').bounding_box()
         assert menu['x'] + menu['width'] <= 540
         assert target.locator('#sel-count-value').evaluate("""count => {

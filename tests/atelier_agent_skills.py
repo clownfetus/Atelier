@@ -1,5 +1,6 @@
 """Verify the three skill packages, their local references, and the tool-name register."""
 
+import argparse
 import ast
 import json
 from pathlib import Path
@@ -52,7 +53,7 @@ def brand_icons(skill, active):
                 assert shape.get("fill") == "none" and shape.get("stroke")
 
 
-def verify():
+def verify(*, markdown_only=False):
     assert {path.parent.name for path in SKILLS.glob("*/SKILL.md")} == PILLARS.keys()
     workflow = ROOT / "docs" / "ATELIER_AGENT_WORKFLOW.md"
     setup = ROOT / "docs" / "ATELIER_MCP.md"
@@ -61,6 +62,9 @@ def verify():
         body = (skill / "SKILL.md").read_text(encoding="utf-8")
         assert body.startswith(f"---\nname: {name}\ndescription: ")
         assert workflow.name in body
+        assert "Markdown" in body and "Client-specific metadata is optional" in body
+        if markdown_only:
+            continue
         metadata = (skill / "agents" / "openai.yaml").read_text(encoding="utf-8")
         assert f"${name}" in metadata
         for filename, key in (("icon-small.svg", "icon_small"), ("icon.svg", "icon_large")):
@@ -69,6 +73,12 @@ def verify():
         brand_icons(skill, active)
     for path in [ROOT / "AGENTS.md", workflow, setup, *SKILLS.rglob("*.md")]:
         link_targets(path)
+    workflow_text = workflow.read_text(encoding="utf-8")
+    setup_text = setup.read_text(encoding="utf-8")
+    assert "reference-only" in workflow_text and "## Connect a local MCP client" in setup_text
+    if markdown_only:
+        print("PASS three agent-neutral Markdown skills and references, without optional client metadata")
+        return
     parsed = ast.parse((ROOT / "atelier" / "mcp_texture.py").read_text(encoding="utf-8"))
     registered = next(node.value for node in ast.walk(parsed) if isinstance(node, ast.Assign)
                       and any(isinstance(t, ast.Attribute) and t.attr == "tools" for t in node.targets))
@@ -80,4 +90,7 @@ def verify():
 
 
 if __name__ == "__main__":
-    verify()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--markdown-only", action="store_true",
+                        help="Check the plain Markdown entry points and links without client metadata or runtime.")
+    verify(markdown_only=parser.parse_args().markdown_only)

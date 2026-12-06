@@ -133,6 +133,28 @@ class RequestRejection(unittest.TestCase):
 
 
 class LiveRoutes(unittest.TestCase):
+    def test_agent_setup_preflight_reports_only_the_selected_runtime(self):
+        endpoint = '/api/agent_setup_info'
+        with tempfile.TemporaryDirectory(prefix='atelier-source-proof-') as checkout:
+            root = Path(checkout)
+            (root / 'atelier').mkdir()
+            (root / 'atelier' / 'mcp_stdio.py').touch()
+            (root / 'requirements-mcp.txt').write_text('mcp==1.29.0\n', encoding='utf-8')
+            with patch.object(R, 'ROOT', str(root)):
+                self.assertEqual(http(endpoint, 'POST', b'{}', 'application/json')[0], 405)
+                with patch.object(sys, 'frozen', True, create=True):
+                    self.assertEqual(http(endpoint), (200, b'{"source": false}'))
+                with patch('importlib.metadata.version', return_value='1.29.0'):
+                    code, payload = http(endpoint)
+                    self.assertEqual(code, 200)
+                    self.assertEqual(json.loads(payload), {
+                        'source': True, 'sdk_ready': True,
+                        'platform': 'windows' if os.name == 'nt' else 'posix',
+                        'checkout': root.as_posix(), 'python': Path(sys.executable).as_posix(),
+                    })
+                with patch('importlib.metadata.version', return_value='0.0'):
+                    self.assertFalse(json.loads(http(endpoint)[1])['sdk_ready'])
+
     def setUp(self):
         self.marker = Path(C.ASSETS) / 'projects' / 'guarded' / 'marker.txt'
         self.marker.parent.mkdir(parents=True, exist_ok=True)
