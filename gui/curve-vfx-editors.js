@@ -770,3 +770,11 @@ document.getElementById("vfx-overlay").addEventListener("click", e => {
   });
 }
 
+// Install this guard only after both editor bindings exist. Native upgrades
+// can reload the page while the first classic scripts are still loading.
+window.addEventListener("beforeunload", event => {
+  if (event.defaultPrevented) return;
+  if (_otherEditorsDirty() || (curveEditor && _curveSaving.has(curveEditor)) || (vfxEditor && _vfxSaving.has(vfxEditor))) {
+    event.preventDefault(); event.returnValue = "An editor has unsaved changes.";
+  }
+});
