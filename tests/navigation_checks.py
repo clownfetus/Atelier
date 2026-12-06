@@ -33,7 +33,7 @@ def _check_project_card_artwork(page, checks):
 
 
 def run_navigation_checks(context, url, report, checks):
-    run_settings_navigation_checks(context, url, checks)
+    run_settings_navigation_checks(context, url, report, checks)
     from project_race_checks import run_project_race_checks
     run_project_race_checks(context, url, report, checks)
     run_home_folder_checks(context, url, report, checks)
@@ -262,7 +262,7 @@ def run_navigation_checks(context, url, report, checks):
         page.close()
 
 
-def run_settings_navigation_checks(context, url, checks):
+def run_settings_navigation_checks(context, url, report, checks):
     page = context.new_page()
     mods = 'D:/Fixture/Paks/~mods'
     setup = {'configured': True, 'paks_prefill': 'D:/Fixture/Paks',
@@ -291,12 +291,43 @@ def run_settings_navigation_checks(context, url, checks):
         assert page.get_by_role('dialog', name='Settings').count() == 1
         assert settings.evaluate('el=>el.contains(document.activeElement)')
         page.wait_for_function("!document.getElementById('setup-save').disabled")
+        settings.get_by_role('tab', name='Export & tools').click()
+        agent = settings.get_by_role('region', name='Agent connection (MCP)')
+        guide = agent.get_by_role('link', name='Open MCP setup guide')
+        expect(guide).to_be_visible()
+        expect(guide).to_have_attribute('href',
+            'https://github.com/clownfetus/Atelier/blob/main/docs/ATELIER_MCP.md#set-up-an-isolated-instance')
+        assert not agent.locator('input, button').count()
+        prior_theme = page.locator('html').get_attribute('data-theme')
+        for theme in ('light', 'dark'):
+            page.evaluate('theme => { document.documentElement.dataset.theme = theme; }', theme)
+            guide.scroll_into_view_if_needed()
+            settings.screenshot(path=str(report / f'agent-connection-{theme}.png'), animations='disabled')
+        page.evaluate("(theme) => { if (theme) document.documentElement.dataset.theme = theme; else delete document.documentElement.dataset.theme; }", prior_theme)
+        settings.get_by_role('tab', name='Appearance').click()
+        expect(agent).to_be_hidden()
         settings.locator('.setup-help-btn').focus()
         page.keyboard.press('Shift+Tab')
         assert page.locator('#setup-save').evaluate('el=>el===document.activeElement')
         page.keyboard.press('Escape')
         settings.wait_for(state='hidden')
         assert menu.evaluate('el=>el===document.activeElement')
+
+        page.keyboard.press('Control+k')
+        command = page.get_by_role('combobox', name='Search commands')
+        command.fill('MCP')
+        expect(page.get_by_role('option', name='Set up agent connection (MCP)')).to_be_visible()
+        command.press('Enter')
+        expect(guide).to_be_focused()
+        assert guide.evaluate("""el=>{
+            const link=el.getBoundingClientRect(), body=el.closest('.setup-body').getBoundingClientRect();
+            return link.top >= body.top && link.bottom <= body.bottom;
+        }""")
+        page.keyboard.press('Escape')
+        settings.wait_for(state='hidden')
+        expect(menu).to_be_focused()
+        assert not saves
+        checks.append('MCP setup is discoverable in Export & tools and via Ctrl+K without changing Settings')
 
         review_button = page.locator('#install-btn')
         review_button.click()

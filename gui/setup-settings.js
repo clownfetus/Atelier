@@ -136,6 +136,7 @@ function _applySetupMode() {
   document.getElementById("setup-image-editor-row").style.display = paths ? "" : "none";
   document.getElementById("setup-mounts-row").style.display      = paths ? "" : "none";
   document.getElementById("setup-mounts-section").style.display  = paths ? "" : "none";
+  document.getElementById("setup-agent-row").style.display       = paths ? "" : "none";
   document.getElementById("setup-tools-section").style.display   = paths ? "" : "none";
   document.getElementById("setup-tools-row").style.display       = paths ? "" : "none";
   document.getElementById("setup-cancel").style.display   = paths ? "" : "none";

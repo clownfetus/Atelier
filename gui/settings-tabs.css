@@ -79,6 +79,17 @@
   display: none;
 }
 
+#setup-agent-title {
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+#setup-agent-guide {
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 #setup-dialog[data-settings-tab="appearance"] .setup-body > :not([data-settings-group="appearance"]),
 #setup-dialog[data-settings-tab="paths"] .setup-body > :not([data-settings-group="paths"]),
 #setup-dialog[data-settings-tab="export"] .setup-body > :not([data-settings-group="export"]),

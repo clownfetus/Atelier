@@ -4,6 +4,10 @@ This source-only adapter serves local stdio tools for exact, operator-approved a
 
 ## Set up an isolated instance
 
+You can find this guide in **Settings → Export & tools → Agent connection (MCP)**
+or by searching for **MCP** in the **Ctrl+K** command palette. The link opens this
+guide; it does not start the server or configure a client.
+
 1. Use the same revision for this guide and the source checkout. Set up its Python environment using [Development](DEVELOPMENT.md#recreate-the-environment) or the [Linux guide](LINUX.md#run-from-source). In that virtual environment install `python -m pip install -r requirements-mcp.txt`.
 2. Run the following from the checkout with a fresh absolute scratch path. Wherever a tool takes an asset, pass the case-sensitive Atelier index path confirmed in Library, including folders, such as `UI/Materials/MI_Example`. Supply it without the file extension or `/Game/Marvel/` prefix. The adapter has no basename lookup, display-name search or filesystem path input. Repeat `--asset` for texture editing and `--material` for read-only material inspection. A material-only instance uses `--material` without `--asset`. Leave `--paks` out only for deliberately prepared fixtures.
 
