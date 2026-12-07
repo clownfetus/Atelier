@@ -30,9 +30,17 @@ def assert_lockups(tab):
     header = tab.locator('.studio-brand').evaluate(measure)
     assert near(header['mark'], 32.4) and near(header['cap'], 12) and near(header['gap'], 15.6), header
     assert 136 <= tab.locator('.studio-brand').evaluate('el => el.getBoundingClientRect().width') <= 146, header
-    start = tab.evaluate("""measure => {
+    start = tab.evaluate("""async measure => {
       const copy = document.querySelector('#setup-hero .at-proj-lockup').cloneNode(true);
-      document.body.append(copy); const result = eval(measure)(copy); copy.remove(); return result;
+      document.body.append(copy);
+      try {
+        // The cloned mark has no fixed width; wait for its intrinsic SVG size.
+        const mark = copy.querySelector(':scope > img');
+        await mark.decode();
+        return eval(measure)(copy);
+      } finally {
+        copy.remove();
+      }
     }""", measure)
     assert near(start['mark'], 64.8) and near(start['cap'], 24) and near(start['gap'], 31.2), start
     hero = tab.locator('#setup-hero')
