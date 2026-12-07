@@ -55,7 +55,32 @@ def _decode_original(game_rel, container, scratch):
     return decode_to_png(str(scratch / 'original'), base)
 
 
-def render(skin):
+def _framed_preview(original):
+    """Trim the transparent canvas for UI only, leaving the audit image intact."""
+    folder = original.parent / 'subject-v1'
+    target = folder / original.name
+    if target.is_file():
+        return target
+    folder.mkdir(parents=True, exist_ok=True)
+    with Image.open(original) as image:
+        alpha = image.getchannel('A')
+        # Very faint edge noise can span the canvas. Keep visible translucent
+        # parts and detached props, with a gutter around the whole silhouette.
+        box = alpha.point(lambda value: 255 if value >= 8 else 0).getbbox() or alpha.getbbox()
+        if not box:
+            return original
+        left, top, right, bottom = box
+        pad = max(2, round(0.045 * max(right - left, bottom - top)))
+        crop = (max(0, left - pad), max(0, top - pad),
+                min(image.width, right + pad), min(image.height, bottom + pad))
+        with tempfile.TemporaryDirectory(prefix='.frame-', dir=folder) as temp:
+            scratch = Path(temp) / target.name
+            image.crop(crop).save(scratch, format='WEBP', lossless=True)
+            scratch.replace(target)
+    return target
+
+
+def render(skin, *, framed=False):
     """Return (cached lossless WebP, exact asset stem, container) or None."""
     with operations.project_use(config._CACHE):
         hit = source(skin)
@@ -71,7 +96,7 @@ def render(skin):
         target = folder / f'{skin}-{key}.webp'
         with key_lock('fullskin', skin):
             if target.is_file():
-                return target, stem, container
+                return (_framed_preview(target) if framed else target), stem, container
             folder.mkdir(parents=True, exist_ok=True)
             with _DECODE_SLOTS, tempfile.TemporaryDirectory(prefix='.decode-', dir=folder) as temp:
                 scratch = Path(temp)
@@ -92,6 +117,7 @@ def render(skin):
                 if stale != target:
                     try:
                         stale.unlink()
+                        (folder / 'subject-v1' / stale.name).unlink(missing_ok=True)
                     except OSError:
                         pass
-            return target, stem, container
+            return (_framed_preview(target) if framed else target), stem, container

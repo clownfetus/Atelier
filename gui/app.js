@@ -663,8 +663,9 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
 
     const thumb = document.createElement("div");
     thumb.className = "card-thumb";
+    const fullskin = window.AtelierCatalogueArt?.framedFullSkin(card.fullskin);
 
-    if (card.type === "folder" && (card.fullskin || card.thumbnail)) {
+    if (card.type === "folder" && (fullskin || card.thumbnail)) {
       el.classList.add('artwork-card');
       const portrait = document.createElement("div");
       portrait.className = "card-portrait";
@@ -674,13 +675,13 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
       img.loading = "lazy";
       img.decoding = "async";
       img.onload = () => {
-        if (img.getAttribute("src") !== card.fullskin) thumbnails?.observePortrait(img);
+        if (img.getAttribute("src") !== fullskin) thumbnails?.observePortrait(img);
         img.classList.add("loaded");
         const colour = window.AtelierPolish?.accent?.(img);
         if (colour) { el.style.setProperty("--card-art-colour", colour); el.classList.add("has-art-colour"); }
       };
       img.onerror = () => {
-        if (img.getAttribute("src") === card.fullskin && card.thumbnail && card.thumbnail !== card.fullskin) {
+        if (img.getAttribute("src") === fullskin && card.thumbnail && card.thumbnail !== fullskin) {
           img.classList.remove("fullskin-cover");
           img.src = card.thumbnail;
           return;
@@ -689,9 +690,9 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
         thumb.appendChild(renderCardIcon(card, el));
         lucide.createIcons({ nodes: [thumb] });
       };
-      img.classList.toggle("fullskin-cover", Boolean(card.fullskin));
-      img.src = card.fullskin || card.thumbnail;
-      if (!card.fullskin && card.heroFallback) el.title += " · Hero portrait (skin artwork unavailable)";
+      img.classList.toggle("fullskin-cover", Boolean(fullskin));
+      img.src = fullskin || card.thumbnail;
+      if (!fullskin && card.heroFallback) el.title += " · Hero portrait (skin artwork unavailable)";
       portrait.appendChild(img);
       thumb.appendChild(portrait);
     } else if (card.type === "asset" && handlerFor(card.file_type).preview && card.game_rel) {

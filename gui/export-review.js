@@ -282,7 +282,7 @@
       if (skinIds.size > 1) return;
     }
     const [id] = skinIds;
-    const source = art.fullSkinPath(id);
+    const source = art.framedFullSkin(art.fullSkinPath(id));
     const target = el('figure', undefined, 'export-review-target-costume');
     target.hidden = true;
     const image = el('img'); image.alt = ''; image.decoding = 'async';

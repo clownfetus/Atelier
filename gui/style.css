@@ -266,7 +266,7 @@ body {
    The unloaded image keeps its box so lazy loading can see it. */
 .card-portrait { position: absolute; inset: 0; }
 .card-thumb img.hero-portrait { display: block; object-fit: cover; object-position: center bottom; image-rendering: auto; }
-.card-thumb img.hero-portrait.fullskin-cover { object-fit:contain; padding:4px; }
+.card-thumb img.hero-portrait.fullskin-cover { object-fit:contain; object-position:center; padding:6px; }
 .card-thumb img.hero-portrait:not(.loaded), .card-portrait:has(canvas) img.hero-portrait { opacity: 0; }
 .card-portrait canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .card-portrait:has(img.loaded) { animation: portrait-open var(--studio-motion-unfold) var(--studio-easing-unfold) both; }
@@ -296,7 +296,8 @@ body {
   background: linear-gradient(to top, color-mix(in srgb, var(--bg2) 92%, transparent) 0%, color-mix(in srgb, var(--bg2) 28%, transparent) 48%, transparent 100%);
   transition: background var(--studio-motion-fast) var(--studio-easing);
 }
-.card.artwork-card:hover .card-thumb::after {
+.card.artwork-card .card-thumb:has(.fullskin-cover)::after { background:none; }
+.card.artwork-card:hover .card-thumb:not(:has(.fullskin-cover))::after {
   background: linear-gradient(to top, color-mix(in srgb, var(--bg3) 92%, transparent) 0%, color-mix(in srgb, var(--bg3) 24%, transparent) 48%, transparent 100%);
 }
 .card.artwork-card .card-name { width: calc(100% - 18px); margin: 4px 8px 8px; }

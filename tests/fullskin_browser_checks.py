@@ -12,6 +12,7 @@ def run_fullskin_checks(context, url, report, checks):
     page.on('pageerror', lambda error: errors.append(str(error)))
     exact = '/api/catalogue/fullskin/1029001'
     missing = '/api/catalogue/fullskin/1029002'
+    framed = exact + '?framing=subject'
     portrait = '/api/catalogue/icon/1029001'
     fallback = '/api/catalogue/icon/1029002'
     skin_root = 'Characters/1029/1029001'
@@ -32,6 +33,7 @@ def run_fullskin_checks(context, url, report, checks):
     def fullskin(route):
         path = urlparse(route.request.url).path
         requests.append(path)
+        assert parse_qs(urlparse(route.request.url).query) == {'framing': ['subject']}
         if path == exact and not fail_exact:
             route.fulfill(body=payload, content_type='image/png')
         else:
@@ -63,7 +65,7 @@ def run_fullskin_checks(context, url, report, checks):
         assert not requests
         toggle.click()
         expect(toggle).to_have_attribute('aria-pressed', 'true')
-        expect(first).to_have_attribute('src', exact)
+        expect(first).to_have_attribute('src', framed)
         expect(second).to_have_attribute('src', fallback)
         expect(page.locator('#workspace-costumes [data-path="Characters/1029/1029003"] img')).to_have_attribute('src', fallback)
         assert '/api/catalogue/fullskin/1029003' not in requests
@@ -80,15 +82,25 @@ def run_fullskin_checks(context, url, report, checks):
         fullbody = page.locator('.roster-fullskin')
         expect(fullbody).to_have_attribute('aria-pressed', 'false')
         fullbody.click()
-        expect(page.get_by_role('button', name='Exact costume', exact=True).locator('img')).to_have_attribute('src', exact)
+        expect(page.get_by_role('button', name='Exact costume', exact=True).locator('img')).to_have_attribute('src', framed)
         expect(page.get_by_role('button', name='Missing cutout', exact=True).locator('img')).to_have_attribute('src', fallback)
         checks.append('The Library Heroes costume rail also offers optional full-body browsing without removing portrait fallback')
 
         page.evaluate('(path) => pushNav({path})', skin_root)
         mesh_image = page.locator('#grid-area [data-library-path$="/Meshes"] img')
-        expect(mesh_image).to_have_attribute('src', exact)
+        expect(mesh_image).to_have_attribute('src', framed)
         expect(mesh_image).to_have_css('object-fit', 'contain')
-        checks.append('The Meshes folder uses only its own FullSkin cutout and keeps the full silhouette inside the cover')
+        expect(mesh_image).to_have_css('object-position', '50% 50%')
+        expect(mesh_image).to_have_js_property('complete', True)
+        for size in ('128', '156', '196', '236'):
+            page.locator('#library-size').select_option(size)
+            assert mesh_image.evaluate('''(img, size) => {
+              const cover = img.closest('.card-thumb').getBoundingClientRect(),
+                    box = img.getBoundingClientRect(), card = img.closest('.card').getBoundingClientRect();
+              return img.naturalWidth > 0 && Math.abs(cover.width - box.width) < 1 &&
+                Math.abs(cover.height - box.height) < 1 && Math.abs(card.width - size) < 1;
+            }''', int(size))
+        checks.append('The Meshes folder centres its exact FullSkin cutout without clipping at all four card sizes')
 
         def review(ids):
             page.evaluate("""ids => AtelierExportReview.open({
@@ -102,7 +114,7 @@ def run_fullskin_checks(context, url, report, checks):
         expect(target).to_be_visible()
         expect(target).to_contain_text('Target costume')
         expect(target).to_contain_text('Game original')
-        expect(target.locator('img')).to_have_attribute('src', exact)
+        expect(target.locator('img')).to_have_attribute('src', framed)
         page.screenshot(path=str(report / 'fullskin-export-target.png'))
         page.get_by_role('button', name='Cancel', exact=True).click()
         review(['1029001', '1029002'])

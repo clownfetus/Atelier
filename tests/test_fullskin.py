@@ -32,7 +32,8 @@ def entry(path=ASSET, container=CONTAINER):
 def request(url):
     env = {}
     setup_testing_defaults(env)
-    env.update(PATH_INFO=url, REQUEST_METHOD='GET')
+    path, _, query = url.partition('?')
+    env.update(PATH_INFO=path, QUERY_STRING=query, REQUEST_METHOD='GET')
     received = []
     response = routes.app(env, lambda status, headers, exc_info=None: received.append((status, dict(headers))))
     try:
@@ -113,6 +114,30 @@ class FullSkin(unittest.TestCase):
         self.assertEqual(request(URL)[0], 200)
         self.assertEqual(self.decode.call_count, 2)
         self.assertEqual(len(list(self.root.rglob('*.webp'))), 1)
+
+    def test_framed_ui_trims_transparent_padding_but_preserves_the_reference(self):
+        def padded_decode(_asset, _container, scratch):
+            path = scratch / 'padded.png'
+            image = Image.new('RGBA', (256, 256), (0, 0, 0, 0))
+            image.putpixel((0, 0), (30, 40, 50, 1))
+            image.paste((30, 40, 50, 255), (120, 65, 150, 150))
+            image.paste((30, 40, 50, 180), (70, 110, 120, 120))  # off-centre prop
+            image.save(path)
+            return path
+        self.decode.side_effect = padded_decode
+        status, headers, framed = request(URL + '?framing=subject')
+        self.assertEqual(status, 200)
+        self.assertEqual(headers['X-Atelier-Reference-Asset'], ASSET[:-7])
+        self.assertEqual(headers['X-Atelier-Reference-Container'], CONTAINER)
+        with Image.open(BytesIO(framed)) as image:
+            self.assertEqual(image.size, (88, 93))
+            self.assertEqual(image.getchannel('A').getbbox(), (4, 4, 84, 89))
+            self.assertEqual(image.getpixel((4, 49)), (30, 40, 50, 180))
+        with Image.open(BytesIO(request(URL)[2])) as reference:
+            self.assertEqual(reference.size, (256, 256))
+            self.assertEqual(reference.getpixel((0, 0))[3], 1)
+        self.assertEqual(request(URL + '?framing=subject')[2], framed)
+        self.decode.assert_called_once()
 
     def test_source_change_during_decode_does_not_publish_stale_pixels(self):
         self.stamp.side_effect = ([[1, 2], None], [[1, 3], None])

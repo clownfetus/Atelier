@@ -34,7 +34,7 @@
       }
     };
     image.onerror = () => { if (current === state) end(); };
-    image.src = '/api/catalogue/fullskin/' + skinId;
+    image.src = AtelierCatalogueArt.framedFullSkin(AtelierCatalogueArt.fullSkinPath(skinId));
   }
 
   // The inspection renderer calls this as the geometry and its appearance arrive.
