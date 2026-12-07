@@ -95,7 +95,7 @@ static class AudioEventsCommand
         HierarchyEvent soundEvent => soundEvent.EventActionIds,
         HierarchyEventAction
         {
-            IsBus: 0,
+            IsBus: false,
             EventActionType: EAkActionType.Play or EAkActionType.PlayAndContinue or EAkActionType.PlayEvent
         } action => [action.ReferencedId],
         HierarchyRandomSequenceContainer random => random.ChildIds,
