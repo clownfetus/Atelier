@@ -1,5 +1,7 @@
 """Release notes move out of Unreleased and survive concurrent edits on main."""
 import base64
+import hashlib
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -137,61 +139,171 @@ class Synchronization(unittest.TestCase):
         self.assertIn('## 1.1.9', result)
         self.assertLess(result.index('## 1.1.9'), result.index('## 1.1.8'))
 
-    def file(self, text, sha='original'):
-        return {'sha': sha, 'content': base64.b64encode(text.encode()).decode()}
+    def setUp_metadata(self):
+        self.source_commit = 'a' * 40
+        self.head = 'b' * 40
+        self.latest = 'v1.1.8'
+        self.current = self.source
+        self.stamp = '1.1.4\n'
+        self.release = dict(
+            tag_name='v1.1.8', draft=False, prerelease=False, published_at='2026-11-05T22:40:06Z',
+            assets=[{'name': 'CHANGELOG.md', 'size': len(self.released.encode()),
+                     'digest': 'sha256:' + hashlib.sha256(self.released.encode()).hexdigest()}],
+        )
+        self.tag_object = {'type': 'commit', 'sha': self.source_commit}
+        self.ancestry = True
+        self.concurrent_heads = 0
+        self.on_update = None
+        self.calls = []
+        self.commits = []
 
-    def release(self, **changes):
-        return dict(draft=False, prerelease=False, published_at='2026-11-05T22:40:06Z') | changes
+    def fake_api(self, path, payload=None):
+        self.calls.append((path, payload))
+        if path == 'releases/tags/v1.1.8':
+            return self.release
+        if path == 'releases/latest':
+            return {'tag_name': self.latest}
+        if path == 'git/ref/tags/v1.1.8':
+            return {'object': self.tag_object}
+        if path == 'git/tags/' + 'f' * 40:
+            return {'object': {'type': 'commit', 'sha': self.source_commit}}
+        if path == S.MAIN:
+            return {'object': {'sha': self.head}}
+        if path == f'compare/{self.source_commit}...{self.head}':
+            return {'status': 'ahead' if self.ancestry else 'diverged',
+                    'merge_base_commit': {'sha': self.source_commit}}
+        if path == 'contents/CHANGELOG.md?ref=' + self.head or path == 'contents/version?ref=' + self.head:
+            value = self.current if path.startswith('contents/CHANGELOG') else self.stamp
+            return {'type': 'file', 'encoding': 'base64', 'content': base64.b64encode(value.encode()).decode()}
+        if path == 'graphql':
+            if 'CreateCommitOnBranchInput!' not in payload['query']:
+                raise AssertionError('Unexpected commit mutation.')
+            self.commits.append(payload['variables']['input'])
+            if self.on_update:
+                self.on_update()
+            return {'data': {'createCommitOnBranch': {'commit': {'oid': 'e' * 40}}}}
+        raise AssertionError(f'Unexpected GitHub request: {path}')
 
-    def test_contents_update_targets_main_and_uses_current_blob_sha(self):
-        with patch.object(S, 'api', side_effect=[self.release(), self.file(self.source), {}]) as api:
-            S.sync_main('1.1.8', self.source, self.released)
-        path, payload = api.call_args.args
-        self.assertEqual(path, 'contents/CHANGELOG.md')
-        self.assertEqual(payload['branch'], 'main')
-        self.assertEqual(payload['sha'], 'original')
-        self.assertIn('[skip ci]', payload['message'])
-        self.assertEqual(base64.b64decode(payload['content']).decode(), self.released)
+    def sync(self, changelog=None):
+        with patch.object(S, 'api', self.fake_api), patch.object(S, 'git', return_value=self.source) as git:
+            S.sync_main('1.1.8', self.source_commit, self.released.encode() if changelog is None else changelog)
+        return git
 
-    def test_blob_conflict_refetches_main_and_preserves_the_concurrent_note(self):
-        conflict = subprocess.CalledProcessError(1, 'gh', stderr='gh: SHA does not match (HTTP 409)')
-        newer = self.source.replace('## Unreleased', '## Unreleased\n\n- Merged during publication.')
-        with patch.object(S, 'api', side_effect=[self.release(), self.file(self.source), conflict,
-                                               self.file(newer, 'new-blob'), {}]) as api:
-            S.sync_main('1.1.8', self.source, self.released)
-        payload = api.call_args.args[1]
-        self.assertEqual(payload['sha'], 'new-blob')
-        pending = P.split_changelog(base64.b64decode(payload['content']).decode())[1]['Unreleased']
+    def test_atomically_updates_both_files_at_the_same_pinned_main(self):
+        self.setUp_metadata()
+        self.tag_object = {'type': 'tag', 'sha': 'f' * 40}
+        git = self.sync()
+        git.assert_called_once_with('show', self.source_commit + ':CHANGELOG.md')
+        self.assertEqual(len(self.commits), 1)
+        commit = self.commits[0]
+        self.assertEqual(commit['branch'], {'repositoryNameWithOwner': P.REPOSITORY, 'branchName': 'main'})
+        self.assertEqual(commit['expectedHeadOid'], self.head)
+        self.assertIn('[skip ci]', commit['message']['headline'])
+        self.assertEqual(self.committed_files(), {'CHANGELOG.md': self.released, 'version': '1.1.8\n'})
+
+    def committed_files(self):
+        return {file['path']: base64.b64decode(file['contents']).decode()
+                for file in self.commits[-1]['fileChanges']['additions']}
+
+    @staticmethod
+    def stale_error():
+        return subprocess.CalledProcessError(
+            1, 'gh', output=json.dumps({'data': {'createCommitOnBranch': None},
+                                        'errors': [{'type': 'STALE_DATA'}]}), stderr='gh: The head changed.'
+        )
+
+    def test_ref_conflict_refetches_main_and_preserves_the_concurrent_note(self):
+        self.setUp_metadata()
+        original = self.head
+
+        def change_main_once():
+            if self.head == original:
+                self.head = 'c' * 40
+                self.current = self.source.replace('## Unreleased', '## Unreleased\n\n- Merged during publication.')
+                raise self.stale_error()
+
+        self.on_update = change_main_once
+        self.sync()
+        self.assertEqual([commit['expectedHeadOid'] for commit in self.commits], [original, self.head])
+        result = self.committed_files()['CHANGELOG.md']
+        pending = P.split_changelog(result)[1]['Unreleased']
         self.assertEqual(pending, '## Unreleased\n\n- Merged during publication.')
 
+    def test_repairs_a_stale_stamp_even_if_notes_already_match(self):
+        self.setUp_metadata()
+        self.current = self.released
+        self.sync()
+        self.assertEqual(self.committed_files()['version'], '1.1.8\n')
+
     def test_repeated_sync_does_not_create_another_commit(self):
-        with patch.object(S, 'api', side_effect=[self.release(), self.file(self.released)]) as api:
-            S.sync_main('1.1.8', self.source, self.released)
-        self.assertEqual(api.call_count, 2)
+        self.setUp_metadata()
+        self.current = self.released
+        self.stamp = '1.1.8\n'
+        self.sync()
+        self.assertEqual(self.commits, [])
 
-    def test_drafts_prereleases_missing_publication_and_missing_notes_cannot_write(self):
-        for release in [self.release(draft=True), self.release(prerelease=True), self.release(published_at=None)]:
-            with self.subTest(release=release), patch.object(S, 'api', return_value=release) as api:
+    def test_non_published_or_tampered_release_metadata_never_writes(self):
+        for field, value in [('draft', True), ('prerelease', True), ('published_at', None), ('tag_name', 'v1.1.7')]:
+            with self.subTest(field=field):
+                self.setUp_metadata()
+                self.release[field] = value
                 with self.assertRaises(ValueError):
-                    S.sync_main('1.1.8', self.source, self.released)
-                self.assertEqual(api.call_count, 1)
-        with patch.object(S, 'api', return_value=self.release()) as api, self.assertRaises(ValueError):
-            S.sync_main('1.1.8', self.source, self.source)
-        self.assertEqual(api.call_count, 1)
+                    self.sync()
+                self.assertEqual(self.commits, [])
+        self.setUp_metadata()
+        with self.assertRaisesRegex(ValueError, 'exact changelog'):
+            self.sync(b'Tampered.')
+        self.assertEqual(self.commits, [])
 
-    def test_permission_failure_is_reported_without_retry(self):
-        error = subprocess.CalledProcessError(1, 'gh', stderr='gh: Resource not accessible (HTTP 403)')
-        with patch.object(S, 'api', side_effect=[self.release(), self.file(self.source), error]) as api:
-            with self.assertRaises(subprocess.CalledProcessError):
-                S.sync_main('1.1.8', self.source, self.released)
-        self.assertEqual(api.call_count, 3)
+    def test_wrong_tag_target_and_non_ancestor_cannot_write(self):
+        self.setUp_metadata()
+        self.tag_object['sha'] = '4' * 40
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            self.sync()
+        self.assertEqual(self.commits, [])
+        self.setUp_metadata()
+        self.ancestry = False
+        with self.assertRaisesRegex(ValueError, 'not an ancestor'):
+            self.sync()
+        self.assertEqual(self.commits, [])
+
+    def test_a_stale_release_cannot_change_newer_metadata(self):
+        self.setUp_metadata()
+        self.latest = 'v1.1.9'
+        self.sync()
+        self.assertEqual(self.commits, [])
+        self.assertFalse(any(path == S.MAIN for path, _ in self.calls))
+        self.setUp_metadata()
+        self.stamp = '1.1.9\n'
+        with self.assertRaisesRegex(ValueError, 'Refusing to lower'):
+            self.sync()
+        self.assertEqual(self.commits, [])
+
+    def test_permissions_or_validation_errors_with_unchanged_head_do_not_retry(self):
+        for status in [403, 409, 422]:
+            with self.subTest(status=status):
+                self.setUp_metadata()
+
+                def fail_update():
+                    raise subprocess.CalledProcessError(1, 'gh', stderr=f'gh: Ref update failed (HTTP {status})')
+
+                self.on_update = fail_update
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self.sync()
+                self.assertEqual(len(self.commits), 1)
 
     def test_continuing_conflicts_fail_after_three_attempts(self):
-        error = subprocess.CalledProcessError(1, 'gh', stderr='gh: conflict (HTTP 409)')
-        with patch.object(S, 'api', side_effect=[self.release()] + [self.file(self.source), error] * 3) as api:
-            with self.assertRaises(subprocess.CalledProcessError):
-                S.sync_main('1.1.8', self.source, self.released)
-        self.assertEqual(api.call_count, 7)
+        self.setUp_metadata()
+
+        def advance():
+            self.concurrent_heads += 1
+            self.head = str(self.concurrent_heads) * 40
+            raise self.stale_error()
+
+        self.on_update = advance
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.sync()
+        self.assertEqual(len(self.commits), 3)
 
 
 if __name__ == '__main__':

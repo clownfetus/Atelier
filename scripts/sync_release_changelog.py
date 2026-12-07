@@ -1,7 +1,8 @@
-"""Record a published release on main without losing notes added during its build."""
+"""Record published release metadata on main without losing concurrent notes."""
 import argparse
 import base64
 from collections import Counter
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -42,40 +43,116 @@ def synchronize(current, source, released):
 
 
 def api(path, payload=None):
-    command = ['gh', 'api', f'repos/{REPOSITORY}/{path}']
+    command = ['gh', 'api', path if path == 'graphql' else f'repos/{REPOSITORY}/{path}']
     if payload is not None:
-        command += ['--method', 'PUT', '--input', '-']
+        command += ['--method', 'POST', '--input', '-']
     return json.loads(subprocess.check_output(command, text=True, encoding='utf-8',
                       input=json.dumps(payload) if payload is not None else None, stderr=subprocess.PIPE))
 
 
-def sync_main(release_version, source, released):
+def matches_published_changelog(release, data):
+    if release.get('draft') is not False or release.get('prerelease') is not False or not release.get('published_at'):
+        return False
+    assets = [asset for asset in release.get('assets', []) if asset.get('name') == 'CHANGELOG.md']
+    return (len(assets) == 1 and assets[0].get('size') == len(data)
+            and assets[0].get('digest') == 'sha256:' + hashlib.sha256(data).hexdigest())
+
+
+def release_source(tag):
+    obj = api('git/ref/tags/' + tag)['object']
+    for _ in range(5):
+        sha = obj['sha']
+        if not re.fullmatch(r'[0-9a-f]{40}', sha):
+            break
+        if obj['type'] == 'commit':
+            return sha
+        if obj['type'] != 'tag':
+            break
+        obj = api('git/tags/' + sha)['object']
+    raise ValueError('Expected a published tag resolving to an exact commit.')
+
+
+MAIN = 'git/ref/heads/main'
+
+
+def read_main_file(name, head):
+    file = api(f'contents/{name}?ref={head}')
+    if file['type'] != 'file' or file['encoding'] != 'base64':
+        raise ValueError('Unexpected release metadata file: ' + name)
+    return base64.b64decode(file['content']).decode('utf-8')
+
+
+def sync_main(release_version, source_commit, published_changelog):
     version(release_version)
-    release = api('releases/tags/v' + release_version)
-    if release['draft'] or release['prerelease'] or not release.get('published_at'):
-        raise ValueError('Only a published stable release may update main.')
+    if not re.fullmatch(r'[0-9a-f]{40}', source_commit):
+        raise ValueError('Expected the exact release source commit.')
+    tag = 'v' + release_version
+    release = api('releases/tags/' + tag)
+    if release.get('tag_name') != tag or not matches_published_changelog(release, published_changelog):
+        raise ValueError('Expected the exact changelog asset from the published stable release.')
+    if release_source(tag) != source_commit:
+        raise ValueError('The published tag does not match this release source.')
+    released = published_changelog.decode('utf-8')
     if release_version not in split_changelog(released)[1]:
         raise ValueError('Published changelog is missing this release.')
+    source = git('show', source_commit + ':CHANGELOG.md')
     for attempt in range(3):
-        file = api('contents/CHANGELOG.md?ref=main')
-        current = base64.b64decode(file['content']).decode('utf-8')
+        if api('releases/latest')['tag_name'] != tag:
+            print('Not recording Atelier ' + release_version + ': a different stable release is latest.')
+            return
+        head = api(MAIN)['object']['sha']
+        if head != source_commit:
+            comparison = api(f'compare/{source_commit}...{head}')
+            if comparison.get('status') != 'ahead' or comparison.get('merge_base_commit', {}).get('sha') != source_commit:
+                raise ValueError('The released source is not an ancestor of main.')
+        current = read_main_file('CHANGELOG.md', head)
+        current_version = read_main_file('version', head)
         updated = synchronize(current, source, released)
-        if updated == current:
+        stamp = release_version + '\n'
+        if updated == current and current_version == stamp:
             print('Main already records Atelier ' + release_version)
             return
+        if version(current_version.strip()) > version(release_version):
+            raise ValueError('Refusing to lower the version recorded on main.')
+        # Only append to the main snapshot we inspected. GitHub rejects the
+        # whole commit if the head moved, including a forced ref rewind.
         try:
-            api('contents/CHANGELOG.md', {
-                'branch': 'main', 'sha': file['sha'],
-                'message': f'docs: record Atelier {release_version} release in changelog [skip ci]',
-                'content': base64.b64encode(updated.encode('utf-8')).decode('ascii'),
-            })
-            print('Recorded Atelier ' + release_version + ' in main changelog')
-            return
+            record_metadata(head, release_version, updated, stamp)
         except subprocess.CalledProcessError as error:
-            # A concurrent changelog edit invalidates the contents API's SHA.
-            # Read main again and recompute; never force or replace its history.
-            if attempt == 2 or '(HTTP 409)' not in (error.stderr or ''):
+            if attempt == 2 or not stale_head(error):
                 raise
+        else:
+            print('Recorded Atelier ' + release_version + ' metadata on main')
+            return
+
+
+def stale_head(error):
+    try:
+        errors = json.loads(error.stdout)['errors']
+        return bool(errors) and all(item['type'] == 'STALE_DATA' for item in errors)
+    except (TypeError, ValueError, KeyError):
+        return False
+
+
+def record_metadata(head, release_version, changelog, stamp):
+    request = {
+        'query': 'mutation($input: CreateCommitOnBranchInput!) '
+                 '{ createCommitOnBranch(input: $input) { commit { oid } } }',
+        'variables': {'input': {
+            'branch': {'repositoryNameWithOwner': REPOSITORY, 'branchName': 'main'},
+            'expectedHeadOid': head,
+            'message': {'headline': f'docs: record Atelier {release_version} release in changelog [skip ci]'},
+            'fileChanges': {'additions': [
+                {'path': name, 'contents': base64.b64encode(content.encode('utf-8')).decode('ascii')}
+                for name, content in [('CHANGELOG.md', changelog), ('version', stamp)]
+            ]},
+        }},
+    }
+    result = api('graphql', request)
+    oid = ((result.get('data') or {}).get('createCommitOnBranch') or {}).get('commit', {}).get('oid', '')
+    if result.get('errors') or not re.fullmatch(r'[0-9a-f]{40}', oid):
+        raise ValueError('GitHub did not confirm the release metadata commit.')
+
 
 
 def main():
@@ -86,10 +163,7 @@ def main():
     args = parser.parse_args()
     if os.environ.get('GITHUB_REPOSITORY', REPOSITORY) != REPOSITORY:
         raise ValueError('Release changelog updates only run in ' + REPOSITORY)
-    if not re.fullmatch(r'[0-9a-f]{40}', args.source):
-        raise ValueError('Expected the exact release source commit.')
-    sync_main(args.version, git('show', args.source + ':CHANGELOG.md'),
-              args.changelog.read_text(encoding='utf-8'))
+    sync_main(args.version, args.source, args.changelog.read_bytes())
 
 
 if __name__ == '__main__':
