@@ -136,6 +136,7 @@ def run_workspace_checks(context, url, report, checks):
     page.route('**/api/texture_recolour?*', lambda route: route.fulfill(json={
         'ok': True, 'recipe': {k: recolour_saves[-1][k] for k in ('colour', 'mode', 'strength', 'curve')} if recolour_saves else None,
         'edited': bool(recolour_saves), 'hand_edited': False, 'hdr': False, 'token': 'tok-tex'}))
+    page.route('**/api/texture_recolour/detect', lambda route: route.fulfill(json={'ok':True, 'colours':['#2050FF','#dd2211']}))
     page.route('**/api/texture_recolour/preview', lambda route: route.fulfill(body=blue.getvalue(), content_type='image/png'))
     def recolour_save(route):
         if reject_recolour:
@@ -239,7 +240,10 @@ def run_workspace_checks(context, url, report, checks):
         assert page.locator('.vp-curve-preset').first.is_hidden()
         editor = page.locator('#viewport-material-editor')
         expect(editor.locator('.vp-recolour-file')).to_have_text(texture_rel)
-        expect(editor.get_by_role('tab', name='Colour regions')).to_be_visible()
+        expect(editor.get_by_role('tab', name='Colour regions')).to_have_attribute('aria-selected', 'true')
+        expect(editor.get_by_label('Region 1 target colour')).to_have_value('#2050ff')
+        assert not recolour_saves
+        assert editor.locator('.vp-recolour-apply').is_disabled()
         expect(editor.get_by_role('heading', name='Material colours', exact=True)).to_be_visible()
         assert editor.locator('.vp-recolour').evaluate("el => el.nextElementSibling.matches('.vp-material-colours')")
         expect(editor.get_by_role('button', name='Open full material editor')).to_be_visible()
@@ -251,6 +255,7 @@ def run_workspace_checks(context, url, report, checks):
         expect(editor.locator('.vp-advanced input[type=color]').first).to_be_hidden()
         checks.append('The exact recolour target and whole/region controls lead; quick material controls and full editor stay discoverable; only additional shader colours are disclosed')
         page.set_viewport_size({'width': 1024, 'height': 768})
+        editor.get_by_role('tab', name='Whole texture').click()
         page.get_by_role('slider', name='Strength').fill('64')
         page.get_by_text('Preview only', exact=True).wait_for()
         apply_recolour = page.get_by_role('button', name='Apply recolour')
@@ -431,7 +436,8 @@ def run_workspace_checks(context, url, report, checks):
         section = page.locator('.vp-recolour')
         section.wait_for()
         assert section.locator('.vp-recolour-apply').is_disabled()
-        section.locator('select').select_option('multiply')
+        section.get_by_role('tab', name='Whole texture').click()
+        section.get_by_label('Blend mode').select_option('multiply')
         page.wait_for_function('__workspace.recolouring()')
         page.get_by_text('Preview only', exact=True).wait_for()
         assert not section.locator("[data-worklight]").count()

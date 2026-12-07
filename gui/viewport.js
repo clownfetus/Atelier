@@ -18,6 +18,7 @@ import { loadTorchFlames } from './viewport-torch.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre, fitMagikStandingSword, fitMoonKnightStandingCrescents, fitThorStandingHammer } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
+import { createNativeRegions } from './viewport-native-regions.js';
 import { createSkinVfxEditor } from './skin-vfx.js';
 import { skinVfxTarget } from './skin-vfx-data.js';
 import { verifiedBinding } from './assembly-data.js';
@@ -56,6 +57,13 @@ let assembly, connectedEditorPending = false, assemblyRefreshTimer = 0;
 let libraryHandoff = null;
 const recolour = createViewportRecolour({
   materials:name => matsByName[name] || [], baseline:name => baselineMaps.get(name), loader:texLoader,
+  modelScope:() => generation,
+  sourceReady:(name, texture) => {
+    const info = matData[name];
+    return !!info?.game_rel && !info.preview_hidden && !info.preview_game_rel && !info.hidden
+      && recolour.eligible(info) && info.texture_roles.basecolor === texture && !!baselineMaps.get(name)
+      && (!assembly?.active() || verifiedBinding(info));
+  },
   fetch:(url, options) => projectFetch(url, options), retint:name => retint(name),
   pulseTarget:() => $('viewport-head'),
   project:() => viewportProject, retireTexture:tex => inspection?.retireTexture ? inspection.retireTexture(tex) : tex?.dispose?.(),
@@ -64,6 +72,14 @@ const recolour = createViewportRecolour({
   // A saved recolour replaces the map on every part that draws this texture.
   applied:(texture, ver) => Promise.all(Object.entries(matData).filter(([, info]) => info.texture_roles?.basecolor === texture)
     .map(([name, info]) => { info.tex_ver = {...info.tex_ver, [texture]:ver}; return applyMatTexture(name, texture, 'map', ver); })),
+});
+const nativeRegions = createNativeRegions({
+  scope:() => generation + ':' + materialGeneration,
+  sourceReady:(name, info) => matData[name] === info && !!baselineMaps.get(name)
+    && !info.hidden && !info.preview_hidden && !info.preview_game_rel
+    && (!assembly?.active() || verifiedBinding(info)),
+  fetch:(url, options) => projectFetch(url, options), rebuild:() => buildPanel(),
+  selected:name => selectedMaterial === name,
 });
 let preserveAnimationCamera = false;
 
@@ -703,6 +719,7 @@ function clearModel() {
   materialGeneration++;
   for (const timer of Object.values(_dyeMeshTimer)) clearTimeout(timer);
   recolour.discard();
+  nativeRegions.clear();
   clearLiveDyes();
   baselineMaps.clear();
   for (const ch of [...modelRoot.children]) { modelRoot.remove(ch); disposeTree(ch); }
@@ -1335,6 +1352,7 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
   selectedMaterial = name;
   $('viewport-material-search').value = '';
   buildPanel();
+  if (surface && $('viewport-material-editor').dataset.colourRegionsLead === 'true') $('viewport-mat-section').scrollTop = 0;
   const row = [...document.querySelectorAll('#viewport-mat-list .vp-mat')].find(row => row.dataset.material === name);
   row?.scrollIntoView({block:'nearest', inline:'nearest'});
   if (!openEditor) {
@@ -1697,6 +1715,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
   if(!additions) {
     inspection?.clearMaterials();
     recolour.discard();
+    nativeRegions.clear();
     clearLiveDyes(); baselineMaps.clear();
     matData = {}; edited = {};
   }
@@ -1752,6 +1771,15 @@ async function loadMaterialSet(skinId, load, additions=null) {
     if (name && slots.includes(name)) matched[name] = info;
   }
   const hairShadows = hairShadowSources({...matData, ...matched});
+  // With no part selected, only warm an unambiguous diffuse. Never select a part
+  // for the user or scan every file on a multi-material model.
+  const regionTargets = Object.values(matched).filter(info => info.game_rel
+    && !info.preview_game_rel && !info.preview_hidden && !info.hidden
+    && (!assembly?.active() || verifiedBinding(info)));
+  const editableDiffuse = new Set(regionTargets.filter(recolour.eligible).map(info => info.texture_roles.basecolor));
+  const editableNative = new Set(regionTargets.filter(nativeRegions.owns).map(info => info.game_rel));
+  const warm = !additions && editableDiffuse.size + editableNative.size === 1;
+  const warmDiffuse = warm && [...editableDiffuse][0], warmNative = warm && [...editableNative][0];
   const texJobs = [];
   let hiddenSection = false;
   for (const [name, info] of Object.entries(matched)) {
@@ -1793,9 +1821,18 @@ async function loadMaterialSet(skinId, load, additions=null) {
     } else if (info.dyeable) {
       const materialSource = info.preview_game_rel || info.game_rel;
       texJobs.push(applyMatTexture(name, tex.BaseColor || materialSource, 'map', info.dye_ver || '0',
-        `/api/dye_texture?game_rel=${encodeURIComponent(materialSource)}&v=${encodeURIComponent(info.dye_ver || '0')}`));
+        `/api/dye_texture?game_rel=${encodeURIComponent(materialSource)}&v=${encodeURIComponent(info.dye_ver || '0')}`)
+        .then(applied => {
+          if (applied && (selectedMaterial === name || !selectedMaterial && info.game_rel === warmNative)) nativeRegions.sourceLoaded(name, info, !selectedMaterial);
+          return applied;
+        }));
     } else if (roles.basecolor) {
-      texJobs.push(applyMatTexture(name, roles.basecolor, 'map', ver[roles.basecolor], previewTextureUrl(info, 'basecolor', roles.basecolor)));
+      const diffuse = roles.basecolor;
+      texJobs.push(applyMatTexture(name, diffuse, 'map', ver[diffuse], previewTextureUrl(info, 'basecolor', diffuse))
+        .then(applied => {
+          if (applied) recolour.sourceLoaded(name, diffuse, !selectedMaterial && diffuse === warmDiffuse);
+          return applied;
+        }));
     }
     if (roles.emissive) texJobs.push(applyMatTexture(name, roles.emissive, 'emissiveMap', ver[roles.emissive], previewTextureUrl(info, 'emissive', roles.emissive)));
     const mask = previewOpacityMap(info, roles);
@@ -1988,14 +2025,25 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   const contextual = guided || assembly?.active();
   const advancedOpen = editor.querySelector('.vp-advanced')?.open && editor.dataset.material === selectedMaterial;
   const detailsOpen = editor.querySelector('.vp-target-details')?.open && editor.dataset.material === selectedMaterial;
+  const hadMaterial = !!editor.dataset.material;
+  const setLead = lead => {
+    editor.dataset.colourRegionsLead = String(lead);
+    if (lead) {
+      const browser = $('assembly-material-browse');
+      if (editor.nextElementSibling !== browser) browser.before(editor);
+    } else {
+      const anchor = $('assembly-material-context') || $('viewport-material-empty');
+      if (anchor.nextElementSibling !== editor) anchor.after(editor);
+    }
+  };
   editor.replaceChildren(); editor.hidden = !info; $('viewport-material-empty').hidden = !!info;
   editor.dataset.material = selectedMaterial || '';
-  if (!info) { recolour.discard(); return; }
+  if (!info) { setLead(false); recolour.discard(null, !hadMaterial); nativeRegions.clear(!hadMaterial); return; }
   const name = selectedMaterial;
   const heading = document.createElement('div'); heading.className = 'vp-editor-title';
   const title = document.createElement('h3');
   if (assembly?.active()) {
-    title.textContent = 'Colour controls';
+    title.textContent = materialLabel(name);
     heading.append(title);
   } else {
     heading.classList.add('vp-selection-summary');
@@ -2042,15 +2090,19 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     select.addEventListener('change',()=>pickMaterial(select.value,false));field.append(select);editor.append(field);
   }
   const colors = info.colors || [];
-  const primary = info.baseIdx >= 0 ? info.baseIdx : colors.findIndex(color=>/^Region\s+\d+\s*-\s*ColorA$/i.test(color.name));
-  const common = new Set([primary,info.emiIdx].filter(index=>index >= 0));
-  const extra = colors.filter((_, index) => !common.has(index));
   const recolourFooter = contextual ? $('viewport-recolour-footer') : null;
   // An unverified Assembly match can explicitly edit the named material,
   // but must not be presented as a verified texture link.
   const textureTarget = assembly?.active() && !verifiedBinding(info) ? null : info;
+  const idRegions = nativeRegions.section(name, textureTarget, (colour, label) => colorField(name, colour, label, true));
+  nativeRegions.sourceLoaded(name, textureTarget);
   const recolourSection = recolour.section(name, textureTarget, recolourFooter);
-  if (contextual && recolourSection) editor.append(recolourSection);
+  setLead(!!assembly?.active() && !!(idRegions || recolourSection));
+  if (idRegions) editor.append(idRegions.node);
+  else if (recolourSection) editor.append(recolourSection);
+  const primary = info.baseIdx >= 0 ? info.baseIdx : colors.findIndex(color=>/^Region\s+\d+\s*-\s*ColorA$/i.test(color.name));
+  const common = new Set([primary,info.emiIdx].filter(index=>index >= 0 && !idRegions?.indices.has(index)));
+  const extra = colors.filter((_, index) => !common.has(index) && !idRegions?.indices.has(index));
   if (!common.size && (!contextual || extra.length)) {
     const hint = document.createElement('p'); hint.className = 'vp-inspector-hint';
     hint.textContent = contextual ? 'This material uses shader-specific colours. Open Shader colours below to edit them.'
@@ -2067,7 +2119,6 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     const label = index === info.emiIdx ? 'Glow colour' : index === info.baseIdx ? 'Material tint' : colors[index].name.replace(/\s*-\s*ColorA$/i,' colour');
     colourHost.append(colorField(name,colors[index],label,true));
   }
-  if (!contextual && recolourSection) editor.append(recolourSection);
   const advanced = document.createElement('details'); advanced.className = guided ? 'vp-advanced inspector-section' : 'vp-advanced'; advanced.open = !!advancedOpen;
   const summary = document.createElement('summary');
   const advancedLabel = contextual ? (extra.length ? `Shader colours · ${extra.length}` : 'Material file details') : 'Advanced parameters';
@@ -2077,7 +2128,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     hint.textContent = 'Exact shader parameters. Some colours are saved for the game and may not have a faithful live preview.';
     advanced.append(hint);
   }
-  for (const [index,color] of colors.entries()) if (!common.has(index)) advanced.append(colorField(name,color,color.name,false));
+  for (const [index,color] of colors.entries()) if (!common.has(index) && !idRegions?.indices.has(index)) advanced.append(colorField(name,color,color.name,false));
   const source = document.createElement('p'); source.className = 'vp-source-name';
   source.textContent = contextual && info.game_rel ? info.game_rel : name; source.title = info.game_rel;
   advanced.append(source);
