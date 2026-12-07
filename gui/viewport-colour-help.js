@@ -4,7 +4,13 @@ export function addColourRegionHelp(heading, kind) {
   const control = document.createElement('button');
   control.type = 'button';
   control.className = 'vp-colour-help-button';
-  control.textContent = '?';
+  const icon = document.createElement('i');
+  icon.dataset.lucide = 'circle-help';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.setAttribute('size', '17');
+  icon.textContent = '?';
+  control.append(icon);
+  window.AtelierIcons?.createIcons({nodes:[control]});
   control.setAttribute('aria-label', 'How colour regions work');
   control.setAttribute('aria-expanded', 'false');
   control.setAttribute('aria-controls', 'viewport-colour-help');

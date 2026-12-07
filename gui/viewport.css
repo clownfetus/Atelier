@@ -272,7 +272,7 @@
 .vp-native-colour-regions .vp-recolour-heading { margin-bottom:5px; }
 #viewport-box .vp-colour-help-button {
   gap:0; width:32px; height:32px; min-height:32px; padding:0; flex:none;
-  border-radius:var(--studio-shape-full); background:transparent; color:var(--muted);
+  border-color:transparent; border-radius:var(--studio-shape-full); background:transparent; color:var(--muted);
 }
 .vp-recolour .vp-colour-help { margin:0 0 10px; font:var(--studio-type-detail); color:var(--muted); }
 #viewport-material-editor[data-colour-regions-lead=true] > .vp-recolour { border-top:0; margin-top:0; padding-top:0; }
