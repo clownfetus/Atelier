@@ -169,8 +169,8 @@ class AuditFullskin(unittest.TestCase):
         _, records, _ = sheet.call_args.args
         _, record = records[0]
         self.assertEqual(record['reference']['sha256'], after['sha256'])
-        self.assertEqual(Path(record['reference']['path']).parent, retake_folder)
-        self.assertEqual(Path(record['forms']['gameplay']['views']['front']).parent, retake_folder)
+        self.assertEqual(Path(record['reference']['path']).parent, retake_folder.resolve())
+        self.assertEqual(Path(record['forms']['gameplay']['views']['front']).parent, retake_folder.resolve())
 
 
 if __name__ == '__main__':
