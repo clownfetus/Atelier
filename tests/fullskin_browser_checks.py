@@ -49,7 +49,7 @@ def run_fullskin_checks(context, url, report, checks):
         folder = skin_root + '/Meshes'
         if path == skin_root:
             route.fulfill(json=[{'type': 'folder', 'name': 'Meshes', 'rel_path': folder,
-                                 'fullskin': exact, 'thumbnail': portrait, 'count': 1}])
+                                 'fullskin': exact, 'thumbnail': portrait, 'hero_fallback': True, 'count': 1}])
         elif path == skin_root[:-1] + '2':
             route.fulfill(json=[{'type': 'folder', 'name': 'Meshes', 'rel_path': path + '/Meshes',
                                  'fullskin': missing, 'count': 1}])
@@ -70,6 +70,7 @@ def run_fullskin_checks(context, url, report, checks):
         mesh_card = page.locator('#grid-area [data-library-path$="/Meshes"]')
         mesh_image = mesh_card.locator('img.fullskin-cover')
         expect(mesh_card.locator('img.loaded')).to_have_attribute('src', portrait)
+        assert 'Hero portrait' in mesh_card.get_attribute('title')
         expect(mesh_image.and_(mesh_card.locator('img.loaded'))).to_have_count(0)
         page.wait_for_function("document.querySelector('#grid-area img.fullskin-cover')?.complete === false")
         for _ in range(20):
@@ -90,6 +91,7 @@ def run_fullskin_checks(context, url, report, checks):
         page.evaluate('(path) => pushNav({path})', skin_root)
         expect(mesh_image).to_have_attribute('src', framed)
         expect(mesh_card.locator('img.loaded')).to_have_count(1)
+        assert 'Hero portrait' not in mesh_card.get_attribute('title')
         checks.append('A delayed Meshes cover keeps the portrait, then a 404 without portrait keeps the icon; a late previous-cutout reply never replaces another costume')
         expect(mesh_image).to_have_css('object-fit', 'contain')
         expect(mesh_image).to_have_css('object-position', '50% 50%')
@@ -166,6 +168,7 @@ def run_fullskin_checks(context, url, report, checks):
         expect(mesh_image).to_have_count(0)
         expect(mesh_card.locator('img.loaded')).to_have_attribute('src', portrait)
         expect(mesh_card.locator('img.loaded')).to_have_css('object-fit', 'cover')
+        assert 'Hero portrait' in mesh_card.get_attribute('title')
         checks.append('A stale FullSkin folder URL falls back to the existing portrait instead of showing a broken cover')
         assert not errors, errors
     finally:

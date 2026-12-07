@@ -672,6 +672,7 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
       lucide.createIcons({nodes: [thumb]});
       // Lucide can replace an icon node; keep the node the user actually sees.
       const visibleIcon = thumb.firstElementChild;
+      const baseTitle = el.title;
       const addArt = (src, cutout) => {
         const portrait = document.createElement("div");
         portrait.className = "card-portrait";
@@ -687,8 +688,13 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
           if (!portrait.isConnected || !thumb.contains(portrait)) return;
           img.classList.add("loaded");
           visibleIcon?.remove();
-          if (cutout) fallbackArt?.remove();
-          else thumbnails?.observePortrait(img);
+          if (cutout) {
+            fallbackArt?.remove();
+            el.title = baseTitle;
+          } else {
+            if (card.heroFallback) el.title = baseTitle + " · Hero portrait (exact full-body artwork not shown)";
+            thumbnails?.observePortrait(img);
+          }
           const colour = window.AtelierPolish?.accent?.(img);
           if (colour) { el.style.setProperty("--card-art-colour", colour); el.classList.add("has-art-colour"); }
         };

@@ -135,9 +135,13 @@ class FullSkin(unittest.TestCase):
             self.assertEqual(image.size, (88, 93))
             self.assertEqual(image.getchannel('A').getbbox(), (4, 4, 84, 89))
             self.assertEqual(image.getpixel((4, 49)), (30, 40, 50, 180))
-        with Image.open(BytesIO(request(URL)[2])) as reference:
+        raw = request(URL)[2]
+        expected = BytesIO()
+        with Image.open(BytesIO(raw)) as reference:
             self.assertEqual(reference.size, (256, 256))
             self.assertEqual(reference.getpixel((0, 0))[3], 1)
+            reference.save(expected, format='WEBP', lossless=True)
+        self.assertEqual(raw, expected.getvalue())
         self.assertEqual(request(URL + '?framing=subject')[2], framed)
         self.decode.assert_called_once()
 
