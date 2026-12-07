@@ -54,9 +54,25 @@ def container_retoc():
 
 def retoc_read_key_args(key):
     """Supply an available read key, not a placeholder for an unencrypted input."""
+    key = (key or "").strip()
     if key[:2].lower() == "0x":
         key = key[2:]
     return ["-a", "0x" + key] if key else []
+
+
+def retoc_key_invocation(tool, key):
+    """Return (argv_args, env) so Windows SHADER_RETOC keeps AES keys out of argv."""
+    raw = (key or "").strip()
+    if raw[:2].lower() == "0x":
+        raw = raw[2:]
+    if os.path.normcase(str(tool)) == os.path.normcase(SHADER_RETOC):
+        env = os.environ.copy()
+        if raw:
+            env["ATELIER_RETOC_AES_KEY"] = raw
+        else:
+            env.pop("ATELIER_RETOC_AES_KEY", None)
+        return [], env
+    return retoc_read_key_args(raw), None
 
 
 def _aes_hex():

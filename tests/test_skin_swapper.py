@@ -368,6 +368,17 @@ class ConfigPatch(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly one export"):
             S.patch_config(doc, entry(), "Skin", "Tendo")
 
+    def test_duplicate_core_properties_are_rejected_before_and_after_patching(self):
+        for prop_name in ("TargetSculptID", "SkinName", "MeshToSwap"):
+            with self.subTest(prop=prop_name):
+                doc = template_doc()
+                orig = next(p for p in doc["Exports"][0]["Data"] if p["Name"] == prop_name)
+                doc["Exports"][0]["Data"].append(copy.deepcopy(orig))
+                with self.assertRaisesRegex(ValueError, f"more than one {prop_name}"):
+                    S.patch_config(copy.deepcopy(doc), entry(), "Skin", "Tendo")
+                self.assertTrue(any(f"more than one {prop_name}" in problem
+                                    for problem in S.verify_config(doc, entry(), "Skin", "Tendo")))
+
 
 class Galacta17EmptySlots(unittest.TestCase):
     def fixture(self):

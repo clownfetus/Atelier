@@ -182,14 +182,29 @@ class ContainerRetoc(unittest.TestCase):
 
 class RetocReadOptions(unittest.TestCase):
     def test_only_present_keys_become_read_options(self):
-        from atelier.tools import retoc_read_key_args
+        from atelier.tools import retoc_key_invocation, retoc_read_key_args
 
         key = "11" * 32
-        for empty in ("", "0x", "0X"):
+        for empty in (None, "", "   ", "0x", "0X", " 0x "):
             self.assertEqual(retoc_read_key_args(empty), [])
-        for present in (key, "0x" + key, "0X" + key):
+        for present in (key, "0x" + key, "0X" + key, f" 0x{key} "):
             self.assertEqual(retoc_read_key_args(present), ["-a", "0x" + key])
         self.assertEqual(retoc_read_key_args("nonempty-invalid"), ["-a", "0xnonempty-invalid"])
+
+        with tempfile.TemporaryDirectory() as directory:
+            shaders_tool = str(Path(directory) / "shaders" / "retoc-rivals-cli.exe")
+            upstream_tool = str(Path(directory) / "retoc" / "retoc-rivals-cli.exe")
+            with patch("atelier.tools.SHADER_RETOC", shaders_tool), \
+                 patch.dict(os.environ, {"ATELIER_RETOC_AES_KEY": "stale"}, clear=False):
+                args, env = retoc_key_invocation(shaders_tool, "0x" + key)
+                self.assertEqual(args, [])
+                self.assertEqual(env["ATELIER_RETOC_AES_KEY"], key)
+                empty_args, empty_env = retoc_key_invocation(shaders_tool, "0x")
+                self.assertEqual(empty_args, [])
+                self.assertNotIn("ATELIER_RETOC_AES_KEY", empty_env)
+                up_args, up_env = retoc_key_invocation(upstream_tool, key)
+                self.assertEqual(up_args, ["-a", "0x" + key])
+                self.assertIsNone(up_env)
 
     def test_texture_passes_filter_without_placeholder_read_key(self):
         from atelier.handlers import texture
@@ -241,6 +256,42 @@ class RetocReadOptions(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], [repatch.SHADER_RETOC, "unpack", "fixture.utoc",
             "--game-paks-dir", "game-paks", "--full-iostore-check", "--include-shaders",
             "-o", "fixture-output"])
+
+    def test_repatch_pack_handles_keys_and_shader_env(self):
+        from atelier.handlers import repatch
+
+        key = "22" * 32
+        with patch.object(repatch, "PAKS", "game-paks"), \
+             patch("atelier.hostos.run_exe", return_value=CompletedProcess([], 0, "", "")) as run:
+            repatch._pack_cooked("fixture-retoc", "stage-dir", "out-dir", key)
+            self.assertEqual(run.call_args.args[0], [
+                "fixture-retoc", "-a", "0x" + key, "pack", "stage-dir",
+                "--game-paks-dir", "game-paks", "-o", "out-dir",
+            ])
+            self.assertNotIn("env", run.call_args.kwargs)
+
+            repatch._pack_cooked(repatch.SHADER_RETOC, "stage-dir", "out-dir", "0x" + key)
+            self.assertEqual(run.call_args.args[0], [
+                repatch.SHADER_RETOC, "pack", "stage-dir",
+                "--game-paks-dir", "game-paks", "-o", "out-dir",
+            ])
+            self.assertEqual(run.call_args.kwargs["env"]["ATELIER_RETOC_AES_KEY"], key)
+
+            repatch._pack_cooked("fixture-retoc", "stage-dir", "out-dir", "")
+            self.assertEqual(run.call_args.args[0], [
+                "fixture-retoc", "pack", "stage-dir",
+                "--game-paks-dir", "game-paks", "-o", "out-dir",
+            ])
+
+    def test_missing_shader_tool_guides_reinstall_instead_of_updater_repair(self):
+        from atelier import hostos
+
+        shader_err = hostos.MissingToolError("C:/Atelier/Tools/shaders/retoc-rivals-cli.exe")
+        self.assertIn("Reinstall Atelier", str(shader_err))
+        self.assertNotIn("Settings > Tools", str(shader_err))
+
+        uat_err = hostos.MissingToolError("C:/Atelier/Tools/UAssetTool.exe")
+        self.assertIn("Settings > Tools", str(uat_err))
 
 
 if __name__ == "__main__":

@@ -89,8 +89,12 @@ class MissingToolError(FileNotFoundError):
     def __init__(self, path):
         self.path = str(path)
         name = os.path.basename(self.path)
-        super().__init__(f"{name} is missing from Atelier's tools ({os.path.dirname(self.path)}). "
-                         "Open Settings > Tools and choose Repair, or reinstall Atelier.")
+        parent = os.path.dirname(self.path)
+        if os.path.basename(parent).lower() == "shaders":
+            hint = "Reinstall Atelier to restore the hardened container tool."
+        else:
+            hint = "Open Settings > Tools and choose Repair, or reinstall Atelier."
+        super().__init__(f"{name} is missing from Atelier's tools ({parent}). {hint}")
 
 
 def _resolve(args):

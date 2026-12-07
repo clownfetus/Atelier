@@ -39,13 +39,17 @@ static class MeshCommand
     {
         var mesh = provider.LoadPackageObject(asset);
         var package = mesh.Owner?.Name ?? mesh.GetPathName();
-        package = provider.FixPath(package).SubstringBeforeLast('.');
+        var fixedPath = provider.FixPath(package);
+        var lastSlash = fixedPath.LastIndexOf('/');
+        var lastDot = fixedPath.LastIndexOf('.');
+        package = lastDot > lastSlash ? fixedPath[..lastDot] : fixedPath;
         // The legacy exporter appended the export name only for non-matching packages.
         var relativeBase = (package.SubstringAfterLast('/').Equals(mesh.Name, StringComparison.InvariantCulture)
             ? package : package + '/' + mesh.Name).TrimStart('/');
         string savedFilePath = "";
         foreach (var lod in BuildGlbs(mesh, allLods, morphs))
         {
+            if (lod.Data.Length == 0) continue;
             var suffix = allLods ? $"_LOD{lod.Index}" : "";
             savedFilePath = Path.Combine(outDir, relativeBase + suffix + ".glb");
             Directory.CreateDirectory(Path.GetDirectoryName(savedFilePath)!);

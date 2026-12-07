@@ -102,7 +102,9 @@ against a real game install before merging one.
 Windows IoStore extraction always uses the separately built and locked `retoc-shaders` helper.
 A newer upstream CLI installed through Settings > Tools does not replace it, including for
 mod review and repair. If the Windows helper is missing, repair the toolset rather than
-substituting the release CLI. Linux continues to use the upstream native CLI.
+substituting the release CLI. On Windows, `Tools/retoc/retoc-rivals-cli.exe` from Settings > Tools
+is used only for legacy `.pak` review and optional IoStore manifest inventory; `retoc-shaders`
+is bundled with Atelier releases. Linux continues to use the upstream native CLI.
 
 ## The shader tool
 

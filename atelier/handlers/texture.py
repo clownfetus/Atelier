@@ -533,7 +533,7 @@ def extract_via_retoc(game_rels, *, stage_output=False):
     asset lives in, so there is nothing to scan.
     """
     from atelier.config import get_aes_key, dir_glob
-    from atelier.tools import container_retoc, retoc_read_key_args
+    from atelier.tools import container_retoc, retoc_key_invocation
     from atelier import hostos
     RETOC = container_retoc()
     if isinstance(game_rels, str):
@@ -558,7 +558,8 @@ def extract_via_retoc(game_rels, *, stage_output=False):
         todo = [g for g in grs if g not in found]
         if not todo:
             continue
-        args = [RETOC, *retoc_read_key_args(get_aes_key()), "unpack", utoc]
+        key_args, env = retoc_key_invocation(RETOC, get_aes_key())
+        args = [RETOC, *key_args, "unpack", utoc]
         for gr in todo:
             args += ["--filter", "../../../" + pak_game_path(gr) + ".uasset"]
         args += ["--game-paks-dir", PAKS]
@@ -568,7 +569,10 @@ def extract_via_retoc(game_rels, *, stage_output=False):
         staged = stage_output or any(_is_mesh(gr) for gr in todo)
         with _extraction_output(staged) as output:
             try:
-                r = hostos.run_exe(args + ["-o", output], capture_output=True, text=True)
+                kwargs = {"capture_output": True, "text": True}
+                if env is not None:
+                    kwargs["env"] = env
+                r = hostos.run_exe(args + ["-o", output], **kwargs)
             except Exception as e:
                 print(f"  [warn] retoc unpack failed on {os.path.basename(utoc)}: {e}",
                       file=sys.stderr, flush=True)

@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import secrets
+import sys
 from typing import Annotated, Literal
 
 import anyio
@@ -248,7 +249,10 @@ def run(root, instance, protocol_out):
         ])
 
     async def call_tool_inner(name, arguments):
-        schema, handler = session.tools[name]
+        entry = session.tools.get(name)
+        if entry is None:
+            raise ValueError(f"Unknown tool: {name}")
+        schema, handler = entry
         request = schema.model_validate(arguments)
         if request.project != session.project:
             raise ValueError("Supply the exact scratch project configured at init.")
@@ -271,6 +275,9 @@ def run(root, instance, protocol_out):
         try:
             return await call_tool_inner(params.name, params.arguments or {})
         except Exception as error:
+            if not isinstance(error, ValueError):
+                print(f"Atelier MCP tool {params.name!r} failed: {type(error).__name__}: {error}",
+                      file=sys.stderr, flush=True)
             return types.CallToolResult(is_error=True,
                 content=[types.TextContent(type="text", text=str(error))])
 

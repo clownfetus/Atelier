@@ -167,6 +167,7 @@ async def exercise(work, data, uat, original, stderr):
             await tool("find_texture", MATERIAL_REQUEST, error="outside the approved")
             await tool("export_texture_mod", {"project": PROJECT, "name": "Proof", "selected_assets": [MATERIAL]},
                        error="outside the approved")
+            await tool("unknown_fixture_tool", COMMON, error="Unknown tool")
 
             evidence = {"mcp": info, "tools": sorted(MCP_TOOLS),
                         "client": "Python MCP SDK", "live_game": False}

@@ -321,12 +321,13 @@ def _layout(doc):
     if len(exports) != 1:
         raise ValueError(f"the config must hold exactly one export, not {len(exports)}")
     export = exports[0]
+    known_props = {p for p, _ in PROPERTIES} | OPTIONAL_PROPERTIES | set(GALACTA_17_SOFT_SLOTS)
     props = {}
     for prop in export.get("Data") or []:
         if not isinstance(prop, dict):
             continue
         name = prop.get("Name")
-        if name in props and name in GALACTA_17_SOFT_SLOTS:
+        if name in props and name in known_props:
             raise ValueError(f"the config has more than one {name} property")
         props[name] = prop
     cls = _import(doc, export.get("ClassIndex"))

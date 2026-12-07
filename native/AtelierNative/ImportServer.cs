@@ -147,7 +147,7 @@ sealed class ImportService : IDisposable
         var target = Target("gltf", asset, ".glb");
         object[] slots = mesh switch
         {
-            USkeletalMesh sk => sk.SkeletalMaterials.Select((material, index) => MeshSlot(index, material.MaterialSlotName?.Text ?? "",
+            USkeletalMesh sk => (sk.SkeletalMaterials ?? []).Select((material, index) => MeshSlot(index, material.MaterialSlotName?.Text ?? "",
                 material.MaterialInterface?.ResolvedObject, material.MaterialInterface?.IsNull ?? true)).ToArray(),
             UStaticMesh sm => (sm.StaticMaterials ?? []).Select((material, index) => MeshSlot(index, material.MaterialSlotName?.Text ?? "",
                 material.MaterialInterface?.ResolvedObject, material.MaterialInterface?.IsNull ?? true)).ToArray(),

@@ -195,6 +195,9 @@ def checkout(source: dict, name: str, *, include_submodules=True) -> Path:
         if pin := submodule_pins.get(sub):
             run(["git", "-c", "core.autocrlf=false", "fetch", "-q", "--depth", "1", "origin", pin], cwd=path / sub)
             run(["git", "-c", "core.autocrlf=false", "checkout", "-q", "FETCH_HEAD"], cwd=path / sub)
+            if (path / sub / ".gitmodules").is_file():
+                run(["git", "-c", "core.autocrlf=false", "submodule", "update",
+                     "-q", "--init", "--recursive", "--depth", "1"], cwd=path / sub)
     for subdir, patch in patches:
         run(["git", "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", str(patch)], cwd=path / subdir)
     (path / ".atelier-ready").write_text(source["commit"])
