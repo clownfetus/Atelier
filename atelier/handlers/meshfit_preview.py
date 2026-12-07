@@ -1,0 +1,104 @@
+"""Short-lived, project-scoped replacement proofs. Nothing here enters the mod tray."""
+from contextlib import contextmanager
+from dataclasses import dataclass
+import os
+from pathlib import Path
+import secrets
+import shutil
+from tempfile import TemporaryDirectory
+from threading import RLock, Timer
+
+from atelier import config, jobs
+from atelier.storage import publish_project_files
+
+_TTL = 1800
+_LIMIT = 4
+_lock = RLock()
+_pending = {}
+
+
+@dataclass
+class Proof:
+    root: str
+    game_rel: str
+    folder: TemporaryDirectory
+    changes: list
+    preview: str
+    blend: str
+    validation: dict
+    timer: Timer | None = None
+
+
+def _remove(token):
+    with _lock:
+        proof = _pending.pop(token, None)
+        if proof:
+            proof.timer.cancel()
+            proof.folder.cleanup()
+
+
+def remember(root, game_rel, preview, blend, changes, validation):
+    folder = TemporaryDirectory(prefix='atelier-fit-proof-', ignore_cleanup_errors=True)
+    try:
+        kept = []
+        saved = {}
+        for index, change in enumerate(changes):
+            source = change['source']
+            # Fixed scratch filenames never depend on uploaded names.
+            name = f'{index}{Path(source).suffix}'
+            if source == preview:
+                name = 'preview.glb'
+            elif source == blend:
+                name = 'fitted.blend'
+            dest = str(Path(folder.name, name))
+            shutil.copyfile(source, dest)
+            kept.append(dict(change, source=dest))
+            saved[source] = dest
+        proof = Proof(os.path.realpath(root), game_rel, folder, kept, saved[preview], saved[blend], validation)
+        token = secrets.token_hex(24)
+        timer = Timer(_TTL, _remove, args=(token,))
+        timer.daemon = True
+        proof.timer = timer
+        with _lock:
+            while len(_pending) >= _LIMIT:
+                _remove(next(iter(_pending)))
+            _pending[token] = proof
+            timer.start()
+        return token
+    except BaseException:
+        folder.cleanup()
+        raise
+
+
+@contextmanager
+def use(token):
+    with _lock:
+        proof = _pending.get(token) if isinstance(token, str) else None
+        if not proof or proof.root != os.path.realpath(config.get_import_root()):
+            raise ValueError('This fit preview is no longer available. Fit the model again.')
+        yield proof
+
+
+def discard(token):
+    with use(token):
+        _remove(token)
+
+
+def accept(token):
+    with use(token) as proof:
+        jobs.checkpoint()
+        jobs.begin_publication('Adding the reviewed replacement to the mod tray.')
+        publish_project_files(proof.root, proof.changes)
+        result = {'ok': True, 'game_rel': proof.game_rel, 'state': 'replacement',
+                  'validation': proof.validation}
+        _remove(token)
+        return result
+
+
+def blender_copy(token):
+    with use(token) as proof:
+        path = Path(proof.folder.name, 'Review fit in Blender.blend')
+        # Save As is required to keep edits. Never pass the proof itself to Blender.
+        if not path.is_file():
+            shutil.copyfile(proof.blend, path)
+        return str(path)

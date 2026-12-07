@@ -539,7 +539,7 @@ function init() {
   $('viewport-mesh-edit').addEventListener('click',async()=>{
     const index=objects.findIndex(object=>object.root.visible);
     if(index>=0 && assembly?.active()){editAssemblyMesh(meshMeta[index].game_rel);return;}
-    if(index>=0 && await canLeave())window.AtelierMeshEdit?.add(meshMeta[index]);
+    if(index>=0 && await canLeave())window.AtelierMeshEdit?.open(meshMeta[index]);
   });
   $('viewport-mat-reset').addEventListener('click', revertEdits);
   $('viewport-material-search').addEventListener('input', filterMaterials);
@@ -1533,7 +1533,7 @@ async function openConnectedEditor(overlayId, openEditor, refresh = true) {
 
 function editAssemblyMesh(gameRel) {
   const changed = new Set();
-  return openConnectedEditor('mesh-edit-overlay',()=>window.AtelierMeshEdit?.add(
+  return openConnectedEditor('mesh-edit-overlay',()=>window.AtelierMeshEdit?.open(
     {game_rel:gameRel,name:gameRel.split('/').pop()}, {preserveViewport:true,onChanged:path=>changed.add(path)}),
     ()=>changed.size ? refreshAssemblyMeshes(changed) : undefined);
 }
