@@ -58,6 +58,7 @@ let libraryHandoff = null;
 const recolour = createViewportRecolour({
   materials:name => matsByName[name] || [], baseline:name => baselineMaps.get(name), loader:texLoader,
   modelScope:() => generation,
+  guided:() => $('viewport-overlay').classList.contains('mounted'),
   sourceReady:(name, texture) => {
     const info = matData[name];
     return !!info?.game_rel && !info.preview_hidden && !info.preview_game_rel && !info.hidden
@@ -542,6 +543,12 @@ function init() {
   });
   $('viewport-mat-reset').addEventListener('click', revertEdits);
   $('viewport-material-search').addEventListener('input', filterMaterials);
+  $('viewport-recolour-part').addEventListener('change', event => {
+    if (event.target.value) {
+      pickMaterial(event.target.value, false);
+      $('viewport-mat-section').scrollTop = 0;
+    }
+  });
   $('viewport-peni-forms').addEventListener('click', event => {
     const view = event.target.closest('button')?.dataset.peniView;
     const pair = peniForms();
@@ -736,11 +743,13 @@ function clearModel() {
   selectedMaterial = null;
   $('viewport-material-search').value = '';
   $('viewport-material-editor').replaceChildren(); $('viewport-material-editor').hidden = true;
-  $('viewport-material-empty').hidden = false;
+  $('viewport-guided-shaders').replaceChildren(); $('viewport-guided-shaders').hidden = true;
+  refreshGuidedChooser([], 'Loading the costume.');
+  $('viewport-material-empty').hidden = $('viewport-overlay').classList.contains('mounted');
   $('viewport-mat-count').textContent = '';
   $('viewport-model-choice').replaceChildren(); $('viewport-model-label').textContent = 'Model';
   $('viewport-peni-forms').hidden = true;
-  for (const menu of document.querySelectorAll('#viewport-box details')) menu.open = false;
+  for (const menu of document.querySelectorAll('#viewport-box details:not(#viewport-guided-advanced)')) menu.open = false;
   soloSnapshot = soloTarget = null;
   const list = $('viewport-mat-list'); if (list) list.innerHTML = '';
   const objList = $('viewport-obj-list'); if (objList) objList.innerHTML = '';
@@ -1714,7 +1723,14 @@ function loadMaterials(skinId, additions=null) {
   materialLoad = load;
   inspection?.setLoading(true);
   const task = loadMaterialSet(skinId, load, additions).finally(() => load.spinner?.remove()); materialTask = task; inspection?.refresh();
-  const settled = result => { if (materialTask === task) { materialTask = null; inspection?.setLoading(modelLoading); if(result!==false)inspection?.materialize(); inspection?.refresh(); } };
+  const settled = result => {
+    if (materialTask !== task) return;
+    materialTask = null;
+    inspection?.setLoading(modelLoading);
+    if (result !== false) inspection?.materialize();
+    if (!Object.keys(matData).length) refreshGuidedChooser([]);
+    inspection?.refresh();
+  };
   task.then(settled,()=>settled(false)); return task;
 }
 
@@ -1957,6 +1973,7 @@ function buildPanel() {
     }
   }
   $('viewport-mat-count').textContent = names.length ? String(names.length) : '';
+  refreshGuidedChooser(names, !names.length && (materialTask || modelLoading) ? 'Loading the costume.' : '');
   buildMaterialInspector(names); filterMaterials();
   updateSidebarVisibility();
   refreshFoot();
@@ -2031,11 +2048,35 @@ function filterMaterials() {
   empty.hidden = !search || [...$('viewport-mat-list').querySelectorAll('.vp-mat')].some(row=>!row.hidden);
 }
 
+function refreshGuidedChooser(names, pending = '') {
+  if (!$('viewport-overlay').classList.contains('mounted')) return;
+  const picker = $('viewport-recolour-part');
+  const available = names.filter(name => !matData[name].hidden
+    && (recolour.eligible(matData[name]) || nativeRegions.owns(matData[name])));
+  const guide = $('viewport-recolour-guide');
+  const existing = [...picker.options].slice(1).map(option => option.value);
+  const labels = available.map(materialLabel);
+  if (!picker.options.length || JSON.stringify(existing) !== JSON.stringify(available)
+    || JSON.stringify([...picker.options].slice(1).map(option=>option.textContent)) !== JSON.stringify(labels)) {
+    picker.replaceChildren(new Option('Choose a part…',''), ...available.map((name, index) => new Option(labels[index],name)));
+    picker.options[0].disabled = true;
+  }
+  picker.value = available.includes(selectedMaterial) ? selectedMaterial : '';
+  picker.disabled = !available.length;
+  guide.textContent = pending || (!available.length
+    ? 'No editable colour textures found. Other controls are under Advanced.'
+    : selectedMaterial && !available.includes(selectedMaterial)
+      ? 'This part has no editable colour texture. Check its shader controls under Advanced.'
+      : selectedMaterial ? '' : 'Click a part on the model, or choose one here.');
+  guide.hidden = !guide.textContent;
+}
+
 function buildMaterialInspector(names = Object.keys(matData)) {
   const editor = $('viewport-material-editor'), info = matData[selectedMaterial];
   const guided = $('viewport-overlay').classList.contains('mounted');
   const contextual = guided || assembly?.active();
-  const advancedOpen = editor.querySelector('.vp-advanced')?.open && editor.dataset.material === selectedMaterial;
+  const advancedHost = guided ? $('viewport-guided-shaders') : editor;
+  const advancedOpen = advancedHost.querySelector('.vp-advanced')?.open && editor.dataset.material === selectedMaterial;
   const detailsOpen = editor.querySelector('.vp-target-details')?.open && editor.dataset.material === selectedMaterial;
   const hadMaterial = !!editor.dataset.material;
   const setLead = lead => {
@@ -2048,7 +2089,8 @@ function buildMaterialInspector(names = Object.keys(matData)) {
       if (anchor.nextElementSibling !== editor) anchor.after(editor);
     }
   };
-  editor.replaceChildren(); editor.hidden = !info; $('viewport-material-empty').hidden = !!info;
+  editor.replaceChildren(); editor.hidden = !info; $('viewport-material-empty').hidden = guided || !!info;
+  if (guided) { advancedHost.replaceChildren(); advancedHost.hidden = !info; }
   editor.dataset.material = selectedMaterial || '';
   if (!info) { setLead(false); recolour.discard(null, !hadMaterial); nativeRegions.clear(!hadMaterial); return; }
   const name = selectedMaterial;
@@ -2099,7 +2141,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     const field=document.createElement('label');field.className='vp-part-picker';field.textContent='Material part';
     const select=document.createElement('select');select.setAttribute('aria-label','Material part');
     select.replaceChildren(...siblings.map(other=>new Option(materialLabel(other),other)));select.value=name;
-    select.addEventListener('change',()=>pickMaterial(select.value,false));field.append(select);editor.append(field);
+    select.addEventListener('change',()=>pickMaterial(select.value,false));field.append(select);(guided ? advancedHost : editor).append(field);
   }
   const colors = info.colors || [];
   const recolourFooter = contextual ? $('viewport-recolour-footer') : null;
@@ -2119,13 +2161,13 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     const hint = document.createElement('p'); hint.className = 'vp-inspector-hint';
     hint.textContent = contextual ? 'This material uses shader-specific colours. Open Shader colours below to edit them.'
       : 'This material uses shader-specific colours. Open Advanced parameters to edit them.';
-    editor.append(hint);
+    advancedHost.append(hint);
   }
-  let colourHost = editor;
+  let colourHost = advancedHost;
   if (contextual && common.size) {
     colourHost = document.createElement('section'); colourHost.className = 'vp-material-colours';
     const label = document.createElement('h4'); label.textContent = 'Material colours';
-    colourHost.append(label); editor.append(colourHost);
+    colourHost.append(label); advancedHost.append(colourHost);
   }
   for (const index of common) {
     const label = index === info.emiIdx ? 'Glow colour' : index === info.baseIdx ? 'Material tint' : colors[index].name.replace(/\s*-\s*ColorA$/i,' colour');
@@ -2148,16 +2190,16 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   full.addEventListener('click',()=>pickMaterial(name,true));
   const canOpenFull = info.game_rel && !info.preview_game_rel &&
     (!assembly?.active() || verifiedBinding(info) || assembly.canEditCandidate(info));
-  if (!contextual || canOpenFull) (contextual ? editor : advanced).append(full);
+  if (!contextual || canOpenFull) (contextual ? advancedHost : advanced).append(full);
   if (info.dyeable) {
     const download = document.createElement('button'); download.type = 'button'; download.className = 'vp-mat-dl';
     download.textContent = 'Download dyed texture'; download.addEventListener('click',()=>dyeDownloadMesh(name));
-    (contextual ? editor : advanced).append(download);
+    (contextual ? advancedHost : advanced).append(download);
   }
-  editor.append(advanced);
+  advancedHost.append(advanced);
   const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'vp-revert-material'; reset.textContent = 'Revert material';
-  reset.disabled = saving || !edited[name]; reset.addEventListener('click',()=>revertMaterial(name)); editor.append(reset);
-  window.AtelierIcons?.createIcons({nodes:recolourFooter ? [editor, recolourFooter] : [editor]});
+  reset.disabled = saving || !edited[name]; reset.addEventListener('click',()=>revertMaterial(name)); advancedHost.append(reset);
+  window.AtelierIcons?.createIcons({nodes:[editor, ...(guided ? [advancedHost] : []), ...(recolourFooter ? [recolourFooter] : [])]});
 }
 
 function colorField(name, color, label, quick) {
@@ -2399,7 +2441,7 @@ function refreshFoot() {
   for (const row of $('viewport-mat-list').querySelectorAll('.vp-mat')) {
     const marker = row.querySelector('.vp-draft-marker'); if (marker) marker.hidden = !Object.keys(edited).some(name=>materialGroup(name)===row.dataset.group);
   }
-  const revert = $('viewport-material-editor').querySelector('.vp-revert-material'); if (revert) revert.disabled = saving || !edited[selectedMaterial];
+  const revert = $('viewport-mat-section').querySelector('.vp-revert-material'); if (revert) revert.disabled = saving || !edited[selectedMaterial];
   const selectionState = $('viewport-material-editor').querySelector('.vp-selection-state');
   if (selectionState) selectionState.hidden = !edited[selectedMaterial];
   refreshViewportEditStatus(n);
@@ -2694,7 +2736,15 @@ function mount(host) {
   box.setAttribute('role',host?'region':'dialog');
   if(host)box.removeAttribute('aria-modal');else box.setAttribute('aria-modal','true');
   if(host && $('viewport-uv-toggle').getAttribute('aria-expanded')==='true')$('viewport-uv-toggle').click();
-  $('viewport-mat-head').querySelector('h3').textContent=host?'Choose a part':'Materials';
+  const beginner = $('viewport-recolour-start'), advanced = $('viewport-guided-advanced');
+  const materialBrowser = [$('viewport-mat-head'), $('viewport-material-search').closest('label'), $('viewport-mat-list')];
+  beginner.hidden = advanced.hidden = !host;
+  if (host) $('viewport-guided-shaders').before(...materialBrowser);
+  else {
+    beginner.after(materialBrowser[0]);
+    $('assembly-material-browse').after(...materialBrowser.slice(1));
+  }
+  $('viewport-mat-head').querySelector('h3').textContent='Materials';
   $('viewport-material-search').placeholder=host?'Find a part':'Find a material';
   $('viewport-material-search').setAttribute('aria-label',host?'Find a part':'Find a material');
   $('viewport-mat-list').setAttribute('aria-label',host?'Choose a part':'Choose a material');
