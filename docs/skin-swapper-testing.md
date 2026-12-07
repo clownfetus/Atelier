@@ -209,6 +209,33 @@ Earlier `_cache` flag files are migrated into `_state` when first read.
 3. **Cooked replacements.** Refusing models imported from cooked `.uasset` files is our
    reading of "no paid-skin bypass". Is that stricter or looser than you intend?
 
+## Galacta 1.7 optional-slot verification
+
+Atelier's export review is still gameplay-only. Model Studio saves 684 × 684 PNG artwork,
+not a native portrait asset. The guarded config writer can encode proven optional references,
+but no build or app control calls it. Do not enable those choices based only on serializer evidence.
+
+Local format validation used the [official v1.7.0 modder template](https://github.com/0xSaturno/ProjectGalacta/releases/tag/v1.7.0)
+and [Galacta's modder guide](https://projectgalacta.dev/docs/skin-swapper-modding/).
+The download supplies the Blueprint class, not a cooked per-mod instance. In a disposable Unreal
+5.3.2 project, create a direct instance of that class (not a subclass), two original skeletal
+test meshes and an original 684 × 684 UI texture. Give them their own packages next to the config;
+assign the gameplay mesh normally and fill the two optional slots deliberately. Cook for Windows.
+Read the tagged config back with UAssetTool, pack only those four test packages into a new IoStore
+triplet, then unpack it and read it again. Both soft references must still name the exact package
+and object in that mod folder, with no subobject; the directory must have no stock overrides or
+Companion manifest. Keep the publisher's Blueprint and locally cooked test data out of Git.
+
+That proves serialization and packaging, not a compatible lobby rig or app workflow. An Atelier
+build with a user-authored, exact same-hero/skin/form lobby model must preserve its lobby skeleton
+and show **In match** and **Lobby** in the Companion scan. The portrait route still needs
+a real **Atelier** PNG-to-cooked round trip. The current custom-texture encoder rejects
+the native uncompressed UI fixture at its cooked format-chain check; do not weaken that
+check to make export appear to work. Verify a preview of the packaged 684 × 684 texture and a
+**Portrait** badge in the same isolated scan. Verify both opt-ins independently and together.
+Old gameplay-only packages must remain discoverable, and reverting to **Default** in game must
+restore the unmodified appearance. Do not add a public opt-in until these gates are covered.
+
 ## Reporting back
 
 Please send:
