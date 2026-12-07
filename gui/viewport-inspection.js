@@ -527,8 +527,8 @@ export function createViewportInspection(api) {
     $('viewport-hidden').hidden = !objects.length || !!visible.length;
     const floor = gameBackdrop() ? gameGrid : showcaseMode ? showcaseGrid : showGrid;
     grid.visible = floor && !!visible.length; $('viewport-grid').setAttribute('aria-pressed', String(floor));
-    for (const id of ['viewport-fit','viewport-view','viewport-wireframe','viewport-poster','viewport-share-card','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm','viewport-qa-ghost','viewport-qa-backfaces','viewport-qa-stress']) if ($(id)) $(id).disabled = !visible.length;
-    for (const id of ['viewport-poster','viewport-share-card','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm']) if ($(id)) $(id).disabled ||= !api.ready();
+    for (const id of ['viewport-fit','viewport-view','viewport-wireframe','viewport-poster','viewport-share-card','viewport-galacta-portrait','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm','viewport-qa-ghost','viewport-qa-backfaces','viewport-qa-stress']) if ($(id)) $(id).disabled = !visible.length;
+    for (const id of ['viewport-poster','viewport-share-card','viewport-galacta-portrait','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm']) if ($(id)) $(id).disabled ||= !api.ready();
     for (const id of ['viewport-edited','viewport-original','viewport-wipe']) $(id).disabled = !Object.keys(api.materials().data).length;
     $('viewport-regions').disabled = !Object.values(api.materials().data).some(d => d.dyeable);
     for (const [id,title] of editingControls) {
@@ -1223,6 +1223,27 @@ export function createViewportInspection(api) {
     anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
+  async function captureGalactaPortrait() {
+    const button = $('viewport-galacta-portrait');
+    if (button.disabled || button.dataset.saving) return;
+    const duo = showcaseDuo?.state();
+    if (duo?.active || duo?.loading) {
+      api.notify('Switch to Single model before capturing a skin portrait.', 'warning');
+      return;
+    }
+    button.dataset.saving = 'true';
+    try {
+      const portrait = cardPoster(684);
+      if (!portrait) return;
+      const blob = await toBlob(portrait, 'image/png');
+      download(blob, '-galacta-portrait.png');
+    } catch (error) {
+      api.notify(error.message || 'Could not capture the Galacta portrait.', 'error');
+    } finally {
+      delete button.dataset.saving;
+    }
+  }
+
   async function captureShowcase(turntable, shareCard = false) {
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
@@ -1416,6 +1437,7 @@ export function createViewportInspection(api) {
     }
   }
   $('viewport-poster').addEventListener('click', () => captureShowcase(false));
+  $('viewport-galacta-portrait')?.addEventListener('click', captureGalactaPortrait);
   $('viewport-share-card')?.addEventListener('click', () => captureShowcase(false, true));
   $('viewport-spec-sheet')?.addEventListener('click', () => captureSpecSheet());
   $('viewport-turnaround')?.addEventListener('click', () => captureTurnaroundSheet());
