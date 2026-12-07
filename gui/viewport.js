@@ -513,6 +513,16 @@ function init() {
     state:()=>({data:matData, edited, selected:selectedMaterial, objects, metadata:meshMeta, project:viewportProject, loading:modelLoading || !!materialTask}),
     label:materialLabel, group:materialGroup, swatch:materialChipColor, fetch:projectFetch, url:projectUrl,
     worklightGeometry:hit=>{onResize();return inspection.worklightGeometry(hit);},
+    anchorPoint:hit=>{
+      // A CPU ray hit belongs to this exact still pose and camera, never to a later animation frame.
+      if (animation.loading() || animation.playing() || inspection.capturing() || !$('viewport-overlay').classList.contains('active')) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      const p = hit.point.clone().project(camera);
+      if (!rect.width || !rect.height || !Number.isFinite(p.x + p.y + p.z) ||
+          Math.abs(p.x) >= 1 || Math.abs(p.y) >= 1 || Math.abs(p.z) >= 1) return null;
+      const x = rect.left + (p.x + 1) * rect.width / 2, y = rect.top + (1 - p.y) * rect.height / 2;
+      return document.elementFromPoint(x, y) === renderer.domElement ? {x,y} : null;
+    },
     pickingColour:() => recolour.picking(),
     pickDiffuseUV:(u, v) => recolour.handlePick({materialName: selectedMaterial, u, v}),
     sectionControl:name=>matData[name] ? sectionEye(name) : null,
@@ -536,6 +546,7 @@ function init() {
     effect:effect=>openConnectedEditor('vfx-overlay',()=>window.openVfxEditor?.(effect), false),
   });
   controls.addEventListener('change', assembly.clearWorklight);
+  controls.addEventListener('change', assembly.clearSurfaceLabel);
   $('viewport-showcase').addEventListener('click', () => {
     if (inspection.capturing()) return;
     inspection.setShowcase($('viewport-showcase').getAttribute('aria-pressed') !== 'true');
@@ -1373,7 +1384,7 @@ function tintOriginal(material, data) {
 function pickMaterial(name, openEditor = true, surface = null, textureSlot = null) {
   if (matData[name]?.preview_game_rel) return;
   if (surface) assembly?.surfacePicked(surface);
-  else assembly?.clearWorklight();
+  else { assembly?.clearWorklight(); assembly?.clearSurfaceLabel(); }
   if (!matData[name]) {
     selectedMaterial=assembly?.active() && matsByName[name] ? name : null;
     buildPanel();note('This part has no editable material parameters.', 'warning');return;
@@ -1405,7 +1416,7 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
 }
 
 function pausePreview() {
-  assembly?.clearWorklight();
+  assembly?.clearWorklight(); assembly?.clearSurfaceLabel();
   const playing = animation.pause();
   // Discard residual orbit inertia at the exact pose handed to the editor.
   // Otherwise the first resumed frames continue a drag made before the handoff.

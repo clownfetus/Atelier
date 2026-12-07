@@ -41,7 +41,7 @@ loader.loadAsync = async url=>{
 '''
 
 
-def run_assembly_checks(context, url, report, checks):
+def run_assembly_checks(context, url, report, checks, *, audit_only=False):
     tab = context.new_page()
     tab.set_viewport_size({'width':1600, 'height':1000})
     errors, thumbnails, effects_reads, material_saves = [], [], [], []
@@ -125,6 +125,15 @@ def run_assembly_checks(context, url, report, checks):
         tab.evaluate(open_mesh, MESH)
         tab.wait_for_selector('.assembly-section')
         tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
+        if audit_only:
+            from scoped_a11y_checks import run_scoped_a11y_audit
+            click_surface()
+            expect(tab.locator('[data-colour-regions-target]')).to_be_visible()
+            for theme in ('dark', 'light'):
+                tab.locator('#settings-theme').select_option(theme, force=True)
+                run_scoped_a11y_audit(tab, report, checks, 'assembly-inspector', theme)
+            assert not errors, errors
+            return
         assert not thumbnails and not effects_reads, 'Opening Assembly must not extract every texture or effect'
         search = tab.get_by_role('searchbox', name='Find a surface or material')
         search.fill('Torso fixture')
@@ -241,6 +250,31 @@ def run_assembly_checks(context, url, report, checks):
         assert pulse['routes'] == 1 and pulse['packet'] is None and pulse['destination'] == 'colour-regions', pulse
         motion.evaluate(set_motion, 'off')
         tab.locator('.assembly-worklight').wait_for(state='detached')
+        label = tab.locator('#assembly-surface-label')
+        pin = tab.get_by_role('button', name='Surface label')
+        expect(label).to_be_hidden()
+        point = click_surface()
+        expect(pin).to_be_visible()
+        pin.focus()
+        tab.keyboard.press('Space')
+        expect(pin).to_have_attribute('aria-pressed', 'true')
+        expect(label).to_have_text('Torso fixtureMI_BodyBaseColor')
+        b = label.bounding_box()
+        assert abs(b['x'] - point['x']) < 2 and abs(b['y'] - point['y']) < 2, (b, point)
+        assert not label.evaluate('el => el.getAnimations({subtree:true}).length')
+        tab.screenshot(path=str(report / 'assembly-surface-label-motion-off.png'))
+        tab.keyboard.press('Escape')
+        expect(label).to_be_hidden()
+        expect(pin).to_be_focused()
+        pin.click()
+        tab.evaluate('''() => {
+          const canvas = document.getElementById('viewport-canvas');
+          canvas.focus();
+          canvas.dispatchEvent(new KeyboardEvent('keydown', {key:'1',bubbles:true}));
+        }''')
+        expect(label).to_be_hidden()
+        expect(pin).to_be_hidden()
+        checks.append('A verified stationary hit offers one optional label, anchored at the picked point; keyboard and motion-off work and a viewpoint change clears it')
         motion.evaluate(set_motion, 'full')
         tab.evaluate('window.__holdWorklight = false')
         assert len(tab.evaluate('__bindingPulses')) == 4 and not tab.locator('.assembly-worklight').count()
