@@ -2,6 +2,7 @@
 from io import BytesIO
 import base64
 import json
+import re
 from pathlib import Path
 import struct
 from urllib.parse import parse_qs, urlsplit
@@ -575,6 +576,26 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
                 expect(menu.locator('.vp-popover')).to_be_in_viewport(ratio=.99)
                 tab.keyboard.press('Escape')
                 expect(menu.locator('summary').first).to_be_focused()
+        # Move the same real trigger near the lower-right corner to exercise the flip.
+        # Browser viewport sizes above represent the available CSS pixels at higher zoom.
+        model_menu = tab.locator('#viewport-model-menu')
+        model_trigger = model_menu.locator('summary').first
+        model_panel = model_menu.locator('.vp-popover')
+        style = tab.add_style_tag(content='#viewport-model-menu > summary { position:fixed; bottom:10px; right:6px; }')
+        try:
+            model_trigger.focus()
+            tab.keyboard.press('Enter')
+            expect(model_panel).to_have_attribute('data-floating-placement', re.compile(r'^top'))
+            expect(model_panel).to_be_in_viewport(ratio=.99)
+            assert model_panel.evaluate('el => typeof el.showPopover !== "function" || el.matches(":popover-open")')
+            tab.keyboard.press('Tab')
+            expect(model_menu.locator('#viewport-model-choice')).to_be_focused()
+            tab.keyboard.press('Escape')
+            expect(model_trigger).to_be_focused()
+            expect(model_panel).to_be_hidden()
+        finally:
+            style.evaluate('el => el.remove()')
+        checks.append('Model menu flips inward at the lower edge and retains keyboard navigation and focus')
         # System fallback fonts give the header actions different intrinsic widths.
         fallback = tab.add_style_tag(
             content='#viewport-box #viewport-head button { font-family: monospace; letter-spacing: .75px; }')

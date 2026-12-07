@@ -2,6 +2,7 @@
 // saved as an ordinary edited PNG (handlers/texture_recolour.py). The preview is never an edit:
 // it lives only on the model until Apply, and choosing another part puts the map back.
 import * as THREE from 'three';
+import { addColourRegionHelp } from './viewport-colour-help.js';
 
 const MODES = [['color','Colour'],['hue','Hue'],['multiply','Multiply'],['screen','Screen'],['overlay','Overlay'],['soft_light','Soft light']];
 const STRAIGHT = [[0,0],[1,1]];
@@ -570,7 +571,7 @@ export function createViewportRecolour(api) {
     const message = document.createElement('p'); message.className = 'vp-recolour-message'; message.setAttribute('role','status');
     message.append(previewLabel, status);
     heading.append(title);
-    box.append(heading);
+    box.append(heading, addColourRegionHelp(heading, 'texture'));
     if (footer) {
       const path = document.createElement('code'); path.className = 'vp-recolour-file';
       path.textContent = texture; path.title = texture; box.append(path);
@@ -833,6 +834,7 @@ export function createViewportRecolour(api) {
           const src = document.createElement('span'); src.className = 'vp-recolour-source';
           src.style.setProperty('--vp-source-color', region.source);
           src.title = `Original colour ${region.source}`;
+          src.setAttribute('role', 'img');
           src.setAttribute('aria-label', `Original colour ${region.source}`);
           const arrow = document.createElement('span'); arrow.className = 'vp-recolour-arrow';
           arrow.setAttribute('aria-hidden', 'true'); arrow.textContent = '→';

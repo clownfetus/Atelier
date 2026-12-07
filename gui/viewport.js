@@ -18,6 +18,7 @@ import { loadTorchFlames } from './viewport-torch.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre, fitMagikStandingSword, fitMoonKnightStandingCrescents, fitThorStandingHammer } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
+import { bindModelMenu } from './viewport-model-menu.js';
 import { createNativeRegions } from './viewport-native-regions.js';
 import { createSkinVfxEditor } from './skin-vfx.js';
 import { skinVfxTarget } from './skin-vfx-data.js';
@@ -264,6 +265,12 @@ async function canLeave() {
   if (visibilityBusy.size) { note('Wait for the section visibility change to finish.', 'warning'); return false; }
   if (!Object.keys(edited).length) return true;
   const gen = generation, project = viewportProject;
+  const modelMenu = $('viewport-model-menu');
+  if (modelMenu.open) {
+    const restore = modelMenu.contains(document.activeElement);
+    modelMenu.open = false;
+    if (restore) modelMenu.querySelector('summary').focus({preventScroll:true});
+  }
   return await window.AtelierDialog.confirm({title:'Discard preview recolours?', body:'Discard unsaved preview recolours?', tone:'danger', confirmLabel:'Discard'})
     && gen === generation && project === viewportProject && !saving;
 }
@@ -537,6 +544,9 @@ function init() {
 
   $('viewport-mat-save').addEventListener('click', saveEdits);
   $('viewport-mesh-edit').addEventListener('click',async()=>{
+    const menu = $('viewport-model-menu');
+    menu.open = false;
+    menu.querySelector('summary').focus({preventScroll:true});
     const index=objects.findIndex(object=>object.root.visible);
     if(index>=0 && assembly?.active()){editAssemblyMesh(meshMeta[index].game_rel);return;}
     if(index>=0 && await canLeave())window.AtelierMeshEdit?.add(meshMeta[index]);
@@ -568,6 +578,8 @@ function init() {
   new ResizeObserver(onResize).observe($('viewport-stage'));
   inited = true;
 }
+
+bindModelMenu($('viewport-model-menu'));
 
 // Only one transient menu is open; Escape returns focus before it can leave the workspace.
 for (const menu of document.querySelectorAll('#viewport-box .vp-menu')) {
@@ -2079,6 +2091,9 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   const advancedOpen = advancedHost.querySelector('.vp-advanced')?.open && editor.dataset.material === selectedMaterial;
   const detailsOpen = advancedHost.querySelector('.vp-target-details')?.open && editor.dataset.material === selectedMaterial;
   const hadMaterial = !!editor.dataset.material;
+  const oldHelp = editor.dataset.material === selectedMaterial && editor.querySelector('.vp-colour-help-button');
+  const helpWasOpen = oldHelp?.getAttribute('aria-expanded') === 'true';
+  const helpHadFocus = oldHelp && document.activeElement === oldHelp;
   const setLead = lead => {
     editor.dataset.colourRegionsLead = String(lead);
     if (lead) {
@@ -2154,6 +2169,11 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   setLead(!!assembly?.active() && !!(idRegions || recolourSection));
   if (idRegions) editor.append(idRegions.node);
   else if (recolourSection) editor.append(recolourSection);
+  if (helpWasOpen || helpHadFocus) {
+    const help = editor.querySelector('.vp-colour-help-button');
+    if (helpWasOpen) help?.click();
+    if (helpHadFocus) help?.focus({preventScroll:true});
+  }
   const primary = info.baseIdx >= 0 ? info.baseIdx : colors.findIndex(color=>/^Region\s+\d+\s*-\s*ColorA$/i.test(color.name));
   const common = new Set([primary,info.emiIdx].filter(index=>index >= 0 && !idRegions?.indices.has(index)));
   const extra = colors.filter((_, index) => !common.has(index) && !idRegions?.indices.has(index));
