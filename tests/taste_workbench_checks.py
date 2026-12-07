@@ -146,6 +146,7 @@ def run_taste_workbench_checks(context, url, report, checks):
         expect(proof).to_be_hidden()
         expect(rail).to_be_hidden()
         checks.append('Idle selection hides Signal Rail; pin controls appear only for verified saved values')
+        tab.get_by_role('tab', name='Whole texture').click()
         target = tab.get_by_label('Target hex colour', exact=True)
         target.fill('#BB4466')
         target.press('Tab')
