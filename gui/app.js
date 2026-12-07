@@ -480,6 +480,7 @@ let _gridWindow = null;
 let _gridStatus = 'ready';
 let _gridRenderedPath = '';
 let librarySpecimen = null;
+let librarySpecimenRevision = 0;
 const libraryKindLabel = card => ({
   texture:'Texture', mesh:'Mesh', material:'Material', audio:'Audio', animation:'Animation',
   curve:'Curve', vfx:'VFX', widget:'Widget Blueprint', world:'World', text:'Text',
@@ -487,7 +488,9 @@ const libraryKindLabel = card => ({
 function showLibrarySpecimen(card) {
   const shelf = document.getElementById('library-specimen');
   const path = card?.type === 'asset' && (card.asset_path || card.game_rel);
-  librarySpecimen = path ? {key:card.game_rel || card.rel_path, path, project:_activeProjectName} : null;
+  const next = path ? {key:card.game_rel || card.rel_path, path, project:_activeProjectName} : null;
+  if (next?.key !== librarySpecimen?.key || next?.project !== librarySpecimen?.project) librarySpecimenRevision++;
+  librarySpecimen = next;
   shelf.hidden = !path;
   document.getElementById('library-specimen-type').textContent = path
     ? libraryKindLabel(card) + (card.imported ? ' · Edited' : '') : '';
@@ -502,11 +505,14 @@ function showLibrarySpecimen(card) {
 async function findAnimatedNameplateTexture(path) {
   const project = _activeProjectName, request = _gridRequest;
   const button = document.getElementById('library-specimen-animated');
-  if (!path || button.disabled) return;
+  if (!path || librarySpecimen?.key !== path || button.disabled) return;
+  const revision = librarySpecimenRevision;
+  const isCurrent = () => revision === librarySpecimenRevision && request === _gridRequest
+    && project === _activeProjectName && !_projectOpening && document.body.dataset.page === 'library';
   button.disabled = true;
   try {
     const result = await api('/api/nameplates/animated_textures?game_rel=' + encodeURIComponent(path), {project});
-    if (request !== _gridRequest || project !== _activeProjectName || document.body.dataset.page !== 'library') return;
+    if (!isCurrent()) return;
     if (!Array.isArray(result?.textures) || !result.textures.length) {
       toast('The animated texture could not be verified in this game installation.', 'warning');
       return;
@@ -519,7 +525,7 @@ async function findAnimatedNameplateTexture(path) {
     if (outcome === 'found') toast('Animated atlas texture found. Keep its sprite layout when editing.', 'info');
     if (outcome === 'unavailable') toast('The animated texture is not available in this Library.', 'warning');
   } catch {
-    if (request === _gridRequest && project === _activeProjectName)
+    if (isCurrent())
       toast('Atelier could not read the installed animated nameplate atlas.', 'warning');
   } finally { button.disabled = false; }
 }
