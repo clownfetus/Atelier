@@ -217,7 +217,8 @@ def run_workspace_checks(context, url, report, checks):
         assert page.locator('#viewport-box').get_attribute('role') == 'region'
         assert page.locator('#viewport-box').get_attribute('aria-modal') is None
         assert page.locator('#workspace-step-edit').get_attribute('aria-current') == 'step'
-        assert page.locator('#viewport-mat-head h3').inner_text() == 'Choose a part'
+        expect(page.get_by_label('Part to recolour')).to_be_visible()
+        expect(page.locator('#viewport-mat-head h3')).to_be_hidden()
         assert page.locator('#viewport-view-actions').is_hidden()
         assert page.locator('#viewport-uv-toggle').is_hidden()
         page.locator('#viewport-model-menu > summary').click()
@@ -228,7 +229,13 @@ def run_workspace_checks(context, url, report, checks):
         assert page.locator('#workspace-dock').is_visible()
         assert 'Save a colour change' in page.locator('#workspace-dock-status').inner_text()
         assert page.locator('#workspace-review').is_disabled()
-        page.locator('.vp-material-select').first.click()
+        advanced = page.locator('#viewport-guided-advanced')
+        open_advanced = advanced.locator(':scope > summary')
+        chooser = page.get_by_label('Part to recolour')
+        expect(advanced.locator('#viewport-mat-list')).to_be_hidden()
+        expect(chooser).to_be_enabled()
+        expect(chooser.locator('option[value="MI_Body"]')).to_have_count(1)
+        chooser.select_option('MI_Body')
         assert page.locator('#viewport-material-editor').get_by_role('heading', name='Body', exact=True).is_visible()
         details = page.locator('.vp-target-details')
         details.locator('summary').focus()
@@ -244,16 +251,27 @@ def run_workspace_checks(context, url, report, checks):
         expect(editor.get_by_label('Region 1 target colour')).to_have_value('#2050ff')
         assert not recolour_saves
         assert editor.locator('.vp-recolour-apply').is_disabled()
-        expect(editor.get_by_role('heading', name='Material colours', exact=True)).to_be_visible()
-        assert editor.locator('.vp-recolour').evaluate("el => el.nextElementSibling.matches('.vp-material-colours')")
-        expect(editor.get_by_role('button', name='Open full material editor')).to_be_visible()
-        shader_toggle = editor.locator('.vp-advanced > summary')
+        expect(advanced.get_by_role('heading', name='Material colours', exact=True, include_hidden=True)).to_be_hidden()
+        expect(advanced.locator('.vp-material-edit')).to_be_hidden()
+        expect(editor.get_by_label('Region 1 tolerance', exact=True)).to_be_hidden()
+        tuning = editor.get_by_label('Blend and tolerance for region 1')
+        tuning.press('Enter')
+        expect(editor.get_by_label('Region 1 tolerance', exact=True)).to_be_visible()
+        tuning.press('Enter')
+        chooser.focus()
+        page.screenshot(path=str(report / 'guided-colour-regions-closed.png'), animations='disabled')
+        open_advanced.press('Enter')
+        expect(advanced.get_by_role('heading', name='Material colours', exact=True)).to_be_visible()
+        expect(advanced.get_by_role('button', name='Open full material editor')).to_be_visible()
+        shader_toggle = advanced.locator('.vp-advanced > summary')
         expect(shader_toggle).to_contain_text('Shader colours')
         shader_toggle.press('Enter')
-        expect(editor.locator('.vp-advanced input[type=color]').first).to_be_visible()
+        expect(advanced.locator('.vp-advanced input[type=color]').first).to_be_visible()
         shader_toggle.press('Enter')
-        expect(editor.locator('.vp-advanced input[type=color]').first).to_be_hidden()
-        checks.append('The exact recolour target and whole/region controls lead; quick material controls and full editor stay discoverable; only additional shader colours are disclosed')
+        expect(advanced.locator('.vp-advanced input[type=color]').first).to_be_hidden()
+        page.keyboard.press('Control+f')
+        expect(advanced.get_by_role('searchbox', name='Find a part')).to_be_focused()
+        checks.append('Beginner Recolour defaults to Colour regions and never saves on detection; Advanced opens by keyboard and retains the complete material editor and search')
         page.set_viewport_size({'width': 1024, 'height': 768})
         editor.get_by_role('tab', name='Whole texture').click()
         page.get_by_role('slider', name='Strength').fill('64')
@@ -285,7 +303,7 @@ def run_workspace_checks(context, url, report, checks):
                 assert page.locator('#viewport-skin-card').is_hidden()
                 assert page.locator('#viewport-material-editor').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
                 for selector in ('.vp-recolour .vp-hex', '.vp-recolour select', '.vp-recolour-strength input',
-                                 '.vp-recolour-curve > summary', '#viewport-material-editor .vp-material-edit'):
+                                 '.vp-recolour-curve > summary', '#viewport-guided-advanced .vp-material-edit'):
                     control = page.locator(selector)
                     control.scroll_into_view_if_needed()
                     bounds = control.evaluate('''el=>{
@@ -432,7 +450,7 @@ def run_workspace_checks(context, url, report, checks):
         checks.append('Your mod dock lists saved edits with before and after colours, opens the export review, and Restore reloads the costume')
 
         if not page.locator('.vp-recolour').count():
-            page.locator('.vp-material-select').first.click()
+            chooser.select_option('MI_Body')
         section = page.locator('.vp-recolour')
         section.wait_for()
         assert section.locator('.vp-recolour-apply').is_disabled()

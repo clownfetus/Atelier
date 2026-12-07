@@ -84,7 +84,7 @@
     if(choosing)$('workspace-step-choose').setAttribute('aria-current','step');
     else $('workspace-step-edit').setAttribute('aria-current','step');
     $('workspace-help').hidden=choosing;
-    $('workspace-help').textContent='Click a part on the model or in the list. Pick a colour, then save your changes.';
+    $('workspace-help').textContent='Click a part on the model or choose it in the editor. Pick a new colour, then save.';
   }
   function present() {
     opening();

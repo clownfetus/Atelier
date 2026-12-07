@@ -515,6 +515,11 @@
           </footer>
         </section>
         <div id="viewport-mat-section">
+          <div id="viewport-recolour-start" hidden>
+            <label for="viewport-recolour-part">Part to recolour</label>
+            <select id="viewport-recolour-part" aria-describedby="viewport-recolour-guide"></select>
+            <p id="viewport-recolour-guide" role="status"></p>
+          </div>
           <div id="viewport-mat-head">
             <h3>Materials</h3>
             <span id="viewport-mat-count"></span>
@@ -524,6 +529,10 @@
           <div id="viewport-mat-list" role="group" aria-label="Choose a material"></div>
           <div id="viewport-material-empty"><i data-lucide="mouse-pointer-2" size="25"></i><h3>Select a part to edit</h3><p>Click the model or choose a material above. Its controls will appear here.</p></div>
           <div id="viewport-material-editor" hidden></div>
+          <details id="viewport-guided-advanced" hidden>
+            <summary>Advanced <span>Materials and shader controls</span></summary>
+            <div id="viewport-guided-shaders" hidden></div>
+          </details>
           <div id="viewport-mat-foot">
             <button id="viewport-mat-reset" disabled>Revert all unsaved changes</button>
           </div>

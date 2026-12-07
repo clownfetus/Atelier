@@ -862,7 +862,13 @@ export function createViewportRecolour(api) {
             api.rebuild();
           });
 
-          item.append(main, opts);
+          if (api.guided?.()) {
+            const fine = document.createElement('details'); fine.className = 'vp-region-fine';
+            const summary = document.createElement('summary'); summary.textContent = 'Blend and tolerance';
+            summary.setAttribute('aria-label', 'Blend and tolerance for region ' + (idx + 1));
+            fine.append(summary, opts);
+            item.append(main, fine);
+          } else item.append(main, opts);
           list.append(item);
         });
         regionBox.append(list);
