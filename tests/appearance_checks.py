@@ -428,11 +428,12 @@ def run_appearance_checks(page, context, url, report, checks):
         expect(menu.locator('button').last).to_be_in_viewport(ratio=1)
         tab.keyboard.press('Escape')
         expect(tab.locator('#menu-btn')).to_be_focused()
-        mods = [{'id': str(i), 'name': f'Fixture mod {i}', 'kind': 'PAK', 'enabled': True} for i in range(12)]
-        tab.route('**/api/mods/installed?*', lambda route: route.fulfill(json={
-            'ok': True, 'configured': True, 'exists': True, 'enabled_count': len(mods),
-            'total_count': len(mods), 'mods': mods,
-        }))
+        mod_label = 'Fixture mod'
+        def installed_mods(route):
+            mods = [{'id': str(i), 'name': f'{mod_label} {i}', 'kind': 'PAK', 'enabled': True} for i in range(12)]
+            route.fulfill(json={'ok': True, 'configured': True, 'exists': True,
+                                'enabled_count': len(mods), 'total_count': len(mods), 'mods': mods})
+        tab.route('**/api/mods/installed?*', installed_mods)
         # A glass/filtered toolbar creates a containing and stacking context; the
         # drawer must not get trapped behind a raised workspace panel.
         tab.set_viewport_size({'width': 1024, 'height': 768})
@@ -455,9 +456,12 @@ def run_appearance_checks(page, context, url, report, checks):
         expect(tab.locator('#mods-drawer-btn')).to_be_focused()
         tab.evaluate("document.querySelector('#topbar').style.backdropFilter = ''; document.querySelector('#fixture-raised-tray').remove()")
         tab.set_viewport_size({'width': 429, 'height': 225})
+        # Opening refreshes the list. Target the refreshed response, not a row
+        # cached from the wide window that will be replaced while scrolling.
+        mod_label = 'Narrow fixture mod'
         tab.locator('#mods-drawer-btn').click()
         checks.append('Installed mods stays clickable above the workspace and anchored to Mods even with a filtered toolbar')
-        last_mod = drawer.get_by_role('switch', name='Fixture mod 11').locator('..')
+        last_mod = drawer.get_by_role('switch', name='Narrow fixture mod 11').locator('..')
         last_mod.scroll_into_view_if_needed()
         expect(drawer).to_be_in_viewport(ratio=1)
         expect(last_mod).to_be_in_viewport(ratio=1)
