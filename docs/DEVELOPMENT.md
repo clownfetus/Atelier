@@ -162,6 +162,32 @@ Blender-related files change.
 python scripts/check_blender.py --blender "C:/Path/To/blender.exe" --report-dir _logs/blender
 ```
 
+### Experimental compressed Model Studio previews
+
+Browser-source development only: add `?preview_meshopt=1` to the application
+URL and reopen Model Studio. Normal launches stay uncompressed. The opt-in
+requests a lossless meshoptimizer encoding of eligible GLB buffer views from
+`/api/model_gltf`; it does not change the on-disk GLB, game/Blender imports,
+portable exports or mod packaging. The browser retries uncompressed on a
+decoder failure, and the server serves the original for unsupported inputs,
+oversized previews, encoder errors or outputs that aren't smaller.
+
+Run `python tests/preview_meshopt_browser.py` with Playwright Chromium installed.
+It hits the actual preview route and renderer with generated skinned meshes,
+checks exact decoded buffer views, clip metadata and sampled attachment
+transforms, then alternates both modes after first load. Use `--chromium` to
+select a locally installed Chromium or `--fixture` with an existing
+self-contained GLB. This does not check installed game files.
+
+On one Linux cloud run (Chromium with software WebGL, five warm timings per
+mode), the 14,400- and 129,600-vertex fixtures transferred 43% and 44% fewer
+bytes but took **longer** through the next animation frame: 28.9 → 52.5 ms and
+145.0 → 245.5 ms, respectively. The measured time includes compression on each
+request, transport, parsing and submitting the first render. This is not
+evidence of a local speed-up, or a fix for pointer lag. Keep the experiment off
+by default; retest on representative Windows and Linux desktop hardware before
+considering a default.
+
 ### Assembly View
 
 `gui/assembly-data.js` keeps package-path relationships separate from display

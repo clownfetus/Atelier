@@ -31,3 +31,13 @@ borders and bone-support boundaries are locked, and untouched imported parts
 keep the original geometry of each target LOD. A 1% geometric/attribute error
 budget can retain more triangles than the requested ratio. Morph data is still
 remapped and verified by Atelier's existing cooker.
+
+## Model Studio preview codec (experimental)
+
+The sibling `encoder.wasm` is the official build from the same 1.3 commit,
+[f0a684f1](https://github.com/zeux/meshoptimizer/blob/f0a684f11ead064e176775c9b796f82a55910e92/js/meshopt_encoder.js).
+It is a separate module; the simplifier is not used for previews. Reproduce it
+with `python scripts/vendor_meshoptimizer.py --component encoder` and the unmodified
+browser module with `--component decoder`. Source and output hashes are pinned in
+the script. Both use the same MIT licence. No JavaScript is executed by the
+vendoring script.

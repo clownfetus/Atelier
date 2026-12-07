@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import struct
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -47,10 +48,10 @@ class ModelGltf(unittest.TestCase):
             p.stop()
         self.temp.cleanup()
 
-    def call(self, game_rel=MESH):
+    def call(self, game_rel=MESH, **query):
         env = {}
         setup_testing_defaults(env)
-        env.update(REQUEST_METHOD="GET", PATH_INFO="/api/model_gltf", QUERY_STRING=urlencode({"game_rel": game_rel}),
+        env.update(REQUEST_METHOD="GET", PATH_INFO="/api/model_gltf", QUERY_STRING=urlencode({"game_rel": game_rel, **query}),
                    HTTP_X_ATELIER_PROJECT=quote("A", safe=""), **{"wsgi.input": io.BytesIO()})
         statuses = []
         result = R.app(env, lambda status, headers, exc_info=None: statuses.append(status))
@@ -59,11 +60,11 @@ class ModelGltf(unittest.TestCase):
             result.close()
         return int(statuses[0].split()[0]), body
 
-    def writes(self, relative):
+    def writes(self, relative, payload=GLB):
         def run(asset, out_dir):
             target = Path(out_dir, relative)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(GLB)
+            target.write_bytes(payload)
             return SimpleNamespace(returncode=0, stdout="", stderr="")
         return run
 
@@ -72,6 +73,32 @@ class ModelGltf(unittest.TestCase):
         self.assertEqual(self.call(), (200, GLB))
         self.assertEqual(self.call(), (200, GLB))
         self.decode.assert_called_once()
+
+    def test_opt_in_serves_a_smaller_preview_without_changing_the_source(self):
+        raw = struct.pack("<fff", 1, 0, 3) * 8192
+        document = {
+            "asset": {"version": "2.0"},
+            "buffers": [{"byteLength": len(raw)}],
+            "bufferViews": [{"buffer": 0, "byteLength": len(raw), "target": 34962}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 8192, "type": "VEC3"}],
+        }
+        metadata = json.dumps(document).encode()
+        metadata += b" " * (-len(metadata) % 4)
+        source = (struct.pack("<4sIIII", b"glTF", 2, 28 + len(metadata) + len(raw), len(metadata), 0x4E4F534A)
+                  + metadata + struct.pack("<II", len(raw), 0x004E4942) + raw)
+        relative = "Marvel/Content/Marvel/" + MESH + ".glb"
+        self.decode.side_effect = self.writes(relative, source)
+        self.assertEqual(self.call(), (200, source))
+        status, compressed = self.call(compression="meshopt")
+        self.assertEqual(status, 200)
+        self.assertLess(len(compressed), len(source))
+        self.assertIn(b"EXT_meshopt_compression", compressed)
+        self.assertEqual((self.cache / "gltf" / relative).read_bytes(), source)
+        self.assertEqual(self.call(), (200, source))
+
+    def test_unsupported_input_uses_the_plain_preview(self):
+        self.decode.side_effect = self.writes("Marvel/Content/Marvel/" + MESH + ".glb")
+        self.assertEqual(self.call(compression="meshopt"), (200, GLB))
 
     def test_saved_geometry_precedes_the_native_import_server(self):
         from atelier import import_server
