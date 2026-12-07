@@ -2091,7 +2091,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   const advancedOpen = advancedHost.querySelector('.vp-advanced')?.open && editor.dataset.material === selectedMaterial;
   const detailsOpen = advancedHost.querySelector('.vp-target-details')?.open && editor.dataset.material === selectedMaterial;
   const hadMaterial = !!editor.dataset.material;
-  const oldHelp = editor.dataset.material === selectedMaterial && editor.querySelector('.vp-colour-help-button');
+  const oldHelp = editor.dataset.material === selectedMaterial ? editor.querySelector('.vp-colour-help-button') : null;
   const helpWasOpen = oldHelp?.getAttribute('aria-expanded') === 'true';
   const helpHadFocus = oldHelp && document.activeElement === oldHelp;
   const setLead = lead => {
