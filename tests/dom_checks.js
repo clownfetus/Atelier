@@ -327,7 +327,7 @@ await (async () => {
       Normal: { name: "T_Scales", file: "abcdef0123456789abcd.png", size: [512, 512], game_rel: "Atelier/Custom/n/T_Scales" } } }) }; };
   _matTexInput.click = () => {};                 // the stub element has no file dialog
   matCustomTexturePick(1);                       // Env is a cubemap
-  if (_matTexInput.accept !== '.hdr,.dds') throw new Error('cubemap selection must request HDR or DDS');
+  if (_matTexInput.accept !== '.hdr,.exr,.dds') throw new Error('cubemap selection must request HDR, EXR or DDS');
   matCustomTexturePick(2);                       // sorted: BaseColor, Env, Normal
   if (_matTexInput.accept.includes('.hdr')) throw new Error('2D selection must retain its image formats');
   await matCustomTextureUpload(_matTexTarget, { name: "scales.png" });
