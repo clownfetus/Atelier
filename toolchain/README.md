@@ -44,7 +44,8 @@ as a self-contained executable under `Tools/AtelierAudioTools` on both platforms
 Atelier supplies the paths to its packaged vgmstream and Oodle tools when launching
 the companion.
 
-The lock pins XzoundWave's open-source engine and its UAssetToolRivals submodule.
+The lock pins XzoundWave's open-source engine and explicitly overrides its UAssetToolRivals
+gitlink to the same upstream v1.5.9 revision as the standalone tool.
 The build applies the patches in [`patches/XzoundWave`](patches/XzoundWave).
 `AtelierAudioTools=true` selects the separate decoder and omits XzoundWave's spoken
 number recordings. The companion version of UAssetToolRivals contains its asset

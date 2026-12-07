@@ -14,7 +14,7 @@
     },
     "uassettool": {
       "repo": "https://github.com/X-zant/UAssetToolRivals",
-      "commit": "deb6f32fef1fbc8d6b6cfd37588627d62ddb3bcf",
+      "commit": "404737c3c4fa61922bc05835d279961b172055d6",
       "patches": "toolchain/patches/UAssetToolRivals",
       "license": "GPL-3.0"
     },
@@ -43,7 +43,10 @@
       ],
       "patches": "toolchain/patches/XzoundWave",
       "license": "MIT (own code)",
-      "note": "Only XzoundCore and XzoundLogic are referenced. The pinned GPL-3.0 UAssetToolRivals submodule uses the same upstream commit as the separate UAssetTool program.",
+      "note": "Only XzoundCore and XzoundLogic are referenced. The explicit GPL-3.0 UAssetToolRivals submodule pin overrides the engine gitlink to match the standalone UAssetTool v1.5.9 source.",
+      "submodule_pins": {
+        "vendor/UAssetToolRivals": "404737c3c4fa61922bc05835d279961b172055d6"
+      },
       "submodule_patches": {
         "vendor/UAssetToolRivals": "toolchain/patches/XzoundWave/UAssetToolRivals"
       }
@@ -131,7 +134,7 @@
           ]
         },
         {
-          "name": "UAssetToolRivals-deb6f32fef1f.zip",
+          "name": "UAssetToolRivals-404737c3c4fa.zip",
           "git_source": "uassettool"
         }
       ]
