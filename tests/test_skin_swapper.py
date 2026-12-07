@@ -408,6 +408,69 @@ class Galacta17EmptySlots(unittest.TestCase):
             S.patch_config(doc, entry(), "Skin", "Author")
 
 
+class Galacta17OwnedSlots(unittest.TestCase):
+    def setUp(self):
+        self.e = entry(sculpt=1)
+        self.assets = {"MeshToSwapLobby": self.e["folder"] + "/SK_Lobby",
+                       "CustomPortrait": self.e["folder"] + "/T_Portrait"}
+
+    def test_explicit_same_folder_refs_are_tagged_native_paths_and_verified(self):
+        base = template_doc()
+        existing = S._soft_slot("CustomPortrait", "None", "None")
+        existing["LegacySerializerMetadata"] = True
+        base["Exports"][0]["Data"].append(existing)
+        built = S.patch_config(base, self.e, "Skin", "Author", optional_assets=self.assets)
+        self.assertEqual(S.verify_config(built, self.e, "Skin", "Author", optional_assets=self.assets), [])
+        self.assertEqual(len(S.verify_config(built, self.e, "Skin", "Author")), 2)
+        for name, rel in self.assets.items():
+            prop = next(p for p in built["Exports"][0]["Data"] if p["Name"] == name)
+            self.assertEqual(prop["PropertyTagFlags"], "None")
+            self.assertNotIn("LegacySerializerMetadata", prop)
+            self.assertEqual(prop["Value"]["AssetPath"]["PackageName"], S.GAME_PREFIX + rel)
+            self.assertEqual(prop["Value"]["AssetPath"]["AssetName"], rel.rsplit("/", 1)[1])
+            self.assertIsNone(prop["Value"]["SubPathString"])
+            self.assertIn(name, built["NameMap"])
+            self.assertIn("SoftObjectProperty", built["NameMap"])
+
+    def test_planning_rejects_foreign_reserved_and_overlapping_refs(self):
+        folder = self.e["folder"]
+        for assets in (
+            {"Unknown": folder + "/T_Portrait"},
+            {"CustomPortrait": "Characters/1024/1024503/Textures/T_Vanilla"},
+            {"CustomPortrait": folder + "/../T_Portrait"},
+            {"CustomPortrait": folder + "/T_Portrait.uasset"},
+            {"CustomPortrait": folder + "/CON"},
+            {"CustomPortrait": self.e["mesh_game_rel"]},
+            {"MeshToSwapLobby": folder + "/Shared", "CustomPortrait": folder + "/shared"},
+        ):
+            with self.subTest(assets=assets), self.assertRaises(ValueError):
+                S.patch_config(template_doc(), self.e, "Skin", "Author", optional_assets=assets)
+
+    def test_missing_changed_or_duplicate_refs_fail_readback(self):
+        def built():
+            return S.patch_config(template_doc(), self.e, "Skin", "Author", optional_assets=self.assets)
+
+        for reason, change in (
+            ("missing", lambda data: data.pop()),
+            ("planned package", lambda data: data[-1]["Value"]["AssetPath"].update(AssetName="Wrong")),
+            ("top-level", lambda data: data[-1]["Value"].update(SubPathString="Subobject")),
+            ("scalar", lambda data: data[-1].update(ArrayIndex=1)),
+            ("more than one", lambda data: data.append(copy.deepcopy(data[-1]))),
+        ):
+            doc = built()
+            change(doc["Exports"][0]["Data"])
+            errors = S.verify_config(doc, self.e, "Skin", "Author", optional_assets=self.assets)
+            with self.subTest(reason=reason):
+                self.assertTrue(any(reason in error for error in errors), errors)
+
+    def test_explicit_choice_cannot_adopt_a_prepopulated_template_value(self):
+        doc = template_doc()
+        doc["Exports"][0]["Data"].append(S._soft_slot("CustomPortrait",
+            S.GAME_PREFIX + self.assets["CustomPortrait"], "T_Portrait"))
+        with self.assertRaisesRegex(ValueError, "CustomPortrait is not an empty soft reference"):
+            S.patch_config(doc, self.e, "Skin", "Author", optional_assets=self.assets)
+
+
 class ConfigVerify(unittest.TestCase):
     def setUp(self):
         self.e = entry(sculpt=2)
