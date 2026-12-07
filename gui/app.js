@@ -970,6 +970,14 @@ document.getElementById("search-input").addEventListener("input", () => {
   if(!window.AtelierSearch || AtelierSearch.scope()==='folder')applyLibraryView();
 });
 
+// Side buttons belong to the app, not the embedded browser's page history.
+document.addEventListener('mouseup', e => {
+  if (e.button !== 3 && e.button !== 4) return;
+  e.preventDefault();
+  if (document.body.dataset.page !== 'library' || document.querySelector('.overlay.active, dialog[open]')) return;
+  document.getElementById(e.button === 3 ? 'btn-back' : 'btn-forward').click();
+}, {capture: true});
+
 document.addEventListener("keydown", e => {
   if (e.altKey && document.body.dataset.page!=='workspace' && !document.querySelector('.overlay.active, dialog[open]') &&
       !e.target.closest('input, textarea, select, [contenteditable="true"]')) {
