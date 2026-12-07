@@ -24,6 +24,31 @@ def run_scoped_a11y_audit(page, report, checks, state, theme='default'):
     assert page.locator(target).is_visible(), f'Audit target must be open and visible: {target}'
     if not page.evaluate('!!window.axe?.run'):
         page.add_script_tag(path=str(AXE_DIR / 'axe.min.js'))
+    # Wait for theme colour interpolation to settle; don't audit a single
+    # intermediate frame while foreground and background may change separately.
+    page.evaluate("""async selector => {
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      await frame();
+      await frame();
+      const scope = document.querySelector(selector);
+      const related = animation => {
+        const target = animation.effect?.target;
+        return target && (scope.contains(target) || target.contains(scope));
+      };
+      const transitions = document.getAnimations({subtree:true})
+        .filter(animation => animation instanceof CSSTransition && related(animation));
+      if (transitions.length) {
+        let deadline;
+        try {
+          await Promise.race([
+            Promise.allSettled(transitions.map(animation => animation.finished)),
+            new Promise((_, reject) => {
+              deadline = setTimeout(() => reject(Error('Scoped theme transitions did not settle')), 2000);
+            })
+          ]);
+        } finally { clearTimeout(deadline); }
+      }
+    }""", target)
     audit = page.evaluate("""async selector => {
       const config = {
         runOnly: {type:'tag', values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']},
