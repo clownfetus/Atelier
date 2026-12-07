@@ -734,7 +734,9 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
       badge.appendChild(glyph);
       const meta = document.createElement('span'); meta.className = 'card-specimen-meta';
       const kind = libraryKindLabel(card);
-      meta.append(badge, kind);
+      const kindLabel = document.createElement('span'); kindLabel.className = 'card-specimen-kind';
+      kindLabel.textContent = kind;
+      meta.append(badge, kindLabel);
       el.setAttribute('aria-label', name.textContent);
       el.setAttribute('aria-description', [kind, card.imported ? 'Edited' : '', card.contextLabel].filter(Boolean).join('. '));
       if (card.imported) {

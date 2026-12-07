@@ -200,6 +200,25 @@
   background:none; color:var(--muted); white-space:nowrap;
 }
 #grid-area .card[data-library-kind] .card-editing-badge::before { content:'· '; }
+/* Home can mix square folder and asset cards. Reserve one metadata row in
+   both only while assets are present; leave folders-only grids and artwork alone. */
+#grid-area.home-categories > .grid:has(.card-specimen-meta) .card:not(.artwork-card):not([data-library-kind]) > .card-name {
+  order:1;
+}
+#grid-area.home-categories > .grid:has(.card-specimen-meta) .card:not(.artwork-card):not([data-library-kind])::after {
+  content:'';
+  display:block;
+}
+#grid-area.home-categories > .grid .card-specimen-meta,
+#grid-area.home-categories > .grid:has(.card-specimen-meta) .card:not(.artwork-card):not([data-library-kind])::after {
+  font:var(--studio-type-detail);
+  min-block-size:max(18px, 1lh);
+}
+#grid-area.home-categories .card[data-library-kind].imported { border-width:1px; padding:12px; }
+#grid-area.home-categories .card-specimen-kind {
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+#grid-area.home-categories .card-editing-badge { flex:none; }
 #library-specimen:not([hidden]) {
   display:grid; grid-template-columns:minmax(135px,1fr) minmax(0,3fr) auto;
   flex:none; align-items:center; gap:var(--studio-space-2) var(--studio-space-3);
