@@ -331,7 +331,9 @@ function previewBaseIdx(info, colors = info.colors) {
   const master = info.surface?.shader_master || info.surface?.parent || '';
   if (/^M_1027301_Gem$/i.test(master)) return (colors || []).findIndex(row => /^Gra_DownColor$/i.test(row.name));
   // Base_Color belongs to the Torch's heat layer. BaseTint controls the paint.
-  if (usesTorchHeat(master, info.game_rel)) return (colors || []).findIndex(row => /^BaseTint$/i.test(row.name));
+  const chronalHair = /^M_1017001_(?:Hair|Translucent)$/i.test(master) &&
+    /^Characters\/1017\/(101700[245])\/Materials\/MI_\1_Hair_0[12]$/i.test(info.game_rel);
+  if (usesTorchHeat(master, info.game_rel) || chronalHair) return (colors || []).findIndex(row => /^BaseTint$/i.test(row.name));
   // Iron Fist's stars and Reed's defence colour belong to their ability effects.
   if (/^M_(?:1052_(?:Body|Cape)|1040001_Body)$/i.test(master)) return pickBaseIdx(colors, true);
   const cosmic = cosmicSurface(info);

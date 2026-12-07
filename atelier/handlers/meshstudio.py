@@ -62,6 +62,10 @@ _STAR_LORD_GUN = re.compile(
     r'Characters/1043/1043\d{3}/Weapons/Gun(?:_[LR])?/Meshes/SK_WP_(?:1043_)?1043\d{3}_Gun(?:_([LR]))?(?:_Lobby)?',
     re.I,
 )
+_PANTHER_SOVEREIGN_BODY = 'Characters/1026/1026301/Meshes/SK_1026_1026301'
+_MAGNETO_RING = re.compile(
+    r'Characters/1037/1037001/Weapons/Ring/Meshes/SK_WP_1037001_Ring(?:_Lobby)?', re.I,
+)
 _HOOD_PISTOL = re.compile(
     r'Characters/1066/(1066\d{3})/Weapons/Gun_([LR])/Meshes/SK_WP_\1_Gun_\2', re.I,
 )
@@ -116,6 +120,10 @@ _MANUAL_WEAPONS = {
     'characters/1036/1036800/weapons/arm/meshes/sk_wp_1036800_arm',
     # Black Panther's Spear Toss prop is used for the ability pose.
     'characters/1026/1026001/weapons/sk_wp_1026001_weapon/meshes/sk_wp_1026001_weapon',
+    # Amethyst Abyss uses integrated swords on both forms. The detached
+    # human sword and reveal shield are available for manual inspection.
+    'characters/1029/1029002/weapons/weapon/meshes/sk_wp_1029002_weapon',
+    'characters/1029/1029002/weapons/hovertofull/shield/meshes/sk_wp_1029002_shield',
     # Bed-Stuy's entrance uses a utility pole. The standing body has its bow.
     'characters/1021/1021302/weapons/hovertofull/utilitypole/meshes/sk_wp_1021302_utilitypole001',
     _PUNK_RAGE_HANDGUN + '_01',
@@ -198,6 +206,12 @@ def is_phoenix_force(game_rel):
 def star_lord_gun_side(game_rel):
     match = _STAR_LORD_GUN.fullmatch(game_rel)
     return (match[1] or 'R').upper() if match else None
+
+
+def magneto_ring_attachment(game_rel):
+    if _MAGNETO_RING.fullmatch(game_rel):
+        return {'socket': 'WP_Ring', 'anchor': 'Magneto_Ring_root'}
+    return None
 
 
 def is_hood_pistol(game_rel):
@@ -378,6 +392,26 @@ def skin_meshes(skin_id):
         # bone fits the same right-hand socket on the gameplay rigs.
         own.extend(row for row in _indexed_meshes('1046001', skin_entries('1046001'))
                    if is_adam_staff(row['game_rel']))
+    if skin_id == '1043002' and any(row['kind'] == 'body' for row in own):
+        from atelier.handlers.costume_components import installed_components
+
+        # The Hero Details idle carries the blasters inherited by the show actor.
+        sides = {star_lord_gun_side(row['game_rel']) for row in own}
+        if not {'L', 'R'}.issubset(sides):
+            guns = {(part['game_rel'] + '.uasset', '') for part in installed_components(skin_id, lobby=True)
+                    if part['shape'] == '0' and part['kind'] == 'weapon'
+                    and (side := star_lord_gun_side(part['game_rel'])) and side not in sides}
+            own.extend(_indexed_meshes(skin_id, sorted(guns)))
+    if skin_id in ('1037005', '1037500') and any(row['kind'] == 'body' for row in own):
+        from atelier.handlers.costume_components import installed_components
+
+        for part in installed_components(skin_id):
+            path = part['game_rel']
+            if part['shape'] == '0' and part['kind'] == 'weapon' and (attachment := magneto_ring_attachment(path)):
+                own = [row for row in own if row['game_rel'].casefold() != path.casefold()]
+                own.append({'name': path.rsplit('/', 1)[-1], 'game_rel': path, 'kind': 'weapon',
+                            'auto_equip': True, 'attachment': attachment, 'preview_label': 'Halo'})
+                break
     if (skin_id.startswith('1058') and any(row['kind'] == 'body' for row in own)
             and not any(is_gambit_pole(row['game_rel']) for row in own)):
         from atelier.handlers.costume_components import installed_components
@@ -465,6 +499,15 @@ def _shared_body_rows(skin_id, own):
             bodies.setdefault(path, {'game_rel': path, 'name': path.rsplit('/', 1)[-1], 'kind': 'body'})
     if not bodies:
         return own
+    if skin_id == '1026005' and set(bodies) == {'Characters/1026/1026001/Meshes/SK_1026_1026001'}:
+        from atelier.index import index_lookup
+
+        # Sublime Sovereign is a Colour of BaseSkinId 301 and its ShowBP uses
+        # that body. The ChildBP's inherited stock mesh omits this palette swap.
+        base = index_lookup().get(_PANTHER_SOVEREIGN_BODY.casefold() + '.uasset')
+        if base and base[2].casefold() == 'marvel/content/marvel/':
+            path = base[0][:-7]
+            return [{'game_rel': path, 'name': path.rsplit('/', 1)[-1], 'kind': 'body'}, *own]
     source = next(iter(bodies)).split('/')[2]
     if not own and len(bodies) == 1 and re.fullmatch(r'\d{7}', source):
         # Apply the same equipment eligibility and socket rules as opening the confirmed source body.
@@ -962,7 +1005,11 @@ def material_bindings(skin_id, meshes):
                 binding.update(game_rel=weapon_dye, material_set_override=True)
             elif not component_arrays and material and foreign_mesh:
                 matches = candidates.get(canon(os.path.basename(material)), [])
-                if (len(matches) > 1 and record.get('lobby_shape') is None
+                if skin_id == '1026005' and gr.casefold() == _PANTHER_SOVEREIGN_BODY.casefold():
+                    # The palette ships exact Gameplay MIs for the shared body.
+                    matches = [path for path in matches
+                               if path.casefold().startswith('characters/1026/1026005/materials/mi_')]
+                elif (len(matches) > 1 and record.get('lobby_shape') is None
                         and '/weapons/' in gr.casefold() and '/weapons/' in material.casefold()):
                     # Shared gameplay equipment can have a same-named lobby material on the costume.
                     matches = [path for path in matches if '/weapons/' in path.casefold()

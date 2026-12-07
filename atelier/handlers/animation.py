@@ -27,6 +27,11 @@ _SPACE_CORSAIR_HEAD_DETAIL = re.compile(r'/Weapons/Head/Animations/WP_(?P<pose>[
 _HULK_RIG_ALIASES = {'1011': '10110', '1012': '10111', '1013': '10112'}
 # Use the authored preview idles for these bodies and their equipment.
 _PREFERRED_PREVIEW_IDLES = {
+    # Amethyst Abyss and its chromas share these two gameplay meshes. The
+    # corresponding Lobby bodies use different skeletons and standing idles.
+    'characters/1029/1029002/meshes/10290/sk_10290_1029002':
+        'characters/1029/1029002/animations/10290/herodetails/hoveridle',
+    'characters/1029/1029002/meshes/10291/sk_10291_1029002': 'characters/1029/1029001/animations/10291/idle_c',
     **{f'characters/1033/{skin}/meshes/sk_1033_{skin}': 'characters/1033/1033001/animations/idle_baton'
        for skin in ('1033300', '1033501')},
     **{f'characters/1053/1053304/meshes/sk_1053_1053304{suffix}':

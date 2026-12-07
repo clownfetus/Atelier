@@ -40,6 +40,8 @@ function cosmicFoxMedallion(master, path) {
 }
 const torchHeatShader = /^M_1017(?:001_(?:Body_FX|Skin)|102_Body|500_Body_FX)$/i;
 const sunnySizzlerHair = /^Characters\/1017\/1017502\/Materials\/Lobby\/MI_1017502_Hair_01$/i;
+const chronalTorchSuit = /^Characters\/1017\/(101700[245])\/Materials\/MI_\1_Equip_0[1-3]$/i;
+const chronalTorchCrystal = /^Characters\/1017\/(101700[245])\/Materials\/(?:(Lobby)\/)?MI_\1_Glass$/i;
 
 export function usesTorchHeat(master, materialPath) {
   return torchHeatShader.test(master) || (/^M_1017001_Hair$/i.test(master) && sunnySizzlerHair.test(materialPath));
@@ -335,6 +337,8 @@ function proceduralTranslucency(master, textures, scalar, colour, effectPreview,
   const ribbon = flowRibbonPreview(master, textures, scalar, colour, procedural);
   if (ribbon) return ribbon;
   if (usesTorchHeat(master, materialPath) && textures.has('0tex')) {
+    // The standing Chronal suits expose their paint and emissive trim without the stock heat layer.
+    if (/^M_1017001_Body_FX$/i.test(master) && chronalTorchSuit.test(materialPath)) return null;
     const strength = THREE.MathUtils.clamp((scalar('basestrength') ?? 0) / 7, 0, 1.6);
     const stockHead = /^Characters\/1017\/1017001\/Materials\/(?:Lobby\/)?MI_1017001_Head$/i.test(materialPath);
     const summerHair = sunnySizzlerHair.test(materialPath);
@@ -547,11 +551,20 @@ function whiteFoxCrystalPaint(info) {
       /^Characters\/1060\/1060302\/Materials\/(?:Lobby\/MI_1060302_Tail_01|10601\/MI_WP_1060302_SpiritualFox_Equip_02)$/i.test(info.game_rel));
 }
 
+function torchCrystalDefaultTint(info) {
+  const crystal = chronalTorchCrystal.exec(info.game_rel);
+  if (!crystal) return null;
+  const [, costume, lobby] = crystal;
+  const master = info.surface?.shader_master || info.surface?.parent || '';
+  if (lobby ? !/^M_Common_Crystal$/i.test(master) : !/^M_1017002_Crystal$/i.test(master)) return null;
+  return costume === '1017002' && !lobby ? [.25, .03027, .00125] : [0, .98606, 1];
+}
+
 export function paintedCrystalDiffuse(info) {
   const rubyRadiance = /^Characters\/1059\/1059002\/Materials\/(?:Lobby\/)?MI_1059002_Equip_(?:09|10)$/i.test(info.game_rel) &&
     /^m_common_crystal$/i.test(info.surface?.shader_master || info.surface?.parent || '');
   if (!rubyRadiance && !mantisChronalCrystal(info) && !squirrelChronalCrystal(info) && !phoenixPaintedCrystal(info) &&
-      !whiteFoxCrystalPaint(info) && !namorChronalCrystal.test(info.game_rel)) return null;
+      !whiteFoxCrystalPaint(info) && !namorChronalCrystal.test(info.game_rel) && !torchCrystalDefaultTint(info)) return null;
   return Object.entries(info.textures || {}).find(([name, path]) => path && canonical(name) === 'diffusetex')?.[1] || null;
 }
 
@@ -569,6 +582,10 @@ export function previewPaintTint(info, rgba) {
   if (namorChronalCrystal.test(info.game_rel) ||
       ((mantisChronalCrystal(info) || squirrelChronalCrystal(info) || phoenixPaintedCrystal(info) || whiteFoxCrystalPaint(info)) &&
        paintedCrystalDiffuse(info))) return null;
+  const torchDefault = torchCrystalDefaultTint(info);
+  // DiffuseTex carries the exact costume colour. Retain a custom material tint
+  // when the editable colour differs from the shared crystal or heat input.
+  if (rgba && torchDefault?.every((channel, i) => rgba[i] === channel) && paintedCrystalDiffuse(info)) return null;
   if (/^Characters\/1060\/1060100\/Materials\/10600\/(?:Lobby\/)?MI_10600_1060100_Hair_0[12]$/i
     .test(info.preview_game_rel || info.game_rel)) {
     const tint = rgba || [1, 1, 1, 1];
@@ -685,7 +702,10 @@ export function capeLiningSlot(info) {
     /^M_Common_Cape$/i.test(master);
   const hoodCape = /^M_1066002_Cape$/i.test(master) &&
     /^Characters\/1066\/(1066001|106610[01]|1066500)\/Materials\/(?:Lobby\/)?MI_\1_Equip_0[145]$/i.test(info.game_rel);
-  if (!cloak && !moonKnightCape && !warlockCape && !hoodCape && !usesRogueSeasonTwoCape(info)) return null;
+  const sublimeHeraldCape = /^M_Common_Cape$/i.test(master) &&
+    /^Characters\/1039\/1039500\/Meshes\/SK_1039_1039500(?:_Lobby)?$/i.test(mesh) &&
+    /^Characters\/1039\/1039007\/Materials\/(?:Lobby\/)?MI_1039007_Equip_04_FX02$/i.test(info.game_rel);
+  if (!cloak && !moonKnightCape && !warlockCape && !hoodCape && !sublimeHeraldCape && !usesRogueSeasonTwoCape(info)) return null;
   return Object.entries(info.textures || {}).find(([name, path]) => path && canonical(name) === 'backbasecolor')?.[0] || null;
 }
 
