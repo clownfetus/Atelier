@@ -32,8 +32,14 @@
 
   // Private, per-tab ordering. An AbortController cannot retract a request the
   // server already accepted, and new grids must supersede the tab's old ranges.
-  const viewportId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
-    value => value.toString(16).padStart(2, '0')).join('');
+  function createViewportId() {
+    try {
+      const random = window.crypto?.getRandomValues(new Uint8Array(16));
+      if (random) return Array.from(random, byte => byte.toString(16).padStart(2, '0')).join('');
+    } catch (_) { /* The host can block Web Crypto; use the legacy queue. */ }
+    return null;
+  }
+  const viewportId = createViewportId();
   const visibleLimit = 256;
   let viewportGeneration = 0;
 
@@ -195,7 +201,7 @@
       if (destroyed) return;
       const candidates = paths ? paths.map(path => entries.get(path)).filter(Boolean) : [...entries.values()];
       let batch, payload;
-      if (paths) {
+      if (paths && viewportId) {
         const selection = candidates.filter(entry => !usesArtwork(entry)).map(e => e.card.game_rel).join('\0');
         if (!refill && view?.selection === selection) return;
         const needed = candidates.filter(needsPreview);
