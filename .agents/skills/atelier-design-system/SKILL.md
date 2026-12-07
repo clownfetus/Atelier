@@ -22,6 +22,8 @@ Read this Markdown and its references in any agent that can access them. Client-
 3. Preserve the current project and exact asset identity through preview, save, failure, and retry. Keep visible state text and keyboard focus usable independently of motion, and write sentence-case British English.
 4. For source UI changes, run focused Playwright Chromium checks (`python tests/browser_smoke.py`) and use the relevant native host for WebView2 or GTK/WebKit behaviour.
 
+5. For the Atmospheric and recolour motion pass, exercise pointer and keyboard entry, rapid asset switches, cancelled previews, failed saves and confirmed saves. Check that the focus shortcuts reveal collapsed Advanced controls when needed and that colour, light and motion never replace the underlying action or its status.
+
 ## Hard rules
 
 - Never treat a single desktop-width or dark-only screenshot as proof of 1024×768 layout, light+dark themes, Calm/Off modes, or OS reduced-motion compliance.
