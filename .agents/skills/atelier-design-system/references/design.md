@@ -27,6 +27,9 @@ Start on the candidate checkout with [the source dependencies and Playwright Chr
 
 ## Combined review
 
+- Keep the Model menu anchored without clipping at short windows or larger interface scales. Contextual Colour regions help is optional; status and required steps stay inline. In Assembly, offer a single optional Surface label only with an exact selection and anchor. It is not another way to edit or save, and it must clear rather than show stale labels on a changed view or pose.
+- Supplement manual keyboard and contrast checks with the [scoped axe runner](../../../../tests/a11y/README.md). Audit rendered inspector and Review mod states in both themes, not the idle page alone. Record incomplete checks separately rather than treating zero rule violations as conformance.
+
 Review the actual candidate against its base. Use the principles of Interface Review, Better Motion and A11y Debugging together; these steps are usable without those skills installed. Record the base and candidate SHAs, affected task, runner, window size, theme, motion/OS settings and the state observed. Separate newly introduced defects from existing limitations. If only source or a screenshot was available, mark the runtime evidence unverified.
 
 | Surface | Compare and exercise |

@@ -175,6 +175,11 @@ import a supported BLEND, FBX, GLB, PSK or cooked Unreal model with its companio
 files. Atelier keeps the game rig and physics assets. A different shape may need
 weight adjustments.
 
+In **Assembly View**, click an exact surface in the Edited view while the
+model is still. Choose **Surface label** to show the selected mesh, material
+and verified texture slot over the model. The label clears when the view,
+selection or pose changes and does not change the asset.
+
 [Set up Blender and the Live Bridge](BLENDER.md#send-to-blender-or-export-a-portable-scene)
 
 ## Textures and materials
