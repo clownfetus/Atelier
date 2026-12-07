@@ -14,6 +14,12 @@ window.__inspection = {
   decoded:[],
   frame:frameCamera, pick:pickMaterial,
   presentation:()=>inspection.presentationState(),
+  studioRig() {
+    return {lighting:document.querySelector('#viewport-lighting').value,
+      exposure:renderer.toneMappingExposure, environment:scene.environmentIntensity,
+      directions:scene.children.filter(o=>o.isDirectionalLight).map(o=>[o.visible,o.intensity,...o.position.toArray()]),
+      bloom:inspection.presentationState().targets};
+  },
   hairSurface() {
     const draw=renderer.render;
     let surface;
@@ -440,6 +446,11 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         assert len(tab.evaluate('__inspection.decoded'))==1,'Hidden forms must not delay the first material batch'
         assert tab.evaluate('__inspection.state().unmappedMap'),'An unmapped section must retain its decoded texture'
         expect(tab.locator('#viewport-status')).to_have_text('Materials ready',timeout=15000)
+        studio_rig = tab.evaluate('__inspection.studioRig()')
+        assert studio_rig == {
+            'lighting':'studio','exposure':1,'environment':.45,'bloom':0,
+            'directions':[[True,1.58,.9,1.65,2.25],[True,.80,-1.45,.65,-1.85],[True,.42,1.35,.8,-1.7]]
+        }, studio_rig
         cosmic = tab.evaluate('__inspection.cosmicInputs()')
         assert cosmic['roles'] == {'basecolor':'Fabric', 'emissive':'Universe'}, cosmic
         assert abs(cosmic['opacity'] - .8075) < 1e-6 and not cosmic['depthWrite'] and cosmic['glow'] > 0, cosmic
@@ -601,6 +612,8 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         for lighting in ('flat','emissive','studio'):
             tab.locator('#viewport-lighting').select_option(lighting)
             tab.wait_for_timeout(60)
+        assert tab.evaluate('__inspection.studioRig()') == studio_rig, 'Studio must restore its initial rig'
+        checks.append('Studio uses the same lobby-inspired rig on open and mode reset without enabling bloom')
         tab.locator('#viewport-canvas').focus(); tab.keyboard.press('w'); tab.keyboard.press('g'); tab.keyboard.press('1')
         assert tab.locator('#viewport-wireframe').get_attribute('aria-pressed') == 'true'
         assert tab.locator('#viewport-view').input_value() == 'front'

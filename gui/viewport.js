@@ -397,7 +397,6 @@ function init() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1;
 
   scene  = new THREE.Scene();
   let environment = null;
@@ -407,7 +406,6 @@ function init() {
     // One small, offline studio environment shared by every model open.
     environment = pmrem.fromScene(room, .04);
     scene.environment = environment.texture;
-    scene.environmentIntensity = .45;
     room.dispose(); pmrem.dispose();
   }
   buildEnvironment();
@@ -437,10 +435,10 @@ function init() {
   controls.dampingFactor = 0.08;
   controls.addEventListener('change', invalidateFrame);
 
-  const hemisphere = new THREE.HemisphereLight(0xffffff, 0x404050, .45); scene.add(hemisphere);
-  const key  = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(1, 2, 1.5);   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xe0eaff, 0.78); fill.position.set(-1.35, 0.75, -1.7); scene.add(fill);
-  const rim = new THREE.DirectionalLight(0xffffff, 0); rim.visible = false; scene.add(rim);
+  // Inspection applies the selected light recipe on first open and on changes.
+  const hemisphere = new THREE.HemisphereLight();
+  const key = new THREE.DirectionalLight(), fill = new THREE.DirectionalLight(), rim = new THREE.DirectionalLight();
+  scene.add(hemisphere, key, fill, rim);
 
   grid = createViewportFloor();
   scene.add(grid);
