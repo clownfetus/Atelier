@@ -168,3 +168,4 @@ body[data-page=workspace] .topbar-navigation { margin-right:auto; }
 #workspace #viewport-guided-advanced .vp-material-search { display:flex; }
 #workspace .vp-region-fine > summary { margin-block-start:4px; color:var(--muted); font:var(--studio-type-detail); cursor:pointer; }
 #workspace #viewport-guided-advanced:not([open]) { position:sticky; bottom:0; z-index:1; background:var(--bg2); }
+#workspace .vp-recolour { border-top:0; margin-top:0; }
