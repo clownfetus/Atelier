@@ -311,9 +311,11 @@
    own fill stays transparent so the sliding opaque plate provides the fill. */
 .at-detent-host.is-detent-active > button[aria-current="page"],
 .at-detent-host.is-detent-active > button[aria-pressed="true"],
+.at-detent-host.is-detent-active > button[aria-selected="true"],
 .at-detent-host.is-detent-active > button.active {
   background: transparent !important;
   border-color: transparent !important;
+  box-shadow: none !important;
 }
 #app-pages.at-detent-host.is-detent-active .at-detent-plate {
   border-radius: var(--studio-shape-small, 6px);
@@ -323,8 +325,41 @@
 #viewport-inspect-tools .vp-segment.at-detent-host.is-detent-active .at-detent-plate {
   background: var(--acc);
 }
+#viewport-peni-forms.at-detent-host.is-detent-active .at-detent-plate {
+  background: var(--md-sys-color-primary);
+}
+.is-assembly #viewport-peni-forms.at-detent-host.is-detent-active .at-detent-plate {
+  background: var(--acc);
+}
 .mb-compare.at-detent-host.is-detent-active .at-detent-plate {
   background: var(--md-sys-color-primary-container);
+}
+.settings-tabs.at-detent-host.is-detent-active .at-detent-plate {
+  border-radius: var(--studio-shape-small, 6px);
+  background: var(--bg3);
+  border: 1px solid color-mix(in srgb, var(--acc) 50%, var(--border));
+  box-shadow: var(--studio-elevation-card);
+}
+:root[data-palette="studio"] #setup-dialog .settings-tabs.at-detent-host.is-detent-active .at-detent-plate {
+  box-shadow: inset 0 -2px var(--acc), var(--studio-elevation-card);
+}
+.as-ab-segment.at-detent-host.is-detent-active .at-detent-plate {
+  border-radius: calc(var(--studio-shape-small, 6px) - 2px);
+  background: var(--bg3);
+}
+.roster-filters.at-detent-host.is-detent-active .at-detent-plate {
+  border-radius: var(--studio-shape-small, 6px);
+  background: var(--md-sys-color-primary-container);
+}
+.assembly-sidebar-tabs.at-detent-host.is-detent-active .at-detent-plate {
+  border-radius: var(--studio-shape-small, 6px);
+  background: var(--vp-selected);
+  box-shadow: inset 0 -2px var(--acc);
+}
+.mb-channel-pills.at-detent-host.is-detent-active .at-detent-plate {
+  border-radius: var(--studio-shape-xs, 4px);
+  background: var(--md-sys-color-primary-container);
+  border: 1px solid var(--acc);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -433,9 +468,122 @@
   height: 9px;
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   07 · Tactile Micro-Detents & Smooth <details> Disclosures
+   ═══════════════════════════════════════════════════════════════════════════ */
+.as-cat-pill,
+.tray-type-pill,
+.ht-look-card,
+.md-icon-btn {
+  transition: transform var(--studio-motion-fast) var(--studio-easing-effects-fast),
+              background-color var(--studio-motion-fast) var(--studio-easing),
+              border-color var(--studio-motion-fast) var(--studio-easing),
+              color var(--studio-motion-fast) var(--studio-easing);
+}
+.as-cat-pill:active,
+.tray-type-pill:active,
+.ht-look-card:active,
+.md-icon-btn:active {
+  transform: scale(0.97);
+}
+
+@supports (interpolate-size: allow-keywords) {
+  details:not(.vp-menu)::details-content {
+    block-size: 0;
+    overflow: hidden;
+    transition: block-size var(--studio-motion-unfold) var(--studio-easing-unfold),
+                content-visibility var(--studio-motion-unfold) allow-discrete;
+  }
+  details:not(.vp-menu)[open]::details-content {
+    block-size: auto;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   08 · Scroll-Driven Sticky Depth Shadows (Pure CSS, Zero DOM Overhead)
+   ═══════════════════════════════════════════════════════════════════════════ */
+@supports (animation-timeline: scroll()) {
+  @keyframes at-scroll-depth {
+    from { box-shadow: inset 0 0 0 transparent; }
+    to   { box-shadow: inset 0 1px 0 var(--border), inset 0 10px 12px -10px rgb(0 0 0 / 26%); }
+  }
+  #grid-area,
+  #sidebar-list,
+  .cmd-list,
+  .as-browser-list,
+  .mat-body {
+    animation: at-scroll-depth linear both;
+    animation-timeline: scroll(self);
+    animation-range: 0 24px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   09 · Precision Focus Hairline Sweep (Search Bars)
+   ═══════════════════════════════════════════════════════════════════════════ */
+.cmd-search-bar {
+  position: relative;
+}
+#searchbar::after,
+.cmd-search-bar::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 1px;
+  pointer-events: none;
+  opacity: 0;
+  --at-focus-sweep: 0%;
+  background: linear-gradient(
+    90deg,
+    var(--atelier-texture),
+    var(--acc) var(--at-focus-sweep),
+    transparent calc(var(--at-focus-sweep) + 0.1%)
+  );
+  transition: --at-focus-sweep var(--studio-motion-unfold) var(--studio-easing-unfold),
+              opacity var(--studio-motion-fast) var(--studio-easing-effects-fast);
+}
+#searchbar:focus-within::after,
+.cmd-search-bar:focus-within::after {
+  opacity: 1;
+  --at-focus-sweep: 100%;
+}
+
+:root[data-motion-mode="off"] :is(.as-cat-pill, .tray-type-pill, .ht-look-card, .md-icon-btn),
+:root[data-motion="reduce"] :is(.as-cat-pill, .tray-type-pill, .ht-look-card, .md-icon-btn) {
+  transform: none !important;
+  transition: none !important;
+}
+:root[data-motion-mode="off"] details:not(.vp-menu)::details-content,
+:root[data-motion="reduce"] details:not(.vp-menu)::details-content {
+  transition: none !important;
+}
+:root[data-motion-mode="off"] :is(#grid-area, #sidebar-list, .cmd-list, .as-browser-list, .mat-body),
+:root[data-motion="reduce"] :is(#grid-area, #sidebar-list, .cmd-list, .as-browser-list, .mat-body) {
+  animation: none !important;
+  box-shadow: none !important;
+}
+:root[data-motion-mode="off"] :is(#searchbar, .cmd-search-bar)::after,
+:root[data-motion="reduce"] :is(#searchbar, .cmd-search-bar)::after {
+  transition: none !important;
+  --at-focus-sweep: 100%;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .at-detent-plate,
-  .mod-comp-seg {
+  .mod-comp-seg,
+  details:not(.vp-menu)::details-content,
+  #searchbar::after,
+  .cmd-search-bar::after {
     transition: none !important;
+  }
+  #grid-area,
+  #sidebar-list,
+  .cmd-list,
+  .as-browser-list,
+  .mat-body {
+    animation: none !important;
   }
 }

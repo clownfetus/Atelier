@@ -39,6 +39,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
   let clipRevision = 0;
   let dropRevision = 0;
   let subtitleSearchRevision = 0;
+  let stageSyncVersion = null;
 
   const state = {
     project: null,
@@ -75,6 +76,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     statusText: '',
   };
 
+  let lastOpenedBankId = '';
   function clipContext() {
     const clip = state.clip;
     const project = state.project;
@@ -286,7 +288,8 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     if (version === state.version) return;
     stopPlayback({keepPosition: true});
     state.version = version;
-    renderStage();
+    if (stageSyncVersion) stageSyncVersion();
+    else renderStage();
     dlg.querySelector('#' + focusId)?.focus({preventScroll: true});
   }
 
@@ -315,9 +318,12 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
   function updateTransportReadout() {
     if (!dlg) return;
     const btn = dlg.querySelector('#as-play-btn');
+    const waveCard = dlg.querySelector('.as-wave-card');
     const timeEl = dlg.querySelector('#as-time');
     const playing = !!(audioEl && !audioEl.paused && !audioEl.ended);
+    if (waveCard) waveCard.classList.toggle('is-playing', playing);
     if (btn) {
+      btn.classList.toggle('is-playing', playing);
       const wantState = playing ? 'playing' : 'paused';
       if (btn.dataset.playState !== wantState) {
         btn.dataset.playState = wantState;
@@ -1378,6 +1384,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
           state.openBanks.delete(id);
           renderBrowser();
         } else {
+          lastOpenedBankId = id;
           state.openBanks.add(id);
           loadBankClips(id);
         }
@@ -1408,6 +1415,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
                 clip.game_rel === state.selectedGameRel,
               ));
             }
+          }
+          if (id === lastOpenedBankId) {
+            lastOpenedBankId = '';
+            requestAnimationFrame(() => window.AtelierMotion?.unfold?.(body, 'top', 220));
           }
         }
         card.append(body);
@@ -1563,6 +1574,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
 
   function renderStage() {
     if (!dlg) return;
+    stageSyncVersion = null;
     const stage = dlg.querySelector('#as-stage');
     dlg.querySelector('.as-compact-transport').replaceChildren();
     stage.replaceChildren();
@@ -1645,6 +1657,8 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       if (editState.textContent !== label) editState.textContent = label;
     };
     updateEditState();
+    const abSeg = head.querySelector('.as-ab-segment');
+    window.AtelierMotion?.detent?.attach(abSeg, 'button');
     stage.append(head);
 
     // 2. Waveform Stage & Transport (immediately playable at the top)
@@ -1657,7 +1671,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
            title="Click or use arrow keys to seek">
         <canvas id="as-wave-canvas" aria-hidden="true"></canvas>
       </div>
-      ${state.version === 'original' && clip.original_error ? `<div class="as-wave-notice"></div>` : ''}
+      <div class="as-wave-notice" hidden></div>
       <div class="as-transport">
         <div class="as-transport-left">
           <button type="button" class="as-play-btn" id="as-play-btn" title="Play or pause (Space)">${PLAY_SVG}<span>Play</span></button>
@@ -1668,17 +1682,32 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       </div>
     `;
     const noticeEl = waveCard.querySelector('.as-wave-notice');
-    if (noticeEl) {
-      noticeEl.textContent = `${clip.original_error} You can still drop and audition your replacement clip below.`;
+    const lufsEl = waveCard.querySelector('#as-lufs-readout');
+    function syncPreviewVersion() {
+      head.querySelector('#as-ver-orig').setAttribute('aria-pressed', String(state.version === 'original'));
+      head.querySelector('#as-ver-edit').setAttribute('aria-pressed', String(state.version === 'edited'));
+      if (noticeEl) {
+        const showNotice = state.version === 'original' && !!clip.original_error;
+        noticeEl.hidden = !showNotice;
+        noticeEl.textContent = showNotice
+          ? `${clip.original_error} You can still drop and audition your replacement clip below.`
+          : '';
+      }
+      if (lufsEl) {
+        const lufsParts = [];
+        if (typeof origLufs === 'number') lufsParts.push(`Original: ${origLufs.toFixed(1)} LUFS`);
+        if (state.version === 'edited' && typeof editLufs === 'number') {
+          lufsParts.push(`Edited: ${editLufs.toFixed(1)} LUFS`);
+        } else if (state.dsp.match_lufs && typeof origLufs === 'number') {
+          lufsParts.push('Auto-match ON');
+        }
+        lufsEl.textContent = lufsParts.join(' · ');
+      }
+      updateTransportReadout();
+      requestAnimationFrame(drawWaveform);
     }
-    const lufsParts = [];
-    if (typeof origLufs === 'number') lufsParts.push(`Original: ${origLufs.toFixed(1)} LUFS`);
-    if (state.version === 'edited' && typeof editLufs === 'number') {
-      lufsParts.push(`Edited: ${editLufs.toFixed(1)} LUFS`);
-    } else if (state.dsp.match_lufs && typeof origLufs === 'number') {
-      lufsParts.push('Auto-match ON');
-    }
-    waveCard.querySelector('#as-lufs-readout').textContent = lufsParts.join(' · ');
+    stageSyncVersion = syncPreviewVersion;
+    syncPreviewVersion();
 
     waveCard.querySelector('#as-play-btn').addEventListener('click', togglePlay);
     waveCard.querySelector('#as-loop-btn').addEventListener('click', e => {

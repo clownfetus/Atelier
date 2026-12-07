@@ -124,6 +124,7 @@
     const activeFn = isActive || (el =>
       el.getAttribute('aria-current') === 'page' ||
       el.getAttribute('aria-pressed') === 'true' ||
+      el.getAttribute('aria-selected') === 'true' ||
       el.classList.contains('active') ||
       el.classList.contains('is-active')
     );
@@ -173,11 +174,15 @@
       plate.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
 
       if (shouldAnimate) {
+        window.AtelierFoley?.detent?.();
         const dx = next.x - lastRect.x;
         const dy = next.y - lastRect.y;
         const recoilX = mode === 'full' ? Math.sign(dx) * Math.min(2.2, Math.abs(dx) * 0.03) : 0;
         const recoilY = mode === 'full' ? Math.sign(dy) * Math.min(1.5, Math.abs(dy) * 0.03) : 0;
-        const dur = mode === 'full' ? 210 : 140;
+        const dur = mode === 'full' ? (window.AtelierMotion?.springMs?.spatialFast || 240) : 150;
+        const easing = mode === 'full'
+          ? (window.AtelierMotion?.ease?.spatialFast || 'cubic-bezier(0.22, 1, 0.36, 1)')
+          : (window.AtelierMotion?.ease?.standard || 'cubic-bezier(0.2, 0, 0, 1)');
         const frames = mode === 'full'
           ? [
               { transform: `translate3d(${lastRect.x}px, ${lastRect.y}px, 0)`, width: `${lastRect.w}px`, height: `${lastRect.h}px` },
@@ -190,7 +195,7 @@
             ];
         anim = plate.animate(frames, {
           duration: dur,
-          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          easing,
         });
         anim.onfinish = () => { anim = null; };
       }
@@ -204,9 +209,9 @@
     }
 
     const mo = new MutationObserver(records => {
-      if (records.some(r => r.target !== plate && r.target !== container)) scheduleSync(true);
+      if (records.some(r => r.target !== plate && (r.type === 'childList' || r.target !== container))) scheduleSync(true);
     });
-    mo.observe(container, { attributes: true, subtree: true, attributeFilter: ['aria-current', 'aria-pressed', 'class', 'hidden'] });
+    mo.observe(container, { childList: true, attributes: true, subtree: true, attributeFilter: ['aria-current', 'aria-pressed', 'aria-selected', 'class', 'hidden'] });
     let ro = null;
     if (typeof ResizeObserver === 'function') {
       ro = new ResizeObserver(() => scheduleSync(false));
@@ -566,7 +571,7 @@
   function initDetents() {
     const appPages = document.getElementById('app-pages');
     if (appPages) attachDetent(appPages, 'button');
-    document.querySelectorAll('#viewport-inspect-tools .vp-segment').forEach(seg => attachDetent(seg, 'button'));
+    document.querySelectorAll('#viewport-inspect-tools .vp-segment, #viewport-peni-forms').forEach(seg => attachDetent(seg, 'button'));
     document.querySelectorAll('.mb-compare').forEach(seg => attachDetent(seg, 'button'));
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initDetents);

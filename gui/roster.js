@@ -29,7 +29,7 @@
     }
     return logoCache.get(cid);
   }
-  let hoverCardEl = null, hoverCardTimer = 0, hoverCardAnchor = null, hoverCardToken = 0;
+  let hoverCardEl = null, hoverCardTimer = 0, hoverCardAnchor = null, hoverCardToken = 0, lastHoverClosedAt = 0;
   const host = () => document.getElementById('hero-roster');
 
   function ensureHoverCard() {
@@ -68,8 +68,7 @@
     let top = rect.top - cardH - gap;
     if (top < pad) top = rect.bottom + gap;
     top = Math.max(pad, Math.min(window.innerHeight - cardH - pad, top));
-    card.style.left = Math.round(left) + 'px';
-    card.style.top = Math.round(top) + 'px';
+    card.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
   }
 
   function hideHoverCard() {
@@ -77,7 +76,11 @@
     hoverCardTimer = 0;
     hoverCardAnchor = null;
     hoverCardToken++;
-    if (hoverCardEl) hoverCardEl.hidden = true;
+    if (hoverCardEl) {
+      if (!hoverCardEl.hidden) lastHoverClosedAt = performance.now();
+      hoverCardEl.classList.remove('is-gliding');
+      hoverCardEl.hidden = true;
+    }
   }
 
   function renderHoverSwatches(hostEl, colours) {
@@ -94,6 +97,7 @@
 
   function showHoverCard(anchor, info) {
     if (!anchor?.isConnected || !info) return;
+    const wasVisible = !!(hoverCardEl && !hoverCardEl.hidden) || (performance.now() - lastHoverClosedAt < 140);
     const card = ensureHoverCard();
     const token = ++hoverCardToken;
     hoverCardAnchor = anchor;
@@ -160,8 +164,11 @@
       });
     }
 
+    const canGlide = window.AtelierMotionPolicy ? window.AtelierMotionPolicy.allows(1) : !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    card.classList.toggle('is-gliding', wasVisible && canGlide);
     card.hidden = false;
     positionHoverCard(card, anchor);
+    if (!wasVisible) window.AtelierMotion?.unfold?.(card, 'top', 200);
   }
 
   function attachHoverCard(el, getInfo) {
@@ -355,6 +362,7 @@
     for(const [value,label] of [['all','All'],['edited','Edited'],['recent','Recently opened']]) {
       const button=document.createElement('button');button.className='btn';button.textContent=label;button.setAttribute('aria-pressed',String(value===filter));button.addEventListener('click',()=>{filter=value;render();});filters.append(button);
     }
+    window.AtelierMotion?.detent?.attach(filters, 'button');
     const heroes=document.createElement('div'); heroes.className='roster-strip'; heroes.setAttribute('role','group'); heroes.setAttribute('aria-label','Heroes');
     const skins=document.createElement('div'); skins.className='roster-skins'; skins.setAttribute('role','group'); skins.setAttribute('aria-label','Selected hero costumes');
     const skinCarousel=carousel(skins,'skins');

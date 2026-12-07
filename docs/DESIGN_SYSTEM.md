@@ -558,7 +558,15 @@ Controls and text retain solid panel surfaces.
 
 Posters/turntables use the selected presentation mode.
 
-Opt-in foley synthesizes three brief stage sounds with WebAudio. It defaults off,
-requires Full and a visible document, starts only after an enabled user gesture,
-and cancels active sources when disabled, hidden or reduced. No audio assets or
-audio dependencies are downloaded. Micro feedback and refused stages stay silent.
+Opt-in foley synthesizes brief stage and control sounds with WebAudio (`click`, `seat`,
+`texture`, `mesh`, `material`, `detent`, `toggle`). It defaults off, requires Full and a visible
+document, starts only after an enabled user gesture, and cancels active sources when disabled,
+hidden or reduced. No audio assets or audio dependencies are downloaded. Micro feedback and
+refused stages stay silent.
+
+## Material 3 Expressive refinement & modern CSS
+
+- **Dual motion scheme (`tokens.css`, `timing.js`):** Spatial `linear()` springs (`--studio-spring-spatial-fast` 240ms, `--studio-spring-spatial-default` 340ms, `--studio-spring-spatial-slow` 480ms) govern movement—switches, range thumbs, universal FLIP detent plates (`AtelierMotion.detent.attach`), and gliding roster hover cards—while critically damped effects curves (`--studio-easing-effects-fast`, `--studio-easing-effects-default`) govern colours, borders, and scrims. In `Calm`, spatial tokens remap to critically damped curves without overshoot; in `Off` and `prefers-reduced-motion: reduce`, transitions and animations settle immediately.
+- **Unified native `<dialog>` & picker unfolds:** Native `<dialog>` overlays (`#hero-theme-dialog`, `#audio-studio-dialog`, `#patch-radar-dialog`, `#asset-refs-dialog`) share `allow-discrete` exit transitions in `continuity.css` (`dialog-unfold` / `dialog-fold` + `::backdrop` fade) without delaying synchronous `.open` state. Customizable `base-select` pickers unfold via `@starting-style` and rotate `::picker-icon` on `:open`.
+- **Smooth disclosures & scroll-driven depth:** `:root` enables `interpolate-size: allow-keywords` so non-popover `<details>` accordions animate `::details-content` `block-size` smoothly. Scrollable panes (`#grid-area`, `#sidebar-list`, `.cmd-list`, `.as-browser-list`, `.mat-body`) use CSS `animation-timeline: scroll(self)` inset shadows over the first 24px of scroll with zero DOM or JS overhead.
+- **Shared-axis continuity & OKLCH washes:** Settings tabs, Command Palette open rows (capped 6-item micro-stagger on initial open only), Workspace costume refreshes, and SoundBank expansions use clipped directional unfolds; status and tint washes pair `color-mix(in srgb, ...)` fallbacks with `color-mix(in oklch, ...)`. Repository design and UI craft rules live in `.agents/skills/atelier-design-system/SKILL.md`.

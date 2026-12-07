@@ -126,12 +126,47 @@
     });
   }
 
+  // Physical detent plate glide: whisper-quiet high-Q mechanical tick.
+  function detent() {
+    return playVoice('detent', 0.055, (ctx, time, out) => {
+      out.gain.value = 0.22;
+      const noise = makeNoise(ctx, 0.014, 6);
+      const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 4400; band.Q.value = 2.8;
+      noise.connect(band).connect(out); noise.start(time);
+      return [noise];
+    });
+  }
+
+  // Toggle switch snap: subtle rising or falling tactile pitch step.
+  function toggle(on = true) {
+    return playVoice('toggle', 0.06, (ctx, time, out) => {
+      out.gain.value = 0.24;
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(on ? 360 : 440, time);
+      osc.frequency.exponentialRampToValueAtTime(on ? 520 : 300, time + 0.036);
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.exponentialRampToValueAtTime(0.5, time + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.042);
+      osc.connect(gain).connect(out); osc.start(time); osc.stop(time + 0.048);
+      return [osc];
+    });
+  }
+
   function sync(){const control=document.getElementById('settings-foley');if(control)control.checked=enabled;}
-  document.addEventListener('DOMContentLoaded',()=>{sync();document.getElementById('settings-foley')?.addEventListener('change',event=>{enabled=event.target.checked;try{localStorage.setItem('atelier.foley',enabled?'1':'0');}catch(_){}if(!enabled)stop();});});
+  document.addEventListener('DOMContentLoaded',()=>{
+    sync();
+    document.getElementById('settings-foley')?.addEventListener('change',event=>{enabled=event.target.checked;try{localStorage.setItem('atelier.foley',enabled?'1':'0');}catch(_){}if(!enabled)stop();});
+  });
+  document.addEventListener('change', event => {
+    const input = event.target;
+    if (!input || input.type !== 'checkbox' || input.id === 'settings-foley') return;
+    if (input.closest('.switch') || input.classList.contains('switch')) toggle(input.checked);
+  });
   window.addEventListener('storage',event=>{if(event.key==='atelier.foley'){enabled=event.newValue==='1';sync();}});
   const stop=()=>{for(const {source,gain} of active){try{source.stop();}catch(_){}try{gain.disconnect();}catch(_){}}active.clear();if(context?.state==='running')context.suspend().catch(()=>{});};
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
   AtelierMotionPolicy.query().addEventListener('change',()=>{if(!allowed())stop();});
   window.addEventListener('pagehide',()=>{stop();context?.close().catch(()=>{});context=null;});
-  window.AtelierFoley=Object.freeze({click,seat,texture,mesh,material,enabled:()=>enabled});
+  window.AtelierFoley=Object.freeze({click,seat,texture,mesh,material,detent,toggle,enabled:()=>enabled});
 })();

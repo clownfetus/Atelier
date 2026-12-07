@@ -250,7 +250,7 @@
     updatePreview(filtered[activeIndex] || null);
   }
 
-  function renderCommands(rawQuery = '') {
+  function renderCommands(rawQuery = '', { stagger = false } = {}) {
     const list = cmdOverlay.querySelector('#cmd-list');
     const q = rawQuery.trim().toLowerCase();
     const terms = q ? q.split(/\s+/).filter(Boolean) : [];
@@ -353,6 +353,17 @@
       list.append(btn);
     });
     if (window.lucide) window.lucide.createIcons({ nodes: [list] });
+    if (stagger && window.AtelierMotionPolicy?.mode?.() === 'full' && !document.hidden) {
+      const items = [...list.querySelectorAll('.cmd-item')].slice(0, 6);
+      const easing = window.AtelierMotion?.ease?.unfold || 'cubic-bezier(0.16, 1, 0.3, 1)';
+      items.forEach((btn, idx) => {
+        if (typeof btn.animate !== 'function') return;
+        btn.animate(
+          [{ clipPath: 'inset(0 0 100% 0)', translate: '0 4px' }, { clipPath: 'inset(0)', translate: '0 0' }],
+          { duration: 160, delay: idx * 14, easing, fill: 'backwards' },
+        );
+      });
+    }
     syncActive();
   }
 
@@ -362,7 +373,7 @@
     root.classList.add('active');
     const input = root.querySelector('#cmd-input');
     input.value = '';
-    renderCommands('');
+    renderCommands('', { stagger: true });
     input.focus();
   }
 

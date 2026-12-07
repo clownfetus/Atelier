@@ -28,3 +28,5 @@ the current reference.
 - Keep motion changes in the presentation layer. Asset processing, project
   formats, native tools, server routes and artwork rendering are outside that
   scope.
+- For UI styling, animations, tokens, and Chromium/WebView2 CSS craft, follow
+  `.agents/skills/atelier-design-system/SKILL.md` alongside `docs/DESIGN_SYSTEM.md`.

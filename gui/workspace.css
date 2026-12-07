@@ -34,12 +34,12 @@ body[data-page=workspace] .topbar-navigation { margin-right:auto; }
 .workspace-steps { display:flex; flex:none; gap:26px; padding:10px 16px; margin:0; list-style:none; background:var(--surface-panel); border:1px solid var(--line); border-radius:var(--studio-shape-medium); }
 .workspace-steps[hidden] { display:none; }
 .workspace-steps li { flex:1; display:flex; align-items:center; gap:10px; color:var(--text-muted); }
-.workspace-steps li > span { flex:none; display:grid; place-items:center; width:28px; height:28px; border:1px solid var(--line); border-radius:50%; font-size:12px; font-weight:600; }
+.workspace-steps li > span { flex:none; display:grid; place-items:center; width:28px; height:28px; border:1px solid var(--line); border-radius:50%; font-size:12px; font-weight:600; transition:background-color var(--studio-motion-fast) var(--studio-easing), border-color var(--studio-motion-fast) var(--studio-easing), color var(--studio-motion-fast) var(--studio-easing), transform var(--studio-spring-spatial-fast-duration) var(--studio-spring-spatial-fast); }
 .workspace-steps strong,.workspace-steps small { display:block; }
 .workspace-steps strong { font:600 13px/1.4 var(--font-ui); }
 .workspace-steps small { margin-top:2px; font:400 12px/1.4 var(--font-ui); }
 .workspace-steps [aria-current=step] { color:var(--text); }
-.workspace-steps [aria-current=step] > span { background:var(--drop); border-color:var(--drop); color:var(--on-drop); }
+.workspace-steps [aria-current=step] > span { background:var(--drop); border-color:var(--drop); color:var(--on-drop); transform:scale(1.06); }
 #workspace.is-editing { padding-block:14px 18px; gap:10px; }
 #workspace.is-editing .workspace-heading p { display:none; }
 #workspace.is-editing .workspace-steps { gap:16px; padding:6px 14px; }

@@ -97,10 +97,40 @@
   .overlay:not(.active) { pointer-events: none; }
   .overlay:not(.active):not(.mounted) { animation: scrim-out var(--studio-motion-exit) var(--studio-easing-exit) forwards; }
   .overlay:not(.active):not(.mounted) > :first-child { animation: dialog-fold var(--studio-motion-fold) var(--studio-easing-exit) forwards; }
+
+  :is(#hero-theme-dialog, #audio-studio-dialog, #patch-radar-dialog, #asset-refs-dialog) {
+    transition: display var(--studio-motion-fold) allow-discrete, overlay var(--studio-motion-fold) allow-discrete;
+  }
+  :is(#hero-theme-dialog, #audio-studio-dialog, #patch-radar-dialog, #asset-refs-dialog)::backdrop {
+    transition: display var(--studio-motion-exit) allow-discrete,
+                overlay var(--studio-motion-exit) allow-discrete,
+                background-color var(--studio-motion-exit) var(--studio-easing-exit);
+  }
+  :is(#hero-theme-dialog, #audio-studio-dialog, #patch-radar-dialog, #asset-refs-dialog):not([open])::backdrop {
+    background: transparent;
+  }
+  :is(#hero-theme-dialog, #audio-studio-dialog, #patch-radar-dialog, #asset-refs-dialog)[open]::backdrop {
+    background: var(--studio-scrim);
+  }
+  @starting-style {
+    :is(#hero-theme-dialog, #audio-studio-dialog, #patch-radar-dialog, #asset-refs-dialog)[open]::backdrop {
+      background: transparent;
+    }
+  }
+  :is(#hero-theme-dialog, #audio-studio-dialog, #patch-radar-dialog, #asset-refs-dialog):not([open]) {
+    pointer-events: none;
+    animation: dialog-fold var(--studio-motion-fold) var(--studio-easing-exit) forwards;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .overlay, .library-hero-art, #library-hero::before { transition: none !important; }
+  .overlay, .library-hero-art, #library-hero::before,
+  :is(#hero-theme-dialog, #audio-studio-dialog, #patch-radar-dialog, #asset-refs-dialog),
+  :is(#hero-theme-dialog, #audio-studio-dialog, #patch-radar-dialog, #asset-refs-dialog)::backdrop { transition: none !important; animation: none !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
-:root[data-motion=reduce] .library-hero-art, :root[data-motion=reduce] #library-hero::before { transition: none; }
+:root[data-motion=reduce] .library-hero-art, :root[data-motion=reduce] #library-hero::before,
+:root[data-motion=reduce] :is(#hero-theme-dialog, #audio-studio-dialog, #patch-radar-dialog, #asset-refs-dialog),
+:root[data-motion=reduce] :is(#hero-theme-dialog, #audio-studio-dialog, #patch-radar-dialog, #asset-refs-dialog)::backdrop,
+:root[data-motion-mode=off] :is(#hero-theme-dialog, #audio-studio-dialog, #patch-radar-dialog, #asset-refs-dialog),
+:root[data-motion-mode=off] :is(#hero-theme-dialog, #audio-studio-dialog, #patch-radar-dialog, #asset-refs-dialog)::backdrop { transition: none !important; animation: none !important; }
 :root[data-motion=reduce]::view-transition-group(*), :root[data-motion=reduce]::view-transition-old(*), :root[data-motion=reduce]::view-transition-new(*) { animation:none !important; }

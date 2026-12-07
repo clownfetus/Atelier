@@ -85,7 +85,7 @@
   border-radius: 50%;
   background: var(--muted);
 }
-.as-tool-pill.is-ready .as-tool-dot { background: var(--status-success, #34c759); }
+.as-tool-pill.is-ready .as-tool-dot { background: var(--status-complete); }
 
 /* ── Two-pane workbench ─────────────────────────────────────────────────────── */
 .as-workbench {
@@ -558,6 +558,11 @@
   border: 1px solid var(--border);
   background: var(--bg);
   overflow: hidden;
+  transition: border-color var(--studio-motion-fast) var(--studio-easing-effects-fast);
+}
+.as-wave-card.is-playing {
+  border-color: color-mix(in srgb, var(--acc) 55%, var(--border));
+  border-color: color-mix(in oklch, var(--acc) 55%, var(--border));
 }
 .as-wave-canvas-wrap {
   position: relative;
@@ -581,6 +586,7 @@
   padding: 8px 12px;
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--status-warning) 10%, var(--bg));
+  background: color-mix(in oklch, var(--status-warning) 10%, var(--bg));
   color: var(--muted);
   font-size: var(--studio-text-micro);
   line-height: 1.4;
@@ -614,6 +620,18 @@
   font-size: var(--studio-text-detail);
   font-weight: 600;
   cursor: pointer;
+  transition: transform var(--studio-spring-spatial-fast-duration) var(--studio-spring-spatial-fast), box-shadow var(--studio-motion-fast) var(--studio-easing-effects-fast);
+}
+.as-play-btn:active:not(:disabled) { transform: scale(0.97); }
+:root[data-motion-mode="full"] .as-play-btn.is-playing {
+  animation: as-play-pulse 1.6s var(--studio-easing) infinite;
+}
+@keyframes as-play-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--acc) 32%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--acc) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .as-play-btn.is-playing { animation: none; }
 }
 .as-play-btn:disabled { opacity: .45; cursor: not-allowed; }
 .as-time {
@@ -646,11 +664,14 @@
 .as-dropzone.is-dragover {
   border-color: var(--acc);
   background: color-mix(in srgb, var(--acc) 7%, var(--bg));
+  background: color-mix(in oklch, var(--acc) 7%, var(--bg));
 }
 .as-dropzone.is-staged {
   border-style: solid;
   border-color: color-mix(in srgb, var(--acc) 60%, var(--border));
+  border-color: color-mix(in oklch, var(--acc) 60%, var(--border));
   background: color-mix(in srgb, var(--acc) 5%, var(--bg));
+  background: color-mix(in oklch, var(--acc) 5%, var(--bg));
 }
 .as-drop-actions {
   display: flex;

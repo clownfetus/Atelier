@@ -454,6 +454,7 @@ svg.card-icon.folder-icon { display: block; }
 #tray-selection[hidden], #tray-menu-btn[hidden] { display: none; }
 #tray-menu-btn, #tray-include-all, #tray-controls-toggle { min-height: 28px; padding: 0 8px; font: var(--studio-type-detail); }
 #tray-controls-toggle { position: relative; padding-inline: 6px; }
+#tray-controls-toggle svg { transition: transform var(--studio-spring-spatial-fast-duration) var(--studio-spring-spatial-fast); }
 #tray-controls-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 #tray-controls-toggle[aria-expanded="false"]:has(+ #tray-controls-status:not(:empty))::after {
   content: '';
@@ -668,12 +669,12 @@ svg.card-icon.folder-icon { display: block; }
   border-radius: var(--studio-shape-full);
   background: var(--muted);
   box-shadow: 0 1px 3px rgb(0 0 0 / 32%);
-  transition: transform var(--studio-motion-fast) var(--studio-easing), width var(--studio-motion-fast) var(--studio-easing), background var(--studio-motion-fast) var(--studio-easing);
+  transition: transform var(--studio-spring-spatial-fast-duration) var(--studio-spring-spatial-fast), width var(--studio-motion-fast) var(--studio-easing-effects-fast), background-color var(--studio-motion-fast) var(--studio-easing-effects-fast);
 }
-.switch input:not(:disabled):active + .switch-track::before { width: 19px; }
+.switch input:not(:disabled):active + .switch-track::before { width: 20px; }
 .switch input:checked + .switch-track { background: var(--acc); border-color: var(--acc); box-shadow: none; }
 .switch input:checked + .switch-track::before { background: var(--md-sys-color-on-primary); transform: translateX(16px); }
-.switch input:checked:not(:disabled):active + .switch-track::before { transform: translateX(13px); }
+.switch input:checked:not(:disabled):active + .switch-track::before { transform: translateX(12px); }
 .switch input:focus-visible + .switch-track { outline: 2px solid var(--blue); outline-offset: 1px; }
 /* An edited texture card under a dragged image: a plain outline in the text colour. */
 .card.texture-drop-target { outline: 2px solid var(--text); outline-offset: -4px; }
@@ -1295,7 +1296,7 @@ progress:not([value]) { display: none; }
   border-radius: var(--studio-shape-medium);
   background: var(--bg2);
   color: var(--text);
-  box-shadow: var(--studio-elevation-popover);
+  box-shadow: var(--studio-elevation-menu);
   overflow: hidden;
   pointer-events: none;
 }
@@ -1738,7 +1739,7 @@ input[type=range]::-webkit-slider-thumb {
   background: var(--bg2);
   border: 2px solid var(--acc);
   box-shadow: 0 1px 3px rgb(0 0 0 / 28%);
-  transition: transform var(--studio-motion-fast) var(--studio-easing), background-color var(--studio-motion-fast) var(--studio-easing), box-shadow var(--studio-motion-fast) var(--studio-easing);
+  transition: transform var(--studio-spring-spatial-fast-duration) var(--studio-spring-spatial-fast), background-color var(--studio-motion-fast) var(--studio-easing-effects-fast), box-shadow var(--studio-motion-fast) var(--studio-easing-effects-fast);
 }
 input[type=range]:not(:disabled):hover::-webkit-slider-thumb {
   transform: scale(1.14);
@@ -1765,7 +1766,7 @@ input[type=range]::-moz-range-thumb {
   background: var(--bg2);
   border: 2px solid var(--acc);
   box-shadow: 0 1px 3px rgb(0 0 0 / 28%);
-  transition: transform var(--studio-motion-fast) var(--studio-easing), background-color var(--studio-motion-fast) var(--studio-easing);
+  transition: transform var(--studio-spring-spatial-fast-duration) var(--studio-spring-spatial-fast), background-color var(--studio-motion-fast) var(--studio-easing-effects-fast);
 }
 input[type=range]:not(:disabled):hover::-moz-range-thumb { transform: scale(1.14); }
 input[type=range]:not(:disabled):active::-moz-range-thumb { background: var(--acc); }
@@ -1793,12 +1794,47 @@ select:focus-visible { border-color: var(--acc); }
    OS picker; supported engines also expose its selected/hover/menu surface. */
 @supports (appearance: base-select) {
   select:not([multiple]):not([size]), select:not([multiple]):not([size])::picker(select) { appearance: base-select; }
-  select::picker(select) { background: var(--bg2); color: var(--text); border: 1px solid var(--border); border-radius: var(--studio-shape-medium); box-shadow: var(--studio-shadow); padding: 4px; max-height: min(360px, 65vh); }
-  select::picker-icon { color: var(--muted); }
+  select::picker(select) {
+    background: var(--bg2); color: var(--text); border: 1px solid var(--border);
+    border-radius: var(--studio-shape-medium); box-shadow: var(--studio-shadow);
+    padding: 4px; max-height: min(360px, 65vh);
+    clip-path: inset(0 -24px 100% -24px);
+    translate: 0 -6px;
+    transition: clip-path var(--studio-motion-fold) var(--studio-easing-exit),
+                translate var(--studio-motion-fold) var(--studio-easing-exit),
+                overlay var(--studio-motion-fold) allow-discrete,
+                display var(--studio-motion-fold) allow-discrete;
+  }
+  select:open::picker(select) {
+    clip-path: inset(-24px);
+    translate: 0 0;
+    transition: clip-path var(--studio-motion-unfold) var(--studio-easing-unfold),
+                translate var(--studio-motion-unfold) var(--studio-easing-unfold),
+                overlay var(--studio-motion-unfold) allow-discrete,
+                display var(--studio-motion-unfold) allow-discrete;
+  }
+  @starting-style {
+    select:open::picker(select) {
+      clip-path: inset(0 -24px 100% -24px);
+      translate: 0 -6px;
+    }
+  }
+  select::picker-icon {
+    color: var(--muted);
+    transition: transform var(--studio-spring-spatial-fast-duration) var(--studio-spring-spatial-fast);
+  }
+  select:open::picker-icon { transform: rotate(180deg); }
   select option { min-height: 32px; padding: 6px 12px; border-radius: var(--studio-shape-xs); gap: 8px; font: var(--studio-type-label); }
   select option:checked { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font-weight: 600; }
   select option:hover, select option:focus { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
   select option::checkmark { color: currentColor; }
+  :root[data-motion=reduce] select::picker(select),
+  :root[data-motion=reduce] select::picker-icon,
+  :root[data-motion-mode=off] select::picker(select),
+  :root[data-motion-mode=off] select::picker-icon { transition: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    select::picker(select), select::picker-icon { transition: none !important; }
+  }
 }
 .theme-palettes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .theme-preset { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 6px 9px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--studio-shape-medium); cursor: pointer; font-size: var(--studio-text-detail); transition: border-color var(--studio-motion-fast) var(--studio-easing), background-color var(--studio-motion-fast) var(--studio-easing); }

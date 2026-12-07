@@ -56,6 +56,8 @@ export function createAssemblyView(api) {
   const geometryContent = $('assembly-geometry-content'), effectsPanel = $('assembly-effects');
   const geometryTab = $('assembly-geometry-tab'), effectsTab = $('assembly-effects-tab');
   const sidebarTabs = [geometryTab, effectsTab];
+  const sidebarTabBar = geometry.querySelector('.assembly-sidebar-tabs');
+  if (sidebarTabBar) window.AtelierMotion?.detent?.attach(sidebarTabBar, 'button');
 
   const shelf = make('section', null, 'assembly-textures'); shelf.id = 'assembly-textures';
   shelf.setAttribute('aria-label', 'Connected textures');

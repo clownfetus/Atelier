@@ -12,6 +12,7 @@
   ];
 
   let active = 'all';
+  let bodyAnim = null;
 
   function dialog() {
     return document.getElementById('setup-dialog');
@@ -23,6 +24,9 @@
 
   function select(tabId, { scrollTop = true } = {}) {
     if (!TABS.some(t => t.id === tabId)) tabId = 'all';
+    const prevTab = active;
+    const prevIdx = TABS.findIndex(t => t.id === prevTab);
+    const nextIdx = TABS.findIndex(t => t.id === tabId);
     active = tabId;
     const dlg = dialog();
     if (dlg) dlg.dataset.settingsTab = tabId;
@@ -30,6 +34,20 @@
     if (body) {
       body.setAttribute('aria-labelledby', `settings-tab-${tabId}`);
       if (scrollTop) body.scrollTop = 0;
+      if (bodyAnim) { try { bodyAnim.cancel(); } catch (_) {} bodyAnim = null; }
+      const overlayOpen = document.getElementById('setup-overlay')?.classList.contains('active');
+      const allowed = window.AtelierMotionPolicy ? window.AtelierMotionPolicy.allows(1) : !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (overlayOpen && prevTab !== tabId && allowed && !document.hidden && typeof body.animate === 'function') {
+        const dir = nextIdx >= prevIdx ? 1 : -1;
+        bodyAnim = body.animate([
+          { clipPath: dir > 0 ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)', translate: `${6 * dir}px 0` },
+          { clipPath: 'inset(0)', translate: '0 0' },
+        ], {
+          duration: 220,
+          easing: window.AtelierMotion?.ease?.unfold || 'cubic-bezier(0.16, 1, 0.3, 1)',
+        });
+        bodyAnim.onfinish = () => { bodyAnim = null; };
+      }
     }
     const nav = bar();
     if (nav) {
@@ -79,6 +97,7 @@
       btn.addEventListener('click', () => select(tab.id));
       nav.append(btn);
     }
+    window.AtelierMotion?.detent?.attach(nav, '.settings-tab');
     nav.addEventListener('keydown', event => {
       const buttons = [...nav.querySelectorAll('.settings-tab')];
       const idx = buttons.indexOf(document.activeElement);

@@ -197,16 +197,25 @@
 /* Floating nameplate showcase card on costume / hero hover (fixed on body; no fade per Motion v2). */
 .roster-hover-card {
   position:fixed;
+  top:0;
+  left:0;
   z-index:var(--studio-layer-menu);
   width:268px;
   border:1px solid var(--border2);
   border-radius:var(--studio-shape-medium);
   background:var(--bg2);
   color:var(--text);
-  box-shadow:var(--studio-elevation-popover);
+  box-shadow:var(--studio-elevation-menu);
   overflow:hidden;
   pointer-events:none;
+  will-change:transform;
 }
+.roster-hover-card.is-gliding {
+  transition:transform var(--studio-spring-spatial-fast-duration) var(--studio-spring-spatial-fast);
+}
+:root[data-motion=reduce] .roster-hover-card.is-gliding,
+:root[data-motion-mode=off] .roster-hover-card.is-gliding { transition:none; }
+@media (prefers-reduced-motion:reduce) { .roster-hover-card.is-gliding { transition:none; } }
 .roster-hover-card[hidden] { display:none; }
 .roster-hover-art {
   position:relative;

@@ -85,6 +85,7 @@
       workspace.scrollTop = 0;
     });
     const compareDetent = window.AtelierMotion?.detent?.attach?.(root.querySelector('.mb-compare'), 'button');
+    const channelDetent = window.AtelierMotion?.detent?.attach?.(root.querySelector('#mb-channel-pills'), 'button');
     const get = id => root.querySelector('#' + id);
     const canvas = get('mb-canvas'), context = canvas.getContext('2d');
     const overlay = host.closest('.overlay');

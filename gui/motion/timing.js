@@ -18,6 +18,9 @@
   motion.springMs = Object.freeze({
     snappy: milliseconds('--studio-spring-snappy-duration', 340),
     bouncy: milliseconds('--studio-spring-bouncy-duration', 610),
+    spatialFast: milliseconds('--studio-spring-spatial-fast-duration', 240),
+    spatialDefault: milliseconds('--studio-spring-spatial-default-duration', 340),
+    spatialSlow: milliseconds('--studio-spring-spatial-slow-duration', 480),
   });
   motion.ease = Object.freeze({
     standard: tokens.getPropertyValue('--studio-easing').trim() || 'cubic-bezier(0.2, 0, 0, 1)',
@@ -26,6 +29,12 @@
     snappy: tokens.getPropertyValue('--studio-spring-snappy').trim() || 'cubic-bezier(0.22, 0.8, 0.32, 1.12)',
     bouncy: tokens.getPropertyValue('--studio-spring-bouncy').trim() || 'cubic-bezier(0.34, 1.56, 0.64, 1)',
     unfold: tokens.getPropertyValue('--studio-easing-unfold').trim() || 'cubic-bezier(0.16, 1, 0.3, 1)',
+    spatialFast: tokens.getPropertyValue('--studio-spring-spatial-fast').trim() || 'cubic-bezier(0.22, 1, 0.36, 1)',
+    spatialDefault: tokens.getPropertyValue('--studio-spring-spatial-default').trim() || 'cubic-bezier(0.22, 0.8, 0.32, 1.12)',
+    spatialSlow: tokens.getPropertyValue('--studio-spring-spatial-slow').trim() || 'cubic-bezier(0.16, 1, 0.3, 1)',
+    register: tokens.getPropertyValue('--studio-easing-register').trim() || 'cubic-bezier(0.22, 1, 0.36, 1)',
+    weighted: tokens.getPropertyValue('--studio-easing-weighted').trim() || 'cubic-bezier(0.32, 0.72, 0, 1)',
+    elastic: tokens.getPropertyValue('--studio-easing-elastic').trim() || 'cubic-bezier(0.34, 1.4, 0.64, 1)',
   });
   // The glyph's curves (move, out, snap, recoil and the rest) live in assembly/pieces.js, as assembly.curves.
 

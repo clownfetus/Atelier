@@ -1,6 +1,6 @@
 (() => {
   const $ = id => document.getElementById(id);
-  let catalogue, loading, creating=false, choosing=false, busy=false, session=0, selectedHero='', heroArtToken=0, choiceError='';
+  let catalogue, loading, creating=false, choosing=false, busy=false, session=0, selectedHero='', prevHeroPath='', heroArtToken=0, choiceError='';
   const choiceTrail=document.createElement('p');
   choiceTrail.className='workspace-choice-trail';choiceTrail.hidden=true;
   const choiceTitle=$('workspace-choice-title'), choiceCopy=document.createElement('div');
@@ -161,8 +161,10 @@
     const heroes=(catalogue?.heroes || []).filter(h=>h.name.toLowerCase().includes(query)||(h.skins||[]).some(s=>s.name.toLowerCase().includes(query)));
     const hero=heroes.find(h=>h.path===selectedHero) || heroes[0];
     const nextHero=hero?.path || '';
+    const heroChanged = !!prevHeroPath && !!nextHero && nextHero !== prevHeroPath;
     if (nextHero!==selectedHero || !hero) choiceError='';
     selectedHero=nextHero;
+    prevHeroPath=nextHero;
     choiceTrail.hidden=!hero;
     choiceTrail.textContent=hero ? 'Hero: '+hero.name : '';
     decorateChoiceHeading(hero);
@@ -207,6 +209,9 @@
       }));
     }
     heroList.scrollLeft=heroScroll;
+    if(heroChanged && costumeList.childElementCount) {
+      window.AtelierMotion?.unfold?.(costumeList, 'top', 220);
+    }
     if(focusList) {
       const replacement=[...focusList.children].find(button=>button.dataset.path===focusPath&&!button.disabled);
       const selected=focusList===heroList?heroList.querySelector('[aria-pressed="true"]'):null;
