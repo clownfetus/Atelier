@@ -158,5 +158,49 @@ class ImageEditor(unittest.TestCase):
         self.assertEqual((data["image_editor"], data["image_editor_name"]), ("", ""))
 
 
+class SetupPathValidation(unittest.TestCase):
+    def validate(self, field, path):
+        return call("GET", f"/api/validate_{field}", query="path=" + quote(str(path), safe=""))
+
+    def test_existing_unicode_paths_are_found_by_all_setup_validators(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "Jo\u00e3o + \u89d2\u8272 #1"
+            paks = root / "MarvelGame" / "Marvel" / "Content" / "Paks"
+            paks.mkdir(parents=True)
+            (paks / "pakchunkCharacter-Windows.utoc").touch()
+            mapping = root / "5.3.2-4159728+++Main.usmap"
+            mapping.touch()
+            blender = root / ("blender.exe" if H.IS_WINDOWS else "blender")
+            blender.touch()
+            editor = root / ("Paint Thing.exe" if H.IS_WINDOWS else "paint-thing")
+            editor.touch()
+            editor.chmod(0o755)
+            for field, path in (
+                ("usmap", mapping),
+                ("paks", root),
+                ("mods_folder", root / "mods"),
+                ("blender", blender),
+                ("image_editor", editor),
+            ):
+                with self.subTest(field=field):
+                    self.assertEqual(self.validate(field, path), (200, {"status": "ok"}))
+
+    def test_usmap_keeps_ascii_empty_missing_and_invalid_behaviour(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            mapping = root / "5.3.2-4159728+++Main.USMAP"
+            mapping.touch()
+            wrong_type = root / "mapping.zip"
+            wrong_type.touch()
+            for path, expected in (
+                (mapping, "ok"),
+                ("", "empty"),
+                (root / "missing.usmap", "missing"),
+                (wrong_type, "invalid"),
+            ):
+                with self.subTest(status=expected):
+                    self.assertEqual(self.validate("usmap", path), (200, {"status": expected}))
+
+
 if __name__ == "__main__":
     unittest.main()
