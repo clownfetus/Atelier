@@ -1,4 +1,4 @@
-// The selected costume's spray sits behind the model loader, then behind the arriving geometry.
+// The selected costume's installed full-body render sits behind the model loader, then behind the arriving geometry.
 // Artwork is optional and the model never waits for it.
 (() => {
   'use strict';
@@ -34,7 +34,7 @@
       }
     };
     image.onerror = () => { if (current === state) end(); };
-    image.src = '/api/catalogue/spray/' + skinId;
+    image.src = '/api/catalogue/fullskin/' + skinId;
   }
 
   // The inspection renderer calls this as the geometry and its appearance arrive.

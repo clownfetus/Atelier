@@ -1,6 +1,7 @@
 """Exact mounted FullSkin audit provenance; all views and assets are synthetic."""
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -12,7 +13,8 @@ from urllib.error import HTTPError
 from PIL import Image
 
 
-SCRIPTS = (Path(__file__).resolve().parents[1] / '.agents' / 'skills' / 'atelier-mod-workflows'
+SOURCE = Path(os.environ.get('ATELIER_CHECK_SOURCE_ROOT', Path(__file__).resolve().parents[1]))
+SCRIPTS = (SOURCE / '.agents' / 'skills' / 'atelier-mod-workflows'
            / 'references' / 'hero-audit')
 sys.path.insert(0, str(SCRIPTS))
 import capture

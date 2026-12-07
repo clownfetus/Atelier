@@ -139,12 +139,12 @@ def run_viewport_motion_checks(page, context, url, report, checks):
         close_preview()
         checks.append('Real viewport maps no meshes, failed decoding and failed index requests to truthful static outcomes')
 
-        # The selected costume's spray sits behind the loader and the arriving geometry.
+        # The selected costume's full-body render sits behind the loader and the arriving geometry.
         from io import BytesIO
         from PIL import Image
         art = BytesIO(); Image.new('RGBA', (96, 96), (210, 160, 60, 255)).save(art, 'PNG'); art = art.getvalue()
         motion_page.route('**/api/catalogue/thumbnail/*', lambda route: route.fulfill(body=art, content_type='image/png'))
-        motion_page.route('**/api/catalogue/spray/1029001', lambda route: route.fulfill(body=art, content_type='image/png'))
+        motion_page.route('**/api/catalogue/fullskin/1029001', lambda route: route.fulfill(body=art, content_type='image/png'))
 
         def motion_mode(value):
             motion_page.evaluate("value=>{const c=document.getElementById('settings-motion');c.value=value;c.dispatchEvent(new Event('change'));}", value)
@@ -175,16 +175,16 @@ def run_viewport_motion_checks(page, context, url, report, checks):
         before = motion_page.evaluate('__viewportMotion.state().modelRequests')
         open_from_art('Poster fixture')
         motion_page.wait_for_function("document.querySelector('.vp-poster img')?.naturalWidth > 0")
-        assert motion_page.locator('.vp-poster img').get_attribute('src') == '/api/catalogue/spray/1029001'
+        assert motion_page.locator('.vp-poster img').get_attribute('src') == '/api/catalogue/fullskin/1029001'
         layout = motion_page.evaluate("""() => {
           const poster = document.querySelector('.vp-poster');
-          const spray = poster.querySelector('img').getBoundingClientRect();
+          const cutout = poster.querySelector('img').getBoundingClientRect();
           const loading = document.getElementById('viewport-loading');
           const stage = loading.getBoundingClientRect();
           const glyph = document.getElementById('viewport-loading-slot').getBoundingClientRect();
           return {phase: poster.dataset.phase, behind: poster.parentElement === loading && +getComputedStyle(poster).zIndex < 0,
-            large: Math.min(spray.width, spray.height) >= 0.7 * Math.min(stage.width, stage.height),
-            centred: spray.top <= glyph.top && spray.bottom >= glyph.bottom && spray.left <= glyph.left && spray.right >= glyph.right};
+            large: Math.min(cutout.width, cutout.height) >= 0.7 * Math.min(stage.width, stage.height),
+            centred: cutout.top <= glyph.top && cutout.bottom >= glyph.bottom && cutout.left <= glyph.left && cutout.right >= glyph.right};
         }""")
         assert layout == {'phase': 'loading', 'behind': True, 'large': True, 'centred': True}, layout
         motion_page.evaluate(f'__viewportMotion.model({before})')
@@ -229,8 +229,20 @@ def run_viewport_motion_checks(page, context, url, report, checks):
         assert not motion_page.locator('.vp-poster').count()
         motion_page.evaluate(f'__viewportMotion.model({before}); viewportOpen')
         assert not motion_page.locator('.vp-poster').count()
+        # A missing exact stock render must not start a generic spray or block the mesh.
+        missing_url = '**/api/catalogue/fullskin/1029001'
+        motion_page.unroute(missing_url)
+        motion_page.route(missing_url, lambda route: route.fulfill(status=404))
+        before = motion_page.evaluate('__viewportMotion.state().modelRequests')
+        with motion_page.expect_response('**/api/catalogue/fullskin/1029001') as missing:
+            open_from_art('No full-body reference')
+        assert missing.value.status == 404
+        motion_page.evaluate(f'__viewportMotion.model({before})')
+        settle_materials()
+        assert not motion_page.locator('.vp-poster').count()
+        close_preview()
         motion_page.evaluate("document.querySelector('.poster-fixture')?.remove()")
-        checks.append('A large costume spray sits behind the model loader and arriving geometry, then folds away; Off stays still, and failures and closing remove the spray')
+        checks.append('The exact full-body costume render sits behind the model loader and arriving geometry, then folds away; Off stays still, and failures and closing remove the cut-out')
 
         before = motion_page.evaluate('__viewportMotion.state().modelRequests')
         start_mesh('Old fixture')
