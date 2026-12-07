@@ -13,7 +13,7 @@ members = ["upstream/retoc-rivals", "upstream/repak", "upstream/oodle_loader"]
 repository = "https://github.com/natimerry/repak-rivals"
 authors = ["spuds", "trumank", "natimerry"]
 license = "MIT OR Apache-2.0"
-version = "3.10.2"
+version = "3.11.1"
 edition = "2021"
 keywords = ["unreal-engine", "pak"]
 
