@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createViewportPicking } from './viewport-picking.js';
 import { createViewportEffects } from './viewport-effects.js';
 import { createGalleryStage } from './viewport-gallery-stage.js';
 import { drawShareCardTrim } from './viewport-share-card.js';
@@ -61,6 +62,8 @@ export function createViewportInspection(api) {
     syncProofDisclosure();
   });
   const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
+  const surfaceAtRay = createViewportPicking(raycaster, modelRoot);
+  let hoverFrame = 0, hoverTimer = 0, pendingHover = null, lastHover = -Infinity;
   let down = null, opener = null, assetsLoading = false;
   let related = null;
   // The inspector module, CPU wireframe and source image are requested only on opening UV X-Ray.
@@ -137,7 +140,7 @@ export function createViewportInspection(api) {
       if (request === uvRequest) $('viewport-uv-panel').textContent = `UV X-Ray unavailable: ${error.message}`;
     }
   }
-  function clearUV() { uvSurface = null; uvMarker.visible = false; uvInspector?.clear(); }
+  function clearUV() { clearHover(); uvSurface = null; uvMarker.visible = false; uvInspector?.clear(); }
   $('viewport-uv-toggle').addEventListener('click', openUV);
   window.addEventListener('pagehide', () => { clearUV(); uvMarker.geometry.dispose(); uvMarker.material.dispose(); }, {once:true});
   const reducedMotion = (window.AtelierMotionPolicy?.query() || matchMedia('(prefers-reduced-motion: reduce)'));
@@ -828,38 +831,60 @@ export function createViewportInspection(api) {
 
   function pick(event) {
     const rect = renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
     pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
-    modelRoot.updateMatrixWorld(true);
-    modelRoot.traverseVisible(mesh => { if (mesh.isSkinnedMesh) mesh.computeBoundingSphere(); });
-    const hits = raycaster.intersectObjects(modelRoot.children, true);
-    for (const hit of hits) {
-      let visible = true;
-      for (let node = hit.object; node && node !== modelRoot; node = node.parent) visible &&= node.visible;
-      if (!visible || !hit.object.isMesh) continue;
-      const material = Array.isArray(hit.object.material) ? hit.object.material[hit.face?.materialIndex || 0] : hit.object.material;
-      if (material?.visible && !material.userData.heldDuplicate) return {...hit,name:material.name,material};
-    }
-    return null;
+    return surfaceAtRay();
   }
 
-  function clearHover() { if (hovered) invalidate(); hovered = null; $('viewport-hover').hidden = true; if (uvOpen) uvInspector?.hover?.(null); }
+  const hoverHint = $('viewport-hover');
+  function clearHover() {
+    if (hoverFrame) cancelAnimationFrame(hoverFrame);
+    if (hoverTimer) clearTimeout(hoverTimer);
+    hoverFrame = hoverTimer = 0;
+    pendingHover = null;
+    if (hovered && !related) invalidate();
+    hovered = null;
+    hoverHint.hidden = true;
+    if (uvOpen) uvInspector?.hover?.(null);
+  }
+  function queueHover() {
+    if (hoverFrame || hoverTimer) return;
+    hoverFrame = requestAnimationFrame(now => {
+      hoverFrame = 0;
+      if (!pendingHover || document.hidden || capture) return;
+      // A heavy posed mesh shouldn't be raycast at the mouse's report rate or at a 144 Hz
+      // display's refresh rate. Keep the most recent coordinates for the next sample.
+      const delay = 1000 / 30 - (now - lastHover);
+      if (delay > 2) {
+        hoverTimer = setTimeout(() => { hoverTimer = 0; queueHover(); }, delay);
+        return;
+      }
+      const hit = pick(pendingHover);
+      pendingHover = null; lastHover = performance.now();
+      const next = hit?.name || null;
+      if (hovered !== next && !related) invalidate();
+      hovered = next;
+      if (uvOpen) uvInspector?.hover?.(hit);
+      const text = !next ? '' : api.pickingColour?.()
+        ? `${api.label(next)} · Click to pick colour · Esc to cancel`
+        : `${api.label(next)} · ${uvOpen ? 'Click to inspect UVs' : 'Click to select'} · Double-click to frame`;
+      if (hoverHint.textContent !== text) hoverHint.textContent = text;
+      hoverHint.hidden = !next;
+    });
+  }
   renderer.domElement.addEventListener('pointermove', event => {
-    if (event.buttons || capture) { clearHover(); return; }
-    const hit = pick(event);
-    const next = hit?.name || null;
-    if (hovered !== next) invalidate();
-    hovered = next;
-    if (uvOpen) uvInspector?.hover?.(hit);
-    const hint = $('viewport-hover'); hint.hidden = !hovered;
-    if (api.pickingColour?.()) {
-      hint.textContent = hovered ? `${api.label(hovered)} · Click to pick colour · Esc to cancel` : '';
-    } else {
-      hint.textContent = hovered ? `${api.label(hovered)} · ${uvOpen ? 'Click to inspect UVs' : 'Click to select'} · Double-click to frame` : '';
-    }
+    if (event.buttons || capture || event.pointerType === 'touch') { clearHover(); return; }
+    pendingHover = {clientX: event.clientX, clientY: event.clientY};
+    queueHover();
   });
   renderer.domElement.addEventListener('pointerleave', clearHover);
-  renderer.domElement.addEventListener('pointerdown', event => { down = {x:event.clientX, y:event.clientY, button:event.button}; });
+  renderer.domElement.addEventListener('pointercancel', () => { down = null; clearHover(); });
+  renderer.domElement.addEventListener('pointerdown', event => {
+    clearHover();
+    down = {x:event.clientX, y:event.clientY, button:event.button};
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearHover(); });
   renderer.domElement.addEventListener('pointerup', event => {
     if (!capture && down?.button === 0 && Math.hypot(event.clientX-down.x, event.clientY-down.y) < 5) {
       const hit = pick(event);

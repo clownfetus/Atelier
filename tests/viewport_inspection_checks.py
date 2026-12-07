@@ -98,6 +98,67 @@ window.__inspection = {
   glow:value=>{for(const m of Object.values(matsByName).flat()){m.emissive.setRGB(value,value*.3,value*.05);m.emissiveIntensity=1;}},
   swapMap:color=>{const m=matsByName.MI_Body[0],t=new THREE.DataTexture(new Uint8Array([...color,255]),1,1);t.needsUpdate=true;
     (window.__fixtureTextures||=[]).push(t);m.map=t;m.needsUpdate=true;},
+  async hoverBurst(point) {
+    // Poll in the renderer's document so all events really fall in one frame.
+    const draw = renderer.render, setRay = THREE.Raycaster.prototype.setFromCamera;
+    let picks = 0, draws = 0, synchronous = 0, lastNdc = null;
+    const canvas = renderer.domElement, rect = canvas.getBoundingClientRect();
+    const move = x => canvas.dispatchEvent(new PointerEvent('pointermove', {clientX:x, clientY:point.y, pointerType:'mouse'}));
+    renderer.render = function (...args) { draws++; return draw.apply(this, args); };
+    THREE.Raycaster.prototype.setFromCamera = function (coords, view) {
+      picks++; lastNdc = coords.x; return setRay.call(this, coords, view);
+    };
+    try {
+      for (let i = 0; i < 255; i++) move(rect.left + 1 + i % 5);
+      move(point.x);
+      synchronous = picks;
+      await new Promise(resolve => setTimeout(resolve, 125));
+      const result = {picks, draws, synchronous, lastNdc, expectedNdc:(point.x - rect.left) / rect.width * 2 - 1};
+      move(point.x);
+      canvas.dispatchEvent(new PointerEvent('pointerleave'));
+      await new Promise(resolve => setTimeout(resolve, 75));
+      return {...result, picksAfterLeave:picks, hintHidden:document.getElementById('viewport-hover').hidden};
+    } finally {
+      renderer.render = draw;
+      THREE.Raycaster.prototype.setFromCamera = setRay;
+    }
+  },
+  async posedPicking() {
+    const { createViewportPicking } = await import('./viewport-picking.js');
+    const root = new THREE.Group(), geo = new THREE.BufferGeometry(), material = new THREE.MeshBasicMaterial();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([-1,-1,0, 1,-1,0, 0,1,0],3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute([0,0, 1,0, .5,1],2));
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(12),4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1,0,0,0, 1,0,0,0, 1,0,0,0],4));
+    geo.morphAttributes.position = [new THREE.Float32BufferAttribute([2,0,0, 2,0,0, 2,0,0],3)];
+    geo.morphTargetsRelative = true;
+    material.name = 'Posed material';
+    const mesh = new THREE.SkinnedMesh(geo, material), bone = new THREE.Bone();
+    mesh.add(bone); root.add(mesh); root.updateMatrixWorld(true);
+    mesh.bind(new THREE.Skeleton([bone]));
+    let vertices = 0;
+    const original = mesh.getVertexPosition;
+    mesh.getVertexPosition = function (...args) { vertices++; return original.apply(this,args); };
+    const ray = new THREE.Raycaster(new THREE.Vector3(0,0,2), new THREE.Vector3(0,0,-1));
+    const pick = createViewportPicking(ray, root);
+    try {
+      const first = pick(), initialCost = vertices;
+      for (let i = 0; i < 24; i++) { ray.ray.origin.x = i / 100; pick(); }
+      const stationaryCost = vertices - initialCost, originalBounds = mesh.boundingSphere === null;
+      bone.position.x = 5;
+      const oldLocationEmpty = !pick();
+      ray.ray.origin.x = 5;
+      const moved = pick();
+      mesh.morphTargetInfluences[0] = 1;
+      const morphOldEmpty = !pick();
+      ray.ray.origin.x = 7;
+      const morphed = pick();
+      mesh.visible = false;
+      const invisible = !pick();
+      return {realHit:first?.object === mesh && first?.name === material.name && first?.uv?.distanceTo(new THREE.Vector2(.5,.5)) < 1e-5,
+        initialCost, stationaryCost, originalBounds, oldLocationEmpty, moved:!!moved, morphOldEmpty, morphed:!!morphed, invisible};
+    } finally { geo.dispose(); material.dispose(); mesh.skeleton.dispose(); }
+  },
   withFrameClock(callback) {
     const realNow = performance.now;
     let now = performance.now();
@@ -619,6 +680,16 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         tab.keyboard.press('Escape'); point=tab.evaluate('__inspection.point()'); tab.mouse.move(point['x'],point['y'])
         tab.wait_for_selector('#viewport-hover:not([hidden])')
         assert 'Body' in tab.locator('#viewport-hover').inner_text()
+        tab.wait_for_function('!__inspection.state().animating')
+        burst = tab.evaluate('__inspection.hoverBurst', point)
+        assert burst['synchronous'] == 0 and burst['picks'] == burst['picksAfterLeave'] == 1, burst
+        assert burst['hintHidden'] and abs(burst['lastNdc'] - burst['expectedNdc']) < .0001, burst
+        assert burst['draws'] == 0, burst
+        posed = tab.evaluate('__inspection.posedPicking()')
+        assert posed.pop('initialCost') == 3 and posed.pop('stationaryCost') == 0, posed
+        assert all(posed.values()), posed
+        (report / 'viewer-hover-metrics.json').write_text(json.dumps(burst, indent=2), encoding='utf-8')
+        checks.append('256 same-frame mouse moves become one latest-position raycast, unchanged hover causes no draws, and stationary rig vertices are reused without stale pose/UV hits')
         tab.mouse.click(point['x'],point['y'])
         assert tab.locator('.vp-mat.is-picked').get_attribute('data-material') == 'MI_Body'
         assert not tab.locator('#material-overlay.active').count()
@@ -626,6 +697,14 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         tab.mouse.dblclick(point['x'],point['y'])
         tab.wait_for_function('!__inspection.presentation().moving')
         assert before_focus != tab.evaluate('__inspection.state().position')
+        orbit_before = tab.evaluate('__inspection.state().position')
+        point = tab.evaluate('__inspection.point()')
+        tab.mouse.move(point['x'], point['y'])
+        tab.mouse.down()
+        tab.mouse.move(point['x'] + 35, point['y'] + 20, steps=5)
+        tab.mouse.up()
+        assert orbit_before != tab.evaluate('__inspection.state().position')
+        assert tab.locator('.vp-mat.is-picked').get_attribute('data-material') == 'MI_Body'
         tab.locator('.vp-advanced > summary').click()
         tab.locator('.vp-material-edit').click()
         tab.wait_for_selector('#material-overlay.active')
