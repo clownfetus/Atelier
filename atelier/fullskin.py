@@ -112,9 +112,9 @@ def render(skin, *, framed=False):
                     image.thumbnail((_MAX_EDGE, _MAX_EDGE), Image.Resampling.LANCZOS)
                     if not image.getchannel('A').getbbox():
                         return None
-                    # A faster lossless encoder trades compression effort, not
-                    # pixel fidelity. Keep the audit image and UI crop identical.
-                    image.save(scratch / 'render.webp', format='WEBP', lossless=True, method=1)
+                    # The audit path retains its established encoding and hash;
+                    # only the UI derivative uses the cheaper encoder settings.
+                    image.save(scratch / 'render.webp', format='WEBP', lossless=True)
                 if asset_cache.source_stamp(container) != stamp:
                     return None
                 (scratch / 'render.webp').replace(target)
