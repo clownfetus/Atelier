@@ -113,6 +113,24 @@
   100% { --ai-glow-angle: 495deg; }
 }
 
+@keyframes ai-pick-ring {
+  0% { transform: scale(0.96); opacity: 0.95; }
+  100% { transform: scale(1.06); opacity: 0; }
+}
+
+@keyframes ai-saved-emerald-pop {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--energy-emerald) 65%, transparent); }
+  38% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--energy-emerald) 35%, transparent), 0 0 14px color-mix(in srgb, var(--energy-emerald) 40%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+@keyframes ai-curve-trace {
+  0% { stroke-dashoffset: 1.28; opacity: 0; }
+  18% { opacity: 0.95; }
+  78% { opacity: 0.9; }
+  100% { stroke-dashoffset: -0.28; opacity: 0; }
+}
+
 :root {
   --ai-spectrum-conic: conic-gradient(
     from var(--ai-glow-angle),
@@ -945,7 +963,354 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   }
 }
 
-/* ── 14. Motion & accessibility guardrails ────────────────────────────────────────────────── */
+/* ── 14. Recolouring & Texture Editing light cues ────────────────────────────────────────── */
+/* #1 Colour Regions "Source -> Target" Light Bridge */
+.vp-recolour-arrow {
+  position: relative;
+  padding-inline: 2px;
+}
+
+.vp-recolour-region.is-bridging .vp-recolour-arrow::after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  bottom: -2px;
+  height: 2px;
+  border-radius: var(--studio-shape-full);
+  background: linear-gradient(90deg, var(--vp-source-color, var(--acc)), var(--vp-target-color, var(--energy-sky)));
+  pointer-events: none;
+  animation: ai-unfold-sweep 460ms var(--studio-easing) 1 both;
+}
+
+/* #2 Auto-detect Colours radar sweep & cascaded row reveal */
+.vp-recolour-regions {
+  position: relative;
+}
+
+.vp-recolour-detect {
+  position: relative;
+  overflow: hidden;
+}
+
+.vp-recolour-detect.is-detecting::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--atelier-texture), var(--energy-sky), transparent);
+  background-size: 200% 100%;
+  pointer-events: none;
+  animation: ai-tether-flow 900ms linear infinite;
+}
+
+.vp-recolour-regions.is-detecting .vp-recolour-region-list {
+  position: relative;
+}
+
+.vp-recolour-regions.is-detecting .vp-recolour-region-list::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--studio-shape-small);
+  background: linear-gradient(180deg, transparent 15%, color-mix(in srgb, var(--atelier-texture) 20%, transparent) 50%, transparent 85%);
+  background-size: 100% 220%;
+  pointer-events: none;
+  animation: ai-shimmer-sweep 1s linear infinite;
+}
+
+.vp-recolour-region {
+  position: relative;
+}
+
+.vp-recolour-region.is-detected-reveal::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 0;
+  height: 2px;
+  border-radius: var(--studio-shape-full);
+  background: linear-gradient(90deg, var(--vp-source-color, var(--atelier-texture)), var(--energy-sky), transparent);
+  pointer-events: none;
+  animation: ai-unfold-sweep 520ms var(--studio-easing) calc(var(--reveal-index, 0) * 45ms) 1 both;
+}
+
+/* #3 3D / Texture Eyedropper lock-on collar & capture confirmation ring */
+#viewport-box .vp-recolour-pick[aria-pressed="true"],
+.eyedropper-btn[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--atelier-texture) 72%, var(--energy-sky)),
+    0 0 12px color-mix(in srgb, var(--energy-sky) 42%, transparent);
+}
+
+#viewport-box.is-picking-colour .assembly-texture-card[data-role="basecolor"] .assembly-texture-preview {
+  box-shadow: 0 0 16px color-mix(in srgb, var(--atelier-texture) 48%, transparent);
+}
+
+:is(.vp-recolour-region, .mat-color-well:not(.is-split), .mat-colour-card, .vp-color-field, .mat-parameter).is-pick-captured {
+  position: relative;
+}
+
+:is(.vp-recolour-region, .mat-color-well:not(.is-split), .mat-colour-card, .vp-color-field, .mat-parameter).is-pick-captured::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 2px solid var(--pick-hex, var(--energy-sky));
+  pointer-events: none;
+  z-index: 4;
+  animation: ai-pick-ring 340ms var(--studio-easing-exit) 1 both;
+}
+
+/* #4 Live bake rail & recolour commit emerald pulse */
+.vp-recolour-feedback {
+  position: relative;
+}
+
+.vp-recolour-feedback.is-baking::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 2px;
+  border-radius: var(--studio-shape-full);
+  background: linear-gradient(90deg, var(--atelier-texture), var(--bake-target, var(--energy-sky)), var(--atelier-texture));
+  background-size: 200% 100%;
+  pointer-events: none;
+  animation: ai-tether-flow 850ms linear infinite;
+}
+
+.vp-recolour-preview[data-state="saved"].is-saved-pop {
+  animation: ai-saved-emerald-pop 520ms var(--studio-easing) 1 both;
+}
+
+/* #5 Tone Curve luminous tracer & active handle halo */
+.vp-curve-tracer {
+  fill: none;
+  stroke: color-mix(in srgb, var(--energy-sky) 85%, white);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-dasharray: 0.28 1;
+  stroke-dashoffset: 1.28;
+  opacity: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--energy-sky) 75%, transparent));
+}
+
+.vp-curve-tracer.is-tracing {
+  animation: ai-curve-trace 480ms var(--studio-easing) 1 both;
+}
+
+.vp-curve-point.is-dragging {
+  fill: var(--energy-sky);
+  stroke: #ffffff;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--energy-sky) 80%, transparent));
+}
+
+/* #6 Whole-Texture strength dynamic track fill */
+.vp-recolour-strength input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: var(--studio-shape-full);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--vp-strength-colour, var(--acc)) 88%, white 12%) 0%,
+    var(--vp-strength-colour, var(--acc)) var(--vp-strength-pct, 100%),
+    color-mix(in srgb, var(--text) 16%, transparent) var(--vp-strength-pct, 100%)
+  );
+  cursor: pointer;
+}
+
+.vp-recolour-strength input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--bg2);
+  border: 2px solid var(--vp-strength-colour, var(--acc));
+  box-shadow: 0 1px 4px rgb(0 0 0 / 28%);
+}
+
+.vp-recolour-strength input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--bg2);
+  border: 2px solid var(--vp-strength-colour, var(--acc));
+  box-shadow: 0 1px 4px rgb(0 0 0 / 28%);
+}
+
+/* #7 Dye Region 0-7 isolation highlight */
+#viewport-region-legend :is(b, span) {
+  transition: transform var(--studio-motion-fast) var(--studio-easing), box-shadow var(--studio-motion-fast) var(--studio-easing);
+}
+
+#viewport-region-legend :is(b, span).is-region-highlight {
+  transform: translateY(-1px) scale(1.1);
+  box-shadow:
+    0 0 0 2px var(--bg2),
+    0 0 0 4px var(--region, #8e8e93),
+    0 0 12px color-mix(in srgb, var(--region, #8e8e93) 65%, transparent);
+}
+
+.vp-color-field.is-region-linked {
+  box-shadow: inset 3px 0 0 var(--acc);
+  padding-left: 8px;
+}
+
+/* #8 UV X-Ray hover edge reticle & coordinate lock seam */
+#viewport-uv-scroll {
+  position: relative;
+}
+
+#viewport-uv-scroll.has-uv-reticle::before {
+  content: "";
+  position: absolute;
+  left: var(--uv-cursor-x, 50%);
+  top: var(--uv-scroll-y, 0px);
+  width: 2px;
+  height: 7px;
+  transform: translateX(-50%);
+  border-radius: 0 0 2px 2px;
+  background: var(--energy-aqua);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--energy-aqua) 70%, transparent);
+  pointer-events: none;
+  z-index: 4;
+}
+
+#viewport-uv-scroll.has-uv-reticle::after {
+  content: "";
+  position: absolute;
+  left: var(--uv-scroll-x, 0px);
+  top: var(--uv-cursor-y, 50%);
+  width: 7px;
+  height: 2px;
+  transform: translateY(-50%);
+  border-radius: 0 2px 2px 0;
+  background: var(--energy-aqua);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--energy-aqua) 70%, transparent);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.vp-uv-coordinate {
+  position: relative;
+}
+
+.vp-uv-coordinate.is-uv-locked::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 1.5px;
+  background: linear-gradient(90deg, var(--energy-aqua), var(--energy-sky), transparent);
+  pointer-events: none;
+  animation: ai-unfold-sweep 460ms var(--studio-easing) 1 both;
+}
+
+/* #9 Texture slot "Edited" border signature & Signal Rail glint */
+.assembly-texture-card.is-texture-edited-flash,
+#material-overlay .mat-texture.is-texture-edited-flash {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--atelier-texture) 78%, var(--energy-sky));
+}
+
+#viewport-signal li {
+  position: relative;
+  overflow: hidden;
+}
+
+#viewport-signal li.is-signal-glint::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--signal-piece, var(--atelier-texture)), white, transparent);
+  pointer-events: none;
+  animation: ai-unfold-sweep 500ms var(--studio-easing) 1 both;
+}
+
+/* #10 Material Split-Alpha & HDR swatch halo (preserving .mat-color-well.is-split::after checkerboard) */
+#material-overlay .mat-colour-card {
+  position: relative;
+}
+
+#material-overlay .mat-colour-card.is-colour-traced::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 2px solid var(--mat-card-hex, var(--acc));
+  pointer-events: none;
+  animation: ai-rim-pulse-out 440ms var(--studio-easing) 1 both;
+}
+
+#material-overlay .mat-colour-card.is-palette-target {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--mat-card-hex, var(--acc)) 55%, transparent),
+    0 0 14px -4px color-mix(in srgb, var(--mat-card-hex, var(--acc)) 35%, transparent);
+}
+
+#material-overlay .mat-color-well.is-split:has(:focus-visible),
+#material-overlay .mat-parameter.is-modified .mat-color-well.is-split {
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--mat-rgb, var(--acc)) 65%, white 10%);
+}
+
+#material-overlay .mat-restore {
+  position: relative;
+  overflow: hidden;
+}
+
+#material-overlay .mat-restore:hover::after {
+  content: "";
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: 2px;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, var(--atelier-material), transparent);
+  pointer-events: none;
+  animation: ai-unfold-sweep 340ms var(--studio-easing) 1 both;
+}
+
+/* #11 S-Map pairing confirmation dual copper-cobalt sweep */
+#sidebar-footer.is-smap-confirmed::after {
+  background: linear-gradient(90deg, transparent, var(--atelier-material), var(--atelier-texture), var(--energy-emerald), transparent);
+  opacity: 1;
+  box-shadow: 0 0 14px color-mix(in srgb, var(--atelier-texture) 55%, transparent);
+}
+
+#process-s-maps.is-smap-confirmed {
+  border-color: var(--atelier-texture);
+  box-shadow:
+    0 0 0 1.5px color-mix(in srgb, var(--atelier-material) 60%, var(--atelier-texture)),
+    0 0 14px color-mix(in srgb, var(--atelier-texture) 36%, transparent);
+}
+
+.s-maps-modal {
+  position: relative;
+}
+
+.s-maps-modal::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--atelier-material), var(--atelier-texture), transparent);
+  pointer-events: none;
+  animation: ai-unfold-sweep 580ms var(--studio-easing) 1 both;
+}
+
+/* ── 15. Motion & accessibility guardrails ────────────────────────────────────────────────── */
 :root[data-motion-mode="calm"] #searchbar::before,
 :root[data-motion-mode="calm"] #searchbar::after,
 :root[data-motion-mode="calm"] :is(
@@ -1004,14 +1369,33 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 :root[data-motion-mode="calm"] #changelog-overlay .changelog-version::after,
 :root[data-motion-mode="calm"] :is(.mesh-edit-modal, .mat-modal, #hero-theme-dialog)::after,
 :root[data-motion-mode="calm"] .mods-clean-dot,
-:root[data-motion-mode="calm"] #audio-studio-dialog .as-wave-card::after {
+:root[data-motion-mode="calm"] #audio-studio-dialog .as-wave-card::after,
+:root[data-motion-mode="calm"] .vp-recolour-region.is-bridging .vp-recolour-arrow::after,
+:root[data-motion-mode="calm"] .vp-recolour-detect.is-detecting::after,
+:root[data-motion-mode="calm"] .vp-recolour-regions.is-detecting .vp-recolour-region-list::after,
+:root[data-motion-mode="calm"] .vp-recolour-region.is-detected-reveal::after,
+:root[data-motion-mode="calm"] :is(.vp-recolour-region, .mat-color-well:not(.is-split), .mat-colour-card, .vp-color-field, .mat-parameter).is-pick-captured::after,
+:root[data-motion-mode="calm"] .vp-recolour-feedback.is-baking::after,
+:root[data-motion-mode="calm"] .vp-curve-tracer.is-tracing,
+:root[data-motion-mode="calm"] .vp-uv-coordinate.is-uv-locked::after,
+:root[data-motion-mode="calm"] #viewport-signal li.is-signal-glint::after,
+:root[data-motion-mode="calm"] #material-overlay .mat-colour-card.is-colour-traced::after,
+:root[data-motion-mode="calm"] #material-overlay .mat-restore:hover::after,
+:root[data-motion-mode="calm"] .s-maps-modal::after {
   animation: none !important;
   opacity: 0 !important;
 }
 
+:root[data-motion-mode="calm"] .vp-recolour-preview[data-state="saved"].is-saved-pop,
+:root[data-motion-mode="calm"] #viewport-region-legend :is(b, span).is-region-highlight,
 :root[data-motion-mode="calm"] .as-wave-card::after,
 :root[data-motion-mode="calm"] .motionboard .mb-toolbar::after {
   animation: none !important;
+}
+
+:root[data-motion-mode="calm"] #viewport-uv-scroll.has-uv-reticle::before,
+:root[data-motion-mode="calm"] #viewport-uv-scroll.has-uv-reticle::after {
+  opacity: 0 !important;
 }
 
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #searchbar::before,
@@ -1075,14 +1459,32 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #changelog-overlay .changelog-version::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(.mesh-edit-modal, .mat-modal, #hero-theme-dialog)::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .as-wave-card::after,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) .motionboard .mb-toolbar::after {
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .motionboard .mb-toolbar::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .vp-recolour-arrow::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .vp-recolour-detect::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .vp-recolour-region-list::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .vp-recolour-region::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(.mat-color-well:not(.is-split), .vp-color-field, .mat-parameter.is-pick-captured)::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .vp-recolour-feedback::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .vp-curve-tracer,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #viewport-uv-scroll::before,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #viewport-uv-scroll::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .vp-uv-coordinate::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #viewport-signal li::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #material-overlay .mat-colour-card::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #material-overlay .mat-restore::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .s-maps-modal::after {
   opacity: 0 !important;
   animation: none !important;
   transition: none !important;
 }
 
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) .mods-clean-dot {
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .mods-clean-dot,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .vp-recolour-preview[data-state="saved"].is-saved-pop,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #viewport-region-legend :is(b, span) {
   animation: none !important;
+  transition: none !important;
+  transform: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1153,13 +1555,33 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   #changelog-overlay .changelog-version::after,
   :is(.mesh-edit-modal, .mat-modal, #hero-theme-dialog)::after,
   .as-wave-card::after,
-  .motionboard .mb-toolbar::after {
+  .motionboard .mb-toolbar::after,
+  .vp-recolour-arrow::after,
+  .vp-recolour-detect::after,
+  .vp-recolour-region-list::after,
+  .vp-recolour-region::after,
+  .mat-color-well:not(.is-split)::after,
+  .vp-color-field::after,
+  .mat-parameter.is-pick-captured::after,
+  .vp-recolour-feedback::after,
+  .vp-curve-tracer,
+  #viewport-uv-scroll::before,
+  #viewport-uv-scroll::after,
+  .vp-uv-coordinate::after,
+  #viewport-signal li::after,
+  #material-overlay .mat-colour-card::after,
+  #material-overlay .mat-restore::after,
+  .s-maps-modal::after {
     opacity: 0 !important;
     animation: none !important;
     transition: none !important;
   }
-  .mods-clean-dot {
+  .mods-clean-dot,
+  .vp-recolour-preview[data-state="saved"].is-saved-pop,
+  #viewport-region-legend :is(b, span) {
     animation: none !important;
+    transition: none !important;
+    transform: none !important;
   }
 }
 
@@ -1232,9 +1654,31 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   :is(.mesh-edit-modal, .mat-modal, #hero-theme-dialog)::after,
   .as-wave-card::after,
   .motionboard .mb-toolbar::after,
-  .mods-clean-dot {
+  .mods-clean-dot,
+  .vp-recolour-arrow::after,
+  .vp-recolour-detect::after,
+  .vp-recolour-region-list::after,
+  .vp-recolour-region::after,
+  .mat-color-well:not(.is-split)::after,
+  .vp-color-field::after,
+  .mat-parameter.is-pick-captured::after,
+  .vp-recolour-feedback::after,
+  .vp-curve-tracer,
+  #viewport-uv-scroll::before,
+  #viewport-uv-scroll::after,
+  .vp-uv-coordinate::after,
+  #viewport-signal li::after,
+  #material-overlay .mat-colour-card::after,
+  #material-overlay .mat-restore::after,
+  .s-maps-modal::after {
     display: none !important;
     animation: none !important;
     transition: none !important;
+  }
+  .vp-recolour-strength input[type="range"] {
+    -webkit-appearance: auto;
+    appearance: auto;
+    height: auto;
+    background: none;
   }
 }

@@ -78,7 +78,7 @@ function curveEditor(initial, view, onChange) {
       svg('path', {d:curvePath(shape, 16), transform:'translate(2 2)', class:'vp-curve-glyph-line'}));
     const text = document.createElement('span'); text.textContent = label;
     button.append(glyph, text);
-    button.addEventListener('click', () => set(shape));
+    button.addEventListener('click', () => { set(shape); pulseTracer(); });
     return [shape, button];
   });
   presets.append(...buttons.map(([, button]) => button));
@@ -89,15 +89,17 @@ function curveEditor(initial, view, onChange) {
   const grid = svg('path', {d:'M25 0V100M50 0V100M75 0V100M0 25H100M0 50H100M0 75H100', class:'vp-curve-grid'});
   const diagonal = svg('path', {d:'M0 100L100 0', class:'vp-curve-diagonal'});
   const line = svg('path', {class:'vp-curve-line'});
+  const tracer = svg('path', {class:'vp-curve-tracer', pathLength:'1', 'aria-hidden':'true'});
   const handles = svg('g');
-  graph.append(frame, grid, diagonal, line, handles);
+  graph.append(frame, grid, diagonal, line, tracer, handles);
+  const pulseTracer = () => window.AtelierAIMotion?.pulseClass?.(tracer, 'is-tracing', 500);
   const scale = document.createElement('div'); scale.className = 'vp-curve-scale';
   scale.innerHTML = '<span>Shadows</span><span>Highlights</span>';
   const hint = document.createElement('p'); hint.className = 'vp-curve-hint';
   hint.textContent = 'Drag a point up to lighten, down to darken. Click the line to add a point; double-click a point to remove it.';
 
   const reset = iconButton('vp-curve-reset', 'rotate-ccw', 'Straighten curve');
-  reset.addEventListener('click', () => set(STRAIGHT));
+  reset.addEventListener('click', () => { set(STRAIGHT); pulseTracer(); });
   // The graph is for fine-tuning: the presets cover most needs and the inspector is short, so it
   // stays folded unless asked for or the curve is already one no preset matches.
   const custom = document.createElement('details'); custom.className = 'vp-curve-custom';
@@ -109,13 +111,18 @@ function curveEditor(initial, view, onChange) {
   custom.append(summary, graph, scale, hint);
   box.append(presets, reset, custom);
 
+  let dragging = -1;
   function draw(focus = -1) {
-    line.setAttribute('d', curvePath(points));
+    const d = curvePath(points);
+    line.setAttribute('d', d);
+    tracer.setAttribute('d', d);
     handles.replaceChildren(...points.map(([x, y], index) => {
       const handle = svg('circle', {cx:x * 100, cy:(1 - y) * 100, r:4.5, class:'vp-curve-point', tabindex:'0', role:'slider',
         'aria-label': index === 0 ? 'Darkest point' : index === points.length - 1 ? 'Lightest point' : `Curve point ${index}`,
         'aria-valuemin':'0', 'aria-valuemax':'100', 'aria-valuenow':String(Math.round(y * 100))});
-      handle.dataset.index = index; return handle;
+      handle.dataset.index = index;
+      if (index === dragging) handle.classList.add('is-dragging');
+      return handle;
     }));
     if (focus >= 0) handles.children[focus]?.focus();
     for (const [shape, button] of buttons) button.setAttribute('aria-pressed', String(same(shape, points)));
@@ -137,7 +144,6 @@ function curveEditor(initial, view, onChange) {
     if (index > 0 && index < points.length - 1) set(points.filter((_, i) => i !== index), focus);
   }
 
-  let dragging = -1;
   graph.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
     let index = Number(event.target.dataset?.index ?? -1);
@@ -147,13 +153,20 @@ function curveEditor(initial, view, onChange) {
       index = points.findIndex(p => p[0] > x);
       set([...points.slice(0, index), [x, y], ...points.slice(index)]);
     }
-    dragging = index; graph.setPointerCapture(event.pointerId); event.preventDefault();
+    dragging = index;
+    handles.children[dragging]?.classList.add('is-dragging');
+    graph.setPointerCapture(event.pointerId); event.preventDefault();
   });
   graph.addEventListener('pointermove', event => {
     if (dragging < 0) return;
     const [x, y] = at(event); set(move(dragging, x, y));
   });
-  const stop = () => { dragging = -1; };
+  const stop = () => {
+    if (dragging < 0) return;
+    handles.children[dragging]?.classList.remove('is-dragging');
+    dragging = -1;
+    pulseTracer();
+  };
   graph.addEventListener('pointerup', stop); graph.addEventListener('pointercancel', stop);
   graph.addEventListener('dblclick', event => remove(Number(event.target.dataset?.index ?? -1)));
   graph.addEventListener('keydown', event => {
@@ -183,6 +196,8 @@ export function createViewportRecolour(api) {
   let stopPulse = () => {};
   let saveFailure = null;
   let transientNote = null;       // {name, text} carried across one panel rebuild
+  let revealDetected = null;      // {name, fromIndex} for freshly detected regions cascade
+  let justPicked = null;          // {name, hex} for freshly sampled 3D/diffuse pick ring
   let revision = 0, session = 0, pickRevision = 0, timer = 0;
   const curveView = {open:false, toneOpen:false};
 
@@ -243,6 +258,7 @@ export function createViewportRecolour(api) {
             if (panel?.key === key && panel.tab === 'regions' && !regionRows.get(panel.name)?.length
               && !drafts.has(panel.name) && !pickingTarget && detections.get(key)?.length
               && !panel.box?.contains(document.activeElement)) {
+              revealDetected = {name: panel.name, fromIndex: 0};
               api.rebuild();
             }
           }
@@ -320,6 +336,7 @@ export function createViewportRecolour(api) {
         target.addEventListener('animationend', clear);
         target.addEventListener('animationcancel', clear);
         target.dataset.worklight = mode;
+        window.AtelierAIMotion?.pulseClass?.(previewLabel, 'is-saved-pop', 540);
       }
     }
   }
@@ -350,7 +367,7 @@ export function createViewportRecolour(api) {
   function discard(keep = null, preserveWarm = false) {
     detectionScope();
     const switching = keep === null || (panel && panel.name !== keep) || (pickingTarget && pickingTarget.name !== keep);
-    if (switching) { session++; stateRequest = null; savePulse = null; saveFailure = null; stopPulse(); }
+    if (switching) { session++; stateRequest = null; savePulse = null; saveFailure = null; revealDetected = null; justPicked = null; stopPulse(); }
     if (pickingTarget && pickingTarget.name !== keep) setPicking(null);
     if (panel?.name !== keep) {
       panel?.footer?.replaceChildren();
@@ -370,6 +387,11 @@ export function createViewportRecolour(api) {
   async function showPreview(name, info, draft, ticket) {
     if (ticket !== revision || !drafts.has(name)) return;
     if (panel?.name === name && panel.apply && !panel.apply.disabled) panel.status.textContent = 'Preparing preview…';
+    const targetHex = isRegionSpec(draft) ? (draft.regions[draft.regions.length - 1]?.colour || '') : (draft.colour || '');
+    if (panel?.name === name && panel.feedback) {
+      if (targetHex) panel.feedback.style.setProperty('--bake-target', targetHex);
+      panel.feedback.classList.add('is-baking');
+    }
     try {
       const response = await api.fetch('/api/texture_recolour/preview', {method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({game_rel:textureOf(info), ...draft})});
@@ -390,6 +412,8 @@ export function createViewportRecolour(api) {
       if (panel?.name === name && panel.apply && !panel.apply.disabled) panel.status.textContent = '';
     } catch (error) {
       if (ticket === revision && panel?.name === name && panel.apply && !panel.apply.disabled) panel.status.textContent = error.message;
+    } finally {
+      if (ticket === revision && panel?.name === name) panel.feedback?.classList.remove('is-baking');
     }
   }
 
@@ -497,6 +521,7 @@ export function createViewportRecolour(api) {
         return;
       }
       existing.push(makeRegion(hex));
+      justPicked = {name, hex};
       setPicking(null);
       transientNote = {name, text: `Picked ${hex} — choose a target colour below.`};
       api.rebuild();
@@ -622,7 +647,7 @@ export function createViewportRecolour(api) {
     restore.hidden = !saved?.edited || drafts.has(name);
     actions.append(applyButton, cancel, restore);
     const feedback = document.createElement('div'); feedback.className = 'vp-recolour-feedback'; feedback.append(message);
-    const controls = {name, key, box, tab:activeTab, autoEligible:!isRegionSpec(savedRecipe), apply:applyButton, previewLabel, heading, status, message, pickBtn: null, footer};
+    const controls = {name, key, box, tab:activeTab, autoEligible:!isRegionSpec(savedRecipe), apply:applyButton, previewLabel, heading, status, message, feedback, pickBtn: null, footer};
     const dockActions = (pending) => {
       // Dock the existing controls, not a duplicate. Once saved, retain only
       // the non-interactive status in the footer; Restore stays in the inspector.
@@ -652,6 +677,11 @@ export function createViewportRecolour(api) {
       const strengthRow = field('Strength', strength);
       strengthRow.classList.add('vp-recolour-strength');
       strengthRow.append(amount);
+      const syncStrengthTrack = () => {
+        strengthRow.style.setProperty('--vp-strength-pct', `${strength.value}%`);
+        strengthRow.style.setProperty('--vp-strength-colour', picker.value.toUpperCase());
+      };
+      syncStrengthTrack();
       const fields = document.createElement('div'); fields.className = 'vp-recolour-fields';
       fields.append(field('Target colour', colour, 'div'), field('Blend', mode), strengthRow);
       box.append(fields);
@@ -665,6 +695,7 @@ export function createViewportRecolour(api) {
         syncStateLabel(controls);
         dockActions(true);
         amount.textContent = strength.value + '%';
+        syncStrengthTrack();
         clearTimeout(timer);
         const ticket = ++revision;
         timer = setTimeout(() => showPreview(name, info, value, ticket), 180);
@@ -745,6 +776,8 @@ export function createViewportRecolour(api) {
         if (!detections.has(key)) detections.set(key, []);
         const reqSession = session;
         detectBtn.disabled = true;
+        detectBtn.classList.add('is-detecting');
+        regionBox.classList.add('is-detecting');
         status.textContent = 'Detecting colours…';
         try {
           const found = await findColours(texture);
@@ -768,12 +801,15 @@ export function createViewportRecolour(api) {
               : 'Detected colours are already listed.';
             return;
           }
+          revealDetected = {name, fromIndex: rows.length};
           regionRows.set(name, next);
           transientNote = {name, text: `Detected ${added} colour${added === 1 ? '' : 's'} — pick a new colour for any region.`};
           api.rebuild();
         } catch (error) {
           if (reqSession === session && panel?.name === name) status.textContent = error.message;
         } finally {
+          regionBox.classList.remove('is-detecting');
+          detectBtn.classList.remove('is-detecting');
           if (detectBtn.isConnected) detectBtn.disabled = rows.length >= MAX_REGIONS;
         }
       });
@@ -790,6 +826,8 @@ export function createViewportRecolour(api) {
           const item = document.createElement('div'); item.className = 'vp-recolour-region';
           item.dataset.regionIndex = String(idx);
           item.dataset.sourceColour = region.source;
+          item.style.setProperty('--vp-source-color', region.source);
+          item.style.setProperty('--vp-target-color', region.colour);
 
           const main = document.createElement('div'); main.className = 'vp-recolour-region-main';
           const src = document.createElement('span'); src.className = 'vp-recolour-source';
@@ -827,6 +865,8 @@ export function createViewportRecolour(api) {
             if (region.colour !== target.value.toUpperCase()) delete region.candidate;
             region.colour = target.value.toUpperCase();
             hex.value = region.colour;
+            item.style.setProperty('--vp-target-color', region.colour);
+            window.AtelierAIMotion?.pulseClass?.(item, 'is-bridging', 520);
             scheduleRegionsPreview();
           });
           hex.addEventListener('change', () => {
@@ -837,6 +877,8 @@ export function createViewportRecolour(api) {
             region.colour = val.toUpperCase();
             target.value = val.toLowerCase();
             hex.value = region.colour;
+            item.style.setProperty('--vp-target-color', region.colour);
+            window.AtelierAIMotion?.pulseClass?.(item, 'is-bridging', 520);
             scheduleRegionsPreview();
           });
           hex.addEventListener('input', () => hex.setCustomValidity(''));
@@ -869,8 +911,19 @@ export function createViewportRecolour(api) {
             fine.append(summary, opts);
             item.append(main, fine);
           } else item.append(main, opts);
+          if (revealDetected?.name === name && idx >= revealDetected.fromIndex) {
+            const offset = idx - revealDetected.fromIndex;
+            item.style.setProperty('--reveal-index', String(offset));
+            window.AtelierAIMotion?.pulseClass?.(item, 'is-detected-reveal', 720 + offset * 45);
+          }
+          if (justPicked?.name === name && region.source === justPicked.hex) {
+            item.style.setProperty('--pick-hex', region.source);
+            window.AtelierAIMotion?.pulseClass?.(item, 'is-pick-captured', 440);
+          }
           list.append(item);
         });
+        if (revealDetected?.name === name) revealDetected = null;
+        if (justPicked?.name === name) justPicked = null;
         regionBox.append(list);
       }
       box.append(regionBox);

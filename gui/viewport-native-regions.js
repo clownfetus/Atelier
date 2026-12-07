@@ -68,7 +68,11 @@ export function createNativeRegions(api) {
       title.dataset.colourRegionsTarget = '';
     }
     node.append(summary);
-    for (const {index,id} of value || []) node.append(colourField(info.colors[index], 'Region ' + id + ' colour'));
+    for (const {index,id} of value || []) {
+      const row = colourField(info.colors[index], 'Region ' + id + ' colour');
+      if (row) row.dataset.dyeRegion = String(id);
+      node.append(row);
+    }
     return {node, indices:new Set((value || []).map(({index}) => index))};
   }
   return {section, sourceLoaded, clear, owns};

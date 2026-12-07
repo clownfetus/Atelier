@@ -1954,7 +1954,7 @@ function matColourParameterHtml(c, i, expanded, label = "") {
     <input class="mat-num" id="min${i}" type="number" step="0.05" value="${+c.inten.toFixed(3)}" oninput="matInten(${i},this.value,0)">
     <span class="mat-tag mat-alpha-label">${label ? "Alpha" : "A"}</span>
     <input class="mat-num" id="matalpha${i}" type="number" step="0.01" value="${+c.rgba[3].toFixed(3)}" oninput="matAlpha(${i},this.value)">`;
-  return `<div class="mat-parameter${label ? " mat-colour-card" : ""}" id="matrow${i}" data-param-name="${_matEscape((label ? label + " " : "") + c.name).toLowerCase()}" data-color-index="${i}" onclick="_setMatActiveColor(${i})">
+  return `<div class="mat-parameter${label ? " mat-colour-card" : ""}" id="matrow${i}" data-param-name="${_matEscape((label ? label + " " : "") + c.name).toLowerCase()}" data-color-index="${i}" style="--mat-card-hex:${hex}" onclick="_setMatActiveColor(${i})">
     <div class="mat-row">
       <label for="mathx${i}" title="${name}">${label || name}<span class="mat-changed" aria-hidden="true"></span></label>
       <span class="mat-color-well${splitCls}" id="matwell${i}" style="--mat-rgb:${hex};--mat-alpha-pct:${alphaPct}"><input type="color" id="matsw${i}" value="${hex}" onfocus="_setMatActiveColor(${i})" oninput="matColor(${i},this.value)"></span>
@@ -2014,7 +2014,11 @@ function _syncMatActiveColorHighlight() {
   if (!body) return;
   body.querySelectorAll(".mat-parameter.is-palette-target").forEach(el => el.classList.remove("is-palette-target"));
   const row = document.getElementById("matrow" + matActiveColorIndex);
-  if (row) row.classList.add("is-palette-target");
+  if (row) {
+    const swatchHex = document.getElementById("matsw" + matActiveColorIndex)?.value;
+    if (swatchHex) row.style.setProperty("--mat-card-hex", swatchHex.toUpperCase());
+    row.classList.add("is-palette-target");
+  }
 }
 
 function _setMatActiveColor(i) {
@@ -2298,11 +2302,17 @@ async function replaceMaterialFromSource() {
 function _matSyncRow(i, except) {
   const oldSwatches = window.AtelierPolish?.swatchesBefore();
   const c = matEditor.colors[i], n = Math.max(c.inten, 1e-6);
+  const hex = _rgbHex(c.rgba[0], c.rgba[1], c.rgba[2], c.inten);
   const set = (id, val) => { const el = document.getElementById(id); if (el && id !== except) el.value = val; };
   set("mathx" + i, fmtColor01(c.rgba[0] / n, c.rgba[1] / n, c.rgba[2] / n));
-  set("matsw" + i, _rgbHex(c.rgba[0], c.rgba[1], c.rgba[2], c.inten));
+  set("matsw" + i, hex);
   set("mir" + i, Math.min(c.inten, 10));
   set("min" + i, +c.inten.toFixed(3));
+  const row = document.getElementById("matrow" + i);
+  if (row) {
+    row.style.setProperty("--mat-card-hex", hex.toUpperCase());
+    window.AtelierAIMotion?.pulseClass?.(row, "is-colour-traced", 460);
+  }
   const t = document.getElementById("mathx" + i); if (t) t.classList.remove("bad");
   _matUpdateWell(i);
   _matRefreshDirty();

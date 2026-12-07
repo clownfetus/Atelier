@@ -267,9 +267,98 @@
       });
       matBody.addEventListener('drop', event => {
         const row = event.target?.closest?.('.mat-texture');
-        if (row) row.classList.remove('is-drop-hover');
+        if (row) {
+          row.classList.remove('is-drop-hover');
+          if (isFull()) {
+            window.AtelierMotion?.registerFlash?.(row);
+            pulseClass(row, 'is-texture-edited-flash', 560);
+          }
+        }
       });
     }
+
+    // Dye region 0-7 isolation highlight synced between inspector rows and #viewport-region-legend
+    const matInspector = document.getElementById('viewport-material-editor');
+    const regionLegend = document.getElementById('viewport-region-legend');
+    const syncRegionLegend = id => {
+      if (!regionLegend) return;
+      regionLegend.querySelectorAll('.is-region-highlight').forEach(el => el.classList.remove('is-region-highlight'));
+      if (!id || !isFull()) return;
+      for (const badge of regionLegend.querySelectorAll('b, span')) {
+        if (badge.textContent.trim() === String(id)) badge.classList.add('is-region-highlight');
+      }
+    };
+    const regionIdFromTarget = target => {
+      const colorRow = target?.closest?.('.vp-color-field');
+      if (colorRow) {
+        if (colorRow.dataset.dyeRegion) return colorRow.dataset.dyeRegion;
+        const m = colorRow.dataset.parameter?.match(/^Region\s+([0-7])\b/i);
+        if (m) return m[1];
+      }
+      const regRow = target?.closest?.('.vp-recolour-region');
+      if (regRow && regionLegend && !regionLegend.hidden) {
+        const idx = Number(regRow.dataset.regionIndex);
+        if (Number.isInteger(idx) && idx >= 0 && idx < 7) return String(idx + 1);
+      }
+      return '';
+    };
+    if (matInspector && regionLegend) {
+      matInspector.addEventListener('pointerover', event => syncRegionLegend(regionIdFromTarget(event.target)));
+      matInspector.addEventListener('focusin', event => syncRegionLegend(regionIdFromTarget(event.target)));
+      matInspector.addEventListener('pointerout', event => {
+        if (!matInspector.contains(event.relatedTarget)) syncRegionLegend('');
+      });
+      matInspector.addEventListener('focusout', event => {
+        if (!matInspector.contains(event.relatedTarget)) syncRegionLegend('');
+      });
+      regionLegend.addEventListener('pointerover', event => {
+        const badge = event.target?.closest?.('b, span');
+        if (!badge || !isFull()) return;
+        const id = badge.textContent.trim();
+        if (!/^[0-7]$/.test(id)) return;
+        syncRegionLegend(id);
+        matInspector.querySelectorAll('.vp-color-field.is-region-linked').forEach(el => el.classList.remove('is-region-linked'));
+        const linked = matInspector.querySelector(`.vp-color-field[data-dye-region="${id}"]`);
+        linked?.classList.add('is-region-linked');
+      });
+      regionLegend.addEventListener('pointerout', event => {
+        if (regionLegend.contains(event.relatedTarget)) return;
+        syncRegionLegend('');
+        matInspector.querySelectorAll('.vp-color-field.is-region-linked').forEach(el => el.classList.remove('is-region-linked'));
+      });
+    }
+
+    // Texture card & Signal Rail "Edited" border signature on asset update
+    const normAsset = path => String(path || '').toLowerCase().replaceAll('\\', '/');
+    window.addEventListener('atelier:asset-updated', event => {
+      if (!isFull()) return;
+      const key = normAsset(event.detail?.game_rel);
+      if (!key) return;
+      document.querySelectorAll('.assembly-texture-card[data-asset]').forEach(card => {
+        if (normAsset(card.dataset.asset) === key) {
+          window.AtelierMotion?.registerFlash?.(card);
+          pulseClass(card, 'is-texture-edited-flash', 560);
+        }
+      });
+    });
+    const texSignalRow = document.querySelector('#viewport-signal [data-asset-type="texture"]');
+    if (texSignalRow) {
+      let prevLabel = texSignalRow.hidden ? '' : (texSignalRow.querySelector('span')?.textContent || '');
+      new MutationObserver(() => {
+        const label = texSignalRow.hidden ? '' : (texSignalRow.querySelector('span')?.textContent || '');
+        if (!texSignalRow.hidden && label && label !== prevLabel && /^(Saved to mod|Preview only|Material image)$/i.test(label)) {
+          pulseClass(texSignalRow, 'is-signal-glint', 520);
+        }
+        prevLabel = label;
+      }).observe(texSignalRow, { attributes: true, attributeFilter: ['hidden'], childList: true, characterData: true, subtree: true });
+    }
+
+    // S-Map pairing confirmation sweep on #sidebar-footer & #process-s-maps
+    window.addEventListener('atelier-s-maps-processed', event => {
+      if (!isFull() || !event.detail?.processed?.length) return;
+      pulseClass(document.getElementById('sidebar-footer'), 'is-smap-confirmed', 740);
+      pulseClass(document.getElementById('process-s-maps'), 'is-smap-confirmed', 640);
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
