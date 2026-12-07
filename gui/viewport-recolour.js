@@ -171,6 +171,8 @@ export function createViewportRecolour(api) {
   const drafts = new Map();       // material -> whole recipe OR {regions, curve}
   const states = new Map();       // texture game_rel -> server state (recipe, edited, token…)
   const tabMode = new Map();      // material -> 'whole' | 'regions'
+  const detections = new Map();   // original diffuse -> one detection result per loaded model
+  let autoDetection = null, modelScope;
   const regionRows = new Map();   // material -> [{source, colour, mode, strength, tolerance}, ...]
   let stateRequest = null;        // read shared by all rebuilds for the current texture
   let preview = null;             // the texture currently displayed on the model
@@ -186,6 +188,77 @@ export function createViewportRecolour(api) {
 
   const textureOf = info => info?.texture_roles?.basecolor;
   const eligible = info => !!textureOf(info) && !info.dyeable && !info.eye_preview && !info.texture_urls?.basecolor;
+
+  function cancelDetection(keep = null) {
+    if (!autoDetection || autoDetection.key === keep) return;
+    cancelAnimationFrame(autoDetection.frame);
+    autoDetection.controller.abort();
+    autoDetection = null;
+  }
+
+  function detectionScope() {
+    const scope = api.modelScope?.();
+    if (modelScope !== scope) {
+      modelScope = scope;
+      cancelDetection();
+      detections.clear();
+      tabMode.clear();
+    }
+  }
+
+  async function findColours(texture, signal) {
+    const response = await api.fetch('/api/texture_recolour/detect', {method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({game_rel:texture}), signal});
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.ok) throw Error(data.error || 'Could not detect colours.');
+    return Array.isArray(data.colours)
+      ? data.colours.filter(hex => /^#[0-9a-f]{6}$/i.test(hex)).map(hex => hex.toUpperCase()) : [];
+  }
+
+  function queueDetection(name, texture, warm) {
+    detectionScope();
+    const key = stateKey(texture);
+    if (tabMode.get(key) === 'whole' || detections.has(key) || autoDetection?.key === key) return;
+    cancelDetection();
+    const work = {key, warm, controller:new AbortController(), frame:0};
+    autoDetection = work;
+    // Yield through a paint: geometry and its real diffuse get a frame before the read.
+    work.frame = requestAnimationFrame(() => {
+      work.frame = requestAnimationFrame(async () => {
+        if (autoDetection !== work || !api.sourceReady?.(name, texture)) {
+          if (autoDetection === work) autoDetection = null;
+          return;
+        }
+        try {
+          const colours = await findColours(texture, work.controller.signal);
+          if (autoDetection !== work) return;
+          detections.set(key, [...new Set(colours)].slice(0, MAX_REGIONS));
+        } catch {
+          if (autoDetection !== work) return;
+          // Keep automatic discovery quiet on missing/unreadable originals. Manual Detect can retry.
+          detections.set(key, []);
+        } finally {
+          if (autoDetection === work) {
+            autoDetection = null;
+            if (panel?.key === key && panel.tab === 'regions' && !regionRows.get(panel.name)?.length
+              && !drafts.has(panel.name) && !pickingTarget && detections.get(key)?.length
+              && !panel.box?.contains(document.activeElement)) {
+              api.rebuild();
+            }
+          }
+        }
+      });
+    });
+  }
+
+  function sourceLoaded(name, texture, warm = false) {
+    detectionScope();
+    if (panel) {
+      if (panel.name !== name || panel.key !== stateKey(texture) || panel.tab !== 'regions'
+        || !panel.autoEligible || regionRows.get(name)?.length || drafts.has(name) || pickingTarget) return;
+    } else if (!warm) return;
+    if (api.sourceReady?.(name, texture)) queueDetection(name, texture, warm);
+  }
 
   function syncPickUi() {
     const active = !!pickingTarget;
@@ -274,7 +347,8 @@ export function createViewportRecolour(api) {
   }
 
   // The panel rebuilds often; only a part other than `keep` loses its draft and preview.
-  function discard(keep = null) {
+  function discard(keep = null, preserveWarm = false) {
+    detectionScope();
     const switching = keep === null || (panel && panel.name !== keep) || (pickingTarget && pickingTarget.name !== keep);
     if (switching) { session++; stateRequest = null; savePulse = null; saveFailure = null; stopPulse(); }
     if (pickingTarget && pickingTarget.name !== keep) setPicking(null);
@@ -285,9 +359,11 @@ export function createViewportRecolour(api) {
     if (transientNote && transientNote.name !== keep) transientNote = null;
     if (preview && preview.name !== keep) restoreMap();
     for (const name of [...drafts.keys()]) if (name !== keep) drafts.delete(name);
-    for (const name of [...tabMode.keys()]) if (name !== keep) tabMode.delete(name);
     for (const name of [...regionRows.keys()]) if (name !== keep) regionRows.delete(name);
-    if (keep === null) states.clear();
+    if (keep === null) {
+      states.clear();
+      if (!preserveWarm || !autoDetection?.warm) cancelDetection();
+    }
     if (!keep || !drafts.has(keep)) { clearTimeout(timer); revision++; }
   }
 
@@ -463,7 +539,7 @@ export function createViewportRecolour(api) {
     panel?.footer?.replaceChildren();
     const box = document.createElement('section'); box.className = 'vp-recolour'; box.setAttribute('aria-label','Recolour texture');
     const heading = document.createElement('div'); heading.className = 'vp-recolour-heading';
-    const title = document.createElement('h4'); title.textContent = 'Recolour texture';
+    const title = document.createElement('h4'); title.textContent = 'Colour regions';
     const previewLabel = document.createElement('span'); previewLabel.className = 'vp-recolour-preview';
     const status = document.createElement('span'); status.className = 'vp-recolour-status';
     const message = document.createElement('p'); message.className = 'vp-recolour-message'; message.setAttribute('role','status');
@@ -478,8 +554,13 @@ export function createViewportRecolour(api) {
     const saved = states.get(key);
     const currentDraft = drafts.get(name);
     const savedRecipe = saved?.recipe;
-    const activeTab = tabMode.get(name)
-      || (isRegionSpec(currentDraft) || isRegionSpec(savedRecipe) ? 'regions' : 'whole');
+    const wholeRecipe = recipe => recipe && !isRegionSpec(recipe) && recipe.strength !== 0;
+    const activeTab = tabMode.get(key) || (wholeRecipe(currentDraft || savedRecipe) ? 'whole' : 'regions');
+    if (activeTab === 'whole') cancelDetection();
+    else {
+      cancelDetection(key);
+      if (autoDetection?.key === key) autoDetection.warm = false;
+    }
 
     const tabs = document.createElement('div'); tabs.className = 'vp-recolour-tabs';
     tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Recolour mode');
@@ -499,12 +580,23 @@ export function createViewportRecolour(api) {
           revision++;
           restoreMap();
         }
-        tabMode.set(name, id);
+        tabMode.set(key, id);
         api.rebuild();
       });
       tabs.append(tab);
     }
     box.append(tabs);
+    if (activeTab === 'regions' && api.sourceReady?.(name, texture)) title.dataset.colourRegionsTarget = '';
+    const source = document.createElement('p'); source.className = 'vp-inspector-hint';
+    source.textContent = activeTab === 'regions' ? 'Detect colour groups from the diffuse texture.' : 'Recolour the whole diffuse texture.';
+    box.append(source);
+    box.addEventListener('focusout', event => {
+      if (box.contains(event.relatedTarget)) return;
+      queueMicrotask(() => {
+        if (panel?.box === box && panel.tab === 'regions' && !box.contains(document.activeElement)
+          && !regionRows.get(name)?.length && !drafts.has(name) && detections.get(key)?.length) api.rebuild();
+      });
+    });
     box.addEventListener('input', cancelPick, true);
     box.addEventListener('change', cancelPick, true);
     if (!saved) {
@@ -530,7 +622,7 @@ export function createViewportRecolour(api) {
     restore.hidden = !saved?.edited || drafts.has(name);
     actions.append(applyButton, cancel, restore);
     const feedback = document.createElement('div'); feedback.className = 'vp-recolour-feedback'; feedback.append(message);
-    const controls = {name, key, apply:applyButton, previewLabel, heading, status, message, pickBtn: null, footer};
+    const controls = {name, key, box, tab:activeTab, autoEligible:!isRegionSpec(savedRecipe), apply:applyButton, previewLabel, heading, status, message, pickBtn: null, footer};
     const dockActions = (pending) => {
       // Dock the existing controls, not a duplicate. Once saved, retain only
       // the non-interactive status in the footer; Restore stays in the inspector.
@@ -596,6 +688,10 @@ export function createViewportRecolour(api) {
         regionRows.set(name, rows);
       }
 
+      if (!rows.length && !currentDraft && !isRegionSpec(savedRecipe) && !pickingTarget) {
+        for (const hex of detections.get(key) || []) rows.push(makeRegion(hex));
+      }
+
       const scheduleRegionsPreview = () => {
         if (panel !== controls) return;
         cancelPick();
@@ -632,6 +728,7 @@ export function createViewportRecolour(api) {
       pickBtn.addEventListener('click', () => {
         if (pickingTarget?.name === name) { cancelPick(); return; }
         cancelPick();
+        cancelDetection();
         setPicking({name, texture});
         status.textContent = 'Click a colour on the model or Diffuse texture — press Esc to cancel.';
       });
@@ -643,16 +740,15 @@ export function createViewportRecolour(api) {
           status.textContent = `Up to ${MAX_REGIONS} colour regions per texture.`;
           return;
         }
+        cancelDetection();
+        // A manual decision takes precedence over the pending automatic pass.
+        if (!detections.has(key)) detections.set(key, []);
         const reqSession = session;
         detectBtn.disabled = true;
         status.textContent = 'Detecting colours…';
         try {
-          const response = await api.fetch('/api/texture_recolour/detect', {method:'POST', headers:{'Content-Type':'application/json'},
-            body: JSON.stringify({game_rel: texture})});
-          const data = await response.json().catch(() => ({}));
+          const found = await findColours(texture);
           if (reqSession !== session || panel?.name !== name || !box.isConnected) return;
-          if (!response.ok || !data.ok) throw Error(data.error || 'Could not detect colours.');
-          const found = Array.isArray(data.colours) ? data.colours : [];
           if (!found.length) {
             status.textContent = 'No distinct colours found — use Pick from model instead.';
             return;
@@ -757,6 +853,9 @@ export function createViewportRecolour(api) {
           remove.addEventListener('click', () => {
             cancelPick();
             rows.splice(idx, 1);
+            if (region.candidate && detections.has(key)) {
+              detections.set(key, detections.get(key).filter(hex => hex !== region.source));
+            }
             if (drafts.has(name) || isRegionSpec(savedRecipe)) {
               scheduleRegionsPreview();
             }
@@ -780,6 +879,7 @@ export function createViewportRecolour(api) {
     box.append(tone);
     dockActions(drafts.has(name) || savingKeys.has(key));
     panel = controls;
+    sourceLoaded(name, texture);
     syncStateLabel(controls);
     applyButton.addEventListener('click', () => apply(name, info, controls));
     cancel.addEventListener('click', () => { discard(); api.rebuild(); });
@@ -812,6 +912,6 @@ export function createViewportRecolour(api) {
     }
     return states.get(key)?.recipe ? 'Saved to mod' : '';
   };
-  return {section, discard, eligible, signalStatus, previewing:() => preview?.name || null, picking:() => !!pickingTarget,
+  return {section, discard, eligible, signalStatus, sourceLoaded, previewing:() => preview?.name || null, picking:() => !!pickingTarget,
     pending:() => drafts.size > 0 || savingKeys.size > 0, handlePick, cancelPick};
 }

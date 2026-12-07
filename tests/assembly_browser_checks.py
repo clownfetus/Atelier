@@ -94,6 +94,8 @@ def run_assembly_checks(context, url, report, checks):
         route.fulfill(json={'ok':True})
     tab.route('**/api/material_save', save_material)
     tab.route('**/api/material_params?*', lambda route: route.fulfill(json={'ok':True,'colors':[{'name':'BaseTint','rgba':[.1,.3,.65,1]}],'scalars':[],'textures':{'Normal':'Textures/T_Normal'},'texture_classes':{'Normal':'Texture2D'}}))
+    tab.route('**/api/texture_recolour?*', lambda route: route.fulfill(json={'ok':True,'recipe':None,'edited':False}))
+    tab.route('**/api/texture_recolour/detect', lambda route: route.fulfill(json={'ok':True,'colours':['#2D67A3']}))
     tab.route('**/api/dye_info?*', lambda route: route.fulfill(json={'dyeable':False}))
     tab.route('**/api/mesh_add', lambda route: route.fulfill(json={'ok':True,'game_rel':MESH,'state':'original'}))
     def png(color):
@@ -155,11 +157,13 @@ def run_assembly_checks(context, url, report, checks):
             const travel = flight?.getAnimations().find(animation => animation.animationName === 'assembly-worklight-travel');
             const rect = cue.getBoundingClientRect();
             const card = document.querySelector('.assembly-material-card');
-            const target = card?.querySelector('.assembly-material-swatch')?.getBoundingClientRect();
+            const target = (cue.dataset.destination === 'colour-regions'
+              ? document.querySelector('[data-colour-regions-target]')
+              : card?.querySelector('.assembly-material-swatch'))?.getBoundingClientRect();
             const end = route?.getPointAtLength(route.getTotalLength());
             const start = route?.getPointAtLength(0);
             if (window.__holdWorklight) cue.getAnimations().forEach(animation => animation.pause());
-            window.__bindingPulses.push({piece:cue.dataset.piece, count:getComputedStyle(cue).animationIterationCount,
+            window.__bindingPulses.push({destination:cue.dataset.destination, piece:cue.dataset.piece, count:getComputedStyle(cue).animationIterationCount,
               routes:cue.querySelectorAll('.assembly-worklight-route').length, cellSize:cue.querySelector('.assembly-worklight-cells circle').r.baseVal.value,
               material:card?.dataset.asset, travel:travel?.animationName, travelDuration:travel?.effect.getTiming().duration,
               duration:parseFloat(getComputedStyle(cue).animationDuration) * 1000, rounded:route?.getAttribute('d').includes(' A'),
@@ -174,7 +178,15 @@ def run_assembly_checks(context, url, report, checks):
         tab.wait_for_function('__bindingPulses.length === 1', timeout=5000)
         pulse = tab.evaluate('__bindingPulses[0]')
         assert (pulse['piece'], pulse['count'], pulse['routes']) == ('material','1',1), pulse
-        assert pulse['material'] == 'Materials/MI_Body' and pulse['travel'] == 'assembly-worklight-travel', pulse
+        assert pulse['destination'] == 'colour-regions' and pulse['material'] == 'Materials/MI_Body'
+        assert pulse['travel'] == 'assembly-worklight-travel', pulse
+        assert tab.locator('[data-colour-regions-target]').evaluate('''target => {
+          const wrapper = target.closest('#viewport-material-editor');
+          const browser = document.querySelector('#assembly-material-browse');
+          const material = document.querySelector('#assembly-material-context');
+          return wrapper.compareDocumentPosition(browser) & Node.DOCUMENT_POSITION_FOLLOWING
+            && wrapper.compareDocumentPosition(material) & Node.DOCUMENT_POSITION_FOLLOWING;
+        }''')
         assert pulse['cellSize'] >= 3 and pulse['targetError'] < 1, pulse
         cells, gaps = pulse['packet'][:-1:2], pulse['packet'][1::2]
         assert pulse['sharesRoute'] and pulse['duration'] == 680 and 2 <= len(cells) <= 7, pulse
@@ -187,13 +199,23 @@ def run_assembly_checks(context, url, report, checks):
         cue.evaluate("el => el.getAnimations({subtree:true}).forEach(a => a.play())")
         cue.wait_for(state='detached')
         assert len(tab.evaluate('__bindingPulses')) == 1
-        checks.append('The actual model click draws one SVG path to the verified material swatch and settles without replay')
+        checks.append('The actual model click draws one SVG path to the verified Colour Regions heading and settles without replay')
         checks.append('Discrete Contact Trace cells travel on the same verified 680 ms route without joining into a dash')
         tab.wait_for_selector('.assembly-texture-card')
+        # Open existing controls if this entry reveals them on demand; the following
+        # actual click should route to the now-visible verified diffuse region panel.
+        toggle_colours = tab.get_by_role('button', name='Show colour controls')
+        if toggle_colours.is_visible():
+            toggle_colours.click()
+        expect(tab.locator('[data-colour-regions-target]')).to_be_visible()
         tab.evaluate('window.__holdWorklight = true')
         arm = click_surface('Arm fixture 1')
         tab.wait_for_function('__bindingPulses.length === 2')
         assert tab.evaluate('__assembly.state().surface') == 'Arm fixture 1'
+        region_pulse = tab.evaluate('__bindingPulses.at(-1)')
+        assert region_pulse['destination'] == 'colour-regions' and region_pulse['targetError'] < 1, region_pulse
+        cue.evaluate("el => el.getAnimations({subtree:true}).forEach(a => {a.pause(); a.currentTime=240;})")
+        tab.screenshot(path=str(report / 'assembly-colour-regions-contact-trace.png'))
         source = tab.evaluate('__bindingPulses.at(-1).source')
         assert abs(source['x'] - arm['x']) < 2 and abs(source['y'] - arm['y']) < 2, (source, arm)
         tab.evaluate("""() => {
@@ -216,7 +238,7 @@ def run_assembly_checks(context, url, report, checks):
         click_surface()
         tab.wait_for_function('__bindingPulses.length === 4')
         pulse = tab.evaluate('__bindingPulses.at(-1)')
-        assert pulse['routes'] == 1 and pulse['packet'] is None, pulse
+        assert pulse['routes'] == 1 and pulse['packet'] is None and pulse['destination'] == 'colour-regions', pulse
         motion.evaluate(set_motion, 'off')
         tab.locator('.assembly-worklight').wait_for(state='detached')
         motion.evaluate(set_motion, 'full')
@@ -233,7 +255,8 @@ def run_assembly_checks(context, url, report, checks):
         inspector = tab.locator('#assembly-material-context')
         assert inspector.get_by_role('heading', name='Body', exact=True).is_visible()
         assert tab.get_by_text('Material tint', exact=True).is_visible()
-        assert tab.get_by_text('Target colour', exact=True).is_visible()
+        expect(tab.get_by_role('tab', name='Colour regions')).to_have_attribute('aria-selected', 'true')
+        expect(tab.get_by_label('Region 1 target colour')).to_have_value('#2d67a3')
         assert 'Affects 3 visible sections' in inspector.inner_text()
         assert inspector.get_by_role('button', name='Edit material', exact=True).is_visible()
         material_path = inspector.get_by_text('Materials/MI_Body', exact=True)
@@ -696,6 +719,7 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     tab.set_viewport_size({'width': 1024, 'height': 768})
     footer = tab.locator('#viewport-recolour-footer')
     expect(footer.get_by_role('button')).to_have_count(0)
+    tab.get_by_role('tab', name='Whole texture').click()
     tab.get_by_label('Target hex colour', exact=True).fill('#BB4466')
     tab.get_by_label('Target hex colour', exact=True).press('Tab')
     expect(footer.get_by_role('button', name='Apply recolour', exact=True)).to_be_in_viewport(ratio=1)
