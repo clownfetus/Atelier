@@ -119,6 +119,25 @@ class PoseBrowserTests(unittest.TestCase):
             stock = 'Characters/1016/1016001/Meshes/SK_1016_1016001'
             self.assertEqual(A.idle_candidates(stock)[0]['game_rel'], loki)
 
+    def test_lady_loki_sources_keep_their_gameplay_and_costume_lobby_clips(self):
+        hero = 'Characters/1016/'
+        stock = hero + '1016001/Animations/Idle_N'
+        stock_lobby = hero + '1016001/Animations/HeroDetails/Lobby_Stand_Idle'
+        lady_gameplay = hero + '1016502/Animations/Idle_N'
+        female_lobby = {skin: f'{hero}{skin}/Animations/HeroDetails/HoverIdle'
+                        for skin in ('1016002', '1016502', '1016504')}
+        entries = [(p + '.uasset', 'pak', 'Marvel/Content/Marvel/')
+                   for p in (stock, stock_lobby, lady_gameplay, *female_lobby.values())]
+        with patch('atelier.index.prefix_entries', return_value=entries):
+            for costume, gameplay, lobby in (
+                    *((skin, lady_gameplay, clip) for skin, clip in female_lobby.items()),
+                    ('1016001', stock, stock_lobby),
+                    ('1016500', stock, stock_lobby)):
+                with self.subTest(costume=costume):
+                    body = f'{hero}{costume}/Meshes/SK_1016_{costume}'
+                    self.assertEqual(A.idle_candidates(body)[0]['game_rel'], gameplay)
+                    self.assertEqual(A.idle_candidates(body + '_Lobby')[0]['game_rel'], lobby)
+
     def test_gala_glam_prefers_its_own_hover_idle_in_both_forms(self):
         hover = "Characters/1053/1053304/Animations/HeroDetails/Hoverldle"
         standing = "Characters/1053/1053001/Animations/HeroDetails/Lobby_Stand_Idle"

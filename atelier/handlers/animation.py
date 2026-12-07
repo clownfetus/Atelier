@@ -41,6 +41,12 @@ _PREFERRED_PREVIEW_IDLES = {
        'characters/1031/1031309/animations/herodetails/hoveridle' for suffix in ('', '_lobby')},
     **{f'characters/1048/1048304/mesh/sk_1048_1048304{suffix}':
        'characters/1048/1048304/animations/herodetails/hoveridle' for suffix in ('', '_lobby')},
+    # These three Lady Loki bodies (including material-only variants resolved
+    # to them) share the gameplay idle but own their full-body Lobby idles.
+    **{f'characters/1016/{skin}/meshes/sk_1016_{skin}': 'characters/1016/1016502/animations/idle_n'
+       for skin in ('1016002', '1016502', '1016504')},
+    **{f'characters/1016/{skin}/meshes/sk_1016_{skin}_lobby': f'characters/1016/{skin}/animations/herodetails/hoveridle'
+       for skin in ('1016002', '1016502', '1016504')},
 }
 _EXCLUDED_ANIM = re.compile(
     r"(?:^|_)(?:half|ao|aimoffset|additive|add|face|facial|mouth|lip|eye|blink|brow|"

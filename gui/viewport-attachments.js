@@ -89,24 +89,41 @@ const lokiStandingGrip = new THREE.Matrix4().set(
    0, 0, 0, 1,
 );
 
+const ladyLokiBodies = new Set(['1016002', '1016502', '1016504']);
+// The three Lady Loki gameplay bodies use the same socket-relative grip in
+// their authored Idle_N. Their Lobby rigs park the staff away from the hand
+// and cannot play the gameplay clip intact. Transfer just the verified grip.
+const ladyLokiLobbyGrip = new THREE.Matrix4().set(
+  -.18840674, -.57479741, .79631172, -.09508281,
+  -.08315602, .81725723, .57024182, .12493821,
+  -.97856426, .04121975, -.20177472, -.02974856,
+   0, 0, 0, 1,
+);
+
 export function fitLokiStandingSceptre(rig, mesh, clip) {
   const match = /^characters\/1016\/(1016\d{3})\/meshes\/sk_1016_\1(_lobby)?$/i.exec(mesh || '');
   if (!match || !rig) return null;
   const [, skin, lobby] = match;
   const idle = lobby ? 'herodetails/lobby_stand_idle' : 'idle_n';
-  if (!lokiStandingBodies.has(skin) || clip?.toLowerCase() !== 'characters/1016/1016001/animations/' + idle) return null;
+  const clipPath = clip?.toLowerCase();
+  const legacyStanding = clipPath === 'characters/1016/1016001/animations/' + idle;
+  const femaleLobby = lobby && ladyLokiBodies.has(skin) &&
+    (legacyStanding || clipPath === `characters/1016/${skin}/animations/herodetails/hoveridle`);
+  const gripPose = femaleLobby ? ladyLokiLobbyGrip
+    : legacyStanding && lokiStandingBodies.has(skin) ? lokiStandingGrip : null;
+  if (!gripPose) return null;
 
   const socket = rig.nodes.get('weapon_r');
   const staff = rig.nodes.get('Scepter_Root')?.node;
   const align = rig.nodes.get('Scepter_Align')?.node;
   const grip = rig.nodes.get('Scepter_hand_ik');
-  if (!socket || !staff || !align || !grip ||
+  if (!socket || !staff || !align || !grip || (femaleLobby && socket.node.parent?.name !== 'hand_r') ||
       staff.parent !== socket.node || align.parent !== staff || grip.node.parent !== align) return null;
 
   const target = new THREE.Matrix4(), inverseGrip = new THREE.Matrix4(), local = new THREE.Matrix4();
   return () => {
     grip.node.updateWorldMatrix(true, false);
-    physicalWorldInto(socket, target).multiply(lokiStandingGrip);
+    physicalWorldInto(socket, target).multiply(gripPose);
     physicalWorldInto(grip, inverseGrip).invert();
     local.copy(socket.node.matrixWorld).invert().multiply(target).multiply(inverseGrip).multiply(staff.matrixWorld);
     local.decompose(staff.position, staff.quaternion, staff.scale);

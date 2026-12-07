@@ -127,7 +127,7 @@ for (const angle of [0, .28, -.42]) {
                                     capture_output=True, text=True, encoding='utf-8', timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + '\n' + result.stderr)
 
-    def test_loki_sceptre_root_follows_the_right_hand_only_in_male_standing_poses(self):
+    def test_loki_sceptre_root_uses_the_verified_standing_grips(self):
         vendor = (ROOT/'gui/vendor/three').as_uri()
         source = r'''
 import assert from 'node:assert/strict';
@@ -155,13 +155,27 @@ for (const owner of ['1016001', '1016300', '1016301', '1016302', '1016500', '101
     assert.ok(fitLokiStandingSceptre(rig, mesh, gameplay), owner + ' Gameplay');
     assert.ok(fitLokiStandingSceptre(rig, mesh + '_Lobby', lobby), owner + ' Lobby');
 }
-for (const owner of ['1016002', '1016502', '1016504', '1016999']) {
+const femaleLobbyPoses = new Map();
+for (const owner of ['1016002', '1016502', '1016504']) {
+    const mesh = body.replaceAll('1016001', owner);
+    const hover = root.replaceAll('1016001', owner) + 'Animations/HeroDetails/HoverIdle';
+    assert.equal(fitLokiStandingSceptre(rig, mesh, gameplay), null);
+    assert.equal(fitLokiStandingSceptre(rig, mesh, gameplay.replaceAll('1016001', '1016502')), null);
+    assert.equal(fitLokiStandingSceptre(rig, mesh, hover), null);
+    assert.equal(fitLokiStandingSceptre(rig, mesh + '_Lobby', hover.replace('HoverIdle','HoverToFull')), null);
+    assert.equal(fitLokiStandingSceptre(rig, body + '_Lobby', hover), null);
+    femaleLobbyPoses.set(mesh + '_Lobby', hover);
+}
+for (const owner of ['1016003', '1016004', '1016505', '1016506', '1016999']) {
     const mesh = body.replaceAll('1016001', owner);
     assert.equal(fitLokiStandingSceptre(rig, mesh, gameplay), null);
     assert.equal(fitLokiStandingSceptre(rig, mesh + '_Lobby', lobby), null);
+    assert.equal(fitLokiStandingSceptre(rig, mesh + '_Lobby', root.replaceAll('1016001', owner) + 'Animations/HeroDetails/HoverIdle'), null);
 }
 const finialOffset = finial.position.clone();
-for (const [mesh, clip] of [[body, gameplay], [body + '_Lobby', lobby]]) {
+const poses = [[body, gameplay], [body + '_Lobby', lobby], ...femaleLobbyPoses,
+    ...Array.from(femaleLobbyPoses.keys(), mesh => [mesh, lobby])];
+for (const [mesh, clip] of poses) {
     const pose = fitLokiStandingSceptre(rig, mesh, clip);
     assert.ok(pose);
     let first;
@@ -175,7 +189,11 @@ for (const [mesh, clip] of [[body, gameplay], [body + '_Lobby', lobby]]) {
         const localGrip = new THREE.Vector3().setFromMatrixPosition(local);
         const shaft = new THREE.Vector3(0, 1, 0).transformDirection(local);
         assert.ok(localGrip.length() > .1 && localGrip.length() < .2);
-        assert.ok(shaft.x < -.1 && shaft.y > .9, 'The held shaft keeps its head-down angle');
+        if (femaleLobbyPoses.has(mesh)) {
+            // The matrix was sampled from 1016002 Gameplay on Lady Loki's authored Idle_N.
+            assert.ok(localGrip.distanceTo(new THREE.Vector3(-.09508281, .12493821, -.02974856)) < 1e-6);
+            assert.ok(shaft.distanceTo(new THREE.Vector3(-.57479726, .81725702, .04121974)) < 1e-6);
+        } else assert.ok(shaft.x < -.1 && shaft.y > .9, 'Male standing poses keep their original grip');
         if (first) assert.ok(localGrip.distanceTo(first) < 1e-8);
         first = localGrip;
         assert.ok(grip.getWorldPosition(new THREE.Vector3()).y > 1);
