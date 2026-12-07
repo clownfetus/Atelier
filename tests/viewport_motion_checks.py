@@ -149,18 +149,18 @@ def run_viewport_motion_checks(page, context, url, report, checks):
         def motion_mode(value):
             motion_page.evaluate("value=>{const c=document.getElementById('settings-motion');c.value=value;c.dispatchEvent(new Event('change'));}", value)
 
-        def open_from_art(name):
-            motion_page.evaluate("""async name => {
+        def open_from_art(name, skin_id='1029001'):
+            motion_page.evaluate("""async ([name,skinId]) => {
               document.querySelector('.poster-fixture')?.remove();
               const card=document.createElement('button');card.className='card poster-fixture';
               card.style='position:fixed;left:40px;top:140px;width:120px;height:150px;z-index:5;padding:0';
               const image=new Image();image.className='hero-portrait';image.style='width:100%;height:100%;object-fit:cover';
               image.src='/api/catalogue/thumbnail/1029001';card.append(image);document.body.append(card);
               await image.decode();card.focus();
-              const game_rel='Characters/1029/1029001/Meshes/'+name;
+              const game_rel='Characters/1029/'+skinId+'/Meshes/'+name;
               __viewportMotion.configure({skinList:[{name,game_rel,kind:'body'}]});
-              window.viewportOpen=AtelierViewport.openMesh(game_rel,name,'1029001');
-            }""", name)
+              window.viewportOpen=AtelierViewport.openMesh(game_rel,name,skinId);
+            }""", [name,skin_id])
 
         def settle_materials():
             # The studio can ask for its material set more than once; answer until appearance loading ends.
@@ -230,12 +230,11 @@ def run_viewport_motion_checks(page, context, url, report, checks):
         motion_page.evaluate(f'__viewportMotion.model({before}); viewportOpen')
         assert not motion_page.locator('.vp-poster').count()
         # A missing exact stock render must not start a generic spray or block the mesh.
-        missing_url = '**/api/catalogue/fullskin/1029001?framing=subject'
-        motion_page.unroute(missing_url)
+        missing_url = '**/api/catalogue/fullskin/1029009?framing=subject'
         motion_page.route(missing_url, lambda route: route.fulfill(status=404))
         before = motion_page.evaluate('__viewportMotion.state().modelRequests')
-        with motion_page.expect_response('**/api/catalogue/fullskin/1029001?framing=subject') as missing:
-            open_from_art('No full-body reference')
+        with motion_page.expect_response(missing_url) as missing:
+            open_from_art('No full-body reference', '1029009')
         assert missing.value.status == 404
         motion_page.evaluate(f'__viewportMotion.model({before})')
         settle_materials()
