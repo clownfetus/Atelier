@@ -134,6 +134,7 @@
       card.addEventListener('click', () => {
         activeLookId = look.id;
         swatches = { primary: look.primary, secondary: look.secondary, accent: look.accent, energy: look.energy };
+        window.AtelierAIMotion?.lookSweep?.(dialog?.querySelector('.ht-head'), [look.primary, look.secondary, look.accent, look.energy]);
         renderLooks();
         renderSwatches();
       });

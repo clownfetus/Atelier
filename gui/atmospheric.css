@@ -35,8 +35,15 @@
   inset: auto 18% 0;
   height: 1.5px;
   background: linear-gradient(90deg, transparent, var(--atmospheric-rim), transparent);
+  opacity: 0.72;
   pointer-events: none;
   z-index: 2;
+  transition: opacity var(--studio-motion-standard) var(--studio-easing), inset var(--studio-motion-standard) var(--studio-easing);
+}
+
+:root[data-finish="atmospheric"][data-motion-mode="full"]:not([data-palette="contrast"]) body:has(.overlay.active, dialog[open]) #explorer::after {
+  inset: auto 8% 0;
+  opacity: 1;
 }
 
 @media (forced-colors: active) {

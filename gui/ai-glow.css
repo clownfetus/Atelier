@@ -1,20 +1,121 @@
 /*
  * Earned Google AI-era glow primitives.
- * Everything stays quiet at rest (opacity: 0) and illuminates strictly during active intent
- * (focused search, hovered/focused enabled commit actions, active stage work, or verified success).
+ * Everything stays quiet at rest and illuminates strictly during active intent
+ * (focused search, hovered/focused enabled commit actions, drag targets, mode scans, or verified completion).
  * Artwork thumbnails, colour swatches, and 3D canvases never receive ambient glows.
  */
 
-/* The halo is a short opacity pulse over a static gradient. Focus stays visible
-   through the control's own outline after the effect finishes. */
+@property --ai-glow-angle {
+  syntax: "<angle>";
+  initial-value: 135deg;
+  inherits: false;
+}
+
+@property --library-art-colour {
+  syntax: "<color>";
+  initial-value: transparent;
+  inherits: true;
+}
+
+@property --continue-colour {
+  syntax: "<color>";
+  initial-value: transparent;
+  inherits: true;
+}
+
+/* The halo is a short opacity pulse paired with a single-pass angular sweep over the border.
+   Focus stays visible through the control's own outline after the effect finishes. */
 @keyframes ai-invocation-pulse {
-  0%, 100% { opacity: 0; }
-  28% { opacity: var(--ai-halo-peak); }
+  0% {
+    opacity: 0;
+    --ai-glow-angle: 135deg;
+  }
+  28% {
+    opacity: var(--ai-halo-peak);
+    --ai-glow-angle: 235deg;
+  }
+  100% {
+    opacity: 0;
+    --ai-glow-angle: 355deg;
+  }
+}
+
+@keyframes ai-shimmer-sweep {
+  0% { background-position: 140% 50%; opacity: 0; }
+  20% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { background-position: -60% 50%; opacity: 0; }
+}
+
+@keyframes ai-rim-pulse-out {
+  0% { opacity: 0; }
+  24% { opacity: 0.95; }
+  100% { opacity: 0; }
+}
+
+@keyframes ai-unfold-sweep {
+  0% {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0;
+  }
+  22% { opacity: 1; }
+  75% {
+    clip-path: inset(0 0 0 0);
+    opacity: 0.95;
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+    opacity: 0;
+  }
+}
+
+@keyframes ai-wave-travel {
+  0% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.96;
+  }
+  72% {
+    transform: scaleX(1);
+    opacity: 0.88;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+@keyframes ai-ring-pop {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.92;
+  }
+  100% {
+    transform: scale(1.72);
+    opacity: 0;
+  }
+}
+
+@keyframes ai-tether-flow {
+  0% { background-position: 200% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes ai-clean-breathe {
+  0%, 100% { opacity: 0.72; box-shadow: 0 0 0 2px var(--bg), 0 0 6px color-mix(in srgb, var(--status-warning) 45%, transparent); }
+  50% { opacity: 1; box-shadow: 0 0 0 2px var(--bg), 0 0 11px color-mix(in srgb, var(--status-warning) 75%, transparent); }
+}
+
+@keyframes ai-appearance-glint {
+  0% { --ai-glow-angle: 135deg; }
+  100% { --ai-glow-angle: 495deg; }
 }
 
 :root {
   --ai-spectrum-conic: conic-gradient(
-    from 135deg,
+    from var(--ai-glow-angle),
     var(--energy-cobalt) 0deg,
     var(--energy-sky) 55deg,
     var(--energy-emerald) 115deg,
@@ -40,7 +141,17 @@
 #workspace-review,
 #import-all-btn,
 #viewport-mat-save,
-#export-review-confirm {
+#export-review-confirm,
+#launch-game,
+#mat-save,
+#curve-save,
+#vfx-save,
+#repatch-run,
+#mod-open-add,
+#update-now,
+#update-restart,
+#patch-radar-inspect,
+#ht-apply {
   position: relative;
 }
 
@@ -54,7 +165,17 @@
 #workspace-review::before,
 #import-all-btn::before,
 #viewport-mat-save::before,
-#export-review-confirm::before {
+#export-review-confirm::before,
+#launch-game::before,
+#mat-save::before,
+#curve-save::before,
+#vfx-save::before,
+#repatch-run::before,
+#mod-open-add::before,
+#update-now::before,
+#update-restart::before,
+#patch-radar-inspect::before,
+#ht-apply::before {
   content: "";
   position: absolute;
   inset: -1.5px;
@@ -76,7 +197,17 @@
 #workspace-review::after,
 #import-all-btn::after,
 #viewport-mat-save::after,
-#export-review-confirm::after {
+#export-review-confirm::after,
+#launch-game::after,
+#mat-save::after,
+#curve-save::after,
+#vfx-save::after,
+#repatch-run::after,
+#mod-open-add::after,
+#update-now::after,
+#update-restart::after,
+#patch-radar-inspect::after,
+#ht-apply::after {
   content: "";
   position: absolute;
   inset: -12px;
@@ -95,23 +226,71 @@
 }
 
 #searchbar:focus-within::before,
-:is(#install-btn, #workspace-review, #import-all-btn, #viewport-mat-save, #export-review-confirm):not(:disabled):is(:hover, :focus-visible)::before {
+:is(
+  #install-btn,
+  #workspace-review,
+  #import-all-btn,
+  #viewport-mat-save,
+  #export-review-confirm,
+  #launch-game,
+  #mat-save,
+  #curve-save,
+  #vfx-save,
+  #repatch-run,
+  #mod-open-add,
+  #update-now,
+  #update-restart,
+  #patch-radar-inspect,
+  #ht-apply
+):not(:disabled):not([aria-disabled="true"]):is(:hover, :focus-visible)::before {
   --ai-halo-peak: 0.92;
   animation: ai-invocation-pulse 640ms var(--studio-easing) 1 both;
 }
 
 #searchbar:focus-within::after,
-:is(#install-btn, #workspace-review, #import-all-btn, #viewport-mat-save, #export-review-confirm):not(:disabled):is(:hover, :focus-visible)::after {
+:is(
+  #install-btn,
+  #workspace-review,
+  #import-all-btn,
+  #viewport-mat-save,
+  #export-review-confirm,
+  #launch-game,
+  #mat-save,
+  #curve-save,
+  #vfx-save,
+  #repatch-run,
+  #mod-open-add,
+  #update-now,
+  #update-restart,
+  #patch-radar-inspect,
+  #ht-apply
+):not(:disabled):not([aria-disabled="true"]):is(:hover, :focus-visible)::after {
   --ai-halo-peak: 0.34;
   animation: ai-invocation-pulse 640ms var(--studio-easing) 1 both;
 }
 
 :root[data-theme="light"] #searchbar:focus-within::after,
-:root[data-theme="light"] :is(#install-btn, #workspace-review, #import-all-btn, #viewport-mat-save, #export-review-confirm):not(:disabled):is(:hover, :focus-visible)::after {
+:root[data-theme="light"] :is(
+  #install-btn,
+  #workspace-review,
+  #import-all-btn,
+  #viewport-mat-save,
+  #export-review-confirm,
+  #launch-game,
+  #mat-save,
+  #curve-save,
+  #vfx-save,
+  #repatch-run,
+  #mod-open-add,
+  #update-now,
+  #update-restart,
+  #patch-radar-inspect,
+  #ht-apply
+):not(:disabled):not([aria-disabled="true"]):is(:hover, :focus-visible)::after {
   --ai-halo-peak: 0.22;
 }
 
-/* Command Palette active input seam */
+/* Command Palette active input seam & glowing navigation rail */
 .cmd-search-bar::after {
   content: "";
   position: absolute;
@@ -129,6 +308,14 @@
 .cmd-search-bar:focus-within::after {
   --ai-halo-peak: 0.9;
   animation: ai-invocation-pulse 640ms var(--studio-easing) 1 both;
+}
+
+.cmd-rail {
+  box-shadow: 0 0 10px color-mix(in srgb, var(--energy-sky) 50%, var(--acc));
+}
+
+.cmd-item.is-active {
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--acc) 12%, transparent), transparent 72%);
 }
 
 /* ── 2. Ambient bottom uplight + 1.5px luminous rim on stage & footer anchors ────────────── */
@@ -177,6 +364,17 @@
   opacity: 0.95;
 }
 
+#sidebar-footer.is-tray-impact::after {
+  background: linear-gradient(90deg, transparent, var(--tray-impact-colour, var(--energy-sky)), transparent);
+  opacity: 1;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--tray-impact-colour, var(--energy-sky)) 65%, transparent);
+}
+
+.mod-comp-seg.is-ripple {
+  filter: brightness(1.38);
+  box-shadow: 0 0 8px color-mix(in srgb, currentColor 55%, transparent);
+}
+
 #prog-box[data-import-state="success"] .at-import-stage::before {
   background: var(--studio-uplight-complete);
   opacity: 0.95;
@@ -192,9 +390,17 @@
   opacity: 0.15;
 }
 
-/* Library hero and Continue ribbon carry soft tinted ambient rims matching their artwork colour. */
+/* Smooth hero-to-hero ambient colour transitions + continue ribbon rim */
+#library-hero {
+  transition: --library-art-colour 320ms var(--studio-easing), box-shadow 320ms var(--studio-easing);
+}
+
 #library-hero.has-art-colour {
   box-shadow: inset 0 -22px 42px -22px color-mix(in srgb, var(--library-art-colour) 30%, transparent);
+}
+
+#continue-ribbon {
+  transition: --continue-colour 320ms var(--studio-easing);
 }
 
 #continue-ribbon.has-skin-colour::after {
@@ -209,38 +415,713 @@
   pointer-events: none;
 }
 
-/* ── 3. Active computation energy (indeterminate Activity ring) ─────────────────────────────── */
+/* ── 3. Pointer-tracking rim light (Atmospheric + Full motion only) ──────────────────────── */
+#topbar {
+  position: relative;
+}
+
+:root[data-finish="atmospheric"][data-motion-mode="full"]:not([data-palette="contrast"]) #topbar::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    240px 2px at var(--pointer-x, 50%) 50%,
+    color-mix(in srgb, var(--energy-sky) 80%, var(--acc)),
+    transparent 100%
+  );
+  transition: opacity var(--studio-motion-standard) var(--studio-easing);
+}
+
+:root[data-finish="atmospheric"][data-motion-mode="full"]:not([data-palette="contrast"]) #topbar.has-pointer::before {
+  opacity: 0.92;
+}
+
+:root[data-finish="atmospheric"][data-motion-mode="full"]:not([data-palette="contrast"]) #sidebar-footer.has-pointer::before {
+  background: radial-gradient(
+    90% 72% at var(--pointer-x, 50%) 108%,
+    color-mix(in srgb, var(--energy-cobalt) 24%, transparent) 0%,
+    transparent 78%
+  );
+}
+
+:root[data-finish="atmospheric"][data-motion-mode="full"]:not([data-palette="contrast"]) #sidebar-footer.has-pointer::after {
+  background: radial-gradient(
+    180px 2px at var(--pointer-x, 50%) 50%,
+    color-mix(in srgb, var(--energy-sky) 88%, white 12%),
+    transparent 100%
+  );
+}
+
+/* Startup Logo "Power-On" Wave along #topbar bottom edge */
+#topbar.is-logo-ignited::after {
+  content: "";
+  position: absolute;
+  left: 24px;
+  right: 16px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: var(--studio-shape-full);
+  background: linear-gradient(90deg, var(--atelier-texture), var(--atelier-mesh), var(--atelier-material), var(--energy-sky), transparent);
+  transform-origin: left center;
+  pointer-events: none;
+  z-index: 4;
+  animation: ai-wave-travel 540ms var(--studio-easing-unfold) 1 both;
+}
+
+/* ── 4. Export Review completion frame ───────────────────────────────────────────────────── */
+.export-review-modal {
+  position: relative;
+}
+
+.export-review-modal[data-state="success"]::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 2px solid color-mix(in srgb, var(--energy-emerald) 85%, var(--energy-aqua));
+  box-shadow: 0 0 22px color-mix(in srgb, var(--energy-emerald) 32%, transparent);
+  pointer-events: none;
+  animation: ai-rim-pulse-out 780ms var(--studio-easing) 1 both;
+}
+
+.export-review-modal[data-state="success"] .export-review-stage {
+  overflow: visible;
+  isolation: isolate;
+}
+
+.export-review-modal[data-state="success"] .export-review-stage::before {
+  content: "";
+  position: absolute;
+  inset: -6px -12px;
+  z-index: -1;
+  border-radius: var(--studio-shape-medium);
+  background: var(--studio-uplight-complete);
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+.export-review-modal[data-state="success"] .export-review-stage::after {
+  content: "";
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: -4px;
+  height: 1.5px;
+  background: var(--studio-rim-complete);
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+/* ── 5. Model Studio light moments (never tinting #viewport-canvas) ─────────────────────── */
+/* Compare wipe beam while actively dragging */
+#viewport-comparison.is-wiping #viewport-wipe-line::before {
+  width: 2.5px;
+  background: linear-gradient(
+    180deg,
+    var(--energy-cobalt),
+    var(--energy-sky),
+    var(--energy-emerald),
+    var(--energy-amber),
+    var(--energy-rose)
+  );
+  box-shadow: 0 0 12px color-mix(in srgb, var(--energy-sky) 70%, transparent);
+}
+
+#viewport-comparison.is-wiping #viewport-wipe-line::after {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--energy-sky) 55%, transparent), 0 0 14px color-mix(in srgb, var(--energy-sky) 75%, transparent);
+}
+
+/* Capture shutter prism trace along outer stage edge + active encoding indicator */
+#viewport-stage.is-capturing::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  padding: 2px;
+  background: var(--ai-spectrum-conic);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 6;
+  animation: ai-rim-pulse-out 480ms var(--studio-easing) 1 both;
+}
+
+#viewport-capture-menu.is-recording > summary {
+  border-color: var(--energy-cobalt);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--energy-cobalt) 55%, transparent), 0 0 14px color-mix(in srgb, var(--energy-sky) 35%, transparent);
+}
+
+/* Live Blender Send states */
+#viewport-blender-send {
+  position: relative;
+  overflow: hidden;
+}
+
+#viewport-blender-send.is-sending::after,
+#viewport-blender-send.is-sent::after {
+  content: "";
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: 0;
+  height: 2px;
+  pointer-events: none;
+}
+
+#viewport-blender-send.is-sending::after {
+  background: var(--ai-energy-linear);
+  background-size: 200% 100%;
+  animation: ai-tether-flow 900ms linear infinite;
+}
+
+#viewport-blender-send.is-sent::after {
+  background: var(--studio-rim-complete);
+  animation: ai-rim-pulse-out 560ms var(--studio-easing) 1 both;
+}
+
+/* Loading Model Appearance pill subtle travelling rim highlight */
+#viewport-appearance:not([hidden])::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--ai-glow-angle), transparent 0deg, var(--energy-sky) 45deg, var(--energy-cobalt) 95deg, transparent 155deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0.68;
+  pointer-events: none;
+  animation: ai-appearance-glint 2.4s linear infinite;
+}
+
+/* Map-tinted Lighting / Showcase sweep (transient child injected by ai-motion.js) */
+#viewport-head .ai-head-sweep {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--vp-lighting-sweep, var(--ai-energy-linear));
+  background-size: 200% 100%;
+  pointer-events: none;
+  z-index: 4;
+  animation: ai-unfold-sweep 460ms var(--studio-easing) 1 both;
+}
+
+/* Diagnostic Edge Scan (UV X-Ray & Mesh QA activation) */
+#viewport-materials .vp-uv-toggle {
+  position: relative;
+  overflow: hidden;
+}
+
+#viewport-materials .vp-uv-toggle.is-diagnostic-scan::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--energy-aqua), var(--energy-cobalt), var(--energy-amber), transparent);
+  pointer-events: none;
+  animation: ai-unfold-sweep 440ms var(--studio-easing) 1 both;
+}
+
+/* Skin VFX Live Bone-Tether Beam */
+#viewport-body:has(#viewport-materials.skin-vfx-open) #skin-vfx-guide:not([hidden]) .skin-vfx-guide-link {
+  background: linear-gradient(
+    90deg,
+    rgb(255 255 255 / 48%) 0%,
+    #fff 36%,
+    var(--energy-aqua) 50%,
+    #fff 64%,
+    rgb(255 255 255 / 48%) 100%
+  );
+  background-size: 200% 100%;
+  animation: ai-tether-flow 1.4s linear infinite;
+}
+
+#viewport-body:has(#viewport-materials.skin-vfx-open) #skin-vfx-guide:not([hidden]) .skin-vfx-guide-point::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--atelier-mesh) 80%, white);
+  pointer-events: none;
+  animation: ai-ring-pop 1.5s var(--studio-easing-exit) infinite;
+}
+
+/* ── 6. Drag-and-drop energy targets ─────────────────────────────────────────────────────── */
+/* Preserve outline-color & ::before invariants checked by tests/surfaces_checks.py */
+.card.texture-drop-target::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 18px color-mix(in srgb, var(--energy-cobalt) 28%, transparent);
+  pointer-events: none;
+}
+
+#mod-open-file-row,
+#repatch-overlay .repatch-pickers,
+#material-overlay .mat-texture {
+  position: relative;
+}
+
+:is(#mod-open-file-row, #repatch-overlay .repatch-pickers, #material-overlay .mat-texture).is-drop-hover,
+#audio-studio-dialog .as-dropzone.is-dragover {
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--energy-cobalt) 72%, var(--energy-sky)),
+    inset 0 -18px 34px -18px color-mix(in srgb, var(--energy-cobalt) 28%, transparent);
+}
+
+/* ── 7. Looks & Hero Themes swatch-tinted rim ────────────────────────────────────────────── */
+#hero-theme-dialog .ht-head {
+  position: relative;
+}
+
+#hero-theme-dialog .ht-head.is-look-sweep::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--ht-sweep-1, var(--acc)),
+    var(--ht-sweep-2, var(--energy-sky)),
+    var(--ht-sweep-3, var(--energy-emerald)),
+    var(--ht-sweep-4, var(--energy-amber)),
+    transparent
+  );
+  pointer-events: none;
+  animation: ai-unfold-sweep 600ms var(--studio-easing) 1 both;
+}
+
+/* ── 8. First-run setup row lock-in trace ────────────────────────────────────────────────── */
+.at-setup-row {
+  position: relative;
+}
+
+.at-setup-row.is-locked-in::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  background: linear-gradient(90deg, var(--energy-cobalt), var(--energy-sky), var(--energy-emerald));
+  pointer-events: none;
+  animation: ai-unfold-sweep 560ms var(--studio-easing) 1 both;
+}
+
+/* ── 9. Folder Pin arrival, Project Palette colour transfer, & Guided Stepper ────────────── */
+.library-pin-chip.is-pin-arrived {
+  box-shadow:
+    0 0 0 1.5px color-mix(in srgb, var(--energy-sky) 85%, var(--acc)),
+    0 0 14px color-mix(in srgb, var(--energy-sky) 38%, transparent);
+}
+
+.project-palette-bar {
+  position: relative;
+  overflow: hidden;
+}
+
+.project-palette-bar.is-colour-transfer::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--transfer-hex, var(--acc)), transparent);
+  pointer-events: none;
+  animation: ai-unfold-sweep 420ms var(--studio-easing) 1 both;
+}
+
+.project-palette-chip.is-transfer-pop::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 2px solid var(--swatch-hex, var(--acc));
+  pointer-events: none;
+  animation: ai-ring-pop 380ms var(--studio-easing-exit) 1 both;
+}
+
+/* Guided recolour step progress illumination */
+.workspace-steps li {
+  position: relative;
+}
+
+.workspace-steps li:has(~ li[aria-current="step"])::after,
+#workspace:has(#workspace-review:not(:disabled)) .workspace-steps li::after {
+  content: "";
+  position: absolute;
+  left: 36px;
+  right: 12px;
+  bottom: -2px;
+  height: 1.5px;
+  background: linear-gradient(90deg, var(--energy-cobalt), var(--energy-emerald), transparent);
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.workspace-steps li[aria-current="step"] > span {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--energy-cobalt) 22%, transparent);
+}
+
+/* ── 10. Clean-Test Sandbox cue & Status Banners ─────────────────────────────────────────── */
+#mods-drawer-btn:has(.mods-clean-dot:not([hidden])) {
+  box-shadow: inset 0 -2px 0 var(--status-warning), 0 0 0 1px color-mix(in srgb, var(--status-warning) 35%, transparent);
+}
+
+.mods-clean-dot:not([hidden]) {
+  animation: ai-clean-breathe 2.6s ease-in-out infinite;
+}
+
+body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
+  border-top: 2px solid var(--status-warning);
+}
+
+#patch-radar-banner,
+#usmap-update-banner {
+  position: relative;
+  overflow: hidden;
+}
+
+#patch-radar-banner:not([hidden])::after,
+#usmap-update-banner:not([hidden])::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1.5px;
+  pointer-events: none;
+  animation: ai-unfold-sweep 680ms var(--studio-easing) 1 both;
+}
+
+#patch-radar-banner:not([hidden])::after {
+  background: linear-gradient(90deg, transparent, var(--energy-amber), var(--status-warning), transparent);
+}
+
+#usmap-update-banner:not([hidden])::after {
+  background: linear-gradient(90deg, transparent, var(--energy-cobalt), var(--energy-sky), transparent);
+}
+
+/* ── 11. Changelog shimmer & Modal signature bar glints ─────────────────────────────────── */
+#changelog-overlay.active .changelog-modal .setup-head {
+  position: relative;
+}
+
+#changelog-overlay.active .changelog-modal .setup-head::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--energy-sky), var(--energy-emerald), transparent);
+  pointer-events: none;
+  animation: ai-unfold-sweep 760ms var(--studio-easing) 1 both;
+}
+
+#changelog-overlay.active .changelog-version {
+  position: relative;
+  overflow: hidden;
+}
+
+#changelog-overlay.active .changelog-version::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, color-mix(in srgb, var(--energy-sky) 42%, white) 50%, transparent 70%);
+  background-size: 220% 100%;
+  pointer-events: none;
+  animation: ai-shimmer-sweep 760ms var(--studio-easing) 1 both;
+}
+
+.mesh-edit-overlay .mesh-edit-modal,
+#material-overlay .mat-modal,
+#vfx-overlay .mat-modal,
+#hero-theme-dialog {
+  position: relative;
+}
+
+:is(
+  .mesh-edit-overlay.active .mesh-edit-modal,
+  #material-overlay.active .mat-modal,
+  #vfx-overlay.active .mat-modal,
+  #hero-theme-dialog[open]
+)::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent 25%, rgb(255 255 255 / 72%) 50%, transparent 75%);
+  background-size: 220% 100%;
+  pointer-events: none;
+  z-index: 6;
+  animation: ai-shimmer-sweep 520ms var(--studio-easing) 1 both;
+}
+
+/* ── 12. Audio Studio & VFX Motionboard ──────────────────────────────────────────────────── */
+.as-wave-card {
+  position: relative;
+}
+
+#audio-studio-dialog:has([data-play-state="playing"]) .as-wave-card {
+  border-color: color-mix(in srgb, var(--energy-cobalt) 62%, var(--border));
+  box-shadow: inset 0 -14px 28px -18px color-mix(in srgb, var(--energy-sky) 35%, transparent);
+}
+
+#audio-studio-dialog:has([data-play-state="playing"]) .as-wave-card::after {
+  content: "";
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: 0;
+  height: 1.5px;
+  background: var(--ai-energy-linear);
+  background-size: 200% 100%;
+  pointer-events: none;
+  animation: ai-tether-flow 2.2s linear infinite;
+}
+
+.as-tool-pill.is-ready {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--energy-emerald) 38%, transparent);
+}
+
+.motionboard .mb-toolbar {
+  position: relative;
+}
+
+.motionboard .mb-toolbar::after {
+  content: "";
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: 0;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, var(--mb-active-ch-color, var(--studio-emblem-vfx)), transparent);
+  opacity: 0.72;
+  pointer-events: none;
+  transition: background var(--studio-motion-standard) var(--studio-easing);
+}
+
+.motionboard:has(#mb-play[aria-pressed="true"]) .mb-stage {
+  box-shadow: inset 0 -12px 26px -18px color-mix(in srgb, var(--mb-active-ch-color, var(--energy-sky)) 40%, transparent);
+}
+
+/* ── 13. Active computation energy & Scroll-driven header rims ───────────────────────────── */
 .activity-ring.indeterminate {
   background: conic-gradient(var(--energy-cobalt), var(--energy-sky), var(--energy-emerald), transparent 72%);
 }
 
-/* ── 4. Motion & accessibility guardrails ────────────────────────────────────────────────── */
-:root:is([data-motion-mode="calm"], [data-motion-mode="off"], [data-motion="reduce"]) #searchbar::before,
-:root:is([data-motion-mode="calm"], [data-motion-mode="off"], [data-motion="reduce"]) #searchbar::after,
-:root:is([data-motion-mode="calm"], [data-motion-mode="off"], [data-motion="reduce"]) :is(#install-btn, #workspace-review, #import-all-btn, #viewport-mat-save, #export-review-confirm)::before,
-:root:is([data-motion-mode="calm"], [data-motion-mode="off"], [data-motion="reduce"]) :is(#install-btn, #workspace-review, #import-all-btn, #viewport-mat-save, #export-review-confirm)::after,
-:root:is([data-motion-mode="calm"], [data-motion-mode="off"], [data-motion="reduce"]) .cmd-search-bar::after,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(#sidebar-footer, .at-import-stage, #startup-splash)::before,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(#sidebar-footer, .at-import-stage, #startup-splash)::after,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) #continue-ribbon::after {
+@keyframes ai-scroll-shadow {
+  from { box-shadow: inset 0 1px 0 transparent; }
+  to { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--energy-sky) 42%, var(--border2)); }
+}
+
+@supports (animation-timeline: scroll()) {
+  :root:not([data-motion-mode="off"]):not([data-motion="reduce"])
+    :is(.changelog-body, #setup-dialog .setup-body, .export-review-body) {
+    animation: ai-scroll-shadow linear both;
+    animation-timeline: scroll(self y);
+    animation-range: 0px 28px;
+  }
+}
+
+/* ── 14. Motion & accessibility guardrails ────────────────────────────────────────────────── */
+:root[data-motion-mode="calm"] #searchbar::before,
+:root[data-motion-mode="calm"] #searchbar::after,
+:root[data-motion-mode="calm"] :is(
+  #install-btn,
+  #workspace-review,
+  #import-all-btn,
+  #viewport-mat-save,
+  #export-review-confirm,
+  #launch-game,
+  #mat-save,
+  #curve-save,
+  #vfx-save,
+  #repatch-run,
+  #mod-open-add,
+  #update-now,
+  #update-restart,
+  #patch-radar-inspect,
+  #ht-apply
+)::before,
+:root[data-motion-mode="calm"] :is(
+  #install-btn,
+  #workspace-review,
+  #import-all-btn,
+  #viewport-mat-save,
+  #export-review-confirm,
+  #launch-game,
+  #mat-save,
+  #curve-save,
+  #vfx-save,
+  #repatch-run,
+  #mod-open-add,
+  #update-now,
+  #update-restart,
+  #patch-radar-inspect,
+  #ht-apply
+)::after,
+:root[data-motion-mode="calm"] .cmd-search-bar::after,
+:root[data-motion-mode="calm"] #topbar.is-logo-ignited::after,
+:root[data-motion-mode="calm"] #topbar::before,
+:root[data-motion-mode="calm"] .export-review-modal[data-state="success"]::after,
+:root[data-motion-mode="calm"] #viewport-stage.is-capturing::after,
+:root[data-motion-mode="calm"] #viewport-blender-send::after,
+:root[data-motion-mode="calm"] #viewport-appearance::after,
+:root[data-motion-mode="calm"] #viewport-head .ai-head-sweep,
+:root[data-motion-mode="calm"] #viewport-materials .vp-uv-toggle.is-diagnostic-scan::after,
+:root[data-motion-mode="calm"] #skin-vfx-guide .skin-vfx-guide-link,
+:root[data-motion-mode="calm"] #skin-vfx-guide .skin-vfx-guide-point::after,
+:root[data-motion-mode="calm"] .card.texture-drop-target::after,
+:root[data-motion-mode="calm"] #hero-theme-dialog .ht-head.is-look-sweep::after,
+:root[data-motion-mode="calm"] .at-setup-row.is-locked-in::after,
+:root[data-motion-mode="calm"] .project-palette-bar.is-colour-transfer::after,
+:root[data-motion-mode="calm"] .project-palette-chip.is-transfer-pop::after,
+:root[data-motion-mode="calm"] #patch-radar-banner::after,
+:root[data-motion-mode="calm"] #usmap-update-banner::after,
+:root[data-motion-mode="calm"] #changelog-overlay .setup-head::after,
+:root[data-motion-mode="calm"] #changelog-overlay .changelog-version::after,
+:root[data-motion-mode="calm"] :is(.mesh-edit-modal, .mat-modal, #hero-theme-dialog)::after,
+:root[data-motion-mode="calm"] .mods-clean-dot,
+:root[data-motion-mode="calm"] #audio-studio-dialog .as-wave-card::after {
+  animation: none !important;
+  opacity: 0 !important;
+}
+
+:root[data-motion-mode="calm"] .as-wave-card::after,
+:root[data-motion-mode="calm"] .motionboard .mb-toolbar::after {
+  animation: none !important;
+}
+
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #searchbar::before,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #searchbar::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(
+  #install-btn,
+  #workspace-review,
+  #import-all-btn,
+  #viewport-mat-save,
+  #export-review-confirm,
+  #launch-game,
+  #mat-save,
+  #curve-save,
+  #vfx-save,
+  #repatch-run,
+  #mod-open-add,
+  #update-now,
+  #update-restart,
+  #patch-radar-inspect,
+  #ht-apply
+)::before,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(
+  #install-btn,
+  #workspace-review,
+  #import-all-btn,
+  #viewport-mat-save,
+  #export-review-confirm,
+  #launch-game,
+  #mat-save,
+  #curve-save,
+  #vfx-save,
+  #repatch-run,
+  #mod-open-add,
+  #update-now,
+  #update-restart,
+  #patch-radar-inspect,
+  #ht-apply
+)::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .cmd-search-bar::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(#sidebar-footer, .at-import-stage, #startup-splash, .export-review-stage)::before,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(#sidebar-footer, .at-import-stage, #startup-splash, .export-review-stage)::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #continue-ribbon::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #topbar::before,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #topbar::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .export-review-modal::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #viewport-stage::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #viewport-blender-send::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #viewport-appearance::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #viewport-head .ai-head-sweep,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #viewport-materials .vp-uv-toggle::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #skin-vfx-guide .skin-vfx-guide-point::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .card.texture-drop-target::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #hero-theme-dialog .ht-head::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .at-setup-row::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .project-palette-bar::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .project-palette-chip::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .workspace-steps li::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #patch-radar-banner::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #usmap-update-banner::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #changelog-overlay .setup-head::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #changelog-overlay .changelog-version::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(.mesh-edit-modal, .mat-modal, #hero-theme-dialog)::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .as-wave-card::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .motionboard .mb-toolbar::after {
   opacity: 0 !important;
   animation: none !important;
   transition: none !important;
 }
 
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) .mods-clean-dot {
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   #searchbar::before,
   #searchbar::after,
-  #install-btn::before,
-  #install-btn::after,
-  #workspace-review::before,
-  #workspace-review::after,
-  #import-all-btn::before,
-  #import-all-btn::after,
-  #viewport-mat-save::before,
-  #viewport-mat-save::after,
-  #export-review-confirm::before,
-  #export-review-confirm::after,
+  :is(
+    #install-btn,
+    #workspace-review,
+    #import-all-btn,
+    #viewport-mat-save,
+    #export-review-confirm,
+    #launch-game,
+    #mat-save,
+    #curve-save,
+    #vfx-save,
+    #repatch-run,
+    #mod-open-add,
+    #update-now,
+    #update-restart,
+    #patch-radar-inspect,
+    #ht-apply
+  )::before,
+  :is(
+    #install-btn,
+    #workspace-review,
+    #import-all-btn,
+    #viewport-mat-save,
+    #export-review-confirm,
+    #launch-game,
+    #mat-save,
+    #curve-save,
+    #vfx-save,
+    #repatch-run,
+    #mod-open-add,
+    #update-now,
+    #update-restart,
+    #patch-radar-inspect,
+    #ht-apply
+  )::after,
   .cmd-search-bar::after,
   #sidebar-footer::before,
   #sidebar-footer::after,
@@ -248,26 +1129,77 @@
   .at-import-stage::after,
   #startup-splash::before,
   #startup-splash::after,
-  #continue-ribbon::after {
+  .export-review-stage::before,
+  .export-review-stage::after,
+  #continue-ribbon::after,
+  #topbar::before,
+  #topbar::after,
+  .export-review-modal::after,
+  #viewport-stage::after,
+  #viewport-blender-send::after,
+  #viewport-appearance::after,
+  #viewport-head .ai-head-sweep,
+  #viewport-materials .vp-uv-toggle::after,
+  #skin-vfx-guide .skin-vfx-guide-point::after,
+  .card.texture-drop-target::after,
+  #hero-theme-dialog .ht-head::after,
+  .at-setup-row::after,
+  .project-palette-bar::after,
+  .project-palette-chip::after,
+  .workspace-steps li::after,
+  #patch-radar-banner::after,
+  #usmap-update-banner::after,
+  #changelog-overlay .setup-head::after,
+  #changelog-overlay .changelog-version::after,
+  :is(.mesh-edit-modal, .mat-modal, #hero-theme-dialog)::after,
+  .as-wave-card::after,
+  .motionboard .mb-toolbar::after {
     opacity: 0 !important;
     animation: none !important;
     transition: none !important;
+  }
+  .mods-clean-dot {
+    animation: none !important;
   }
 }
 
 @media (forced-colors: active) {
   #searchbar::before,
   #searchbar::after,
-  #install-btn::before,
-  #install-btn::after,
-  #workspace-review::before,
-  #workspace-review::after,
-  #import-all-btn::before,
-  #import-all-btn::after,
-  #viewport-mat-save::before,
-  #viewport-mat-save::after,
-  #export-review-confirm::before,
-  #export-review-confirm::after,
+  :is(
+    #install-btn,
+    #workspace-review,
+    #import-all-btn,
+    #viewport-mat-save,
+    #export-review-confirm,
+    #launch-game,
+    #mat-save,
+    #curve-save,
+    #vfx-save,
+    #repatch-run,
+    #mod-open-add,
+    #update-now,
+    #update-restart,
+    #patch-radar-inspect,
+    #ht-apply
+  )::before,
+  :is(
+    #install-btn,
+    #workspace-review,
+    #import-all-btn,
+    #viewport-mat-save,
+    #export-review-confirm,
+    #launch-game,
+    #mat-save,
+    #curve-save,
+    #vfx-save,
+    #repatch-run,
+    #mod-open-add,
+    #update-now,
+    #update-restart,
+    #patch-radar-inspect,
+    #ht-apply
+  )::after,
   .cmd-search-bar::after,
   #sidebar-footer::before,
   #sidebar-footer::after,
@@ -275,7 +1207,32 @@
   .at-import-stage::after,
   #startup-splash::before,
   #startup-splash::after,
-  #continue-ribbon::after {
+  .export-review-stage::before,
+  .export-review-stage::after,
+  #continue-ribbon::after,
+  #topbar::before,
+  #topbar::after,
+  .export-review-modal::after,
+  #viewport-stage::after,
+  #viewport-blender-send::after,
+  #viewport-appearance::after,
+  #viewport-head .ai-head-sweep,
+  #viewport-materials .vp-uv-toggle::after,
+  #skin-vfx-guide .skin-vfx-guide-point::after,
+  .card.texture-drop-target::after,
+  #hero-theme-dialog .ht-head::after,
+  .at-setup-row::after,
+  .project-palette-bar::after,
+  .project-palette-chip::after,
+  .workspace-steps li::after,
+  #patch-radar-banner::after,
+  #usmap-update-banner::after,
+  #changelog-overlay .setup-head::after,
+  #changelog-overlay .changelog-version::after,
+  :is(.mesh-edit-modal, .mat-modal, #hero-theme-dialog)::after,
+  .as-wave-card::after,
+  .motionboard .mb-toolbar::after,
+  .mods-clean-dot {
     display: none !important;
     animation: none !important;
     transition: none !important;

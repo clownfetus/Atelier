@@ -14,7 +14,11 @@
   function showMark() {
     if (mark) { mark.hidden = false; mark.style.visibility = ''; }
   }
-  const handOver = () => { clear(); showMark(); };
+  const handOver = (ignited = false) => {
+    clear();
+    showMark();
+    if (ignited) window.AtelierAIMotion?.igniteLogo?.();
+  };
 
   function enter() {
     if (destroyed || !waiting || held) return;
@@ -25,7 +29,7 @@
     mark.after(host);
     try {
       const size = parseFloat(getComputedStyle(mark).height) || 32.4;
-      entrance = window.AtelierMotion.glyph.entrance(host, {size, preview: restarted, onDone: handOver});
+      entrance = window.AtelierMotion.glyph.entrance(host, {size, preview: restarted, onDone: () => handOver(true)});
       if (entrance) {
         // The mark's own width, so the wordmark beside it doesn't move at the handover.
         host.style.width = `${size * mark.naturalWidth / mark.naturalHeight}px`;

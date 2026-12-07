@@ -162,7 +162,9 @@
     control.dataset.libraryPinLabel = pin.label;
     control.append(glyph('pin'));
     updateButton(control);
-    control.addEventListener('click', () => toggle(pin));
+    control.addEventListener('click', () => {
+      if (toggle(pin)) window.AtelierAIMotion?.pinArc?.(control, pin.path);
+    });
     wrapper.append(button, control);
     window.AtelierIcons?.createIcons({nodes: [control]});
     return wrapper;

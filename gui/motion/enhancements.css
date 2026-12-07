@@ -301,7 +301,13 @@
   pointer-events: none;
   border-radius: var(--studio-shape-xs, 4px);
   background: var(--acc);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 22%, transparent);
   will-change: transform, width, height;
+}
+.at-detent-plate.is-gliding {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 42%, transparent),
+    0 0 12px color-mix(in srgb, var(--energy-sky, var(--acc)) 24%, transparent);
 }
 .at-detent-host > :not(.at-detent-plate) {
   position: relative;
@@ -311,6 +317,7 @@
    own fill stays transparent so the sliding opaque plate provides the fill. */
 .at-detent-host.is-detent-active > button[aria-current="page"],
 .at-detent-host.is-detent-active > button[aria-pressed="true"],
+.at-detent-host.is-detent-active > button[aria-selected="true"],
 .at-detent-host.is-detent-active > button.active {
   background: transparent !important;
   border-color: transparent !important;
@@ -319,6 +326,12 @@
   border-radius: var(--studio-shape-small, 6px);
   background: var(--bg3);
   border: 1px solid var(--border2);
+}
+#settings-tabs.at-detent-host.is-detent-active .at-detent-plate {
+  border-radius: var(--studio-shape-small);
+  background: var(--bg3);
+  border: 1px solid color-mix(in srgb, var(--acc) 50%, var(--border));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 22%, transparent), var(--studio-elevation-card);
 }
 #viewport-inspect-tools .vp-segment.at-detent-host.is-detent-active .at-detent-plate {
   background: var(--acc);
