@@ -1,9 +1,13 @@
 """Project navigation metadata stays separate from saved asset and export state."""
 import atexit
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
 import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -11,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 _data = tempfile.TemporaryDirectory(prefix="atelier-workspace-tests-")
 os.environ["ATELIER_DATA_DIR"] = _data.name
 atexit.register(_data.cleanup)
-from atelier import project_meta as M
+from atelier import project_meta as M, storage as S
 
 
 class ProjectWorkspace(unittest.TestCase):
@@ -23,6 +27,106 @@ class ProjectWorkspace(unittest.TestCase):
     def test_legacy_project_has_no_invented_open_time(self):
         self.assertEqual(M.load(self.root)["last_opened_at"], 0)
         self.assertFalse(Path(self.root, ".atelier").exists())
+
+    def seed_metadata(self, contents, encoding="utf-8"):
+        path = Path(self.root, ".atelier", "project.json")
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(contents if isinstance(contents, bytes) else json.dumps(contents).encode(encoding))
+        return path
+
+    def test_utf8_bom_and_unknown_fields_survive_an_edit(self):
+        path = self.seed_metadata({
+            "deselected": ["Textures/T_Other"], "asset_opts": {"Textures/T_Other": {"no_mips": True}},
+            "extension": {"note": "Olé"}, "created_version": "1.2.17",
+        }, encoding="utf-8-sig")
+        self.assertEqual(M.get_deselected(self.root), {"Textures/T_Other"})
+        M.set_palette(self.root, ["#45ab91"])
+        saved = json.loads(path.read_bytes())
+        self.assertEqual(saved["deselected"], ["Textures/T_Other"])
+        self.assertEqual(saved["asset_opts"], {"Textures/T_Other": {"no_mips": True}})
+        self.assertEqual(saved["extension"], {"note": "Olé"})
+        self.assertEqual(saved["created_version"], "1.2.17")
+        self.assertEqual(saved["palette"], ["#45ab91"])
+
+    def test_malformed_metadata_is_never_replaced_by_defaults(self):
+        for contents in (b'{', b'null', b'[]', b'{"asset_opts": []}', bytes([255])):
+            with self.subTest(contents=contents):
+                path = self.seed_metadata(contents)
+                with self.assertRaisesRegex(M.ProjectMetadataError, "will not replace it with defaults"):
+                    M.set_palette(self.root, ["#45ab91"])
+                self.assertEqual(path.read_bytes(), contents)
+                self.assertEqual(set(path.parent.iterdir()), {path})
+
+    def test_unreadable_file_stays_untouched(self):
+        path = self.seed_metadata({"deselected": ["Textures/T_Keep"]})
+        original = path.read_bytes()
+        busy = PermissionError("busy fixture"); busy.winerror = 32
+        with patch.object(M, "open", create=True, side_effect=busy) as opened, patch.object(M.time, "sleep"):
+            with self.assertRaisesRegex(M.ProjectMetadataError, "will not replace it with defaults"):
+                M.set_deselected(self.root, [])
+        self.assertEqual(opened.call_count, 5)
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_atomic_metadata_save_retries_short_windows_contention(self):
+        path = self.seed_metadata({"deselected": ["Textures/T_Keep"]})
+        busy = PermissionError("busy fixture"); busy.winerror = 32
+        atomic = S.atomic_json
+        calls = 0
+        def transient(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise busy
+            return atomic(*args, **kwargs)
+        with patch.object(M, "atomic_json", side_effect=transient), patch.object(M.time, "sleep"):
+            M.set_palette(self.root, ["#45ab91"])
+        self.assertEqual(calls, 2)
+        self.assertEqual(json.loads(path.read_bytes())["deselected"], ["Textures/T_Keep"])
+        self.assertEqual(M.get_palette(self.root), ["#45ab91"])
+
+    def test_single_edit_and_batch_do_not_overwrite_each_other(self):
+        path = self.seed_metadata({"deselected": ["Textures/T_Keep"]})
+        expected = hashlib.sha256(path.read_bytes()).hexdigest()
+        entering, release, publisher_started = threading.Event(), threading.Event(), threading.Event()
+        atomic = S.atomic_json
+        def delayed(*args, **kwargs):
+            entering.set()
+            if not release.wait(5):
+                raise TimeoutError("Metadata writer was not released")
+            return atomic(*args, **kwargs)
+        def publish():
+            publisher_started.set()
+            return S.publish_project_json(self.root, [{
+                "path": ".atelier/project.json", "before": expected, "data": {"deselected": []},
+            }])
+        with patch.object(M, "atomic_json", side_effect=delayed), ThreadPoolExecutor(max_workers=2) as workers:
+            single = workers.submit(M.set_palette, self.root, ["#45ab91"])
+            try:
+                self.assertTrue(entering.wait(3))
+                batch = workers.submit(publish)
+                self.assertTrue(publisher_started.wait(3))
+                self.assertFalse(batch.done())
+            finally:
+                release.set()
+            self.assertEqual(single.result(timeout=5), ["#45ab91"])
+            with self.assertRaisesRegex(RuntimeError, "changed after preview"):
+                batch.result(timeout=5)
+        self.assertEqual(M.get_deselected(self.root), {"Textures/T_Keep"})
+        self.assertEqual(M.get_palette(self.root), ["#45ab91"])
+
+    def test_direct_edit_recovers_interrupted_metadata_batch_first(self):
+        path = self.seed_metadata({"deselected": ["Textures/T_Keep"]})
+        transaction = path.parent / "transactions" / "fixture"
+        transaction.mkdir(parents=True)
+        (transaction / "0.bak").write_bytes(path.read_bytes())
+        (transaction / "journal.json").write_text(json.dumps({
+            "state": "publishing", "entries": [{"path": ".atelier/project.json", "had_old": True}],
+        }), encoding="utf-8")
+        path.write_text("{}", encoding="utf-8")
+        M.set_palette(self.root, ["#45ab91"])
+        self.assertEqual(M.get_deselected(self.root), {"Textures/T_Keep"})
+        self.assertEqual(M.get_palette(self.root), ["#45ab91"])
+        self.assertFalse(transaction.exists())
 
     def test_open_time_survives_other_metadata_writes(self):
         with patch.object(M.time, "time", return_value=123.5):

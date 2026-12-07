@@ -34,21 +34,35 @@
   // A theme the person chooses opens downwards over the old one from the top edge of the window (P4b.7),
   // in Full and Calm, as interface chrome. No moment shows both themes mixed.
   // Off, and changes that arrive from elsewhere (storage, the system), apply at once.
-  let armed = false, reveal = null, fades = [];
-  const arm = event => { armed = !!event.target?.closest?.('[data-theme-picker],[data-theme-preset]'); };
+  let armed = false, origin = null, reveal = null, fades = [];
+  const arm = event => {
+    const target = event.target?.closest?.('[data-theme-picker],[data-theme-preset],#settings-workspace-finish');
+    armed = !!target;
+    if (!target) { origin = null; return; }
+    const x = Number(event.clientX), y = Number(event.clientY);
+    origin = (x > 0 || y > 0) ? {x, y} : null;
+  };
   document.addEventListener('pointerdown', arm, true);
   document.addEventListener('keydown', arm, true);
   function stopFade() { for (const fade of fades) fade.cancel(); fades = []; reveal?.skipTransition(); }
   function revealTheme(update) {
-    const chosen = armed; armed = false;
+    const chosen = armed, clickOrigin = origin; armed = false; origin = null;
     if (!chosen || !window.AtelierMotionPolicy.allows(1) || !document.startViewTransition || document.hidden) return false;
     reveal?.skipTransition();
     let current;try{current=document.startViewTransition(update);}catch(_){return false;}reveal = current;
     current.ready.then(() => {
       if(reveal!==current||document.hidden||!window.AtelierMotionPolicy.allows(1)){current.skipTransition();return;}
       const timing={duration:window.AtelierMotion?.unfoldLargeMs||400,easing:window.AtelierMotion?.ease?.unfold||'cubic-bezier(.16,1,.3,1)'};
+      const useCircle = clickOrigin && mode() === 'full';
+      let clipPath;
+      if (useCircle) {
+        const radius = Math.hypot(Math.max(clickOrigin.x, innerWidth - clickOrigin.x), Math.max(clickOrigin.y, innerHeight - clickOrigin.y));
+        clipPath = [`circle(0px at ${clickOrigin.x}px ${clickOrigin.y}px)`, `circle(${radius.toFixed(1)}px at ${clickOrigin.x}px ${clickOrigin.y}px)`];
+      } else {
+        clipPath = ['inset(0 0 100% 0)', 'inset(0)'];
+      }
       // The old page stays still underneath; only the new one moves, so its clip is the whole change.
-      fades=[document.documentElement.animate({clipPath:['inset(0 0 100% 0)','inset(0)']},{...timing,pseudoElement:'::view-transition-new(root)'})];
+      fades=[document.documentElement.animate({clipPath},{...timing,pseudoElement:'::view-transition-new(root)'})];
       for(const fade of fades)fade.finished.catch(()=>{});
     }).catch(() => {});
     current.finished.catch(() => {}).finally(() => { if (reveal === current) { reveal = null; fades = []; } });

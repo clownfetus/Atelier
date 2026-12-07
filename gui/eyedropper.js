@@ -35,6 +35,11 @@
       input.value = sRGBHex.toLowerCase();
       input.dispatchEvent(new Event('input', {bubbles: true}));
       input.dispatchEvent(new Event('change', {bubbles: true}));
+      const host = input.closest('.vp-recolour-region, .mat-color-well:not(.is-split), .mat-colour-card, .vp-color-field, .mat-parameter');
+      if (host) {
+        host.style.setProperty('--pick-hex', sRGBHex.toUpperCase());
+        window.AtelierAIMotion?.pulseClass?.(host, 'is-pick-captured', 440);
+      }
     } catch (_) {
       // Escape or a second picker cancels; the swatch keeps its colour.
     } finally {

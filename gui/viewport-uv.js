@@ -159,6 +159,7 @@ export function createUVInspector(api) {
     cancelAnimationFrame(previewFrame); releaseImage();
     sourceSelect.replaceChildren(); channelSelect.replaceChildren();
     for (const id of ['viewport-uv-source-path','viewport-uv-point','viewport-uv-hover','viewport-uv-resolution','viewport-uv-status','viewport-uv-mapping-note']) $(id).textContent = '';
+    $('viewport-uv-scroll')?.classList.remove('has-uv-reticle');
     $('viewport-uv-hover').hidden = true;
     $('viewport-uv-empty').hidden = false; $('viewport-uv-content').hidden = true; $('viewport-uv-export').disabled = true;
   }
@@ -214,7 +215,9 @@ export function createUVInspector(api) {
   function updatePoint() {
     if (!surface) return;
     const channel = Number(channelSelect.value), point = uvPoint(surface,channel);
-    $('viewport-uv-point').textContent = point ? `Clicked UV${channel}: U ${point.u.toFixed(6)} · V ${point.v.toFixed(6)}` : 'Clicked coordinates unavailable for this channel.';
+    const pointEl = $('viewport-uv-point');
+    pointEl.textContent = point ? `Clicked UV${channel}: U ${point.u.toFixed(6)} · V ${point.v.toFixed(6)}` : 'Clicked coordinates unavailable for this channel.';
+    if (point) window.AtelierAIMotion?.pulseClass?.(pointEl, 'is-uv-locked', 480);
   }
   function updateLayout() {
     layout = null; $('viewport-uv-export').disabled = true; $('viewport-uv-resolution').textContent = '';
@@ -343,10 +346,25 @@ export function createUVInspector(api) {
     const u = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
     const rawV = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
     const v = layout.flipY ? 1 - rawV : rawV;
+    const scroll = $('viewport-uv-scroll');
+    const sRect = scroll?.getBoundingClientRect();
+    if (scroll && sRect?.width && sRect?.height) {
+      const cx = Math.max(6, Math.min(sRect.width - 6, event.clientX - sRect.left)) + scroll.scrollLeft;
+      const cy = Math.max(6, Math.min(sRect.height - 6, event.clientY - sRect.top)) + scroll.scrollTop;
+      scroll.style.setProperty('--uv-cursor-x', `${cx.toFixed(1)}px`);
+      scroll.style.setProperty('--uv-cursor-y', `${cy.toFixed(1)}px`);
+      scroll.style.setProperty('--uv-scroll-x', `${scroll.scrollLeft}px`);
+      scroll.style.setProperty('--uv-scroll-y', `${scroll.scrollTop}px`);
+      scroll.classList.add('has-uv-reticle');
+    }
     setHoverPoint({ u, v });
     api.onUvHover?.({ u, v, layout, surface });
   });
+  wireCanvas.addEventListener('click', () => {
+    if (hoverPoint) window.AtelierAIMotion?.pulseClass?.($('viewport-uv-hover'), 'is-uv-locked', 480);
+  });
   wireCanvas.addEventListener('pointerleave', () => {
+    $('viewport-uv-scroll')?.classList.remove('has-uv-reticle');
     if (hoverPoint) setHoverPoint(null);
     api.onUvHover?.(null);
   });

@@ -107,15 +107,17 @@ class ImageEditor(unittest.TestCase):
 
     def test_open_route_reports_a_missing_editor(self):
         C.save_image_editor(str(self.root / "gone.exe"))
-        with patch.object(H.subprocess, "Popen") as popen:
-            status, data = call("GET", "/api/open_with", query="path=" + quote(str(self.image)))
+        with patch.object(R, "get_import_root", return_value=str(self.root)), \
+                patch.object(H.subprocess, "Popen") as popen:
+            status, data = call("POST", "/api/open_with", {"game_rel": "T_Body_D"})
         popen.assert_not_called()
         self.assertEqual((status, data), (200, {"ok": False, "error": "Check the image editor in Settings."}))
 
     def test_open_route_launches_the_configured_editor(self):
         C.save_image_editor(str(self.editor))
-        with patch.object(H.subprocess, "Popen") as popen:
-            status, data = call("GET", "/api/open_with", query="path=" + quote(str(self.image)))
+        with patch.object(R, "get_import_root", return_value=str(self.root)), \
+                patch.object(H.subprocess, "Popen") as popen:
+            status, data = call("POST", "/api/open_with", {"game_rel": "T_Body_D"})
         self.assertEqual((status, data), (200, {"ok": True}))
         self.assertEqual(popen.call_args.args[0], [os.path.abspath(self.editor), os.path.abspath(self.image)])
 

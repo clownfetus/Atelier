@@ -19,7 +19,13 @@
 #library-hero::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; z-index: 3;
   background: var(--library-art-colour); opacity: 0; clip-path: inset(0 100% 0 0); pointer-events: none; }
 /* The colour edge draws along the bottom from the left; it never fades (P4b.7). */
-#library-hero.has-art-colour::before { opacity: 1; clip-path: inset(0); transition: clip-path var(--studio-motion-unfold-large) var(--studio-easing-unfold); }
+#library-hero:is(.has-art-colour, .has-banner-edges)::before { opacity: 1; clip-path: inset(0); transition: clip-path var(--studio-motion-unfold-large) var(--studio-easing-unfold); }
+/* The left endpoint follows the masked backdrop, the right follows the banner art. */
+#library-hero.has-banner-edges::before {
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--library-banner-left, var(--library-hero-surface)) 30%, var(--library-hero-surface)),
+    var(--library-banner-right, var(--library-hero-surface)));
+}
 .library-hero-art { position: absolute; inset: 0 0 0 auto; width: 76%; height: 100%; object-fit: contain; object-position: right center; mask-image:linear-gradient(90deg,transparent,#000 18%);
   clip-path: inset(0 0 0 100%); translate: 6px 0;
   transition: clip-path var(--studio-motion-unfold-large) var(--studio-easing-unfold), translate var(--studio-motion-unfold-large) var(--studio-easing-unfold); }
@@ -34,6 +40,12 @@
   position: relative; z-index: 2; display: flex; align-items: center;
   gap: var(--studio-space-3); max-width: min(64%, 34rem); padding: var(--studio-space-4);
 }
+/* Large art can extend underneath the copy. Fade a theme-aware backing only
+   after the copy ends, so the lettering never depends on those image pixels. */
+.library-hero-copy::before {
+  content: ''; position: absolute; z-index: -1; inset: -140px -32px -140px 0; pointer-events: none;
+  background: linear-gradient(to right, var(--library-hero-surface) calc(100% - 32px), transparent);
+}
 .library-hero-copy > .hero-emblem { width: 64px; height: 64px; flex-shrink: 0; }
 .library-hero-identity { display: grid; gap: var(--studio-space-2); min-width: 0; }
 .library-hero-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--studio-space-1) var(--studio-space-3); }
@@ -43,13 +55,13 @@
 }
 .library-hero-signature {
   width: clamp(76px, 12cqi, 116px); height: 36px; max-width: 100%; object-fit: contain;
-  object-position: left center; visibility: hidden; opacity: .45; filter: var(--library-signature-filter);
+  object-position: left center; visibility: hidden; opacity: .75; filter: var(--library-signature-filter);
   pointer-events: none; user-select: none;
 }
 .library-hero-signature.loaded { visibility: visible; }
 .library-hero-copy p { margin: 0; color: var(--muted); font: var(--studio-type-label); overflow-wrap: anywhere; }
 .library-hero-detail { display: flex; align-items: center; flex-wrap: wrap; gap: var(--studio-space-2) var(--studio-space-3); }
-#library-inspect-costume { background: var(--bg2); white-space: nowrap; }
+#library-inspect-costume { background: var(--bg2); border-radius: var(--studio-shape-full); padding-inline: 16px; white-space: nowrap; }
 #library-inspect-costume:hover { background: var(--bg3); }
 /* Give wide nameplates more room while keeping them aligned to the right edge. */
 .library-hero-art.nameplate { width: 84%; }
@@ -57,6 +69,11 @@
   #library-hero::after { background: linear-gradient(90deg, var(--library-hero-surface) 50%, transparent 78%); }
   .library-hero-copy { max-width: 86%; }
   .library-hero-copy > .hero-emblem { width: 56px; height: 56px; }
+}
+
+@media (forced-colors: active) {
+  .library-hero-copy::before { background: Canvas; }
+  .library-hero-heading h2, .library-hero-copy p { color: CanvasText; }
 }
 
 /* Only the grid container moves. Shared elements have their own named snapshots. */

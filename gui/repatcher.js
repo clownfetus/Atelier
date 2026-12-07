@@ -201,7 +201,9 @@
     result.textContent = "Repatching…";
     const stage = document.getElementById("repatch-stage").checked;
     try {
+      let jobId;
       const r = await (window.AtelierJobs?.run || api)("/api/repatch", {
+        project, ...(window.AtelierJobs ? {onUpdate:job => { jobId = job.id; }} : {}),
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: selected.path, unlock: document.getElementById("repatch-unlock").value,
                                package_id: packageSelect.value || null, stage_as_project: stage, cooked_repair: cooked,
@@ -238,11 +240,11 @@
         ...(stage ? [(m.staged_project || 0) + " staged to project"] : []),
       ].join(" · ");
       const open = revealLink(r.replacement ? "Show replaced mod" : "Open export folder",
-                              r.replacement?.path || r.pak);
+        r.replacement && jobId ? {job_id:jobId, artifact:"replacement"} : {select:r.replacement?.path || r.pak || ""}, project);
       open.id = "repatch-open";
       result.replaceChildren(title, document.createElement("br"), counts, document.createElement("br"), open);
       if (r.replacement?.backup) {
-        result.append(document.createElement("br"), revealLink("Show backup", r.replacement.backup));
+        result.append(document.createElement("br"), revealLink("Show backup", jobId ? {job_id:jobId, artifact:"backup"} : {select:r.replacement.backup}, project));
         if (r.replacement.source && selected.path !== r.replacement.source) {
           selected.path = r.replacement.source;
           document.getElementById("repatch-file").textContent = selected.path;
@@ -271,13 +273,16 @@
     }
   });
 
-  function revealLink(label, path) {
+  function revealLink(label, input, project) {
     const link = document.createElement("a");
     link.href = "#";
     link.textContent = label;
-    link.addEventListener("click", event => {
+    link.addEventListener("click", async event => {
       event.preventDefault();
-      projectFetch("/api/open_export_folder?select=" + encodeURIComponent(path || ""));
+      try {
+        const result = await api("/api/open_export_folder", {project, method:"POST", body:JSON.stringify(input)});
+        if (!result.ok) throw Error(result.error || "Could not open the file manager.");
+      } catch (error) { toast(error.message, "warning"); }
     });
     return link;
   }

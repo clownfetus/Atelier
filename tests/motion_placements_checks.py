@@ -535,6 +535,8 @@ def run_editor_motion_placements_checks(context, url, report, checks):
               Object.assign(host.style, {position: 'fixed', left: '16px', top: '16px', width: '320px', zIndex: 9999, padding: '16px', background: 'var(--bg2)'});
               document.body.append(host); api.rebuild();
             }""")
+            # This fixture exercises a whole-texture save, not auto-detection.
+            tab.locator('#motion-recolour').get_by_role('tab', name='Whole texture').click()
             tab.locator('#motion-recolour input[type=color]').fill('#c04020')
             tab.wait_for_function("document.querySelector('#motion-recolour .vp-recolour-status').textContent==='Preview held for the check.'")
             tab.evaluate("document.querySelector('#motion-recolour .vp-recolour-apply').click()")

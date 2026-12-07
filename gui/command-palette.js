@@ -62,7 +62,11 @@
       { group: 'Navigation', icon: 'grid-2x2', label: 'Open Library', keywords: 'assets home browse', action: () => document.getElementById('page-library')?.click() },
       { group: 'Navigation', icon: 'palette', label: 'Open Recolour costume workspace', keywords: 'workspace skin studio', action: () => document.getElementById('page-workspace')?.click() },
       { group: 'Navigation', icon: 'folder-kanban', label: 'Switch project…', keywords: 'projects open create', action: () => window.openProjectPicker?.() },
-      { group: 'Navigation', icon: 'search', label: 'Focus search', shortcut: document.body.dataset.page === 'workspace' ? '' : 'Ctrl+F', keywords: 'find filter', disabled: () => !search?.getClientRects().length, action: () => { search.focus(); search.select(); } },
+      { group: 'Navigation', icon: 'search', label: 'Focus search', shortcut: document.body.dataset.page === 'workspace' ? '' : 'Ctrl+F', keywords: 'find filter', disabled: () => !search || search.disabled, action: () => {
+        const advanced = search.closest('details#viewport-guided-advanced');
+        if (advanced) advanced.open = true;
+        search.focus(); search.select();
+      } },
       { group: 'Navigation', icon: 'refresh-cw', label: 'Refresh library view', keywords: 'reload grid', action: () => window.renderGrid?.() },
       { group: 'Mod tray', icon: 'download', label: 'Review & build mod…', keywords: 'export install pak', disabled: () => document.getElementById('install-btn')?.disabled, action: () => document.getElementById('install-btn')?.click() },
       { group: 'Mod tray', icon: 'plus', label: 'Add custom asset…', keywords: 'new texture mesh material', action: () => document.getElementById('add-asset-open')?.click() },
@@ -78,7 +82,14 @@
       { group: 'Tools', icon: 'sliders-horizontal', label: 'Settings…', keywords: 'appearance theme palette scale zoom paths blender motion', action: () => window.openPaths?.() },
       { group: 'Tools', icon: 'link-2', label: 'Set up agent connection (MCP)', keywords: 'codex model context protocol stdio', action: () => window.openPaths?.({field: 'agent-setup-open'}) },
       { group: 'Tools', icon: 'folder', label: 'Show project folder in Explorer', keywords: 'files folder open', action: () => window.atelierFetch?.('/api/open_projects_folder') },
-      { group: 'Tools', icon: 'external-link', label: 'Open export folder', keywords: 'exported mods paks', action: () => window.atelierFetch?.('/api/open_export_folder') },
+      { group: 'Tools', icon: 'external-link', label: 'Open export folder', keywords: 'exported mods paks', action: async () => {
+        try {
+          const response = await window.atelierFetch?.('/api/open_export_folder', {method:'POST', body:'{}'});
+          if (!response) return;
+          const result = await response.json();
+          if (!result.ok) window.toast?.(result.error || 'Could not open the export folder.', 'warning');
+        } catch (_) { window.toast?.('Could not open the export folder.', 'warning'); }
+      } },
       { group: 'Tools', icon: 'book-open', label: 'What’s new…', keywords: 'changelog release notes', action: () => window.AtelierChangelog?.show() },
       { group: 'Tools', icon: 'keyboard', label: 'Keyboard shortcuts…', shortcut: '?', keywords: 'keys hotkeys help', action: () => openShortcuts() },
     ];

@@ -1,0 +1,62 @@
+/*
+ * Atmospheric is a workspace finish, independent of the selected palette.
+ * Keep text on palette surfaces; put the coloured light in the workspace gutters,
+ * not behind text, swatches, texture previews or the model viewport.
+ */
+:root[data-finish="atmospheric"]:not([data-palette="contrast"]) {
+  --studio-workspace-gutter: transparent;
+  --atmospheric-pane: linear-gradient(155deg, var(--bg), var(--bg2) 90%);
+  --atmospheric-rim: color-mix(in srgb, var(--acc) 42%, transparent);
+  --atmospheric-edge: color-mix(in srgb, var(--border2) 60%, transparent);
+  --atmospheric-sheen: inset 0 1px 0 color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+:root[data-finish="atmospheric"]:not([data-palette="contrast"]) body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(78% 58% at 18% 108%, color-mix(in srgb, var(--acc) 24%, transparent), transparent 80%),
+    radial-gradient(64% 52% at 86% -10%, color-mix(in srgb, var(--acc) 16%, transparent), transparent 72%);
+}
+
+:root[data-finish="atmospheric"]:not([data-palette="contrast"])
+  :is(#topbar, #explorer, #sidebar, #audio-studio-dialog .as-head) {
+  background: var(--bg2) var(--atmospheric-pane);
+  border-color: var(--atmospheric-edge);
+  box-shadow: var(--atmospheric-sheen), var(--studio-elevation-card);
+}
+
+:root[data-finish="atmospheric"]:not([data-palette="contrast"]) #explorer {
+  position: relative;
+}
+
+:root[data-finish="atmospheric"]:not([data-palette="contrast"]) #explorer::after {
+  content: "";
+  position: absolute;
+  inset: auto 18% 0;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, var(--atmospheric-rim), transparent);
+  opacity: 0.72;
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity var(--studio-motion-standard) var(--studio-easing), inset var(--studio-motion-standard) var(--studio-easing);
+}
+
+:root[data-finish="atmospheric"][data-motion-mode="full"]:not([data-palette="contrast"]) body:has(.overlay.active, dialog[open]) #explorer::after {
+  inset: auto 8% 0;
+  opacity: 1;
+}
+
+@media (forced-colors: active) {
+  :root[data-finish="atmospheric"]:not([data-palette="contrast"]) {
+    --studio-workspace-gutter: Canvas;
+  }
+  :root[data-finish="atmospheric"]:not([data-palette="contrast"])
+    :is(body, #topbar, #explorer, #sidebar, #audio-studio-dialog .as-head) {
+    background-image: none;
+    border-color: revert;
+    box-shadow: none;
+  }
+  :root[data-finish="atmospheric"]:not([data-palette="contrast"]) #explorer::after {
+    display: none;
+  }
+}

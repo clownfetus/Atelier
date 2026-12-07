@@ -1,7 +1,7 @@
 # Pinned for CPython 3.15 (64-bit) on Windows and Linux. Linux also needs the system packages in docs/LINUX.md.
 bottle==0.13.4
 watchdog==6.0.0
-pillow==12.3.0
+pillow==13.0.0
 numpy==2.5.4
 scipy==1.18.1
 wasmtime==49.0.0

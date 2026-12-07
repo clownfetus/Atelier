@@ -9,7 +9,6 @@ using CUE4Parse.UE4.Objects.Core.Math;
 using CUE4Parse.UE4.Objects.Core.Misc;
 using CUE4Parse.UE4.Versions;
 using CUE4Parse_Conversion.Animations;
-using CUE4Parse_Conversion.Meshes.glTF;
 
 namespace Atelier.Native;
 
@@ -62,16 +61,25 @@ static class AnimationCommand
             // matrices compensate in rest pose. Animate in the physical basis, then carry world-space
             // deformation back through those exact exported bind matrices, including skin-only bones.
             for(int bone=0;bone<count;bone++) {
-                int parent=meshBones[bone].ParentIndex; var p=V(meshPoses[bone].Translation)*.01f; var q=Q(meshPoses[bone].Rotation);
+                int parent=meshBones[bone].ParentIndex;
+                if(parent>=bone) throw new InvalidOperationException("Non-topological skeleton bone order");
+                var p=V(meshPoses[bone].Translation)*.01f; var q=Q(meshPoses[bone].Rotation);
                 exportedReference[bone]=TRS(p,q,Vector3.One)*(parent<0 ? Matrix4x4.Identity : exportedReference[parent]);
                 physicalReference[bone]=TRS(p,Quaternion.Inverse(q),Vector3.One)*(parent<0 ? Matrix4x4.Identity : physicalReference[parent]);
                 if(!Matrix4x4.Invert(physicalReference[bone],out inversePhysicalReference[bone])) throw new InvalidOperationException("Singular reference skeleton");
             }
             var sourceReference=new Matrix4x4[boneInfo.Length]; var inverseSourceReference=new Matrix4x4[boneInfo.Length];
             var sourcePositions=new FVector[boneInfo.Length];
+            var ancestorScales=new FVector[boneInfo.Length];
             for(int bone=0;bone<boneInfo.Length;bone++) {
-                int parent=boneInfo[bone].ParentIndex; var pose=sourcePoses[bone]; var position=pose.Translation;
-                position.Scale(set.Skeleton.ReferenceSkeleton.GetBoneScale(sourcePoses,bone)); sourcePositions[bone]=position;
+                int parent=boneInfo[bone].ParentIndex;
+                if(parent>=bone) throw new InvalidOperationException("Non-topological source skeleton bone order");
+                var pose=sourcePoses[bone]; var position=pose.Translation;
+                // Legacy CUE multiplied translation by every ancestor's scale,
+                // excluding this bone's scale. Keep that retarget basis.
+                var inheritedScale=parent<0 ? new FVector(1) : ancestorScales[parent];
+                position.Scale(inheritedScale); sourcePositions[bone]=position;
+                inheritedScale.Scale(pose.Scale3D); ancestorScales[bone]=inheritedScale;
                 sourceReference[bone]=TRS(V(position)*.01f,Quaternion.Inverse(Q(pose.Rotation)),Vector3.One)*(parent<0?Matrix4x4.Identity:sourceReference[parent]);
                 if(!Matrix4x4.Invert(sourceReference[bone],out inverseSourceReference[bone])) throw new InvalidOperationException("Singular source skeleton");
             }

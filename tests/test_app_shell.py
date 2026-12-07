@@ -65,6 +65,32 @@ class AppShellBrowserTest(unittest.TestCase):
                 self.page.keyboard.press('Enter')
                 expect(self.page.locator(target)).to_be_focused(timeout=1000)
 
+    def test_focus_search_reveals_collapsed_guided_material_search(self):
+        self.page.set_content('''
+            <style>.overlay:not(.active) { display: none }</style>
+            <body data-page="workspace">
+              <section id="workspace-choice" hidden><input id="workspace-search"></section>
+              <div class="mounted active" id="viewport-overlay">
+                <details id="viewport-guided-advanced">
+                  <summary>Advanced</summary>
+                  <input id="viewport-material-search" type="search" aria-label="Find a part" value="body">
+                </details>
+              </div>
+            </body>
+        ''')
+        errors = []
+        self.page.on('pageerror', lambda error: errors.append(str(error)))
+        self.script('command-palette.js')
+        search = self.page.get_by_role('searchbox', name='Find a part', include_hidden=True)
+        expect(search).to_be_hidden()
+        self.page.keyboard.press('Control+k')
+        self.page.locator('#cmd-input').fill('Focus search')
+        self.page.keyboard.press('Enter')
+        expect(self.page.locator('#viewport-guided-advanced')).to_have_attribute('open', '')
+        expect(search).to_be_focused()
+        self.assertEqual(search.evaluate('input => [input.selectionStart, input.selectionEnd]'), [0, 4])
+        self.assertEqual(errors, [])
+
     def test_modal_tab_wrap_skips_negative_tabindex(self):
         self.page.set_content('''
             <button id="background-start">Open</button>
@@ -265,8 +291,11 @@ class AppShellBrowserTest(unittest.TestCase):
         self.page.evaluate('''() => {
             window.atelierProject = () => 'Project';
             window.revealed = [];
-            window.atelierFetch = async path => {
-                if (path !== '/api/jobs') { revealed.push(decodeURIComponent(path)); return; }
+            window.atelierFetch = async (path, opts, project) => {
+                if (path !== '/api/jobs') {
+                    revealed.push([path, opts.method, JSON.parse(opts.body), project]);
+                    return {ok: true, json: async () => ({ok: true})};
+                }
                 return {ok: true, json: async () => ({jobs: [{
                     id: 'repatch-1', kind: 'repatch', project: 'Project', state: 'succeeded',
                     label: 'Repatch mod', result: {ok: true, replacement: {
@@ -282,8 +311,8 @@ class AppShellBrowserTest(unittest.TestCase):
         row.get_by_role('button', name='Show replaced mod').click(timeout=2000)
         row.get_by_role('button', name='Show backup').click()
         self.assertEqual(self.page.evaluate('revealed'), [
-            '/api/open_export_folder?select=mods/My Cape.pak',
-            '/api/open_export_folder?select=assets/repatch-backups/My Cape.zip',
+            ['/api/open_export_folder', 'POST', {'job_id': 'repatch-1', 'artifact': 'replacement'}, 'Project'],
+            ['/api/open_export_folder', 'POST', {'job_id': 'repatch-1', 'artifact': 'backup'}, 'Project'],
         ])
 
     def test_activity_resumes_one_poll_after_visibility_changes_during_refresh(self):

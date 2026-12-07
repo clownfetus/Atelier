@@ -50,6 +50,24 @@ def run_motionboard_checks(page, context, url, report, checks):
             checks.append('Clicking an unimported VFX opens its editor and reads six LUT tracks without creating a project edit')
 
             before=tab.evaluate('_vfxSnapshot(vfxEditor)')
+            for key in ('3','4'):
+                track = tab.locator(f'.mb-track[data-track-key="{key}"] .mb-track-select')
+                track.focus()
+                track.press('Enter')
+                expect(track).to_have_attribute('aria-current','true')
+                assert tab.locator('.mb-track-select[aria-current=true]').count() == 1
+                linked = tab.evaluate("""() => {
+                    const edge = selector => {
+                        const s = getComputedStyle(document.querySelector(selector),'::before');
+                        return [s.content,s.borderInlineStartWidth,s.borderInlineStartColor];
+                    };
+                    return {row:edge('.mb-selected .mb-track-heading'), head:edge('.mb-inspector-heading'),
+                        rest:edge('.mb-track:not(.mb-selected) .mb-track-heading')};
+                }""")
+                assert linked['row'] == linked['head'] and linked['row'][1] == '2px', linked
+                assert linked['rest'][0] == 'none', linked
+            assert tab.evaluate('_vfxSnapshot(vfxEditor)') == before
+            checks.append('Keyboard selection moves one matching static edge from the timeline label to its inspector, without editing the asset')
             row=tab.locator('.mb-track[data-track-key="7"]')
             row.get_by_role('button',name='Move up',exact=False).click()
             row.get_by_role('button',name='Hide graph',exact=False).click()

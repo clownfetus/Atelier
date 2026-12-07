@@ -1,6 +1,8 @@
 """Recoverable project forms, keyboard selection and interruptible Workspace loading."""
 
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from PIL import Image
 from playwright.sync_api import expect
@@ -32,7 +34,35 @@ def _check_project_card_artwork(page, checks):
     checks.append('Rename, Duplicate and Delete can be clicked over loaded costume artwork in the project grid')
 
 
+def _check_damaged_project_startup(context, url, checks):
+    from atelier.web import routes
+    healthy = routes.get_active_project()
+    assert healthy
+    with TemporaryDirectory(dir=routes.PROJECTS_ROOT, prefix='Damaged metadata ') as project:
+        folder = Path(project)
+        metadata = folder / '.atelier' / 'project.json'
+        metadata.parent.mkdir()
+        original = b'{"asset_opts":'
+        metadata.write_bytes(original)
+        routes.set_active_project(folder.name)
+        page = context.new_page()
+        try:
+            page.goto(url)
+            cards = page.locator('#project-overlay.active #proj-grid [data-name]')
+            expect(cards.filter(has=page.get_by_title(folder.name, exact=True))).to_be_visible()
+            expect(page.locator('#proj-status')).to_contain_text('Atelier will not replace it with defaults.')
+            cards.filter(has=page.get_by_title(healthy, exact=True)).click()
+            page.wait_for_function('name => atelierProject() === name && !_projectOpening', arg=healthy)
+            expect(page.locator('#project-overlay')).to_be_hidden()
+            assert metadata.read_bytes() == original
+        finally:
+            page.close()
+            routes.set_active_project(healthy)
+    checks.append('Damaged metadata at startup opens the project picker, where a healthy project can still open')
+
+
 def run_navigation_checks(context, url, report, checks):
+    _check_damaged_project_startup(context, url, checks)
     run_settings_navigation_checks(context, url, report, checks)
     from project_race_checks import run_project_race_checks
     run_project_race_checks(context, url, report, checks)

@@ -275,7 +275,7 @@ class PersistentImports(unittest.TestCase):
         path=S.texture('Characters/Test/T_Mask')
         with Image.open(path) as image:
             self.assertEqual(image.size,(4,4))
-            self.assertEqual(set(image.convert('RGBA').getdata()),{(0,255,0,18)})
+            self.assertEqual(set(image.convert('RGBA').get_flattened_data()),{(0,255,0,18)})
         before=self.events.read_text()
         self.assertEqual(S.texture('Characters/Test/T_Mask'),path)
         self.assertEqual(self.events.read_text(),before)

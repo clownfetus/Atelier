@@ -264,6 +264,13 @@ def standing_body_surface(params, mesh_game_rel):
         # This deployment effect duplicates the complete nest surface. It is
         # enabled by the vertex animation and otherwise washes out the paint.
         return {**params, 'preview_hidden': True}
+    if (mesh_game_rel.casefold() == 'characters/1030/1030001/meshes/sk_1030_1030001'
+            and material.casefold() == 'characters/1030/1030004/materials/mi_1030004_equip_04'
+            and (params.get('slot_name') or '').casefold() == 'mi_1030001_equip_04'
+            and not params.get('shared_slots') and not params.get('mapping_error')):
+        # The standing show mesh hides this second cape. Keep the gameplay
+        # section available to inspect with the ability toggle.
+        return {**params, 'preview_ability_weapon': True}
     if material.casefold() in _HIDDEN_MATERIALS and re.fullmatch(
         r'Characters/1030/1030\d{3}/Mesh(?:e)?s/SK_[^/]+', mesh_game_rel, re.I
     ):

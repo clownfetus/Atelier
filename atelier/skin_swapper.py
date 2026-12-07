@@ -48,7 +48,7 @@ import time
 import urllib.request
 
 from atelier import config
-from atelier.unreal_names import add_names
+from atelier.unreal_names import add_names, is_windows_device_name
 
 GAME_PREFIX = "/Game/Marvel/"
 GALACTA = "ProjectGalacta"
@@ -59,6 +59,7 @@ PROPERTIES = (("TargetHeroID", "IntPropertyData"), ("TargetSkinID", "IntProperty
               ("TargetSculptID", "IntPropertyData"), ("SkinName", "StrPropertyData"),
               ("Author", "StrPropertyData"), ("MeshToSwap", "ObjectPropertyData"))
 OPTIONAL_PROPERTIES = {"NativeClass"}          # present in the template; points at the class import
+GALACTA_17_SOFT_SLOTS = ("MeshToSwapLobby", "CustomPortrait")
 TEMPLATE_NAME = "GAL_ConfigTemplate"
 FLAG_URL = "https://0xsaturno.github.io/ProjectGalacta/flags/skinswapper.json"   # Project Galacta's own
 FLAG_MAX_AGE = 6 * 3600
@@ -280,6 +281,10 @@ def plan(mod_folder, meshes, skin_name, author, check_edits=True):
         except ValueError as error:
             problems.append(str(error))
             continue
+        if re.search(r"(?:/lobby/|_lobby(?:_|$))", game_rel, re.I):
+            problems.append(f"{label} is a lobby mesh. This exporter only builds the gameplay mesh; "
+                            "leave the lobby edit out of the Skin Swapper selection.")
+            continue
         if sculpt in sculpts:
             problems.append(f"Two meshes use form {sculpt}. Each form needs its own mesh.")
         if label in names:
@@ -316,7 +321,15 @@ def _layout(doc):
     if len(exports) != 1:
         raise ValueError(f"the config must hold exactly one export, not {len(exports)}")
     export = exports[0]
-    props = {p.get("Name"): p for p in export.get("Data") or [] if isinstance(p, dict)}
+    known_props = {p for p, _ in PROPERTIES} | OPTIONAL_PROPERTIES | set(GALACTA_17_SOFT_SLOTS)
+    props = {}
+    for prop in export.get("Data") or []:
+        if not isinstance(prop, dict):
+            continue
+        name = prop.get("Name")
+        if name in props and name in known_props:
+            raise ValueError(f"the config has more than one {name} property")
+        props[name] = prop
     cls = _import(doc, export.get("ClassIndex"))
     cdo = _import(doc, export.get("TemplateIndex"))
     package = _import(doc, cls.get("OuterIndex"))
@@ -325,13 +338,83 @@ def _layout(doc):
     return export, props, cls, cdo, package, mesh, mesh_package
 
 
-def patch_config(doc, entry, skin_name, author):
-    """Turn Galacta's template JSON into this mesh's config, in place. Names only change in place
-    or are appended, so every index the export data and imports hold stays valid."""
+def _planned_soft_paths(entry, optional_assets):
+    """Validate internal, staged asset references. This is not a build/route request contract."""
+    if optional_assets is None:
+        return {}
+    if not isinstance(optional_assets, dict) or set(optional_assets) - set(GALACTA_17_SOFT_SLOTS):
+        raise ValueError("unknown optional Galacta asset slot")
+    if not optional_assets:
+        return {}
+    folder = entry["folder"]
+    prefix = f"{GALACTA}/Meshes/{entry['hero_id']}/{entry['skin_id']}/"
+    if not folder.startswith(prefix) or not MOD_FOLDER_RE.fullmatch(folder[len(prefix):]):
+        raise ValueError("optional Galacta assets require a valid mod folder")
+    occupied = {entry[key].casefold() for key in ("mesh_game_rel", "config_game_rel")}
+    paths = {}
+    for slot, rel in optional_assets.items():
+        if not isinstance(rel, str):
+            raise ValueError(f"{slot} requires a planned same-folder package")
+        parent, _, name = rel.rpartition("/")
+        if (parent != folder or not re.fullmatch(r"[A-Za-z0-9_]{1,96}", name)
+                or is_windows_device_name(name)):
+            raise ValueError(f"{slot} requires a planned same-folder package")
+        if rel.casefold() in occupied:
+            raise ValueError(f"{slot} must refer to a separate asset")
+        occupied.add(rel.casefold())
+        paths[slot] = (GAME_PREFIX + rel, name)
+    return paths
+
+
+def _soft_slot_problem(name, prop, expected=None):
+    """Read only the tagged UE5 soft path shape observed in a cooked Galacta v1.7 instance."""
+    kind = str(prop.get("$type")).partition(",")[0].rsplit(".", 1)[-1]
+    if kind != "SoftObjectPropertyData":
+        return f"{name} has the wrong type"
+    if prop.get("ArrayIndex", 0) != 0:
+        return f"{name} is not a scalar soft reference"
+    value = prop.get("Value")
+    path = value.get("AssetPath") if isinstance(value, dict) else None
+    if (not isinstance(path, dict) or not {"PackageName", "AssetName"} <= path.keys()
+            or value.get("SubPathString") not in (None, "")):
+        return f"{name} is not a top-level soft reference"
+    actual = path["PackageName"], path["AssetName"]
+    if expected is None:
+        if any(member not in (None, "", "None") for member in actual):
+            return (f"{name} is not an empty soft reference. A gameplay-only export "
+                    "cannot retain a lobby or portrait reference from the template.")
+    elif actual != expected:
+        return f"{name} does not match its planned package and asset"
+    return None
+
+
+def _soft_slot(name, package, asset):
+    """Native UAssetTool JSON from an Unreal 5.3.2 cooked direct instance."""
+    prefix = "UAssetAPI.PropertyTypes.Objects."
+    return {"$type": prefix + "SoftObjectPropertyData, UAssetAPI", "Name": name,
+            "ArrayIndex": 0, "IsZero": False, "PropertyTagFlags": "None",
+            "PropertyTagExtensions": "NoExtension",
+            "Value": {"$type": prefix + "FSoftObjectPath, UAssetAPI",
+                      "AssetPath": {"$type": prefix + "FTopLevelAssetPath, UAssetAPI",
+                                    "PackageName": package, "AssetName": asset},
+                      "SubPathString": None}}
+
+
+def patch_config(doc, entry, skin_name, author, *, optional_assets=None):
+    """Patch names in place or append them so all existing indices remain valid.
+
+    Only a caller that has staged validated custom assets may supply optional_assets.
+    The public exporter deliberately does not pass it: its existing gameplay-only
+    plan, stage and packaging audits are unchanged.
+    """
     export, props, cls, cdo, package, mesh, mesh_package = _layout(doc)
+    planned = _planned_soft_paths(entry, optional_assets)
     for name, kind in PROPERTIES:
         if name not in props or kind not in str(props[name].get("$type")):
             raise ValueError(f"the template has no {name} property of the expected type")
+    for name in GALACTA_17_SOFT_SLOTS:
+        if name in props and (problem := _soft_slot_problem(name, props[name])):
+            raise ValueError(problem)
     config_package = GAME_PREFIX + entry["config_game_rel"]
     mesh_path = GAME_PREFIX + entry["mesh_game_rel"]
     renames = {doc.get("FolderName"): config_package, export.get("ObjectName"): entry["config_name"],
@@ -357,14 +440,24 @@ def patch_config(doc, entry, skin_name, author):
     props["TargetSculptID"]["Value"] = entry["sculpt"]
     props["SkinName"]["Value"] = skin_name
     props["Author"]["Value"] = author
+    for name, (package_name, asset_name) in planned.items():
+        add_names(doc, name, "SoftObjectProperty", package_name, asset_name)
+        generated = _soft_slot(name, package_name, asset_name)
+        if name in props:
+            # Replace the tagged property in place; don't inherit serializer metadata.
+            props[name].clear()
+            props[name].update(generated)
+        else:
+            export["Data"].append(generated)
     return doc
 
 
-def verify_config(doc, entry, skin_name, author):
+def verify_config(doc, entry, skin_name, author, *, optional_assets=None):
     """Every rule-1 requirement checked against a cooked config's JSON. Returns the problems found."""
     problems = []
     try:
         export, props, cls, cdo, package, mesh, mesh_package = _layout(doc)
+        planned = _planned_soft_paths(entry, optional_assets)
     except ValueError as e:
         return [str(e)]
     config_package = GAME_PREFIX + entry["config_game_rel"]
@@ -386,7 +479,13 @@ def verify_config(doc, entry, skin_name, author):
     if cdo.get("OuterIndex") != cls.get("OuterIndex"):
         problems.append("the class and default object imports are in different packages")
     wanted = {name for name, _ in PROPERTIES}
-    extra = set(props) - wanted - OPTIONAL_PROPERTIES
+    extra = set(props) - wanted - OPTIONAL_PROPERTIES - set(GALACTA_17_SOFT_SLOTS)
+    for name in GALACTA_17_SOFT_SLOTS:
+        if name not in props:
+            if name in planned:
+                problems.append(f"{name} is missing its planned soft reference")
+        elif problem := _soft_slot_problem(name, props[name], planned.get(name)):
+            problems.append(problem)
     missing = wanted - set(props)
     if missing:
         problems.append("missing properties: " + ", ".join(sorted(missing)))

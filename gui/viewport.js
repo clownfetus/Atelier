@@ -18,9 +18,10 @@ import { loadTorchFlames } from './viewport-torch.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre, fitMagikStandingSword, fitMoonKnightStandingCrescents, fitThorStandingHammer } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
+import { createNativeRegions } from './viewport-native-regions.js';
 import { createSkinVfxEditor } from './skin-vfx.js';
 import { skinVfxTarget } from './skin-vfx-data.js';
-import { verifiedBinding } from './assembly-data.js';
+import { assetKey, boundTextures, verifiedBinding } from './assembly-data.js';
 
 const $ = id => document.getElementById(id);
 // The server says why a model is unavailable in the JSON body; three.js only reports the status
@@ -56,6 +57,14 @@ let assembly, connectedEditorPending = false, assemblyRefreshTimer = 0;
 let libraryHandoff = null;
 const recolour = createViewportRecolour({
   materials:name => matsByName[name] || [], baseline:name => baselineMaps.get(name), loader:texLoader,
+  modelScope:() => generation,
+  guided:() => $('viewport-overlay').classList.contains('mounted'),
+  sourceReady:(name, texture) => {
+    const info = matData[name];
+    return !!info?.game_rel && !info.preview_hidden && !info.preview_game_rel && !info.hidden
+      && recolour.eligible(info) && info.texture_roles.basecolor === texture && !!baselineMaps.get(name)
+      && (!assembly?.active() || verifiedBinding(info));
+  },
   fetch:(url, options) => projectFetch(url, options), retint:name => retint(name),
   pulseTarget:() => $('viewport-head'),
   project:() => viewportProject, retireTexture:tex => inspection?.retireTexture ? inspection.retireTexture(tex) : tex?.dispose?.(),
@@ -64,6 +73,14 @@ const recolour = createViewportRecolour({
   // A saved recolour replaces the map on every part that draws this texture.
   applied:(texture, ver) => Promise.all(Object.entries(matData).filter(([, info]) => info.texture_roles?.basecolor === texture)
     .map(([name, info]) => { info.tex_ver = {...info.tex_ver, [texture]:ver}; return applyMatTexture(name, texture, 'map', ver); })),
+});
+const nativeRegions = createNativeRegions({
+  scope:() => generation + ':' + materialGeneration,
+  sourceReady:(name, info) => matData[name] === info && !!baselineMaps.get(name)
+    && !info.hidden && !info.preview_hidden && !info.preview_game_rel
+    && (!assembly?.active() || verifiedBinding(info)),
+  fetch:(url, options) => projectFetch(url, options), rebuild:() => buildPanel(),
+  selected:name => selectedMaterial === name,
 });
 let preserveAnimationCamera = false;
 
@@ -331,7 +348,9 @@ function previewBaseIdx(info, colors = info.colors) {
   const master = info.surface?.shader_master || info.surface?.parent || '';
   if (/^M_1027301_Gem$/i.test(master)) return (colors || []).findIndex(row => /^Gra_DownColor$/i.test(row.name));
   // Base_Color belongs to the Torch's heat layer. BaseTint controls the paint.
-  if (usesTorchHeat(master, info.game_rel)) return (colors || []).findIndex(row => /^BaseTint$/i.test(row.name));
+  const chronalHair = /^M_1017001_(?:Hair|Translucent)$/i.test(master) &&
+    /^Characters\/1017\/(101700[245])\/Materials\/MI_\1_Hair_0[12]$/i.test(info.game_rel);
+  if (usesTorchHeat(master, info.game_rel) || chronalHair) return (colors || []).findIndex(row => /^BaseTint$/i.test(row.name));
   // Iron Fist's stars and Reed's defence colour belong to their ability effects.
   if (/^M_(?:1052_(?:Body|Cape)|1040001_Body)$/i.test(master)) return pickBaseIdx(colors, true);
   const cosmic = cosmicSurface(info);
@@ -468,6 +487,8 @@ function init() {
     meshPath:object => meshMeta[objects.indexOf(object)]?.game_rel,
     materials:() => ({data:matData, byName:matsByName, edited, showAbilityWeapons}),
     selectedPart:() => selectedMaterial,
+    savedMaterial:info => Boolean(savedProjectAsset('material', info.game_rel)),
+    comparisonChanged:refreshSignalRail,
     context:()=>({project:viewportProject,skin:currentSkin||meshSkin}),
     beginGalleryLoad,
     fetch:(url, options) => materialFetch(url, options), texture:materialTexture, url:projectUrl, hex:linToHex,
@@ -489,6 +510,7 @@ function init() {
     pickDiffuseUV:(u, v) => recolour.handlePick({materialName: selectedMaterial, u, v}),
     sectionControl:name=>matData[name] ? sectionEye(name) : null,
     projectAssets:()=>window.AtelierAssetEditors?.projectAssets() || [],
+    signalChanged:refreshSignalRail,
     choose:(name,surface)=>{inspection.selectSurface(surface);pickMaterial(name,false,surface);},
     highlight:value=>inspection.setRelated(value),
     resize:()=>{inspection.preserveFraming();requestAnimationFrame(onResize);},
@@ -521,6 +543,12 @@ function init() {
   });
   $('viewport-mat-reset').addEventListener('click', revertEdits);
   $('viewport-material-search').addEventListener('input', filterMaterials);
+  $('viewport-recolour-part').addEventListener('change', event => {
+    if (event.target.value) {
+      pickMaterial(event.target.value, false);
+      $('viewport-mat-section').scrollTop = 0;
+    }
+  });
   $('viewport-peni-forms').addEventListener('click', event => {
     const view = event.target.closest('button')?.dataset.peniView;
     const pair = peniForms();
@@ -676,6 +704,7 @@ function startViewportLoader() {
 }
 
 function setViewportLoaderState(state) {
+  window.AtelierMotion?.viewportPoster?.end();
   setViewportLoaderFallback(state);
   // The loader carries the wait and nothing else: a model that arrives is its own result, so it never forms the A.
   try { if (state === 'empty' || state === 'error') viewportLoaderMotion?.set(state === 'empty' ? 'warning' : 'error'); }
@@ -686,6 +715,7 @@ function setViewportLoaderState(state) {
 }
 
 function clearModel() {
+  window.AtelierMotion?.viewportPoster?.end();
   libraryHandoff = null;
   skinVfx?.setModel(null);
   connectedEditorPending = false; clearTimeout(assemblyRefreshTimer);
@@ -703,6 +733,7 @@ function clearModel() {
   materialGeneration++;
   for (const timer of Object.values(_dyeMeshTimer)) clearTimeout(timer);
   recolour.discard();
+  nativeRegions.clear();
   clearLiveDyes();
   baselineMaps.clear();
   for (const ch of [...modelRoot.children]) { modelRoot.remove(ch); disposeTree(ch); }
@@ -712,11 +743,13 @@ function clearModel() {
   selectedMaterial = null;
   $('viewport-material-search').value = '';
   $('viewport-material-editor').replaceChildren(); $('viewport-material-editor').hidden = true;
-  $('viewport-material-empty').hidden = false;
+  $('viewport-guided-shaders').replaceChildren(); $('viewport-guided-shaders').hidden = true;
+  refreshGuidedChooser([], 'Loading the costume.');
+  $('viewport-material-empty').hidden = $('viewport-overlay').classList.contains('mounted');
   $('viewport-mat-count').textContent = '';
   $('viewport-model-choice').replaceChildren(); $('viewport-model-label').textContent = 'Model';
   $('viewport-peni-forms').hidden = true;
-  for (const menu of document.querySelectorAll('#viewport-box details')) menu.open = false;
+  for (const menu of document.querySelectorAll('#viewport-box details:not(#viewport-guided-advanced)')) menu.open = false;
   soloSnapshot = soloTarget = null;
   const list = $('viewport-mat-list'); if (list) list.innerHTML = '';
   const objList = $('viewport-obj-list'); if (objList) objList.innerHTML = '';
@@ -728,6 +761,7 @@ function clearModel() {
   assembly?.reset();
   const guided = $('viewport-overlay').classList.contains('mounted');
   assembly?.setActive(!guided);
+  refreshSignalRail();
   $('viewport-workspace-label').textContent = guided ? 'Model Studio' : 'Assembly View';
 }
 
@@ -1335,6 +1369,7 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
   selectedMaterial = name;
   $('viewport-material-search').value = '';
   buildPanel();
+  if (surface && $('viewport-material-editor').dataset.colourRegionsLead === 'true') $('viewport-mat-section').scrollTop = 0;
   const row = [...document.querySelectorAll('#viewport-mat-list .vp-mat')].find(row => row.dataset.material === name);
   row?.scrollIntoView({block:'nearest', inline:'nearest'});
   if (!openEditor) {
@@ -1455,6 +1490,10 @@ async function showLibraryAsset(item, currentVisit) {
 window.addEventListener('atelier:project-assets', event => {
   if (libraryHandoff && event.detail?.project === window.atelierProject?.() &&
       event.detail.project !== libraryHandoff.project) clearModel();
+  if (event.detail?.project === viewportProject) {
+    refreshSignalRail();
+    inspection?.refreshProof();
+  }
 });
 
 // Keep one scene alive while the established editor owns its ordinary modal.
@@ -1684,7 +1723,14 @@ function loadMaterials(skinId, additions=null) {
   materialLoad = load;
   inspection?.setLoading(true);
   const task = loadMaterialSet(skinId, load, additions).finally(() => load.spinner?.remove()); materialTask = task; inspection?.refresh();
-  const settled = result => { if (materialTask === task) { materialTask = null; inspection?.setLoading(modelLoading); if(result!==false)inspection?.materialize(); inspection?.refresh(); } };
+  const settled = result => {
+    if (materialTask !== task) return;
+    materialTask = null;
+    inspection?.setLoading(modelLoading);
+    if (result !== false) inspection?.materialize();
+    if (!Object.keys(matData).length) refreshGuidedChooser([]);
+    inspection?.refresh();
+  };
   task.then(settled,()=>settled(false)); return task;
 }
 
@@ -1697,6 +1743,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
   if(!additions) {
     inspection?.clearMaterials();
     recolour.discard();
+    nativeRegions.clear();
     clearLiveDyes(); baselineMaps.clear();
     matData = {}; edited = {};
   }
@@ -1752,6 +1799,15 @@ async function loadMaterialSet(skinId, load, additions=null) {
     if (name && slots.includes(name)) matched[name] = info;
   }
   const hairShadows = hairShadowSources({...matData, ...matched});
+  // With no part selected, only warm an unambiguous diffuse. Never select a part
+  // for the user or scan every file on a multi-material model.
+  const regionTargets = Object.values(matched).filter(info => info.game_rel
+    && !info.preview_game_rel && !info.preview_hidden && !info.hidden
+    && (!assembly?.active() || verifiedBinding(info)));
+  const editableDiffuse = new Set(regionTargets.filter(recolour.eligible).map(info => info.texture_roles.basecolor));
+  const editableNative = new Set(regionTargets.filter(nativeRegions.owns).map(info => info.game_rel));
+  const warm = !additions && editableDiffuse.size + editableNative.size === 1;
+  const warmDiffuse = warm && [...editableDiffuse][0], warmNative = warm && [...editableNative][0];
   const texJobs = [];
   let hiddenSection = false;
   for (const [name, info] of Object.entries(matched)) {
@@ -1793,9 +1849,18 @@ async function loadMaterialSet(skinId, load, additions=null) {
     } else if (info.dyeable) {
       const materialSource = info.preview_game_rel || info.game_rel;
       texJobs.push(applyMatTexture(name, tex.BaseColor || materialSource, 'map', info.dye_ver || '0',
-        `/api/dye_texture?game_rel=${encodeURIComponent(materialSource)}&v=${encodeURIComponent(info.dye_ver || '0')}`));
+        `/api/dye_texture?game_rel=${encodeURIComponent(materialSource)}&v=${encodeURIComponent(info.dye_ver || '0')}`)
+        .then(applied => {
+          if (applied && (selectedMaterial === name || !selectedMaterial && info.game_rel === warmNative)) nativeRegions.sourceLoaded(name, info, !selectedMaterial);
+          return applied;
+        }));
     } else if (roles.basecolor) {
-      texJobs.push(applyMatTexture(name, roles.basecolor, 'map', ver[roles.basecolor], previewTextureUrl(info, 'basecolor', roles.basecolor)));
+      const diffuse = roles.basecolor;
+      texJobs.push(applyMatTexture(name, diffuse, 'map', ver[diffuse], previewTextureUrl(info, 'basecolor', diffuse))
+        .then(applied => {
+          if (applied) recolour.sourceLoaded(name, diffuse, !selectedMaterial && diffuse === warmDiffuse);
+          return applied;
+        }));
     }
     if (roles.emissive) texJobs.push(applyMatTexture(name, roles.emissive, 'emissiveMap', ver[roles.emissive], previewTextureUrl(info, 'emissive', roles.emissive)));
     const mask = previewOpacityMap(info, roles);
@@ -1908,6 +1973,7 @@ function buildPanel() {
     }
   }
   $('viewport-mat-count').textContent = names.length ? String(names.length) : '';
+  refreshGuidedChooser(names, !names.length && (materialTask || modelLoading) ? 'Loading the costume.' : '');
   buildMaterialInspector(names); filterMaterials();
   updateSidebarVisibility();
   refreshFoot();
@@ -1982,20 +2048,56 @@ function filterMaterials() {
   empty.hidden = !search || [...$('viewport-mat-list').querySelectorAll('.vp-mat')].some(row=>!row.hidden);
 }
 
+function refreshGuidedChooser(names, pending = '') {
+  if (!$('viewport-overlay').classList.contains('mounted')) return;
+  const picker = $('viewport-recolour-part');
+  const available = names.filter(name => !matData[name].hidden
+    && (recolour.eligible(matData[name]) || nativeRegions.owns(matData[name])));
+  const guide = $('viewport-recolour-guide');
+  const existing = [...picker.options].slice(1).map(option => option.value);
+  const labels = available.map(materialLabel);
+  if (!picker.options.length || JSON.stringify(existing) !== JSON.stringify(available)
+    || JSON.stringify([...picker.options].slice(1).map(option=>option.textContent)) !== JSON.stringify(labels)) {
+    picker.replaceChildren(new Option('Choose a part…',''), ...available.map((name, index) => new Option(labels[index],name)));
+    picker.options[0].disabled = true;
+  }
+  picker.value = available.includes(selectedMaterial) ? selectedMaterial : '';
+  picker.disabled = !available.length;
+  guide.textContent = pending || (!available.length
+    ? 'No editable colour textures found. Other controls are under Advanced.'
+    : selectedMaterial && !available.includes(selectedMaterial)
+      ? 'This part has no editable colour texture. Check its shader controls under Advanced.'
+      : selectedMaterial ? '' : 'Click a part on the model, or choose one here.');
+  guide.hidden = !guide.textContent;
+}
+
 function buildMaterialInspector(names = Object.keys(matData)) {
   const editor = $('viewport-material-editor'), info = matData[selectedMaterial];
   const guided = $('viewport-overlay').classList.contains('mounted');
   const contextual = guided || assembly?.active();
-  const advancedOpen = editor.querySelector('.vp-advanced')?.open && editor.dataset.material === selectedMaterial;
-  const detailsOpen = editor.querySelector('.vp-target-details')?.open && editor.dataset.material === selectedMaterial;
-  editor.replaceChildren(); editor.hidden = !info; $('viewport-material-empty').hidden = !!info;
+  const advancedHost = guided ? $('viewport-guided-shaders') : editor;
+  const advancedOpen = advancedHost.querySelector('.vp-advanced')?.open && editor.dataset.material === selectedMaterial;
+  const detailsOpen = advancedHost.querySelector('.vp-target-details')?.open && editor.dataset.material === selectedMaterial;
+  const hadMaterial = !!editor.dataset.material;
+  const setLead = lead => {
+    editor.dataset.colourRegionsLead = String(lead);
+    if (lead) {
+      const browser = $('assembly-material-browse');
+      if (editor.nextElementSibling !== browser) browser.before(editor);
+    } else {
+      const anchor = $('assembly-material-context') || $('viewport-material-empty');
+      if (anchor.nextElementSibling !== editor) anchor.after(editor);
+    }
+  };
+  editor.replaceChildren(); editor.hidden = !info; $('viewport-material-empty').hidden = guided || !!info;
+  if (guided) { advancedHost.replaceChildren(); advancedHost.hidden = !info; }
   editor.dataset.material = selectedMaterial || '';
-  if (!info) { recolour.discard(); return; }
+  if (!info) { setLead(false); recolour.discard(null, !hadMaterial); nativeRegions.clear(!hadMaterial); return; }
   const name = selectedMaterial;
   const heading = document.createElement('div'); heading.className = 'vp-editor-title';
   const title = document.createElement('h3');
   if (assembly?.active()) {
-    title.textContent = 'Colour controls';
+    title.textContent = materialLabel(name);
     heading.append(title);
   } else {
     heading.classList.add('vp-selection-summary');
@@ -2017,7 +2119,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
         slot.textContent = ['Slot', Number.isInteger(info.slot_index) ? info.slot_index : '', info.slot_name].filter(value => value !== '' && value != null).join(' ');
         details.append(slot);
       }
-      identity.append(details);
+      advancedHost.append(details);
     }
     const state = document.createElement('span'); state.className = 'vp-selection-state vp-draft-state';
     state.textContent = 'Unsaved changes'; state.hidden = !edited[name];
@@ -2039,35 +2141,38 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     const field=document.createElement('label');field.className='vp-part-picker';field.textContent='Material part';
     const select=document.createElement('select');select.setAttribute('aria-label','Material part');
     select.replaceChildren(...siblings.map(other=>new Option(materialLabel(other),other)));select.value=name;
-    select.addEventListener('change',()=>pickMaterial(select.value,false));field.append(select);editor.append(field);
+    select.addEventListener('change',()=>pickMaterial(select.value,false));field.append(select);(guided ? advancedHost : editor).append(field);
   }
   const colors = info.colors || [];
-  const primary = info.baseIdx >= 0 ? info.baseIdx : colors.findIndex(color=>/^Region\s+\d+\s*-\s*ColorA$/i.test(color.name));
-  const common = new Set([primary,info.emiIdx].filter(index=>index >= 0));
-  const extra = colors.filter((_, index) => !common.has(index));
   const recolourFooter = contextual ? $('viewport-recolour-footer') : null;
   // An unverified Assembly match can explicitly edit the named material,
   // but must not be presented as a verified texture link.
   const textureTarget = assembly?.active() && !verifiedBinding(info) ? null : info;
+  const idRegions = nativeRegions.section(name, textureTarget, (colour, label) => colorField(name, colour, label, true));
+  nativeRegions.sourceLoaded(name, textureTarget);
   const recolourSection = recolour.section(name, textureTarget, recolourFooter);
-  if (contextual && recolourSection) editor.append(recolourSection);
+  setLead(!!assembly?.active() && !!(idRegions || recolourSection));
+  if (idRegions) editor.append(idRegions.node);
+  else if (recolourSection) editor.append(recolourSection);
+  const primary = info.baseIdx >= 0 ? info.baseIdx : colors.findIndex(color=>/^Region\s+\d+\s*-\s*ColorA$/i.test(color.name));
+  const common = new Set([primary,info.emiIdx].filter(index=>index >= 0 && !idRegions?.indices.has(index)));
+  const extra = colors.filter((_, index) => !common.has(index) && !idRegions?.indices.has(index));
   if (!common.size && (!contextual || extra.length)) {
     const hint = document.createElement('p'); hint.className = 'vp-inspector-hint';
     hint.textContent = contextual ? 'This material uses shader-specific colours. Open Shader colours below to edit them.'
       : 'This material uses shader-specific colours. Open Advanced parameters to edit them.';
-    editor.append(hint);
+    advancedHost.append(hint);
   }
-  let colourHost = editor;
+  let colourHost = advancedHost;
   if (contextual && common.size) {
     colourHost = document.createElement('section'); colourHost.className = 'vp-material-colours';
     const label = document.createElement('h4'); label.textContent = 'Material colours';
-    colourHost.append(label); editor.append(colourHost);
+    colourHost.append(label); advancedHost.append(colourHost);
   }
   for (const index of common) {
     const label = index === info.emiIdx ? 'Glow colour' : index === info.baseIdx ? 'Material tint' : colors[index].name.replace(/\s*-\s*ColorA$/i,' colour');
     colourHost.append(colorField(name,colors[index],label,true));
   }
-  if (!contextual && recolourSection) editor.append(recolourSection);
   const advanced = document.createElement('details'); advanced.className = guided ? 'vp-advanced inspector-section' : 'vp-advanced'; advanced.open = !!advancedOpen;
   const summary = document.createElement('summary');
   const advancedLabel = contextual ? (extra.length ? `Shader colours · ${extra.length}` : 'Material file details') : 'Advanced parameters';
@@ -2077,7 +2182,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     hint.textContent = 'Exact shader parameters. Some colours are saved for the game and may not have a faithful live preview.';
     advanced.append(hint);
   }
-  for (const [index,color] of colors.entries()) if (!common.has(index)) advanced.append(colorField(name,color,color.name,false));
+  for (const [index,color] of colors.entries()) if (!common.has(index) && !idRegions?.indices.has(index)) advanced.append(colorField(name,color,color.name,false));
   const source = document.createElement('p'); source.className = 'vp-source-name';
   source.textContent = contextual && info.game_rel ? info.game_rel : name; source.title = info.game_rel;
   advanced.append(source);
@@ -2085,16 +2190,16 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   full.addEventListener('click',()=>pickMaterial(name,true));
   const canOpenFull = info.game_rel && !info.preview_game_rel &&
     (!assembly?.active() || verifiedBinding(info) || assembly.canEditCandidate(info));
-  if (!contextual || canOpenFull) (contextual ? editor : advanced).append(full);
+  if (!contextual || canOpenFull) (contextual ? advancedHost : advanced).append(full);
   if (info.dyeable) {
     const download = document.createElement('button'); download.type = 'button'; download.className = 'vp-mat-dl';
     download.textContent = 'Download dyed texture'; download.addEventListener('click',()=>dyeDownloadMesh(name));
-    (contextual ? editor : advanced).append(download);
+    (contextual ? advancedHost : advanced).append(download);
   }
-  editor.append(advanced);
+  advancedHost.append(advanced);
   const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'vp-revert-material'; reset.textContent = 'Revert material';
-  reset.disabled = saving || !edited[name]; reset.addEventListener('click',()=>revertMaterial(name)); editor.append(reset);
-  window.AtelierIcons?.createIcons({nodes:recolourFooter ? [editor, recolourFooter] : [editor]});
+  reset.disabled = saving || !edited[name]; reset.addEventListener('click',()=>revertMaterial(name)); advancedHost.append(reset);
+  window.AtelierIcons?.createIcons({nodes:[editor, ...(guided ? [advancedHost] : []), ...(recolourFooter ? [recolourFooter] : [])]});
 }
 
 function colorField(name, color, label, quick) {
@@ -2242,6 +2347,62 @@ function pendingColourCount() {
   return [...byAsset.values()].reduce((total, parameters) => total + parameters.size, 0);
 }
 
+function readProjectAssets() {
+  const editors = window.AtelierAssetEditors;
+  return editors?.projectAssetsReady?.(viewportProject) ? editors.projectAssets() : null;
+}
+function savedProjectAsset(type, path, assets = readProjectAssets()) {
+  const key = assetKey(path);
+  return key && assets?.find(item => item.file_type === type && assetKey(item.game_rel) === key);
+}
+function refreshSignalRail() {
+  const rail = $('viewport-signal');
+  const info = matData[selectedMaterial];
+  const box = $('viewport-box');
+  const editingView = $('viewport-original').getAttribute('aria-pressed') !== 'true';
+  rail.hidden = !selectedMaterial || !box.classList.contains('is-assembly') ||
+    $('viewport-stage').classList.contains('vp-showcase') || !editingView;
+  if (rail.hidden) {
+    box.classList.remove('signal-owns-preview-label');
+    return;
+  }
+  const verified = verifiedBinding(info) && !info.preview_game_rel;
+  const assets = readProjectAssets();
+  const diffuse = info?.texture_roles?.basecolor || '';
+  const sources = boundTextures(info);
+  const selected = assembly?.selectedTexture();
+  const matches = selected
+    ? sources.filter(source => source.slot === selected.slot && source.game_rel === selected.game_rel)
+    : sources.filter(source => source.preview_role === 'basecolor' && source.game_rel === diffuse);
+  const source = matches.length === 1 ? matches[0] : null;
+  const texture = source?.game_rel || '';
+  const hasDraft = !!Object.keys(edited[selectedMaterial] || {}).length;
+  const textureState = diffuse && (!selected || texture === diffuse) ? recolour.signalStatus(selectedMaterial, diffuse) : '';
+  const slots = {
+    texture: source?.custom ? 'Material image' : textureState === 'Saved to mod' && !texture ? 'Unverified' : textureState,
+    material: hasDraft ? 'Preview only' : '',
+    mesh: '',
+  };
+  const paths = {texture, mesh:info?.mesh_game_rel, material:verified ? info.game_rel : ''};
+  rail.setAttribute('aria-label', `Edit state for ${materialLabel(selectedMaterial)}`);
+  let visibleStates = 0;
+  for (const row of rail.children) {
+    const type = row.dataset.assetType, path = paths[type];
+    const saved = savedProjectAsset(type, path, assets);
+    const label = slots[type] || (!path ? 'Unverified' :
+      saved ? 'Saved to mod' : (assets ? 'No edits' : 'Not checked'));
+    const useful = !['No edits', 'Unverified', 'Not checked'].includes(label);
+    row.hidden = !useful;
+    if (useful) visibleStates++;
+    const field = row.querySelector('span');
+    if (field.textContent !== label) field.textContent = label;
+    const title = path ? `${path} · ${label}` : label;
+    if (row.title !== title) row.title = title;
+  }
+  rail.hidden = visibleStates === 0;
+  // Do not hide the global count: it can include other parts, unlike this rail.
+  box.classList.toggle('signal-owns-preview-label', !rail.hidden && !pendingColourCount() && textureState === 'Preview only');
+}
 function refreshViewportEditStatus(count = pendingColourCount()) {
   const hint = $('viewport-unsaved');
   const texturePreview = selectedMaterial && recolour.previewing() === selectedMaterial;
@@ -2252,6 +2413,7 @@ function refreshViewportEditStatus(count = pendingColourCount()) {
     ? 'Texture recolour is preview-only — click Apply recolour (or press Ctrl+S) to save it to your mod.'
     : '';
   if (hint.textContent !== message) hint.textContent = message;
+  refreshSignalRail();
 }
 
 function refreshFoot() {
@@ -2279,7 +2441,7 @@ function refreshFoot() {
   for (const row of $('viewport-mat-list').querySelectorAll('.vp-mat')) {
     const marker = row.querySelector('.vp-draft-marker'); if (marker) marker.hidden = !Object.keys(edited).some(name=>materialGroup(name)===row.dataset.group);
   }
-  const revert = $('viewport-material-editor').querySelector('.vp-revert-material'); if (revert) revert.disabled = saving || !edited[selectedMaterial];
+  const revert = $('viewport-mat-section').querySelector('.vp-revert-material'); if (revert) revert.disabled = saving || !edited[selectedMaterial];
   const selectionState = $('viewport-material-editor').querySelector('.vp-selection-state');
   if (selectionState) selectionState.hidden = !edited[selectedMaterial];
   refreshViewportEditStatus(n);
@@ -2406,8 +2568,8 @@ function note(msg, kind) {
 }
 
 function skinFromGameRel(gr) {
-  const m = /characters\/\d+\/(\d+)\//i.exec(gr || '');
-  return m ? m[1] : null;
+  const m = /(?:^|\/)characters\/([0-9]{4})\/([0-9]{7})\//i.exec((gr || '').replaceAll('\\', '/'));
+  return m && m[2].startsWith(m[1]) ? m[2] : null;
 }
 
 function studioTitle(skinId, title) {
@@ -2439,7 +2601,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
   modelLoading=true;modelLoad={id:crypto.randomUUID(),project:viewportProject};
   loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(viewportProject),'X-Atelier-Preview':modelLoad.id});
   inspection.setLoading(true);
-  window.AtelierMotion?.viewportPoster?.begin({skinId, loading:$('viewport-loading'), canvas:$('viewport-canvas')});
+  window.AtelierMotion?.viewportPoster?.begin({skinId:materialSet || skinId, loading:$('viewport-loading')});
   $('viewport-loading-msg').textContent = 'Decoding model…';
   startViewportLoader();
 
@@ -2533,7 +2695,7 @@ async function openMesh(gameRel, name, skinId) {
   modelLoading=true;modelLoad={id:crypto.randomUUID(),project:viewportProject};
   loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(viewportProject),'X-Atelier-Preview':modelLoad.id});
   inspection.setLoading(true);
-  window.AtelierMotion?.viewportPoster?.begin({skinId:_sk, loading:$('viewport-loading'), canvas:$('viewport-canvas')});
+  window.AtelierMotion?.viewportPoster?.begin({skinId:_sk, loading:$('viewport-loading')});
   startViewportLoader();
   try {
     const gltf = await loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(gameRel)}`);
@@ -2574,7 +2736,15 @@ function mount(host) {
   box.setAttribute('role',host?'region':'dialog');
   if(host)box.removeAttribute('aria-modal');else box.setAttribute('aria-modal','true');
   if(host && $('viewport-uv-toggle').getAttribute('aria-expanded')==='true')$('viewport-uv-toggle').click();
-  $('viewport-mat-head').querySelector('h3').textContent=host?'Choose a part':'Materials';
+  const beginner = $('viewport-recolour-start'), advanced = $('viewport-guided-advanced');
+  const materialBrowser = [$('viewport-mat-head'), $('viewport-material-search').closest('label'), $('viewport-mat-list')];
+  beginner.hidden = advanced.hidden = !host;
+  if (host) $('viewport-guided-shaders').before(...materialBrowser);
+  else {
+    beginner.after(materialBrowser[0]);
+    $('assembly-material-browse').after(...materialBrowser.slice(1));
+  }
+  $('viewport-mat-head').querySelector('h3').textContent='Materials';
   $('viewport-material-search').placeholder=host?'Find a part':'Find a material';
   $('viewport-material-search').setAttribute('aria-label',host?'Find a part':'Find a material');
   $('viewport-mat-list').setAttribute('aria-label',host?'Choose a part':'Choose a material');

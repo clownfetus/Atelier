@@ -31,6 +31,7 @@ DIFF_SLOT = "BaseColor"
 _JERSEY_LOGO_MATERIAL = re.compile(r'characters/1057/(10571[0-9]{2}|1057800)/materials/(?:lobby/)?mi_\1_equip_07')
 _DYE_LOGO_SLOTS = ("DyeingLogo1", "DyeingLogo2", "DyeingLogo3")
 _EMPTY_LOGO_TEXTURE = 'characters/common/textures/t_common_blackalpha_d'
+_DYE_COLOUR_FIELDS = {"ColorA", "ColorB", "ColorGChannel", "ColorBChannel"}
 _STOCK_MASK_PLACEHOLDERS = {
     "characters/common/textures/t_common_black",
     "characters/common/textures/t_common_linearblack",
@@ -99,6 +100,27 @@ _BRIGHT_PALETTE_REGIONS = {
        for form in ("", "lobby/")},
     **{f"characters/1066/1066101/materials/{form}mi_1066101_equip_{slot}": {5: DYE_BASE, 6: DYE_BASE}
        for form in ("", "lobby/") for slot in ("04", "05")},
+    # Sublime Master's suit and trim are dyed over three dark, red-painted atlases.
+    **{f"characters/1037/1037005/materials/{form}mi_1037005_{slot}": regions
+       for form in ("", "lobby/") for slot, regions in {
+           "body": {1: .35, 2: .55, 3: .34, 4: .34, 5: .43, 6: .29, 7: .29},
+           "equip_01": {1: .34, 2: .43, 3: .34, 4: .43, 5: .55, 7: .29},
+           "equip_02": {1: .32, 3: .37, 4: .55, 5: .32, 6: .43},
+       }.items()},
+    "characters/1037/1037005/weapons/ring/materials/mi_1037005_ring_weapon": {1: .39, 2: .49, 3: .49, 4: .39},
+    # Sublime Herald's silver plates, gold trim and green fabric use dark source paint.
+    **{f"characters/1039/1039007/materials/{form}mi_1039007_equip_{slot}": regions
+       for form in ("", "lobby/") for slot, regions in {
+           "01": {1: .27, 2: .65, 3: .65, 4: .36, 5: .58},
+           "02_fx02": {2: .65, 3: .57, 4: .27, 5: .57, 6: .52, 7: .49},
+           "03": {1: .64, 2: .58, 4: .61},
+       }.items()},
+}
+# The sleeves, gloves and thighs have HSV overrides without ColorA/B. Use a
+# neutral target for their preview and keep the diffuse's shading in those masked regions.
+_SUBLIME_MASTER_HSV_REGIONS = {
+    f"characters/1037/1037005/materials/{form}mi_1037005_equip_{slot}": region
+    for form in ("", "lobby/") for slot, region in (("01", 5), ("02", 4))
 }
 # Astral Wanderer's blue fabric needs more light in the preview. Scale the
 # existing shading on those regions so the cape keeps its dark-to-cyan gradient.
@@ -384,8 +406,7 @@ def _composite(mask, diff, regions, *, diffuse_shaded_regions=None, bright_palet
     # HDR-AWARE: accumulate LINEAR values (which can exceed 1 for HDR dye) and only collapse to
     # displayable range with an ACES tonemap. Keep the painted sRGB bytes anywhere no dye applies.
     out = diff.astype(np.uint8)
-    colour_fields = {"ColorA", "ColorB", "ColorGChannel", "ColorBChannel"}
-    regions = {idx: params for idx, params in regions.items() if idx and not colour_fields.isdisjoint(params)}
+    regions = {idx: params for idx, params in regions.items() if idx and not _DYE_COLOUR_FIELDS.isdisjoint(params)}
     vec = lambda v: np.array((v or [1, 1, 1, 1])[:3], dtype=np.float32)
     # ── decide the shading branch ONCE PER MATERIAL, not per region ──────────────────────────────
     # A per-region branch created visible SEAMS: two same-hue regions straddling the cutoff render in
@@ -505,6 +526,9 @@ def dye_preview(game_rel, overrides=None, size=1024, out_path=None, dye_off=Fals
     for k, v in (overrides or {}).items():
         regions.setdefault(int(k), {}).update(v)
     key = game_rel.casefold()
+    neutral_region = regions.get(_SUBLIME_MASTER_HSV_REGIONS.get(key), {})
+    if "HSV" in neutral_region and _DYE_COLOUR_FIELDS.isdisjoint(neutral_region):
+        neutral_region.update(ColorA=[1, 1, 1, 1], ColorB=[1, 1, 1, 1])
     im = _composite(mask, diff, regions, diffuse_shaded_regions=_DIFFUSE_SHADED_REGIONS.get(key),
                     bright_palette_regions=_BRIGHT_PALETTE_REGIONS.get(key), region_gains=_DYE_REGION_GAINS.get(key))
     if slots := jersey_logo_slots(game_rel):

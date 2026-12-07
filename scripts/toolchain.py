@@ -171,8 +171,14 @@ def checkout(source: dict, name: str, *, include_submodules=True) -> Path:
         patch_folders.update(source.get("submodule_patches", {}))
     patches = [(subdir, patch) for subdir, folder in sorted(patch_folders.items())
                for patch in sorted((ROOT / folder).glob("*.patch"))]
-    stamp = hashlib.sha256(b"".join(patch.read_bytes() for _, patch in patches)).hexdigest()[:12] if patches else "clean"
     submodules = source.get("submodules", []) if include_submodules else []
+    submodule_pins = source.get("submodule_pins", {}) if include_submodules else {}
+    if submodule_pins.keys() - set(submodules):
+        raise ToolchainError(f"Pinned submodules for {name} must also be listed for checkout.")
+    patch_bytes = b"".join(patch.read_bytes() for _, patch in patches)
+    if submodule_pins:
+        patch_bytes += json.dumps(submodule_pins, sort_keys=True).encode("utf-8")
+    stamp = hashlib.sha256(patch_bytes).hexdigest()[:12] if patch_bytes else "clean"
     suffix = "-source" if not include_submodules and (source.get("submodules") or source.get("patches")) else ""
     path = CACHE / "src" / f"{name}-{source['commit'][:12]}-{stamp}{suffix}"
     if (path / ".atelier-ready").exists():
@@ -186,6 +192,12 @@ def checkout(source: dict, name: str, *, include_submodules=True) -> Path:
     for sub in submodules:
         run(["git", "-c", "core.autocrlf=false", "submodule", "update",
              "-q", "--init", "--recursive", "--depth", "1", sub], cwd=path)
+        if pin := submodule_pins.get(sub):
+            run(["git", "-c", "core.autocrlf=false", "fetch", "-q", "--depth", "1", "origin", pin], cwd=path / sub)
+            run(["git", "-c", "core.autocrlf=false", "checkout", "-q", "FETCH_HEAD"], cwd=path / sub)
+            if (path / sub / ".gitmodules").is_file():
+                run(["git", "-c", "core.autocrlf=false", "submodule", "update",
+                     "-q", "--init", "--recursive", "--depth", "1"], cwd=path / sub)
     for subdir, patch in patches:
         run(["git", "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", str(patch)], cwd=path / subdir)
     (path / ".atelier-ready").write_text(source["commit"])

@@ -1,4 +1,5 @@
 """Automatic release selection, CI provenance and conservative hotfix coverage."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -75,6 +76,40 @@ class AutomaticReleases(unittest.TestCase):
                  patch.object(A, 'outputs') as output:
                 A.main()
                 self.assertEqual(output.call_args.args[0]['release'], expected)
+
+    def test_only_exact_published_version_and_changelog_can_skip_a_release(self):
+        notes = b'# Changelog\n\n## 1.1.7\n\nReleased.\n'
+        manifest = dict(tag_name='v1.1.7', draft=False, prerelease=False, published_at='2026-11-08T20:00:00Z',
+                        assets=[dict(name='CHANGELOG.md', size=len(notes),
+                                     digest='sha256:' + hashlib.sha256(notes).hexdigest())])
+        ls = ['100644 blob ' + 'c' * 40 + '\tCHANGELOG.md\n', '100644 blob ' + 'd' * 40 + '\tversion\n']
+        for files, refs, stamp, changelog, release, expected in [
+            (['version'], ls, b'1.1.7\n', notes, manifest, True),
+            (['version', 'CHANGELOG.md'], ls, b'1.1.7\n', notes, manifest, True),
+            (['version', 'CHANGELOG.md', 'gui/app.js'], ls, b'1.1.7\n', notes, manifest, False),
+            (['version'], ls, b'1.1.8\n', notes, manifest, False),
+            (['version'], ls, b'1.1.7\r\n', notes, manifest, False),
+            (['version'], ls, b'1.1.7\n', notes[:-2] + b'!\n', manifest, False),
+            (['version'], ls, b'1.1.7\n', notes, manifest | {'draft': True}, False),
+            (['version'], ls, b'1.1.7\n', notes, manifest | {'assets': []}, False),
+            (['version'], [ls[0], ls[1].replace('100644', '100755')], b'1.1.7\n', notes, manifest, False),
+        ]:
+            with self.subTest(files=files, refs=refs, stamp=stamp, changelog=changelog, release=release), \
+                 patch.object(A.subprocess, 'check_output', side_effect=refs + [stamp, changelog]):
+                self.assertEqual(A.only_published_metadata(files, SHA, release), expected)
+
+    def test_invalid_version_only_diff_stops_automatic_release(self):
+        with patch.dict(A.os.environ, {'GITHUB_REPOSITORY': A.REPOSITORY,
+                                       'GITHUB_EVENT_NAME': 'workflow_run', 'GITHUB_EVENT_PATH': 'event.json'}), \
+             patch.object(A.Path, 'read_bytes', return_value=json.dumps({'workflow_run': checks()}).encode()), \
+             patch.object(A, 'api', side_effect=[{'object': {'sha': SHA}}, {'tag_name': 'v1.1.7'}, []]), \
+             patch.object(A, 'latest_checks', return_value=checks()), \
+             patch.object(A.subprocess, 'check_output', side_effect=['b' * 40, 'v1.1.7\n', 'version\n', '']), \
+             patch.object(A.subprocess, 'run'), patch.object(A.sys, 'argv', ['release_automation.py']), \
+             patch.object(A, 'outputs') as output:
+            with self.assertRaisesRegex(ValueError, 'does not match'):
+                A.main()
+            output.assert_not_called()
 
     def test_latest_failed_rerun_does_not_reuse_an_older_success(self):
         with patch.object(A, 'api', return_value={'workflow_runs': [checks(), checks(id=43, conclusion='failure')]}):

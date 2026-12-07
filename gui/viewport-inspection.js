@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { createViewportPicking } from './viewport-picking.js';
 import { createViewportEffects } from './viewport-effects.js';
 import { createGalleryStage } from './viewport-gallery-stage.js';
 import { drawShareCardTrim } from './viewport-share-card.js';
-import { materialProofRows } from './viewport-proof.js';
+import { verifiedBinding } from './assembly-data.js';
+import { materialProofRows, materialProofSnapshot } from './viewport-proof.js';
 import { isHairSlot, hasShadowUV, characterSurfaceDetails, applyPreviewOrm, eyeShadowLayer, previewOpacityMap, previewEffects, translucentTextureSlot, loadYggrootRuneAtlas, hairShadowSources, preparePreviewTexture, repairCollapsedPreviewNormals, addLunaEyeAtlasUV } from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
@@ -45,7 +47,22 @@ export function createViewportInspection(api) {
   proofExtra.id = 'viewport-proof-extra';
   proofExtra.tabIndex = 0;
   proofExtra.setAttribute('aria-label', 'Additional changed values, original to edited');
-  proof.append(proofLabel, proofNote, proofSummary, proofToggle, proofExtra);
+  const proofPin = document.createElement('button');
+  proofPin.type = 'button';
+  const proofScope = document.createElement('span');
+  proofScope.className = 'viewport-proof-scope';
+  proofScope.id = 'viewport-proof-scope';
+  proofScope.setAttribute('role', 'status');
+  proof.append(proofLabel, proofPin, proofScope, proofNote, proofSummary, proofToggle, proofExtra);
+  let pinnedProof = null;
+  proofPin.addEventListener('click', () => {
+    const current = api.materials().data[api.selectedPart?.()];
+    if (pinnedProof) pinnedProof = null;
+    else if (verifiedBinding(current) && !current.preview_game_rel && api.savedMaterial?.(current) && api.ready()) {
+      pinnedProof = materialProofSnapshot(current);
+    }
+    syncComparisonChrome();
+  });
   let proofTarget = '', proofSignature = '', proofExpanded = false, proofExtraCount = 0;
   function syncProofDisclosure() {
     proofToggle.hidden = proofExtraCount === 0;
@@ -61,6 +78,8 @@ export function createViewportInspection(api) {
     syncProofDisclosure();
   });
   const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
+  const surfaceAtRay = createViewportPicking(raycaster, modelRoot);
+  let hoverFrame = 0, hoverTimer = 0, pendingHover = null, lastHover = -Infinity;
   let down = null, opener = null, assetsLoading = false;
   let related = null;
   // The inspector module, CPU wireframe and source image are requested only on opening UV X-Ray.
@@ -137,7 +156,7 @@ export function createViewportInspection(api) {
       if (request === uvRequest) $('viewport-uv-panel').textContent = `UV X-Ray unavailable: ${error.message}`;
     }
   }
-  function clearUV() { uvSurface = null; uvMarker.visible = false; uvInspector?.clear(); }
+  function clearUV() { clearHover(); uvSurface = null; uvMarker.visible = false; uvInspector?.clear(); }
   $('viewport-uv-toggle').addEventListener('click', openUV);
   window.addEventListener('pagehide', () => { clearUV(); uvMarker.geometry.dispose(); uvMarker.material.dispose(); }, {once:true});
   const reducedMotion = (window.AtelierMotionPolicy?.query() || matchMedia('(prefers-reduced-motion: reduce)'));
@@ -511,8 +530,8 @@ export function createViewportInspection(api) {
     $('viewport-hidden').hidden = !objects.length || !!visible.length;
     const floor = gameBackdrop() ? gameGrid : showcaseMode ? showcaseGrid : showGrid;
     grid.visible = floor && !!visible.length; $('viewport-grid').setAttribute('aria-pressed', String(floor));
-    for (const id of ['viewport-fit','viewport-view','viewport-wireframe','viewport-poster','viewport-share-card','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm','viewport-qa-ghost','viewport-qa-backfaces','viewport-qa-stress']) if ($(id)) $(id).disabled = !visible.length;
-    for (const id of ['viewport-poster','viewport-share-card','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm']) if ($(id)) $(id).disabled ||= !api.ready();
+    for (const id of ['viewport-fit','viewport-view','viewport-wireframe','viewport-poster','viewport-share-card','viewport-galacta-portrait','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm','viewport-qa-ghost','viewport-qa-backfaces','viewport-qa-stress']) if ($(id)) $(id).disabled = !visible.length;
+    for (const id of ['viewport-poster','viewport-share-card','viewport-galacta-portrait','viewport-spec-sheet','viewport-turnaround','viewport-turntable','viewport-turntable-webm']) if ($(id)) $(id).disabled ||= !api.ready();
     for (const id of ['viewport-edited','viewport-original','viewport-wipe']) $(id).disabled = !Object.keys(api.materials().data).length;
     $('viewport-regions').disabled = !Object.values(api.materials().data).some(d => d.dyeable);
     for (const [id,title] of editingControls) {
@@ -523,6 +542,8 @@ export function createViewportInspection(api) {
     }
     if (meshQa && $('viewport-qa-section')?.open) syncMeshQaUI();
     $('viewport-show-all').disabled = objects.every(o => o.root.visible);
+    syncComparisonChrome();
+    api.comparisonChanged?.();
   }
 
   function syncComparisonChrome() {
@@ -533,24 +554,43 @@ export function createViewportInspection(api) {
     const part = api.selectedPart?.();
     const current = data[part];
     const {project, skin} = api.context?.() || {};
-    const target = JSON.stringify([project, skin, part, current?.mesh_game_rel, current?.slot_name, current?.game_rel]);
+    const target = JSON.stringify([project, skin, part, current?.mesh_game_rel, current?.slot_index, current?.slot_name, current?.game_rel]);
     if (target !== proofTarget) {
       proofTarget = target;
+      pinnedProof = null;
       proofSignature = '';
       proofExpanded = false;
       proofExtra.scrollTop = 0;
       if (visible && document.activeElement === proofExtra) proofToggle.focus({preventScroll: true});
     }
     if (!visible) return;
-    const baseline = originalProof.get(part);
+    const canPin = verifiedBinding(current) && !current.preview_game_rel && api.savedMaterial?.(current)
+      && !!(current.colors?.length || current.scalars?.length);
+    const pinLabel = pinnedProof ? 'Clear reference' : 'Pin saved values';
+    if (proofPin.textContent !== pinLabel) proofPin.textContent = pinLabel;
+    const hidePin = !pinnedProof && (!canPin || !api.ready());
+    if (hidePin && document.activeElement === proofPin) proofLabel.focus({preventScroll: true});
+    proofPin.hidden = hidePin;
+    proofScope.hidden = !pinnedProof;
+    const scope = pinnedProof
+      ? 'Saved values pinned for this part. The model still shows game original versus current preview.' : '';
+    if (proofScope.textContent !== scope) proofScope.textContent = scope;
+    if (pinnedProof) proofPin.setAttribute('aria-describedby', proofScope.id);
+    else proofPin.removeAttribute('aria-describedby');
+    const baseline = pinnedProof || originalProof.get(part);
     const values = !current || !baseline ? [] : materialProofRows(baseline, current, edited[part]);
     const title = current ? `Material values · ${api.label(part)}` : 'Material values';
     const empty = !current ? 'Select a part to compare its known values.'
       : !baseline ? 'Original values unavailable for this part.'
+      : pinnedProof ? 'No known values differ from the reference.'
       : 'No changed values shared by the original and edited material.';
-    const signature = JSON.stringify([target, title, empty, values]);
+    const signature = JSON.stringify([target, title, empty, values, !!pinnedProof]);
     if (signature === proofSignature) return;
     proofSignature = signature;
+    proof.dataset.pinned = String(!!pinnedProof);
+    const pair = pinnedProof ? 'pinned saved to current preview' : 'original to edited';
+    proofSummary.setAttribute('aria-label', `Changed values, ${pair}`);
+    proofExtra.setAttribute('aria-label', `Additional changed values, ${pair}`);
     proofLabel.textContent = title;
     proofNote.textContent = empty;
     proofNote.hidden = !!values.length;
@@ -558,9 +598,21 @@ export function createViewportInspection(api) {
     const row = ({name, before, after}) => {
       const item = document.createElement('li');
       item.append(name + ' ');
-      const delta = document.createElement('code');
-      delta.textContent = `${before} → ${after}`;
-      item.append(delta);
+      if (pinnedProof) {
+        for (const [label, value] of [['Pinned saved', before], ['Current preview', after]]) {
+          const cell = document.createElement('span');
+          const header = document.createElement('span');
+          header.textContent = label;
+          const detail = document.createElement('code');
+          detail.textContent = value;
+          cell.append(header, detail);
+          item.append(cell);
+        }
+      } else {
+        const delta = document.createElement('code');
+        delta.textContent = `${before} → ${after}`;
+        item.append(delta);
+      }
       return item;
     };
     proofSummary.replaceChildren(...values.slice(0, 2).map(row));
@@ -578,6 +630,7 @@ export function createViewportInspection(api) {
     comparison = mode;
     for (const value of ['edited','original','wipe']) $('viewport-' + value).setAttribute('aria-pressed', String(value === mode));
     syncComparisonChrome();
+    api.comparisonChanged?.();
   }
 
   async function loadTexture(url, stamp, original = true, slot = 'map') {
@@ -809,7 +862,6 @@ export function createViewportInspection(api) {
     effects.beginFrame();
     showcase ||= comic;
     if (!captured) { updateCamera(); updateAxes(); }
-    if (!captured) window.AtelierMotion?.viewportPoster?.frame(assetsLoading);
     const originalFor = material => originals.get(material);
     if (comparison !== 'wipe' || showcase) {
       renderPass(!showcase && comparison === 'original', showcase,comic,canonical);
@@ -828,38 +880,60 @@ export function createViewportInspection(api) {
 
   function pick(event) {
     const rect = renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
     pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
-    modelRoot.updateMatrixWorld(true);
-    modelRoot.traverseVisible(mesh => { if (mesh.isSkinnedMesh) mesh.computeBoundingSphere(); });
-    const hits = raycaster.intersectObjects(modelRoot.children, true);
-    for (const hit of hits) {
-      let visible = true;
-      for (let node = hit.object; node && node !== modelRoot; node = node.parent) visible &&= node.visible;
-      if (!visible || !hit.object.isMesh) continue;
-      const material = Array.isArray(hit.object.material) ? hit.object.material[hit.face?.materialIndex || 0] : hit.object.material;
-      if (material?.visible && !material.userData.heldDuplicate) return {...hit,name:material.name,material};
-    }
-    return null;
+    return surfaceAtRay();
   }
 
-  function clearHover() { if (hovered) invalidate(); hovered = null; $('viewport-hover').hidden = true; if (uvOpen) uvInspector?.hover?.(null); }
+  const hoverHint = $('viewport-hover');
+  function clearHover() {
+    if (hoverFrame) cancelAnimationFrame(hoverFrame);
+    if (hoverTimer) clearTimeout(hoverTimer);
+    hoverFrame = hoverTimer = 0;
+    pendingHover = null;
+    if (hovered && !related) invalidate();
+    hovered = null;
+    hoverHint.hidden = true;
+    if (uvOpen) uvInspector?.hover?.(null);
+  }
+  function queueHover() {
+    if (hoverFrame || hoverTimer) return;
+    hoverFrame = requestAnimationFrame(now => {
+      hoverFrame = 0;
+      if (!pendingHover || document.hidden || capture) return;
+      // A heavy posed mesh shouldn't be raycast at the mouse's report rate or at a 144 Hz
+      // display's refresh rate. Keep the most recent coordinates for the next sample.
+      const delay = 1000 / 30 - (now - lastHover);
+      if (delay > 2) {
+        hoverTimer = setTimeout(() => { hoverTimer = 0; queueHover(); }, delay);
+        return;
+      }
+      const hit = pick(pendingHover);
+      pendingHover = null; lastHover = performance.now();
+      const next = hit?.name || null;
+      if (hovered !== next && !related) invalidate();
+      hovered = next;
+      if (uvOpen) uvInspector?.hover?.(hit);
+      const text = !next ? '' : api.pickingColour?.()
+        ? `${api.label(next)} · Click to pick colour · Esc to cancel`
+        : `${api.label(next)} · ${uvOpen ? 'Click to inspect UVs' : 'Click to select'} · Double-click to frame`;
+      if (hoverHint.textContent !== text) hoverHint.textContent = text;
+      hoverHint.hidden = !next;
+    });
+  }
   renderer.domElement.addEventListener('pointermove', event => {
-    if (event.buttons || capture) { clearHover(); return; }
-    const hit = pick(event);
-    const next = hit?.name || null;
-    if (hovered !== next) invalidate();
-    hovered = next;
-    if (uvOpen) uvInspector?.hover?.(hit);
-    const hint = $('viewport-hover'); hint.hidden = !hovered;
-    if (api.pickingColour?.()) {
-      hint.textContent = hovered ? `${api.label(hovered)} · Click to pick colour · Esc to cancel` : '';
-    } else {
-      hint.textContent = hovered ? `${api.label(hovered)} · ${uvOpen ? 'Click to inspect UVs' : 'Click to select'} · Double-click to frame` : '';
-    }
+    if (event.buttons || capture || event.pointerType === 'touch') { clearHover(); return; }
+    pendingHover = {clientX: event.clientX, clientY: event.clientY};
+    queueHover();
   });
   renderer.domElement.addEventListener('pointerleave', clearHover);
-  renderer.domElement.addEventListener('pointerdown', event => { down = {x:event.clientX, y:event.clientY, button:event.button}; });
+  renderer.domElement.addEventListener('pointercancel', () => { down = null; clearHover(); });
+  renderer.domElement.addEventListener('pointerdown', event => {
+    clearHover();
+    down = {x:event.clientX, y:event.clientY, button:event.button};
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearHover(); });
   renderer.domElement.addEventListener('pointerup', event => {
     if (!capture && down?.button === 0 && Math.hypot(event.clientX-down.x, event.clientY-down.y) < 5) {
       const hit = pick(event);
@@ -1173,6 +1247,27 @@ export function createViewportInspection(api) {
     anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
+  async function captureGalactaPortrait() {
+    const button = $('viewport-galacta-portrait');
+    if (button.disabled || button.dataset.saving) return;
+    const duo = showcaseDuo?.state();
+    if (duo?.active || duo?.loading) {
+      api.notify('Switch to Single model before capturing a skin portrait.', 'warning');
+      return;
+    }
+    button.dataset.saving = 'true';
+    try {
+      const portrait = cardPoster(684);
+      if (!portrait) return;
+      const blob = await toBlob(portrait, 'image/png');
+      download(blob, '-galacta-portrait.png');
+    } catch (error) {
+      api.notify(error.message || 'Could not capture the Galacta portrait.', 'error');
+    } finally {
+      delete button.dataset.saving;
+    }
+  }
+
   async function captureShowcase(turntable, shareCard = false) {
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
@@ -1366,6 +1461,7 @@ export function createViewportInspection(api) {
     }
   }
   $('viewport-poster').addEventListener('click', () => captureShowcase(false));
+  $('viewport-galacta-portrait')?.addEventListener('click', captureGalactaPortrait);
   $('viewport-share-card')?.addEventListener('click', () => captureShowcase(false, true));
   $('viewport-spec-sheet')?.addEventListener('click', () => captureSpecSheet());
   $('viewport-turnaround')?.addEventListener('click', () => captureTurnaroundSheet());
@@ -1382,7 +1478,7 @@ export function createViewportInspection(api) {
     for (const material of originals.values()) material.dispose();
     for (const texture of textures) texture.dispose();
     variants.clear(); originals.clear(); originalProof.clear(); overlays.clear(); textures.clear(); originalTextures.clear();
-    proofSignature = ''; proofExpanded = false; proofExtra.scrollTop = 0;
+    pinnedProof = null; proofSignature = ''; proofExpanded = false; proofExtra.scrollTop = 0;
     originalPromise = regionPromise = null; regions = false; updateRegions(); setComparison('edited'); clearHover();
   }
   function reset() {
@@ -1407,7 +1503,7 @@ export function createViewportInspection(api) {
     $('viewport-overlay').classList.add('active');
     requestAnimationFrame(() => { if ($('viewport-overlay').classList.contains('active')) renderer.domElement.focus({preventScroll:true}); });
   }
-  function closed() { gameStage.use(''); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
+  function closed() { pinnedProof = null; syncComparisonChrome(); gameStage.use(''); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
   function keydown(event) {
     if (event.defaultPrevented || document.querySelector('#material-overlay.active')) return;
     if (event.key === 'Tab') {

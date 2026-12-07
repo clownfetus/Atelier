@@ -30,9 +30,17 @@ def assert_lockups(tab):
     header = tab.locator('.studio-brand').evaluate(measure)
     assert near(header['mark'], 32.4) and near(header['cap'], 12) and near(header['gap'], 15.6), header
     assert 136 <= tab.locator('.studio-brand').evaluate('el => el.getBoundingClientRect().width') <= 146, header
-    start = tab.evaluate("""measure => {
+    start = tab.evaluate("""async measure => {
       const copy = document.querySelector('#setup-hero .at-proj-lockup').cloneNode(true);
-      document.body.append(copy); const result = eval(measure)(copy); copy.remove(); return result;
+      document.body.append(copy);
+      try {
+        // The cloned mark has no fixed width; wait for its intrinsic SVG size.
+        const mark = copy.querySelector(':scope > img');
+        await mark.decode();
+        return eval(measure)(copy);
+      } finally {
+        copy.remove();
+      }
     }""", measure)
     assert near(start['mark'], 64.8) and near(start['cap'], 24) and near(start['gap'], 31.2), start
     hero = tab.locator('#setup-hero')
@@ -113,7 +121,139 @@ def run_eyedropper_checks(context, url, checks):
         tab.close()
 
 
+def run_invocation_halo_checks(context, url, checks):
+    tab = context.new_page()
+    try:
+        tab.emulate_media(reduced_motion='no-preference', forced_colors='none')
+        tab.goto(url)
+        tab.wait_for_selector('#grid-area .card')
+        tab.evaluate("document.documentElement.dataset.motionMode = 'full'")
+        def one_pulse(target, pseudo):
+            assert target.evaluate("""(el, pseudo) => {
+                const css = getComputedStyle(el, pseudo)
+                return [css.animationName, css.animationDuration, css.animationIterationCount]
+            }""", pseudo) == ['ai-invocation-pulse', '0.64s', '1']
+            tab.wait_for_function("([selector,pseudo]) => Number(getComputedStyle(document.querySelector(selector),pseudo).opacity) > .04", arg=['#'+target.get_attribute('id'), pseudo])
+            tab.wait_for_function("""([selector, pseudo]) => {
+                const style = getComputedStyle(document.querySelector(selector), pseudo)
+                return Number(style.opacity) === 0
+            }""", arg=['#'+target.get_attribute('id'), pseudo])
+        search = tab.locator('#searchbar')
+        tab.locator('#search-input').focus()
+        one_pulse(search, '::before')
+        assert search.evaluate("(el) => el.matches(':focus-within') && getComputedStyle(el).outlineStyle === 'solid'")
+        tab.evaluate("AtelierCommands.openPalette()")
+        palette = tab.locator('.cmd-search-bar')
+        palette.evaluate("el => el.id = 'fixture-palette-search'")
+        one_pulse(palette, '::after')
+        tab.evaluate("AtelierCommands.closePalette()")
+        # Exercise the app stylesheet's commit selector on a fixture; never trigger an export.
+        tab.evaluate("""() => {
+            document.getElementById('install-btn').id = 'fixture-original-install'
+            const b = Object.assign(document.createElement('button'), {id:'install-btn',textContent:'Fixture'})
+            b.style.cssText = 'position:fixed;top:100px;left:40px;z-index:999999'
+            document.body.append(b)
+        }""")
+        button = tab.locator('#install-btn')
+        button.hover()
+        one_pulse(button, '::after')
+        assert button.evaluate("(el) => el.matches(':hover')")
+        button.evaluate("el => el.disabled = true")
+        assert button.evaluate("(el) => getComputedStyle(el, '::after').animationName") == 'none'
+        for mode in ('calm', 'off'):
+            tab.evaluate("mode => document.documentElement.dataset.motionMode = mode", mode)
+            tab.locator('#search-input').blur()
+            tab.locator('#search-input').focus()
+            assert search.evaluate("(el) => getComputedStyle(el, '::before').animationName") == 'none'
+        for state in ({'reduced_motion':'reduce'}, {'reduced_motion':'no-preference','forced_colors':'active'}):
+            tab.emulate_media(**state)
+            tab.evaluate("document.documentElement.dataset.motionMode = 'full'")
+            assert search.evaluate("(el) => getComputedStyle(el, '::before').animationName") == 'none'
+        checks.append('Search, Command Palette and commit halos run one short pulse; focus stays visible and quiet modes skip it')
+    finally:
+        tab.close()
+
+
+def run_workspace_finish_checks(context, url, report, checks):
+    tab = context.new_page()
+    try:
+        tab.goto(url)
+        tab.wait_for_selector('#grid-area .card')
+        tab.evaluate("""() => {
+          for (const key of ['atelier.theme', 'atelier.appearance', 'atelier.workspaceFinish']) localStorage.removeItem(key);
+        }""")
+        tab.reload()
+        tab.wait_for_selector('#grid-area .card')
+        root = tab.locator('html')
+        assert root.get_attribute('data-palette') == root.get_attribute('data-finish') == 'atmospheric'
+        browser_glow = lambda selector: tab.locator(selector).evaluate('el => getComputedStyle(el).backgroundImage')
+        assert browser_glow('body').startswith('radial-gradient')
+        assert tab.evaluate("localStorage.getItem('atelier.appearance')") is None
+        # Exercise an old profile with differently coloured light and dark named swatches.
+        previous = tab.evaluate("""() => {
+          const colors = {
+            light:{background:'#f5eddd',surface:'#eee0ca',foreground:'#251c13',accent:'#74301c'},
+            dark:{background:'#182318',surface:'#263826',foreground:'#f4f6e8',accent:'#abd587'}
+          };
+          const old = JSON.stringify({version:2,preset:'palette-warm',
+            custom:colors,saved:[{id:'palette-warm',name:'Warm workshop',colors}]});
+          localStorage.setItem('atelier.appearance', old);
+          localStorage.setItem('atelier.theme', 'dark');
+          return old;
+        }""")
+        tab.reload()
+        tab.wait_for_selector('#grid-area .card')
+        assert root.get_attribute('data-palette') == 'palette-warm'
+        assert root.get_attribute('data-finish') == 'atmospheric'
+        assert browser_glow('#explorer').startswith('linear-gradient')
+        assert browser_glow('body').startswith('radial-gradient')
+        assert tab.locator('body').evaluate('el => getComputedStyle(el).backgroundColor') == 'rgb(24, 35, 24)'
+        assert all(pair['ratio'] >= 4.5 for pair in measure_contrast(tab))
+        tab.screenshot(path=str(report / 'appearance-atmospheric-named-dark.png'), animations='disabled')
+        tab.locator('#menu-btn').click()
+        tab.locator('#ctx-menu button', has_text='Settings').click()
+        finish = tab.get_by_label('Workspace finish')
+        expect(finish).to_have_value('atmospheric')
+        picker = tab.locator('#settings-theme')
+        picker.select_option('light')
+        assert tab.locator('body').evaluate('el => getComputedStyle(el).backgroundColor') == 'rgb(245, 237, 221)'
+        assert all(pair['ratio'] >= 4.5 for pair in measure_contrast(tab))
+        finish.select_option('flat')
+        assert browser_glow('body') == 'none'
+        assert root.get_attribute('data-palette') == 'palette-warm'
+        assert tab.evaluate("localStorage.getItem('atelier.appearance')") == previous
+        tab.reload()
+        tab.wait_for_selector('#grid-area .card')
+        assert root.get_attribute('data-finish') == 'flat'
+        assert root.get_attribute('data-palette') == 'palette-warm'
+        tab.locator('#menu-btn').click()
+        tab.locator('#ctx-menu button', has_text='Settings').click()
+        finish.select_option('atmospheric')
+        tab.emulate_media(forced_colors='active')
+        assert browser_glow('body') == 'none'
+        tab.emulate_media(forced_colors='none')
+        tab.locator('[data-theme-preset=contrast]').click()
+        expect(root).to_have_attribute('data-palette', 'contrast')
+        assert browser_glow('body') == 'none'
+        tab.locator('[data-theme-preset=studio]').click()
+        expect(root).to_have_attribute('data-palette', 'studio')
+        assert browser_glow('body').startswith('radial-gradient')
+        tab.reload()
+        tab.wait_for_selector('#grid-area .card')
+        assert root.get_attribute('data-palette') == 'studio'
+        assert root.get_attribute('data-finish') == 'atmospheric'
+        checks.append('Atmospheric defaults on fresh profiles; a named or explicit Atelier palette survives reload and finish changes without being rewritten; high contrast and forced colours stay flat')
+    finally:
+        # Leave shared browser fixtures on their normal default.
+        tab.evaluate("""() => {
+          for (const key of ['atelier.theme', 'atelier.appearance', 'atelier.workspaceFinish']) localStorage.removeItem(key);
+        }""")
+        tab.close()
+
+
 def run_appearance_checks(page, context, url, report, checks):
+    run_workspace_finish_checks(context, url, report, checks)
+    run_invocation_halo_checks(context, url, checks)
     run_eyedropper_checks(context, url, checks)
     tab = context.new_page()
     failures = []
@@ -148,7 +288,7 @@ def run_appearance_checks(page, context, url, report, checks):
         assert picker.locator('option').all_text_contents() == ['Light', 'Dark', 'System']
         for mode in ('dark', 'light'):
             picker.select_option(mode)
-            for preset in ('studio', 'darcula', 'repak', 'contrast', 'blueprint', 'comic'):
+            for preset in ('studio', 'darcula', 'repak', 'contrast', 'blueprint', 'comic', 'atmospheric'):
                 button = tab.locator(f'[data-theme-preset="{preset}"]')
                 button.click()
                 tab.wait_for_function("([mode,preset])=>document.documentElement.dataset.theme===mode && document.documentElement.dataset.palette===preset", arg=[mode,preset])
@@ -172,7 +312,7 @@ def run_appearance_checks(page, context, url, report, checks):
                 assert_brand_follows_theme(tab)
                 tab.screenshot(path=str(report / f'appearance-{preset}-{mode}.png'), animations='disabled')
         assert_lockups(tab)
-        checks.append('Settings presets show four swatches; all six presets pass contrast checks in light and dark, keep the piece colours fixed and fit status colours by lightness only; native selects/options follow the theme, and the logo keeps its colours with its letters in the text colour')
+        checks.append('Settings presets show four swatches; all seven presets pass contrast checks in light and dark, keep the piece colours fixed and fit status colours by lightness only; native selects/options follow the theme, and the logo keeps its colours with its letters in the text colour')
 
         # Real popup interaction keeps native focus, selection and dismissal behavior.
         picker.click()
@@ -252,7 +392,7 @@ def run_appearance_checks(page, context, url, report, checks):
         assert tab.locator('[data-saved-palette]').first.get_attribute('aria-pressed') == 'true'
         tab.locator('#theme-palette-delete').click()
         assert tab.locator('[data-saved-palette]').count() == 1
-        assert tab.locator('html').get_attribute('data-palette') == 'studio'
+        assert tab.locator('html').get_attribute('data-palette') == 'atmospheric'
         checks.append('Multiple named custom palettes persist, restore and delete safely; palette names render as literal text')
 
         # Existing native title text gets themed, including dynamic editor controls.
@@ -296,14 +436,40 @@ def run_appearance_checks(page, context, url, report, checks):
         expect(menu.locator('button').last).to_be_in_viewport(ratio=1)
         tab.keyboard.press('Escape')
         expect(tab.locator('#menu-btn')).to_be_focused()
-        mods = [{'id': str(i), 'name': f'Fixture mod {i}', 'kind': 'PAK', 'enabled': True} for i in range(12)]
-        tab.route('**/api/mods/installed?*', lambda route: route.fulfill(json={
-            'ok': True, 'configured': True, 'exists': True, 'enabled_count': len(mods),
-            'total_count': len(mods), 'mods': mods,
-        }))
+        mod_label = 'Fixture mod'
+        def installed_mods(route):
+            mods = [{'id': str(i), 'name': f'{mod_label} {i}', 'kind': 'PAK', 'enabled': True} for i in range(12)]
+            route.fulfill(json={'ok': True, 'configured': True, 'exists': True,
+                                'enabled_count': len(mods), 'total_count': len(mods), 'mods': mods})
+        tab.route('**/api/mods/installed?*', installed_mods)
+        # A glass/filtered toolbar creates a containing and stacking context; the
+        # drawer must not get trapped behind a raised workspace panel.
+        tab.set_viewport_size({'width': 1024, 'height': 768})
+        tab.evaluate("""() => {
+          document.querySelector('#topbar').style.backdropFilter = 'blur(1px)';
+          const cover = Object.assign(document.createElement('div'), {id:'fixture-raised-tray'});
+          cover.style.cssText = 'position:fixed; inset:80px 0 0; z-index:150; pointer-events:auto';
+          document.body.append(cover);
+        }""")
         tab.locator('#mods-drawer-btn').click()
         drawer = tab.locator('#mods-drawer-panel')
-        last_mod = drawer.get_by_role('switch', name='Fixture mod 11').locator('..')
+        tab.wait_for_function("""() => {
+          const panel = document.getElementById('mods-drawer-panel');
+          const rect = panel.getBoundingClientRect();
+          const trigger = document.getElementById('mods-drawer-btn').getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + 80);
+          return panel.contains(hit) && Math.abs(rect.top - trigger.bottom - 6) < 2;
+        }""")
+        tab.keyboard.press('Escape')
+        expect(tab.locator('#mods-drawer-btn')).to_be_focused()
+        tab.evaluate("document.querySelector('#topbar').style.backdropFilter = ''; document.querySelector('#fixture-raised-tray').remove()")
+        tab.set_viewport_size({'width': 429, 'height': 225})
+        # Opening refreshes the list. Target the refreshed response, not a row
+        # cached from the wide window that will be replaced while scrolling.
+        mod_label = 'Narrow fixture mod'
+        tab.locator('#mods-drawer-btn').click()
+        checks.append('Installed mods stays clickable above the workspace and anchored to Mods even with a filtered toolbar')
+        last_mod = drawer.get_by_role('switch', name='Narrow fixture mod 11').locator('..')
         last_mod.scroll_into_view_if_needed()
         expect(drawer).to_be_in_viewport(ratio=1)
         expect(last_mod).to_be_in_viewport(ratio=1)
@@ -366,7 +532,7 @@ def run_appearance_checks(page, context, url, report, checks):
                       Storage.prototype.setItem = () => {throw Error('blocked')};''')
                 fallback.goto(url)
                 fallback.wait_for_selector('#grid-area .card')
-                assert fallback.locator('html').get_attribute('data-palette') == 'studio'
+                assert fallback.locator('html').get_attribute('data-palette') == 'atmospheric'
                 fallback.locator('#settings-theme').select_option('dark', force=True)
                 fallback.locator('[data-theme-preset="repak"]').dispatch_event('click')
                 assert fallback.locator('html').get_attribute('data-palette') == 'repak'

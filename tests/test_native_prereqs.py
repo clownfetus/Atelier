@@ -38,6 +38,36 @@ class NativePrerequisites(unittest.TestCase):
         with patch.object(hostos,'IS_WINDOWS',False):
             C.check_prereqs()
 
+    def test_linux_resolved_native_retoc_does_not_require_wine(self):
+        self.binary('retoc-rivals-cli')
+        native = self.tools / 'retoc-rivals-cli'
+        logical = native.with_suffix('.exe')
+        with patch.object(hostos, 'IS_WINDOWS', False):
+            self.assertEqual(hostos.installed_tool(logical), str(native))
+            args = ['unpack', str(self.root / 'source.utoc')]
+            self.assertEqual(hostos._resolve([str(native), *args]), ([str(native), *args], False))
+            self.assertEqual(hostos._resolve([str(logical), *args]), ([str(native), *args], False))
+
+    def test_linux_does_not_treat_unusable_or_relative_paths_as_resolved(self):
+        self.binary('retoc-rivals-cli')
+        native = self.tools / 'retoc-rivals-cli'
+        with patch.object(hostos, 'IS_WINDOWS', False):
+            with self.assertRaisesRegex(RuntimeError, 'Wine'):
+                hostos._resolve([native.name, '--version'])
+            if os.name != 'nt':
+                native.chmod(0o644)
+                with self.assertRaisesRegex(RuntimeError, 'Wine'):
+                    hostos._resolve([str(native), '--version'])
+
+    def test_existing_windows_binary_keeps_the_platform_dispatch(self):
+        self.binary('retoc-rivals-cli.exe')
+        binary = str(self.tools / 'retoc-rivals-cli.exe')
+        with patch.object(hostos, 'IS_WINDOWS', True):
+            self.assertEqual(hostos._resolve([binary, '--version']), ([binary, '--version'], False))
+        with patch.object(hostos, 'IS_WINDOWS', False), patch.object(hostos, '_wine', return_value='wine-fixture'):
+            self.assertEqual(hostos._resolve([binary, '--version']),
+                             (['wine-fixture', hostos.to_host_path(binary), '--version'], True))
+
     def test_missing_core_binary_is_still_an_error(self):
         with patch.object(hostos,'IS_WINDOWS',False):
             with self.assertRaisesRegex(RuntimeError,'UAssetTool'):
@@ -85,7 +115,7 @@ class GalactaPrerequisites(unittest.TestCase):
     def test_stock_pak_files_do_not_count_as_either_prerequisite(self):
         warnings = self.warnings()
         self.assertEqual(len(warnings), 2)
-        self.assertTrue(any('Project Galacta' in msg and 'Paks folder' in msg for msg in warnings))
+        self.assertTrue(any('Project Galacta' in msg and 'Mods folder' in msg for msg in warnings))
         self.assertTrue(any('UTOC bypass' in msg for msg in warnings))
 
     def test_reports_missing_bypass_even_with_galacta_installed(self):

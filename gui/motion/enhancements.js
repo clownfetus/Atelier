@@ -124,6 +124,7 @@
     const activeFn = isActive || (el =>
       el.getAttribute('aria-current') === 'page' ||
       el.getAttribute('aria-pressed') === 'true' ||
+      el.getAttribute('aria-selected') === 'true' ||
       el.classList.contains('active') ||
       el.classList.contains('is-active')
     );
@@ -167,7 +168,7 @@
       if (!container.classList.contains('is-detent-active')) container.classList.add('is-detent-active');
       const mode = motionMode();
       const shouldAnimate = animate && lastRect && lastTarget && lastTarget !== target && !reducedMotion() && typeof plate.animate === 'function';
-      if (anim) { try { anim.cancel(); } catch (_) {} anim = null; }
+        if (anim) { try { anim.cancel(); } catch (_) {} anim = null; plate.classList.remove('is-gliding'); }
       plate.style.width = `${next.w}px`;
       plate.style.height = `${next.h}px`;
       plate.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
@@ -188,11 +189,13 @@
               { transform: `translate3d(${lastRect.x}px, ${lastRect.y}px, 0)`, width: `${lastRect.w}px`, height: `${lastRect.h}px` },
               { transform: `translate3d(${next.x}px, ${next.y}px, 0)`, width: `${next.w}px`, height: `${next.h}px` },
             ];
+        plate.classList.add('is-gliding');
         anim = plate.animate(frames, {
           duration: dur,
           easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
         });
-        anim.onfinish = () => { anim = null; };
+        anim.onfinish = () => { anim = null; plate.classList.remove('is-gliding'); };
+        anim.oncancel = () => { plate.classList.remove('is-gliding'); };
       }
       lastTarget = target;
       lastRect = next;
@@ -206,7 +209,7 @@
     const mo = new MutationObserver(records => {
       if (records.some(r => r.target !== plate && r.target !== container)) scheduleSync(true);
     });
-    mo.observe(container, { attributes: true, subtree: true, attributeFilter: ['aria-current', 'aria-pressed', 'class', 'hidden'] });
+    mo.observe(container, { attributes: true, subtree: true, attributeFilter: ['aria-current', 'aria-pressed', 'aria-selected', 'class', 'hidden'] });
     let ro = null;
     if (typeof ResizeObserver === 'function') {
       ro = new ResizeObserver(() => scheduleSync(false));

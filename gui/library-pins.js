@@ -31,6 +31,8 @@
     let prefix = '';
     return path.split('/').map((part, index) => {
       prefix = prefix ? `${prefix}/${part}` : part;
+      const formName = window.AtelierCatalogueArt?.formFolderName(prefix);
+      if (formName) return formName;
       const identity = window.AtelierCatalogueArt?.describe(prefix);
       if (part === identity?.char_id || part === identity?.skin_id)
         return window.AtelierCatalogueArt.pathLabel(prefix).split('/').at(-1);
@@ -160,7 +162,9 @@
     control.dataset.libraryPinLabel = pin.label;
     control.append(glyph('pin'));
     updateButton(control);
-    control.addEventListener('click', () => toggle(pin));
+    control.addEventListener('click', () => {
+      if (toggle(pin)) window.AtelierAIMotion?.pinArc?.(control, pin.path);
+    });
     wrapper.append(button, control);
     window.AtelierIcons?.createIcons({nodes: [control]});
     return wrapper;

@@ -1,171 +1,108 @@
-diff --git a/CUE4Parse-Conversion/IExporter.cs b/CUE4Parse-Conversion/IExporter.cs
-index ac5b58e..5ec15a4 100644
---- a/CUE4Parse-Conversion/IExporter.cs
-+++ b/CUE4Parse-Conversion/IExporter.cs
-@@ -34,6 +34,7 @@ public struct ExporterOptions
-         public ESocketFormat SocketFormat;
-         public bool ExportMorphTargets;
-         public bool ExportMaterials;
-+        public bool PreserveGltfMaterialSlots;
-         public bool ExportHdrTexturesAsHdr;
+diff --git a/CUE4Parse-Conversion/Options/ExportOptions.cs b/CUE4Parse-Conversion/Options/ExportOptions.cs
+index 6ac7f061..04cdaa44 100644
+--- a/CUE4Parse-Conversion/Options/ExportOptions.cs
++++ b/CUE4Parse-Conversion/Options/ExportOptions.cs
+@@ -49,6 +49,8 @@ public class ExportOptions(
+     public readonly EMaterialDepth MaterialDepth = materialDepth;
+     public readonly bool ExportMaterials = exportMaterials; // not to be confused, when we export a mesh we will look (or not) for its materials and export them (or not)
  
-         public ExporterOptions()
-diff --git a/CUE4Parse-Conversion/Meshes/glTF/Gltf.cs b/CUE4Parse-Conversion/Meshes/glTF/Gltf.cs
-index 77fbfdf..43d33f2 100644
---- a/CUE4Parse-Conversion/Meshes/glTF/Gltf.cs
-+++ b/CUE4Parse-Conversion/Meshes/glTF/Gltf.cs
-@@ -23,6 +23,7 @@ namespace CUE4Parse_Conversion.Meshes.glTF
-     using VERTEX = VertexPositionNormalTangent;
-     public class Gltf
-     {
-+        public const string MaterialSlotIndexKey = "atelier_slot_index";
-         public readonly ModelRoot Model;
++    public bool PreserveGltfMaterialSlots { get; init; }
++    public bool UseLegacyGltfBindPose { get; init; }
+     public readonly bool ExportMorphTargets = exportMorphTargets;
+     public readonly ESocketFormat SocketFormat = socketFormat;
+     public readonly bool ExportSockets = socketFormat != ESocketFormat.None;
+diff --git a/CUE4Parse-Conversion/Writers/Gltf/Gltf.cs b/CUE4Parse-Conversion/Writers/Gltf/Gltf.cs
+index 626d82c6..2e327f4d 100644
+--- a/CUE4Parse-Conversion/Writers/Gltf/Gltf.cs
++++ b/CUE4Parse-Conversion/Writers/Gltf/Gltf.cs
+@@ -18,6 +18,7 @@ namespace CUE4Parse_Conversion.Writers.Gltf;
  
-         public Gltf(string name, CStaticMeshLod lod, List<MaterialExporter2>? materialExports, ExporterOptions options)
-@@ -36,7 +37,7 @@ public Gltf(string name, CStaticMeshLod lod, List<MaterialExporter2>? materialEx
- 
-             var sceneBuilder = new SceneBuilder();
-             sceneBuilder.AddRigidMesh(mesh, Matrix4x4.Identity);
--            Model = sceneBuilder.ToGltf2();
-+            Model = ToGltf(sceneBuilder, options);
-         }
- 
-         public Gltf(string name, CSkelMeshLod lod, List<CSkelMeshBone> bones, List<MaterialExporter2>? materialExports, ExporterOptions options, FPackageIndex[]? morphTargets = null, int lodIndex = -1)
-@@ -85,7 +86,7 @@ public Gltf(string name, CSkelMeshLod lod, List<CSkelMeshBone> bones, List<Mater
-             var armature = CreateGltfSkeleton(bones, armatureNodeBuilder);
-             sceneBuilder.AddSkinnedMesh(mesh, Matrix4x4.Identity, armature);
- 
--            Model = sceneBuilder.ToGltf2();
-+            Model = ToGltf(sceneBuilder, options);
-         }
- 
-         private static int FindVert(VertexPositionNormalTangent a, VertexPositionNormalTangent[] b)
-@@ -160,7 +161,7 @@ private static List<NodeBuilder> CreateBonesRecursive(CSkelMeshBone bone, NodeBu
-             return res;
-         }
- 
--        public static void ExportSkelMeshSections(int index, CSkelMeshLod lod, CMeshSection sect, List<MaterialExporter2>? materialExports, MeshBuilder<VERTEX, VertexColorXTextureX, VertexJoints4> mesh, ExporterOptions options)
-+        private static MaterialBuilder CreateMaterial(int index, CMeshSection sect, List<MaterialExporter2>? materialExports, ExporterOptions options)
-         {
-             string materialName;
-             if (sect.Material?.Load<UMaterialInterface>() is { } tex)
-@@ -171,10 +172,38 @@ public static void ExportSkelMeshSections(int index, CSkelMeshLod lod, CMeshSect
-             }
-             else materialName = sect.MaterialName ?? $"material_{index}";
- 
--            var mat = new MaterialBuilder().WithBaseColor(Vector4.One);
--            mat.Name = materialName;
-+            var material = new MaterialBuilder(materialName).WithBaseColor(Vector4.One);
-+            if (options.PreserveGltfMaterialSlots)
-+            {
-+                // SharpGLTF's material consolidation does not distinguish the integer values
-+                // in object-shaped extras. Use a temporary name until the model is built.
-+                material.Name = FormattableString.Invariant($"{sect.MaterialIndex}:{materialName}");
-+                material.Extras = JsonContent.Serialize(new Dictionary<string, int>
-+                {
-+                    [MaterialSlotIndexKey] = sect.MaterialIndex
-+                });
-+            }
-+            return material;
-+        }
-+
-+        private static ModelRoot ToGltf(SceneBuilder scene, ExporterOptions options)
-+        {
-+            var model = scene.ToGltf2();
-+            if (options.PreserveGltfMaterialSlots)
-+            {
-+                foreach (var material in model.LogicalMaterials)
-+                {
-+                    var name = material.Name;
-+                    if (name != null)
-+                        material.Name = name[(name.IndexOf(':') + 1)..];
-+                }
-+            }
-+            return model;
-+        }
- 
--            var prim = mesh.UsePrimitive(mat);
-+        public static void ExportSkelMeshSections(int index, CSkelMeshLod lod, CMeshSection sect, List<MaterialExporter2>? materialExports, MeshBuilder<VERTEX, VertexColorXTextureX, VertexJoints4> mesh, ExporterOptions options)
-+        {
-+            var prim = mesh.UsePrimitive(CreateMaterial(index, sect, materialExports, options));
-             for (int j = 0; j < sect.NumFaces; j++)
-             {
-                 var wedgeIndex = new uint[3];
-@@ -197,19 +226,7 @@ public static void ExportSkelMeshSections(int index, CSkelMeshLod lod, CMeshSect
- 
-         public static void ExportStaticMeshSections(int index, CStaticMeshLod lod, CMeshSection sect, List<MaterialExporter2>? materialExports, MeshBuilder<VERTEX, VertexColorXTextureX, VertexEmpty> mesh, ExporterOptions options)
-         {
--            string materialName;
--            if (sect.Material?.Load<UMaterialInterface>() is { } tex)
--            {
--                materialName = tex.Name;
--                var materialExporter = new MaterialExporter2(tex, options);
--                materialExports?.Add(materialExporter);
--            }
--            else materialName = sect.MaterialName ?? $"material_{index}";
--
--            var mat = new MaterialBuilder().WithBaseColor(Vector4.One);
--            mat.Name = materialName;
--
--            var prim = mesh.UsePrimitive(mat);
-+            var prim = mesh.UsePrimitive(CreateMaterial(index, sect, materialExports, options));
-             for (int j = 0; j < sect.NumFaces; j++)
-             {
-                 var wedgeIndex = new uint[3];
-diff --git a/CUE4Parse/UE4/Assets/Exports/SkeletalMesh/FSkeletalMaterial.cs b/CUE4Parse/UE4/Assets/Exports/SkeletalMesh/FSkeletalMaterial.cs
-index 81f9020..aabf988 100644
---- a/CUE4Parse/UE4/Assets/Exports/SkeletalMesh/FSkeletalMaterial.cs
-+++ b/CUE4Parse/UE4/Assets/Exports/SkeletalMesh/FSkeletalMaterial.cs
-@@ -11,6 +11,7 @@ namespace CUE4Parse.UE4.Assets.Exports.SkeletalMesh;
- public class FSkeletalMaterial
+ public class Gltf
  {
-     public ResolvedObject? Material; // UMaterialInterface
-+    public readonly bool MaterialReferenceIsNull;
-     public FName MaterialSlotName;
-     public FName? ImportedMaterialSlotName;
-     public FMeshUVChannelInfo? UVChannelData;
-@@ -18,7 +19,9 @@ public class FSkeletalMaterial
++    public const string MaterialSlotIndexKey = "atelier_slot_index";
+     private const float UnitScale = 0.01f;
  
-     public FSkeletalMaterial(FAssetArchive Ar)
+     public readonly ModelRoot Model;
+@@ -32,7 +33,7 @@ internal Gltf(string name, MeshLodDto<MeshVertex> lod, ExportOptions options, Gl
+         ExportMeshSections(meshBuilder, lod, options, materials ?? CreateMaterials(options));
+         sceneBuilder.AddRigidMesh(meshBuilder, Matrix4x4.Identity);
+ 
+-        Model = sceneBuilder.ToGltf2();
++        Model = BuildModel(sceneBuilder, options);
+     }
+ 
+     public Gltf(string name, MeshLodDto<SkinnedMeshVertex> lod, ExportOptions options)
+@@ -44,8 +45,8 @@ internal Gltf(string name, MeshLodDto<SkinnedMeshVertex> lod, ExportOptions opti
+             throw new ArgumentException("LOD owner must be a SkeletalMeshDto for skeletal meshes.", nameof(lod));
+ 
+         var sceneBuilder = new SceneBuilder();
+-        var armatureRoot = new NodeBuilder(string.IsNullOrEmpty(lod._suffix) ? $"{name}.ao" : $"{name}.ao{lod._suffix}");
+-        var armature = CreateGltfSkeleton(mesh.Bones, armatureRoot);
++        var armatureRoot = new NodeBuilder(options.UseLegacyGltfBindPose || string.IsNullOrEmpty(lod._suffix) ? $"{name}.ao" : $"{name}.ao{lod._suffix}");
++        var armature = CreateGltfSkeleton(mesh.Bones, armatureRoot, options.UseLegacyGltfBindPose);
+ 
+         var meshBuilder = new MeshBuilder<VERTEX, VertexColorXTextureX, VertexJoints4>(name);
+         List<(IPrimitiveBuilder Primitive, int Index)>?[]? vertexMap = null;
+@@ -92,7 +93,21 @@ internal Gltf(string name, MeshLodDto<SkinnedMeshVertex> lod, ExportOptions opti
+             meshBuilder.Extras = new JsonObject { ["targetNames"] = targetNames };
+         }
+ 
+-        Model = sceneBuilder.ToGltf2();
++        Model = BuildModel(sceneBuilder, options);
++    }
++
++    private static ModelRoot BuildModel(SceneBuilder scene, ExportOptions options)
++    {
++        var model = scene.ToGltf2();
++        if (!options.PreserveGltfMaterialSlots)
++            return model;
++
++        foreach (var material in model.LogicalMaterials)
++        {
++            if (material.Name is { } name)
++                material.Name = name[(name.IndexOf(':') + 1)..];
++        }
++        return model;
+     }
+ 
+     public void Save(FArchiveWriter Ar)
+@@ -100,7 +115,7 @@ public void Save(FArchiveWriter Ar)
+         Ar.Write(Model.WriteGLB());
+     }
+ 
+-    public static NodeBuilder[] CreateGltfSkeleton(IReadOnlyList<MeshBoneDto> bones, NodeBuilder armatureNode)
++    public static NodeBuilder[] CreateGltfSkeleton(IReadOnlyList<MeshBoneDto> bones, NodeBuilder armatureNode, bool useUnscaledBindPose = false)
      {
--        Material = new FPackageIndex(Ar).ResolvedObject;
-+        var materialReference = new FPackageIndex(Ar);
-+        MaterialReferenceIsNull = materialReference.IsNull;
-+        Material = materialReference.ResolvedObject;
-         if (FEditorObjectVersion.Get(Ar) >= FEditorObjectVersion.Type.RefactorMeshEditorMaterials)
-         {
-             MaterialSlotName = Ar.ReadFName();
-diff --git a/CUE4Parse/UE4/Assets/Exports/StaticMesh/FStaticMaterial.cs b/CUE4Parse/UE4/Assets/Exports/StaticMesh/FStaticMaterial.cs
-index 3073bb3..d1edc11 100644
---- a/CUE4Parse/UE4/Assets/Exports/StaticMesh/FStaticMaterial.cs
-+++ b/CUE4Parse/UE4/Assets/Exports/StaticMesh/FStaticMaterial.cs
-@@ -11,6 +11,7 @@ namespace CUE4Parse.UE4.Assets.Exports.StaticMesh
-     public class FStaticMaterial
-     {
-         public ResolvedObject? MaterialInterface; // UMaterialInterface
-+        public readonly bool MaterialReferenceIsNull;
-         public FName MaterialSlotName;
-         public FName ImportedMaterialSlotName;
-         public FMeshUVChannelInfo? UVChannelData;
-@@ -18,7 +19,9 @@ public class FStaticMaterial
+         var result = new NodeBuilder[bones.Count];
  
-         public FStaticMaterial(FAssetArchive Ar)
-         {
--            MaterialInterface = new FPackageIndex(Ar).ResolvedObject;
-+            var materialReference = new FPackageIndex(Ar);
-+            MaterialReferenceIsNull = materialReference.IsNull;
-+            MaterialInterface = materialReference.ResolvedObject;
-             MaterialSlotName = Ar.ReadFName();
+@@ -129,7 +144,11 @@ public static NodeBuilder[] CreateGltfSkeleton(IReadOnlyList<MeshBoneDto> bones,
+                     .CreateNode(bone.Name)
+-                    .WithLocalRotation(SwapYZ(bone.Transform.Rotation).ToQuaternion())
++                    // The current writer conjugates Unreal's rotation basis. The legacy
++                    // Atelier animation JSON expects the inverse of that local rotation.
++                    .WithLocalRotation(useUnscaledBindPose
++                        ? System.Numerics.Quaternion.Conjugate(SwapYZ(bone.Transform.Rotation).ToQuaternion())
++                        : SwapYZ(bone.Transform.Rotation).ToQuaternion())
+                     .WithLocalTranslation(SwapYZ(bone.Transform.Translation * UnitScale))
+-                    .WithLocalScale(SwapYZ(bone.Transform.Scale3D));
++                    .WithLocalScale(useUnscaledBindPose ? Vector3.One : SwapYZ(bone.Transform.Scale3D));
+                 result[idx] = node;
+                 foreach (var childIdx in children[idx])
+                     stack.Push((childIdx, node));
+@@ -160,7 +179,15 @@ private static void ExportMeshSections<TVertex>(IMeshBuilder<MaterialBuilder> bu
+             var section = lod.Sections[i];
+             var slot = lod.Owner.GetMaterial(section);
  
-             if (FRenderingObjectVersion.Get(Ar) >= FRenderingObjectVersion.Type.TextureStreamingMeshUVChannelData)
-@@ -34,7 +37,9 @@ public FStaticMaterial(FAssetArchive Ar)
+-            var mat = materials.Build(slot, $"MaterialSlot_{i}");
++            // SharpGLTF consolidates equivalent materials, so give each imported
++            // slot a temporary unique name even when two slots reference the
++            // same material. Keep the true slot number as GLB metadata.
++            var mat = options.PreserveGltfMaterialSlots
++                ? new MaterialBuilder(FormattableString.Invariant($"{section.MaterialIndex}:{slot?.Name ?? $"MaterialSlot_{i}"}"))
++                    .WithBaseColor(Vector4.One).WithMetallicRoughness(0, 1)
++                : materials.Build(slot, $"MaterialSlot_{i}");
++            if (options.PreserveGltfMaterialSlots)
++                mat.Extras = new JsonObject { [MaterialSlotIndexKey] = section.MaterialIndex };
  
-         public FStaticMaterial(FStructFallback fallback)
-         {
--            MaterialInterface = fallback.GetOrDefault(nameof(MaterialInterface), new FPackageIndex().ResolvedObject);
-+            var materialReference = fallback.GetOrDefault<FPackageIndex?>(nameof(MaterialInterface));
-+            MaterialReferenceIsNull = materialReference is { IsNull: true };
-+            MaterialInterface = materialReference?.ResolvedObject;
-             MaterialSlotName = fallback.GetOrDefault<FName>(nameof(MaterialSlotName), "None");
-             ImportedMaterialSlotName = fallback.GetOrDefault<FName>(nameof(ImportedMaterialSlotName), "None");
-             UVChannelData = fallback.GetOrDefault<FMeshUVChannelInfo>(nameof(UVChannelData), null);
+             var prim = builder.UsePrimitive(mat);
+             for (var j = 0; j < section.NumFaces; j++)

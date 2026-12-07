@@ -96,7 +96,7 @@ export function createAssemblyView(api) {
     api.choose(section.name, section);
   }
   function selectTexture(source) {
-    texture = source; updateRelationships(); renderTextureActions(); pulse();
+    texture = source; updateRelationships(); renderTextureActions(); api.signalChanged?.(); pulse();
   }
 
   function renderGeometry() {
@@ -210,7 +210,7 @@ export function createAssemblyView(api) {
       return;
     }
 
-    const card = button('', () => { materialFocus = true; texture = null; updateRelationships(); renderTextureActions(); pulse(); }, 'assembly-material-card');
+    const card = button('', () => { materialFocus = true; texture = null; updateRelationships(); renderTextureActions(); api.signalChanged?.(); pulse(); }, 'assembly-material-card');
     card.setAttribute('aria-label', 'Highlight sections using this material'); card.disabled = !trusted;
     if (trusted) card.dataset.asset = info.game_rel;
     const swatch = make('span', null, 'assembly-material-swatch');
@@ -508,7 +508,7 @@ export function createAssemblyView(api) {
       const trusted = verifiedBinding(info), textureCount = boundTextures(info).length;
       const meshNode = pieceLabel('strong', api.label(selected), picked ? 'mesh' : '');
       const matNode = pieceLabel('span', trusted ? leaf(info.game_rel) : 'Reference unverified', trusted ? 'material' : '');
-      const texNode = pieceLabel('span', texture ? `${texture.slot} · ${names.size} slot(s)` : `${textureCount} textures`, textureCount ? 'texture' : '');
+      const texNode = pieceLabel('span', texture ? `${texture.slot} · ${names.size} slot(s)` : `${textureCount} texture${textureCount === 1 ? '' : 's'}`, textureCount ? 'texture' : '');
       selection.append(meshNode, make('span', '→', 'assembly-connection-arrow'),
         matNode, make('span', '→', 'assembly-connection-arrow'), texNode);
     }
@@ -558,15 +558,22 @@ export function createAssemblyView(api) {
     worklight?.cue.remove(); worklight = null;
   }
 
-  function destination() {
+  function destination(fromModel = false) {
     const {selected, data} = api.state();
     if (context.dataset.material !== selected) return null;
+    if (fromModel && !texture) {
+      const editor = $('viewport-material-editor');
+      const title = editor?.dataset.material === selected && editor.querySelector('[data-colour-regions-target]');
+      const regions = worklightTarget(title || null, 'regions');
+      if (regions) return {bounds:regions, regions:true};
+    }
     const card = texture
       ? Array.from($('assembly-texture-cards').children).find(node =>
           texture.slot && texture.game_rel && node.dataset.slot === texture.slot && assetKey(node.dataset.asset) === assetKey(texture.game_rel))
       : context.querySelector('.assembly-material-card:not(:disabled)');
     if (!texture && assetKey(card?.dataset.asset) !== assetKey(data[selected]?.game_rel)) return null;
-    return worklightTarget(card, texture ? 'texture' : 'material');
+    const bounds = worklightTarget(card, texture ? 'texture' : 'material');
+    return bounds ? {bounds, regions:false} : null;
   }
 
   function pulse(hit = null) {
@@ -574,15 +581,18 @@ export function createAssemblyView(api) {
     const info = selectedInfo(), mode = window.AtelierMotionPolicy?.mode();
     if (!active || document.hidden || panels.getAttribute('aria-expanded') === 'false' || !surface ||
         !verifiedBinding(info) || stillWorklight.matches || !['calm','full'].includes(mode)) return;
-    const target = destination();
-    if (!target) return;
+    const fromModel = !!hit;
+    const destinationPoint = destination(fromModel);
+    if (!destinationPoint) return;
+    const {bounds:target, regions} = destinationPoint;
     const geometry = hit?.point && api.worklightGeometry(hit);
     const cue = drawWorklight(body, target, texture ? 'texture' : 'material', mode, geometry,
       geometry && selection.getBoundingClientRect().top);
+    cue.dataset.destination = regions ? 'colour-regions' : texture ? 'texture' : 'material';
     const settle = event => { if (event.target === cue && worklight?.cue === cue) clearLink(); };
     cue.addEventListener('animationend', settle);
     cue.addEventListener('animationcancel', settle);
-    worklight = {cue, target, material:assetKey(info.game_rel), texture};
+    worklight = {cue, target, fromModel, regions, material:assetKey(info.game_rel), texture};
   }
 
   function sync() {
@@ -603,15 +613,16 @@ export function createAssemblyView(api) {
     }
     if (surface && !hitSection(sections, surface)) { surface = null; clearLink(); }
     renderGeometry(); renderMaterial(); renderTextures(); renderEffects(); updateRelationships();
+    api.signalChanged?.();
     if (focusedReveal && !focusedReveal.isConnected && document.activeElement === document.body) {
       libraryRevealControl(revealBinding)?.focus({preventScroll:true});
     }
     const info = state.data[state.selected];
     if (worklight) {
-      const target = destination();
-      if (!verifiedBinding(info) || worklight.material !== assetKey(info.game_rel) || !target ||
+      const next = destination(worklight.fromModel);
+      if (!verifiedBinding(info) || worklight.material !== assetKey(info.game_rel) || !next || next.regions !== worklight.regions ||
           worklight.texture?.slot !== texture?.slot || assetKey(worklight.texture?.game_rel) !== assetKey(texture?.game_rel) ||
-          ['x','y','width','height'].some(key => Math.abs(target[key] - worklight.target[key]) > 1)) clearLink();
+          ['x','y','width','height'].some(key => Math.abs(next.bounds[key] - worklight.target[key]) > 1)) clearLink();
     }
     if (cueSurface) {
       const {hit, material} = cueSurface; cueSurface = null;
@@ -729,5 +740,5 @@ export function createAssemblyView(api) {
     schedule();
   },
     invalidateReferences() {effectsRequest?.abort();effectsRequest=null;effectResults.clear();},
-    active:() => active, selectedSurface:() => hitSection(sections, surface) ? surface : currentSection()};
+    active:() => active, selectedTexture:() => texture, selectedSurface:() => hitSection(sections, surface) ? surface : currentSection()};
 }

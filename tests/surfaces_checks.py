@@ -15,7 +15,7 @@ def run_surfaces_checks(page,context,url,report,checks):
         tab.goto(url);tab.wait_for_selector('#grid-area .card')
         stored=tab.evaluate("Object.fromEntries(['motion','theme','appearance'].map(key=>['atelier.'+key,localStorage.getItem('atelier.'+key)]))")
         assert tab.evaluate("document.fonts.load('600 24px Inter').then(f=>f.length>0)")
-        assert tab.locator('#explorer').evaluate('el=>getComputedStyle(el).borderRadius')=='6px'
+        assert tab.locator('#explorer').evaluate('el=>getComputedStyle(el).borderRadius')=='12px'
         assert 'Mod tray' in tab.locator('#sidebar-header').inner_text()
         assert 'Review mod' in tab.locator('#install-btn').inner_text()
         tab.evaluate("document.getElementById('toast-area').replaceChildren();toast('Caption fixture','success',60000);for(let i=0;i<4;i++)toast('Caption fixture','success',60000)")
@@ -30,7 +30,7 @@ def run_surfaces_checks(page,context,url,report,checks):
                 rule:style.borderLeftColor===want.borderLeftColor&&style.borderLeftWidth==='4px',comic:/\b4px 4px 0px\b/.test(style.boxShadow)};probe.remove();return result;}""")
             assert caption=={'surface':True,'text':True,'rule':True,'comic':False},(theme,caption)
             tab.screenshot(path=str(report/f'surfaces-caption-{theme}.png'),animations='disabled')
-        checks.append('Local Latin display lettering loads; panels use 6px roles; captions use the theme\'s Card surface and text with a status-coloured left rule, and repeats always read as a number such as ×3')
+        checks.append('Local Latin display lettering loads; panels use 12px roles; captions use the theme\'s Card surface and text with a status-coloured left rule, and repeats always read as a number such as ×3')
         tab.evaluate("document.getElementById('toast-area').replaceChildren();window.replaced=[];window.oldRefresh=refreshEditedTexture;refreshEditedTexture=(...args)=>replaced.push(args);nav={path:'Texture fixture'};buildGrid([_makeCard({type:'asset',name:'T_Fixture',file_type:'texture',game_rel:'Fixture/T_Fixture',imported:true}),_makeCard({type:'asset',name:'T_Plain',file_type:'texture',game_rel:'Fixture/T_Plain'})]);")
         def replace(route):
             uploads.append((route.request.headers.get('x-atelier-project'),route.request.post_data_buffer))
@@ -138,6 +138,7 @@ def run_surfaces_checks(page,context,url,report,checks):
         }""")
         assert not emblems,emblems
         tab.evaluate("document.querySelector('[data-theme-preset=studio]').click();nav={path:'Emblem fixture'};buildGrid(['Characters','Textures'].map(name=>_makeCard({type:'folder',name,rel_path:'Emblem fixture/'+name})))")
+        tab.wait_for_function("document.documentElement.dataset.palette === 'studio'")
         def emblem_inks():
             return tab.evaluate("""() => [...document.querySelectorAll('#grid-area .card svg.card-icon')].map(svg=>{
               const fill=getComputedStyle(svg.querySelector('path,circle')).fill,cls=svg.getAttribute('data-emblem'),probe=document.createElement('i');
@@ -153,7 +154,19 @@ def run_surfaces_checks(page,context,url,report,checks):
         settled="surface=>{const card=document.querySelector('#grid-area .card'),probe=document.createElement('i');probe.style.color='var('+surface+')';card.append(probe);const color=getComputedStyle(probe).color;probe.remove();return getComputedStyle(card).backgroundColor===color;}"
         for theme in ['light','dark']:
             tab.evaluate("theme=>{const p=document.getElementById('settings-theme');p.value=theme;p.dispatchEvent(new Event('change'));}",theme)
-            tab.wait_for_function(settled,arg='--bg2')
+            tab.wait_for_function("theme => document.documentElement.dataset.theme === theme", arg=theme)
+            tab.wait_for_function("""() => {
+              const cards = [...document.querySelectorAll('#grid-area .card')];
+              if (cards.length !== 2) return false;
+              const prototype = cards[0], probe = document.createElement('i');
+              prototype.append(probe);
+              const colour = token => { probe.style.color = 'var(' + token + ')'; return getComputedStyle(probe).color; };
+              const [cardColour, thumbColour] = [colour('--bg2'), colour('--bg3')];
+              probe.remove();
+              return cards.every(card =>
+                getComputedStyle(card).backgroundColor === cardColour &&
+                getComputedStyle(card.querySelector('.card-thumb')).backgroundColor === thumbColour);
+            }""")
             inks=emblem_inks()
             assert len(inks)==2 and inks[0]['fill']!=inks[1]['fill'],inks
             for ink in inks:

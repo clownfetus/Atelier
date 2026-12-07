@@ -232,12 +232,16 @@
       if (result.ok || result.built) {
         if (job.kind === 'export' || job.kind === 'repatch') {
           const locations = result.replacement
-            ? [['Show replaced mod', result.replacement.path], ['Show backup', result.replacement.backup]]
-            : [['Show exported files', '']];
-          for (const [label, path] of locations) {
+            ? [['Show replaced mod', {job_id:job.id, artifact:'replacement'}], ['Show backup', {job_id:job.id, artifact:'backup'}]]
+            : [['Show exported files', {}]];
+          for (const [label, input] of locations) {
             const reveal = el('button', label, 'btn');
-            const query = path ? '?select=' + encodeURIComponent(path) : '';
-            reveal.addEventListener('click', () => window.atelierFetch('/api/open_export_folder' + query));
+            reveal.addEventListener('click', async () => {
+              try {
+                const opened = await request('/api/open_export_folder', {method:'POST', body:JSON.stringify(input)}, job.project);
+                if (!opened.ok) throw Error(opened.error || 'Could not show the exported files.');
+              } catch (error) { window.toast?.(error.message, 'warning'); }
+            });
             row.append(reveal);
           }
         }

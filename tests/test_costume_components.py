@@ -57,6 +57,33 @@ class CostumeComponentTests(unittest.TestCase):
         self.assertEqual(costumes.gameplay_actors(table)['1046100'], [
             {'actor': first, 'shape': '0'}, {'actor': second, 'shape': '1'}])
 
+    def test_aurora_twilight_borrows_lobby_only_from_the_same_installed_gameplay_actor(self):
+        root = 'Characters/1068/1068005'
+        child = root + '/1068005_ChildBP'
+        show = root + '/1068005_ShowBP'
+        body = root + '/Meshes/SK_1068_1068005_Lobby'
+        mounts = {path.casefold(): (path, 'fixture', 'Marvel/Content/Marvel/') for path in (
+            costumes._GAMEPLAY_TABLE, costumes.gallery_scene._SKIN_TABLE,
+            child + '.uasset', show + '.uasset', body + '.uasset')}
+        for alias_child in (child, child.replace('1068005', '1068003')):
+            with self.subTest(alias_child=alias_child), TemporaryDirectory() as directory:
+                cache = Path(directory)
+                costumes.gallery_scene._cached(cache, 'costume-components-v3:lobby:1068003', lambda: [])
+                gameplay = {'1068003': [{'actor': alias_child, 'shape': '0'}],
+                            '1068005': [{'actor': child, 'shape': '0'}]}
+                with (patch('atelier.index.index_lookup', return_value=mounts),
+                      patch.object(costumes.gallery_scene, '_cache_root', return_value=cache),
+                      patch.object(costumes.gallery_scene, 'installed_skin_index',
+                                   return_value={'1068005:0': {'actor': show}}),
+                      patch.object(costumes, '_installed_gameplay_actors', return_value=gameplay),
+                      patch.object(costumes, '_costume_document',
+                                   return_value=actor_document(show, mesh=body, lobby=True, materials=[BODY]))):
+                    rows = costumes.installed_components('1068003', lobby=True)
+                    expected = costumes.installed_components('1068005', lobby=True)
+                    self.assertEqual(expected, [{'game_rel': body, 'kind': 'body', 'materials': [BODY],
+                                                'shape': '0', 'actor': show}])
+                    self.assertEqual(rows, expected if alias_child == child else [])
+
     def test_gameplay_and_lobby_retain_own_mesh_and_ordered_overrides(self):
         for lobby in (False, True):
             with self.subTest(lobby=lobby):
@@ -82,11 +109,54 @@ class CostumeComponentTests(unittest.TestCase):
         cyclic['parent'] = None
         self.assertEqual(costumes._effective_components(actor, lambda _: cyclic, lambda _: None, '1046'), [])
 
+    def test_magneto_gameplay_ring_inherits_its_mesh_and_takes_the_costume_material(self):
+        base = 'Characters/1037/1037001'
+        colour = 'Characters/1037/1037005'
+        root, child = base + '/1037001_ChildBP', colour + '/1037005_ChildBP'
+        body = base + '/Meshes/SK_1037_1037001'
+        ring = base + '/Weapons/Ring/Meshes/SK_WP_1037001_Ring'
+        paint = colour + '/Weapons/Ring/Materials/MI_1037005_Ring_Weapon'
+        docs = {root: actor_document(root, mesh=body), child: actor_document(child, root)}
+        docs[root]['Exports'][0]['Data'].append(field('RingMesh', 4))
+        docs[root]['Exports'].append({'ObjectName': 'RingMesh', 'ClassIndex': -1, 'OuterIndex': 1,
+                                      'Data': [field('AttachParent', 3), field('SkeletalMeshAsset_SoftPtr', soft(ring))]})
+        docs[child]['Exports'][0]['Data'].append(field('RingMesh', 4))
+        docs[child]['Imports'].append({'ObjectName': 'RingMesh', 'OuterIndex': -3})
+        docs[child]['Exports'].append({'ObjectName': 'RingMesh', 'ClassIndex': -1, 'OuterIndex': 1,
+                                       'TemplateIndex': -5, 'Data': [field('AttachParent', 3),
+                                       field('Materials_SoftPtr', [field('0', soft(paint))])]})
+
+        def resolve(actor):
+            return costumes.actor_record(docs[actor], actor)
+
+        rows = costumes._effective_components(child, resolve, lambda path: path, '1037')
+        self.assertIn({'kind': 'weapon', 'game_rel': ring, 'materials': [paint]}, rows)
+        docs[root]['Exports'][3]['Data'][0] = field('AttachParent', 2)
+        self.assertNotIn('RingMesh', resolve(root)['components'])
+        self.assertFalse(any(row['kind'] == 'weapon' for row in
+                             costumes._effective_components(child, resolve, lambda path: path, '1037')))
+
     def test_own_body_wins_without_decoding_costume_actors(self):
         with patch('atelier.paths.skin_entries', return_value=[(BODY + '.uasset', '')]), \
                 patch.object(costumes, 'installed_components') as lookup:
             self.assertEqual(meshstudio.skin_meshes('1046001')[0]['game_rel'], BODY)
             lookup.assert_not_called()
+
+    def test_sublime_sovereign_uses_the_installed_thrice_cursed_king_body(self):
+        stock = 'Characters/1026/1026001/Meshes/SK_1026_1026001'
+        king = 'Characters/1026/1026301/Meshes/SK_1026_1026301'
+        king_package = king + '.uasset'
+        parts = [{'kind': 'body', 'game_rel': stock, 'shape': '0'}]
+        with (patch('atelier.paths.skin_entries', return_value=[]),
+              patch.object(costumes, 'installed_components', return_value=parts) as components,
+              patch('atelier.index.index_lookup') as index):
+            index.return_value = {king_package.casefold(): (king_package, 'fixture', 'Marvel/Content/Marvel/')}
+            self.assertEqual([row['game_rel'] for row in meshstudio.skin_meshes('1026005')], [king])
+            components.return_value = [{'kind': 'body', 'game_rel': king + '_Alternative', 'shape': '0'}]
+            self.assertEqual([row['game_rel'] for row in meshstudio.skin_meshes('1026005')], [king + '_Alternative'])
+            components.return_value = parts
+            index.return_value = {}
+            self.assertEqual([row['game_rel'] for row in meshstudio.skin_meshes('1026005')], [stock])
 
     def test_shared_body_preserves_own_weapon_or_discovers_single_sources_allowed_equipment(self):
         own_staff = JADE + '/Weapons/Wand/Meshes/SK_WP_1046100_Wand'

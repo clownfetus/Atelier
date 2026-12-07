@@ -1,9 +1,11 @@
 """Home folder shortcuts: real navigation/controls, isolated browser storage and local tree fixtures."""
 import json
+from playwright.sync_api import expect
 from urllib.parse import parse_qs, urlparse
 
 
 KEY = 'atelier.homePins.v1'
+VIEW_KEY = 'atelier.libraryView.v1'
 TREE = {
     '': [('Characters', 'Characters'), ('UI', 'UI'), ('Maps', 'Maps')],
     'Characters': [('Magik', 'Characters/1029')],
@@ -28,7 +30,11 @@ def run_library_pins_checks(page, context, url, report, checks):
                              'rel_path': target, 'count': 1} for label, target in TREE.get(path, [])])
 
     pins_page.route('**/api/browse?*', browse_fixture)
-    prior = None
+    edited = [{'token': f'fixture-pin-{kind}', 'name': f'Fixture {kind}', 'file_type': kind,
+               'game_rel': f'Characters/1029/1029100/Fixture_{kind}', 'selected': True}
+              for kind in ('texture', 'material', 'mesh')]
+    pins_page.route('**/api/imported', lambda route: route.fulfill(json=edited))
+    prior = prior_view = None
 
     def folder(label, target=pins_page):
         return target.locator('#grid-area button.card').filter(has=target.locator('.card-name', has_text=label))
@@ -65,9 +71,40 @@ def run_library_pins_checks(page, context, url, report, checks):
         pins_page.wait_for_function('window.AtelierLibraryPins && window.atelierProject?.()')
         pins_page.wait_for_selector('#grid-area .card')
         prior = pins_page.evaluate('key=>localStorage.getItem(key)', KEY)
+        prior_view = pins_page.evaluate('key=>localStorage.getItem(key)', VIEW_KEY)
         pins_page.evaluate('() => AtelierLibraryPins.list().forEach(pin=>AtelierLibraryPins.remove(pin.path))')
         initial_count = pins_page.locator('#library-count').inner_text()
         assert pins_page.locator('button button').count() == 0
+        characters = folder('Characters')
+        control = toggle_for('Characters')
+        badge = characters.locator('.card-subtree-pips')
+        expect(badge).to_have_text('3')
+        previous_size = pins_page.locator('#library-size').input_value()
+        for size in ('128', '156', '196', '236'):
+            pins_page.locator('#library-size').select_option(size)
+            characters.hover()
+            control.evaluate("button => Promise.allSettled(button.getAnimations().map(a => a.finished))")
+            count_box, pin_box = badge.bounding_box(), control.bounding_box()
+            assert count_box and pin_box and (
+                count_box['x'] + count_box['width'] <= pin_box['x']
+                or pin_box['x'] + pin_box['width'] <= count_box['x']
+                or count_box['y'] + count_box['height'] <= pin_box['y']
+                or pin_box['y'] + pin_box['height'] <= count_box['y']
+            ), (size, count_box, pin_box)
+        pins_page.locator('#library-size').select_option('128')
+        characters.focus()
+        pins_page.keyboard.press('Tab')
+        expect(control).to_be_focused()
+        pins_page.keyboard.press('Enter')
+        expect(control).to_have_attribute('aria-pressed', 'true')
+        expect(badge).to_have_text('3')
+        pins_page.screenshot(path=str(report/'library-pin-with-count-128.png'), animations='disabled')
+        control.click()
+        expect(control).to_have_attribute('aria-pressed', 'false')
+        assert pins_page.evaluate('nav.path') == ''
+        pins_page.locator('#library-size').select_option(previous_size)
+        checks.append('The edited-item badge and pin do not overlap at any card size; keyboard and pointer work without opening the folder')
+
         pin_folder('Maps')
         assert pins_page.evaluate('nav.path') == ''
         assert toggle_for('Maps').get_attribute('aria-pressed') == 'true'
@@ -213,5 +250,6 @@ def run_library_pins_checks(page, context, url, report, checks):
         checks.append('Pinned home links and consistently sized folder cards fit both themes and desktop sizes without blocking export or issuing backend writes')
     finally:
         if not pins_page.is_closed():
-            pins_page.evaluate('(args)=>args.raw===null ? localStorage.removeItem(args.key) : localStorage.setItem(args.key,args.raw)', {'key': KEY, 'raw': prior})
+            pins_page.evaluate("settings => { for (const [key, value] of Object.entries(settings)) value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value); }",
+                               {KEY: prior, VIEW_KEY: prior_view})
         pins_page.close()

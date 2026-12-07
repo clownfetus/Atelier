@@ -27,13 +27,15 @@ _SPACE_CORSAIR_HEAD_DETAIL = re.compile(r'/Weapons/Head/Animations/WP_(?P<pose>[
 _HULK_RIG_ALIASES = {'1011': '10110', '1012': '10111', '1013': '10112'}
 # Use the authored preview idles for these bodies and their equipment.
 _PREFERRED_PREVIEW_IDLES = {
+    # Amethyst Abyss and its chromas share these two gameplay meshes. The
+    # corresponding Lobby bodies use different skeletons and standing idles.
+    'characters/1029/1029002/meshes/10290/sk_10290_1029002':
+        'characters/1029/1029002/animations/10290/herodetails/hoveridle',
+    'characters/1029/1029002/meshes/10291/sk_10291_1029002': 'characters/1029/1029001/animations/10291/idle_c',
     **{f'characters/1033/{skin}/meshes/sk_1033_{skin}': 'characters/1033/1033001/animations/idle_baton'
        for skin in ('1033300', '1033501')},
     **{f'characters/1053/1053304/meshes/sk_1053_1053304{suffix}':
        'characters/1053/1053304/animations/herodetails/hoverldle' for suffix in ('', '_lobby')},
-    # These gameplay meshes share Lady Loki's movement set, including their chromas.
-    **{f'characters/1016/{skin}/meshes/sk_1016_{skin}': 'characters/1016/1016502/animations/idle_n'
-       for skin in ('1016002', '1016502', '1016504')},
     **{f'characters/1031/{skin}/meshes/sk_lunasnow_{skin}{suffix}':
        'characters/1031/1031308/animations/herodetails/hoveridle'
        for skin in ('1031310', '1031311') for suffix in ('', '_lobby')},
@@ -41,6 +43,12 @@ _PREFERRED_PREVIEW_IDLES = {
        'characters/1031/1031309/animations/herodetails/hoveridle' for suffix in ('', '_lobby')},
     **{f'characters/1048/1048304/mesh/sk_1048_1048304{suffix}':
        'characters/1048/1048304/animations/herodetails/hoveridle' for suffix in ('', '_lobby')},
+    # These three Lady Loki bodies (including material-only variants resolved
+    # to them) share the gameplay idle but own their full-body Lobby idles.
+    **{f'characters/1016/{skin}/meshes/sk_1016_{skin}': 'characters/1016/1016502/animations/idle_n'
+       for skin in ('1016002', '1016502', '1016504')},
+    **{f'characters/1016/{skin}/meshes/sk_1016_{skin}_lobby': f'characters/1016/{skin}/animations/herodetails/hoveridle'
+       for skin in ('1016002', '1016502', '1016504')},
 }
 _EXCLUDED_ANIM = re.compile(
     r"(?:^|_)(?:half|ao|aimoffset|additive|add|face|facial|mouth|lip|eye|blink|brow|"

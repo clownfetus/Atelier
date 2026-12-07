@@ -5,6 +5,14 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+This one's about getting to the part you want to edit, without the rest of the editor getting in the way.
+
+- **Recolour costume starts with Colour regions.** Pick a part and Atelier looks for usable colours, including on supported Colour ID textures. Nothing is saved until you apply it. The full material controls are still under **Advanced**, and the line from the model points to the colour controls when they’re available.
+- **Find the right model sooner.** Mesh folders use full-body costume renders from your installed game, and the render only stays behind the viewer while the model loads. Hulk’s forms have separate labels. Lady Loki’s outfits and chromas use their own animations and hold the sceptre correctly in the viewer.
+- **A calmer workspace, with light where it helps.** Atmospheric is the default finish without replacing your saved palette. Search, colour edits and completed actions get clearer visual cues. You can still choose a flat finish or turn motion off.
+- **Small things that were getting in the way.** Installed mods opens on top, pin buttons stay clear of badges, and search results fit at the largest Library size. The viewer does less work as you move the mouse, and you can check for an Atelier app update without waiting for the next launch.
+- **Updated tools under the hood.** Atelier uses newer asset readers and packers, and the optional local MCP connection supports the newer SDK when you run from source. It still only works with the assets you explicitly choose.
+
 ## 1.2.17 — 2026-12-06
 
 This one's about making the mod feel less like a scavenger hunt. The file you're editing, the changes you've saved and what goes into the export should all be obvious.

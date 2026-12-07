@@ -61,6 +61,11 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
   }
 }
 .export-review-modal:focus { outline: none; }
+.export-review-target-costume { display:flex; align-items:center; gap:12px; margin:0; min-width:0; }
+.export-review-target-costume[hidden] { display:none; }
+.export-review-target-costume img { display:block; width:60px; height:70px; padding:4px; object-fit:contain; border-radius:var(--studio-shape-small); background:var(--bg3); }
+.export-review-target-costume figcaption { display:grid; gap:2px; font-size:var(--studio-text-label); min-width:0; overflow-wrap:anywhere; }
+.export-review-target-costume figcaption span { color:var(--muted); }
 .export-review-meta { display: grid; grid-template-columns: 145px minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: var(--studio-text-label); }
 .export-review-meta dt { color: var(--muted); }
 .export-review-meta dd { margin: 0; overflow-wrap: anywhere; color: var(--text); }
@@ -76,7 +81,17 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 .export-review-list li { padding: 12px 0; border-top: 1px solid var(--border); white-space: pre-line; overflow-wrap: anywhere; font-size: var(--studio-text-detail); color: var(--muted); line-height: 1.6; }
 .export-review-asset { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
 .export-review-asset strong { color: var(--text); font-weight: 600; }
-.export-review-asset-path { display: block; }
+.export-review-packing-slip { border: 1px solid var(--border); border-radius: var(--studio-shape-small); background: var(--bg); }
+.export-review-packing-slip > :is(h3, p) { margin: 0; padding-inline: 12px; }
+.export-review-packing-slip > h3 { padding-block-start: 12px; color: var(--text); font: var(--studio-type-body); font-weight: 600; }
+.export-review-packing-slip > p { padding-block: 4px 10px; }
+.export-review-packing-slip .export-review-list { border: 0; border-top: 1px solid var(--border); border-radius: 0; }
+.export-review-packing-slip .export-review-list summary { padding-block: 8px; }
+.export-review-packing-slip .export-review-list li { padding-block: 5px; line-height: 1.45; }
+.export-review-asset-state { color: var(--text); font-weight: 600; }
+.export-review-asset-blocked { color: var(--status-warning-text); }
+.export-review-asset-path, .export-review-asset-reason { display: block; }
+.export-review-asset-path { font-family: var(--studio-mono); }
 .export-review-path { overflow-wrap: anywhere; font-family: var(--studio-font-mono, monospace); font-size: var(--studio-text-detail) !important; }
 .export-review-notice { color: var(--yellow) !important; padding: 12px 12px; border-left: 3px solid var(--yellow); background: var(--bg); }
 .export-review-actions { flex-wrap: wrap; flex-shrink: 0; align-items:center; }

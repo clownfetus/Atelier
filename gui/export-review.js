@@ -267,6 +267,34 @@
     }
     parent.append(dl);
   }
+  function renderTargetCostume(included) {
+    const art = window.AtelierCatalogueArt;
+    if (!art || !included?.length) return;
+    const skinIds = new Set();
+    for (const item of included) {
+      const pathId = art.skinAssetId(item.game_rel);
+      const metadataId = typeof item.skin_id === 'string' && /^\d{7}$/.test(item.skin_id)
+        && (!item.char_id || item.skin_id.startsWith(item.char_id)) ? item.skin_id : null;
+      if (pathId && metadataId && pathId !== metadataId) return;
+      const id = pathId || metadataId;
+      if (!id) return;
+      skinIds.add(id);
+      if (skinIds.size > 1) return;
+    }
+    const [id] = skinIds;
+    const source = art.framedFullSkin(art.fullSkinPath(id));
+    const target = el('figure', undefined, 'export-review-target-costume');
+    target.hidden = true;
+    const image = el('img'); image.alt = ''; image.decoding = 'async';
+    const caption = el('figcaption');
+    const title = included.find(item => item.skin_name)?.skin_name ||
+      art.describe('Characters/' + id.slice(0,4) + '/' + id)?.skin?.name || id;
+    caption.append(el('span', 'Target costume'), el('strong', title), el('span', 'Game original'));
+    image.onload = () => { target.hidden = false; };
+    image.onerror = () => target.remove();
+    target.append(image, caption); body.append(target);
+    image.src = source;
+  }
   function list(heading, items, getContent, open = false, parent = body) {
     if (!items.length) return;
     const details = el('details', undefined, 'export-review-list'); details.open = open;
@@ -294,11 +322,26 @@
   function assetRow(item) {
     const row = document.createDocumentFragment();
     const heading = el('div', undefined, 'export-review-asset');
-    heading.append(el('strong', assetName(item)));
-    if (item.reason) heading.append(el('span', item.reason));
+    const state = item.reason ? (item.selected ? 'Cannot export' : 'Not selected') : 'Included';
+    const label = el('span', state, 'export-review-asset-state');
+    if (item.reason && item.selected) label.classList.add('export-review-asset-blocked');
+    heading.append(el('strong', assetName(item)), label);
     row.append(heading);
-    if (item.game_rel) row.append(el('span', item.game_rel, 'export-review-asset-path'));
+    if (item.game_rel) row.append(el('code', item.game_rel, 'export-review-asset-path'));
+    if (item.reason && item.selected) row.append(el('span', item.reason, 'export-review-asset-reason'));
     return row;
+  }
+  function packingSlip(snapshot) {
+    const slip = el('section', undefined, 'export-review-packing-slip');
+    const heading = el('h3', 'Package contents');
+    heading.id = 'export-review-package-contents';
+    slip.setAttribute('aria-labelledby', heading.id);
+    slip.append(heading, el('p', snapshot.included.length
+      ? 'Only the included saved edits below go into this export.'
+      : 'No saved edits can be exported with this selection.', 'export-review-summary'));
+    list('Included changes', snapshot.included, assetRow, true, slip);
+    list('Excluded changes', snapshot.excluded, assetRow, true, slip);
+    body.append(slip);
   }
   function excludedText(item) {
     return (item.name || 'Unnamed asset') + ' · ' + (item.file_type || 'unknown') +
@@ -428,7 +471,7 @@
       batch.textContent = label;
       return;
     }
-    const note = el('p', 'Profile variants are saved separately in the export folder.', 'export-review-summary');
+    const note = el('p', 'Build all profiles uses each profile’s saved selection. Variants are saved separately in the export folder.', 'export-review-summary');
     note.id = 'export-review-batch-note';
     body.append(note);
     batch = button(label, () => {
@@ -449,6 +492,7 @@
     const { snapshot, callbacks } = current; busy = false;
     const offer = callbacks.skinSwapper, swapper = !!offer && current.format === 'skin-swapper';
     reset(swapper ? 'Review Skin Swapper mod' : 'Review mod', 'review'); metadata(snapshot, true);
+    renderTargetCostume(swapper ? offer.meshes : snapshot.included);
     if (offer) formatChoice(offer);
     if (swapper) { renderSkinSwapper(offer, note); return; }
     count.textContent = snapshot.included.length + ' of ' + (snapshot.included.length + snapshot.excluded.length) + ' included';
@@ -458,9 +502,7 @@
       window.AtelierMotion.compositionStrip(comp, snapshot.included);
       body.append(comp);
     }
-    body.append(el('p', 'Only saved project edits are included.', 'export-review-summary'));
-    list('Included changes', snapshot.included, assetRow, true);
-    list('Excluded changes', snapshot.excluded, assetRow, true);
+    packingSlip(snapshot);
     const kitRow = el('label', undefined, 'export-kit-option');
     const kitCheck = document.createElement('input');
     kitCheck.type = 'checkbox'; kitCheck.id = 'export-review-kit'; kitCheck.checked = includeReleaseKit;

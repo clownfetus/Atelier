@@ -24,13 +24,13 @@
 .library-controls select {
   min-height: var(--library-control-height);
   inline-size: 8em;
-  padding: 4px 8px;
+  padding: 4px 10px;
   gap: 8px;
   justify-content: space-between;
   background: transparent;
   color: var(--text);
   border: 1px solid transparent;
-  border-radius: var(--studio-shape-small);
+  border-radius: var(--studio-shape-full);
   font: var(--studio-type-detail);
   font-weight: 500;
   transition: background-color var(--studio-motion-fast) var(--studio-easing), border-color var(--studio-motion-fast) var(--studio-easing);
@@ -39,7 +39,7 @@
 #library-sort { inline-size: 10em; }
 .library-controls select:hover { background: var(--bg2); border-color: var(--border); }
 .library-controls select[data-active=true] { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); border-color: var(--border); }
-.library-controls .btn { min-height: var(--library-control-height); padding: 4px 8px; background: transparent; border-color: transparent; font-size: var(--studio-text-detail); }
+.library-controls .btn { min-height: var(--library-control-height); padding: 4px 12px; border-radius: var(--studio-shape-full); background: transparent; border-color: transparent; font-size: var(--studio-text-detail); }
 .library-controls .btn:hover { background:var(--bg2); border-color:var(--border); }
 .library-controls [hidden] { display:none; }
 .library-scope { display: flex; align-items: center; justify-self: end; min-height: var(--library-control-height); color: var(--muted); font: var(--studio-type-detail); white-space: nowrap; }
@@ -185,3 +185,50 @@
 .lp-footer-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 #library-preview-actions { display: flex; align-items: center; gap: 8px; }
 .library-preview-footer [hidden] { display: none; }
+
+/* Specimen Shelf: put type and edit status under the artwork, not over it. */
+#grid-area .card[data-library-kind] .card-specimen-meta {
+  display:flex; width:100%; gap:4px; align-items:center; text-align:start;
+  color:var(--muted); font:var(--studio-type-detail);
+}
+#grid-area .card[data-library-kind] .card-type-badge {
+  position:static; flex:none; width:18px; height:18px; background:none; box-shadow:none;
+}
+#grid-area .card[data-library-kind].imported:not(:hover) { border-color:var(--border); }
+#grid-area .card[data-library-kind] .card-editing-badge {
+  position:static; padding:0; margin-inline-start:6px; font-weight:500;
+  background:none; color:var(--muted); white-space:nowrap;
+}
+#grid-area .card[data-library-kind] .card-editing-badge::before { content:'· '; }
+/* Home can mix square folder and asset cards. Reserve one metadata row in
+   both only while assets are present; leave folders-only grids and artwork alone. */
+#grid-area.home-categories > .grid:has(.card-specimen-meta) .card:not(.artwork-card):not([data-library-kind]) > .card-name {
+  order:1;
+}
+#grid-area.home-categories > .grid:has(.card-specimen-meta) .card:not(.artwork-card):not([data-library-kind])::after {
+  content:'';
+  display:block;
+}
+#grid-area.home-categories > .grid .card-specimen-meta,
+#grid-area.home-categories > .grid:has(.card-specimen-meta) .card:not(.artwork-card):not([data-library-kind])::after {
+  font:var(--studio-type-detail);
+  min-block-size:max(18px, 1lh);
+}
+#grid-area.home-categories .card[data-library-kind].imported { border-width:1px; padding:12px; }
+#grid-area.home-categories .card-specimen-kind {
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+#grid-area.home-categories .card-editing-badge { flex:none; }
+#library-specimen:not([hidden]) {
+  display:grid; grid-template-columns:minmax(135px,1fr) minmax(0,3fr) auto;
+  flex:none; align-items:center; gap:var(--studio-space-2) var(--studio-space-3);
+  padding:var(--studio-space-2) var(--studio-space-3); background:var(--bg2);
+  border-block-end:1px solid var(--border); color:var(--muted); font:var(--studio-type-detail);
+}
+.library-specimen-name { display:grid; min-width:0; }
+.library-specimen-name strong { color:var(--text); overflow-wrap:anywhere; }
+#library-specimen-path { min-width:0; overflow:auto; white-space:nowrap; color:var(--text); font:400 12px/1.5 var(--studio-mono); }
+@container library (width < 480px) {
+  #library-specimen:not([hidden]) { grid-template-columns:minmax(0,1fr) auto; }
+  #library-specimen-path { grid-row:2; grid-column:1 / -1; }
+}

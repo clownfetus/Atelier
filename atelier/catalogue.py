@@ -22,7 +22,7 @@ from atelier import config as C
 from atelier import starsong
 from atelier.changelog import current_version
 from atelier.storage import atomic_json
-from atelier.identity import resolve_ids, identity_tokens
+from atelier.identity import HULK_FORM_ALIASES, hulk_form_folder, identity_tokens, resolve_ids
 
 IDS_URL = 'https://raw.githubusercontent.com/donutman07/MarvelRivalsCharacterIDs/main/MarvelRivalsCharacterIDs.md'
 HEROES_URL = 'https://rivalskins.com/heroes/'
@@ -499,6 +499,9 @@ class Catalogue:
             return merged
 
     def describe(self, path, *, entries=None):
+        # Costume artwork is not reference art for a specific Hulk form.
+        if hulk_form_folder(path):
+            return None
         entries = self.display_entries() if entries is None else entries
         ids = resolve_ids(path, entries, leaf_only=True)
         if not ids:
@@ -539,14 +542,23 @@ class Catalogue:
         entries = self.display_entries(entries, installed=installed)
         return {key: {**self._describe_id(key, entries), 'id': key,
                       'kind': entry.get('kind', 'hero' if len(key) == 4 else 'skin'),
-                      'hero': key[:4], **({'forms': entry['forms']} if entry.get('forms') else {})}
+                      'hero': key[:4], **({'forms': entry['forms']} if entry.get('forms') else {}),
+                      **({'form_folders': dict(HULK_FORM_ALIASES)} if key == '1011' else {})}
                 for key, entry in entries.items()}
 
     def decorate(self, item, *, asset_label=None):
         """Attach presentation metadata while preserving every original name and path."""
         path = item.get('game_rel') or item.get('rel_path') or item.get('path') or ''
+        if item.get('type') == 'folder':
+            from atelier.fullskin import mesh_folder_cover
+            cutout = mesh_folder_cover(path)
+            if cutout:
+                item = {**item, 'fullskin': cutout}
         entries = self.display_entries()
-        identity = self.identity(path, entries=entries)
+        form = hulk_form_folder(path) if item.get('type') == 'folder' else None
+        # Resolve ownership from the costume, not from a legacy rig ID like 1011.
+        owner_path = path.replace('\\', '/').rstrip('/').rsplit('/', 1)[0] if form else path
+        identity = self.identity(owner_path, entries=entries)
         if asset_label and item.get('type') != 'folder':
             kind = asset_label['kind']
             item = {**item, 'display_name': asset_label['label'], 'asset_kind': kind,
@@ -581,6 +593,11 @@ class Catalogue:
                     and skin['thumbnail'] and not skin['hero_fallback']):
                 result['thumbnail'] = skin['thumbnail']
             return result
+        if form:
+            rig_id, form_name = form
+            # Do not inherit the costume portrait, even when all three forms share a costume.
+            return {**result, 'label': f'{rig_id} - {form_name}', 'display_name': form_name,
+                    'form_folder': True, 'context_label': '', 'thumbnail': None, 'hero_fallback': False}
         portrait = self.describe(path, entries=entries)
         if not portrait:
             leaf = path.rsplit('/', 1)[-1]

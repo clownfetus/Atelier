@@ -28,6 +28,8 @@ Read this Markdown and its references in any agent that can access them. Client-
 3. For an approved original material path, run [read-only stdio inspection](../../../docs/ATELIER_MCP.md#run-the-task) for authored values and swatches, record asset-only provenance, and leave mesh/slot bindings unverified. Use [desktop controls](references/surfaces.md) for material edits and [Hero Audit](references/hero-audit.md) for costume parity.
 4. If an asset changes after preview or a save hits a hand-edited PNG, follow the [recovery table](../../../docs/ATELIER_MCP.md#recover-a-workflow). Deliver the requested inspection, edit, or export with full provenance.
 
+The optional source dependency is the revision-pinned [MCP SDK](../../../requirements-mcp.txt). For this change it is SDK 2.3.0; the adapter is still local stdio only, with separate scratch data and no new editor tools. The modern and legacy protocol paths are test evidence, not a guarantee about every host client. If your client cannot start the local process, use the desktop route or hand the task back.
+
 ## Hard rules
 
 - Always use exact case-sensitive mounted index paths (no file extension, no `/Game/Marvel/` prefix) — never guess by basename or display title.

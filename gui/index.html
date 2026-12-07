@@ -62,6 +62,8 @@
 <link rel="stylesheet" href="/static/audio-studio.css">
 <link rel="stylesheet" href="/static/workbench.css">
 <link rel="stylesheet" href="/static/contact-trace.css">
+<link rel="stylesheet" href="/static/ai-glow.css">
+<link rel="stylesheet" href="/static/atmospheric.css">
 </head>
 <body data-page="library">
 
@@ -105,6 +107,7 @@
     <div class="workspace-choice-heading"><h2 id="workspace-choice-title">Choose a costume</h2><input class="at-field" id="workspace-search" type="search" placeholder="Find a hero or costume…" aria-label="Find a hero or costume"></div>
     <p id="workspace-choice-status" role="status"></p>
     <div id="workspace-heroes" aria-label="Heroes"></div>
+    <button id="workspace-fullskin" class="at-btn" type="button" aria-pressed="false" aria-controls="workspace-costumes" hidden>Full body</button>
     <div id="workspace-costumes" aria-label="Costumes"></div>
   </section>
   <div id="workspace-stage" hidden></div>
@@ -162,6 +165,11 @@
       <label>Size <select id="library-size" aria-label="Thumbnail size"><option value="128">Compact</option><option value="156">Standard</option><option value="196">Large</option><option value="236">Extra large</option></select></label>
       </div>
     </div>
+    <section id="library-specimen" aria-label="Selected asset" hidden>
+      <div class="library-specimen-name"><span id="library-specimen-type"></span><strong id="library-specimen-label"></strong></div>
+      <code id="library-specimen-path"></code>
+      <button class="btn" id="library-specimen-copy" type="button">Copy path</button>
+    </section>
     <section id="home-pins" aria-label="Pinned folders" hidden></section>
     <section id="hero-roster" aria-label="Character roster" hidden></section>
     <div class="library-content">
@@ -339,6 +347,7 @@
         <h3>Capture this view</h3>
         <label>Image name<input id="viewport-capture-name" maxlength="100" placeholder="Edited skin"></label>
         <button id="viewport-poster">Save poster PNG</button><button id="viewport-share-card" type="button" title="Use a static halftone trim in the footer only">Save share card PNG</button><button id="viewport-spec-sheet">Save spec sheet PNG</button><button id="viewport-turnaround">Save turnaround sheet PNG</button><button id="viewport-turntable">Save turntable WebP</button><button id="viewport-turntable-webm">Save turntable WebM</button>
+        <button id="viewport-galacta-portrait" type="button" title="Download a 684 × 684 PNG without labels or swatches">Save Galacta portrait PNG</button>
         <p>Includes the current palette. Save a single view, four angles on one sheet, or a full 360° turntable.</p>
       </div></details>
       <button class="sb-clear" id="viewport-expand" title="Expand workspace" aria-label="Expand workspace" aria-pressed="false"><i data-lucide="square" size="16"></i></button>
@@ -515,6 +524,11 @@
           </footer>
         </section>
         <div id="viewport-mat-section">
+          <div id="viewport-recolour-start" hidden>
+            <label for="viewport-recolour-part">Part to recolour</label>
+            <select id="viewport-recolour-part" aria-describedby="viewport-recolour-guide"></select>
+            <p id="viewport-recolour-guide" role="status"></p>
+          </div>
           <div id="viewport-mat-head">
             <h3>Materials</h3>
             <span id="viewport-mat-count"></span>
@@ -524,12 +538,21 @@
           <div id="viewport-mat-list" role="group" aria-label="Choose a material"></div>
           <div id="viewport-material-empty"><i data-lucide="mouse-pointer-2" size="25"></i><h3>Select a part to edit</h3><p>Click the model or choose a material above. Its controls will appear here.</p></div>
           <div id="viewport-material-editor" hidden></div>
+          <details id="viewport-guided-advanced" hidden>
+            <summary>Advanced <span>Materials and shader controls</span></summary>
+            <div id="viewport-guided-shaders" hidden></div>
+          </details>
           <div id="viewport-mat-foot">
             <button id="viewport-mat-reset" disabled>Revert all unsaved changes</button>
           </div>
         </div>
       </aside>
     </div>
+    <ul id="viewport-signal" aria-label="Edit state for the selected part" hidden>
+      <li data-asset-type="texture"><strong>Texture</strong><span></span></li>
+      <li data-asset-type="mesh"><strong>Mesh</strong><span></span></li>
+      <li data-asset-type="material"><strong>Material</strong><span></span></li>
+    </ul>
     <div id="viewport-foot">
       <button id="viewport-fit" title="Fit visible objects (F)"><i data-lucide="scan-box" size="18"></i> Fit view</button>
       <div id="viewport-playback"><select id="viewport-animation" aria-label="Pose and animation"><option value="">Rest pose</option></select><button id="viewport-play" disabled aria-pressed="false">Play</button><div id="viewport-scrub-wrap" hidden><input type="range" id="viewport-scrub" min="0" max="1" step="0.01" value="0" aria-label="Scrub animation frame" title="Drag to freeze on any frame for Showcase or inspection"><span id="viewport-scrub-time" aria-hidden="true">0.0s</span></div></div>
@@ -728,6 +751,13 @@
           <option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option>
         </select>
       </div>
+      <div class="setup-field" data-settings-group="appearance">
+        <label class="setup-label" for="settings-workspace-finish">Workspace finish</label>
+        <select id="settings-workspace-finish" class="setup-input" aria-describedby="workspace-finish-help">
+          <option value="atmospheric">Atmospheric</option><option value="flat">Flat</option>
+        </select>
+        <small class="muted" id="workspace-finish-help">Uses your palette. High contrast always uses a flat finish.</small>
+      </div>
       <div id="interface-scale-field" class="setup-field" data-settings-group="appearance" hidden>
         <label class="setup-label" for="settings-interface-scale">Interface scale</label>
         <select id="settings-interface-scale" class="setup-input">
@@ -742,12 +772,13 @@
       <div class="setup-field" data-settings-group="appearance">
         <span class="setup-label" id="palette-label">Colour palette</span>
         <div class="theme-palettes" role="group" aria-labelledby="palette-label">
-          <button type="button" class="theme-preset" data-theme-preset="studio" aria-pressed="true"><span class="theme-swatches" aria-hidden="true"></span><span>Atelier</span></button>
+          <button type="button" class="theme-preset" data-theme-preset="studio" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>Atelier</span></button>
           <button type="button" class="theme-preset" data-theme-preset="darcula" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>Darcula</span></button>
           <button type="button" class="theme-preset" data-theme-preset="repak" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>Repak X</span></button>
           <button type="button" class="theme-preset" data-theme-preset="contrast" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>High contrast</span></button>
           <button type="button" class="theme-preset" data-theme-preset="blueprint" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>Blueprint</span></button>
           <button type="button" class="theme-preset" data-theme-preset="comic" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>Comic ink</span></button>
+          <button type="button" class="theme-preset" data-theme-preset="atmospheric" aria-pressed="true"><span class="theme-swatches" aria-hidden="true"></span><span>Atmospheric</span></button>
           <button type="button" class="theme-preset" data-theme-preset="custom" aria-pressed="false" aria-label="Customise palette"><span class="theme-add" aria-hidden="true">+</span><span>Custom</span></button>
         </div>
       </div>
@@ -875,7 +906,7 @@
         <div class="setup-label"><span>Modding tools that follow game patches update here, without a new Atelier release</span></div>
         <div id="setup-tools" class="setup-note"></div>
         <div class="setup-row" style="gap:8px;margin-top:8px">
-          <button type="button" class="btn" id="tools-check">Check for updates</button>
+          <button type="button" class="btn" id="tools-check">Check for tool updates</button>
           <button type="button" class="btn" id="tools-update" disabled>Update</button>
           <button type="button" class="btn" id="tools-repair">Repair</button>
         </div>
@@ -1206,6 +1237,7 @@
 
 <script src="/static/motion/timing.js"></script>
 <script src="/static/motion/enhancements.js"></script>
+<script src="/static/ai-motion.js"></script>
 <script src="/static/motion/export-feedback-ui.js"></script>
 <script src="/static/motion/toast-glyph.js"></script>
 <script src="/static/motion/viewport-poster.js"></script>

@@ -31,6 +31,10 @@ def run(browser, args, report, errors, mode, custom):
         assets = [dict(type='file', file_type=kind, name=name, game_rel='Fixture/'+name,
                        rel_path='Fixture/'+name) for kind, name in [('mesh', 'SM_MediaPlate'), ('texture', 'T_MediaPlate')]]
 
+        assets.append(dict(type='file', file_type='widget', name='WBP_Edited',
+                           game_rel='Fixture/WBP_Edited', rel_path='Fixture/WBP_Edited',
+                           imported=True, token='edited'))
+
         def browse(route):
             path = parse_qs(urlparse(route.request.url).query).get('path', [''])[0]
             route.fulfill(json=folders + assets if not path else folders[:2])
@@ -44,7 +48,7 @@ def run(browser, args, report, errors, mode, custom):
         page.wait_for_selector('#grid-area .card')
         assert toggle.get_attribute('aria-expanded') == 'false'
         assert not page.locator('#settings-home-heroes').is_checked()
-        assert page.locator('#grid-area .card').count() == 14
+        assert page.locator('#grid-area .card').count() == 15
         assert page.locator('.home-category-more').count() == 0
         toggle.click()
         assert page.locator('.roster-content').is_visible()
@@ -59,15 +63,23 @@ def run(browser, args, report, errors, mode, custom):
                 page.locator('#library-size').select_option(str(size))
                 boxes = page.locator('#grid-area .card').evaluate_all("""nodes=>nodes.map(el=>{
                   const card=el.getBoundingClientRect(),thumb=el.querySelector('.card-thumb').getBoundingClientRect();
-                  return {width:card.width,height:card.height,thumbWidth:thumb.width,thumbHeight:thumb.height};
+                  const name=el.querySelector('.card-name').getBoundingClientRect();
+                  return {width:card.width,height:card.height,thumbWidth:thumb.width,thumbHeight:thumb.height,
+                          nameTop:name.top-card.top};
                 })""")
-                assert len(boxes) == 14
+                assert len(boxes) == 15
                 assert all(abs(box['width'] - size) < 1 for box in boxes), (label, size, boxes)
                 assert max(box['height'] for box in boxes) - min(box['height'] for box in boxes) < 1, boxes
+                assert max(box['nameTop'] for box in boxes) - min(box['nameTop'] for box in boxes) < 1, boxes
                 assert all(abs(box['thumbWidth'] - box['thumbHeight']) < 1 and box['thumbHeight'] > 60 for box in boxes), boxes
                 assert page.evaluate('document.documentElement.scrollWidth===innerWidth')
                 if size == 128:
                     page.screenshot(path=str(report / f'home-collapsed-{label}-{width}.png'), animations='disabled')
+
+        edited = page.get_by_role('button', name='WBP_Edited', exact=True)
+        assert edited.locator('.card-editing-badge').is_visible()
+        edited.evaluate('el=>el.focus()')
+        assert page.locator('#library-specimen-type').inner_text() == 'Widget Blueprint \u00b7 Edited'
 
         nav(page, 'Fixture folder')
         nav(page, '')
@@ -75,7 +87,7 @@ def run(browser, args, report, errors, mode, custom):
         page.reload()
         page.wait_for_selector('#grid-area .card')
         assert toggle.get_attribute('aria-expanded') == 'false'
-        assert page.locator('#grid-area .card').count() == 14
+        assert page.locator('#grid-area .card').count() == 15
         assert not page.locator('#settings-home-heroes').is_checked()
 
         page.evaluate('openPaths()')

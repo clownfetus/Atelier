@@ -141,7 +141,7 @@ async function _confirmAction(body, title = 'Discard edits?', confirmLabel = 'Co
 // firing and forgetting — a silent no-op here was reported as "Open in Explorer does nothing".
 async function revealInExplorer(gameRel, project) {
   try {
-    const r = await projectFetch(`/api/open_explorer?game_rel=${encodeURIComponent(gameRel)}`, {}, project);
+    const r = await projectFetch("/api/open_explorer", {method:"POST", body:JSON.stringify({game_rel:gameRel})}, project);
     const d = await r.json();
     if (!d.ok) toast(d.error || "Could not open the file manager", "warning", 6000);
   } catch (e) {
@@ -407,9 +407,10 @@ function renderBreadcrumbs() {
     accumulated = accumulated ? `${accumulated}/${part}` : part;
     const isLast = i === parts.length - 1;
     const identity = window.AtelierRoster?.describe(accumulated);
-    const named = part === identity?.char_id ? identity?.hero?.name :
+    const formName = window.AtelierCatalogueArt?.formFolderName(accumulated);
+    const named = formName ? null : part === identity?.char_id ? identity?.hero?.name :
       part === identity?.skin_id ? identity?.skin?.name : null;
-    const label = named || (_pathLabels[accumulated] || part).replace(/^\d+\s*[—–-]\s*/, '');
+    const label = formName || named || (_pathLabels[accumulated] || part).replace(/^\d+\s*[—–-]\s*/, '');
     bc.appendChild(sep());
     const node = crumb(label, isLast ? null : { path: accumulated });
     node.title = label + '\n' + accumulated;
@@ -444,6 +445,7 @@ function _makeCard(item) {
       searchText,
       iconCls: folderIconCls(item.name),
       thumbnail: item.thumbnail,
+      fullskin: item.fullskin,
       heroFallback: item.hero_fallback,
       onClick: () => pushNav({ path: item.rel_path }),
     };
@@ -475,6 +477,24 @@ let _gridThumbs = null;
 let _gridWindow = null;
 let _gridStatus = 'ready';
 let _gridRenderedPath = '';
+let librarySpecimen = null;
+const libraryKindLabel = card => ({
+  texture:'Texture', mesh:'Mesh', material:'Material', audio:'Audio', animation:'Animation',
+  curve:'Curve', vfx:'VFX', widget:'Widget Blueprint', world:'World', text:'Text',
+}[card.file_type] || 'Asset');
+function showLibrarySpecimen(card) {
+  const shelf = document.getElementById('library-specimen');
+  const path = card?.type === 'asset' && (card.asset_path || card.game_rel);
+  librarySpecimen = path ? {key:card.game_rel || card.rel_path, path, project:_activeProjectName} : null;
+  shelf.hidden = !path;
+  document.getElementById('library-specimen-type').textContent = path
+    ? libraryKindLabel(card) + (card.imported ? ' · Edited' : '') : '';
+  document.getElementById('library-specimen-label').textContent = path ? card.displayName || card.label : '';
+  document.getElementById('library-specimen-path').textContent = path || '';
+}
+document.getElementById('library-specimen-copy').addEventListener('click', () => {
+  if (librarySpecimen) copyLibraryPath(librarySpecimen.path);
+});
 const libraryLoading = document.querySelector('#grid-area > .library-loading');
 function renderLibraryBanner(path) {
   const skinId = skinIdFromPath(path);
@@ -508,6 +528,7 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
     document.getElementById('bulk-material-open').hidden = true;
     document.getElementById('bulk-widget-open').hidden = true;
   }
+  if (_gridRenderedPath !== path || librarySpecimen?.project !== project) showLibrarySpecimen(null);
   const position = savedPosition ?? (_gridRenderedPath === path ? _gridWindow?.capture() : null);
   releaseGrid({preserveRows: true});
   renderHomePins();
@@ -593,6 +614,8 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
   const q = _libraryQuery().toLowerCase();
   const focusPath = navigationFocus || (area.contains(document.activeElement) ? document.activeElement.closest('.card')?.dataset.libraryPath : null);
   const filtered = AtelierLibraryTools.sort(AtelierLibraryTools.filter(cards, q), {home: !nav.path});
+  showLibrarySpecimen(filtered.find(card => card.type === 'asset' &&
+    (focusPath ? [card.rel_path, card.game_rel].includes(focusPath) : (card.game_rel || card.rel_path) === librarySpecimen?.key)));
   document.getElementById('bulk-material-open').hidden = !filtered.some(card => card.file_type === 'material' && card.game_rel);
   document.getElementById('bulk-widget-open').hidden = !filtered.some(card => card.file_type === 'widget' && card.game_rel);
   const narrowed = !!q || AtelierLibraryTools.hasFilters();
@@ -641,8 +664,47 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
 
     const thumb = document.createElement("div");
     thumb.className = "card-thumb";
+    const fullskin = window.AtelierCatalogueArt?.framedFullSkin(card.fullskin);
 
-    if (card.type === "folder" && card.thumbnail) {
+    if (card.type === "folder" && fullskin) {
+      el.classList.add("artwork-card", "fullskin-folder-card");
+      const placeholder = renderCardIcon(card, el);
+      thumb.appendChild(placeholder);
+      lucide.createIcons({nodes: [thumb]});
+      // Lucide can replace an icon node; keep the node the user actually sees.
+      const visibleIcon = thumb.firstElementChild;
+      const baseTitle = el.title;
+      const addArt = (src, cutout) => {
+        const portrait = document.createElement("div");
+        portrait.className = "card-portrait";
+        const img = document.createElement("img");
+        img.className = cutout ? "hero-portrait fullskin-cover" : "hero-portrait";
+        img.alt = "";
+        img.loading = "lazy";
+        img.decoding = "async";
+        portrait.appendChild(img);
+        thumb.appendChild(portrait);
+        img.onerror = () => portrait.remove();
+        img.onload = () => {
+          if (!portrait.isConnected || !thumb.contains(portrait)) return;
+          img.classList.add("loaded");
+          visibleIcon?.remove();
+          if (cutout) {
+            fallbackArt?.remove();
+            el.title = baseTitle;
+          } else {
+            if (card.heroFallback) el.title = baseTitle + " · Hero portrait (exact full-body artwork not shown)";
+            thumbnails?.observePortrait(img);
+          }
+          const colour = window.AtelierPolish?.accent?.(img);
+          if (colour) { el.style.setProperty("--card-art-colour", colour); el.classList.add("has-art-colour"); }
+        };
+        img.src = src;
+        return portrait;
+      };
+      const fallbackArt = card.thumbnail && card.thumbnail !== fullskin ? addArt(card.thumbnail, false) : null;
+      addArt(fullskin, true);
+    } else if (card.type === "folder" && card.thumbnail) {
       el.classList.add('artwork-card');
       const portrait = document.createElement("div");
       portrait.className = "card-portrait";
@@ -697,20 +759,30 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
       context.textContent = card.contextLabel; el.appendChild(context);
     }
     el.appendChild(name);
-    if (card.imported) {
-      const editing = document.createElement('span');
-      editing.className = 'card-editing-badge'; editing.textContent = 'Edited';
-      thumb.appendChild(editing);
-      el.title += '\nIn your edit list';
-    } else if (card.type === 'folder') {
-      _applySubtreePips(card, thumb, Object.values(sidebarData));
-    }
+    if (card.type === 'folder') _applySubtreePips(card, thumb, Object.values(sidebarData));
     if (card.type === 'asset') {
       const badge = document.createElement('span'); badge.className = 'card-type-badge'; badge.setAttribute('aria-hidden','true');
       const glyph = makeIcon(card); glyph.classList.remove('card-icon'); glyph.classList.add('card-type-glyph');
       if (card.file_type === 'audio' || card.file_type === 'animation') glyph.setAttribute('size', '16');
       badge.style.color = `var(--studio-icon-${['texture','material','mesh'].includes(card.file_type) ? card.file_type : 'neutral'})`;
-      badge.appendChild(glyph); thumb.appendChild(badge);
+      badge.appendChild(glyph);
+      const meta = document.createElement('span'); meta.className = 'card-specimen-meta';
+      const kind = libraryKindLabel(card);
+      const kindLabel = document.createElement('span'); kindLabel.className = 'card-specimen-kind';
+      kindLabel.textContent = kind;
+      meta.append(badge, kindLabel);
+      el.setAttribute('aria-label', name.textContent);
+      el.setAttribute('aria-description', [kind, card.imported ? 'Edited' : '', card.contextLabel].filter(Boolean).join('. '));
+      if (card.imported) {
+        const editing = document.createElement('span');
+        editing.className = 'card-editing-badge'; editing.textContent = 'Edited';
+        meta.append(editing);
+        el.title += '\nIn your edit list';
+      }
+      el.insertBefore(meta, name);
+      el.addEventListener('focus', () => showLibrarySpecimen(card));
+      el.addEventListener('pointerdown', () => showLibrarySpecimen(card));
+      el.addEventListener('contextmenu', () => showLibrarySpecimen(card));
     }
     if (card.type === "asset" && card.file_type === "mesh") {
       el.addEventListener("click", e => _ctxShow(e, _ctxItemsCard(card)));
@@ -720,8 +792,14 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     if (card.type === "asset" || card.type === "folder") {
       el.addEventListener("contextmenu", e => _ctxShow(e, _ctxItemsCard(card)));
     }
+    if (card.type === 'folder') el.addEventListener('focus', () => showLibrarySpecimen(null));
     const wrapper = window.AtelierLibraryPins?.decorate(card, el) || el;
-    return AtelierLibraryTools.decorate(card, el, wrapper);
+    const decorated = AtelierLibraryTools.decorate(card, el, wrapper);
+    if (card.type === 'asset' && decorated !== el) {
+      decorated.addEventListener('focusin', () => showLibrarySpecimen(card));
+      decorated.addEventListener('pointerdown', () => showLibrarySpecimen(card));
+    }
+    return decorated;
   }
 
   if (nav.path && filtered.length > 120 && window.AtelierLibraryWindow) {
@@ -782,8 +860,9 @@ function updateImportedCard(gameRel, record) {
     button.classList.add('imported');
     if (!button.querySelector('.card-editing-badge')) {
       const badge=document.createElement('span');badge.className='card-editing-badge';badge.textContent='Edited';
-      button.querySelector('.card-thumb').append(badge);button.title+='\nIn your edit list';
+      button.querySelector('.card-specimen-meta').append(badge);button.title+='\nIn your edit list';
     }
+    if (librarySpecimen?.key === gameRel) showLibrarySpecimen(button._libraryCard);
     const image=button.querySelector('img[data-game-rel]');if(image)image.dataset.token=record.token;
   }
   const q=_libraryQuery().toLowerCase();
@@ -903,6 +982,8 @@ document.addEventListener("keydown", e => {
     const si = document.getElementById(document.body.dataset.page==='workspace'
       ? document.getElementById('workspace-choice').hidden ? 'viewport-material-search' : 'workspace-search'
       : 'search-input');
+    const advanced = si.closest('details#viewport-guided-advanced');
+    if (advanced) advanced.open = true;
     si.focus();
     si.select();
   }
@@ -1623,6 +1704,7 @@ function _dyeLegendHtml(m) {
 // which is the workaround already circulating by hand, made one click and explained in place.
 function _dyeOffHtml(m) {
   const on = !!m.dyeOff;
+  const hasMask = typeof m.dyeMask === "string" && !!m.dyeMask;
   return `<div class="opt-row" style="margin:16px 0 4px">
       <label class="toggle-row ${on ? "on" : ""}">
         <span class="switch"><input type="checkbox" ${on ? "checked" : ""}
@@ -1634,8 +1716,8 @@ function _dyeOffHtml(m) {
         <b>BaseColor</b> is overpainted by the Region colours above and only shows on parts the mask
         leaves undyed. Switching this on ships a <b>neutral ColorID mask</b> beside the material, so
         every texel is undyed and your painted texture ships as painted. The Region colours stay
-        saved — they simply stop applying.${m.dyeMask
-          ? `<br><span class="muted">Adds to the mod: <b>${m.dyeMask.split("/").pop()}</b></span>` : ""}</div>
+        saved — they simply stop applying.${hasMask
+          ? `<br><span class="muted">Adds to the mod: <b data-dye-mask-name></b></span>` : ""}</div>
     </div>`;
 }
 
@@ -1872,7 +1954,7 @@ function matColourParameterHtml(c, i, expanded, label = "") {
     <input class="mat-num" id="min${i}" type="number" step="0.05" value="${+c.inten.toFixed(3)}" oninput="matInten(${i},this.value,0)">
     <span class="mat-tag mat-alpha-label">${label ? "Alpha" : "A"}</span>
     <input class="mat-num" id="matalpha${i}" type="number" step="0.01" value="${+c.rgba[3].toFixed(3)}" oninput="matAlpha(${i},this.value)">`;
-  return `<div class="mat-parameter${label ? " mat-colour-card" : ""}" id="matrow${i}" data-param-name="${_matEscape((label ? label + " " : "") + c.name).toLowerCase()}" data-color-index="${i}" onclick="_setMatActiveColor(${i})">
+  return `<div class="mat-parameter${label ? " mat-colour-card" : ""}" id="matrow${i}" data-param-name="${_matEscape((label ? label + " " : "") + c.name).toLowerCase()}" data-color-index="${i}" style="--mat-card-hex:${hex}" onclick="_setMatActiveColor(${i})">
     <div class="mat-row">
       <label for="mathx${i}" title="${name}">${label || name}<span class="mat-changed" aria-hidden="true"></span></label>
       <span class="mat-color-well${splitCls}" id="matwell${i}" style="--mat-rgb:${hex};--mat-alpha-pct:${alphaPct}"><input type="color" id="matsw${i}" value="${hex}" onfocus="_setMatActiveColor(${i})" oninput="matColor(${i},this.value)"></span>
@@ -1932,7 +2014,11 @@ function _syncMatActiveColorHighlight() {
   if (!body) return;
   body.querySelectorAll(".mat-parameter.is-palette-target").forEach(el => el.classList.remove("is-palette-target"));
   const row = document.getElementById("matrow" + matActiveColorIndex);
-  if (row) row.classList.add("is-palette-target");
+  if (row) {
+    const swatchHex = document.getElementById("matsw" + matActiveColorIndex)?.value;
+    if (swatchHex) row.style.setProperty("--mat-card-hex", swatchHex.toUpperCase());
+    row.classList.add("is-palette-target");
+  }
 }
 
 function _setMatActiveColor(i) {
@@ -2072,6 +2158,8 @@ function renderMatEditor() {
   if (!m.colors.length && !m.scalars.length)
     h += `<div class="mat-empty">This material exposes no editable colour or scalar parameters.</div>`;
   body.innerHTML = h;
+  const maskName = typeof m.dyeMask === "string" && m.dyeMask ? body.querySelector("[data-dye-mask-name]") : null;
+  if (maskName) maskName.textContent = m.dyeMask.split("/").pop();
   lucide.createIcons({ nodes: [body] });
   window.AtelierPolish?.swatchesAfter(previousSwatches, m.colors);
   m.colors.forEach((c, i) => {
@@ -2214,11 +2302,17 @@ async function replaceMaterialFromSource() {
 function _matSyncRow(i, except) {
   const oldSwatches = window.AtelierPolish?.swatchesBefore();
   const c = matEditor.colors[i], n = Math.max(c.inten, 1e-6);
+  const hex = _rgbHex(c.rgba[0], c.rgba[1], c.rgba[2], c.inten);
   const set = (id, val) => { const el = document.getElementById(id); if (el && id !== except) el.value = val; };
   set("mathx" + i, fmtColor01(c.rgba[0] / n, c.rgba[1] / n, c.rgba[2] / n));
-  set("matsw" + i, _rgbHex(c.rgba[0], c.rgba[1], c.rgba[2], c.inten));
+  set("matsw" + i, hex);
   set("mir" + i, Math.min(c.inten, 10));
   set("min" + i, +c.inten.toFixed(3));
+  const row = document.getElementById("matrow" + i);
+  if (row) {
+    row.style.setProperty("--mat-card-hex", hex.toUpperCase());
+    window.AtelierAIMotion?.pulseClass?.(row, "is-colour-traced", 460);
+  }
   const t = document.getElementById("mathx" + i); if (t) t.classList.remove("bad");
   _matUpdateWell(i);
   _matRefreshDirty();
@@ -2761,7 +2855,10 @@ document.getElementById("usmap-update-dismiss").addEventListener("click", () => 
 });
 
 // ── sidebar / export ──────────────────────────────────────────────────────────
-let _sidebarRequest = 0;
+let _sidebarRequest = 0, _sidebarReadProject = null;
+function projectAssetsReady(project) {
+  return project === _activeProjectName && project === _sidebarReadProject;
+}
 
 async function _readSidebarItems(project) {
   const data = await api("/api/imported", {project}).catch(() => null);
@@ -2773,7 +2870,9 @@ async function loadSidebar() {
   window.AtelierEmptyAssetsUI?.begin();
   const data = await _readSidebarItems(project);
   if (requestId !== _sidebarRequest || project !== _activeProjectName) return;
+  _sidebarReadProject = data ? project : null;
   if (!data) {
+    window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project}}));
     toast("Could not refresh the Mod tray.", "warning");
     return;
   }
@@ -3651,7 +3750,7 @@ async function doInstallMod() {
     },
     reveal: async () => {
       try {
-        const result = await api("/api/open_export_folder", {project: snapshot.project});
+        const result = await api("/api/open_export_folder", {project: snapshot.project, method:"POST", body:"{}"});
         if (!result.ok) window.AtelierExportReview.notice(result.error || "Could not open the export folder.");
       } catch (error) { window.AtelierExportReview.notice(error.message); }
     },
@@ -3950,31 +4049,64 @@ function _whenSetupClosed() {
   });
 }
 
-// `pending` is the release check init() started alongside startup; the dialog only appears when
-// there is an update to offer.
-async function checkUpdate(pending = api("/api/update_check")) {
-  const overlay = document.getElementById("update-overlay");
-  let info;
-  try { info = await pending; }
-  catch { return false; }
+let _appUpdateRequest = null;
+function requestAppUpdate() {
+  if (!_appUpdateRequest) {
+    _appUpdateRequest = api("/api/update_check")
+      .catch(() => ({ check_failed: true }))
+      .finally(() => { _appUpdateRequest = null; });
+  }
+  return _appUpdateRequest;
+}
 
-  if (!info?.available) return false;
+let _manualAppUpdate = false;
+async function openAppUpdate() {
+  if (_manualAppUpdate || document.getElementById("update-overlay").classList.contains("active")) return;
+  _manualAppUpdate = true;
+  try { await checkUpdate(requestAppUpdate(), true); }
+  finally { _manualAppUpdate = false; }
+}
+
+// Each launch checks again. Later leaves a shortcut for this session without
+// skipping a version or changing the separately updated modding tools.
+async function checkUpdate(pending, userRequested = false) {
+  const overlay = document.getElementById("update-overlay");
+  const info = await pending;
+  if (typeof info?.available !== "boolean" || info.check_failed) {
+    if (userRequested) toast("Could not check for Atelier updates. Try again.", "error");
+    return false;
+  }
+  if (!info.available) {
+    window.AtelierSurfaces?.clearUpdateDrop?.('app');
+    if (userRequested) toast("Atelier is up to date.", "success");
+    return false;
+  }
   await _whenSetupClosed();
   await window.AtelierChangelog?.whenClosed();
+  // The manual action may share startup's request. Leave an open offer alone.
+  if (overlay.classList.contains("active")) return false;
+  window.AtelierSurfaces?.clearUpdateDrop?.('app');
   overlay.classList.add("active");
 
-  document.getElementById("update-tag").textContent = info.tag;
-  // Non-Windows builds can't update in place: same prompt, but the button opens the release page.
-  if (info.manual) {
-    document.getElementById("update-now").innerHTML =
-      '<i data-lucide="external-link" size="14"></i> Open release page';
-    document.getElementById("update-tag").nextSibling.textContent = " is available to download.";
-  }
+  const tag = document.getElementById("update-tag");
+  const now = document.getElementById("update-now");
+  tag.textContent = info.tag;
+  // Source builds and unsupported installations only open the release page.
+  now.innerHTML = info.manual
+    ? '<i data-lucide="external-link" size="14"></i> Open release page'
+    : '<i data-lucide="download" size="14"></i> Download update';
+  tag.nextSibling.textContent = info.manual ? " is available to download." : " is ready to install.";
   _showUpdatePanel(info.ready ? "update-ready" : "update-confirm");
   lucide.createIcons();
+  if (userRequested) document.getElementById(info.ready ? "update-restart-later" : "update-later").focus();
 
   return new Promise(resolve => {
-    const dismiss = (remind=false) => { overlay.classList.remove("active");if(remind)window.AtelierSurfaces?.updateDrop('app',()=>overlay.classList.add('active')); resolve(false); };
+    const dismiss = (remind = false) => {
+      overlay.classList.remove("active");
+      if (remind) window.AtelierSurfaces?.updateDrop('app', () => overlay.classList.add('active'));
+      if (userRequested) document.getElementById("menu-btn")?.focus();
+      resolve(false);
+    };
     const failed = message => {
       document.getElementById("update-error-message").textContent = message || "Could not download the update. Check your connection and try again.";
       _showUpdatePanel("update-error");
@@ -4035,10 +4167,7 @@ async function checkUpdate(pending = api("/api/update_check")) {
       };
       setTimeout(poll, 300);
     };
-    document.getElementById("update-error-ok").onclick = () => {
-      overlay.classList.remove("active");
-      resolve(false);
-    };
+    document.getElementById("update-error-ok").onclick = () => dismiss(true);
   });
 }
 
@@ -4063,7 +4192,8 @@ _enforceSafeName(document.getElementById("mod-name-input"));
 
 async function checkProject(onReady = () => {}) {
   const res = await api("/api/projects");
-  if (res.active && res.projects.find(p => p.name === res.active)) {
+  const active = res.projects?.find(p => p.name === res.active);
+  if (active && !active.metadata_error) {
     _applyActiveProject(res.active);
     await window.AtelierWorkspace?.library({closed:true});
     onReady();
@@ -4074,6 +4204,7 @@ async function checkProject(onReady = () => {}) {
     _renderProjectPicker(res.projects || []);
     document.getElementById("project-overlay").classList.add("active");
     document.getElementById("proj-new-btn").focus();
+    if (active?.metadata_error) _projStatus(active.name, ": " + active.metadata_error, "fault");
     onReady();
   });
 }
@@ -4551,7 +4682,12 @@ async function _selectProject(name, workspace=null) {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
   });
-  if (!r.ok) { toast(`Failed to open project: ${r.error}`, "warning"); return; }
+  if (!r.ok) {
+    if (document.getElementById("project-overlay").classList.contains("active")) {
+      _projStatus(name, ": " + (r.error || "Could not open the project."), "fault");
+    } else toast(`Failed to open project: ${r.error}`, "warning");
+    return;
+  }
   suppressChangeToastUntil = Date.now() + 2500;
   toast(`Project: ${name}`, "success");
   _applyActiveProject(name);
@@ -4741,7 +4877,13 @@ document.getElementById("menu-btn").addEventListener("click", e => {
       { icon: "rotate-ccw", label: "Recently deleted…", action: () => window.AtelierTrash?.open() },
       { icon: "refresh-cw", label: "Refresh view", action: () => renderGrid().then(() => toast("Refreshed view", "success")) },
       { icon: "folder-search", label: "Show in Explorer", action: () => { projectFetch("/api/open_projects_folder"); toast("Explorer opened", "success"); } },
-      { icon: "package-open", label: "Open export folder", action: () => { projectFetch("/api/open_export_folder"); toast("Export folder opened", "success"); } },
+      { icon: "package-open", label: "Open export folder", action: async () => {
+        try {
+          const result = await api("/api/open_export_folder", {method:"POST", body:"{}"});
+          if (result.ok) toast("Export folder opened", "success");
+          else toast(result.error || "Could not open the export folder.", "warning");
+        } catch (_) { toast("Could not open the export folder.", "warning"); }
+      } },
       "sep",
       { heading: "Mod tools" },
       { icon: "scan-box", label: "Open a mod…", title: "Inspect a .pak mod or import it into an Atelier project", action: () => window.AtelierModOpen?.open() },
@@ -4753,6 +4895,7 @@ document.getElementById("menu-btn").addEventListener("click", e => {
       { icon: "sliders-horizontal", label: "Settings…", action: () => openPaths() },
       { icon: "search", label: "Command palette…", shortcut: "Ctrl+K", action: () => window.AtelierCommands?.openPalette() },
       { icon: "list", label: "Keyboard shortcuts…", shortcut: "?", action: () => window.AtelierCommands?.openShortcuts() },
+      { icon: "arrow-down-to-line", label: "Check for Atelier updates", action: () => void openAppUpdate() },
       { icon: "sparkles", label: "What’s new…", action: () => window.AtelierChangelog?.show() },
       { icon: "circle-help", label: "Help and info", action: () => { window.open("https://github.com/clownfetus/Atelier#usage", "_blank"); toast("Browser tab opened", "info"); } },
       "sep",
@@ -4797,7 +4940,7 @@ async function init() {
   void window.AtelierModRepair?.checkInstalled();
   // The release check runs alongside startup instead of before it, so a slow or offline GitHub
   // never delays setup or the library. Its dialog appears once one of them is on screen.
-  const update = api("/api/update_check").catch(() => null);
+  const update = requestAppUpdate();
   if (await checkSetup()) {
     window.AtelierPolish?.startupDone(); console.log("[init] halted for setup");
     checkUpdate(update);

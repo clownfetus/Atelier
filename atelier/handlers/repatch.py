@@ -14,7 +14,7 @@ from atelier.handlers.material_rebuild import decode_source, save_rebuilt_materi
 from atelier.paths import pak_game_path
 from atelier.repair_mappings import OlderMappings
 from atelier.storage import publish_files
-from atelier.tools import SHADER_RETOC, container_retoc, retoc_unpack_failures, uat
+from atelier.tools import SHADER_RETOC, container_retoc, retoc_key_invocation, retoc_unpack_failures, uat
 
 _PREFIX = "Marvel/Content/Marvel/"
 
@@ -116,12 +116,16 @@ def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_
 
 
 def _unpack(reader, container, output, aes, *, include_shaders=False):
+    key_args, env = retoc_key_invocation(reader, aes)
     with mod_inputs.native_input(container) as native:
-        args = [reader, "-a", aes, "unpack", native, "--game-paks-dir", PAKS, "--full-iostore-check"]
+        args = [reader, *key_args, "unpack", native,
+                "--game-paks-dir", PAKS, "--full-iostore-check"]
         if include_shaders and os.path.normcase(reader) == os.path.normcase(SHADER_RETOC):
             args.append("--include-shaders")
-        result = hostos.run_exe([*args, "-o", str(output)],
-                               capture_output=True, text=True, errors="replace", timeout=300)
+        kwargs = {"capture_output": True, "text": True, "errors": "replace", "timeout": 300}
+        if env is not None:
+            kwargs["env"] = env
+        result = hostos.run_exe([*args, "-o", str(output)], **kwargs)
     output = "\n".join(part for part in (result.stdout, result.stderr) if part)
     if result.returncode != 0 or retoc_unpack_failures(output):
         detail = output.strip()[-500:] or f"retoc exited with code {result.returncode}."
@@ -129,8 +133,12 @@ def _unpack(reader, container, output, aes, *, include_shaders=False):
 
 
 def _pack_cooked(reader, stage, output, aes):
-    result = hostos.run_exe([reader, "-a", aes, "pack", str(stage), "--game-paks-dir", PAKS,
-                            "-o", str(output)], capture_output=True, text=True, errors="replace", timeout=600)
+    key_args, env = retoc_key_invocation(reader, aes)
+    kwargs = {"capture_output": True, "text": True, "errors": "replace", "timeout": 600}
+    if env is not None:
+        kwargs["env"] = env
+    result = hostos.run_exe([reader, *key_args, "pack", str(stage), "--game-paks-dir", PAKS,
+                            "-o", str(output)], **kwargs)
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "Native pack failed.").strip()
         raise RuntimeError(detail[-800:])

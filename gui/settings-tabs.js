@@ -95,6 +95,7 @@
       }
     });
     select('all', { scrollTop: false });
+    window.AtelierMotion?.detent?.attach(nav, '.settings-tab', el => el.getAttribute('aria-selected') === 'true');
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });

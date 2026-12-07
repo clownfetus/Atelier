@@ -89,8 +89,12 @@ class MissingToolError(FileNotFoundError):
     def __init__(self, path):
         self.path = str(path)
         name = os.path.basename(self.path)
-        super().__init__(f"{name} is missing from Atelier's tools ({os.path.dirname(self.path)}). "
-                         "Open Settings > Tools and choose Repair, or reinstall Atelier.")
+        parent = os.path.dirname(self.path)
+        if os.path.basename(parent).lower() == "shaders":
+            hint = "Reinstall Atelier to restore the hardened container tool."
+        else:
+            hint = "Open Settings > Tools and choose Repair, or reinstall Atelier."
+        super().__init__(f"{name} is missing from Atelier's tools ({parent}). {hint}")
 
 
 def _resolve(args):
@@ -104,7 +108,13 @@ def _resolve(args):
             raise MissingToolError(args[0])
         return list(args), False
     argv = list(args)
-    nat  = native_tool(argv[0])
+    path = str(argv[0])
+    nat = native_tool(path)
+    # Some callers use installed_tool() to check availability before launch.
+    # Accept its exact, absolute native path via the same executable check;
+    # relative commands and .exe paths keep their ordinary resolution rules.
+    if nat is None and os.path.isabs(path) and not os.path.splitext(path)[1]:
+        nat = native_tool(path + ".exe")
     if nat:
         return [nat] + argv[1:], False
     if os.path.isabs(str(argv[0])) and not os.path.isfile(str(argv[0])):

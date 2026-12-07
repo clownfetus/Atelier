@@ -2,6 +2,8 @@
 (() => {
   'use strict';
   const themeKey = 'atelier.theme', paletteKey = 'atelier.appearance';
+  const finishKey = 'atelier.workspaceFinish', defaultPalette = 'atmospheric';
+  const readFinish = value => value === 'flat' ? 'flat' : 'atmospheric';
   const modes = ['light', 'dark'], colors = ['background', 'surface', 'foreground', 'accent'];
   const validTheme = value => ['system', ...modes].includes(value);
   const system = window.matchMedia('(prefers-color-scheme: dark)');
@@ -21,6 +23,7 @@
     contrast: {light:['#ffffff','#ededed','#000000','#003c99'], dark:['#080808','#181818','#ffffff','#afd2ff']},
     blueprint: {light:['#edf4fa','#dce8f2','#152e48','#215f9b'], dark:['#102235','#1b344c','#e4eff9','#88c5ff']},
     comic: {light:['#faf5e8','#e9e0ca','#201d17','#a12b24'], dark:['#201e19','#343028','#fff3d7','#ff9a80']},
+    atmospheric: {light:['#f6f8fc','#e7eefc','#111318','#2b7fff'], dark:['#03060e','#141a2b','#f5f7fb','#69c9ff']},
   };
   // Status colours and small category icons (SPEC section 2). Other palettes move only their lightness.
   // The mark's own colours are in tokens.css, and no theme ever touches them.
@@ -36,7 +39,7 @@
       icon: {texture: '#6b95d4', mesh: '#45ab91', material: '#eb9a72', neutral: '#b4c0ce'},
     },
   };
-  const defaults = () => ({preset: 'studio', custom: {}, saved: []});
+  const defaults = () => ({preset: defaultPalette, custom: {}, saved: []});
   const validColors = p => p && colors.every(key => typeof p[key] === 'string' && /^#[0-9a-f]{6}$/i.test(p[key]));
   const copyColors = p => Object.fromEntries(colors.map(key => [key, p[key].toLowerCase()]));
   function read(key) {
@@ -65,12 +68,13 @@
         const candidate = saved.custom?.[mode];
         if (validColors(candidate)) clean.custom[mode] = copyColors(candidate);
       }
-    } catch { /* Invalid or old storage falls back to Studio. */ }
+    } catch { /* Invalid storage falls back to the default palette. */ }
     return clean;
   }
   const savedTheme = read(themeKey);
   let preference = validTheme(savedTheme) ? savedTheme : 'system';
   let appearance = parseAppearance(read(paletteKey));
+  let finish = readFinish(read(finishKey));
   const applied = new Set();
   const resolvedMode = () => preference === 'system' ? (system.matches ? 'dark' : 'light') : preference;
   let nativeScheduled = false, lastNative = '';
@@ -143,6 +147,7 @@
     const mode = resolvedMode(), p = palette(appearance.preset, mode), root = document.documentElement;
     root.dataset.theme = mode;
     root.dataset.palette = appearance.preset;
+    root.dataset.finish = finish;
     applied.forEach(key => root.style.removeProperty(key));
     applied.clear();
     const set = (key, value) => { root.style.setProperty(key, value); applied.add(key); };
@@ -178,6 +183,8 @@
     }
     window.dispatchEvent(new Event('atelier:inks'));
     document.querySelectorAll('[data-theme-picker]').forEach(picker => { picker.value = preference; });
+    const finishPicker = document.getElementById('settings-workspace-finish');
+    if (finishPicker) finishPicker.value = finish;
     renderSaved();
     document.querySelectorAll('[data-theme-preset]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.themePreset === appearance.preset));
@@ -242,7 +249,8 @@
   window.addEventListener('storage', event => {
     if (event.key === themeKey) preference = validTheme(event.newValue) ? event.newValue : 'system';
     else if (event.key === paletteKey) appearance = parseAppearance(event.newValue);
-    else if (event.key === null) { preference = 'system'; appearance = defaults(); }
+    else if (event.key === finishKey) finish = readFinish(event.newValue);
+    else if (event.key === null) { preference = 'system'; appearance = defaults(); finish = readFinish(null); }
     else return;
     apply();
   });
@@ -259,6 +267,12 @@
         choosePreset(button);
       });
     });
+    const finishPicker = document.getElementById('settings-workspace-finish');
+    finishPicker?.addEventListener('change', () => {
+      finish = readFinish(finishPicker.value);
+      write(finishKey, finish);
+      apply();
+    });
     const name = document.getElementById('theme-palette-name'), store = document.getElementById('theme-palette-save');
     name.addEventListener('input', () => { store.disabled = !name.value.trim() || appearance.saved.length >= 24; });
     store.addEventListener('click', () => {
@@ -271,8 +285,8 @@
     });
     document.getElementById('theme-palette-delete').addEventListener('click', () => {
       appearance.saved = appearance.saved.filter(p => p.id !== appearance.preset);
-      appearance.preset = 'studio'; save();
-      document.querySelector('[data-theme-preset="studio"]').focus();
+      appearance.preset = defaultPalette; save();
+      document.querySelector(`[data-theme-preset="${defaultPalette}"]`).focus();
     });
     document.querySelectorAll('[data-theme-color]').forEach(input => {
       const update = () => {

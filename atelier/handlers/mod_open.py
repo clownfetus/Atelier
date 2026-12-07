@@ -25,7 +25,7 @@ import tempfile
 
 from atelier import config, hostos, jobs, mod_inputs
 from atelier.storage import atomic_json
-from atelier.tools import retoc_unpack_failures, uat
+from atelier.tools import retoc_key_invocation, retoc_unpack_failures, uat
 
 VERSION = 4
 _KEEP = 8                  # cached reads; older ones are removed when another mod is read
@@ -121,21 +121,26 @@ def _walk(folder):
 
 
 def _retoc(tool, args):
-    result = hostos.run_exe([tool, '-a', '0x' + config.get_aes_key()] + args, capture_output=True, timeout=900)
+    key_args, env = retoc_key_invocation(tool, config.get_aes_key())
+    kwargs = {"capture_output": True, "timeout": 900}
+    if env is not None:
+        kwargs["env"] = env
+    result = hostos.run_exe([tool, *key_args, *args], **kwargs)
     text = b'\n'.join(x for x in (result.stdout, result.stderr) if x).decode('utf-8', 'replace')
     return result.returncode, retoc_unpack_failures(text), text.strip()[-400:]
 
 
 def _manifest_package_count(container):
-    """Read the stock tool's IoStore inventory when available, independently of unpacking."""
+    """Read the stock upstream CLI's IoStore inventory when available, independently of unpacking."""
     from atelier import tools
-    tool = hostos.native_tool(tools.RETOC) or (tools.RETOC if os.path.isfile(tools.RETOC) else None)
+    tool = hostos.installed_tool(tools.RETOC)
     if not tool:
         return None
     try:
         with tempfile.TemporaryDirectory(prefix='atelier-mod-manifest-') as scratch:
             output = os.path.join(scratch, 'manifest.json')
-            result = hostos.run_exe([tool, '-a', '0x' + config.get_aes_key(),
+            key_args, _ = retoc_key_invocation(tool, config.get_aes_key())
+            result = hostos.run_exe([tool, *key_args,
                                      'manifest', container, '-o', output],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
             if result.returncode or os.path.getsize(output) > 16 * 1024**2:
@@ -169,7 +174,8 @@ def _unpack(container, out):
         return [], str(exc)
     if problem or not names:
         return [], problem
-    tool = hostos.native_tool(tools.RETOC) or (tools.RETOC if os.path.isfile(tools.RETOC) else None)
+    # Legacy .pak extraction uses upstream retoc; IoStore extraction uses container_retoc().
+    tool = hostos.installed_tool(tools.RETOC)
     if not tool:
         return [], 'The pak reader is missing. Repair the container tool in Settings → Tools.'
     code, failed, detail = _retoc(tool, ['unpack', container, '-o', out])

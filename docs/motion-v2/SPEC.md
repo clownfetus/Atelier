@@ -16,10 +16,17 @@ master A is 260u tall. Angles in degrees, SVG convention (positive = clockwise).
 These are the rules the whole system exists to keep. Every task's acceptance
 check includes them.
 
-1. **Three opaque pieces.** Texture tile (blue), mesh block (teal), material
-   disc (copper). No transparency, blending, gradients, glow, bevels or
-   outlines. The one exception is the loaders' flat, opaque colours and cuts on a
-   piece while it works (§4.7, D16).
+1. **Three opaque pieces (with Stage Contact Light D21).** Texture tile (blue),
+   mesh block (teal), material disc (copper). No transparency, blending,
+   gradients, glow, bevels or outlines at rest, in Working/Warning/Error
+   states, at Inline/Micro tiers, in Calm/Off/reduced-motion, or on static brand
+   marks and folder emblems. Two exceptions: (a) the loaders' flat, opaque
+   colours and cuts on a piece while it works (§4.7, D16), and (b) **Contact
+   Light (D21)**—at Stage tier (≥ 96 px) in Full motion only, a confirmed
+   `succeeded` impact (§4.3) may ignite a transient seam-originating jewel fill,
+   strictly clipped 26° comic halftone, luminous rim and soft ambient stage aura
+   inside the glyph SVG, which must settle cleanly back to the flat opaque
+   category pieces with zero ongoing animation frames.
 2. **Fixed layer order.** Tile at the back, mesh in the middle, disc in front,
    always. Nothing ever re-stacks, fades through, or dissolves.
 3. **The halo.** Every piece is drawn with a stroke in the colour of the surface
@@ -362,11 +369,20 @@ Impact effects (never cancelled once started):
   Complete green.
 - Colour: to Complete green over 220 ms (`colour`), disc at 0 ms, tile +60 ms,
   mesh +120 ms.
+- Contact Light (D21, Stage tier in Full motion only): alongside the impact
+  effects above, `fx.chroma` rises smoothly over 140 ms, holds across the
+  click, and settles back to `0` over 540 ms (total 1280 ms). While
+  `fx.chroma > 0`, ambient radial piece auras and a brief warm contact-bridge
+  glow sit behind the three pieces, and each piece clips a jewel gradient bed, a
+  seam-ignited 26° comic halftone dot grid, and a double-stroke luminous rim
+  strictly inside its exact SVG outline (preserving layer order tile, mesh,
+  disc).
 - Sound (if enabled): see §6.
 
 Back to the brand colours (D15): 160 ms after the effects finish, the pieces return
-to category colours over 380 ms (`colour`). The status sentence stays green. Micro
-stays green (§5). The A is otherwise at rest, and this is the end of Complete.
+to category colours over 380 ms (`colour`) and `fx.chroma` rests at `0`. The
+status sentence stays green. Micro stays green (§5). The A is otherwise at rest,
+and this is the end of Complete.
 
 ### 4.4 Warning (balance)
 

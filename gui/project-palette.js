@@ -242,9 +242,11 @@
           const target = findActiveSwatchTarget(host);
           if (typeof onPick === 'function') {
             if (target) window.AtelierMotion?.elasticSwatch?.(chip, target, hex);
+            window.AtelierAIMotion?.transferColour?.(host, chip, hex);
             onPick(hex);
           } else if (navigator.clipboard?.writeText) {
             navigator.clipboard.writeText(hex.toUpperCase()).catch(() => {});
+            window.AtelierAIMotion?.transferColour?.(host, chip, hex);
             window.toast?.(`Copied ${hex.toUpperCase()}`, 'info', 2000);
           }
         });
@@ -359,10 +361,12 @@
               if (typeof onPick === 'function') {
                 const target = findActiveSwatchTarget(host);
                 if (target) window.AtelierMotion?.elasticSwatch?.(chip, target, hex);
+                window.AtelierAIMotion?.transferColour?.(host, chip, hex);
                 onPick(hex);
                 renderMount(entry);
               } else if (navigator.clipboard?.writeText) {
                 navigator.clipboard.writeText(hex.toUpperCase()).catch(() => {});
+                window.AtelierAIMotion?.transferColour?.(host, chip, hex);
                 window.toast?.(`Copied ${hex.toUpperCase()}`, 'info', 2000);
               }
             });

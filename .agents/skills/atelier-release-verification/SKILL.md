@@ -20,6 +20,8 @@ Read this Markdown and its references in any agent that can access them. Client-
 3. Complete the [Agent skill maintenance gate](references/release-gates.md#agent-skill-maintenance) at the exact candidate SHA. Record an explicit verdict (`Updated`, `No impact`, or `Blocked`) for **Design System**, **Mod Workflows**, and **Release Verification**, and verify any shipped skill archives against that SHA.
 4. Bind packaged checks and updater handoff receipts to the signed artifacts, verify public delivery and `sync-changelog` where published, and report separated evidence tiers. Note: successful `Checks` on upstream `main` can queue an automatic patch release.
 
+For a consolidated dependency and UI patch, classify the changes by risk before selecting checks. Review unique branch and worktree changes without assuming all open drafts are additive. Record a freeze-point SHA, and rerun affected gates if integration, fixes or notes change the resulting candidate. Use comprehensive browser coverage, both packaged operating systems and the actual previous-release upgrade checks for affected installation paths. For MCP changes, verify both supported stdio protocol modes and the selected-only cooked readback separately from packaged-app checks.
+
 ## Hard rules
 
 - Status and verification requests are strictly read-only — never dispatch `release.yml`, publish a draft, or mutate releases unless explicitly authorised.

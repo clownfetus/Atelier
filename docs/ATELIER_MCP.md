@@ -100,6 +100,25 @@ Material inspection reports only the supported cooked instance's authored values
 
 Run `python tests/mcp_texture_smoke.py` from the source environment for SDK stdio initialize, list, argument validation, material-only opt-in and isolation checks. The Windows **Agent skills and SDK stdio** job in [Checks](../.github/workflows/checks.yml) runs this protocol-only command with a report directory.
 
+For an MCP dependency or transport change, run the protocol fixture twice from the same candidate's source environment. With the SDK pinned to 2.3.0, the default `ClientSession` path negotiates `2025-11-25`; setting `ATELIER_MCP_SMOKE_MODERN=1` selects the SDK `Client` path and requires `2026-07-28`. Use separate report directories for the two runs and record `mcp.protocolVersion` from each `result.json`:
+
+```bash
+python tests/mcp_texture_smoke.py --report-dir <legacy-report>
+ATELIER_MCP_SMOKE_MODERN=1 python tests/mcp_texture_smoke.py --report-dir <modern-report>
+```
+
+PowerShell (use a clean test shell):
+
+```powershell
+$env:ATELIER_MCP_SMOKE_MODERN = '0'
+python tests/mcp_texture_smoke.py --report-dir '<legacy-report>'
+$env:ATELIER_MCP_SMOKE_MODERN = '1'
+python tests/mcp_texture_smoke.py --report-dir '<modern-report>'
+Remove-Item Env:ATELIER_MCP_SMOKE_MODERN
+```
+
+The Windows CI job at this revision runs the default protocol fixture; run the modern path separately unless the candidate's CI explicitly runs it. For a native tool or MCP bridge change, repeat both modes with verified tools and separate native reports.
+
 For the cooked round trip run `python tests/mcp_texture_smoke.py --tools <verified-Tools-directory> --report-dir <new-report-directory>`. The native runner builds from the [synthetic fixture](../tests/fixtures/mcp/README.md). It verifies swatches, project isolation and rejection of missing or stale indexed source containers. It also previews and saves two 8×8 texture edits, exports one, verifies the other is absent from the cooked IoStore inventory, and decodes the exported pixels. It writes the receipt, preview, readback and server logs under the report directory. Omit the report option to use temporary storage.
 
 On Windows at source `e9b6c03dd55304bd1cad24fe0c330f3a932becb8`, direct Codex App Server `mcpServer/tool/call` calls on the synthetic fixture returned original material values, refused an unapproved same-basename material and left project files unchanged during inspection. The texture calls previewed and saved both edits, exported only the selected edit and verified its saved pixels by native cooked readback. The independent Windows SDK native fixture also passed at that SHA. The earlier texture-only check at `2dd3c08cf4574937e1bc4813bc5db48dcc598250` used Codex App Server 0.167.0-alpha.4.1, Python 3.15 and UAssetTool v1.5.8-atelier.1+deb6f32.

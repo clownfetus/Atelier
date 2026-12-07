@@ -44,7 +44,8 @@ as a self-contained executable under `Tools/AtelierAudioTools` on both platforms
 Atelier supplies the paths to its packaged vgmstream and Oodle tools when launching
 the companion.
 
-The lock pins XzoundWave's open-source engine and its UAssetToolRivals submodule.
+The lock pins XzoundWave's open-source engine and explicitly overrides its UAssetToolRivals
+gitlink to the same upstream v1.5.9 revision as the standalone tool.
 The build applies the patches in [`patches/XzoundWave`](patches/XzoundWave).
 `AtelierAudioTools=true` selects the separate decoder and omits XzoundWave's spoken
 number recordings. The companion version of UAssetToolRivals contains its asset
@@ -97,6 +98,13 @@ rollback, and records the result in `Tools/tools.json`. "Latest upstream" is nev
 own: the daily [tool-updates workflow](../.github/workflows/tool-updates.yml) proposes a pull
 request, and only a merged channel reaches users. Run the native suites (`tests/native_*.py`)
 against a real game install before merging one.
+
+Windows IoStore extraction always uses the separately built and locked `retoc-shaders` helper.
+A newer upstream CLI installed through Settings > Tools does not replace it, including for
+mod review and repair. If the Windows helper is missing, repair the toolset rather than
+substituting the release CLI. On Windows, `Tools/retoc/retoc-rivals-cli.exe` from Settings > Tools
+is used only for legacy `.pak` review and optional IoStore manifest inventory; `retoc-shaders`
+is bundled with Atelier releases. Linux continues to use the upstream native CLI.
 
 ## The shader tool
 

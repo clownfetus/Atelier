@@ -109,8 +109,17 @@ def run_export_review_checks(page, context, url, report, checks):
         assert 'D:/Fixture/mods' in overlay.inner_text()
         assert 'Included changes · 3' in overlay.inner_text()
         assert 'Excluded changes · 2' in overlay.inner_text()
-        assert 'Unsupported export type: blueprint' in overlay.inner_text()
-        assert 'Not selected' in overlay.inner_text()
+        slip = overlay.get_by_role('region', name='Package contents')
+        expect(slip).to_be_visible()
+        expected_included = ['Characters/Fixture/MI_Body', 'Characters/Fixture/T_Body', 'Audio/Banks/bank-fixture/42']
+        rows = slip.get_by_role('listitem')
+        expect(rows.filter(has=review.get_by_text('Included', exact=True))).to_have_count(3)
+        assert rows.filter(has=review.get_by_text('Included', exact=True)).locator('code').all_text_contents() == expected_included
+        blocked = rows.filter(has=review.get_by_text('Cannot export', exact=True))
+        expect(blocked.locator('code')).to_have_text('Blueprints/BP_Fixture')
+        expect(blocked.get_by_text('Unsupported export type: blueprint')).to_be_visible()
+        unselected = rows.filter(has=review.get_by_text('Not selected', exact=True))
+        expect(unselected.locator('code')).to_have_text('Characters/Fixture/SK_Body')
         assert overlay.get_by_text('3 of 5 included', exact=True).is_visible()
         assert overlay.get_by_text('Body material', exact=True).is_visible()
         assert overlay.get_by_text('Voice line', exact=True).is_visible()
@@ -155,9 +164,17 @@ def run_export_review_checks(page, context, url, report, checks):
         review.locator('#install-btn').click()
         destination.select_option('export')
         expect(overlay.get_by_text('Included changes · 3', exact=True)).to_be_visible()
+        review.emulate_media(reduced_motion='reduce')
+        for theme in ('dark', 'light'):
+            review.locator('#settings-theme').select_option(theme, force=True)
+            expect(slip).to_be_visible()
+            expect(unselected).to_be_in_viewport(ratio=1)
+            expect(confirm).to_be_in_viewport(ratio=1)
+            overlay.locator('.export-review-modal').screenshot(path=str(report / f'packing-slip-{theme}.png'), animations='disabled')
+        review.emulate_media(reduced_motion='no-preference')
         confirm.click()
         wait_for_request(pending, 'export with hidden tray rows')
-        expected = ['Characters/Fixture/MI_Body', 'Characters/Fixture/T_Body', 'Audio/Banks/bank-fixture/42']
+        expected = expected_included
         request = installs.pop()
         assert request['body']['items'] == expected
         assert request['body']['copy_to_mods'] is False
@@ -171,7 +188,7 @@ def run_export_review_checks(page, context, url, report, checks):
         expect(review.locator('#sidebar-list .sb-item')).to_have_count(5)
         review.set_viewport_size({'width': 1400, 'height': 900})
         conflicts.clear()
-        checks.append('Tray visibility round-trips with keyboard at 1024×768; filtered export sends the exact three exportable included paths and exports only')
+        checks.append('Review mod distinguishes included, unchecked and blocked edits by exact path in both themes; the filtered export sends exactly the three reviewed paths')
 
         # A draft created after reviewing, or while the conflict request is in flight,
         # must not silently export the last saved material values.

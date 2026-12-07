@@ -42,7 +42,10 @@ notice. On Linux, choose the x86-64 AppImage and follow the [Linux setup guide](
 </details>
 
 In **Menu → Settings → Appearance**, choose Light, Dark or System mode, select
-a preset or save your own palette. In the desktop app, **Interface scale** adjusts
+a preset or save your own palette. New setups start with Atmospheric. The
+**Workspace finish** uses the active palette, so the Atmospheric finish does
+not replace a palette you already saved. Choose **Flat** to turn the finish off;
+High contrast always uses Flat. In the desktop app, **Interface scale** adjusts
 the whole workspace from 75% to 125% and remembers your choice. Press **Ctrl+Plus**
 or **Ctrl+Minus** to adjust it from anywhere, or **Ctrl+0** to return to 100%.
 Use the arrow in the **Mod tray** header to show or hide its tools, filters and
@@ -87,8 +90,9 @@ comma-separated mask per LOD for a single mesh. Bit zero corresponds to material
 
 ## Updates
 
-Atelier checks for the latest published release on launch. Choose **Download
-Update**, then **Restart and Update** when you’re ready. **Restart Later** lets
+Atelier checks for the latest published release on every launch. **Later** only dismisses the current offer. To check again, use **Menu → Check for Atelier updates**. **Check for tool updates** in Settings only updates the modding tools.
+
+Choose **Download Update**, then **Restart and Update** when you’re ready. **Restart Later** lets
 you finish your work first. Compatible Windows updates download only changed
 app files. Skipped versions may use the full package, and runtime changes use
 the installer. Linux replaces the AppImage on restart. The updater verifies
@@ -130,8 +134,10 @@ archives. Deleting an entire project is permanent and asks for confirmation.
 
 ## Model Studio and Showcase
 
-Open a costume to inspect it in 3D. Click a part of the model to find its
-material controls, switch between **Original** and **Edited**, or drag the
+Open a costume to inspect it in 3D. If an exact full-body render is available
+from the installed game, Atelier shows it while the model loads and removes
+it when loading ends. Click a part of the model to jump to its **Colour regions**
+when available, switch between **Original** and **Edited**, or drag the
 **Compare** wipe between textures. Change the lighting, isolate parts, or use
 **Assembly View**’s panels (toggleable via **Hide panels**) to inspect the
 selected surface’s material and texture slots.
@@ -175,16 +181,25 @@ weight adjustments.
 
 ### Recolour texture
 
-In **Model Studio**, select a surface with a base-colour (`Diffuse`) map that does not use dye parameters or a custom replaced image, then scroll to **Recolour texture** in the right-hand inspector:
+Open **Recolour costume** or select a part in **Model Studio**. **Colour regions**
+appears first when that part supports it. In the guided workspace, open
+**Advanced** for materials and shader controls.
+
+For a part with an editable base-colour (`Diffuse`) map that does not use dye parameters or a custom replaced image, use these controls:
 
 - **Whole texture** blends one target colour across the entire `Diffuse` map using **Colour**, **Hue**, **Multiply**, **Screen**, **Overlay**, or **Soft light** at any **Strength** (`0%–100%`).
 - **Colour regions** isolates up to six individual colour panels while automatically protecting neutral blacks, charcoal seams, and whites:
-  - Click **Detect colours** to find the texture’s main hues automatically, or click **Pick from model** and sample directly on the 3D mesh or the **Diffuse** card below (press **Esc** to cancel).
+  - Atelier detects the main hues when the eligible texture is ready. Use **Detect colours** to scan again, or choose **Pick from model** and sample the mesh or the **Diffuse** card (press **Esc** to cancel).
   - Set each region’s target hex colour, **Blend** mode, and **Tolerance** slider (`5%–100%`) to widen or tighten the mask.
 - **Tone curve** adjusts overall brightness cleanly across channels.
 - **Apply recolour** bakes the result from the game’s original texture and stores a reversible recipe in `project.json`, so re-adjusting replaces your edit instead of stacking. Use **Cancel preview** to discard unapplied changes or **Restore original texture** to revert.
 
-To try Colour regions, change Spider-Man’s red-and-blue suit to orange and green. [Recolour your first costume](tutorials/first-recolour.md)
+On supported costumes that use a native **Colour ID** map, the same section
+instead shows verified dye regions. Changing one saves a material colour, not
+the mask or diffuse texture. If Atelier cannot verify the map, use the shader
+colour controls rather than treating an unverified region as a match.
+
+To try diffuse Colour regions, change Spider-Man’s red-and-blue suit to orange and green. [Recolour your first costume](tutorials/first-recolour.md)
 
 ### Replace a texture with your own image
 
@@ -351,6 +366,21 @@ With **Replace RGB**, enable **Preserve intensity** to keep each colour’s
 original peak RGB value when applying a new colour. This also preserves HDR
 values above 1 where the asset stores RGB together.
 
+### Full-body costume renders
+
+When the installed game has an exact full-body render, Atelier uses it for the
+costume's **Meshes** folder cover. Choose **Full body** in the costume picker or
+the Library's **Heroes** costume rail to switch from portraits. If the exact
+image is missing or blank, those surfaces fall back to their normal artwork or
+folder icon.
+
+For one known target costume, **Review mod** can show the stock cut-out labelled
+**Game original**. It identifies the target, not the edits in your export. These
+images are read on demand from the installed game and are never added to a mod.
+[Hero Audit](../.agents/skills/atelier-mod-workflows/references/hero-audit.md)
+uses the exact installed render for front appearance checks, not as evidence of
+rear, pose, form or motion parity.
+
 ## Skin Swapper mods
 
 Atelier can package an edited character mesh for the in-game Skin Swapper.
@@ -376,6 +406,18 @@ modelling format such as FBX. Re-saving in Blender or recooking alone is
 insufficient. Other selected edits, including materials and textures, are listed
 under **Left out of this Skin Swapper mod**. The Companion App manages `skins.txt`.
 If this format is disabled by Project Galacta, the build review explains why.
+
+Atelier checks for a complete Galacta bundle in the configured Mods folder and
+common Mods locations, with the old Paks location as a detection fallback.
+This check does not install or move Galacta.
+
+Galacta 1.7 adds optional lobby meshes and custom portraits. Atelier’s exporter
+still builds gameplay meshes only. A lobby mesh is not interchangeable with
+the gameplay mesh: use Galacta’s manual authoring workflow for that slot. To
+make portrait artwork, open a costume in **Model Studio → Capture → Save Galacta
+portrait PNG**. Model Studio frames the costume and downloads a 684 × 684 PNG
+without a title or swatches. This is source artwork for a new UI texture, not
+a cooked portrait or an asset automatically included in the mod.
 
 [Project Galacta Skin Swapping guide](https://projectgalacta.dev/docs/skin-swapping/) ·
 [Skin Swapper integration testing](skin-swapper-testing.md)

@@ -139,12 +139,12 @@ class LiveRoutes(unittest.TestCase):
             root = Path(checkout)
             (root / 'atelier').mkdir()
             (root / 'atelier' / 'mcp_stdio.py').touch()
-            (root / 'requirements-mcp.txt').write_text('mcp==1.29.0\n', encoding='utf-8')
+            (root / 'requirements-mcp.txt').write_text('mcp==2.3.0\n', encoding='utf-8')
             with patch.object(R, 'ROOT', str(root)):
                 self.assertEqual(http(endpoint, 'POST', b'{}', 'application/json')[0], 405)
                 with patch.object(sys, 'frozen', True, create=True):
                     self.assertEqual(http(endpoint), (200, b'{"source": false}'))
-                with patch('importlib.metadata.version', return_value='1.29.0'):
+                with patch('importlib.metadata.version', return_value='2.3.0'):
                     code, payload = http(endpoint)
                     self.assertEqual(code, 200)
                     self.assertEqual(json.loads(payload), {
@@ -152,7 +152,7 @@ class LiveRoutes(unittest.TestCase):
                         'platform': 'windows' if os.name == 'nt' else 'posix',
                         'checkout': root.as_posix(), 'python': Path(sys.executable).as_posix(),
                     })
-                with patch('importlib.metadata.version', return_value='0.0'):
+                with patch('importlib.metadata.version', return_value='1.30.0'):
                     self.assertFalse(json.loads(http(endpoint)[1])['sdk_ready'])
 
     def setUp(self):
@@ -176,6 +176,75 @@ class LiveRoutes(unittest.TestCase):
                 self.assertIn(status, (403, 415))
                 self.assertFalse(json.loads(payload)['ok'])
                 self.assertEqual(self.marker.read_text(encoding='utf-8'), 'mod work')
+
+    def test_desktop_actions_use_the_existing_json_guard_and_never_run_from_get(self):
+        endpoints = ("/api/open_explorer", "/api/open_with", "/api/open_export_folder")
+        with patch.object(R.hostos, "reveal") as reveal, patch.object(R.hostos, "open_with") as edit:
+            for endpoint in endpoints:
+                with self.subTest(endpoint=endpoint):
+                    self.assertEqual(http(endpoint)[0], 405)
+                    self.assertEqual(http(endpoint, "POST", b"{}", "text/plain")[0], 415)
+            reveal.assert_not_called()
+            edit.assert_not_called()
+
+    def test_project_image_and_reveal_stay_inside_the_current_project(self):
+        root = self.marker.parent
+        picture = root / "Texture.png"
+        picture.touch()
+        other_project = root.with_name("other")
+        other_project.mkdir(exist_ok=True)
+        self.addCleanup(shutil.rmtree, other_project, True)
+        another_picture = other_project / "Texture.png"
+        another_picture.touch()
+        opts = {"X_ATELIER_PROJECT": root.name}
+        with patch.object(R.hostos, "reveal") as reveal, patch.object(R.hostos, "open_with") as edit:
+            self.assertEqual(post_json("/api/open_explorer", {"game_rel": "Texture"}, **opts)[0], 200)
+            reveal.assert_called_once_with(str(picture.resolve()), select=True)
+            self.assertEqual(post_json("/api/open_with", {"game_rel": "Texture"}, **opts)[0], 200)
+            edit.assert_called_once_with(str(picture.resolve()), None)
+            reveal.reset_mock()
+            edit.reset_mock()
+            self.assertEqual(post_json("/api/open_explorer", {"path": str(another_picture)}, **opts)[0], 403)
+            self.assertEqual(post_json("/api/open_with", {"path": str(another_picture)}, **opts)[0], 403)
+            reveal.assert_not_called()
+            edit.assert_not_called()
+
+    def test_export_reveal_uses_managed_folders_or_a_completed_job_receipt(self):
+        exports = Path(R.ASSETS_MODS)
+        exports.mkdir(exist_ok=True)
+        output = exports / "Generated.pak"
+        output.touch()
+        self.addCleanup(output.unlink)
+        # The native picker can replace an existing mod outside the export directory.
+        # Only the completed job reference, not an arbitrary path, may reveal that output.
+        replacement = self.marker.parent / "Completed.zip"
+        replacement.touch()
+        backup = Path(R.ASSETS) / "repatch-backups" / "Previous.zip"
+        backup.parent.mkdir(exist_ok=True)
+        backup.touch()
+        self.addCleanup(backup.unlink)
+        receipt = {"state": "succeeded", "kind": "repatch",
+                   "result": {"ok": True, "replacement": {"path": str(replacement), "backup": str(backup)}}}
+        with patch.object(R.hostos, "reveal") as reveal, patch.object(R.jobs, "manager") as manager:
+            manager.return_value.snapshot.return_value = receipt
+            self.assertEqual(post_json("/api/open_export_folder", {})[0], 200)
+            self.assertEqual(post_json("/api/open_export_folder", {"select": str(output)})[0], 200)
+            self.assertEqual(post_json("/api/open_export_folder", {"select": str(replacement)})[0], 403)
+            code, _ = post_json("/api/open_export_folder", {"job_id": "receipt", "artifact": "replacement"},
+                                X_ATELIER_PROJECT=self.marker.parent.name)
+            self.assertEqual(code, 200)
+            manager.return_value.snapshot.assert_called_once_with("receipt", self.marker.parent.name)
+            self.assertEqual(post_json("/api/open_export_folder", {"job_id": "receipt", "artifact": "backup"},
+                                       X_ATELIER_PROJECT=self.marker.parent.name)[0], 200)
+            self.assertEqual([c.args[0] for c in reveal.call_args_list],
+                             [str(exports.resolve()), str(output.resolve()),
+                              str(replacement.resolve()), str(backup.resolve())])
+            self.assertEqual([c.kwargs["select"] for c in reveal.call_args_list], [False, True, True, True])
+            manager.return_value.snapshot.return_value = {**receipt, "state": "failed"}
+            reveal.reset_mock()
+            self.assertEqual(post_json("/api/open_export_folder",
+                                       {"job_id": "receipt", "artifact": "replacement"})[0], 403)
+            reveal.assert_not_called()
 
     def test_rebinding_page_cannot_read_settings(self):
         status, payload = http('/api/setup_status', HOST='attacker.example:8767')

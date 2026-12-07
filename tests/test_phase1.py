@@ -4,6 +4,7 @@ No game install required: synthetic containers (fake_paks.py) reproduce the two 
 shapes seen in user logs, and the subprocess layer is stubbed.
 """
 import os, sys, json, time, shutil, tempfile, threading, subprocess, traceback
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -394,56 +395,51 @@ import bottle
 import atelier.web.routes as R
 
 
-def _call(qs, reveal=None):
-    bottle.request.bind({"QUERY_STRING": qs, "REQUEST_METHOD": "GET",
-                         "PATH_INFO": "/api/open_explorer"})
+def _call(root, body, reveal=None):
+    from unittest.mock import patch
+    bottle.request.bind({"REQUEST_METHOD": "POST", "PATH_INFO": "/api/open_explorer",
+                         "bottle.request.json": body})
     bottle.response.bind()
-    real = R.hostos.reveal
-    R.hostos.reveal = reveal or (lambda *a, **k: None)
-    try:
-        return json.loads(R.api_open_explorer())
-    finally:
-        R.hostos.reveal = real
+    with patch.object(R, "get_import_root", return_value=root), \
+            patch.object(R.hostos, "reveal", side_effect=reveal):
+        return R.api_open_explorer()
 
 
 def t_missing_path_reports():
-    d = _call("path=/definitely/not/here/nope.png")
-    assert d["ok"] is False and "import or export" in d["error"], d
+    with tempfile.TemporaryDirectory() as root:
+        d = _call(root, {"path": os.path.join(root, "unimported", "image.png")})
+        assert d["ok"] is False and "Import" in d["error"], d
 
 
 def t_no_path_reports():
-    d = _call("")
-    assert d["ok"] is False and "No path" in d["error"], d
+    with tempfile.TemporaryDirectory() as root:
+        d = _call(root, {})
+        assert d["ok"] is False and "No path" in d["error"], d
 
 
 def t_existing_path_ok():
-    f = tempfile.NamedTemporaryFile(suffix=".png", delete=False); f.close()
-    try:
-        d = _call("path=" + f.name)
-        assert d["ok"] is True and d["path"] == f.name, d
-    finally:
-        os.unlink(f.name)
+    with tempfile.TemporaryDirectory() as root:
+        f = Path(root) / "image.png"
+        f.touch()
+        d = _call(root, {"path": str(f)})
+        assert d["ok"] is True and Path(d["path"]) == f.resolve(), d
 
 
 def t_reveal_failure_is_reported():
-    f = tempfile.NamedTemporaryFile(suffix=".png", delete=False); f.close()
-    try:
+    with tempfile.TemporaryDirectory() as root:
+        f = Path(root) / "image.png"
+        f.touch()
         def boom(*a, **k): raise RuntimeError("no xdg-open available")
-        d = _call("path=" + f.name, reveal=boom)
+        d = _call(root, {"path": str(f)}, reveal=boom)
         assert d["ok"] is False and "xdg-open" in d["error"], d
-    finally:
-        os.unlink(f.name)
 
 
 def t_directory_fallback_still_selects_parent():
-    tmp = tempfile.mkdtemp()
-    seen = {}
-    def rec(p, select=True): seen["p"], seen["s"] = p, select
-    try:
-        d = _call("path=" + os.path.join(tmp, "not-yet.png"), reveal=rec)
-        assert d["ok"] is True and seen["p"] == tmp and seen["s"] is False, (d, seen)
-    finally:
-        shutil.rmtree(tmp)
+    with tempfile.TemporaryDirectory() as root:
+        seen = {}
+        def rec(p, select=True): seen["p"], seen["s"] = p, select
+        d = _call(root, {"path": os.path.join(root, "not-yet.png")}, reveal=rec)
+        assert d["ok"] is True and Path(seen["p"]) == Path(root).resolve() and seen["s"] is False, (d, seen)
 
 
 def t_windows_reveal_uses_item_and_parent():

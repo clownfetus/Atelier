@@ -117,6 +117,16 @@ def run_material_workflow_checks(page, context, url, report, checks):
         assert tab.evaluate('materialDirtyCount()') == 0
         checks.append('Material colors, dye regions and scalars are grouped; saved/game-original comparisons are read-only and per-row restore changes only the draft')
 
+        mask_label = tab.locator('[data-dye-mask-name]')
+        assert mask_label.count() == 0
+        label = "T_Paint &amp; Trim's Mask"
+        tab.evaluate("name => {matEditor.dyeable = true; matEditor.dyeMask = 'Fixture/Masks/' + name; renderMatEditor();}", label)
+        assert mask_label.text_content() == label
+        assert mask_label.evaluate('el => el.childNodes.length === 1 && el.firstChild.nodeType === Node.TEXT_NODE')
+        tab.evaluate("() => {matEditor.dyeable = false; matEditor.dyeMask = ''; renderMatEditor();}")
+        assert mask_label.count() == 0
+        checks.append('The optional material mask filename is rendered as literal text, without changing the project')
+
         tab.evaluate("matScalar(0, '.6', false)")
         tab.locator('#mat-close').click()
         tab.locator('#atelier-confirm-cancel').click()

@@ -32,14 +32,24 @@ class ColourRegionsBrowserTest(unittest.TestCase):
           const {createViewportRecolour} = await import('/viewport-recolour.js');
           const info = {texture_roles:{basecolor:'Fixture/T_Body_D'}};
           const json = body => ({ok:true, json:async () => body});
-          const state = window.fixture = {reads:[], previews:[], writes:[], detected:[], samples:[]};
+          const state = window.fixture = {reads:[], previews:[], writes:[], detected:[], samples:[], checks:[], version:0};
           const api = {
-            rebuild:() => document.querySelector('main').replaceChildren(editor.section('Body', info)),
+            rebuild:() => {
+              const section = state.closed ? null : editor.section('Body', info);
+              document.querySelector('main').replaceChildren(...(section ? [section] : []));
+            },
+            modelScope:() => state.version,
+            sourceReady:(_name, texture) => state.ready === texture,
             materials:() => [], retint() {}, note() {}, applied() {},
             loader:{loadAsync:async () => ({dispose() {}})},
             async fetch(path, options = {}) {
               if (path.includes('?')) return new Promise(done => state.reads.push(body => done(json(body))));
-              if (path.endsWith('/detect')) return json({ok:true, colours:state.detected});
+              if (path.endsWith('/detect')) {
+                state.checks.push(JSON.parse(options.body).game_rel);
+                if (state.holdDetect) return new Promise(done => state.releaseDetect = colours => done(json({ok:true,colours})));
+                if (state.failedDetect) return json({ok:false,error:'The original texture could not be read.'});
+                return json({ok:true, colours:state.detected});
+              }
               if (path.endsWith('/sample')) return new Promise(done => state.samples.push(colour => done(json({ok:true,colour}))));
               const recipe = JSON.parse(options.body);
               if (path.endsWith('/preview')) {
@@ -53,7 +63,12 @@ class ColourRegionsBrowserTest(unittest.TestCase):
             },
           };
           const editor = state.editor = createViewportRecolour(api);
-          state.selectTexture = texture => { info.texture_roles.basecolor = texture; api.rebuild(); };
+          state.selectTexture = texture => { info.texture_roles.basecolor = texture; state.closed = false; api.rebuild(); };
+          state.readyTexture = warm => {
+            state.ready = info.texture_roles.basecolor;
+            editor.sourceLoaded('Body', state.ready, warm);
+          };
+          state.redraw = api.rebuild;
           api.rebuild();
         }""")
         self.regions = page.get_by_role('tab', name='Colour regions')
@@ -74,6 +89,7 @@ class ColourRegionsBrowserTest(unittest.TestCase):
         self.page.evaluate("() => {fixture.editor.handlePick({materialName:'Body', u:0.5, v:0.5});}")
 
     def draft(self):
+        self.page.get_by_role('tab', name='Whole texture').click()
         self.page.get_by_label('Target colour', exact=True).fill('#558811')
         expect(self.page.get_by_text('Preview only', exact=True)).to_be_visible()
 
@@ -100,6 +116,104 @@ class ColourRegionsBrowserTest(unittest.TestCase):
         page.get_by_role('tab', name='Colour regions').click()
         expect(page.get_by_text('Saved to project', exact=True)).to_be_visible()
         self.assertEqual(page.evaluate('fixture.animationStarts'), expected)
+
+    def test_regions_default_and_detection_is_read_only_after_real_diffuse(self):
+        page = self.page
+        self.load()
+        expect(self.regions).to_have_attribute('aria-selected', 'true')
+        page.wait_for_timeout(100)
+        self.assertEqual(page.evaluate('fixture.checks'), [])
+        page.evaluate("fixture.detected=['#FF0000','#ff0000','#bad']")
+        page.evaluate('fixture.readyTexture(false)')
+        expect(page.locator('.vp-recolour-target')).to_have_value('#ff0000')
+        page.evaluate('fixture.redraw();fixture.readyTexture(false)')
+        expect(self.apply).to_be_disabled()
+        self.assertEqual(page.evaluate('fixture.checks'), ['Fixture/T_Body_D'])
+        self.assertEqual(page.evaluate('[fixture.previews,fixture.writes,fixture.editor.pending()]'), [[],[],False])
+
+    def test_single_diffuse_warms_without_selection_and_does_not_run_twice(self):
+        page = self.page
+        page.evaluate('fixture.closed=true; fixture.editor.discard(); fixture.reads.length=0; fixture.redraw()')
+        page.evaluate("fixture.detected=['#00FF00']; fixture.readyTexture(true)")
+        page.wait_for_function('fixture.checks.length === 1')
+        expect(page.locator('.vp-recolour')).to_have_count(0)
+        page.evaluate("fixture.selectTexture('Fixture/T_Body_D')")
+        self.load()
+        expect(page.locator('.vp-recolour-target')).to_have_value('#00ff00')
+        self.assertEqual(page.evaluate('fixture.checks'), ['Fixture/T_Body_D'])
+
+    def test_stale_detection_ignored_and_manual_still_works_without_map(self):
+        page = self.page
+        self.load()
+        page.evaluate('fixture.holdDetect=true;fixture.readyTexture(false)')
+        page.wait_for_function('fixture.checks.length === 1')
+        page.evaluate("fixture.selectTexture('Fixture/Other_D'); fixture.releaseDetect(['#FF0000'])")
+        self.load()
+        page.evaluate('fixture.holdDetect=false')
+        expect(page.locator('.vp-recolour-target')).to_have_count(0)
+        self.detect(['#44FF00'])
+        expect(page.locator('.vp-recolour-target')).to_have_value('#44ff00')
+        expect(self.apply).to_be_disabled()
+
+    def test_whole_texture_choice_survives_rebuild_and_saved_whole_edit_opens_whole(self):
+        page = self.page
+        self.load({'colour':'#448899', 'mode':'color', 'strength':1})
+        whole = page.get_by_role('tab', name='Whole texture')
+        expect(whole).to_have_attribute('aria-selected', 'true')
+        page.evaluate('fixture.readyTexture(false)')
+        page.wait_for_timeout(100)
+        self.assertEqual(page.evaluate('fixture.checks'), [])
+        self.regions.click()
+        page.wait_for_function('fixture.checks.length === 1')
+        whole.click()
+        page.evaluate('fixture.redraw()')
+        expect(whole).to_have_attribute('aria-selected', 'true')
+
+    def test_native_id_reads_only_verified_used_indices_and_exposes_shader_controls(self):
+        page = self.page
+        page.evaluate('''async () => {
+          const {createNativeRegions} = await import('/viewport-native-regions.js');
+          const info = {dyeable:true, game_rel:'Materials/MI_Body', textures:{
+            BaseColor:'Fixtures/Body_D', DyeingTexture:'Fixtures/Body_ColorID'}, colors:[
+              {name:'Region 0 - ColorA'}, {name:'Region 1 - ColorA'},
+              {name:'Region 3 - ColorA'}, {name:'Region 7 - ColorA'}, {name:'Region 3 - ColorB'}]};
+          const state = fixture.id = {ready:false, version:1, reads:[], changes:[], writes:[], mask:info.textures.DyeingTexture};
+          const editor = createNativeRegions({
+            scope:()=>state.version, sourceReady:()=>state.ready, selected:()=>true, rebuild:()=>state.render(),
+            async fetch(path, options={}) {
+              state.reads.push([path, options.method || 'GET']);
+              return {ok:true,json:async () => ({dyeable:true, mask:state.mask, diffuse:'Fixtures/Body_D',
+                used:{'0':10,'1':0,'3':12,'7':17}})};
+            },
+          });
+          state.render = () => {
+            const render = editor.section('Body', info, (colour, label) => {
+              const field = document.createElement('input'); field.type='color';
+              field.setAttribute('aria-label',label);
+              field.oninput = () => state.changes.push([colour.name, field.value]);
+              return field;
+            });
+            document.querySelector('main').replaceChildren(render.node);
+            editor.sourceLoaded('Body', info);
+          };
+          state.render();
+        }''')
+        expect(page.get_by_text('Waiting for the native Colour ID preview.')).to_be_visible()
+        self.assertEqual(page.evaluate('fixture.id.reads'), [])
+        page.evaluate('fixture.id.ready=true; fixture.id.render()')
+        expect(page.get_by_label('Region 3 colour')).to_be_visible()
+        expect(page.get_by_label('Region 7 colour')).to_be_visible()
+        expect(page.get_by_label('Region 0 colour')).to_have_count(0)
+        expect(page.get_by_label('Region 1 colour')).to_have_count(0)
+        self.assertEqual(page.evaluate('fixture.id.reads'), [['/api/dye_info?game_rel=Materials%2FMI_Body','GET']])
+        self.assertEqual(page.evaluate('fixture.id.changes'), [])
+        page.get_by_label('Region 3 colour').fill('#8844ff')
+        self.assertEqual(page.evaluate('fixture.id.changes'), [['Region 3 - ColorA','#8844ff']])
+        self.assertEqual(page.evaluate('fixture.id.writes'), [])
+        page.evaluate("fixture.id.version++;fixture.id.mask='Fixtures/Other_ColorID';fixture.id.render()")
+        expect(page.get_by_text('The Colour ID map could not be verified.')).to_be_visible()
+        expect(page.get_by_label('Region 3 colour')).to_have_count(0)
+        expect(page.locator('[data-colour-regions-target]')).to_have_count(0)
 
     def test_confirmed_save_pulses_once_in_full_mode(self):
         self.expect_save('full')

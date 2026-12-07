@@ -13,9 +13,8 @@ using CUE4Parse.UE4.Assets.Exports.Texture;
 using CUE4Parse.UE4.Assets.Objects;
 using CUE4Parse.UE4.Objects.Core.Misc;
 using CUE4Parse.UE4.Versions;
-using CUE4Parse_Conversion;
-using CUE4Parse_Conversion.Meshes;
-using CUE4Parse_Conversion.Meshes.glTF;
+using CUE4Parse_Conversion.Options;
+using CUE4Parse_Conversion.Writers.Gltf;
 using CUE4Parse_Conversion.Textures;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Png;
@@ -140,34 +139,23 @@ sealed class ImportService : IDisposable
     {
         asset = Asset(asset);
         var mesh = provider!.LoadPackageObject(asset);
-        var options = new ExporterOptions { MeshFormat = EMeshFormat.Gltf2, LodFormat = ELodFormat.FirstLod,
-            ExportMaterials = false, ExportMorphTargets = false, PreserveGltfMaterialSlots = true };
-        // Preview idles animate bones, not facial morphs. Portable Blender exports
-        // retain their separate complete geometry/morph pipeline.
-        MeshExporter exporter = mesh switch
-        {
-            USkeletalMesh skeletal => new MeshExporter(skeletal, options),
-            UStaticMesh stationary => new MeshExporter(stationary, options),
-            _ => throw new InvalidDataException("The selected asset is not a mesh")
-        };
-        var output = exporter.MeshLods.FirstOrDefault() ?? throw new InvalidDataException("The mesh has no renderable detail level");
+        // Preview retains source slot identities without exporting textures/morphs.
+        // Publish completed GLB bytes synchronously to preserve the cache contract.
+        var (_, data) = MeshCommand.BuildGlbs(mesh, allLods: false, morphs: false,
+            preserveMaterialSlots: true).FirstOrDefault();
+        if (data == null || data.Length == 0) throw new InvalidDataException("Mesh export failed");
         var target = Target("gltf", asset, ".glb");
-        // TryWriteToDir starts an unawaited asynchronous write in the pinned
-        // exporter. Reading/deleting its staging file races that writer on
-        // Windows. The first-LOD GLB is already complete in FileData; publish
-        // those exact bytes synchronously before returning the cache path.
-        if (output.FileData.Length == 0) throw new InvalidDataException("Mesh export failed");
         object[] slots = mesh switch
         {
-            USkeletalMesh sk => sk.SkeletalMaterials.Select((material, index) => MeshSlot(index, material.MaterialSlotName.Text,
-                material.Material, material.MaterialReferenceIsNull)).ToArray(),
-            UStaticMesh sm => (sm.StaticMaterials ?? []).Select((material, index) => MeshSlot(index, material.MaterialSlotName.Text,
-                material.MaterialInterface, material.MaterialReferenceIsNull)).ToArray(),
+            USkeletalMesh sk => (sk.SkeletalMaterials ?? []).Select((material, index) => MeshSlot(index, material.MaterialSlotName?.Text ?? "",
+                material.MaterialInterface?.ResolvedObject, material.MaterialInterface?.IsNull ?? true)).ToArray(),
+            UStaticMesh sm => (sm.StaticMaterials ?? []).Select((material, index) => MeshSlot(index, material.MaterialSlotName?.Text ?? "",
+                material.MaterialInterface?.ResolvedObject, material.MaterialInterface?.IsNull ?? true)).ToArray(),
             _ => []
         };
-        var gltfMaterials = ReadGltfMaterials(output.FileData, slots.Length);
+        var gltfMaterials = ReadGltfMaterials(data, slots.Length);
         var metadata = new { version = 1, asset, slots, gltf_materials = gltfMaterials, preview_morphs = false };
-        Publish(target, output.FileData);
+        Publish(target, data);
         Publish(Target("meshes", asset, ".json"), JsonSerializer.SerializeToUtf8Bytes(metadata));
         return new { path = target, metadata };
     }
@@ -297,7 +285,7 @@ sealed class ImportService : IDisposable
             Publish(blocks, data);
             return new { path = blocks, encoding = "blocks", format, width = mip.SizeX, height = mip.SizeY };
         }
-        var decoded = texture.Decode() ?? throw new InvalidDataException("Texture pixels are unavailable");
+        var decoded = texture.Decode(new ExportOptions()) ?? throw new InvalidDataException("Texture pixels are unavailable");
         if (decoded.Width < 1 || decoded.Height < 1 || decoded.Width > 16384 || decoded.Height > 16384
             || decoded.Width < 16 && texture.PlatformData.SizeX > 64 || decoded.Height < 16 && texture.PlatformData.SizeY > 64)
             throw new InvalidDataException("Texture mip requires the compatibility decoder");

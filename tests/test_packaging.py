@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import stage_tools as ST  # noqa: E402
 import build_update_helper as UH
+import toolchain
 
 ISS = (ROOT / "packaging" / "Atelier.iss").read_text(encoding="utf-8")
 
@@ -43,6 +44,41 @@ def section(name):
 def field(line, key):
     m = re.search(key + r':\s*"([^"]*)"', line)
     return m.group(1) if m else None
+
+
+class ToolchainSourcePins(unittest.TestCase):
+    def test_audio_companion_uses_and_redistributes_the_standalone_uasset_pin(self):
+        lock = toolchain.load_lock()
+        pin = lock["sources"]["uassettool"]["commit"]
+        self.assertEqual(lock["sources"]["xzoundwave"]["submodule_pins"],
+                         {"vendor/UAssetToolRivals": pin})
+        archives = toolchain.tool(lock, "AtelierAudioTools")["source_archives"]
+        archive = next(item for item in archives if item["git_source"] == "uassettool")
+        self.assertEqual(archive["name"], f"UAssetToolRivals-{pin[:12]}.zip")
+
+    def test_pinned_submodule_is_checked_out_before_patch_and_invalidates_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            patch_dir = root / "patches"
+            patch_dir.mkdir()
+            file = patch_dir / "0001-compat.patch"
+            file.write_text("fixture", encoding="utf-8")
+            source = {"repo": "fixture", "commit": "a" * 40, "submodules": ["vendor/asset"],
+                      "submodule_pins": {"vendor/asset": "b" * 40},
+                      "submodule_patches": {"vendor/asset": "patches"}}
+            with patch.object(toolchain, "ROOT", root), patch.object(toolchain, "CACHE", root / "cache"), \
+                 patch.object(toolchain, "run") as run:
+                first = toolchain.checkout(source, "fixture")
+                subdir = first / "vendor/asset"
+                calls = [call.args[0][3:] for call in run.call_args_list if call.kwargs.get("cwd") == subdir]
+                self.assertEqual(calls, [["fetch", "-q", "--depth", "1", "origin", "b" * 40],
+                                         ["checkout", "-q", "FETCH_HEAD"],
+                                         ["apply", "--whitespace=nowarn", str(file)]])
+                source["submodule_pins"]["vendor/asset"] = "c" * 40
+                self.assertNotEqual(toolchain.checkout(source, "fixture"), first)
+                run.reset_mock()
+                toolchain.checkout(source, "fixture", include_submodules=False)
+                self.assertFalse(any(call.kwargs["cwd"].name == "asset" for call in run.call_args_list))
 
 
 class StableAbiPackaging(unittest.TestCase):
