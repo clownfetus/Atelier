@@ -1,0 +1,136 @@
+"""Exact stock cut-out metadata and preview cache, using generated images."""
+import atexit
+from io import BytesIO
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from wsgiref.util import setup_testing_defaults
+
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+_data = tempfile.TemporaryDirectory(prefix='atelier-fullskin-tests-')
+os.environ['ATELIER_DATA_DIR'] = _data.name
+from atelier import config, fullskin
+from atelier.catalogue import Catalogue
+from atelier.web import routes
+atexit.register(lambda: (routes._observer.stop(), routes._observer.join(), _data.cleanup()))
+
+SKIN = '1067300'
+ASSET = 'UI/Textures/Show/Skin/FullSkin/img_skin_1067300_full.uasset'
+CONTAINER = 'pakchunkUI-Windows.utoc'
+URL = '/api/catalogue/fullskin/' + SKIN
+
+
+def entry(path=ASSET, container=CONTAINER):
+    return (path, container, 'Marvel/Content/Marvel/')
+
+
+def request(url):
+    env = {}
+    setup_testing_defaults(env)
+    env.update(PATH_INFO=url, REQUEST_METHOD='GET')
+    received = []
+    response = routes.app(env, lambda status, headers, exc_info=None: received.append((status, dict(headers))))
+    try:
+        data = b''.join(response)
+    finally:
+        if hasattr(response, 'close'):
+            response.close()
+    status, headers = received[0]
+    return int(status.split()[0]), headers, data
+
+
+def decode_fixture(game_rel, _container, scratch):
+    assert game_rel == ASSET[:-7]
+    png = scratch / 'original.png'
+    image = Image.new('RGBA', (240, 360), (20, 30, 40, 127))
+    image.putpixel((0, 0), (0, 0, 0, 0))
+    image.save(png)
+    return png
+
+
+class FullSkin(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.find = self.enterContext(patch.object(fullskin.index, 'index_lookup',
+                                    return_value={ASSET.lower(): entry()}))
+        self.stamp = self.enterContext(patch.object(fullskin.asset_cache, 'source_stamp',
+                                     return_value=[[51, 123], [96, 123]]))
+        self.decode = self.enterContext(patch.object(fullskin, '_decode_original', side_effect=decode_fixture))
+        self.enterContext(patch.object(config, '_CACHE', str(self.root)))
+
+    def test_exact_case_insensitive_hq_then_lq_never_base_skin(self):
+        lq = 'Marvel_LQ/' + ASSET
+        self.find.return_value[lq.lower()] = entry(lq)
+        self.assertEqual(fullskin.source(SKIN), entry())
+        del self.find.return_value[ASSET.lower()]
+        self.assertEqual(fullskin.source(SKIN), entry(lq))
+        self.assertIsNone(fullskin.source('1067301'))
+        self.find.reset_mock()
+        for invalid in ('../../..', '１０６７３００', '1067', None):
+            self.assertIsNone(fullskin.source(invalid))
+        self.find.assert_not_called()
+
+    def test_pak_root_cosmetic_override_is_not_called_a_stock_image(self):
+        self.find.return_value[ASSET.lower()] = entry(container='MyCostume_9999999_P.utoc')
+        self.assertIsNone(fullskin.source(SKIN))
+        self.assertEqual(request(URL)[0], 404)
+        self.decode.assert_not_called()
+
+    def test_transparent_placeholder_does_not_replace_existing_art(self):
+        def blank(_asset, _container, scratch):
+            path = scratch / 'blank.png'
+            Image.new('RGBA', (4, 4), (0, 0, 0, 0)).save(path)
+            return path
+        self.decode.side_effect = blank
+        self.assertEqual(request(URL)[0], 404)
+        self.assertFalse(list(self.root.rglob('*.webp')))
+
+    def test_missing_cutout_is_a_non_cacheable_404_and_never_decodes(self):
+        status, headers, body = request('/api/catalogue/fullskin/1067301')
+        self.assertEqual((status, headers['Cache-Control'], body), (404, 'no-store', b''))
+        self.decode.assert_not_called()
+
+    def test_webp_keeps_transparency_and_provenance_and_reuses_disk_cache(self):
+        status, headers, body = request(URL)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers['Content-Type'], 'image/webp')
+        self.assertEqual(headers['X-Atelier-Reference-Asset'], ASSET[:-7])
+        self.assertEqual(headers['X-Atelier-Reference-Container'], CONTAINER)
+        with Image.open(BytesIO(body)) as image:
+            self.assertEqual((image.format, image.size, image.mode), ('WEBP', (240, 360), 'RGBA'))
+            self.assertEqual(image.getpixel((0, 0))[3], 0)
+            self.assertEqual(image.getpixel((9, 9)), (20, 30, 40, 127))
+        self.assertEqual(request(URL)[2], body)
+        self.decode.assert_called_once()
+        self.stamp.return_value = [[51, 124], [96, 124]]
+        self.assertEqual(request(URL)[0], 200)
+        self.assertEqual(self.decode.call_count, 2)
+        self.assertEqual(len(list(self.root.rglob('*.webp'))), 1)
+
+    def test_source_change_during_decode_does_not_publish_stale_pixels(self):
+        self.stamp.side_effect = ([[1, 2], None], [[1, 3], None])
+        self.assertIsNone(fullskin.render(SKIN))
+        self.assertFalse(list(self.root.rglob('*.webp')))
+
+    def test_mesh_cover_keeps_old_art_separate_and_never_decodes(self):
+        catalogue = Catalogue(self.root / 'catalogue.json', self.root / 'art')
+        with patch.object(catalogue, 'display_entries', return_value={}):
+            exact = {'type': 'folder', 'rel_path': 'Characters/1067/1067300/Meshes',
+                     'thumbnail': '/old.webp'}
+            self.assertEqual(catalogue.decorate(exact)['fullskin'], URL)
+            self.assertEqual(catalogue.decorate(exact)['thumbnail'], '/old.webp')
+            for path in ('Characters/1067/1067300/Textures', 'Characters/1067/1067301/Meshes',
+                         'Characters/1066/1067300/Meshes'):
+                self.assertNotIn('fullskin', catalogue.decorate({**exact, 'rel_path': path}))
+        self.decode.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

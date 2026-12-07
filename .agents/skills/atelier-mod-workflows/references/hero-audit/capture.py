@@ -4,6 +4,7 @@ import argparse
 import base64
 from datetime import datetime, timezone
 from functools import lru_cache
+import hashlib
 import html
 import io
 import json
@@ -13,6 +14,7 @@ from pathlib import Path
 import re
 import subprocess
 import time
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -288,31 +290,94 @@ def write_swatches(folder, result, url):
     write_json(folder / 'authored-swatches.json', {'schema': 'atelier-authored-colour-v1', 'records': rows})
 
 
-def copy_art(costume, folder, args):
+FULLSKIN_KIND = 'installed full-body render'
+LOCAL_REFERENCE_KIND = 'supplied exact-costume reference'
+REFERENCE_UNAVAILABLE = 'reference unavailable'
+REFERENCE_KINDS = {FULLSKIN_KIND, LOCAL_REFERENCE_KIND}
+MAX_REFERENCE_BYTES = 32 * 1024 * 1024
+
+
+def _save_reference(folder, contents, sid, kind, source):
+    digest = hashlib.sha256(contents).hexdigest()
+    label = 'fullskin' if kind == FULLSKIN_KIND else 'local'
+    name = f'reference-{label}-{digest[:16]}.webp'
+    temporary = (folder / name).with_suffix('.partial')
+    temporary.write_bytes(contents)
+    temporary.replace(folder / name)
+    return {'kind': kind, 'status': 'available', 'path': name, 'source': source,
+            'skin_id': sid, 'sha256': digest, 'scope': 'gameplay-front-appearance'}
+
+
+def copy_reference(costume, folder, args):
+    """Use the exact installed FullSkin stock image; never fetch a portrait or base costume."""
     from PIL import Image
 
     sid = costume['id']
-    if args.art_dir:
+    if not re.fullmatch(r'[0-9]{7}', sid):
+        raise ValueError('Expected a seven-digit costume ID for the audit reference.')
+    route = '/api/catalogue/fullskin/' + sid
+    try:
+        with urlopen(args.url + route, timeout=45) as response:
+            contents = response.read(MAX_REFERENCE_BYTES + 1)
+            headers = response.headers
+        if len(contents) > MAX_REFERENCE_BYTES:
+            raise ValueError('Reference exceeds the image size limit.')
+        with Image.open(io.BytesIO(contents)) as source:
+            if source.format != 'WEBP' or 'A' not in source.getbands() or not source.getchannel('A').getbbox():
+                raise ValueError('Expected a nonblank full-body WebP with alpha.')
+    except HTTPError as error:
+        reason = ('No exact installed render was found.' if error.code == 404
+                  else f'Installed render lookup returned HTTP {error.code}.')
+    except (OSError, ValueError, Image.DecompressionBombError):
+        reason = 'The exact installed render could not be decoded or retrieved.'
+    else:
+        reference = _save_reference(folder, contents, sid, FULLSKIN_KIND, route)
+        for field, header in (('asset', 'X-Atelier-Reference-Asset'),
+                              ('container', 'X-Atelier-Reference-Container')):
+            if value := headers.get(header):
+                reference[field] = value
+        return reference
+
+    reference_dir = args.reference_dir
+    if reference_dir:
         for extension in ('.webp', '.png', '.jpg', '.jpeg'):
-            path = args.art_dir / (sid + extension)
-            if path.is_file():
-                try:
-                    with Image.open(path) as source:
-                        source.save(folder / 'art.webp', 'WEBP', lossless=True)
-                    return {'path': 'art.webp', 'source': str(path), 'kind': 'costume reference'}
-                except OSError:
-                    continue
-    thumbnail = costume.get('thumbnail', '')
-    if thumbnail.startswith('/') and not thumbnail.startswith('//') and not costume.get('hero_fallback'):
-        try:
-            with urlopen(args.url + thumbnail, timeout=15) as response:
-                contents = response.read()
-            with Image.open(io.BytesIO(contents)) as source:
-                source.save(folder / 'art.webp', 'WEBP', lossless=True)
-            return {'path': 'art.webp', 'source': thumbnail, 'kind': 'costume catalogue thumbnail'}
-        except (OSError, ValueError):
-            pass
-    return {'kind': 'reference unavailable'}
+            path = reference_dir / (sid + extension)
+            if not path.is_file():
+                continue
+            try:
+                with Image.open(path) as source, io.BytesIO() as output:
+                    source.convert('RGBA').save(output, 'WEBP', lossless=True)
+                    contents = output.getvalue()
+                return _save_reference(folder, contents, sid, LOCAL_REFERENCE_KIND, str(path))
+            except (OSError, ValueError, Image.DecompressionBombError):
+                continue
+    return {'kind': REFERENCE_UNAVAILABLE, 'status': 'not verified', 'source': route,
+            'skin_id': sid, 'reason': reason}
+
+
+def reference_is_saved(folder, reference, sid):
+    if reference.get('skin_id') != sid or reference.get('kind') not in REFERENCE_KINDS:
+        return False
+    name = reference.get('path', '')
+    if not re.fullmatch(r'reference-(?:fullskin|local)-[a-f0-9]{16}\.webp', name):
+        return False
+    try:
+        return hashlib.sha256((folder / name).read_bytes()).hexdigest() == reference.get('sha256')
+    except OSError:
+        return False
+
+
+def reference_panel(record, form_key):
+    """Describe a supported front reference, or report the gap without showing legacy art."""
+    caption = 'Full-body reference'
+    if form_key != 'gameplay':
+        return caption, None, 'No separate form reference · not verified'
+    ref = record.get('reference', {})
+    if ref.get('kind') in REFERENCE_KINDS and ref.get('skin_id') == record['costume']['id'] and ref.get('path'):
+        caption = ('Installed full-body render' if ref['kind'] == FULLSKIN_KIND
+                   else 'Supplied exact-costume reference')
+        return caption, ref['path'], ''
+    return caption, None, 'Exact reference unavailable · not verified'
 
 
 def gallery(folder, results):
@@ -324,7 +389,8 @@ def gallery(folder, results):
              'a{color:#bbd8fc}figure{margin:0;min-width:0}img{width:100%;display:block;background:#14161b;border-radius:4px}',
              '.images{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:.8rem}',
              'section{border-top:1px solid #434954;padding-bottom:1.2rem}h2{margin:.7rem 0}small{color:#b9c3d0}',
-             '</style><h1>Atelier hero audit</h1>']
+             '</style><h1>Atelier hero audit</h1>',
+             '<p>Full-body references document front appearance only, not rear, alternate forms, pose or motion.</p>']
     for record in results:
         sid = record['costume']['id']
         costume = record['costume']
@@ -339,12 +405,14 @@ def gallery(folder, results):
             parts.append(f'<p><a href="{retake}">Follow-up checkpoint</a></p>')
         if record.get('error'):
             parts.append(f'<p>{escape(record["error"])}</p>')
-        ref = record['reference']
         for key, form in record.get('forms', {}).items():
             parts.append(f'<h3>{escape(form.get("label", key.replace("-", " ").title()))}</h3><div class="images">')
             images = [('Front', form['views']['front']), ('Back', form['views']['back'])]
-            if key == 'gameplay' and 'path' in ref:
-                images.insert(0, (ref['kind'].capitalize(), ref['path']))
+            caption, reference_path, gap = reference_panel(record, key)
+            if reference_path and (folder / sid / reference_path).is_file():
+                images.insert(0, (caption, reference_path))
+            else:
+                parts.append(f'<p>{escape(gap or "Exact reference unavailable · not verified")}</p>')
             for caption, filename in images:
                 path = escape(f'{sid}/{filename}', quote=True)
                 parts.append(f'<figure><a href="{path}"><img loading="lazy" src="{path}" alt="{escape(caption)}"></a>'
@@ -376,7 +444,8 @@ def main():
     parser.add_argument('--out', type=Path)
     parser.add_argument('--repo', type=Path, help='Record the source checkout revision')
     parser.add_argument('--project', default='Costume Audit')
-    parser.add_argument('--art-dir', type=Path, help='Directory of optional exact costume references by ID')
+    parser.add_argument('--reference-dir', '--art-dir', type=Path,
+                        help='Optional directory of exact costume-ID references if installed FullSkin is unavailable')
     parser.add_argument('--lobby', action='store_true')
     parser.add_argument('--lobby-skin', action='append', default=[])
     parser.add_argument('--swatches', action='store_true', help='Read matched original material colours from Atelier')
@@ -430,7 +499,7 @@ def main():
                     page.context.close()
                     page = None
                 result['events'] = events.copy()
-                result['reference'] = copy_art(costume, folder, args)
+                result['reference'] = copy_reference(costume, folder, args)
                 results.append(result)
                 write_json(folder / 'capture.json', result)
                 if args.swatches:

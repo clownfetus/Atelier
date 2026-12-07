@@ -545,6 +545,11 @@ class Catalogue:
     def decorate(self, item, *, asset_label=None):
         """Attach presentation metadata while preserving every original name and path."""
         path = item.get('game_rel') or item.get('rel_path') or item.get('path') or ''
+        if item.get('type') == 'folder':
+            from atelier.fullskin import mesh_folder_cover
+            cutout = mesh_folder_cover(path)
+            if cutout:
+                item = {**item, 'fullskin': cutout}
         entries = self.display_entries()
         identity = self.identity(path, entries=entries)
         if asset_label and item.get('type') != 'folder':

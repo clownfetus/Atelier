@@ -351,6 +351,21 @@ With **Replace RGB**, enable **Preserve intensity** to keep each colour’s
 original peak RGB value when applying a new colour. This also preserves HDR
 values above 1 where the asset stores RGB together.
 
+### Full-body costume renders
+
+When the installed game has an exact full-body render, Atelier uses it for the
+costume's **Meshes** folder cover. Choose **Full body** in the costume picker or
+the Library's **Heroes** costume rail to switch from portraits. If the exact
+image is missing or blank, those surfaces fall back to their normal artwork or
+folder icon.
+
+For one known target costume, **Review mod** can show the stock cut-out labelled
+**Game original**. It identifies the target, not the edits in your export. These
+images are read on demand from the installed game and are never added to a mod.
+[Hero Audit](../.agents/skills/atelier-mod-workflows/references/hero-audit.md)
+uses the exact installed render for front appearance checks, not as evidence of
+rear, pose, form or motion parity.
+
 ## Skin Swapper mods
 
 Atelier can package an edited character mesh for the in-game Skin Swapper.

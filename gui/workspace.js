@@ -1,6 +1,8 @@
 (() => {
   const $ = id => document.getElementById(id);
-  let catalogue, loading, creating=false, choosing=false, busy=false, session=0, selectedHero='', heroArtToken=0, choiceError='';
+  let catalogue, loading, creating=false, choosing=false, busy=false, session=0, selectedHero='', heroArtToken=0, choiceError='', showFullSkin=false;
+  const fullSkinToggle=$('workspace-fullskin');
+  fullSkinToggle.addEventListener('click',()=>{showFullSkin=!showFullSkin;render();});
   const choiceTrail=document.createElement('p');
   choiceTrail.className='workspace-choice-trail';choiceTrail.hidden=true;
   const choiceTitle=$('workspace-choice-title'), choiceCopy=document.createElement('div');
@@ -139,6 +141,7 @@
     $('workspace-stage').hidden=true; $('workspace-choice').hidden=false; $('workspace-choose').hidden=true;
     $('workspace').classList.remove('is-editing');
     $('workspace-search').value=''; $('workspace-heroes').replaceChildren(); $('workspace-costumes').replaceChildren();
+    fullSkinToggle.hidden=true;
     $('workspace-choice-status').textContent='Loading heroes…';
     try {
       const data=catalogue || await loadCatalogue();
@@ -188,10 +191,17 @@
         avatar:item.avatar||item.thumbnail||'',
       }));
     }
-    for(const skin of hero?.skins || []) {
-      if(query&&!hero.name.toLowerCase().includes(query)&&!skin.name.toLowerCase().includes(query))continue;
+    const visibleSkins=(hero?.skins || []).filter(skin=>!query||hero.name.toLowerCase().includes(query)||skin.name.toLowerCase().includes(query));
+    const cutout=skin=>window.AtelierCatalogueArt?.costumeCutout(skin);
+    fullSkinToggle.hidden=!visibleSkins.some(cutout);
+    fullSkinToggle.setAttribute('aria-pressed',String(showFullSkin));
+    for(const skin of visibleSkins) {
       const button=document.createElement('button');button.className='workspace-costume';button.type='button';button.disabled=busy;
-      if(skin.icon||skin.badge){const image=document.createElement('img');image.alt='';image.loading='lazy';image.src=skin.icon||skin.badge;image.onerror=()=>image.hidden=true;button.append(image);}
+      const full=showFullSkin && cutout(skin);
+      if(full||skin.icon||skin.badge){
+        const image=document.createElement('img');image.alt='';image.loading='lazy';image.decoding='async';button.append(image);
+        window.AtelierCatalogueArt.load(image,[full,skin.icon,skin.badge]);
+      }
       button.dataset.path=skin.path;
       button.append(document.createTextNode(skin.name));
       button.onclick=()=>{window.AtelierRoster?.hideHoverCard?.();select(hero,skin);};costumeList.append(button);

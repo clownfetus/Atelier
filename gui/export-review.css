@@ -61,6 +61,11 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
   }
 }
 .export-review-modal:focus { outline: none; }
+.export-review-target-costume { display:flex; align-items:center; gap:12px; margin:0; min-width:0; }
+.export-review-target-costume[hidden] { display:none; }
+.export-review-target-costume img { display:block; width:60px; height:70px; padding:4px; object-fit:contain; border-radius:var(--studio-shape-small); background:var(--bg3); }
+.export-review-target-costume figcaption { display:grid; gap:2px; font-size:var(--studio-text-label); min-width:0; overflow-wrap:anywhere; }
+.export-review-target-costume figcaption span { color:var(--muted); }
 .export-review-meta { display: grid; grid-template-columns: 145px minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: var(--studio-text-label); }
 .export-review-meta dt { color: var(--muted); }
 .export-review-meta dd { margin: 0; overflow-wrap: anywhere; color: var(--text); }

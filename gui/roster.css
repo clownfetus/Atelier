@@ -34,6 +34,12 @@
 .roster-skin span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .roster-skin:has(.roster-skin-icon) { padding-left:4px; gap:8px; }
 .roster-skin-icon { width:26px; height:26px; flex:0 0 26px; border-radius:var(--studio-shape-xs); object-fit:cover; object-position:center 20%; background:var(--bg3); }
+#hero-roster .roster-fullskin { margin:4px 0 8px; }
+#hero-roster .roster-fullskin[aria-pressed=true] { border-color:var(--acc); background:var(--bg3); }
+#hero-roster .roster-skins.show-fullskin .roster-skin { display:grid; grid-template-rows:84px auto; gap:4px; width:108px; padding:5px; text-align:center; }
+#hero-roster .roster-skins.show-fullskin .roster-skin::before { display:none; }
+#hero-roster .roster-skins.show-fullskin .roster-skin-icon { width:100%; height:84px; object-fit:contain; object-position:center; box-shadow:none; }
+#hero-roster .roster-skins.show-fullskin .roster-skin:not(:has(img)) span { grid-row:2; }
 /* Size (library-tools.js --card-w) scales heroes too: 156 Standard keeps the original 112px column. */
 .roster-strip {
   display:grid;
