@@ -157,7 +157,12 @@ Names and counts keep theme text on a plain panel. Missing artwork retains the
 normal surface. The Hood uses the
 published 0011 avatar because its default 0010 asset is a blank silhouette.
 
-High contrast, Blueprint, Comic ink and Atmospheric extend the preset list. Comfortable keeps
+Atmospheric is the first-run palette. An existing palette choice, named palette or
+custom swatches are not migrated or rewritten. The independent Atmospheric workspace
+finish is on by default and takes its colours from the selected palette. **Settings →
+Appearance → Workspace finish** switches to Flat without changing colours. High
+contrast and OS forced colours keep a flat workspace. Texture previews, swatches
+and the model viewport are outside this treatment. Comfortable keeps
 the existing density; Compact reduces control and row padding. Preferences use
 `atelier.motion` and `atelier.density`, remain local to the browser profile and
 synchronize across its windows. **Hero and skin colours are decoration only.**

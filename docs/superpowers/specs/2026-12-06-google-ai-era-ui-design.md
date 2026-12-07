@@ -1,5 +1,7 @@
 # Design: Google AI-Era UI & Stage Contact Light for Atelier
 
+> Superseded appearance decision: Atmospheric is now the first-run palette and the default independent workspace finish. Saved palettes stay selected, and High contrast or forced colours use flat surfaces. See [the design system](../../DESIGN_SYSTEM.md) for current behaviour.
+
 **Date:** 2026-12-06
 **Branch:** `google_ai_era_ui_atelier`
 **Status:** Approved

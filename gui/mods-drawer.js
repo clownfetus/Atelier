@@ -56,7 +56,8 @@
         '<input type="search" class="md-search" id="md-search" placeholder="Filter installed mods…" aria-label="Filter installed mods">' +
       '</div>' +
       '<div class="md-list" id="md-list"></div>';
-    trigger.after(panel);
+    // Keep viewport positioning and the menu layer independent of toolbar effects.
+    document.body.append(panel);
     window.lucide?.createIcons({ nodes: [panel] });
 
     panel.querySelector('#md-refresh').addEventListener('click', () => {

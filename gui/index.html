@@ -742,6 +742,13 @@
           <option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option>
         </select>
       </div>
+      <div class="setup-field" data-settings-group="appearance">
+        <label class="setup-label" for="settings-workspace-finish">Workspace finish</label>
+        <select id="settings-workspace-finish" class="setup-input" aria-describedby="workspace-finish-help">
+          <option value="atmospheric">Atmospheric</option><option value="flat">Flat</option>
+        </select>
+        <small class="muted" id="workspace-finish-help">Uses your palette. High contrast always uses a flat finish.</small>
+      </div>
       <div id="interface-scale-field" class="setup-field" data-settings-group="appearance" hidden>
         <label class="setup-label" for="settings-interface-scale">Interface scale</label>
         <select id="settings-interface-scale" class="setup-input">
@@ -756,13 +763,13 @@
       <div class="setup-field" data-settings-group="appearance">
         <span class="setup-label" id="palette-label">Colour palette</span>
         <div class="theme-palettes" role="group" aria-labelledby="palette-label">
-          <button type="button" class="theme-preset" data-theme-preset="studio" aria-pressed="true"><span class="theme-swatches" aria-hidden="true"></span><span>Atelier</span></button>
+          <button type="button" class="theme-preset" data-theme-preset="studio" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>Atelier</span></button>
           <button type="button" class="theme-preset" data-theme-preset="darcula" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>Darcula</span></button>
           <button type="button" class="theme-preset" data-theme-preset="repak" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>Repak X</span></button>
           <button type="button" class="theme-preset" data-theme-preset="contrast" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>High contrast</span></button>
           <button type="button" class="theme-preset" data-theme-preset="blueprint" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>Blueprint</span></button>
           <button type="button" class="theme-preset" data-theme-preset="comic" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>Comic ink</span></button>
-          <button type="button" class="theme-preset" data-theme-preset="atmospheric" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>Atmospheric</span></button>
+          <button type="button" class="theme-preset" data-theme-preset="atmospheric" aria-pressed="true"><span class="theme-swatches" aria-hidden="true"></span><span>Atmospheric</span></button>
           <button type="button" class="theme-preset" data-theme-preset="custom" aria-pressed="false" aria-label="Customise palette"><span class="theme-add" aria-hidden="true">+</span><span>Custom</span></button>
         </div>
       </div>

@@ -881,13 +881,6 @@
 .as-edit-state[data-state="saved"] { color: var(--studio-success); }
 .as-edit-state[data-state="draft"] { color: var(--studio-warning); }
 
-/* Keep Atmospheric's material on the studio frame, not the waveform. */
-:root[data-palette="atmospheric"] #audio-studio-dialog .as-head {
-  background: var(--studio-glass-surface-strong);
-  border-bottom-color: var(--studio-glass-border);
-  box-shadow: var(--studio-glass-specular);
-  backdrop-filter: blur(var(--studio-glass-blur)) saturate(135%);
-}
 .as-bank-btn:focus-visible { outline-offset: -3px; }
 #as-save-btn { position: relative; }
 .as-save-pulse {
@@ -904,10 +897,4 @@
 }
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
   :root[data-motion-mode="full"] .as-save-pulse { animation: none; }
-}
-@media (forced-colors: active) {
-  :root[data-palette="atmospheric"] #audio-studio-dialog .as-head {
-    backdrop-filter: none;
-    box-shadow: none;
-  }
 }
