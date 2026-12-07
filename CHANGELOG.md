@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.18 — 2026-12-07
+
 This one's about getting to the part you want to edit, without the rest of the editor getting in the way.
 
 - **Recolour costume starts with Colour regions.** Pick a part and Atelier looks for usable colours, including on supported Colour ID textures. Nothing is saved until you apply it. The full material controls are still under **Advanced**, and the line from the model points to the colour controls when they’re available.
