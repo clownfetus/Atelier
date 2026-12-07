@@ -1,4 +1,4 @@
-// The selected costume's installed full-body render sits behind the model loader, then behind the arriving geometry.
+// Optional exact costume art belongs only to the mesh loader.
 // Artwork is optional and the model never waits for it.
 (() => {
   'use strict';
@@ -8,13 +8,12 @@
     : !matchMedia('(prefers-reduced-motion: reduce)').matches;
   let current = null;
 
-  function begin({skinId, loading, canvas}) {
+  function begin({skinId, loading}) {
     end();
-    if (!loading || !canvas || !/^\d{7}$/.test(skinId || '')) return;
+    if (!loading || !/^\d{7}$/.test(skinId || '')) return;
 
     const poster = document.createElement('figure');
     poster.className = 'vp-poster';
-    poster.dataset.phase = 'loading';
     poster.setAttribute('aria-hidden', 'true');
     const image = new Image();
     image.alt = '';
@@ -23,17 +22,10 @@
     image.draggable = false;
     poster.append(image);
 
-    const state = current = {poster, image, loading, canvas};
+    const state = current = {poster, image};
     image.onload = () => {
-      if (current !== state || !loading.isConnected) return;
-      if (loading.style.display === 'none') {
-        // Geometry and artwork load independently. If appearance is still coming
-        // in, late artwork can settle behind the model without interrupting it.
-        if (!canvas.closest('.vp-assets-loading')) return end();
-        poster.dataset.phase = 'geometry';
-        canvas.before(poster);
-        return;
-      }
+      if (current !== state) return;
+      if (!loading.isConnected || loading.style.display === 'none') return end();
       loading.prepend(poster);
       if (allowsMotion() && !document.hidden) {
         poster.animate([
@@ -46,27 +38,6 @@
     image.src = AtelierCatalogueArt.framedFullSkin(AtelierCatalogueArt.fullSkinPath(skinId));
   }
 
-  // The inspection renderer calls this as the geometry and its appearance arrive.
-  function frame(assetsLoading) {
-    const state = current;
-    if (!state || state.poster.hasAttribute('data-leaving')) return;
-    const {poster, loading, canvas} = state;
-    if (loading.style.display !== 'none') {
-      // A visible loader with no active work is showing an error or empty result.
-      if (!assetsLoading) end();
-      return;
-    }
-    if (!poster.isConnected) { if (!assetsLoading) end(); return; }
-    if (poster.dataset.phase === 'loading') {
-      poster.dataset.phase = 'geometry';
-      canvas.before(poster);
-    }
-    if (assetsLoading) return;
-    if (!allowsMotion() || document.hidden) { end(); return; }
-    poster.dataset.leaving = '';
-    setTimeout(() => { if (current === state) end(); }, (motion.foldMs || 190) + 50);
-  }
-
   function end() {
     const state = current;
     current = null;
@@ -76,5 +47,5 @@
   }
 
   window.addEventListener('pagehide', end);
-  motion.viewportPoster = Object.freeze({begin, frame, end});
+  motion.viewportPoster = Object.freeze({begin, end});
 })();
