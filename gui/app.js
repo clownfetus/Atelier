@@ -733,7 +733,10 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
       badge.style.color = `var(--studio-icon-${['texture','material','mesh'].includes(card.file_type) ? card.file_type : 'neutral'})`;
       badge.appendChild(glyph);
       const meta = document.createElement('span'); meta.className = 'card-specimen-meta';
-      meta.append(badge, libraryKindLabel(card));
+      const kind = libraryKindLabel(card);
+      meta.append(badge, kind);
+      el.setAttribute('aria-label', name.textContent);
+      el.setAttribute('aria-description', [kind, card.imported ? 'Edited' : '', card.contextLabel].filter(Boolean).join('. '));
       if (card.imported) {
         const editing = document.createElement('span');
         editing.className = 'card-editing-badge'; editing.textContent = 'Edited';

@@ -231,7 +231,9 @@ def run_material_bulk_checks(page, context, url, report, checks):
             tab.locator("#bulk-widget-open").click()
             assert tab.locator("#bulk-list input").count() == 2
             tab.locator("#bulk-close").click()
-            tab.get_by_role("button", name="WBP_HUD", exact=True).click()
+            hud = tab.get_by_role("button", name="WBP_HUD", exact=True)
+            assert hud.get_attribute("aria-description") == "Widget Blueprint"
+            hud.click()
             assert tab.locator("#bulk-source").input_value() == "current"
             assert tab.locator("#bulk-list input").count() == 1
 
