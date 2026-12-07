@@ -2065,7 +2065,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   const contextual = guided || assembly?.active();
   const advancedHost = guided ? $('viewport-guided-shaders') : editor;
   const advancedOpen = advancedHost.querySelector('.vp-advanced')?.open && editor.dataset.material === selectedMaterial;
-  const detailsOpen = editor.querySelector('.vp-target-details')?.open && editor.dataset.material === selectedMaterial;
+  const detailsOpen = advancedHost.querySelector('.vp-target-details')?.open && editor.dataset.material === selectedMaterial;
   const hadMaterial = !!editor.dataset.material;
   const setLead = lead => {
     editor.dataset.colourRegionsLead = String(lead);
@@ -2107,7 +2107,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
         slot.textContent = ['Slot', Number.isInteger(info.slot_index) ? info.slot_index : '', info.slot_name].filter(value => value !== '' && value != null).join(' ');
         details.append(slot);
       }
-      identity.append(details);
+      advancedHost.append(details);
     }
     const state = document.createElement('span'); state.className = 'vp-selection-state vp-draft-state';
     state.textContent = 'Unsaved changes'; state.hidden = !edited[name];
