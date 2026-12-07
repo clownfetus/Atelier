@@ -35,9 +35,19 @@ def run_home_layout_checks(page, context, url, report, checks):
         tab.wait_for_function("document.querySelectorAll('.roster-portrait').length===54 && window.atelierProject?.()")
         tab.wait_for_selector('#continue-ribbon:not([hidden])')
         tab.set_viewport_size({'width': 1024, 'height': 768})
+        roster_toggle = tab.locator('.roster-toggle')
+        if roster_toggle.get_attribute('aria-expanded') != 'true':
+            roster_toggle.click()
+        # Later sessions keep their card size; the biggest setting needs the most room.
+        tab.locator('#library-size').select_option('236')
+        tab.reload()
+        expect(tab.locator('#library-size')).to_have_value('236')
+        expect(roster_toggle).to_have_attribute('aria-expanded', 'true')
+        expect(tab.locator('.roster-portrait').first).to_be_visible()
         tab.locator('#search-scope').click()
         tab.locator('#search-input').fill('Maps')
         expect(tab.locator('#library-count')).to_have_text('1 item of 4')
+        expect(tab.locator('#hero-roster')).to_be_hidden()
         expect(tab.locator('#grid-area .card[data-library-path="Maps"]')).to_be_in_viewport(ratio=1)
         tab.screenshot(path=str(report / 'library-folder-search-1024.png'), animations='disabled')
         tab.locator('#search-input').fill('no matching folder')
@@ -46,7 +56,7 @@ def run_home_layout_checks(page, context, url, report, checks):
         expect(tab.locator('.roster-toggle')).to_have_attribute('aria-expanded', 'true')
         expect(tab.locator('.roster-portrait').first).to_be_visible()
         tab.locator('#search-scope').click()
-        checks.append('At 1024×768 a folder search puts matches and the empty state in view, then clearing restores the expanded Heroes roster')
+        checks.append('At 1024×768 a folder search at the largest saved card size puts matches and the empty state in view, then clearing restores the expanded Heroes roster')
         for theme in ('light', 'dark'):
             tab.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
             for width, height in ((1400, 900), (1024, 768), (900, 600)):
