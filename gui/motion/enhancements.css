@@ -407,11 +407,11 @@
   --glyph-halo: var(--bg);
 }
 
-/* Library Folder Edited-Subtree Pips — absolute overlay so .card-icon stays 76% */
+/* Keep the status on the artwork, opposite the pin's top action slot. */
 .card-subtree-pips {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  inset-block-end: 6px;
+  inset-inline-end: 6px;
   z-index: 2;
   display: inline-flex;
   align-items: center;
