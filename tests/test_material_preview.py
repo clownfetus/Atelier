@@ -279,6 +279,19 @@ class Effects(unittest.TestCase):
         self.assertIs(standing_body_surface(shell, mine), shell)
         self.assertIs(standing_body_surface(painted, nest), painted)
 
+    def test_will_of_galacta_keeps_the_second_cape_behind_the_ability_toggle(self):
+        mesh = 'Characters/1030/1030001/Meshes/SK_1030_1030001'
+        cape = {
+            'game_rel': 'Characters/1030/1030004/Materials/MI_1030004_Equip_04',
+            'slot_name': 'MI_1030001_Equip_04',
+        }
+        self.assertEqual(standing_body_surface(cape, mesh), {**cape, 'preview_ability_weapon': True})
+        main = {**cape, 'slot_name': 'MI_1030001_Equip_03'}
+        other_costume = {**cape, 'game_rel': cape['game_rel'].replace('1030004', '1030001')}
+        self.assertIs(standing_body_surface(main, mesh), main)
+        self.assertIs(standing_body_surface(other_costume, mesh), other_costume)
+        self.assertIs(standing_body_surface(cape, mesh + '_Lobby'), cape)
+
     def test_star_lord_respects_the_hidden_helmet_layer(self):
         hide = {'game_rel': 'Characters/Common/Materials/MI_Hide'}
         lobby = 'Characters/1043/1043001/Meshes/SK_1043_1043001_Lobby'

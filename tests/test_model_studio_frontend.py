@@ -341,6 +341,74 @@ console.log('PASS canonical base tint and effect colour selection');
                               capture_output=True,text=True,encoding='utf-8',timeout=30)
         self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)
 
+    def test_chronal_torch_uses_the_costumes_painted_palette(self):
+        vendor = (ROOT / 'gui/vendor/three/three.module.min.js').as_uri()
+        with tempfile.TemporaryDirectory(prefix='atelier-chronal-torch-') as folder:
+            loader = Path(folder) / 'loader.mjs'
+            loader.write_text("export async function resolve(name, context, next) {"
+                              "if (name === 'three') return {url: " + json.dumps(vendor) +
+                              ", shortCircuit: true}; return next(name, context);}", encoding='utf-8')
+            script = r'''
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const {cosmicSurface, paintedCrystalDiffuse, previewEffects, previewPaintTint,
+  textureRoles, translucentPreview, usesTorchHeat} = await import(process.argv[1]);
+const source = fs.readFileSync(process.argv[2], 'utf8');
+const helpers = vm.createContext({cosmicSurface, paintedCrystalDiffuse, translucentPreview, usesTorchHeat});
+vm.runInContext(source.slice(source.indexOf('function pickBaseIdx('), source.indexOf('// The emissive glow')), helpers);
+
+const material = (costume, slot, parent, form = '') => ({
+  game_rel: `Characters/1017/${costume}/Materials/${form}MI_${costume}_${slot}`,
+  surface: {parent, blend_mode: 'BLEND_Masked'},
+});
+const customTint = [.3, .4, .7, 1];
+const replacement = {slot: 'DiffuseTex', custom: true, url: '/custom-diffuse'};
+for (const costume of ['1017002', '1017004', '1017005']) {
+  for (const form of ['', 'Lobby/']) {
+    const stockGameplay = costume === '1017002' && !form;
+    const tint = stockGameplay ? [.25, .03027, .00125, 1] : [0, .98606, 1, 1];
+    const painted = `Characters/1017/${costume}/Textures/T_${costume}_Glass_D`;
+    const glass = {
+      ...material(costume, 'Glass', form ? 'M_Common_Crystal' : 'M_1017002_Crystal', form),
+      colors: [{name: stockGameplay ? 'Base_Color' : 'BaseColor', rgba: tint}],
+      textures: {BaseTex: 'Facets', DiffuseTex: painted},
+      texture_roles: {basecolor: 'Facets'},
+      texture_sources: [replacement],
+    };
+    assert.equal(textureRoles(glass).basecolor, painted);
+    assert.equal(previewPaintTint(glass, glass.colors[helpers.previewBaseIdx(glass)].rgba), null);
+    assert.equal(previewPaintTint(glass, customTint), customTint, 'A user tint still multiplies the paint');
+    assert.equal(helpers.previewTextureUrl(glass, 'basecolor', painted), replacement.url);
+    const shard = {...glass, game_rel: glass.game_rel + '_02'};
+    assert.equal(previewPaintTint(shard, tint), tint, 'The colour rule only applies to the arm crystal');
+    assert.equal(previewPaintTint({...glass, textures: {}}, tint), tint);
+  }
+  for (const slot of ['Equip_01', 'Equip_02', 'Equip_03']) {
+    const suit = {...material(costume, slot, 'M_1017001_Body_FX'),
+      textures: {BaseColor: 'Suit', '0-Tex': 'Heat cells', Emissive: 'Trim'},
+      scalars: [{name: 'Base_Strength', value: 7}]};
+    assert.equal(previewEffects(suit), null, 'Standing colour uses the painted suit and its trim');
+    assert.equal(textureRoles(suit).emissive, 'Trim');
+  }
+  for (const [slot, parent] of [['Hair_01', 'M_1017001_Hair'], ['Hair_02', 'M_1017001_Translucent']]) {
+    const hair = {...material(costume, slot, parent), colors: [
+      {name: 'Base_Color', rgba: [3, 1.65, .3, 1]},
+      {name: 'BaseTint', rgba: customTint},
+    ]};
+    assert.equal(helpers.previewBaseIdx(hair), 1, 'The standing hair uses the editable paint tint');
+    assert.equal(previewPaintTint(hair, hair.colors[helpers.previewBaseIdx(hair)].rgba), customTint);
+  }
+}
+const stock = {...material('1017001', 'Equip_01', 'M_1017001_Body_FX'), textures: {'0-Tex': 'Heat cells'}};
+assert.equal(previewEffects(stock)?.kind, 'torchHeat', 'Stock Torch keeps his heat preview');
+'''
+            result = subprocess.run([shutil.which('node'), '--no-warnings', '--experimental-loader', loader.as_uri(),
+                                     '--input-type=module', '-e', script, (ROOT / 'gui/viewport-materials.js').as_uri(),
+                                     str(ROOT / 'gui/viewport.js')], capture_output=True, text=True,
+                                    encoding='utf-8', timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + '\n' + result.stderr)
+
     def test_hawkeyes_idle_stows_only_the_loose_projectile_roots(self):
         script=r'''
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
@@ -929,6 +997,20 @@ for (const form of ['', '_Lobby']) {
   assert.equal(lining.maps.liningColour, 'jade-lining');
   assert.deepEqual(lining.uniforms.atelierLiningTint, [.25, .25, .25]);
   assert.equal(previewEffects({...cape, surface: {...cape.surface, two_sided: false}}), null);
+}
+for (const [folder, suffix] of [['Materials', ''], ['Materials/Lobby', '_Lobby']]) {
+  const thor = {
+    game_rel: 'Characters/1039/1039007/' + folder + '/MI_1039007_Equip_04_FX02',
+    mesh_game_rel: 'Characters/1039/1039500/Meshes/SK_1039_1039500' + suffix,
+    surface: {shader_master: 'M_Common_Cape', blend_mode: 'BLEND_Masked', two_sided: true},
+    textures: {BaseColor: 'sublime-exterior', BackBaseColor: 'sublime-lining'},
+    colors: [{name: 'BackBaseTint', rgba: [2, 2, 2, 1]}],
+  };
+  const lining = previewEffects(thor);
+  assert.equal(lining?.kind, 'capeLining');
+  assert.equal(lining.maps.liningColour, 'sublime-lining');
+  assert.deepEqual(lining.uniforms.atelierLiningTint, [2, 2, 2]);
+  assert.equal(previewEffects({...thor, game_rel: thor.game_rel.replaceAll('1039007', '1039500')}), null);
 }
 const capeGlass = new THREE.MeshStandardMaterial();
 applySurface(capeGlass, {

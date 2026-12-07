@@ -129,6 +129,39 @@ class LobbyForms(unittest.TestCase):
         self.assertEqual([m['game_rel'] for m in form['meshes']], [body, staff])
         self.assertTrue(form['meshes'][1]['auto_equip'])
 
+    def test_aurora_twilight_uses_the_show_actors_left_hand_sword_under_both_ids(self):
+        root = 'Characters/1068/1068005'
+        body = root + '/Meshes/SK_1068_1068005_Lobby'
+        sword = root + '/Weapons/Swords/Meshes/SK_WP_1068005_Sword'
+        combat_sword = root + '/Weapons/Sword02/Meshes/SK_WP_1068005_Sword02'
+        parts = [{'kind': kind, 'game_rel': path, 'shape': '0'} for kind, path in (
+            ('body', body), ('weapon', combat_sword), ('weapon', sword))]
+        with patch('atelier.handlers.costume_components.installed_components', return_value=parts) as resolve:
+            for skin in ('1068003', '1068005'):
+                with self.subTest(skin=skin):
+                    form, = lobby_forms.installed_forms(skin)
+                    resolve.assert_called_with(skin, lobby=True)
+                    self.assertEqual([row['game_rel'] for row in form['meshes']], [body, sword])
+                    self.assertTrue(form['meshes'][1]['auto_equip'])
+                    self.assertEqual(form['meshes'][1]['attachment'], {'socket': 'weapon_l', 'anchor': 'Root'})
+            selection = meshport._selection(body, [{'game_rel': sword, 'hand': 'right'}], unique=False, lobby_shape='0')
+            self.assertEqual(selection, [{'game_rel': sword, 'hand': 'auto',
+                                          'attachment': {'socket': 'weapon_l', 'anchor': 'Root'}}])
+
+    def test_master_of_magnetism_lobby_keeps_the_inherited_halo_selectable_for_export(self):
+        body = 'Characters/1037/1037500/Meshes/SK_1037_1037500_Lobby'
+        ring = 'Characters/1037/1037001/Weapons/Ring/Meshes/SK_WP_1037001_Ring_Lobby'
+        meteor = 'Characters/1037/1037001/Weapons/SkyfallMeteorites/Meshes/SK_WP_1037001_SkyfallMeteorites'
+        parts = [{'kind': kind, 'game_rel': path, 'shape': '0'} for kind, path in (
+            ('body', body), ('weapon', ring), ('weapon', meteor))]
+        with patch('atelier.handlers.costume_components.installed_components', return_value=parts):
+            form, = lobby_forms.installed_forms('1037005')
+            selected = meshport._selection(body, [{'game_rel': ring}], unique=True, lobby_shape='0')
+        self.assertEqual([row['game_rel'] for row in form['meshes']], [body, ring])
+        self.assertTrue(form['meshes'][1]['auto_equip'])
+        self.assertEqual(selected, [{'game_rel': ring, 'hand': 'auto',
+                                     'attachment': {'socket': 'WP_Ring', 'anchor': 'Magneto_Ring_root'}}])
+
     def test_daredevil_lobby_defaults_to_short_clubs_and_keeps_actor_props_selectable(self):
         skin = '1055002'
         root = f'Characters/1055/{skin}'

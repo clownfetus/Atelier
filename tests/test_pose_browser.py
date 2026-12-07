@@ -90,6 +90,32 @@ class PoseBrowserTests(unittest.TestCase):
                 A.decode_animation(self.mesh, "Characters/1029/1029001/Animations/10291/Emote_Dance_01")
             run.assert_not_called()
 
+    def test_amethyst_abyss_gameplay_bodies_use_their_authored_idles(self):
+        base = 'Characters/1029/1029001/Animations/'
+        costume = 'Characters/1029/1029002/'
+        magik_lobby = base + '10290/HeroDetails/Lobby_Stand_Idle'
+        darkchylde_lobby = base + '10291/HeroDetails/Lobby_Stand_Idle'
+        magik_idle = base + '10290/Idle_N'
+        darkchylde_idle = base + '10291/Idle_C'
+        hover = costume + 'Animations/10290/HeroDetails/HoverIdle'
+        reveal = costume + 'Animations/10290/HeroDetails/HoverToFull'
+        clips = (magik_lobby, darkchylde_lobby, magik_idle, darkchylde_idle, hover, reveal)
+        entries = [(clip + '.uasset', 'pak', 'Marvel/Content/Marvel/') for clip in clips]
+        with patch('atelier.index.prefix_entries', return_value=entries):
+            for rig, gameplay, lobby in (('10290', hover, magik_lobby), ('10291', darkchylde_idle, darkchylde_lobby)):
+                mesh = f'{costume}Meshes/{rig}/SK_{rig}_1029002'
+                for body, idle in ((mesh, gameplay), (mesh + '_Lobby', lobby)):
+                    with self.subTest(body=body):
+                        self.assertEqual(A.idle_candidates(body)[0]['game_rel'], idle)
+                        poses = A.animation_candidates(body, labels={})
+                        self.assertEqual(poses[0]['game_rel'], idle)
+                        self.assertTrue(poses[0]['is_idle'])
+                        self.assertFalse(next(pose for pose in poses if pose['game_rel'] == reveal)['is_idle'])
+            other_magik = 'Characters/1029/1029301/Meshes/10290/SK_10290_1029301'
+            other_darkchylde = 'Characters/1029/1029301/Meshes/10291/SK_10291_1029301'
+            self.assertEqual(A.idle_candidates(other_magik)[0]['game_rel'], magik_idle)
+            self.assertEqual(A.idle_candidates(other_darkchylde)[0]['game_rel'], darkchylde_lobby)
+
     def test_widow_baton_costumes_use_the_compatible_baton_idle_in_gameplay(self):
         baton = "Characters/1033/1033001/Animations/Idle_Baton"
         lobby = "Characters/1033/1033001/Animations/HeroDetails/Lobby_Stand_Idle"

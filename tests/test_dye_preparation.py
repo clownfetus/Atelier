@@ -242,6 +242,70 @@ class DyePreparation(unittest.TestCase):
                         np.testing.assert_array_equal(gameplay[:, 8 * index:8 * (index + 1)], ordinary[:, 8 * index:8 * (index + 1)])
                 np.testing.assert_array_equal(lobby, gameplay)
 
+    def test_sublime_master_restores_neutral_suit_regions_in_both_forms(self):
+        self.images['diff'] = Image.new('RGB', (4, 4), (105, 38, 45))
+        self.images['diff'].paste((129, 56, 65), (0, 2, 4, 4))
+        red = np.asarray(self.images['diff'].resize((32, 32), Image.BILINEAR))
+        cases = (
+            ('Body', 2, {'ColorA': [1, 1, 1, 1], 'ColorB': [1, 1, 1, 1]}),
+            ('Equip_01', 5, {'HSV': [.06597, .06597, .06597, 0]}),
+            ('Equip_02', 4, {'HSV': [.0625, .0625, .0625, 0]}),
+        )
+        for slot, region, dye in cases:
+            with self.subTest(slot=slot):
+                mask = np.zeros((4, 4, 4), dtype=np.uint8)
+                mask[:, :2, 3] = round(region * D.STEP)
+                mask_name = f'mask-{region}'
+                self.images[mask_name] = Image.fromarray(mask)
+                self.regions = {region: dye}
+                material = f'Characters/1037/1037005/Materials/MI_1037005_{slot}'
+                with patch.object(D, 'dye_slots', return_value=(mask_name, 'diff')):
+                    gameplay = self.bake(material)
+                    lobby = self.bake(material.replace('/Materials/', '/Materials/Lobby/'), original=True)
+                    self.assertGreater(int(gameplay[0, 0, 0]), 150)
+                    self.assertGreater(int(gameplay[-1, 0, 0]), int(gameplay[0, 0, 0]))
+                    np.testing.assert_array_equal(gameplay[:, :16, 0], gameplay[:, :16, 1])
+                    np.testing.assert_array_equal(gameplay[:, :16, 1], gameplay[:, :16, 2])
+                    np.testing.assert_array_equal(gameplay[:, 16:], red[:, 16:])
+                    np.testing.assert_array_equal(lobby, gameplay)
+                    if 'HSV' in dye:
+                        edited = self.bake(material, overrides={region: {'ColorA': [0, .8, 0, 1]}})
+                        self.assertGreater(int(edited[0, 0, 1]), int(edited[0, 0, 0]))
+
+    def test_sublime_herald_lifts_its_armour_regions_in_both_forms(self):
+        self.images['diff'] = Image.new('RGB', (4, 4), (42, 35, 52))
+        for slot, silver_region in (('01', 3), ('02_FX02', 2), ('03', 1)):
+            with self.subTest(slot=slot):
+                mask = np.zeros((4, 4, 4), dtype=np.uint8)
+                mask[:, :2, 3] = round(silver_region * D.STEP)
+                mask_name = f'mask-{silver_region}'
+                self.images[mask_name] = Image.fromarray(mask)
+                self.regions = {silver_region: {'ColorA': [.58, .62, .66, 1]}}
+                material = f'Characters/1039/1039007/Materials/MI_1039007_Equip_{slot}'
+                with patch.object(D, 'dye_slots', return_value=(mask_name, 'diff')):
+                    ordinary = self.bake()
+                    gameplay = self.bake(material)
+                    lobby = self.bake(material.replace('/Materials/', '/Materials/Lobby/'), original=True)
+                self.assertGreater(int(gameplay[0, 0, 2]), int(ordinary[0, 0, 2]) + 100)
+                np.testing.assert_array_equal(gameplay[:, 16:], ordinary[:, 16:])
+                np.testing.assert_array_equal(lobby, gameplay)
+
+    def test_sublime_master_ring_keeps_its_gold_and_green_mask_regions(self):
+        mask = np.zeros((4, 4, 4), dtype=np.uint8)
+        mask[:, :2, 3] = round(D.STEP)
+        mask[:, 2:, 3] = round(3 * D.STEP)
+        self.images['mask'] = Image.fromarray(mask)
+        self.images['diff'] = Image.new('RGB', (4, 4), (51, 42, 73))
+        self.regions = {1: {'ColorA': [.16827, .81485, .12214, 1]},
+                        3: {'ColorA': [.74479, .52614, .05431, 1]}}
+        ordinary = self.bake()
+        result = self.bake('Characters/1037/1037005/Weapons/Ring/Materials/MI_1037005_Ring_Weapon')
+        self.assertGreater(int(result[0, 0, 1]), int(ordinary[0, 0, 1]) + 80)
+        self.assertGreater(int(result[0, 0, 1]), int(result[0, 0, 0]))
+        self.assertGreater(int(result[0, 24, 0]), int(ordinary[0, 24, 0]) + 80)
+        self.assertGreater(int(result[0, 24, 0]), int(result[0, 24, 1]))
+        self.assertGreater(int(result[0, 24, 1]), int(result[0, 24, 2]))
+
     def test_deadpool_spirit_squad_lifts_only_the_blue_undersuit_region(self):
         mask = np.zeros((4, 4, 4), dtype=np.uint8)
         mask[:, :2, 3] = round(2 * D.STEP)

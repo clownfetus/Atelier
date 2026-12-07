@@ -90,13 +90,17 @@ def actor_record(document, actor, lobby=False):
         component = entry.get('ObjectName', '')
         if gallery_scene._ref(entry.get('ClassIndex'), imports, -1).get('ObjectName') not in _COMPONENT_TYPES:
             continue
-        is_body = i == fields.get(field) and component == field and entry.get('OuterIndex') == owner
-        direct_weapon = (entry.get('OuterIndex') == owner and i == fields.get(component)
-                         and re.fullmatch(r'Weapon[1-9][0-9]*', component))
+        direct = entry.get('OuterIndex') == owner and i == fields.get(component)
+        is_body = direct and component == field
+        properties = gallery_scene._properties(entry.get('Data'))
+        # Magneto's default halo component is parented to the body mesh.
+        ring = (not lobby and component == 'RingMesh' and actor.startswith('Characters/1037/')
+                and type(fields.get(field)) is int and properties.get('AttachParent') == fields[field]
+                and not {'AttachSocketName', 'RelativeLocation', 'RelativeRotation', 'RelativeScale3D'} & properties.keys())
+        direct_weapon = direct and (re.fullmatch(r'Weapon[1-9][0-9]*', component) or ring)
         class_template = component.endswith('_GEN_VARIABLE') and entry.get('OuterIndex') == class_index
         if not (is_body or direct_weapon or class_template):
             continue
-        properties = gallery_scene._properties(entry.get('Data'))
         data = {'kind': 'body' if is_body else 'weapon'}
         template = entry.get('TemplateIndex')
         if gallery_scene._ref(template, imports, -1).get('ObjectName') == component:
@@ -197,6 +201,16 @@ def _costume_document(root, skin, path):
     return docs[path]
 
 
+def _installed_gameplay_actors(root, skin_id):
+    def read_table():
+        actors = gameplay_actors(_costume_document(root, skin_id, _GAMEPLAY_TABLE))
+        if not actors:
+            raise RuntimeError('The installed gameplay skin table has no costume actors.')
+        return actors
+
+    return gallery_scene._cached(root, 'gameplay-costume-actors-v2', read_table)
+
+
 def installed_components(skin_id, lobby=False):
     """Return per-shape canonical meshes and positional MI overrides for a costume on this build."""
     if not isinstance(skin_id, str) or not re.fullmatch(r'[0-9]{7}', skin_id):
@@ -217,16 +231,20 @@ def installed_components(skin_id, lobby=False):
             return entry[0][:-7] if entry and entry[2].casefold() == 'marvel/content/marvel/' else None
 
         if lobby:
+            skin_index = gallery_scene.installed_skin_index(root)
+            source = skin_id
+            if (skin_id == '1068003' and not any(key.startswith(skin_id + ':') for key in skin_index)
+                    and _GAMEPLAY_TABLE.casefold() in packages):
+                # Both Aurora Twilight IDs reference the same installed ChildBP.
+                # The Hero Gallery table lists its show actor under the Colour ID.
+                gameplay = _installed_gameplay_actors(root, skin_id)
+                if ((forms := gameplay.get(skin_id)) and forms == gameplay.get('1068005')
+                        and all(installed(form['actor']) for form in forms)):
+                    source = '1068005'
             actors = [{'actor': row.get('actor'), 'shape': key.split(':')[1]} for key, row in
-                      gallery_scene.installed_skin_index(root).items() if key.split(':')[0] == skin_id]
+                      skin_index.items() if key.split(':')[0] == source]
         else:
-            def read_table():
-                actors = gameplay_actors(_costume_document(root, skin_id, _GAMEPLAY_TABLE))
-                if not actors:
-                    raise RuntimeError('The installed gameplay skin table has no costume actors.')
-                return actors
-
-            actors = gallery_scene._cached(root, 'gameplay-costume-actors-v2', read_table).get(skin_id, [])
+            actors = _installed_gameplay_actors(root, skin_id).get(skin_id, [])
 
         def read(actor):
             def read_record():
@@ -235,7 +253,8 @@ def installed_components(skin_id, lobby=False):
                     raise RuntimeError('The installed costume actor has no readable class default: ' + actor)
                 return record
 
-            return gallery_scene._cached(root, 'costume-component-v2:' + mode + ':' + actor, read_record)
+            version = 3 if not lobby and actor.startswith('Characters/1037/') else 2
+            return gallery_scene._cached(root, f'costume-component-v{version}:{mode}:{actor}', read_record)
 
         result = []
         for form in actors:
@@ -245,4 +264,5 @@ def installed_components(skin_id, lobby=False):
                     result.append({**row, 'shape': form['shape'], 'actor': actor})
         return result
 
-    return gallery_scene._cached(root, 'costume-components-v3:' + mode + ':' + skin_id, build)
+    version = 4 if (lobby and skin_id == '1068003') or (not lobby and skin_id.startswith('1037')) else 3
+    return gallery_scene._cached(root, f'costume-components-v{version}:{mode}:{skin_id}', build)
