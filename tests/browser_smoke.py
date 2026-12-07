@@ -129,6 +129,7 @@ def main():
     parser.add_argument('--shared-identity-only', action='store_true', help='Check named ID folders, search, pins and template picking in every content branch')
     parser.add_argument('--texture-workflows-only', action='store_true', help='Check HDR selection and optional Blender project texture copies')
     parser.add_argument('--model-export-only', action='store_true', help='Check Model Studio Blender export controls, jobs, failure and retry')
+    parser.add_argument('--taste-workbench-only', action='store_true', help='Check Signal Rail, Specimen Shelf and Proof Bench')
     parser.add_argument('--assembly-only', action='store_true', help='Check connected Assembly surface selection, references and editor continuity')
     parser.add_argument('--skin-vfx-only', action='store_true', help='Check Skin VFX authoring and the Galacta JSON hand-off')
     parser.add_argument('--workspace-only', action='store_true', help='Check Projects, embedded workspace, costume persistence and twenty skin switches')
@@ -204,6 +205,12 @@ def main():
                     (report / 'results.json').write_text(json.dumps({'checks': checks, 'page_errors': errors}, indent=2), encoding='utf-8')
                     for check in checks: print('PASS ' + check)
                     browser.close()
+                    return
+                if args.taste_workbench_only:
+                    from taste_workbench_checks import run_taste_workbench_checks
+                    run_taste_workbench_checks(context, url, report, checks)
+                    (report / 'results.json').write_text(json.dumps({'checks': checks}, indent=2), encoding='utf-8')
+                    for check in checks: print('PASS ' + check)
                     return
                 from browser_startup import enter_library_on_startup
                 enter_library_on_startup(context)
@@ -623,6 +630,8 @@ def main():
                 run_polish_checks(page, context, url, report, checks)
                 from viewport_inspection_checks import run_viewport_inspection_checks
                 run_viewport_inspection_checks(page, context, url, report, checks, args.mesh, args.idle)
+                from taste_workbench_checks import run_taste_workbench_checks
+                run_taste_workbench_checks(context, url, report, checks)
                 from viewport_loading_checks import run_viewport_loading_checks, run_hero_artwork_checks
                 run_viewport_loading_checks(page, context, url, report, checks)
                 run_hero_artwork_checks(page, context, url, report, checks)

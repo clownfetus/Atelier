@@ -221,3 +221,25 @@
 #mb-track-source { margin: 3px 0 0; overflow-wrap: anywhere; }
 #mb-dirty[data-state="saved"] { color: var(--studio-success); }
 #mb-dirty[data-state="draft"] { color: var(--studio-warning); }
+
+/* Link the selected timeline label and its inspector, not the plot or preview. */
+.mb-selected .mb-track-heading,
+.mb-inspector-heading:has(#mb-track-name:not(:empty)) {
+  position: relative;
+}
+.mb-selected .mb-track-heading::before,
+.mb-inspector-heading:has(#mb-track-name:not(:empty))::before {
+  content: '';
+  position: absolute;
+  inset-block: 5px;
+  inset-inline-start: 0;
+  inline-size: 0;
+  border-inline-start: 2px solid var(--acc);
+  border-radius: 1px;
+  pointer-events: none;
+}
+.mb-inspector-heading:has(#mb-track-name:not(:empty)) { padding-inline-start: 8px; }
+@media (forced-colors: active) {
+  .mb-selected .mb-track-heading::before,
+  .mb-inspector-heading:has(#mb-track-name:not(:empty))::before { border-color: Highlight; }
+}

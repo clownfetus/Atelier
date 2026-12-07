@@ -383,6 +383,7 @@ def run_audio_studio_checks(context, url, checks):
         expect(edit_state).to_have_text('Saved to Mod tray')
         tab.unroute('**/api/audio/wav?*')
         checks.append('Audio Studio identifies the active bank and save state, preserves A/B position and keyboard focus, and labels unsaved mix/replacement edits')
+        _check_save_cue(tab, studio, clips['bank-en'], checks)
         _check_clip_writes(tab, studio, english_row, japanese_row, clips['bank-en'], sample.getvalue(), checks)
         _check_subtitle_search(tab, studio, english_row, checks)
         _check_sheet_labels(tab, studio, english_row, clips['bank-en'], sample.getvalue(), checks)
@@ -566,6 +567,48 @@ def _check_subtitle_search(tab, studio, english_row, checks):
         tab.unroute('**/api/audio/subtitles/search?*', search)
 
 
+def _check_save_cue(tab, studio, clip, checks):
+    tab.locator('[data-theme-preset=atmospheric]').dispatch_event('click')
+    tab.wait_for_function("document.documentElement.dataset.palette === 'atmospheric'")
+    assert studio.locator('.as-head').evaluate('el => getComputedStyle(el).backdropFilter') != 'none'
+    assert studio.locator('#as-wave-canvas').evaluate('el => getComputedStyle(el).backdropFilter') == 'none'
+    row_border = studio.locator('.as-bank').first.evaluate("""el => {
+        const style=getComputedStyle(el); return [style.borderTopWidth,style.borderBottomWidth]
+    }""")
+    assert row_border == ['0px', '1px'], row_border
+    save = studio.locator('#as-save-btn')
+    url = '**/api/audio/save'
+    # Observe the cue at insertion, including if its 640 ms run is over by the next test step.
+    tab.evaluate("""() => {
+        window.__savePulses = [];
+        window.__savePulseWatch = new MutationObserver(records => {
+            for (const record of records) for (const node of record.addedNodes) {
+                if (!node.matches?.('.as-save-pulse')) continue;
+                const s=getComputedStyle(node);
+                window.__savePulses.push([s.animationDuration, s.animationIterationCount]);
+            }
+        });
+        window.__savePulseWatch.observe(document.getElementById('as-save-btn'), {childList:true});
+    }""")
+    try:
+        for mode, ok, count in [('full', False, 0), ('full', True, 1), ('off', True, 1)]:
+            tab.evaluate("mode => document.documentElement.dataset.motionMode = mode", mode)
+            tab.route(url, lambda route: route.fulfill(
+                status=200 if ok else 500, json={'ok':ok, 'clip':clip, 'error':'Fixture save failed'}))
+            save.click()
+            expect(studio.locator('#as-status')).to_contain_text(
+                'Saved to Mod tray' if ok else 'Save error: Fixture save failed')
+            expect(save).to_be_enabled()
+            tab.evaluate('new Promise(requestAnimationFrame)')
+            assert tab.evaluate('window.__savePulses') == [['0.64s','1']] * count
+            expect(studio.locator('.as-save-pulse')).to_have_count(0)
+            tab.unroute(url)
+    finally:
+        tab.locator('[data-theme-preset=studio]').dispatch_event('click')
+        tab.evaluate("document.documentElement.dataset.motionMode = 'full'")
+    checks.append('Atmospheric Audio uses a glass header and flat banks; only current confirmed Full-motion saves pulse')
+
+
 def _check_clip_writes(tab, studio, english_row, japanese_row, english_clip, wav_bytes, checks):
     actual = {}
     project = tab.evaluate('window.atelierProject()')
@@ -601,6 +644,8 @@ def _check_clip_writes(tab, studio, english_row, japanese_row, english_clip, wav
         tab.get_by_text(success, exact=True).wait_for()
         if endpoint == 'save':
             tab.wait_for_function("!document.getElementById('as-save-btn').disabled")
+            assert len(tab.evaluate('window.__savePulses')) == 1, 'A stale save must not pulse for the new clip.'
+            tab.evaluate('window.__savePulseWatch.disconnect()')
         tab.evaluate('new Promise(requestAnimationFrame)')
         actual[endpoint] = studio.locator('.as-clip-heading').inner_text() == 'Japanese voices clip'
         if endpoint in ('save', 'reset'):

@@ -391,7 +391,7 @@ def run_assembly_checks(context, url, report, checks):
             tab.locator('.assembly-section').first.click(); tab.wait_for_selector('.assembly-texture-card')
             tab.screenshot(path=str(report/f'assembly-{theme}-1600.png'))
         assert_brand_presentation(tab)
-        checks.append('Assembly uses the approved mesh band, typography and contrast across all six presets in light and dark')
+        checks.append('Assembly uses the approved mesh band, typography and contrast across all seven presets in light and dark')
         tab.set_viewport_size({'width':1024,'height':768})
         tab.mouse.move(0, 0)
         tab.screenshot(path=str(report/'assembly-light-1024.png'))
@@ -507,7 +507,7 @@ def run_assembly_checks(context, url, report, checks):
 
 
 def assert_brand_presentation(tab):
-    for preset in ('darcula','repak','contrast','blueprint','comic','studio'):
+    for preset in ('darcula','repak','contrast','blueprint','comic','atmospheric','studio'):
         for mode in ('dark','light'):
             tab.evaluate('''([preset,mode])=>{
               const select=document.getElementById('settings-theme');
@@ -537,7 +537,7 @@ def assert_brand_presentation(tab):
             assert styles['header'] >= 5 and styles['label'] >= 5, (preset,mode,styles)
             assert styles['control'] >= 4.5 and styles['complete'] >= 4.5, (preset,mode,styles)
             assert (styles['size'],styles['height'],styles['title']) == ('13px','36px','20px'), styles
-            assert (styles['previewRadius'],styles['swatchRadius']) == ('6px','4px'), styles
+            assert (styles['previewRadius'],styles['swatchRadius']) == ('8px','4px'), styles
             assert 'Fragment Mono' in styles['path'] and styles['divider'] and styles['handle'] >= 3, styles
 
 

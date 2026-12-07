@@ -49,7 +49,7 @@
 .library-hero-signature.loaded { visibility: visible; }
 .library-hero-copy p { margin: 0; color: var(--muted); font: var(--studio-type-label); overflow-wrap: anywhere; }
 .library-hero-detail { display: flex; align-items: center; flex-wrap: wrap; gap: var(--studio-space-2) var(--studio-space-3); }
-#library-inspect-costume { background: var(--bg2); white-space: nowrap; }
+#library-inspect-costume { background: var(--bg2); border-radius: var(--studio-shape-full); padding-inline: 16px; white-space: nowrap; }
 #library-inspect-costume:hover { background: var(--bg3); }
 /* Give wide nameplates more room while keeping them aligned to the right edge. */
 .library-hero-art.nameplate { width: 84%; }

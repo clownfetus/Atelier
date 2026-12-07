@@ -63,7 +63,7 @@ def run_inks_dial_checks(page,context,url,report,checks):
         checks.append('Motion migrates system to Full and reduce to Off, preserving the legacy data-motion contract')
         for mode in ['dark','light']:
             tab.evaluate("mode=>{const picker=document.getElementById('settings-theme');picker.value=mode;picker.dispatchEvent(new Event('change'));}",mode)
-            for preset in ['studio','darcula','repak','contrast','blueprint','comic']:
+            for preset in ['studio','darcula','repak','contrast','blueprint','comic','atmospheric']:
                 tab.evaluate("preset=>document.querySelector('[data-theme-preset='+preset+']').click()",preset)
                 result=tab.evaluate("""() => {
                   const root=document.documentElement,cs=getComputedStyle(root),K=AtelierInks;
@@ -89,7 +89,7 @@ def run_inks_dial_checks(page,context,url,report,checks):
         (report/'card-inks.json').write_text(json.dumps(cards,indent=2))
         print('Raised charge on card thumbs (--bg3): '+', '.join(f'{key} {value}:1' for key,value in raised.items()),flush=True)
         print('Edited corner on card bodies (rest --bg2 / hover --bg3): '+', '.join(f"{key} {value['rest']}/{value['hover']}:1" for key,value in cards.items()),flush=True)
-        checks.append('The surface kind follows the measured surface on all six presets in both themes and custom dark/light palettes; card thumbs take a charge fitted to --bg3 (3:1) on every one')
+        checks.append('The surface kind follows the measured surface on all seven presets in both themes and custom dark/light palettes; card thumbs take a charge fitted to --bg3 (3:1) on every one')
         checks.append('The root charge is fitted to the resting card body (--bg2), and a hovered card body (--bg3) switches its edited corner to the raised charge: 3:1 resting and hovered on every preset and custom palette in both themes')
         tab.evaluate("""() => {
           document.querySelector('[data-theme-preset=studio]').click();

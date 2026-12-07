@@ -15,7 +15,7 @@ def run_surfaces_checks(page,context,url,report,checks):
         tab.goto(url);tab.wait_for_selector('#grid-area .card')
         stored=tab.evaluate("Object.fromEntries(['motion','theme','appearance'].map(key=>['atelier.'+key,localStorage.getItem('atelier.'+key)]))")
         assert tab.evaluate("document.fonts.load('600 24px Inter').then(f=>f.length>0)")
-        assert tab.locator('#explorer').evaluate('el=>getComputedStyle(el).borderRadius')=='6px'
+        assert tab.locator('#explorer').evaluate('el=>getComputedStyle(el).borderRadius')=='12px'
         assert 'Mod tray' in tab.locator('#sidebar-header').inner_text()
         assert 'Review mod' in tab.locator('#install-btn').inner_text()
         tab.evaluate("document.getElementById('toast-area').replaceChildren();toast('Caption fixture','success',60000);for(let i=0;i<4;i++)toast('Caption fixture','success',60000)")
@@ -30,7 +30,7 @@ def run_surfaces_checks(page,context,url,report,checks):
                 rule:style.borderLeftColor===want.borderLeftColor&&style.borderLeftWidth==='4px',comic:/\b4px 4px 0px\b/.test(style.boxShadow)};probe.remove();return result;}""")
             assert caption=={'surface':True,'text':True,'rule':True,'comic':False},(theme,caption)
             tab.screenshot(path=str(report/f'surfaces-caption-{theme}.png'),animations='disabled')
-        checks.append('Local Latin display lettering loads; panels use 6px roles; captions use the theme\'s Card surface and text with a status-coloured left rule, and repeats always read as a number such as ×3')
+        checks.append('Local Latin display lettering loads; panels use 12px roles; captions use the theme\'s Card surface and text with a status-coloured left rule, and repeats always read as a number such as ×3')
         tab.evaluate("document.getElementById('toast-area').replaceChildren();window.replaced=[];window.oldRefresh=refreshEditedTexture;refreshEditedTexture=(...args)=>replaced.push(args);nav={path:'Texture fixture'};buildGrid([_makeCard({type:'asset',name:'T_Fixture',file_type:'texture',game_rel:'Fixture/T_Fixture',imported:true}),_makeCard({type:'asset',name:'T_Plain',file_type:'texture',game_rel:'Fixture/T_Plain'})]);")
         def replace(route):
             uploads.append((route.request.headers.get('x-atelier-project'),route.request.post_data_buffer))

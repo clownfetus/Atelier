@@ -1,0 +1,120 @@
+/*
+ * Opt-in "Atmospheric" appearance preset (Light & Dark).
+ * Translucent frosted workspace panes over an ambient cobalt-uplit canvas,
+ * while keeping artwork plates, colour swatches, and the 3D viewport solid and colour-true.
+ */
+
+:root[data-palette="atmospheric"][data-theme="dark"] {
+  --studio-workspace-gutter: transparent;
+  --studio-glass-surface: rgb(16 22 36 / 76%);
+  --studio-glass-surface-strong: rgb(18 24 40 / 86%);
+  --studio-glass-border: rgb(255 255 255 / 12%);
+  --studio-glass-specular: inset 0 1px 0 rgb(255 255 255 / 14%), inset 1px 0 0 rgb(255 255 255 / 6%);
+}
+
+:root[data-palette="atmospheric"][data-theme="light"] {
+  --studio-workspace-gutter: transparent;
+  --studio-glass-surface: rgb(255 255 255 / 80%);
+  --studio-glass-surface-strong: rgb(255 255 255 / 90%);
+  --studio-glass-border: rgb(17 19 24 / 10%);
+  --studio-glass-specular: inset 0 1px 0 rgb(255 255 255 / 92%);
+}
+
+:root[data-palette="atmospheric"][data-theme="dark"] body {
+  background-color: #02050c;
+  background-image:
+    radial-gradient(78% 58% at 18% 108%, rgb(43 127 255 / 26%) 0%, rgb(28 66 178 / 8%) 52%, transparent 80%),
+    radial-gradient(64% 52% at 86% -10%, rgb(126 34 206 / 18%) 0%, transparent 72%),
+    radial-gradient(50% 45% at 54% 50%, rgb(17 32 68 / 38%) 0%, transparent 85%);
+}
+
+:root[data-palette="atmospheric"][data-theme="light"] body {
+  background-color: #f4f7fd;
+  background-image:
+    radial-gradient(82% 62% at 22% 108%, rgb(132 158 255 / 24%) 0%, rgb(188 206 255 / 10%) 55%, transparent 82%),
+    radial-gradient(64% 54% at 85% -8%, rgb(105 201 255 / 20%) 0%, transparent 74%);
+}
+
+:root[data-palette="atmospheric"] #topbar,
+:root[data-palette="atmospheric"] #explorer,
+:root[data-palette="atmospheric"] #sidebar,
+:root[data-palette="atmospheric"] .toast {
+  background: var(--studio-glass-surface);
+  backdrop-filter: blur(var(--studio-glass-blur)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--studio-glass-blur)) saturate(140%);
+  border-color: var(--studio-glass-border);
+  box-shadow: var(--studio-glass-specular), var(--studio-elevation-card);
+}
+
+:root[data-palette="atmospheric"] #explorer,
+:root[data-palette="atmospheric"] #sidebar {
+  position: relative;
+}
+
+:root[data-palette="atmospheric"][data-theme="dark"] #explorer {
+  background-color: var(--studio-glass-surface);
+}
+
+:root[data-palette="atmospheric"] #explorer::after {
+  content: "";
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  bottom: 0;
+  height: 1.5px;
+  background: var(--studio-rim-cobalt);
+  opacity: 0.45;
+  pointer-events: none;
+  z-index: 2;
+}
+
+:root[data-palette="atmospheric"] .library-location {
+  background: color-mix(in srgb, var(--bg2) 45%, transparent);
+  border-bottom-color: var(--studio-glass-border);
+}
+
+:root[data-palette="atmospheric"] #sidebar-footer {
+  background: color-mix(in srgb, var(--md-sys-color-surface-container-high) 65%, transparent);
+  border-top-color: var(--studio-glass-border);
+}
+
+:root[data-palette="atmospheric"] #searchbar,
+:root[data-palette="atmospheric"] .project-chip,
+:root[data-palette="atmospheric"] #app-pages {
+  background: color-mix(in srgb, var(--bg) 68%, transparent);
+  border-color: var(--studio-glass-border);
+}
+
+:root[data-palette="atmospheric"] .card {
+  background: var(--bg2);
+  border-color: var(--studio-glass-border);
+}
+
+:root[data-palette="atmospheric"] .card:hover {
+  background: var(--bg3);
+}
+
+/* Artwork isolation: preview thumbnails, swatches, and 3D stage remain opaque and colour-true. */
+:root[data-palette="atmospheric"] .card-thumb,
+:root[data-palette="atmospheric"] .sb-thumb,
+:root[data-palette="atmospheric"] .mat-color-well,
+:root[data-palette="atmospheric"] .library-preview-stage,
+:root[data-palette="atmospheric"] #viewport-stage {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+@media (forced-colors: active) {
+  :root[data-palette="atmospheric"] body,
+  :root[data-palette="atmospheric"] #topbar,
+  :root[data-palette="atmospheric"] #explorer,
+  :root[data-palette="atmospheric"] #sidebar,
+  :root[data-palette="atmospheric"] .toast {
+    background-image: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  :root[data-palette="atmospheric"] #explorer::after {
+    display: none !important;
+  }
+}

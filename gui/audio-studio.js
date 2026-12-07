@@ -470,6 +470,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
   }
 
   function setStatus(text) {
+    dlg?.querySelector('.as-save-pulse')?.remove();
     state.statusText = text || '';
     const el = dlg?.querySelector('#as-status');
     if (el) el.textContent = state.statusText;
@@ -621,6 +622,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const project = syncProject();
     const revision = ++clipRevision;
     const current = () => revision === clipRevision && project === window.atelierProject?.();
+    dlg?.querySelector('.as-save-pulse')?.remove();
     stopPlayback();
     clearReplacement();
     state.selectedGameRel = gameRel;
@@ -656,6 +658,18 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
         renderStage();
       }
     }
+  }
+
+  function pulseSavedClip() {
+    if (!dlg?.open || document.documentElement.dataset.motionMode !== 'full' ||
+        matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) return;
+    const pulse = document.createElement('span');
+    pulse.className = 'as-save-pulse';
+    pulse.setAttribute('aria-hidden', 'true');
+    const clear = () => pulse.remove();
+    pulse.addEventListener('animationend', clear, {once: true});
+    pulse.addEventListener('animationcancel', clear, {once: true});
+    dlg.querySelector('#as-save-btn')?.append(pulse);
   }
 
   async function saveCurrentClip() {
@@ -705,6 +719,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
           ? 'Submitted audio saved. Newer changes are still in the editor.'
           : 'Saved to Mod tray — exports automatically in your mod .pak.');
         renderStage();
+        if (!newerReplacement && !newerMix) pulseSavedClip();
       }
       if (sameProject()) notify('Audio edit saved to Mod tray', 'success');
       await refreshClipSources(context);
@@ -1948,6 +1963,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
   }
 
   function close() {
+    dlg?.querySelector('.as-save-pulse')?.remove();
     ++clipRevision;
     ++dropRevision;
     state.loadingClip = false;

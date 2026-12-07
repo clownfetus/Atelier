@@ -7,16 +7,16 @@
   const cardButton = root => root?.matches('button.card') ? root : root?.querySelector('button.card');
 
   function measureCardHeights(grid, width) {
-    // Sample the four existing card layouts so estimates track the actual CSS at every size.
+    // Measure folder, artwork and specimen layouts with/without secondary context.
     const probe = document.createElement('div');
     probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none';
     probe.setAttribute('aria-hidden', 'true');
-    for (const artwork of [false, true]) {
+    for (const kind of ['folder', 'artwork', 'asset']) {
       for (const context of [false, true]) {
         const card = document.createElement('button');
         card.type = 'button';
         card.tabIndex = -1;
-        card.className = artwork ? 'card artwork-card' : 'card';
+        card.className = kind === 'artwork' ? 'card artwork-card' : 'card';
         const thumb = document.createElement('div');
         thumb.className = 'card-thumb';
         card.append(thumb);
@@ -25,6 +25,15 @@
           label.className = 'card-context';
           label.textContent = 'M';
           card.append(label);
+        }
+        if (kind === 'asset') {
+          card.dataset.libraryKind = 'texture';
+          const meta = document.createElement('span');
+          meta.className = 'card-specimen-meta';
+          const badge = document.createElement('span');
+          badge.className = 'card-type-badge';
+          meta.append(badge, 'Texture');
+          card.append(meta);
         }
         const name = document.createElement('div');
         name.className = 'card-name';
@@ -151,6 +160,15 @@
       const root = rows.get(row)?.children[index % columns];
       const card = cardButton(root);
       card?.focus({preventScroll: true});
+      if (card && reveal) {
+        // Focus can reveal the exact-path specimen strip, changing the grid height
+        // before ResizeObserver reports the new rectangle. Keep the actual card in view.
+        const content = area.getBoundingClientRect();
+        const target = card.getBoundingClientRect();
+        const correction = target.top < content.top ? target.top - content.top
+          : target.bottom > content.bottom ? target.bottom - content.bottom : 0;
+        if (correction) jumpTo(area.scrollTop + correction);
+      }
     }
 
     function resize() {
@@ -173,8 +191,8 @@
       heights = [];
       for (const [index, card] of cards.entries()) {
         const row = Math.floor(index / columns);
-        const artwork = card.type === 'folder' && card.thumbnail;
-        const sample = sizes[(artwork ? 2 : 0) + (card.contextLabel ? 1 : 0)];
+        const kind = card.type === 'asset' ? 4 : card.thumbnail ? 2 : 0;
+        const sample = sizes[kind + (card.contextLabel ? 1 : 0)];
         heights[row] = Math.max(heights[row] || 0, sample);
       }
       virtualizer.setOptions(options());

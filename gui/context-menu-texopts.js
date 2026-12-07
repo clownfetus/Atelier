@@ -159,6 +159,7 @@ function textureEditorMenuItem(item) {
 // adapters add navigation context only; asset publication stays with each editor.
 window.AtelierAssetEditors = Object.freeze({
   projectAssets:()=>Object.values(sidebarData),
+  projectAssetsReady,
   revealLibraryAsset,
   showOnModelAction(item) {
     if (!window.AtelierViewport?.canShowOnModel?.(item)) return null;

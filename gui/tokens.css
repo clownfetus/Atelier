@@ -97,12 +97,31 @@
   --studio-space-4: 16px;
   --studio-space-6: 24px;
   --studio-shape-xs: 4px;
-  --studio-shape-small: 6px;
-  --studio-shape-medium: 8px;
-  --studio-shape-large: 6px;
-  --studio-shape-dialog: 6px;
+  --studio-shape-small: 8px;
+  --studio-shape-medium: 12px;
+  --studio-shape-large: 12px;
+  --studio-shape-dialog: 18px;
   --studio-workspace-gutter:var(--bg);
   --studio-shape-full: 999px;
+
+  /* Google AI-era frosted floating layers & energy spectrum (earned, never behind artwork). */
+  --studio-glass-blur: 20px;
+  --studio-glass-surface: color-mix(in srgb, var(--bg2) 86%, transparent);
+  --studio-glass-surface-strong: color-mix(in srgb, var(--bg2) 92%, transparent);
+  --studio-glass-border: color-mix(in srgb, var(--border2) 55%, transparent);
+  --studio-glass-specular: inset 0 1px 0 rgb(255 255 255 / 68%);
+  --energy-cobalt: #2B7FFF;
+  --energy-sky: #69C9FF;
+  --energy-emerald: #00C868;
+  --energy-aqua: #38E2E8;
+  --energy-amber: #FFD014;
+  --energy-copper: #EB9A72;
+  --energy-rose: #FF5D8F;
+  --energy-violet: #D85BFF;
+  --studio-uplight-cobalt: radial-gradient(95% 70% at 50% 108%, rgb(43 127 255 / 16%) 0%, rgb(43 127 255 / 5%) 54%, transparent 82%);
+  --studio-uplight-complete: radial-gradient(95% 70% at 50% 108%, rgb(0 184 83 / 18%) 0%, rgb(0 184 83 / 5%) 54%, transparent 82%);
+  --studio-rim-cobalt: linear-gradient(90deg, transparent, rgb(43 127 255 / 55%), transparent);
+  --studio-rim-complete: linear-gradient(90deg, transparent, rgb(0 153 94 / 65%), transparent);
   --studio-motion-fast: 120ms;
   --studio-motion-standard: 200ms;
   --studio-motion-exit: 120ms;
@@ -226,4 +245,12 @@
   --studio-elevation-card: 0 1px 2px rgb(0 0 0 / 45%);
   --studio-elevation-menu: 0 8px 24px rgb(0 0 0 / 48%);
   --studio-elevation-dialog: 0 18px 64px rgb(0 0 0 / 62%);
+  --studio-glass-surface: color-mix(in srgb, var(--bg2) 78%, transparent);
+  --studio-glass-surface-strong: color-mix(in srgb, var(--bg2) 86%, transparent);
+  --studio-glass-border: rgb(255 255 255 / 12%);
+  --studio-glass-specular: inset 0 1px 0 rgb(255 255 255 / 11%), inset 1px 0 0 rgb(255 255 255 / 5%);
+  --studio-uplight-cobalt: radial-gradient(95% 68% at 50% 106%, rgb(43 127 255 / 34%) 0%, rgb(28 66 178 / 12%) 52%, transparent 82%);
+  --studio-uplight-complete: radial-gradient(95% 68% at 50% 106%, rgb(92 255 224 / 28%) 0%, rgb(0 200 104 / 10%) 52%, transparent 82%);
+  --studio-rim-cobalt: linear-gradient(90deg, transparent, rgb(110 175 255 / 70%), transparent);
+  --studio-rim-complete: linear-gradient(90deg, transparent, rgb(92 255 224 / 75%), transparent);
 }

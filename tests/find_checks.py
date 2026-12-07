@@ -18,13 +18,22 @@ def run_find_checks(page,context,url,report,checks):
     tab.route('**/find-art',lambda route:route.fulfill(body=art,content_type='image/png'))
     tab.route('**/api/catalogue/library',lambda route:route.fulfill(json={'heroes':heroes}))
     tab.route('**/api/imported',lambda route:route.fulfill(json=imported))
-    tab.route('**/api/browse?*',lambda route:route.fulfill(json=[asset] if parse_qs(urlparse(route.request.url).query).get('path',[''])[0].endswith('/Textures') else folders))
+    duplicate = {**asset, 'game_rel': 'Characters/1029/1029001/Alt/Textures/T_Cafe',
+                 'rel_path': 'Characters/1029/1029001/Alt/Textures/T_Cafe'}
+    def browse(route):
+        current = parse_qs(urlparse(route.request.url).query).get('path', [''])[0]
+        items = [duplicate] if current.endswith('/Alt/Textures') else [asset] if current.endswith('/Textures') else folders
+        route.fulfill(json=items)
+    tab.route('**/api/browse?*', browse)
     def search(route):
         q=parse_qs(urlparse(route.request.url).query).get('q',[''])[0]
         if q=='slow':held.append(route);return
         rows=[] if q=='missing' else [{'name':'T_Cafe','game_rel':asset['game_rel'],'type':'texture','parent':'Characters/1029/1029001/Textures'}]
         if q=='many':
             rows = [{**rows[0], 'name': f'Fixture result {i}'} for i in range(12)]
+        if q=='same-name':
+            rows = [{**row, 'display_name': 'Café texture', 'parent': row['game_rel'].rsplit('/', 1)[0]}
+                    for row in (asset, duplicate)]
         route.fulfill(json={'heroes':[],'skins':[],'folders':[],'assets':rows,'totals':{'heroes':0,'skins':0,'folders':0,'assets':len(rows)}})
     tab.route('**/api/search?*',search)
     tab.route('**/api/skin_meshes?*',lambda route:route.fulfill(json=[] if '1035001' in route.request.url else [{'name':'Body','game_rel':'Characters/1029/1029001/Meshes/SK_Body'}]))
@@ -101,8 +110,38 @@ def run_find_checks(page,context,url,report,checks):
         assert tab.locator('#grid-area .card').count()==0;tab.wait_for_selector('#search-results',state='hidden',timeout=1000)
         field.fill('cafe');assert tab.locator('#grid-area .card').count()==1
         checks.append('Everywhere supports debounced keyboard navigation and asset focus, rejects stale responses, and This folder keeps local filtering')
-        tab.evaluate("pushNav({path:''})");tab.wait_for_selector('.roster-portrait')
         tab.locator('#search-scope').click()
+        tab.set_viewport_size({'width': 1024, 'height': 768})
+        tab.emulate_media(reduced_motion='reduce')
+        field.fill('same-name')
+        options = tab.locator('#search-results').get_by_role('option')
+        expect(options).to_have_count(2)
+        peeks = options.locator('.search-exact-path')
+        expect(peeks).to_have_count(2)
+        expect(tab.locator('#search-results .search-exact-path:visible')).to_have_count(0)
+        field.press('ArrowDown')
+        expect(field).to_be_focused()
+        expect(field).to_have_attribute('aria-activedescendant', options.first.get_attribute('id'))
+        expect(peeks.first).to_have_text(asset['game_rel'])
+        expect(peeks.first).to_be_visible()
+        expect(peeks.last).to_be_hidden()
+        field.press('ArrowDown')
+        expect(field).to_have_attribute('aria-activedescendant', options.last.get_attribute('id'))
+        expect(peeks.first).to_be_hidden()
+        expect(peeks.last).to_have_text(duplicate['game_rel'])
+        expect(peeks.last).to_be_visible()
+        for theme in ('dark', 'light'):
+            tab.locator('#settings-theme').select_option(theme, force=True)
+            expect(peeks.last).to_be_visible()
+            tab.locator('#search-results').screenshot(path=str(report / f'path-peek-{theme}.png'), animations='disabled')
+        field.press('Enter')
+        tab.wait_for_function("nav.path==='Characters/1029/1029001/Alt/Textures'")
+        tab.wait_for_function("document.activeElement.dataset.libraryPath==='Characters/1029/1029001/Alt/Textures/T_Cafe'")
+        expect(tab.locator('#search-results .search-exact-path:visible')).to_have_count(0)
+        tab.emulate_media(reduced_motion='no-preference')
+        tab.set_viewport_size(desktop_size)
+        checks.append('Keyboard-focused duplicate search hits disclose one exact mounted path at a time in both themes, with reduced motion, before entering the exact result')
+        tab.evaluate("pushNav({path:''})");tab.wait_for_selector('.roster-portrait')
         tab.evaluate('buildGrid(allItems.map(_makeCard))')
         for theme in ('dark','light'):
             tab.locator('#settings-theme').select_option(theme,force=True)

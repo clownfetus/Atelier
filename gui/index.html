@@ -62,6 +62,8 @@
 <link rel="stylesheet" href="/static/audio-studio.css">
 <link rel="stylesheet" href="/static/workbench.css">
 <link rel="stylesheet" href="/static/contact-trace.css">
+<link rel="stylesheet" href="/static/ai-glow.css">
+<link rel="stylesheet" href="/static/atmospheric.css">
 </head>
 <body data-page="library">
 
@@ -162,6 +164,11 @@
       <label>Size <select id="library-size" aria-label="Thumbnail size"><option value="128">Compact</option><option value="156">Standard</option><option value="196">Large</option><option value="236">Extra large</option></select></label>
       </div>
     </div>
+    <section id="library-specimen" aria-label="Selected asset" hidden>
+      <div class="library-specimen-name"><span id="library-specimen-type"></span><strong id="library-specimen-label"></strong></div>
+      <code id="library-specimen-path"></code>
+      <button class="btn" id="library-specimen-copy" type="button">Copy path</button>
+    </section>
     <section id="home-pins" aria-label="Pinned folders" hidden></section>
     <section id="hero-roster" aria-label="Character roster" hidden></section>
     <div class="library-content">
@@ -530,6 +537,11 @@
         </div>
       </aside>
     </div>
+    <ul id="viewport-signal" aria-label="Edit state for the selected part" hidden>
+      <li data-asset-type="texture"><strong>Texture</strong><span></span></li>
+      <li data-asset-type="mesh"><strong>Mesh</strong><span></span></li>
+      <li data-asset-type="material"><strong>Material</strong><span></span></li>
+    </ul>
     <div id="viewport-foot">
       <button id="viewport-fit" title="Fit visible objects (F)"><i data-lucide="scan-box" size="18"></i> Fit view</button>
       <div id="viewport-playback"><select id="viewport-animation" aria-label="Pose and animation"><option value="">Rest pose</option></select><button id="viewport-play" disabled aria-pressed="false">Play</button><div id="viewport-scrub-wrap" hidden><input type="range" id="viewport-scrub" min="0" max="1" step="0.01" value="0" aria-label="Scrub animation frame" title="Drag to freeze on any frame for Showcase or inspection"><span id="viewport-scrub-time" aria-hidden="true">0.0s</span></div></div>
@@ -748,6 +760,7 @@
           <button type="button" class="theme-preset" data-theme-preset="contrast" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>High contrast</span></button>
           <button type="button" class="theme-preset" data-theme-preset="blueprint" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>Blueprint</span></button>
           <button type="button" class="theme-preset" data-theme-preset="comic" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>Comic ink</span></button>
+          <button type="button" class="theme-preset" data-theme-preset="atmospheric" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"></span><span>Atmospheric</span></button>
           <button type="button" class="theme-preset" data-theme-preset="custom" aria-pressed="false" aria-label="Customise palette"><span class="theme-add" aria-hidden="true">+</span><span>Custom</span></button>
         </div>
       </div>

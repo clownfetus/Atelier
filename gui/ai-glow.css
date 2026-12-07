@@ -1,0 +1,283 @@
+/*
+ * Earned Google AI-era glow primitives.
+ * Everything stays quiet at rest (opacity: 0) and illuminates strictly during active intent
+ * (focused search, hovered/focused enabled commit actions, active stage work, or verified success).
+ * Artwork thumbnails, colour swatches, and 3D canvases never receive ambient glows.
+ */
+
+/* The halo is a short opacity pulse over a static gradient. Focus stays visible
+   through the control's own outline after the effect finishes. */
+@keyframes ai-invocation-pulse {
+  0%, 100% { opacity: 0; }
+  28% { opacity: var(--ai-halo-peak); }
+}
+
+:root {
+  --ai-spectrum-conic: conic-gradient(
+    from 135deg,
+    var(--energy-cobalt) 0deg,
+    var(--energy-sky) 55deg,
+    var(--energy-emerald) 115deg,
+    var(--energy-aqua) 165deg,
+    var(--energy-amber) 215deg,
+    var(--energy-copper) 265deg,
+    var(--energy-rose) 315deg,
+    var(--energy-cobalt) 360deg
+  );
+  --ai-energy-linear: linear-gradient(
+    90deg,
+    var(--energy-cobalt),
+    var(--energy-sky),
+    var(--energy-emerald),
+    var(--energy-sky),
+    var(--energy-cobalt)
+  );
+}
+
+/* ── 1. Prismatic invocation halo (search & primary commit CTAs) ─────────────────────────── */
+#searchbar,
+#install-btn,
+#workspace-review,
+#import-all-btn,
+#viewport-mat-save,
+#export-review-confirm {
+  position: relative;
+}
+
+/* Lift focused search above neighbouring chrome so #search-results and outer aura stay crisp. */
+#searchbar:is(:focus-within, :has(#search-results:not([hidden]))) {
+  z-index: calc(var(--studio-layer-overlay) + 70);
+}
+
+#searchbar::before,
+#install-btn::before,
+#workspace-review::before,
+#import-all-btn::before,
+#viewport-mat-save::before,
+#export-review-confirm::before {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: var(--ai-spectrum-conic);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity var(--studio-motion-standard) var(--studio-easing);
+}
+
+#searchbar::after,
+#install-btn::after,
+#workspace-review::after,
+#import-all-btn::after,
+#viewport-mat-save::after,
+#export-review-confirm::after {
+  content: "";
+  position: absolute;
+  inset: -12px;
+  padding: 12px;
+  border-radius: inherit;
+  background: var(--ai-spectrum-conic);
+  filter: blur(8px);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+  transition: opacity var(--studio-motion-standard) var(--studio-easing);
+}
+
+#searchbar:focus-within::before,
+:is(#install-btn, #workspace-review, #import-all-btn, #viewport-mat-save, #export-review-confirm):not(:disabled):is(:hover, :focus-visible)::before {
+  --ai-halo-peak: 0.92;
+  animation: ai-invocation-pulse 640ms var(--studio-easing) 1 both;
+}
+
+#searchbar:focus-within::after,
+:is(#install-btn, #workspace-review, #import-all-btn, #viewport-mat-save, #export-review-confirm):not(:disabled):is(:hover, :focus-visible)::after {
+  --ai-halo-peak: 0.34;
+  animation: ai-invocation-pulse 640ms var(--studio-easing) 1 both;
+}
+
+:root[data-theme="light"] #searchbar:focus-within::after,
+:root[data-theme="light"] :is(#install-btn, #workspace-review, #import-all-btn, #viewport-mat-save, #export-review-confirm):not(:disabled):is(:hover, :focus-visible)::after {
+  --ai-halo-peak: 0.22;
+}
+
+/* Command Palette active input seam */
+.cmd-search-bar::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: -1px;
+  height: 1.5px;
+  border-radius: var(--studio-shape-full);
+  background: var(--ai-energy-linear);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--studio-motion-standard) var(--studio-easing);
+}
+
+.cmd-search-bar:focus-within::after {
+  --ai-halo-peak: 0.9;
+  animation: ai-invocation-pulse 640ms var(--studio-easing) 1 both;
+}
+
+/* ── 2. Ambient bottom uplight + 1.5px luminous rim on stage & footer anchors ────────────── */
+#sidebar-footer,
+.at-import-stage,
+#startup-splash,
+#continue-ribbon {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+#sidebar-footer::before,
+.at-import-stage::before,
+#startup-splash::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--studio-uplight-cobalt);
+  opacity: 0.45;
+  pointer-events: none;
+  transition: opacity var(--studio-motion-standard) var(--studio-easing);
+}
+
+#sidebar-footer::after,
+.at-import-stage::after,
+#startup-splash::after {
+  content: "";
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  bottom: 0;
+  height: 1.5px;
+  background: var(--studio-rim-cobalt);
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity var(--studio-motion-standard) var(--studio-easing);
+}
+
+#sidebar-footer:has(#install-btn:not(:disabled))::before {
+  opacity: 0.85;
+}
+
+#sidebar-footer:has(#install-btn:not(:disabled))::after {
+  opacity: 0.95;
+}
+
+#prog-box[data-import-state="success"] .at-import-stage::before {
+  background: var(--studio-uplight-complete);
+  opacity: 0.95;
+}
+
+#prog-box[data-import-state="success"] .at-import-stage::after {
+  background: var(--studio-rim-complete);
+  opacity: 0.95;
+}
+
+#prog-box:is([data-import-state="warning"], [data-import-state="error"], [data-import-state="cancelled"]) .at-import-stage::before,
+#prog-box:is([data-import-state="warning"], [data-import-state="error"], [data-import-state="cancelled"]) .at-import-stage::after {
+  opacity: 0.15;
+}
+
+/* Library hero and Continue ribbon carry soft tinted ambient rims matching their artwork colour. */
+#library-hero.has-art-colour {
+  box-shadow: inset 0 -22px 42px -22px color-mix(in srgb, var(--library-art-colour) 30%, transparent);
+}
+
+#continue-ribbon.has-skin-colour::after {
+  content: "";
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  bottom: 0;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--continue-colour) 85%, white 15%), transparent);
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+/* ── 3. Active computation energy (indeterminate Activity ring) ─────────────────────────────── */
+.activity-ring.indeterminate {
+  background: conic-gradient(var(--energy-cobalt), var(--energy-sky), var(--energy-emerald), transparent 72%);
+}
+
+/* ── 4. Motion & accessibility guardrails ────────────────────────────────────────────────── */
+:root:is([data-motion-mode="calm"], [data-motion-mode="off"], [data-motion="reduce"]) #searchbar::before,
+:root:is([data-motion-mode="calm"], [data-motion-mode="off"], [data-motion="reduce"]) #searchbar::after,
+:root:is([data-motion-mode="calm"], [data-motion-mode="off"], [data-motion="reduce"]) :is(#install-btn, #workspace-review, #import-all-btn, #viewport-mat-save, #export-review-confirm)::before,
+:root:is([data-motion-mode="calm"], [data-motion-mode="off"], [data-motion="reduce"]) :is(#install-btn, #workspace-review, #import-all-btn, #viewport-mat-save, #export-review-confirm)::after,
+:root:is([data-motion-mode="calm"], [data-motion-mode="off"], [data-motion="reduce"]) .cmd-search-bar::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(#sidebar-footer, .at-import-stage, #startup-splash)::before,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(#sidebar-footer, .at-import-stage, #startup-splash)::after,
+:root:is([data-motion-mode="off"], [data-motion="reduce"]) #continue-ribbon::after {
+  opacity: 0 !important;
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #searchbar::before,
+  #searchbar::after,
+  #install-btn::before,
+  #install-btn::after,
+  #workspace-review::before,
+  #workspace-review::after,
+  #import-all-btn::before,
+  #import-all-btn::after,
+  #viewport-mat-save::before,
+  #viewport-mat-save::after,
+  #export-review-confirm::before,
+  #export-review-confirm::after,
+  .cmd-search-bar::after,
+  #sidebar-footer::before,
+  #sidebar-footer::after,
+  .at-import-stage::before,
+  .at-import-stage::after,
+  #startup-splash::before,
+  #startup-splash::after,
+  #continue-ribbon::after {
+    opacity: 0 !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  #searchbar::before,
+  #searchbar::after,
+  #install-btn::before,
+  #install-btn::after,
+  #workspace-review::before,
+  #workspace-review::after,
+  #import-all-btn::before,
+  #import-all-btn::after,
+  #viewport-mat-save::before,
+  #viewport-mat-save::after,
+  #export-review-confirm::before,
+  #export-review-confirm::after,
+  .cmd-search-bar::after,
+  #sidebar-footer::before,
+  #sidebar-footer::after,
+  .at-import-stage::before,
+  .at-import-stage::after,
+  #startup-splash::before,
+  #startup-splash::after,
+  #continue-ribbon::after {
+    display: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}

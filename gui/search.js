@@ -4,7 +4,12 @@
   let scope='everywhere', generation=0, timer, controller, callbacks={}, active=-1;
   const $=id=>document.getElementById(id);
   // Stops a lookup in flight. Typing does only this, so the open panel refreshes in place instead of closing.
-  function cancel() {generation++;clearTimeout(timer);controller?.abort();active=-1;$('search-input')?.removeAttribute('aria-activedescendant');}
+  function cancel() {
+    generation++;clearTimeout(timer);controller?.abort();active=-1;
+    const input=$('search-input'), row=$(input?.getAttribute('aria-activedescendant'));
+    row?.classList.remove('search-active');row?.setAttribute('aria-selected','false');
+    input?.removeAttribute('aria-activedescendant');
+  }
   const open=panel=>!panel.hidden&&!panel.dataset.folding;
   // Closing: the panel folds back up under the search box (P4b.7); its logical state closes at once.
   function reset() {
@@ -118,7 +123,15 @@
           const path=document.createElement('span');
           const detail=friendly===raw&&item.identity_label ? item.identity_label+' · '+raw : friendly;
           path.textContent=[item.asset_kind_label, detail].filter(Boolean).join(' · ');
-          copy.append(name,path);row.append(thumb,copy);row.addEventListener('click',()=>{reset();$('search-input').blur();callbacks.open?.(group,item);});section.append(row);
+          copy.append(name,path);
+          // Catalogue labels can mask which mounted path an option will open. Reveal
+          // the exact identity in the existing active row; if a label wasn't
+          // substituted the secondary line already shows the unmodified path.
+          if(group==='assets'&&raw&&friendly!==raw) {
+            const exact=document.createElement('code');exact.className='search-exact-path';exact.textContent=raw;
+            copy.append(exact);
+          }
+          row.append(thumb,copy);row.addEventListener('click',()=>{reset();$('search-input').blur();callbacks.open?.(group,item);});section.append(row);
         }
         panel.append(section);
       }

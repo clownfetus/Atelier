@@ -294,11 +294,26 @@
   function assetRow(item) {
     const row = document.createDocumentFragment();
     const heading = el('div', undefined, 'export-review-asset');
-    heading.append(el('strong', assetName(item)));
-    if (item.reason) heading.append(el('span', item.reason));
+    const state = item.reason ? (item.selected ? 'Cannot export' : 'Not selected') : 'Included';
+    const label = el('span', state, 'export-review-asset-state');
+    if (item.reason && item.selected) label.classList.add('export-review-asset-blocked');
+    heading.append(el('strong', assetName(item)), label);
     row.append(heading);
-    if (item.game_rel) row.append(el('span', item.game_rel, 'export-review-asset-path'));
+    if (item.game_rel) row.append(el('code', item.game_rel, 'export-review-asset-path'));
+    if (item.reason && item.selected) row.append(el('span', item.reason, 'export-review-asset-reason'));
     return row;
+  }
+  function packingSlip(snapshot) {
+    const slip = el('section', undefined, 'export-review-packing-slip');
+    const heading = el('h3', 'Package contents');
+    heading.id = 'export-review-package-contents';
+    slip.setAttribute('aria-labelledby', heading.id);
+    slip.append(heading, el('p', snapshot.included.length
+      ? 'Only the included saved edits below go into this export.'
+      : 'No saved edits can be exported with this selection.', 'export-review-summary'));
+    list('Included changes', snapshot.included, assetRow, true, slip);
+    list('Excluded changes', snapshot.excluded, assetRow, true, slip);
+    body.append(slip);
   }
   function excludedText(item) {
     return (item.name || 'Unnamed asset') + ' · ' + (item.file_type || 'unknown') +
@@ -428,7 +443,7 @@
       batch.textContent = label;
       return;
     }
-    const note = el('p', 'Profile variants are saved separately in the export folder.', 'export-review-summary');
+    const note = el('p', 'Build all profiles uses each profile’s saved selection. Variants are saved separately in the export folder.', 'export-review-summary');
     note.id = 'export-review-batch-note';
     body.append(note);
     batch = button(label, () => {
@@ -458,9 +473,7 @@
       window.AtelierMotion.compositionStrip(comp, snapshot.included);
       body.append(comp);
     }
-    body.append(el('p', 'Only saved project edits are included.', 'export-review-summary'));
-    list('Included changes', snapshot.included, assetRow, true);
-    list('Excluded changes', snapshot.excluded, assetRow, true);
+    packingSlip(snapshot);
     const kitRow = el('label', undefined, 'export-kit-option');
     const kitCheck = document.createElement('input');
     kitCheck.type = 'checkbox'; kitCheck.id = 'export-review-kit'; kitCheck.checked = includeReleaseKit;
