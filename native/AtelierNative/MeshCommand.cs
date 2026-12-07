@@ -1,7 +1,10 @@
 using CUE4Parse.UE4.Assets.Exports.SkeletalMesh;
 using CUE4Parse.UE4.Assets.Exports.StaticMesh;
-using CUE4Parse_Conversion;
-using CUE4Parse_Conversion.Meshes;
+using CUE4Parse.UE4.Assets.Exports;
+using CUE4Parse.Utils;
+using CUE4Parse_Conversion.Dto;
+using CUE4Parse_Conversion.Options;
+using CUE4Parse_Conversion.Writers.Gltf;
 
 namespace Atelier.Native;
 
@@ -35,34 +38,50 @@ static class MeshCommand
         bool allLods, bool morphs)
     {
         var mesh = provider.LoadPackageObject(asset);
-        var exportOptions = new ExporterOptions
-        {
-            MeshFormat = EMeshFormat.Gltf2,
-            LodFormat = allLods ? ELodFormat.AllLods : ELodFormat.FirstLod,
-            ExportMaterials = false,
-            ExportMorphTargets = morphs,
-        };
-        MeshExporter exporter = mesh switch
-        {
-            USkeletalMesh skeletal => new MeshExporter(skeletal, exportOptions),
-            UStaticMesh stationary => new MeshExporter(stationary, exportOptions),
-            _ => throw new InvalidDataException("not a mesh: " + (mesh?.GetType().Name ?? "null")),
-        };
-        // Write the converted LODs ourselves. The pinned exporter's TryWriteToDir starts an
-        // unawaited File.WriteAllBytesAsync, so a caller (or this process exiting) can read a
-        // half-written .glb. Same paths as TryWriteToDir: <outDir>/<package path>.glb.
-        Directory.CreateDirectory(outDir);
+        var package = mesh.Owner?.Name ?? mesh.GetPathName();
+        package = provider.FixPath(package).SubstringBeforeLast('.');
+        // The legacy exporter appended the export name only for non-matching packages.
+        var relativeBase = (package.SubstringAfterLast('/').Equals(mesh.Name, StringComparison.InvariantCulture)
+            ? package : package + '/' + mesh.Name).TrimStart('/');
         string savedFilePath = "";
-        foreach (var lod in exporter.MeshLods)
+        foreach (var lod in BuildGlbs(mesh, allLods, morphs))
         {
-            if (lod.FileData.Length == 0) continue;
-            var relative = lod.FileName.TrimStart('/');
-            savedFilePath = Path.Combine(outDir, relative);
+            var suffix = allLods ? $"_LOD{lod.Index}" : "";
+            savedFilePath = Path.Combine(outDir, relativeBase + suffix + ".glb");
             Directory.CreateDirectory(Path.GetDirectoryName(savedFilePath)!);
-            File.WriteAllBytes(savedFilePath, lod.FileData);
+            File.WriteAllBytes(savedFilePath, lod.Data);
         }
         if (savedFilePath.Length == 0)
             throw new InvalidDataException("export failed");
         return savedFilePath;
+    }
+
+    internal static IEnumerable<(uint Index, byte[] Data)> BuildGlbs(UObject mesh,
+        bool allLods, bool morphs, bool preserveMaterialSlots = false)
+    {
+        var options = new ExportOptions(meshFormat: EMeshFormat.Gltf2,
+            meshQuality: allLods ? EMeshQuality.All : EMeshQuality.Highest,
+            exportMaterials: false, exportMorphTargets: morphs, includeDisabledMeshSections: true)
+        {
+            PreserveGltfMaterialSlots = preserveMaterialSlots,
+            // The frontend and version 2 animation cache expect the
+            // legacy armature name and unit scale on every joint.
+            UseLegacyGltfBindPose = true,
+        };
+        switch (mesh)
+        {
+            case USkeletalMesh skeletal:
+                using (var dto = new SkeletalMeshDto(skeletal, options))
+                    foreach (var lod in dto.LODs)
+                        yield return (lod.SourceLodIndex, new Gltf(mesh.Name, lod, options).Model.WriteGLB().ToArray());
+                break;
+            case UStaticMesh stationary:
+                using (var dto = new StaticMeshDto(stationary, options))
+                    foreach (var lod in dto.LODs)
+                        yield return (lod.SourceLodIndex, new Gltf(mesh.Name, lod, options).Model.WriteGLB().ToArray());
+                break;
+            default:
+                throw new InvalidDataException("The selected asset is not a mesh");
+        }
     }
 }

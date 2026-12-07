@@ -9,7 +9,6 @@ using CUE4Parse.UE4.Objects.Core.Math;
 using CUE4Parse.UE4.Objects.Core.Misc;
 using CUE4Parse.UE4.Versions;
 using CUE4Parse_Conversion.Animations;
-using CUE4Parse_Conversion.Meshes.glTF;
 
 namespace Atelier.Native;
 
@@ -69,9 +68,14 @@ static class AnimationCommand
             }
             var sourceReference=new Matrix4x4[boneInfo.Length]; var inverseSourceReference=new Matrix4x4[boneInfo.Length];
             var sourcePositions=new FVector[boneInfo.Length];
+            var ancestorScales=new FVector[boneInfo.Length];
             for(int bone=0;bone<boneInfo.Length;bone++) {
                 int parent=boneInfo[bone].ParentIndex; var pose=sourcePoses[bone]; var position=pose.Translation;
-                position.Scale(set.Skeleton.ReferenceSkeleton.GetBoneScale(sourcePoses,bone)); sourcePositions[bone]=position;
+                // Legacy CUE multiplied translation by every ancestor's scale,
+                // excluding this bone's scale. Keep that retarget basis.
+                var inheritedScale=parent<0 ? new FVector(1) : ancestorScales[parent];
+                position.Scale(inheritedScale); sourcePositions[bone]=position;
+                inheritedScale.Scale(pose.Scale3D); ancestorScales[bone]=inheritedScale;
                 sourceReference[bone]=TRS(V(position)*.01f,Quaternion.Inverse(Q(pose.Rotation)),Vector3.One)*(parent<0?Matrix4x4.Identity:sourceReference[parent]);
                 if(!Matrix4x4.Invert(sourceReference[bone],out inverseSourceReference[bone])) throw new InvalidOperationException("Singular source skeleton");
             }
