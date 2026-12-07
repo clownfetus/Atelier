@@ -268,8 +268,9 @@ asset from a material or mesh.
 Choose a game **TextureCube** as the template in **Add custom asset…**, or import a
 supported game TextureCube and choose **Replace with Image** from its context
 menu. Supply a Radiance `.hdr` as a 2:1 panorama or a horizontal or vertical
-strip of six square faces. Six-face HDR `.dds` files can also retain their
-authored mips. Use face order **+X, −X, +Y, −Y, +Z, −Z** for strips.
+strip of six square faces, or a linear RGB `.exr` panorama. Six-face HDR
+`.dds` files can also retain their authored mips. Use face order
+**+X, −X, +Y, −Y, +Z, −Z** for strips.
 
 The template keeps its TextureCube type and FloatRGBA or BC6H format. Atelier
 stores the HDR payload as DDS and shows a tone-mapped PNG preview. Open a
@@ -277,10 +278,18 @@ material’s **Texture slots** and choose **Use my HDR cubemap…** to assign it
 reflection slot, then build the mod normally. When the slot uses a DXT1 game
 cubemap, Atelier builds a new BC6H cubemap for your HDR image.
 
-Faces are limited to 2048 pixels, and image inputs to 32 megapixels and 512 MB.
-This supports complete inline UE5 cubemaps. HDR Texture2D, EXR, virtual textures
-and cube arrays are unsupported. The [verification details](identity-hdr-blender-verification-2026-10-22.md)
-cover native packing and readback. In-game rendering still needs confirmation.
+For EXR, export a 2:1 single-part, scanline RGB panorama in linear sRGB/Rec.709,
+up to 4096 × 2048 and 112 MB. Use half or full float and None, ZIPS, ZIP or PIZ
+compression. Export without alpha and without a crop, overscan or offset canvas.
+Values must be finite and within the template’s half-float range. An unsigned
+BC6H template cannot retain negative values. To use a larger panorama, export
+a Radiance `.hdr` file instead.
+
+For `.hdr` and DDS, faces are limited to 2048 pixels and inputs to 32 megapixels
+and 512 MB. This workflow supports complete inline UE5 cubemaps, not HDR
+Texture2D, virtual textures or cube arrays. The [verification details](identity-hdr-blender-verification-2026-10-22.md)
+cover native packing and readback for the existing formats. In-game rendering
+still needs confirmation.
 
 ### Process S maps
 

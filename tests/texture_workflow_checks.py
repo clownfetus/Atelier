@@ -56,6 +56,7 @@ def run_texture_workflow_checks(context, url, report, checks):
         with tab.expect_response('**/api/replace_texture'):
             tab.evaluate("replaceTextureFromFile(new File(['exr-fixture'], 'Reflection.EXR', {type:''}), 'Fixtures/T_Cube')")
         assert b'Reflection.EXR' in replacements[-1] and b'exr-fixture' in replacements[-1]
+        checks.append('An EXR panorama with no browser MIME type reaches texture replacement unchanged')
         checks.append('A Radiance file with no browser MIME type reaches texture replacement unchanged and returns HDR-specific preview feedback')
 
         tab.evaluate("""() => {
@@ -71,7 +72,7 @@ def run_texture_workflow_checks(context, url, report, checks):
         assert 'all six faces and HDR values' in tab.locator('#hdr-picker-fixture').inner_text()
         tab.screenshot(path=str(report/'hdr-material-picker.png'), animations='disabled')
         tab.evaluate("document.getElementById('hdr-picker-fixture').remove();matEditor=null")
-        checks.append('TextureCube material slots offer HDR/DDS selection with an explicit six-face and HDR preview explanation')
+        checks.append('TextureCube material slots offer HDR/EXR/DDS selection with an explicit six-face and HDR preview explanation')
         assert not errors, errors
     finally:
         tab.evaluate('args=>{if(args.saved===null)localStorage.removeItem(args.key);else localStorage.setItem(args.key,args.saved);}', {'key': key, 'saved': saved})
