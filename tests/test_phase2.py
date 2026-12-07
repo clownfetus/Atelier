@@ -11,6 +11,9 @@ The three repros from docs/PHASES.md, in order:
   3. a mod named "[WIP] Test" can still be locked, repatched and globbed for
 """
 import os, sys, json, shutil, tempfile, traceback, contextlib
+from urllib.parse import quote
+
+from bottle import BaseRequest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -351,16 +354,12 @@ def t_every_paks_check_gives_the_same_answer():
         assert _validate_and_build_paks(empty_root)[1] is not None
 
         # ...and the live validator (the green tick in Settings) must say the same thing.
-        class Q:
-            def __init__(self, p): self.p = p
-            def get(self, _k, _d=""): return self.p
         saved_req, saved_resp = R.request, R.response
-        R.request  = type("R", (), {"query": Q(root)})()
         R.response = type("R", (), {"content_type": ""})()
         try:
-            assert json.loads(R.api_validate_paks())["status"] == "ok"
-            R.request = type("R", (), {"query": Q(empty_root)})()
-            assert json.loads(R.api_validate_paks())["status"] == "wrong_folder"
+            for path, expected in ((root, "ok"), (empty_root, "wrong_folder")):
+                R.request = BaseRequest({"QUERY_STRING": "path=" + quote(path, safe="")})
+                assert json.loads(R.api_validate_paks())["status"] == expected
         finally:
             R.request, R.response = saved_req, saved_resp
 
