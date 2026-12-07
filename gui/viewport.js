@@ -681,6 +681,7 @@ function startViewportLoader() {
 }
 
 function setViewportLoaderState(state) {
+  window.AtelierMotion?.viewportPoster?.end();
   setViewportLoaderFallback(state);
   // The loader carries the wait and nothing else: a model that arrives is its own result, so it never forms the A.
   try { if (state === 'empty' || state === 'error') viewportLoaderMotion?.set(state === 'empty' ? 'warning' : 'error'); }
@@ -691,6 +692,7 @@ function setViewportLoaderState(state) {
 }
 
 function clearModel() {
+  window.AtelierMotion?.viewportPoster?.end();
   libraryHandoff = null;
   skinVfx?.setModel(null);
   connectedEditorPending = false; clearTimeout(assemblyRefreshTimer);
@@ -2506,7 +2508,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
   modelLoading=true;modelLoad={id:crypto.randomUUID(),project:viewportProject};
   loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(viewportProject),'X-Atelier-Preview':modelLoad.id});
   inspection.setLoading(true);
-  window.AtelierMotion?.viewportPoster?.begin({skinId:materialSet || skinId, loading:$('viewport-loading'), canvas:$('viewport-canvas')});
+  window.AtelierMotion?.viewportPoster?.begin({skinId:materialSet || skinId, loading:$('viewport-loading')});
   $('viewport-loading-msg').textContent = 'Decoding model…';
   startViewportLoader();
 
@@ -2600,7 +2602,7 @@ async function openMesh(gameRel, name, skinId) {
   modelLoading=true;modelLoad={id:crypto.randomUUID(),project:viewportProject};
   loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(viewportProject),'X-Atelier-Preview':modelLoad.id});
   inspection.setLoading(true);
-  window.AtelierMotion?.viewportPoster?.begin({skinId:_sk, loading:$('viewport-loading'), canvas:$('viewport-canvas')});
+  window.AtelierMotion?.viewportPoster?.begin({skinId:_sk, loading:$('viewport-loading')});
   startViewportLoader();
   try {
     const gltf = await loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(gameRel)}`);

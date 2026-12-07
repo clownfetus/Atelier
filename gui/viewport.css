@@ -463,14 +463,11 @@
 #viewport-loading-motion-host.atelier-glyph { width:100%; height:100%; }
 /* Exact costume art sits above the loader background and below its controls. */
 .vp-poster { position:absolute; inset:0; display:grid; place-items:center; margin:0; pointer-events:none;
-  opacity:.38; clip-path:inset(0); translate:0 0;
-  transition:clip-path var(--studio-motion-fold) var(--studio-easing-exit), translate var(--studio-motion-fold) var(--studio-easing-exit); }
+  opacity:.5; }
 .vp-poster img { display:block; width:84%; height:84%; max-width:640px; max-height:640px; object-fit:contain; }
-#viewport-loading > .vp-poster { z-index:0; opacity:.5; }
+#viewport-loading > .vp-poster { z-index:0; }
 #viewport-loading > :is(.viewport-loader-slot,#viewport-loading-msg) { position:relative; z-index:1; }
 #viewport-loading:has(> .vp-poster) #viewport-loading-msg { text-shadow:0 1px 4px #0d151f; }
-.vp-poster[data-leaving] { clip-path:inset(100% 0 0); translate:0 6px; }
-:root:not([data-motion-mode=full]):not([data-motion-mode=calm]) .vp-poster { transition:none; }
 #viewport-stage:has(#viewport-loading[style*="display: flex"]) > #viewport-inspect-tools,
 #viewport-stage:has(#viewport-loading[style*="display: flex"]) > #viewport-tools { visibility:hidden; }
 #viewport-hidden { position:absolute; inset:70px 0 0; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:12px; color:var(--text); pointer-events:none; }

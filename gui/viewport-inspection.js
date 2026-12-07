@@ -862,7 +862,6 @@ export function createViewportInspection(api) {
     effects.beginFrame();
     showcase ||= comic;
     if (!captured) { updateCamera(); updateAxes(); }
-    if (!captured) window.AtelierMotion?.viewportPoster?.frame(assetsLoading);
     const originalFor = material => originals.get(material);
     if (comparison !== 'wipe' || showcase) {
       renderPass(!showcase && comparison === 'original', showcase,comic,canonical);
