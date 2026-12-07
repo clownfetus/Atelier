@@ -111,6 +111,7 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         assert 'Excluded changes · 2' in overlay.inner_text()
         slip = overlay.get_by_role('region', name='Package contents')
         expect(slip).to_be_visible()
+        expect(overlay.get_by_role('group', name='Mod composition:', exact=False)).to_be_visible()
         if audit_only:
             from scoped_a11y_checks import run_scoped_a11y_audit
             for theme in ('dark', 'light'):
