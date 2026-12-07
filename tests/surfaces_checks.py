@@ -155,12 +155,17 @@ def run_surfaces_checks(page,context,url,report,checks):
         for theme in ['light','dark']:
             tab.evaluate("theme=>{const p=document.getElementById('settings-theme');p.value=theme;p.dispatchEvent(new Event('change'));}",theme)
             tab.wait_for_function("theme => document.documentElement.dataset.theme === theme", arg=theme)
-            tab.wait_for_function(settled,arg='--bg2')
             tab.wait_for_function("""() => {
-              const thumb = document.querySelector('#grid-area .card-thumb'), probe = document.createElement('i');
-              probe.style.color = 'var(--bg3)'; thumb.append(probe);
-              const expected = getComputedStyle(probe).color; probe.remove();
-              return getComputedStyle(thumb).backgroundColor === expected;
+              const cards = [...document.querySelectorAll('#grid-area .card')];
+              if (cards.length !== 2) return false;
+              const prototype = cards[0], probe = document.createElement('i');
+              prototype.append(probe);
+              const colour = token => { probe.style.color = 'var(' + token + ')'; return getComputedStyle(probe).color; };
+              const [cardColour, thumbColour] = [colour('--bg2'), colour('--bg3')];
+              probe.remove();
+              return cards.every(card =>
+                getComputedStyle(card).backgroundColor === cardColour &&
+                getComputedStyle(card.querySelector('.card-thumb')).backgroundColor === thumbColour);
             }""")
             inks=emblem_inks()
             assert len(inks)==2 and inks[0]['fill']!=inks[1]['fill'],inks
