@@ -95,6 +95,18 @@
     image.onerror = () => { if (urls.length) image.src = urls.shift(); else image.remove(); };
     image.onerror(); return image;
   }
+  function skinAssetId(path) {
+    if (typeof path !== 'string') return null;
+    const match = /^Characters\/(\d{4})\/(\d{7})(?:\/|$)/i.exec(path.replaceAll('\\', '/').replace(/^\/Game\/Marvel\//i, ''));
+    return match && match[2].startsWith(match[1]) ? match[2] : null;
+  }
+  function fullSkinPath(id) {
+    return /^\d{7}$/.test(id || '') ? '/api/catalogue/fullskin/' + id : '';
+  }
+  function costumeCutout(skin) {
+    const path = fullSkinPath(skinAssetId(skin.path));
+    return path && path === skin.fullskin ? path : '';
+  }
   function heroChip(value) {
     const id = heroId(value); if (!id) return null;
     const image = document.createElement('img'); image.className = 'hero-chip-art'; image.alt = '';
@@ -255,5 +267,5 @@
     }
   }
   window.AtelierCatalogueArt = Object.freeze({heroId, heroChip, identityChip, resolveIds, describe,
-    pathLabel, setIdentities, load, bannerUrl, corner, tray});
+    pathLabel, setIdentities, load, skinAssetId, fullSkinPath, costumeCutout, bannerUrl, corner, tray});
 })();

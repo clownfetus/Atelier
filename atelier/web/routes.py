@@ -345,6 +345,26 @@ def catalogue_spray(key):
     return catalogue_thumbnail(key, kind='spray')
 
 
+@app.get('/api/catalogue/fullskin/<skin>')
+def api_catalogue_fullskin(skin):
+    """Exact, original installed costume cut-out; unavailable images have no server fallback."""
+    from atelier.fullskin import render
+    try:
+        asset = render(skin)
+        if asset:
+            path, game_rel, container = asset
+            result = static_file(path.name, root=str(path.parent), mimetype='image/webp')
+            result.set_header('Cache-Control', 'no-store')
+            result.set_header('X-Atelier-Reference-Asset', game_rel)
+            result.set_header('X-Atelier-Reference-Container', container)
+            return result
+    except Exception as exc:
+        print(f"[fullskin] Could not render costume {skin!r}: {exc}", file=sys.stderr, flush=True)
+    response.status = 404
+    response.set_header('Cache-Control', 'no-store')
+    return b''
+
+
 @app.get('/api/catalogue/thumbnail/<key>')
 def catalogue_thumbnail(key, kind='thumbnail', sharp=False):
     path = catalogue.banner(key, sharp=sharp) if kind == 'banner' else getattr(catalogue, kind)(key)
@@ -482,6 +502,7 @@ def api_startup_progress():
 @app.get('/api/catalogue/library')
 def api_catalogue_library():
     from atelier.catalogue import catalogue
+    from atelier.fullskin import url as fullskin_url
     from atelier.handlers.asset_labels import get_labels, installed_identities, labels_pending_for
 
     labels = get_labels(wait=False)
@@ -490,8 +511,10 @@ def api_catalogue_library():
         entries = catalogue.data.get('entries', {})
     def describe(key, entry):
         path = 'Characters/' + (key if len(key) == 4 else key[:4] + '/' + key)
+        cutout = fullskin_url(key) if len(key) == 7 else None
         return {'name': entry.get('name') or key, 'path': path,
-                'thumbnail': '/api/catalogue/thumbnail/' + key, 'hero_fallback': entry.get('hero_fallback', False)}
+                'thumbnail': '/api/catalogue/thumbnail/' + key, 'hero_fallback': entry.get('hero_fallback', False),
+                **({'fullskin': cutout} if cutout else {})}
     heroes = []
     for key, entry in entries.items():
         if not re.fullmatch(r'10\d{2}', key) or entry.get('kind') != 'hero' or not entry.get('image'):

@@ -323,6 +323,7 @@
     });
     img.addEventListener('error',next);next();return img;
   }
+  let showFullSkin = false;
   function render() {
     const root=host(); if (!root || !requested || !data) return;
     renderContinue();
@@ -357,18 +358,32 @@
     }
     const heroes=document.createElement('div'); heroes.className='roster-strip'; heroes.setAttribute('role','group'); heroes.setAttribute('aria-label','Heroes');
     const skins=document.createElement('div'); skins.className='roster-skins'; skins.setAttribute('role','group'); skins.setAttribute('aria-label','Selected hero costumes');
+    skins.id = 'roster-costumes';
     const skinCarousel=carousel(skins,'skins');
+    const fullSkinToggle=document.createElement('button');
+    fullSkinToggle.type='button';fullSkinToggle.className='btn roster-fullskin';
+    fullSkinToggle.textContent='Full body';fullSkinToggle.setAttribute('aria-controls',skins.id);
+    const cutout=skin=>window.AtelierCatalogueArt?.costumeCutout(skin);
     function choose(hero, button,record=false) {
       const changed = selected !== hero.path;
       selected = hero.path;
       if(record){recent=[hero.path,...recent.filter(path=>path!==hero.path)].slice(0,30);write({recent});}
       heroes.querySelectorAll('button').forEach(node=>node.setAttribute('aria-pressed',String(node===button)));
       skins.replaceChildren();
+      fullSkinToggle.hidden=!(hero.skins || []).some(cutout);
+      fullSkinToggle.setAttribute('aria-pressed',String(showFullSkin));
+      skins.classList.toggle('show-fullskin',showFullSkin);
+      fullSkinToggle.onclick=()=>{
+        const scroll=skins.scrollLeft;
+        showFullSkin=!showFullSkin;choose(hero,button);
+        skins.scrollLeft=scroll;requestAnimationFrame(skinCarousel.update);
+      };
       const open=document.createElement('button'); open.className='roster-open'; open.textContent='Open '+hero.name; open.addEventListener('click',()=>navigate?.(hero.path)); skins.append(open);
       for (const skin of hero.skins || []) {
         const tile=document.createElement('button'); tile.className='roster-skin'; tile.title=skin.name; tile.setAttribute('aria-label',skin.name);
-        if(skin.icon||skin.badge){const icon=document.createElement('img');icon.className='roster-skin-icon';icon.alt='';icon.loading='lazy';icon.decoding='async';
-          window.AtelierCatalogueArt.load(icon,[skin.icon,skin.badge]);tile.append(icon);}
+        const full=showFullSkin && cutout(skin);
+        if(full||skin.icon||skin.badge){const icon=document.createElement('img');icon.className='roster-skin-icon';icon.alt='';icon.loading='lazy';icon.decoding='async';
+          window.AtelierCatalogueArt.load(icon,[full,skin.icon,skin.badge]);tile.append(icon);}
         const label=document.createElement('span'); label.textContent=skin.name; tile.append(label);
         tile.addEventListener('click',()=>{hideHoverCard();options.openSkin?options.openSkin(skin):navigate?.(skin.path);}); skins.append(tile);
         tintSkin(tile,skin,hero);
@@ -433,7 +448,8 @@
       const delta={ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns};
       const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:Math.min(buttons.length-1,Math.max(0,index+delta[event.key]));event.preventDefault();buttons[next].focus();
     });
-    content.append(filters,heroes,skinCarousel.wrap);
+    fullSkinToggle.hidden=true;
+    content.append(filters,heroes,fullSkinToggle,skinCarousel.wrap);
     if(shown.length){const index=Math.max(0,shown.findIndex(hero=>hero.path===selected));choose(shown[index],heroes.children[index]);}
     else {const empty=document.createElement('p');empty.className='roster-filter-empty';empty.textContent=filter==='edited'?'No heroes have edits in this project.':'Open a hero to see it here.';heroes.append(empty);}
     renderContinue();

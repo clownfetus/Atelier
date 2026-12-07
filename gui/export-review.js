@@ -267,6 +267,34 @@
     }
     parent.append(dl);
   }
+  function renderTargetCostume(included) {
+    const art = window.AtelierCatalogueArt;
+    if (!art || !included?.length) return;
+    const skinIds = new Set();
+    for (const item of included) {
+      const pathId = art.skinAssetId(item.game_rel);
+      const metadataId = typeof item.skin_id === 'string' && /^\d{7}$/.test(item.skin_id)
+        && (!item.char_id || item.skin_id.startsWith(item.char_id)) ? item.skin_id : null;
+      if (pathId && metadataId && pathId !== metadataId) return;
+      const id = pathId || metadataId;
+      if (!id) return;
+      skinIds.add(id);
+      if (skinIds.size > 1) return;
+    }
+    const [id] = skinIds;
+    const source = art.fullSkinPath(id);
+    const target = el('figure', undefined, 'export-review-target-costume');
+    target.hidden = true;
+    const image = el('img'); image.alt = ''; image.decoding = 'async';
+    const caption = el('figcaption');
+    const title = included.find(item => item.skin_name)?.skin_name ||
+      art.describe('Characters/' + id.slice(0,4) + '/' + id)?.skin?.name || id;
+    caption.append(el('span', 'Target costume'), el('strong', title), el('span', 'Game original'));
+    image.onload = () => { target.hidden = false; };
+    image.onerror = () => target.remove();
+    target.append(image, caption); body.append(target);
+    image.src = source;
+  }
   function list(heading, items, getContent, open = false, parent = body) {
     if (!items.length) return;
     const details = el('details', undefined, 'export-review-list'); details.open = open;
@@ -464,6 +492,7 @@
     const { snapshot, callbacks } = current; busy = false;
     const offer = callbacks.skinSwapper, swapper = !!offer && current.format === 'skin-swapper';
     reset(swapper ? 'Review Skin Swapper mod' : 'Review mod', 'review'); metadata(snapshot, true);
+    renderTargetCostume(swapper ? offer.meshes : snapshot.included);
     if (offer) formatChoice(offer);
     if (swapper) { renderSkinSwapper(offer, note); return; }
     count.textContent = snapshot.included.length + ' of ' + (snapshot.included.length + snapshot.excluded.length) + ' included';

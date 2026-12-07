@@ -444,6 +444,7 @@ function _makeCard(item) {
       searchText,
       iconCls: folderIconCls(item.name),
       thumbnail: item.thumbnail,
+      fullskin: item.fullskin,
       heroFallback: item.hero_fallback,
       onClick: () => pushNav({ path: item.rel_path }),
     };
@@ -663,7 +664,7 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     const thumb = document.createElement("div");
     thumb.className = "card-thumb";
 
-    if (card.type === "folder" && card.thumbnail) {
+    if (card.type === "folder" && (card.fullskin || card.thumbnail)) {
       el.classList.add('artwork-card');
       const portrait = document.createElement("div");
       portrait.className = "card-portrait";
@@ -673,18 +674,24 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
       img.loading = "lazy";
       img.decoding = "async";
       img.onload = () => {
-        thumbnails?.observePortrait(img);
+        if (img.getAttribute("src") !== card.fullskin) thumbnails?.observePortrait(img);
         img.classList.add("loaded");
         const colour = window.AtelierPolish?.accent?.(img);
         if (colour) { el.style.setProperty("--card-art-colour", colour); el.classList.add("has-art-colour"); }
       };
       img.onerror = () => {
+        if (img.getAttribute("src") === card.fullskin && card.thumbnail && card.thumbnail !== card.fullskin) {
+          img.classList.remove("fullskin-cover");
+          img.src = card.thumbnail;
+          return;
+        }
         portrait.remove();
         thumb.appendChild(renderCardIcon(card, el));
         lucide.createIcons({ nodes: [thumb] });
       };
-      img.src = card.thumbnail;
-      if (card.heroFallback) el.title += " · Hero portrait (skin artwork unavailable)";
+      img.classList.toggle("fullskin-cover", Boolean(card.fullskin));
+      img.src = card.fullskin || card.thumbnail;
+      if (!card.fullskin && card.heroFallback) el.title += " · Hero portrait (skin artwork unavailable)";
       portrait.appendChild(img);
       thumb.appendChild(portrait);
     } else if (card.type === "asset" && handlerFor(card.file_type).preview && card.game_rel) {

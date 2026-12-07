@@ -154,16 +154,26 @@ def record_for(file, costume, args, source):
         record = read(file)
         if record['costume']['id'] != costume['id'] or record['settings'] != args.settings:
             raise ValueError(f'Capture settings differ from {file}.')
-        if args.art_dir and record.get('reference', {}).get('kind') != 'costume reference':
-            upgraded = capture.copy_art(costume, file.parent, args)
-            if upgraded.get('kind') == 'costume reference':
-                record['reference'] = upgraded
+        prior = record.get('reference', {})
+        saved = capture.reference_is_saved(file.parent, prior, costume['id'])
+        if not saved or prior.get('kind') != capture.FULLSKIN_KIND or args.refresh_reference:
+            current = capture.copy_reference(costume, file.parent, args)
+            if saved and not args.refresh_reference and current['kind'] == capture.REFERENCE_UNAVAILABLE:
+                # A transient failure must not invalidate previously saved exact evidence.
+                return record
+            if any(prior.get(field) != current.get(field) for field in ('kind', 'sha256', 'skin_id')):
+                if record.get('review'):
+                    record.setdefault('prior_reference_reviews', []).append({
+                        'reference': prior, 'review': record.pop('review'),
+                    })
+                    record['review'] = {}
+            record['reference'] = current
         return record
     return {
         'schema': 'atelier-parity-checkpoint-v1', 'costume': costume, 'source': source,
         'settings': args.settings, 'opened_at': datetime.now(timezone.utc).isoformat(), 'opens': 0,
         'plan': {'gameplay': None, 'lobby': None if args.lobby else {}},
-        'reference': capture.copy_art(costume, file.parent, args), 'forms': {}, 'swatches': {},
+        'reference': capture.copy_reference(costume, file.parent, args), 'forms': {}, 'swatches': {},
         'review': {}, 'timing': {'load': [], 'capture': [], 'review': []}, 'events': [],
     }
 
@@ -235,7 +245,10 @@ def main():
     parser.add_argument('--url', default='http://127.0.0.1:8767')
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--repo', type=Path, required=True)
-    parser.add_argument('--art-dir', type=Path)
+    parser.add_argument('--reference-dir', '--art-dir', type=Path,
+                        help='Optional exact costume-ID references if FullSkin is unavailable')
+    parser.add_argument('--refresh-reference', action='store_true',
+                        help='Check the live FullSkin render again without recapturing completed frames')
     parser.add_argument('--skin', action='append', default=[])
     parser.add_argument('--manifest', type=Path, help='JSON list of costume IDs in audit order')
     parser.add_argument('--lobby', action=argparse.BooleanOptionalAction, default=True)

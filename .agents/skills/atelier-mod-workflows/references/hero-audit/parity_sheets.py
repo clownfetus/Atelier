@@ -7,12 +7,16 @@ import sys
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
+from capture import REFERENCE_KINDS, REFERENCE_UNAVAILABLE, reference_panel
+
 
 def crop_image(path, viewport):
     with Image.open(path) as source:
         rgba = source.convert('RGBA')
         matte = Image.new('RGBA', rgba.size, '#15161b')
         image = Image.alpha_composite(matte, rgba).convert('RGB')
+    if not viewport and (bounds := rgba.getchannel('A').getbbox()):
+        image = image.crop(bounds)
     if viewport:
         background = Image.new('RGB', image.size, '#14161b')
         activity = ImageChops.difference(image, background).convert('L')
@@ -58,8 +62,8 @@ def sheet(hero, records, target):
         else:
             label_name = form.get('label', key)
         draw.text((17, y), f'{item["name"]} · {item["id"]} · {label_name}', font=label, fill='#eef2fc')
-        art = record.get('reference', {}).get('path') if key == 'gameplay' else None
-        panels = [('Costume art', art, False), ('Front', form['views']['front'], True),
+        caption, reference_path, reference_gap = reference_panel(record, key)
+        panels = [(caption, reference_path, False), ('Front', form['views']['front'], True),
                   ('Back', form['views']['back'], True)]
         for index, (caption, name, viewport) in enumerate(panels):
             x = 17 + index * 367
@@ -68,13 +72,18 @@ def sheet(hero, records, target):
                 image = ImageOps.contain(crop_image(folder / name, viewport), (343, 192), Image.Resampling.LANCZOS)
                 canvas.paste(image, (x + (352-image.width)//2, y+30+(200-image.height)//2))
             else:
-                empty_label = 'Matching reference unavailable' if key == 'gameplay' else 'No separate form reference'
+                empty_label = reference_gap or 'Reference file unavailable · not verified'
+                if viewport:
+                    empty_label = 'Capture unavailable'
                 draw.text((x+12, y+116), empty_label, font=text, fill='#b9c7df')
             draw.text((x, y+232), caption, font=text, fill='#b9c7df')
         states = record.get('review', {}).get(key, {})
         if states:
             display = ['Shape', 'Equipment', 'Materials', 'Pose']
             summary = '   ·   '.join(f'{name} {states[name.lower()]}' for name in display if name.lower() in states)
+            if key == 'gameplay' and record.get('reference', {}).get('kind') not in (
+                    REFERENCE_KINDS | {REFERENCE_UNAVAILABLE}):
+                summary = 'Earlier review: ' + summary
             draw.text((17, y+253), summary, font=text, fill='#d8e1ee')
     canvas.save(target, quality=94, subsampling=0)
 
@@ -110,6 +119,11 @@ def main():
                     if {'front', 'back'} <= views.keys() and all(frame.is_file() for frame in views.values()):
                         record.setdefault('forms', {})[key] = {**form, 'views': views}
                         record.setdefault('review', {})[key] = review
+                        if key == 'gameplay':
+                            reference = dict(update.get('reference', {}))
+                            if reference.get('path'):
+                                reference['path'] = str((retake.parent / reference['path']).resolve())
+                            record['reference'] = reference
             groups[(hero_id, item['hero'])].append((path.parent, record))
     output = args.out / 'contact-sheets'
     output.mkdir(exist_ok=True)
