@@ -1801,7 +1801,7 @@ function _matTexturesHtml(m, expanded) {
       <p class="mat-texture-help">Use folders within /Game/Marvel/. Letters, numbers and underscores only. Existing assets cannot be overwritten.</p>
       <p id="mattex-path-${i}" class="mat-subpath">/Game/Marvel/${_matEscape(own.game_rel)}</p>
       <button type="button" class="btn" onclick="matCustomTextureLocation(${i},this)">Save location</button>
-    </details>` : ''}${isCube ? '<p class="mat-texture-help">Use a .hdr panorama, six-face strip or HDR cubemap DDS. The preview is tone mapped; export keeps all six faces and HDR values.</p>' : ''}</div>`;
+    </details>` : ''}${isCube ? '<p class="mat-texture-help">Use a .hdr image, .exr panorama or HDR cubemap DDS. The preview is tone mapped; export keeps all six faces and HDR values.</p>' : ''}</div>`;
   });
   return h + `</details>`;
 }
@@ -1834,7 +1834,7 @@ function matCustomTexturePick(i) {
   const slot = _matTextureSlots(matEditor)[i];
   if (!slot) return;
   _matTexTarget = { editor: matEditor, slot, project: _activeProjectName };
-  _matTexInput.accept = matEditor.textureClasses?.[slot] === 'TextureCube' ? '.hdr,.dds' : '.png,.jpg,.jpeg,.tga,.bmp,.tif,.tiff,.webp';
+  _matTexInput.accept = matEditor.textureClasses?.[slot] === 'TextureCube' ? '.hdr,.exr,.dds' : '.png,.jpg,.jpeg,.tga,.bmp,.tif,.tiff,.webp';
   _matTexInput.value = "";
   _matTexInput.click();
 }

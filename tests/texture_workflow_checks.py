@@ -52,6 +52,10 @@ def run_texture_workflow_checks(context, url, report, checks):
         assert replacements and b'Reflection.hdr' in replacements[-1]
         assert b'#?RADIANCE' in replacements[-1]
         tab.wait_for_function('document.body.textContent.includes("HDR cubemap replaced")')
+
+        with tab.expect_response('**/api/replace_texture'):
+            tab.evaluate("replaceTextureFromFile(new File(['exr-fixture'], 'Reflection.EXR', {type:''}), 'Fixtures/T_Cube')")
+        assert b'Reflection.EXR' in replacements[-1] and b'exr-fixture' in replacements[-1]
         checks.append('A Radiance file with no browser MIME type reaches texture replacement unchanged and returns HDR-specific preview feedback')
 
         tab.evaluate("""() => {
@@ -63,7 +67,7 @@ def run_texture_workflow_checks(context, url, report, checks):
         button = tab.locator('#hdr-picker-fixture').get_by_role('button', name='Use my HDR cubemap…')
         with tab.expect_file_chooser() as chooser:
             button.click()
-        assert chooser.value.element.get_attribute('accept') == '.hdr,.dds'
+        assert chooser.value.element.get_attribute('accept') == '.hdr,.exr,.dds'
         assert 'all six faces and HDR values' in tab.locator('#hdr-picker-fixture').inner_text()
         tab.screenshot(path=str(report/'hdr-material-picker.png'), animations='disabled')
         tab.evaluate("document.getElementById('hdr-picker-fixture').remove();matEditor=null")
