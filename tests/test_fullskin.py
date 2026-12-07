@@ -125,7 +125,9 @@ class FullSkin(unittest.TestCase):
             image.save(path)
             return path
         self.decode.side_effect = padded_decode
-        status, headers, framed = request(URL + '?framing=subject')
+        with patch.object(fullskin.Image, 'open', wraps=Image.open) as image_open:
+            status, headers, framed = request(URL + '?framing=subject')
+        self.assertEqual(image_open.call_count, 1)  # No reread of the just-encoded audit WebP.
         self.assertEqual(status, 200)
         self.assertEqual(headers['X-Atelier-Reference-Asset'], ASSET[:-7])
         self.assertEqual(headers['X-Atelier-Reference-Container'], CONTAINER)
