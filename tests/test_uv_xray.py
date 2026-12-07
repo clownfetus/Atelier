@@ -279,6 +279,11 @@ window.__uvTest = {
                 with page.expect_download() as uv1:
                     page.click('#viewport-uv-export')
                 self.assertEqual(uv1.value.suggested_filename, f'{path}_UV1_96x48.png')
+            page.evaluate("window.__fixtureUv1=__uvMesh.geometry.getAttribute('uv1'); __uvMesh.geometry.deleteAttribute('uv1')")
+            page.select_option('#viewport-uv-source','3')
+            page.get_by_text('This hair section has no usable second UV (UV1). No layout is substituted.').wait_for()
+            self.assertTrue(page.is_disabled('#viewport-uv-export'))
+            page.evaluate("__uvMesh.geometry.setAttribute('uv1',window.__fixtureUv1)")
             page.select_option('#viewport-uv-source','0')
             page.wait_for_function("!document.getElementById('viewport-uv-export').disabled")
             page.select_option('#viewport-uv-channel','1')
