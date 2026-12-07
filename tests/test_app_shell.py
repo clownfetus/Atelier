@@ -265,8 +265,11 @@ class AppShellBrowserTest(unittest.TestCase):
         self.page.evaluate('''() => {
             window.atelierProject = () => 'Project';
             window.revealed = [];
-            window.atelierFetch = async path => {
-                if (path !== '/api/jobs') { revealed.push(decodeURIComponent(path)); return; }
+            window.atelierFetch = async (path, opts, project) => {
+                if (path !== '/api/jobs') {
+                    revealed.push([path, opts.method, JSON.parse(opts.body), project]);
+                    return {ok: true, json: async () => ({ok: true})};
+                }
                 return {ok: true, json: async () => ({jobs: [{
                     id: 'repatch-1', kind: 'repatch', project: 'Project', state: 'succeeded',
                     label: 'Repatch mod', result: {ok: true, replacement: {
@@ -282,8 +285,8 @@ class AppShellBrowserTest(unittest.TestCase):
         row.get_by_role('button', name='Show replaced mod').click(timeout=2000)
         row.get_by_role('button', name='Show backup').click()
         self.assertEqual(self.page.evaluate('revealed'), [
-            '/api/open_export_folder?select=mods/My Cape.pak',
-            '/api/open_export_folder?select=assets/repatch-backups/My Cape.zip',
+            ['/api/open_export_folder', 'POST', {'job_id': 'repatch-1', 'artifact': 'replacement'}, 'Project'],
+            ['/api/open_export_folder', 'POST', {'job_id': 'repatch-1', 'artifact': 'backup'}, 'Project'],
         ])
 
     def test_activity_resumes_one_poll_after_visibility_changes_during_refresh(self):

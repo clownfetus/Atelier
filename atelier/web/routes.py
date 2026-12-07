@@ -95,6 +95,7 @@ _GLOBAL_API_PREFIXES = (
 _READONLY_POST_ROUTES = frozenset({
     "/api/thumb_status", "/api/prefetch_thumbs", "/api/skin_materials",
     "/api/eye_preview", "/api/dye_preview", "/api/audio/wem/decode",
+    "/api/open_explorer", "/api/open_with",
 })
 
 
@@ -1440,35 +1441,85 @@ def api_project_thumb():
 _OPEN_WITH_EXTENSIONS = frozenset({".png", ".dds", ".hdr", ".tga", ".webp", ".jpg", ".jpeg"})
 
 
-@app.get("/api/open_explorer")
+def _local_desktop_path(path):
+    """Validate the local path syntax before any filesystem lookup."""
+    if (not isinstance(path, str) or not path or not os.path.isabs(path)
+            or path.replace("\\", "/").startswith("//") or any(ord(c) < 32 for c in path)):
+        raise ValueError("Choose an absolute local path.")
+    if os.name == "nt":
+        drive, rest = os.path.splitdrive(path)
+        if (re.fullmatch(r"[A-Za-z]:", drive) is None or not rest.startswith(("/", "\\"))
+                or os.path.isreserved(rest)):
+            raise ValueError("Choose an absolute local path.")
+    return Path(os.path.abspath(path))
+
+
+def _desktop_managed_path(path, *roots):
+    """Check both the lexical path and its real destination before handing it to the shell."""
+    candidate = _local_desktop_path(path)
+    for root in roots:
+        if not root:
+            continue
+        try:
+            location = _local_desktop_path(root)
+            real_root = _local_desktop_path(str(location.resolve()))
+            if not (candidate.is_relative_to(location) or candidate.is_relative_to(real_root)):
+                continue
+            resolved = _local_desktop_path(str(candidate.resolve()))
+            if resolved.is_relative_to(real_root):
+                return resolved
+        except (ValueError, OSError, RuntimeError):
+            continue
+    raise ValueError("Choose a file inside the requested Atelier folder.")
+
+
+def _desktop_project_image(game_rel, *, inspect_hdr=False):
+    root = get_import_root()
+    bases = (project_base(game_rel, root), project_base_legacy(game_rel, root))
+    initial = _desktop_managed_path(bases[0] + ".png", root)
+    for base in dict.fromkeys(bases):
+        png = _desktop_managed_path(base + ".png", root)
+        metadata = _desktop_managed_path(base + ".json", root)
+        if not (png.is_file() or metadata.is_file()):
+            continue
+        if inspect_hdr:
+            dds = _desktop_managed_path(base + ".dds", root)
+            if dds.is_file():
+                from atelier.handlers.hdr_texture import project_info as hdr_project_info
+                if hdr_project_info(base):
+                    return dds
+        return png
+    return initial
+
+
+def _desktop_denied(error):
+    response.status = 403
+    return {"ok": False, "error": str(error)}
+
+
+@app.post("/api/open_explorer")
 def api_open_explorer():
-    """Reveal a file in the desktop file manager.
-
-    Reports failure instead of returning ok:true after doing nothing. The old version silently
-    no-opped whenever the target did not exist yet — which is the normal state for a texture that
-    has not been imported — so the UI showed no error and nothing opened, and it was reported as
-    "Open in Explorer does nothing" more than once."""
-    path = request.query.get("path", "")
-    gr   = request.query.get("game_rel", "")
-    response.content_type = "application/json"
-    if gr:
-        path = _import_base(gr) + ".png"
-    if not path:
-        return json.dumps({"ok": False, "error": "No path given."})
-
-    abs_path = os.path.abspath(path)
-    if os.path.exists(abs_path):
-        target, select = abs_path, True
-    elif os.path.isdir(os.path.dirname(abs_path)):
-        target, select = os.path.dirname(abs_path), False
-    else:
-        return json.dumps({"ok": False, "error":
-                           f"Nothing to show yet at {abs_path} — import or export this asset first."})
+    """Reveal a project file, or the existing project folder where it would go."""
+    body = request.json or {}
+    path, game_rel = body.get("path"), body.get("game_rel")
+    if not path and not game_rel:
+        return {"ok": False, "error": "No path given."}
     try:
-        hostos.reveal(target, select=select)
-    except Exception as e:
-        return json.dumps({"ok": False, "error": f"Could not open the file manager: {e}"})
-    return json.dumps({"ok": True, "path": target})
+        selected = (_desktop_project_image(game_rel) if game_rel
+                    else _desktop_managed_path(path, get_import_root()))
+    except (ValueError, OSError, RuntimeError) as error:
+        return _desktop_denied(error)
+    if selected.exists():
+        target, select = selected, True
+    elif selected.parent.is_dir() and selected != Path(get_import_root()).resolve():
+        target, select = selected.parent, False
+    else:
+        return {"ok": False, "error": "Nothing to show yet. Import this asset first."}
+    try:
+        hostos.reveal(str(target), select=select)
+    except (OSError, RuntimeError) as error:
+        return {"ok": False, "error": f"Could not open the file manager: {error}"}
+    return {"ok": True, "path": str(target)}
 
 
 @app.post("/api/reset_data")
@@ -1601,32 +1652,27 @@ def api_replace_texture():
         return json.dumps({"ok": False, "error": str(e)})
 
 
-@app.get("/api/open_with")
+@app.post("/api/open_with")
 def api_open_with():
-    path = request.query.get("path", "")
-    gr   = request.query.get("game_rel", "")
-    response.content_type = "application/json"
-    if gr:
-        path = _import_base(gr) + ".png"
-        from atelier.handlers.hdr_texture import project_info as hdr_project_info
-        if hdr_project_info(_import_base(gr)):
-            path = _import_base(gr) + '.dds'
-    elif path:
-        ext = os.path.splitext(path)[1].lower()
-        if ext not in _OPEN_WITH_EXTENSIONS:
-            response.status = 403
-            return json.dumps({"ok": False, "error": "Only image files can be opened."})
-    if path:
-        abs_path = os.path.abspath(path)
-        if os.path.exists(abs_path):
-            # The image editor chosen in Settings, else the desktop's default image app.
-            editor = get_image_editor()
-            try:
-                hostos.open_with(abs_path, editor or None)
-            except Exception:
-                return json.dumps({"ok": False, "error": "Check the image editor in Settings." if editor
-                                   else "Check your system’s default image app."})
-    return json.dumps({"ok": True})
+    body = request.json or {}
+    path, game_rel = body.get("path"), body.get("game_rel")
+    try:
+        selected = (_desktop_project_image(game_rel, inspect_hdr=True) if game_rel
+                    else _desktop_managed_path(path, get_import_root()))
+    except (ValueError, OSError, RuntimeError) as error:
+        return _desktop_denied(error)
+    if selected.suffix.lower() not in _OPEN_WITH_EXTENSIONS:
+        return _desktop_denied("Only image files can be opened.")
+    if not selected.is_file():
+        return {"ok": False, "error": "Import this image before opening it in an editor."}
+    editor = get_image_editor()
+    try:
+        hostos.open_with(str(selected), editor or None)
+    except Exception:
+        return {"ok": False, "error": "Check the image editor in Settings." if editor
+                else "Check your system's default image app."}
+    return {"ok": True}
+
 
 # ── Blender mesh export/import HTTP routes. ──
 from atelier.web import routes_mesh_blender as _routes_mesh_blender
@@ -2132,20 +2178,49 @@ def api_mod_open_save_json():
         return {"ok": False, "error": str(e)}
 
 
-@app.get("/api/open_export_folder")
+@app.post("/api/open_export_folder")
 def api_open_export_folder():
-    """Open the app's export folder (assets/exported), selecting a specific pak when given."""
-    os.makedirs(ASSETS_MODS, exist_ok=True)
-    sel = request.query.get("select", "")
-    if sel:
-        abs_sel = os.path.abspath(sel)
-        if os.path.exists(abs_sel):
-            hostos.reveal(abs_sel, select=True)
-            response.content_type = "application/json"
-            return json.dumps({"ok": True})
-    hostos.reveal(ASSETS_MODS, select=False)
-    response.content_type = "application/json"
-    return json.dumps({"ok": True})
+    """Open the managed output folder or reveal a recorded mod artifact."""
+    body = request.json or {}
+    selected, job_id, artifact = body.get("select"), body.get("job_id"), body.get("artifact")
+    backups = os.path.join(ASSETS, "repatch-backups")
+    target = None
+    try:
+        if job_id is not None or artifact is not None:
+            if (selected or not isinstance(job_id, str) or
+                    artifact not in ("replacement", "backup")):
+                raise ValueError("Choose a replacement or backup from a completed repatch.")
+            record = jobs.manager().snapshot(job_id, get_active_project_for_request())
+            result = record.get("result") or {}
+            replacement = result.get("replacement") or {}
+            if record["kind"] != "repatch" or record["state"] != "succeeded" or not result.get("ok"):
+                raise ValueError("Revealing that file requires a completed repatch.")
+            recorded = replacement.get("path" if artifact == "replacement" else "backup")
+            if artifact == "backup":
+                target = _desktop_managed_path(recorded, backups)
+                if target.suffix.lower() != ".zip":
+                    raise ValueError("The repatch backup is not a ZIP file.")
+            else:
+                # Repatch may replace a manually chosen mod outside the configured mods folder.
+                # The request supplies only the job reference; its own verified receipt supplies
+                # the exact published file. Refuse a file redirected elsewhere since publication.
+                target = _local_desktop_path(recorded)
+                if target != _local_desktop_path(str(target.resolve())) or target.suffix.lower() not in (".pak", ".utoc", ".ucas", ".zip"):
+                    raise ValueError("The replaced mod path no longer matches its repatch result.")
+        elif selected is not None and selected != "":
+            target = _desktop_managed_path(selected, ASSETS_MODS, backups, get_mods_folder())
+        if target is not None:
+            if not target.is_file():
+                return {"ok": False, "error": "This output is no longer at its recorded location."}
+            hostos.reveal(str(target), select=True)
+        else:
+            folder = _desktop_managed_path(ASSETS_MODS, ASSETS)
+            folder.mkdir(parents=True, exist_ok=True)
+            hostos.reveal(str(folder), select=False)
+    except (ValueError, OSError, RuntimeError) as error:
+        return _desktop_denied(error)
+    return {"ok": True}
+
 
 # ── delete imported ───────────────────────────────────────────────────────────
 

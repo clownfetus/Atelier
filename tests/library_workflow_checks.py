@@ -261,10 +261,10 @@ def run_library_workflow_checks(page, context, url, report, checks):
             route.fulfill(json={'ok':True, 'imported':{'game_rel':texture_path, 'token':'texture-2',
                           'name':'Texture 2', 'file_type':'texture', 'selected':True}})
         def open_image(route):
-            launches.append(parse_qs(urlsplit(route.request.url).query)['game_rel'][0])
+            launches.append(route.request.post_data_json['game_rel'])
             route.fulfill(json={'ok':True})
         target.route('**/api/import_texture', import_texture)
-        target.route('**/api/open_with?*', open_image)
+        target.route('**/api/open_with', open_image)
         target.route('**/api/preview?*', lambda r: r.fulfill(body=png, content_type='image/png'))
         texture.click()
         target.wait_for_function('_editsInFlight.size===0 && !!document.querySelector(".card.imported[data-library-path$=T_2]")')
@@ -278,7 +278,7 @@ def run_library_workflow_checks(page, context, url, report, checks):
         menu = target.get_by_role('button', name='Open in default image app')
         for item in (texture, target.locator('#sidebar-list .sb-item[data-token="texture-2"]')):
             item.click(button='right')
-            with target.expect_response('**/api/open_with?*'):
+            with target.expect_response('**/api/open_with'):
                 menu.click()
         assert launches == [texture_path,texture_path] and len(imports) == 1
         assert not target.locator('#toggle-import-open').count()
@@ -288,7 +288,7 @@ def run_library_workflow_checks(page, context, url, report, checks):
             item.click(button='right')
             named = target.locator('#ctx-menu .ctx-item', has_text='Open in Paint <b>Thing</b>')
             assert not target.locator('#ctx-menu b').count() and not menu.count()
-            with target.expect_response('**/api/open_with?*'):
+            with target.expect_response('**/api/open_with'):
                 named.click()
         target.evaluate("_imageEditorName = ''")
         assert launches == [texture_path] * 4 and len(imports) == 1
@@ -308,15 +308,15 @@ def run_library_workflow_checks(page, context, url, report, checks):
                           'name': 'Explorer texture', 'file_type': 'texture', 'selected': True}})
 
         def reveal_texture(route):
-            revealed.append(parse_qs(urlsplit(route.request.url).query)['game_rel'][0])
+            revealed.append(route.request.post_data_json['game_rel'])
             assert len(imports) == 2
             route.fulfill(json={'ok': True})
 
         target.route('**/api/import_texture', prepare_for_explorer)
-        target.route('**/api/open_explorer?*', reveal_texture)
+        target.route('**/api/open_explorer', reveal_texture)
         for item in (cards.filter(has_text='Explorer texture'), target.locator('.sb-item[data-token="explorer"]')):
             item.click(button='right')
-            with target.expect_response('**/api/open_explorer?*'):
+            with target.expect_response('**/api/open_explorer'):
                 target.get_by_role('button', name='Open in Explorer').click()
         assert revealed == [explorer_path, explorer_path]
         checks.append('Explorer prepares a project texture on first use and reveals the same asset from the Mod tray without reimporting')

@@ -141,7 +141,7 @@ async function _confirmAction(body, title = 'Discard edits?', confirmLabel = 'Co
 // firing and forgetting — a silent no-op here was reported as "Open in Explorer does nothing".
 async function revealInExplorer(gameRel, project) {
   try {
-    const r = await projectFetch(`/api/open_explorer?game_rel=${encodeURIComponent(gameRel)}`, {}, project);
+    const r = await projectFetch("/api/open_explorer", {method:"POST", body:JSON.stringify({game_rel:gameRel})}, project);
     const d = await r.json();
     if (!d.ok) toast(d.error || "Could not open the file manager", "warning", 6000);
   } catch (e) {
@@ -1656,6 +1656,7 @@ function _dyeLegendHtml(m) {
 // which is the workaround already circulating by hand, made one click and explained in place.
 function _dyeOffHtml(m) {
   const on = !!m.dyeOff;
+  const hasMask = typeof m.dyeMask === "string" && !!m.dyeMask;
   return `<div class="opt-row" style="margin:16px 0 4px">
       <label class="toggle-row ${on ? "on" : ""}">
         <span class="switch"><input type="checkbox" ${on ? "checked" : ""}
@@ -1667,8 +1668,8 @@ function _dyeOffHtml(m) {
         <b>BaseColor</b> is overpainted by the Region colours above and only shows on parts the mask
         leaves undyed. Switching this on ships a <b>neutral ColorID mask</b> beside the material, so
         every texel is undyed and your painted texture ships as painted. The Region colours stay
-        saved — they simply stop applying.${m.dyeMask
-          ? `<br><span class="muted">Adds to the mod: <b>${m.dyeMask.split("/").pop()}</b></span>` : ""}</div>
+        saved — they simply stop applying.${hasMask
+          ? `<br><span class="muted">Adds to the mod: <b data-dye-mask-name></b></span>` : ""}</div>
     </div>`;
 }
 
@@ -2105,6 +2106,8 @@ function renderMatEditor() {
   if (!m.colors.length && !m.scalars.length)
     h += `<div class="mat-empty">This material exposes no editable colour or scalar parameters.</div>`;
   body.innerHTML = h;
+  const maskName = typeof m.dyeMask === "string" && m.dyeMask ? body.querySelector("[data-dye-mask-name]") : null;
+  if (maskName) maskName.textContent = m.dyeMask.split("/").pop();
   lucide.createIcons({ nodes: [body] });
   window.AtelierPolish?.swatchesAfter(previousSwatches, m.colors);
   m.colors.forEach((c, i) => {
@@ -3689,7 +3692,7 @@ async function doInstallMod() {
     },
     reveal: async () => {
       try {
-        const result = await api("/api/open_export_folder", {project: snapshot.project});
+        const result = await api("/api/open_export_folder", {project: snapshot.project, method:"POST", body:"{}"});
         if (!result.ok) window.AtelierExportReview.notice(result.error || "Could not open the export folder.");
       } catch (error) { window.AtelierExportReview.notice(error.message); }
     },
@@ -4786,7 +4789,13 @@ document.getElementById("menu-btn").addEventListener("click", e => {
       { icon: "rotate-ccw", label: "Recently deleted…", action: () => window.AtelierTrash?.open() },
       { icon: "refresh-cw", label: "Refresh view", action: () => renderGrid().then(() => toast("Refreshed view", "success")) },
       { icon: "folder-search", label: "Show in Explorer", action: () => { projectFetch("/api/open_projects_folder"); toast("Explorer opened", "success"); } },
-      { icon: "package-open", label: "Open export folder", action: () => { projectFetch("/api/open_export_folder"); toast("Export folder opened", "success"); } },
+      { icon: "package-open", label: "Open export folder", action: async () => {
+        try {
+          const result = await api("/api/open_export_folder", {method:"POST", body:"{}"});
+          if (result.ok) toast("Export folder opened", "success");
+          else toast(result.error || "Could not open the export folder.", "warning");
+        } catch (_) { toast("Could not open the export folder.", "warning"); }
+      } },
       "sep",
       { heading: "Mod tools" },
       { icon: "scan-box", label: "Open a mod…", title: "Inspect a .pak mod or import it into an Atelier project", action: () => window.AtelierModOpen?.open() },
