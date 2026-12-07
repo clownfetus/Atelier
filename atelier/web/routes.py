@@ -548,6 +548,18 @@ def api_browse():
     response.content_type = "application/json"
     return json.dumps(items)
 
+@app.get("/api/nameplates/animated_textures")
+def api_animated_nameplate_textures():
+    from subprocess import TimeoutExpired
+    from atelier.handlers.nameplates import animated_nameplate_textures
+    response.content_type = 'application/json'
+    try:
+        return json.dumps({'textures': animated_nameplate_textures(request.query.get('game_rel', ''))})
+    except (OSError, RuntimeError, ValueError, KeyError, TimeoutError, TimeoutExpired):
+        response.status = 422
+        return json.dumps({'error': 'Atelier could not read the installed animated nameplate atlas.'})
+
+
 # ── preview image ─────────────────────────────────────────────────────────────
 
 @app.get("/api/preview")

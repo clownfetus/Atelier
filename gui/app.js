@@ -468,6 +468,8 @@ function _makeCard(item) {
     game_rel:  item.game_rel,
     rel_path:  item.rel_path,
     asset_path: item.asset_path,
+    nameplateRole: item.nameplate_role,
+    hasAnimatedAtlas: item.has_animated_atlas,
     onClick:   () => handleAssetClick(item),
   };
 }
@@ -491,6 +493,35 @@ function showLibrarySpecimen(card) {
     ? libraryKindLabel(card) + (card.imported ? ' · Edited' : '') : '';
   document.getElementById('library-specimen-label').textContent = path ? card.displayName || card.label : '';
   document.getElementById('library-specimen-path').textContent = path || '';
+  const fallback = card?.nameplateRole === 'static_fallback';
+  document.getElementById('library-specimen-nameplate-note').hidden = !fallback;
+  const animated = document.getElementById('library-specimen-animated');
+  animated.hidden = !fallback || !card.hasAnimatedAtlas;
+  animated.onclick = animated.hidden ? null : () => findAnimatedNameplateTexture(card.game_rel);
+}
+async function findAnimatedNameplateTexture(path) {
+  const project = _activeProjectName, request = _gridRequest;
+  const button = document.getElementById('library-specimen-animated');
+  if (!path || button.disabled) return;
+  button.disabled = true;
+  try {
+    const result = await api('/api/nameplates/animated_textures?game_rel=' + encodeURIComponent(path), {project});
+    if (request !== _gridRequest || project !== _activeProjectName || document.body.dataset.page !== 'library') return;
+    if (!Array.isArray(result?.textures) || !result.textures.length) {
+      toast('The animated texture could not be verified in this game installation.', 'warning');
+      return;
+    }
+    if (result.textures.length !== 1) {
+      toast('This animation uses multiple atlas textures. Atelier cannot choose one safely.', 'info');
+      return;
+    }
+    const outcome = await revealLibraryAsset({gameRel:result.textures[0], fileType:'texture'}, project);
+    if (outcome === 'found') toast('Animated atlas texture found. Keep its sprite layout when editing.', 'info');
+    if (outcome === 'unavailable') toast('The animated texture is not available in this Library.', 'warning');
+  } catch {
+    if (request === _gridRequest && project === _activeProjectName)
+      toast('Atelier could not read the installed animated nameplate atlas.', 'warning');
+  } finally { button.disabled = false; }
 }
 document.getElementById('library-specimen-copy').addEventListener('click', () => {
   if (librarySpecimen) copyLibraryPath(librarySpecimen.path);

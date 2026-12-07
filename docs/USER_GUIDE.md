@@ -300,6 +300,14 @@ Processed S maps appear in the Mod tray. **Activity** lists pairings and
 skipped paths. Original S inputs and a batch record are kept in
 `.atelier/s-map-backups/`. If publication fails, Atelier rolls back the batch.
 
+## Animated nameplates
+An animated nameplate's **static fallback** can be edited as an image, but changing
+it does not replace the animated card. In Library, select the fallback and use
+**Find animated texture** to open its atlas page when Atelier verifies a single
+texture from the installed Spine atlas. Keep the atlas dimensions, transparency
+and sprite positions intact; a flat banner PNG is not a replacement for it.
+Atelier does not author new Spine animations or choose among multiple atlas pages.
+
 ## Game audio
 
 Open **Audio & Voice Studio** from the app menu or search for it with **Ctrl+K**.

@@ -89,6 +89,45 @@ class InstalledAssetLabelsTest(unittest.TestCase):
                         _row('30000002', Name='Second Plate', Avatar=texture))
         self.assertNotIn('ui/avatar/shared', asset_labels._collect_labels({'nameplate': plates}, {}))
 
+    def test_dynamic_nameplate_labels_fallback_and_does_not_relabel_avatar(self):
+        static = 'UI/Textures/Show/Nameplate/img_nameplate_31047005'
+        icon = 'UI/Textures/Show/Playerhead/img_playerhead_31047005'
+        atlas = 'UI/SpineAnimation/1047/1047005/SP_AnimSpine_1047005_VX_Atlas'
+        plates = _table(_row('31047005', Name='Immortal Jeff', Type='DYNAMIC',
+                             SlimTexture=_soft(static), Avatar=_soft(icon),
+                             DynamicCardSpine=_fields(altas=_soft(atlas))),
+                        _row('30000001', Name='Static plate', Type='STATIC',
+                             SlimTexture=_soft('UI/Textures/Static')))
+        indexed = {p.casefold()+'.uasset': (p+'.uasset', 'fixture', 'Marvel/Content/Marvel/')
+                   for p in (static, icon, atlas)}
+        labels = asset_labels._collect_labels({'nameplate': plates}, {}, indexed=indexed)
+        self.assertEqual(labels[static.casefold()]['nameplate_role'], 'static_fallback')
+        self.assertEqual(labels[static.casefold()]['nameplate_atlas'], atlas+'.uasset')
+        self.assertNotIn('nameplate_role', labels[icon.casefold()])
+        self.assertNotIn('nameplate_role', labels['ui/textures/static'])
+
+    def test_nameplate_resolver_follows_atlas_pages_not_texture_filename(self):
+        from atelier.handlers.nameplates import atlas_textures
+        page = 'UI/SpineAnimation/1047/1047005/Textures/AuthoredPage'
+        other = 'UI/SpineAnimation/1047/1047005/Textures/Unused'
+        imported = [
+            {'ObjectName': '/Game/Marvel/'+page, 'ClassName': 'Package', 'OuterIndex': 0},
+            {'ObjectName': 'AuthoredPage', 'ClassName': 'Texture2D', 'OuterIndex': -1},
+            {'ObjectName': '/Game/Marvel/'+other, 'ClassName': 'Package', 'OuterIndex': 0},
+            {'ObjectName': 'Unused', 'ClassName': 'Texture2D', 'OuterIndex': -3},
+        ]
+        atlas = {'Imports': imported, 'Exports': [{'Data': _fields(atlasPages=[{'Value': -2}])}]}
+        indexed = {p.casefold()+'.uasset': (p+'.uasset','fixture','Marvel/Content/Marvel/')
+                   for p in (page, other)}
+        self.assertEqual(atlas_textures(atlas, indexed), [page+'.uasset'])
+        self.assertEqual(atlas_textures(atlas, {}), [])
+        wrong_mount = {page.casefold()+'.uasset': (page+'.uasset','fixture','Marvel/Content/Marvel_LQ/')}
+        self.assertEqual(atlas_textures(atlas, wrong_mount), [])
+        atlas['Exports'][0]['Data'][0]['Value'][0]['Value'] = -99
+        self.assertEqual(atlas_textures(atlas, indexed), [])
+
+
+
     def test_accessory_item_resolves_distinct_authored_index_and_exact_icons(self):
         row = {'item_id': 'Slot_03810140001', 'index_id': '3899990001',
                'source_name': 'Raw name', 'icons': ['/Game/Marvel/UI/Textures/Item/Pendant/item_03899990001.item_03899990001']}

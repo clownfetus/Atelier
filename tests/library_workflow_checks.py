@@ -431,6 +431,38 @@ def run_library_workflow_checks(page, context, url, report, checks):
         target.wait_for_function('document.activeElement?.dataset.libraryPath?.endsWith("T_0599")')
         assert last.evaluate('card => card.getBoundingClientRect().bottom <= card.closest("#grid-area").getBoundingClientRect().bottom + 1')
         checks.append(f'Large Library mounted {mounted} of 600 cards initially and preserved full bulk targets, keyboard focus and scroll')
+        fallback_dir = 'UI/Textures/Show/Nameplate'
+        fallback_path = fallback_dir + '/img_nameplate_31047005.uasset'
+        atlas_dir = 'UI/SpineAnimation/1047/1047005/Textures'
+        atlas_path = atlas_dir + '/img_animspine_1047005_vx.uasset'
+        fallback = dict(type='asset', name='img_nameplate_31047005.uasset', file_type='texture',
+                        display_name='Immortal Jeff', game_rel=fallback_path, rel_path=fallback_path,
+                        asset_kind_label='Animated nameplate / static fallback',
+                        nameplate_role='static_fallback', has_animated_atlas=True)
+        atlas_texture = dict(type='asset', name='img_animspine_1047005_vx.uasset', file_type='texture',
+                             game_rel=atlas_path, rel_path=atlas_path)
+        def nameplate_browse(route):
+            path = parse_qs(urlsplit(route.request.url).query).get('path', [''])[0]
+            route.fulfill(json=[fallback] if path == fallback_dir else [atlas_texture])
+        def nameplate_link(route):
+            assert parse_qs(urlsplit(route.request.url).query)['game_rel'] == [fallback_path]
+            route.fulfill(json={'textures': [atlas_path]})
+        imports_before_nameplate = list(imports)
+        target.route('**/api/browse?*', nameplate_browse)
+        target.route('**/api/nameplates/animated_textures?*', nameplate_link)
+        target.evaluate('path => pushNav({path})', fallback_dir)
+        cards.first.focus()
+        assert target.locator('#library-specimen-nameplate-note').is_visible()
+        assert 'static fallback' in cards.first.get_attribute('aria-description')
+        target.locator('#library-specimen-animated').focus()
+        target.keyboard.press('Enter')
+        target.wait_for_function('path => document.activeElement?.dataset.libraryPath === path', arg=atlas_path)
+        assert target.locator('#library-specimen-nameplate-note').is_hidden()
+        assert target.locator('#library-specimen-animated').is_hidden()
+        assert imports == imports_before_nameplate, imports
+        checks.append('Animated nameplate fallback is disclosed and its atlas texture revealed by keyboard without importing')
+
+
         assert not errors, errors
     finally:
         if not target.is_closed():
