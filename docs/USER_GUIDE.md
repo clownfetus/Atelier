@@ -377,6 +377,18 @@ insufficient. Other selected edits, including materials and textures, are listed
 under **Left out of this Skin Swapper mod**. The Companion App manages `skins.txt`.
 If this format is disabled by Project Galacta, the build review explains why.
 
+Atelier checks for a complete Galacta bundle in the configured Mods folder and
+common Mods locations, with the old Paks location as a detection fallback.
+This check does not install or move Galacta.
+
+Galacta 1.7 adds optional lobby meshes and custom portraits. Atelier’s exporter
+still builds gameplay meshes only. A lobby mesh is not interchangeable with
+the gameplay mesh: use Galacta’s manual authoring workflow for that slot. To
+make portrait artwork, open a costume in **Model Studio → Capture → Save Galacta
+portrait PNG**. Model Studio frames the costume and downloads a 684 × 684 PNG
+without a title or swatches. This is source artwork for a new UI texture, not
+a cooked portrait or an asset automatically included in the mod.
+
 [Project Galacta Skin Swapping guide](https://projectgalacta.dev/docs/skin-swapping/) ·
 [Skin Swapper integration testing](skin-swapper-testing.md)
 

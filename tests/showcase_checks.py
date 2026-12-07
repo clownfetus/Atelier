@@ -79,6 +79,18 @@ window.__showcase={
             tab.locator('#viewport-showcase').click();tab.wait_for_timeout(50)
             assert tab.evaluate('__showcase.restored()') and tab.evaluate('__showcase.snapshot()')==baseline
         assert not writes,writes
+        tab.locator('#viewport-capture-menu summary').click()
+        with tab.expect_download() as portrait_download:
+            tab.locator('#viewport-galacta-portrait').click()
+        portrait = portrait_download.value
+        assert portrait.suggested_filename.endswith('-galacta-portrait.png')
+        with Image.open(portrait.path()) as png:
+            assert (png.format, png.size) == ('PNG', (684, 684))
+            assert len(png.getcolors(maxcolors=684 * 684)) > 1
+        tab.locator('#viewport-capture-menu summary').click()
+        assert tab.evaluate('__showcase.restored()') and tab.evaluate('__showcase.snapshot()') == baseline
+        assert not writes, writes
+        checks.append('Galacta portrait downloads a 684 × 684 PNG from Model Studio without project writes or material changes')
         checks.append('Showcase renders disposable toon materials in Full/Calm/Off, then restores the exact source material objects and serialized values without project writes')
         composition=tab.evaluate("""() => {
           const c=document.createElement('canvas');c.width=1024;c.height=768;const ctx=c.getContext('2d');AtelierShowcaseArt.draw(ctx,c.width,c.height);
@@ -227,11 +239,18 @@ window.__showcase={
             tab.locator('#viewport-settings-menu > summary').click()
         checks.append('Leaving Showcase cancels a comparison waiting for its first module load, even after re-entering Showcase')
         supported = tab.evaluate('__showcase.supportsBlocks()')
-        for compressed_expected in (supported, False):
+        for index, compressed_expected in enumerate((supported, False)):
             duo.click()
             tab.wait_for_function("document.getElementById('viewport-showcase-duo').textContent==='Single model'")
             assert tab.evaluate('!!__showcase.comparisonMap()'), errors
             assert tab.evaluate('!!__showcase.comparisonMap().isCompressedTexture') is compressed_expected
+            if index == 0:
+                tab.locator('#viewport-capture-menu summary').click()
+                tab.locator('#viewport-galacta-portrait').click()
+                assert 'Switch to Single model' in tab.locator('#viewport-status').text_content()
+                tab.locator('#viewport-capture-menu summary').click()
+                if not tab.locator('#viewport-settings-menu').evaluate('el=>el.open'):
+                    tab.locator('#viewport-settings-menu > summary').click()
             tab.evaluate("window.duoTextureDisposed = false; __showcase.comparisonMap().addEventListener('dispose', () => window.duoTextureDisposed = true)")
             duo.click()
             tab.wait_for_function('window.duoTextureDisposed && !__showcase.comparisonMap()')
