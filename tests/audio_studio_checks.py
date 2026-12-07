@@ -568,9 +568,9 @@ def _check_subtitle_search(tab, studio, english_row, checks):
 
 
 def _check_save_cue(tab, studio, clip, checks):
-    tab.locator('[data-theme-preset=atmospheric]').dispatch_event('click')
-    tab.wait_for_function("document.documentElement.dataset.palette === 'atmospheric'")
-    assert studio.locator('.as-head').evaluate('el => getComputedStyle(el).backdropFilter') != 'none'
+    tab.locator('[data-theme-preset=comic]').dispatch_event('click')
+    tab.wait_for_function("document.documentElement.dataset.palette === 'comic'")
+    assert studio.locator('.as-head').evaluate('el => getComputedStyle(el).backgroundImage').startswith('linear-gradient')
     assert studio.locator('#as-wave-canvas').evaluate('el => getComputedStyle(el).backdropFilter') == 'none'
     row_border = studio.locator('.as-bank').first.evaluate("""el => {
         const style=getComputedStyle(el); return [style.borderTopWidth,style.borderBottomWidth]
@@ -606,7 +606,7 @@ def _check_save_cue(tab, studio, clip, checks):
     finally:
         tab.locator('[data-theme-preset=studio]').dispatch_event('click')
         tab.evaluate("document.documentElement.dataset.motionMode = 'full'")
-    checks.append('Atmospheric Audio uses a glass header and flat banks; only current confirmed Full-motion saves pulse')
+    checks.append('Atmospheric Audio uses a palette-aware header and flat banks; only current confirmed Full-motion saves pulse')
 
 
 def _check_clip_writes(tab, studio, english_row, japanese_row, english_clip, wav_bytes, checks):

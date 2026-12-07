@@ -138,6 +138,7 @@ def run_surfaces_checks(page,context,url,report,checks):
         }""")
         assert not emblems,emblems
         tab.evaluate("document.querySelector('[data-theme-preset=studio]').click();nav={path:'Emblem fixture'};buildGrid(['Characters','Textures'].map(name=>_makeCard({type:'folder',name,rel_path:'Emblem fixture/'+name})))")
+        tab.wait_for_function("document.documentElement.dataset.palette === 'studio'")
         def emblem_inks():
             return tab.evaluate("""() => [...document.querySelectorAll('#grid-area .card svg.card-icon')].map(svg=>{
               const fill=getComputedStyle(svg.querySelector('path,circle')).fill,cls=svg.getAttribute('data-emblem'),probe=document.createElement('i');
@@ -153,7 +154,14 @@ def run_surfaces_checks(page,context,url,report,checks):
         settled="surface=>{const card=document.querySelector('#grid-area .card'),probe=document.createElement('i');probe.style.color='var('+surface+')';card.append(probe);const color=getComputedStyle(probe).color;probe.remove();return getComputedStyle(card).backgroundColor===color;}"
         for theme in ['light','dark']:
             tab.evaluate("theme=>{const p=document.getElementById('settings-theme');p.value=theme;p.dispatchEvent(new Event('change'));}",theme)
+            tab.wait_for_function("theme => document.documentElement.dataset.theme === theme", arg=theme)
             tab.wait_for_function(settled,arg='--bg2')
+            tab.wait_for_function("""() => {
+              const thumb = document.querySelector('#grid-area .card-thumb'), probe = document.createElement('i');
+              probe.style.color = 'var(--bg3)'; thumb.append(probe);
+              const expected = getComputedStyle(probe).color; probe.remove();
+              return getComputedStyle(thumb).backgroundColor === expected;
+            }""")
             inks=emblem_inks()
             assert len(inks)==2 and inks[0]['fill']!=inks[1]['fill'],inks
             for ink in inks:

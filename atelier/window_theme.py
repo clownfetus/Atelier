@@ -25,11 +25,12 @@ def _system_dark():
 
 
 class WindowTheme:
+    # Match the first-run palette in gui/theme.js. Saved native colours win.
     def __init__(self, data_root):
         self._path = Path(data_root) / '_webview' / 'window-theme.json'
         self._window = None
         self._lock = threading.Lock()
-        self._state = {'preference': 'system', 'light': '#f4f6f8', 'dark': '#0d151f'}
+        self._state = {'preference': 'system', 'light': '#f6f8fc', 'dark': '#03060e'}
         try:
             saved = json.loads(self._path.read_text(encoding='utf-8'))
             if (saved.get('preference') in ('light', 'dark', 'system')
@@ -76,7 +77,7 @@ class WindowTheme:
             # Other backends and older Windows retain their native title bar.
             pass
 
-    def set_window_theme(self, mode, background, preference='system', light='#f4f6f8', dark='#0d151f'):
+    def set_window_theme(self, mode, background, preference='system', light='#f6f8fc', dark='#03060e'):
         if (mode not in ('light', 'dark') or preference not in ('light', 'dark', 'system')
                 or not all(_color(value) for value in (background, light, dark))):
             return {'ok': False}
