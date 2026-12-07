@@ -481,6 +481,12 @@ with its crest. Without a sweep it folds back down into the stage floor once app
 closing and a newer open remove it at once; loading never waits for it, and it claims no moment
 of its own because it belongs to the studio's `viewport-load` moment.
 
+After geometry is visible, slow texture batches may show a rotating, hue-cycling
+comic-dot backlight behind the transparent canvas. It is Full-motion only and
+respects system reduced motion and high contrast. It does not light the mesh,
+appear in exports or override a rendered 3D lobby backdrop. The brief entrance
+delay is visual only; settlement, cancellation and close remove it immediately.
+
 Generic folder tiles crossfade between official Sharp closed/open folder outlines
 on hover or keyboard focus (180ms open, 150ms close), with a 1px open-pose lift.
 The artwork fills about 90px within the existing
