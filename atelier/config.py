@@ -453,7 +453,8 @@ def get_mods_folder():
     """The folder mods are installed into when 'Copy to %s/' is on (the game's ~mods dir, which can
     be named anything). Empty string when unset — copy-on-install is gated on this being configured.
     Read fresh from disk each call so edits in Settings take effect without a restart."""
-    return (_load_config().get("mods_folder", "") or "").replace("\\", "/")
+    value = _load_config().get("mods_folder")
+    return value.replace("\\", "/") if isinstance(value, str) and "\x00" not in value else ""
 
 def save_mods_folder(path):
     _save_config(mods_folder=path.replace("\\", "/") if path else None)
@@ -525,14 +526,36 @@ def _galacta_install_issues(paks):
     if not any(name.endswith((".pak", ".utoc")) for name in files):
         return []
 
+    # Check a complete bundle in one folder, not a union of partial bundles.
+    # The Companion App supports a custom Mods folder; keep the old Paks
+    # location as a detection fallback, not as an installation recommendation.
+    configured = get_mods_folder()
+    candidates = [paks]
+    if configured:
+        candidates.append(os.path.realpath(configured))
+    for parent in (paks, os.path.dirname(paks), os.path.dirname(os.path.dirname(paks))):
+        try:
+            with os.scandir(parent) as children:
+                candidates.extend(child.path for child in children
+                                  if child.name.casefold() in {"mods", "~mods"}
+                                  and child.is_dir())
+        except OSError:
+            pass
+
+    def complete_bundle(names):
+        return any(re.fullmatch(r"!?projectgalacta(?:_\d+)?_p\.pak", name)
+                   and all(name[:-4] + ext in names for ext in (".ucas", ".utoc"))
+                   for name in names)
+
+    paks_key = os.path.normcase(paks)
     issues = []
-    galacta = any(
-        re.fullmatch(r"!?projectgalacta(?:_\d+)?_p\.pak", name)
-        and all(name[:-4] + ext in files for ext in (".ucas", ".utoc"))
-        for name in files
-    )
-    if not galacta:
-        issues.append(("warning", "Project Galacta is missing or incomplete in the configured Paks folder. "
+    if not complete_bundle(files) and not any(
+        complete_bundle(_nonempty_install_files(folder))
+        for folder in dict.fromkeys(map(os.path.realpath, candidates))
+        if os.path.normcase(folder) != paks_key
+    ):
+        issues.append(("warning", "Project Galacta is missing or incomplete in the Mods folder "
+                       "(the configured Mods folder and legacy Paks location were also checked). "
                        "Skin Swapper and Skin VFX need it in game."))
 
     win64 = os.path.join(os.path.dirname(os.path.dirname(paks)), "Binaries", "Win64")

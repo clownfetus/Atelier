@@ -134,8 +134,14 @@ class Plan(unittest.TestCase):
         self.assertEqual(entry(sculpt=9)["config_name"], "GAL_RedeemedRedux_S9")
 
     def test_each_form_needs_its_own_mesh(self):
-        result = self.plan([{"game_rel": form_mesh(1)}, {"game_rel": form_mesh(1) + "_Lobby"}])
+        result = self.plan([{"game_rel": form_mesh(1)}, {"game_rel": form_mesh(1) + "_Alt"}])
         self.assertIn("Two meshes use form 1. Each form needs its own mesh.", result["problems"])
+
+    def test_lobby_mesh_is_not_mistaken_for_a_gameplay_edit(self):
+        for lobby in (MESH + "_Lobby", MESH.replace("/Meshes/", "/Meshes/Lobby/")):
+            result = self.plan([{"game_rel": lobby}])
+            self.assertEqual(result["entries"], [])
+            self.assertTrue(any("is a lobby mesh" in problem for problem in result["problems"]))
 
     def test_conflicting_form_markers_are_reported_before_build(self):
         path = form_mesh(2).replace("/10242/", "/10241/")
@@ -361,6 +367,45 @@ class ConfigPatch(unittest.TestCase):
         doc["Exports"].append(copy.deepcopy(doc["Exports"][0]))
         with self.assertRaisesRegex(ValueError, "exactly one export"):
             S.patch_config(doc, entry(), "Skin", "Tendo")
+
+
+class Galacta17EmptySlots(unittest.TestCase):
+    def fixture(self):
+        doc = template_doc()
+        for name in S.GALACTA_17_SOFT_SLOTS:
+            doc["Exports"][0]["Data"].append({
+                "$type": "UAssetAPI.PropertyTypes.Objects.SoftObjectPropertyData, UAssetAPI",
+                "Name": name, "ArrayIndex": 0,
+                "Value": {"AssetPath": {"PackageName": "None", "AssetName": "None"},
+                          "SubPathString": None},
+            })
+        return doc
+
+    def test_empty_optional_slots_preserve_gameplay_only_export(self):
+        for doc in (template_doc(), self.fixture()):
+            optional = copy.deepcopy(doc["Exports"][0]["Data"][7:])
+            S.patch_config(doc, entry(), "Skin", "Author")
+            self.assertEqual(S.verify_config(doc, entry(), "Skin", "Author"), [])
+            self.assertEqual(doc["Exports"][0]["Data"][7:], optional)
+
+    def test_soft_references_are_rejected_even_without_imports(self):
+        for name in S.GALACTA_17_SOFT_SLOTS:
+            for actual in ("/Game/Marvel/Characters/1024/1024503/Meshes/SK_Game",
+                           "/Game/Marvel/ProjectGalacta/Meshes/1024/1024503/RedeemedRedux/Unstaged"):
+                doc = self.fixture()
+                built = S.patch_config(copy.deepcopy(doc), entry(), "Skin", "Author")
+                for candidate in (doc, built):
+                    prop = next(p for p in candidate["Exports"][0]["Data"] if p["Name"] == name)
+                    prop["Value"]["AssetPath"] = {"PackageName": actual, "AssetName": "Unstaged"}
+                with self.assertRaisesRegex(ValueError, name):
+                    S.patch_config(doc, entry(), "Skin", "Author")
+                self.assertTrue(any(name in problem for problem in S.verify_config(built, entry(), "Skin", "Author")))
+
+    def test_wrong_property_kind_is_rejected(self):
+        doc = self.fixture()
+        doc["Exports"][0]["Data"][-1]["$type"] = "ObjectPropertyData"
+        with self.assertRaisesRegex(ValueError, "CustomPortrait has the wrong type"):
+            S.patch_config(doc, entry(), "Skin", "Author")
 
 
 class ConfigVerify(unittest.TestCase):
