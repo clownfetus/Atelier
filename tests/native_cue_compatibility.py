@@ -19,6 +19,8 @@ import time
 ROOT = 'Marvel/Content/Marvel/'
 LOKI = 'Characters/1016/'
 LADY = ('1016002', '1016502', '1016504')
+MAGIK_MESH = 'Characters/1029/1029100/Meshes/10290/SK_10290_1029100'
+MAGIK_IDLE = 'Characters/1029/1029001/Animations/10290/Idle_N'
 STATIC = 'Characters/1064/1064500/Weapons/Pot/Meshes/SM_WP_1064500_Pot'
 
 
@@ -63,6 +65,9 @@ def glb_summary(path):
         'triangles': sum(accessors[p['indices']]['count'] // 3 for p in primitives),
         'attributes': sorted({key for p in primitives for key in p['attributes']}),
         'bones': sorted((nodes[i]['name'], parents.get(i, '')) for i in joints),
+        'bind_pose': {nodes[i]['name']: (nodes[i].get('translation', [0, 0, 0]),
+                                        nodes[i].get('rotation', [0, 0, 0, 1]),
+                                        nodes[i].get('scale', [1, 1, 1])) for i in joints},
         'morphs': sorted({name for item in gltf['meshes'] for name in extras(item).get('targetNames', [])}),
         'materials': {str(extras(m).get('atelier_slot_index')): m.get('name')
                       for m in gltf.get('materials', [])},
@@ -95,7 +100,7 @@ def snapshot(argv, config, root):
                                   usmap=config['usmap'], cache_root=str(root / 'cache'))
                 previews, warm = {}, []
                 for asset in [mesh(skin, lobby) for skin in ('1016001', *LADY)
-                              for lobby in (False, True)] + [STATIC]:
+                              for lobby in (False, True)] + [MAGIK_MESH, STATIC]:
                     data, millis = call(process, action='mesh', asset=ROOT + asset)
                     warm.append(millis)
                     model = root / 'cache' / 'gltf' / (ROOT + asset + '.glb')
@@ -153,10 +158,20 @@ def snapshot(argv, config, root):
 
 def assert_glb_parity(old, new, label):
     for key in old:
-        if key != 'bounds':
+        if key not in ('bounds', 'bind_pose'):
             assert old[key] == new[key], (label, key)
     for lhs, rhs in zip(old['bounds'], new['bounds'], strict=True):
         assert max(abs(a - b) for a, b in zip(lhs, rhs, strict=True)) < 1e-5, (label, 'bounds', lhs, rhs)
+
+
+    # Matching joint names and upright rest geometry do not prove that a
+    # decoded animation uses the same local basis as the mesh's inverse binds.
+    assert old['bind_pose'].keys() == new['bind_pose'].keys(), (label, 'bind joints')
+    for name, (p, q, s) in old['bind_pose'].items():
+        np, nq, ns = new['bind_pose'][name]
+        assert max(abs(a - b) for a, b in zip(p, np, strict=True)) < 1e-5, (label, name, 'bind translation')
+        assert max(abs(a - b) for a, b in zip(s, ns, strict=True)) < 1e-5, (label, name, 'bind scale')
+        assert abs(sum(a * b for a, b in zip(q, nq, strict=True))) > .9999, (label, name, 'bind rotation', q, nq)
 
 
 def assert_animation_parity(old, new):
@@ -199,7 +214,7 @@ def main():
     for path in old['exports']:
         assert_glb_parity(old['exports'][path], new['exports'][path], path)
     assert_animation_parity(old['poses'], new['poses'])
-    print('PASS original paths, eight Loki preview and animation pairs, static mesh, slot bindings, texture blocks and portable LODs', flush=True)
+    print('PASS original paths, eight Loki preview and animation pairs, Magik bind pose, static mesh, slot bindings, texture blocks and portable LODs', flush=True)
 
 
 if __name__ == '__main__':

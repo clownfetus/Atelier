@@ -75,16 +75,21 @@ index 626d82c6..2e327f4d 100644
      {
          var result = new NodeBuilder[bones.Count];
  
-@@ -129,7 +144,7 @@ public static NodeBuilder[] CreateGltfSkeleton(IReadOnlyList<MeshBoneDto> bones,
+@@ -129,7 +144,11 @@ public static NodeBuilder[] CreateGltfSkeleton(IReadOnlyList<MeshBoneDto> bones,
                      .CreateNode(bone.Name)
-                     .WithLocalRotation(SwapYZ(bone.Transform.Rotation).ToQuaternion())
+-                    .WithLocalRotation(SwapYZ(bone.Transform.Rotation).ToQuaternion())
++                    // The current writer conjugates Unreal's rotation basis. The legacy
++                    // Atelier animation JSON expects the inverse of that local rotation.
++                    .WithLocalRotation(useUnscaledBindPose
++                        ? System.Numerics.Quaternion.Conjugate(SwapYZ(bone.Transform.Rotation).ToQuaternion())
++                        : SwapYZ(bone.Transform.Rotation).ToQuaternion())
                      .WithLocalTranslation(SwapYZ(bone.Transform.Translation * UnitScale))
 -                    .WithLocalScale(SwapYZ(bone.Transform.Scale3D));
 +                    .WithLocalScale(useUnscaledBindPose ? Vector3.One : SwapYZ(bone.Transform.Scale3D));
                  result[idx] = node;
                  foreach (var childIdx in children[idx])
                      stack.Push((childIdx, node));
-@@ -160,7 +175,15 @@ private static void ExportMeshSections<TVertex>(IMeshBuilder<MaterialBuilder> bu
+@@ -160,7 +179,15 @@ private static void ExportMeshSections<TVertex>(IMeshBuilder<MaterialBuilder> bu
              var section = lod.Sections[i];
              var slot = lod.Owner.GetMaterial(section);
  
