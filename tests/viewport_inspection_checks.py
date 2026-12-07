@@ -751,8 +751,14 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         assert tab.locator('#viewport-bloom').get_attribute('aria-pressed')=='false'
         tab.evaluate('__inspection.glow(3)');tab.wait_for_timeout(180)
         before_bloom=tab.locator('#viewport-canvas').screenshot()
-        tab.locator('#viewport-bloom').click();tab.wait_for_timeout(100)
-        assert tab.evaluate('__inspection.presentation().targets')==3
+        bloom_toggle = tab.locator('#viewport-bloom')
+        # The targets are allocated by the next rendered frame, not by the click.
+        # Under packaged WebView rendering that frame need not arrive within 100 ms.
+        expect(tab.locator('#viewport-regions')).to_have_attribute('aria-pressed', 'false')
+        expect(tab.locator('#viewport-lighting')).to_have_value('studio')
+        bloom_toggle.click()
+        expect(bloom_toggle).to_have_attribute('aria-pressed', 'true')
+        tab.wait_for_function('__inspection.presentation().targets === 3')
         with_bloom=tab.locator('#viewport-canvas').screenshot()
         assert before_bloom != with_bloom
         tab.screenshot(path=str(report/'viewer-bloom.png'))

@@ -19,6 +19,8 @@ Studio, **Inspect UVs** shows which parts of the image land on the blade and hil
 
 The `_D` at the end of the name marks the diffuse texture. This is the one that gives the blade its colour.
 
+A replacement is saved as your project’s image, not as a reversible Colour regions recipe. For a colour-only edit on an eligible costume, try [Recolour your first costume](first-recolour.md) instead.
+
 ## Replace the image and check it on the model
 
 1. Right-click the same texture card again and choose **Replace with Image**.

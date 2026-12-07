@@ -17,8 +17,8 @@ The white glove on his right arm is **Punches**, the mesh used for his melee att
 
 ## 2. Recolour the suit
 
-1. Select **Body** in **Geometry**. In the inspector on the right, find **Recolour texture** and choose **Colour regions**.
-2. Click **Pick from model**, then click a red patch on the torso. Click **Pick from model** again and pick a blue patch. You can also pick from the **Diffuse** card, or use **Detect colours** and remove any extra rows before setting your targets.
+1. Select **Body** in **Geometry**, or click the torso. **Colour regions** is the starting point in the right-hand inspector. Wait for Atelier to detect the main colours.
+2. Keep the red and blue rows and remove any you do not need. If detection misses one, click **Pick from model** and select that colour on the suit or the **Diffuse** card. Use **Detect colours** to scan again.
 3. Set the red row’s target to `#FF6A00` (solar orange) and the blue row’s target to `#18D858` (emerald green). Use **Hue** and start with **Tolerance** at **35%**. Raise it if red or blue still shows at the edges. Lower it if the colour spreads too far.
 4. Click **Apply recolour**. When **This recolour is in your mod** appears, the **Diffuse** card should also say **In project**.
 5. Repeat the edit on the remaining surfaces. Click **Apply recolour** on each one before selecting the next.
@@ -28,6 +28,8 @@ The white glove on his right arm is **Punches**, the mesh used for his melee att
 | **Head** (mask) | Red to orange |
 | **Equip** (legs and boots) | Red to orange, blue to green |
 | **Equip 02** (suit details) | Red to orange, blue to green |
+
+You do not need shader controls for this edit. In the guided **Recolour costume** workspace, those stay under **Advanced**.
 
 Click **Compare** and drag the divider across the suit. Check the mask, webbing and boots, then close Model Studio with **×**.
 
@@ -45,7 +47,7 @@ Click **Compare** and drag the divider across the suit. Check the mask, webbing 
 
 ## 4. Test it in Marvel Rivals
 
-If you chose **Export only**, copy all three files to `…\MarvelRivals\MarvelGame\Marvel\Content\Paks\~mods`. Launch the game and select Spider-Man’s default costume.
+If you chose **Export only**, copy all three files together into the mods folder your mod loader uses. Launch Marvel Rivals and select Spider-Man’s default costume.
 
 If you still see the original suit, check Atelier’s header for a missing mod loader warning. To check for conflicts with other mods, close the game, open **Mods** beside the search bar and refresh the list. Under **Test this mod on its own**, click **Pause other mods**, then relaunch. When you’ve finished testing, close the game and choose **Restore setup** in the same panel.
 

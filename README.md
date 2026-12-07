@@ -50,7 +50,8 @@
    - **Linux:** download the `x86_64` AppImage and follow the [AppImage setup guide](docs/LINUX.md#install-and-update).
 2. <a id="get-marvelrivals-path"></a><a id="help"></a>**Set up your game folder.** Launch Atelier and follow the setup wizard. When you see **Ready to open Atelier**, click **Open Atelier**.
 3. **Make and export an edit.** Create a project, edit a costume, sound or effect, then tick your edits in the **Mod tray** and click **Review mod** (**Export only** or **Export and install**).
-   - For a first mod, try Spider-Man’s default suit. The [**five-minute recolour tutorial**](docs/tutorials/first-recolour.md) takes you from choosing the suit to exporting the three mod files.
+   - Start with Spider-Man’s default suit. The [**first recolour tutorial**](docs/tutorials/first-recolour.md) takes you from picking colours on the model to exporting the three mod files.
+   - Already installed? Use **Menu → Check for Atelier updates**. The separate check in **Settings → Tools** updates the modding tools, not the app.
 
 <p align="center">
   <a href="docs/tutorials/first-recolour.md">
@@ -111,13 +112,13 @@
 
 | Workspace | What you can do |
 | --- | --- |
-| **Library & Search** | Browse heroes, costumes and folders with catalogue artwork; search emotes, MVPs, sprays, nameplates, accessories and moods with `Ctrl+F`, or open any tool via `Ctrl+K`. |
+| **Library & Search** | Browse heroes, costumes and folders with catalogue artwork and full-body renders on **Meshes** folders where available; search emotes, MVPs, sprays, nameplates, accessories and moods with `Ctrl+F`, or open any tool via `Ctrl+K`. |
 | **Model Studio & Showcase** | Inspect gameplay and Hero Gallery lobby forms in 3D with idle/emote animations, PBR surface detail, **Compare** wipe, UV X-Ray, pre-flight mesh QA, Vision lens, and **Showcase** posters, turnaround sheets and turntables. |
-| **Textures & Materials** | Recolour whole textures or isolate individual **Colour regions** with 3D click-to-pick and auto-detect while keeping blacks and whites intact, replace textures with your own images, tune grouped material parameters and dye regions, swap donor materials (preserving edited `_D` maps), process `_S` maps and import HDR cubemaps. |
+| **Textures & Materials** | Start in **Colour regions**. Pick colours on the model, use detected colours on eligible diffuse textures, or edit existing regions on supported Colour ID costumes. Open **Advanced** for material controls in the guided workspace. You can also replace textures, swap materials without losing edited diffuse maps, process S maps and import HDR cubemaps. |
 | **Blender & Meshes** | Send visible bodies and held weapons straight into Blender with **Atelier Live Bridge**, export portable `.blend` scenes, or import replacement BLEND, FBX, GLB, PSK and cooked Unreal meshes. |
 | **VFX & Batch Editing** | Edit Niagara colour timelines in **VFX Motionboard**, author Project Galacta **Skin VFX** bone attachments, and bulk-edit up to 1,000 materials, curves or Widget Blueprints at once. |
 | **Audio & Voice Studio** | Browse SoundBanks by hero and language with linked subtitles, trim/fade/normalise replacements to match original LUFS loudness, build numbered in-game test packs, and merge or update audio mods after patches. |
-| **Review & Mod Manager** | Stage edits in the **Mod tray**, build single mods or multi-profile release kits via **Review mod** (**Export only** or **Export and install**), export for Project Galacta’s **Skin Swapper**, isolate mods with **Clean Test**, and track changes with **Game Patch Radar**. |
+| **Review & Mod Manager** | Stage edits in the **Mod tray**, build single mods or multi-profile release kits via **Review mod** (**Export only** or **Export and install**), export gameplay meshes for Project Galacta’s **Skin Swapper**, isolate mods with **Clean Test**, and track changes with **Game Patch Radar**. |
 
 <br>
 
@@ -169,7 +170,7 @@
   </tr>
 </table>
 
-Browse the [skills index](.agents/skills/README.md) or start with the [agent workflow map](docs/ATELIER_AGENT_WORKFLOW.md). The skills are plain Markdown and work as references without a connection to the app. To run a supported local texture task from an agent, follow the separate [MCP setup guide](docs/ATELIER_MCP.md). Other editor workflows still use the desktop app.
+Browse the [skills index](.agents/skills/README.md) or start with the [agent workflow map](docs/ATELIER_AGENT_WORKFLOW.md). The skills are plain Markdown and work as references without a connection to the app. To run a supported texture task from an agent, follow the [MCP setup guide](docs/ATELIER_MCP.md). The bridge is opt-in, runs locally from source and is not part of the packaged desktop app. Other editor workflows still use the desktop app.
 
 ---
 
