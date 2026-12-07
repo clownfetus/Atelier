@@ -108,7 +108,13 @@ def _resolve(args):
             raise MissingToolError(args[0])
         return list(args), False
     argv = list(args)
-    nat  = native_tool(argv[0])
+    path = str(argv[0])
+    nat = native_tool(path)
+    # Some callers use installed_tool() to check availability before launch.
+    # Accept its exact, absolute native path via the same executable check;
+    # relative commands and .exe paths keep their ordinary resolution rules.
+    if nat is None and os.path.isabs(path) and not os.path.splitext(path)[1]:
+        nat = native_tool(path + ".exe")
     if nat:
         return [nat] + argv[1:], False
     if os.path.isabs(str(argv[0])) and not os.path.isfile(str(argv[0])):
