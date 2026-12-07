@@ -55,6 +55,33 @@
     }
   }
 
+  // Read just the outer strips of the displayed artwork, ignoring transparent padding.
+  function bannerEdgeColours(image) {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 48; canvas.height = 16;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const {data} = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const edge = (start, end) => {
+        let weight = 0;
+        const rgb = [0, 0, 0];
+        for (let y = 4; y < canvas.height; y++) {
+          for (let x = start; x < end; x++) {
+            const i = (y * canvas.width + x) * 4;
+            const alpha = data[i + 3] / 255;
+            if (alpha < .25) continue;
+            const w = alpha * (1 + y / canvas.height);
+            weight += w;
+            for (let c = 0; c < 3; c++) rgb[c] += data[i + c] * w;
+          }
+        }
+        return weight ? 'rgb(' + rgb.map(c => Math.round(c / weight)).join(', ') + ')' : '';
+      };
+      return [edge(0, 10), edge(38, 48)];
+    } catch (_) { return ['', '']; }
+  }
+
   function banner(path, labels = {}, artwork = {}, inspect = null) {
     window.AtelierCatalogueArt?.corner(path);
     const restoreInspectFocus = bannerArgs?.[0] === path && document.activeElement?.id === 'library-inspect-costume';
@@ -77,7 +104,16 @@
     const bannerSources = [...plates, story].filter(Boolean);
     const src = bannerSources[0];
     const preloaded = src && [...document.querySelectorAll('#library-hero img,.hero-portrait.loaded')].some(img=>img.complete && img.naturalWidth && img.getAttribute('src')===src);
+    const setBannerEdges = ([left, right] = []) => {
+      for (const [side, colour] of [['left', left], ['right', right]]) {
+        const key = '--library-banner-' + side;
+        if (colour) host.style.setProperty(key, colour);
+        else host.style.removeProperty(key);
+      }
+      host.classList.toggle('has-banner-edges', !!(left || right));
+    };
     host.replaceChildren(); host.hidden = !match;
+    setBannerEdges();
     host.classList.remove('has-art','has-art-colour','has-nameplate');host.style.removeProperty('--library-art-colour');
     window.dispatchEvent(new CustomEvent('atelier:artwork', {detail:{accent:null,colors:[]}}));
     if (!match) return;
@@ -115,10 +151,12 @@
     const nextSource = () => { showNameplate(sourceIndex < plates.length); image.src = bannerSources[sourceIndex++]; };
     image.onload = () => { if(current()&&image.isConnected){
       host.classList.add('has-art');
+      setBannerEdges(bannerEdgeColours(image));
       if (!identityColoured) window.AtelierPolish?.artwork(image);
     } };
     image.onerror = () => {
-      if(!current())return;
+      if(!current()||!image.isConnected)return;
+      setBannerEdges();
       if (sourceIndex < bannerSources.length) { nextSource(); return; }
       host.classList.remove('has-art'); image.remove();
     };

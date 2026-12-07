@@ -24,6 +24,14 @@ def png(colour, size=(96, 96), costume=False):
     return output.getvalue()
 
 
+def banner_png(left, right):
+    image = Image.new('RGBA', (848, 192), left)
+    ImageDraw.Draw(image).rectangle((424, 0, 847, 191), fill=right)
+    output = BytesIO()
+    image.save(output, 'PNG')
+    return output.getvalue()
+
+
 RED = '#df2454'
 BLUE = '#247be0'
 PURPLE = '#7141ba'
@@ -35,7 +43,8 @@ IMAGES = {
     '/api/catalogue/hero/1058/story': png(BLUE, (344, 120)),
     '/api/catalogue/icon/1046102': png('#b1947e', costume=True),
     '/api/catalogue/thumbnail/1046102': png('#ad927e'),
-    '/api/catalogue/banner/1046102': png('#c53e6d', (848, 192)),
+    '/api/catalogue/banner/1046102': banner_png('#0e1422', '#baff18'),
+    '/api/catalogue/banner/1046105': banner_png((255, 0, 0, 0), '#baff18'),
     '/api/catalogue/icon/1046103': png(BLUE),
     '/api/catalogue/thumbnail/1046103': png(BLUE),
     '/api/catalogue/thumbnail/1046104': png(GREEN),
@@ -59,7 +68,7 @@ def heroes_fixture():
                  skin('1046102', 'Fixture red costume', banner='/api/catalogue/banner/1046102'),
                  skin('1046103', 'Fixture blue costume', banner='/api/catalogue/banner/1046103'),
                  skin('1046104', 'Fixture missing icon'),
-                 skin('1046105', 'Fixture transparent icon'),
+                 skin('1046105', 'Fixture transparent icon', banner='/api/catalogue/banner/1046105'),
                  skin('1046106', 'Fixture hero fallback', hero_fallback=True),
              ]),
         dict(name='Fixture blue hero', path='Characters/1058',
@@ -77,7 +86,9 @@ def wait_decoration(page, kind, colour):
     page.wait_for_function("""([kind, expected]) => {
       const root=document.querySelector(kind==='banner'?'#library-hero':kind==='continue'?'#continue-ribbon':'.roster-skin');
       if(!root)return false;
-      if(kind==='banner')return root.classList.contains('has-art-colour')&&getComputedStyle(root,'::before').backgroundColor===expected;
+      if(kind==='banner')return root.classList.contains('has-art-colour')&&
+        (()=>{const swatch=document.createElement('span');swatch.style.color='var(--library-art-colour)';root.append(swatch);
+          const ok=getComputedStyle(swatch).color===expected;swatch.remove();return ok;})();
       if(kind==='continue')return getComputedStyle(root).boxShadow.includes(expected);
       const icon=root.querySelector('.roster-skin-icon');
       return icon ? getComputedStyle(icon).boxShadow.includes(expected) : getComputedStyle(root,'::before').backgroundColor===expected;
@@ -244,13 +255,58 @@ def synthetic(browser, args, report, results, errors, mode, custom):
         assert nameplate.path == '/api/catalogue/banner/1046102'
         assert parse_qs(nameplate.query).get('sharp') == ['1']
         assert controls(page)['roles'] == before['roles']
+        edge_state = page.locator('#library-hero').evaluate('''host => {
+          const style = getComputedStyle(host);
+          const bar = getComputedStyle(host, '::before');
+          const copy = host.querySelector('.library-hero-copy');
+          const ctx = document.createElement('canvas').getContext('2d');
+          const colour = css => {
+            ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1);
+            return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+          };
+          const luminance = rgb => rgb.map(n => n / 255).map(n => n <= .04045
+            ? n / 12.92 : ((n + .055) / 1.055) ** 2.4)
+            .reduce((sum, n, i) => sum + n * [.2126, .7152, .0722][i], 0);
+          const background = luminance(colour(style.backgroundColor));
+          const contrast = selector => {
+            const ink = luminance(colour(getComputedStyle(copy.querySelector(selector)).color));
+            return (Math.max(ink, background) + .05) / (Math.min(ink, background) + .05);
+          };
+          return {left: style.getPropertyValue('--library-banner-left').trim(),
+            right: style.getPropertyValue('--library-banner-right').trim(),
+            gradient: bar.backgroundImage, backing: getComputedStyle(copy, '::before').backgroundImage,
+            titleContrast: contrast('h2'), detailContrast: contrast('p')};
+        }''')
+        assert edge_state['left'] == 'rgb(14, 20, 34)' and edge_state['right'] == 'rgb(186, 255, 24)', edge_state
+        assert edge_state['gradient'].startswith('linear-gradient') and 'rgb(186, 255, 24)' in edge_state['gradient'], edge_state
+        assert edge_state['backing'].startswith('linear-gradient'), edge_state
+        assert min(edge_state['titleContrast'], edge_state['detailContrast']) >= 4.5, edge_state
         page.screenshot(path=str(report / f'fixture-nameplate-{label}.png'), animations='disabled')
+        page.emulate_media(forced_colors='active')
+        assert page.locator('.library-hero-copy').evaluate('''copy => {
+          const sample = document.createElement('span');
+          sample.style.cssText = 'color: CanvasText; background: Canvas';
+          copy.append(sample);
+          const style = getComputedStyle(sample);
+          const ok = getComputedStyle(copy, '::before').backgroundColor === style.backgroundColor &&
+            getComputedStyle(copy.querySelector('h2')).color === style.color;
+          sample.remove();
+          return ok;
+        }''')
+        page.emulate_media(forced_colors='none')
         for sid, expected in [('1046103', BLUE), ('1046104', GREEN), ('1046105', BLUE), ('1046106', PURPLE)]:
             nav(page, 'Characters/1046/' + sid)
             wait_decoration(page, 'banner', expected)
             if sid == '1046103':
                 page.wait_for_function("document.querySelector('.library-hero-art')?.getAttribute('src')==='/api/catalogue/hero/1046/story'")
+                page.wait_for_function("getComputedStyle(document.getElementById('library-hero')).getPropertyValue('--library-banner-right').trim()==='rgb(81, 87, 94)'")
                 assert not page.locator('#library-hero').evaluate("el=>el.classList.contains('has-nameplate')")
+            if sid == '1046105':
+                page.wait_for_selector('#library-hero.has-banner-edges')
+                assert page.locator('#library-hero').evaluate('''el =>
+                  !el.style.getPropertyValue('--library-banner-left') &&
+                  el.style.getPropertyValue('--library-banner-right') === 'rgb(186, 255, 24)'
+                ''')
         page.evaluate("()=>AtelierContinuity.banner('Characters/1046/1046999',{}, {'Characters/1046/1046999':{heroFallback:true,thumbnail:'/api/catalogue/thumbnail/1046102'}})")
         wait_decoration(page, 'banner', PURPLE)
         page.evaluate("()=>['Characters/1046/1046102','Characters/1058/1058100','Characters/1046/1046103'].forEach(path=>pushNav({path}))")
@@ -258,7 +314,7 @@ def synthetic(browser, args, report, results, errors, mode, custom):
         wait_decoration(page, 'banner', BLUE)
         nav(page, 'Characters/1099/1099100')
         page.wait_for_function("!document.querySelector('.library-hero-art')")
-        assert page.locator('#library-hero').evaluate("el=>!el.classList.contains('has-art-colour')&&getComputedStyle(el,'::before').opacity==='0'")
+        assert page.locator('#library-hero').evaluate("el=>!el.classList.contains('has-art-colour')&&!el.classList.contains('has-banner-edges')&&getComputedStyle(el,'::before').opacity==='0'")
         assert controls(page)['roles'] == before['roles']
         page.screenshot(path=str(report / f'fixture-missing-art-{label}.png'), animations='disabled')
         nav(page, '')
@@ -267,7 +323,7 @@ def synthetic(browser, args, report, results, errors, mode, custom):
         recent(page, '1099100')
         page.wait_for_timeout(150)
         assert page.locator('#continue-ribbon').evaluate("el=>getComputedStyle(el).boxShadow==='none'")
-        results.append(dict(check='Costume/hero accents match through rapid folder navigation; buttons, inputs, toggles and palette roles stay unchanged; missing/transparent icons, hero fallbacks and failed nameplates work; IDs can come from the edit path', palette=label))
+        results.append(dict(check='Displayed banner blends left/right edges and preserves readable copy in standard and forced colours; transparent edges, rapid navigation and missing artwork fall back correctly; buttons, inputs, toggles and palette roles stay unchanged; missing/transparent icons, hero fallbacks and failed nameplates work; IDs can come from the edit path', palette=label))
 
         if label != 'dark':
             return
@@ -308,6 +364,10 @@ def synthetic(browser, args, report, results, errors, mode, custom):
         wait_decoration(page, 'banner', BLUE)
         assert page.evaluate('__colourEvents.length') == events
         assert 'fresh=1' in page.locator('.library-hero-art').get_attribute('src')
+        assert page.locator('#library-hero').evaluate('''el =>
+          el.style.getPropertyValue('--library-banner-left') === 'rgb(36, 123, 224)' &&
+          el.style.getPropertyValue('--library-banner-right') === 'rgb(36, 123, 224)'
+        ''')
 
         page.get_by_role('button', name='Fixture purple hero', exact=True).click()
         heroes[0]['skins'][0]['icon'] = '/api/catalogue/icon/1046102?hold=continue'
