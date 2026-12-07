@@ -345,7 +345,7 @@ def register(app, R):
             return json.dumps(_updater.check())
         except Exception as error:
             print(f"[update] check failed: {error}")
-            return json.dumps({"available": False})
+            return json.dumps({"available": False, "check_failed": True})
 
 
     # ── native tool updates (Settings > Tools) ─────────────────────────────────────

@@ -1,7 +1,65 @@
 """Exercise the actual update UI using explicit network/process fixtures."""
 
 
+
+def run_manual_update_checks(context, url, checks):
+    tab = context.new_page()
+    held, downloads = [], []
+    next_result = {'available': True, 'tag': '9.9.9'}
+
+    def serve(route):
+        route.fulfill(json=next_result)
+
+    def menu_check():
+        tab.get_by_role('button', name='Menu', exact=True).click()
+        tab.get_by_role('button', name='Check for Atelier updates', exact=True).click(timeout=3000)
+
+    tab.route('**/api/update_check', serve)
+    tab.route('**/api/update_download', lambda route: (downloads.append(True), route.fulfill(json={'ok': True})))
+    try:
+        tab.goto(url)
+        tab.wait_for_selector('#update-overlay.active')
+        tab.locator('#update-later').click()
+        tab.wait_for_selector('#update-overlay', state='hidden')
+        tab.reload()
+        tab.wait_for_selector('#update-overlay.active')
+        assert tab.locator('#update-tag').inner_text() == '9.9.9'
+        tab.locator('#update-later').click()
+        tab.wait_for_selector('#update-overlay', state='hidden')
+
+        tab.unroute('**/api/update_check', serve)
+        tab.route('**/api/update_check', lambda route: held.append(route))
+        with tab.expect_request('**/api/update_check'):
+            menu_check()
+        menu_check()
+        assert len(held) == 1
+        held.pop().fulfill(json=next_result)
+        tab.wait_for_selector('#update-overlay.active')
+        assert not tab.get_by_role('button', name='Atelier update available', exact=True).count()
+        assert not downloads
+        tab.locator('#update-later').click()
+        assert tab.locator('#menu-btn').evaluate('el => document.activeElement === el')
+        checks.append('Later only dismisses the current session; a reload reopens the offer, and Menu checks once without downloading')
+
+        tab.unroute('**/api/update_check')
+        tab.route('**/api/update_check', serve)
+        next_result = {'available': False}
+        menu_check()
+        tab.get_by_text('Atelier is up to date.', exact=True).wait_for()
+        assert not tab.locator('#update-overlay').is_visible()
+        next_result = {'available': False, 'check_failed': True}
+        menu_check()
+        tab.get_by_text('Could not check for Atelier updates. Try again.', exact=True).wait_for()
+        assert not tab.locator('#update-overlay').is_visible()
+        checks.append('A manual update check distinguishes up-to-date from an unavailable check')
+    finally:
+        for route in held:
+            route.abort()
+        tab.close()
+
+
 def run_update_browser_checks(context, url, report, checks):
+    run_manual_update_checks(context, url, checks)
     tab = context.new_page()
     downloads, restarts = [], []
     tab.route('**/api/update_check', lambda route: route.fulfill(json={'available': True, 'tag': '9.9.9', 'patch': True}))

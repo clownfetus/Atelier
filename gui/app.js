@@ -3950,31 +3950,64 @@ function _whenSetupClosed() {
   });
 }
 
-// `pending` is the release check init() started alongside startup; the dialog only appears when
-// there is an update to offer.
-async function checkUpdate(pending = api("/api/update_check")) {
-  const overlay = document.getElementById("update-overlay");
-  let info;
-  try { info = await pending; }
-  catch { return false; }
+let _appUpdateRequest = null;
+function requestAppUpdate() {
+  if (!_appUpdateRequest) {
+    _appUpdateRequest = api("/api/update_check")
+      .catch(() => ({ check_failed: true }))
+      .finally(() => { _appUpdateRequest = null; });
+  }
+  return _appUpdateRequest;
+}
 
-  if (!info?.available) return false;
+let _manualAppUpdate = false;
+async function openAppUpdate() {
+  if (_manualAppUpdate || document.getElementById("update-overlay").classList.contains("active")) return;
+  _manualAppUpdate = true;
+  try { await checkUpdate(requestAppUpdate(), true); }
+  finally { _manualAppUpdate = false; }
+}
+
+// Each launch checks again. Later leaves a shortcut for this session without
+// skipping a version or changing the separately updated modding tools.
+async function checkUpdate(pending, userRequested = false) {
+  const overlay = document.getElementById("update-overlay");
+  const info = await pending;
+  if (typeof info?.available !== "boolean" || info.check_failed) {
+    if (userRequested) toast("Could not check for Atelier updates. Try again.", "error");
+    return false;
+  }
+  if (!info.available) {
+    window.AtelierSurfaces?.clearUpdateDrop?.('app');
+    if (userRequested) toast("Atelier is up to date.", "success");
+    return false;
+  }
   await _whenSetupClosed();
   await window.AtelierChangelog?.whenClosed();
+  // The manual action may share startup's request. Leave an open offer alone.
+  if (overlay.classList.contains("active")) return false;
+  window.AtelierSurfaces?.clearUpdateDrop?.('app');
   overlay.classList.add("active");
 
-  document.getElementById("update-tag").textContent = info.tag;
-  // Non-Windows builds can't update in place: same prompt, but the button opens the release page.
-  if (info.manual) {
-    document.getElementById("update-now").innerHTML =
-      '<i data-lucide="external-link" size="14"></i> Open release page';
-    document.getElementById("update-tag").nextSibling.textContent = " is available to download.";
-  }
+  const tag = document.getElementById("update-tag");
+  const now = document.getElementById("update-now");
+  tag.textContent = info.tag;
+  // Source builds and unsupported installations only open the release page.
+  now.innerHTML = info.manual
+    ? '<i data-lucide="external-link" size="14"></i> Open release page'
+    : '<i data-lucide="download" size="14"></i> Download update';
+  tag.nextSibling.textContent = info.manual ? " is available to download." : " is ready to install.";
   _showUpdatePanel(info.ready ? "update-ready" : "update-confirm");
   lucide.createIcons();
+  if (userRequested) document.getElementById(info.ready ? "update-restart-later" : "update-later").focus();
 
   return new Promise(resolve => {
-    const dismiss = (remind=false) => { overlay.classList.remove("active");if(remind)window.AtelierSurfaces?.updateDrop('app',()=>overlay.classList.add('active')); resolve(false); };
+    const dismiss = (remind = false) => {
+      overlay.classList.remove("active");
+      if (remind) window.AtelierSurfaces?.updateDrop('app', () => overlay.classList.add('active'));
+      if (userRequested) document.getElementById("menu-btn")?.focus();
+      resolve(false);
+    };
     const failed = message => {
       document.getElementById("update-error-message").textContent = message || "Could not download the update. Check your connection and try again.";
       _showUpdatePanel("update-error");
@@ -4035,10 +4068,7 @@ async function checkUpdate(pending = api("/api/update_check")) {
       };
       setTimeout(poll, 300);
     };
-    document.getElementById("update-error-ok").onclick = () => {
-      overlay.classList.remove("active");
-      resolve(false);
-    };
+    document.getElementById("update-error-ok").onclick = () => dismiss(true);
   });
 }
 
@@ -4753,6 +4783,7 @@ document.getElementById("menu-btn").addEventListener("click", e => {
       { icon: "sliders-horizontal", label: "Settings…", action: () => openPaths() },
       { icon: "search", label: "Command palette…", shortcut: "Ctrl+K", action: () => window.AtelierCommands?.openPalette() },
       { icon: "list", label: "Keyboard shortcuts…", shortcut: "?", action: () => window.AtelierCommands?.openShortcuts() },
+      { icon: "arrow-down-to-line", label: "Check for Atelier updates", action: () => void openAppUpdate() },
       { icon: "sparkles", label: "What’s new…", action: () => window.AtelierChangelog?.show() },
       { icon: "circle-help", label: "Help and info", action: () => { window.open("https://github.com/clownfetus/Atelier#usage", "_blank"); toast("Browser tab opened", "info"); } },
       "sep",
@@ -4797,7 +4828,7 @@ async function init() {
   void window.AtelierModRepair?.checkInstalled();
   // The release check runs alongside startup instead of before it, so a slow or offline GitHub
   // never delays setup or the library. Its dialog appears once one of them is on screen.
-  const update = api("/api/update_check").catch(() => null);
+  const update = requestAppUpdate();
   if (await checkSetup()) {
     window.AtelierPolish?.startupDone(); console.log("[init] halted for setup");
     checkUpdate(update);
