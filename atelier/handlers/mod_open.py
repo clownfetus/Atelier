@@ -25,7 +25,7 @@ import tempfile
 
 from atelier import config, hostos, jobs, mod_inputs
 from atelier.storage import atomic_json
-from atelier.tools import retoc_unpack_failures, uat
+from atelier.tools import retoc_read_key_args, retoc_unpack_failures, uat
 
 VERSION = 4
 _KEEP = 8                  # cached reads; older ones are removed when another mod is read
@@ -121,7 +121,8 @@ def _walk(folder):
 
 
 def _retoc(tool, args):
-    result = hostos.run_exe([tool, '-a', '0x' + config.get_aes_key()] + args, capture_output=True, timeout=900)
+    result = hostos.run_exe([tool, *retoc_read_key_args(config.get_aes_key()), *args],
+                             capture_output=True, timeout=900)
     text = b'\n'.join(x for x in (result.stdout, result.stderr) if x).decode('utf-8', 'replace')
     return result.returncode, retoc_unpack_failures(text), text.strip()[-400:]
 
@@ -135,7 +136,7 @@ def _manifest_package_count(container):
     try:
         with tempfile.TemporaryDirectory(prefix='atelier-mod-manifest-') as scratch:
             output = os.path.join(scratch, 'manifest.json')
-            result = hostos.run_exe([tool, '-a', '0x' + config.get_aes_key(),
+            result = hostos.run_exe([tool, *retoc_read_key_args(config.get_aes_key()),
                                      'manifest', container, '-o', output],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
             if result.returncode or os.path.getsize(output) > 16 * 1024**2:

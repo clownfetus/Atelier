@@ -52,6 +52,13 @@ def container_retoc():
     return hostos.installed_tool(RETOC) or RETOC
 
 
+def retoc_read_key_args(key):
+    """Supply an available read key, not a placeholder for an unencrypted input."""
+    if key[:2].lower() == "0x":
+        key = key[2:]
+    return ["-a", "0x" + key] if key else []
+
+
 def _aes_hex():
     """The current key in the 0x-prefixed form the .exe tools want. Reads through
     config.get_aes_key so there is one reader of AES_KEY.txt as well as one writer — a second

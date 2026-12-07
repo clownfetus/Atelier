@@ -174,7 +174,7 @@ class MaterialRebuildTests(unittest.TestCase):
         for code, detail in ((1, 'Could not read container'), (0, 'Converted 0 packages (1 failed)')):
             with self.subTest(code=code):
                 def unpack(args, **kwargs):
-                    if Path(args[4]).name == 'unreadable.utoc':
+                    if Path(args[args.index('unpack') + 1]).name == 'unreadable.utoc':
                         return SimpleNamespace(returncode=code, stdout='', stderr=detail)
                     return self.unpack(args, **kwargs)
 

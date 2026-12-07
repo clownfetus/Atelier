@@ -1,9 +1,11 @@
 """The in-app tool updater, offline: a file:// channel and generated archives, no network."""
+from contextlib import nullcontext
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+from subprocess import CompletedProcess
 import sys
 import tempfile
 import unittest
@@ -176,6 +178,69 @@ class ContainerRetoc(unittest.TestCase):
              patch.object(T.hostos, "installed_tool", return_value=native) as probe:
             self.assertEqual(T.container_retoc(), native)
             probe.assert_called_once_with(T.RETOC)
+
+
+class RetocReadOptions(unittest.TestCase):
+    def test_only_present_keys_become_read_options(self):
+        from atelier.tools import retoc_read_key_args
+
+        key = "11" * 32
+        for empty in ("", "0x", "0X"):
+            self.assertEqual(retoc_read_key_args(empty), [])
+        for present in (key, "0x" + key, "0X" + key):
+            self.assertEqual(retoc_read_key_args(present), ["-a", "0x" + key])
+        self.assertEqual(retoc_read_key_args("nonempty-invalid"), ["-a", "0xnonempty-invalid"])
+
+    def test_texture_passes_filter_without_placeholder_read_key(self):
+        from atelier.handlers import texture
+
+        with patch("atelier.config.get_aes_key", return_value=""), \
+             patch("atelier.tools.container_retoc", return_value="fixture-retoc"), \
+             patch.object(texture, "_retoc_container", return_value="fixture.utoc"), \
+             patch.object(texture, "pak_game_path", return_value="Marvel/Content/Marvel/UI/T_Fixture"), \
+             patch.object(texture, "_collect_extracted", return_value={}), \
+             patch.object(texture, "_extraction_output", return_value=nullcontext("fixture-output")), \
+             patch("atelier.hostos.run_exe", return_value=CompletedProcess([], 0, "", "")) as run:
+            texture.extract_via_retoc(["UI/T_Fixture"])
+        args = run.call_args.args[0]
+        self.assertEqual(args[:3], ["fixture-retoc", "unpack", "fixture.utoc"])
+        self.assertEqual(args[3:5], ["--filter", "../../../Marvel/Content/Marvel/UI/T_Fixture.uasset"])
+
+    def test_material_passes_filter_without_placeholder_read_key(self):
+        from atelier.handlers import material
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = root / "material"
+            base.with_suffix(".uasset").touch()
+            with patch("atelier.config.get_aes_key", return_value=""), \
+                 patch("atelier.tools.container_retoc", return_value="fixture-retoc"), \
+                 patch("atelier.handlers.texture.prefers_retoc", return_value=True), \
+                 patch("atelier.handlers.texture._uat_candidates", return_value=[str(base)]), \
+                 patch("atelier.hostos.run_exe", return_value=CompletedProcess([], 0, "", "")) as run:
+                self.assertEqual(material._extract_indexed_material(
+                    root / "fixture.utoc", "fixture-material-path", "UI/MI_Fixture", "", root,
+                ), str(base))
+        args = run.call_args.args[0]
+        self.assertEqual(args[:5], ["fixture-retoc", "unpack", str(root / "fixture.utoc"),
+                                   "--filter", "fixture-material-path"])
+
+    def test_review_and_repatch_preserve_reader_and_dependency_options(self):
+        from atelier.handlers import mod_open, repatch
+
+        with patch.object(config, "get_aes_key", return_value=""), \
+             patch("atelier.hostos.run_exe", return_value=CompletedProcess([], 0, b"", b"")) as run:
+            self.assertEqual(mod_open._retoc("fixture-retoc", ["unpack", "fixture.utoc"]), (0, 0, ""))
+        self.assertEqual(run.call_args.args[0], ["fixture-retoc", "unpack", "fixture.utoc"])
+
+        with patch.object(repatch.mod_inputs, "native_input", return_value=nullcontext("fixture.utoc")), \
+             patch.object(repatch, "PAKS", "game-paks"), \
+             patch("atelier.hostos.run_exe", return_value=CompletedProcess([], 0, "", "")) as run:
+            repatch._unpack(repatch.SHADER_RETOC, "fixture.utoc", "fixture-output", "0x",
+                            include_shaders=True)
+        self.assertEqual(run.call_args.args[0], [repatch.SHADER_RETOC, "unpack", "fixture.utoc",
+            "--game-paks-dir", "game-paks", "--full-iostore-check", "--include-shaders",
+            "-o", "fixture-output"])
 
 
 if __name__ == "__main__":

@@ -533,7 +533,7 @@ def extract_via_retoc(game_rels, *, stage_output=False):
     asset lives in, so there is nothing to scan.
     """
     from atelier.config import get_aes_key, dir_glob
-    from atelier.tools import container_retoc
+    from atelier.tools import container_retoc, retoc_read_key_args
     from atelier import hostos
     RETOC = container_retoc()
     if isinstance(game_rels, str):
@@ -558,7 +558,7 @@ def extract_via_retoc(game_rels, *, stage_output=False):
         todo = [g for g in grs if g not in found]
         if not todo:
             continue
-        args = [RETOC, "-a", "0x" + get_aes_key(), "unpack", utoc]
+        args = [RETOC, *retoc_read_key_args(get_aes_key()), "unpack", utoc]
         for gr in todo:
             args += ["--filter", "../../../" + pak_game_path(gr) + ".uasset"]
         args += ["--game-paks-dir", PAKS]

@@ -14,7 +14,7 @@ from atelier.handlers.material_rebuild import decode_source, save_rebuilt_materi
 from atelier.paths import pak_game_path
 from atelier.repair_mappings import OlderMappings
 from atelier.storage import publish_files
-from atelier.tools import SHADER_RETOC, container_retoc, retoc_unpack_failures, uat
+from atelier.tools import SHADER_RETOC, container_retoc, retoc_read_key_args, retoc_unpack_failures, uat
 
 _PREFIX = "Marvel/Content/Marvel/"
 
@@ -117,7 +117,8 @@ def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_
 
 def _unpack(reader, container, output, aes, *, include_shaders=False):
     with mod_inputs.native_input(container) as native:
-        args = [reader, "-a", aes, "unpack", native, "--game-paks-dir", PAKS, "--full-iostore-check"]
+        args = [reader, *retoc_read_key_args(aes), "unpack", native,
+                "--game-paks-dir", PAKS, "--full-iostore-check"]
         if include_shaders and os.path.normcase(reader) == os.path.normcase(SHADER_RETOC):
             args.append("--include-shaders")
         result = hostos.run_exe([*args, "-o", str(output)],
