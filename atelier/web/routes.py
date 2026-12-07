@@ -349,7 +349,7 @@ def api_catalogue_fullskin(skin):
     """Exact, original installed costume cut-out; unavailable images have no server fallback."""
     from atelier.fullskin import render
     try:
-        asset = render(skin)
+        asset = render(skin, framed=request.query.get('framing') == 'subject')
         if asset:
             path, game_rel, container = asset
             result = static_file(path.name, root=str(path.parent), mimetype='image/webp')

@@ -144,7 +144,7 @@ def run_viewport_motion_checks(page, context, url, report, checks):
         from PIL import Image
         art = BytesIO(); Image.new('RGBA', (96, 96), (210, 160, 60, 255)).save(art, 'PNG'); art = art.getvalue()
         motion_page.route('**/api/catalogue/thumbnail/*', lambda route: route.fulfill(body=art, content_type='image/png'))
-        motion_page.route('**/api/catalogue/fullskin/1029001', lambda route: route.fulfill(body=art, content_type='image/png'))
+        motion_page.route('**/api/catalogue/fullskin/1029001?framing=subject', lambda route: route.fulfill(body=art, content_type='image/png'))
 
         def motion_mode(value):
             motion_page.evaluate("value=>{const c=document.getElementById('settings-motion');c.value=value;c.dispatchEvent(new Event('change'));}", value)
@@ -175,7 +175,7 @@ def run_viewport_motion_checks(page, context, url, report, checks):
         before = motion_page.evaluate('__viewportMotion.state().modelRequests')
         open_from_art('Poster fixture')
         motion_page.wait_for_function("document.querySelector('.vp-poster img')?.naturalWidth > 0")
-        assert motion_page.locator('.vp-poster img').get_attribute('src') == '/api/catalogue/fullskin/1029001'
+        assert motion_page.locator('.vp-poster img').get_attribute('src') == '/api/catalogue/fullskin/1029001?framing=subject'
         layout = motion_page.evaluate("""() => {
           const poster = document.querySelector('.vp-poster');
           const cutout = poster.querySelector('img').getBoundingClientRect();
@@ -230,11 +230,11 @@ def run_viewport_motion_checks(page, context, url, report, checks):
         motion_page.evaluate(f'__viewportMotion.model({before}); viewportOpen')
         assert not motion_page.locator('.vp-poster').count()
         # A missing exact stock render must not start a generic spray or block the mesh.
-        missing_url = '**/api/catalogue/fullskin/1029001'
+        missing_url = '**/api/catalogue/fullskin/1029001?framing=subject'
         motion_page.unroute(missing_url)
         motion_page.route(missing_url, lambda route: route.fulfill(status=404))
         before = motion_page.evaluate('__viewportMotion.state().modelRequests')
-        with motion_page.expect_response('**/api/catalogue/fullskin/1029001') as missing:
+        with motion_page.expect_response('**/api/catalogue/fullskin/1029001?framing=subject') as missing:
             open_from_art('No full-body reference')
         assert missing.value.status == 404
         motion_page.evaluate(f'__viewportMotion.model({before})')

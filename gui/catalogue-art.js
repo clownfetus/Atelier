@@ -103,9 +103,12 @@
   function fullSkinPath(id) {
     return /^\d{7}$/.test(id || '') ? '/api/catalogue/fullskin/' + id : '';
   }
+  function framedFullSkin(path) {
+    return /^\/api\/catalogue\/fullskin\/\d{7}$/.test(path || '') ? path + '?framing=subject' : '';
+  }
   function costumeCutout(skin) {
     const path = fullSkinPath(skinAssetId(skin.path));
-    return path && path === skin.fullskin ? path : '';
+    return path && path === skin.fullskin ? framedFullSkin(path) : '';
   }
   function heroChip(value) {
     const id = heroId(value); if (!id) return null;
@@ -267,5 +270,5 @@
     }
   }
   window.AtelierCatalogueArt = Object.freeze({heroId, heroChip, identityChip, resolveIds, describe,
-    pathLabel, setIdentities, load, skinAssetId, fullSkinPath, costumeCutout, bannerUrl, corner, tray});
+    pathLabel, setIdentities, load, skinAssetId, fullSkinPath, framedFullSkin, costumeCutout, bannerUrl, corner, tray});
 })();
