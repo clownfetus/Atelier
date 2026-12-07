@@ -70,7 +70,16 @@ class UVGeometry(unittest.TestCase):
             script.write_text(r'''
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-const {uvChannels,uvSection,uvPoint,buildUVLayout,drawUVLayout,mappingIssue,textureSources} = await import(process.argv[2]);
+const {uvChannels,uvSection,uvPoint,buildUVLayout,drawUVLayout,mappingIssue,textureSources,hairUVSource} = await import(process.argv[2]);
+const hair = {slot:'ShadowColor (UV1)', game_rel:'Fixture/Hair/Colour', texture_class:'Texture2D'};
+const shine = {slot:'AnisotropyBrightness', game_rel:'Fixture/Hair/Shine', texture_class:'Texture2D'};
+const bound = {game_rel:'Fixture/MI_Hair', mapping_via:'imports', texture_sources:[hair,shine]};
+assert.equal(hairUVSource(hair,bound), 'Hair colour / shadow');
+assert.equal(hairUVSource(shine,bound), 'Hair shine placement');
+assert.equal(hairUVSource({...shine,game_rel:'Fixture/Other/Shine'},bound), '');
+assert.equal(hairUVSource({...hair,inferred:true},bound), '');
+assert.equal(hairUVSource(hair,{...bound,mapping_via:'name'}), '');
+assert.equal(hairUVSource(shine,{...bound,texture_sources:[shine]}), '');
 const geometry = new THREE.BufferGeometry();
 geometry.setAttribute('position',new THREE.Float32BufferAttribute(new Array(18).fill(0),3));
 geometry.setAttribute('uv',new THREE.Float32BufferAttribute([.1,.1,.4,.1,.1,.8,.6,.2,.9,.2,.9,.7],2));
@@ -137,19 +146,25 @@ class Browser(unittest.TestCase):
         url = f'http://127.0.0.1:{server.server_port}'
         source = BytesIO(); Image.new('RGBA',(96,48),(12,85,150,255)).save(source,'PNG')
         normal = BytesIO(); Image.new('RGBA',(48,96),(128,128,255,255)).save(normal,'PNG')
-        material = {'game_rel':'Fixture/Materials/MI_Body','mesh_game_rel':'Fixture/Meshes/SK_Body','slot_index':0,
+        material = {'game_rel':'Fixture/Materials/MI_Body','mesh_game_rel':'Fixture/Meshes/SK_Body','slot_index':0,'mapping_via':'imports',
                     'colors':[],'scalars':[],'textures':{'BaseColor':'Fixture/T_Color','Normal':'Fixture/T_Normal'},
                     'texture_roles':{'basecolor':'Fixture/T_Color'},'texture_classes':{'BaseColor':'Texture2D','Normal':'Texture2D'},
                     'texture_sources':[
                         {'slot':'BaseColor','game_rel':'Fixture/T_Color','role':'basecolor','preview_role':'basecolor','texture_class':'Texture2D','url':'/api/texture_png?game_rel=Fixture/T_Color'},
                         {'slot':'Normal','game_rel':'Fixture/T_Normal','role':'normal','preview_role':'normal','texture_class':'Texture2D','url':'/api/texture_png?game_rel=Fixture/T_Normal'},
-                        {'slot':'Environment','game_rel':'Fixture/T_Cube','texture_class':'TextureCube','url':'/api/texture_png?game_rel=Fixture/T_Cube'}]}
+                        {'slot':'Environment','game_rel':'Fixture/T_Cube','texture_class':'TextureCube','url':'/api/texture_png?game_rel=Fixture/T_Cube'},
+                        {'slot':'ShadowColor(UV1)','game_rel':'Fixture/T_HairColor','texture_class':'Texture2D','url':'/api/texture_png?game_rel=Fixture/T_HairColor'},
+                        {'slot':'AnisotropyBrightness','game_rel':'Fixture/T_HairShine','texture_class':'Texture2D','url':'/api/texture_png?game_rel=Fixture/T_HairShine'}]}
         requests, modules, errors, writes = [], [], [], []
 
         def fixtures(route):
             request = route.request; path = urlparse(request.url).path
             if path == '/api/audio/labels/sheet':
                 return route.fulfill(json={'ok': True, 'labels': 0, 'cached': False})
+            if path == '/api/texture_recolour/detect':
+                return route.fulfill(json={'ok': True, 'colours': []}) # Read-only automatic colour analysis.
+            if path == '/api/assembly_thumbnail':
+                return route.fulfill(body=source.getvalue(),content_type='image/png')
             if request.method != 'GET' and path not in ('/api/skin_materials','/api/viewport_cancel'):
                 writes.append(path)
             payload = {
@@ -250,6 +265,22 @@ window.__uvTest = {
             self.assertEqual(image.getpixel((20,43))[3],0,'The export must not vertically mirror a glTF UV layout')
             self.assertEqual(image.getpixel((19,16))[3],0,'The clicked-point marker and source pixels are excluded')
             self.assertIsNone(image.getchannel('A').crop((49,0,96,48)).getbbox(),'A shared material must not include the other geometry section')
+            for index, path, label in [('3', 'T_HairColor', 'Hair colour / shadow'), ('4', 'T_HairShine', 'Hair shine placement')]:
+                page.select_option('#viewport-uv-source',index)
+                page.wait_for_function("!document.getElementById('viewport-uv-export').disabled")
+                self.assertEqual(page.input_value('#viewport-uv-channel'),'1')
+                self.assertIn(path,page.inner_text('#viewport-uv-source-path'))
+                self.assertIn(label,page.inner_text('#viewport-uv-mapping-note'))
+                page.select_option('#viewport-uv-channel','0')
+                self.assertTrue(page.is_disabled('#viewport-uv-export'))
+                self.assertIn('Inspection only',page.inner_text('#viewport-uv-status'))
+                page.select_option('#viewport-uv-channel','1')
+                self.assertFalse(page.is_disabled('#viewport-uv-export'))
+                with page.expect_download() as uv1:
+                    page.click('#viewport-uv-export')
+                self.assertEqual(uv1.value.suggested_filename, f'{path}_UV1_96x48.png')
+            page.select_option('#viewport-uv-source','0')
+            page.wait_for_function("!document.getElementById('viewport-uv-export').disabled")
             page.select_option('#viewport-uv-channel','1')
             self.assertIn('V 0.500000',page.inner_text('#viewport-uv-point'))
             self.assertIn('viewport texture uses UV0',page.inner_text('#viewport-uv-mapping-note'))

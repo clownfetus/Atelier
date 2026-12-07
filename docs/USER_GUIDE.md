@@ -175,6 +175,10 @@ import a supported BLEND, FBX, GLB, PSK or cooked Unreal model with its companio
 files. Atelier keeps the game rig and physics assets. A different shape may need
 weight adjustments.
 
+For hairstyles that use a separate colour and shine UV, follow the
+[hair texture workflow](tutorials/hair-textures.md) before repacking hair cards
+or replacing their textures.
+
 [Set up Blender and the Live Bridge](BLENDER.md#send-to-blender-or-export-a-portable-scene)
 
 ## Textures and materials
