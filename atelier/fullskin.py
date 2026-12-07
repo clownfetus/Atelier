@@ -55,28 +55,32 @@ def _decode_original(game_rel, container, scratch):
     return decode_to_png(str(scratch / 'original'), base)
 
 
-def _framed_preview(original):
-    """Trim the transparent canvas for UI only, leaving the audit image intact."""
+def _subject_crop(image):
+    """Trim transparent canvas for UI, keeping translucent parts and detached props."""
+    alpha = image.getchannel('A')
+    box = alpha.point(lambda value: 255 if value >= 8 else 0).getbbox() or alpha.getbbox()
+    if not box:
+        return image
+    left, top, right, bottom = box
+    pad = max(2, round(0.045 * max(right - left, bottom - top)))
+    return image.crop((max(0, left - pad), max(0, top - pad),
+                       min(image.width, right + pad), min(image.height, bottom + pad)))
+
+
+def _framed_preview(original, image=None):
+    """Reuse the cold decode's pixels, or frame a previously cached audit image."""
     folder = original.parent / 'subject-v1'
     target = folder / original.name
     if target.is_file():
         return target
+    if image is None:
+        with Image.open(original) as cached:
+            return _framed_preview(original, cached.convert('RGBA'))
     folder.mkdir(parents=True, exist_ok=True)
-    with Image.open(original) as image:
-        alpha = image.getchannel('A')
-        # Very faint edge noise can span the canvas. Keep visible translucent
-        # parts and detached props, with a gutter around the whole silhouette.
-        box = alpha.point(lambda value: 255 if value >= 8 else 0).getbbox() or alpha.getbbox()
-        if not box:
-            return original
-        left, top, right, bottom = box
-        pad = max(2, round(0.045 * max(right - left, bottom - top)))
-        crop = (max(0, left - pad), max(0, top - pad),
-                min(image.width, right + pad), min(image.height, bottom + pad))
-        with tempfile.TemporaryDirectory(prefix='.frame-', dir=folder) as temp:
-            scratch = Path(temp) / target.name
-            image.crop(crop).save(scratch, format='WEBP', lossless=True)
-            scratch.replace(target)
+    with tempfile.TemporaryDirectory(prefix='.frame-', dir=folder) as temp:
+        scratch = Path(temp) / target.name
+        _subject_crop(image).save(scratch, format='WEBP', lossless=True, method=1)
+        scratch.replace(target)
     return target
 
 
@@ -108,10 +112,13 @@ def render(skin, *, framed=False):
                     image.thumbnail((_MAX_EDGE, _MAX_EDGE), Image.Resampling.LANCZOS)
                     if not image.getchannel('A').getbbox():
                         return None
-                    image.save(scratch / 'render.webp', format='WEBP', lossless=True)
+                    # A faster lossless encoder trades compression effort, not
+                    # pixel fidelity. Keep the audit image and UI crop identical.
+                    image.save(scratch / 'render.webp', format='WEBP', lossless=True, method=1)
                 if asset_cache.source_stamp(container) != stamp:
                     return None
                 (scratch / 'render.webp').replace(target)
+                output = _framed_preview(target, image) if framed else target
             # Prune earlier stamps for this exact costume, not other caches.
             for stale in folder.glob(f'{skin}-*.webp'):
                 if stale != target:
@@ -120,4 +127,4 @@ def render(skin, *, framed=False):
                         (folder / 'subject-v1' / stale.name).unlink(missing_ok=True)
                     except OSError:
                         pass
-            return (_framed_preview(target) if framed else target), stem, container
+            return output, stem, container

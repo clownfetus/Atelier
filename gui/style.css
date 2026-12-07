@@ -272,6 +272,11 @@ body {
 .card-portrait:has(img.loaded) { animation: portrait-open var(--studio-motion-unfold) var(--studio-easing-unfold) both; }
 @keyframes portrait-open { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
 :root[data-motion=reduce] .card-portrait:has(img.loaded) { animation: none; }
+/* Mesh folders paint an icon immediately, then replace it with available art in place. */
+.fullskin-folder-card .card-portrait:has(img.loaded) { animation:none; }
+.card.artwork-card.fullskin-folder-card .card-thumb:has(.fullskin-cover:not(.loaded))::after {
+  background:linear-gradient(to top, color-mix(in srgb, var(--bg2) 92%, transparent), transparent);
+}
 .card.artwork-card { padding: 0; gap: 0; overflow: hidden; position: relative; }
 .card.artwork-card::before {
   content: '';
@@ -296,8 +301,8 @@ body {
   background: linear-gradient(to top, color-mix(in srgb, var(--bg2) 92%, transparent) 0%, color-mix(in srgb, var(--bg2) 28%, transparent) 48%, transparent 100%);
   transition: background var(--studio-motion-fast) var(--studio-easing);
 }
-.card.artwork-card .card-thumb:has(.fullskin-cover)::after { background:none; }
-.card.artwork-card:hover .card-thumb:not(:has(.fullskin-cover))::after {
+.card.artwork-card .card-thumb:has(.fullskin-cover.loaded)::after { background:none; }
+.card.artwork-card:hover .card-thumb:not(:has(.fullskin-cover.loaded))::after {
   background: linear-gradient(to top, color-mix(in srgb, var(--bg3) 92%, transparent) 0%, color-mix(in srgb, var(--bg3) 24%, transparent) 48%, transparent 100%);
 }
 .card.artwork-card .card-name { width: calc(100% - 18px); margin: 4px 8px 8px; }

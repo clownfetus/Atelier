@@ -29,11 +29,16 @@ def run_fullskin_checks(context, url, report, checks):
     art.save(buffer, 'PNG')
     payload = buffer.getvalue()
     fail_exact = False
+    hold = False
+    pending = []
 
     def fullskin(route):
         path = urlparse(route.request.url).path
         requests.append(path)
         assert parse_qs(urlparse(route.request.url).query) == {'framing': ['subject']}
+        if path == exact and hold:
+            pending.append(route)
+            return
         if path == exact and not fail_exact:
             route.fulfill(body=payload, content_type='image/png')
         else:
@@ -45,6 +50,9 @@ def run_fullskin_checks(context, url, report, checks):
         if path == skin_root:
             route.fulfill(json=[{'type': 'folder', 'name': 'Meshes', 'rel_path': folder,
                                  'fullskin': exact, 'thumbnail': portrait, 'count': 1}])
+        elif path == skin_root[:-1] + '2':
+            route.fulfill(json=[{'type': 'folder', 'name': 'Meshes', 'rel_path': path + '/Meshes',
+                                 'fullskin': missing, 'count': 1}])
         else:
             route.fulfill(json=[{'type': 'folder', 'name': 'Characters', 'rel_path': 'Characters', 'count': 1}])
 
@@ -56,13 +64,55 @@ def run_fullskin_checks(context, url, report, checks):
         page.goto(url)
         page.wait_for_function('window.AtelierWorkspace && window.atelierProject?.()')
         page.wait_for_selector('#grid-area .card')
+        hold = True
+        before = requests.count(exact)
+        page.evaluate('(path) => pushNav({path})', skin_root)
+        mesh_card = page.locator('#grid-area [data-library-path$="/Meshes"]')
+        mesh_image = mesh_card.locator('img.fullskin-cover')
+        expect(mesh_card.locator('img.loaded')).to_have_attribute('src', portrait)
+        expect(mesh_image.and_(mesh_card.locator('img.loaded'))).to_have_count(0)
+        page.wait_for_function("document.querySelector('#grid-area img.fullskin-cover')?.complete === false")
+        for _ in range(20):
+            if pending:
+                break
+            page.wait_for_timeout(50)
+        assert requests.count(exact) == before + 1
+        page.screenshot(path=str(report / 'fullskin-mesh-cover-pending.png'))
+        page.evaluate('(path) => pushNav({path})', skin_root[:-1] + '2')
+        expect(mesh_card).to_have_attribute('data-library-path', skin_root[:-1] + '2/Meshes')
+        expect(mesh_card.locator('.card-thumb :not(img):first-child').first).to_be_visible()
+        expect(mesh_image).to_have_count(0)
+        assert len(pending) == 1
+        pending.pop().fulfill(body=payload, content_type='image/png')
+        expect(mesh_card).to_have_attribute('data-library-path', skin_root[:-1] + '2/Meshes')
+        expect(mesh_card.locator('img.loaded')).to_have_count(0)
+        hold = False
+        page.evaluate('(path) => pushNav({path})', skin_root)
+        expect(mesh_image).to_have_attribute('src', framed)
+        expect(mesh_card.locator('img.loaded')).to_have_count(1)
+        checks.append('A delayed Meshes cover keeps the portrait, then a 404 without portrait keeps the icon; a late previous-cutout reply never replaces another costume')
+        expect(mesh_image).to_have_css('object-fit', 'contain')
+        expect(mesh_image).to_have_css('object-position', '50% 50%')
+        expect(mesh_image).to_have_js_property('complete', True)
+        for size in ('128', '156', '196', '236'):
+            page.locator('#library-size').select_option(size)
+            assert mesh_image.evaluate('''(img, size) => {
+              const cover = img.closest('.card-thumb').getBoundingClientRect(),
+                    box = img.getBoundingClientRect(), card = img.closest('.card').getBoundingClientRect();
+              return img.naturalWidth > 0 && Math.abs(cover.width - box.width) < 1 &&
+                Math.abs(cover.height - box.height) < 1 && Math.abs(card.width - size) < 1;
+            }''', int(size))
+        checks.append('The Meshes folder centres its exact FullSkin cutout without clipping at all four card sizes')
+
+        page.evaluate("pushNav({path:''})")
+        prior_requests = len(requests)
         page.evaluate('AtelierWorkspace.start()')
         first = page.locator('#workspace-costumes [data-path="Characters/1029/1029001"] img')
         second = page.locator('#workspace-costumes [data-path="Characters/1029/1029002"] img')
         toggle = page.locator('#workspace-fullskin')
         expect(toggle).to_have_attribute('aria-pressed', 'false')
         expect(first).to_have_attribute('src', portrait)
-        assert not requests
+        assert len(requests) == prior_requests
         toggle.click()
         expect(toggle).to_have_attribute('aria-pressed', 'true')
         expect(first).to_have_attribute('src', framed)
@@ -85,22 +135,6 @@ def run_fullskin_checks(context, url, report, checks):
         expect(page.get_by_role('button', name='Exact costume', exact=True).locator('img')).to_have_attribute('src', framed)
         expect(page.get_by_role('button', name='Missing cutout', exact=True).locator('img')).to_have_attribute('src', fallback)
         checks.append('The Library Heroes costume rail also offers optional full-body browsing without removing portrait fallback')
-
-        page.evaluate('(path) => pushNav({path})', skin_root)
-        mesh_image = page.locator('#grid-area [data-library-path$="/Meshes"] img')
-        expect(mesh_image).to_have_attribute('src', framed)
-        expect(mesh_image).to_have_css('object-fit', 'contain')
-        expect(mesh_image).to_have_css('object-position', '50% 50%')
-        expect(mesh_image).to_have_js_property('complete', True)
-        for size in ('128', '156', '196', '236'):
-            page.locator('#library-size').select_option(size)
-            assert mesh_image.evaluate('''(img, size) => {
-              const cover = img.closest('.card-thumb').getBoundingClientRect(),
-                    box = img.getBoundingClientRect(), card = img.closest('.card').getBoundingClientRect();
-              return img.naturalWidth > 0 && Math.abs(cover.width - box.width) < 1 &&
-                Math.abs(cover.height - box.height) < 1 && Math.abs(card.width - size) < 1;
-            }''', int(size))
-        checks.append('The Meshes folder centres its exact FullSkin cutout without clipping at all four card sizes')
 
         def review(ids):
             page.evaluate("""ids => AtelierExportReview.open({
@@ -129,8 +163,9 @@ def run_fullskin_checks(context, url, report, checks):
         page.reload()
         page.wait_for_function('window.AtelierWorkspace && window.atelierProject?.()')
         page.evaluate('(path) => pushNav({path})', skin_root)
-        expect(mesh_image).to_have_attribute('src', portrait)
-        expect(mesh_image).to_have_css('object-fit', 'cover')
+        expect(mesh_image).to_have_count(0)
+        expect(mesh_card.locator('img.loaded')).to_have_attribute('src', portrait)
+        expect(mesh_card.locator('img.loaded')).to_have_css('object-fit', 'cover')
         checks.append('A stale FullSkin folder URL falls back to the existing portrait instead of showing a broken cover')
         assert not errors, errors
     finally:

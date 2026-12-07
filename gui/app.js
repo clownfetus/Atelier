@@ -665,7 +665,39 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     thumb.className = "card-thumb";
     const fullskin = window.AtelierCatalogueArt?.framedFullSkin(card.fullskin);
 
-    if (card.type === "folder" && (fullskin || card.thumbnail)) {
+    if (card.type === "folder" && fullskin) {
+      el.classList.add("artwork-card", "fullskin-folder-card");
+      const placeholder = renderCardIcon(card, el);
+      thumb.appendChild(placeholder);
+      lucide.createIcons({nodes: [thumb]});
+      // Lucide can replace an icon node; keep the node the user actually sees.
+      const visibleIcon = thumb.firstElementChild;
+      const addArt = (src, cutout) => {
+        const portrait = document.createElement("div");
+        portrait.className = "card-portrait";
+        const img = document.createElement("img");
+        img.className = cutout ? "hero-portrait fullskin-cover" : "hero-portrait";
+        img.alt = "";
+        img.loading = "lazy";
+        img.decoding = "async";
+        portrait.appendChild(img);
+        thumb.appendChild(portrait);
+        img.onerror = () => portrait.remove();
+        img.onload = () => {
+          if (!portrait.isConnected || !thumb.contains(portrait)) return;
+          img.classList.add("loaded");
+          visibleIcon?.remove();
+          if (cutout) fallbackArt?.remove();
+          else thumbnails?.observePortrait(img);
+          const colour = window.AtelierPolish?.accent?.(img);
+          if (colour) { el.style.setProperty("--card-art-colour", colour); el.classList.add("has-art-colour"); }
+        };
+        img.src = src;
+        return portrait;
+      };
+      const fallbackArt = card.thumbnail && card.thumbnail !== fullskin ? addArt(card.thumbnail, false) : null;
+      addArt(fullskin, true);
+    } else if (card.type === "folder" && card.thumbnail) {
       el.classList.add('artwork-card');
       const portrait = document.createElement("div");
       portrait.className = "card-portrait";
@@ -675,24 +707,18 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
       img.loading = "lazy";
       img.decoding = "async";
       img.onload = () => {
-        if (img.getAttribute("src") !== fullskin) thumbnails?.observePortrait(img);
+        thumbnails?.observePortrait(img);
         img.classList.add("loaded");
         const colour = window.AtelierPolish?.accent?.(img);
         if (colour) { el.style.setProperty("--card-art-colour", colour); el.classList.add("has-art-colour"); }
       };
       img.onerror = () => {
-        if (img.getAttribute("src") === fullskin && card.thumbnail && card.thumbnail !== fullskin) {
-          img.classList.remove("fullskin-cover");
-          img.src = card.thumbnail;
-          return;
-        }
         portrait.remove();
         thumb.appendChild(renderCardIcon(card, el));
         lucide.createIcons({ nodes: [thumb] });
       };
-      img.classList.toggle("fullskin-cover", Boolean(fullskin));
-      img.src = fullskin || card.thumbnail;
-      if (!fullskin && card.heroFallback) el.title += " · Hero portrait (skin artwork unavailable)";
+      img.src = card.thumbnail;
+      if (card.heroFallback) el.title += " · Hero portrait (skin artwork unavailable)";
       portrait.appendChild(img);
       thumb.appendChild(portrait);
     } else if (card.type === "asset" && handlerFor(card.file_type).preview && card.game_rel) {
