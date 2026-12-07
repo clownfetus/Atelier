@@ -596,7 +596,7 @@ class Studio(unittest.TestCase):
         with patch('atelier.paths.skin_entries', side_effect=lambda skin: [
                 (path + '.uasset', '') for path in entries.get(skin, [])]), patch(
                 'atelier.handlers.costume_components.installed_components', return_value=[envious_body]):
-            for skin, owner in (('1016001', '1016001'), ('1016002', '1016002'), ('1016003', '1016002')):
+            for skin, owner in (('1016001', '1016001'), ('1016002', '1016002'), ('1016003', '1016002'), ('1016004', '1016002')):
                 with self.subTest(skin=skin):
                     body, dagger = meshstudio.skin_meshes(skin)
                     self.assertEqual([body['game_rel'], dagger['game_rel']], entries[owner])
