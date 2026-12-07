@@ -175,6 +175,12 @@ import a supported BLEND, FBX, GLB, PSK or cooked Unreal model with its companio
 files. Atelier keeps the game rig and physics assets. A different shape may need
 weight adjustments.
 
+For a loose GLB, **Replace model** checks the file structure locally before
+upload when the validator is available. If it cannot check the file, Atelier
+continues with its existing import checks. Standalone `.gltf` files are not
+supported. A valid GLB can still have the wrong weights, rig or attachments for
+the selected costume; check the import report and preview before exporting.
+
 [Set up Blender and the Live Bridge](BLENDER.md#send-to-blender-or-export-a-portable-scene)
 
 ## Textures and materials
