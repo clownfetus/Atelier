@@ -67,10 +67,14 @@ def _subject_crop(image):
                        min(image.width, right + pad), min(image.height, bottom + pad)))
 
 
+def _subject_target(original):
+    return original.parent / 'subject-v1' / original.name
+
+
 def _framed_preview(original, image=None):
     """Reuse the cold decode's pixels, or frame a previously cached audit image."""
-    folder = original.parent / 'subject-v1'
-    target = folder / original.name
+    target = _subject_target(original)
+    folder = target.parent
     if target.is_file():
         return target
     if image is None:
@@ -82,6 +86,33 @@ def _framed_preview(original, image=None):
         _subject_crop(image).save(scratch, format='WEBP', lossless=True, method=1)
         scratch.replace(target)
     return target
+
+
+def _native_preview(stem):
+    """Read the exact game texture directly without legacy package conversion."""
+    from atelier import import_server
+    try:
+        path = import_server.texture(stem)
+        if not path:
+            return None
+        with Image.open(path) as raw:
+            image = raw.convert('RGBA')
+        image.thumbnail((_MAX_EDGE, _MAX_EDGE), Image.Resampling.LANCZOS)
+        return image if image.getchannel('A').getbbox() else None
+    except (import_server.ImportError, OSError):
+        return None
+
+
+def _prune_previous(skin, target):
+    # Native-framed requests need not produce a raw audit file.
+    subject = _subject_target(target)
+    for current in (target, subject):
+        for stale in current.parent.glob(f'{skin}-*.webp'):
+            if stale != current:
+                try:
+                    stale.unlink()
+                except OSError:
+                    pass
 
 
 def render(skin, *, framed=False):
@@ -99,8 +130,20 @@ def render(skin, *, framed=False):
         folder = Path(config._CACHE) / 'fullskin-v1'
         target = folder / f'{skin}-{key}.webp'
         with key_lock('fullskin', skin):
+            subject = _subject_target(target)
+            if framed and subject.is_file():
+                return subject, stem, container
             if target.is_file():
                 return (_framed_preview(target) if framed else target), stem, container
+            if framed:
+                with _DECODE_SLOTS:
+                    image = _native_preview(stem)
+                    if image is not None:
+                        if asset_cache.source_stamp(container) != stamp:
+                            return None
+                        output = _framed_preview(target, image)
+                        _prune_previous(skin, target)
+                        return output, stem, container
             folder.mkdir(parents=True, exist_ok=True)
             with _DECODE_SLOTS, tempfile.TemporaryDirectory(prefix='.decode-', dir=folder) as temp:
                 scratch = Path(temp)
@@ -119,12 +162,5 @@ def render(skin, *, framed=False):
                     return None
                 (scratch / 'render.webp').replace(target)
                 output = _framed_preview(target, image) if framed else target
-            # Prune earlier stamps for this exact costume, not other caches.
-            for stale in folder.glob(f'{skin}-*.webp'):
-                if stale != target:
-                    try:
-                        stale.unlink()
-                        (folder / 'subject-v1' / stale.name).unlink(missing_ok=True)
-                    except OSError:
-                        pass
+            _prune_previous(skin, target)
             return output, stem, container

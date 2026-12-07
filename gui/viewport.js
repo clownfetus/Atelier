@@ -2473,8 +2473,8 @@ function note(msg, kind) {
 }
 
 function skinFromGameRel(gr) {
-  const m = /characters\/\d+\/(\d+)\//i.exec(gr || '');
-  return m ? m[1] : null;
+  const m = /(?:^|\/)characters\/([0-9]{4})\/([0-9]{7})\//i.exec((gr || '').replaceAll('\\', '/'));
+  return m && m[2].startsWith(m[1]) ? m[2] : null;
 }
 
 function studioTitle(skinId, title) {
@@ -2506,7 +2506,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
   modelLoading=true;modelLoad={id:crypto.randomUUID(),project:viewportProject};
   loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(viewportProject),'X-Atelier-Preview':modelLoad.id});
   inspection.setLoading(true);
-  window.AtelierMotion?.viewportPoster?.begin({skinId, loading:$('viewport-loading'), canvas:$('viewport-canvas')});
+  window.AtelierMotion?.viewportPoster?.begin({skinId:materialSet || skinId, loading:$('viewport-loading'), canvas:$('viewport-canvas')});
   $('viewport-loading-msg').textContent = 'Decoding model…';
   startViewportLoader();
 

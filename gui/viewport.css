@@ -461,12 +461,13 @@
 .viewport-loader-slot[data-am-state="error"] > .viewport-loader-fallback { color:var(--status-error); }
 .viewport-loader-fallback svg { width:112px; height:112px; }
 #viewport-loading-motion-host.atelier-glyph { width:100%; height:100%; }
-/* The spray fills most of the stage behind the loader and folds away once the appearance is ready. */
+/* Exact costume art sits above the loader background and below its controls. */
 .vp-poster { position:absolute; inset:0; display:grid; place-items:center; margin:0; pointer-events:none;
   opacity:.38; clip-path:inset(0); translate:0 0;
   transition:clip-path var(--studio-motion-fold) var(--studio-easing-exit), translate var(--studio-motion-fold) var(--studio-easing-exit); }
 .vp-poster img { display:block; width:84%; height:84%; max-width:640px; max-height:640px; object-fit:contain; }
-#viewport-loading > .vp-poster { z-index:-1; opacity:.33; }
+#viewport-loading > .vp-poster { z-index:0; opacity:.5; }
+#viewport-loading > :is(.viewport-loader-slot,#viewport-loading-msg) { position:relative; z-index:1; }
 #viewport-loading:has(> .vp-poster) #viewport-loading-msg { text-shadow:0 1px 4px #0d151f; }
 .vp-poster[data-leaving] { clip-path:inset(100% 0 0); translate:0 6px; }
 :root:not([data-motion-mode=full]):not([data-motion-mode=calm]) .vp-poster { transition:none; }
