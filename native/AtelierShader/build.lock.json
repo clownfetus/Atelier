@@ -2,14 +2,14 @@
   "schema": 1,
   "upstream": {
     "repak-rivals": {
-      "url": "https://codeload.github.com/natimerry/repak-rivals/tar.gz/40e42b9130f52038a10d261f9f032e4dc661d1a2",
-      "sha256": "37cbb068f6dbab707a364f11e5c00c0cc18bab06b944d2c4e64ed811d14e7cd2",
-      "revision": "40e42b9130f52038a10d261f9f032e4dc661d1a2"
+      "url": "https://codeload.github.com/natimerry/repak-rivals/tar.gz/05e6b590b144b145c132e1ece231247253261cb4",
+      "sha256": "df1a185d52e68cfb2389158024acec59b70286950f9e6a072731aadf44c36502",
+      "revision": "05e6b590b144b145c132e1ece231247253261cb4"
     },
     "retoc-rivals": {
-      "url": "https://codeload.github.com/natimerry/retoc-rivals/tar.gz/5e790a297b9d665cb5cccd4ad9bcb0c29c1f913e",
-      "sha256": "eb5b1fe5cf74c375f5a61c06e661d9726435335ebbb06233a1766b988ff3e41a",
-      "revision": "5e790a297b9d665cb5cccd4ad9bcb0c29c1f913e"
+      "url": "https://codeload.github.com/natimerry/retoc-rivals/tar.gz/8c3a7e9c760ba224c86b5c68d9dada130c7e7876",
+      "sha256": "a76b985054ed9a73247b9cb64cd017a77789474fba58103a0f514bca1007b685",
+      "revision": "8c3a7e9c760ba224c86b5c68d9dada130c7e7876"
     }
   },
   "compiler": {
@@ -47,9 +47,9 @@
     "oo2core_9_win64.dll": "6f5d41a7892ea6b2db420f2458dad2f84a63901c9a93ce9497337b16c195f457"
   },
   "sources": {
-    "Cargo.toml": "44ce96efb151c30bfe88ae3352fb63c79c8356538d95e9e9afa970abb5167c5e",
-    "Cargo.lock": "8dd41f1acef03b66e34ef4798760f75e13c2ce2213292754a63b32fdfd3e5bfe",
-    "src/main.rs": "e15600c048316117bd7b73a34be1e62d2fc2e9052f0bbb13a40a2d3fdd675082",
+    "Cargo.toml": "3ee06a337b23f0df5f4172f41590007c3ca19d5eb3a7a094cbca3219e1fed42e",
+    "Cargo.lock": "5fe7c7bdd0b12cb50227e95d00ad57a6f96703a843f58ee121f52e567d8b3027",
+    "src/main.rs": "b554b81c2b2425a1304d8163bf1e76a29b00a122e4407ce11d7c19a590bce4f9",
     "src/shader_commands.rs": "a36ab82ce9c5ebd27f6fe35976519be3575864d41f2fed99bd8aee030da6f69e"
   },
   "recipe": {

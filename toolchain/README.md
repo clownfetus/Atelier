@@ -98,6 +98,11 @@ own: the daily [tool-updates workflow](../.github/workflows/tool-updates.yml) pr
 request, and only a merged channel reaches users. Run the native suites (`tests/native_*.py`)
 against a real game install before merging one.
 
+Windows IoStore extraction always uses the separately built and locked `retoc-shaders` helper.
+A newer upstream CLI installed through Settings > Tools does not replace it, including for
+mod review and repair. If the Windows helper is missing, repair the toolset rather than
+substituting the release CLI. Linux continues to use the upstream native CLI.
+
 ## The shader tool
 
 `retoc-shaders` is retoc-rivals-cli with Atelier's shader commands (`dump-shaders`,

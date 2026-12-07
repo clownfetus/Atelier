@@ -142,30 +142,40 @@ class ToolUpdates(unittest.TestCase):
 
 
 class ContainerRetoc(unittest.TestCase):
-    """Container work prefers the hardened build unless an update brought a newer upstream."""
-
-    def check(self, files, record, expected):
+    def test_windows_tool_update_cannot_replace_the_hardened_reader(self):
         from atelier import tools as T
-        with tempfile.TemporaryDirectory() as tmp:
-            upstream, hardened = Path(tmp, "retoc", "retoc-rivals-cli.exe"), Path(tmp, "shaders", "retoc-rivals-cli.exe")
-            for path, present in ((upstream, "retoc" in files), (hardened, "shaders" in files)):
-                if present:
-                    path.parent.mkdir(parents=True)
-                    path.write_bytes(b"x")
-            if record is not None:
-                Path(tmp, "tools.json").write_text(json.dumps({"tools": record}))
-            with patch.object(T, "TOOLS", tmp), patch.object(T, "RETOC", str(upstream)), \
-                 patch.object(T, "SHADER_RETOC", str(hardened)), patch.object(T.hostos, "native_tool", return_value=None):
-                self.assertEqual(T.container_retoc(), str(upstream if expected == "retoc" else hardened))
 
-    def test_selection(self):
-        same = {"retoc": {"version": "3.10.2"}, "retoc-shaders": {"version": "3.10.2-atelier.1"}}
-        newer = {"retoc": {"version": "3.11.0"}, "retoc-shaders": {"version": "3.10.2-atelier.1"}}
-        self.check({"retoc", "shaders"}, same, "shaders")
-        self.check({"retoc", "shaders"}, None, "shaders")
-        self.check({"retoc", "shaders"}, newer, "retoc")
-        self.check({"retoc"}, same, "retoc")
-        self.check({"shaders"}, newer, "shaders")
+        with tempfile.TemporaryDirectory() as root:
+            upstream = Path(root, "retoc", "retoc-rivals-cli.exe")
+            hardened = Path(root, "shaders", "retoc-rivals-cli.exe")
+            upstream.parent.mkdir()
+            hardened.parent.mkdir()
+            upstream.write_bytes(b"upstream fixture")
+            hardened.write_bytes(b"hardened fixture")
+            record = Path(root, "tools.json")
+            for manifest in (None, {}, {
+                "retoc": {"version": "99.0.0"},
+                "retoc-shaders": {"version": "3.11.1-atelier.1"},
+            }):
+                with self.subTest(manifest=manifest):
+                    if manifest is not None:
+                        record.write_text(json.dumps({"tools": manifest}), encoding="utf-8")
+                    with patch.object(T, "TOOLS", root), patch.object(T, "RETOC", str(upstream)), \
+                         patch.object(T, "SHADER_RETOC", str(hardened)), \
+                         patch.object(T.hostos, "IS_WINDOWS", True):
+                        self.assertEqual(T.container_retoc(), str(hardened))
+                        hardened.unlink()
+                        self.assertEqual(T.container_retoc(), str(hardened))
+                        hardened.write_bytes(b"hardened fixture")
+
+    def test_linux_selects_native_upstream_reader(self):
+        from atelier import tools as T
+
+        native = "/opt/atelier/Tools/retoc/retoc-rivals-cli"
+        with patch.object(T.hostos, "IS_WINDOWS", False), \
+             patch.object(T.hostos, "installed_tool", return_value=native) as probe:
+            self.assertEqual(T.container_retoc(), native)
+            probe.assert_called_once_with(T.RETOC)
 
 
 if __name__ == "__main__":

@@ -34,34 +34,22 @@ if hostos.IS_WINDOWS and os.path.isfile(TEXCONV):
     os.environ.setdefault("UASSETTOOL_TEXCONV", TEXCONV)
 
 
-def _version(text):
-    return tuple(int(part) for part in re.findall(r"\d+", str(text).split("-")[0])[:3])
-
-
 def retoc_unpack_failures(output):
     """Some retoc builds report failed packages in the summary with exit code zero."""
     return sum(int(count) for count in re.findall(r"\((\d+) failed\)", output))
 
 
 def container_retoc():
-    """The retoc to use for container work (unpack/pack, including untrusted mod containers).
+    """Use the hardened reader for IoStore on Windows, including mod review and repair.
 
-    Atelier's hardened build when present, since it refuses archive paths that escape the output
-    folder and reports failed writes; upstream only once the updater has installed a NEWER upstream
-    than that build is based on (a game patch needed it), or where the hardened build does not
-    exist (Linux, older installs)."""
-    upstream = hostos.native_tool(RETOC) or (RETOC if os.path.isfile(RETOC) else None)
-    if not os.path.isfile(SHADER_RETOC):
-        return RETOC if upstream else SHADER_RETOC
-    if not upstream:
+    The upstream tool has its own release channel. Updating it must never override the
+    Windows reader's extraction checks. If the hardened tool is missing, the Windows
+    launcher reports the missing tool rather than falling back to a different reader.
+    Linux uses the upstream CLI, as the hardened build is currently Windows-only.
+    """
+    if hostos.IS_WINDOWS:
         return SHADER_RETOC
-    try:
-        with open(os.path.join(TOOLS, "tools.json"), encoding="utf-8") as stream:
-            record = json.load(stream).get("tools", {})
-        newer = _version(record["retoc"]["version"]) > _version(record["retoc-shaders"]["version"])
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        newer = False
-    return RETOC if newer else SHADER_RETOC
+    return hostos.installed_tool(RETOC) or RETOC
 
 
 def _aes_hex():

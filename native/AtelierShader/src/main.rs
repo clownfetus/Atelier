@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 #[derive(Parser)]
-#[command(name = "retoc-rivals-cli", version = "3.10.2-atelier.3",
+#[command(name = "retoc-rivals-cli", version = "3.11.1-atelier.1",
     about = "Atelier shader fork of Rivals retoc (source build)")]
 struct Cli {
     /// Container read key. Atelier supplies ATELIER_RETOC_AES_KEY privately.
