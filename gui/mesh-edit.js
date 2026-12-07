@@ -6,6 +6,26 @@
   let returnContext = {}, busyProject = '', stopWorking = null;
   const skinOf=path=>/^Characters\/\d{4}\/(\d{7})(?:\/|$)/i.exec(path||'')?.[1];
   const importControls={};
+  let glbCheck=null;
+  function checkGlb(file,signal){
+    if(file.size>64*1024*1024)return Promise.resolve({skipped:true});
+    return new Promise(resolve=>{
+      let worker,timer;
+      const done=result=>{
+        clearTimeout(timer);worker?.terminate();signal.removeEventListener('abort',abort);resolve(result);
+      };
+      const abort=()=>done({cancelled:true});
+      if(signal.aborted){abort();return;}
+      try { worker=new Worker('/static/mesh-glb-check.js'); }
+      catch { done({skipped:true});return; }
+      signal.addEventListener('abort',abort,{once:true});
+      timer=setTimeout(()=>done({skipped:true}),6000);
+      worker.onerror=event=>{event.preventDefault();done({skipped:true});};
+      worker.onmessage=event=>done(event.data);
+      try { worker.postMessage(file); } catch { done({skipped:true}); }
+    });
+  }
+
   const el=(...args)=>AtelierJobDialogs.el(...args);
   function showStatus(message,notes=[]){
     status.replaceChildren(el('p',message));
@@ -106,7 +126,7 @@
     choose=el('button','Choose replacement…','btn primary');choose.id='mesh-replace-choose';choose.addEventListener('click',()=>input.click());
     input.addEventListener('change',()=>{if(input.files.length)replace([...input.files]);});
     const close=el('button','Close','btn');close.addEventListener('click',hide);
-    cancel=el('button','Cancel replacement','btn');cancel.hidden=true;cancel.addEventListener('click',()=>AtelierJobs.cancelCurrent('mesh-replace'));
+    cancel=el('button','Cancel replacement','btn');cancel.hidden=true;cancel.addEventListener('click',()=>glbCheck?glbCheck.abort():AtelierJobs.cancelCurrent('mesh-replace'));
     preview=el('button','View in 3D','btn');preview.addEventListener('click',()=>{hide();if(!returnContext.preserveViewport)AtelierViewport.openMesh(item.game_rel,item.name);});
     const actions=el('div',undefined,'mesh-edit-actions');actions.append(close,cancel,preview,choose);
     const content=el('div',undefined,'mesh-edit-content');content.append(targets,help,rigHelp,coverage,repairRow,unitsRow,options,placement,textures,companions);
@@ -149,11 +169,26 @@
     for(const control of Object.values(importControls))if(!control.checkValidity()){control.reportValidity();return;}
     const project=atelierProject(),target={...item},form=new FormData();form.append('game_rel',target.game_rel);for(const file of files)form.append('files',file,file.name);
     form.append('options',JSON.stringify(Object.fromEntries(Object.entries(importControls).map(([key,control])=>[key,control.tagName==='SELECT'?control.value:control.type==='number'?control.valueAsNumber:control.checked]))));
-    busy=true;choose.disabled=preview.disabled=true;for(const control of [...Object.values(importControls),...targets.querySelectorAll('button')])control.disabled=true;cancel.hidden=false;showStatus('Uploading replacement files…');busyProject=project;showMotion();
+    busy=true;choose.disabled=preview.disabled=true;for(const control of [...Object.values(importControls),...targets.querySelectorAll('button')])control.disabled=true;cancel.hidden=false;busyProject=project;
     try{
+      const glbs=files.filter(file=>/\.glb$/i.test(file.name));
+      let glbNote='';
+      if(glbs.length===1){
+        showStatus('Checking GLB structure…');showMotion();
+        glbCheck=new AbortController();
+        const check=await checkGlb(glbs[0],glbCheck.signal);
+        glbCheck=null;
+        if(check.cancelled||project!==atelierProject())throw Error('Replacement cancelled; existing edits were kept.');
+        if(check.errors?.length){
+          showStatus('GLB structure check failed. Fix the file and choose it again.',check.errors);
+          return;
+        }
+        if(check.skipped)glbNote='Local GLB check skipped; Atelier used its normal mesh checks.';
+      }
+      showStatus('Uploading replacement files…');showMotion();
       const result=await AtelierJobs.run('/api/mesh_replace',{method:'POST',body:form,project});
       if(!result.ok)throw Error(result.error||(result.cancelled?'Replacement cancelled; existing edits were kept.':'Replacement failed'));
-      const info=result.validation,notes=[];
+      const info=result.validation,notes=glbNote?[glbNote]:[];
       if(info.repaired_weight_vertices)notes.push('Incompatible weights were fitted to their original game sections.');
       if(info.preserved_parts?.length)notes.push('Kept '+info.preserved_parts.length+' untouched part(s).');
       if(info.morph_targets)notes.push(info.morph_targets+' original morph targets retained.');
@@ -162,7 +197,7 @@
       showStatus(`Model saved · ${info.lods} LODs checked\n${info.retained_weight_vertices} vertices kept their weights · ${info.transferred_weight_vertices} received transferred weights.`,notes);
       if(project===atelierProject()){refreshSidebarEntry(target.game_rel,target.name,'');renderGrid();returnContext.onChanged?.(target.game_rel);}
     }catch(error){showStatus(error.message);}
-    finally{stopMotion();busy=false;choose.disabled=preview.disabled=false;for(const control of [...Object.values(importControls),...targets.querySelectorAll('button')])control.disabled=false;cancel.hidden=true;input.value='';}
+    finally{glbCheck=null;stopMotion();busy=false;choose.disabled=preview.disabled=false;for(const control of [...Object.values(importControls),...targets.querySelectorAll('button')])control.disabled=false;cancel.hidden=true;input.value='';}
   }
   window.AtelierMeshEdit=Object.freeze({add,open,replace});
 })();

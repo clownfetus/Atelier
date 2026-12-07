@@ -1,6 +1,7 @@
 """UI integration for folder art, contextual batch controls and model replacements."""
 from io import BytesIO
 from PIL import Image
+from gltf_fixture import triangle_glb
 
 
 def has_border_of_at_least(locator, px):
@@ -68,6 +69,14 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
         assert tab.locator('#mesh-edit-status .mesh-edit-notes li').count()==2
         assert tab.locator('#mesh-edit-status').evaluate('el=>getComputedStyle(el).whiteSpace')=='pre-wrap'
         tab.screenshot(path=str(report/'model-replacement-dialog.png'))
+        # A real Khronos structural error must be reported before any upload.
+        tab.locator('#mesh-edit-overlay input[type=file]').set_input_files({
+            'name':'broken.glb','mimeType':'model/gltf-binary','buffer':triangle_glb(invalid_positions=True)})
+        tab.wait_for_function("document.getElementById('mesh-edit-status').textContent.includes('GLB structure check failed')")
+        assert '/accessors/0' in tab.locator('#mesh-edit-status').inner_text()
+        assert tab.locator('#mesh-replace-choose').is_enabled()
+        assert len(replaced)==1
+        checks.append('Malformed GLB accessor rejected locally before upload; retry stays available')
         # A failed preflight arrives as plain multiline text. Keep every line,
         # keyboard scrolling and the retry/close buttons reachable on a small screen.
         tab.unroute('**/api/mesh_replace')
@@ -75,7 +84,7 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
         tab.route('**/api/mesh_replace',lambda route:route.fulfill(json={'ok':False,'error':error_report}))
         original_viewport=tab.viewport_size
         tab.set_viewport_size({'width':420,'height':700})
-        tab.locator('#mesh-edit-overlay input[type=file]').set_input_files({'name':'unsupported.glb','mimeType':'model/gltf-binary','buffer':b'preflight fixture'})
+        tab.locator('#mesh-edit-overlay input[type=file]').set_input_files({'name':'unsupported.glb','mimeType':'model/gltf-binary','buffer':triangle_glb()})
         tab.wait_for_function("document.getElementById('mesh-edit-status').textContent.includes('NOT SUPPORTED')")
         status=tab.locator('#mesh-edit-status')
         assert status.text_content()==error_report

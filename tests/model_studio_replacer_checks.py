@@ -11,6 +11,7 @@ import struct
 from pathlib import Path
 from urllib.parse import unquote
 from playwright.async_api import async_playwright
+from gltf_fixture import triangle_glb
 
 
 def partial_model(data):
@@ -66,7 +67,7 @@ async def main():
                 await route.fulfill(json={'ok':True,'validation':{'lods':4,'retained_weight_vertices':50,'transferred_weight_vertices':0}})
             await page.route('**/api/mesh_replace',replacement)
             await page.locator('#mesh-import-keep_morphs').uncheck()
-            await page.locator('#mesh-edit-overlay input[type=file]').set_input_files({'name':'replacement.glb','mimeType':'model/gltf-binary','buffer':b'UI routing fixture'})
+            await page.locator('#mesh-edit-overlay input[type=file]').set_input_files({'name':'replacement.glb','mimeType':'model/gltf-binary','buffer':triangle_glb()})
             await asyncio.wait_for(entered.wait(),20)
             assert await page.locator('.mesh-edit-target:enabled').count()==0
             assert await page.locator('#mesh-replace-choose').is_disabled()
