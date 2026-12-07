@@ -54,7 +54,8 @@ def prepare_native(tools, work, data):
     dest.mkdir()
     binary = "UAssetTool.exe" if os.name == "nt" else "UAssetTool"
     shutil.copy2(tools / binary, dest / binary)
-    for name in ("libooz.so", "oo2core_9_win64.dll", "texconv.exe", "retoc"):
+    # Windows reads cooked fixtures through the same hardened reader as the app.
+    for name in ("libooz.so", "oo2core_9_win64.dll", "texconv.exe", "retoc", "shaders"):
         tool = tools / name
         if tool.is_dir():
             shutil.copytree(tool, dest / name)
