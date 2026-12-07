@@ -31,16 +31,21 @@ Nothing here warns or blocks on version. The texture/material/curve/vfx project 
 unchanged from 0.2.3 and pre-Noobs builds, so those projects load as-is; this only records
 provenance so a LATER version has the facts it needs to decide.
 """
-import os, json, threading, time
+from contextlib import contextmanager
+import json
+import os
+import time
 
 from atelier.config import VERSION_FILE
+from atelier.storage import atomic_json, project_transaction, recover_project_writes
 
 _SUBDIR   = ".atelier"
 _FILE     = "project.json"
 _VERSION  = 1
 _UNKNOWN  = "unknown"   # project predates version stamping — never guess a number here
 
-_lock = threading.RLock()
+class ProjectMetadataError(ValueError):
+    """An existing project record could not be read or saved safely."""
 
 # Asset options whose default is not "off". Only a value that differs from its asset's default is
 # stored, so switching one writes the difference and an untouched asset follows the default.
@@ -75,20 +80,57 @@ def _paths(project_dir):
     return d, os.path.join(d, _FILE)
 
 
-def load(project_dir):
-    """Read the project's metadata. A project with no project.json (every project made before
-    this existed) reads as an empty, fully-selected, unknown-provenance project — not an error."""
-    _, p = _paths(project_dir)
+def _retry_sharing_lock(action):
+    """Share the config writer's short, bounded retry for Windows file contention."""
+    for attempt in range(5):
+        try:
+            return action()
+        except PermissionError as error:
+            if getattr(error, "winerror", None) not in (5, 32) or attempt == 4:
+                raise
+            time.sleep(0.02 * (2 ** attempt))
+
+
+def _read_document(project_dir):
+    _, path = _paths(project_dir)
+
+    def read():
+        with open(path, encoding="utf-8-sig") as stream:
+            return json.load(stream)
+
     try:
-        # Windows cannot replace a file while another request holds it open for reading.
-        # Writers also call load under this lock, so it must be reentrant.
-        with _lock, open(p, encoding="utf-8") as f:
-            d = json.load(f)
-        if not isinstance(d, dict):
-            raise ValueError("not an object")
-    except Exception:
+        try:
+            data = _retry_sharing_lock(read)
+        except FileNotFoundError:
+            # A broken link isn't a new project; never overwrite it as though it were.
+            try:
+                os.lstat(path)
+            except FileNotFoundError:
+                return None
+            raise
+        if not isinstance(data, dict):
+            raise ValueError("metadata must be an object")
+        for key in ("workspace", "asset_opts", "recolours", "profiles", "deselected", "palette"):
+            expected = list if key in ("deselected", "palette") else dict
+            if data.get(key) is not None and not isinstance(data[key], expected):
+                raise ValueError(f"invalid metadata field: {key}")
+    except (OSError, ValueError) as error:
+        raise ProjectMetadataError(
+            "Could not read project metadata (project.json). Atelier will not replace it with defaults. "
+            "Try again if the file is busy, or restore it from a known-good backup."
+        ) from error
+    return data
+
+
+def load(project_dir):
+    """Read saved metadata, using legacy defaults only when project.json is absent."""
+    # Windows does not allow replacement while another request holds a read open.
+    with project_transaction():
+        d = _read_document(project_dir)
+    if d is None:
         d = {}
     return {
+        **d,  # Keep fields written by newer Atelier versions or other compatible tools.
         "version":         d.get("version", _VERSION),
         "created_version": d.get("created_version", _UNKNOWN),
         "last_version":    d.get("last_version", _UNKNOWN),
@@ -105,23 +147,32 @@ def load(project_dir):
     }
 
 
+@contextmanager
+def _edit(project_dir):
+    # Hold the same lock across read, modification and write as batch publication.
+    with project_transaction():
+        recover_project_writes(project_dir)
+        yield
+
+
 def _write(project_dir, data):
-    dir_, p = _paths(project_dir)
-    os.makedirs(dir_, exist_ok=True)
-    data["version"]      = _VERSION
+    _, path = _paths(project_dir)
+    data["version"] = _VERSION
     data["last_version"] = current_version() or data.get("last_version") or _UNKNOWN
-    tmp = p + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=1)
-    os.replace(tmp, p)   # atomic: a crash mid-write can't leave a half-parsed project.json
+    try:
+        _retry_sharing_lock(lambda: atomic_json(path, data, indent=1, allow_nan=False))
+    except (OSError, ValueError) as error:
+        raise ProjectMetadataError(
+            "Could not save project metadata (project.json). The earlier file was kept. "
+            "Check that the project folder is writable, then try again."
+        ) from error
 
 
 def stamp_new(project_dir):
     """Record that THIS build authored a brand-new project. Call only on project creation —
     calling it on an existing folder would overwrite genuine provenance with the current version."""
-    with _lock:
-        dir_, p = _paths(project_dir)
-        if os.path.exists(p):
+    with _edit(project_dir):
+        if _read_document(project_dir) is not None:
             return
         _write(project_dir, {"created_version": current_version() or _UNKNOWN, "deselected": []})
 
@@ -132,14 +183,14 @@ def get_deselected(project_dir):
 
 
 def mark_opened(project_dir, *, reset=False):
-    with _lock:
+    with _edit(project_dir):
         data = load(project_dir)
         data["last_opened_at"] = 0 if reset else time.time()
         _write(project_dir, data)
 
 
 def set_workspace(project_dir, workspace):
-    with _lock:
+    with _edit(project_dir):
         data = load(project_dir)
         data["workspace"] = workspace
         _write(project_dir, data)
@@ -162,7 +213,7 @@ def workspace(project_dir):
 
 
 def set_deselected(project_dir, game_rels):
-    with _lock:
+    with _edit(project_dir):
         d = load(project_dir)
         d["deselected"] = sorted({g for g in game_rels if isinstance(g, str) and g})
         _write(project_dir, d)
@@ -185,7 +236,7 @@ def set_palette(project_dir, colours):
             cleaned.append(hexv)
         if len(cleaned) >= 16:
             break
-    with _lock:
+    with _edit(project_dir):
         d = load(project_dir)
         d["palette"] = cleaned
         _write(project_dir, d)
@@ -204,7 +255,7 @@ def save_profile(project_dir, name, deselected, mod_name=""):
         "deselected": sorted({g for g in (deselected or []) if isinstance(g, str) and g}),
         "mod_name": (mod_name or "").strip()[:80],
     }
-    with _lock:
+    with _edit(project_dir):
         d = load(project_dir)
         profiles = dict(d.get("profiles") or {})
         if label not in profiles and len(profiles) >= 24:
@@ -217,7 +268,7 @@ def save_profile(project_dir, name, deselected, mod_name=""):
 
 def delete_profile(project_dir, name):
     label = (name or "").strip()
-    with _lock:
+    with _edit(project_dir):
         d = load(project_dir)
         profiles = dict(d.get("profiles") or {})
         profiles.pop(label, None)
@@ -264,7 +315,7 @@ def set_asset_opts(project_dir, game_rel, opts):
     projects that had only ever looked at the control."""
     if not game_rel:
         return {}
-    with _lock:
+    with _edit(project_dir):
         d   = load(project_dir)
         cur = dict(d["asset_opts"].get(game_rel) or {})
         for k, v in (opts or {}).items():
@@ -283,7 +334,7 @@ def set_asset_opts(project_dir, game_rel, opts):
 def forget_asset(project_dir, game_rel, selection=False):
     """Drop an asset's options — called when the asset itself is deleted from the project, so a
     re-import doesn't silently inherit settings from an edit the user threw away."""
-    with _lock:
+    with _edit(project_dir):
         d = load(project_dir)
         changed = d["asset_opts"].pop(game_rel, None) is not None or (selection and game_rel in d['deselected'])
         changed = d["recolours"].pop(game_rel, None) is not None or changed
@@ -295,7 +346,7 @@ def forget_asset(project_dir, game_rel, selection=False):
 
 def restore_asset(project_dir, game_rel, saved):
     """Restore only this edit's options and selection, preserving unrelated project changes."""
-    with _lock:
+    with _edit(project_dir):
         d = load(project_dir)
         if saved.get('opts'):
             d['asset_opts'][game_rel] = saved['opts']
@@ -319,7 +370,7 @@ def get_recolour(project_dir, game_rel):
 
 def set_recolour(project_dir, game_rel, recolour):
     """Record (or with None, drop) the recipe behind a texture's recolour bake."""
-    with _lock:
+    with _edit(project_dir):
         d = load(project_dir)
         if recolour:
             d["recolours"][game_rel] = recolour

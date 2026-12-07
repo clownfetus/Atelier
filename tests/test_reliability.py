@@ -80,6 +80,25 @@ class Reliability(unittest.TestCase):
         self.stack.close()
         self.temp.cleanup()
 
+    def test_damaged_project_metadata_keeps_other_projects_and_refuses_unsafe_writes(self):
+        path = self.projects / "A" / ".atelier" / "project.json"
+        path.parent.mkdir()
+        original = b'{"deselected":'
+        path.write_bytes(original)
+        rows = {row["name"]: row for row in R._list_projects()}
+        self.assertIn("metadata_error", rows["A"])
+        self.assertNotIn("metadata_error", rows["B"])
+        status, result = call("/api/project/select", {"name": "A"})
+        self.assertEqual(status, 400)
+        self.assertIn("will not replace it", result["error"])
+        status, result = call("/api/project/duplicate", {"name": "A", "new_name": "Bad copy"})
+        self.assertEqual(status, 400)
+        self.assertFalse((self.projects / "Bad copy").exists())
+        status, result = call("/api/project/select", {"name": "B"})
+        self.assertEqual(status, 200)
+        self.assertTrue(result["ok"])
+        self.assertEqual(path.read_bytes(), original)
+
     def test_project_routes_reject_escape_and_preserve_outside_data(self):
         outside = self.root / "outside"
         outside.mkdir()

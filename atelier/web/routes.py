@@ -1152,9 +1152,13 @@ def _list_projects():
         if not mtime:
             try: mtime = os.path.getmtime(path)
             except Exception: pass
-        meta = _project_meta.load(path)
-        projects.append({"name": name, "mtime": int(mtime), "asset_count": asset_count,
-                         "last_opened_at": meta["last_opened_at"]})
+        row = {"name": name, "mtime": int(mtime), "asset_count": asset_count}
+        try:
+            row["last_opened_at"] = _project_meta.load(path)["last_opened_at"]
+        except _project_meta.ProjectMetadataError as error:
+            # Keep healthy projects usable and list this one for backup or recovery.
+            row.update(last_opened_at=0, metadata_error=str(error))
+        projects.append(row)
     projects.sort(key=lambda p: p["mtime"], reverse=True)
     return projects
 
@@ -1270,6 +1274,7 @@ def api_project_duplicate():
     if os.path.exists(dst_dir):
         response.content_type = "application/json"
         return json.dumps({"ok": False, "error": "name already taken"})
+    _project_meta.load(src_dir)  # Do not start a duplicate that cannot be opened safely.
     shutil.copytree(src_dir, dst_dir)
     _project_meta.mark_opened(dst_dir, reset=True)
     response.content_type = "application/json"

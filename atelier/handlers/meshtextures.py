@@ -25,7 +25,7 @@ import numpy as np
 from PIL import Image
 
 from atelier import config, jobs, project_meta
-from atelier.storage import atomic_json
+from atelier.storage import atomic_json, project_transaction
 
 CHOICES={
     'normal_encoding':('auto','unity_ag','opengl','directx'),
@@ -177,9 +177,11 @@ def prepare(game_rel, source, companions, options, work, original):
     metadata=Path(config.project_base('.atelier/project.json',root))
     staged_metadata=Path(config.project_base('.atelier/project.json',str(staged)))
     staged_metadata.parent.mkdir(parents=True,exist_ok=True)
-    if metadata.is_file():shutil.copy2(metadata,staged_metadata)
-    else:atomic_json(str(staged_metadata),project_meta.load(root))
-    change('.atelier/project.json',staged_metadata)
+    # Capture the copy and its before-hash together, never a newer file's hash.
+    with project_transaction():
+        if metadata.is_file():shutil.copy2(metadata,staged_metadata)
+        else:atomic_json(str(staged_metadata),project_meta.load(root))
+        change('.atelier/project.json',staged_metadata)
     assignments=custom_texture.assignments(target,root)
     # Retained custom slots must also be available for the native preflight.
     for record in assignments.values():

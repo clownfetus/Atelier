@@ -9,6 +9,15 @@ import threading
 
 _publish_lock = threading.RLock()
 _project_tx_lock = threading.RLock()
+
+
+@contextmanager
+def project_transaction():
+    """Coordinate single-record changes with project batch publication and recovery."""
+    with _project_tx_lock:
+        yield
+
+
 PUBLICATION_PREFIX = ".atelier-publish-"
 RECORDED_PUBLICATION_PREFIX = PUBLICATION_PREFIX + "replacement-"
 
@@ -290,7 +299,7 @@ def recover_project_writes(root):
     base = _project_target(root, ".atelier/transactions")
     if not os.path.isdir(base):
         return
-    with _project_tx_lock:
+    with project_transaction():
         if not os.path.isdir(base):
             return
         names = os.listdir(base)
@@ -353,7 +362,7 @@ def publish_project_files(root, changes):
 
 def _publish_project_changes(root, changes, write):
     import uuid
-    with _project_tx_lock:
+    with project_transaction():
         recover_project_writes(root)
         targets = [_project_target(root, c["path"]) for c in changes]
         if len(set(os.path.normcase(p) for p in targets)) != len(targets):
