@@ -5,6 +5,28 @@ _ID = re.compile(r'[0-9]{4}(?:[0-9]{3})?\Z')
 _TOKENS = re.compile(r'(?<![0-9])([0-9]{7}|[0-9]{4})(?![0-9])')
 
 
+# Legacy and current cooked rig folder IDs are not separate Hulk costumes.
+HULK_FORM_ALIASES = {
+    '1011': 'Bruce Banner', '1012': 'Hero Hulk', '1013': 'Monster Hulk',
+    '10110': 'Bruce Banner', '10111': 'Hero Hulk', '10112': 'Monster Hulk',
+}
+_HULK_FORM_FOLDER = re.compile(
+    r'(?:/Game/Marvel/)?(?:Marvel_LQ/)?Characters/1011/1011[0-9]{3}/'
+    r'(?:Animations|Cues|Materials|Meshes|Textures|Weapons)/([0-9]{4,5})/?',
+    re.IGNORECASE,
+)
+
+
+def hulk_form_folder(path):
+    """Return the verified ID and display name of a Hulk rig folder, if applicable."""
+    if not isinstance(path, str):
+        return None
+    match = _HULK_FORM_FOLDER.fullmatch(path.replace('\\', '/'))
+    if match and match[1] in HULK_FORM_ALIASES:
+        return match[1], HULK_FORM_ALIASES[match[1]]
+    return None
+
+
 def identity_tokens(value):
     return _TOKENS.findall(value)
 

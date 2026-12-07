@@ -5,6 +5,9 @@ from urllib.parse import parse_qs, urlparse
 from PIL import Image
 
 UI = 'UI/Textures/HeroGallery/HeroDetail/Skin/BattleCustom'
+HULK_TEXTURES = 'Characters/1011/1011001/Textures'
+HULK_MESHES = 'Characters/1011/1011501/Meshes'
+HULK_FORMS = ('Bruce Banner', 'Hero Hulk', 'Monster Hulk')
 
 
 def run_shared_identity_checks(context, url, report, checks):
@@ -19,7 +22,14 @@ def run_shared_identity_checks(context, url, report, checks):
                        'thumbnail': '/api/catalogue/thumbnail/1029304',
                        'icon': '/api/catalogue/icon/1029304'}]}
     image = BytesIO(); Image.new('RGB', (64, 80), (120, 40, 180)).save(image, 'PNG')
-    tab.route('**/api/catalogue/library', lambda route: route.fulfill(json={'heroes': [hero]}))
+    hulk_ids = {rid: name for ids in (('1011', '1012', '1013'), ('10110', '10111', '10112'))
+                for rid, name in zip(ids, HULK_FORMS)}
+    identities = {'1029': {**hero, 'kind': 'hero'},
+                  '1029304': {**hero['skins'][0], 'kind': 'skin', 'hero': '1029'},
+                  '1011': {'name': 'Hulk', 'kind': 'hero', 'form_folders': hulk_ids},
+                  '1011001': {'name': 'Bruce Banner', 'kind': 'skin', 'hero': '1011'},
+                  '1011501': {'name': 'Green Scar', 'kind': 'skin', 'hero': '1011'}}
+    tab.route('**/api/catalogue/library', lambda route: route.fulfill(json={'heroes': [hero], 'identities': identities}))
     tab.route('**/api/catalogue/thumbnail/*', lambda route: route.fulfill(body=image.getvalue(), content_type='image/png'))
     tab.route('**/api/catalogue/icon/*', lambda route: route.fulfill(body=image.getvalue(), content_type='image/png'))
     tab.route('**/api/catalogue/hero/**', lambda route: route.fulfill(body=image.getvalue(), content_type='image/png'))
@@ -34,7 +44,17 @@ def run_shared_identity_checks(context, url, report, checks):
                  'context_label': 'Magik', 'thumbnail': '/api/catalogue/thumbnail/1029', 'hero_fallback': True},
                 {'type': 'folder', 'name': 'Com', 'label': 'Com', 'rel_path': path+'/Com'}]
 
+    def hulk_folders(path):
+        ids = ('1011', '1012', '1013') if path == HULK_TEXTURES else ('10110', '10111', '10112')
+        return [{'type': 'folder', 'name': rid, 'rel_path': path+'/'+rid,
+                 'label': rid+' - '+name, 'display_name': name, 'form_folder': True}
+                for rid, name in zip(ids, HULK_FORMS)]
+
     def items(path):
+        if path in (HULK_TEXTURES, HULK_MESHES):
+            return hulk_folders(path)
+        if path.startswith((HULK_TEXTURES+'/', HULK_MESHES+'/')):
+            return []
         if path.endswith('/1029304'):
             return [{'type': 'asset', 'name': 'T_Icon', 'game_rel': path+'/T_Icon',
                      'rel_path': path+'/T_Icon', 'file_type': 'texture'}]
@@ -52,9 +72,14 @@ def run_shared_identity_checks(context, url, report, checks):
 
     tab.route('**/api/browse?*', browse)
     tab.route('**/api/assets/browse?*', picker)
-    tab.route('**/api/search?*', lambda route: route.fulfill(json={
-        'heroes': [], 'skins': [], 'folders': [{**folders(UI)[0], 'path': UI+'/1029304'}], 'assets': [],
-        'totals': {'heroes': 0, 'skins': 0, 'folders': 1, 'assets': 0}, 'building': False}))
+    def search(route):
+        q = parse_qs(urlparse(route.request.url).query).get('q', [''])[0]
+        row = hulk_folders(HULK_MESHES)[2] if q == '10112' else folders(UI)[0]
+        route.fulfill(json={'heroes': [], 'skins': [], 'folders': [{**row, 'path': row['rel_path']}],
+                            'assets': [], 'totals': {'heroes': 0, 'skins': 0, 'folders': 1, 'assets': 0},
+                            'building': False})
+
+    tab.route('**/api/search?*', search)
 
     def navigate(path):
         tab.evaluate('path=>pushNav({path})', path)
@@ -131,6 +156,31 @@ def run_shared_identity_checks(context, url, report, checks):
         result.click()
         tab.wait_for_function('nav.path.endsWith("/1029304")&&_gridStatus==="ready"')
         checks.append('Global folder search shows skin names and artwork with a readable path; selecting a result preserves its numeric game path')
+        for root, ids in ((HULK_TEXTURES, ('1011', '1012', '1013')),
+                          (HULK_MESHES, ('10110', '10111', '10112'))):
+            navigate(root)
+            cards = tab.locator('#grid-area button.card')
+            assert cards.locator('.card-name').all_inner_texts() == list(HULK_FORMS)
+            assert cards.locator('.hero-portrait').count() == 0
+            for i, (rid, name) in enumerate(zip(ids, HULK_FORMS)):
+                assert cards.nth(i).get_attribute('title').endswith(root+'/'+rid)
+                cards.nth(i).click()
+                tab.wait_for_function('path=>nav.path===path&&_gridStatus==="ready"', arg=root+'/'+rid)
+                crumb = tab.locator('#breadcrumbs .crumb.active')
+                assert crumb.inner_text() == name
+                assert crumb.locator('img').count() == 0
+                assert crumb.get_attribute('title').endswith(root+'/'+rid)
+                navigate(root)
+        tab.locator('#search-input').fill('10112')
+        result = tab.locator('#search-results .search-result')
+        result.wait_for()
+        assert result.locator('strong').inner_text() == 'Monster Hulk'
+        assert result.get_by_text('Hulk/Green Scar/Meshes/Monster Hulk').is_visible()
+        assert result.locator('img').count() == 0
+        result.click()
+        tab.wait_for_function('path=>nav.path===path&&_gridStatus==="ready"', arg=HULK_MESHES+'/10112')
+        checks.append('Legacy and current Hulk folders show all three form names in Library, breadcrumbs and global results without reusing costume artwork or altering paths')
+
         navigate(UI)
         for width, height in ((1400, 900), (1024, 768)):
             tab.set_viewport_size({'width': width, 'height': height})

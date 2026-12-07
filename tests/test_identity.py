@@ -18,7 +18,10 @@ ENTRIES = {'1029': {'kind': 'hero', 'name': 'Magik', 'image': IMAGE},
            '1029304': {'kind': 'skin', 'name': 'Infernal Idol', 'hero': '1029', 'image': IMAGE},
            '1029305': {'kind': 'skin', 'name': 'Soulless Sword', 'hero': '1029', 'image': None},
            '1035': {'kind': 'hero', 'name': 'Thor', 'image': IMAGE},
-           '1035300': {'kind': 'skin', 'name': 'Thunder', 'hero': '1035', 'image': IMAGE}}
+           '1035300': {'kind': 'skin', 'name': 'Thunder', 'hero': '1035', 'image': IMAGE},
+           '1011': {'kind': 'hero', 'name': 'Hulk', 'image': IMAGE},
+           '1011001': {'kind': 'skin', 'name': 'Bruce Banner', 'hero': '1011', 'image': IMAGE},
+           '1011501': {'kind': 'skin', 'name': 'Green Scar', 'hero': '1011', 'image': IMAGE}}
 UI = 'UI/Textures/HeroGallery/HeroDetail/Skin/BattleCustom'
 CASES = [(path, '1029', '1029304') for path in (
     'Characters/1029/1029304', 'VFX/Materials/Characters/1029/1029304',
@@ -63,6 +66,61 @@ class Identities(unittest.TestCase):
                                  '/api/catalogue/thumbnail/1029304')
                 self.assertIsNone(self.catalogue.describe(prefix+'/1029304/Textures'))
         self.assertIsNone(self.catalogue.describe('UI/T_1029304_Icon'))
+
+    def test_hulk_form_folders_keep_the_exact_costume_and_path_without_reusing_portraits(self):
+        from atelier import config, index, search
+        from atelier.web import browse
+
+        legacy = 'Characters/1011/1011001/Textures'
+        current = 'Characters/1011/1011501/Meshes'
+        forms = ('Bruce Banner', 'Hero Hulk', 'Monster Hulk')
+        fixtures = {
+            legacy: (('1011', '1012', '1013'), '1011001', 'Bruce Banner', 'T_Body'),
+            current: (('10110', '10111', '10112'), '1011501', 'Green Scar', 'SK_Body'),
+        }
+        rows = [(f'{path}/{rig}/{asset}.uasset', 'fixture.utoc', 'Marvel/Content/Marvel/')
+                for path, (rigs, _, _, asset) in fixtures.items() for rig in rigs]
+        with config.project_context(str(self.root/'project')), patch.object(index, '_INDEX', rows), \
+                patch.object(browse, 'catalogue', self.catalogue), \
+                patch('atelier.catalogue.catalogue', self.catalogue), \
+                patch('atelier.handlers.asset_labels.get_labels', return_value={}), \
+                patch('atelier.handlers.asset_labels.installed_identities', return_value={}):
+            for parent, (rigs, skin_id, skin_name, _) in fixtures.items():
+                with self.subTest(parent=parent):
+                    result = browse.browse_dispatch(parent)
+                    self.assertEqual([row['display_name'] for row in result], list(forms))
+                    for row, rig, name in zip(result, rigs, forms):
+                        self.assertEqual(row['name'], rig)
+                        self.assertEqual(row['rel_path'], f'{parent}/{rig}')
+                        self.assertEqual((row['char_id'], row['skin_id'], row['skin_name']),
+                                         ('1011', skin_id, skin_name))
+                        self.assertEqual(row['label'], f'{rig} - {name}')
+                        self.assertTrue(row['form_folder'])
+                        self.assertIsNone(row['thumbnail'])
+                        self.assertIsNone(self.catalogue.describe(row['rel_path']))
+                    costume = parent.rpartition('/')[0]
+                    card = self.catalogue.decorate({'type': 'folder', 'name': skin_id, 'rel_path': costume})
+                    self.assertEqual(card['display_name'], skin_name)
+                    self.assertEqual(card['thumbnail'], f'/api/catalogue/thumbnail/{skin_id}')
+                    self.assertNotIn('form_folder', card)
+            result = search.search('10112 meshes')['folders']
+            row = next(row for row in result if row['path'] == current+'/10112')
+            self.assertEqual(row['display_name'], 'Monster Hulk')
+            self.assertIsNone(row['thumbnail'])
+
+    def test_hulk_form_ids_are_scoped_to_observed_rig_folders(self):
+        from atelier.identity import hulk_form_folder
+        self.assertEqual(hulk_form_folder('/Game/Marvel/Marvel_LQ/Characters/1011/1011001/Materials/1012'),
+                         ('1012', 'Hero Hulk'))
+        for path in (
+            'Characters/1011/1011001', 'Characters/1011/1011501',
+            'Characters/1011/1011001/Meshes/10113', 'Characters/1011/1011001/Other/1012',
+            'Characters/1029/1029304/Textures/1012', 'Characters/1011/1011001/Textures/1012/Child',
+            'Characters/1011/1011001/Textures/1012.uasset', 'UI/1011/1011001/Textures/1012',
+        ):
+            with self.subTest(path=path):
+                self.assertIsNone(hulk_form_folder(path))
+                self.assertNotIn('form_folder', self.catalogue.decorate({'type': 'folder', 'rel_path': path}))
 
     def test_mixed_roster_folder_shows_owner_and_costume_without_renaming(self):
         original = {'type': 'folder', 'name': '1029304', 'rel_path': UI+'/1029304'}

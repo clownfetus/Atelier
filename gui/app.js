@@ -407,9 +407,10 @@ function renderBreadcrumbs() {
     accumulated = accumulated ? `${accumulated}/${part}` : part;
     const isLast = i === parts.length - 1;
     const identity = window.AtelierRoster?.describe(accumulated);
-    const named = part === identity?.char_id ? identity?.hero?.name :
+    const formName = window.AtelierCatalogueArt?.formFolderName(accumulated);
+    const named = formName ? null : part === identity?.char_id ? identity?.hero?.name :
       part === identity?.skin_id ? identity?.skin?.name : null;
-    const label = named || (_pathLabels[accumulated] || part).replace(/^\d+\s*[—–-]\s*/, '');
+    const label = formName || named || (_pathLabels[accumulated] || part).replace(/^\d+\s*[—–-]\s*/, '');
     bc.appendChild(sep());
     const node = crumb(label, isLast ? null : { path: accumulated });
     node.title = label + '\n' + accumulated;
