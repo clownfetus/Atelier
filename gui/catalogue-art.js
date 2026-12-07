@@ -47,12 +47,21 @@
     const hero = entryFor(ids.char_id), skin = entryFor(ids.skin_id);
     return hero || skin ? {...ids, hero, skin} : null;
   }
+  function formFolderName(path) {
+    if (typeof path !== 'string') return null;
+    const match = /^(?:\/Game\/Marvel\/)?(?:Marvel_LQ\/)?Characters\/(\d{4})\/(\d{7})\/(?:Animations|Cues|Materials|Meshes|Textures|Weapons)\/(\d{4,5})\/?$/i.exec(path.replaceAll('\\', '/'));
+    if (!match || !match[2].startsWith(match[1])) return null;
+    return identities[match[1]]?.form_folders?.[match[3]] || null;
+  }
   function pathLabel(path) {
     if (typeof path !== 'string') return '';
     const identity = describe(path);
     if (!identity) return path;
-    let namedHero = false;
-    return path.split('/').map(part => {
+    let prefix = '', namedHero = false;
+    return path.split('/').map((part, index) => {
+      prefix = index ? prefix + '/' + part : part;
+      const formName = formFolderName(prefix);
+      if (formName) return formName;
       if (part === identity.char_id && identity.hero) { namedHero = true; return identity.hero.name; }
       if (part === identity.skin_id && identity.skin) return [!namedHero && identity.hero?.name,
         identity.skin.name].filter(Boolean).join(' — ');
@@ -119,6 +128,7 @@
   }
   function identityChip(value) {
     const path = typeof value === 'string' ? value : value?.game_rel || value?.rel_path || value?.path || '';
+    if (value?.form_folder || formFolderName(path)) return null;
     const identity = describe(path), skin = identity?.skin;
     if (!skin || skin.hero_fallback || !skin.thumbnail) return heroChip(value);
     const image = document.createElement('img'); image.className = 'hero-chip-art skin-chip-art';
@@ -270,5 +280,5 @@
     }
   }
   window.AtelierCatalogueArt = Object.freeze({heroId, heroChip, identityChip, resolveIds, describe,
-    pathLabel, setIdentities, load, skinAssetId, fullSkinPath, framedFullSkin, costumeCutout, bannerUrl, corner, tray});
+    formFolderName, pathLabel, setIdentities, load, skinAssetId, fullSkinPath, framedFullSkin, costumeCutout, bannerUrl, corner, tray});
 })();
