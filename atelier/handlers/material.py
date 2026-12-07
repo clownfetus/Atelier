@@ -393,7 +393,7 @@ def _extract_indexed_material(source, raw_path, game_rel, mount, temporary):
     from atelier.config import get_aes_key
     from atelier.handlers.texture import _uat_candidates, prefers_retoc
     from atelier.index import mount_join
-    from atelier.tools import container_retoc, retoc_unpack_failures
+    from atelier.tools import container_retoc, retoc_read_key_args, retoc_unpack_failures
 
     # Give each extractor only the selected container and the optional global
     # script metadata. A Paks-directory sweep could otherwise select another asset.
@@ -413,7 +413,7 @@ def _extract_indexed_material(source, raw_path, game_rel, mount, temporary):
                 # Keep scratch link-free even if the client kills an active read.
                 shutil.copyfile(path, metadata / path.name)
         output = temporary / 'retoc'
-        args = [container_retoc(), '-a', '0x' + get_aes_key(), 'unpack', str(source), '--filter',
+        args = [container_retoc(), *retoc_read_key_args(get_aes_key()), 'unpack', str(source), '--filter',
                 raw_path, '--game-paks-dir', str(metadata), '-o', str(output)]
         try:
             result = hostos.run_exe(args, capture_output=True, text=True)
