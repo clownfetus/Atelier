@@ -85,7 +85,7 @@ class GalactaPrerequisites(unittest.TestCase):
     def test_stock_pak_files_do_not_count_as_either_prerequisite(self):
         warnings = self.warnings()
         self.assertEqual(len(warnings), 2)
-        self.assertTrue(any('Project Galacta' in msg and 'Paks folder' in msg for msg in warnings))
+        self.assertTrue(any('Project Galacta' in msg and 'Mods folder' in msg for msg in warnings))
         self.assertTrue(any('UTOC bypass' in msg for msg in warnings))
 
     def test_reports_missing_bypass_even_with_galacta_installed(self):

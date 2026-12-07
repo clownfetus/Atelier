@@ -59,6 +59,7 @@ PROPERTIES = (("TargetHeroID", "IntPropertyData"), ("TargetSkinID", "IntProperty
               ("TargetSculptID", "IntPropertyData"), ("SkinName", "StrPropertyData"),
               ("Author", "StrPropertyData"), ("MeshToSwap", "ObjectPropertyData"))
 OPTIONAL_PROPERTIES = {"NativeClass"}          # present in the template; points at the class import
+GALACTA_17_SOFT_SLOTS = ("MeshToSwapLobby", "CustomPortrait")
 TEMPLATE_NAME = "GAL_ConfigTemplate"
 FLAG_URL = "https://0xsaturno.github.io/ProjectGalacta/flags/skinswapper.json"   # Project Galacta's own
 FLAG_MAX_AGE = 6 * 3600
@@ -280,6 +281,10 @@ def plan(mod_folder, meshes, skin_name, author, check_edits=True):
         except ValueError as error:
             problems.append(str(error))
             continue
+        if re.search(r"(?:/lobby/|_lobby(?:_|$))", game_rel, re.I):
+            problems.append(f"{label} is a lobby mesh. This exporter only builds the gameplay mesh; "
+                            "leave the lobby edit out of the Skin Swapper selection.")
+            continue
         if sculpt in sculpts:
             problems.append(f"Two meshes use form {sculpt}. Each form needs its own mesh.")
         if label in names:
@@ -325,6 +330,26 @@ def _layout(doc):
     return export, props, cls, cdo, package, mesh, mesh_package
 
 
+def _unset_17_slot_problem(name, prop):
+    """Legacy gameplay-only export can preserve null 1.7 fields, never their references.
+
+    An omitted field is equivalent to null. Only accept the tagged UE5 soft
+    path shape when present; never guess another serializer's representation.
+    """
+    kind = str(prop.get("$type")).partition(",")[0].rsplit(".", 1)[-1]
+    if kind != "SoftObjectPropertyData":
+        return f"{name} has the wrong type"
+    value = prop.get("Value")
+    path = value.get("AssetPath") if isinstance(value, dict) else None
+    empty = (None, "", "None")
+    if (not isinstance(path, dict) or not {"PackageName", "AssetName"} <= path.keys()
+            or path["PackageName"] not in empty or path["AssetName"] not in empty
+            or value.get("SubPathString") not in (None, "")):
+        return (f"{name} is not an empty soft reference. A gameplay-only export "
+                "cannot retain a lobby or portrait reference from the template.")
+    return None
+
+
 def patch_config(doc, entry, skin_name, author):
     """Turn Galacta's template JSON into this mesh's config, in place. Names only change in place
     or are appended, so every index the export data and imports hold stays valid."""
@@ -332,6 +357,9 @@ def patch_config(doc, entry, skin_name, author):
     for name, kind in PROPERTIES:
         if name not in props or kind not in str(props[name].get("$type")):
             raise ValueError(f"the template has no {name} property of the expected type")
+    for name in GALACTA_17_SOFT_SLOTS:
+        if name in props and (problem := _unset_17_slot_problem(name, props[name])):
+            raise ValueError(problem)
     config_package = GAME_PREFIX + entry["config_game_rel"]
     mesh_path = GAME_PREFIX + entry["mesh_game_rel"]
     renames = {doc.get("FolderName"): config_package, export.get("ObjectName"): entry["config_name"],
@@ -386,7 +414,10 @@ def verify_config(doc, entry, skin_name, author):
     if cdo.get("OuterIndex") != cls.get("OuterIndex"):
         problems.append("the class and default object imports are in different packages")
     wanted = {name for name, _ in PROPERTIES}
-    extra = set(props) - wanted - OPTIONAL_PROPERTIES
+    extra = set(props) - wanted - OPTIONAL_PROPERTIES - set(GALACTA_17_SOFT_SLOTS)
+    for name in GALACTA_17_SOFT_SLOTS:
+        if name in props and (problem := _unset_17_slot_problem(name, props[name])):
+            problems.append(problem)
     missing = wanted - set(props)
     if missing:
         problems.append("missing properties: " + ", ".join(sorted(missing)))
