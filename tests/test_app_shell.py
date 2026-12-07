@@ -65,6 +65,32 @@ class AppShellBrowserTest(unittest.TestCase):
                 self.page.keyboard.press('Enter')
                 expect(self.page.locator(target)).to_be_focused(timeout=1000)
 
+    def test_focus_search_reveals_collapsed_guided_material_search(self):
+        self.page.set_content('''
+            <style>.overlay:not(.active) { display: none }</style>
+            <body data-page="workspace">
+              <section id="workspace-choice" hidden><input id="workspace-search"></section>
+              <div class="mounted active" id="viewport-overlay">
+                <details id="viewport-guided-advanced">
+                  <summary>Advanced</summary>
+                  <input id="viewport-material-search" type="search" aria-label="Find a part" value="body">
+                </details>
+              </div>
+            </body>
+        ''')
+        errors = []
+        self.page.on('pageerror', lambda error: errors.append(str(error)))
+        self.script('command-palette.js')
+        search = self.page.get_by_role('searchbox', name='Find a part', include_hidden=True)
+        expect(search).to_be_hidden()
+        self.page.keyboard.press('Control+k')
+        self.page.locator('#cmd-input').fill('Focus search')
+        self.page.keyboard.press('Enter')
+        expect(self.page.locator('#viewport-guided-advanced')).to_have_attribute('open', '')
+        expect(search).to_be_focused()
+        self.assertEqual(search.evaluate('input => [input.selectionStart, input.selectionEnd]'), [0, 4])
+        self.assertEqual(errors, [])
+
     def test_modal_tab_wrap_skips_negative_tabindex(self):
         self.page.set_content('''
             <button id="background-start">Open</button>

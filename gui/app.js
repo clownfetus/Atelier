@@ -982,7 +982,8 @@ document.addEventListener("keydown", e => {
     const si = document.getElementById(document.body.dataset.page==='workspace'
       ? document.getElementById('workspace-choice').hidden ? 'viewport-material-search' : 'workspace-search'
       : 'search-input');
-    if (si.id === 'viewport-material-search') document.getElementById('viewport-guided-advanced').open = true;
+    const advanced = si.closest('details#viewport-guided-advanced');
+    if (advanced) advanced.open = true;
     si.focus();
     si.select();
   }

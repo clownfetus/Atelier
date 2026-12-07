@@ -63,7 +63,8 @@
       { group: 'Navigation', icon: 'palette', label: 'Open Recolour costume workspace', keywords: 'workspace skin studio', action: () => document.getElementById('page-workspace')?.click() },
       { group: 'Navigation', icon: 'folder-kanban', label: 'Switch project…', keywords: 'projects open create', action: () => window.openProjectPicker?.() },
       { group: 'Navigation', icon: 'search', label: 'Focus search', shortcut: document.body.dataset.page === 'workspace' ? '' : 'Ctrl+F', keywords: 'find filter', disabled: () => !search || search.disabled, action: () => {
-        if (search.id === 'viewport-material-search') document.getElementById('viewport-guided-advanced').open = true;
+        const advanced = search.closest('details#viewport-guided-advanced');
+        if (advanced) advanced.open = true;
         search.focus(); search.select();
       } },
       { group: 'Navigation', icon: 'refresh-cw', label: 'Refresh library view', keywords: 'reload grid', action: () => window.renderGrid?.() },
