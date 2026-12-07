@@ -182,11 +182,17 @@ def run_viewport_motion_checks(page, context, url, report, checks):
           const loading = document.getElementById('viewport-loading');
           const stage = loading.getBoundingClientRect();
           const glyph = document.getElementById('viewport-loading-slot').getBoundingClientRect();
-          return {phase: poster.dataset.phase, behind: poster.parentElement === loading && +getComputedStyle(poster).zIndex < 0,
+          return {phase: poster.dataset.phase, behind: poster.parentElement === loading && +getComputedStyle(poster).zIndex < +getComputedStyle(document.getElementById('viewport-loading-slot')).zIndex,
             large: Math.min(cutout.width, cutout.height) >= 0.7 * Math.min(stage.width, stage.height),
             centred: cutout.top <= glyph.top && cutout.bottom >= glyph.bottom && cutout.left <= glyph.left && cutout.right >= glyph.right};
         }""")
         assert layout == {'phase': 'loading', 'behind': True, 'large': True, 'centred': True}, layout
+        # Prove the poster is actually painted, not merely an IMG with naturalWidth.
+        motion_page.wait_for_function("!document.querySelector('.vp-poster').getAnimations().length")
+        loader_png = motion_page.locator('#viewport-loading').screenshot(path=str(report / 'viewport-fullskin-painted.png'))
+        with Image.open(BytesIO(loader_png)) as shot:
+            pixel = shot.getpixel((shot.width//2, shot.height//4))
+            assert all(abs(actual - expected) <= 1 for actual, expected in zip(pixel[:3], (117, 98, 58))), pixel
         motion_page.evaluate(f'__viewportMotion.model({before})')
         motion_page.wait_for_function("""() => {
           const poster=document.querySelector('.vp-poster');
@@ -203,6 +209,28 @@ def run_viewport_motion_checks(page, context, url, report, checks):
         motion_page.wait_for_function("!document.querySelector('.vp-poster')")
         assert motion_page.evaluate("(n => n.hidden && !n.querySelector('svg,canvas') && !n.querySelector('[data-atelier-motion]'))(document.getElementById('viewport-appearance'))")
         close_preview()
+
+        # The selected material-set costume, not the donor mesh ID, is requested.
+        late = []
+        motion_page.route('**/api/catalogue/fullskin/1029008?framing=subject', lambda route: late.append(route))
+        before = motion_page.evaluate('__viewportMotion.state().modelRequests')
+        motion_page.evaluate("""() => {
+          __viewportMotion.configure({skinList:[{name:'Late costume',
+            game_rel:'Characters/1029/1029001/Meshes/Late',kind:'body'}]});
+          window.viewportOpen=AtelierViewport.open('1029001','Late costume',null,'1029008');
+        }""")
+        motion_page.wait_for_function(f'__viewportMotion.state().modelRequests === {before + 1}')
+        motion_page.evaluate(f'__viewportMotion.model({before})')
+        motion_page.wait_for_function("""() => document.getElementById('viewport-loading').style.display === 'none'
+          && document.getElementById('viewport-stage').classList.contains('vp-assets-loading')""")
+        assert len(late) == 1
+        late.pop().fulfill(body=art, content_type='image/png')
+        motion_page.wait_for_function("document.querySelector('.vp-poster')?.dataset.phase === 'geometry'")
+        assert motion_page.locator('.vp-poster img').get_attribute('src').endswith('/1029008?framing=subject')
+        settle_materials()
+        motion_page.wait_for_function("!document.querySelector('.vp-poster')")
+        close_preview()
+        checks.append('Art requested for the selected variant can arrive after its donor geometry and still appear during materials')
 
         motion_mode('off')
         before = motion_page.evaluate('__viewportMotion.state().modelRequests')

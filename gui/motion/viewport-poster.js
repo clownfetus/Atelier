@@ -19,12 +19,21 @@
     const image = new Image();
     image.alt = '';
     image.decoding = 'async';
+    image.fetchPriority = 'high';
     image.draggable = false;
     poster.append(image);
 
     const state = current = {poster, image, loading, canvas};
     image.onload = () => {
-      if (current !== state || loading.style.display === 'none') return;
+      if (current !== state || !loading.isConnected) return;
+      if (loading.style.display === 'none') {
+        // Geometry and artwork load independently. If appearance is still coming
+        // in, late artwork can settle behind the model without interrupting it.
+        if (!canvas.closest('.vp-assets-loading')) return end();
+        poster.dataset.phase = 'geometry';
+        canvas.before(poster);
+        return;
+      }
       loading.prepend(poster);
       if (allowsMotion() && !document.hidden) {
         poster.animate([
@@ -47,7 +56,7 @@
       if (!assetsLoading) end();
       return;
     }
-    if (!poster.isConnected) { end(); return; }
+    if (!poster.isConnected) { if (!assetsLoading) end(); return; }
     if (poster.dataset.phase === 'loading') {
       poster.dataset.phase = 'geometry';
       canvas.before(poster);

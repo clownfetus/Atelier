@@ -63,6 +63,7 @@ class FullSkin(unittest.TestCase):
                                     return_value={ASSET.lower(): entry()}))
         self.stamp = self.enterContext(patch.object(fullskin.asset_cache, 'source_stamp',
                                      return_value=[[51, 123], [96, 123]]))
+        self.native = self.enterContext(patch.object(fullskin, '_native_preview', return_value=None))
         self.decode = self.enterContext(patch.object(fullskin, '_decode_original', side_effect=decode_fixture))
         self.enterContext(patch.object(config, '_CACHE', str(self.root)))
 
@@ -144,6 +145,30 @@ class FullSkin(unittest.TestCase):
         self.assertEqual(raw, expected.getvalue())
         self.assertEqual(request(URL + '?framing=subject')[2], framed)
         self.decode.assert_called_once()
+
+    def test_cold_framed_path_uses_stock_native_without_writing_an_audit_image(self):
+        image = Image.new('RGBA', (240, 240))
+        image.paste((30, 40, 50, 255), (80, 60, 180, 200))
+        self.native.return_value = image
+        framed = request(URL + '?framing=subject')
+        self.assertEqual(framed[0], 200)
+        self.assertEqual(framed[1]['X-Atelier-Reference-Asset'], ASSET[:-7])
+        self.assertEqual(framed[1]['X-Atelier-Reference-Container'], CONTAINER)
+        self.assertEqual(Image.open(BytesIO(framed[2])).getchannel('A').getbbox(), (6, 6, 106, 146))
+        self.assertEqual(request(URL + '?framing=subject')[2], framed[2])
+        self.native.assert_called_once_with(ASSET[:-7])
+        self.decode.assert_not_called()
+        self.assertFalse(list((self.root/'fullskin-v1').glob('*.webp')))
+        self.assertEqual(request(URL)[0], 200)
+        self.decode.assert_called_once()
+        self.assertEqual(request(URL + '?framing=subject')[2], framed[2])
+
+    def test_source_change_during_native_read_leaves_no_framed_art(self):
+        self.native.return_value = Image.new('RGBA', (240, 240), (1, 2, 3, 255))
+        self.stamp.side_effect = ([[1, 2], None], [[1, 3], None])
+        self.assertIsNone(fullskin.render(SKIN, framed=True))
+        self.assertFalse(list(self.root.rglob('*.webp')))
+        self.decode.assert_not_called()
 
     def test_source_change_during_decode_does_not_publish_stale_pixels(self):
         self.stamp.side_effect = ([[1, 2], None], [[1, 3], None])
