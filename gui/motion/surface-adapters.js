@@ -22,6 +22,7 @@
   };
   // Projects: the picker's empty drop and new-project ink live in app.js and project-ink.js.
   const drops=new Map();
+  api.clearUpdateDrop=kind=>drops.get(kind)?.remove();
   api.updateDrop=(kind,open)=>{
     drops.get(kind)?.remove();
     const button=document.createElement('button');button.className='update-drop';button.type='button';button.title=kind==='usmap'?'Mapping update available':'Atelier update available';button.setAttribute('aria-label',button.title);

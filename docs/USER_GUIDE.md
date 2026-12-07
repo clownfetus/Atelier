@@ -87,7 +87,9 @@ comma-separated mask per LOD for a single mesh. Bit zero corresponds to material
 
 ## Updates
 
-Atelier checks for the latest published release on launch. Choose **Download
+Atelier checks for the latest published release on every launch. **Later** only dismisses the current offer. To check again, use **Menu → Check for Atelier updates**. **Check for tool updates** in Settings only updates the modding tools.
+
+Choose **Download
 Update**, then **Restart and Update** when you’re ready. **Restart Later** lets
 you finish your work first. Compatible Windows updates download only changed
 app files. Skipped versions may use the full package, and runtime changes use
