@@ -162,6 +162,26 @@ Blender-related files change.
 python scripts/check_blender.py --blender "C:/Path/To/blender.exe" --report-dir _logs/blender
 ```
 
+### Library thumbnail scheduling
+
+Inspired by [PDF.js’s visible-first queue](https://github.com/mozilla/pdf.js/blob/master/web/pdf_rendering_queue.js),
+without copying its code. The virtual Library sends only missing previews in the visible range, identified
+by a per-tab token and increasing generation. The shared cache and two native
+workers deduplicate previews by exact path. A jump retires that tab's unclaimed
+old work only; another tab or an explicit requester can still need it. Already
+claimed batches finish, and the existing status poll recovers missed ready
+events. Browsing and thumbnail generation are read-only for project assets.
+
+Run `python tests/test_thumbnails.py` and
+`python tests/browser_smoke.py --library-only --report-dir <folder>`. To measure
+the cold queue rather than PNG download or browser paint, run
+`python tests/thumbnail_priority_bench.py --runs 16`. It submits three fast jumps
+between 16-card ranges with a 22 ms simulated decoder and reports time until
+four destination files are cached, cached request latency and distinct decodes.
+In a local Linux run, the destination's median improved 465.6 to 66.5 ms and
+p95 improved 496.9 to 99.8 ms; cached medians were 0.43 and 0.37 ms. These
+are controlled scheduler metrics, not installed-game or disk benchmarks.
+
 ### Assembly View
 
 `gui/assembly-data.js` keeps package-path relationships separate from display

@@ -361,6 +361,17 @@ def run_library_workflow_checks(page, context, url, report, checks):
                       rel_path=f'{path}/T_{i:04}', game_rel=f'{path}/T_{i:04}')
                  for i in range(600)]
         thumbnail_requests = set()
+        target.evaluate("""() => {
+          window.thumbViewportRequests = [];
+          const priorApi = api;
+          api = (path, opts) => {
+            if (path === '/api/prefetch_thumbs') {
+              const body = JSON.parse(opts.body);
+              if (body.viewport) thumbViewportRequests.push(body);
+            }
+            return priorApi(path, opts);
+          };
+        }""")
 
         def track_thumbnails(request):
             parts = urlsplit(request.url)
@@ -380,12 +391,20 @@ def run_library_workflow_checks(page, context, url, report, checks):
         assert 0 < mounted < 100, mounted
         assert 0 < len(thumbnail_requests) < 100, len(thumbnail_requests)
         assert target.evaluate('_shownTextures().length') == 600
+        first_view = target.evaluate('thumbViewportRequests.find(view => view.game_rels.length)')
+        assert first_view and len(first_view['game_rels']) < 100
         cards.first.focus()
         target.keyboard.press('End')
         assert last.evaluate('card => document.activeElement === card')
         end_offset = grid.evaluate('element => element.scrollTop')
         assert end_offset > 1000
         assert cards.count() < 100
+        target.wait_for_function("thumbViewportRequests.some(view => view.game_rels.some(gr => gr.endsWith('T_0599')))")
+        last_view = target.evaluate("thumbViewportRequests.find(view => view.game_rels.some(gr => gr.endsWith('T_0599')))")
+        assert first_view['viewport'] == last_view['viewport']
+        assert first_view['generation'] < last_view['generation']
+        assert not set(first_view['game_rels']) & set(last_view['game_rels'])
+        assert len(last_view['game_rels']) < 100
         target.keyboard.press('Space')
         assert target.locator('#library-preview-title').inner_text() == 'Texture 0599'
         target.keyboard.press('Escape')
@@ -399,6 +418,10 @@ def run_library_workflow_checks(page, context, url, report, checks):
         assert last.count() == 1 and last.evaluate('card => document.activeElement === card')
         held_browse.pop().fulfill(json=fixtures)
         target.wait_for_function("nav.path === 'Another folder' && _gridStatus === 'ready'")
+        target.wait_for_function("""last => thumbViewportRequests.some(view =>
+          view.viewport === last.viewport && view.generation > last.generation && !view.game_rels.length)""",
+          arg=last_view)
+        checks.append('Library sends latest visible thumbnail ranges in tab order and retires queued work on leaving the folder')
         target.unroute(another_browse)
         target.locator('#btn-back').click()
         target.wait_for_function("nav.path === 'Large folder' && _gridStatus === 'ready'")
