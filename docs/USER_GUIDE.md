@@ -180,6 +180,10 @@ upload when the validator is available. If it cannot check the file, Atelier
 continues with its existing import checks. Standalone `.gltf` files are not
 supported. A valid GLB can still have the wrong weights, rig or attachments for
 the selected costume; check the import report and preview before exporting.
+In **Assembly View**, click an exact surface in the Edited view while the
+model is still. Choose **Surface label** to show the selected mesh, material
+and verified texture slot over the model. The label clears when the view,
+selection or pose changes and does not change the asset.
 
 [Set up Blender and the Live Bridge](BLENDER.md#send-to-blender-or-export-a-portable-scene)
 

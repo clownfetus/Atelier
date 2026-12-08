@@ -32,6 +32,8 @@ A known mismatch blocks release readiness. Update the owning skill or reference 
 
 ## Spot-check changed workflows
 
+For inspector or Review mod UI changes, run the [scoped browser accessibility audit](../../../../tests/a11y/README.md) as separate evidence. Check dark and light states after theme transitions settle. Resolve or record remaining manual contrast findings on gradients and mixed backgrounds.
+
 Choose the checks that cover the change. Use configured, isolated app data and a fresh report directory for native tests. [Development guide](../../../../docs/DEVELOPMENT.md)
 
 - **Model Studio.** Load the same representative real skin with **Surface detail (PBR)** off and on. Keep the camera and lighting fixed when comparing material or texture changes. For changes shared by both workspaces, check Assembly View too. Use the native viewer smoke test with `--source --design-checks` for source or `--exe <Atelier.exe>` for a packaged candidate. Capture the changed state and note any missing fixture. [Native viewer smoke test](../../../../tests/native_viewer_smoke.py)

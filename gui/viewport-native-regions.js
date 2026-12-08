@@ -1,3 +1,5 @@
+import { addColourRegionHelp } from './viewport-colour-help.js';
+
 const regionIndex = name => Number(/^Region\s+([1-7])\s*-\s*ColorA$/i.exec(name)?.[1]) || 0;
 const nativeKey = info => JSON.stringify([info.game_rel, info.textures.DyeingTexture, info.textures.BaseColor, info.dye_ver]);
 const assetKey = path => String(path || '').toLowerCase().replaceAll('\\', '/');
@@ -55,7 +57,9 @@ export function createNativeRegions(api) {
     const value = cached === undefined ? undefined : nativeRegionRows(info, cached);
     const node = document.createElement('section'); node.className = 'vp-recolour vp-native-colour-regions';
     node.setAttribute('aria-label', 'Colour regions');
-    const title = document.createElement('h4'); title.textContent = 'Colour regions'; node.append(title);
+    const heading = document.createElement('div'); heading.className = 'vp-recolour-heading';
+    const title = document.createElement('h4'); title.textContent = 'Colour regions'; heading.append(title);
+    node.append(heading, addColourRegionHelp(heading, 'native'));
     const summary = document.createElement('p'); summary.className = 'vp-inspector-hint';
     if (value === undefined) {
       summary.textContent = api.sourceReady(name, info) ? 'Reading the native Colour ID map.' : 'Waiting for the native Colour ID preview.';

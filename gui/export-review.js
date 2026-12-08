@@ -499,6 +499,7 @@
     count.hidden = false;
     if (snapshot.included.length && window.AtelierMotion?.compositionStrip) {
       const comp = el('div', undefined, 'export-review-comp');
+      comp.setAttribute('role', 'group');
       window.AtelierMotion.compositionStrip(comp, snapshot.included);
       body.append(comp);
     }
@@ -688,6 +689,7 @@
     }
     if (built && included.length && window.AtelierMotion?.compositionStrip) {
       const comp = el('div', undefined, 'export-review-comp');
+      comp.setAttribute('role', 'group');
       window.AtelierMotion.compositionStrip(comp, included);
       body.append(comp);
     }

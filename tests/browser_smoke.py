@@ -130,12 +130,16 @@ def main():
     parser.add_argument('--texture-workflows-only', action='store_true', help='Check HDR selection and optional Blender project texture copies')
     parser.add_argument('--model-export-only', action='store_true', help='Check Model Studio Blender export controls, jobs, failure and retry')
     parser.add_argument('--taste-workbench-only', action='store_true', help='Check Signal Rail, Specimen Shelf and Proof Bench')
+    parser.add_argument('--a11y-only', action='store_true', help='Write scoped axe reports for the opened Assembly inspector and Review mod')
     parser.add_argument('--assembly-only', action='store_true', help='Check connected Assembly surface selection, references and editor continuity')
     parser.add_argument('--skin-vfx-only', action='store_true', help='Check Skin VFX authoring and the Galacta JSON hand-off')
     parser.add_argument('--fullskin-only', action='store_true', help='Check exact FullSkin illustrations and fallback in Atelier')
     parser.add_argument('--workspace-only', action='store_true', help='Check Projects, embedded workspace, costume persistence and twenty skin switches')
     parser.add_argument('--navigation-only', action='store_true', help='Check project form recovery, selection focus and interruptible Workspace loading')
     args = parser.parse_args()
+    if args.a11y_only:
+        from scoped_a11y_checks import assert_audit_dependency
+        assert_audit_dependency()
     report = args.report_dir.resolve()
     report.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='atelier-browser-') as data:
@@ -186,6 +190,22 @@ def main():
                                               device_scale_factor=args.device_scale_factor)
                 context.route('**/api/**', fixtures)
                 context.route('https://**', lambda route: route.fulfill(json={}))
+                if args.a11y_only:
+                    from assembly_browser_checks import run_assembly_checks
+                    from export_review_checks import run_export_review_checks
+                    run_assembly_checks(context, url, report, checks, audit_only=True)
+                    run_export_review_checks(None, context, url, report, checks, audit_only=True)
+                    audits = [json.loads((report / f'axe-{state}-{theme}.json').read_text(encoding='utf-8'))
+                              for state in ('assembly-inspector','review-mod') for theme in ('dark','light')]
+                    (report / 'results.json').write_text(json.dumps({'reports': checks, 'page_errors': errors,
+                                                                      'audits': audits}, indent=2), encoding='utf-8')
+                    for check in checks:
+                        print(check)
+                    if errors or any(audit['violations'] for audit in audits):
+                        raise SystemExit(1)
+                    browser.close()
+                    return
+
                 if args.mod_repair_only:
                     from startup_update_checks import run_mod_repair_checks
                     run_mod_repair_checks(context, url, report, checks)

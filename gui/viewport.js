@@ -19,6 +19,7 @@ import { loadTorchFlames } from './viewport-torch.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre, fitMagikStandingSword, fitMoonKnightStandingCrescents, fitThorStandingHammer } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
+import { bindModelMenu } from './viewport-model-menu.js';
 import { createNativeRegions } from './viewport-native-regions.js';
 import { createSkinVfxEditor } from './skin-vfx.js';
 import { skinVfxTarget } from './skin-vfx-data.js';
@@ -266,6 +267,12 @@ async function canLeave() {
   if (visibilityBusy.size) { note('Wait for the section visibility change to finish.', 'warning'); return false; }
   if (!Object.keys(edited).length) return true;
   const gen = generation, project = viewportProject;
+  const modelMenu = $('viewport-model-menu');
+  if (modelMenu.open) {
+    const restore = modelMenu.contains(document.activeElement);
+    modelMenu.open = false;
+    if (restore) modelMenu.querySelector('summary').focus({preventScroll:true});
+  }
   return await window.AtelierDialog.confirm({title:'Discard preview recolours?', body:'Discard unsaved preview recolours?', tone:'danger', confirmLabel:'Discard'})
     && gen === generation && project === viewportProject && !saving;
 }
@@ -508,6 +515,16 @@ function init() {
     state:()=>({data:matData, edited, selected:selectedMaterial, objects, metadata:meshMeta, project:viewportProject, loading:modelLoading || !!materialTask}),
     label:materialLabel, group:materialGroup, swatch:materialChipColor, fetch:projectFetch, url:projectUrl,
     worklightGeometry:hit=>{onResize();return inspection.worklightGeometry(hit);},
+    anchorPoint:hit=>{
+      // A CPU ray hit belongs to this exact still pose and camera, never to a later animation frame.
+      if (animation.loading() || animation.playing() || inspection.capturing() || !$('viewport-overlay').classList.contains('active')) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      const p = hit.point.clone().project(camera);
+      if (!rect.width || !rect.height || !Number.isFinite(p.x + p.y + p.z) ||
+          Math.abs(p.x) >= 1 || Math.abs(p.y) >= 1 || Math.abs(p.z) >= 1) return null;
+      const x = rect.left + (p.x + 1) * rect.width / 2, y = rect.top + (1 - p.y) * rect.height / 2;
+      return document.elementFromPoint(x, y) === renderer.domElement ? {x,y} : null;
+    },
     pickingColour:() => recolour.picking(),
     pickDiffuseUV:(u, v) => recolour.handlePick({materialName: selectedMaterial, u, v}),
     sectionControl:name=>matData[name] ? sectionEye(name) : null,
@@ -531,6 +548,7 @@ function init() {
     effect:effect=>openConnectedEditor('vfx-overlay',()=>window.openVfxEditor?.(effect), false),
   });
   controls.addEventListener('change', assembly.clearWorklight);
+  controls.addEventListener('change', assembly.clearSurfaceLabel);
   $('viewport-showcase').addEventListener('click', () => {
     if (inspection.capturing()) return;
     inspection.setShowcase($('viewport-showcase').getAttribute('aria-pressed') !== 'true');
@@ -539,6 +557,9 @@ function init() {
 
   $('viewport-mat-save').addEventListener('click', saveEdits);
   $('viewport-mesh-edit').addEventListener('click',async()=>{
+    const menu = $('viewport-model-menu');
+    menu.open = false;
+    menu.querySelector('summary').focus({preventScroll:true});
     const index=objects.findIndex(object=>object.root.visible);
     if(index>=0 && assembly?.active()){editAssemblyMesh(meshMeta[index].game_rel);return;}
     if(index>=0 && await canLeave())window.AtelierMeshEdit?.add(meshMeta[index]);
@@ -570,6 +591,8 @@ function init() {
   new ResizeObserver(onResize).observe($('viewport-stage'));
   inited = true;
 }
+
+bindModelMenu($('viewport-model-menu'));
 
 // Only one transient menu is open; Escape returns focus before it can leave the workspace.
 for (const menu of document.querySelectorAll('#viewport-box .vp-menu')) {
@@ -1363,7 +1386,7 @@ function tintOriginal(material, data) {
 function pickMaterial(name, openEditor = true, surface = null, textureSlot = null) {
   if (matData[name]?.preview_game_rel) return;
   if (surface) assembly?.surfacePicked(surface);
-  else assembly?.clearWorklight();
+  else { assembly?.clearWorklight(); assembly?.clearSurfaceLabel(); }
   if (!matData[name]) {
     selectedMaterial=assembly?.active() && matsByName[name] ? name : null;
     buildPanel();note('This part has no editable material parameters.', 'warning');return;
@@ -1395,7 +1418,7 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
 }
 
 function pausePreview() {
-  assembly?.clearWorklight();
+  assembly?.clearWorklight(); assembly?.clearSurfaceLabel();
   const playing = animation.pause();
   // Discard residual orbit inertia at the exact pose handed to the editor.
   // Otherwise the first resumed frames continue a drag made before the handoff.
@@ -2081,6 +2104,9 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   const advancedOpen = advancedHost.querySelector('.vp-advanced')?.open && editor.dataset.material === selectedMaterial;
   const detailsOpen = advancedHost.querySelector('.vp-target-details')?.open && editor.dataset.material === selectedMaterial;
   const hadMaterial = !!editor.dataset.material;
+  const oldHelp = editor.dataset.material === selectedMaterial ? editor.querySelector('.vp-colour-help-button') : null;
+  const helpWasOpen = oldHelp?.getAttribute('aria-expanded') === 'true';
+  const helpHadFocus = oldHelp && document.activeElement === oldHelp;
   const setLead = lead => {
     editor.dataset.colourRegionsLead = String(lead);
     if (lead) {
@@ -2156,6 +2182,11 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   setLead(!!assembly?.active() && !!(idRegions || recolourSection));
   if (idRegions) editor.append(idRegions.node);
   else if (recolourSection) editor.append(recolourSection);
+  if (helpWasOpen || helpHadFocus) {
+    const help = editor.querySelector('.vp-colour-help-button');
+    if (helpWasOpen) help?.click();
+    if (helpHadFocus) help?.focus({preventScroll:true});
+  }
   const primary = info.baseIdx >= 0 ? info.baseIdx : colors.findIndex(color=>/^Region\s+\d+\s*-\s*ColorA$/i.test(color.name));
   const common = new Set([primary,info.emiIdx].filter(index=>index >= 0 && !idRegions?.indices.has(index)));
   const extra = colors.filter((_, index) => !common.has(index) && !idRegions?.indices.has(index));
