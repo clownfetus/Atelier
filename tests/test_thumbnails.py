@@ -1,6 +1,7 @@
 """Thumbnail delivery/jobs regressions using generated PNGs and fake native decoders only."""
 import atexit
 from concurrent.futures import ThreadPoolExecutor
+from collections import OrderedDict
 from contextlib import ExitStack
 import io
 import json
@@ -77,7 +78,8 @@ class Thumbnails(unittest.TestCase):
             IMPORT_ROOT=str(self.root / "imported"), _active_project="A"))
         self.stack.enter_context(patch.multiple(R, PROJECTS_ROOT=str(self.projects), IMPORT_ROOT=C.IMPORT_ROOT,
             _CACHE=str(self.cache), THUMBS_DIR=str(self.thumbs), _thumb_states={}, _thumb_files={},
-            _thumb_executor=self.executor, _thumb_cancelled=threading.Event(), _push_sse=self.events.append))
+            _thumb_executor=self.executor, _thumb_cancelled=threading.Event(), _push_sse=self.events.append,
+            _thumb_views=OrderedDict(), _thumb_queue=OrderedDict(), _thumb_dispatches=0))
         self.pak = self.stack.enter_context(patch.object(R, "decode_thumb_from_pak", return_value=None))
         self.base = self.stack.enter_context(patch.object(R._asset_cache, "cache_base", return_value=""))
         self.extract = self.stack.enter_context(patch.object(R, "extract_many", return_value={}))
@@ -88,8 +90,8 @@ class Thumbnails(unittest.TestCase):
         self.stack.close()
         self.temp.cleanup()
 
-    def request(self, names, retry=False, project="A"):
-        code, result, _ = call("/api/prefetch_thumbs", {"game_rels": names, "retry": retry}, project)
+    def request(self, names, retry=False, project="A", **scope):
+        code, result, _ = call("/api/prefetch_thumbs", {"game_rels": names, "retry": retry, **scope}, project)
         self.assertEqual(code, 200, result)
         return result
 
@@ -180,6 +182,73 @@ class Thumbnails(unittest.TestCase):
         self.assertEqual(self.status([a, b, c], project="B")["pending"], [])
         for name in (a, b, c):
             with Image.open(R._thumb_path(name)) as image: self.assertEqual(image.size, (128, 64))
+
+    def test_new_viewport_skips_older_work_without_dropping_other_clients(self):
+        entered, release = threading.Event(), threading.Event()
+        old = [f"Textures/Old{i}" for i in range(12)]
+        latest = [f"Textures/New{i}" for i in range(4)]
+        other = ["Textures/Other", latest[0], old[-1]]
+        active = {old[0], old[2]}
+        texture = png()
+        def decode(gr):
+            if gr in active:
+                entered.set()
+                if not release.wait(3):
+                    raise RuntimeError("fixture gate timeout")
+            return texture
+        self.pak.side_effect = decode
+        client = "a" * 32
+        self.request(old, viewport=client, generation=1)
+        try:
+            self.assertTrue(entered.wait(2))
+            self.request(other, viewport="b" * 32, generation=1, project="B")
+            self.request(latest, viewport=client, generation=2)
+            # A delayed request from the superseded range must not bring it back.
+            self.request(old, viewport=client, generation=1)
+            self.assertIn(old[-2], self.status(old)["missing"])
+        finally:
+            release.set()
+        self.assertCountEqual(self.completed(other + latest)["cached"], set(other + latest))
+        self.executor.shutdown(wait=True)
+        called = [entry.args[0] for entry in self.pak.call_args_list]
+        self.assertNotIn(old[-2], called)
+        self.assertEqual(len(called), len(set(called)))
+        self.assertIn(old[0], called)
+
+    def test_legacy_waiter_keeps_a_shared_queued_texture_after_the_viewport_leaves(self):
+        entered, release = threading.Event(), threading.Event()
+        old = [f"Textures/Wait{i}" for i in range(8)]
+        picture = png()
+        def decode(gr):
+            if gr in {old[0], old[2]}:
+                entered.set()
+                if not release.wait(3):
+                    raise RuntimeError("fixture gate timeout")
+            return picture
+        self.pak.side_effect = decode
+        client = "a" * 32
+        self.request(old, viewport=client, generation=1)
+        try:
+            self.assertTrue(entered.wait(2))
+            self.request([old[-1]], project="B")
+            self.request([], viewport=client, generation=2)
+            self.assertEqual(self.status([old[-2], old[-1]])["missing"], [old[-2]])
+        finally:
+            release.set()
+        self.assertEqual(self.completed([old[-1]])["cached"], [old[-1]])
+        self.pak.assert_any_call(old[0])
+        self.assertEqual([entry.args[0] for entry in self.pak.call_args_list].count(old[-1]), 1)
+
+    def test_viewport_identifiers_generations_and_batch_size_are_bounded(self):
+        for invalid in ({"viewport": "a" * 33, "generation": 1},
+                        {"viewport": "a" * 32, "generation": True},
+                        {"viewport": "a" * 32}, {"generation": 1},
+                        {"viewport": "a" * 32, "generation": 2**53},
+                        {"viewport": "a" * 32, "generation": 1,
+                         "game_rels": [f"Textures/Bound{i}" for i in range(257)]}):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(call("/api/prefetch_thumbs", {"game_rels": ["Textures/X"], **invalid})[0], 400)
+        self.pak.assert_not_called()
 
     def test_pak_exception_and_invalid_png_fall_back_using_extractor_returned_paths(self):
         a, b, c = "Textures/A", "Textures/B", "Textures/C"

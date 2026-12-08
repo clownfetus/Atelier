@@ -3,6 +3,7 @@
 Read [first-run setup](../../../../docs/USER_GUIDE.md#first-run-setup) and [isolated source setup](../../../../docs/DEVELOPMENT.md#run-from-source) before starting. Open or create the intended project with the project button beside the logo. In Library, use **Everywhere** or **This folder**, then resolve the full mounted package path from the exact result (or right-click an asset for **Copy object path**). In Model Studio choose the exact costume/Colour ID and form. Check the bound texture path in Assembly or the inspector before editing.
 
 In **Replace model**, distinguish the loose-GLB structure check from the existing import and rig checks. A valid GLB is not proof that the mesh fits the target costume. A skipped structure check is not a pass. Standalone `.gltf` files are not an import route; do not treat an archive as a validated loose GLB.
+In a large Library folder, thumbnail work follows the visible range. A queued or recovered preview is not an import, and seeing it does not change the asset. Check the exact path even when an image appears. [Thumbnail verification](../../../../docs/DEVELOPMENT.md#library-thumbnail-scheduling)
 
 | Task | Desktop entry → preview → save | Export or evidence |
 | --- | --- | --- |

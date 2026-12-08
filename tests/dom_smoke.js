@@ -78,6 +78,30 @@ for (const filename of ["folder-icons.js", "library-pins.js", "thumbnails.js", "
     if (dispatchBeforeUnload()) throw new Error("early reload was unexpectedly blocked");
   }
 }
+// No Web Crypto is provided in this VM. Virtual range requests should still
+// load their exact visible paths with the unscoped legacy prefetch payload.
+sandbox.ResizeObserverEntry = class {};
+sandbox.ResizeObserver = class { disconnect(){} };
+sandbox.AbortController = AbortController;
+sandbox.URLSearchParams = URLSearchParams;
+vm.runInContext(`{
+  const calls = [];
+  const thumbnails = AtelierThumbnails.create({
+    project: 'Smoke',
+    request(path, opts) {
+      calls.push([path, JSON.parse(opts.body)]);
+      return Promise.resolve({ok: true});
+    },
+  });
+  for (const game_rel of ['Textures/Visible', 'Textures/Offscreen']) {
+    thumbnails.attach({game_rel}, document.createElement('img'), document.createElement('div'));
+  }
+  thumbnails.start(false, ['Textures/Visible']);
+  thumbnails.destroy();
+  if (JSON.stringify(calls) !== '[["/api/prefetch_thumbs",{"game_rels":["Textures/Visible"]}]]') {
+    throw new Error('No-Web-Crypto thumbnail legacy payload: ' + JSON.stringify(calls));
+  }
+}`, sandbox);
 if (dispatchBeforeUnload()) throw new Error("clean editor state blocked reload after boot");
 vm.runInContext('curveEditor = { savedChannels: {}, channels: {} }; _curveSaving.add(curveEditor);', sandbox);
 if (!dispatchBeforeUnload()) throw new Error("an in-flight curve save must still block reload");

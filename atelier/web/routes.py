@@ -2,6 +2,7 @@ import os, sys, json, re, math, shutil, threading, queue, subprocess, tempfile, 
 from hashlib import sha256
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
+from collections import OrderedDict
 from contextvars import copy_context
 from bottle import request, response, static_file
 
@@ -590,9 +591,16 @@ def api_preview():
 _thumb_lock = threading.RLock()
 _thumb_states = {}  # cache path -> {state, error, updated}; independent of browser/project navigation
 _thumb_files = {}   # verified PNG path -> (mtime_ns, size)
-_thumb_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="atelier-thumbs")
+_THUMB_WORKERS = 2
+_thumb_executor = ThreadPoolExecutor(max_workers=_THUMB_WORKERS, thread_name_prefix="atelier-thumbs")
 _thumb_cancelled = threading.Event()
 _THUMB_RETRY_SECONDS = 30
+_THUMB_VIEW_LIMIT = 256
+_THUMB_CLIENT_LIMIT = 32
+_THUMB_VIEW_BATCH = 2
+_thumb_views = OrderedDict()  # tab id -> (latest generation, requested cache keys)
+_thumb_queue = OrderedDict()  # cache key -> (game path, also requested without a viewport)
+_thumb_dispatches = 0
 
 
 def _thumb_path(game_rel):
@@ -813,33 +821,134 @@ def _run_thumb_batch(pending, release, run):
         release()
 
 
+def _thumb_view_id(body, paths):
+    if "viewport" not in body and "generation" not in body:
+        return None
+    client, generation = body.get("viewport"), body.get("generation")
+    if (not isinstance(client, str) or not re.fullmatch(r"[0-9a-f]{32}", client)
+            or type(generation) is not int or not 1 <= generation <= 2**53 - 1
+            or len(paths) > _THUMB_VIEW_LIMIT):
+        raise ValueError("Invalid thumbnail viewport.")
+    return client, generation
+
+
+def _thumb_eligible(key, now, retry):
+    job = _thumb_states.get(key, {})
+    return (job.get("state") != "pending"
+            and not (job.get("state") == "failed" and not retry
+                     and now - job["updated"] < _THUMB_RETRY_SECONDS))
+
+
+def _kick_thumb_view_workers():
+    """Admit at most two viewport dispatches into the shared native worker pool."""
+    global _thumb_dispatches
+    while _thumb_queue and _thumb_dispatches < _THUMB_WORKERS and not _thumb_cancelled.is_set():
+        release = operations.reserve(_CACHE)
+        _thumb_dispatches += 1
+        try:
+            _thumb_executor.submit(_run_thumb_view_batch, release)
+        except Exception as error:
+            _thumb_dispatches -= 1
+            release()
+            queued = list(_thumb_queue.values())
+            _thumb_queue.clear()
+            for gr, _sticky in queued:
+                _finish_thumb(gr, error)
+            break
+
+
+def _run_thumb_view_batch(release):
+    global _thumb_dispatches
+    try:
+        with _thumb_lock:
+            if _thumb_cancelled.is_set():
+                return
+            run = object()
+            pending = []
+            for _ in range(min(_THUMB_VIEW_BATCH, len(_thumb_queue))):
+                key, (gr, _sticky) = _thumb_queue.popitem(last=False)
+                _thumb_states[key]["run"] = run
+                pending.append(gr)
+        if pending:
+            _run_thumb_batch(pending, lambda: None, run)
+    finally:
+        try:
+            with _thumb_lock:
+                _thumb_dispatches -= 1
+                # Resubmit rather than looping so previously queued non-viewport
+                # requests can use the same native workers.
+                _kick_thumb_view_workers()
+        finally:
+            release()
+
+
+def _queue_thumb_view(view, candidates, paths, now, retry):
+    client, generation = view
+    previous, old_keys = _thumb_views.get(client, (0, frozenset()))
+    if generation < previous:
+        return  # HTTP completion and browser aborts do not guarantee arrival order.
+    if generation == previous:
+        keys = old_keys  # replay/recovery can only enqueue within the latest range
+    else:
+        keys = frozenset(_thumb_key(gr) for gr in paths)
+        _thumb_views[client] = generation, keys
+        _thumb_views.move_to_end(client)
+        prune = bool(old_keys - keys)
+        if len(_thumb_views) > _THUMB_CLIENT_LIMIT:
+            _thumb_views.popitem(last=False)
+            prune = True
+        if prune and _thumb_queue:
+            visible_keys = set().union(*(members for _, members in _thumb_views.values()))
+            for key in list(_thumb_queue):
+                if key not in visible_keys and not _thumb_queue[key][1]:
+                    # No worker has claimed this job. Don't emit a failure or
+                    # start a cooldown: a future return can request it normally.
+                    del _thumb_queue[key]
+                    del _thumb_states[key]
+    for gr in candidates:
+        key = _thumb_key(gr)
+        if len(_thumb_queue) >= _THUMB_CLIENT_LIMIT * _THUMB_VIEW_LIMIT:
+            break
+        if key in keys and _thumb_eligible(key, now, retry):
+            _thumb_states[key] = {"state": "pending", "updated": now}
+            _thumb_queue[key] = (gr, False)
+    _kick_thumb_view_workers()
+
+
 @app.post("/api/prefetch_thumbs")
 def api_prefetch_thumbs():
     body = request.json or {}
     game_rels = _requested_thumbs(body)
+    view = _thumb_view_id(body, game_rels)
     candidates = [gr for gr in game_rels if not _thumb_source(gr)]
     with _thumb_lock:
         if _thumb_cancelled.is_set():
             raise jobs.Cancelled()
         now = time.monotonic()
-        pending = []
-        for gr in candidates:
-            job = _thumb_states.get(_thumb_key(gr), {})
-            if job.get("state") == "pending": continue
-            if (job.get("state") == "failed" and not body.get("retry") and
-                    now - job["updated"] < _THUMB_RETRY_SECONDS): continue
-            pending.append(gr)
-        if pending:
-            # Shared-cache jobs outlive this HTTP request; Reset Data must wait for them too.
-            release = operations.reserve(_CACHE)
-            run = object()
-            for gr in pending:
-                _thumb_states[_thumb_key(gr)] = {"state": "pending", "updated": now, "run": run}
-            try:
-                _thumb_executor.submit(_run_thumb_batch, pending, release, run)
-            except Exception as error:
-                release()
-                for gr in pending: _finish_thumb(gr, error, run)
+        if view is not None:
+            _queue_thumb_view(view, candidates, game_rels, now, body.get("retry"))
+        else:
+            pending = []
+            for gr in candidates:
+                key = _thumb_key(gr)
+                if key in _thumb_queue:
+                    # A legacy/explicit caller also needs this queued decode.
+                    # It must survive the departure of a visible viewport.
+                    _thumb_queue[key] = (_thumb_queue[key][0], True)
+                elif _thumb_eligible(key, now, body.get("retry")):
+                    pending.append(gr)
+            if pending:
+                # Shared-cache jobs outlive this HTTP request; Reset Data must wait for them too.
+                release = operations.reserve(_CACHE)
+                run = object()
+                for gr in pending:
+                    _thumb_states[_thumb_key(gr)] = {"state": "pending", "updated": now, "run": run}
+                try:
+                    _thumb_executor.submit(_run_thumb_batch, pending, release, run)
+                except Exception as error:
+                    release()
+                    for gr in pending:
+                        _finish_thumb(gr, error, run)
     response.content_type = "application/json"
     return json.dumps(_thumb_snapshot(game_rels))
 
@@ -2566,6 +2675,11 @@ def shutdown(timeout=15):
     """Stop admission, drain managed jobs, then release native worker/watchers."""
     with _thumb_lock:
         _thumb_cancelled.set()
+        pending = list(_thumb_queue.values())
+        _thumb_queue.clear()
+        _thumb_views.clear()
+    for gr, _sticky in pending:
+        _finish_thumb(gr, "Thumbnail generation cancelled.")
     if not jobs.shutdown(timeout):
         return False
     # Let queued batches observe cancellation and release their cache reservations too.
