@@ -25,6 +25,8 @@ os.environ["ATELIER_DATA_DIR"] = _data.name
 from atelier import config as C, jobs, operations as O
 from atelier.web import routes as R
 
+_configured_thumb_dir = R.THUMBS_DIR
+
 
 def _cleanup():
     R._observer.stop()
@@ -80,7 +82,6 @@ class Thumbnails(unittest.TestCase):
             _CACHE=str(self.cache), THUMBS_DIR=str(self.thumbs), _thumb_states={}, _thumb_files={},
             _thumb_executor=self.executor, _thumb_cancelled=threading.Event(), _push_sse=self.events.append,
             _thumb_views=OrderedDict(), _thumb_queue=OrderedDict(), _thumb_dispatches=0))
-        self.pak = self.stack.enter_context(patch.object(R, "decode_thumb_from_pak", return_value=None))
         self.base = self.stack.enter_context(patch.object(R._asset_cache, "cache_base", return_value=""))
         self.extract = self.stack.enter_context(patch.object(R, "extract_many", return_value={}))
         self.decode = self.stack.enter_context(patch.object(R, "decode_thumb", return_value=False))
@@ -114,18 +115,52 @@ class Thumbnails(unittest.TestCase):
         base.with_suffix(".uasset").write_bytes(b"fixture")
         return str(base)
 
+    def stub_native_decoder(self, names, decode_png):
+        # Emulate an already-extracted package; the scheduler now uses the
+        # real decoder entry point instead of guessing a mip in the PAK.
+        stems = {name: self.cached_uasset(name) for name in names}
+        self.base.side_effect = stems.get
+        def decode(uasset, target):
+            name = Path(uasset).relative_to(self.root / "native").with_suffix("").as_posix()
+            Path(target).write_bytes(decode_png(name))
+            return True
+        self.decode.side_effect = decode
+
     def shutdown_thumbnails(self):
         # Close only the test's thumbnail pool. Other tests share the process-lifetime services.
         with patch.object(R.import_server, "shutdown"), patch.object(R, "_observer"), \
                 patch.object(R, "_png_handler"), patch("atelier.tools._shutdown"):
             self.assertTrue(R.shutdown(1))
 
+    def test_legacy_generated_thumb_does_not_block_regeneration(self):
+        gr = "Textures/Rectangular"
+        old = Path(R._CACHE) / "thumbs" / (gr + ".png")
+        old.parent.mkdir(parents=True, exist_ok=True)
+        striped = png("red", (128, 128))
+        old.write_bytes(striped)
+        # Use the real cache namespace inside the isolated test profile.
+        self.assertNotEqual(Path(_configured_thumb_dir).name, "thumbs")
+        with patch.object(R, "THUMBS_DIR", str(self.cache / Path(_configured_thumb_dir).name)):
+            self.base.return_value = self.cached_uasset(gr)
+            def decode(_source, target):
+                Path(target).write_bytes(png("blue", (128, 64)))
+                return True
+            self.decode.side_effect = decode
+            self.assertEqual(call("/api/thumb", query={"game_rel": gr})[0], 404)
+            self.request([gr])
+            self.assertEqual(self.completed([gr])["cached"], [gr])
+            code, body, _ = call("/api/thumb", query={"game_rel": gr})
+            self.assertEqual(code, 200)
+            with Image.open(io.BytesIO(body)) as image:
+                self.assertEqual(image.size, (128, 64))
+                self.assertEqual(image.getpixel((0, 0)), (0, 0, 255, 255))
+            self.assertEqual(old.read_bytes(), striped)
+
     def test_status_is_read_only_missing_after_restart_and_rejects_escape(self):
         result = self.status(["Textures/Missing"])
         self.assertEqual(result["missing"], ["Textures/Missing"])
         self.assertEqual(result["pending"], [])
         self.assertEqual(result["failed"], [])
-        self.pak.assert_not_called()
         for path, body, query in (
             ("/api/thumb", None, {"game_rel": "../outside"}),
             ("/api/thumb_status", {"game_rels": ["../outside"]}, None),
@@ -148,7 +183,6 @@ class Thumbnails(unittest.TestCase):
         shared = Path(R._thumb_path(gr)); shared.parent.mkdir(parents=True); shared.write_bytes(blue)
         self.assertEqual(call("/api/thumb", query={"game_rel": gr})[1], blue)
         self.assertEqual(self.request([gr])["cached"], [gr])
-        self.pak.assert_not_called()
         shared.write_bytes(b"broken old cache")
         self.assertEqual(call("/api/thumb", query={"game_rel": gr})[1], red)
         # A legacy flat project image still uses the established route fallback.
@@ -158,18 +192,21 @@ class Thumbnails(unittest.TestCase):
     def test_overlapping_clients_deduplicate_without_cancelling_other_batches(self):
         started, unblock = threading.Event(), threading.Event()
         a, b, c = "Textures/A", "Textures/B", "Textures/C"
-        def decode(gr):
-            if gr == a:
+        stems = {gr: self.cached_uasset(gr) for gr in (a, b, c)}
+        self.base.side_effect = stems.get
+        def decode(uasset, target):
+            if uasset == stems[a] + ".uasset":
                 started.set()
                 if not unblock.wait(5): raise RuntimeError("fixture gate timeout")
-            return png()
-        self.pak.side_effect = decode
+            Path(target).write_bytes(png())
+            return True
+        self.decode.side_effect = decode
         try:
             self.request([a, b, a])
             self.assertTrue(started.wait(2))
             second = self.request([a, c], project="B")
             self.assertIn(a, second["pending"])
-            self.assertEqual(self.pak.call_args_list.count(((a,), {})), 1)
+            self.assertEqual(sum(call.args[0] == stems[a] + ".uasset" for call in self.decode.call_args_list), 1)
             with self.assertRaises(O.BusyError):
                 with O.change_all(): pass
         finally:
@@ -177,7 +214,7 @@ class Thumbnails(unittest.TestCase):
         self.assertCountEqual(self.completed([a, b, c])["cached"], [a, b, c])
         # A PNG can be visible to the status route before its worker sends the event.
         self.executor.shutdown(wait=True)
-        self.assertEqual(self.pak.call_count, 3)
+        self.assertEqual(self.decode.call_count, 3)
         self.assertCountEqual([event["game_rel"] for event in self.events if event.get("thumb_ready")], [a, b, c])
         self.assertEqual(self.status([a, b, c], project="B")["pending"], [])
         for name in (a, b, c):
@@ -188,15 +225,17 @@ class Thumbnails(unittest.TestCase):
         old = [f"Textures/Old{i}" for i in range(12)]
         latest = [f"Textures/New{i}" for i in range(4)]
         other = ["Textures/Other", latest[0], old[-1]]
+        calls = []
         active = {old[0], old[2]}
         texture = png()
         def decode(gr):
+            calls.append(gr)
             if gr in active:
                 entered.set()
                 if not release.wait(3):
                     raise RuntimeError("fixture gate timeout")
             return texture
-        self.pak.side_effect = decode
+        self.stub_native_decoder(set(old + latest + other), decode)
         client = "a" * 32
         self.request(old, viewport=client, generation=1)
         try:
@@ -210,7 +249,7 @@ class Thumbnails(unittest.TestCase):
             release.set()
         self.assertCountEqual(self.completed(other + latest)["cached"], set(other + latest))
         self.executor.shutdown(wait=True)
-        called = [entry.args[0] for entry in self.pak.call_args_list]
+        called = calls
         self.assertNotIn(old[-2], called)
         self.assertEqual(len(called), len(set(called)))
         self.assertIn(old[0], called)
@@ -219,13 +258,15 @@ class Thumbnails(unittest.TestCase):
         entered, release = threading.Event(), threading.Event()
         old = [f"Textures/Wait{i}" for i in range(8)]
         picture = png()
+        calls = []
         def decode(gr):
+            calls.append(gr)
             if gr in {old[0], old[2]}:
                 entered.set()
                 if not release.wait(3):
                     raise RuntimeError("fixture gate timeout")
             return picture
-        self.pak.side_effect = decode
+        self.stub_native_decoder(old, decode)
         client = "a" * 32
         self.request(old, viewport=client, generation=1)
         try:
@@ -236,8 +277,8 @@ class Thumbnails(unittest.TestCase):
         finally:
             release.set()
         self.assertEqual(self.completed([old[-1]])["cached"], [old[-1]])
-        self.pak.assert_any_call(old[0])
-        self.assertEqual([entry.args[0] for entry in self.pak.call_args_list].count(old[-1]), 1)
+        self.assertIn(old[0], calls)
+        self.assertEqual(calls.count(old[-1]), 1)
 
     def test_viewport_identifiers_generations_and_batch_size_are_bounded(self):
         for invalid in ({"viewport": "a" * 33, "generation": 1},
@@ -248,24 +289,20 @@ class Thumbnails(unittest.TestCase):
                          "game_rels": [f"Textures/Bound{i}" for i in range(257)]}):
             with self.subTest(invalid=invalid):
                 self.assertEqual(call("/api/prefetch_thumbs", {"game_rels": ["Textures/X"], **invalid})[0], 400)
-        self.pak.assert_not_called()
+        self.decode.assert_not_called()
+        self.extract.assert_not_called()
 
-    def test_pak_exception_and_invalid_png_fall_back_using_extractor_returned_paths(self):
-        a, b, c = "Textures/A", "Textures/B", "Textures/C"
-        def fast(gr):
-            if gr == a: raise RuntimeError("bad TOC fixture")
-            return b"not a PNG" if gr == b else png()
-        self.pak.side_effect = fast
-        stems = {gr: self.cached_uasset(gr) for gr in (a, b)}
-        self.extract.return_value = stems
+    def test_batch_uses_extractor_returned_paths(self):
+        a, b = "Textures/A", "Textures/B"
+        self.extract.return_value = {gr: self.cached_uasset(gr) for gr in (a, b)}
         def fallback(uasset, target):
             self.assertFalse(Path(target).exists())
             self.assertNotEqual(target, R._thumb_path(a))
             Path(target).write_bytes(png("red", (512, 256)))
             return True
         self.decode.side_effect = fallback
-        self.request([a, b, c])
-        self.assertCountEqual(self.completed([a, b, c])["cached"], [a, b, c])
+        self.request([a, b])
+        self.assertCountEqual(self.completed([a, b])["cached"], [a, b])
         self.extract.assert_called_once_with([a, b], stage_output=True)
         self.assertEqual(self.decode.call_count, 2)
         # Cached files become visible before their decoder's temporary directory
@@ -281,15 +318,15 @@ class Thumbnails(unittest.TestCase):
         result = self.completed([gr])
         self.assertEqual(result["failed"], [gr])
         self.assertIn("could not be decoded", result["errors"][gr])
-        calls = self.pak.call_count
+        calls = self.decode.call_count
         self.request([gr])
-        self.assertEqual(self.pak.call_count, calls)
-        self.pak.return_value = png()
+        self.assertEqual(self.decode.call_count, calls)
+        self.decode.side_effect = lambda _, target: bool(Path(target).write_bytes(png()))
         self.request([gr], retry=True)
         self.assertEqual(self.completed([gr])["cached"], [gr])
         self.executor.shutdown(wait=True)
         self.assertTrue(any(event.get("thumb_failed") for event in self.events))
-        self.assertEqual(self.pak.call_count, calls + 1)
+        self.assertEqual(self.decode.call_count, calls + 1)
 
     def test_missing_assets_and_batch_exception_never_remain_pending(self):
         self.request(["Textures/Absent"])
@@ -385,19 +422,21 @@ class Thumbnails(unittest.TestCase):
         old_gate, retry_gate = threading.Event(), threading.Event()
         old_started, retry_started = threading.Event(), threading.Event()
         a_calls = 0
-        def fast(gr):
+        stems = {gr: self.cached_uasset(gr) for gr in (a, b)}
+        def decode(uasset, target):
             nonlocal a_calls
-            if gr == a:
+            if uasset == stems[a] + ".uasset":
                 a_calls += 1
-                if a_calls == 1: return None
+                if a_calls == 1: return False
                 retry_started.set()
                 if not retry_gate.wait(5): raise RuntimeError("retry fixture timeout")
             else:
                 old_started.set()
                 if not old_gate.wait(5): raise RuntimeError("old fixture timeout")
-            return png()
-        self.pak.side_effect = fast
-        self.base.side_effect = lambda gr: self.cached_uasset(gr) if gr == a else ""
+            Path(target).write_bytes(png())
+            return True
+        self.decode.side_effect = decode
+        self.base.side_effect = stems.get
         try:
             self.request([a, b])
             self.assertTrue(old_started.wait(2))

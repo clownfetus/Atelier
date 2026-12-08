@@ -23,9 +23,9 @@ def measure(case, delay):
         calls.append(name)
         time.sleep(delay)
         return picture
-    case.pak.side_effect = decode
 
     views = [[f"Textures/Jump{view}_{index:02}" for index in range(16)] for view in range(4)]
+    case.stub_native_decoder((name for view in views for name in view), decode)
     for generation, names in enumerate(views[:-1], 1):
         case.request(names, viewport=CLIENT, generation=generation)
         time.sleep(delay / 3)
