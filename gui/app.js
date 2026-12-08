@@ -3318,7 +3318,9 @@ function renderSidebar() {
       </div>
       <div class="sb-check">${item.selected ? '<i data-lucide="check" size="12"></i>' : ""}</div>
     `;
-    window.AtelierFileLabel(el.querySelector(".sb-filename"), item.name);
+    const filename = el.querySelector(".sb-filename");
+    if (window.AtelierFileLabel) window.AtelierFileLabel(filename, item.name);
+    else filename.textContent = item.name;
     el.querySelector(".sb-clear").addEventListener("click", e => {
       e.stopPropagation();
       clearImported(item.token, e.shiftKey);

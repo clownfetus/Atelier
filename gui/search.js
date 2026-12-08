@@ -119,7 +119,7 @@
           const copy=document.createElement('div');copy.className='search-copy';
           const name=document.createElement('strong'), fullName=item.display_name || item.name;
           const isFilename=group==='assets' && fullName===item.name;
-          if(isFilename) window.AtelierFileLabel(name, fullName);
+          if(isFilename && window.AtelierFileLabel) window.AtelierFileLabel(name, fullName);
           else name.textContent=fullName;
           const raw=item.game_rel||item.path;row.title=raw;
           const friendly=window.AtelierCatalogueArt?.pathLabel(raw)||raw;
