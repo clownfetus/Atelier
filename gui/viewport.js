@@ -50,6 +50,11 @@ let inspection, soloSnapshot = null, soloTarget = null, materialReturnObserver =
 let animation, skinVfx, lastFrame = 0;
 let materialTask = null;
 let materialLoad = null;
+const textureBacklightBatches = new Set();
+function clearTextureBacklight() {
+  textureBacklightBatches.clear();
+  $('viewport-texture-backlight').hidden = true;
+}
 let modelLoad = null, modelLoading = false;
 let showAbilityWeapons = false;
 const visibilityBusy = new Set();
@@ -224,6 +229,7 @@ function beginGalleryLoad() {
 }
 
 function cancelMaterialLoad() {
+  clearTextureBacklight();
   const load = materialLoad;
   materialLoad = null;
   materialTask = null;
@@ -1925,7 +1931,16 @@ async function loadMaterialSet(skinId, load, additions=null) {
   let done = 0;
   const tick = () => { if (spinnerMsg && gen === generation && matGen === materialGeneration) spinnerMsg.textContent = `Loading textures… ${done}/${total}`; };
   tick();
-  const results=await Promise.allSettled(texJobs.map(p => p.finally(() => { done++; tick(); })));
+  // A cancelled batch can settle after the next skin starts. It must only
+  // remove its own token, including when several additions share one load.
+  const backlightBatch = Symbol();
+  textureBacklightBatches.add(backlightBatch);
+  const backlight = $('viewport-texture-backlight');
+  backlight.hidden = false;
+  const results = await Promise.allSettled(texJobs.map(p => p.finally(() => { done++; tick(); }))).finally(() => {
+    textureBacklightBatches.delete(backlightBatch);
+    backlight.hidden = !textureBacklightBatches.size;
+  });
   if (spinner) spinner.remove();
   if (gen === generation && matGen === materialGeneration) {
     const failed=results.filter(result=>result.status==='rejected'||result.value===false).length;
