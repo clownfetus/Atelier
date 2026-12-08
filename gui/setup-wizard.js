@@ -75,6 +75,7 @@
     if(page!=='first-run')return 'waiting';
     const ok=name==='game'?valid.pakOk:name==='key'?valid.keyOk:valid.usmapOk;
     if(validated&&ok)return 'done';
+    if(valid.editingField===ROWS[name].input)return 'editing';
     if(retrieval[name]==='pending'||awaiting[name])return 'pending';
     return validated?'missing':'waiting';
   }
@@ -107,6 +108,8 @@
     const missing=NAMES.filter(n=>states[n]==='missing'), pending=NAMES.filter(n=>states[n]==='pending'), later=' Appearance and motion are in Settings.';
     if(missing.length)return [`Atelier needs ${['one thing','two things','three things'][missing.length-1]} from you`,
       capital(join(missing.map(reason)))+'.'+(pending.length?' Other checks are still running.':''),`Ready once ${join(missing.map(n=>NOUN[n]))} ${missing.length>1?'are':'is'} in.`+later];
+    const changing=NAMES.filter(n=>states[n]==='editing');
+    if(changing.length)return ['Finish editing your setup', 'Atelier will check what you enter.', later.trim()];
     if(pending.length)return [states.game==='done'?'Found Marvel Rivals':'Checking your setup',
       `Atelier is fetching ${join(pending.map(n=>n==='key'?'the key that unlocks the game files':'the latest mapping file'))}. You don't need to do anything.`,
       `Ready when ${join(pending.map(n=>NOUN[n]))} ${pending.length>1?'arrive':'arrives'}.`+later];
@@ -131,6 +134,7 @@
       setGlyph(name,state);
       row.what.replaceChildren();
       if(state==='done')row.what.textContent=DONE[name][origin(name)]||DONE[name].user;
+      else if(state==='editing')row.what.textContent='Finish editing to check '+NOUN[name]+'.';
       else if(state==='pending')row.what.textContent=name==='key'?'Retrieving the current key…':'Downloading the latest mapping…';
       else if(state==='missing') {
         const help=document.createElement('a');help.href=ROWS[name].help;help.target='_blank';help.rel='noopener';
@@ -257,6 +261,15 @@
     init();page='failed';error=String(message||'No answer from the service.');
     render();arrive();
   }
+  function typing(field) {
+    const name=NAMES.find(n=>ROWS[n].input===field);
+    if(settings||!name)return;
+    editing[name]=true;
+    const item=name==='game'?'pak':name==='map'?'usmap':'key';
+    if(valid.editingField===field&&!valid[item+'Ok'])return;
+    valid={...valid,editingField:field,[item+'Ok']:false,[item+'Bad']:false};
+    render();
+  }
   function validation(state) {
     valid=state||{};validated=true;awaiting={};render();
   }
@@ -271,5 +284,5 @@
     init();
     destroyCheck();
   }
-  window.AtelierSetup=Object.freeze({mode,checking,found,failed,validation,retrieval:retrieval_,handover});
+  window.AtelierSetup=Object.freeze({mode,checking,found,failed,typing,validation,retrieval:retrieval_,handover});
 })();

@@ -171,7 +171,7 @@ def _setup(context,url,report,checks):
             tab.add_init_script("""const previous=window.fetch;window.fetch=(url,opts)=>String(url).startsWith('https://')?Promise.resolve({ok:true,json:async()=>({mainKey:'a'.repeat(64)})}):previous(url,opts);""" if automatic else """const previous=window.fetch;window.fetch=(url,opts)=>String(url).startsWith('https://')?Promise.reject(Error('Offline')):previous(url,opts);""")
             tab.route('**/api/setup_status',lambda route:route.fulfill(json={'configured':False,'paks_prefill':'D:/Steam/MarvelRivals'}))
             tab.route('**/api/validate_paks?*',lambda route:route.fulfill(json={'status':'ok'}))
-            tab.route('**/api/validate_usmap?*',lambda route:route.fulfill(json={'status':'empty' if route.request.url.endswith('path=') else 'ok'}))
+            tab.route('**/api/validate_usmap?*',lambda route:route.fulfill(json={'status':'empty' if route.request.url.endswith('path=') else 'missing' if route.request.url.endswith('path=Fixture.part') else 'ok'}))
             tab.route('**/api/download_usmap',lambda route:route.fulfill(json={'ok':automatic,'path':'Fixture.usmap' if automatic else None}))
             def save(route):writes.append(route.request.post_data_json);route.fulfill(json={'ok':True})
             tab.route('**/api/save_paks',save)
@@ -240,11 +240,27 @@ def _setup(context,url,report,checks):
                 assert tab.locator('[data-row=key] .at-setup-what').inner_text()=='Key entered'
                 # A row that stops being valid loses its block, even if the block is still forming, and
                 # the others keep theirs. The row can then earn it back.
-                tab.locator('[data-row=map] .at-setup-change').click();tab.locator('#setup-usmap').fill('')
-                tab.wait_for_function(rows+"==='done,done,missing'");tab.wait_for_function(shown+"==='1,0,1'",timeout=5000)
+                mapping = tab.locator('#setup-usmap')
+                mapping_row = tab.locator('[data-row=map]')
+                change_mapping = mapping_row.locator('.at-setup-change')
+                if change_mapping.is_visible():
+                    change_mapping.click()
+                mapping.fill('Fixture.part')
+                tab.wait_for_timeout(450)  # longer than the live validation debounce
+                assert mapping.evaluate('input => input === document.activeElement')
+                assert mapping.is_visible() and tab.locator('#setup-save').is_disabled()
+                assert 'setup-invalid' not in mapping.get_attribute('class').split(), 'An unfinished path must not show as invalid'
+                assert "isn't a usable" not in mapping_row.inner_text()
+                assert "can't be read" not in tab.locator('#setup-page-lede').inner_text()
+                mapping.press('Tab')
+                tab.wait_for_function(rows+"==='done,done,missing'")
+                assert 'setup-invalid' in mapping.get_attribute('class').split()
+                assert "isn't a usable" in mapping_row.inner_text()
+                tab.wait_for_function(shown+"==='1,0,1'",timeout=5000)
                 tab.locator('#setup-usmap').fill('Fixture.usmap')
                 if tab.evaluate("AtelierMotionPolicy.mode()")=='full':tab.wait_for_selector('[data-row=map] .at-setup-speck',state='attached',timeout=5000)
                 tab.locator('#setup-usmap').fill('')
+                tab.locator('#setup-usmap').press('Tab')
                 # The move in flight lands first, then the block goes, leaving nothing behind.
                 tab.wait_for_function(rows+"==='done,done,missing'")
                 tab.wait_for_function("!document.querySelector('[data-row=map] .at-setup-block').hasChildNodes()",timeout=5000)
@@ -255,14 +271,38 @@ def _setup(context,url,report,checks):
             tab.locator('#setup-save').click();tab.wait_for_function("!document.getElementById('setup-overlay').classList.contains('active')")
             assert writes==[{'path':'D:/Steam/MarvelRivals','aes_key':'a'*64,'usmap_path':'Fixture.usmap'}]
             # Settings keeps its full form with every control back in place.
-            tab.evaluate('openPaths()')
+            if not automatic:
+                tab.route('**/api/setup_status', lambda route: route.fulfill(json={
+                    'configured': True, 'paks_prefill': 'D:/Steam/MarvelRivals',
+                    'aes_prefill': '0x'+'a'*64, 'usmap_prefill': 'Fixture.usmap',
+                }))
+                tab.route('**/api/pick_usmap_file', lambda route: route.fulfill(json={'ok': True, 'path': 'Fixture.usmap'}))
+            tab.evaluate("openPaths({field: 'setup-usmap'})")
             tab.wait_for_function("!document.getElementById('setup-loading').classList.contains('active')",timeout=20000)
             assert tab.locator('#setup-path').is_visible();assert tab.locator('#settings-theme').is_visible()
             assert tab.locator('#setup-page').is_hidden();assert tab.locator('#setup-save-label').inner_text()=='Save'
             assert tab.locator('#setup-overlay[data-setup-page]').count()==0
             assert tab.locator('#setup-page .at-setup-block svg, .at-setup-speck, .am-setup-drop-flight').count()==0
+            if not automatic:
+                save_button = tab.locator('#setup-save')
+                status = tab.locator('#setup-status')
+                save_button.wait_for(state='visible')
+                tab.wait_for_function("!document.getElementById('setup-save').disabled")
+                mapping.fill('Fixture.part')
+                assert save_button.is_disabled(), 'Editing must immediately invalidate stale Save'
+                tab.wait_for_timeout(450)
+                assert save_button.is_disabled() and 'setup-invalid' not in mapping.get_attribute('class').split()
+                assert 'USMAP file not found' not in status.text_content()
+                mapping.press('Enter')
+                status.get_by_text('USMAP file not found').wait_for()
+                assert 'setup-invalid' in mapping.get_attribute('class').split()
+                tab.locator('#setup-usmap-browse').click()
+                tab.wait_for_function("!document.getElementById('setup-save').disabled")
+                assert mapping.input_value() == 'Fixture.usmap'
+                assert writes==[{'path':'D:/Steam/MarvelRivals','aes_key':'a'*64,'usmap_path':'Fixture.usmap'}]
             assert not errors,errors
         finally:tab.close()
+    checks.append('Setup keeps unfinished path edits neutral until blur or Enter, blocks stale Save and rechecks Browse results immediately')
     checks.append('First-run setup is one page that fills from the check, brings each block into existence as its check passes, asks only for what is missing, supports offline fallback, preserves the save payload and keeps Settings as a full form')
 
 

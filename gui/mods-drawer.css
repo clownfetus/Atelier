@@ -245,6 +245,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.md-row:has(.switch input:not(:disabled):not([aria-disabled='true'])) .md-name {
+  cursor: pointer;
+}
 .md-pill {
   flex-shrink: 0;
   padding: 1px 6px;
