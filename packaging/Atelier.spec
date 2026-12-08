@@ -63,6 +63,7 @@ hiddenimports = [
     'atelier.paths',
     'atelier.handlers.texture',
     'OpenEXR',  # Decoded only for explicitly selected EXR panoramas.
+    'Imath',    # Imported by the native OpenEXR extension at initialisation.
     'atelier.handlers.material',
     'atelier.handlers.dye',       # imported function-level in routes.py -> PyInstaller won't find it
     'atelier.handlers.skinnames', # ditto (skin-name labels for the chroma picker)
