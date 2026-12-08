@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.19 — 2026-12-08
+
 This patch fixes a few things that made the Library and viewer hard to trust: thumbnails that came out striped, previews that showed the original after an edit, and a summoned demon that opened the wrong mesh.
 
 - **Library thumbnails stay put.** Rectangular textures get the right preview, recently visible cards get priority as you scroll, and the Mod tray keeps showing your edited texture after you untick it or switch projects.
