@@ -56,13 +56,14 @@ def _download_usmap_file(download_url, dest_path):
     with open(dest_path, "wb") as f:
         f.write(data)
 
-THUMBS_DIR = os.path.join(_CACHE, "thumbs")
+# Old PNGs may contain misdecoded mip data despite passing PNG validation.
+# Rebuild on demand without deleting the previous cache or touching projects.
+THUMBS_DIR = os.path.join(_CACHE, "thumbs-v2")
 from atelier.tools import uat
 from atelier.handlers.texture import (decode_batch, decode_flat, decode_png, stage_inject, build_mod,
                                       decode_thumb, extract_info, find_extracted,
                                       ensure_work_base, extract_many)
 import atelier.asset_cache as _asset_cache
-from atelier.handlers.pak_thumb import decode_thumb_from_pak
 import atelier.handlers.pak_thumb as _pak_thumb_mod
 import io_lib as _io_lib_mod
 if CONFIG_HAS_PAKS and _io_lib_mod.AES_KEY:
@@ -757,15 +758,8 @@ def _run_thumb_batch(pending, release, run):
                     if _valid_thumb(_thumb_path(gr)):
                         _finish_thumb(gr, run=run)
                         continue
-                    try:
-                        png = decode_thumb_from_pak(gr)
-                        if png:
-                            jobs.checkpoint()
-                            _publish_thumb(gr, png)
-                            _finish_thumb(gr, run=run)
-                            continue
-                    except Exception as error:
-                        print(f"[PREFETCH] pak preview failed for {gr}: {error}", file=sys.stderr, flush=True)
+                    # Use the package decoder's mip dimensions and resource offsets.
+                    # Bulk length alone cannot identify a square or rectangular mip.
                     stem = _asset_cache.cache_base(gr)
                     if stem and os.path.isfile(stem + ".uasset"):
                         _decode_cached_thumb(gr, stem, run)
