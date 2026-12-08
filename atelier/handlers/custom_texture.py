@@ -251,10 +251,10 @@ def assign(material_game_rel, slot, filename, data, template_game_rel, project_d
     """Store the user's image and assign it to one slot of one material. Returns public()."""
     project_dir = project_dir or get_import_root()
     hdr_data = None
-    is_hdr = Path(filename).suffix.lower() == '.hdr' or (data[:4] == b'DDS ' and len(data) >= 128
+    is_hdr = Path(filename).suffix.lower() in ('.hdr', '.exr') or (data[:4] == b'DDS ' and len(data) >= 128
                                                        and int.from_bytes(data[112:116], 'little') & 0x200)
     if texture_class == 'TextureCube' and not is_hdr:
-        raise ValueError('TextureCube slots need an HDR .hdr image or a six-face HDR DDS.')
+        raise ValueError('TextureCube slots need an HDR image: .hdr, .exr panorama or six-face DDS.')
     if is_hdr:
         if texture_class == 'Texture2D':
             raise ValueError('Use a TextureCube slot for a six-face HDR cubemap.')

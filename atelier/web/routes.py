@@ -1652,7 +1652,7 @@ def api_replace_texture():
             raise ValueError('Choose a replacement texture up to 512 MB.')
         extension = os.path.splitext(upload.raw_filename or upload.filename)[1].lower()
         cube_dds = payload[:4] == b'DDS ' and len(payload) >= 128 and int.from_bytes(payload[112:116], 'little') & 0x200
-        if extension == '.hdr' or extension == '.dds' and (cube_dds or hdr_texture.project_info(dst[:-4])):
+        if extension in ('.hdr', '.exr') or extension == '.dds' and (cube_dds or hdr_texture.project_info(dst[:-4])):
             info = hdr_texture.replace_project(gr, upload.raw_filename or upload.filename, payload)
             thumb = os.path.join(THUMBS_DIR, *gr.split('/')) + '.png'
             try:
@@ -1661,7 +1661,7 @@ def api_replace_texture():
                 pass
             return json.dumps({'ok': True, 'token': token(gr), 'game_rel': gr, **info})
         if hdr_texture.project_info(dst[:-4]):
-            raise ValueError('Replace this TextureCube with an HDR .hdr image or cubemap DDS. Its PNG is a tone-mapped preview.')
+            raise ValueError('Replace this TextureCube with a .hdr image, .exr panorama or cubemap DDS. Its PNG is a tone-mapped preview.')
         if extension == '.dds' and payload[84:88] == b'DX10' and len(payload) >= 148 and int.from_bytes(payload[128:132], 'little') in hdr_texture.FORMATS:
             raise ValueError('Use a TextureCube template for HDR replacements. HDR Texture2D replacement is not supported.')
         with Image.open(io.BytesIO(payload)) as raw_img:

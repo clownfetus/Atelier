@@ -208,6 +208,9 @@ def prepare(data, filename, fmt, mip_count, scratch):
         source = scratch / 'source.hdr'; source.write_bytes(data)
         pixels = read_dds(_texconv(source, scratch/'float', 'PF_A32B32G32R32F'), cube=False)
         cube = from_float_faces(_image_faces(pixels), mip_count)
+    elif extension == '.exr':
+        from atelier.handlers.exr_panorama import decode
+        cube = from_float_faces(_image_faces(decode(data)), mip_count)
     elif extension == '.dds':
         cube = read_dds(data)
         # Validate all authored floating-point mips, not just the visible top face.
@@ -219,7 +222,7 @@ def prepare(data, filename, fmt, mip_count, scratch):
                     if not np.isfinite(values).all() or np.abs(values).max() > 65504:
                         raise ValueError('The HDR pixels exceed the template’s finite float range.')
     else:
-        raise ValueError('TextureCube replacements need an HDR .hdr image or a six-face HDR .dds file.')
+        raise ValueError('TextureCube replacements need a .hdr image, .exr panorama or six-face HDR .dds file.')
     if fmt not in ('PF_BC6H', 'PF_BC6H_Signed', 'PF_FloatRGBA'):
         raise ValueError('Choose a BC6H or FloatRGBA TextureCube game template.')
     if cube.format != fmt:

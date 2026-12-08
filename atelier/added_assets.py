@@ -15,7 +15,7 @@ from atelier.tools import uat
 from atelier.unreal_names import add_names, is_windows_device_name
 
 PACKAGE_EXTS = ('.uasset', '.uexp', '.ubulk', '.uptnl')
-IMAGE_EXTS = {'.png', '.tga', '.jpg', '.jpeg', '.webp', '.bmp', '.dds', '.hdr'}
+IMAGE_EXTS = {'.png', '.tga', '.jpg', '.jpeg', '.webp', '.bmp', '.dds', '.hdr', '.exr'}
 CLASSES = {'texture': {'Texture2D', 'TextureCube'}, 'material': {'MaterialInstanceConstant'},
            'mesh': {'SkeletalMesh', 'StaticMesh'}}
 PREFIXES = {'texture': 'T_', 'material': 'MI_', 'mesh': 'SK_'}
@@ -294,7 +294,7 @@ def add(file_type, folder, name, source='', files=(), *, exact_name=False):
                                                len(hdr_cube.mips), work/'hdr-prepare')
                 png = hdr_texture.preview_png(hdr_cube, work/'hdr-preview')
             else:
-                if images[0].suffix.lower() == '.hdr':
+                if images[0].suffix.lower() in ('.hdr', '.exr'):
                     raise ValueError('Choose a TextureCube game template for an HDR cubemap.')
                 payload = images[0].read_bytes()
                 if payload[:4] == b'DDS ' and len(payload) >= 128 and int.from_bytes(payload[112:116], 'little') & 0x200:
