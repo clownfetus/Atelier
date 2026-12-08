@@ -30,11 +30,12 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
     tab.route('**/api/stale_mips',lambda route:route.fulfill(json={'ok':True,'count':0,'items':[]}))
     tab.route('**/api/refresh_texture_mips',lambda route:(refreshed.append(route.request.post_data_json),route.fulfill(json={'ok':True,'repaired':[{'game_rel':'Fixture/T_Painted'}],'skipped':[]}))[-1])
     tab.route('**/api/mesh_add',lambda route:(added.append(route.request.post_data_json),route.fulfill(json={'ok':True}))[-1])
+    warnings = ["Variable bone weights: vertices with more than 8 influences may deform differently.",
+                "Review the imported model size in 3D."]
     def replacement(route):
         replaced.append(route.request.post_data_buffer)
         route.fulfill(json={'ok':True,'state':'fit-preview','fit_token':'fixture-proof','validation':{'lods':2,'retained_weight_vertices':20,'transferred_weight_vertices':10,
-            'warnings':['Variable bone weights: vertices with more than 8 influences may deform differently.',
-                        'Review the imported model’s size in 3D.']}})
+            'preserved_parts':['Sleeve'], 'warnings':warnings}})
     tab.route('**/api/mesh_replace',replacement)
     try:
         tab.goto(url);tab.wait_for_function('window.AtelierMeshEdit && window.atelierProject?.()')
@@ -68,7 +69,7 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
         tab.wait_for_function("document.getElementById('mesh-edit-status').textContent.includes('Preview only')")
         assert len(replaced)==1 and b'model.psk' in replaced[0] and b'game_rel' in replaced[0]
         assert b'"keep_morphs":false' in replaced[0] and b'"keep_skeleton":true' in replaced[0] and b'"keep_weights":true' in replaced[0]
-        assert tab.locator('#mesh-edit-status .mesh-edit-notes li').count()==1
+        assert tab.locator('#mesh-edit-status .mesh-edit-notes li').all_text_contents()==warnings
         assert 'original parts' in tab.locator('.mesh-fit-proof').inner_text()
         assert tab.locator('#mesh-edit-status').evaluate('el=>getComputedStyle(el).whiteSpace')=='pre-wrap'
         tab.screenshot(path=str(report/'model-replacement-dialog.png'))
