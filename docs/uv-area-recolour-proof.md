@@ -43,3 +43,20 @@ discarded the previews. No project recolour or game export was made.
 Next: Shift-click islands into one scoping selection for a single swatch, then
 validate full-resolution masks, seams, versioned recipes and restart/export
 parity before adding a save action.
+
+## Cross-costume check (8 December)
+
+Same Windows Edge / isolated S11.0 setup and preview-only build. Each pair was
+picked by clicking its posed surface in Model Studio. Pixel values were checked
+directly against the preview source at the same sampled resolution.
+
+| Costume | Resolved diffuse | Result |
+| --- | --- | --- |
+| Magik, Amethyst Abyss (1029002) | `Characters/1029/1029002/Texture/10290/T_1029002_10290_Equip_04_D` | Two skirt islands independently previewed; 84,463 and 83,669 pixels changed. Hair 01 separately hit the experimental UV layout safety cap. |
+| Storm, Sapphire Storm (1015002) | `Characters/1015/1015002/Textures/T_1015002_Equip_01_D` | The boot pair required linked opt-in. The waist panel stayed separate; 108,251 and 80,925 pixels changed. |
+| Gorr, default (1067001) | `Characters/1067/1067001/Texture/T_1067001_Body_02_D` | Left and right legs took independent colours, despite looking alike in the original; 266,420 and 265,600 pixels changed. |
+
+All three produced zero changed preview pixels outside the masks, zero changed
+shared pixels and zero alpha changes. Clear preview removed both controls in
+each run; no recolour, import or install write was sent. This does not establish
+full-resolution seams, hair support, production save/reopen, or in-game results.
