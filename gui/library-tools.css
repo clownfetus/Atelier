@@ -190,6 +190,8 @@
 #grid-area .card[data-library-kind] .card-specimen-meta {
   display:flex; width:100%; gap:4px; align-items:center; text-align:start;
   color:var(--muted); font:var(--studio-type-detail);
+  /* Keep the caption together without changing the height of mixed asset/folder rows. */
+  margin-block:4px -4px;
 }
 #grid-area .card[data-library-kind] .card-type-badge {
   position:static; flex:none; width:18px; height:18px; background:none; box-shadow:none;

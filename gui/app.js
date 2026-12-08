@@ -3313,11 +3313,12 @@ function renderSidebar() {
           : `<i data-lucide="${_esc(h.icon || 'file-question')}" size="32" class="card-icon ${_esc(assetIconCls(item.file_type))}"></i>`}
       </div>
       <div class="sb-info">
-        <div class="sb-name">${_esc(item.name)}${_sbOptBadge(item)}</div>
+        <div class="sb-name"><span class="sb-filename"></span>${_sbOptBadge(item)}</div>
         <div class="sb-sub">${_esc(sbSubLabel(item))}</div>
       </div>
       <div class="sb-check">${item.selected ? '<i data-lucide="check" size="12"></i>' : ""}</div>
     `;
+    window.AtelierFileLabel(el.querySelector(".sb-filename"), item.name);
     el.querySelector(".sb-clear").addEventListener("click", e => {
       e.stopPropagation();
       clearImported(item.token, e.shiftKey);

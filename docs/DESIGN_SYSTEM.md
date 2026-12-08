@@ -72,7 +72,14 @@ Resting asset cards enclose the preview and label in a low-container surface wit
 a visible border, quiet hover fill and distinct imported-state outline.
 Left-aligned names occupy two lines so long explanatory
 folder labels do not stretch an entire row; full names remain in the card title
-and accessible name, and search still uses the complete text. Shape roles follow
+and accessible name, and search still uses the complete text. Keep artwork apart
+from the asset type and name, which form a single caption. In one-line asset and
+mod lists, shorten filenames in the middle so map suffixes, variants and file
+extensions stay visible. Keep the exact text available for hover and assistive
+tech; do not shorten IDs or alter search and export data. A visible label for a
+checkbox or switch activates that control, not a different row action. Setup
+can confirm a valid entry while typing, but waits for blur or Enter before
+showing an error for an edited field. Shape roles follow
 a unified Google AI-era contour scale: 999px pills for search, navigation switcher,
 project chip, filter pills and primary commit actions; 8px for fields and preview
 plates; 12px for workspace panes and cards; and 18px for floating overlays,

@@ -117,7 +117,10 @@
           row.setAttribute('aria-selected','false');
           const thumb=makeSearchThumb(group,item);
           const copy=document.createElement('div');copy.className='search-copy';
-          const name=document.createElement('strong');name.textContent=item.display_name || item.name;
+          const name=document.createElement('strong'), fullName=item.display_name || item.name;
+          const isFilename=group==='assets' && fullName===item.name;
+          if(isFilename) window.AtelierFileLabel(name, fullName);
+          else name.textContent=fullName;
           const raw=item.game_rel||item.path;row.title=raw;
           const friendly=window.AtelierCatalogueArt?.pathLabel(raw)||raw;
           const path=document.createElement('span');
@@ -131,6 +134,7 @@
             const exact=document.createElement('code');exact.className='search-exact-path';exact.textContent=raw;
             copy.append(exact);
           }
+          if(isFilename) row.setAttribute('aria-label',[fullName, path.textContent, copy.querySelector('.search-exact-path')?.textContent].filter(Boolean).join(' '));
           row.append(thumb,copy);row.addEventListener('click',()=>{reset();$('search-input').blur();callbacks.open?.(group,item);});section.append(row);
         }
         panel.append(section);
