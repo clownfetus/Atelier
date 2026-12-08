@@ -337,7 +337,11 @@ class ToolStaging(unittest.TestCase):
             ran.append(" ".join(map(str, cmd)))
             if "stage_tools.py" in ran[-1]:
                 raise subprocess.CalledProcessError(1, cmd)
-        with patch.object(B, "run", fake_run), patch.object(B, "PYTHON_VERSION", sys.version_info[:2]), \
+        def fake_verify(executable):
+            ran.append(f"verify {executable.name}")
+
+        with patch.object(B, "run", fake_run), patch.object(B, "verify_frozen_openexr", fake_verify), \
+             patch.object(B, "PYTHON_VERSION", sys.version_info[:2]), \
              patch.object(B.sys, "prefix", "venv"), patch.object(B.sys, "base_prefix", "base"), \
              patch.object(B, "find_iscc", side_effect=AssertionError("installer must not be built")), \
              patch.object(B.shutil, "rmtree"), patch.object(B.Path, "write_text"), \
@@ -346,6 +350,11 @@ class ToolStaging(unittest.TestCase):
                 B.main()
         self.assertTrue(any("toolchain.py install" in r for r in ran), ran)
         self.assertTrue(any("PyInstaller" in r for r in ran), ran)
+        frozen_index = next(i for i, step in enumerate(ran) if "PyInstaller" in step)
+        stage_index = next(i for i, step in enumerate(ran) if "stage_tools.py" in step)
+        expected = (["verify Atelier.exe", "verify AtelierInstallerAlt.exe"]
+                    if B.HOST == "windows" else ["verify Atelier"])
+        self.assertEqual(ran[frozen_index + 1:stage_index], expected)
         self.assertFalse(any("ISCC" in r or "build_appimage" in r for r in ran), ran)
 
 if __name__ == "__main__":
