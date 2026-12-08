@@ -973,7 +973,10 @@ export function createViewportInspection(api) {
   new MutationObserver(() => { grid.userData.syncTheme?.(); invalidate(); }).observe(document.documentElement,
     { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
   const LIGHT_PRESETS = {
-    studio: { hemi: [0xffffff, 0x404050, .45], key: [0xffffff, 1.4, 1, 2, 1.5], fill: [0xe0eaff, .78, -1.35, .75, -1.7], env: .45 },
+    // Lobby-inspired edge separation without Gallery's extra render passes or colour grading.
+    // A neutral key and IBL keep paint comparisons readable across costume families.
+    studio: { hemi: [0xffffff, 0x474a53, .44], key: [0xfffbf6, 1.58, .9, 1.65, 2.25],
+      fill: [0xd8ecff, .80, -1.45, .65, -1.85], rim: [0xffdfc2, .42, 1.35, .8, -1.7], env: .45 },
     'hero-gallery': { hemi: [0xfff4e6, 0x5d5669, .76], key: [0xffeedb, 2.05, -1, 1.8, 2.1], fill: [0xeaf0ff, .55, 1.4, .7, 1.0],
       rim: [0x90e9ff, 1.18, 1, .65, -1.6], env: .48, exposure: 1.14 },
     dramatic: { hemi: [0xb8c8e8, 0x1a1d28, .24], key: [0xfff4e4, 1.75, 1.6, 2.2, 1.0], fill: [0x66aaff, 1.35, -1.8, 1.1, -1.6], env: .28 },
@@ -1018,7 +1021,7 @@ export function createViewportInspection(api) {
     refresh();
   }
   $('viewport-backdrop').addEventListener('change',backdrop);
-  $('viewport-backdrop-color').addEventListener('input',backdrop); backdrop();
+  $('viewport-backdrop-color').addEventListener('input',backdrop); applyLighting($('viewport-lighting').value);
   for (const mode of ['edited','original','wipe']) $('viewport-' + mode).addEventListener('click', () => chooseComparison(mode));
   $('viewport-regions').addEventListener('click', toggleRegions);
   $('viewport-wipe-range').addEventListener('input', event => {
