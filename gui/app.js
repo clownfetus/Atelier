@@ -2759,6 +2759,11 @@ function connectSSE() {
 }
 window.addEventListener("pagehide", () => { _eventSource?.close(); _eventSource = null; releaseGrid(); });
 
+function trayPreviewUrl(item, project = _activeProjectName) {
+  const version = item.preview_version ? '&_t=' + encodeURIComponent(item.preview_version) : '';
+  return `/api/preview?game_rel=${encodeURIComponent(item.game_rel)}&_project=${encodeURIComponent(project)}${version}`;
+}
+
 function refreshEditedTexture(gameRel, tok, animate = true, ver = '', project = '') {
   if (!gameRel) return;
   const targetProject = project || _activeProjectName;
@@ -2767,15 +2772,16 @@ function refreshEditedTexture(gameRel, tok, animate = true, ver = '', project = 
     detail: { game_rel: gameRel, project: targetProject, ver: stamp, token: tok || '' },
   }));
   if (project && project !== _activeProjectName) return;
+  const trayItem = sidebarData[tok] || Object.values(sidebarData).find(item => item.game_rel === gameRel);
+  if (trayItem) trayItem.preview_version = stamp;
   const images = new Set(document.querySelectorAll(
-    `#grid-area img[data-game-rel="${CSS.escape(gameRel)}"]`));
+    `#grid-area img[data-game-rel="${CSS.escape(gameRel)}"],
+      #sidebar-list .sb-item[data-game-rel="${CSS.escape(gameRel)}"] .sb-thumb img:not(.image-swap)`));
   if (tok) {
-    document.querySelectorAll(`img[data-token="${CSS.escape(tok)}"],
-      #sidebar-list .sb-item[data-token="${CSS.escape(tok)}"] .sb-thumb img`)
+    document.querySelectorAll(`img[data-token="${CSS.escape(tok)}"]`)
       .forEach(img => images.add(img));
   }
-  const query = new URLSearchParams({game_rel: gameRel, _project: targetProject, _t: stamp});
-  const src = `/api/preview?${query}`;
+  const src = trayPreviewUrl({game_rel: gameRel, preview_version: stamp}, targetProject);
   for (const img of images) {
     if (animate && window.AtelierPolish) window.AtelierPolish.swapImage(img, src);
     else img.src = src;
@@ -3091,7 +3097,7 @@ function _showTrayPeek(row, item) {
     const img = document.createElement('img');
     img.alt = '';
     img.decoding = 'async';
-    img.src = `/api/preview?token=${encodeURIComponent(item.token)}&game_rel=${encodeURIComponent(item.game_rel)}`;
+    img.src = trayPreviewUrl(item);
     media.append(img);
     card.append(media);
   } else if (preview?.colors?.length) {
@@ -3308,7 +3314,7 @@ function renderSidebar() {
       <button class="sb-clear" title="Delete"><i data-lucide="x" size="12"></i></button>
       <div class="sb-thumb">
         ${h.preview
-          ? `<img src="/api/preview?token=${encodeURIComponent(item.token)}&game_rel=${encodeURIComponent(item.game_rel)}"
+          ? `<img src="${_esc(trayPreviewUrl(item))}"
                alt="" onerror="this.style.opacity='.3'">`
           : `<i data-lucide="${_esc(h.icon || 'file-question')}" size="32" class="card-icon ${_esc(assetIconCls(item.file_type))}"></i>`}
       </div>

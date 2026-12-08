@@ -183,6 +183,68 @@ def _project_palette(tab):
     assert palette.get_by_role('button', name='Apply colour #00AABB').is_visible()
 
 
+def _tray_keeps_the_saved_texture(tab):
+    from atelier import config
+
+    asset = 'Fixture/TrayTexture'
+    a = Path(config.project_base(asset, config.project_dir('Smoke A')) + '.png')
+    b = Path(config.project_base(asset, config.project_dir('Smoke B')) + '.png')
+    for path, color in ((a, 'red'), (b, 'blue')):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new('RGB', (2, 2), color).save(path)
+
+    # Emulate an already cached, unversioned original response. Versioned
+    # requests go to the real project PNG endpoint.
+    def preview(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        if query.get('game_rel') == [asset] and not query.get('_t'):
+            from io import BytesIO
+            out = BytesIO()
+            Image.new('RGB', (2, 2), 'red').save(out, 'PNG')
+            return route.fulfill(body=out.getvalue(), content_type='image/png')
+        return route.continue_()
+
+    tab.route('**/api/preview?*', preview)
+    row = tab.locator(f'.sb-item[data-game-rel="{asset}"]')
+    tile = row.locator('.sb-thumb img:not(.image-swap)')
+
+    def assert_pixel(locator, color):
+        locator.evaluate('img => img.decode()')
+        actual = locator.evaluate("""img => {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+            return [...ctx.getImageData(0, 0, 1, 1).data];
+        }""")
+        assert actual == color, (actual, color, locator.get_attribute('src'))
+
+    tab.evaluate('loadSidebar()')
+    assert_pixel(tile, [255, 0, 0, 255])
+    Image.new('RGB', (2, 2), 'lime').save(a)
+    expected_a, expected_b = a.read_bytes(), b.read_bytes()
+    tab.evaluate("""({asset,ver}) => handleSSE({
+        file_changed: true, game_rel: asset, token: sidebarData[Object.keys(sidebarData).find(
+            key => sidebarData[key].game_rel === asset)].token, ver, project: 'Smoke A'
+    })""", {'asset': asset, 'ver': str(a.stat().st_mtime_ns)})
+    assert_pixel(tile, [0, 255, 0, 255])
+    for _ in range(2):
+        row.locator('.sb-check').evaluate('el => el.click()')
+        assert_pixel(tile, [0, 255, 0, 255])
+    tab.evaluate('loadSidebar()')
+    assert_pixel(tile, [0, 255, 0, 255])
+    tab.evaluate("""asset => {
+        const row = document.querySelector('.sb-item[data-game-rel="'+asset+'"]');
+        _showTrayPeek(row, sidebarData[row.dataset.token]);
+    }""", asset)
+    assert_pixel(tab.locator('.tray-peek-media img'), [0, 255, 0, 255])
+    try:
+        tab.evaluate("async () => { await _selectProject('Smoke B'); await loadSidebar(); }")
+        assert_pixel(tile, [0, 0, 255, 255])
+        assert (a.read_bytes(), b.read_bytes()) == (expected_a, expected_b)
+    finally:
+        tab.evaluate("async () => { await _selectProject('Smoke A'); await loadSidebar(); }")
+
+
 def run_editor_improvements_checks(context, url, checks):
     failures = []
     for scenario, description in (
@@ -191,6 +253,7 @@ def run_editor_improvements_checks(context, url, checks):
         (_mpc_history, 'MPC parameters support undo and redo'),
         (_texture_inspector, 'Texture wipe aligns with the image, samples either side and supports scrollable 200% zoom'),
         (_hud_frame_and_external_texture_save, 'HUD frame presets toggle cleanly and a real external save stays in the correct texture and project'),
+        (_tray_keeps_the_saved_texture, 'The Mod tray keeps edited pixels after deselect, reselect and refresh, and scopes them to the active project'),
         (_project_palette, 'A failed project palette write does not claim to save a colour'),
     ):
         tab = context.new_page()

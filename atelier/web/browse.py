@@ -524,13 +524,19 @@ def all_imported(game_rel=None):
                 if m:
                     cid, sid = m.group(1), m.group(2)
                     break
+            try:
+                stat = os.stat(fpath)
+            except FileNotFoundError:
+                # An external editor may replace the file while the tray is scanning.
+                continue
             items.append(catalogue.decorate({
                 "token": token(gr), "game_rel": gr, "name": name,
                 "file_type": ft,
                 "skin_id":   sid or "", "char_id": cid or "",
                 "char_name": char_name(cid) if cid else "",
                 "skin_name": skin_name(sid) if sid else "",
-                "mtime": int(os.path.getmtime(fpath)),
+                "mtime": int(stat.st_mtime),
+                **({"preview_version": str(stat.st_mtime_ns)} if ext == ".png" else {}),
                 # Default ON: only an asset the user explicitly switched off is deselected, so
                 # anything new to the project arrives included in the next export.
                 "selected": gr not in deselected,
