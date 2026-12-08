@@ -32,6 +32,35 @@ function hawkeyeSpareArrowRoots(root, mesh, clip) {
   return hidden;
 }
 
+export function authoredMeshClip(data, root, mesh, clip) {
+  if (data.version !== 2 || data.space !== 'atelier-gltf-local') throw Error('Rebuild this clip with the current animation decoder');
+  const tracks = [];
+  const hiddenArrows = data.duration > 0 ? hawkeyeSpareArrowRoots(root, mesh, clip) : new Set();
+  const holdCape = holdThorStandingCape(mesh, clip);
+  for (const track of data.tracks || []) {
+    // The shared standing sequence folds these capes into a skewed point.
+    // Let their bind drape follow the animated spine and shoulders.
+    if (holdCape && /^Cope_/i.test(track.bone)) continue;
+    const bone = root.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(track.bone));
+    if (!bone?.isBone) continue;
+    const times = track.times;
+    if (!Array.isArray(times) || times.length<2 || !times.every(Number.isFinite)) throw Error('Invalid animation times');
+    for (const [field,property,width,Track] of [['positions','position',3,THREE.VectorKeyframeTrack],['rotations','quaternion',4,THREE.QuaternionKeyframeTrack],['scales','scale',3,THREE.VectorKeyframeTrack]]) {
+      const values = track[field];
+      if (!values || (field === 'scales' && hiddenArrows.has(bone.uuid))) continue;
+      if (values.length !== times.length*width || !values.every(Number.isFinite)) throw Error('Invalid bone track');
+      tracks.push(new Track(`${bone.uuid}.${property}`,times,values));
+    }
+  }
+  if (!tracks.length) return null;
+  // The spare ability arrows are packed into the body rig. Scale only their
+  // roots in this idle so other poses and the quiver keep their own tracks.
+  for (const uuid of hiddenArrows) {
+    tracks.push(new THREE.VectorKeyframeTrack(`${uuid}.scale`, [0, data.duration], [0, 0, 0, 0, 0, 0]));
+  }
+  return new THREE.AnimationClip(data.name,data.duration,tracks);
+}
+
 export function createViewportAnimation(api) {
   let generation = 0, meshRel = '', selected = '', loaded = '', loading = false, discovering = false, playing = false;
   let mixers = [], embedded = [], entries = [], standingAdjustments = [];
@@ -106,42 +135,19 @@ export function createViewportAnimation(api) {
   }
 
   function bindAuthoredClip(data, object, mesh, clip) {
-    if (data.version !== 2 || data.space !== 'atelier-gltf-local') throw Error('Rebuild this clip with the current animation decoder');
     const {root} = object;
-    const tracks = [];
-    const hiddenArrows = data.duration > 0 ? hawkeyeSpareArrowRoots(root, mesh, clip) : new Set();
-    const holdCape = holdThorStandingCape(mesh, clip);
-    for (const track of data.tracks || []) {
-      // The shared standing sequence folds these capes into a skewed point.
-      // Let their bind drape follow the animated spine and shoulders.
-      if (holdCape && /^Cope_/i.test(track.bone)) continue;
-      const bone = root.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(track.bone));
-      if (!bone?.isBone) continue;
-      const times = track.times;
-      if (!Array.isArray(times) || times.length<2 || !times.every(Number.isFinite)) throw Error('Invalid animation times');
-      for (const [field,property,width,Track] of [['positions','position',3,THREE.VectorKeyframeTrack],['rotations','quaternion',4,THREE.QuaternionKeyframeTrack],['scales','scale',3,THREE.VectorKeyframeTrack]]) {
-        const values = track[field];
-        if (!values || (field === 'scales' && hiddenArrows.has(bone.uuid))) continue;
-        if (values.length !== times.length*width || !values.every(Number.isFinite)) throw Error('Invalid bone track');
-        tracks.push(new Track(`${bone.uuid}.${property}`,times,values));
-      }
-    }
-    if (!tracks.length) return 0;
-    // The spare ability arrows are packed into the body rig. Scale only their
-    // roots in this idle so other poses and the quiver keep their own tracks.
-    for (const uuid of hiddenArrows) {
-      tracks.push(new THREE.VectorKeyframeTrack(`${uuid}.scale`, [0, data.duration], [0, 0, 0, 0, 0, 0]));
-    }
+    const authored = authoredMeshClip(data,root,mesh,clip);
+    if (!authored) return 0;
     remember(root);
     const mixer = new THREE.AnimationMixer(root);
-    mixer.clipAction(new THREE.AnimationClip(data.name,data.duration,tracks)).setLoop(THREE.LoopRepeat,Infinity).play();
+    mixer.clipAction(authored).setLoop(THREE.LoopRepeat,Infinity).play();
     mixer.update(0); mixers.push(mixer);
     const adjust = api.prepareStandingAdjustment?.(object, clip);
     if (adjust) {
       adjust();
       standingAdjustments.push(adjust);
     }
-    return tracks.length;
+    return authored.tracks.length;
   }
 
   function apply(data, companions) {

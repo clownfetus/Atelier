@@ -170,10 +170,21 @@ restores the editable view.
   the project when opening in Blender**.
 
 Use the section eye controls to save which parts are hidden in the exported
-mesh. **Replace model** lets you choose the body or a separate weapon, then
-import a supported BLEND, FBX, GLB, PSK or cooked Unreal model with its companion
-files. Atelier keeps the game rig and physics assets. A different shape may need
-weight adjustments.
+mesh. In **Replace model**, choose the body or a separate weapon, then drop in
+a supported BLEND, FBX, GLB, PSK, model ZIP, or cooked Unreal model with its
+companion files. Atelier fits the replacement to the game rig and checks the
+rebuilt detail levels without adding anything to the mod tray.
+
+- **Preview the fit** compares the original and replacement at the same camera
+  angle and frame. Scrub the game idle if available, or check the rest pose.
+  The two previews show geometry; texture assignments are reported separately.
+- **Use replacement** adds the exact fitted mesh to your mod tray after you
+  confirm the review. It does not install the mod. **Discard fit** leaves any
+  existing project edits intact.
+- If the fit needs work, choose **Open fitted copy in Blender**, then use
+  **File → Save As** and fit the edited copy again. Use **Advanced fit and
+  texture options** for placement and import settings. Atelier keeps the game
+  rig and physics assets; a different shape may need manual weight adjustments.
 
 For a loose GLB, **Replace model** checks the file structure locally before
 upload when the validator is available. If it cannot check the file, Atelier

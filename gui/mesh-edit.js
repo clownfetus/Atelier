@@ -4,6 +4,77 @@
   let overlay,panel,title,description,status,choose,cancel,preview,input,item,busy=false,opener;
   let targets,bodyList,weaponList,weaponStatus,fitRow,targetGeneration=0,targetRequest;
   let returnContext = {}, busyProject = '', stopWorking = null;
+  let content, proofPanel, proofHost, scrub, scrubTime, motionStatus, materialStatus, fitStatus;
+  let confirmFit, acceptFit, blenderFit, discardFit, rest, fit = null, proofRequest;
+  const postJSON=(url, body, project)=>atelierFetch(url,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),project
+  }).then(response=>response.json());
+  function resetProof(discard=true){
+    const old=fit;fit=null;proofRequest?.abort();proofRequest=null;
+    proofPanel.hidden=acceptFit.hidden=blenderFit.hidden=discardFit.hidden=true;
+    content.hidden=false;choose.hidden=preview.hidden=false;confirmFit.checked=false;confirmFit.disabled=true;
+    acceptFit.disabled=true;scrub.disabled=true;rest.hidden=true;scrubTime.textContent='Rest pose';
+    if(old && discard)void postJSON('/api/mesh_fit_discard',{fit_token:old.token},old.project).catch(()=>{});
+  }
+  async function displayProof(result,project,target){
+    fit={token:result.fit_token,project,target};const active=fit;
+    const request=proofRequest=new AbortController();
+    proofPanel.hidden=acceptFit.hidden=blenderFit.hidden=discardFit.hidden=false;
+    acceptFit.disabled=true;blenderFit.disabled=false;
+    content.hidden=true;choose.hidden=preview.hidden=true;
+    const info=result.validation || {},bundle=info.material_bundle;
+    fitStatus.textContent='Fit: '+info.lods+' detail levels checked. '+(info.retained_weight_vertices ?? 0)+' vertices kept their weights; '+(info.transferred_weight_vertices ?? 0)+' used transferred weights.';
+    motionStatus.textContent='Motion: loading the comparison…';
+    materialStatus.textContent=bundle?'Materials: '+bundle.textures+' textures prepared for saving. This preview shows geometry only.':'Materials: no new textures assigned. This preview shows geometry only.';
+    if(info.preserved_parts?.length)fitStatus.textContent+=' Kept '+info.preserved_parts.length+' original parts (shown in teal).';
+    proofPanel.querySelector('h3').focus();
+    try{
+      const {showMeshFit}=await import('/static/mesh-fit-preview.js');
+      if(fit!==active || request.signal.aborted)return;
+      const result=await showMeshFit({
+        host:proofHost,scrub,readout:scrubTime,motion:motionStatus,rest,project,path:target.game_rel,
+        token:active.token,signal:request.signal,preserved:info.preserved_parts || []
+      });
+      if(fit!==active || !result)return;
+      confirmFit.disabled=false;
+      confirmFit.nextElementSibling.textContent=result.motionAvailable
+        ? 'I checked the replacement in motion.'
+        : 'I checked the rest pose and understand motion was not checked.';
+    }catch(error){
+      if(fit!==active)return;
+      motionStatus.textContent='Comparison unavailable. The replacement has not been added.';
+      showStatus(error.message+' Open the fitted copy in Blender or try another file.');
+    }
+  }
+  async function publishFit(){
+    if(busy||!fit||!confirmFit.checked||confirmFit.disabled||fit.project!==atelierProject())return;
+    const active=fit,{target,project}=active;
+    busy=true;acceptFit.disabled=discardFit.disabled=blenderFit.disabled=true;cancel.hidden=false;
+    choose.disabled=preview.disabled=true;confirmFit.disabled=true;busyProject=project;
+    showStatus('Adding the reviewed replacement to the mod tray.');showMotion();
+    try{
+      const result=await AtelierJobs.run('/api/mesh_fit_accept',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({fit_token:active.token,reviewed:true}),project
+      });
+      if(!result.ok)throw Error(result.error||'Replacement was not added.');
+      resetProof(false);
+      if(project===atelierProject() && overlay.classList.contains('active')){
+        refreshSidebarEntry(target.game_rel,target.name,'');renderGrid();returnContext.onChanged?.(target.game_rel);
+      }
+      showStatus('Model saved to the mod tray. Nothing was installed in the game.');
+      if(returnContext.preserveViewport){busy=false;hide();toast('Replacement added to the mod tray.','success');}
+      else if(overlay.classList.contains('active'))preview.focus();
+    }catch(error){
+      showStatus(error.message);
+      if(fit===active && project===atelierProject()){
+        confirmFit.disabled=false;acceptFit.disabled=!confirmFit.checked;
+        discardFit.disabled=blenderFit.disabled=false;
+      }
+    }finally{
+      stopMotion();busy=false;cancel.hidden=true;choose.disabled=preview.disabled=false;
+    }
+  }
   const skinOf=path=>/^Characters\/\d{4}\/(\d{7})(?:\/|$)/i.exec(path||'')?.[1];
   const importControls={};
   let glbCheck=null;
@@ -44,9 +115,10 @@
     const live=()=>busy&&overlay.classList.contains('active')&&busyProject===atelierProject();
     if(live())stopWorking=window.AtelierMaterialSaveFeedback?.saving(status,live,'mesh');
   }
-  function hide(){if(busy&&returnContext.preserveViewport){status.textContent='Wait for the replacement to finish, or cancel it before returning to Assembly.';return;}stopMotion();targetGeneration++;targetRequest?.abort();if(busy){overlay.classList.remove('active');return;}overlay.classList.remove('active');if(opener?.isConnected)opener.focus();}
+  function hide(){if(busy&&returnContext.preserveViewport){status.textContent='Wait for the replacement to finish, or cancel it before returning to Assembly.';return;}stopMotion();targetGeneration++;targetRequest?.abort();if(busy){overlay.classList.remove('active');return;}resetProof();overlay.classList.remove('active');if(opener?.isConnected)opener.focus();}
   function selectTarget(target){
     if(busy)return;
+    resetProof();
     item={...target};title.textContent='Replace '+(target.name||'model');description.textContent=target.game_rel;
     choose.textContent=target.kind==='weapon'?'Choose weapon replacement…':'Choose replacement…';input.value='';
     if(importControls.fit_weapon){importControls.fit_weapon.checked=target.kind==='weapon';fitRow.hidden=target.kind!=='weapon';}
@@ -102,8 +174,8 @@
     for(const [value,label] of [['auto','Automatic'],['centimetres','Centimetres'],['metres','Metres']])units.append(new Option(label,value));importControls.source_units=units;
     const unitsCopy=el('span');unitsCopy.append(el('strong','PSK source units'),el('small','Automatic checks matching bones to detect metres or centimetres. Choose a unit if the imported size is wrong.'));unitsRow.append(units,unitsCopy);
     const placement=el('details',undefined,'mesh-import-details');placement.append(el('summary','Size and placement'));
-    fitRow=el('label',undefined,'mesh-import-option');const fit=el('input');fit.type='checkbox';fit.id='mesh-import-fit_weapon';importControls.fit_weapon=fit;
-    const fitCopy=el('span');fitCopy.append(el('strong','Fit to original weapon'),el('small','Matches the original weapon’s size, centre and main axis. Review the grip and barrel direction in 3D; use rotation and offsets to adjust them.'));fitRow.append(fit,fitCopy);placement.append(fitRow);
+    fitRow=el('label',undefined,'mesh-import-option');const weaponFit=el('input');weaponFit.type='checkbox';weaponFit.id='mesh-import-fit_weapon';importControls.fit_weapon=weaponFit;
+    const fitCopy=el('span');fitCopy.append(el('strong','Fit to original weapon'),el('small','Matches the original weapon’s size, centre and main axis. Review the grip and barrel direction in 3D; use rotation and offsets to adjust them.'));fitRow.append(weaponFit,fitCopy);placement.append(fitRow);
     const transformGrid=el('div',undefined,'mesh-import-transform');
     for(const [key,label,value,min,max,step] of [
       ['scale','Scale',1,.001,1000,.001],['rotate_x','Rotate X (°)',0,-360,360,1],['rotate_y','Rotate Y (°)',0,-360,360,1],['rotate_z','Rotate Z (°)',0,-360,360,1],
@@ -128,14 +200,47 @@
     const close=el('button','Close','btn');close.addEventListener('click',hide);
     cancel=el('button','Cancel replacement','btn');cancel.hidden=true;cancel.addEventListener('click',()=>glbCheck?glbCheck.abort():AtelierJobs.cancelCurrent('mesh-replace'));
     preview=el('button','View in 3D','btn');preview.addEventListener('click',()=>{hide();if(!returnContext.preserveViewport)AtelierViewport.openMesh(item.game_rel,item.name);});
-    const actions=el('div',undefined,'mesh-edit-actions');actions.append(close,cancel,preview,choose);
-    const content=el('div',undefined,'mesh-edit-content');content.append(targets,help,rigHelp,coverage,repairRow,unitsRow,options,placement,textures,companions);
+    acceptFit=el('button','Use replacement','btn primary');acceptFit.addEventListener('click',publishFit);
+    discardFit=el('button','Discard fit','btn');discardFit.addEventListener('click',()=>{
+      resetProof();showStatus('Fit discarded. Your original and saved edits are unchanged.');choose.focus();
+    });
+    blenderFit=el('button','Open fitted copy in Blender','btn');blenderFit.addEventListener('click',async()=>{
+      if(!fit||busy)return;
+      const active=fit;blenderFit.disabled=true;
+      try{
+        const result=await postJSON('/api/mesh_fit_blender',{fit_token:active.token},active.project);
+        if(fit!==active)return;
+        if(!result.ok)throw Error(result.error||'Blender could not be opened.');
+        showStatus('Blender opened a temporary copy. Use Save As, then fit the edited file again.');
+      }catch(error){if(fit===active)showStatus(error.message);}
+      finally{if(fit===active)blenderFit.disabled=false;}
+    });
+    const actions=el('div',undefined,'mesh-edit-actions');actions.append(close,cancel,preview,choose,discardFit,blenderFit,acceptFit);
+    proofPanel=el('section',undefined,'mesh-fit-proof');
+    const proofTitle=el('h3','Preview the fit');proofTitle.tabIndex=-1;
+    const labels=el('div',undefined,'mesh-fit-labels');labels.append(el('span','Game original'),el('span','Fitted replacement'));
+    proofHost=el('div',undefined,'mesh-fit-canvas');
+    scrub=el('input');scrub.type='range';scrub.min='0';scrub.step='0.01';scrub.value='0';scrub.setAttribute('aria-label','Scrub both previews');
+    scrubTime=el('output','Rest pose');rest=el('button','Rest pose','btn');
+    const timeline=el('div',undefined,'mesh-fit-timeline');timeline.append(scrub,scrubTime,rest);
+    fitStatus=el('p');motionStatus=el('p');motionStatus.setAttribute('role','status');materialStatus=el('p');
+    const confirmation=el('label',undefined,'mesh-fit-confirm');
+    confirmFit=el('input');confirmFit.type='checkbox';confirmFit.addEventListener('change',()=>acceptFit.disabled=!confirmFit.checked);
+    confirmation.append(confirmFit,el('span','Check the preview first.'));
+    proofPanel.append(proofTitle,labels,proofHost,timeline,fitStatus,motionStatus,materialStatus,confirmation);
+    content=el('div',undefined,'mesh-edit-content');
+    const advanced=el('details',undefined,'mesh-import-details');advanced.append(el('summary','Advanced fit and texture options'),rigHelp,coverage,repairRow,unitsRow,options,placement,textures,companions);
+    const steps=el('p','Drop a model here or choose a file. Atelier fits it to the game rig so you can preview it before adding it to your mod.','mesh-fit-drop');
+    content.append(targets,steps,help,advanced);
+    panel.addEventListener('dragover',event=>{if(!busy&&!fit&&event.dataTransfer?.types.includes('Files'))event.preventDefault();});
+    panel.addEventListener('drop',event=>{event.preventDefault();if(!busy&&!fit&&event.dataTransfer?.files.length)replace([...event.dataTransfer.files]);});
+
     const feedback=el('div',undefined,'mesh-edit-feedback');feedback.append(status);
     const footer=el('div',undefined,'mesh-edit-footer');footer.append(feedback,actions);
-    panel.append(title,description,content,input,footer);overlay.append(panel);document.body.append(overlay);
+    panel.append(title,description,content,proofPanel,input,footer);resetProof(false);overlay.append(panel);document.body.append(overlay);
     AtelierJobDialogs.trap(overlay,panel,hide);
     window.addEventListener('atelier-job',event=>{const job=event.detail;if(busy&&job.kind==='mesh-replace')showStatus(job.stage);});
-    window.addEventListener('atelier:project-assets',()=>{if(busyProject!==atelierProject())stopMotion();});
+    window.addEventListener('atelier:project-assets',()=>{if(busyProject!==atelierProject())stopMotion();if(!busy&&fit&&fit.project!==atelierProject()){resetProof();showStatus('Project changed. Fit a replacement in the current project.');}});
     window.addEventListener('pagehide',stopMotion);
   }
   async function open(target, context={}){
@@ -143,7 +248,7 @@
     if(busy){overlay.classList.add('active');showMotion();panel.focus();return;}
     if(AtelierViewport?.hasPendingEdits()){AtelierViewport.focusPendingEdits();toast('Save or revert the current recolours before replacing a model.','warning');return;}
     if(!context.preserveViewport)await AtelierViewport?.close();
-    if(document.querySelector('#viewport-overlay.active'))return;
+    if(!context.preserveViewport && document.querySelector('#viewport-overlay.active'))return;
     if(!target?.game_rel)return;
     returnContext=context;
     opener=document.activeElement;selectTarget({...target,kind:/\/Weapons\//i.test(target.game_rel)?'weapon':'body'});
@@ -165,9 +270,9 @@
     }catch(error){toast(error.message,'warning');}
   }
   async function replace(files){
-    if(busy)return;
+    if(busy||fit)return;
     for(const control of Object.values(importControls))if(!control.checkValidity()){control.reportValidity();return;}
-    const project=atelierProject(),target={...item},form=new FormData();form.append('game_rel',target.game_rel);for(const file of files)form.append('files',file,file.name);
+    const project=atelierProject(),target={...item},form=new FormData();form.append('game_rel',target.game_rel);form.append('review','1');for(const file of files)form.append('files',file,file.name);
     form.append('options',JSON.stringify(Object.fromEntries(Object.entries(importControls).map(([key,control])=>[key,control.tagName==='SELECT'?control.value:control.type==='number'?control.valueAsNumber:control.checked]))));
     busy=true;choose.disabled=preview.disabled=true;for(const control of [...Object.values(importControls),...targets.querySelectorAll('button')])control.disabled=true;cancel.hidden=false;busyProject=project;
     try{
@@ -188,14 +293,15 @@
       showStatus('Uploading replacement files…');showMotion();
       const result=await AtelierJobs.run('/api/mesh_replace',{method:'POST',body:form,project});
       if(!result.ok)throw Error(result.error||(result.cancelled?'Replacement cancelled; existing edits were kept.':'Replacement failed'));
-      const info=result.validation,notes=glbNote?[glbNote]:[];
-      if(info.repaired_weight_vertices)notes.push('Incompatible weights were fitted to their original game sections.');
-      if(info.preserved_parts?.length)notes.push('Kept '+info.preserved_parts.length+' untouched part(s).');
-      if(info.morph_targets)notes.push(info.morph_targets+' original morph targets retained.');
-      if(info.material_bundle){notes.push(info.material_bundle.textures+' textures connected.');notes.push(...(info.material_bundle.notes||[]));}
-      notes.push(...(info.warnings||[]));
-      showStatus(`Model saved · ${info.lods} LODs checked\n${info.retained_weight_vertices} vertices kept their weights · ${info.transferred_weight_vertices} received transferred weights.`,notes);
-      if(project===atelierProject()){refreshSidebarEntry(target.game_rel,target.name,'');renderGrid();returnContext.onChanged?.(target.game_rel);}
+      if(!result.fit_token || result.state!=='fit-preview')throw Error('A fit preview was not returned.');
+      if(project!==atelierProject()||!overlay.classList.contains('active')){
+        void postJSON('/api/mesh_fit_discard',{fit_token:result.fit_token},project).catch(()=>{});return;
+      }
+      const info=result.validation||{},notes=[...(glbNote?[glbNote]:[]),...(info.warnings||[])];
+      if(info.repaired_weight_vertices)notes.push('Some weights were repaired to fit the game rig. Check those parts in motion.');
+      notes.push(...(info.material_bundle?.notes||[]));
+      showStatus('Preview only. No changes have been added to the mod tray.', notes);
+      void displayProof(result,project,target);
     }catch(error){showStatus(error.message);}
     finally{glbCheck=null;stopMotion();busy=false;choose.disabled=preview.disabled=false;for(const control of [...Object.values(importControls),...targets.querySelectorAll('button')])control.disabled=false;cancel.hidden=true;input.value='';}
   }

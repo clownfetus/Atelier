@@ -105,6 +105,52 @@ class Replacement(unittest.TestCase):
         self.assertEqual(json.loads(Path(base+'.mesh.json').read_text())['state'],'replacement')
         self.assertEqual(result['validation']['lods'],1)
 
+    def test_review_is_private_until_accept_and_uses_exact_preview(self):
+        from atelier.handlers import meshfit_preview as F
+        source=self.root/'model.glb';source.write_bytes(b'glTF')
+        def blender(script,args,label):
+            if label=='REPLACEMENT':
+                Path(args[2]).write_bytes(b'fitted');Path(args[3]).write_text('{"vertices":3}')
+            return label+'_OK'
+        def preview(mesh,lod,path,**options):
+            Path(path).write_bytes(b'cooked preview')
+        with patch.object(meshedit,'_resolve_base',return_value='vanilla'),patch.object(meshedit,'extract_blend'), \
+             patch.object(meshedit,'_run_blender',side_effect=blender),patch.object(meshedit,'stage_mesh',return_value={'applied':[{}],'uasset':'staged.uasset'}), \
+             patch('atelier.handlers.meshsurvey.probe',return_value={'status':'ok','warnings':[]}), \
+             patch('atelier.handlers.mesh.Mesh'),patch('atelier.handlers.mesh.export_glb',side_effect=preview):
+            result=M.prepare(self.gr,str(source),review=True)
+        token=result['fit_token'];self.addCleanup(F._remove,token)
+        base=C.project_base(self.gr)
+        self.assertEqual(result['state'],'fit-preview')
+        self.assertFalse(Path(base+'.blend').exists())
+        self.assertEqual(browse.all_imported(),[])
+        with F.use(token) as proof:
+            self.assertEqual(Path(proof.preview).read_bytes(),b'cooked preview')
+            Path(F.blender_copy(token)).write_bytes(b'hand edited copy')
+            self.assertEqual(Path(proof.blend).read_bytes(),b'fitted')
+        with tempfile.TemporaryDirectory() as other,C.project_context(other):
+            with self.assertRaises(ValueError):F.accept(token)
+        F.accept(token)
+        self.assertEqual(Path(base+'.blend').read_bytes(),b'fitted')
+        self.assertEqual(Path(base+'.mesh.glb').read_bytes(),b'cooked preview')
+        with self.assertRaises(ValueError):F.accept(token)
+
+    def test_fit_accept_rejects_concurrent_edit_and_discard_keeps_it(self):
+        from atelier.handlers import meshfit_preview as F
+        with tempfile.TemporaryDirectory() as tmp:
+            preview=Path(tmp,'model.glb');preview.write_bytes(b'preview')
+            blend=Path(tmp,'model.blend');blend.write_bytes(b'fitted')
+            changes=[{'path':name,'source':str(path),'before':None} for name,path in
+                     [('candidate.glb',preview),('candidate.blend',blend)]]
+            token=F.remember(str(self.root),self.gr,str(preview),str(blend),changes,{})
+        self.addCleanup(F._remove,token)
+        existing=self.root/'candidate.blend';existing.write_bytes(b'newer model')
+        with self.assertRaisesRegex(RuntimeError,'changed after preview'):F.accept(token)
+        F.discard(token)
+        self.assertEqual(existing.read_bytes(),b'newer model')
+        self.assertFalse((self.root/'candidate.glb').exists())
+        with self.assertRaises(ValueError):F.accept(token)
+
     def test_revert_also_publishes_a_native_idle_compatible_preview(self):
         from atelier.handlers import mesh
         from test_blender_import import FakeMesh

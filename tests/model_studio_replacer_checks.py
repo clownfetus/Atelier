@@ -56,7 +56,7 @@ async def main():
             assert await page.locator('.mesh-edit-target[aria-pressed=true]').count()==1
             assert await page.locator('.mesh-import-options input:checked').count()==3
             assert await page.locator('#mesh-import-keep_parts').is_checked()
-            assert 'custom physics are not created' in await page.locator('.mesh-edit-rig-help').inner_text()
+            assert 'custom physics are not created' in await page.locator('.mesh-edit-rig-help').text_content()
             button=await page.locator('#mesh-replace-choose').bounding_box()
             assert button and button['y']+button['height']<=960,button
             await page.screenshot(path=str(report/'weapon-destination.png'))
@@ -64,15 +64,17 @@ async def main():
             async def replacement(route):
                 uploads.append({'body':route.request.post_data_buffer.decode('latin1'),'project':unquote(route.request.headers.get('x-atelier-project',''))})
                 entered.set();await release.wait()
-                await route.fulfill(json={'ok':True,'validation':{'lods':4,'retained_weight_vertices':50,'transferred_weight_vertices':0}})
+                await route.fulfill(json={'ok':True,'state':'fit-preview','fit_token':'fixture-proof','validation':{'lods':4,'retained_weight_vertices':50,'transferred_weight_vertices':0}})
+            await page.route('**/static/mesh-fit-preview.js',lambda route:route.fulfill(content_type='application/javascript',body='export async function showMeshFit(){return {motionAvailable:true}}'))
             await page.route('**/api/mesh_replace',replacement)
+            await page.get_by_text('Advanced fit and texture options',exact=True).click()
             await page.locator('#mesh-import-keep_morphs').uncheck()
             await page.locator('#mesh-edit-overlay input[type=file]').set_input_files({'name':'replacement.glb','mimeType':'model/gltf-binary','buffer':triangle_glb()})
             await asyncio.wait_for(entered.wait(),20)
             assert await page.locator('.mesh-edit-target:enabled').count()==0
             assert await page.locator('#mesh-replace-choose').is_disabled()
             release.set()
-            await page.wait_for_function("document.getElementById('mesh-edit-status').textContent.includes('Model saved')")
+            await page.wait_for_function("document.getElementById('mesh-edit-status').textContent.includes('Preview only')")
             assert weapon['game_rel'] in uploads[0]['body'] and body['game_rel'] not in uploads[0]['body']
             assert '"keep_skeleton":true' in uploads[0]['body'] and '"keep_morphs":false' in uploads[0]['body']
             assert uploads[0]['project']==active
@@ -100,8 +102,9 @@ async def main():
                 await page.evaluate('target=>AtelierMeshEdit.open(target)',hood)
                 await page.locator('button[data-mesh="'+left+'"]').click()
                 assert await page.locator('#mesh-import-fit_weapon').is_checked()
-                assert '.zip' in await page.locator('#mesh-edit-overlay input[type=file]').get_attribute('accept')
                 await page.locator('.mesh-import-details').first.evaluate('e=>e.open=true')
+                assert '.zip' in await page.locator('#mesh-edit-overlay input[type=file]').get_attribute('accept')
+                await page.get_by_text('Size and placement',exact=True).click()
                 await page.locator('#mesh-import-scale').fill('1.1')
                 await page.locator('#mesh-import-rotate_z').fill('90')
                 await page.locator('.mesh-import-details').last.evaluate('e=>e.open=true')
@@ -113,7 +116,7 @@ async def main():
                 assert left in uploads[-1]['body'] and args.weapon_zip.name in uploads[-1]['body']
                 assert '"scale":1.1' in uploads[-1]['body'] and '"rotate_z":90' in uploads[-1]['body']
                 assert '"normal_encoding":"unity_ag"' in uploads[-1]['body'] and '"fit_weapon":true' in uploads[-1]['body']
-                release.set();await page.wait_for_function("document.getElementById('mesh-edit-status').textContent.includes('Model saved')")
+                release.set();await page.wait_for_function("document.getElementById('mesh-edit-status').textContent.includes('Preview only')")
                 await page.unroute('**/api/mesh_replace',replacement)
                 results['zip_bundle_upload']={'target':left,'archive':args.weapon_zip.name,'numeric_and_channel_options':True}
                 await page.get_by_role('button',name='Close',exact=True).last.click()

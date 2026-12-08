@@ -150,14 +150,64 @@ points=(points-center)@rotation.T*options.get('scale',1)+center+offset
 for vertex,point in zip(replacement.data.vertices,points):vertex.co=point
 replacement.data.update()
 surface_cache={}
+surface_distances={}
+def triangle_hit(point, index):
+    triangle=triangles[index]
+    factors=barycentric_transform(point,*(world[i] for i in triangle.vertices),Vector((1,0,0)),Vector((0,1,0)),Vector((0,0,1)))
+    return triangle,factors
+
+
 def surface(vertex):
     if vertex.index not in surface_cache:
         point,normal,index,distance=bvh.find_nearest(vertex.co)
         if index is None:raise ValueError('Could not transfer surface data from the character')
-        triangle=triangles[index]
-        factors=barycentric_transform(point,*(world[i] for i in triangle.vertices),Vector((1,0,0)),Vector((0,1,0)),Vector((0,0,1)))
-        surface_cache[vertex.index]=(triangle,factors)
+        surface_cache[vertex.index]=triangle_hit(point,index)
+        if section_fit:surface_distances[vertex.index]=distance
     return surface_cache[vertex.index]
+
+
+# Developer benchmark only: the shipping caller never sets this flag.
+# Preserve the existing closest surface for UVs, colours and morph projection.
+# Use a slot-local weight source only when every incident face provides the
+# same unique stock identity and the alternative is close and aligned.
+section_fit=source_info.get('section_fit_experiment') is True and options['keep_skeleton'] and not options.get('fit_weapon')
+section_fit_changed=0
+vertex_slots={}
+section_trees={}
+if section_fit:
+    name_counts={mat.name:sum(other==mat for other in stock_materials) for mat in stock_materials if mat}
+    parts={}
+    for tri_index,tri in enumerate(triangles):
+        parts.setdefault(tri.material_index,[]).append(tri_index)
+    for face in replacement.data.polygons:
+        donor_material=replacement.data.materials[face.material_index] if face.material_index<len(replacement.data.materials) else None
+        name=material_name(donor_material)
+        slot=stock_names.get(name) if name_counts.get(name)==1 else None
+        for index in face.vertices:
+            vertex_slots.setdefault(index,set()).add(slot)
+
+
+def weight_surface(vertex):
+    global section_fit_changed
+    hit=surface(vertex)
+    applicable=vertex_slots.get(vertex.index,())
+    if len(applicable)!=1:
+        return hit
+    slot=next(iter(applicable))
+    if slot is None or hit[0].material_index==slot or slot not in parts:
+        return hit
+    if slot not in section_trees:
+        ids=parts[slot]
+        section_trees[slot]=(ids,BVHTree.FromPolygons(world,[list(triangles[i].vertices) for i in ids],all_triangles=True))
+    ids,tree=section_trees[slot]
+    point,normal,index,distance=tree.find_nearest(vertex.co,.05)
+    if index is None or distance>surface_distances[vertex.index]+.035 or normal.dot(vertex.normal)<.65:
+        return hit
+    alternate=triangle_hit(point,ids[index])
+    if not all(original_weights[i] for i in alternate[0].vertices):
+        return hit
+    section_fit_changed+=1
+    return alternate
 same_topology=len(replacement.data.vertices)==len(original.data.vertices) and len(replacement.data.polygons)==len(original.data.polygons) and all(tuple(a.vertices)==tuple(b.vertices) for a,b in zip(replacement.data.polygons,original.data.polygons))
 retained=transferred=0
 for vertex in replacement.data.vertices:
@@ -166,7 +216,7 @@ for vertex in replacement.data.vertices:
     if weights and options['keep_weights']:retained+=1
     elif same_topology and options['keep_weights']:weights=original_weights[vertex.index];retained+=1
     else:
-        triangle,bary=surface(vertex);ids=triangle.vertices
+        triangle,bary=(weight_surface if section_fit else surface)(vertex);ids=triangle.vertices
         weights={}
         for i,factor in zip(ids,bary):
             for name,weight in original_weights[i].items():weights[name]=weights.get(name,0)+max(0,factor)*weight
@@ -280,5 +330,5 @@ bpy.context.view_layer.objects.active=replacement;replacement.select_set(True)
 bpy.ops.wm.save_as_mainfile(filepath=destination)
 with open(report,'w',encoding='utf-8') as stream:json.dump({'vertices':len(replacement.data.vertices),'faces':len(replacement.data.polygons),
     'retained_weight_vertices':retained,'transferred_weight_vertices':transferred,'default_skeleton':options['keep_skeleton'],
-    'materials':list(stock_names),'preserved_parts':preserved_parts,'source_scale':scale_info,'alignment':alignment,'source_channels':source_channels,'geometry_import':geometry_reports},stream)
+    'materials':list(stock_names),'preserved_parts':preserved_parts,'source_scale':scale_info,'alignment':alignment,'source_channels':source_channels,'geometry_import':geometry_reports,**({'section_fit_changed':section_fit_changed} if section_fit else {})},stream)
 print('REPLACEMENT_OK',destination)
