@@ -168,7 +168,11 @@
     <section id="library-specimen" aria-label="Selected asset" hidden>
       <div class="library-specimen-name"><span id="library-specimen-type"></span><strong id="library-specimen-label"></strong></div>
       <code id="library-specimen-path"></code>
-      <button class="btn" id="library-specimen-copy" type="button">Copy path</button>
+      <div class="library-specimen-actions">
+        <button class="btn" id="library-specimen-animated" type="button" hidden>Find animated texture</button>
+        <button class="btn" id="library-specimen-copy" type="button">Copy path</button>
+      </div>
+      <p id="library-specimen-nameplate-note" hidden>This is the static fallback. It does not replace the animation.</p>
     </section>
     <section id="home-pins" aria-label="Pinned folders" hidden></section>
     <section id="hero-roster" aria-label="Character roster" hidden></section>

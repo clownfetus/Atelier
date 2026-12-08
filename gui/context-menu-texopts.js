@@ -310,6 +310,8 @@ function _ctxItemsCard(card) {
       icon: 'copy', label: 'Copy object path', action: () => copyLibraryPath(objectPath, 'Object path'),
     });
   }
+  if (card.nameplateRole === 'static_fallback' && card.hasAnimatedAtlas)
+    items.push({icon:'compass', label:'Find animated texture', action:() => findAnimatedNameplateTexture(card.game_rel)});
   const showOnModel = window.AtelierAssetEditors?.showOnModelAction?.(card);
   if (showOnModel) items.push(showOnModel);
   if (card.readOnly) return items;
