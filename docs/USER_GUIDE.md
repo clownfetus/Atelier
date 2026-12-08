@@ -184,6 +184,9 @@ In **Assembly View**, click an exact surface in the Edited view while the
 model is still. Choose **Surface label** to show the selected mesh, material
 and verified texture slot over the model. The label clears when the view,
 selection or pose changes and does not change the asset.
+For hairstyles that use a separate colour and shine UV, follow the
+[hair texture workflow](tutorials/hair-textures.md) before repacking hair cards
+or replacing their textures.
 
 [Set up Blender and the Live Bridge](BLENDER.md#send-to-blender-or-export-a-portable-scene)
 

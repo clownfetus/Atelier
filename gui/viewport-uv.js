@@ -1,5 +1,7 @@
 // UV X-Ray is CPU-only and loaded on demand. Geometry and shared Three textures remain borrowed.
 import * as THREE from 'three';
+import {verifiedBinding} from './assembly-data.js';
+import {hasShadowUV} from './viewport-materials.js';
 
 const $ = id => document.getElementById(id);
 const mapSlots = {basecolor:'map', emissive:'emissiveMap', opacity:'alphaMap', normal:'normalMap', orm:'roughnessMap'};
@@ -101,6 +103,20 @@ export function mappingIssue(source, info, texture) {
   return '';
 }
 
+// These exact material parameters are wired to the second UV by the Hair
+// preview and Blender bridge. Do not infer a mapping for unnamed AO files or
+// for an inherited, ambiguous, or unverified material binding.
+export function hairUVSource(source, info) {
+  if (!verifiedBinding(info) || source?.inferred || source?.texture_class !== 'Texture2D') return '';
+  const exact = slot => String(slot || '').toLowerCase().replaceAll(' ', '');
+  const authored = (info.texture_sources || []).filter(item => !item.inferred && item.game_rel && item.texture_class === 'Texture2D');
+  if (!authored.some(item => item.slot === source.slot && item.game_rel === source.game_rel)) return '';
+  if (exact(source.slot) === 'shadowcolor(uv1)') return 'Hair colour / shadow';
+  const master = info.surface?.shader_master || info.surface?.parent || '';
+  const hair = /(?:^|_)hair(?:_|$)/i.test(master) || authored.some(item => exact(item.slot) === 'shadowcolor(uv1)');
+  return hair && exact(source.slot) === 'anisotropybrightness' ? 'Hair shine placement' : '';
+}
+
 export function createUVInspector(api) {
   const host = api.host;
   host.innerHTML = `
@@ -133,7 +149,8 @@ export function createUVInspector(api) {
     return width > 0 && height > 0 && width <= 16384 && height <= 16384 && width*height <= 67108864;
   }
   function refreshExport() {
-    $('viewport-uv-export').disabled = exporting || !layout || !exportSizeSupported();
+    const wrongHairUV = hairUVSource(selectedSource(),info) && Number(channelSelect.value) !== 1;
+    $('viewport-uv-export').disabled = exporting || !layout || wrongHairUV || !exportSizeSupported();
   }
   function sourceMap(source) {
     // Dye/eye maps are generated composites, not the source image identified by a texture slot.
@@ -227,15 +244,19 @@ export function createUVInspector(api) {
     const {width,height} = dimensions();
     $('viewport-uv-resolution').textContent = `${width.toLocaleString()} × ${height.toLocaleString()} px · ${source.custom ? 'Project custom texture' : source.embedded ? 'Embedded model image' : 'Project / decoded source image'}`;
     let issue = mappingIssue(source,info,texture);
+    const hair = hairUVSource(source,info);
+    if (hair && !hasShadowUV(surface.object.geometry)) issue = 'This hair section has no usable second UV (UV1). No layout is substituted.';
     if (!uvChannels(surface.object.geometry).length) issue = 'This mesh has no decoded UV channels. Overlay and export are unavailable.';
     if (!issue) try { layout = buildUVLayout(surface,channel,texture?.flipY ?? false); } catch (error) { issue = error.message; }
     if (issue) status(issue,true);
     else {
-      status(`${layout.triangles.toLocaleString()} triangle${layout.triangles === 1 ? '' : 's'} · Mesh UV layout. Cooked shader mapping unavailable.`);
+      status(hair && channel !== 1 ? 'Inspection only. Select UV1 to export the matching hair layout.' : `${layout.triangles.toLocaleString()} triangle${layout.triangles === 1 ? '' : 's'} · Mesh UV layout. Cooked shader mapping unavailable.`);
       refreshExport();
       if (!exportSizeSupported()) status('This source exceeds the v1 export limit (16,384 px per side / 64 megapixels). Its resolution will not be reduced.',true);
     }
-    $('viewport-uv-mapping-note').textContent = `${texture && channel !== texture.channel ? `UV${channel} is selected for inspection; the viewport texture uses UV${texture.channel}. ` : ''}This is the decoded mesh UV layout. Cooked shader UV transformations are unavailable and are not reconstructed.`;
+    const note = hair ? `${hair} uses the second UV (UV1) in Atelier’s hair preview. Keep base UVs and opacity masks intact. `
+      : texture && channel !== texture.channel ? `UV${channel} is selected for inspection; the viewport texture uses UV${texture.channel}. ` : '';
+    $('viewport-uv-mapping-note').textContent = `${note}This is the decoded mesh UV layout. Cooked shader UV transformations are unavailable and are not reconstructed.`;
     render();
   }
   async function loadSource() {
@@ -245,9 +266,10 @@ export function createUVInspector(api) {
     const source = selectedSource();
     if (!surface) return;
     const texture = sourceMap(source), channels = uvChannels(surface.object.geometry);
+    const preferred = hairUVSource(source,info) ? 1 : texture?.channel;
     channelSelect.replaceChildren(...channels.map(channel => new Option(`UV${channel}`,String(channel))));
     channelSelect.disabled = channels.length < 2;
-    channelSelect.value = String(channels.includes(texture?.channel) ? texture.channel : channels[0] ?? '');
+    channelSelect.value = String(channels.includes(preferred) ? preferred : channels[0] ?? '');
     updatePoint();
     if (!source) { status(info?.mapping_error || 'This section has no identifiable source textures. Overlay and export are unavailable.',true); return; }
     $('viewport-uv-source-path').textContent = source.game_rel || 'Embedded model image · no separate project asset identity';
@@ -286,7 +308,10 @@ export function createUVInspector(api) {
     $('viewport-uv-mesh').textContent = `${hit.object.name || 'Mesh'} · ${section}${Number.isInteger(info.slot_index) ? ` · Cooked slot ${info.slot_index}` : ''}${info.mesh_game_rel ? `\n${info.mesh_game_rel}` : ''}`;
     $('viewport-uv-material').textContent = `${api.label(hit.name)}\n${info.game_rel || info.mapping_error || hit.material.userData.slotName || hit.name}`;
     sources = textureSources(info,hit.material);
-    sourceSelect.replaceChildren(...sources.map((source,index) => new Option(`${source.slot}${source.custom ? ' · Custom' : ''}`,String(index))));
+    sourceSelect.replaceChildren(...sources.map((source,index) => {
+      const hair = hairUVSource(source,info);
+      return new Option(`${source.slot}${source.custom ? ' · Custom' : ''}${hair ? ' · UV1' : ''}`,String(index));
+    }));
     sourceSelect.disabled = sources.length < 2;
     sourceSelect.value = String(Math.max(0,sources.findIndex(source => source.role === 'basecolor')));
     $('viewport-uv-zoom').value = '1'; $('viewport-uv-scroll').scrollTo(0,0);
