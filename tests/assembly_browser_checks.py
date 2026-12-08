@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MESH = 'Characters/1029/1029001/Meshes/SK_AssemblyFixture'
 HOOK = r'''
 window.__assembly = {
+ meshes:()=>meshMeta.map(meta=>meta.game_rel),
  refresh:()=>refreshAssemblyMeshes(new Set(meshMeta.map(meta=>meta.game_rel))),
  orbitAndOpen:()=>{controls.rotateLeft(.12);const before=window.__assembly.state();document.querySelector('#assembly-material-context .assembly-primary').click();return before;},
  state:()=>({camera:camera.position.toArray(),target:controls.target.toArray(),selected:selectedMaterial,raf,
@@ -125,6 +126,15 @@ def run_assembly_checks(context, url, report, checks):
         tab.evaluate(open_mesh, MESH)
         tab.wait_for_selector('.assembly-section')
         tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
+        summon = 'Characters/1029/1029001/Weapons/Demon/Meshes/SK_WP_1029001_Demon'
+        tab.locator('#viewport-close').click()
+        tab.evaluate(open_mesh, summon)
+        tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
+        assert tab.evaluate('window.__assembly.meshes()') == [summon], 'A direct summon preview must not include Magik or her sword'
+        tab.locator('#viewport-close').click()
+        tab.evaluate(open_mesh, MESH)
+        tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
+        assert tab.evaluate('window.__assembly.meshes()') == [MESH]
         assert not thumbnails and not effects_reads, 'Opening Assembly must not extract every texture or effect'
         search = tab.get_by_role('searchbox', name='Find a surface or material')
         search.fill('Torso fixture')

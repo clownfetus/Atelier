@@ -2673,7 +2673,11 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
 
 async function openMesh(gameRel, name, skinId) {
   const skin=skinId || skinFromGameRel(gameRel);
-  if (skin) return open(skin,name,gameRel);
+  // A summoned demon is its own actor. Opening its exact Library asset must
+  // not fit it to Magik's hand or add her body and sword to the scene.
+  const summon = /^Characters\/1029\/(1029\d{3})\/Weapons\/Demon\/Meshes\/SK_WP_\1_Demon$/i
+    .test(gameRel.replaceAll('\\', '/'));
+  if (skin && !summon) return open(skin,name,gameRel);
   if (!(await canLeave())) return;
   init();
   viewportProject = window.atelierProject?.() || '';
