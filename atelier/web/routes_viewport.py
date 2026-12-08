@@ -154,6 +154,13 @@ def register(app, R):
             response.content_type = "application/json"
             return json.dumps({"error": str(e)})
         if glb and os.path.exists(glb):
+            if request.query.get("compression") == "meshopt":
+                from atelier.preview_meshopt import compressed_preview
+                compressed = compressed_preview(glb)
+                if compressed is not None:
+                    response.content_type = "model/gltf-binary"
+                    response.headers["Cache-Control"] = "no-store"
+                    return compressed
             result=static_file(os.path.basename(glb), root=os.path.dirname(glb),mimetype="model/gltf-binary")
             result.headers['Cache-Control']='no-store'
             return result

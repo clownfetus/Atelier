@@ -7,6 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader }    from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import './viewport-skinning.js';
+import { createPreviewGltfLoader } from './viewport-preview-gltf.js';
 import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor } from './viewport-effects.js';
@@ -37,6 +38,7 @@ async function loadErrorText(e) {
   return String(e && e.message || e);
 }
 const loader    = new GLTFLoader();
+const loadViewportGltf = createPreviewGltfLoader(loader);
 const texLoader = new THREE.TextureLoader();
 const texCache  = new Map();   // texGameRel -> THREE.Texture, shared/reused across opens (never re-uploaded)
 const texPending = new Map();
@@ -903,7 +905,7 @@ function showAllObjects() {
 async function preparePreviewRig(gltf, gameRel) {
   const rig = attachmentRig(gltf);
   showDaredevilShortClub(gltf.scene, gameRel, rig);
-  const mesh = path => loader.loadAsync('/api/model_gltf?original=1&game_rel='+encodeURIComponent(path));
+  const mesh = path => loadViewportGltf('/api/model_gltf?original=1&game_rel='+encodeURIComponent(path));
   const texture = path => texLoader.loadAsync(projectUrl('/api/texture_png?original=1&game_rel='+encodeURIComponent(path)));
   await Promise.all([
     loadWarlockStar(gameRel, gltf.scene, rig, mesh, texture, disposeTree),
@@ -922,7 +924,7 @@ async function loadObject(object, gen=generation) {
   if(!meta)return false;
   object.loading=(async()=>{
     try {
-      const gltf=await loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(meta.game_rel)}`);
+      const gltf=await loadViewportGltf(`/api/model_gltf?game_rel=${encodeURIComponent(meta.game_rel)}`);
       if(gen!==generation){disposeTree(gltf.scene);return false;}
       const rig=await preparePreviewRig(gltf, meta.game_rel);
       if(gen!==generation){disposeTree(gltf.scene);return false;}
@@ -1547,7 +1549,7 @@ async function refreshAssemblyMeshes(changed) {
     // Decode first so a failed replacement leaves the current scene inspectable.
     for (const [index, object] of objects.entries()) if (object.loaded && changed.has(meshMeta[index]?.game_rel)) {
       const meta = meshMeta[index];
-      const gltf = await loader.loadAsync('/api/model_gltf?game_rel='+encodeURIComponent(meta.game_rel));
+      const gltf = await loadViewportGltf('/api/model_gltf?game_rel='+encodeURIComponent(meta.game_rel));
       if(gen!==generation){disposeTree(gltf.scene);return;}
       const rig = await preparePreviewRig(gltf, meta.game_rel);
       if(gen!==generation){disposeTree(gltf.scene);return;}
@@ -2698,7 +2700,7 @@ async function openMesh(gameRel, name, skinId) {
   window.AtelierMotion?.viewportPoster?.begin({skinId:_sk, loading:$('viewport-loading')});
   startViewportLoader();
   try {
-    const gltf = await loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(gameRel)}`);
+    const gltf = await loadViewportGltf(`/api/model_gltf?game_rel=${encodeURIComponent(gameRel)}`);
     if (gen !== generation) { disposeTree(gltf.scene); return; }
     collectMats(gltf.scene,{game_rel:gameRel},gltf.parser);
     animation.register(gltf);
