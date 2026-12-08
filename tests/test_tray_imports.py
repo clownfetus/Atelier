@@ -84,6 +84,7 @@ class TrayImports(unittest.TestCase):
         self.assertFalse(entry['selected'])
         self.assertEqual(entry['opts'], {'blank': True})
         self.assertEqual(entry['modified'], entry['mtime'])
+        self.assertEqual(entry['preview_version'], str(path.stat().st_mtime_ns))
         self.assertEqual(path.read_bytes(), before)
 
     def test_new_texture_is_listed_in_its_own_import_response(self):
@@ -114,6 +115,20 @@ class TrayImports(unittest.TestCase):
         with C.project_context(str(self.project)), patch('atelier.asset_cache.by_name', return_value=self.gr):
             entries = B.all_imported(self.gr)
         self.assertEqual([entry['game_rel'] for entry in entries], [self.gr])
+
+    def test_preview_version_can_change_within_one_second(self):
+        path = self.write(self.gr)
+        first = 1_790_000_000_100_000_000
+        second = first + 200_000_000
+        with C.project_context(str(self.project)):
+            os.utime(path, ns=(first, first))
+            before = B.all_imported(self.gr)[0]
+            Image.new('RGBA', (2, 2), 'green').save(path)
+            os.utime(path, ns=(second, second))
+            after = B.all_imported(self.gr)[0]
+        self.assertEqual(before['mtime'], after['mtime'])
+        self.assertNotEqual(before['preview_version'], after['preview_version'])
+        self.assertEqual(after['preview_version'], str(path.stat().st_mtime_ns))
 
     def test_targeted_lookup_rejects_invalid_paths(self):
         with self.assertRaises(ValueError):

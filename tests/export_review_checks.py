@@ -4,7 +4,7 @@ from urllib.parse import quote
 from playwright.sync_api import expect
 
 
-def run_export_review_checks(page, context, url, report, checks):
+def run_export_review_checks(page, context, url, report, checks, *, audit_only=False):
     review = context.new_page()
     errors, installs, pending, conflicts, reveals, decisions = [], [], [], [], [], []
     held_checks = []
@@ -111,6 +111,14 @@ def run_export_review_checks(page, context, url, report, checks):
         assert 'Excluded changes · 2' in overlay.inner_text()
         slip = overlay.get_by_role('region', name='Package contents')
         expect(slip).to_be_visible()
+        expect(overlay.get_by_role('group', name='Mod composition:', exact=False)).to_be_visible()
+        if audit_only:
+            from scoped_a11y_checks import run_scoped_a11y_audit
+            for theme in ('dark', 'light'):
+                review.locator('#settings-theme').select_option(theme, force=True)
+                run_scoped_a11y_audit(review, report, checks, 'review-mod', theme)
+            assert not errors, errors
+            return
         expected_included = ['Characters/Fixture/MI_Body', 'Characters/Fixture/T_Body', 'Audio/Banks/bank-fixture/42']
         rows = slip.get_by_role('listitem')
         expect(rows.filter(has=review.get_by_text('Included', exact=True))).to_have_count(3)

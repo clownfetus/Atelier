@@ -1,7 +1,7 @@
 """Blender mesh export/import HTTP routes."""
 import os, sys, json, subprocess, tempfile
 from pathlib import Path
-from bottle import request, response
+from bottle import HTTPError, request, response, static_file
 
 
 def register(app, R):
@@ -61,6 +61,7 @@ def register(app, R):
     def api_mesh_replace():
         from atelier.handlers.meshreplace import prepare,import_options,MODEL_EXTENSIONS,COMPANIONS
         game_rel=request.forms.get('game_rel','')
+        review=request.forms.get('review') == '1'
         files=request.files.getall('files')
         if not game_rel or not files:return {'ok':False,'error':'Choose a mesh and replacement files'}
         import tempfile
@@ -83,10 +84,50 @@ def register(app, R):
                 if extension in MODEL_EXTENSIONS:sources.append(target)
                 else:companions.append(target)
             if len(sources)!=1:raise ValueError('Choose one model file, plus its material JSON, PNG textures or cooked companions')
-            def run(job):return prepare(game_rel,sources[0],options,companions)
+            def run(job):return prepare(game_rel,sources[0],options,companions,review=True) if review else prepare(game_rel,sources[0],options,companions)
             return R._submit_job('mesh-replace','Replace '+os.path.basename(game_rel),run,upload.cleanup)
         except BaseException:
             upload.cleanup();raise
+
+    @app.get('/api/mesh_fit_preview/<token>')
+    def api_mesh_fit_preview(token):
+        from atelier.handlers import meshfit_preview
+        try:
+            with meshfit_preview.use(token) as proof:
+                binary = static_file('preview.glb', root=proof.folder.name, mimetype='model/gltf-binary')
+                binary.set_header('Cache-Control', 'no-store')
+                return binary
+        except ValueError as error:
+            raise HTTPError(404, str(error)) from None
+
+    @app.post('/api/mesh_fit_accept')
+    def api_mesh_fit_accept():
+        from atelier.handlers import meshfit_preview
+        body = request.json or {}
+        if body.get('reviewed') is not True:
+            raise HTTPError(400, 'Confirm that you reviewed the fit first.')
+        return R._submit_job('mesh-replace', 'Use reviewed replacement',
+                             lambda job: meshfit_preview.accept(body.get('fit_token')))
+
+    @app.post('/api/mesh_fit_discard')
+    def api_mesh_fit_discard():
+        from atelier.handlers import meshfit_preview
+        try:
+            meshfit_preview.discard((request.json or {}).get('fit_token'))
+        except ValueError:
+            pass
+        return {'ok': True}
+
+    @app.post('/api/mesh_fit_blender')
+    def api_mesh_fit_blender():
+        from atelier.handlers import meshfit_preview, meshedit
+        try:
+            with meshfit_preview.use((request.json or {}).get('fit_token')):
+                path = meshfit_preview.blender_copy((request.json or {}).get('fit_token'))
+                subprocess.Popen([meshedit.find_blender(), '--disable-autoexec', path], creationflags=R.CNW)
+        except (OSError, ValueError, RuntimeError) as error:
+            return {'ok': False, 'error': str(error)}
+        return {'ok': True}
 
     @app.post("/api/mesh_blend_extract")
     def api_mesh_blend_extract():

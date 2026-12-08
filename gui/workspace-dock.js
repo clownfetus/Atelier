@@ -5,7 +5,7 @@
   const changes = new Map();          // project|game_rel|mtime -> Promise of colour changes
   const restored = new Set();         // edits Restore removed, so their Undo can refresh the stage
   let queue = Promise.resolve(), project = '', rendered = false;
-  let departures = [];
+  let departures = [], nextCheckId = 0;
 
   const tray = () => window.AtelierModTray;
 
@@ -75,12 +75,16 @@
     li.dataset.slotVersion = version(item);
     const check = document.createElement('input');
     check.type = 'checkbox'; check.className = 'workspace-slot-check';
+    check.id = 'workspace-slot-check-' + (++nextCheckId);
     check.checked = !!item.selected;
     check.title = item.selected ? 'Included in mod — untick to leave out' : 'Left out of mod — tick to include';
     check.setAttribute('aria-label', `Include ${label(item)} in mod`);
     check.onchange = () => tray()?.toggleSelected?.(item.token);
-    const text = document.createElement('span'); text.className = 'workspace-slot-text';
-    const name = document.createElement('strong'); name.textContent = label(item);
+    const text = document.createElement('label'); text.className = 'workspace-slot-text';
+    text.htmlFor = check.id;
+    const name = document.createElement('strong');
+    if (window.AtelierFileLabel && item.name === label(item)) window.AtelierFileLabel(name, item.name);
+    else name.textContent = label(item);
     const sub = document.createElement('span');
     sub.textContent = [kind[item.file_type] || 'Edit', costume(item), item.selected ? '' : 'Not in the mod'].filter(Boolean).join(' · ');
     text.append(name, sub);

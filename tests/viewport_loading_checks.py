@@ -44,7 +44,10 @@ def run_viewport_loading_checks(page, context, url, report, checks):
             tab.wait_for_function("/Loading materials|Loading textures/.test(document.getElementById('viewport-status').textContent)")
         def spinners():
             return tab.locator('#viewport-status .vp-load-status').count()
+        backlight = tab.locator('#viewport-texture-backlight')
+        effects = "(el) => { const s=getComputedStyle(el,'::before'); return [s.display,s.animationName,s.transform,s.filter]; }"
         open_viewer()
+        assert backlight.get_attribute('hidden') is not None
         first = requests[-1]
         tab.locator('#viewport-close').click()
         assert spinners()==0
@@ -66,9 +69,37 @@ def run_viewport_loading_checks(page, context, url, report, checks):
             open_viewer()
         texture_url = texture_request.value.url
         tab.wait_for_function("document.getElementById('viewport-status').textContent.includes('Loading textures')")
+        tab.evaluate("document.documentElement.dataset.motionMode='full'")
+        tab.wait_for_function("getComputedStyle(document.querySelector('#viewport-texture-backlight'),'::before').opacity > .5")
+        first_frame = backlight.evaluate(effects)
+        assert 'vp-texture-spectrum' in first_frame[1], first_frame
+        assert backlight.evaluate("el => getComputedStyle(el).pointerEvents") == 'none'
+        assert backlight.evaluate("el => el.nextElementSibling.id") == 'viewport-canvas'
+        assert backlight.get_attribute('aria-hidden') == 'true'
+        tab.wait_for_timeout(140)
+        frame = backlight.evaluate(effects)
+        assert first_frame[2] != frame[2] and first_frame[3] != frame[3], (first_frame, frame)
+        for theme in ('light', 'dark'):
+            tab.evaluate("(theme) => { document.documentElement.dataset.theme=theme; }", theme)
+            assert 'vp-texture-spectrum' in backlight.evaluate(effects)[1]
+            for motion in ('calm', 'off'):
+                tab.evaluate("(mode) => { document.documentElement.dataset.motionMode=mode; }", motion)
+                assert backlight.evaluate(effects)[0:2] == ['none','none']
+                assert 'Loading textures' in tab.locator('#viewport-status').inner_text()
+            tab.evaluate("document.documentElement.dataset.motionMode='full'")
+        tab.emulate_media(reduced_motion='reduce')
+        assert backlight.evaluate(effects)[0:2] == ['none','none']
+        tab.emulate_media(reduced_motion='no-preference',forced_colors='active')
+        assert backlight.evaluate(effects)[0:2] == ['none','none']
+        tab.emulate_media(forced_colors='none')
+        tab.evaluate("document.querySelector('#viewport-stage').dataset.gameScene='fixture'")
+        assert backlight.evaluate(effects)[0:2] == ['none','none']
+        tab.evaluate("delete document.querySelector('#viewport-stage').dataset.gameScene")
+        checks.append('Slow textures rotate and hue-cycle a behind-canvas light; Calm, Off, reduced motion, forced colours and 3D lobby suppress it')
         with tab.expect_event('requestfailed', predicate=lambda request: request.url == texture_url):
             tab.locator('#viewport-close').click()
             assert spinners()==0
+            assert backlight.get_attribute('hidden') is not None
         mode[0]='ready'
         tab.evaluate("AtelierViewport.open('1029001','Replacement model')")
         tab.locator('#assembly-material-browse').click()
@@ -93,7 +124,16 @@ def run_viewport_loading_checks(page, context, url, report, checks):
         tab.wait_for_function('document.getElementById("viewport-status").textContent==="Materials ready"')
         assert not errors,errors
         tab.locator('#viewport-close').click()
+        assert backlight.get_attribute('hidden') is not None
         checks.append('Shared texture slots download and decode one image while all three material assignments finish')
+        mode[0]='textures'
+        open_viewer()
+        tab.wait_for_function("!document.querySelector('#viewport-texture-backlight').hidden")
+        texture_requests[-1].fulfill(status=404, body='Fixture failure')
+        tab.wait_for_function("document.getElementById('viewport-status').dataset.kind==='warning'")
+        assert backlight.get_attribute('hidden') is not None
+        assert not errors,errors
+        checks.append('A failed texture ends the backlight without hiding the warning')
     finally:
         for route in held:
             try: route.abort()

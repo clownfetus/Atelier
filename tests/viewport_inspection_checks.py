@@ -2,6 +2,7 @@
 from io import BytesIO
 import base64
 import json
+import re
 from pathlib import Path
 import struct
 from urllib.parse import parse_qs, urlsplit
@@ -14,6 +15,12 @@ window.__inspection = {
   decoded:[],
   frame:frameCamera, pick:pickMaterial,
   presentation:()=>inspection.presentationState(),
+  studioRig() {
+    return {lighting:document.querySelector('#viewport-lighting').value,
+      exposure:renderer.toneMappingExposure, environment:scene.environmentIntensity,
+      directions:scene.children.filter(o=>o.isDirectionalLight).map(o=>[o.visible,o.intensity,...o.position.toArray()]),
+      bloom:inspection.presentationState().targets};
+  },
   hairSurface() {
     const draw=renderer.render;
     let surface;
@@ -440,6 +447,11 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         assert len(tab.evaluate('__inspection.decoded'))==1,'Hidden forms must not delay the first material batch'
         assert tab.evaluate('__inspection.state().unmappedMap'),'An unmapped section must retain its decoded texture'
         expect(tab.locator('#viewport-status')).to_have_text('Materials ready',timeout=15000)
+        studio_rig = tab.evaluate('__inspection.studioRig()')
+        assert studio_rig == {
+            'lighting':'studio','exposure':1,'environment':.45,'bloom':0,
+            'directions':[[True,1.58,.9,1.65,2.25],[True,.80,-1.45,.65,-1.85],[True,.42,1.35,.8,-1.7]]
+        }, studio_rig
         cosmic = tab.evaluate('__inspection.cosmicInputs()')
         assert cosmic['roles'] == {'basecolor':'Fabric', 'emissive':'Universe'}, cosmic
         assert abs(cosmic['opacity'] - .8075) < 1e-6 and not cosmic['depthWrite'] and cosmic['glow'] > 0, cosmic
@@ -575,6 +587,26 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
                 expect(menu.locator('.vp-popover')).to_be_in_viewport(ratio=.99)
                 tab.keyboard.press('Escape')
                 expect(menu.locator('summary').first).to_be_focused()
+        # Move the same real trigger near the lower-right corner to exercise the flip.
+        # Browser viewport sizes above represent the available CSS pixels at higher zoom.
+        model_menu = tab.locator('#viewport-model-menu')
+        model_trigger = model_menu.locator('summary').first
+        model_panel = model_menu.locator('.vp-popover')
+        style = tab.add_style_tag(content='#viewport-model-menu > summary { position:fixed; bottom:10px; right:6px; }')
+        try:
+            model_trigger.focus()
+            tab.keyboard.press('Enter')
+            expect(model_panel).to_have_attribute('data-floating-placement', re.compile(r'^top'))
+            expect(model_panel).to_be_in_viewport(ratio=.99)
+            assert model_panel.evaluate('el => typeof el.showPopover !== "function" || el.matches(":popover-open")')
+            tab.keyboard.press('Tab')
+            expect(model_menu.locator('#viewport-model-choice')).to_be_focused()
+            tab.keyboard.press('Escape')
+            expect(model_trigger).to_be_focused()
+            expect(model_panel).to_be_hidden()
+        finally:
+            style.evaluate('el => el.remove()')
+        checks.append('Model menu flips inward at the lower edge and retains keyboard navigation and focus')
         # System fallback fonts give the header actions different intrinsic widths.
         fallback = tab.add_style_tag(
             content='#viewport-box #viewport-head button { font-family: monospace; letter-spacing: .75px; }')
@@ -601,6 +633,8 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         for lighting in ('flat','emissive','studio'):
             tab.locator('#viewport-lighting').select_option(lighting)
             tab.wait_for_timeout(60)
+        assert tab.evaluate('__inspection.studioRig()') == studio_rig, 'Studio must restore its initial rig'
+        checks.append('Studio uses the same lobby-inspired rig on open and mode reset without enabling bloom')
         tab.locator('#viewport-canvas').focus(); tab.keyboard.press('w'); tab.keyboard.press('g'); tab.keyboard.press('1')
         assert tab.locator('#viewport-wireframe').get_attribute('aria-pressed') == 'true'
         assert tab.locator('#viewport-view').input_value() == 'front'

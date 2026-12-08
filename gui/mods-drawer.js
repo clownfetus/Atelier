@@ -248,7 +248,7 @@
       return;
     }
 
-    for (const mod of visible) {
+    for (const [index, mod] of visible.entries()) {
       const row = document.createElement('div');
       row.className = 'md-row' + (mod.enabled ? '' : ' is-disabled');
 
@@ -256,10 +256,12 @@
       meta.className = 'md-meta';
       const nameLine = document.createElement('div');
       nameLine.className = 'md-name-line';
-      const name = document.createElement('span');
+      const name = document.createElement('label');
+      name.htmlFor = 'md-mod-toggle-' + index;
       name.className = 'md-name';
-      name.textContent = mod.name;
-      name.title = mod.id;
+      if (window.AtelierFileLabel) window.AtelierFileLabel(name, mod.name);
+      else name.textContent = mod.name;
+      nameLine.title = mod.id;
       nameLine.append(name);
       if (mod.is_current) {
         const pill = document.createElement('span');
@@ -278,6 +280,7 @@
       sw.title = mod.enabled ? `Disable ${mod.name}` : `Enable ${mod.name}`;
       const input = document.createElement('input');
       input.type = 'checkbox';
+      input.id = name.htmlFor;
       input.checked = !!mod.enabled;
       input.disabled = !!state.game_running || !!clean?.active;
       input.dataset.modId = mod.id;

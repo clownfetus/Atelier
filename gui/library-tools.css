@@ -190,6 +190,8 @@
 #grid-area .card[data-library-kind] .card-specimen-meta {
   display:flex; width:100%; gap:4px; align-items:center; text-align:start;
   color:var(--muted); font:var(--studio-type-detail);
+  /* Keep the caption together without changing the height of mixed asset/folder rows. */
+  margin-block:4px -4px;
 }
 #grid-area .card[data-library-kind] .card-type-badge {
   position:static; flex:none; width:18px; height:18px; background:none; box-shadow:none;
@@ -226,6 +228,8 @@
   border-block-end:1px solid var(--border); color:var(--muted); font:var(--studio-type-detail);
 }
 .library-specimen-name { display:grid; min-width:0; }
+.library-specimen-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--studio-space-2); }
+#library-specimen-nameplate-note { grid-column:1 / -1; margin:0; color:var(--muted); }
 .library-specimen-name strong { color:var(--text); overflow-wrap:anywhere; }
 #library-specimen-path { min-width:0; overflow:auto; white-space:nowrap; color:var(--text); font:400 12px/1.5 var(--studio-mono); }
 @container library (width < 480px) {

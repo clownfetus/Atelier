@@ -26,6 +26,7 @@ export function createAssemblyView(api) {
   let thumbnails = new Map(), thumbPending = new Map(), thumbQueue = [], thumbReaders = 0, thumbGeneration = 0;
   let imageObserver = null, shelfSignature = '', syncFrame = 0;
   let worklight = null, cueSurface = null, returnedBinding = null, returnedCard = null;
+  let labelHit = null, labelPinned = false;
   let geometryCollapsed = false, compactSidebarOpen = false, texturesCollapsed = false, resizeState = null;
   let lastGeometrySection = null;
   const compactSidebar = matchMedia('(max-width:850px)');
@@ -71,7 +72,14 @@ export function createAssemblyView(api) {
   resourceResize.setAttribute('aria-label', 'Resize material panel'); $('viewport-materials').prepend(resourceResize);
 
   const selection = make('div', null, 'assembly-stage-selection'); selection.id = 'assembly-stage-selection';
-  selection.setAttribute('aria-live', 'polite'); stage.append(selection);
+  const selectionRoute = make('div', null, 'assembly-selection-route');
+  selectionRoute.setAttribute('aria-live', 'polite');
+  const labelToggle = make('button', 'Surface label'); labelToggle.id = 'assembly-surface-toggle';
+  labelToggle.type = 'button'; labelToggle.hidden = true;
+  labelToggle.setAttribute('aria-pressed', 'false');
+  const surfaceLabel = make('div', null, 'assembly-surface-marker');
+  surfaceLabel.id = 'assembly-surface-label'; surfaceLabel.hidden = true;
+  selection.append(selectionRoute, labelToggle); stage.append(selection, surfaceLabel);
   const focusPanel = make('button', 'Geometry & Effects', 'assembly-geometry-reopen'); focusPanel.id = 'assembly-geometry-reopen';
   focusPanel.type = 'button'; focusPanel.setAttribute('aria-controls', geometry.id); stage.append(focusPanel);
 
@@ -491,6 +499,69 @@ export function createAssemblyView(api) {
     returnedCard = card || null;
   }
 
+  function clearSurfaceLabel() {
+    labelHit = null; labelPinned = false;
+    hideSurfaceLabel();
+  }
+
+  function hideSurfaceLabel() {
+    if (document.activeElement === labelToggle) $('viewport-canvas').focus({preventScroll:true});
+    labelPinned = false;
+    labelToggle.hidden = surfaceLabel.hidden = true;
+    labelToggle.setAttribute('aria-pressed', 'false');
+    labelToggle.removeAttribute('aria-describedby');
+  }
+
+  function updateSurfaceLabel() {
+    const state = api.state(), hit = labelHit, info = selectedInfo();
+    if (!hit || !active || document.hidden || state.loading ||
+        panels.getAttribute('aria-expanded') === 'false' || state.selected !== hit.name ||
+        $('viewport-edited').getAttribute('aria-pressed') !== 'true' ||
+        $('viewport-showcase').getAttribute('aria-pressed') === 'true') return hideSurfaceLabel();
+    const section = hitSection(sections, hit);
+    const sources = boundTextures(info);
+    const candidates = texture
+      ? sources.filter(source => source.slot === texture.slot)
+      : sources.filter(source => source.role === 'basecolor');
+    const source = candidates.length === 1 ? candidates[0] : null;
+    if (!source || !libraryBinding(section, info, source) || (texture && source.game_rel !== texture.game_rel)) return hideSurfaceLabel();
+    const point = api.anchorPoint(hit);
+    if (!point) return hideSurfaceLabel();
+    const frame = stage.getBoundingClientRect();
+    const x = point.x - frame.left, y = point.y - frame.top;
+    // Leave room for the label and keep the pin itself on the sampled point.
+    const leftSide = x > frame.width / 2;
+    const room = Math.floor((leftSide ? x : frame.width - x) - 18);
+    if (room < 92) return hideSurfaceLabel();
+    labelToggle.hidden = false;
+    labelToggle.setAttribute('aria-pressed', String(labelPinned));
+    if (!labelPinned) return;
+    surfaceLabel.style.left = x + 'px';
+    surfaceLabel.style.top = y + 'px';
+    surfaceLabel.style.setProperty('--label-room', Math.min(240, room) + 'px');
+    surfaceLabel.classList.toggle('is-left', leftSide);
+    surfaceLabel.classList.toggle('is-above', y > frame.height / 2);
+    const route = make('p', null, 'assembly-surface-route');
+    route.append(pieceLabel('strong', section.object.name || section.owner.name, 'mesh'),
+      pieceLabel('span', leaf(info.game_rel), 'material'),
+      pieceLabel('span', source.slot, 'texture'));
+    surfaceLabel.replaceChildren(route);
+    surfaceLabel.hidden = false;
+    labelToggle.setAttribute('aria-describedby', surfaceLabel.id);
+  }
+
+  labelToggle.addEventListener('click', () => {
+    labelPinned = !labelPinned;
+    if (!labelPinned) {
+      surfaceLabel.hidden = true;
+      labelToggle.removeAttribute('aria-describedby');
+    }
+    updateSurfaceLabel();
+  });
+  labelToggle.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && labelPinned) { event.preventDefault(); event.stopPropagation(); labelToggle.click(); }
+  });
+
   function updateRelationships() {
     updateReturnedFile();
     const {data, selected} = api.state(), info = data[selected], picked = currentSection();
@@ -501,17 +572,18 @@ export function createAssemblyView(api) {
       card.setAttribute('aria-pressed', String(chosen));
     }
     api.highlight(active && selected ? texture || materialFocus ? {names} : {names:new Set([selected]), section:picked} : null);
-    selection.replaceChildren();
+    selectionRoute.replaceChildren();
     if (!selected) {
-      selection.append(make('span', 'Select a surface to see its material and textures.'));
+      selectionRoute.append(make('span', 'Select a surface to see its material and textures.'));
     } else {
       const trusted = verifiedBinding(info), textureCount = boundTextures(info).length;
       const meshNode = pieceLabel('strong', api.label(selected), picked ? 'mesh' : '');
       const matNode = pieceLabel('span', trusted ? leaf(info.game_rel) : 'Reference unverified', trusted ? 'material' : '');
       const texNode = pieceLabel('span', texture ? `${texture.slot} · ${names.size} slot(s)` : `${textureCount} texture${textureCount === 1 ? '' : 's'}`, textureCount ? 'texture' : '');
-      selection.append(meshNode, make('span', '→', 'assembly-connection-arrow'),
+      selectionRoute.append(meshNode, make('span', '→', 'assembly-connection-arrow'),
         matNode, make('span', '→', 'assembly-connection-arrow'), texNode);
     }
+    updateSurfaceLabel();
   }
 
   function renderEffects() {
@@ -649,7 +721,7 @@ export function createAssemblyView(api) {
     selectSidebarTab(next); next.focus();
   });
   function layout() {
-    clearLink();
+    clearLink(); clearSurfaceLabel();
     const sidebarExpanded = compactSidebar.matches ? compactSidebarOpen : !geometryCollapsed;
     box.classList.toggle('assembly-geometry-collapsed', geometryCollapsed);
     box.classList.toggle('assembly-sidebar-open', compactSidebarOpen);
@@ -675,7 +747,7 @@ export function createAssemblyView(api) {
   });
   $('assembly-textures-collapse').addEventListener('click', () => { texturesCollapsed = !texturesCollapsed; layout(); renderTextures(true); updateReturnedFile(); });
   function mountResize(handle, property, minimum, maximum, direction) {
-    const set = value => { clearLink(); const clamped = Math.round(Math.max(minimum, Math.min(maximum, value))); box.style.setProperty(property, `${clamped}px`); handle.setAttribute('aria-valuenow', clamped); api.resize(); };
+    const set = value => { clearLink(); clearSurfaceLabel(); const clamped = Math.round(Math.max(minimum, Math.min(maximum, value))); box.style.setProperty(property, `${clamped}px`); handle.setAttribute('aria-valuenow', clamped); api.resize(); };
     handle.setAttribute('aria-valuemin', minimum); handle.setAttribute('aria-valuemax', maximum);
     handle.addEventListener('pointerdown', event => {
       if (event.button !== 0) return;
@@ -694,7 +766,7 @@ export function createAssemblyView(api) {
   mountResize(resourceResize, '--assembly-material-width', 260, 460, -1);
   function setPanelsVisible(visible) {
     if (panels.getAttribute('aria-expanded') === String(visible)) return;
-    if (!visible) clearLink();
+    if (!visible) { clearLink(); clearSurfaceLabel(); }
     panels.setAttribute('aria-expanded', String(visible));
     panels.textContent = visible ? 'Hide panels' : 'Show panels';
     box.classList.toggle('assembly-panels-hidden', !visible);
@@ -707,10 +779,11 @@ export function createAssemblyView(api) {
   function setActive(value) {
     active = !!value; box.classList.toggle('is-assembly', active);
     geometry.hidden = shelf.hidden = context.hidden = resourceResize.hidden = selection.hidden = focusPanel.hidden = materialBrowse.hidden = !active;
-    if (!active) { returnedBinding = null; updateReturnedFile(); clearLink(); clearThumbnailWork(); effectsRequest?.abort(); effectsRequest = null; api.highlight(null); }
+    if (!active) { clearSurfaceLabel(); returnedBinding = null; updateReturnedFile(); clearLink(); clearThumbnailWork(); effectsRequest?.abort(); effectsRequest = null; api.highlight(null); }
     else { shelfSignature = ''; layout(); sync(); }
   }
   function reset() {
+    clearSurfaceLabel();
     returnedBinding = null; updateReturnedFile();
     surface = texture = cueSurface = null; materialFocus = false; lastMaterial = null; sections = []; effectsKey = ''; effectResults.clear();
     candidateMaterial = null;
@@ -724,15 +797,22 @@ export function createAssemblyView(api) {
   window.addEventListener('atelier:preferences', clearLink);
   stillWorklight.addEventListener('change', clearLink);
   window.addEventListener('resize', clearLink);
+  window.addEventListener('resize', clearSurfaceLabel);
+  for (const id of ['viewport-play','viewport-showcase','viewport-original','viewport-edited','viewport-wipe']) $(id)?.addEventListener('click', clearSurfaceLabel);
+  $('viewport-animation').addEventListener('change', clearSurfaceLabel);
+  $('viewport-scrub').addEventListener('input', clearSurfaceLabel);
+  $('viewport-canvas').addEventListener('pointerdown', clearSurfaceLabel);
   document.addEventListener('visibilitychange', clearLink);
+  document.addEventListener('visibilitychange', clearSurfaceLabel);
   $('viewport-canvas').addEventListener('pointerdown', clearLink);
   $('viewport-mat-section').addEventListener('scroll', clearLink);
   $('assembly-texture-cards').addEventListener('scroll', () => { if (texture) clearLink(); });
   window.addEventListener('atelier:project-assets', schedule);
   window.addEventListener('pagehide', () => { reset(); cancelAnimationFrame(syncFrame); });
   setActive(false);
-  return {setActive, sync:schedule, reset, canEditCandidate, resolveLibraryBinding, restoreLibraryBinding, clearWorklight:clearLink, surfacePicked(hit) {
-    clearLink();
+  return {setActive, sync:schedule, reset, canEditCandidate, resolveLibraryBinding, restoreLibraryBinding, clearWorklight:clearLink, clearSurfaceLabel, surfacePicked(hit) {
+    clearLink(); clearSurfaceLabel();
+    if (hit.point) labelHit = hit;
     surface = hit; texture = null; materialFocus = false; lastMaterial = hit.name;
     const info = api.state().data[hit.name];
     if (verifiedBinding(info)) cueSurface = {hit, material:assetKey(info.game_rel)};

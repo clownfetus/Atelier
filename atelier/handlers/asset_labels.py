@@ -32,7 +32,7 @@ _TABLES = {
     'skin': 'Data/DataTable/HeroGallery/UISkinTable.uasset',
     'hero': 'Data/DataTable/HeroGallery/UIHeroTable.uasset',
 }
-_CACHE_VERSION = 6
+_CACHE_VERSION = 7
 _LANGUAGE = 'en'
 _RETRY_MIN = 30.0
 _RETRY_MAX = 300.0
@@ -73,6 +73,14 @@ def asset_key(path):
     if name == 'none' or not all(part and part not in ('.', '..') and ':' not in part for part in path.split('/')):
         return ''
     return path
+
+
+def indexed_main_package(path, indexed):
+    key = asset_key(path)
+    entry = indexed.get(key + '.uasset') if key else None
+    if entry and entry[2].replace(chr(92), '/').rstrip('/').casefold() == 'marvel/content/marvel':
+        return entry[0]
+    return None
 
 
 def _rows(document):
@@ -313,7 +321,19 @@ def _collect_labels(documents, localisation, *, accessories=(), indexed=None):
             label = names.cosmetic(asset_id) or names.table_name(table, asset_id) or names.text(_field(fields, 'Name'))
             record = _record(label, kind, asset_id, asset_type='Texture2D')
             for field in links:
-                add(_soft_package(row.get(field)), record)
+                package = _soft_package(row.get(field))
+                if kind == 'nameplate' and field == 'SlimTexture' and row.get('Type') == 'DYNAMIC':
+                    source = _properties(row.get('DynamicCardSpine'))
+                    atlas_ref = _soft_package(source.get('altas') or source.get('Atlas'))
+                    atlas = (indexed_main_package(atlas_ref, indexed)
+                             if asset_key(atlas_ref).startswith('ui/spineanimation/') else None)
+                    fallback = {**record, 'label': label or f'Nameplate {asset_id}',
+                                'nameplate_role': 'static_fallback'}
+                    if atlas:
+                        fallback['nameplate_atlas'] = atlas
+                    add(package, fallback)
+                else:
+                    add(package, record)
 
     for asset_id, fields in _rows(documents.get('mood', {})):
         path = _soft_package(_field(fields, 'Icon').get('Value'))

@@ -1,0 +1,8 @@
+{
+  "name": "atelier-browser-a11y",
+  "private": true,
+  "description": "Opt-in audit tooling for Atelier's browser fixtures; not shipped with the app",
+  "devDependencies": {
+    "axe-core": "4.14.1"
+  }
+}

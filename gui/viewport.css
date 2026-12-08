@@ -52,6 +52,31 @@
 #viewport-stage[data-backdrop=solid] { background:var(--viewport-backdrop,#14161b); }
 #viewport-stage[data-backdrop=checker] { background-color:#b7bdc5; background-image:conic-gradient(#e0e3e8 25%,transparent 0 50%,#e0e3e8 0 75%,transparent 0); background-size:24px 24px; }
 #viewport-canvas { position:absolute; inset:58px 0 0; width:100%; height:calc(100% - 58px); display:block; background:transparent; outline-offset:-4px; touch-action:none; }
+/* Load-only light behind the transparent model canvas. The stage owns clipping,
+   so neither the rotating layer nor its comic-cell texture can bleed into the UI. */
+#viewport-texture-backlight { position:absolute; inset:58px 0 0; overflow:hidden; pointer-events:none; }
+#viewport-texture-backlight::before {
+  content:""; display:none; position:absolute; left:50%; top:50%;
+  width:min(83%,600px); aspect-ratio:1;
+  background:
+    radial-gradient(circle, rgb(9 14 29 / 44%) 1px, transparent 1.8px) 0 0 / 8px 8px,
+    conic-gradient(from -25deg, #a9f9ff, #238bfa 13%, #392b87 29%, #bd4dff 45%,
+      #ff759f 57%, #fcad57 68%, #79da84 84%, #a9f9ff);
+  mask-image:radial-gradient(circle, transparent 6%, rgb(0 0 0 / 88%) 24%, rgb(0 0 0 / 55%) 43%, transparent 70%);
+  opacity:0;
+}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  :root[data-motion-mode=full]:not([data-motion=reduce]):not([data-palette=contrast])
+  #viewport-overlay.active #viewport-stage:not([data-game-scene]) #viewport-texture-backlight:not([hidden])::before {
+    display:block;
+    animation:vp-texture-spectrum 6s linear 160ms infinite, vp-texture-light-in 240ms ease-out 160ms forwards;
+  }
+}
+@keyframes vp-texture-light-in { to { opacity:.78; } }
+@keyframes vp-texture-spectrum {
+  from { transform:translate(-50%,-50%) rotate(0turn); filter:hue-rotate(0deg); }
+  to   { transform:translate(-50%,-50%) rotate(1turn); filter:hue-rotate(360deg); }
+}
 .vp-showcase-backdrop,.vp-game-backdrop {position:absolute;inset:58px 0 0;width:100%;height:calc(100% - 58px);pointer-events:none;}
 #viewport-stage.vp-showcase:is([data-backdrop=gradient],[data-backdrop=emblem],[data-backdrop=story]) .vp-showcase-backdrop {background:#14161b;}
 #viewport-inspect-tools, #viewport-tools { position:absolute; z-index:5; top:20px; display:flex; align-items:center; gap:12px; padding:0; background:transparent; border:0; }
@@ -90,6 +115,24 @@
 #viewport-model-menu .vp-setting { flex-direction:column;align-items:stretch;gap:8px; }
 #viewport-box #viewport-model-choice, #viewport-box #viewport-chroma { width:100%;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
 #viewport-model-menu .vp-popover { width:340px;max-width:calc(100vw - 40px); }
+#viewport-box #viewport-model-menu .vp-popover[data-floating] {
+  position:fixed; inset:auto; margin:0; box-sizing:border-box; overscroll-behavior:contain;
+  max-width:var(--vp-floating-width,calc(100vw - 24px)); max-height:min(650px,var(--vp-floating-height,66vh));
+}
+#viewport-box #viewport-model-menu .vp-popover[data-floating]:not([data-floating-placement]) { visibility:hidden; }
+@keyframes vp-popover-unfold-up { from { clip-path:inset(100% -56px 0 -56px); translate:0 6px; } to { clip-path:inset(-56px); translate:0 0; } }
+@keyframes vp-popover-fold-down { from { clip-path:inset(-56px); translate:0 0; } to { clip-path:inset(100% -56px 0 -56px); translate:0 6px; } }
+#viewport-model-menu[open] > [data-floating-placement^=top] { animation-name:vp-popover-unfold-up; }
+#viewport-model-menu:not([open]) > [data-floating-placement^=top] { animation-name:vp-popover-fold-down; }
+@supports (transition-behavior:allow-discrete) {
+  #viewport-box #viewport-model-menu .vp-popover[data-floating][popover] {
+    transition:display var(--studio-motion-fold) allow-discrete, overlay var(--studio-motion-fold) allow-discrete;
+  }
+}
+:root[data-motion=reduce] #viewport-box #viewport-model-menu .vp-popover[data-floating] { transition:none; }
+@media (prefers-reduced-motion:reduce) {
+  #viewport-box #viewport-model-menu .vp-popover[data-floating] { transition:none; }
+}
 #viewport-model-menu select option { white-space:normal;overflow-wrap:anywhere; }
 .vp-setting { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:12px 0; font-size:var(--studio-text-detail); color:var(--muted); }
 #viewport-box .vp-setting select { width:160px; padding:6px 8px; }
@@ -251,7 +294,12 @@
 .vp-recolour-heading { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px 10px; margin-bottom:10px; }
 .vp-recolour h4 { margin:0; font-size:16px; font-weight:600; }
 .vp-recolour .vp-inspector-hint { margin:0 0 10px; }
-.vp-native-colour-regions > h4 { margin-bottom:5px; }
+.vp-native-colour-regions .vp-recolour-heading { margin-bottom:5px; }
+#viewport-box .vp-colour-help-button {
+  gap:0; width:32px; height:32px; min-height:32px; padding:0; flex:none;
+  border-color:transparent; border-radius:var(--studio-shape-full); background:transparent; color:var(--muted);
+}
+.vp-recolour .vp-colour-help { margin:0 0 10px; font:var(--studio-type-detail); color:var(--muted); }
 #viewport-material-editor[data-colour-regions-lead=true] > .vp-recolour { border-top:0; margin-top:0; padding-top:0; }
 .vp-recolour-file { display:block; margin:0 0 10px; font:400 var(--studio-text-micro)/1.45 var(--studio-mono); color:var(--muted); overflow-wrap:anywhere; user-select:text; }
 .vp-material-colours { display:block; border-top:1px solid var(--border); margin:10px 0; padding-top:10px; }

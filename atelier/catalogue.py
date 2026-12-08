@@ -563,6 +563,10 @@ class Catalogue:
             kind = asset_label['kind']
             item = {**item, 'display_name': asset_label['label'], 'asset_kind': kind,
                     'asset_kind_label': 'MVP' if kind == 'mvp' else kind.capitalize()}
+            if asset_label.get('nameplate_role') == 'static_fallback':
+                item['asset_kind_label'] = 'Animated nameplate / static fallback'
+                item['nameplate_role'] = 'static_fallback'
+                item['has_animated_atlas'] = bool(asset_label.get('nameplate_atlas'))
             hero = str(asset_label.get('hero_id') or '')
             skin = str(asset_label.get('skin_id') or '')
             if not hero and re.fullmatch(r'\d{7}', skin):

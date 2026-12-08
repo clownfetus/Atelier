@@ -170,10 +170,34 @@ restores the editable view.
   the project when opening in Blender**.
 
 Use the section eye controls to save which parts are hidden in the exported
-mesh. **Replace model** lets you choose the body or a separate weapon, then
-import a supported BLEND, FBX, GLB, PSK or cooked Unreal model with its companion
-files. Atelier keeps the game rig and physics assets. A different shape may need
-weight adjustments.
+mesh. In **Replace model**, choose the body or a separate weapon, then drop in
+a supported BLEND, FBX, GLB, PSK, model ZIP, or cooked Unreal model with its
+companion files. Atelier fits the replacement to the game rig and checks the
+rebuilt detail levels without adding anything to the mod tray.
+
+- **Preview the fit** compares the original and replacement at the same camera
+  angle and frame. Scrub the game idle if available, or check the rest pose.
+  The two previews show geometry; texture assignments are reported separately.
+- **Use replacement** adds the exact fitted mesh to your mod tray after you
+  confirm the review. It does not install the mod. **Discard fit** leaves any
+  existing project edits intact.
+- If the fit needs work, choose **Open fitted copy in Blender**, then use
+  **File → Save As** and fit the edited copy again. Use **Advanced fit and
+  texture options** for placement and import settings. Atelier keeps the game
+  rig and physics assets; a different shape may need manual weight adjustments.
+
+For a loose GLB, **Replace model** checks the file structure locally before
+upload when the validator is available. If it cannot check the file, Atelier
+continues with its existing import checks. Standalone `.gltf` files are not
+supported. A valid GLB can still have the wrong weights, rig or attachments for
+the selected costume; check the import report and preview before exporting.
+In **Assembly View**, click an exact surface in the Edited view while the
+model is still. Choose **Surface label** to show the selected mesh, material
+and verified texture slot over the model. The label clears when the view,
+selection or pose changes and does not change the asset.
+For hairstyles that use a separate colour and shine UV, follow the
+[hair texture workflow](tutorials/hair-textures.md) before repacking hair cards
+or replacing their textures.
 
 [Set up Blender and the Live Bridge](BLENDER.md#send-to-blender-or-export-a-portable-scene)
 
@@ -268,8 +292,9 @@ asset from a material or mesh.
 Choose a game **TextureCube** as the template in **Add custom asset…**, or import a
 supported game TextureCube and choose **Replace with Image** from its context
 menu. Supply a Radiance `.hdr` as a 2:1 panorama or a horizontal or vertical
-strip of six square faces. Six-face HDR `.dds` files can also retain their
-authored mips. Use face order **+X, −X, +Y, −Y, +Z, −Z** for strips.
+strip of six square faces, or a linear RGB `.exr` panorama. Six-face HDR
+`.dds` files can also retain their authored mips. Use face order
+**+X, −X, +Y, −Y, +Z, −Z** for strips.
 
 The template keeps its TextureCube type and FloatRGBA or BC6H format. Atelier
 stores the HDR payload as DDS and shows a tone-mapped PNG preview. Open a
@@ -277,10 +302,18 @@ material’s **Texture slots** and choose **Use my HDR cubemap…** to assign it
 reflection slot, then build the mod normally. When the slot uses a DXT1 game
 cubemap, Atelier builds a new BC6H cubemap for your HDR image.
 
-Faces are limited to 2048 pixels, and image inputs to 32 megapixels and 512 MB.
-This supports complete inline UE5 cubemaps. HDR Texture2D, EXR, virtual textures
-and cube arrays are unsupported. The [verification details](identity-hdr-blender-verification-2026-10-22.md)
-cover native packing and readback. In-game rendering still needs confirmation.
+For EXR, export a 2:1 single-part, scanline RGB panorama in linear sRGB/Rec.709,
+up to 4096 × 2048 and 112 MB. Use half or full float and None, ZIPS, ZIP or PIZ
+compression. Export without alpha and without a crop, overscan or offset canvas.
+Values must be finite and within the template’s half-float range. An unsigned
+BC6H template cannot retain negative values. To use a larger panorama, export
+a Radiance `.hdr` file instead.
+
+For `.hdr` and DDS, faces are limited to 2048 pixels and inputs to 32 megapixels
+and 512 MB. This workflow supports complete inline UE5 cubemaps, not HDR
+Texture2D, virtual textures or cube arrays. The [verification details](identity-hdr-blender-verification-2026-10-22.md)
+cover native packing and readback for the existing formats. In-game rendering
+still needs confirmation.
 
 ### Process S maps
 
@@ -299,6 +332,14 @@ the [standard non-separable Color formula](https://www.w3.org/TR/compositing-1/#
 Processed S maps appear in the Mod tray. **Activity** lists pairings and
 skipped paths. Original S inputs and a batch record are kept in
 `.atelier/s-map-backups/`. If publication fails, Atelier rolls back the batch.
+
+## Animated nameplates
+An animated nameplate's **static fallback** can be edited as an image, but changing
+it does not replace the animated card. In Library, select the fallback and use
+**Find animated texture** to open its atlas page when Atelier verifies a single
+texture from the installed Spine atlas. Keep the atlas dimensions, transparency
+and sprite positions intact; a flat banner PNG is not a replacement for it.
+Atelier does not author new Spine animations or choose among multiple atlas pages.
 
 ## Game audio
 

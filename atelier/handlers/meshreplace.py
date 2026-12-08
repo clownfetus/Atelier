@@ -54,14 +54,14 @@ def add(game_rel):
     return {'ok':True,'game_rel':game_rel,'state':json.loads(path.read_text(encoding='utf-8'))['state']}
 
 
-def prepare(game_rel,source,options=None,companions=()):
+def prepare(game_rel,source,options=None,companions=(),*,review=False):
     from atelier.handlers import meshedit,mesh,mesh_gltf,meshsurvey
     if Path(source).suffix.lower()=='.zip':
         from atelier.handlers.meshtextures import unpack_archive
         jobs.progress('Reading the model and textures from the ZIP…')
         with tempfile.TemporaryDirectory(prefix='atelier-model-archive-') as unpacked:
             model,files=unpack_archive(source,unpacked)
-            result=prepare(game_rel,model,options,[*files,*companions])
+            result=prepare(game_rel,model,options,[*files,*companions],review=review)
             result['archive_name']=Path(source).name
             return result
     base=target_base(game_rel);root=config.get_import_root()
@@ -80,7 +80,6 @@ def prepare(game_rel,source,options=None,companions=()):
         original=complete_mesh_source(game_rel)
         report=meshsurvey.probe(original)
     if report['status']!='ok':raise ValueError(meshsurvey.verdict_text(report))
-    parent=Path(base).parent;parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='atelier-model-replacement-') as temporary:
         work=Path(temporary)
         from atelier.handlers import meshtextures
@@ -149,6 +148,11 @@ def prepare(game_rel,source,options=None,companions=()):
         changes=[{'path':os.path.relpath(base+suffix,root).replace('\\','/'),'before':before[suffix],'source':str(path)}
                  for suffix,path in zip(suffixes,(candidate,preview,record))]
         if bundle:changes.extend(bundle['changes'])
+        if review:
+            from atelier.handlers.meshfit_preview import remember
+            jobs.checkpoint()
+            token=remember(root,game_rel,str(preview),str(candidate),changes,info)
+            return {'ok':True,'game_rel':game_rel,'state':'fit-preview','fit_token':token,'validation':info}
         jobs.checkpoint();jobs.begin_publication('Saving the validated replacement…')
         publish_project_files(root,changes)
     return {'ok':True,'game_rel':game_rel,'state':'replacement','validation':info}

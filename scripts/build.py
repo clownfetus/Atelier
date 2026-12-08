@@ -47,6 +47,17 @@ def find_iscc():
     raise SystemExit("Inno Setup 6 (ISCC.exe) not found: run scripts/bootstrap_windows.ps1 or set ISCC")
 
 
+def verify_frozen_openexr(executable):
+    """Check the actual frozen import table, not just the installed wheel."""
+    from PyInstaller.archive.readers import CArchiveReader
+
+    # OpenEXR's native module imports Imath at initialisation; modulegraph
+    # cannot see that import from the extension binary.
+    archive = CArchiveReader(str(executable)).open_embedded_archive("PYZ.pyz")
+    if "Imath" not in archive.toc:
+        raise SystemExit(f"The frozen OpenEXR decoder is missing Imath: {executable}")
+
+
 def write_installer_runtime_manifest():
     dist = ROOT / "dist"
     runtime = dist / "Atelier/_internal"
@@ -100,6 +111,12 @@ def main():
         ROOT / "packaging" / "Atelier.spec")
     if args.platform == "linux":
         (ROOT / "dist" / "Atelier" / "Atelier").chmod(0o755)
+
+    # Verify both Windows runtime slots, and the binary that goes into AppImage.
+    executable = ROOT / "dist" / "Atelier" / ("Atelier.exe" if args.platform == "windows" else "Atelier")
+    verify_frozen_openexr(executable)
+    if args.platform == "windows":
+        verify_frozen_openexr(ROOT / "dist" / "AtelierInstallerAlt.exe")
 
     step("Stage tools and audit the dist")
     run(sys.executable, "scripts/stage_tools.py", "--platform", args.platform)

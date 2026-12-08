@@ -72,7 +72,14 @@ Resting asset cards enclose the preview and label in a low-container surface wit
 a visible border, quiet hover fill and distinct imported-state outline.
 Left-aligned names occupy two lines so long explanatory
 folder labels do not stretch an entire row; full names remain in the card title
-and accessible name, and search still uses the complete text. Shape roles follow
+and accessible name, and search still uses the complete text. Keep artwork apart
+from the asset type and name, which form a single caption. In one-line asset and
+mod lists, shorten filenames in the middle so map suffixes, variants and file
+extensions stay visible. Keep the exact text available for hover and assistive
+tech; do not shorten IDs or alter search and export data. A visible label for a
+checkbox or switch activates that control, not a different row action. Setup
+can confirm a valid entry while typing, but waits for blur or Enter before
+showing an error for an edited field. Shape roles follow
 a unified Google AI-era contour scale: 999px pills for search, navigation switcher,
 project chip, filter pills and primary commit actions; 8px for fields and preview
 plates; 12px for workspace panes and cards; and 18px for floating overlays,
@@ -480,6 +487,12 @@ at 38% so the orbitable model reads over it, and the 420ms reveal sweep wipes it
 with its crest. Without a sweep it folds back down into the stage floor once appearance loading ends. Errors, empty results,
 closing and a newer open remove it at once; loading never waits for it, and it claims no moment
 of its own because it belongs to the studio's `viewport-load` moment.
+
+After geometry is visible, slow texture batches may show a rotating, hue-cycling
+comic-dot backlight behind the transparent canvas. It is Full-motion only and
+respects system reduced motion and high contrast. It does not light the mesh,
+appear in exports or override a rendered 3D lobby backdrop. The brief entrance
+delay is visual only; settlement, cancellation and close remove it immediately.
 
 Generic folder tiles crossfade between official Sharp closed/open folder outlines
 on hover or keyboard focus (180ms open, 150ms close), with a 1px open-pose lift.

@@ -30,15 +30,32 @@
     }
   }
 
+  // Private, per-tab ordering. An AbortController cannot retract a request the
+  // server already accepted, and new grids must supersede the tab's old ranges.
+  function createViewportId() {
+    try {
+      const random = window.crypto?.getRandomValues(new Uint8Array(16));
+      if (random) return Array.from(random, byte => byte.toString(16).padStart(2, '0')).join('');
+    } catch (_) { /* The host can block Web Crypto; use the legacy queue. */ }
+    return null;
+  }
+  const viewportId = createViewportId();
+  const visibleLimit = 256;
+  let viewportGeneration = 0;
+
   function create({project, request, makeFallback}) {
     const entries = new Map(), requests = new Set(), requeued = new Set();
     const portraitSizes = new ResizeObserver(resizePortraits);
     const portraitBox = 'devicePixelContentBoxSize' in ResizeObserverEntry.prototype
       ? 'device-pixel-content-box' : 'content-box';
-    let destroyed = false, timer = null, checking = false, deadline = 0;
+    let destroyed = false, timer = null, checking = false, deadline = 0, view = null;
     const usesArtwork = entry => entry.card.thumbnail && !entry.card.imported;
     const needsPreview = entry => !usesArtwork(entry) && !entry.loaded && !entry.failed;
-    const remaining = () => [...entries.values()].filter(e => e.queued && needsPreview(e));
+    const remaining = () => [...entries.values()].filter(e =>
+      e.queued && needsPreview(e) && (!view || view.keys.has(e.card.game_rel)));
+    const viewPayload = range => ({
+      game_rels: range.names, viewport: viewportId, generation: range.generation,
+    });
 
     function fail(entry, message = 'Preview unavailable — right-click to retry') {
       if (destroyed || entry.loaded) return;
@@ -53,6 +70,7 @@
         entry.thumb.appendChild(entry.fallback);
       }
       entry.fallback.hidden = false;
+      if (view && !remaining().length) schedule();
     }
 
     function load(entry, fresh = false) {
@@ -89,7 +107,7 @@
         thumb.removeAttribute('title');
         // It opens downwards out of its top edge over the plate; no fade, no travel (P4b.7).
         window.AtelierPolish?.play(img,[{clipPath:'inset(0 0 100% 0)'},{clipPath:'inset(0)'}],AtelierMotion.unfoldMs||280,AtelierMotion.ease.unfold);
-        if (!remaining().length) clearTimeout(timer);
+        if (!remaining().length) schedule();
       };
       img.onerror = () => {
         if (destroyed) return;
@@ -135,7 +153,17 @@
 
     function schedule() {
       clearTimeout(timer);
-      if (!destroyed && remaining().length) timer = setTimeout(check, 2000);
+      if (destroyed) return;
+      if (remaining().length) timer = setTimeout(check, 2000);
+      else if (view?.overflow) {
+        // Exceptionally large viewports drain one bounded set before asking for
+        // the rest. Ordinary grid sizes need just the first visible set.
+        const selected = view;
+        selected.overflow = false;
+        queueMicrotask(() => {
+          if (!destroyed && view === selected) start(false, selected.paths, true);
+        });
+      }
     }
 
     async function check() {
@@ -145,9 +173,10 @@
         return;
       }
       checking = true;
+      const selected = view;
       try {
         const status = await post('/api/thumb_status', {game_rels: remaining().map(e => e.card.game_rel)});
-        if (destroyed) return;
+        if (destroyed || view !== selected) return;
         if (!status?.ok) throw Error('Thumbnail status unavailable');
         apply(status);
         // A backend restart loses queued jobs, but the visible grid can enqueue them once again.
@@ -156,11 +185,11 @@
         missing.filter(gr => requeued.has(gr)).forEach(gr => fail(entries.get(gr)));
         if (retry.length) {
           retry.forEach(gr => requeued.add(gr));
-          const resumed = await post('/api/prefetch_thumbs', {game_rels: retry});
-          if (!destroyed && resumed?.ok) apply(resumed);
+          const resumed = await post('/api/prefetch_thumbs', selected ? viewPayload(selected) : {game_rels: retry});
+          if (!destroyed && view === selected && resumed?.ok) apply(resumed);
         }
       } catch (_) {
-        if (!destroyed) {
+        if (!destroyed && view === selected) {
           // Includes older backends without a status endpoint: one final cache read,
           // then a truthful fallback instead of an unbounded spinner.
           remaining().forEach(e => load(e, true));
@@ -168,23 +197,42 @@
       } finally { checking = false; schedule(); }
     }
 
-    async function start(retry = false, paths = null) {
+    async function start(retry = false, paths = null, refill = false) {
       if (destroyed) return;
       const candidates = paths ? paths.map(path => entries.get(path)).filter(Boolean) : [...entries.values()];
-      const batch = candidates.filter(entry => !entry.queued && needsPreview(entry));
-      if (!batch.length) return;
+      let batch, payload;
+      if (paths && viewportId) {
+        const selection = candidates.filter(entry => !usesArtwork(entry)).map(e => e.card.game_rel).join('\0');
+        if (!refill && view?.selection === selection) return;
+        const needed = candidates.filter(needsPreview);
+        batch = needed.slice(0, visibleLimit);
+        if (!batch.length && !view) return;
+        const names = batch.map(entry => entry.card.game_rel);
+        view = {selection, paths, names, keys: new Set(names), generation: ++viewportGeneration,
+          overflow: needed.length > visibleLimit};
+        // Old status replies should not replace the new viewport; releasing
+        // their HTTP requests does not cancel any already-running native work.
+        requests.forEach(controller => controller.abort());
+        payload = viewPayload(view);
+      } else {
+        batch = candidates.filter(entry => !entry.queued && needsPreview(entry));
+        if (!batch.length) return;
+        payload = {game_rels: batch.map(entry => entry.card.game_rel)};
+      }
+      const selected = view;
       for (const entry of batch) entry.queued = true;
       deadline = Date.now() + 180000;
       try {
-        const status = await post('/api/prefetch_thumbs', {
-          game_rels: batch.map(e => e.card.game_rel), ...(retry ? {retry: true} : {})});
-        if (destroyed) return;
+        const status = await post('/api/prefetch_thumbs', {...payload, ...(retry ? {retry: true} : {})});
+        if (destroyed || view !== selected) return;
         if (!status?.ok) throw Error('Thumbnail request unavailable');
         apply(status);
       } catch (_) {
-        if (!destroyed) batch.filter(e => entries.get(e.card.game_rel) === e && needsPreview(e)).forEach(e => load(e, true));
+        if (!destroyed && view === selected) {
+          batch.filter(e => entries.get(e.card.game_rel) === e && needsPreview(e)).forEach(e => load(e, true));
+        }
       }
-      schedule();
+      if (view === selected) schedule();
     }
 
     function handleEvent(data) {
@@ -205,6 +253,11 @@
       portraitSizes.disconnect();
       clearTimeout(timer);
       requests.forEach(controller => controller.abort());
+      if (view?.names.length) {
+        // Leaving a virtual grid for an empty/non-virtual surface still retires
+        // that tab's unstarted work. Do not await or repaint from this message.
+        post('/api/prefetch_thumbs', viewPayload({names: [], generation: ++viewportGeneration})).catch(() => {});
+      }
       entries.forEach(entry => {
         clearTimeout(entry.imageTimer);
         entry.img.onload = null; entry.img.onerror = null;

@@ -88,7 +88,18 @@
 .is-assembly #viewport-wipe-line::after { background:var(--acc); border-color:var(--md-sys-color-on-primary); }
 .is-assembly #viewport-wipe-range { bottom:58px; }
 .assembly-stage-selection { position:absolute; bottom:12px; left:16px; right:16px; display:flex; align-items:center; gap:var(--studio-space-2); min-height:var(--studio-control-height); padding:var(--studio-space-2) var(--studio-space-3); border:1px solid color-mix(in srgb,var(--border2) 76%,transparent); border-radius:var(--studio-shape-small); color:var(--muted); font:var(--studio-type-detail); background:color-mix(in srgb,var(--bg2) 90%,transparent); box-shadow:0 4px 16px rgb(0 0 0 / 18%); pointer-events:none; z-index:2; }
-.assembly-stage-selection > * { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.assembly-selection-route { display:flex; align-items:center; gap:inherit; flex:1; min-width:0; overflow:hidden; }
+.assembly-selection-route > * { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#viewport-box #assembly-surface-toggle { pointer-events:auto; flex:none; padding-inline:var(--studio-space-2); white-space:nowrap; }
+.assembly-surface-marker { position:absolute; width:1px; height:1px; pointer-events:none; z-index:2; color:var(--text); }
+.assembly-surface-marker::before { content:''; display:block; position:absolute; left:-4px; top:-4px; width:8px; height:8px; border:2px solid var(--text); border-radius:50%; background:var(--bg2); }
+.assembly-surface-route { display:grid; gap:var(--studio-space-1); position:absolute; margin:0;
+  top:8px; left:10px; width:max-content; max-width:var(--label-room,240px); padding:var(--studio-space-2);
+  font:var(--studio-type-detail); border:1px solid var(--border2); border-radius:var(--studio-shape-small);
+  background:var(--bg2); box-shadow:var(--studio-elevation-menu); overflow-wrap:anywhere; }
+.assembly-surface-marker.is-left .assembly-surface-route { left:auto; right:10px; }
+.assembly-surface-marker.is-above .assembly-surface-route { top:auto; bottom:8px; }
+#viewport-stage:has(.vp-menu[open]) .assembly-surface-marker { visibility:hidden; }
 .assembly-stage-selection strong { color:var(--text); font-weight:600; flex-shrink:0; max-width:40%; padding:3px 7px; border-radius:var(--studio-shape-xs); background:var(--vp-selected); }
 .assembly-piece[data-piece] { display:inline-flex; align-items:center; gap:6px; min-width:0; }
 .assembly-piece[data-piece]::before { content:''; width:10px; height:10px; flex:none; }

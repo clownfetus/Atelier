@@ -265,6 +265,9 @@ function closePaths() {
   if (!_pathsMode) return false;
   const opener = _pathsSession?.opener;
   _pathsSession = null;
+  _setupEditingField = '';
+  clearTimeout(_validateTimer);
+  _validateAbort?.abort();
   _setSetupLoading(false);
   ++_setupLoadingRevision;
   _setupOverlay.classList.remove('active');
@@ -286,7 +289,20 @@ blenderProjectTexturesToggle.addEventListener('change', event => _store.set('ate
 let _validateGen = 0;
 let _validateTimer = 0;
 let _validateAbort = null;
-function scheduleValidateSetup() {
+let _setupEditingField = '';
+const _setupValidatedFields = ['setup-path', 'setup-usmap', 'setup-aes', 'setup-mods', 'setup-blender', 'setup-image-editor'];
+
+function scheduleValidateSetup(event) {
+  const field = event.currentTarget;
+  _setupEditingField = field.id;
+  ++_validateGen;
+  _validateAbort?.abort();
+  field.classList.remove('setup-valid', 'setup-invalid');
+  document.getElementById('setup-save').disabled = true;
+  const status = document.getElementById('setup-status');
+  status.className = '';
+  status.replaceChildren();
+  _setupPresent(setup => setup?.typing(field.id));
   clearTimeout(_validateTimer);
   _validateTimer = setTimeout(() => { _validateTimer = 0; validateSetup(); }, 200);
 }
@@ -297,6 +313,7 @@ async function validateSetup() {
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   _validateAbort = controller;
   const gen     = ++_validateGen;
+  const revision = _setupLoadingRevision;
   const path    = document.getElementById("setup-path").value.trim();
   const usmap   = document.getElementById("setup-usmap").value.trim();
   const key     = document.getElementById("setup-aes").value.trim();
@@ -323,7 +340,7 @@ async function validateSetup() {
     editor ? fetchJson(`/api/validate_image_editor?path=${encodeURIComponent(editor)}`) : Promise.resolve(null),
   ]);
 
-  if (gen !== _validateGen) return;
+  if (gen !== _validateGen || revision !== _setupLoadingRevision) return;
 
   let pakStatus = "", pakMsg = "";
   if (pakData) {
@@ -344,23 +361,32 @@ async function validateSetup() {
   const pakOk    = pakStatus === "ok";
   const usmapOk  = usmapStatus === "ok";
   const keyOk    = keyStatus === "ok";
-  const pakBad   = pakStatus === "wrong_folder" || pakStatus === "missing";
-  const usmapBad = usmapStatus === "invalid" || usmapStatus === "missing";
-  const keyBad   = keyStatus === "invalid";
+  // A successful check can mark a completed value ready without interrupting it.
+  // Errors for the field being edited are shown only after the person commits it.
+  const editing = id => _setupEditingField === id;
+  const pakBad   = !editing('setup-path') && (pakStatus === "wrong_folder" || pakStatus === "missing");
+  const usmapBad = !editing('setup-usmap') && (usmapStatus === "invalid" || usmapStatus === "missing");
+  const keyBad   = !editing('setup-aes') && keyStatus === "invalid";
+  const keyMissing = !editing('setup-aes') && pakOk && usmapOk && !key;
   const modsOk   = modsStatus === "ok";
-  const modsBad  = modsStatus === "invalid";
+  const modsBad  = !editing('setup-mods') && modsStatus === "invalid";
   const blenderOk  = blenderStatus === "ok";
-  const blenderBad = blenderStatus === "invalid" || blenderStatus === "missing";
-  const editorBad  = editorStatus === "invalid" || editorStatus === "missing";
+  const blenderBad = !editing('setup-blender') && (blenderStatus === "invalid" || blenderStatus === "missing");
+  const editorBad  = !editing('setup-image-editor') && (editorStatus === "invalid" || editorStatus === "missing");
+  const editedValueChecked = !_setupEditingField || ({
+    'setup-path': pakOk, 'setup-usmap': usmapOk, 'setup-aes': keyOk,
+    'setup-mods': !mods || modsOk, 'setup-blender': !blender || blenderOk,
+    'setup-image-editor': !editor || editorStatus === 'ok',
+  })[_setupEditingField];
   const pathsDirty = _pathsMode && _setupPathsDirty();
   if (_pathsMode) {
     const cancelBtn = document.getElementById("setup-cancel");
     if (cancelBtn) cancelBtn.textContent = pathsDirty ? "Cancel" : "Close";
   }
-  window.AtelierSettingsTabs?.setTabError('paths', pakBad || usmapBad || keyBad || (pakOk && usmapOk && !key) || blenderBad || editorBad);
+  window.AtelierSettingsTabs?.setTabError('paths', pakBad || usmapBad || keyBad || keyMissing || blenderBad || editorBad);
   window.AtelierSettingsTabs?.setTabError('export', modsBad);
 
-  if (pakOk && usmapOk && keyOk && !modsBad) {
+  if (pakOk && usmapOk && keyOk && !modsBad && editedValueChecked) {
     el.className = "ok";
     const okMsg = !_pathsMode ? "All valid"
       : pathsDirty ? "All valid · Unsaved path changes"
@@ -383,7 +409,7 @@ async function validateSetup() {
     } else if (modsBad) {
       el.className = "error";
       el.innerHTML = '<i data-lucide="x-circle" size="13"></i> Mods folder path is not a folder';
-    } else if (pakOk && usmapOk && !key) {
+    } else if (keyMissing) {
       el.className = "error";
       el.innerHTML = '<i data-lucide="x-circle" size="13"></i> Key missing';
     } else {
@@ -400,7 +426,7 @@ async function validateSetup() {
   usmapEl.classList.toggle("setup-valid",   usmapOk);
   usmapEl.classList.toggle("setup-invalid", usmapBad);
   aesEl.classList.toggle("setup-valid",   keyOk);
-  aesEl.classList.toggle("setup-invalid", keyBad || (pakOk && usmapOk && !key));
+  aesEl.classList.toggle("setup-invalid", keyBad || keyMissing);
   if (_pathsMode) {
     const modsEl = document.getElementById("setup-mods");
     modsEl.classList.toggle("setup-valid",   modsOk);
@@ -410,17 +436,26 @@ async function validateSetup() {
     blenderEl.classList.toggle("setup-invalid", blenderBad);
     const editorEl = document.getElementById("setup-image-editor");
     editorEl.classList.toggle("setup-valid",   editorStatus === "ok");
-    editorEl.classList.toggle("setup-invalid", editorStatus === "invalid" || editorStatus === "missing");
+    editorEl.classList.toggle("setup-invalid", editorBad);
   }
-  _setupPresent(setup => setup?.validation({pakOk, usmapOk, keyOk, pakBad, usmapBad, keyBad}));
+  _setupPresent(setup => setup?.validation({pakOk, usmapOk, keyOk, pakBad, usmapBad, keyBad, editingField: _setupEditingField}));
 }
 
-document.getElementById("setup-path").addEventListener("input", scheduleValidateSetup);
-document.getElementById("setup-usmap").addEventListener("input", scheduleValidateSetup);
-document.getElementById("setup-aes").addEventListener("input", scheduleValidateSetup);
-document.getElementById("setup-mods").addEventListener("input", scheduleValidateSetup);
-document.getElementById("setup-blender").addEventListener("input", scheduleValidateSetup);
-document.getElementById("setup-image-editor").addEventListener("input", scheduleValidateSetup);
+for (const id of _setupValidatedFields) {
+  const field = document.getElementById(id);
+  field.addEventListener('input', scheduleValidateSetup);
+  const commit = () => {
+    if (_setupEditingField !== id) return;
+    _setupEditingField = '';
+    if (_setupOverlay.classList.contains('active') && !field.classList.contains('setup-valid')) validateSetup();
+  };
+  field.addEventListener('blur', commit);
+  field.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing || _setupEditingField !== id) return;
+    event.preventDefault();
+    commit();
+  });
+}
 document.getElementById("setup-paste-key").addEventListener("click", async () => {
   try {
     const text = await navigator.clipboard.readText();

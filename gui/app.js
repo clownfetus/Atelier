@@ -468,6 +468,8 @@ function _makeCard(item) {
     game_rel:  item.game_rel,
     rel_path:  item.rel_path,
     asset_path: item.asset_path,
+    nameplateRole: item.nameplate_role,
+    hasAnimatedAtlas: item.has_animated_atlas,
     onClick:   () => handleAssetClick(item),
   };
 }
@@ -478,6 +480,7 @@ let _gridWindow = null;
 let _gridStatus = 'ready';
 let _gridRenderedPath = '';
 let librarySpecimen = null;
+let librarySpecimenRevision = 0;
 const libraryKindLabel = card => ({
   texture:'Texture', mesh:'Mesh', material:'Material', audio:'Audio', animation:'Animation',
   curve:'Curve', vfx:'VFX', widget:'Widget Blueprint', world:'World', text:'Text',
@@ -485,12 +488,46 @@ const libraryKindLabel = card => ({
 function showLibrarySpecimen(card) {
   const shelf = document.getElementById('library-specimen');
   const path = card?.type === 'asset' && (card.asset_path || card.game_rel);
-  librarySpecimen = path ? {key:card.game_rel || card.rel_path, path, project:_activeProjectName} : null;
+  const next = path ? {key:card.game_rel || card.rel_path, path, project:_activeProjectName} : null;
+  if (next?.key !== librarySpecimen?.key || next?.project !== librarySpecimen?.project) librarySpecimenRevision++;
+  librarySpecimen = next;
   shelf.hidden = !path;
   document.getElementById('library-specimen-type').textContent = path
     ? libraryKindLabel(card) + (card.imported ? ' · Edited' : '') : '';
   document.getElementById('library-specimen-label').textContent = path ? card.displayName || card.label : '';
   document.getElementById('library-specimen-path').textContent = path || '';
+  const fallback = card?.nameplateRole === 'static_fallback';
+  document.getElementById('library-specimen-nameplate-note').hidden = !fallback;
+  const animated = document.getElementById('library-specimen-animated');
+  animated.hidden = !fallback || !card.hasAnimatedAtlas;
+  animated.onclick = animated.hidden ? null : () => findAnimatedNameplateTexture(card.game_rel);
+}
+async function findAnimatedNameplateTexture(path) {
+  const project = _activeProjectName, request = _gridRequest;
+  const button = document.getElementById('library-specimen-animated');
+  if (!path || librarySpecimen?.key !== path || button.disabled) return;
+  const revision = librarySpecimenRevision;
+  const isCurrent = () => revision === librarySpecimenRevision && request === _gridRequest
+    && project === _activeProjectName && !_projectOpening && document.body.dataset.page === 'library';
+  button.disabled = true;
+  try {
+    const result = await api('/api/nameplates/animated_textures?game_rel=' + encodeURIComponent(path), {project});
+    if (!isCurrent()) return;
+    if (!Array.isArray(result?.textures) || !result.textures.length) {
+      toast('The animated texture could not be verified in this game installation.', 'warning');
+      return;
+    }
+    if (result.textures.length !== 1) {
+      toast('This animation uses multiple atlas textures. Atelier cannot choose one safely.', 'info');
+      return;
+    }
+    const outcome = await revealLibraryAsset({gameRel:result.textures[0], fileType:'texture'}, project);
+    if (outcome === 'found') toast('Animated atlas texture found. Keep its sprite layout when editing.', 'info');
+    if (outcome === 'unavailable') toast('The animated texture is not available in this Library.', 'warning');
+  } catch {
+    if (isCurrent())
+      toast('Atelier could not read the installed animated nameplate atlas.', 'warning');
+  } finally { button.disabled = false; }
 }
 document.getElementById('library-specimen-copy').addEventListener('click', () => {
   if (librarySpecimen) copyLibraryPath(librarySpecimen.path);
@@ -969,6 +1006,14 @@ window.AtelierSearch?.init({changed:applyLibraryView, open:async (group,item)=>{
 document.getElementById("search-input").addEventListener("input", () => {
   if(!window.AtelierSearch || AtelierSearch.scope()==='folder')applyLibraryView();
 });
+
+// Side buttons belong to the app, not the embedded browser's page history.
+document.addEventListener('mouseup', e => {
+  if (e.button !== 3 && e.button !== 4) return;
+  e.preventDefault();
+  if (document.body.dataset.page !== 'library' || document.querySelector('.overlay.active, dialog[open]')) return;
+  document.getElementById(e.button === 3 ? 'btn-back' : 'btn-forward').click();
+}, {capture: true});
 
 document.addEventListener("keydown", e => {
   if (e.altKey && document.body.dataset.page!=='workspace' && !document.querySelector('.overlay.active, dialog[open]') &&
@@ -1801,7 +1846,7 @@ function _matTexturesHtml(m, expanded) {
       <p class="mat-texture-help">Use folders within /Game/Marvel/. Letters, numbers and underscores only. Existing assets cannot be overwritten.</p>
       <p id="mattex-path-${i}" class="mat-subpath">/Game/Marvel/${_matEscape(own.game_rel)}</p>
       <button type="button" class="btn" onclick="matCustomTextureLocation(${i},this)">Save location</button>
-    </details>` : ''}${isCube ? '<p class="mat-texture-help">Use a .hdr panorama, six-face strip or HDR cubemap DDS. The preview is tone mapped; export keeps all six faces and HDR values.</p>' : ''}</div>`;
+    </details>` : ''}${isCube ? '<p class="mat-texture-help">Use a .hdr image, .exr panorama or HDR cubemap DDS. The preview is tone mapped; export keeps all six faces and HDR values.</p>' : ''}</div>`;
   });
   return h + `</details>`;
 }
@@ -1834,7 +1879,7 @@ function matCustomTexturePick(i) {
   const slot = _matTextureSlots(matEditor)[i];
   if (!slot) return;
   _matTexTarget = { editor: matEditor, slot, project: _activeProjectName };
-  _matTexInput.accept = matEditor.textureClasses?.[slot] === 'TextureCube' ? '.hdr,.dds' : '.png,.jpg,.jpeg,.tga,.bmp,.tif,.tiff,.webp';
+  _matTexInput.accept = matEditor.textureClasses?.[slot] === 'TextureCube' ? '.hdr,.exr,.dds' : '.png,.jpg,.jpeg,.tga,.bmp,.tif,.tiff,.webp';
   _matTexInput.value = "";
   _matTexInput.click();
 }
@@ -2759,6 +2804,11 @@ function connectSSE() {
 }
 window.addEventListener("pagehide", () => { _eventSource?.close(); _eventSource = null; releaseGrid(); });
 
+function trayPreviewUrl(item, project = _activeProjectName) {
+  const version = item.preview_version ? '&_t=' + encodeURIComponent(item.preview_version) : '';
+  return `/api/preview?game_rel=${encodeURIComponent(item.game_rel)}&_project=${encodeURIComponent(project)}${version}`;
+}
+
 function refreshEditedTexture(gameRel, tok, animate = true, ver = '', project = '') {
   if (!gameRel) return;
   const targetProject = project || _activeProjectName;
@@ -2767,15 +2817,16 @@ function refreshEditedTexture(gameRel, tok, animate = true, ver = '', project = 
     detail: { game_rel: gameRel, project: targetProject, ver: stamp, token: tok || '' },
   }));
   if (project && project !== _activeProjectName) return;
+  const trayItem = sidebarData[tok] || Object.values(sidebarData).find(item => item.game_rel === gameRel);
+  if (trayItem) trayItem.preview_version = stamp;
   const images = new Set(document.querySelectorAll(
-    `#grid-area img[data-game-rel="${CSS.escape(gameRel)}"]`));
+    `#grid-area img[data-game-rel="${CSS.escape(gameRel)}"],
+      #sidebar-list .sb-item[data-game-rel="${CSS.escape(gameRel)}"] .sb-thumb img:not(.image-swap)`));
   if (tok) {
-    document.querySelectorAll(`img[data-token="${CSS.escape(tok)}"],
-      #sidebar-list .sb-item[data-token="${CSS.escape(tok)}"] .sb-thumb img`)
+    document.querySelectorAll(`img[data-token="${CSS.escape(tok)}"]`)
       .forEach(img => images.add(img));
   }
-  const query = new URLSearchParams({game_rel: gameRel, _project: targetProject, _t: stamp});
-  const src = `/api/preview?${query}`;
+  const src = trayPreviewUrl({game_rel: gameRel, preview_version: stamp}, targetProject);
   for (const img of images) {
     if (animate && window.AtelierPolish) window.AtelierPolish.swapImage(img, src);
     else img.src = src;
@@ -3091,7 +3142,7 @@ function _showTrayPeek(row, item) {
     const img = document.createElement('img');
     img.alt = '';
     img.decoding = 'async';
-    img.src = `/api/preview?token=${encodeURIComponent(item.token)}&game_rel=${encodeURIComponent(item.game_rel)}`;
+    img.src = trayPreviewUrl(item);
     media.append(img);
     card.append(media);
   } else if (preview?.colors?.length) {
@@ -3308,16 +3359,19 @@ function renderSidebar() {
       <button class="sb-clear" title="Delete"><i data-lucide="x" size="12"></i></button>
       <div class="sb-thumb">
         ${h.preview
-          ? `<img src="/api/preview?token=${encodeURIComponent(item.token)}&game_rel=${encodeURIComponent(item.game_rel)}"
+          ? `<img src="${_esc(trayPreviewUrl(item))}"
                alt="" onerror="this.style.opacity='.3'">`
           : `<i data-lucide="${_esc(h.icon || 'file-question')}" size="32" class="card-icon ${_esc(assetIconCls(item.file_type))}"></i>`}
       </div>
       <div class="sb-info">
-        <div class="sb-name">${_esc(item.name)}${_sbOptBadge(item)}</div>
+        <div class="sb-name"><span class="sb-filename"></span>${_sbOptBadge(item)}</div>
         <div class="sb-sub">${_esc(sbSubLabel(item))}</div>
       </div>
       <div class="sb-check">${item.selected ? '<i data-lucide="check" size="12"></i>' : ""}</div>
     `;
+    const filename = el.querySelector(".sb-filename");
+    if (window.AtelierFileLabel) window.AtelierFileLabel(filename, item.name);
+    else filename.textContent = item.name;
     el.querySelector(".sb-clear").addEventListener("click", e => {
       e.stopPropagation();
       clearImported(item.token, e.shiftKey);

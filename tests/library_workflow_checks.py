@@ -361,6 +361,17 @@ def run_library_workflow_checks(page, context, url, report, checks):
                       rel_path=f'{path}/T_{i:04}', game_rel=f'{path}/T_{i:04}')
                  for i in range(600)]
         thumbnail_requests = set()
+        target.evaluate("""() => {
+          window.thumbViewportRequests = [];
+          const priorApi = api;
+          api = (path, opts) => {
+            if (path === '/api/prefetch_thumbs') {
+              const body = JSON.parse(opts.body);
+              if (body.viewport) thumbViewportRequests.push(body);
+            }
+            return priorApi(path, opts);
+          };
+        }""")
 
         def track_thumbnails(request):
             parts = urlsplit(request.url)
@@ -380,12 +391,20 @@ def run_library_workflow_checks(page, context, url, report, checks):
         assert 0 < mounted < 100, mounted
         assert 0 < len(thumbnail_requests) < 100, len(thumbnail_requests)
         assert target.evaluate('_shownTextures().length') == 600
+        first_view = target.evaluate('thumbViewportRequests.find(view => view.game_rels.length)')
+        assert first_view and len(first_view['game_rels']) < 100
         cards.first.focus()
         target.keyboard.press('End')
         assert last.evaluate('card => document.activeElement === card')
         end_offset = grid.evaluate('element => element.scrollTop')
         assert end_offset > 1000
         assert cards.count() < 100
+        target.wait_for_function("thumbViewportRequests.some(view => view.game_rels.some(gr => gr.endsWith('T_0599')))")
+        last_view = target.evaluate("thumbViewportRequests.find(view => view.game_rels.some(gr => gr.endsWith('T_0599')))")
+        assert first_view['viewport'] == last_view['viewport']
+        assert first_view['generation'] < last_view['generation']
+        assert not set(first_view['game_rels']) & set(last_view['game_rels'])
+        assert len(last_view['game_rels']) < 100
         target.keyboard.press('Space')
         assert target.locator('#library-preview-title').inner_text() == 'Texture 0599'
         target.keyboard.press('Escape')
@@ -399,7 +418,46 @@ def run_library_workflow_checks(page, context, url, report, checks):
         assert last.count() == 1 and last.evaluate('card => document.activeElement === card')
         held_browse.pop().fulfill(json=fixtures)
         target.wait_for_function("nav.path === 'Another folder' && _gridStatus === 'ready'")
+        target.wait_for_function("""last => thumbViewportRequests.some(view =>
+          view.viewport === last.viewport && view.generation > last.generation && !view.game_rels.length)""",
+          arg=last_view)
+        checks.append('Library sends latest visible thumbnail ranges in tab order and retires queued work on leaving the folder')
         target.unroute(another_browse)
+        # Drive Chromium's mouse press and release, not the arrow handlers directly.
+        cdp = context.new_cdp_session(target)
+
+        def side_click(button):
+            area = grid.bounding_box()
+            point = {'x': area['x'] + area['width'] / 2, 'y': area['y'] + area['height'] / 2}
+            for kind, buttons in (('mousePressed', 8 if button == 'back' else 16), ('mouseReleased', 0)):
+                cdp.send('Input.dispatchMouseEvent', dict(point, type=kind, button=button,
+                                                         buttons=buttons, clickCount=1))
+
+        try:
+            target.evaluate("""() => {
+              const modal = document.createElement('dialog');
+              modal.id = 'mouse-history-test-modal';
+              document.body.append(modal);
+              modal.showModal();
+            }""")
+            side_click('back')
+            assert target.evaluate("nav.path") == 'Another folder'
+            target.locator('#mouse-history-test-modal').evaluate('modal => modal.remove()')
+            side_click('back')
+            target.wait_for_function("nav.path === 'Large folder' && _gridStatus === 'ready'", timeout=3000)
+            assert last.evaluate('card => document.activeElement === card')
+            assert abs(grid.evaluate('element => element.scrollTop') - end_offset) < 2
+            side_click('forward')
+            target.wait_for_function("nav.path === 'Another folder' && _gridStatus === 'ready'", timeout=3000)
+            side_click('forward')
+            assert target.evaluate("nav.path") == 'Another folder'
+            target.evaluate("document.body.dataset.page = 'workspace'")
+            side_click('back')
+            assert target.evaluate("nav.path") == 'Another folder'
+            target.evaluate("document.body.dataset.page = 'library'")
+        finally:
+            cdp.detach()
+        checks.append('Mouse side buttons follow Library history and restore focus and scroll, without navigating in a modal or Workspace')
         target.locator('#btn-back').click()
         target.wait_for_function("nav.path === 'Large folder' && _gridStatus === 'ready'")
         assert last.evaluate('card => document.activeElement === card')
@@ -431,8 +489,64 @@ def run_library_workflow_checks(page, context, url, report, checks):
         target.wait_for_function('document.activeElement?.dataset.libraryPath?.endsWith("T_0599")')
         assert last.evaluate('card => card.getBoundingClientRect().bottom <= card.closest("#grid-area").getBoundingClientRect().bottom + 1')
         checks.append(f'Large Library mounted {mounted} of 600 cards initially and preserved full bulk targets, keyboard focus and scroll')
+        fallback_dir = 'UI/Textures/Show/Nameplate'
+        fallback_path = fallback_dir + '/img_nameplate_31047005.uasset'
+        atlas_dir = 'UI/SpineAnimation/1047/1047005/Textures'
+        atlas_path = atlas_dir + '/img_animspine_1047005_vx.uasset'
+        fallback = dict(type='asset', name='img_nameplate_31047005.uasset', file_type='texture',
+                        display_name='Immortal Jeff', game_rel=fallback_path, rel_path=fallback_path,
+                        asset_kind_label='Animated nameplate / static fallback',
+                        nameplate_role='static_fallback', has_animated_atlas=True)
+        atlas_texture = dict(type='asset', name='img_animspine_1047005_vx.uasset', file_type='texture',
+                             game_rel=atlas_path, rel_path=atlas_path)
+        static_path = fallback_dir + '/img_nameplate_30000001.uasset'
+        static_plate = dict(type='asset', name='img_nameplate_30000001.uasset', file_type='texture',
+                            game_rel=static_path, rel_path=static_path)
+        delayed_lookup = []
+        def nameplate_browse(route):
+            path = parse_qs(urlsplit(route.request.url).query).get('path', [''])[0]
+            route.fulfill(json=[fallback, static_plate] if path == fallback_dir else [atlas_texture])
+        def nameplate_link(route):
+            assert parse_qs(urlsplit(route.request.url).query)['game_rel'] == [fallback_path]
+            if not delayed_lookup:
+                delayed_lookup.append(route)
+            else:
+                route.fulfill(json={'textures': [atlas_path]})
+        imports_before_nameplate = list(imports)
+        target.route('**/api/browse?*', nameplate_browse)
+        target.route('**/api/nameplates/animated_textures?*', nameplate_link)
+        target.evaluate('path => pushNav({path})', fallback_dir)
+        target.locator(f'#grid-area .card[data-library-path="{fallback_path}"]').focus()
+        assert target.locator('#library-specimen-nameplate-note').is_visible()
+        assert 'static fallback' in target.locator(f'#grid-area .card[data-library-path="{fallback_path}"]').get_attribute('aria-description')
+        target.locator('#library-specimen-animated').focus()
+        with target.expect_request('**/api/nameplates/animated_textures?*'):
+            target.keyboard.press('Enter')
+        target.wait_for_function("document.querySelector('#library-specimen-animated').disabled")
+        static_card = target.locator(f'#grid-area .card[data-library-path="{static_path}"]')
+        static_card.focus()
+        assert delayed_lookup
+        delayed_lookup[0].fulfill(json={'textures': [atlas_path]})
+        target.wait_for_function("!document.querySelector('#library-specimen-animated').disabled")
+        assert target.evaluate('document.activeElement?.dataset.libraryPath') == static_path
+        assert static_path in target.locator('#library-specimen-path').inner_text()
+        assert target.evaluate('nav.path') == fallback_dir
+        checks.append('A delayed atlas result leaves the current Library path, specimen and focus unchanged')
+
+        target.locator(f'#grid-area .card[data-library-path="{fallback_path}"]').focus()
+        target.locator('#library-specimen-animated').focus()
+        with target.expect_request('**/api/nameplates/animated_textures?*'):
+            target.keyboard.press('Enter')
+        target.wait_for_function('path => document.activeElement?.dataset.libraryPath === path', arg=atlas_path)
+        assert target.locator('#library-specimen-nameplate-note').is_hidden()
+        assert target.locator('#library-specimen-animated').is_hidden()
+        assert imports == imports_before_nameplate, imports
+        checks.append('Animated nameplate fallback is disclosed and its atlas texture revealed by keyboard without importing')
+
+
         assert not errors, errors
     finally:
         if not target.is_closed():
-            target.evaluate('args=>args.raw===null?localStorage.removeItem(args.key):localStorage.setItem(args.key,args.raw)', {'key': key, 'raw': prior})
+            if urlsplit(target.url).netloc == urlsplit(url).netloc:
+                target.evaluate('args=>args.raw===null?localStorage.removeItem(args.key):localStorage.setItem(args.key,args.raw)', {'key': key, 'raw': prior})
             target.close()

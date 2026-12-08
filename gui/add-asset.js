@@ -31,13 +31,13 @@
     const prefix = exactName.checked ? '' : prefixes[kind.value];
     name.placeholder = prefix + {texture: 'MyTexture', mesh: 'MyMesh', material: 'MyMaterial'}[kind.value];
     help.textContent = {
-      texture: 'Images use the template’s texture type and format. For HDR cubemaps, choose a TextureCube template and a .hdr panorama, six-face strip or cubemap DDS.',
+      texture: 'Images use the template’s texture type and format. For HDR cubemaps, choose a TextureCube template and a .hdr image, .exr panorama or cubemap DDS.',
       mesh: 'For FBX, GLB or Blender files, copy a game mesh first, then use Replace model.',
       material: 'Material files must be cooked material instances.',
     }[kind.value];
     source.placeholder = kind.value === 'texture' ? 'Characters/…/Textures/T_Body_D' :
       kind.value === 'mesh' ? 'Characters/…/Meshes/SK_Body' : 'Characters/…/Materials/MI_Body';
-    files.accept = kind.value === 'texture' ? '.png,.tga,.jpg,.jpeg,.webp,.bmp,.dds,.hdr,.uasset,.uexp,.ubulk,.uptnl' : '.uasset,.uexp,.ubulk,.uptnl';
+    files.accept = kind.value === 'texture' ? '.png,.tga,.jpg,.jpeg,.webp,.bmp,.dds,.hdr,.exr,.uasset,.uexp,.ubulk,.uptnl' : '.uasset,.uexp,.ubulk,.uptnl';
     fileNames.textContent = [...files.files].map(file => file.name).join(', ') ||
       (kind.value === 'texture' ? 'Choose an image, or a cooked .uasset with its companion files.' :
         'Choose a cooked .uasset with its .uexp, .ubulk and .uptnl files when present.');

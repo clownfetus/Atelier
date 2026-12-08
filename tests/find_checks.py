@@ -29,6 +29,9 @@ def run_find_checks(page,context,url,report,checks):
         q=parse_qs(urlparse(route.request.url).query).get('q',[''])[0]
         if q=='slow':held.append(route);return
         rows=[] if q=='missing' else [{'name':'T_Cafe','game_rel':asset['game_rel'],'type':'texture','parent':'Characters/1029/1029001/Textures'}]
+        if q=='long-filenames':
+            rows = [{**rows[0], 'name': 'T_1029002_AmethystAbyss_' + 'Detail_' * 14 + 'Body_' + suffix}
+                    for suffix in ('ORM.dds', 'N.dds')]
         if q=='many':
             rows = [{**rows[0], 'name': f'Fixture result {i}'} for i in range(12)]
         if q=='same-name':
@@ -72,6 +75,25 @@ def run_find_checks(page,context,url,report,checks):
         checks.append('A costume opens Model Studio directly and the no-mesh case opens its folder with an explanation')
         field=tab.locator('#search-input');field.fill('cafe')
         tab.wait_for_selector('#search-results .search-result')
+        original_size = tab.viewport_size
+        tab.set_viewport_size({'width': 1024, 'height': 768})
+        field.fill('long-filenames')
+        long_rows = tab.locator('#search-results .search-result')
+        expect(long_rows).to_have_count(2)
+        for row, suffix in zip(long_rows.all(), ('ORM.dds', 'N.dds'), strict=True):
+            name = row.locator('strong')
+            expect(name.locator('.file-label-end')).to_contain_text(suffix, timeout=1500)
+            assert name.evaluate('''el => {
+                const start = el.firstElementChild, end = el.lastElementChild.getBoundingClientRect();
+                return start.scrollWidth > start.clientWidth && end.right <= el.getBoundingClientRect().right + 1;
+            }'''), 'The filename must clip in the middle and keep its ending within the result.'
+            full = 'T_1029002_AmethystAbyss_' + 'Detail_' * 14 + 'Body_' + suffix
+            assert name.text_content() == full
+            assert row.get_attribute('aria-label').startswith(full + ' Characters/')
+        tab.set_viewport_size(original_size)
+        field.fill('cafe')
+        expect(long_rows).to_have_count(1)
+        checks.append('Narrow asset search keeps distinct filename endings and the full keyboard and screen-reader name')
         before=tab.locator('#grid-area .card').count()
         assert before==10 # Everywhere does not filter the current folder.
         field.press('ArrowDown')
@@ -88,6 +110,20 @@ def run_find_checks(page,context,url,report,checks):
         field.press('ArrowDown');field.press('Enter')
         tab.wait_for_function("nav.path==='Characters/1029/1029001/Textures'")
         tab.wait_for_function("document.activeElement.dataset.libraryPath==='Characters/1029/1029001/Textures/T_Cafe'")
+        card = tab.locator('#grid-area .card[data-library-kind]')
+        card.scroll_into_view_if_needed()
+        def caption_geometry():
+            return card.evaluate('''el => {
+                const image = el.querySelector('.card-thumb').getBoundingClientRect();
+                const meta = el.querySelector('.card-specimen-meta').getBoundingClientRect();
+                const name = el.querySelector('.card-name').getBoundingClientRect();
+                return { artGap: meta.top - image.bottom, textGap: name.top - meta.bottom, x: name.x, y: name.y, width: name.width };
+            }''')
+        before_hover = caption_geometry()
+        card.hover()
+        assert caption_geometry() == before_hover, 'Hover actions must not shift the asset caption.'
+        assert before_hover['textGap'] < before_hover['artGap'], 'Asset type and name should read as one caption.'
+        checks.append('Library cards group the asset type with its name, without shifting the caption on hover')
         field.fill('missing');tab.wait_for_function("document.querySelector('#search-results')?.textContent.includes('No results')")
         # Escape closes at once for assistive tech; the panel then folds away (P4b.7).
         field.press('Escape');assert field.get_attribute('aria-expanded')=='false';assert field.evaluate('el=>el===document.activeElement')
@@ -146,6 +182,19 @@ def run_find_checks(page,context,url,report,checks):
         for theme in ('dark','light'):
             tab.locator('#settings-theme').select_option(theme,force=True)
             tab.screenshot(path=str(report/f'find-home-{theme}.png'),animations='disabled')
+        tab.set_viewport_size({'width': 1024, 'height': 768})
+        tray_name = tab.locator('[data-token="find-curve"] .sb-filename')
+        tab.evaluate("sidebarData['find-curve'].name = 'T_1029002_' + 'Detail_'.repeat(14) + 'Body_ORM'; renderSidebar()")
+        for theme in ('light', 'dark'):
+            tab.locator('#settings-theme').select_option(theme, force=True)
+            expect(tray_name.locator('.file-label-end')).to_contain_text('_Body_ORM')
+            assert tray_name.evaluate('''el => {
+                const [start, tail] = el.children;
+                return start.scrollWidth > start.clientWidth && tail.lastChild.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1;
+            }''')
+            assert tray_name.get_attribute('title') == tray_name.text_content()
+            tab.locator('#sidebar-list').screenshot(path=str(report / f'filename-tray-{theme}.png'), animations='disabled')
+        checks.append('Mod tray keeps the filename ending and full tooltip in both themes at 1024×768')
         imported.clear();tab.evaluate('loadSidebar()');tab.wait_for_function("document.getElementById('continue-ribbon').hidden")
         tab.route('**/api/catalogue/library',lambda route:route.abort())
         tab.reload();tab.wait_for_selector('#grid-area .card')

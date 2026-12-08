@@ -1,0 +1,145 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { authoredMeshClip } from './viewport-animation.js';
+
+export async function showMeshFit({ host, scrub, readout, motion, rest, project, path, token, signal, preserved }) {
+  const loader = new GLTFLoader();
+  loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(project)});
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+  renderer.setScissorTest(true);
+  renderer.domElement.setAttribute('aria-label','Original and fitted replacement at the same camera angle');
+  renderer.domElement.setAttribute('role','img');
+  host.append(renderer.domElement);
+  const camera = new THREE.PerspectiveCamera(34, 1, .001, 200);
+  const controls = new OrbitControls(camera,renderer.domElement);
+  renderer.domElement.title='Drag to orbit both views; scroll to zoom.';
+  controls.enablePan = false;
+  const clay = new THREE.MeshStandardMaterial({color:0xb5bec9,roughness:.85,side:THREE.DoubleSide});
+  const retained = new THREE.MeshStandardMaterial({color:0x73b7a6,roughness:.85,side:THREE.DoubleSide});
+  const kept = new Set(preserved.map(name=>name.toLowerCase()));
+  let disposed = false, roots = [], scenes = [], mixers = [], observer, duration = 0;
+  const suffix = '?original=1&game_rel='+encodeURIComponent(path);
+  let lastWidth=0,lastHeight=0;
+  const draw = () => {
+    if (disposed || scenes.length !== 2) return;
+    const width = host.clientWidth, height = host.clientHeight, half=Math.floor(width/2);
+    if (!half || !height) return;
+    if(width!==lastWidth||height!==lastHeight){
+      lastWidth=width;lastHeight=height;renderer.setSize(width,height,false);
+      camera.aspect = half/height;camera.updateProjectionMatrix();
+    }
+    for(let i=0;i<2;i++){
+      renderer.setViewport(i*half,0,half,height);renderer.setScissor(i*half,0,half,height);
+      renderer.render(scenes[i],camera);
+    }
+  };
+  function free(root){
+    const seen=new Set();
+    root.traverse(node=>{
+      for(const resource of [node.geometry,node.skeleton,...[].concat(node.material || [])]){
+        if(!resource || seen.has(resource))continue;
+        if(resource===clay || resource===retained)continue;
+        seen.add(resource);
+        if(resource.isMaterial)for(const value of Object.values(resource)){if(value?.isTexture && !seen.has(value)){seen.add(value);value.dispose();}}
+        resource.dispose?.();
+      }
+    });
+  }
+  function dispose(){
+    if(disposed)return;
+    disposed=true;observer?.disconnect();controls.dispose();renderer.dispose();renderer.forceContextLoss();
+    for(const mixer of mixers){mixer.stopAllAction();mixer.uncacheRoot(mixer.getRoot());}
+    roots.forEach(free);clay.dispose();retained.dispose();renderer.domElement.remove();
+    scrub.oninput=null;rest.onclick=null;
+  }
+  signal.addEventListener('abort',dispose,{once:true});
+  function setTime(value){
+    if(disposed || !duration)return;
+    for(const mixer of mixers)mixer.setTime(value);
+    scrub.value=String(value);
+    readout.textContent=value.toFixed(2)+'s / '+duration.toFixed(2)+'s';
+    draw();
+  }
+  try{
+    await Promise.all(['/api/model_gltf'+suffix,'/api/mesh_fit_preview/'+encodeURIComponent(token)].map(async(url,index)=>{
+      const result=await loader.loadAsync(url);
+      if(disposed){free(result.scene);return;}
+      roots[index]=result.scene;
+    }));
+    if(disposed)return;
+    const bounds=new THREE.Box3();
+    scenes=roots.map((root,index)=>{
+      const sourceMaterials=new Set();
+      const surface=material=>{
+        if(!material)return clay;
+        sourceMaterials.add(material);
+        return index===1&&kept.has(material.name.toLowerCase())?retained:clay;
+      };
+      root.traverse(node=>{
+        if(node.isMesh)node.material=Array.isArray(node.material)?node.material.map(surface):surface(node.material);
+      });
+      const textures=new Set();
+      for(const material of sourceMaterials){
+        for(const value of Object.values(material))if(value?.isTexture)textures.add(value);
+        material.dispose();
+      }
+      textures.forEach(texture=>texture.dispose());
+      root.updateMatrixWorld(true);
+      bounds.union(new THREE.Box3().setFromObject(root,true));
+      const scene=new THREE.Scene();scene.background=new THREE.Color(0x141d29);
+      scene.add(root,new THREE.HemisphereLight(0xecf5ff,0x516079,2.2));
+      const key=new THREE.DirectionalLight(0xffe5cc,2.5);key.position.set(2,3,4);scene.add(key);
+      return scene;
+    });
+    if(bounds.isEmpty())throw Error('No visible geometry was found for comparison.');
+    bounds.getCenter(controls.target);
+    const size=bounds.getSize(new THREE.Vector3()).length();
+    camera.near=Math.max(.0001,size/1000);camera.far=Math.max(10,size*100);
+    camera.position.copy(controls.target).addScaledVector(new THREE.Vector3(.13,.055,1),size*1.4);
+    controls.update();controls.addEventListener('change',draw);
+    observer=new ResizeObserver(draw);observer.observe(host);draw();
+    motion.textContent='Motion: looking for the lobby idle…';
+    const fetchJson=(url,options={})=>atelierFetch(url,{...options,project,signal}).then(r=>r.json());
+    const bound=await fetchJson('/api/idle_animations?game_rel='+encodeURIComponent(path))
+      .then(async list=>{
+        if(!list.ok)return false;
+        const ordered=[...(list.animations||[])].sort((a,b)=>Number(/lobby_stand_idle/i.test(b.game_rel))-Number(/lobby_stand_idle/i.test(a.game_rel)));
+        for(const entry of ordered.slice(0,4)){
+          const data=await fetchJson('/api/idle_animation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game_rel:path,animation_rel:entry.game_rel})});
+          if(disposed)return false;
+          if(!data.ok || !(data.duration>0))continue;
+          const clips=roots.map(root=>authoredMeshClip(data,root,path,entry.game_rel));
+          if(clips.some(clip=>!clip))continue;
+          duration=data.duration;
+          mixers=roots.map((root,index)=>{
+            const mixer=new THREE.AnimationMixer(root);
+            const action=mixer.clipAction(clips[index]);action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;action.play();
+            return mixer;
+          });
+          scrub.max=String(duration);scrub.disabled=false;scrub.oninput=()=>setTime(Number(scrub.value));
+          rest.hidden=false;
+          rest.onclick=()=>{
+            for(const mixer of mixers)mixer.stopAllAction();
+            readout.textContent='Rest pose';draw();
+            scrub.oninput=()=>{
+              mixers.forEach((m,i)=>m.clipAction(clips[i]).reset().play());
+              scrub.oninput=()=>setTime(Number(scrub.value));
+              setTime(Number(scrub.value));
+            };
+          };
+          setTime(Math.min(1.6,duration*.5));
+          motion.textContent='Motion: '+(entry.label || 'game idle')+' loaded. Scrub to check for stretching or detached parts.';
+          return true;
+        }
+        return false;
+      }).catch(error=>{if(disposed)return false;return false;});
+    if(!bound && !disposed)motion.textContent='Motion: no compatible idle found. Only the rest pose is available.';
+    return {dispose, motionAvailable:bound};
+  }catch(error){
+    dispose();
+    if(signal.aborted)return;
+    throw error;
+  }
+}

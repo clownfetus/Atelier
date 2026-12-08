@@ -19,3 +19,14 @@
 .mesh-import-option span { display:flex;flex-direction:column;gap:4px;min-width:0; }
 .mesh-import-option strong { font-size:var(--studio-text-label);font-weight:600;color:var(--text); }
 .mesh-import-option small { font-size:var(--studio-text-detail);line-height:1.5;color:var(--muted); }
+
+.mesh-fit-drop { border:1px dashed var(--border);border-radius:8px;padding:12px;margin:0; }
+.mesh-fit-proof { display:grid;gap:8px;overflow:auto;min-height:0; }
+.mesh-fit-proof :is(h3,p) { margin:0; }
+.mesh-fit-labels { display:grid;grid-template-columns:1fr 1fr;font-size:var(--studio-text-label);text-align:center;gap:2px; }
+.mesh-fit-canvas { position:relative;height:clamp(160px,34vh,330px);overflow:hidden;border-radius:8px;background:#141d29; }
+.mesh-fit-canvas canvas { display:block;width:100%;height:100%; }
+.mesh-fit-canvas::after { position:absolute;content:'';inset:0 auto 0 50%;border-left:1px solid var(--border);pointer-events:none; }
+.mesh-fit-timeline { display:flex;align-items:center;gap:8px;font-size:var(--studio-text-detail); }
+.mesh-fit-timeline input { flex:1;min-width:0; }
+.mesh-fit-confirm { display:flex;align-items:center;gap:8px;font-size:var(--studio-text-label); }

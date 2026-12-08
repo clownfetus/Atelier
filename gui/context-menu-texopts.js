@@ -93,7 +93,7 @@ _ctxFileInput.addEventListener("change", async () => {
   await replaceTextureFromFile(file,game_rel);
 });
 
-const _isImageFile=file=>/^image\//i.test(file.type)||/\.(png|jpe?g|tga|bmp|dds|hdr|webp|tiff?)$/i.test(file.name||'');
+const _isImageFile=file=>/^image\//i.test(file.type)||/\.(png|jpe?g|tga|bmp|dds|hdr|exr|webp|tiff?)$/i.test(file.name||'');
 
 async function replaceTextureFromFile(file,game_rel,project=_activeProjectName) {
   if(!file||!game_rel)return;
@@ -186,7 +186,7 @@ window.AtelierAssetEditors = Object.freeze({
     const record = Object.values(sidebarData).find(item=>item.game_rel.toLowerCase() === gameRel.toLowerCase());
     if (!record) { toast('Edit this texture to add it to the project before replacing it.','info'); return; }
     const project = _activeProjectName, input = document.createElement('input');
-    input.type='file'; input.accept='.png,.jpg,.jpeg,.tga,.bmp,.dds,.hdr,.webp,.tif,.tiff';
+    input.type='file'; input.accept='.png,.jpg,.jpeg,.tga,.bmp,.dds,.hdr,.exr,.webp,.tif,.tiff';
     input.addEventListener('change',async()=>{
       const file = input.files[0];
       if (!file || project !== _activeProjectName) return;
@@ -310,6 +310,8 @@ function _ctxItemsCard(card) {
       icon: 'copy', label: 'Copy object path', action: () => copyLibraryPath(objectPath, 'Object path'),
     });
   }
+  if (card.nameplateRole === 'static_fallback' && card.hasAnimatedAtlas)
+    items.push({icon:'compass', label:'Find animated texture', action:() => findAnimatedNameplateTexture(card.game_rel)});
   const showOnModel = window.AtelierAssetEditors?.showOnModelAction?.(card);
   if (showOnModel) items.push(showOnModel);
   if (card.readOnly) return items;

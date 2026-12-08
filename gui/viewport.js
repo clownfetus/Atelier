@@ -7,6 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader }    from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import './viewport-skinning.js';
+import { createPreviewGltfLoader } from './viewport-preview-gltf.js';
 import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor } from './viewport-effects.js';
@@ -18,6 +19,8 @@ import { loadTorchFlames } from './viewport-torch.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre, fitMagikStandingSword, fitMoonKnightStandingCrescents, fitThorStandingHammer } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createViewportRecolour } from './viewport-recolour.js';
+import { bindModelMenu } from './viewport-model-menu.js';
+import { createAreaRecolourProof } from './viewport-area-recolour.js';
 import { createNativeRegions } from './viewport-native-regions.js';
 import { createSkinVfxEditor } from './skin-vfx.js';
 import { skinVfxTarget } from './skin-vfx-data.js';
@@ -37,6 +40,7 @@ async function loadErrorText(e) {
   return String(e && e.message || e);
 }
 const loader    = new GLTFLoader();
+const loadViewportGltf = createPreviewGltfLoader(loader);
 const texLoader = new THREE.TextureLoader();
 const texCache  = new Map();   // texGameRel -> THREE.Texture, shared/reused across opens (never re-uploaded)
 const texPending = new Map();
@@ -47,6 +51,11 @@ let inspection, soloSnapshot = null, soloTarget = null, materialReturnObserver =
 let animation, skinVfx, lastFrame = 0;
 let materialTask = null;
 let materialLoad = null;
+const textureBacklightBatches = new Set();
+function clearTextureBacklight() {
+  textureBacklightBatches.clear();
+  $('viewport-texture-backlight').hidden = true;
+}
 let modelLoad = null, modelLoading = false;
 let showAbilityWeapons = false;
 const visibilityBusy = new Set();
@@ -74,6 +83,20 @@ const recolour = createViewportRecolour({
   applied:(texture, ver) => Promise.all(Object.entries(matData).filter(([, info]) => info.texture_roles?.basecolor === texture)
     .map(([name, info]) => { info.tex_ver = {...info.tex_ver, [texture]:ver}; return applyMatTexture(name, texture, 'map', ver); })),
 });
+// Trial only; the normal app does not expose area recolouring or save its results.
+const areaProof = new URLSearchParams(location.search).get('uv-area-preview') === '1'
+  ? createAreaRecolourProof({
+      ready:()=>!modelLoading && !materialTask && !saving && !hasPendingEdits() && !recolour.pending() && !recolour.picking(),
+      source:hit=>{
+        const info=matData[hit.name], base=baselineMaps.get(hit.name), rel=info?.texture_roles?.basecolor;
+        if (!rel || !base || !verifiedBinding(info) || info.preview_hidden || info.preview_game_rel) return null;
+        const materialSet=new Set(Object.entries(matData).filter(([, data])=>data.texture_roles?.basecolor===rel)
+          .flatMap(([name])=>matsByName[name] || []));
+        return {base,root:modelRoot,materialSet};
+      },
+      invalidate:invalidateFrame,
+      retireTexture:tex=>inspection?.retireTexture ? inspection.retireTexture(tex) : tex.dispose(),
+    }) : null;
 const nativeRegions = createNativeRegions({
   scope:() => generation + ':' + materialGeneration,
   sourceReady:(name, info) => matData[name] === info && !!baselineMaps.get(name)
@@ -221,6 +244,7 @@ function beginGalleryLoad() {
 }
 
 function cancelMaterialLoad() {
+  clearTextureBacklight();
   const load = materialLoad;
   materialLoad = null;
   materialTask = null;
@@ -264,6 +288,12 @@ async function canLeave() {
   if (visibilityBusy.size) { note('Wait for the section visibility change to finish.', 'warning'); return false; }
   if (!Object.keys(edited).length) return true;
   const gen = generation, project = viewportProject;
+  const modelMenu = $('viewport-model-menu');
+  if (modelMenu.open) {
+    const restore = modelMenu.contains(document.activeElement);
+    modelMenu.open = false;
+    if (restore) modelMenu.querySelector('summary').focus({preventScroll:true});
+  }
   return await window.AtelierDialog.confirm({title:'Discard preview recolours?', body:'Discard unsaved preview recolours?', tone:'danger', confirmLabel:'Discard'})
     && gen === generation && project === viewportProject && !saving;
 }
@@ -397,7 +427,6 @@ function init() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1;
 
   scene  = new THREE.Scene();
   let environment = null;
@@ -407,7 +436,6 @@ function init() {
     // One small, offline studio environment shared by every model open.
     environment = pmrem.fromScene(room, .04);
     scene.environment = environment.texture;
-    scene.environmentIntensity = .45;
     room.dispose(); pmrem.dispose();
   }
   buildEnvironment();
@@ -437,10 +465,10 @@ function init() {
   controls.dampingFactor = 0.08;
   controls.addEventListener('change', invalidateFrame);
 
-  const hemisphere = new THREE.HemisphereLight(0xffffff, 0x404050, .45); scene.add(hemisphere);
-  const key  = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(1, 2, 1.5);   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xe0eaff, 0.78); fill.position.set(-1.35, 0.75, -1.7); scene.add(fill);
-  const rim = new THREE.DirectionalLight(0xffffff, 0); rim.visible = false; scene.add(rim);
+  // Inspection applies the selected light recipe on first open and on changes.
+  const hemisphere = new THREE.HemisphereLight();
+  const key = new THREE.DirectionalLight(), fill = new THREE.DirectionalLight(), rim = new THREE.DirectionalLight();
+  scene.add(hemisphere, key, fill, rim);
 
   grid = createViewportFloor();
   scene.add(grid);
@@ -493,6 +521,8 @@ function init() {
     beginGalleryLoad,
     fetch:(url, options) => materialFetch(url, options), texture:materialTexture, url:projectUrl, hex:linToHex,
     tintOriginal, textureRoles, applySurface, pickMaterial, label:materialLabel, notify:note, resize:onResize,
+    pickingArea:() => areaProof?.picking(),
+    pickArea:hit => areaProof?.pick(hit),
     pickingColour:() => recolour.picking(),
     pickColour:hit => recolour.handlePick({materialName: hit.name, u: hit.uv?.x, v: hit.uv?.y}),
     cancelPickColour:() => recolour.cancelPick(),
@@ -506,6 +536,16 @@ function init() {
     state:()=>({data:matData, edited, selected:selectedMaterial, objects, metadata:meshMeta, project:viewportProject, loading:modelLoading || !!materialTask}),
     label:materialLabel, group:materialGroup, swatch:materialChipColor, fetch:projectFetch, url:projectUrl,
     worklightGeometry:hit=>{onResize();return inspection.worklightGeometry(hit);},
+    anchorPoint:hit=>{
+      // A CPU ray hit belongs to this exact still pose and camera, never to a later animation frame.
+      if (animation.loading() || animation.playing() || inspection.capturing() || !$('viewport-overlay').classList.contains('active')) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      const p = hit.point.clone().project(camera);
+      if (!rect.width || !rect.height || !Number.isFinite(p.x + p.y + p.z) ||
+          Math.abs(p.x) >= 1 || Math.abs(p.y) >= 1 || Math.abs(p.z) >= 1) return null;
+      const x = rect.left + (p.x + 1) * rect.width / 2, y = rect.top + (1 - p.y) * rect.height / 2;
+      return document.elementFromPoint(x, y) === renderer.domElement ? {x,y} : null;
+    },
     pickingColour:() => recolour.picking(),
     pickDiffuseUV:(u, v) => recolour.handlePick({materialName: selectedMaterial, u, v}),
     sectionControl:name=>matData[name] ? sectionEye(name) : null,
@@ -529,6 +569,7 @@ function init() {
     effect:effect=>openConnectedEditor('vfx-overlay',()=>window.openVfxEditor?.(effect), false),
   });
   controls.addEventListener('change', assembly.clearWorklight);
+  controls.addEventListener('change', assembly.clearSurfaceLabel);
   $('viewport-showcase').addEventListener('click', () => {
     if (inspection.capturing()) return;
     inspection.setShowcase($('viewport-showcase').getAttribute('aria-pressed') !== 'true');
@@ -537,9 +578,12 @@ function init() {
 
   $('viewport-mat-save').addEventListener('click', saveEdits);
   $('viewport-mesh-edit').addEventListener('click',async()=>{
+    const menu = $('viewport-model-menu');
+    menu.open = false;
+    menu.querySelector('summary').focus({preventScroll:true});
     const index=objects.findIndex(object=>object.root.visible);
     if(index>=0 && assembly?.active()){editAssemblyMesh(meshMeta[index].game_rel);return;}
-    if(index>=0 && await canLeave())window.AtelierMeshEdit?.add(meshMeta[index]);
+    if(index>=0 && await canLeave())window.AtelierMeshEdit?.open(meshMeta[index]);
   });
   $('viewport-mat-reset').addEventListener('click', revertEdits);
   $('viewport-material-search').addEventListener('input', filterMaterials);
@@ -568,6 +612,8 @@ function init() {
   new ResizeObserver(onResize).observe($('viewport-stage'));
   inited = true;
 }
+
+bindModelMenu($('viewport-model-menu'));
 
 // Only one transient menu is open; Escape returns focus before it can leave the workspace.
 for (const menu of document.querySelectorAll('#viewport-box .vp-menu')) {
@@ -715,6 +761,7 @@ function setViewportLoaderState(state) {
 }
 
 function clearModel() {
+  areaProof?.unmount();
   window.AtelierMotion?.viewportPoster?.end();
   libraryHandoff = null;
   skinVfx?.setModel(null);
@@ -903,7 +950,7 @@ function showAllObjects() {
 async function preparePreviewRig(gltf, gameRel) {
   const rig = attachmentRig(gltf);
   showDaredevilShortClub(gltf.scene, gameRel, rig);
-  const mesh = path => loader.loadAsync('/api/model_gltf?original=1&game_rel='+encodeURIComponent(path));
+  const mesh = path => loadViewportGltf('/api/model_gltf?original=1&game_rel='+encodeURIComponent(path));
   const texture = path => texLoader.loadAsync(projectUrl('/api/texture_png?original=1&game_rel='+encodeURIComponent(path)));
   await Promise.all([
     loadWarlockStar(gameRel, gltf.scene, rig, mesh, texture, disposeTree),
@@ -922,7 +969,7 @@ async function loadObject(object, gen=generation) {
   if(!meta)return false;
   object.loading=(async()=>{
     try {
-      const gltf=await loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(meta.game_rel)}`);
+      const gltf=await loadViewportGltf(`/api/model_gltf?game_rel=${encodeURIComponent(meta.game_rel)}`);
       if(gen!==generation){disposeTree(gltf.scene);return false;}
       const rig=await preparePreviewRig(gltf, meta.game_rel);
       if(gen!==generation){disposeTree(gltf.scene);return false;}
@@ -1361,7 +1408,7 @@ function tintOriginal(material, data) {
 function pickMaterial(name, openEditor = true, surface = null, textureSlot = null) {
   if (matData[name]?.preview_game_rel) return;
   if (surface) assembly?.surfacePicked(surface);
-  else assembly?.clearWorklight();
+  else { assembly?.clearWorklight(); assembly?.clearSurfaceLabel(); }
   if (!matData[name]) {
     selectedMaterial=assembly?.active() && matsByName[name] ? name : null;
     buildPanel();note('This part has no editable material parameters.', 'warning');return;
@@ -1393,7 +1440,7 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
 }
 
 function pausePreview() {
-  assembly?.clearWorklight();
+  assembly?.clearWorklight(); assembly?.clearSurfaceLabel();
   const playing = animation.pause();
   // Discard residual orbit inertia at the exact pose handed to the editor.
   // Otherwise the first resumed frames continue a drag made before the handoff.
@@ -1533,7 +1580,7 @@ async function openConnectedEditor(overlayId, openEditor, refresh = true) {
 
 function editAssemblyMesh(gameRel) {
   const changed = new Set();
-  return openConnectedEditor('mesh-edit-overlay',()=>window.AtelierMeshEdit?.add(
+  return openConnectedEditor('mesh-edit-overlay',()=>window.AtelierMeshEdit?.open(
     {game_rel:gameRel,name:gameRel.split('/').pop()}, {preserveViewport:true,onChanged:path=>changed.add(path)}),
     ()=>changed.size ? refreshAssemblyMeshes(changed) : undefined);
 }
@@ -1547,7 +1594,7 @@ async function refreshAssemblyMeshes(changed) {
     // Decode first so a failed replacement leaves the current scene inspectable.
     for (const [index, object] of objects.entries()) if (object.loaded && changed.has(meshMeta[index]?.game_rel)) {
       const meta = meshMeta[index];
-      const gltf = await loader.loadAsync('/api/model_gltf?game_rel='+encodeURIComponent(meta.game_rel));
+      const gltf = await loadViewportGltf('/api/model_gltf?game_rel='+encodeURIComponent(meta.game_rel));
       if(gen!==generation){disposeTree(gltf.scene);return;}
       const rig = await preparePreviewRig(gltf, meta.game_rel);
       if(gen!==generation){disposeTree(gltf.scene);return;}
@@ -1902,7 +1949,16 @@ async function loadMaterialSet(skinId, load, additions=null) {
   let done = 0;
   const tick = () => { if (spinnerMsg && gen === generation && matGen === materialGeneration) spinnerMsg.textContent = `Loading textures… ${done}/${total}`; };
   tick();
-  const results=await Promise.allSettled(texJobs.map(p => p.finally(() => { done++; tick(); })));
+  // A cancelled batch can settle after the next skin starts. It must only
+  // remove its own token, including when several additions share one load.
+  const backlightBatch = Symbol();
+  textureBacklightBatches.add(backlightBatch);
+  const backlight = $('viewport-texture-backlight');
+  backlight.hidden = false;
+  const results = await Promise.allSettled(texJobs.map(p => p.finally(() => { done++; tick(); }))).finally(() => {
+    textureBacklightBatches.delete(backlightBatch);
+    backlight.hidden = !textureBacklightBatches.size;
+  });
   if (spinner) spinner.remove();
   if (gen === generation && matGen === materialGeneration) {
     const failed=results.filter(result=>result.status==='rejected'||result.value===false).length;
@@ -1919,6 +1975,7 @@ function materialChipColor(name, data) {
 }
 
 function buildPanel() {
+  areaProof?.unmount();
   const list = $('viewport-mat-list');
   list.replaceChildren();
   const visible = new Set();
@@ -2079,6 +2136,9 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   const advancedOpen = advancedHost.querySelector('.vp-advanced')?.open && editor.dataset.material === selectedMaterial;
   const detailsOpen = advancedHost.querySelector('.vp-target-details')?.open && editor.dataset.material === selectedMaterial;
   const hadMaterial = !!editor.dataset.material;
+  const oldHelp = editor.dataset.material === selectedMaterial ? editor.querySelector('.vp-colour-help-button') : null;
+  const helpWasOpen = oldHelp?.getAttribute('aria-expanded') === 'true';
+  const helpHadFocus = oldHelp && document.activeElement === oldHelp;
   const setLead = lead => {
     editor.dataset.colourRegionsLead = String(lead);
     if (lead) {
@@ -2154,6 +2214,13 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   setLead(!!assembly?.active() && !!(idRegions || recolourSection));
   if (idRegions) editor.append(idRegions.node);
   else if (recolourSection) editor.append(recolourSection);
+  if (helpWasOpen || helpHadFocus) {
+    const help = editor.querySelector('.vp-colour-help-button');
+    if (helpWasOpen) help?.click();
+    if (helpHadFocus) help?.focus({preventScroll:true});
+  }
+  if (areaProof && textureTarget?.texture_roles?.basecolor && verifiedBinding(textureTarget) && baselineMaps.get(name))
+    editor.append(areaProof.section(name, !idRegions ? recolourSection : idRegions.node, recolourFooter));
   const primary = info.baseIdx >= 0 ? info.baseIdx : colors.findIndex(color=>/^Region\s+\d+\s*-\s*ColorA$/i.test(color.name));
   const common = new Set([primary,info.emiIdx].filter(index=>index >= 0 && !idRegions?.indices.has(index)));
   const extra = colors.filter((_, index) => !common.has(index) && !idRegions?.indices.has(index));
@@ -2673,7 +2740,11 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
 
 async function openMesh(gameRel, name, skinId) {
   const skin=skinId || skinFromGameRel(gameRel);
-  if (skin) return open(skin,name,gameRel);
+  // A summoned demon is its own actor. Opening its exact Library asset must
+  // not fit it to Magik's hand or add her body and sword to the scene.
+  const summon = /^Characters\/1029\/(1029\d{3})\/Weapons\/Demon\/Meshes\/SK_WP_\1_Demon$/i
+    .test(gameRel.replaceAll('\\', '/'));
+  if (skin && !summon) return open(skin,name,gameRel);
   if (!(await canLeave())) return;
   init();
   viewportProject = window.atelierProject?.() || '';
@@ -2698,7 +2769,7 @@ async function openMesh(gameRel, name, skinId) {
   window.AtelierMotion?.viewportPoster?.begin({skinId:_sk, loading:$('viewport-loading')});
   startViewportLoader();
   try {
-    const gltf = await loader.loadAsync(`/api/model_gltf?game_rel=${encodeURIComponent(gameRel)}`);
+    const gltf = await loadViewportGltf(`/api/model_gltf?game_rel=${encodeURIComponent(gameRel)}`);
     if (gen !== generation) { disposeTree(gltf.scene); return; }
     collectMats(gltf.scene,{game_rel:gameRel},gltf.parser);
     animation.register(gltf);
@@ -2799,6 +2870,7 @@ window.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape') {
     e.preventDefault();
+    if (areaProof?.active()) { areaProof.clear(true); return; }
     if (recolour.picking()) { recolour.cancelPick(); return; }
     const menu = document.querySelector('#viewport-box .vp-menu[open]');
     if (menu) {menu.open=false;menu.querySelector('summary').focus();return;}

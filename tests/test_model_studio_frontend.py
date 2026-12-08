@@ -432,7 +432,7 @@ assert.equal(previewEffects(stock)?.kind, 'torchHeat', 'Stock Torch keeps his he
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync(process.argv[1],'utf8');
 const start=source.indexOf('function hawkeyeSpareArrowRoots(');
-const end=source.indexOf('export function createViewportAnimation',start);
+const end=source.indexOf('export function authoredMeshClip',start);
 assert.ok(start>=0 && end>start);
 const context=vm.createContext({});
 vm.runInContext(source.slice(start,end),context);

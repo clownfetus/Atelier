@@ -2,6 +2,7 @@
 bottle==0.13.4
 watchdog==6.0.0
 pillow==13.0.0
+OpenEXR==3.5.5
 numpy==2.5.4
 scipy==1.18.1
 wasmtime==49.0.0

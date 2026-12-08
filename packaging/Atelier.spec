@@ -2,6 +2,7 @@
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 from pathlib import Path
 import shutil
+import importlib.metadata
 import sys
 
 # This spec lives in packaging/; every path below is relative to the repository root.
@@ -43,6 +44,12 @@ repair_vendor = ROOT / 'atelier/vendor/file_fixer'
 datas += [(str(repair_vendor / name), 'atelier/vendor/file_fixer')
           for name in ('file_fixer.wasm', 'THIRD_PARTY_NOTICES.txt', 'RUST-COPYRIGHT.html')]
 binaries = compatibility_binaries()
+if sys.platform == 'win32':
+    # The official wheel's delvewheel-repaired CRT DLL is in site-packages, not
+    # next to an importable package directory. Keep it beside the OpenEXR .pyd.
+    exr_dist = importlib.metadata.distribution('OpenEXR')
+    binaries += [(str(exr_dist.locate_file(entry)), '.') for entry in exr_dist.files or []
+                 if entry.suffix.lower() == '.dll']
 hiddenimports = [
     'io_lib',
     'atelier.config',
@@ -55,6 +62,8 @@ hiddenimports = [
     'atelier.index',
     'atelier.paths',
     'atelier.handlers.texture',
+    'OpenEXR',  # Decoded only for explicitly selected EXR panoramas.
+    'Imath',    # Imported by the native OpenEXR extension at initialisation.
     'atelier.handlers.material',
     'atelier.handlers.dye',       # imported function-level in routes.py -> PyInstaller won't find it
     'atelier.handlers.skinnames', # ditto (skin-name labels for the chroma picker)

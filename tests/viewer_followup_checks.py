@@ -1,6 +1,7 @@
 """UI integration for folder art, contextual batch controls and model replacements."""
 from io import BytesIO
 from PIL import Image
+from gltf_fixture import triangle_glb
 
 
 def has_border_of_at_least(locator, px):
@@ -29,11 +30,12 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
     tab.route('**/api/stale_mips',lambda route:route.fulfill(json={'ok':True,'count':0,'items':[]}))
     tab.route('**/api/refresh_texture_mips',lambda route:(refreshed.append(route.request.post_data_json),route.fulfill(json={'ok':True,'repaired':[{'game_rel':'Fixture/T_Painted'}],'skipped':[]}))[-1])
     tab.route('**/api/mesh_add',lambda route:(added.append(route.request.post_data_json),route.fulfill(json={'ok':True}))[-1])
+    warnings = ["Variable bone weights: vertices with more than 8 influences may deform differently.",
+                "Review the imported model size in 3D."]
     def replacement(route):
         replaced.append(route.request.post_data_buffer)
-        route.fulfill(json={'ok':True,'validation':{'lods':2,'retained_weight_vertices':20,'transferred_weight_vertices':10,
-            'warnings':['Variable bone weights: vertices with more than 8 influences may deform differently.',
-                        'Review the imported model’s size in 3D.']}})
+        route.fulfill(json={'ok':True,'state':'fit-preview','fit_token':'fixture-proof','validation':{'lods':2,'retained_weight_vertices':20,'transferred_weight_vertices':10,
+            'preserved_parts':['Sleeve'], 'warnings':warnings}})
     tab.route('**/api/mesh_replace',replacement)
     try:
         tab.goto(url);tab.wait_for_function('window.AtelierMeshEdit && window.atelierProject?.()')
@@ -54,20 +56,32 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
         tab.wait_for_function("document.getElementById('vfx-body').textContent.includes('no') || !!vfxEditor")
         assert tab.locator('#bulk-edit-open').is_hidden();tab.evaluate('closeVfxEditor()')
         checks.append('Meshes have one 3D menu action; bulk controls appear inside a loaded compatible editor and hide on close or unsupported data')
+        tab.route('**/static/mesh-fit-preview.js',lambda route:route.fulfill(content_type='application/javascript',body='export async function showMeshFit(){return {motionAvailable:true}}'))
         tab.evaluate("AtelierMeshEdit.add({game_rel:'Characters/1057/1057001/Meshes/SK_Test',name:'Test model'})")
         tab.wait_for_selector('#mesh-edit-overlay.active')
         assert added==[{'game_rel':'Characters/1057/1057001/Meshes/SK_Test'}]
         assert set(tab.locator('#mesh-edit-overlay input[type=file]').get_attribute('accept').split(','))>=set(('.blend','.fbx','.glb','.psk','.uasset','.uexp','.ubulk'))
         assert tab.locator('.mesh-import-options input[type=checkbox]:checked').count()==3
         tab.screenshot(path=str(report/'model-import-defaults.png'))
+        tab.get_by_text('Advanced fit and texture options',exact=True).click()
         tab.locator('#mesh-import-keep_morphs').uncheck()
         tab.locator('#mesh-edit-overlay input[type=file]').set_input_files({'name':'model.psk','mimeType':'application/octet-stream','buffer':b'PSK fixture - backend validation tested separately'})
-        tab.wait_for_function("document.getElementById('mesh-edit-status').textContent.includes('Model saved')")
+        tab.wait_for_function("document.getElementById('mesh-edit-status').textContent.includes('Preview only')")
         assert len(replaced)==1 and b'model.psk' in replaced[0] and b'game_rel' in replaced[0]
         assert b'"keep_morphs":false' in replaced[0] and b'"keep_skeleton":true' in replaced[0] and b'"keep_weights":true' in replaced[0]
-        assert tab.locator('#mesh-edit-status .mesh-edit-notes li').count()==2
+        assert tab.locator('#mesh-edit-status .mesh-edit-notes li').all_text_contents()==warnings
+        assert 'original parts' in tab.locator('.mesh-fit-proof').inner_text()
         assert tab.locator('#mesh-edit-status').evaluate('el=>getComputedStyle(el).whiteSpace')=='pre-wrap'
         tab.screenshot(path=str(report/'model-replacement-dialog.png'))
+        tab.get_by_role('button',name='Discard fit').click()
+        # A real Khronos structural error must be reported before any upload.
+        tab.locator('#mesh-edit-overlay input[type=file]').set_input_files({
+            'name':'broken.glb','mimeType':'model/gltf-binary','buffer':triangle_glb(invalid_positions=True)})
+        tab.wait_for_function("document.getElementById('mesh-edit-status').textContent.includes('GLB structure check failed')")
+        assert '/accessors/0' in tab.locator('#mesh-edit-status').inner_text()
+        assert tab.locator('#mesh-replace-choose').is_enabled()
+        assert len(replaced)==1
+        checks.append('Malformed GLB accessor rejected locally before upload; retry stays available')
         # A failed preflight arrives as plain multiline text. Keep every line,
         # keyboard scrolling and the retry/close buttons reachable on a small screen.
         tab.unroute('**/api/mesh_replace')
@@ -75,7 +89,7 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
         tab.route('**/api/mesh_replace',lambda route:route.fulfill(json={'ok':False,'error':error_report}))
         original_viewport=tab.viewport_size
         tab.set_viewport_size({'width':420,'height':700})
-        tab.locator('#mesh-edit-overlay input[type=file]').set_input_files({'name':'unsupported.glb','mimeType':'model/gltf-binary','buffer':b'preflight fixture'})
+        tab.locator('#mesh-edit-overlay input[type=file]').set_input_files({'name':'unsupported.glb','mimeType':'model/gltf-binary','buffer':triangle_glb()})
         tab.wait_for_function("document.getElementById('mesh-edit-status').textContent.includes('NOT SUPPORTED')")
         status=tab.locator('#mesh-edit-status')
         assert status.text_content()==error_report
