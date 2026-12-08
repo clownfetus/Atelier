@@ -476,6 +476,28 @@ Use these report directories for the current phase:
 
 Open `http://127.0.0.1:8770`, switch the appearance selector, browse Characters and a skin folder, then open a material/3D preview and verify export controls. The isolated destination remains `test-mods`. Optional portrait metadata checks run in the background at launch; the image cache is independent of projects and exports. Cached artwork works offline; uncached artwork falls back to a symbol if unavailable. Restart Python after changes to the catalogue parser or browse routes.
 
+### Independent Windows DDS readback
+
+For a change to BC7 DDS recovery, run Microsoft's standalone
+[DirectXTex may2026 texdiag.exe](https://github.com/microsoft/DirectXTex/releases/download/may2026/texdiag.exe)
+on Windows (x64). Save it outside the app and checkout. Verify SHA-256
+`411c303c98ba73e4423376f717ac139347dd749bf80a7fc1a22368ab1088ff56`
+with PowerShell `Get-FileHash -Algorithm SHA256` before using it.
+[Source and licence](../tests/licenses/DirectXTex/PROVENANCE.md).
+
+```powershell
+.venv\Scripts\python.exe tests\windows_dds_oracle.py --texdiag C:\scratch\texdiag.exe --report-dir C:\scratch\dds-oracle
+```
+
+Use a new report directory each run. The harness verifies the executable hash
+before launch. It runs Atelier's DDS recovery path with synthetic BC7 blocks and
+a stub for the Unreal metadata probe, then independently checks dimensions,
+format and RGBA against uncompressed references. It requires the 16 × 8 top mip
+and the 8 × 4 result when the top mip is absent, and verifies the comparison
+rejects the wrong level, swapped red/blue and overwritten alpha. See
+`results.json` and command logs in the report directory. No game files or tools
+are installed. This is not native cooked-mod or live-game evidence.
+
 ## Native checks
 
 ```powershell
