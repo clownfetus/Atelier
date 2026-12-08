@@ -423,6 +423,41 @@ def run_library_workflow_checks(page, context, url, report, checks):
           arg=last_view)
         checks.append('Library sends latest visible thumbnail ranges in tab order and retires queued work on leaving the folder')
         target.unroute(another_browse)
+        # Drive Chromium's mouse press and release, not the arrow handlers directly.
+        cdp = context.new_cdp_session(target)
+
+        def side_click(button):
+            area = grid.bounding_box()
+            point = {'x': area['x'] + area['width'] / 2, 'y': area['y'] + area['height'] / 2}
+            for kind, buttons in (('mousePressed', 8 if button == 'back' else 16), ('mouseReleased', 0)):
+                cdp.send('Input.dispatchMouseEvent', dict(point, type=kind, button=button,
+                                                         buttons=buttons, clickCount=1))
+
+        try:
+            target.evaluate("""() => {
+              const modal = document.createElement('dialog');
+              modal.id = 'mouse-history-test-modal';
+              document.body.append(modal);
+              modal.showModal();
+            }""")
+            side_click('back')
+            assert target.evaluate("nav.path") == 'Another folder'
+            target.locator('#mouse-history-test-modal').evaluate('modal => modal.remove()')
+            side_click('back')
+            target.wait_for_function("nav.path === 'Large folder' && _gridStatus === 'ready'", timeout=3000)
+            assert last.evaluate('card => document.activeElement === card')
+            assert abs(grid.evaluate('element => element.scrollTop') - end_offset) < 2
+            side_click('forward')
+            target.wait_for_function("nav.path === 'Another folder' && _gridStatus === 'ready'", timeout=3000)
+            side_click('forward')
+            assert target.evaluate("nav.path") == 'Another folder'
+            target.evaluate("document.body.dataset.page = 'workspace'")
+            side_click('back')
+            assert target.evaluate("nav.path") == 'Another folder'
+            target.evaluate("document.body.dataset.page = 'library'")
+        finally:
+            cdp.detach()
+        checks.append('Mouse side buttons follow Library history and restore focus and scroll, without navigating in a modal or Workspace')
         target.locator('#btn-back').click()
         target.wait_for_function("nav.path === 'Large folder' && _gridStatus === 'ready'")
         assert last.evaluate('card => document.activeElement === card')
@@ -512,5 +547,6 @@ def run_library_workflow_checks(page, context, url, report, checks):
         assert not errors, errors
     finally:
         if not target.is_closed():
-            target.evaluate('args=>args.raw===null?localStorage.removeItem(args.key):localStorage.setItem(args.key,args.raw)', {'key': key, 'raw': prior})
+            if urlsplit(target.url).netloc == urlsplit(url).netloc:
+                target.evaluate('args=>args.raw===null?localStorage.removeItem(args.key):localStorage.setItem(args.key,args.raw)', {'key': key, 'raw': prior})
             target.close()
