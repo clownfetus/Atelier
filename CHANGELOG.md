@@ -5,6 +5,15 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+This patch fixes a few things that made the Library and viewer hard to trust: thumbnails that came out striped, previews that showed the original after an edit, and a summoned demon that opened the wrong mesh.
+
+- **Library thumbnails stay put.** Rectangular textures get the right preview, recently visible cards get priority as you scroll, and the Mod tray keeps showing your edited texture after you untick it or switch projects.
+- **Less clicking around the Library.** Mouse back and forward follow folder history. Long filenames keep their endings, and clicking the label toggles supported checkboxes and switches. Animated nameplates can reveal the actual atlas texture instead of leaving you at the static fallback.
+- **Setup accepts paths with accents.** A valid mappings file or tool path no longer fails validation just because it sits in a folder with accented or other Unicode characters.
+- **Model Studio is easier to read.** Magik's summoned demon opens on its own, not as Darkchylde or alongside Magik's main mesh. The model menu stays in view on smaller windows. Assembly can label the exact surface you clicked, and Colour regions has help where you need it.
+- **Check a replacement before saving it.** Loose GLBs get a structure check before upload where supported. Review the original and fitted mesh side by side, scrub the idle when available, then choose whether to add the fit to the Mod tray. You can discard it without touching saved edits.
+- **More texture options.** HDR cubemaps accept supported linear EXR panoramas, and UV X-Ray starts on UV1 for recognised hair colour and shine inputs.
+
 ## 1.2.18 — 2026-12-07
 
 This one's about getting to the part you want to edit, without the rest of the editor getting in the way.
