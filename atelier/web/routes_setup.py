@@ -3,6 +3,11 @@ import os, sys, json, threading, time
 
 
 def register(app, R):
+    def _query_path():
+        # Bottle's raw query values preserve WSGI bytes as Latin-1. Decode the
+        # browser's UTF-8 before checking the path against the filesystem.
+        return R.request.query.getunicode("path", "").strip()
+
     @app.get("/api/agent_setup_info")
     def api_agent_setup_info():
         # Inspect only this process and its checkout; no arbitrary paths, secrets or subprocesses.
@@ -102,7 +107,7 @@ def register(app, R):
 
     @app.get("/api/validate_paks")
     def api_validate_paks():
-        path = R.request.query.get("path", "").strip()
+        path = _query_path()
         R.response.content_type = "application/json"
         if not path:
             return json.dumps({"status": "empty"})
@@ -122,7 +127,7 @@ def register(app, R):
         """Live validation for the Settings mods-folder input. Any folder that exists (or whose parent
         exists, since Install Mod creates it via makedirs) is fine — only an existing non-folder path
         is actually invalid."""
-        path = R.request.query.get("path", "").strip()
+        path = _query_path()
         R.response.content_type = "application/json"
         if not path:
             return json.dumps({"status": "empty"})
@@ -137,7 +142,7 @@ def register(app, R):
     @app.get("/api/validate_blender")
     def api_validate_blender():
         from atelier.handlers.meshedit import BLENDER_NAMES
-        path = R.request.query.get("path", "").strip()
+        path = _query_path()
         R.response.content_type = "application/json"
         if not path:
             return json.dumps({"status": "empty"})
@@ -162,7 +167,7 @@ def register(app, R):
 
     @app.get("/api/validate_image_editor")
     def api_validate_image_editor():
-        path = R.request.query.get("path", "").strip()
+        path = _query_path()
         R.response.content_type = "application/json"
         if not path:
             return json.dumps({"status": "empty"})
@@ -457,7 +462,7 @@ def register(app, R):
 
     @app.get("/api/validate_usmap")
     def api_validate_usmap():
-        path = R.request.query.get("path", "").strip()
+        path = _query_path()
         R.response.content_type = "application/json"
         if not path:
             return json.dumps({"status": "empty"})
