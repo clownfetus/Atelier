@@ -137,15 +137,17 @@ def save_usmap_config(usmap_path):
 
 def get_usmap_check_context():
     cfg = _load_config()
-    return cfg.get("paks"), cfg.get("usmap"), cfg.get("usmap_checked_game")
+    return (cfg.get("paks"), cfg.get("usmap"), cfg.get("usmap_checked_game"),
+            cfg.get("usmap_retry_until", 0))
 
 
-def save_usmap_check_result(ts, game, settings, usmap_path=None):
+def save_usmap_check_result(ts, game, settings, usmap_path=None, *, retry_until=0):
     """Record a successful check and its optional restart pin together."""
     with _cfg_lock:
         if get_usmap_check_context()[:2] != settings:
             return False  # Setup was saved while the remote check was running.
-        updates = {"usmap_checked_at": ts, "usmap_checked_game": game}
+        updates = {"usmap_checked_at": ts, "usmap_checked_game": game,
+                   "usmap_retry_until": retry_until}
         if usmap_path:
             updates["usmap"] = usmap_path.replace("\\", "/")
         _save_config(**updates)

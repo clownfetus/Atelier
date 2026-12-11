@@ -31,9 +31,11 @@ notice. On Linux, choose the x86-64 AppImage and follow the [Linux setup guide](
 3. When you see **Ready to open Atelier**, click **Open Atelier**. You can
    update the key and mapping file later in **Menu → Settings**. Atelier
    checks for a new mapping when it opens after the installed game files
-   change, or after three days on an unchanged installation. A downloaded
-   mapping takes effect when you restart Atelier; a custom-named mapping
-   you chose in Settings is not replaced automatically.
+   change, or after three days on an unchanged installation. If the mapping
+   is not published yet, reopening Atelier can retry every 30 minutes for
+   the first day after it detects the change. A downloaded mapping takes
+   effect when you restart Atelier; a custom-named mapping you chose in
+   Settings is not replaced automatically.
 4. Set your mods folder in **Menu → Settings** to enable **Export and install**.
    Under **Paths**, you can also choose your preferred image editor and set the
    Blender executable for portable export and per-mesh editing.

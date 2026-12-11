@@ -178,6 +178,53 @@ class MappingBuilds(unittest.TestCase):
         self.assertFalse(self.run_worker()['updated'])
         R._get_latest_usmap_from_github.assert_called_once()
 
+
+    def test_changed_mount_can_pick_up_a_mapping_published_after_the_first_check(self):
+        initial, latest = self.setup_refresh()
+        start = time.time()
+        R._get_latest_usmap_from_github.return_value = {
+            'name': Path(initial['usmap']).name, 'download_url': 'fixture',
+        }
+        with patch.object(time, 'time', return_value=start):
+            self.assertTrue(self.run_worker().get('checking'))
+            self.assertFalse(self.run_worker()['updated'])
+        R._download_usmap_file.assert_not_called()
+        R._get_latest_usmap_from_github.assert_called_once()
+
+        R._get_latest_usmap_from_github.return_value = {'name': latest.name, 'download_url': 'fixture'}
+        with patch.object(time, 'time', return_value=start + 31 * 60):
+            self.assertTrue(self.run_worker().get('checking'))
+            self.assertEqual(C._load_config()['usmap'], latest.as_posix())
+            self.assertEqual(Path(C.USMAP).read_bytes(), b'active mapping')
+        with patch.object(time, 'time', return_value=start + 62 * 60):
+            self.assertFalse(self.run_worker()['updated'])
+        R._download_usmap_file.assert_called_once()
+        R._push_sse.assert_called_once_with({'usmap_updated': True, 'name': latest.name})
+
+    def test_delayed_mapping_retry_does_not_extend_the_changed_mount_window(self):
+        initial, _latest = self.setup_refresh()
+        original = Path(initial['usmap']).name
+        R._get_latest_usmap_from_github.return_value = {'name': original, 'download_url': 'fixture'}
+        start = time.time()
+        with patch.object(time, 'time', return_value=start):
+            self.assertTrue(self.run_worker().get('checking'))
+        with patch.object(time, 'time', return_value=start + 23 * 60 * 60):
+            self.assertTrue(self.run_worker().get('checking'))
+        with patch.object(time, 'time', return_value=start + 25 * 60 * 60):
+            self.assertFalse(self.run_worker()['updated'])
+        self.assertEqual(R._get_latest_usmap_from_github.call_count, 2)
+        R._download_usmap_file.assert_not_called()
+
+    def test_custom_mapping_does_not_enter_the_delayed_mapping_retry_window(self):
+        initial, _latest = self.setup_refresh(active='local-custom.usmap')
+        start = time.time()
+        with patch.object(time, 'time', return_value=start):
+            self.assertTrue(self.run_worker().get('checking'))
+        with patch.object(time, 'time', return_value=start + 31 * 60):
+            self.assertFalse(self.run_worker()['updated'])
+        self.assertEqual(C._load_config()['usmap'], initial['usmap'])
+        R._download_usmap_file.assert_not_called()
+
     def test_failed_download_does_not_mark_changed_game_checked(self):
         initial, latest = self.setup_refresh(download_error=OSError('download interrupted'))
         self.assertTrue(self.run_worker()['checking'])

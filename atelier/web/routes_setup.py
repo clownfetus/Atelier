@@ -2,6 +2,11 @@
 import os, sys, json, threading, time
 
 
+# The depot can publish mappings after the game has already updated.
+_USMAP_RETRY_INTERVAL = 30 * 60
+_USMAP_RETRY_WINDOW = 24 * 60 * 60
+
+
 def register(app, R):
     def _query_path():
         # Bottle's raw query values preserve WSGI bytes as Latin-1. Decode the
@@ -511,10 +516,13 @@ def register(app, R):
                 R.response.content_type = "application/json"
                 return json.dumps({"ok": True, "checking": True})
             last = R._c.get_usmap_checked_at()
-            paks, pending_usmap, checked_game = R._c.get_usmap_check_context()
+            paks, pending_usmap, checked_game, retry_until = R._c.get_usmap_check_context()
             game = R._c.usmap_game_fingerprint()
             game_changed = bool(game and game != checked_game)
-            if time.time() - last < R._THREE_DAYS and not game_changed and not R._c._stale_usmap_builds():
+            now = time.time()
+            retry_due = (game and isinstance(retry_until, (int, float))
+                         and now < retry_until and now - last >= _USMAP_RETRY_INTERVAL)
+            if now - last < R._THREE_DAYS and not (game_changed or retry_due or R._c._stale_usmap_builds()):
                 R.response.content_type = "application/json"
                 return json.dumps({"ok": True, "updated": False})
             R._usmap_check_running = True
@@ -534,7 +542,15 @@ def register(app, R):
                 )
                 custom = selected and not R._USMAP_PATTERN.fullmatch(os.path.basename(selected))
                 if latest_name in current_names or is_older or custom:
-                    R._c.save_usmap_check_result(time.time(), game, (paks, pending_usmap))
+                    checked_at = time.time()
+                    deadline = 0
+                    if not custom and game:
+                        if game_changed:
+                            deadline = checked_at + _USMAP_RETRY_WINDOW
+                        elif isinstance(retry_until, (int, float)) and checked_at < retry_until:
+                            deadline = retry_until
+                    R._c.save_usmap_check_result(checked_at, game, (paks, pending_usmap),
+                                                retry_until=deadline)
                     return
                 mappings_dir = os.path.join(R._c.TOOLS, "Mappings")
                 dest_path = os.path.join(mappings_dir, latest_name)
