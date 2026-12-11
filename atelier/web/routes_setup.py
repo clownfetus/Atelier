@@ -506,14 +506,17 @@ def register(app, R):
     @app.get("/api/usmap_update_check")
     def api_usmap_update_check():
         pass  # uses R._usmap_check_running
-        last = R._c.get_usmap_checked_at()
-        if time.time() - last < R._THREE_DAYS and not R._c._stale_usmap_builds():
-            R.response.content_type = "application/json"
-            return json.dumps({"ok": True, "updated": False})
         with _usmap_check_lock:
             if R._usmap_check_running:
                 R.response.content_type = "application/json"
                 return json.dumps({"ok": True, "checking": True})
+            last = R._c.get_usmap_checked_at()
+            paks, pending_usmap, checked_game = R._c.get_usmap_check_context()
+            game = R._c.usmap_game_fingerprint()
+            game_changed = bool(game and game != checked_game)
+            if time.time() - last < R._THREE_DAYS and not game_changed and not R._c._stale_usmap_builds():
+                R.response.content_type = "application/json"
+                return json.dumps({"ok": True, "updated": False})
             R._usmap_check_running = True
 
         def _check():
@@ -522,18 +525,24 @@ def register(app, R):
                 latest = R._get_latest_usmap_from_github()
                 if not latest:
                     return
-                latest_name  = latest["name"]
-                current_name = os.path.basename(R._c.USMAP) if R._c.USMAP else ""
-                R._c.save_usmap_checked_at(time.time())
-                if latest_name == current_name:
+                latest_name = latest["name"]
+                current = R._c.USMAP
+                selected = pending_usmap or current
+                current_names = {os.path.basename(path) for path in (current, selected) if path}
+                is_older = R._c._usmap_build(latest_name) < max(
+                    (R._c._usmap_build(name) for name in current_names), default=-1
+                )
+                custom = selected and not R._USMAP_PATTERN.fullmatch(os.path.basename(selected))
+                if latest_name in current_names or is_older or custom:
+                    R._c.save_usmap_check_result(time.time(), game, (paks, pending_usmap))
                     return
                 mappings_dir = os.path.join(R._c.TOOLS, "Mappings")
-                dest_path    = os.path.join(mappings_dir, latest_name)
+                dest_path = os.path.join(mappings_dir, latest_name)
                 R._download_usmap_file(latest["download_url"], dest_path)
                 # Consumers imported USMAP at startup. Keep that file and active value until restart;
                 # only pin the downloaded mapping for the next launch, as the non-blocking notice says.
-                R._c.save_usmap_config(dest_path)
-                R._push_sse({"usmap_updated": True, "name": latest_name})
+                if R._c.save_usmap_check_result(time.time(), game, (paks, pending_usmap), dest_path):
+                    R._push_sse({"usmap_updated": True, "name": latest_name})
             except Exception:
                 pass  # silent fail — will retry on next launch
             finally:

@@ -135,6 +135,23 @@ def save_setup_config(paks_path, aes_key, usmap_path=None):
 def save_usmap_config(usmap_path):
     _save_config(usmap=usmap_path.replace("\\", "/"))
 
+def get_usmap_check_context():
+    cfg = _load_config()
+    return cfg.get("paks"), cfg.get("usmap"), cfg.get("usmap_checked_game")
+
+
+def save_usmap_check_result(ts, game, settings, usmap_path=None):
+    """Record a successful check and its optional restart pin together."""
+    with _cfg_lock:
+        if get_usmap_check_context()[:2] != settings:
+            return False  # Setup was saved while the remote check was running.
+        updates = {"usmap_checked_at": ts, "usmap_checked_game": game}
+        if usmap_path:
+            updates["usmap"] = usmap_path.replace("\\", "/")
+        _save_config(**updates)
+        return True
+
+
 def get_usmap_checked_at():
     return _load_config().get("usmap_checked_at", 0)
 
@@ -311,6 +328,34 @@ def _pak_build(p):
 def _game_build():
     return max((_pak_build(p) for p in dir_glob(PAKS, "*.utoc") if os.path.isfile(p)), default=-1)
 
+_STOCK_USMAP_CONTAINERS = re.compile(
+    r"(?:global|pakchunk[A-Za-z0-9_.-]*|Patch_-Windows_\d+(?:\.\d+){0,2}_P)\.utoc", re.I
+)
+
+
+def usmap_game_fingerprint():
+    """Identify a mounted stock revision even when its UTOCs omit build numbers.
+
+    Hash only top-level stock filenames and stat metadata, not game file contents.
+    Keep this independent of the asset index, installed mods and the AES key.
+    """
+    from hashlib import sha256
+
+    signature = []
+    try:
+        mount = os.path.normcase(os.path.realpath(PAKS))
+        with os.scandir(PAKS) as entries:
+            for entry in entries:
+                if _STOCK_USMAP_CONTAINERS.fullmatch(entry.name) and entry.is_file(follow_symlinks=False):
+                    st = entry.stat(follow_symlinks=False)
+                    signature.append((entry.name.lower(), st.st_size, st.st_mtime_ns))
+    except OSError:
+        return None  # No trustworthy fingerprint while the mount is unavailable.
+    if signature:
+        return sha256(json.dumps([mount, sorted(signature)]).encode("utf-8")).hexdigest()
+    return None
+
+
 def _stale_usmap_builds():
     mapping, game = _usmap_build(USMAP), _game_build()
     return (mapping, game) if 0 <= mapping < game else None
@@ -318,7 +363,7 @@ def _stale_usmap_builds():
 # Mappings are NEVER bundled with the installer — they are game-derived data and shipping them is a
 # copyright risk. Tools/Mappings is therefore empty on a fresh install and every .usmap in it got
 # there remotely: Setup pulls the newest from GitHub (routes.api_download_usmap) and the 3-day
-# check keeps it current, re-pinning cfg["usmap"] each time it fetches a newer one.
+# check keeps it current, also checking immediately after stock containers change.
 #
 # That is also why the configured path can simply win here. The pin only ever goes stale if some
 # NEWER usmap appears that the downloader didn't place — which used to happen when the installer

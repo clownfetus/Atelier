@@ -961,6 +961,61 @@ class Studio(unittest.TestCase):
         self.assertEqual(binding['mapping_via'], 'ambiguous')
         self.assertNotIn('mapping_error', binding)
 
+
+    def test_lord_of_the_damned_equips_only_the_authored_shared_sword(self):
+        skin = '1071002'
+        body = f'Characters/1071/{skin}/Meshes/SK_1071_{skin}'
+        sword = 'Characters/1071/1071001/Weapons/Sword/Meshes/SK_WP_1071001_Sword'
+        bat = 'Characters/1071/1071001/Weapons/Bat/Meshes/SK_WP_1071001_Bat'
+        minion = f'Characters/1071/{skin}/Weapons/MVP/Minion/Meshes/SK_WP_{skin}_Minion'
+        authored = [{'kind': 'weapon', 'game_rel': path, 'shape': '0'} for path in (bat, sword, sword)]
+        with (patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', ''), (minion + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components', return_value=authored) as resolve):
+            rows = meshstudio.skin_meshes(skin)
+        self.assertEqual([(row['game_rel'], row.get('auto_equip')) for row in rows],
+                         [(body, None), (sword, True)])
+        resolve.assert_called_once_with(skin, lobby=True)
+
+    def test_holiday_horror_offers_necrosword_as_a_manual_selection(self):
+        skin = '1067002'
+        body = f'Characters/1067/{skin}/Meshes/SK_1067_{skin}'
+        sword = 'Characters/1067/1067001/Weapons/Necrosword02/Meshes/SK_WP_1067001_Sword'
+        with (patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components',
+                    return_value=[{'kind': 'weapon', 'game_rel': sword, 'shape': '0'}])):
+            rows = meshstudio.skin_meshes(skin)
+        self.assertEqual([(row['game_rel'], row.get('auto_equip')) for row in rows],
+                         [(body, None), (sword, False)])
+
+    def test_shared_s115_gear_requires_the_exact_shape_zero_actor_reference(self):
+        skin = '1071002'
+        body = f'Characters/1071/{skin}/Meshes/SK_1071_{skin}'
+        sword = 'Characters/1071/1071001/Weapons/Sword/Meshes/SK_WP_1071001_Sword'
+        local = f'Characters/1071/{skin}/Weapons/Sword/Meshes/SK_WP_{skin}_Sword'
+        authored = [{'kind': 'weapon', 'game_rel': sword, 'shape': '1'},
+                    {'kind': 'weapon', 'game_rel': local, 'shape': '0'}]
+        with (patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components', return_value=authored)):
+            self.assertEqual([row['game_rel'] for row in meshstudio.skin_meshes(skin)], [body])
+
+    def test_shared_s115_gear_does_not_duplicate_an_indexed_weapon(self):
+        skin = '1071002'
+        body = f'Characters/1071/{skin}/Meshes/SK_1071_{skin}'
+        sword = 'Characters/1071/1071001/Weapons/Sword/Meshes/SK_WP_1071001_Sword'
+        rows = [(path + '.uasset', '') for path in (body, sword)]
+        with (patch('atelier.paths.skin_entries', return_value=rows),
+              patch('atelier.handlers.costume_components.installed_components',
+                    return_value=[{'kind': 'weapon', 'game_rel': sword, 'shape': '0'}]) as resolve):
+            self.assertEqual([row['game_rel'] for row in meshstudio.skin_meshes(skin)], [body, sword])
+        resolve.assert_not_called()
+
+    def test_shared_s115_gear_does_not_block_body_if_show_actor_is_unreadable(self):
+        skin = '1067002'
+        body = f'Characters/1067/{skin}/Meshes/SK_1067_{skin}'
+        with (patch('atelier.paths.skin_entries', return_value=[(body + '.uasset', '')]),
+              patch('atelier.handlers.costume_components.installed_components', side_effect=RuntimeError('missing show actor'))):
+            self.assertEqual([row['game_rel'] for row in meshstudio.skin_meshes(skin)], [body])
+
     def test_namor_inherits_the_lobby_trident_in_gameplay(self):
         skin = '1045502'
         body = f'Characters/1045/{skin}/Meshes/SK_1045_{skin}'
