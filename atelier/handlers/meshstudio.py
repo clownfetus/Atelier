@@ -37,6 +37,11 @@ _GAMBIT_POLE = re.compile(
 )
 BLADE_SHARED_DAGGER_SKINS = {'1044301', '1044302'}
 _NAMOR_SHARED_TRIDENT_SKINS = frozenset({'1045500', '1045501', '1045502', '1045503'})
+
+_SHARED_SHOW_WEAPONS = {
+    '1071002': 'characters/1071/1071001/weapons/sword/meshes/sk_wp_1071001_sword',
+    '1067002': 'characters/1067/1067001/weapons/necrosword02/meshes/sk_wp_1067001_sword',
+}
 _PENI_LAUNCHER = re.compile(r'Characters/1042/(1042\d{3})/Weapons/Launcher_([LR])/Meshes/SK_WP_\1_Launcher_\2', re.I)
 _DEADPOOL_STOCK_PISTOL_BODIES = frozenset(
     f'characters/1057/{skin}/meshes/sk_1057_{skin}' for skin in ('1057102', '1057301', '1057800')
@@ -437,6 +442,23 @@ def skin_meshes(skin_id):
         daggers = {(part['game_rel'] + '.uasset', '') for part in installed_components(skin_id)
                    if part['kind'] == 'weapon' and is_blade_dagger(part['game_rel'])}
         own.extend(_indexed_meshes(skin_id, sorted(daggers)))
+    shared_weapon = _SHARED_SHOW_WEAPONS.get(skin_id)
+    if (shared_weapon and any(row['kind'] == 'body' for row in own)
+            and not any(row['game_rel'].casefold() == shared_weapon for row in own)):
+        from atelier.handlers.costume_components import installed_components
+
+        # These costumes have their own body, but shape zero still references
+        # the stock weapon. Reuse its normal equip policy (Gorr stays manual).
+        try:
+            parts = installed_components(skin_id, lobby=True)
+        except (OSError, ValueError, RuntimeError) as error:
+            print(f'[skin_meshes] Could not read shared equipment for {skin_id}: {error}')
+        else:
+            inherited = next((part['game_rel'] for part in parts
+                              if part['kind'] == 'weapon' and part['shape'] == '0'
+                              and part['game_rel'].casefold() == shared_weapon), None)
+            if inherited:
+                own.extend(_indexed_meshes(skin_id, [(inherited + '.uasset', '')]))
     if skin_id == '1033501' and any(row['kind'] == 'body' for row in own):
         from atelier.handlers.costume_components import installed_components
 

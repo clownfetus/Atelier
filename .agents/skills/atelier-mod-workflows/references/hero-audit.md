@@ -14,6 +14,8 @@ Run these from the repository root, using an absolute `AUDIT_DATA` already used 
 
 Each Colour ID uses its own costume chooser entry. Inspect the body, rig and idle before changing material values. Use the exact installed full-body render as the primary front appearance reference. The scripts fetch `/api/catalogue/fullskin/<seven-digit costume or Colour ID>` and record the source plus image SHA-256 in the checkpoint. Use the unframed route for audits; Atelier's UI can request a separately cached subject-framed preview to remove transparent canvas padding. The stock render is not proof of back detail, exact pose, animated equipment or alternate/Lobby forms. Mark unsupported comparisons `not verified` unless independent exact evidence covers that view or state. Check held props, attachments, alternate bodies, capes, eyes, transparency and persistent effects on each relevant form. Capture ability layers or PBR separately when requested. `checkpoint_capture.py` reads authored swatches concurrently by default; with `capture.py`, pass `--swatches` and `--lobby` explicitly when needed, retain original linear values and mark uncertain bindings as unknown.
 
+When a costume has its own body but appears to be missing shared equipment, compare the stock actor's exact mesh references against **Body parts & weapons**. Check both the initial pose and manual selection. A separate ability mesh can be missing from the picker even when a version of the weapon is already part of the body; do not auto-equip a duplicate.
+
 For each captured form, populate `review.<form>` in `checkpoint.json` using verdicts `matched`, `difference`, or `not verified`:
 
 ```json
