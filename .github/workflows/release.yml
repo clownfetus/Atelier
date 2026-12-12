@@ -64,6 +64,7 @@ jobs:
       version: ${{ steps.prepare.outputs.version }}
       tag: ${{ steps.prepare.outputs.tag }}
       full_checks: ${{ steps.prepare.outputs.full_checks }}
+      no_changelog: ${{ steps.prepare.outputs.no_changelog }}
       native_key: ${{ steps.prepare.outputs.native_key }}
       release: ${{ steps.plan.outputs.release }}
       source_commit: ${{ steps.plan.outputs.source_commit }}
@@ -541,8 +542,13 @@ jobs:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           RELEASE_COMMIT: ${{ needs.prepare.outputs.source_commit }}
           RELEASE_PUBLISH: ${{ github.event_name == 'workflow_run' || github.event_name == 'push' || inputs.publish }}
+          ATELIER_NO_CHANGELOG: ${{ needs.prepare.outputs.no_changelog }}
         run: |
-          gh release create "$RELEASE_TAG" --target "$RELEASE_COMMIT" --draft --title "Atelier ${RELEASE_TAG#v}" --notes-file "$RUNNER_TEMP/release/RELEASE_NOTES.md" "$RUNNER_TEMP/release/"*
+          notes=(--notes-file "$RUNNER_TEMP/release/RELEASE_NOTES.md")
+          if [ "$ATELIER_NO_CHANGELOG" = true ]; then
+            notes=(--notes "")
+          fi
+          gh release create "$RELEASE_TAG" --target "$RELEASE_COMMIT" --draft --title "Atelier ${RELEASE_TAG#v}" "${notes[@]}" "$RUNNER_TEMP/release/"*
           if [ "$RELEASE_PUBLISH" = true ]; then
             gh release edit "$RELEASE_TAG" --draft=false --latest
             echo 'published=true' >> "$GITHUB_OUTPUT"
@@ -575,4 +581,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_COMMIT: ${{ needs.prepare.outputs.source_commit }}
+          ATELIER_NO_CHANGELOG: ${{ needs.prepare.outputs.no_changelog }}
         run: python scripts/sync_release_changelog.py --version "$RELEASE_VERSION" --source "$RELEASE_COMMIT" --changelog "$RUNNER_TEMP/release/CHANGELOG.md"

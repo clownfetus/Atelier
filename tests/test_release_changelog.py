@@ -23,6 +23,15 @@ def document(pending='', releases=OLD):
 
 
 class Preparation(unittest.TestCase):
+    def test_no_changelog_marker_applies_only_to_the_exact_release(self):
+        subject = 'Folder repairs\n\nAtelier-No-Changelog: v1.2.21\n'
+        self.assertTrue(P.omit_changelog(subject, '1.2.21'))
+        self.assertFalse(P.omit_changelog(subject, '1.2.22'))
+        self.assertFalse(P.omit_changelog('Quote: Atelier-No-Changelog: v1.2.21', '1.2.21'))
+        original = document('- Keep pending changes.')
+        self.assertEqual(P.prepare_changelog(original, '1.2.21', '2026-12-12',
+                                             ['Add mods fix'], omitted=True), original)
+
     def test_authored_notes_move_to_numbered_release_and_keep_intro_separate(self):
         notes = '### Fixes\n\n- Read the newest game patch.\n  Keep texture references consistent.\n\n- Another fix.'
         result = P.prepare_changelog(document(notes), '1.1.8', '2026-11-05', ['Commit title'])
@@ -200,6 +209,16 @@ class Synchronization(unittest.TestCase):
         self.assertEqual(commit['expectedHeadOid'], self.head)
         self.assertIn('[skip ci]', commit['message']['headline'])
         self.assertEqual(self.committed_files(), {'CHANGELOG.md': self.released, 'version': '1.1.8\n'})
+
+    def test_no_changelog_sync_records_only_version(self):
+        self.setUp_metadata()
+        raw = self.source.encode()
+        self.release['assets'] = [{'name': 'CHANGELOG.md', 'size': len(raw),
+                                   'digest': 'sha256:' + hashlib.sha256(raw).hexdigest()}]
+        self.current = self.source + '\n- New concurrent change.\n'
+        with patch.object(S, 'api', self.fake_api), patch.object(S.subprocess, 'check_output', return_value=raw):
+            S.sync_main('1.1.8', self.source_commit, raw, no_changelog=True)
+        self.assertEqual(self.committed_files(), {'version': '1.1.8\n'})
 
     def committed_files(self):
         return {file['path']: base64.b64decode(file['contents']).decode()

@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from prepare_release import REPOSITORY, git, merge_changelog_history, render_changelog, split_changelog
+from prepare_release import REPOSITORY, ROOT, git, merge_changelog_history, render_changelog, split_changelog
 from atelier.update_protocol import version
 
 
@@ -82,7 +82,7 @@ def read_main_file(name, head):
     return base64.b64decode(file['content']).decode('utf-8')
 
 
-def sync_main(release_version, source_commit, published_changelog):
+def sync_main(release_version, source_commit, published_changelog, *, no_changelog=False):
     version(release_version)
     if not re.fullmatch(r'[0-9a-f]{40}', source_commit):
         raise ValueError('Expected the exact release source commit.')
@@ -93,9 +93,15 @@ def sync_main(release_version, source_commit, published_changelog):
     if release_source(tag) != source_commit:
         raise ValueError('The published tag does not match this release source.')
     released = published_changelog.decode('utf-8')
-    if release_version not in split_changelog(released)[1]:
-        raise ValueError('Published changelog is missing this release.')
-    source = git('show', source_commit + ':CHANGELOG.md')
+    if no_changelog:
+        source_bytes = subprocess.check_output(['git', 'show', source_commit + ':CHANGELOG.md'], cwd=ROOT)
+        if published_changelog != source_bytes:
+            raise ValueError('A release without notes must carry the unchanged source changelog.')
+        source = released
+    else:
+        if release_version not in split_changelog(released)[1]:
+            raise ValueError('Published changelog is missing this release.')
+        source = git('show', source_commit + ':CHANGELOG.md')
     for attempt in range(3):
         if api('releases/latest')['tag_name'] != tag:
             print('Not recording Atelier ' + release_version + ': a different stable release is latest.')
@@ -107,7 +113,7 @@ def sync_main(release_version, source_commit, published_changelog):
                 raise ValueError('The released source is not an ancestor of main.')
         current = read_main_file('CHANGELOG.md', head)
         current_version = read_main_file('version', head)
-        updated = synchronize(current, source, released)
+        updated = current if no_changelog else synchronize(current, source, released)
         stamp = release_version + '\n'
         if updated == current and current_version == stamp:
             print('Main already records Atelier ' + release_version)
@@ -117,7 +123,7 @@ def sync_main(release_version, source_commit, published_changelog):
         # Only append to the main snapshot we inspected. GitHub rejects the
         # whole commit if the head moved, including a forced ref rewind.
         try:
-            record_metadata(head, release_version, updated, stamp)
+            record_metadata(head, release_version, None if no_changelog else updated, stamp)
         except subprocess.CalledProcessError as error:
             if attempt == 2 or not stale_head(error):
                 raise
@@ -144,7 +150,7 @@ def record_metadata(head, release_version, changelog, stamp):
             'message': {'headline': f'docs: record Atelier {release_version} release in changelog [skip ci]'},
             'fileChanges': {'additions': [
                 {'path': name, 'contents': base64.b64encode(content.encode('utf-8')).decode('ascii')}
-                for name, content in [('CHANGELOG.md', changelog), ('version', stamp)]
+                for name, content in [('CHANGELOG.md', changelog), ('version', stamp)] if content is not None
             ]},
         }},
     }
@@ -163,7 +169,8 @@ def main():
     args = parser.parse_args()
     if os.environ.get('GITHUB_REPOSITORY', REPOSITORY) != REPOSITORY:
         raise ValueError('Release changelog updates only run in ' + REPOSITORY)
-    sync_main(args.version, args.source, args.changelog.read_bytes())
+    sync_main(args.version, args.source, args.changelog.read_bytes(),
+              no_changelog=os.environ.get('ATELIER_NO_CHANGELOG') == 'true')
 
 
 if __name__ == '__main__':

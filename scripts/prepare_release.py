@@ -63,7 +63,13 @@ def merge_changelog_history(current, historical):
     return render_changelog(intro, releases)
 
 
-def prepare_changelog(changelog, release_version, date, summaries):
+def omit_changelog(message, release_version):
+    return f'Atelier-No-Changelog: v{release_version}' in message.splitlines()
+
+
+def prepare_changelog(changelog, release_version, date, summaries, *, omitted=False):
+    if omitted:
+        return changelog
     intro, sections = split_changelog(changelog)
     if release_version not in sections:
         pending = sections.get('Unreleased', '').partition('\n')[2].strip()
@@ -169,6 +175,7 @@ def main():
     previous = json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPOSITORY}/releases/latest'], text=True))
     context, inputs = prepare(release_version, previous)
     context['checks_run'] = os.environ.get('ATELIER_CHECKS_RUN', '')
+    context['no_changelog'] = omit_changelog(git('log', '-1', '--format=%B'), release_version)
     from release_check_scope import select
     context['browser_mode'] = 'full' if os.environ.get('ATELIER_FULL_BROWSER') == 'true' else select(context)
     directory = ROOT / '_release'
@@ -177,15 +184,15 @@ def main():
     (ROOT / 'version').write_text(release_version + '\n', encoding='utf-8')
     changelog = (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8')
     previous_changelog = context['previous_assets'].get('CHANGELOG.md')
-    if previous_changelog:
+    if previous_changelog and not context['no_changelog']:
         with urllib.request.urlopen(previous_changelog['browser_download_url'], timeout=30) as response:
             raw = response.read(4 * 1024 * 1024 + 1)
         if len(raw) > 4 * 1024 * 1024 or hashlib.sha256(raw).hexdigest() != asset_digest(previous_changelog):
             raise ValueError('Published changelog failed its release digest.')
         changelog = merge_changelog_history(changelog, raw.decode('utf-8'))
-    entries = release_commit_summaries(context['previous_tag'])
+    entries = [] if context['no_changelog'] else release_commit_summaries(context['previous_tag'])
     today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
-    changelog = prepare_changelog(changelog, release_version, today, entries)
+    changelog = prepare_changelog(changelog, release_version, today, entries, omitted=context['no_changelog'])
     (ROOT / 'CHANGELOG.md').write_text(changelog, encoding='utf-8')
     # The prepared metadata is identical in both build jobs and the source ZIP.
     (directory / 'version').write_text(release_version + '\n', encoding='utf-8')
@@ -202,7 +209,8 @@ def main():
         with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
             for key in ('version', 'tag', 'native_key'):
                 output.write(f'{key}={context[key]}\n')
-            output.write(f"full_checks={str(context['full_checks']).lower()}\n")
+            for key in ('full_checks', 'no_changelog'):
+                output.write(f'{key}={str(context[key]).lower()}\n')
     print('Prepared ' + context['tag'] + ' against ' + context['previous_tag'])
     print('Browser coverage: ' + context['browser_mode'])
 
