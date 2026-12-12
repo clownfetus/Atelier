@@ -245,7 +245,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/release_manifest.py --manifest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - run: python tests/frozen_smoke.py --exe dist/Atelier/Atelier.exe --report-dir reports/frozen --viewer-checks --viewer-followups --roster-checks
+      - name: Verify the frozen WebView2 application
+        env:
+          ATELIER_NO_CHANGELOG: ${{ needs.prepare.outputs.no_changelog }}
+        run: python tests/frozen_smoke.py --exe dist/Atelier/Atelier.exe --report-dir reports/frozen --viewer-checks --viewer-followups --roster-checks
       - run: python scripts/package_updates.py
       - run: python tests/patch_smoke.py --report-dir reports/patch
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
