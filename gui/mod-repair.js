@@ -4,7 +4,7 @@
   const output = byId('repatch-repair-results');
   const labels = {
     repairable: 'Repair available',
-    clean: 'No supported fault found',
+    clean: 'No file repair needed. Run Repatch to check for moved textures.',
     review: 'Needs review',
     unreadable: 'Couldn’t read this mod',
   };

@@ -10,7 +10,7 @@ import zipfile
 from atelier import hostos, jobs, mod_inputs
 from atelier.config import PAKS, _CACHE, USMAP, dir_glob, get_aes_key, project_base, validate_game_rel
 from atelier.handlers import cooked_repair as cooked
-from atelier.handlers.material_rebuild import decode_source, save_rebuilt_material, stage_rebuilt_material
+from atelier.handlers.material_rebuild import decode_source, parameter_values, save_rebuilt_material, stage_rebuilt_material
 from atelier.paths import pak_game_path
 from atelier.repair_mappings import OlderMappings
 from atelier.storage import publish_files
@@ -86,11 +86,13 @@ def _resolve_source(mod_source, work):
     return src
 
 def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_dir=None, *,
-                cooked_repair=None, package=None, before_project_save=None):
+                cooked_repair=None, package=None, before_project_save=None, links_only=False):
     """Repatch one mod → out_base.{pak,ucas,utoc}. Returns {ok, applied, skipped, manifest, pak}.
     unlock: password to open a mod an older Atelier locked; the repatched output is never locked.
     stage_as_project: ALSO load each asset into the active project (pre-edited) for remixing.
     before_project_save can publish the verified mod before saving any project assets."""
+    if links_only:
+        cooked_repair = {"relink_textures": True}
     try:
         cooked_args = cooked.arguments(cooked_repair) if cooked_repair is not None else None
     except ValueError as error:
@@ -109,7 +111,8 @@ def repatch_mod(mod_source, out_base, unlock=None, stage_as_project=False, work_
         shutil.rmtree(work, ignore_errors=True); os.makedirs(work)
     try:
         return _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project,
-                                    cooked_args, package, unlock, before_project_save)
+                                    cooked_args, package, unlock, before_project_save,
+                                    texture_options=cooked_repair, links_only=links_only)
     finally:
         if own_work:
             shutil.rmtree(work, ignore_errors=True)
@@ -126,10 +129,12 @@ def _unpack(reader, container, output, aes, *, include_shaders=False):
         if env is not None:
             kwargs["env"] = env
         result = hostos.run_exe([*args, "-o", str(output)], **kwargs)
-    output = "\n".join(part for part in (result.stdout, result.stderr) if part)
-    if result.returncode != 0 or retoc_unpack_failures(output):
-        detail = output.strip()[-500:] or f"retoc exited with code {result.returncode}."
+    log = "\n".join(part for part in (result.stdout, result.stderr) if part)
+    if result.returncode != 0 or retoc_unpack_failures(log):
+        detail = log.strip()[-500:] or f"retoc exited with code {result.returncode}."
         raise RuntimeError(f"Could not unpack {os.path.basename(container)}. {detail}")
+    if include_shaders:
+        cooked.isolate_optional_mips(container, output)
 
 
 def _pack_cooked(reader, stage, output, aes):
@@ -145,7 +150,10 @@ def _pack_cooked(reader, stage, output, aes):
 
 
 def select_package(source, package_id=None):
-    packages = mod_inputs.catalog(source)
+    if package_id and os.path.isdir(source):
+        packages = mod_inputs.catalog(source, archive_problem=lambda name, error: None)
+    else:
+        packages = mod_inputs.catalog(source)
     if not packages:
         raise ValueError("The source contains no mod packages.")
     if not package_id and len(packages) == 1:
@@ -185,7 +193,7 @@ def _restore_standalone_pak(source, out_base, work):
 
 
 def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cooked_args, package, unlock,
-                         before_project_save):
+                         before_project_save, *, texture_options=None, links_only=False):
     combined = cooked_args is not None
     companion = None
     try:
@@ -198,7 +206,7 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
                 return {"ok": False, "locked": True, "error": problem}
             utocs = [path for path in files if path.endswith(".utoc")]
             companion = next((path for path in files if path.endswith(".pak")), None)
-            if len(files) == 1 and companion:
+            if len(files) == 1 and companion and not links_only:
                 return _restore_standalone_pak(companion, out_base, work)
             if not utocs or not any(path.endswith(".ucas") for path in files):
                 return {"ok": False, "error": "The selected mod needs matching .utoc and .ucas files."}
@@ -212,7 +220,7 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
 
     skipped = []
     pair_fixes = names_restored = 0
-    if combined:
+    if combined and not links_only:
         from atelier.handlers.file_repair import stage_confirmed_material_pair
         jobs.progress("Checking the container's material layout…")
         try:
@@ -250,10 +258,27 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
             skipped.extend(problems)
         except (OSError, RuntimeError, ValueError, SubprocessError) as error:
             return {"ok": False, "error": f"Could not repair cooked assets. {error}"}
+    links = None
+    if texture_options and texture_options.get("relink_textures") is True:
+        from atelier.handlers.texture_repair import TextureRepair
+        jobs.progress("Checking for moved textures…")
+        try:
+            packages = {gr: asset for asset in assets if (gr := _game_rel(asset))}
+            if links_only:
+                manifest["supplied_materials"] = [gr for gr in packages if os.path.basename(gr).lower().startswith("mi_")]
+            links = TextureRepair(packages, work, USMAP, skipped, texture_options.get("extra_links", []))
+            links.add_materials(stage, rebuilt_assets)
+        except (ValueError, OSError, RuntimeError, SubprocessError) as error:
+            return {"ok": False, "error": f"Could not check moved textures. {error}", "skipped": skipped}
     for index, asset in enumerate(assets, 1):
         base = os.path.basename(asset)
         gr = _game_rel(asset)
-        jobs.progress(f"Rebuilding {base}", index, len(assets))
+        if links_only:
+            jobs.checkpoint()
+            if not base.lower().startswith("mi_"):
+                continue
+        else:
+            jobs.progress(f"Rebuilding {base}", index, len(assets))
         if gr is None:
             skipped.append(f"{base}: path not under {_PREFIX}")
             continue
@@ -261,7 +286,16 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
             parts = validate_game_rel(gr)
             low = base.lower()
             if low.startswith("mi_"):
-                (source_doc, source_export, edits), recovered = decode_source(asset, gr, USMAP, older_mappings, work, uat)
+                (source_doc, source_export), recovered = decode_source(asset, gr, USMAP, older_mappings, work, uat)
+                if links and (relinked := links.repair_material(stage, gr, source_doc)):
+                    rebuilt_assets.append(relinked)
+                    manifest["recovered_materials"] += int(recovered)
+                    continue
+                if links_only:
+                    continue
+                edits = parameter_values(source_export)
+                if not edits:
+                    raise ValueError("Source material has no scalar or vector overrides")
                 rebuilt = stage_rebuilt_material(stage, gr, edits, USMAP, work,
                                                  cooked_source=(source_doc, source_export) if combined else None)
                 rebuilt_assets.append(os.path.join(stage, *pak_game_path(gr).split("/")) + ".uasset")
@@ -272,6 +306,8 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
                 manifest["materials"] += 1
                 manifest["recovered_materials"] += int(recovered)
             elif low.startswith("t_"):
+                if links and not links.mounted(gr):
+                    continue  # The cooked texture remains in the package with all its mip data.
                 mod_png = os.path.join(work, "tex", *parts) + ".png"
                 os.makedirs(os.path.dirname(mod_png), exist_ok=True)
                 uat(["extract_texture", os.path.abspath(asset), os.path.abspath(mod_png), "--usmap", USMAP])
@@ -298,17 +334,29 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
                 skipped.append(f"{base}: unsupported type")
         except Exception as error:
             kept = "kept original cooked material. " if combined and base.lower().startswith("mi_") else ""
-            skipped.append(f"{base}: {kept}{error}")
+            skipped.append(f"{gr if links else base}: {kept}{error}")
+    if links and links.unlinked:
+        manifest["unlinked_textures"] = links.unlinked
+        skipped.extend(f"{path} — no historical texture binding found. Kept the mod file."
+                       for path in links.unlinked)
+    if links and links.changes:
+        manifest["texture_links"] = links.changes
+        applied.append(f"Restored {len(links.changes)} texture link" + ("s" if len(links.changes) != 1 else ""))
+        if stage_as_project:
+            skipped.append("Repaired texture links are in the cooked output only. They cannot be staged as project edits.")
     manifest["skipped"] = len(skipped)
 
     if not applied and not (manifest.get("assets_changed") or names_restored or pair_fixes):
+        if links_only:
+            return {"ok": True, "unchanged": True, "skipped": skipped, "manifest": manifest}
         return {"ok": False, "error": "No applicable changes were found.", "skipped": skipped, "manifest": manifest}
     try:
         if combined:
             cooked.overlay_rebuilt_assets(stage, unpacked, rebuilt_assets)
             cooked.publish(unpacked, companion, out_base, work,
                            lambda root, target: _pack_cooked(reader, root, target, aes),
-                           lambda source, target: _unpack(reader, source, target, aes, include_shaders=True))
+                           lambda source, target: _unpack(reader, source, target, aes, include_shaders=True),
+                           verify=links.verify if links else None)
         else:
             jobs.progress("Packing rebuilt files…")
             with tempfile.TemporaryDirectory(prefix=".repatch-pack-", dir=work) as temporary:

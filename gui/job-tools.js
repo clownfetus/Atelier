@@ -30,7 +30,7 @@
   }
   function jobGlyph(job) {
     if (active.has(job.state)) return 'busy';
-    if (job.state === 'succeeded') return (job.result?.skipped || []).length ? 'warning' : 'success';
+    if (job.state === 'succeeded') return job.result?.batch?.review || (job.result?.skipped || []).length ? 'warning' : 'success';
     if (job.state === 'cancelled') return 'info';
     return 'error';
   }
@@ -213,6 +213,10 @@
         for (const skipped of result.skipped) row.append(el('p', `${skipped.d || skipped.s}: ${skipped.reason}`, 'job-path'));
         if (result.backup) row.append(el('p', 'Backups: ' + result.backup, 'job-path'));
       }
+      if (job.kind === 'repatch' && result.batch) {
+        const {saved, checked, review} = result.batch;
+        row.append(el('p', `${checked} checked · ${saved} saved · ${review} to review`));
+      }
       const outputPath = result.replacement?.path || result.pak_path || result.pak;
       if (outputPath) row.append(el('p', outputPath, 'job-path'));
       if (active.has(job.state)) {
@@ -231,7 +235,7 @@
       }
       if (result.ok || result.built) {
         if (job.kind === 'export' || job.kind === 'repatch') {
-          const locations = result.replacement
+          const locations = result.batch ? [['Show report and copies', {select:result.report}]] : result.replacement
             ? [['Show replaced mod', {job_id:job.id, artifact:'replacement'}], ['Show backup', {job_id:job.id, artifact:'backup'}]]
             : [['Show exported files', {}]];
           for (const [label, input] of locations) {

@@ -312,14 +312,16 @@ def ensure_index():
         _progress('loading-cache')
         key = _utoc_key()
         try:
-            c = json.load(open(_CACHE_FILE, encoding="utf-8"))
+            with open(_CACHE_FILE, encoding="utf-8") as cached:
+                c = json.load(cached)
             if c.get("key") == key:
-                _INDEX = [tuple(e) for e in c["entries"]]
                 _FAILED = [dict(f) for f in c.get("failed", [])]
                 _OPT_MIPS = set(c.get("optional_mips") or [])
+                _INDEX = [tuple(e) for e in c["entries"]]
                 _progress('ready')
                 warm_views()
                 return _INDEX
+            del c  # Release the old index before loading the new containers.
         except Exception: pass
         utocs = _index_utocs()
         print(f"  Indexing {len(utocs)} pak containers (first run, cached after)...", file=sys.stderr)
@@ -367,9 +369,12 @@ def ensure_index():
                 if vp is None:
                     continue
                 seen[vp.lower()] = (vp, cont, pfx)
-        _INDEX    = list(seen.values())
+        if not failed and seen:
+            from atelier import texture_history
+            texture_history.compare(seen)
         _FAILED   = failed
         _OPT_MIPS = opt_mips
+        _INDEX    = list(seen.values())
         # Only persist a CLEAN index. A build where containers failed is usually a wrong/stale AES key,
         # and the cache key (_utoc_key) covers only the .utoc files — so caching that result pins the
         # damage until the paks change or _cache is wiped, which is why "reinstall it" was the only

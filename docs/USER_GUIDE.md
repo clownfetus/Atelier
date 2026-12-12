@@ -107,11 +107,40 @@ does not verify its appearance in game. Keep backups until you have tested the r
 
 ## Repatch an older mod
 
+### Repair moved textures across a folder
+
+In **Menu → Repatch a mod**, click **Repair mods folder** to check the installed mods
+folder set in Settings, including its subfolders. For a different collection, use
+**Choose folder… → Repair all in folder**. You can follow or cancel the job in **Activity**.
+This operation only repairs moved texture links. It leaves your installed files and
+project alone.
+
+**Show report and copies** opens a new export folder. The report lists the result for
+each package and any unreadable archives. **Repaired** contains verified copies.
+**Review** holds verified copies with outstanding issues, including clashes where two
+mods would supply the same material. An item with no confirmed change gets no copy.
+Check the notes and keep just one version of each mod active when testing in game.
+
+When a texture moves into a shared folder, Atelier can reconnect the original costume’s
+materials to the mod’s texture. This keeps other costumes using the shared game texture.
+For an old material with a missing game texture, Atelier follows the original material
+slots to a single texture in the current installation. Missing or conflicting evidence
+goes to review. A successful file check still needs a visual check in game.
+
+### Repatch one package
+
 Choose **Repatch a mod** from the menu and select a loose package, an archive or a folder.
-If the source contains more than one package, select the one to repair. **Repatch** rebuilds
+If the source contains several packages, select the one to repair. **Repatch** rebuilds
 supported material and texture overrides, repairs eligible cooked physics and mesh visibility,
 and restores PAK file names it can recover from the local game catalogue. The result shows
 the changes applied and any skipped repairs. Atelier saves a separate copy in your export folder.
+
+**Reconnect moved textures** is on by default in **Cooked asset options**. Expand
+**Review restored texture links** for the material, slot and both paths. When a mod
+texture has no known owner, **Link a missing texture…** lets you specify the current
+material path from the Library and its exact texture slot for this run. Run **Repatch**
+again to verify the link. Repaired links are in the cooked output only.
+The separate **Check for repairable issues** button checks file layout and PAK names.
 
 Choose **Replace original mod** to update loose mod files or the selected package inside a ZIP
 in its current location. Close Marvel Rivals first when replacing an installed mod. Atelier

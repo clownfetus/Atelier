@@ -2148,10 +2148,15 @@ def api_pick_mod_file():
             path = hostos.pick_file("Select a mod to repatch", tuple("*" + ext for ext in mod_inputs.INPUTS))
         if path:
             repatch_replace.recover(path)
-        packages = mod_inputs.catalog(path) if path else []
+        problems = []
+        if path and body.get("folder") is True:
+            packages = mod_inputs.catalog(path, archive_problem=lambda name, error: problems.append(name))
+        else:
+            packages = mod_inputs.catalog(path) if path else []
         if path and not packages:
-            return json.dumps({"ok": False, "error": "The source contains no mod packages."})
-        return json.dumps({"ok": True, "path": path,
+            message = "Could not open the mod archives." if problems else "The source contains no mod packages."
+            return json.dumps({"ok": False, "error": message})
+        return json.dumps({"ok": True, "path": path, "unreadable_archives": problems,
                            "packages": [{"id": entry.id, "name": entry.name, **repatch_replace.describe(entry)}
                                         for entry in packages]})
     except Exception as e:
@@ -2162,13 +2167,21 @@ def api_repatch():
     """Repatch the selected package with an optional original replacement."""
     body = request.json or {}
     if body.get("background"):
-        return _submit_job("repatch", "Repatch mod", lambda job: _repatch_payload(body))
+        title = "Repair moved textures in mods folder" if body.get("folder_repair") is True else "Repatch mod"
+        return _submit_job("repatch", title, lambda job: _repatch_payload(body))
     response.content_type = "application/json"
     return json.dumps(_repatch_payload(body))
 
 
 def _repatch_payload(body):
     src  = (body.get("path") or "").strip()
+    folder = body.get("folder_repair") is True
+    if folder:
+        src = src or get_mods_folder()
+        if not src or not os.path.isdir(src):
+            return {"ok": False, "error": "Set your mods folder in Settings or choose a folder in Repatch."}
+        if body.get("stage_as_project") or body.get("replace_original"):
+            return {"ok": False, "error": "Folder repair saves separate copies only."}
     if not src or not os.path.exists(src):
         return {"ok": False, "error": "Pick a mod file first."}
     from atelier import mod_inputs
@@ -2179,6 +2192,10 @@ def _repatch_payload(body):
         return {"ok": False, "error": "Another mod build is in progress; wait before repatching."}
     work = None
     try:
+        if folder:
+            from atelier.handlers.folder_repair import repair_folder
+            work = jobs.build_workspace(_CACHE)
+            return repair_folder(src, ASSETS_MODS, work)
         repatch_replace.recover(src)
         replace_original = body.get("replace_original") is True
         cooked = body.get("cooked_repair")
