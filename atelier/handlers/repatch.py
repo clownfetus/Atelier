@@ -218,6 +218,19 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
     if not utocs:
         return {"ok": False, "error": "no .pak/.ucas/.utoc found in the mod"}
 
+    clean_imports = frozenset()
+    if links_only:
+        from atelier import index
+        from atelier.handlers import repair_import_scan
+        lookup = index.index_lookup()
+        if lookup and not index.index_warnings():
+            preflight = repair_import_scan.inspect(utocs[0], lookup)
+            clean_imports = preflight.clean
+            if preflight.vfx_only or (clean_imports and set(preflight.assets) == clean_imports):
+                return {"ok": True, "unchanged": True, "skipped": [],
+                        "vfx_only": preflight.vfx_only, "manifest": {
+                            "packages": len(preflight.assets), "supplied_materials": list(preflight.materials)}}
+
     skipped = []
     pair_fixes = names_restored = 0
     if combined and not links_only:
@@ -270,15 +283,21 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
             links.add_materials(stage, rebuilt_assets)
         except (ValueError, OSError, RuntimeError, SubprocessError) as error:
             return {"ok": False, "error": f"Could not check moved textures. {error}", "skipped": skipped}
-    for index, asset in enumerate(assets, 1):
+    material_count = sum(os.path.basename(asset).lower().startswith("mi_") for asset in assets)
+    material_number = 0
+    for position, asset in enumerate(assets, 1):
         base = os.path.basename(asset)
         gr = _game_rel(asset)
         if links_only:
             jobs.checkpoint()
             if not base.lower().startswith("mi_"):
                 continue
+            material_number += 1
+            if gr in clean_imports:
+                continue
+            jobs.progress(f"Checking material {material_number}/{material_count}: {base}")
         else:
-            jobs.progress(f"Rebuilding {base}", index, len(assets))
+            jobs.progress(f"Rebuilding {base}", position, len(assets))
         if gr is None:
             skipped.append(f"{base}: path not under {_PREFIX}")
             continue

@@ -227,6 +227,17 @@ def api_job_cancel(job_id):
             "error": None if accepted else "This job has finished or is publishing its files; cancellation is unavailable."}
 
 
+@app.post("/api/jobs/<job_id>/skip_mod")
+def api_job_skip_mod(job_id):
+    project = get_active_project_for_request()
+    body = request.json
+    token = body.get("token") if isinstance(body, dict) else None
+    manager = jobs.manager()
+    accepted = manager.skip_mod(job_id, project, token)
+    return {"ok": accepted, "job": manager.snapshot(job_id, project),
+            "error": None if accepted else "That mod is no longer active or already being skipped."}
+
+
 def _submit_job(kind, label, work, on_finish=None):
     job = jobs.manager().submit(kind, label, get_import_root(), get_active_project_for_request(), work, on_finish)
     return {"ok": True, "job_id": job["id"], "job": job}
@@ -2146,7 +2157,7 @@ def api_pick_mod_file():
             path = hostos.pick_folder(title="Select a mod folder to repatch")
         else:
             path = hostos.pick_file("Select a mod to repatch", tuple("*" + ext for ext in mod_inputs.INPUTS))
-        if path:
+        if path and body.get("folder") is not True:
             repatch_replace.recover(path)
         problems = []
         if path and body.get("folder") is True:
@@ -2167,7 +2178,11 @@ def api_repatch():
     """Repatch the selected package with an optional original replacement."""
     body = request.json or {}
     if body.get("background"):
-        title = "Repair moved textures in mods folder" if body.get("folder_repair") is True else "Repatch mod"
+        title = "Repatch mod"
+        if body.get("folder_repair") is True:
+            action = body.get("folder_action")
+            title = ("Check mods folder" if action == "check" else "Fix checked mods" if action == "fix"
+                     else "Repair moved textures in mods folder")
         return _submit_job("repatch", title, lambda job: _repatch_payload(body))
     response.content_type = "application/json"
     return json.dumps(_repatch_payload(body))
@@ -2176,6 +2191,7 @@ def api_repatch():
 def _repatch_payload(body):
     src  = (body.get("path") or "").strip()
     folder = body.get("folder_repair") is True
+    configured_folder = folder and not src
     if folder:
         src = src or get_mods_folder()
         if not src or not os.path.isdir(src):
@@ -2195,7 +2211,21 @@ def _repatch_payload(body):
         if folder:
             from atelier.handlers.folder_repair import repair_folder
             work = jobs.build_workspace(_CACHE)
-            return repair_folder(src, ASSETS_MODS, work)
+            action = body.get("folder_action")
+            if action is None:
+                return repair_folder(src, ASSETS_MODS, work)
+            from atelier.handlers import folder_review
+            project = get_import_root()
+            if action == "check":
+                return folder_review.check(src, work, _CACHE, project)
+            if action == "fix":
+                try:
+                    return folder_review.fix(src, body.get("folder_token"), work,
+                                             os.path.join(ASSETS, "repatch-backups"), project,
+                                             configured=configured_folder)
+                except folder_review.NeedsCheck as error:
+                    return {"ok": False, "needs_check": True, "error": str(error)}
+            return {"ok": False, "error": "Choose Check folder or Fix mods."}
         repatch_replace.recover(src)
         replace_original = body.get("replace_original") is True
         cooked = body.get("cooked_repair")

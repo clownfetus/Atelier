@@ -22,8 +22,11 @@ class FolderRepairTests(unittest.TestCase):
         self.enterContext(patch.object(config, "USMAP", str(mapping)))
         self.enterContext(patch.object(config, "PAKS", str(self.root / "game")))
         self.enterContext(patch.object(routes, "get_mods_folder", return_value=str(self.mods)))
+        self.enterContext(patch.object(config, "get_mods_folder", return_value=str(self.mods)))
         self.enterContext(patch.object(routes, "_CACHE", str(self.root / "cache")))
         self.enterContext(patch.object(routes, "ASSETS_MODS", str(self.out)))
+        self.enterContext(patch.object(routes, "ASSETS", str(self.root / "assets")))
+        self.enterContext(patch.object(routes, "get_import_root", return_value=str(self.root / "project")))
         self.enterContext(patch.object(index, "index_lookup", return_value={"characters/t_current.uasset": True}))
         self.enterContext(patch.object(index, "index_warnings", return_value=[]))
         self.enterContext(patch("io_lib.parse_toc", side_effect=lambda path: path))
@@ -33,7 +36,12 @@ class FolderRepairTests(unittest.TestCase):
     @staticmethod
     def paths(toc):
         name = Path(toc).stem
-        part = {"current": "T_Current", "material": "MI_Head"}.get(name, "T_Old")
+        if name in ("vfx", "mixed"):
+            paths = [("../../../Marvel/Content/Marvel/VFX/Materials/MI_Pink.uasset", 0)]
+            if name == "mixed":
+                paths.append(("../../../Marvel/Content/Marvel/Characters/T_Old.uasset", 1))
+            return paths
+        part = {"current": "T_Current", "material": "MI_Head", "b-skip": "MI_Head"}.get(name, "T_Old")
         return [("../../../Marvel/Content/Marvel/Characters/" + part + ".uasset", 0)]
 
     def add(self, name, suffixes=(".utoc", ".ucas", ".pak")):
@@ -44,7 +52,7 @@ class FolderRepairTests(unittest.TestCase):
 
     def build_copy(self, source, base, *, package, links_only, work_dir):
         self.assertTrue(links_only)
-        self.assertTrue(Path(work_dir).is_relative_to(self.root / "cache"))
+        self.assertTrue(Path(work_dir).is_relative_to(self.root / ("jobs" if jobs.current() else "cache")))
         if "failed" in package.name:
             raise ValueError("read-back failed")
         if "stop" in package.name:
@@ -94,6 +102,131 @@ class FolderRepairTests(unittest.TestCase):
         for row in result["packages"]:
             if row["files"]:
                 self.assertIn("material.utoc", row["issues"][0])
+
+    def test_vfx_only_skips_and_mixed_still_runs(self):
+        self.add("vfx")
+        self.add("mixed")
+        result = self.run_folder()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.build.call_count, 1)
+        self.assertEqual(result["batch"]["vfx_skipped"], 1)
+        row = next(row for row in result["packages"] if row["name"] == "vfx.utoc")
+        self.assertEqual(row["skipped"], "VFX-only mod")
+        self.assertEqual(row["files"], [])
+
+    def test_user_skip_keeps_earlier_and_later_copies_and_rejects_stale_tokens(self):
+        from threading import Event
+
+        for name in ('a-first', 'b-skip', 'c-last'):
+            self.add(name)
+        started, release, next_started, next_release = Event(), Event(), Event(), Event()
+        build = self.build.side_effect
+
+        def waiting(source, base, **options):
+            if options['package'].name == 'b-skip.utoc':
+                # Interrupted work stays in its own temporary folder, even after a partial write.
+                Path(base + '.ucas').write_bytes(b'partial')
+                started.set()
+                if not release.wait(5):
+                    raise RuntimeError('skip test timed out')
+                jobs.checkpoint()
+            if options['package'].name == 'c-last.utoc':
+                next_started.set()
+                if not next_release.wait(5):
+                    raise RuntimeError('next mod test timed out')
+            return build(source, base, **options)
+
+        self.build.side_effect = waiting
+        manager = jobs.JobManager(self.root / 'jobs')
+        job = manager.submit('repatch', 'Folder repair', str(self.root), 'fixture', lambda _: self.run_folder())
+        worker = manager.live[job['id']].thread
+        try:
+            self.assertTrue(started.wait(5))
+            state = manager.snapshot(job['id'], 'fixture')
+            control = state['skip_mod']
+            self.assertEqual(control['name'], 'b-skip.utoc')
+            self.assertFalse(manager.skip_mod(job['id'], 'fixture', 'stale'))
+            with self.assertRaises(ValueError):
+                manager.skip_mod(job['id'], 'another-project', control['token'])
+            self.assertTrue(manager.skip_mod(job['id'], 'fixture', control['token']))
+            self.assertFalse(manager.skip_mod(job['id'], 'fixture', control['token']))
+            release.set()
+            self.assertTrue(next_started.wait(5))
+            self.assertFalse(manager.skip_mod(job['id'], 'fixture', control['token']))
+        finally:
+            release.set()
+            next_release.set()
+            worker.join(5)
+        state = manager.snapshot(job['id'], 'fixture')
+        self.assertEqual(state['state'], 'succeeded', state)
+        self.assertNotIn('skip_mod', state)
+        result = state['result']
+        self.assertEqual(result['batch']['user_skipped'], 1)
+        self.assertEqual(result['batch']['saved'], 2, result)
+        self.assertEqual(result['batch']['review'], 2)
+        self.assertTrue(all('b-skip.utoc' in row['issues'][0] for row in result['packages'] if row['files']))
+        self.assertEqual(len(result['artifacts']), 6)
+        self.assertFalse(any('b-skip' in path for path in result['artifacts']))
+        self.assertEqual((self.mods / 'b-skip.ucas').read_bytes(), b'original')
+
+    def test_folder_check_replaces_nothing_until_fix_and_keeps_backup(self):
+        self.add("one")
+        self.add("vfx")
+        originals = {p: p.read_bytes() for p in self.mods.iterdir()}
+        self.assertFalse(self.run_folder(folder_action="fix")["ok"])
+        review = self.run_folder(folder_action="check")
+        self.assertTrue(review["ok"], review)
+        self.assertEqual(review["fixable"], 1)
+        self.assertFalse(self.out.exists())
+        self.assertEqual(originals, {p: p.read_bytes() for p in self.mods.iterdir()})
+        applied = self.run_folder(folder_action="fix", folder_token=review["folder_token"])
+        self.assertTrue(applied["ok"], applied)
+        self.assertEqual(applied["fixed"], 1)
+        self.assertEqual((self.mods / "one.ucas").read_bytes(), b"verified")
+        self.assertEqual((self.mods / "vfx.ucas").read_bytes(), b"original")
+        with zipfile.ZipFile(applied["packages"][0]["backup"]) as archive:
+            self.assertEqual(archive.read("one.ucas"), b"original")
+        self.assertFalse(self.run_folder(folder_action="fix", folder_token=review["folder_token"])["ok"])
+
+    def test_fix_respects_game_running_and_can_retry_once_closed(self):
+        self.add("one")
+        self.add("two")
+
+        def distinct(source, base, **options):
+            result = self.build_copy(source, base, **options)
+            if options["package"].name == "two.utoc":
+                result["manifest"]["texture_links"][0]["material"] = "Characters/MI_Body"
+            return result
+
+        self.build.side_effect = distinct
+        check = self.run_folder(folder_action="check")
+        self.assertEqual(check["fixable"], 2)
+        with patch("atelier.window_game._game_running", return_value=True):
+            blocked = self.run_folder(folder_action="fix", folder_token=check["folder_token"])
+            self.assertIn("Close Marvel Rivals", blocked["error"])
+        self.assertEqual((self.mods / "one.ucas").read_bytes(), b"original")
+        with patch("atelier.window_game._game_running", return_value=False):
+            done = self.run_folder(folder_action="fix", folder_token=check["folder_token"])
+        self.assertEqual(done["fixed"], 2, done)
+
+    def test_prepared_folder_conflicts_do_not_enable_fix(self):
+        self.add("material")
+        self.add("other")
+        reviewed = self.run_folder(folder_action="check")
+        self.assertEqual(reviewed["fixable"], 0)
+        self.assertNotIn("folder_token", reviewed)
+        self.assertTrue(any(row["issues"] for row in reviewed["packages"]))
+        self.assertEqual((self.mods / "other.ucas").read_bytes(), b"original")
+
+    def test_folder_fix_refuses_changes_after_scan_without_writing(self):
+        self.add("one")
+        review = self.run_folder(folder_action="check")
+        self.assertTrue(review["ok"], review)
+        self.add("new-arrival")
+        applied = self.run_folder(folder_action="fix", folder_token=review["folder_token"])
+        self.assertFalse(applied["ok"], applied)
+        self.assertIn("changed", applied["error"])
+        self.assertEqual((self.mods / "one.ucas").read_bytes(), b"original")
 
     def test_cancellation_after_an_earlier_copy_discards_the_entire_private_batch(self):
         self.add("first")

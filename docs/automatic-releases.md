@@ -34,6 +34,12 @@ concurrent changelog edit causes a fresh read and retry rather than an overwrite
 The commit uses `[skip ci]`, and writes made with `GITHUB_TOKEN` do not trigger
 another workflow run. The release planner also ignores changelog-only changes.
 
+For an approved patch without notes, include `Atelier-No-Changelog: vX.Y.Z`
+on its own line in the release source commit message, using the exact new
+version. That build carries the existing changelog unchanged, publishes with
+an empty notes body and records only the new version on main. The marker does
+not affect the next release.
+
 ## What users receive
 
 Windows installations made with Setup also update through Setup. It stages and
