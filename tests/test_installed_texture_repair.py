@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -53,6 +54,34 @@ class PlanTests(unittest.TestCase):
                 patch.object(repair, '_scan') as scan:
             self.assertFalse(repair.run(root, replace=True)['ok'])
             scan.assert_not_called()
+
+    def test_clean_test_in_the_drawers_data_folder_prevents_writes(self):
+        with (tempfile.TemporaryDirectory() as root, patch.object(repair.config, 'DATA_ROOT', root),
+              patch.object(repair.window_game, '_game_running', return_value=False),
+              patch.object(repair.repatch_replace, 'recover') as recover,
+              patch.object(repair, '_scan', return_value=[]) as scan):
+            state = Path(root, '_state', 'clean_test_state.json')
+            state.parent.mkdir()
+            for content in (json.dumps({'active': True, 'paused_ids': ['one']}), '{'):
+                state.write_text(content, encoding='utf-8')
+                result = repair.run(root, replace=True)
+                self.assertFalse(result['ok'])
+                self.assertIn('Clean Test', result['error'])
+            scan.assert_not_called()
+            recover.assert_not_called()
+
+    def test_incomplete_game_index_cannot_suggest_or_replace_mods(self):
+        index = {p.lower() + ".uasset": (p + ".uasset", "stock.utoc", repair.MOUNT) for p in self.stock}
+        with (tempfile.TemporaryDirectory() as root, patch.object(repair.config, 'DATA_ROOT', root),
+              patch.object(repair.window_game, '_game_running', return_value=False),
+              patch.object(repair, 'index_lookup', return_value=index),
+              patch('atelier.index.index_warnings', return_value=[{'container': 'missing'}]),
+              patch.object(repair.repatch_replace, 'recover') as recover):
+            for replace in (False, True):
+                result = repair.run(root, replace=replace)
+                self.assertFalse(result['ok'])
+                self.assertIn('incomplete', result['error'])
+            recover.assert_not_called()
 
     def test_batch_conflict_leaves_packages_untouched(self):
         items = [Package("one", "first.utoc", {}), Package("two", "second.utoc", {})]

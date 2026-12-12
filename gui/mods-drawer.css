@@ -284,6 +284,11 @@
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   font-size: var(--studio-text-detail);
+  max-height: min(34vh, 260px);
+  overflow-y: auto;
 }
+.md-repair .md-head-actions { gap: 8px; flex-wrap: wrap; }
+.md-repair summary { margin-top: 6px; cursor: pointer; }
+.md-repair [role="status"]:not(:empty) { margin-top: 6px; }
 .md-repair p { margin: 6px 0; }
 .md-repair ul { margin: 6px 0; padding-inline-start: 18px; max-height: 100px; overflow: auto; overflow-wrap: anywhere; }

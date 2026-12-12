@@ -112,6 +112,23 @@ class MappingBuilds(unittest.TestCase):
                 self.assertTrue(json.loads(R.api_usmap_update_check()).get('checking'))
                 thread.assert_called_once()
 
+    def test_preview_cache_cannot_reuse_materials_from_before_a_game_or_mapping_change(self):
+        stock = self.paks / 'pakchunkCharacter-Windows.utoc'
+        stock.write_bytes(b'old')
+        mapping = self.paks.parent / 'fixture.usmap'
+        mapping.write_bytes(b'old')
+        with patch.object(C, 'USMAP', str(mapping)), patch.object(C, '_CACHE', str(self.paks.parent / 'cache')):
+            previous = Path(C._viewport_cache_dir())
+            previous.mkdir(parents=True)
+            (previous / 'MI_Head.json').write_bytes(b'old')
+            self.container('MyMod.utoc')
+            self.assertEqual(Path(C._viewport_cache_dir()), previous)
+            stock.write_bytes(b'new container')
+            current = Path(C._viewport_cache_dir())
+            self.assertFalse((current / 'MI_Head.json').exists())
+            mapping.write_bytes(b'new schema')
+            self.assertNotEqual(Path(C._viewport_cache_dir()), current)
+
     def test_fingerprint_tracks_stock_replacements_not_nested_or_mod_containers(self):
         self.container('pakchunkCharacter-Windows.utoc')
         start = C.usmap_game_fingerprint()

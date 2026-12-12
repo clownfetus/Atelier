@@ -303,7 +303,12 @@ jobs:
         if: always()
         with:
           name: release-installer-${{ matrix.os }}
-          path: ${{ runner.temp }}/installer-report
+          path: |
+            ${{ runner.temp }}/installer-report/*.json
+            ${{ runner.temp }}/installer-report/*.jsonl
+            ${{ runner.temp }}/installer-report/*.log
+            ${{ runner.temp }}/installer-report/*.png
+            ${{ runner.temp }}/installer-report/*/_logs/*.txt
 
   linux:
     needs: prepare

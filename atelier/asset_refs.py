@@ -78,6 +78,10 @@ def _scan_cached_referrers(target_rel: str, cache_dirs: list[Path], limit: int =
             continue
         for dirpath, dirs, files in os.walk(root):
             dirs[:] = [d for d in dirs if d not in (".git", ".trash", "gltf", "animations", "shaders")]
+            if Path(dirpath) == Path(config._CACHE) and "3dview" in dirs:
+                # The active revision is scanned separately. Older game builds
+                # can contain valid-looking references to retired textures.
+                dirs.remove("3dview")
             for fname in files:
                 if not fname.endswith(".json") or fname.endswith((".asset.json", ".mesh.json", ".blend.mat.json")):
                     continue

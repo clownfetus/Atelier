@@ -1,9 +1,7 @@
 """Backed-up repair of installed texture-only mods using reviewed stock bindings."""
 from collections import Counter, defaultdict
 from hashlib import file_digest, sha256
-import os
 from pathlib import Path
-import shutil
 import stat
 import struct
 import subprocess
@@ -12,60 +10,16 @@ import threading
 
 from PIL import Image
 
-from atelier import config, jobs, legacy_pak, mod_inputs, mod_sandbox, window_game
+from atelier import config, index, jobs, legacy_pak, mod_inputs, mod_sandbox, window_game
 from atelier.handlers import cooked_repair, custom_texture, material, material_rebuild, repatch, repatch_replace
 from atelier.index import _virtual_path, index_lookup
+from atelier.texture_history import MOUNT, RELOCATIONS
 from atelier.tools import container_retoc, uat
 
 _REPAIR_LOCK = threading.Lock()
 
-MOUNT = 'Marvel/Content/Marvel/'
-_ULTRON = 'Characters/1028/1028500/'
-_SHARED = 'Characters/Common/Textures/'
 _MAPPING = '5.3.2-4190311+++depot_marvel+S11.5_release-Marvel.usmap'
 _MAPPING_HASH = '893e3c1f2dccb1e8e4cb9c7d091c4fcbe66a5d6e4df21702043db8206c95866a'
-
-# 4159728 stock path -> 4190311 Gameplay/Lobby material, parameter and live stock input.
-# These are exact bindings checked against the installed S11.5 game, not basename guesses.
-# Never retarget the shared input itself, even if a recipe has only one material.
-RELOCATIONS = {
-    _ULTRON + 'Textures/T_1028500_' + old: tuple(
-        (_ULTRON + 'Materials/' + form + 'MI_1028500_' + owner, slot, _SHARED + new)
-        for form in ('', 'Lobby/'))
-    for old, owner, slot, new in (
-        ('Body_D', 'Body', 'BaseColor', 'T_Common_Body_D_1028'),
-        ('Equip_01_D', 'Equip_01', 'BaseColor', 'T_Common_Equip_01_D_1028'),
-        ('Equip_02_D', 'Equip_02', 'BaseColor', 'T_Common_Equip_02_D_1028_1037'),
-        ('Equip_03_D', 'Equip_03', 'BaseColor', 'T_Common_Equip_03_D_1028'),
-        ('Equip_03_S', 'Equip_03', 'SpecularTexture', 'CommonDedup/T_Common_Equip_03_S_1028'),
-        ('Equip_04_D', 'Equip_04', 'BaseColor', 'CommonDedup/T_Common_Equip_04_D_1028'),
-        ('Head_D', 'Head', 'BaseColor', 'T_Common_Head_D_1028_1037'),
-    )
-}
-for size in ('Giant', 'Micro'):
-    folder = _ULTRON + f'Weapons/SK_EQPT_1028500_{size}UAV/'
-    stem = f'1028500_{size}UAV_Weapon'
-    RELOCATIONS[folder + f'Textures/T_{stem}_D'] = (
-        (folder + f'Materials/MI_{stem}', 'BaseColor', _SHARED + 'CommonDedup/T_Common_GiantUAV_Weapon_D_2'),
-    )
-
-
-# Exact old paths from standalone pre-11.5 packages and current stock slot bindings.
-# A recipe is only a candidate: dimensions and package read-back still gate replacement.
-for old, owner, slot, new in (
-    ('1058/1058001/Textures/T_1058001_Head_D', 'Head', 'BaseColor', 'T_Common_Head_D_1058'),
-    ('1055/1055001/Texture/T_1055001_Head_N', 'Head', 'Normal', 'T_Common_Head_N_1055'),
-    ('1048/1048304/Textures/T_1048304_Body_D', 'Body', 'BaseColor', 'T_Common_Body_D_1048_312'),
-    ('1063/1063001/Textures/T_1063001_Equip_01_D', 'Equip_01', 'BaseColor', 'T_Common_Equip_01_D_1063'),
-    ('1063/1063001/Textures/T_1063001_Equip_02_D', 'Equip_02', 'BaseColor', 'CommonDedup/T_Common_Equip_02_D_1063'),
-    ('1063/1063001/Textures/T_1063001_Equip_03_D', 'Equip_03', 'BaseColor', 'T_Common_Equip_03_D_1063'),
-):
-    hero, costume, *_ = old.split('/')
-    RELOCATIONS['Characters/' + old] = tuple(
-        (f'Characters/{hero}/{costume}/Materials/{form}MI_{costume}_{owner}', slot, _SHARED + new)
-        for form in ('', 'Lobby/')
-    )
-
 
 def plan(paths, stock):
     paths = tuple(paths)
@@ -168,6 +122,13 @@ def _check_companion(package):
             raise ValueError('The companion PAK contains files that may still use the old paths.')
 
 
+def _check_writable(root):
+    if window_game._game_running():
+        raise ValueError('Close Marvel Rivals before fixing installed mods.')
+    if mod_sandbox.clean_test_active(root):
+        raise ValueError('Exit Clean Test mode before fixing installed mods.')
+
+
 def _replace(root, package, paths, recipes, expected):
     from atelier import import_server
 
@@ -251,11 +212,14 @@ def _replace(root, package, paths, recipes, expected):
             after = _decoded_pixels(readback / relative, work / ('packed-' + key))
             if after != before or (target in private and after[0] != private[target]):
                 raise ValueError('Texture pixels did not survive packing: ' + Path(target).name)
-        if Path(config.get_mods_folder() or '.').resolve() != root:
-            raise ValueError('The configured mods folder changed during repair.')
+        def check_session():
+            if _installed_root(config.get_mods_folder()) != root:
+                raise ValueError('The configured mods folder changed during repair.')
+            _check_writable(root)
+
         _, backup = repatch_replace.publish(
             package, expected, mod_inputs.iostore_outputs(str(out_base)), work,
-            Path(config.ASSETS, 'repatch-backups'))
+            Path(config.ASSETS, 'repatch-backups'), check_session=check_session)
         return backup.name
 
 
@@ -272,17 +236,15 @@ def run(folder, *, replace=False):
 def _run(folder, *, replace):
     try:
         root = _installed_root(folder)
-        if replace and window_game._game_running():
-            raise ValueError('Close Marvel Rivals before fixing installed mods.')
-        if replace and mod_sandbox.scan_installed_mods(root).get('clean_test'):
-            raise ValueError('Exit Clean Test mode before fixing installed mods.')
+        if replace:
+            _check_writable(root)
+        stock = {virtual[:-7] for virtual, _, mount in index_lookup().values()
+                 if mount == MOUNT and virtual.endswith('.uasset')}
+        if not stock or index.index_warnings():
+            raise ValueError('The game index is incomplete. Check the game files in Settings.')
         if replace:
             repatch_replace.recover(root)
         packages = _scan(root)
-        stock = {virtual[:-7] for virtual, _, mount in index_lookup().values()
-                 if mount == MOUNT and virtual.endswith('.uasset')}
-        if not stock:
-            raise ValueError('Atelier could not read the stock asset index.')
         ready = _mapping_ready()
         staged, rows, counts = [], [], Counter()
         errors = (OSError, ValueError, RuntimeError, IndexError, KeyError, struct.error, subprocess.SubprocessError)

@@ -6,8 +6,8 @@
 - [Recolour your first costume](tutorials/first-recolour.md) and [build your first mod](#build-your-first-mod)
 - [Open a cooked mod](#open-a-cooked-mod)
 - [Find textures used by a costume](#find-textures-used-by-a-costume)
-- [Fix installed texture paths](#fix-installed-texture-paths)
-- [Repatch an older mod](#repatch-an-older-mod)
+- [Repair a folder of mods](#repair-moved-textures-across-a-folder) or [repatch one package](#repatch-one-package)
+- [Check or replace installed mods](#fix-installed-texture-paths)
 - [Preview and edit models](#model-studio-and-showcase) and [work in Blender](BLENDER.md#send-to-blender-or-export-a-portable-scene)
 - [Edit textures and materials](#textures-and-materials) and [replace a texture with your own image](tutorials/replace-a-texture.md)
 - [Find and edit game audio](#game-audio)
@@ -93,7 +93,9 @@ Opening or copying a link does not import or edit the texture.
 
 ## Fix installed texture paths
 
-In **Mods**, choose **Check texture paths** to scan active installed packages without
+For separate copies, use [Repair mods folder](#repair-moved-textures-across-a-folder).
+To work on the installed files, open **Mods → Check or replace installed mods**.
+Choose **Check texture paths** to scan active installed packages without
 changing them. **Fix and replace** runs the same checks and replaces only mods with a
 verified repair. Close Marvel Rivals and exit Clean Test first. The original packages
 are backed up under `assets/repatch-backups`. The result lists each backup by name.
@@ -109,8 +111,9 @@ does not verify its appearance in game. Keep backups until you have tested the r
 
 ### Repair moved textures across a folder
 
-In **Menu → Repatch a mod**, click **Repair mods folder** to check the installed mods
-folder set in Settings, including its subfolders. For a different collection, use
+Click **Mods → Repair mods folder** to check the installed mods folder set in
+Settings, including its subfolders. The same button is in **Menu → Repatch a mod**.
+For a different collection, use
 **Choose folder… → Repair all in folder**. You can follow or cancel the job in **Activity**.
 This operation only repairs moved texture links. It leaves your installed files and
 project alone.
@@ -126,6 +129,12 @@ materials to the mod’s texture. This keeps other costumes using the shared gam
 For an old material with a missing game texture, Atelier follows the original material
 slots to a single texture in the current installation. Missing or conflicting evidence
 goes to review. A successful file check still needs a visual check in game.
+
+The mapping file tells Atelier how to read an asset. It doesn’t list where a texture
+moved. Atelier keeps a local record of original material slots it has read from the
+game. When it rebuilds the game index, it checks which paths have disappeared and
+uses that history alongside the links included with Atelier. You don’t need to keep
+an old mapping file to use this feature.
 
 ### Repatch one package
 

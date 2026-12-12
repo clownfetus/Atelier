@@ -55,12 +55,19 @@
       '<div class="md-sandbox" id="md-sandbox" hidden></div>' +
       '<div class="md-repair" id="md-repair" hidden>' +
         '<div class="md-head-actions">' +
-          '<button type="button" class="btn" id="md-repair-scan">Check texture paths</button>' +
-          '<button type="button" class="btn" id="md-repair-run">Fix and replace</button>' +
+          '<button type="button" class="btn" id="md-repair-copies">Repair mods folder</button>' +
+          '<span class="muted">Saves separate copies</span>' +
         '</div>' +
-        '<p class="muted">Fixes known texture moves and backs up replaced mods. Other mods stay as they are.</p>' +
-        '<div id="md-repair-status" role="status"></div>' +
-        '<div id="md-repair-results"></div>' +
+        '<details>' +
+          '<summary>Check or replace installed mods</summary>' +
+          '<p class="muted">Check active mods for known 11.5 texture moves. Fix and replace backs up each original first.</p>' +
+          '<div class="md-head-actions">' +
+            '<button type="button" class="btn" id="md-repair-scan">Check texture paths</button>' +
+            '<button type="button" class="btn" id="md-repair-run">Fix and replace</button>' +
+          '</div>' +
+          '<div id="md-repair-status" role="status"></div>' +
+          '<div id="md-repair-results"></div>' +
+        '</details>' +
       '</div>' +
       '<div class="md-search-wrap" id="md-search-wrap" hidden>' +
         '<input type="search" class="md-search" id="md-search" placeholder="Filter installed mods…" aria-label="Filter installed mods">' +
@@ -84,6 +91,10 @@
         }).then(r => r.json());
         if (!res.ok) throw new Error(res.error || 'Could not open the mods folder.');
       } catch (err) { showError(err.message); }
+    });
+    panel.querySelector('#md-repair-copies').addEventListener('click', () => {
+      closeDrawer();
+      window.openRepatcher({ repairFolder: true });
     });
     panel.querySelector('#md-repair-scan').addEventListener('click', () => repairTextures(false));
     panel.querySelector('#md-repair-run').addEventListener('click', () => repairTextures(true));
@@ -262,6 +273,7 @@
     const clean = state.clean_test;
     const mods = state.mods || [];
     panel.querySelector('#md-repair').hidden = !mods.some(mod => mod.enabled);
+    panel.querySelector('#md-repair-copies').disabled = busy || repairBusy;
     panel.querySelector('#md-repair-scan').disabled = busy || repairBusy;
     panel.querySelector('#md-repair-run').disabled = busy || repairBusy || !!state.game_running || !!clean?.active;
     const current = mods.find(mod => mod.is_current);
@@ -276,7 +288,7 @@
       const action = document.createElement('button');
       action.type = 'button';
       action.className = clean?.active ? 'btn primary' : 'btn';
-      action.disabled = !!state.game_running;
+      action.disabled = repairBusy || !!state.game_running;
       action.setAttribute('aria-disabled', String(busy));
       if (actionFocused) focusTarget = action;
       if (clean?.active) {

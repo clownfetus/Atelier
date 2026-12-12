@@ -86,7 +86,7 @@
     result.append(document.createElement("br"), add);
   }
 
-  function openRepatcher() {
+  function openRepatcher(options) {
     review = {path: "", busy: false, packages: []};
     updateBatch();
     document.getElementById("repatch-pick").disabled = false;
@@ -116,6 +116,10 @@
     document.getElementById("repatch-overlay").classList.add("active");
     document.querySelector(".repatch-body").scrollTop = 0;
     if (window.lucide) lucide.createIcons();
+    if (options?.repairFolder === true) {
+      document.getElementById("repatch-close").focus();
+      runRepatch(true);
+    }
   }
 
   function showChanges(container, label, changes) {

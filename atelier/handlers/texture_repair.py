@@ -111,6 +111,10 @@ class TextureRepair:
 
     def _bindings(self, path):
         known = dict.fromkeys(map(tuple, _history().get(path, ())))
+        # The reviewed 11.5 moves fill gaps in older caches. Only use their
+        # material and slot here. The installed game supplies today's target.
+        for owner, slot, _ in texture_history.RELOCATIONS.get(path, ()):
+            known[owner, slot] = None
         known.update(dict.fromkeys(self._local.get(path, ())))
         return list(known)
 

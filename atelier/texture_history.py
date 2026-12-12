@@ -15,6 +15,51 @@ from atelier import config
 MOUNT = "Marvel/Content/Marvel/"
 
 
+_ULTRON = 'Characters/1028/1028500/'
+_SHARED = 'Characters/Common/Textures/'
+
+# 4159728 stock path -> 4190311 Gameplay/Lobby material, parameter and live stock input.
+# These are exact bindings checked against the installed S11.5 game, not basename guesses.
+# Never retarget the shared input itself, even if a recipe has only one material.
+RELOCATIONS = {
+    _ULTRON + 'Textures/T_1028500_' + old: tuple(
+        (_ULTRON + 'Materials/' + form + 'MI_1028500_' + owner, slot, _SHARED + new)
+        for form in ('', 'Lobby/'))
+    for old, owner, slot, new in (
+        ('Body_D', 'Body', 'BaseColor', 'T_Common_Body_D_1028'),
+        ('Equip_01_D', 'Equip_01', 'BaseColor', 'T_Common_Equip_01_D_1028'),
+        ('Equip_02_D', 'Equip_02', 'BaseColor', 'T_Common_Equip_02_D_1028_1037'),
+        ('Equip_03_D', 'Equip_03', 'BaseColor', 'T_Common_Equip_03_D_1028'),
+        ('Equip_03_S', 'Equip_03', 'SpecularTexture', 'CommonDedup/T_Common_Equip_03_S_1028'),
+        ('Equip_04_D', 'Equip_04', 'BaseColor', 'CommonDedup/T_Common_Equip_04_D_1028'),
+        ('Head_D', 'Head', 'BaseColor', 'T_Common_Head_D_1028_1037'),
+    )
+}
+for size in ('Giant', 'Micro'):
+    folder = _ULTRON + f'Weapons/SK_EQPT_1028500_{size}UAV/'
+    stem = f'1028500_{size}UAV_Weapon'
+    RELOCATIONS[folder + f'Textures/T_{stem}_D'] = (
+        (folder + f'Materials/MI_{stem}', 'BaseColor', _SHARED + 'CommonDedup/T_Common_GiantUAV_Weapon_D_2'),
+    )
+
+
+# Exact old paths from standalone pre-11.5 packages and current stock slot bindings.
+# A recipe is only a candidate: dimensions and package read-back still gate replacement.
+for old, owner, slot, new in (
+    ('1058/1058001/Textures/T_1058001_Head_D', 'Head', 'BaseColor', 'T_Common_Head_D_1058'),
+    ('1055/1055001/Texture/T_1055001_Head_N', 'Head', 'Normal', 'T_Common_Head_N_1055'),
+    ('1048/1048304/Textures/T_1048304_Body_D', 'Body', 'BaseColor', 'T_Common_Body_D_1048_312'),
+    ('1063/1063001/Textures/T_1063001_Equip_01_D', 'Equip_01', 'BaseColor', 'T_Common_Equip_01_D_1063'),
+    ('1063/1063001/Textures/T_1063001_Equip_02_D', 'Equip_02', 'BaseColor', 'CommonDedup/T_Common_Equip_02_D_1063'),
+    ('1063/1063001/Textures/T_1063001_Equip_03_D', 'Equip_03', 'BaseColor', 'T_Common_Equip_03_D_1063'),
+):
+    hero, costume, *_ = old.split('/')
+    RELOCATIONS['Characters/' + old] = tuple(
+        (f'Characters/{hero}/{costume}/Materials/{form}MI_{costume}_{owner}', slot, _SHARED + new)
+        for form in ('', 'Lobby/')
+    )
+
+
 def _path():
     return Path(config.DATA_ROOT, "_state", "texture-history.sqlite3")
 

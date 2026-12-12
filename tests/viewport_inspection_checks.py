@@ -119,6 +119,13 @@ window.__inspection = {
       for (let i = 0; i < 255; i++) move(rect.left + 1 + i % 5);
       move(point.x);
       synchronous = picks;
+      // WebView2 can miss a 125 ms window while drawing the previous frame.
+      // Wait for the actual sample, then observe a full quiet interval so a
+      // duplicate pick or an extra draw still fails the check.
+      const deadline = performance.now() + 3000;
+      while (!picks && performance.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 16));
+      }
       await new Promise(resolve => setTimeout(resolve, 125));
       const result = {picks, draws, synchronous, lastNdc, expectedNdc:(point.x - rect.left) / rect.width * 2 - 1};
       move(point.x);

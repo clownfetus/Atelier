@@ -391,7 +391,22 @@ PROJECTS_ROOT    = os.path.join(ASSETS, "projects")
 ASSETS_MODS      = os.path.join(ASSETS, "exported")
 _CACHE           = os.path.join(DATA_ROOT, "_cache")
 WORK_IMPORT_ROOT = os.path.join(_CACHE, "import")
-CACHE_3DVIEW     = os.path.join(_CACHE, "3dview")  # material jsons + texture pngs for viewport-only reads
+
+
+def _viewport_cache_dir():
+    """Keep original materials, slot names and texture previews with their startup game and mapping."""
+    from hashlib import sha256
+
+    try:
+        info = os.stat(USMAP)
+        mapping = (os.path.normcase(os.path.realpath(USMAP)), info.st_size, info.st_mtime_ns)
+    except OSError:
+        mapping = None
+    revision = json.dumps([usmap_game_fingerprint(), mapping]).encode("utf-8")
+    return os.path.join(_CACHE, "3dview", sha256(revision).hexdigest()[:16])
+
+
+CACHE_3DVIEW = _viewport_cache_dir()
 GUI_DIR     = os.path.join(getattr(sys, "_MEIPASS", ROOT), "gui")
 # Bundled data, NOT user data: frozen it lands in _internal/ alongside gui/, not next to the exe.
 # Reading it as ROOT/version silently failed in every packaged build, so the update check bailed

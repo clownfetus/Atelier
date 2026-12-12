@@ -21,6 +21,7 @@
   <p>
     <strong><a href="https://github.com/clownfetus/Atelier/releases/latest">Download Atelier</a></strong>
     · <a href="#build-your-first-mod">Build your first mod</a>
+    · <a href="#fix-an-older-mod">Fix an older mod</a>
     · <a href="#learn-to-mod">Browse the guides</a>
     · <a href="docs/USER_GUIDE.md">User guide</a>
     · <a href="#agent-skills">Agent skills</a>
@@ -73,6 +74,18 @@
 
 </details>
 
+## Fix an older mod
+
+If your recolour stopped working after 11.5, the texture might have moved. A lot of the textures that used to sit in each costume’s folder are now shared between skins.
+
+Open **Mods** next to **Launch game** and click **Repair mods folder**. You can do the whole folder in one go, including the subfolders. Atelier saves separate copies and leaves your installed mods alone.
+
+Click **Show report and copies** when it’s done. Try the copies in **Repaired** with the originals switched off. If two mods change the same material, check **Review** before installing either one.
+
+- To check a download or another folder, go to **Menu → Repatch a mod**. You can also [link a missing texture yourself](docs/USER_GUIDE.md#repatch-one-package).
+- To replace a supported 11.5 mod where it’s installed, open **Mods → Check or replace installed mods**. [Check texture paths](docs/USER_GUIDE.md#fix-installed-texture-paths) shows you which ones to try. **Fix and replace** backs up the originals first.
+- Looking for the texture to edit? Open the costume in the Library and click [**Used textures**](docs/USER_GUIDE.md#find-textures-used-by-a-costume). Tick **Shared only** to see which ones live in shared folders.
+
 ---
 
 <a id="features"></a>
@@ -115,7 +128,7 @@
 | **Library & Search** | Browse heroes, costumes and folders with catalogue artwork and full-body renders on **Meshes** folders where available; search emotes, MVPs, sprays, nameplates, accessories and moods with `Ctrl+F`, or open any tool via `Ctrl+K`. |
 | **Model Studio & Showcase** | Inspect gameplay and Hero Gallery lobby forms in 3D with idle/emote animations, PBR surface detail, **Compare** wipe, UV X-Ray, pre-flight mesh QA, Vision lens, and **Showcase** posters, turnaround sheets and turntables. |
 | **Textures & Materials** | Start in **Colour regions**. Pick colours on the model, use detected colours on eligible diffuse textures, or edit existing regions on supported Colour ID costumes. Open **Advanced** for material controls in the guided workspace. You can also replace textures, swap materials without losing edited diffuse maps, process S maps and import HDR cubemaps. |
-| **Blender & Meshes** | Send visible bodies and held weapons straight into Blender with **Atelier Live Bridge**, export portable `.blend` scenes, or import replacement BLEND, FBX, GLB, PSK and cooked Unreal meshes. |
+| **Blender & Meshes** | Send visible bodies and held weapons straight into Blender with **Atelier Live Bridge**, export portable `.blend` scenes, or import replacement BLEND, FBX, GLB, PSK and cooked Unreal meshes. For a hair swap, match the hair slots and preview the material from the other costume before you save. |
 | **VFX & Batch Editing** | Edit Niagara colour timelines in **VFX Motionboard**, author Project Galacta **Skin VFX** bone attachments, and bulk-edit up to 1,000 materials, curves or Widget Blueprints at once. |
 | **Audio & Voice Studio** | Browse SoundBanks by hero and language with linked subtitles, trim/fade/normalise replacements to match original LUFS loudness, build numbered in-game test packs, and merge or update audio mods after patches. |
 | **Review & Mod Manager** | Stage edits in the **Mod tray**, build single mods or multi-profile release kits via **Review mod** (**Export only** or **Export and install**), export gameplay meshes for Project Galacta’s **Skin Swapper**, isolate mods with **Clean Test**, and track changes with **Game Patch Radar**. |

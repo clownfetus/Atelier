@@ -47,6 +47,17 @@ def _norm_mod_stem(name: str) -> str:
     return stem
 
 
+def clean_test_state_path():
+    from atelier import config
+    return Path(config.DATA_ROOT, "_state", "clean_test_state.json")
+
+
+def clean_test_active(root):
+    """Check the drawer's saved session and any older folder-local session before writing."""
+    return any(_load_clean_test_state(path, strict=True)
+               for path in (clean_test_state_path(), Path(root) / ".atelier-clean-test.json"))
+
+
 def _load_clean_test_state(state_path: Path, *, strict: bool = False) -> dict | None:
     try:
         data = json.loads(state_path.read_text(encoding="utf-8"))

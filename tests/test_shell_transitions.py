@@ -56,6 +56,35 @@ class ShellTransitionsTest(unittest.TestCase):
         self.assertEqual(opened, [True])
         expect(page.locator('#md-error')).to_be_hidden()
 
+    def test_drawer_repair_saves_copies_and_keeps_the_installed_actions_separate(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.evaluate("""() => {
+            document.body.insertAdjacentHTML('afterbegin', '<button id="mods-drawer-btn"></button>');
+            window.fetch = async () => ({ok: true, json: async () => ({
+                ok: true, configured: true, exists: true, enabled_count: 1, total_count: 1,
+                mods: [{id:'one', name:'Fixture', enabled:true}], clean_test: {active:true, paused_ids:[]}
+            })});
+            window.AtelierJobs = {run: api};
+        }""")
+        self.load_script('mods-drawer.js')
+        page.locator('#mods-drawer-btn').click()
+        panel = page.locator('#mods-drawer-panel')
+        expect(panel.locator('#md-repair-run')).to_be_hidden()
+        panel.get_by_text('Check or replace installed mods').click()
+        expect(panel.locator('#md-repair-run')).to_be_disabled()
+        panel.get_by_role('button', name='Check texture paths').click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[0].options.body)'), {'replace': False})
+        page.evaluate('reply(0, {ok:true, checked:1, mods:[{status:"unchanged"}]})')
+        panel.get_by_role('button', name='Repair mods folder').click()
+        expect(panel).to_be_hidden()
+        expect(page.locator('#repatch-overlay')).to_be_visible()
+        self.assertEqual(page.evaluate('pending.map(x => [x.url, JSON.parse(x.options.body)])'), [
+            ['/api/mod_repair/texture_paths', {'replace': False}],
+            ['/api/repatch', {'folder_repair': True}],
+        ])
+        expect(page.locator('#repatch-batch')).to_be_disabled()
+
     def test_open_export_review_updates_when_profiles_arrive(self):
         page = self.page
         page.set_content('<button id="install-btn">Export</button>')

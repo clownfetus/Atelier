@@ -273,8 +273,10 @@ def read_material(game_rel, cache_only=False):
         native = _import_parameters(game_rel)
         if native is not None:
             return native
-    d = json.load(open(mat_json(game_rel, out_dir=CACHE_3DVIEW if cache_only else None,
-        **({'prefer_exact':True} if cache_only else {})), encoding="utf-8-sig"))
+    path = mat_json(game_rel, out_dir=CACHE_3DVIEW if cache_only else None,
+                    **({'prefer_exact': True} if cache_only else {}))
+    with open(path, encoding="utf-8-sig") as stream:
+        d = json.load(stream)
     _require_decoded(d, game_rel)
     colors, scalars = _mat_params(d)
     return {"colors": colors, "scalars": scalars, "textures": _mat_textures(d), "surface": _mat_surface(d),

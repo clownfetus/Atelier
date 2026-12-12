@@ -77,6 +77,22 @@ class RepatchReplacementTests(unittest.TestCase):
                 "Outfits/Favourite.ucas": b"fixed .ucas", "Outfits/Favourite.pak": b"fixed .pak",
             })
 
+    def test_changed_game_session_blocks_the_last_step_of_replacement(self):
+        old = {"Favourite.utoc": b"toc", "Favourite.ucas": b"data"}
+        self.originals(old)
+        package, = mod_inputs.catalog(self.downloads / "Favourite.utoc")
+        checks = iter([True, False])
+
+        def check():
+            if not next(checks):
+                raise ValueError("Clean Test started")
+
+        with self.assertRaisesRegex(ValueError, "Clean Test"):
+            repatch_replace.publish(package, repatch_replace.capture(package),
+                                    self.outputs(".pak", ".utoc", ".ucas"), self.work,
+                                    self.backups, check_session=check)
+        self.assertEqual({p.name: p.read_bytes() for p in self.downloads.iterdir()}, old)
+
     def test_rejects_a_source_edit_made_while_repatching(self):
         original = self.downloads / "Favourite.pak"
         original.write_bytes(b"original")

@@ -111,7 +111,12 @@ jobs:
         if: always()
         with:
           name: installer-report-${{ matrix.os }}
-          path: ${{ runner.temp }}/installer-report
+          path: |
+            ${{ runner.temp }}/installer-report/*.json
+            ${{ runner.temp }}/installer-report/*.jsonl
+            ${{ runner.temp }}/installer-report/*.log
+            ${{ runner.temp }}/installer-report/*.png
+            ${{ runner.temp }}/installer-report/*/_logs/*.txt
   linux:
     # Ubuntu 24.04 (glibc 2.39): the AppImage runs on this and anything newer. GTK, GLib and
     # WebKitGTK come from the user's system as one set (see packaging/Atelier.spec).

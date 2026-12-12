@@ -314,6 +314,18 @@ class CatalogueTests(unittest.TestCase):
             index.ensure_index()
             save.assert_called_once()
 
+    def test_folder_repair_knows_every_reviewed_installed_binding_once(self):
+        from atelier.handlers.installed_texture_repair import RELOCATIONS
+        with (patch.object(index, "index_lookup", return_value=mounted(OWNER)),
+              patch.object(index, "index_warnings", return_value=[]),
+              patch.object(texture_history, "retired", return_value={})):
+            resolver = repair.TextureRepair({}, '', '', [])
+        for path, entries in RELOCATIONS.items():
+            bindings = resolver._bindings(path)
+            self.assertEqual(len(bindings), len(set(bindings)))
+            for owner, slot, _ in entries:
+                self.assertIn((owner, slot), bindings, path)
+
     def test_shipped_history_includes_the_confirmed_gambit_move(self):
         rows = repair._history()["Characters/1058/1058001/Textures/T_1058001_Head_D"]
         self.assertIn(["Characters/1058/1058001/Materials/MI_1058001_Head", "BaseColor"], rows)
