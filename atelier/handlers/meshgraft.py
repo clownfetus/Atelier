@@ -178,7 +178,7 @@ def _import_at(doc, pkg_idx):
     return imports[ii]
 
 
-def repoint(base, repoints, usmap=None, verbose=True):
+def repoint(base, repoints, usmap=None, verbose=True, *, unique_names=False):
     """Repoint material slots on the staged mesh at `base` (a path with no extension).
 
     `repoints` is {cooked slot name: donor MI game_rel}. Rewrites base.uasset in place and
@@ -213,8 +213,14 @@ def repoint(base, repoints, usmap=None, verbose=True):
             doc = json.load(fh)
 
         applied, patches = [], []
+        slots = _mesh.material_slot_names(materials) if unique_names else []
         for slot_name, donor in repoints.items():
-            mi = _find_slot(materials, slot_name)
+            if unique_names:
+                if slots.count(slot_name) != 1:
+                    raise ValueError('The target material slot changed: ' + slot_name)
+                mi = slots.index(slot_name)
+            else:
+                mi = _find_slot(materials, slot_name)
             mat = materials[mi]
             old = _import_at(doc, mat["pkg_idx"])
             old_pkg = _import_at(doc, old["OuterIndex"])
@@ -259,6 +265,29 @@ def repoint(base, repoints, usmap=None, verbose=True):
         return applied
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def verify_repoints(uasset, repoints, usmap=None):
+    """Read the rebuilt package, not the index fallback, for every requested binding."""
+    from pathlib import Path
+    from atelier.handlers import mesh
+    from atelier.unreal_refs import imported_package
+    path = Path(uasset)
+    _, names = mesh.skeletal_name_table(path.read_bytes(), path.stem)
+    raw = path.with_suffix('.uexp').read_bytes()
+    materials = mesh.resolve_materials(mesh.find_extras(raw)['materials'], names)
+    slots = mesh.material_slot_names(materials)
+    with tempfile.TemporaryDirectory(prefix='atelier-graft-verify-') as tmp:
+        result = uat(['to_json', str(path.resolve()), usmap or USMAP, tmp])
+        receipt = Path(tmp, path.stem + '.json')
+        if result.returncode or not receipt.is_file():
+            raise RuntimeError('Could not read back the replacement mesh material slots.')
+        doc = json.loads(receipt.read_text(encoding='utf-8-sig'))
+        for name, donor in repoints.items():
+            index = slots.index(name)
+            package = imported_package(doc, materials[index]['pkg_idx'])
+            if not package or package[1] != donor:
+                raise RuntimeError('The cooked mesh did not retain the donor material for ' + name)
 
 
 def _main(argv):
