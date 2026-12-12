@@ -16,6 +16,7 @@ The app, installers and update checker identify each release by its full number,
 - **An unrelated recovery no longer blocks a new install.** Atelier keeps
   interrupted installs intact and still stops if the mod you are replacing
   is missing a backup.
+- **Open a mod keeps more custom textures.** Atelier corrects a known DXT1 encoding error when adding textures to the Mod tray or exporting them. It still refuses malformed textures it cannot safely repair.
 
 ## 1.2.19 — 2026-12-08
 
