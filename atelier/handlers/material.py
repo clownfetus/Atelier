@@ -15,6 +15,7 @@ _SOURCE_KEY = "_atelier_material_source"
 _PARENT_KEY = "_atelier_material_parent"
 _DIFFUSE_KEY = "_atelier_replacement_diffuse"
 _MOD_TEXTURES_KEY = "_atelier_mod_textures"
+_MOD_LAYOUT_KEY = "_atelier_mod_layout"
 
 def is_material(path_or_name):
     name = os.path.basename(path_or_name)
@@ -810,14 +811,69 @@ def _link_mod_textures(document, game_rel, links, *, stage=None, custom=()):
         repoint_texture(document, slots[name], {"game_rel": target, "object": target.rsplit("/", 1)[-1]})
 
 
-def save_material(game_rel, colors, scalars, *, mod_textures=None):
+def _instance_parent(document):
+    from atelier.unreal_refs import imported_package
+    parent = _gn(_ex_props(document["Exports"][0]), "Parent") or {}
+    package = imported_package(document, parent.get("Value"))
+    return package[1] if package else None
+
+
+def _check_mod_layout(document, game_rel, links):
+    """A self-contained, decoded instance may have a different shader and slot layout."""
+    from atelier.index import index_lookup
+    mount = "/Game/Marvel/"
+    _require_decoded(document, game_rel)
+    if (document.get("FolderName") != mount + game_rel or len(document["Exports"]) != 1
+            or document.get("DataResources") or not _instance_parent(document)):
+        raise ValueError("The imported material no longer matches its package.")
+    slots = unique_texture_slots(document, game_rel)
+    for name, target in links.items():
+        if texture_slot_path(slots.get(name)) != target:
+            raise ValueError(f"Check the imported texture for {name}: {target}")
+    lookup = index_lookup()
+    if game_rel.lower() + ".uasset" not in lookup:
+        raise ValueError(f"The game no longer contains {game_rel}.")
+    for record in document["Imports"]:
+        path = record.get("ObjectName", "")
+        if record.get("ClassName") != "Package" or path.startswith("/Script/"):
+            continue
+        target = path.removeprefix(mount)
+        if not path.startswith(mount) or (target not in links.values() and target.lower() + ".uasset" not in lookup):
+            raise ValueError(f"Check the imported material reference {path}. Try Repatch a mod.")
+    _check_project_parents({game_rel: document})
+
+
+def import_mod_material(game_rel, document, links, *, complete):
+    """Keep a mod author's shader when current stock cannot represent its texture slots."""
+    _require_decoded(document, game_rel)
+    current = _original_document(game_rel)
+    stock = _mat_textures(current)
+    parent = _instance_parent(document)
+    # A new texture in an existing slot can be reapplied to fresh game data.
+    # A different parent, extra slot or deliberate game texture swap cannot.
+    different_slots = any(name not in stock or (name not in links and stock[name] != path)
+                          for name, path in _mat_textures(document).items())
+    if complete and parent and (parent != _instance_parent(current) or different_slots):
+        _check_mod_layout(document, game_rel, links)
+        current = document
+        current[_MOD_LAYOUT_KEY] = True
+    else:
+        colors, scalars = _mat_params(document, precision=None)
+        _apply_mat_edits(current, {c["name"]: c["rgba"] for c in colors},
+                         {s["name"]: s["value"] for s in scalars})
+        if not complete:
+            links = {name: path for name, path in links.items() if name in stock}
+    if links:
+        _link_mod_textures(current, game_rel, links)
+        current[_MOD_TEXTURES_KEY] = links
+    _publish_replacement(game_rel, current)
+
+
+def save_material(game_rel, colors, scalars):
     """Apply color/scalar edits and PERSIST them into the material's on-disk JSON."""
     jp = mat_json(game_rel)
     with open(jp, encoding="utf-8-sig") as stream:
         d = _require_decoded(json.load(stream), game_rel)
-    if mod_textures:
-        _link_mod_textures(d, game_rel, mod_textures)
-        d.setdefault(_MOD_TEXTURES_KEY, {}).update(mod_textures)
     _apply_mat_edits(d, colors or {}, scalars or {})
     atomic_json(jp, d)
     cols, scals = _mat_params(d)
@@ -846,7 +902,7 @@ def _publish_material(compiled, destination):
 
 
 def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
-    """Rebase saved values onto current vanilla, keeping the current cooked package.
+    """Rebase saved values onto current vanilla or validate an imported custom layout.
 
     Custom textures assigned to the material's slots are built and staged alongside it.
     Direct callers may supply name-keyed edits without using saved project files.
@@ -859,7 +915,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
     colors, scalars = colors or {}, scalars or {}
     edits = {}
     source, parent, diffuse = game_rel, None, None
-    mod_textures = None
+    mod_textures, layout = {}, None
     project_bases = (project_base(game_rel), project_base_legacy(game_rel)) if use_project else ()
     for base in project_bases:
         if os.path.isfile(base + ".json"):
@@ -867,8 +923,12 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
                 saved = json.load(stream)
             if not _holds_nothing(saved):
                 _require_decoded(saved, game_rel)
-                edits = parameter_values(saved["Exports"][0])
-                mod_textures = saved.get(_MOD_TEXTURES_KEY)
+                mod_textures = saved.pop(_MOD_TEXTURES_KEY, {})
+                if saved.pop(_MOD_LAYOUT_KEY, False):
+                    _check_mod_layout(saved, game_rel, mod_textures)
+                    layout = saved
+                else:
+                    edits = parameter_values(saved["Exports"][0])
                 if saved.get(_SOURCE_KEY):
                     source = _material_path(saved[_SOURCE_KEY])
                     diffuse = saved.get(_DIFFUSE_KEY)
@@ -881,20 +941,23 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
     pak_gr = pak_game_path(game_rel)
     out_ua = os.path.join(stage, *pak_gr.split("/")) + ".uasset"
     os.makedirs(os.path.dirname(out_ua), exist_ok=True)
-    work_base = ensure_work_base(source)
-    if not work_base or not os.path.isfile(work_base + ".uasset"):
-        raise RuntimeError(missing_reason(source, "material"))
     os.makedirs(_CACHE, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".material-export-", dir=_CACHE) as temporary:
-        result = uat(["to_json", os.path.abspath(work_base + ".uasset"), USMAP, temporary])
-        if result.returncode != 0:
-            raise RuntimeError("Could not decode current material: " +
-                               ((result.stderr or result.stdout or "to_json failed").strip()[-500:]))
         jp = os.path.join(temporary, os.path.basename(source) + ".json")
-        if not os.path.isfile(jp):
-            raise RuntimeError("Current material conversion produced no JSON")
-        with open(jp, encoding="utf-8-sig") as stream:
-            d = _require_decoded(json.load(stream), source)
+        if layout is not None:
+            d = layout
+        else:
+            work_base = ensure_work_base(source)
+            if not work_base or not os.path.isfile(work_base + ".uasset"):
+                raise RuntimeError(missing_reason(source, "material"))
+            result = uat(["to_json", os.path.abspath(work_base + ".uasset"), USMAP, temporary])
+            if result.returncode != 0:
+                raise RuntimeError("Could not decode current material: " +
+                                   ((result.stderr or result.stdout or "to_json failed").strip()[-500:]))
+            if not os.path.isfile(jp):
+                raise RuntimeError("Current material conversion produced no JSON")
+            with open(jp, encoding="utf-8-sig") as stream:
+                d = _require_decoded(json.load(stream), source)
         if source != game_rel:
             if not parent:
                 _check_replacement_parents(d, source, game_rel)
@@ -923,6 +986,11 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
         textures = custom_texture.apply(d, game_rel, custom, os.path.join(temporary, "custom"))
         compiled = os.path.join(temporary, "compiled", os.path.basename(out_ua))
         _compile_material(d, jp, compiled, USMAP)
+        if layout is not None:
+            from atelier.handlers.material_rebuild import _decode
+            rebuilt, _ = _decode(compiled, game_rel, USMAP, temporary, uat)
+            if _instance_parent(rebuilt) != _instance_parent(d) or _mat_textures(rebuilt) != _mat_textures(d):
+                raise RuntimeError("The imported material lost a parent or texture link during export.")
         # Failed conversions never leave partial packages in the shared stage. Custom textures go
         # in first: an orphaned texture is inert while a missing reference would break the material.
         for files, tex_gr in textures:

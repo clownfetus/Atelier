@@ -78,6 +78,10 @@ and open the repaired copy. Tick the material and its new textures together when
 them to the Mod tray. Include both when you export. If you’ve already imported the original,
 use a fresh project for the repaired copy to keep your edits separate.
 
+Some mods change the material itself. If the mod uses a different parent material or
+different texture slots, Atelier keeps that setup when it can resolve the references.
+If files are missing, check the note beside the material before exporting.
+
 7z and RAR require the system archive reader. If your Windows build or Linux distribution cannot
 open the archive, extract it locally and choose the resulting folder. Extract archives that need an
 archive password before opening the mod in Atelier.

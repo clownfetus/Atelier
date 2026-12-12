@@ -80,7 +80,7 @@ class TextureRepairTests(unittest.TestCase):
     def plan(self, packages=None):
         return repair.TextureRepair(packages or {}, self.root, "current.usmap", self.skips)
 
-    def open_repaired(self, selected, *, failure=None, includes_stock=False):
+    def open_repaired(self, selected, *, failure=None, includes_stock=False, source=None):
         # A material commonly sorts before its texture in the opened mod.
         assets = [
             dict(id="m", name="MI_Head", kind="material", how="edit", editable=True, game_rel=OWNER,
@@ -97,7 +97,8 @@ class TextureRepairTests(unittest.TestCase):
         current.parent.mkdir(parents=True)
         current.write_text(json.dumps(document(SHARED)))
         (self.root / "json").mkdir()
-        (self.root / "json/m.json").write_text(json.dumps(document(OLD)))
+        (self.root / "json/m.json").write_text(json.dumps(source or document(OLD)))
+        self.enterContext(patch.object(material, "_original_document", side_effect=lambda path: deepcopy(self.game[path])))
         self.enterContext(patch.object(material, "recorded_file_type", return_value="texture"))
         with (patch.object(mod_open, "load", return_value={"name": "Head", "assets": assets}),
               patch.object(mod_open, "_work", return_value=str(self.root)),
@@ -144,6 +145,67 @@ class TextureRepairTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in result["skipped"]], ["t"])
         self.assertEqual(material._mat_textures(saved), {"BaseColor": SHARED})
         self.assertTrue(result["added"][0]["note"])
+
+    def custom_instance(self, parent="Characters/Common/Materials/M_Galaxy"):
+        doc = document(OLD)
+        doc["FolderName"] = repair.GAME + OWNER
+        doc["Imports"].extend([
+            {"ClassName": "Package", "OuterIndex": 0, "ObjectName": repair.GAME + parent},
+            {"ClassName": "Material", "OuterIndex": -4, "ObjectName": parent.split("/")[-1]},
+        ])
+        data = doc["Exports"][0]["Data"]
+        data[0]["Value"][0]["Value"][0]["Value"][0]["Value"] = "SpecularTexture"
+        data.append({"Name": "Parent", "Value": -5})
+        self.lookup.update(mounted(parent))
+        return doc
+
+    def test_custom_parent_keeps_its_own_slots_and_rechecks_dependencies_on_export(self):
+        result, saved = self.open_repaired(["m", "t"], source=self.custom_instance())
+        self.assertEqual(result["skipped"], [])
+        self.assertEqual(material._mat_textures(saved), {"SpecularTexture": OLD})
+        material.save_material(OWNER, {}, {})
+        stage = self.root / "stage"
+        texture = stage / PREFIX / (OLD + ".uasset")
+        texture.parent.mkdir(parents=True)
+        texture.touch()
+        with (patch.object(material, "_CACHE", str(self.root)),
+              patch.object(material, "pak_game_path", side_effect=lambda path: PREFIX + path)):
+            material.stage_material(str(stage), OWNER, {}, {})
+            packed = json.loads((stage / PREFIX / (OWNER + ".uasset")).read_text())
+            self.assertEqual(material._mat_textures(packed), {"SpecularTexture": OLD})
+            self.assertEqual(packed["Imports"][-1]["ObjectName"], "M_Galaxy")
+            self.assertFalse(any(key.startswith("_atelier") for key in packed))
+            self.lookup.pop("characters/common/materials/m_galaxy.uasset")
+            with self.assertRaisesRegex(ValueError, "M_Galaxy"):
+                material.stage_material(str(stage), OWNER, {}, {})
+
+    def test_unticked_texture_cannot_be_smuggled_in_with_a_custom_material(self):
+        result, saved = self.open_repaired(["m"], source=self.custom_instance())
+        self.assertEqual(result["skipped"], [])
+        self.assertEqual(material._mat_textures(saved), {"BaseColor": SHARED})
+        self.assertTrue(result["added"][0]["note"])
+
+    def test_unavailable_custom_parent_preserves_the_existing_project_material(self):
+        source = self.custom_instance()
+        self.lookup.pop("characters/common/materials/m_galaxy.uasset")
+        result, saved = self.open_repaired(["m", "t"], source=source)
+        self.assertEqual([a["id"] for a in result["skipped"]], ["m"])
+        self.assertEqual(saved, document(SHARED))
+
+    def test_rejects_a_rebuilt_material_that_dropped_a_custom_slot(self):
+        result, _ = self.open_repaired(["m", "t"], source=self.custom_instance())
+        self.assertEqual(result["skipped"], [])
+        stage = self.root / "stage"
+        texture = stage / PREFIX / (OLD + ".uasset")
+        texture.parent.mkdir(parents=True)
+        texture.touch()
+        changed = document(SHARED)
+        with (patch.object(material, "_CACHE", str(self.root)),
+              patch.object(material, "pak_game_path", side_effect=lambda path: PREFIX + path),
+              patch.object(repair.material_rebuild, "_decode", return_value=(changed, changed["Exports"][0]))):
+            with self.assertRaisesRegex(RuntimeError, "lost a parent or texture"):
+                material.stage_material(str(stage), OWNER, {}, {})
+        self.assertFalse((stage / PREFIX / (OWNER + ".uasset")).exists())
 
     def test_texture_only_reconnects_gameplay_and_lobby_without_replacing_shared_package(self):
         plan = self.plan({OLD: self.tex})

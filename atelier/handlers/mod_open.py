@@ -547,10 +547,9 @@ def _template(name):
 
 
 def _add_material(work, asset, new_textures, imported_textures):
-    from atelier.handlers.material import _mat_params, save_material, texture_slot_path, unique_texture_slots
+    from atelier.handlers.material import import_mod_material, texture_slot_path, unique_texture_slots
     with open(os.path.join(work, 'json', asset['id'] + '.json'), encoding='utf-8') as stream:
         doc = json.load(stream)
-    colors, scalars = _mat_params(doc)
     # Stock overrides already have a working game path. Only newly added
     # textures need a project link, regardless of their filename prefix.
     bundled = new_textures & {ref['path'].removeprefix('/Game/Marvel/')
@@ -561,8 +560,11 @@ def _add_material(work, asset, new_textures, imported_textures):
         for name, slot in unique_texture_slots(doc, asset['game_rel']).items():
             if (path := texture_slot_path(slot, unresolved=True)) in selected:
                 links[name] = path
-    save_material(asset['game_rel'], {c['name']: c['rgba'] for c in colors},
-                  {s['name']: s['value'] for s in scalars}, mod_textures=links)
+    missing = any(ref['where'] == 'missing' for ref in asset['references'])
+    complete = not missing and not (bundled - set(links.values()))
+    import_mod_material(asset['game_rel'], doc, links, complete=complete)
+    if missing:
+        return 'Some references are missing. Only matching settings were added. Try Repatch a mod and open the repaired copy.'
     if bundled - set(links.values()):
         return 'Some texture links were left unchanged. Select the material and its new textures together.'
     if links:
