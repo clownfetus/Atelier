@@ -9,7 +9,7 @@ from atelier import config, jobs
 from atelier.handlers.meshmat import texture_role
 
 MOUNT = "Marvel/Content/Marvel/"
-GROUPS = ("Body", "Head", "Equipment")
+GROUPS = ("Body", "Head", "Equipment", "Ability equipment")
 _ROLES = {
     "basecolor": "Base colour", "normal": "Normal", "orm": "Packed mask", "specular": "Specular",
     "emissive": "Emissive", "opacity": "Opacity", "iris": "Iris", "sclera": "Sclera",
@@ -19,6 +19,8 @@ _ERRORS = (OSError, RuntimeError, ValueError, KeyError, IndexError)
 
 
 def group(kind, material):
+    if kind == "ability_equipment":
+        return "Ability equipment"
     label = material.rsplit("/", 1)[-1].casefold()
     if kind != "body" or re.search(r"(?:^|_)(?:equip[0-9]*|weapons?|armour|armor|cape)(?:_|$)", label):
         return "Equipment"
@@ -35,12 +37,15 @@ def _installed(path, index):
 
 
 def collect(materials, index):
+    from atelier.web.browse import stock_texture_has_library_card
+
     grouped = {}
     for part, material, params in materials:
         for slot, path in (params.get("textures") or {}).items():
             if not (exact := _installed(path, index)):
                 continue
             row = grouped.setdefault((part, exact), {"group": part, "path": exact,
+                "library_link": stock_texture_has_library_card(exact),
                 "shared": bool(re.search(r'(?:^|/)(?:common|commondedup|shared|\d{4}commonmaterial)(?:/|$)',
                                          exact, re.I)), "roles": set(), "materials": set()})
             role = _ROLES.get(texture_role(slot))
@@ -57,11 +62,20 @@ def collect(materials, index):
 def _meshes(skin_id, view):
     from atelier.handlers.costume_components import installed_components
     from atelier.handlers.meshstudio import skin_meshes
+    from atelier.paths import skin_entries
 
     if view == "lobby":
         # The indexed ShowBPs enumerate the exact shapes/material overrides.
         return [{**row, "lobby_shape": row["shape"]} for row in installed_components(skin_id, lobby=True)]
-    authored = installed_components(skin_id)
+    # Summoned rigs sit outside the standing actor's mesh list. Look only at the
+    # costume's own exact package layout, not material name similarity or VFX.
+    family = r"Demon|Summon|Minion|Pet" if skin_id.startswith("1029") else r"Summon|Minion|Pet"
+    summon = re.compile(
+        rf"Characters/{skin_id[:4]}/{skin_id}/Weapons/({family})/Meshes/"
+        rf"(?:SK|SM)_WP_{skin_id}_\1\.uasset", re.I)
+    abilities = {path[:-7]: {"game_rel": path[:-7], "kind": "ability_equipment"}
+                 for path, _ in skin_entries(skin_id) if summon.fullmatch(path)}
+    authored = [*installed_components(skin_id), *abilities.values()]
     # Some equipment is used outside the initial pose; expose the non-VFX costume meshes too.
     authored.extend(row for row in skin_meshes(skin_id)
                     if not row.get("preview_ability_weapon") and not row.get("ability_effect"))
@@ -83,11 +97,13 @@ def find(skin_id, view):
         raise RuntimeError("The installed game index is unavailable.")
     records = {}
     for row in _meshes(skin_id, view):
-        if row.get("kind") not in ("body", "weapon", "deployable"):
+        if row.get("kind") not in ("body", "weapon", "deployable", "ability_equipment"):
             continue
         if (path := _installed(row.get("game_rel"), index)):
             shape = row.get("lobby_shape")
-            records.setdefault((path, shape), {**row, "game_rel": path})
+            key = (path, shape)
+            if key not in records or row["kind"] == "ability_equipment":
+                records[key] = {**row, "game_rel": path}
     partial = len(records) > 32
     selected = list(records.values())[:32]
     targets = set()

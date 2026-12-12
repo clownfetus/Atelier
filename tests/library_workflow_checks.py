@@ -548,6 +548,8 @@ def run_library_workflow_checks(page, context, url, report, checks):
         shared = 'Characters/Common/Textures/T_Common_Body_D_1028'
         local = costume + '/Textures/T_1028500_Head_D'
         folder = 'Characters/Common/Textures'
+        cube = 'Environment/Common/LightingRes/X20_Hdri/Circus_Maximus'
+        summon = costume + '/Weapons/Summon/Meshes/T_Summon_D'
 
         def costume_browse(route):
             path = parse_qs(urlsplit(route.request.url).query).get('path', [''])[0]
@@ -560,6 +562,8 @@ def run_library_workflow_checks(page, context, url, report, checks):
             route.fulfill(json={'ok': True, 'partial': False, 'textures': [
                 {'path': shared, 'group': 'Body', 'roles': ['Base colour'], 'materials': ['MI_1028500_Body'], 'shared': True},
                 {'path': local, 'group': 'Head', 'roles': ['Base colour'], 'materials': ['MI_1028500_Head'], 'shared': False},
+                {'path': cube, 'group': 'Equipment', 'roles': ['CubeMap'], 'materials': ['MI_Reflections'], 'shared': True, 'library_link': False},
+                {'path': summon, 'group': 'Ability equipment', 'roles': ['Base colour'], 'materials': ['MI_Summon'], 'shared': False, 'library_link': True},
             ]})
 
         target.route('**/api/browse?*', costume_browse)
@@ -570,6 +574,14 @@ def run_library_workflow_checks(page, context, url, report, checks):
         dialog = target.get_by_role('dialog', name='Textures used by this costume', exact=True)
         head = dialog.get_by_role('heading', name='Head', exact=True)
         head.wait_for()
+        dialog.get_by_role('heading', name='Ability equipment', exact=True).wait_for()
+        dialog.get_by_text('Not editable in Atelier', exact=True).wait_for()
+        assert not dialog.get_by_role('button', name='Open Circus_Maximus in Library, shared texture').count()
+        target.evaluate("""() => Object.defineProperty(navigator, 'clipboard', {configurable: true,
+            value: {writeText: async value => {window.copiedCostumePath = value}}})""")
+        dialog.get_by_role('button', name='Copy path for Circus_Maximus').click()
+        target.wait_for_function('p => window.copiedCostumePath === p', arg='Marvel/Content/Marvel/' + cube + '.uasset')
+        assert dialog.is_visible()
         dialog.get_by_role('checkbox', name='Shared only').check()
         assert head.is_hidden()
         dialog.get_by_role('searchbox').fill('specular')
@@ -581,6 +593,7 @@ def run_library_workflow_checks(page, context, url, report, checks):
         dialog.get_by_role('button', name='Open T_Common_Body_D_1028 in Library, shared texture').press('Enter')
         target.wait_for_function('path => document.activeElement?.dataset.libraryPath === path', arg=shared)
         assert target.evaluate('nav.path') == folder
+        target.get_by_text('Shared map used by Body', exact=False).wait_for()
         assert imports == imports_before_nameplate
         checks.append('Used textures opens from the costume folder, filters shared maps, and focuses the exact Library card without importing')
 

@@ -5,8 +5,9 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
-- **Find shared maps from the costume.** Used textures groups the game’s material
-  links by body, head and equipment and jumps to the exact Library card.
+- **Find shared maps from the costume.** Used textures opens exact Library cards,
+  shows which materials use shared maps, and offers **Copy path** for reference-only
+  files. Supported summons appear under **Ability equipment**.
 
 ## 1.2.19 — 2026-12-08
 

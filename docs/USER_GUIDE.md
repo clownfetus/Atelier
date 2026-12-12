@@ -73,12 +73,16 @@ archive password before opening the mod in Atelier.
 
 Open the costume folder in Library and choose **Used textures**, or open **Model →
 Textures used by this costume** in Model Studio. Choose Gameplay or Lobby, then look
-under Body, Head or Equipment. Search by map type or name, or use **Shared only**
-to narrow the list. Select any link to focus the exact texture card in Library.
+under Body, Head or Equipment. In Gameplay, supported summons such as Magik's
+demon are listed separately under **Ability equipment**. Search by map type, material
+or name, or tick **Shared only**. Select an editable texture to focus the exact
+card in Library. References the Library cannot edit, such as some lighting
+cubemaps, offer **Copy path** instead.
 
-This lists links read from installed materials, not the active project's edits or
-runtime-only effects. A **Shared** map is in a shared game folder; replacing it may
-affect other costumes. Opening a link does not import or edit the texture.
+This shows installed material links, not the active project's edits or runtime-only
+effects. A **Shared** map is in a shared game folder. Its row shows the materials
+that use it on this costume; replacing it may affect other costumes.
+Opening or copying a link does not import or edit the texture.
 
 ## Repatch an older mod
 

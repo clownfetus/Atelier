@@ -63,26 +63,58 @@
       return;
     }
     const partial = state.partial ? ' Some material links could not be verified.' : '';
-    at('status').textContent = `${rows.length} ${rows.length === 1 ? 'texture link' : 'texture links'}. Shared maps can affect other costumes.${partial}`;
-    for (const group of ['Body', 'Head', 'Equipment']) {
+    at('status').textContent = `${rows.length} ${rows.length === 1 ? 'texture reference' : 'texture references'}. Shared maps can affect other costumes.${partial}`;
+    for (const group of ['Body', 'Head', 'Equipment', 'Ability equipment']) {
       const visible = rows.filter(row => row.group === group);
       if (!visible.length) continue;
       const section = node('section');
       section.append(node('h3', group));
+      if (group === 'Ability equipment') section.append(node('p', 'Summoned equipment with installed material links.', 'ct-section-note muted'));
       const items = node('ul', '', 'ct-items');
       for (const row of visible) {
         const item = node('li');
-        const action = node('button', '', 'ct-asset');
-        action.type = 'button';
+        const canOpen = row.library_link !== false;
+        const action = node(canOpen ? 'button' : 'div', '', 'ct-asset');
+        if (canOpen) action.type = 'button';
         action.title = row.path;
         const name = row.path.split('/').at(-1);
         const line = node('span', '', 'ct-asset-line');
         line.append(node('strong', name));
         if (row.shared) line.append(node('span', 'Shared', 'ar-chip'));
         action.append(line, node('span', row.roles.join(' · '), 'muted'));
-        action.setAttribute('aria-label', `Open ${name} in Library${row.shared ? ', shared texture' : ''}`);
-        action.addEventListener('click', () => jump(row.path));
-        item.append(action);
+        if (row.shared && row.materials.length) {
+          action.append(node('span', 'Used by: ' + row.materials.join(', '), 'ct-source muted'));
+        }
+        if (canOpen) {
+          action.setAttribute('aria-label', 'Open ' + name + ' in Library' + (row.shared ? ', shared texture' : ''));
+          action.addEventListener('click', () => jump(row));
+          item.append(action);
+        } else {
+          item.className = 'ct-reference';
+          line.append(node('span', 'Not editable in Atelier', 'ar-chip'));
+          const copy = node('button', 'Copy path', 'btn ct-copy');
+          copy.type = 'button';
+          copy.setAttribute('aria-label', 'Copy path for ' + name);
+          const feedback = node('span', '', 'ct-copy-status muted');
+          feedback.setAttribute('role', 'status');
+          copy.addEventListener('click', async () => {
+            const path = 'Marvel/Content/Marvel/' + row.path + '.uasset';
+            try {
+              await navigator.clipboard.writeText(path);
+              feedback.textContent = 'Path copied.';
+            } catch {
+              const field = node('input', '', 'setup-input ct-copy-field');
+              field.readOnly = true;
+              field.value = path;
+              field.setAttribute('aria-label', 'Asset path for ' + name);
+              feedback.textContent = 'Select and copy this path.';
+              feedback.append(field);
+              field.focus();
+              field.select();
+            }
+          });
+          item.append(action, copy, feedback);
+        }
         items.append(item);
       }
       section.append(items);
@@ -127,15 +159,22 @@
     }
   }
 
-  async function jump(path) {
+  async function jump(row) {
     const current = state;
     if (!current || !dialog.open) return;
+    const parts = row.shared
+      ? [...new Set(current.rows.filter(other => other.path === row.path).map(other => other.group))]
+      : [];
     current.restore = false;
     dialog.close();
     try {
       if (current.project !== window.atelierProject?.()) return;
-      if (await current.openAsset(path, current.project) === 'unavailable')
+      const result = await current.openAsset(row.path, current.project);
+      if (result === 'unavailable')
         window.toast?.('This exact texture could not be found in Library.', 'warning');
+      else if (result === 'found' && row.shared) {
+        window.toast?.('Shared map used by ' + parts.join(', ') + '. Replacing it may affect other costumes.', 'warning', 5600);
+      }
     } catch (_) {
       window.toast?.('This exact texture could not be found in Library.', 'warning');
     }

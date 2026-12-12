@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from atelier.handlers import costume_textures as guide
 
 
@@ -32,3 +33,27 @@ class CostumeTextureTests(unittest.TestCase):
         for skin, mode in (("bad", "gameplay"), ("1028500", "unexpected")):
             with self.assertRaises(ValueError):
                 guide.find(skin, mode)
+
+
+    def test_cubemap_reference_is_preserved_without_a_library_action(self):
+        path = "Environment/Common/LightingRes/X20_Hdri/Circus_Maximus"
+        ordinary = "Characters/1029/1029002/Weapons/Demon/Texture/T_1029002_Demon_Body_D"
+        indexed = {p.lower()+".uasset": (p+".uasset", "c", guide.MOUNT) for p in (path, ordinary)}
+        rows = guide.collect([("Ability equipment", "MI_Demon",
+                               {"textures": {"CubeMap": path, "BaseColor": ordinary}})], indexed)
+        self.assertEqual({r["path"]: r["library_link"] for r in rows}, {path: False, ordinary: True})
+        self.assertTrue(all(r["group"] == "Ability equipment" for r in rows))
+
+    @patch("atelier.handlers.meshstudio.skin_meshes", return_value=[])
+    @patch("atelier.handlers.costume_components.installed_components", return_value=[])
+    @patch("atelier.paths.skin_entries")
+    def test_ability_discovery_uses_costume_local_gameplay_mesh_not_helpers(self, entries, components, meshes):
+        demon = "Characters/1029/1029002/Weapons/Demon/Meshes/SK_WP_1029002_Demon"
+        entries.return_value = [(p+".uasset", "character.utoc") for p in (
+            demon, demon+"_Anim", demon+"_PhysicsAsset", demon.replace("1029002", "1029003"),
+            demon.replace("/Demon/", "/Emote/"), demon.replace("/Meshes/", "/Lobby/Meshes/"),
+        )]
+        self.assertEqual([(row["game_rel"], guide.group(row["kind"], "MI_Demon"))
+                          for row in guide._meshes("1029002", "gameplay")], [(demon, "Ability equipment")])
+        self.assertFalse(guide._meshes("1029002", "lobby"))
+        entries.assert_called_once_with("1029002")

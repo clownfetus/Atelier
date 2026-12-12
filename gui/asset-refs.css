@@ -211,5 +211,12 @@
 .ct-asset { display: grid; gap: 3px; width: 100%; padding: 7px 9px; border: 1px solid transparent;
   background: transparent; color: var(--text); border-radius: var(--studio-shape-small);
   cursor: pointer; text-align: start; font-size: var(--studio-text-detail); }
-.ct-asset:hover { background: var(--bg3); border-color: var(--border); }
+button.ct-asset:hover { background: var(--bg3); border-color: var(--border); }
+.ct-section-note { margin: 0 0 6px; font-size: var(--studio-text-detail); }
+.ct-source { overflow-wrap: anywhere; }
+.ct-reference { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.ct-reference .ct-asset { flex: 1; min-width: min(210px, 100%); cursor: default; }
+.ct-copy { margin: 4px 0; }
+.ct-copy-status:not(:empty) { flex-basis: 100%; padding: 0 9px 6px; font-size: var(--studio-text-detail); }
+.ct-copy-field { width: 100%; margin-top: 4px; }
 .ct-asset-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; overflow-wrap: anywhere; }
