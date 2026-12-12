@@ -22,8 +22,11 @@ class FolderRepairTests(unittest.TestCase):
         self.enterContext(patch.object(config, "USMAP", str(mapping)))
         self.enterContext(patch.object(config, "PAKS", str(self.root / "game")))
         self.enterContext(patch.object(routes, "get_mods_folder", return_value=str(self.mods)))
+        self.enterContext(patch.object(config, "get_mods_folder", return_value=str(self.mods)))
         self.enterContext(patch.object(routes, "_CACHE", str(self.root / "cache")))
         self.enterContext(patch.object(routes, "ASSETS_MODS", str(self.out)))
+        self.enterContext(patch.object(routes, "ASSETS", str(self.root / "assets")))
+        self.enterContext(patch.object(routes, "get_import_root", return_value=str(self.root / "project")))
         self.enterContext(patch.object(index, "index_lookup", return_value={"characters/t_current.uasset": True}))
         self.enterContext(patch.object(index, "index_warnings", return_value=[]))
         self.enterContext(patch("io_lib.parse_toc", side_effect=lambda path: path))
@@ -165,6 +168,65 @@ class FolderRepairTests(unittest.TestCase):
         self.assertEqual(len(result['artifacts']), 6)
         self.assertFalse(any('b-skip' in path for path in result['artifacts']))
         self.assertEqual((self.mods / 'b-skip.ucas').read_bytes(), b'original')
+
+    def test_folder_check_replaces_nothing_until_fix_and_keeps_backup(self):
+        self.add("one")
+        self.add("vfx")
+        originals = {p: p.read_bytes() for p in self.mods.iterdir()}
+        self.assertFalse(self.run_folder(folder_action="fix")["ok"])
+        review = self.run_folder(folder_action="check")
+        self.assertTrue(review["ok"], review)
+        self.assertEqual(review["fixable"], 1)
+        self.assertFalse(self.out.exists())
+        self.assertEqual(originals, {p: p.read_bytes() for p in self.mods.iterdir()})
+        applied = self.run_folder(folder_action="fix", folder_token=review["folder_token"])
+        self.assertTrue(applied["ok"], applied)
+        self.assertEqual(applied["fixed"], 1)
+        self.assertEqual((self.mods / "one.ucas").read_bytes(), b"verified")
+        self.assertEqual((self.mods / "vfx.ucas").read_bytes(), b"original")
+        with zipfile.ZipFile(applied["packages"][0]["backup"]) as archive:
+            self.assertEqual(archive.read("one.ucas"), b"original")
+        self.assertFalse(self.run_folder(folder_action="fix", folder_token=review["folder_token"])["ok"])
+
+    def test_fix_respects_game_running_and_can_retry_once_closed(self):
+        self.add("one")
+        self.add("two")
+
+        def distinct(source, base, **options):
+            result = self.build_copy(source, base, **options)
+            if options["package"].name == "two.utoc":
+                result["manifest"]["texture_links"][0]["material"] = "Characters/MI_Body"
+            return result
+
+        self.build.side_effect = distinct
+        check = self.run_folder(folder_action="check")
+        self.assertEqual(check["fixable"], 2)
+        with patch("atelier.window_game._game_running", return_value=True):
+            blocked = self.run_folder(folder_action="fix", folder_token=check["folder_token"])
+            self.assertIn("Close Marvel Rivals", blocked["error"])
+        self.assertEqual((self.mods / "one.ucas").read_bytes(), b"original")
+        with patch("atelier.window_game._game_running", return_value=False):
+            done = self.run_folder(folder_action="fix", folder_token=check["folder_token"])
+        self.assertEqual(done["fixed"], 2, done)
+
+    def test_prepared_folder_conflicts_do_not_enable_fix(self):
+        self.add("material")
+        self.add("other")
+        reviewed = self.run_folder(folder_action="check")
+        self.assertEqual(reviewed["fixable"], 0)
+        self.assertNotIn("folder_token", reviewed)
+        self.assertTrue(any(row["issues"] for row in reviewed["packages"]))
+        self.assertEqual((self.mods / "other.ucas").read_bytes(), b"original")
+
+    def test_folder_fix_refuses_changes_after_scan_without_writing(self):
+        self.add("one")
+        review = self.run_folder(folder_action="check")
+        self.assertTrue(review["ok"], review)
+        self.add("new-arrival")
+        applied = self.run_folder(folder_action="fix", folder_token=review["folder_token"])
+        self.assertFalse(applied["ok"], applied)
+        self.assertIn("changed", applied["error"])
+        self.assertEqual((self.mods / "one.ucas").read_bytes(), b"original")
 
     def test_cancellation_after_an_earlier_copy_discards_the_entire_private_batch(self):
         self.add("first")

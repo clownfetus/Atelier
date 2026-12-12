@@ -56,7 +56,7 @@ class ShellTransitionsTest(unittest.TestCase):
         self.assertEqual(opened, [True])
         expect(page.locator('#md-error')).to_be_hidden()
 
-    def test_drawer_repair_saves_copies_and_keeps_the_installed_actions_separate(self):
+    def test_drawer_opens_folder_check_and_keeps_the_installed_actions_separate(self):
         self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
         page = self.page
         page.evaluate("""() => {
@@ -79,11 +79,13 @@ class ShellTransitionsTest(unittest.TestCase):
         panel.get_by_role('button', name='Repair mods folder').click()
         expect(panel).to_be_hidden()
         expect(page.locator('#repatch-overlay')).to_be_visible()
-        self.assertEqual(page.evaluate('pending.map(x => [x.url, JSON.parse(x.options.body)])'), [
-            ['/api/mod_repair/texture_paths', {'replace': False}],
-            ['/api/repatch', {'folder_repair': True}],
-        ])
-        expect(page.locator('#repatch-batch')).to_be_disabled()
+        expect(page.get_by_role('button', name='Check folder')).to_be_enabled()
+        expect(page.get_by_role('button', name='Fix mods')).to_be_disabled()
+        self.assertEqual(page.evaluate('pending.map(x => x.url)'), ['/api/mod_repair/texture_paths'])
+        page.get_by_role('button', name='Check folder').click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[1].options.body)'),
+                         {'folder_repair': True, 'folder_action': 'check'})
+
 
     def test_long_mod_list_does_not_squeeze_repair_controls(self):
         page = self.page
@@ -120,7 +122,7 @@ class ShellTransitionsTest(unittest.TestCase):
         page.add_style_tag(path=str(ROOT / 'gui' / 'style.css'))
         page.emulate_media(reduced_motion='reduce')
         page.evaluate('window.AtelierJobs = {run: api}; openRepatcher()')
-        batch = page.get_by_role('button', name='Repair mods folder')
+        batch = page.get_by_role('button', name='Check folder')
         result = page.locator('#repatch-result')
         progress = result.get_by_role('progressbar', name='Mod packages checked')
         batch.click()
@@ -139,7 +141,7 @@ class ShellTransitionsTest(unittest.TestCase):
         expect(progress).to_have_count(0)
         expect(result.locator('.spinner')).to_be_visible()
         expect(result).to_contain_text('Saving verified copies')
-        page.evaluate("reply(0, {ok:true, batch:{checked:10, saved:0, review:0, unchanged:10, links:0}, packages:[]})")
+        page.evaluate("reply(0, {ok:true, checked:10, fixable:0, packages:[]})")
         expect(result).to_have_attribute('data-state', 'success')
         expect(progress).to_have_count(0)
         expect(batch).to_be_enabled()
@@ -312,37 +314,40 @@ class ShellTransitionsTest(unittest.TestCase):
         page.get_by_role('button', name='Repatch', exact=True).click()
         self.assertFalse(page.evaluate('JSON.parse(pending[2].options.body).cooked_repair.relink_textures'))
 
-    def test_repair_mods_folder_is_one_click_and_never_inherits_replacement_or_project_options(self):
+    def test_folder_check_unlocks_fix_and_a_different_folder_invalidates_it(self):
         self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
         page = self.page
         page.evaluate('openRepatcher()')
-        batch = page.get_by_role('button', name='Repair mods folder')
-        batch.click()
-        self.assertEqual(page.evaluate('JSON.parse(pending[0].options.body)'), {'folder_repair': True})
-        expect(batch).to_be_disabled()
-        expect(page.locator('#repatch-pick')).to_be_disabled()
-        page.evaluate("""reply(0, {ok:true, batch:{checked:3, saved:1, review:1, unchanged:1, links:2},
-          packages:[{name:'partial.utoc', issues:['Missing normal'], files:[], links:[]},
-                    {name:'fixed.utoc', issues:[], files:['Repaired/Head.pak'], links:[]}],
-          report:'exported/repairs/Texture repairs.json'})""")
+        check = page.get_by_role('button', name='Check folder')
+        fix = page.get_by_role('button', name='Fix mods')
         result = page.locator('#repatch-result')
-        expect(result).to_contain_text('3 checked · 1 copy saved')
-        expect(result).to_have_attribute('data-state', 'warning')
-        result.get_by_text('Needs review').click()
-        expect(result).to_contain_text('Missing normal')
+        expect(fix).to_be_disabled()
+        check.click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[0].options.body)'),
+                         {'folder_repair': True, 'folder_action': 'check'})
+        expect(fix).to_be_disabled()
+        page.evaluate("""reply(0, {ok:true,checked:2,fixable:1,folder_token:'first-review',
+          packages:[{name:'fixed.utoc',ready:true,issues:[]}, {name:'review.utoc',issues:['Conflict']}]})""")
+        expect(fix).to_be_enabled()
+        expect(result).to_contain_text('1 ready to fix')
         expect(page.locator('#repatch-run')).to_be_disabled()
-        result.get_by_text('Show report and copies').click()
-        self.assertEqual(page.evaluate('JSON.parse(pending[1].options.body).select'), 'exported/repairs/Texture repairs.json')
-        page.evaluate('reply(1,{ok:true})')
         page.locator('#repatch-pick-folder').click()
-        page.evaluate("""reply(2, {ok:true,path:'Chosen',packages:[{id:'first',name:'Test',can_replace:true}]})""")
+        page.evaluate("""reply(1, {ok:true,path:'Chosen',packages:[{id:'first',name:'Test',can_replace:true}]})""")
+        expect(fix).to_be_disabled()
         page.locator('#repatch-replace').check()
         page.locator('#repatch-stage').check()
-        page.get_by_role('button', name='Repair all in folder').click()
-        self.assertEqual(page.evaluate('JSON.parse(pending[3].options.body)'), {'folder_repair': True, 'path': 'Chosen'})
-        page.evaluate("reply(3, {ok:false, cancelled:true, error:'Operation cancelled.'})")
-        expect(result).to_have_text('Operation cancelled.')
-        expect(page.locator('#repatch-run')).to_be_enabled()
+        check.click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[2].options.body)'),
+                         {'folder_repair': True, 'folder_action': 'check', 'path': 'Chosen'})
+        page.evaluate("""reply(2, {ok:true,checked:1,fixable:1,folder_token:'second-review',
+          packages:[{name:'fixed.utoc',ready:true,issues:[]}]})""")
+        fix.click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[3].options.body)'),
+                         {'folder_repair': True, 'folder_action': 'fix', 'path': 'Chosen',
+                          'folder_token': 'second-review'})
+        page.evaluate("""reply(3,{ok:true,fixed:1,packages:[{name:'fixed.utoc',fixed:true,backup:'backup.zip'}]})""")
+        expect(result).to_contain_text('1 mod replaced')
+        expect(fix).to_be_disabled()
 
     def test_repatch_manual_texture_links_are_local_to_the_selected_package(self):
         self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')

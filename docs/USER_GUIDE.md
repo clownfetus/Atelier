@@ -121,22 +121,24 @@ does not verify its appearance in game. Keep backups until you have tested the r
 
 ### Repair moved textures across a folder
 
-Click **Mods → Repair mods folder** to check the installed mods folder set in
-Settings, including its subfolders. The same button is in **Menu → Repatch a mod**.
-For a different collection, use
-**Choose folder… → Repair all in folder**. In **Activity**, use **Skip this mod** to stop the current package and keep
-earlier work, or **Cancel** to discard the unpublished batch. VFX-only mods are
-skipped automatically; mixed costume and VFX mods are still checked.
-This operation only repairs moved texture links. It leaves your installed files and
-project alone. Atelier reads material imports directly when it can. An unreadable
-or ambiguous import still goes through the regular repair checks; it is not
-treated as a clean result.
+Open **Mods → Repair mods folder**, then choose **Check folder** to check the
+installed mods folder and its subfolders. For a different collection open
+**Menu → Repatch a mod**, choose a folder, then choose **Check folder**.
+Atelier prepares verified repairs privately without changing the original mods.
+VFX-only mods are skipped; mixed costume and VFX mods are still checked.
 
-**Show report and copies** opens a new export folder. The report lists the result for
-each package and any unreadable archives. **Repaired** contains verified copies.
-**Review** holds verified copies with outstanding issues, including clashes where two
-mods would supply the same material. An item with no confirmed change gets no copy.
-Check the notes and keep just one version of each mod active when testing in game.
+When the check finds a verified replacement, **Fix mods** becomes available.
+Close Marvel Rivals and leave Clean Test before fixing. Atelier backs up each
+original before replacing it in the checked folder. **Show backup** reveals the
+individual backup after replacement. Conflicts, unsupported archives and
+unverified results stay unchanged in **Needs review**. If files or the game
+change, check the folder again. ZIP archives with more than one mod package
+must be extracted to a loose folder before bulk replacement.
+
+During the check, **Skip this mod** in **Activity** leaves the current original
+alone and continues with the next mod. **Cancel** discards the unfinished check.
+Once verified replacements start publishing, Atelier finishes each replacement
+as a complete file set.
 
 When a texture moves into a shared folder, Atelier can reconnect the original costume’s
 materials to the mod’s texture. This keeps other costumes using the shared game texture.

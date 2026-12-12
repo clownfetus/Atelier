@@ -98,7 +98,7 @@ def _repair(package, row, lookup, materials, scratch, output):
         materials[link["material"].lower()].add(package.name)
 
 
-def repair_folder(source, exports, work):
+def repair_folder(source, exports, work, *, prepared=None):
     if not source or not Path(source).is_dir():
         raise ValueError("Set your mods folder in Settings or choose a folder in Repatch.")
     root = Path(source).resolve()
@@ -135,6 +135,8 @@ def repair_folder(source, exports, work):
             jobs.checkpoint()
             jobs.progress(f"Checking {package.name}…", number, len(packages))
             row = record(package.name)
+            if prepared is not None:
+                prepared.append((package, row))
             with tempfile.TemporaryDirectory(dir=temporary) as pending:
                 private = Path(pending)
                 try:
@@ -190,7 +192,10 @@ def repair_folder(source, exports, work):
         report = "Texture repairs.json"
         (output / report).write_text(json.dumps({**batch, "packages": rows}, ensure_ascii=False, indent=2),
                                      encoding="utf-8")
-        jobs.begin_publication("Saving the texture repair report and verified copies…")
+        if prepared is None:
+            jobs.begin_publication("Saving the texture repair report and verified copies…")
+        else:
+            jobs.checkpoint()
         output.rename(destination)
     return {"ok": True, "batch": batch, "packages": rows, "report": (destination / report).as_posix(),
             "artifacts": [(destination / name).as_posix() for row in rows for name in row["files"]]}
