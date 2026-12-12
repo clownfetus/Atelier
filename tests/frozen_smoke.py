@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import shutil
 import subprocess
@@ -31,6 +32,22 @@ def wait_port(port, process, timeout=60):
         except OSError:
             time.sleep(.1)
     raise TimeoutError(f'Port {port} did not open')
+
+
+def verify_release_notes(notes, expected_version, source, *, omitted):
+    assert notes['ok'] and notes['version'] == expected_version and not notes['available'], notes
+    current = notes['releases'][0]
+    assert current['version'] == expected_version, notes
+    if omitted:
+        heading = rf'^##[ \t]+{re.escape(expected_version)}(?:[ \t]|$)'
+        assert not re.search(heading, source, re.MULTILINE), 'A no-changelog build contains a new entry'
+        assert notes['releases'] == [{'version': expected_version, 'date': '', 'blocks': [{
+            'type': 'paragraph',
+            'text': 'Release notes for this version are available in the full changelog.',
+        }]}], notes
+        return 'Frozen backend serves the no-notes fallback with bundled history intact'
+    assert any(block['type'] == 'list' for block in current['blocks']), notes
+    return 'Frozen backend serves the exact bundled release notes for its application version'
 
 
 def main():
@@ -220,10 +237,9 @@ def main():
             assert source_notes.read_bytes() == (exe.parent / '_internal/CHANGELOG.md').read_bytes()
             with urllib.request.urlopen(f'http://127.0.0.1:{args.app_port}/api/changelog', timeout=10) as reply:
                 notes = json.load(reply)
-            assert notes['version'] == expected_version and not notes['available'], notes
-            assert notes['releases'][0]['version'] == expected_version, notes
-            assert any(block['type'] == 'list' for block in notes['releases'][0]['blocks']), notes
-            result['checks'].append('Frozen backend serves the exact bundled release notes for its application version')
+            result['checks'].append(verify_release_notes(
+                notes, expected_version, source_notes.read_text(encoding='utf-8'),
+                omitted=os.environ.get('ATELIER_NO_CHANGELOG') == 'true'))
             assert not result['page_errors'], result['page_errors']
             for path in ('/', '/?ui=upgrade-check', '/static/tokens.css'):
                 with urllib.request.urlopen(f'http://127.0.0.1:{args.app_port}{path}',timeout=10) as reply:
