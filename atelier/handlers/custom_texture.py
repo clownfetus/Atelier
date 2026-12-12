@@ -371,7 +371,7 @@ def _duplicate_none_bytes(doc, injected):
 
 
 def _format_tail_layout(doc, injected, *, payload=None, allow_short_skip=False):
-    """Return (duplicate size, optional staged DXT1 skip-word position)."""
+    """Return (duplicate size, optional staged DXT1, DXT5 or BC5 skip-word position)."""
     exports = doc.get('Exports') or []
     from atelier.handlers.hdr_texture import texture_class
     if texture_class(doc) == 'TextureCube':
@@ -422,7 +422,7 @@ def _format_tail_layout(doc, injected, *, payload=None, allow_short_skip=False):
             end = end_of_formats(cursor)
             if end is not None:
                 ends.append(end)
-            elif (allow_short_skip and fmt == 'DXT1' and flags == struct.pack('<II', 1, 1)
+            elif (allow_short_skip and fmt in ('DXT1', 'DXT5', 'BC5') and flags == struct.pack('<II', 1, 1)
                   and cursor <= len(raw) - 32):
                 # The native re-encoder can leave the two final platform words in
                 # place but omit them from its skip count. Accept only the observed

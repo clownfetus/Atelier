@@ -1,4 +1,5 @@
 import os, json, shutil, tempfile, threading, hashlib, copy
+from collections import Counter
 from pathlib import Path
 from struct import error as StructError
 from atelier.added_assets import recorded_file_type
@@ -13,6 +14,7 @@ _original_lock = threading.Lock()
 _SOURCE_KEY = "_atelier_material_source"
 _PARENT_KEY = "_atelier_material_parent"
 _DIFFUSE_KEY = "_atelier_replacement_diffuse"
+_MOD_TEXTURES_KEY = "_atelier_mod_textures"
 
 def is_material(path_or_name):
     name = os.path.basename(path_or_name)
@@ -115,6 +117,30 @@ def texture_slots(d):
                        "game_rel": game_rel,
                        "class": imports[ii].get("ClassName") or ""}
     return out
+
+def unique_texture_slots(document, owner):
+    """A repeated name (for example on two layers) is not a unique slot."""
+    export = _material_export(document, owner)
+    if export is not document["Exports"][0]:
+        raise ValueError("The first export is not the selected material.")
+    array = _gn(_ex_props(export), "TextureParameterValues") or {}
+    counts = Counter((_mat_pname(entry) or "").casefold() for entry in array.get("Value") or [])
+    slots = texture_slots(document)
+    if any(counts[name.casefold()] != 1 for name in slots):
+        raise ValueError("The material has ambiguous texture parameters.")
+    return slots
+
+
+def texture_slot_path(slot, *, unresolved=False):
+    """retoc reports an import as Object when the package has disappeared."""
+    if not slot or (slot["class"] != "Texture2D" and not (unresolved and slot["class"] == "Object")):
+        return None
+    path = slot["game_rel"]
+    if (slot["import"]["ObjectName"] == path.rsplit("/", 1)[-1]
+            and slot["package"]["ClassName"] == "Package" and not slot["package"]["OuterIndex"]):
+        return path
+    return None
+
 
 def _mat_textures(d):
     """{slot: game_rel} for the MI's texture params — see texture_slots."""
@@ -683,7 +709,7 @@ def _check_project_parents(documents):
     return dependencies
 
 
-def _repoint_diffuse(d, slot, reference):
+def repoint_texture(d, slot, reference):
     from atelier.handlers.meshgraft import _add_import
     from atelier.properties import mark_changed
 
@@ -713,7 +739,7 @@ def _replacement_document(target, original, source, donor):
             if donor_slot:
                 name, slot = donor_slot
                 reference = {"slot": name, "game_rel": game_rel, "object": texture["import"]["ObjectName"]}
-                _repoint_diffuse(d, slot, reference)
+                repoint_texture(d, slot, reference)
                 d[_DIFFUSE_KEY] = reference
     return d
 
@@ -766,10 +792,32 @@ def _publish_replacement(game_rel, d):
         changes.append(meta_change)
     publish_project_json(root, changes)
 
-def save_material(game_rel, colors, scalars):
+def _link_mod_textures(document, game_rel, links, *, stage=None, custom=()):
+    """Reconnect exact project textures after rebasing the material on the current game."""
+    if not links:
+        return
+    if not isinstance(links, dict):
+        raise ValueError("Invalid imported material texture links.")
+    slots = unique_texture_slots(document, game_rel)
+    for name, target in links.items():
+        if name in custom:
+            continue  # A later assignment in the material editor takes precedence.
+        validate_game_rel(target)
+        if not texture_slot_path(slots.get(name)) or recorded_file_type(target) != "texture":
+            raise ValueError(f"Check the imported texture for {name}: {target}")
+        if stage is not None and not Path(stage, pak_game_path(target) + ".uasset").is_file():
+            raise ValueError(f"Include {target} in the Mod tray with {game_rel} and check that it exports.")
+        repoint_texture(document, slots[name], {"game_rel": target, "object": target.rsplit("/", 1)[-1]})
+
+
+def save_material(game_rel, colors, scalars, *, mod_textures=None):
     """Apply color/scalar edits and PERSIST them into the material's on-disk JSON."""
     jp = mat_json(game_rel)
-    d  = _require_decoded(json.load(open(jp, encoding="utf-8-sig")), game_rel)
+    with open(jp, encoding="utf-8-sig") as stream:
+        d = _require_decoded(json.load(stream), game_rel)
+    if mod_textures:
+        _link_mod_textures(d, game_rel, mod_textures)
+        d.setdefault(_MOD_TEXTURES_KEY, {}).update(mod_textures)
     _apply_mat_edits(d, colors or {}, scalars or {})
     atomic_json(jp, d)
     cols, scals = _mat_params(d)
@@ -811,6 +859,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
     colors, scalars = colors or {}, scalars or {}
     edits = {}
     source, parent, diffuse = game_rel, None, None
+    mod_textures = None
     project_bases = (project_base(game_rel), project_base_legacy(game_rel)) if use_project else ()
     for base in project_bases:
         if os.path.isfile(base + ".json"):
@@ -819,6 +868,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
             if not _holds_nothing(saved):
                 _require_decoded(saved, game_rel)
                 edits = parameter_values(saved["Exports"][0])
+                mod_textures = saved.get(_MOD_TEXTURES_KEY)
                 if saved.get(_SOURCE_KEY):
                     source = _material_path(saved[_SOURCE_KEY])
                     diffuse = saved.get(_DIFFUSE_KEY)
@@ -854,7 +904,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
                 current_slot = _base_colour_slot(d, slot_name)
                 if not current_slot or current_slot[0].casefold() != slot_name.casefold():
                     raise RuntimeError(f"Current material no longer has the saved base colour slot: {slot_name}")
-                _repoint_diffuse(d, current_slot[1], diffuse)
+                repoint_texture(d, current_slot[1], diffuse)
         if parent:
             _set_material_parent(d, game_rel, parent, _parent_class(parent))
             d.pop(_PARENT_KEY, None)
@@ -869,6 +919,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
         if missing:
             raise RuntimeError("Current material no longer has saved parameters: " + ", ".join(missing))
         _apply_mat_edits(d, colors, scalars)
+        _link_mod_textures(d, game_rel, mod_textures, stage=stage, custom=custom)
         textures = custom_texture.apply(d, game_rel, custom, os.path.join(temporary, "custom"))
         compiled = os.path.join(temporary, "compiled", os.path.basename(out_ua))
         _compile_material(d, jp, compiled, USMAP)

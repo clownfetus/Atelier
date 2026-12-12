@@ -9,12 +9,13 @@ A lot of textures moved into shared folders in 11.5. If you’ve got a folder fu
 
 - **Open Mods and click Repair mods folder.** Atelier checks the subfolders too, reconnects the texture links it can verify and saves copies. Click **Show report and copies** to see what worked and what still needs a look. Your installed mods stay as they are.
 - **You can replace some mods directly.** Under **Check or replace installed mods**, use **Check texture paths** first. **Fix and replace** covers a smaller set of 11.5 moves and backs up each original before replacing it.
+- **Open a mod keeps the texture links you just fixed.** Open the repaired copy, tick the material and its new textures together and keep them ticked when you export.
 - **Find a texture from the skin that uses it.** Open the costume in the Library, click **Used textures** and tick **Shared only**. You can see which materials use each texture and jump straight to it. Summons like Magik’s demon have their own **Ability equipment** section.
 - **Keep the hair material when you swap hair.** Match the imported hair to the right slot in Model Replacer, pick the material from the other costume and preview it before saving.
 - **Two fixes for Model Studio.** Lord of the Damned starts with Dracula’s sword in Gameplay. You can pick Gorr’s Necrosword on Holiday Horror without a second sword showing up by default.
 - **Switching between Original and Edited in Audio Studio** keeps the waveform and mix controls in place.
 - **Atelier checks for a new mapping after a game update.** It refreshes the previews when the game or mapping changes and remembers old texture links to help with the next patch.
-- **A couple of fixes for opening and installing mods.** Some custom DXT1 textures that failed to export now work. An interrupted install with a missing backup no longer gets in the way of installing an unrelated mod.
+- **A couple of fixes for opening and installing mods.** Some custom DXT1, DXT5 and BC5 textures that failed to import or export now work. An interrupted install with a missing backup no longer gets in the way of installing an unrelated mod.
 
 ## 1.2.19 — 2026-12-08
 

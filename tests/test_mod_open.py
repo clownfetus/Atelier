@@ -46,7 +46,8 @@ class ModOpenCacheTests(unittest.TestCase):
     def setUp(self):
         data = self.enterContext(tempfile.TemporaryDirectory(prefix='atelier-mod-open-'))
         self.root = Path(data)
-        self.enterContext(patch.multiple(config, _CACHE=str(self.root / 'cache'), USMAP='fixture.usmap'))
+        self.enterContext(patch.multiple(config, _CACHE=str(self.root / 'cache'), USMAP='fixture.usmap',
+                                         PAKS=str(self.root / 'game')))
         self.enterContext(patch('atelier.index.index_lookup', return_value={}))
         self.enterContext(patch('atelier.handlers.modlock.is_locked', return_value=False))
         self.enterContext(patch.object(mod_open, '_unpack', side_effect=self.unpack_fixture))
@@ -134,6 +135,31 @@ class ModOpenCacheTests(unittest.TestCase):
                 self.assertEqual(opened['assets'][0]['size'], size)
                 with patch.object(mod_open, '_unpack', side_effect=AssertionError('Cache was bypassed')):
                     self.assertEqual(self.inspect(path), opened)
+
+    def test_reopen_after_game_or_mapping_update_refreshes_the_manifest(self):
+        pak = self.root / 'old.pak'
+        pak.write_bytes(b'mod')
+        mapping = self.root / 'local.usmap'
+        mapping.write_bytes(b'first')
+        with patch.object(config, 'USMAP', str(mapping)):
+            first = self.inspect(pak)
+            mapping.write_bytes(b'replacement')
+            second = self.inspect(pak)
+            self.assertNotEqual(first['key'], second['key'])
+            with patch.object(config, 'usmap_game_fingerprint', return_value='updated'):
+                self.assertNotEqual(second['key'], self.inspect(pak)['key'])
+
+    def test_only_unconnected_historical_textures_suggest_repair(self):
+        old = 'Characters/1001/Textures/T_Old'
+        asset = {'kind': 'texture', 'how': 'add', 'game_rel': old}
+        material = {'kind': 'material', 'game_rel': 'Characters/1001/MI_Head',
+                    'references': [{'where': 'mod', 'path': '/Game/Marvel/' + old}]}
+        with patch('atelier.handlers.texture_repair._history', return_value={old: []}):
+            def shown(*assets):
+                return mod_open.present({'assets': list(assets)})['assets'][0].get('repair_suggested')
+            self.assertTrue(shown(asset))
+            self.assertFalse(shown(asset, material))
+            self.assertFalse(shown({**asset, 'game_rel': 'Atelier/Custom/T_User'}))
 
     def test_mixed_folder_offers_each_package_with_distinct_cache_identity(self):
         folder = self.root / 'Mixed.Mods'

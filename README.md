@@ -83,6 +83,7 @@ Open **Mods** next to **Launch game** and click **Repair mods folder**. You can 
 Click **Show report and copies** when it’s done. Try the copies in **Repaired** with the originals switched off. If two mods change the same material, check **Review** before installing either one.
 
 - To check a download or another folder, go to **Menu → Repatch a mod**. You can also [link a missing texture yourself](docs/USER_GUIDE.md#repatch-one-package).
+- Want to edit it? [**Open a mod**](docs/USER_GUIDE.md#open-a-cooked-mod) works with the original and the repaired copy. Open the copy and tick the material and its textures together to keep the fix.
 - To replace a supported 11.5 mod where it’s installed, open **Mods → Check or replace installed mods**. [Check texture paths](docs/USER_GUIDE.md#fix-installed-texture-paths) shows you which ones to try. **Fix and replace** backs up the originals first.
 - Looking for the texture to edit? Open the costume in the Library and click [**Used textures**](docs/USER_GUIDE.md#find-textures-used-by-a-costume). Tick **Shared only** to see which ones live in shared folders.
 

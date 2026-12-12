@@ -1,5 +1,5 @@
 """Reconcile historical material slots with the installed game in a private Repatch stage."""
-from collections import Counter, defaultdict
+from collections import defaultdict
 from functools import lru_cache
 import gzip
 import json
@@ -18,30 +18,6 @@ GAME = "/Game/Marvel/"
 def _history():
     with gzip.open(CATALOGUE, "rt", encoding="utf-8") as stream:
         return json.load(stream)
-
-
-def _slots(document, owner):
-    """A repeated name (for example on two layers) is not a unique slot."""
-    export = material._material_export(document, owner)
-    if export is not document["Exports"][0]:
-        raise ValueError("The first export is not the selected material.")
-    array = material._gn(material._ex_props(export), "TextureParameterValues") or {}
-    counts = Counter((material._mat_pname(entry) or "").casefold() for entry in array.get("Value") or [])
-    slots = material.texture_slots(document)
-    if any(counts[name.casefold()] != 1 for name in slots):
-        raise ValueError("The material has ambiguous texture parameters.")
-    return slots
-
-
-def _texture(slot, *, unresolved=False):
-    """retoc reports an import as Object when the package has disappeared."""
-    if not slot or (slot["class"] != "Texture2D" and not (unresolved and slot["class"] == "Object")):
-        return None
-    path = slot["game_rel"]
-    if (slot["import"]["ObjectName"] == path.rsplit("/", 1)[-1]
-            and slot["package"]["ClassName"] == "Package" and not slot["package"]["OuterIndex"]):
-        return path
-    return None
 
 
 def _redirect_import(document, slot, target):
@@ -155,7 +131,7 @@ class TextureRepair:
         if not base:
             raise ValueError(f"Could not extract {owner}.")
         document, _ = material_rebuild._decode(base + ".uasset", owner, self.mapping, self.work, material.uat)
-        self._current[owner] = {name: _texture(slot) for name, slot in _slots(document, owner).items()}
+        self._current[owner] = {name: material.texture_slot_path(slot) for name, slot in material.unique_texture_slots(document, owner).items()}
         return document
 
     def _destination(self, old):
@@ -189,7 +165,7 @@ class TextureRepair:
         if not changes:
             return None
         target = Path(stage, MOUNT, owner + ".uasset")
-        expected = {name: slot["game_rel"] for name, slot in _slots(document, owner).items()}
+        expected = {name: slot["game_rel"] for name, slot in material.unique_texture_slots(document, owner).items()}
         material._compile_material(document, str(Path(self.work, "relink.json")), str(target), self.mapping)
         self.expected[owner] = expected
         self.changes.extend({"material": owner, "slot": name, "before": before, "after": after}
@@ -198,14 +174,14 @@ class TextureRepair:
 
     def repair_material(self, stage, owner, document):
         """Fix missing external inputs without rebasing over a mod author's custom material."""
-        slots = _slots(document, owner)
+        slots = material.unique_texture_slots(document, owner)
         changes = []
         for name, paths in self._owners.get(self.mounted(owner), {}).items():
-            if _texture(slots.get(name), unresolved=True) not in paths:
+            if material.texture_slot_path(slots.get(name), unresolved=True) not in paths:
                 self.skipped.append(f"{owner} · {name} — kept the mod's own material assignment.")
         imports = defaultdict(list)
         for name, slot in slots.items():
-            if old := _texture(slot, unresolved=True):
+            if old := material.texture_slot_path(slot, unresolved=True):
                 self._referenced.add(old.lower())
                 if old.lower() not in self.packages and not self.mounted(old):
                     imports[id(slot["import"])].append((name, old))
@@ -230,15 +206,15 @@ class TextureRepair:
             jobs.progress(f"Restoring texture links in {owner.rsplit('/', 1)[-1]}…")
             try:
                 document = self._original(owner)
-                slots = _slots(document, owner)
+                slots = material.unique_texture_slots(document, owner)
                 changes = []
                 for name, paths in self._owners[owner].items():
-                    before = _texture(slots.get(name))
+                    before = material.texture_slot_path(slots.get(name))
                     if len(paths) != 1 or not before or not self.mounted(before):
                         self.skipped.append(f"{owner} · {name} — no unique current texture binding.")
                         continue
                     path = next(iter(paths))
-                    material._repoint_diffuse(document, slots[name], {
+                    material.repoint_texture(document, slots[name], {
                         "game_rel": path, "object": path.rsplit("/", 1)[-1]})
                     changes.append((name, before, path))
                 if asset := self._save(stage, owner, document, changes):
@@ -257,8 +233,8 @@ class TextureRepair:
             jobs.checkpoint()
             asset = Path(root, MOUNT, owner + ".uasset")
             document, _ = material_rebuild._decode(str(asset), owner, self.mapping, self.work, material.uat)
-            slots = _slots(document, owner)
+            slots = material.unique_texture_slots(document, owner)
             if ({name: slot["game_rel"] for name, slot in slots.items()} != expected
-                    or any(_texture(slots.get(change["slot"])) != change["after"]
+                    or any(material.texture_slot_path(slots.get(change["slot"])) != change["after"]
                            for change in self.changes if change["material"] == owner)):
                 raise ValueError(f"Texture link read-back failed for {owner}.")

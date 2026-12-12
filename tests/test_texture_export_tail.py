@@ -117,17 +117,18 @@ class TextureTail(unittest.TestCase):
         self.assertEqual(self.asset.with_suffix('.uexp').read_bytes(), self.raw[:-8] + MAGIC)
         self.assertEqual(self.asset.with_suffix('.ubulk').read_bytes(), b'unchanged external mips')
 
-    def _short_dxt1_skip(self, platform_words=(1, 0), extra=b''):
+    def _short_skip(self, platform_words=(1, 0), extra=b'', fmt='DXT1'):
         raw = bytearray(self.prefix + struct.pack('<II', *platform_words) + self.none + extra)
         # The encoded skip lands on platform data, not an FName in the format chain.
-        self.doc['NameMap'] = ['A', 'ImportedSize', 'PF_DXT1', 'None']
+        self.doc['NameMap'] = ['A', 'ImportedSize', 'PF_' + fmt, 'None']
+        self.doc['Exports'][0]['PixelFormat'] = 'PF_' + fmt
         struct.pack_into('<I', raw, 48, 2)
         self.asset.with_suffix('.uexp').write_bytes(raw + MAGIC)
         self.doc['Exports'][0]['SerialSize'] = len(raw)
         return raw
 
     def test_short_injected_dxt1_skip_is_repaired_without_modifying_mips(self):
-        raw = self._short_dxt1_skip()
+        raw = self._short_skip()
         with self.assertRaisesRegex(RuntimeError, 'format chain'):
             CT._duplicate_none_bytes(self.doc, str(self.asset))
         asset, bulk = self.asset.read_bytes(), self.asset.with_suffix('.ubulk').read_bytes()
@@ -139,10 +140,26 @@ class TextureTail(unittest.TestCase):
         self.assertEqual(self.asset.read_bytes(), asset)
         self.assertEqual(self.asset.with_suffix('.ubulk').read_bytes(), bulk)
 
+    def test_open_a_mod_only_repairs_a_staged_skip_for_known_formats(self):
+        for fmt in ('DXT5', 'BC5', 'BC7'):
+            with self.subTest(fmt=fmt):
+                raw = self._short_skip(fmt=fmt)
+                with self.assertRaisesRegex(RuntimeError, 'format chain'):
+                    CT._duplicate_none_bytes(self.doc, str(self.asset))
+                with patch.object(CT, 'uat', side_effect=self.native):
+                    if fmt == 'BC7':
+                        with self.assertRaisesRegex(RuntimeError, 'format chain'):
+                            CT.repair_export_tail(str(self.asset), self.root / fmt)
+                    else:
+                        self.assertTrue(CT.repair_export_tail(str(self.asset), self.root / fmt))
+                        self.assertFalse(CT.repair_export_tail(str(self.asset), self.root / (fmt + '-check')))
+                        struct.pack_into('<q', raw, 56, len(raw) - 8 - 56)
+                self.assertEqual(self.asset.with_suffix('.uexp').read_bytes(), raw + MAGIC)
+
     def test_staged_skip_repair_rejects_other_tails_unchanged(self):
         for words, extra in [((2, 0), b''), ((1, 1), b''), ((1, 0), self.none)]:
             with self.subTest(words=words, extra=extra):
-                raw = self._short_dxt1_skip(words, extra)
+                raw = self._short_skip(words, extra)
                 with patch.object(CT, 'uat', side_effect=self.native):
                     with self.assertRaisesRegex(RuntimeError, 'format chain'):
                         CT.repair_export_tail(str(self.asset), self.root / 'reject')

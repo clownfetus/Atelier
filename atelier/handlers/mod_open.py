@@ -8,8 +8,8 @@ tray: one that overrides a game asset becomes an ordinary edit of it, and one th
 becomes an added asset at the same path. Everything else is read only for now, with its JSON
 available to save.
 
-A read is cached by the selected file, the loose containers beside it and the mapping file used to
-decode it. Reopening an unchanged mod and adding its assets reuse the decoded files. Only add_to_tray
+A read is cached by the selected file, the loose containers beside it, the installed game and the
+mapping used to decode it. Reopening an unchanged mod and adding its assets reuse the decoded files. Only add_to_tray
 writes the project, and it runs as a project job like any other import.
 """
 import contextvars
@@ -59,6 +59,8 @@ def mod_key(path, children=None, selection=None):
     st = os.stat(path)
     parts = [str(VERSION), os.path.normcase(os.path.realpath(path)), str(st.st_size),
              str(st.st_mtime_ns), str(config.USMAP or '')]
+    if revision := config.asset_cache_revision():
+        parts.append(revision)
     if children is not None or path.lower().endswith(_CONTAINERS):
         selected = os.path.normcase(os.path.abspath(path))
         for companion in children if children is not None else mod_inputs.loose_files(path):
@@ -480,6 +482,20 @@ def present(manifest):
         return any(os.path.exists(base + ext) for base in bases for ext in ('.png', '.json', '.asset.json'))
     assets = [{**{k: v for k, v in asset.items() if k != 'files'}, 'in_tray': in_tray(asset['game_rel'])}
               for asset in manifest['assets']]
+    # A missing texture may be an intentional addition, or the old half of a
+    # game move. Don't suggest repair when this package already connects it.
+    from atelier import texture_history
+    from atelier.handlers.texture_repair import _history
+    connected = {ref['path'].removeprefix('/Game/Marvel/') for asset in assets if asset['kind'] == 'material'
+                 for ref in asset.get('references', ()) if ref['where'] == 'mod'}
+    unlinked = [asset for asset in assets if asset['kind'] == 'texture' and asset.get('how') == 'add'
+                and asset['game_rel'] not in connected]
+    if unlinked:
+        retired = texture_history.retired()
+        for asset in unlinked:
+            path = asset['game_rel']
+            if path in texture_history.RELOCATIONS or path in retired or path in _history():
+                asset['repair_suggested'] = True
     return {**{k: v for k, v in manifest.items() if k != 'assets'}, 'assets': assets}
 
 
@@ -530,17 +546,25 @@ def _template(name):
     return None
 
 
-def _add_material(work, asset):
-    from atelier.handlers.material import _mat_params, save_material
+def _add_material(work, asset, imported_textures):
+    from atelier.handlers.material import _mat_params, save_material, texture_slot_path, unique_texture_slots
     with open(os.path.join(work, 'json', asset['id'] + '.json'), encoding='utf-8') as stream:
         doc = json.load(stream)
     colors, scalars = _mat_params(doc)
+    bundled = {ref['path'].removeprefix('/Game/Marvel/') for ref in asset['references']
+               if ref['where'] == 'mod' and ref['path'].rsplit('/', 1)[-1].upper().startswith('T_')}
+    selected = imported_textures & bundled
+    links = {}
+    if selected:
+        for name, slot in unique_texture_slots(doc, asset['game_rel']).items():
+            if (path := texture_slot_path(slot, unresolved=True)) in selected:
+                links[name] = path
     save_material(asset['game_rel'], {c['name']: c['rgba'] for c in colors},
-                  {s['name']: s['value'] for s in scalars})
-    if any(ref['where'] == 'mod' and ref['path'].rsplit('/', 1)[-1].upper().startswith('T_')
-           for ref in asset['references']):
-        return ("Its colours and numbers were added. Its texture slots keep the game's textures, "
-                "so the textures this mod points them at are not connected.")
+                  {s['name']: s['value'] for s in scalars}, mod_textures=links)
+    if bundled - set(links.values()):
+        return 'Some texture links were left unchanged. Select the material and its new textures together.'
+    if links:
+        return 'Kept the links to the imported textures. Include them when exporting this material.'
     return None
 
 
@@ -573,6 +597,10 @@ def add_to_tray(key, ids):
     chosen = [a for a in manifest['assets'] if a['id'] in wanted]
     if not chosen:
         return {'ok': False, 'error': 'Choose at least one asset to add.', 'added': [], 'skipped': []}
+    # The asset list is alphabetical. Import textures before deciding which
+    # material links can safely survive a project edit and another export.
+    chosen.sort(key=lambda asset: asset['kind'] != 'texture')
+    imported_textures = set()
     added, skipped = [], []
     for n, asset in enumerate(chosen):
         jobs.checkpoint()
@@ -584,10 +612,12 @@ def add_to_tray(key, ids):
         try:
             if asset['how'] == 'add':
                 note = _add_new(work, asset)
+                if asset['kind'] == 'texture':
+                    imported_textures.add(asset['game_rel'])
             elif asset['kind'] == 'texture':
                 note = _add_texture(work, asset)
             else:
-                note = _add_material(work, asset)
+                note = _add_material(work, asset, imported_textures)
             added.append({**row, **({'note': note} if note else {})})
         except jobs.Cancelled:
             raise

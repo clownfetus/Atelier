@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from atelier import config, index, texture_history
-from atelier.handlers import cooked_repair, material, repatch, texture_repair as repair
+from atelier.handlers import cooked_repair, material, mod_open, repatch, texture_repair as repair
 from scripts.update_texture_bindings import capture, extend
 
 
@@ -79,6 +79,60 @@ class TextureRepairTests(unittest.TestCase):
 
     def plan(self, packages=None):
         return repair.TextureRepair(packages or {}, self.root, "current.usmap", self.skips)
+
+    def open_repaired(self, selected, *, failure=None):
+        # A material commonly sorts before its texture in the opened mod.
+        assets = [
+            dict(id="m", name="MI_Head", kind="material", how="edit", editable=True, game_rel=OWNER,
+                 references=[{"path": repair.GAME + OLD, "where": "mod"}]),
+            dict(id="t", name="T_Old_D", kind="texture", how="add", editable=True, game_rel=OLD)
+        ]
+        project = self.root / "project"
+        self.enterContext(config.project_context(str(project)))
+        current = Path(config.project_base(OWNER) + ".json")
+        current.parent.mkdir(parents=True)
+        current.write_text(json.dumps(document(SHARED)))
+        (self.root / "json").mkdir()
+        (self.root / "json/m.json").write_text(json.dumps(document(OLD)))
+        self.enterContext(patch.object(material, "recorded_file_type", return_value="texture"))
+        with (patch.object(mod_open, "load", return_value={"name": "Head", "assets": assets}),
+              patch.object(mod_open, "_work", return_value=str(self.root)),
+              patch.object(mod_open, "_add_new", return_value=None, side_effect=failure)):
+            result = mod_open.add_to_tray("fixture", selected)
+        return result, json.loads(current.read_text())
+
+    def test_open_a_mod_keeps_the_repaired_slot_through_edit_and_export(self):
+        result, saved = self.open_repaired(["m", "t"])
+        self.assertEqual(result["skipped"], [])
+        self.assertEqual(material._mat_textures(saved), {"BaseColor": OLD})
+        material.save_material(OWNER, {}, {})
+        stage = self.root / "stage"
+        def decode(args):
+            Path(args[3], "MI_Head.json").write_text(json.dumps(document(SHARED)))
+            return SimpleNamespace(returncode=0)
+        with (patch.object(material, "uat", side_effect=decode), patch.object(material, "_CACHE", str(self.root)),
+              patch.object(repair.texture, "ensure_work_base", return_value=str(self.tex.with_suffix(""))),
+              patch.object(material, "pak_game_path", side_effect=lambda path: PREFIX + path)):
+            with self.assertRaisesRegex(ValueError, "Include.*T_Old_D"):
+                material.stage_material(str(stage), OWNER, {}, {})
+            texture = stage / PREFIX / (OLD + ".uasset")
+            texture.parent.mkdir(parents=True)
+            texture.touch()
+            material.stage_material(str(stage), OWNER, {}, {})
+            packed = json.loads((stage / PREFIX / (OWNER + ".uasset")).read_text())
+            self.assertEqual(material._mat_textures(packed), {"BaseColor": OLD})
+            self.assertNotIn(material._MOD_TEXTURES_KEY, packed)
+
+    def test_open_a_mod_leaves_unticked_textures_disconnected(self):
+        result, saved = self.open_repaired(["m"])
+        self.assertEqual(material._mat_textures(saved), {"BaseColor": SHARED})
+        self.assertTrue(result["added"][0]["note"])
+
+    def test_open_a_mod_does_not_link_a_failed_texture_import(self):
+        result, saved = self.open_repaired(["m", "t"], failure=ValueError("decode failed"))
+        self.assertEqual([row["id"] for row in result["skipped"]], ["t"])
+        self.assertEqual(material._mat_textures(saved), {"BaseColor": SHARED})
+        self.assertTrue(result["added"][0]["note"])
 
     def test_texture_only_reconnects_gameplay_and_lobby_without_replacing_shared_package(self):
         plan = self.plan({OLD: self.tex})

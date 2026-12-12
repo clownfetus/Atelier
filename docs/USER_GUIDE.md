@@ -72,6 +72,12 @@ loose IoStore companions together. **Choose folder…** scans a folder and its s
 packages and archives. When Atelier finds multiple packages, choose the one you want and select
 **Open package**. You can then browse the assets, save their JSON or add editable assets to the Mod tray.
 
+You can open the original even if a game update broke its texture links. Adding a texture
+at its old path lets you edit the image. To restore the links, try [Repatch a mod](#repatch-one-package)
+and open the repaired copy. Tick the material and its new textures together when adding
+them to the Mod tray. Include both when you export. If you’ve already imported the original,
+use a fresh project for the repaired copy to keep your edits separate.
+
 7z and RAR require the system archive reader. If your Windows build or Linux distribution cannot
 open the archive, extract it locally and choose the resulting folder. Extract archives that need an
 archive password before opening the mod in Atelier.

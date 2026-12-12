@@ -393,17 +393,25 @@ _CACHE           = os.path.join(DATA_ROOT, "_cache")
 WORK_IMPORT_ROOT = os.path.join(_CACHE, "import")
 
 
-def _viewport_cache_dir():
-    """Keep original materials, slot names and texture previews with their startup game and mapping."""
+def asset_cache_revision():
+    """Identify the game and mapping used to decode assets, even after in-place updates."""
     from hashlib import sha256
 
     try:
-        info = os.stat(USMAP)
+        info = os.stat(USMAP or "")
         mapping = (os.path.normcase(os.path.realpath(USMAP)), info.st_size, info.st_mtime_ns)
     except OSError:
         mapping = None
-    revision = json.dumps([usmap_game_fingerprint(), mapping]).encode("utf-8")
-    return os.path.join(_CACHE, "3dview", sha256(revision).hexdigest()[:16])
+    game = usmap_game_fingerprint()
+    if not game and not mapping:
+        return None
+    revision = json.dumps([game, mapping]).encode("utf-8")
+    return sha256(revision).hexdigest()[:16]
+
+
+def _viewport_cache_dir():
+    """Keep original materials, slot names and texture previews with their startup game and mapping."""
+    return os.path.join(_CACHE, "3dview", asset_cache_revision() or "unconfigured")
 
 
 CACHE_3DVIEW = _viewport_cache_dir()
