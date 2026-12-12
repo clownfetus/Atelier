@@ -2842,6 +2842,26 @@ async function close({navigate=true}={}) {
   return true;
 }
 
+$('viewport-used-textures')?.addEventListener('click', () => {
+  const menu = $('viewport-model-menu');
+  const opener = menu.querySelector('summary');
+  const skin = /^[0-9]{7}$/.test(chromaSkin || '') ? chromaSkin : meshSkin;
+  if (!/^[0-9]{7}$/.test(skin || '')) {
+    note('Open a costume to find its texture links.', 'info'); return;
+  }
+  menu.open = false;
+  window.AtelierCostumeTextures?.open({
+    skin, name:$('viewport-chroma').selectedOptions[0]?.text || $('viewport-title').textContent,
+    view:lobbyShape == null ? 'gameplay' : 'lobby', opener,
+    async openAsset(gameRel, project) {
+      if (viewportProject !== project || project !== window.atelierProject?.()) return 'superseded';
+      if (!await close({navigate:false})) { opener.focus({preventScroll:true}); return 'superseded'; }
+      if (document.body.dataset.page !== 'library') await window.AtelierWorkspace?.library({closed:true});
+      return window.AtelierAssetEditors.revealLibraryAsset({gameRel, fileType:'texture'}, project);
+    },
+  });
+});
+
 $('viewport-close').addEventListener('click', close);
 $('viewport-overlay').addEventListener('click', e => { if (e.target.id === 'viewport-overlay') close(); });
 window.addEventListener('keydown', e => {

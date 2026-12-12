@@ -544,6 +544,46 @@ def run_library_workflow_checks(page, context, url, report, checks):
         checks.append('Animated nameplate fallback is disclosed and its atlas texture revealed by keyboard without importing')
 
 
+        costume = 'Characters/1028/1028500'
+        shared = 'Characters/Common/Textures/T_Common_Body_D_1028'
+        local = costume + '/Textures/T_1028500_Head_D'
+        folder = 'Characters/Common/Textures'
+
+        def costume_browse(route):
+            path = parse_qs(urlsplit(route.request.url).query).get('path', [''])[0]
+            route.fulfill(json=[dict(type='asset', name='T_Common_Body_D_1028.uasset',
+                                     file_type='texture', game_rel=shared, rel_path=shared)]
+                          if path == folder else [])
+
+        def used_textures(route):
+            assert parse_qs(urlsplit(route.request.url).query)['skin_id'] == ['1028500']
+            route.fulfill(json={'ok': True, 'partial': False, 'textures': [
+                {'path': shared, 'group': 'Body', 'roles': ['Base colour'], 'materials': ['MI_1028500_Body'], 'shared': True},
+                {'path': local, 'group': 'Head', 'roles': ['Base colour'], 'materials': ['MI_1028500_Head'], 'shared': False},
+            ]})
+
+        target.route('**/api/browse?*', costume_browse)
+        target.route('**/api/costume_textures?*', used_textures)
+        target.evaluate('path => pushNav({path})', costume)
+        trigger = target.locator('#library-costume-textures')
+        trigger.click()
+        dialog = target.get_by_role('dialog', name='Textures used by this costume', exact=True)
+        head = dialog.get_by_role('heading', name='Head', exact=True)
+        head.wait_for()
+        dialog.get_by_role('checkbox', name='Shared only').check()
+        assert head.is_hidden()
+        dialog.get_by_role('searchbox').fill('specular')
+        dialog.get_by_text('No textures match those filters.').wait_for()
+        target.keyboard.press('Escape')
+        dialog.wait_for(state='hidden')
+        target.wait_for_function("document.activeElement?.id === 'library-costume-textures'")
+        trigger.click()
+        dialog.get_by_role('button', name='Open T_Common_Body_D_1028 in Library, shared texture').press('Enter')
+        target.wait_for_function('path => document.activeElement?.dataset.libraryPath === path', arg=shared)
+        assert target.evaluate('nav.path') == folder
+        assert imports == imports_before_nameplate
+        checks.append('Used textures opens from the costume folder, filters shared maps, and focuses the exact Library card without importing')
+
         assert not errors, errors
     finally:
         if not target.is_closed():

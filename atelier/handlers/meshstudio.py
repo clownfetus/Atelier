@@ -943,7 +943,18 @@ def _preview_material_override(source, record, material):
     return entry[0][:-7] if entry else None
 
 
-def material_bindings(skin_id, meshes):
+def _stock_bindings(game_rel):
+    """Use installed slot identities without opening or exporting a preview mesh."""
+    from atelier import import_server
+
+    slots = import_server.mesh_slots(game_rel) or cooked_slots(game_rel)
+    return [{'key': str(slot['index']), 'slot_index': slot['index'], 'slot_name': slot['slot'],
+             'game_rel': slot.get('mi'), 'mesh_game_rel': game_rel, 'mapping_via': slot.get('via'),
+             'gameplay_tags': list(slot.get('gameplay_tags') or ())}
+            for slot in slots]
+
+
+def material_bindings(skin_id, meshes, *, stock_slots=False):
     """Bind component overrides, mesh defaults and manually selected recolour materials."""
     from atelier.paths import skin_entries
     from atelier.handlers.meshvisibility import hidden_sections, is_saved
@@ -982,10 +993,13 @@ def material_bindings(skin_id, meshes):
         config.validate_game_rel(gr)
         requested = record.get('slots', [])
         try:
-            bindings = preview_bindings(gr, requested)
+            bindings = _stock_bindings(gr) if stock_slots else preview_bindings(gr, requested)
         except jobs.Cancelled:
             raise
         except Exception as exc:
+            if stock_slots:
+                yield {'key': 'unreadable', 'mesh_game_rel': gr, 'mapping_error': str(exc)}
+                continue
             bindings = []
             for item in requested:
                 matches = [] if 'cooked_slot_index' in item else candidates.get(canon(item['name']), [])
