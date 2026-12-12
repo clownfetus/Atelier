@@ -1,2 +1,2 @@
 # Optional local-source MCP adapter. Set up Atelier's regular runtime first.
-mcp==1.30.0
+mcp==2.3.0

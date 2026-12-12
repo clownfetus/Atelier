@@ -139,12 +139,12 @@ class LiveRoutes(unittest.TestCase):
             root = Path(checkout)
             (root / 'atelier').mkdir()
             (root / 'atelier' / 'mcp_stdio.py').touch()
-            (root / 'requirements-mcp.txt').write_text('mcp==1.30.0\n', encoding='utf-8')
+            (root / 'requirements-mcp.txt').write_text('mcp==2.3.0\n', encoding='utf-8')
             with patch.object(R, 'ROOT', str(root)):
                 self.assertEqual(http(endpoint, 'POST', b'{}', 'application/json')[0], 405)
                 with patch.object(sys, 'frozen', True, create=True):
                     self.assertEqual(http(endpoint), (200, b'{"source": false}'))
-                with patch('importlib.metadata.version', return_value='1.30.0'):
+                with patch('importlib.metadata.version', return_value='2.3.0'):
                     code, payload = http(endpoint)
                     self.assertEqual(code, 200)
                     self.assertEqual(json.loads(payload), {
@@ -152,7 +152,7 @@ class LiveRoutes(unittest.TestCase):
                         'platform': 'windows' if os.name == 'nt' else 'posix',
                         'checkout': root.as_posix(), 'python': Path(sys.executable).as_posix(),
                     })
-                with patch('importlib.metadata.version', return_value='1.29.0'):
+                with patch('importlib.metadata.version', return_value='1.30.0'):
                     self.assertFalse(json.loads(http(endpoint)[1])['sdk_ready'])
 
     def setUp(self):

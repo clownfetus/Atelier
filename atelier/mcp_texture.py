@@ -184,7 +184,7 @@ class AssetSession:
             self.previews.popitem(last=False)
         return {"asset": request.asset, "preview_id": preview_id, "recipe": spec,
                 "hand_edited": state.hand_edited, "saved": False}, types.ImageContent(
-                    type="image", mimeType="image/png", data=b64encode(png).decode("ascii"))
+                    type="image", mime_type="image/png", data=b64encode(png).decode("ascii"))
 
     def save(self, request):
         self._exact(request.asset)
@@ -241,13 +241,13 @@ def run(root, instance, protocol_out):
     session = AssetSession(root, instance)
     server = Server("atelier-textures", version="0.1.0")
 
-    @server.list_tools()
-    async def list_tools():
-        return [types.Tool(name=name, description=schema.__doc__, inputSchema=schema.model_json_schema())
-                for name, (schema, _) in session.tools.items()]
+    async def list_tools(_ctx, _params):
+        return types.ListToolsResult(tools=[
+            types.Tool(name=name, description=schema.__doc__, input_schema=schema.model_json_schema())
+            for name, (schema, _) in session.tools.items()
+        ])
 
-    @server.call_tool()
-    async def call_tool(name, arguments):
+    async def call_tool_inner(name, arguments):
         schema, handler = session.tools[name]
         request = schema.model_validate(arguments)
         if request.project != session.project:
@@ -265,7 +265,17 @@ def run(root, instance, protocol_out):
         content = [types.TextContent(type="text", text=json.dumps(data))]
         if preview:
             content.append(preview)
-        return types.CallToolResult(isError=data.get("ok") is False, structuredContent=data, content=content)
+        return types.CallToolResult(is_error=data.get("ok") is False, structured_content=data, content=content)
+
+    async def call_tool(_ctx, params):
+        try:
+            return await call_tool_inner(params.name, params.arguments or {})
+        except Exception as error:
+            return types.CallToolResult(is_error=True,
+                content=[types.TextContent(type="text", text=str(error))])
+
+    server.add_request_handler("tools/list", types.PaginatedRequestParams, list_tools)
+    server.add_request_handler("tools/call", types.CallToolRequestParams, call_tool)
 
     async def serve():
         stdout = anyio.wrap_file(TextIOWrapper(protocol_out.buffer, encoding="utf-8"))

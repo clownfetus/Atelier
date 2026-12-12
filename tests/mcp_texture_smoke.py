@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import base64
+from contextlib import asynccontextmanager
 import hashlib
 from io import BytesIO
 import json
@@ -32,6 +33,11 @@ FIXTURE = ROOT / "tests" / "fixtures" / "mcp"
 CWD_DATA = ("assets", "_cache", "mr_config.json", "Tools")
 COMMON = {"project": PROJECT, "asset": FIRST}
 MATERIAL_REQUEST = {"project": PROJECT, "asset": MATERIAL}
+
+
+def wire(model):
+    """Compare SDK releases using their stable JSON field names."""
+    return model.model_dump(by_alias=True)
 
 
 def run(*args, env=None):
@@ -95,30 +101,47 @@ def prepare_native(tools, work, data):
     return uat, original
 
 
+@asynccontextmanager
+async def connection(params, stderr):
+    if os.environ.get("ATELIER_MCP_SMOKE_MODERN") == "1":
+        from mcp import Client
+        yield Client(params, read_timeout_seconds=15)
+    else:
+        async with stdio_client(params, errlog=stderr) as streams:
+            yield ClientSession(*streams)
+
+
+async def initialise(client):
+    if os.environ.get("ATELIER_MCP_SMOKE_MODERN") == "1":
+        assert client.protocol_version == "2026-07-28", client.protocol_version
+        return {"protocolVersion": client.protocol_version}
+    return wire(await client.initialize())
+
+
 async def material_only(data, stderr):
-    params = StdioServerParameters(command=sys.executable, args=["-m", "atelier.mcp_stdio", "serve"],
+    params = StdioServerParameters(command=os.environ.get("ATELIER_MCP_SMOKE_SERVER_PYTHON", sys.executable), args=["-m", "atelier.mcp_stdio", "serve"],
                                    cwd=str(ROOT), env={"ATELIER_DATA_DIR": str(data)})
-    async with stdio_client(params, errlog=stderr) as streams:
-        async with ClientSession(*streams) as client:
-            await client.initialize()
+    async with connection(params, stderr) as context:
+        async with context as client:
+            await initialise(client)
             listed = {tool.name for tool in (await client.list_tools()).tools}
             assert "inspect_material" in listed
             inspected = await client.call_tool("inspect_material", MATERIAL_REQUEST)
-            assert inspected.isError and "No catalogued material" in inspected.content[0].text, inspected
+            assert wire(inspected)["isError"] and "No catalogued material" in inspected.content[0].text, inspected
             denied = await client.call_tool("find_texture", COMMON)
-            assert denied.isError and "outside the approved texture list" in denied.content[0].text, denied
+            assert wire(denied)["isError"] and "outside the approved texture list" in denied.content[0].text, denied
 
 
 async def exercise(work, data, uat, original, stderr):
-    params = StdioServerParameters(command=sys.executable, args=["-m", "atelier.mcp_stdio", "serve"],
+    params = StdioServerParameters(command=os.environ.get("ATELIER_MCP_SMOKE_SERVER_PYTHON", sys.executable), args=["-m", "atelier.mcp_stdio", "serve"],
                                    cwd=str(ROOT), env={"ATELIER_DATA_DIR": str(data)})
-    async with stdio_client(params, errlog=stderr) as streams:
-        async with ClientSession(*streams) as client:
-            info = await client.initialize()
+    async with connection(params, stderr) as context:
+        async with context as client:
+            info = await initialise(client)
             listing = (await client.list_tools()).tools
             assert {tool.name for tool in listing} == MCP_TOOLS
-            assert all("project" in tool.inputSchema["required"] for tool in listing)
-            identities = {tool.name: tool.inputSchema["required"] for tool in listing}
+            assert all("project" in wire(tool)["inputSchema"]["required"] for tool in listing)
+            identities = {tool.name: wire(tool)["inputSchema"]["required"] for tool in listing}
             assert "preview_id" in identities["save_texture_recolour"]
             assert "selected_assets" in identities["export_texture_mod"]
             assert "asset" in identities["inspect_material"]
@@ -126,9 +149,9 @@ async def exercise(work, data, uat, original, stderr):
             async def tool(name, payload, *, error=None):
                 result = await client.call_tool(name, payload)
                 if error:
-                    assert result.isError and error.lower() in result.content[0].text.lower(), result
+                    assert wire(result)["isError"] and error.lower() in result.content[0].text.lower(), result
                 else:
-                    assert not result.isError, result
+                    assert not wire(result)["isError"], result
                 return result
 
             await tool("find_texture", {**COMMON, "project": "Desktop"}, error="exact scratch project")
@@ -144,7 +167,7 @@ async def exercise(work, data, uat, original, stderr):
             await tool("export_texture_mod", {"project": PROJECT, "name": "Proof", "selected_assets": [MATERIAL]},
                        error="outside the approved")
 
-            evidence = {"mcp": info.model_dump(mode="json"), "tools": sorted(MCP_TOOLS),
+            evidence = {"mcp": info, "tools": sorted(MCP_TOOLS),
                         "client": "Python MCP SDK", "live_game": False}
             if not uat:
                 await tool("find_texture", COMMON, error="No catalogued texture")
@@ -158,7 +181,7 @@ async def exercise(work, data, uat, original, stderr):
             shadow.parent.mkdir(parents=True)
             shadow.write_text('{"project_edit_canary": true}\n', encoding="utf-8")
             before_inspection = snapshot(project)
-            observed = (await tool("inspect_material", MATERIAL_REQUEST)).structuredContent
+            observed = wire(await tool("inspect_material", MATERIAL_REQUEST))["structuredContent"]
             assert observed["asset"] == MATERIAL and observed["kind"] == "MaterialInstanceConstant", observed
             assert observed["provenance"] == {"source": "original_indexed_package",
                                               "container": SOURCE_STEM + ".utoc",
@@ -185,10 +208,10 @@ async def exercise(work, data, uat, original, stderr):
                     assert image.format == "PNG" and image.size == (8, 8)
                     pixels = image.convert("RGBA").tobytes()
                     assert pixels != original_pixels
-                assert snapshot(project) == before and not reply.structuredContent["saved"]
-                return reply.structuredContent, pixels, png
+                assert snapshot(project) == before and not wire(reply)["structuredContent"]["saved"]
+                return wire(reply)["structuredContent"], pixels, png
 
-            found = (await tool("find_texture", COMMON)).structuredContent
+            found = wire(await tool("find_texture", COMMON))["structuredContent"]
             assert found["asset"] == FIRST and not found["edited"]
             first, recoloured_pixels, png = await preview(FIRST)
             (work / "preview.png").write_bytes(png)
@@ -205,7 +228,7 @@ async def exercise(work, data, uat, original, stderr):
             reviewed_edit = {**COMMON, "preview_id": review["preview_id"]}
             await tool("save_texture_recolour", reviewed_edit, error="other edits")
             assert digest(target) == manual_hash
-            saved = (await tool("save_texture_recolour", {**reviewed_edit, "replace_hand_edit": True})).structuredContent
+            saved = wire(await tool("save_texture_recolour", {**reviewed_edit, "replace_hand_edit": True}))["structuredContent"]
             assert saved["saved"] and saved["replaced_hand_edit"]
             assert Image.open(target).convert("RGBA").tobytes() == recoloured_pixels
             await tool("save_texture_recolour", reviewed_edit, error="expired")
@@ -218,7 +241,7 @@ async def exercise(work, data, uat, original, stderr):
 
             before_export = snapshot(project)
             export = {"project": PROJECT, "selected_assets": [FIRST], "name": "Proof"}
-            receipt = (await tool("export_texture_mod", export)).structuredContent
+            receipt = wire(await tool("export_texture_mod", export))["structuredContent"]
             assert receipt["format"] == "cooked_iostore" and receipt["selected_assets"] == [FIRST]
             assert len(receipt["applied"]) == 1 and "T_AtelierSelected" in receipt["applied"][0], receipt
             assert receipt["skipped"] == []
@@ -254,11 +277,11 @@ async def exercise(work, data, uat, original, stderr):
                 path.replace(parked)
             try:
                 unavailable = await tool("inspect_material", MATERIAL_REQUEST, error="is unavailable or unreadable")
-                assert unavailable.structuredContent is None
+                assert wire(unavailable)["structuredContent"] is None
                 for path in selected_source:
                     shutil.copy2(next(output for output in outputs if output.suffix == path.suffix), path)
                 stale = await tool("inspect_material", MATERIAL_REQUEST, error="lacks a unique exact mounted material")
-                assert stale.structuredContent is None
+                assert wire(stale)["structuredContent"] is None
                 assert snapshot(project) == before_export
             finally:
                 for path, parked in zip(selected_source, parked_source):
