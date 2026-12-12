@@ -62,10 +62,12 @@
   border: 1px solid var(--studio-glass-border);
   border-radius: var(--studio-shape-dialog);
   box-shadow: var(--studio-glass-specular), var(--studio-elevation-menu);
-  overflow: hidden;
+  overflow-y: auto;
 }
 #mods-drawer-panel[hidden] { display: none; }
 #mods-drawer-panel:focus { outline: none; }
+/* A long mod list must not borrow height from the controls above it. */
+#mods-drawer-panel > :not(.md-list) { flex-shrink: 0; }
 
 .md-header {
   display: flex;
@@ -199,13 +201,13 @@
 
 .md-list {
   flex: 1 1 auto;
+  min-height: 72px;
   overflow-y: auto;
   padding: 4px 12px 12px;
   display: grid;
   gap: 4px;
 }
 @media (max-height: 540px) {
-  #mods-drawer-panel { overflow-y: auto; }
   .md-list { flex: none; overflow: visible; }
 }
 .md-row {
@@ -284,8 +286,6 @@
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   font-size: var(--studio-text-detail);
-  max-height: min(34vh, 260px);
-  overflow-y: auto;
 }
 .md-repair .md-head-actions { gap: 8px; flex-wrap: wrap; }
 .md-repair summary { margin-top: 6px; cursor: pointer; }

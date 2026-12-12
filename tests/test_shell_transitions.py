@@ -85,6 +85,65 @@ class ShellTransitionsTest(unittest.TestCase):
         ])
         expect(page.locator('#repatch-batch')).to_be_disabled()
 
+    def test_long_mod_list_does_not_squeeze_repair_controls(self):
+        page = self.page
+        page.set_viewport_size({'width': 1024, 'height': 768})
+        page.set_content('<button id="mods-drawer-btn">Mods</button>')
+        for name in ('tokens.css', 'style.css', 'mods-drawer.css'):
+            page.add_style_tag(path=str(ROOT / 'gui' / name))
+        page.add_style_tag(content='#mods-drawer-btn {position: fixed; top: 64vh; right: 16px}')
+        page.evaluate("""() => {
+            const mods = Array.from({length: 394}, (_, i) => ({
+                id: String(i), name: 'Fixture ' + (i + 1), enabled: true
+            }));
+            window.fetch = async () => ({ok: true, json: async () => ({
+                ok: true, configured: true, exists: true, enabled_count: mods.length,
+                total_count: mods.length, mods
+            })});
+        }""")
+        self.load_script('mods-drawer.js')
+        page.locator('#mods-drawer-btn').click()
+        expect(page.locator('#md-count')).to_have_text('394 of 394 active')
+        expect(page.locator('#md-repair-copies')).to_be_in_viewport(ratio=1)
+        self.assertTrue(page.locator('#md-repair').evaluate(
+            'el => el.scrollHeight <= el.clientHeight + 1'), 'Repair actions must not have their own scroll strip')
+        page.get_by_text('Check or replace installed mods').click()
+        expect(page.get_by_role('button', name='Check texture paths')).to_be_enabled()
+        page.set_viewport_size({'width': 1024, 'height': 500})
+        last = page.get_by_role('switch', name='Fixture 394', exact=True)
+        last.scroll_into_view_if_needed()
+        expect(last).to_be_in_viewport(ratio=1)
+
+    def test_folder_repair_progress_follows_real_package_counts(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.add_style_tag(path=str(ROOT / 'gui' / 'style.css'))
+        page.emulate_media(reduced_motion='reduce')
+        page.evaluate('window.AtelierJobs = {run: api}; openRepatcher()')
+        batch = page.get_by_role('button', name='Repair mods folder')
+        result = page.locator('#repatch-result')
+        progress = result.get_by_role('progressbar', name='Mod packages checked')
+        batch.click()
+        expect(result.locator('.spinner')).to_be_visible()
+        expect(result.locator('.spinner')).to_have_css('animation-name', 'none')
+        expect(progress).to_have_count(0)
+        page.evaluate("pending[0].options.onUpdate({state:'running', stage:'Checking only.utoc', current:1, total:1})")
+        expect(result).to_contain_text('Checking only.utoc')
+        expect(progress).to_have_count(0)
+        page.evaluate("pending[0].options.onUpdate({state:'running', stage:'Checking coat.utoc', current:3, total:10})")
+        expect(result).to_contain_text('Mod 3 of 10')
+        expect(progress).to_have_attribute('value', '2')
+        expect(progress).to_have_attribute('max', '10')
+        expect(result.locator('.spinner')).to_be_hidden()
+        page.evaluate("pending[0].options.onUpdate({state:'running', stage:'Saving verified copies', current:10, total:10, can_cancel:false})")
+        expect(progress).to_have_count(0)
+        expect(result.locator('.spinner')).to_be_visible()
+        expect(result).to_contain_text('Saving verified copies')
+        page.evaluate("reply(0, {ok:true, batch:{checked:10, saved:0, review:0, unchanged:10, links:0}, packages:[]})")
+        expect(result).to_have_attribute('data-state', 'success')
+        expect(progress).to_have_count(0)
+        expect(batch).to_be_enabled()
+
     def test_open_export_review_updates_when_profiles_arrive(self):
         page = self.page
         page.set_content('<button id="install-btn">Export</button>')

@@ -278,6 +278,43 @@
   batchButton.addEventListener("click", () => runRepatch(true));
   document.getElementById("repatch-run")?.addEventListener("click", () => runRepatch(false));
 
+  function folderProgress(result) {
+    const line = document.createElement("div");
+    line.className = "repatch-progress-line";
+    const spinner = document.createElement("span");
+    spinner.className = "spinner";
+    spinner.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span");
+    label.textContent = "Checking mods for moved textures…";
+    line.append(spinner, label);
+    result.replaceChildren(line);
+    let bar;
+    return job => {
+      const total = Number(job.total);
+      const position = Number(job.current);
+      const saving = job.can_cancel === false;
+      const counted = !saving && Number.isFinite(total) && total > 1 && Number.isFinite(position);
+      if (counted) {
+        if (!bar) {
+          bar = document.createElement("progress");
+          bar.setAttribute("aria-label", "Mod packages checked");
+          spinner.remove();
+        }
+        // The worker reports the package about to be checked, not a completed count.
+        bar.max = total;
+        bar.value = Math.max(0, Math.min(total, position - 1));
+        if (!bar.isConnected) result.append(bar);
+        label.textContent = position < 1 ? job.stage : `Mod ${position} of ${total} · ${job.stage}`;
+      } else {
+        // A single package or the final verification/save has no useful partial count.
+        bar?.remove();
+        bar = null;
+        if (!spinner.isConnected) line.prepend(spinner);
+        if (job.stage) label.textContent = job.stage;
+      }
+    };
+  }
+
   async function runRepatch(batch) {
     const selected = review;
     if (!selected || (!batch && !selected.path) || selected.busy) return;
@@ -305,7 +342,8 @@
     btn.disabled = batchButton.disabled = pick.disabled = pickFolder.disabled = packageSelect.disabled =
       options.disabled = replace.disabled = selected.busy = true;
     result.dataset.state = "busy";
-    result.textContent = batch ? "Checking mods for moved textures…" : "Repatching…";
+    const updateFolderProgress = batch ? folderProgress(result) : null;
+    if (!batch) result.textContent = "Repatching…";
     if (batch) document.querySelector(".repatch-body").scrollTop = 0;
     const stage = !batch && document.getElementById("repatch-stage").checked;
     try {
@@ -317,9 +355,7 @@
       const r = await (window.AtelierJobs?.run || api)("/api/repatch", {
         project, ...(window.AtelierJobs ? {onUpdate:job => {
           jobId = job.id;
-          if (batch && review === selected && job.state === "running") {
-            result.textContent = (job.total ? `Mod ${job.current} of ${job.total} · ` : "") + job.stage;
-          }
+          if (review === selected && job.state === "running") updateFolderProgress?.(job);
         }} : {}),
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

@@ -1697,7 +1697,19 @@ progress:not([value]) { display: none; }
 .repatch-result-card[data-state="success"] { border-left-color: var(--status-complete, var(--green)); }
 .repatch-result-card[data-state="warning"] { border-left-color: var(--status-warning, var(--yellow)); }
 .repatch-result-card[data-state="error"] { border-left-color: var(--status-error, var(--md-sys-color-error)); }
-.repatch-result-card[data-state="busy"] { border-left-color: var(--acc); }
+.repatch-result-card[data-state="busy"] { border-left-color: var(--acc); position: relative; }
+.repatch-progress-line { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.repatch-progress-line .spinner { width: 14px; height: 14px; }
+.repatch-result-card progress {
+  display: block; width: 100%; height: 6px; margin-top: 9px;
+  appearance: none; border: 0; border-radius: 2px; background: var(--border);
+}
+.repatch-result-card progress::-webkit-progress-bar { background: transparent; }
+.repatch-result-card progress::-webkit-progress-value { background: var(--text); }
+.repatch-result-card progress::-moz-progress-bar { background: var(--text); }
+@media (prefers-reduced-motion: reduce) {
+  .repatch-progress-line .spinner { animation: none; }
+}
 .repatch-result-card summary { cursor: pointer; margin-top: 6px; }
 .repatch-result-card ul { margin: 4px 0; padding-left: 18px; }
 .repatch-result-card li { white-space: pre-line; overflow-wrap: anywhere; margin-bottom: 6px; }
