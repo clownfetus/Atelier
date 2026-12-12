@@ -5,6 +5,7 @@
 - [First-run setup](#first-run-setup) and [updates](#updates)
 - [Recolour your first costume](tutorials/first-recolour.md) and [build your first mod](#build-your-first-mod)
 - [Open a cooked mod](#open-a-cooked-mod)
+- [Find textures used by a costume](#find-textures-used-by-a-costume)
 - [Repatch an older mod](#repatch-an-older-mod)
 - [Preview and edit models](#model-studio-and-showcase) and [work in Blender](BLENDER.md#send-to-blender-or-export-a-portable-scene)
 - [Edit textures and materials](#textures-and-materials) and [replace a texture with your own image](tutorials/replace-a-texture.md)
@@ -73,6 +74,21 @@ packages and archives. When Atelier finds multiple packages, choose the one you 
 7z and RAR require the system archive reader. If your Windows build or Linux distribution cannot
 open the archive, extract it locally and choose the resulting folder. Extract archives that need an
 archive password before opening the mod in Atelier.
+
+## Find textures used by a costume
+
+Open the costume folder in Library and choose **Used textures**, or open **Model →
+Textures used by this costume** in Model Studio. Choose Gameplay or Lobby, then look
+under Body, Head or Equipment. In Gameplay, supported summons such as Magik's
+demon are listed separately under **Ability equipment**. Search by map type, material
+or name, or tick **Shared only**. Select an editable texture to focus the exact
+card in Library. References the Library cannot edit, such as some lighting
+cubemaps, offer **Copy path** instead.
+
+This shows installed material links, not the active project's edits or runtime-only
+effects. A **Shared** map is in a shared game folder. Its row shows the materials
+that use it on this costume; replacing it may affect other costumes.
+Opening or copying a link does not import or edit the texture.
 
 ## Repatch an older mod
 

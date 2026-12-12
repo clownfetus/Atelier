@@ -14,6 +14,10 @@ The app, installers and update checker identify each release by its full number,
 
 - **Open a mod keeps more custom textures.** Atelier corrects a known DXT1 encoding error when adding textures to the Mod tray or exporting them. It still refuses malformed textures it cannot safely repair.
 
+- **Find shared maps from the costume.** Used textures opens exact Library cards,
+  shows which materials use shared maps, and offers **Copy path** for reference-only
+  files. Supported summons appear under **Ability equipment**.
+
 ## 1.2.19 — 2026-12-08
 
 This patch fixes a few things that made the Library and viewer hard to trust: thumbnails that came out striped, previews that showed the original after an edit, and a summoned demon that opened the wrong mesh.
