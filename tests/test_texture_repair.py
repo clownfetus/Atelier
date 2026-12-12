@@ -80,13 +80,17 @@ class TextureRepairTests(unittest.TestCase):
     def plan(self, packages=None):
         return repair.TextureRepair(packages or {}, self.root, "current.usmap", self.skips)
 
-    def open_repaired(self, selected, *, failure=None):
+    def open_repaired(self, selected, *, failure=None, includes_stock=False):
         # A material commonly sorts before its texture in the opened mod.
         assets = [
             dict(id="m", name="MI_Head", kind="material", how="edit", editable=True, game_rel=OWNER,
                  references=[{"path": repair.GAME + OLD, "where": "mod"}]),
             dict(id="t", name="T_Old_D", kind="texture", how="add", editable=True, game_rel=OLD)
         ]
+        if includes_stock:
+            assets[0]['references'].append({"path": repair.GAME + SHARED, "where": "mod"})
+            assets.append(dict(id="s", name="T_Common_Head_D_7", kind="texture", how="edit",
+                               editable=True, game_rel=SHARED))
         project = self.root / "project"
         self.enterContext(config.project_context(str(project)))
         current = Path(config.project_base(OWNER) + ".json")
@@ -97,7 +101,8 @@ class TextureRepairTests(unittest.TestCase):
         self.enterContext(patch.object(material, "recorded_file_type", return_value="texture"))
         with (patch.object(mod_open, "load", return_value={"name": "Head", "assets": assets}),
               patch.object(mod_open, "_work", return_value=str(self.root)),
-              patch.object(mod_open, "_add_new", return_value=None, side_effect=failure)):
+                patch.object(mod_open, "_add_new", return_value=None, side_effect=failure),
+                patch.object(mod_open, "_add_texture", return_value=None)):
             result = mod_open.add_to_tray("fixture", selected)
         return result, json.loads(current.read_text())
 
@@ -127,6 +132,12 @@ class TextureRepairTests(unittest.TestCase):
         result, saved = self.open_repaired(["m"])
         self.assertEqual(material._mat_textures(saved), {"BaseColor": SHARED})
         self.assertTrue(result["added"][0]["note"])
+
+    def test_stock_overrides_do_not_trigger_missing_new_texture_warnings(self):
+        result, saved = self.open_repaired(["m", "t", "s"], includes_stock=True)
+        self.assertEqual(material._mat_textures(saved), {"BaseColor": OLD})
+        row = next(item for item in result["added"] if item["id"] == "m")
+        self.assertIn("Kept the links", row["note"])
 
     def test_open_a_mod_does_not_link_a_failed_texture_import(self):
         result, saved = self.open_repaired(["m", "t"], failure=ValueError("decode failed"))

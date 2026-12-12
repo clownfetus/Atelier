@@ -546,13 +546,15 @@ def _template(name):
     return None
 
 
-def _add_material(work, asset, imported_textures):
+def _add_material(work, asset, new_textures, imported_textures):
     from atelier.handlers.material import _mat_params, save_material, texture_slot_path, unique_texture_slots
     with open(os.path.join(work, 'json', asset['id'] + '.json'), encoding='utf-8') as stream:
         doc = json.load(stream)
     colors, scalars = _mat_params(doc)
-    bundled = {ref['path'].removeprefix('/Game/Marvel/') for ref in asset['references']
-               if ref['where'] == 'mod' and ref['path'].rsplit('/', 1)[-1].upper().startswith('T_')}
+    # Stock overrides already have a working game path. Only newly added
+    # textures need a project link, regardless of their filename prefix.
+    bundled = new_textures & {ref['path'].removeprefix('/Game/Marvel/')
+                              for ref in asset['references'] if ref['where'] == 'mod'}
     selected = imported_textures & bundled
     links = {}
     if selected:
@@ -600,6 +602,8 @@ def add_to_tray(key, ids):
     # The asset list is alphabetical. Import textures before deciding which
     # material links can safely survive a project edit and another export.
     chosen.sort(key=lambda asset: asset['kind'] != 'texture')
+    new_textures = {a['game_rel'] for a in manifest['assets']
+                    if a['kind'] == 'texture' and a.get('how') == 'add'}
     imported_textures = set()
     added, skipped = [], []
     for n, asset in enumerate(chosen):
@@ -617,7 +621,7 @@ def add_to_tray(key, ids):
             elif asset['kind'] == 'texture':
                 note = _add_texture(work, asset)
             else:
-                note = _add_material(work, asset, imported_textures)
+                note = _add_material(work, asset, new_textures, imported_textures)
             added.append({**row, **({'note': note} if note else {})})
         except jobs.Cancelled:
             raise
