@@ -1844,7 +1844,7 @@ def _install_to_mods(mod_name, export_dir, artifacts=None, *, destination=None):
     try:
         sources = artifacts or container_files(os.path.join(export_dir, stem))
         jobs.begin_publication("Installing exported files…")
-        publish_files(sources, mods)
+        publish_files(sources, mods, recover_mod_only=True)
         return True, None, mods
     except Exception as e:
         return False, f"Could not install mod: {e}", None
@@ -1904,7 +1904,7 @@ def _review_built_install(result, mod_name, out_dir, destination, replacement_ch
     try:
         stem = f"{_mod_stem(mod_name)}_9999999_P"
         sources = result['artifacts'] or container_files(os.path.join(out_dir, stem))
-        with publication_scope(destination):
+        with publication_scope(destination, mod_targets=map(os.path.basename, sources)):
             jobs.progress("Checking installed mods for overlapping packages…")
             stamps = {path: _file_stamp(path) for path in sources}
             replacements = _replacement_stamps(destination, map(os.path.basename, sources))
@@ -1946,8 +1946,8 @@ def api_confirm_mod_install():
         try:
             if not destination or _install_path_key(destination) != review['destination']:
                 raise ValueError('The mods folder changed. Review the current export settings before installing.')
-            with publication_scope(destination):
-                sources = review['sources']
+            sources = review['sources']
+            with publication_scope(destination, mod_targets=map(os.path.basename, sources)):
                 if any(_file_stamp(path) != stamp for path, stamp in sources.items()):
                     raise ValueError('The exported files changed. Export the mod again before installing.')
                 replacements = _replacement_stamps(destination, map(os.path.basename, sources))

@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -91,36 +92,81 @@ def _rollback(folder, destination, entries):
             os.remove(target)
 
 
-def recover_publications(destination):
-    """Recover interrupted publications before another write to this destination.
+def _mod_publication_keys(names):
+    """Compare bundle families, including differently cased, numbered UCAS companions."""
+    keys = set()
+    for name in names:
+        name = name.casefold().rstrip(" .")
+        keys.add(name)
+        stem, ext = os.path.splitext(name)
+        if ext in (".pak", ".utoc", ".ucas", ".sig"):
+            keys.add(stem)
+        if ext == ".ucas" and (partition := re.fullmatch(r"(.+)_s[1-9][0-9]*", stem)):
+            keys.add(partition[1])
+    return keys
 
-    Caller must hold the publication lock. Unknown/incomplete journals are retained
-    for inspection; no path supplied by a journal is trusted outside its directory.
+
+def _legacy_entries(data):
+    if not isinstance(data, dict) or data.get("state") not in ("publishing", "committed"):
+        raise PublicationRecoveryError("Invalid publication journal.")
+    entries = data.get("entries")
+    if (not isinstance(entries, list) or not entries or
+            any(not isinstance(item, dict) or not _plain_name(item.get("name")) or
+                type(item.get("had_old")) is not bool for item in entries) or
+            len({item["name"].casefold().rstrip(" .") for item in entries}) != len(entries)):
+        raise PublicationRecoveryError("Invalid publication journal.")
+    return entries
+
+
+def recover_publications(destination, *, mod_targets=None):
+    """Recover interrupted publications before writing to this destination.
+
+    Caller must hold the publication lock. A known disjoint bundle can be left
+    alone during an export install; unreadable journals cannot establish that.
     """
     public = os.fspath(destination)
     destination = _filesystem_path(destination)
     if not os.path.isdir(destination):
         return
+    target_keys = _mod_publication_keys(mod_targets) if mod_targets is not None else None
     for name in os.listdir(destination):
         if not name.startswith(PUBLICATION_PREFIX) or name.startswith(RECORDED_PUBLICATION_PREFIX):
             continue
         folder = _filesystem_path(os.path.join(destination, name), force=True)
-        if not os.path.isdir(folder) or os.path.islink(folder):
+        if not os.path.isdir(folder) or os.path.islink(folder) or os.path.isjunction(folder):
             continue
         journal = os.path.join(folder, "journal.json")
-        if not os.path.isfile(journal):
+        if not os.path.lexists(journal):
             continue  # preparation had not reached the point where any output could change
-        with open(journal, encoding="utf-8") as f:
-            data = json.load(f)
+        if os.path.islink(journal) or not os.path.isfile(journal):
+            raise PublicationRecoveryError("Invalid publication journal.")
         try:
-            if data["state"] != "committed":
-                _rollback(folder, destination, data["entries"])
-            shutil.rmtree(folder)
-        except OSError as error:
-            # Usually the game holding a mod's .pak open. The backups stay until this succeeds.
-            raise PublicationRecoveryError(
-                f"An earlier install in {public} is still locked ({error}). "
-                "Close Marvel Rivals if it is running, then try again.") from error
+            with open(journal, encoding="utf-8") as f:
+                data = json.load(f)
+            entries = _legacy_entries(data)
+        except (OSError, ValueError) as error:
+            raise PublicationRecoveryError("Invalid publication journal.") from error
+        if data["state"] == "publishing":
+            if target_keys is not None and target_keys.isdisjoint(
+                    _mod_publication_keys(entry["name"] for entry in entries)):
+                continue
+            # Check every required backup before changing even the first file.
+            for entry in entries:
+                if entry["had_old"]:
+                    backup = os.path.join(folder, "backup", entry["name"])
+                    if not os.path.isfile(backup) or os.path.islink(backup):
+                        raise PublicationRecoveryError(
+                            f"Missing publication backup: {entry['name']}. "
+                            "Use a clean mods folder for this export until the earlier install is recovered.")
+            try:
+                _rollback(folder, destination, entries)
+                # If cleanup is interrupted, its journal must never request a second rollback.
+                atomic_json(journal, {**data, "state": "committed"})
+            except OSError as error:
+                raise PublicationRecoveryError(
+                    f"An earlier install in {public} is still locked ({error}). "
+                    "Close Marvel Rivals if it is running, then try again.") from error
+        _remove_publication(folder)
 
 
 def _remove_publication(folder, receipt=None):
@@ -181,7 +227,8 @@ def recover_recorded_publications(directory, should_recover):
             _remove_publication(folder, receipt.path)
 
 
-def publish_files(sources, destination, *, remove_names=(), before_replace=None, recovery_directory=None):
+def publish_files(sources, destination, *, remove_names=(), before_replace=None, recovery_directory=None,
+                  recover_mod_only=False):
     """Copy, verify, back up, then replace. Restore previous files on any failure.
 
     A multi-file mod is not an atomic filesystem object. A durable journal and
@@ -190,6 +237,7 @@ def publish_files(sources, destination, *, remove_names=(), before_replace=None,
     transaction. No files outside the explicit artifact set are touched.
     If supplied, before_replace validates the destination after staging.
     recovery_directory records the transaction in app-owned state.
+    recover_mod_only scopes legacy recovery to this install's bundle families.
     """
     sources = [_filesystem_path(os.path.abspath(p)) for p in sources]
     names = [os.path.basename(p) for p in sources]
@@ -213,7 +261,7 @@ def publish_files(sources, destination, *, remove_names=(), before_replace=None,
             prefix = RECORDED_PUBLICATION_PREFIX
             os.makedirs(recovery_directory, exist_ok=True)
         else:
-            recover_publications(destination)
+            recover_publications(destination, mod_targets=targets if recover_mod_only else None)
         # Journal children add enough depth to exceed MAX_PATH even when each
         # final asset path fits. This spelling also covers rollback and cleanup.
         folder = tempfile.mkdtemp(prefix=prefix, dir=_filesystem_path(destination, force=True))
@@ -265,6 +313,7 @@ def publish_files(sources, destination, *, remove_names=(), before_replace=None,
             if publishing:
                 try:
                     _rollback(folder, destination, entries)
+                    record("committed")  # Nothing needs recovery if cleanup is interrupted.
                 except Exception as rollback_error:
                     raise PublicationRecoveryError(
                         f"Publication failed ({error}); recovery pending at {folder}: "
@@ -282,10 +331,10 @@ def recover_destination(destination):
 
 
 @contextmanager
-def publication_scope(destination):
+def publication_scope(destination, *, mod_targets=None):
     """Inspect a recovered destination and publish against it before another Atelier write."""
     with _publish_lock:
-        recover_publications(destination)
+        recover_publications(destination, mod_targets=mod_targets)
         yield
 
 
