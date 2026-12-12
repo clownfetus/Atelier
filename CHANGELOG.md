@@ -7,6 +7,9 @@ The app, installers and update checker identify each release by its full number,
 
 - **Atelier checks mappings after a game update.** A changed game install can prompt a fresh mapping check even when its package names have no build number.
 - **Shared weapons are back in Model Studio.** Lord of the Damned starts with Dracula's sword in Gameplay. Holiday Horror offers Gorr's separate Necrosword as a manual option without adding a second sword to his default pose.
+- **Fix known moved textures in installed mods.** Check active packages from Mods,
+  then use Fix and replace to rebuild supported S11.5 texture edits and
+  back up the originals. Unclear matches stay untouched.
 
 ## 1.2.19 — 2026-12-08
 
