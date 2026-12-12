@@ -50,6 +50,23 @@ for size in ('Giant', 'Micro'):
     )
 
 
+# Exact old paths from standalone pre-11.5 packages and current stock slot bindings.
+# A recipe is only a candidate: dimensions and package read-back still gate replacement.
+for old, owner, slot, new in (
+    ('1058/1058001/Textures/T_1058001_Head_D', 'Head', 'BaseColor', 'T_Common_Head_D_1058'),
+    ('1055/1055001/Texture/T_1055001_Head_N', 'Head', 'Normal', 'T_Common_Head_N_1055'),
+    ('1048/1048304/Textures/T_1048304_Body_D', 'Body', 'BaseColor', 'T_Common_Body_D_1048_312'),
+    ('1063/1063001/Textures/T_1063001_Equip_01_D', 'Equip_01', 'BaseColor', 'T_Common_Equip_01_D_1063'),
+    ('1063/1063001/Textures/T_1063001_Equip_02_D', 'Equip_02', 'BaseColor', 'CommonDedup/T_Common_Equip_02_D_1063'),
+    ('1063/1063001/Textures/T_1063001_Equip_03_D', 'Equip_03', 'BaseColor', 'T_Common_Equip_03_D_1063'),
+):
+    hero, costume, *_ = old.split('/')
+    RELOCATIONS['Characters/' + old] = tuple(
+        (f'Characters/{hero}/{costume}/Materials/{form}MI_{costume}_{owner}', slot, _SHARED + new)
+        for form in ('', 'Lobby/')
+    )
+
+
 def plan(paths, stock):
     paths = tuple(paths)
     if len({path.casefold() for path in paths}) != len(paths):
@@ -57,8 +74,9 @@ def plan(paths, stock):
     absent = [path for path in paths if path not in stock and not path.startswith('Atelier/')]
     if not absent:
         return 'unchanged', 'No missing stock paths found in the package directory.', {}
+    scopes = {tuple(path.split('/')[:3]) for path in absent}
     if (any(path not in RELOCATIONS for path in absent) or
-            any(not Path(path).name.startswith('T_') or not path.startswith(_ULTRON) for path in paths)):
+            any(not Path(path).name.startswith('T_') or tuple(path.split('/')[:3]) not in scopes for path in paths)):
         return 'review', 'Some asset paths or other edits need manual review. No partial repair was made.', {}
     result = {path: RELOCATIONS[path] for path in absent}
     if any(m not in stock or target not in stock for bindings in result.values() for m, _, target in bindings):
@@ -188,8 +206,10 @@ def _replace(root, package, paths, recipes, expected):
                     original = material.read_material_original(owner).get('textures') or {}
                     if original.get(slot) != template:
                         raise ValueError('A game material binding changed: ' + Path(owner).name + ' / ' + slot)
-                    if _image_size(import_server.texture(template)) != size:
-                        raise ValueError('The current texture dimensions differ: ' + Path(old).name)
+                    stock_size = _image_size(import_server.texture(template))
+                    if stock_size != size:
+                        raise ValueError(f'{Path(old).name}: edited texture is {size[0]}×{size[1]}; '
+                                         f'current stock is {stock_size[0]}×{stock_size[1]}. No automatic resize.')
                     name = 'T_Repair_' + sha256((old + sha256(encoded).hexdigest()).encode()).hexdigest()[:16]
                     custom_texture.assign(owner, slot, png.name, encoded, template, str(project), name=name)
                     target = custom_texture.package_game_rel(owner, slot, name)

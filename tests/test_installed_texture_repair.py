@@ -23,6 +23,20 @@ class PlanTests(unittest.TestCase):
         self.assertEqual({MAT, MAT.replace('/Materials/', '/Materials/Lobby/')},
                          {m for m, _, _ in plan[BODY]})
 
+    def test_standalone_daredevil_package_keeps_its_current_diffuse(self):
+        old_normal = "Characters/1055/1055001/Texture/T_1055001_Head_N"
+        live_diffuse = "Characters/1055/1055001/Texture/T_1055001_Head_D"
+        status, _, plan = repair.plan([old_normal, live_diffuse], self.stock | {live_diffuse})
+        self.assertEqual("repairable", status)
+        self.assertEqual({old_normal}, plan.keys())
+        self.assertTrue(all(slot == "Normal" for _, slot, _ in plan[old_normal]))
+        self.assertTrue(all(path.startswith("Characters/1055/1055001/Materials/")
+                            for path, _, _ in plan[old_normal]))
+
+    def test_unrelated_costume_texture_is_not_carried_into_a_repair(self):
+        other = "Characters/1055/1055001/Texture/T_1055001_Head_D"
+        self.assertEqual("review", repair.plan([BODY, other], self.stock | {other})[0])
+
     def test_unknown_or_mixed_package_is_not_partially_replaced(self):
         for paths in ([BODY, OTHER], [BODY, MAT], [BODY, BODY.lower()]):
             self.assertEqual('review', repair.plan(paths, self.stock)[0])

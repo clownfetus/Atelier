@@ -76,8 +76,9 @@ changing them. **Fix and replace** runs the same checks and replaces only mods w
 verified repair. Close Marvel Rivals and exit Clean Test first. The original packages
 are backed up under `assets/repatch-backups`. The result lists each backup by name.
 
-The first repair set covers known Season 11.5 Ultron texture moves using the 4190311
-mapping. Repairs use private texture copies and bind only the listed materials; they
+The first repair set covers specific Season 11.5 texture moves using mapping 4190311.
+A known match can still need review if its dimensions differ or the rebuilt package
+does not pass verification. Repairs use private texture copies and bind only the listed materials; they
 never overwrite the game's shared textures. Unrecognised moves, mixed asset edits,
 overlapping mods and unreadable packages are left as they are. Checking the package
 does not verify its appearance in game. Keep backups until you have tested the result.

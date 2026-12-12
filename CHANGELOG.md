@@ -6,7 +6,7 @@ The app, installers and update checker identify each release by its full number,
 ## Unreleased
 
 - **Fix known moved textures in installed mods.** Check active packages from Mods,
-  then use Fix and replace to rebuild supported S11.5 Ultron texture edits and
+  then use Fix and replace to rebuild supported S11.5 texture edits and
   back up the originals. Unclear matches stay untouched.
 
 ## 1.2.19 — 2026-12-08
