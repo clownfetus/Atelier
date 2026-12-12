@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.20 — 2026-12-12
+
 A lot of textures moved into shared folders in 11.5. If you’ve got a folder full of old recolours, you can now try fixing them all in one go.
 
 - **Open Mods and click Repair mods folder.** Atelier checks the subfolders too, reconnects the texture links it can verify and saves copies. Click **Show report and copies** to see what worked and what still needs a look. Your installed mods stay as they are.
