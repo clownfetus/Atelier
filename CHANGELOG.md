@@ -5,6 +5,9 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+- **Find shared maps from the costume.** Used textures groups the game’s material
+  links by body, head and equipment and jumps to the exact Library card.
+
 ## 1.2.19 — 2026-12-08
 
 This patch fixes a few things that made the Library and viewer hard to trust: thumbnails that came out striped, previews that showed the original after an edit, and a summoned demon that opened the wrong mesh.

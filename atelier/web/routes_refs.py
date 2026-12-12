@@ -6,6 +6,20 @@ from atelier import asset_refs
 
 
 def register(app):
+    @app.get('/api/costume_textures')
+    def api_costume_textures():
+        from atelier.handlers import costume_textures
+
+        response.set_header("Cache-Control", "no-store")
+        try:
+            return costume_textures.find(request.query.get('skin_id', ''), request.query.get('view', 'gameplay'))
+        except ValueError as error:
+            response.status = 400
+            return {'ok': False, 'error': str(error)}
+        except (OSError, RuntimeError):
+            response.status = 503
+            return {'ok': False, 'error': 'Could not read this costume’s installed materials. Check your game files and mapping in Settings.'}
+
     @app.get('/api/asset_refs')
     def api_asset_refs():
         response.content_type = 'application/json'
