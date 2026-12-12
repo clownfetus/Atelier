@@ -5,6 +5,7 @@
 - [First-run setup](#first-run-setup) and [updates](#updates)
 - [Recolour your first costume](tutorials/first-recolour.md) and [build your first mod](#build-your-first-mod)
 - [Open a cooked mod](#open-a-cooked-mod)
+- [Fix installed texture paths](#fix-installed-texture-paths)
 - [Repatch an older mod](#repatch-an-older-mod)
 - [Preview and edit models](#model-studio-and-showcase) and [work in Blender](BLENDER.md#send-to-blender-or-export-a-portable-scene)
 - [Edit textures and materials](#textures-and-materials) and [replace a texture with your own image](tutorials/replace-a-texture.md)
@@ -67,6 +68,20 @@ packages and archives. When Atelier finds multiple packages, choose the one you 
 7z and RAR require the system archive reader. If your Windows build or Linux distribution cannot
 open the archive, extract it locally and choose the resulting folder. Extract archives that need an
 archive password before opening the mod in Atelier.
+
+## Fix installed texture paths
+
+In **Mods**, choose **Check texture paths** to scan active installed packages without
+changing them. **Fix and replace** runs the same checks and replaces only mods with a
+verified repair. Close Marvel Rivals and exit Clean Test first. The original packages
+are backed up under `assets/repatch-backups`. The result lists each backup by name.
+
+The first repair set covers specific Season 11.5 texture moves using mapping 4190311.
+A known match can still need review if its dimensions differ or the rebuilt package
+does not pass verification. Repairs use private texture copies and bind only the listed materials; they
+never overwrite the game's shared textures. Unrecognised moves, mixed asset edits,
+overlapping mods and unreadable packages are left as they are. Checking the package
+does not verify its appearance in game. Keep backups until you have tested the result.
 
 ## Repatch an older mod
 

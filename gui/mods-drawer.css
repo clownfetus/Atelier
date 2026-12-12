@@ -279,3 +279,11 @@
   min-height: 30px;
   font-size: var(--studio-text-detail);
 }
+
+.md-repair:not([hidden]) {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--studio-text-detail);
+}
+.md-repair p { margin: 6px 0; }
+.md-repair ul { margin: 6px 0; padding-inline-start: 18px; max-height: 100px; overflow: auto; overflow-wrap: anywhere; }
