@@ -189,6 +189,8 @@ Browse the [skills index](.agents/skills/README.md) or start with the [agent wor
 
 ## Support
 
+[![Donate to Tendo on Ko-fi](https://img.shields.io/badge/Donate_to_Tendo_on_Ko--fi-265DA8?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/tendo625)
+
 - <a id="updates"></a>[Update Atelier](docs/USER_GUIDE.md#updates) · [Latest release notes](https://github.com/clownfetus/Atelier/releases/latest) · [Changelog](CHANGELOG.md)
 - [Report an issue](https://github.com/clownfetus/Atelier/issues) with your Atelier version, operating system and steps to reproduce the problem.
 
