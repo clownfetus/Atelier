@@ -144,6 +144,36 @@ class ShellTransitionsTest(unittest.TestCase):
         expect(progress).to_have_count(0)
         expect(batch).to_be_enabled()
 
+    def test_activity_can_skip_only_the_current_folder_repair_candidate(self):
+        page = self.page
+        page.set_content('<div id="topbar"><button id="menu-btn">Menu</button></div>')
+        page.evaluate("""() => {
+            window.atelierProject = () => 'Fixture';
+            window.job = {id:'folder', kind:'repatch', label:'Folder repair', state:'running',
+              project:'Fixture', current:2, total:3, can_cancel:true, stage:'Checking B',
+              skip_mod:{name:'B.utoc', token:'only-b', pending:false}};
+            window.sent = [];
+            window.atelierFetch = async (path, options, project) => {
+                if (path.endsWith('/skip_mod')) {
+                    window.sent.push([path, JSON.parse(options.body), project]);
+                    window.job = {...window.job, skip_mod:{...window.job.skip_mod,pending:true}};
+                    return {ok:true,json:async()=>({ok:true,job:window.job})};
+                }
+                return {ok:true,json:async()=>({ok:true,jobs:[window.job]})};
+            };
+        }""")
+        self.load_script('job-tools.js')
+        page.evaluate("document.dispatchEvent(new Event('DOMContentLoaded'))")
+        page.locator('#job-activity').click()
+        skip = page.get_by_role('button', name='Skip this mod')
+        expect(skip).to_have_attribute('title', 'Skip B.utoc and continue')
+        skip.click()
+        self.assertEqual(page.evaluate('sent'), [['/api/jobs/folder/skip_mod', {'token': 'only-b'}, 'Fixture']])
+        expect(page.get_by_role('button', name='Skipping this mod…')).to_be_disabled()
+        expect(page.get_by_role('button', name='Cancel', exact=True)).to_be_enabled()
+        page.evaluate("window.job = {...job, skip_mod:undefined, can_cancel:false}; AtelierJobs.refresh()")
+        expect(skip).to_have_count(0)
+
     def test_open_export_review_updates_when_profiles_arrive(self):
         page = self.page
         page.set_content('<button id="install-btn">Export</button>')

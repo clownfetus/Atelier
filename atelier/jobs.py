@@ -32,6 +32,36 @@ class Cancelled(BaseException):
     """Bypass legacy per-asset 'except Exception: skip' handlers."""
 
 
+class ModSkipped(BaseException):
+    """Skip only the current private folder-repair candidate."""
+
+
+@contextmanager
+def skippable_mod(name):
+    job = current()
+    if job is None:
+        yield
+        return
+    event = threading.Event()
+    with job.manager.lock:
+        job.checkpoint()
+        job.skip_event = event
+        job.record["skip_mod"] = {"name": name, "token": uuid.uuid4().hex, "pending": False}
+        job.manager.save(job.record)
+    try:
+        with cancellation_scope(event):
+            yield
+    finally:
+        with job.manager.lock:
+            job.skip_event = None
+            job.record.pop("skip_mod", None)
+            job.manager.save(job.record)
+            # Whole-job Cancel takes precedence, including during a requested skip.
+            job.checkpoint()
+            if event.is_set():
+                raise ModSkipped()
+
+
 def current():
     return _current.get()
 
@@ -92,6 +122,7 @@ class Job:
         self.id = record["id"]
         self.cancelled = threading.Event()
         self.thread = None
+        self.skip_event = None
 
     def checkpoint(self):
         if self.cancelled.is_set():
@@ -100,7 +131,8 @@ class Job:
     def update(self, stage, current_count=None, total=None):
         self.checkpoint()
         with self.manager.lock:
-            self.record["stage"] = stage
+            if not (self.record.get("skip_mod") or {}).get("pending"):
+                self.record["stage"] = stage
             if current_count is not None:
                 self.record["current"] = current_count
             if total is not None:
@@ -126,6 +158,7 @@ class JobManager:
                 record = json.loads(path.read_text(encoding="utf-8"))
                 if str(uuid.UUID(record["id"])) != path.stem:
                     continue
+                record.pop("skip_mod", None)  # a restart never restores a per-mod control
                 if record["state"] in ACTIVE:
                     record.update(state="interrupted", can_cancel=False,
                                   error="Atelier closed before this job finished. Review the output before retrying.",
@@ -257,6 +290,22 @@ class JobManager:
                 return False
             job.cancelled.set()
             job.record.update(state="cancelling", stage="Stopping…")
+            self.save(job.record)
+            return True
+
+    def skip_mod(self, job_id, project, token):
+        with self.lock:
+            self.snapshot(job_id, project)
+            job = self.live.get(job_id)
+            if not job or job.record["kind"] != "repatch" or job.record["state"] != "running":
+                return False
+            current = job.record.get("skip_mod")
+            if (not job.record["can_cancel"] or not current or current["token"] != token
+                    or current["pending"] or job.skip_event is None):
+                return False
+            current["pending"] = True
+            job.record["stage"] = "Skipping this mod."
+            job.skip_event.set()
             self.save(job.record)
             return True
 

@@ -33,7 +33,12 @@ class FolderRepairTests(unittest.TestCase):
     @staticmethod
     def paths(toc):
         name = Path(toc).stem
-        part = {"current": "T_Current", "material": "MI_Head"}.get(name, "T_Old")
+        if name in ("vfx", "mixed"):
+            paths = [("../../../Marvel/Content/Marvel/VFX/Materials/MI_Pink.uasset", 0)]
+            if name == "mixed":
+                paths.append(("../../../Marvel/Content/Marvel/Characters/T_Old.uasset", 1))
+            return paths
+        part = {"current": "T_Current", "material": "MI_Head", "b-skip": "MI_Head"}.get(name, "T_Old")
         return [("../../../Marvel/Content/Marvel/Characters/" + part + ".uasset", 0)]
 
     def add(self, name, suffixes=(".utoc", ".ucas", ".pak")):
@@ -44,7 +49,7 @@ class FolderRepairTests(unittest.TestCase):
 
     def build_copy(self, source, base, *, package, links_only, work_dir):
         self.assertTrue(links_only)
-        self.assertTrue(Path(work_dir).is_relative_to(self.root / "cache"))
+        self.assertTrue(Path(work_dir).is_relative_to(self.root / ("jobs" if jobs.current() else "cache")))
         if "failed" in package.name:
             raise ValueError("read-back failed")
         if "stop" in package.name:
@@ -94,6 +99,72 @@ class FolderRepairTests(unittest.TestCase):
         for row in result["packages"]:
             if row["files"]:
                 self.assertIn("material.utoc", row["issues"][0])
+
+    def test_vfx_only_skips_and_mixed_still_runs(self):
+        self.add("vfx")
+        self.add("mixed")
+        result = self.run_folder()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.build.call_count, 1)
+        self.assertEqual(result["batch"]["vfx_skipped"], 1)
+        row = next(row for row in result["packages"] if row["name"] == "vfx.utoc")
+        self.assertEqual(row["skipped"], "VFX-only mod")
+        self.assertEqual(row["files"], [])
+
+    def test_user_skip_keeps_earlier_and_later_copies_and_rejects_stale_tokens(self):
+        from threading import Event
+
+        for name in ('a-first', 'b-skip', 'c-last'):
+            self.add(name)
+        started, release, next_started, next_release = Event(), Event(), Event(), Event()
+        build = self.build.side_effect
+
+        def waiting(source, base, **options):
+            if options['package'].name == 'b-skip.utoc':
+                # Interrupted work stays in its own temporary folder, even after a partial write.
+                Path(base + '.ucas').write_bytes(b'partial')
+                started.set()
+                if not release.wait(5):
+                    raise RuntimeError('skip test timed out')
+                jobs.checkpoint()
+            if options['package'].name == 'c-last.utoc':
+                next_started.set()
+                if not next_release.wait(5):
+                    raise RuntimeError('next mod test timed out')
+            return build(source, base, **options)
+
+        self.build.side_effect = waiting
+        manager = jobs.JobManager(self.root / 'jobs')
+        job = manager.submit('repatch', 'Folder repair', str(self.root), 'fixture', lambda _: self.run_folder())
+        worker = manager.live[job['id']].thread
+        try:
+            self.assertTrue(started.wait(5))
+            state = manager.snapshot(job['id'], 'fixture')
+            control = state['skip_mod']
+            self.assertEqual(control['name'], 'b-skip.utoc')
+            self.assertFalse(manager.skip_mod(job['id'], 'fixture', 'stale'))
+            with self.assertRaises(ValueError):
+                manager.skip_mod(job['id'], 'another-project', control['token'])
+            self.assertTrue(manager.skip_mod(job['id'], 'fixture', control['token']))
+            self.assertFalse(manager.skip_mod(job['id'], 'fixture', control['token']))
+            release.set()
+            self.assertTrue(next_started.wait(5))
+            self.assertFalse(manager.skip_mod(job['id'], 'fixture', control['token']))
+        finally:
+            release.set()
+            next_release.set()
+            worker.join(5)
+        state = manager.snapshot(job['id'], 'fixture')
+        self.assertEqual(state['state'], 'succeeded', state)
+        self.assertNotIn('skip_mod', state)
+        result = state['result']
+        self.assertEqual(result['batch']['user_skipped'], 1)
+        self.assertEqual(result['batch']['saved'], 2, result)
+        self.assertEqual(result['batch']['review'], 2)
+        self.assertTrue(all('b-skip.utoc' in row['issues'][0] for row in result['packages'] if row['files']))
+        self.assertEqual(len(result['artifacts']), 6)
+        self.assertFalse(any('b-skip' in path for path in result['artifacts']))
+        self.assertEqual((self.mods / 'b-skip.ucas').read_bytes(), b'original')
 
     def test_cancellation_after_an_earlier_copy_discards_the_entire_private_batch(self):
         self.add("first")

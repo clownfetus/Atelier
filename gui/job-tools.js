@@ -214,11 +214,36 @@
         if (result.backup) row.append(el('p', 'Backups: ' + result.backup, 'job-path'));
       }
       if (job.kind === 'repatch' && result.batch) {
-        const {saved, checked, review} = result.batch;
-        row.append(el('p', `${checked} checked · ${saved} saved · ${review} to review`));
+        const {saved, checked, review, user_skipped = 0, vfx_skipped = 0} = result.batch;
+        row.append(el('p', `${checked} scanned · ${saved} saved · ${review} to review`
+          + (user_skipped + vfx_skipped ? ` · ${user_skipped + vfx_skipped} skipped` : '')));
       }
       const outputPath = result.replacement?.path || result.pak_path || result.pak;
       if (outputPath) row.append(el('p', outputPath, 'job-path'));
+      if (job.state === 'running' && job.skip_mod?.token) {
+        const candidate = job.skip_mod;
+        const button = el('button', candidate.pending ? 'Skipping this mod…' : 'Skip this mod', 'btn');
+        button.type = 'button';
+        button.title = 'Skip ' + candidate.name + ' and continue';
+        button.disabled = candidate.pending;
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            const response = await request('/api/jobs/' + encodeURIComponent(job.id) + '/skip_mod', {
+              method: 'POST', headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({token: candidate.token}),
+            }, job.project);
+            if (response.job) notify(response.job);
+            await refresh();
+            if (!response.ok) window.toast?.(response.error || 'That mod is no longer active.', 'warning');
+          } catch (error) {
+            window.toast?.(error.message, 'warning');
+          } finally {
+            if (button.isConnected) button.disabled = candidate.pending;
+          }
+        });
+        row.append(button);
+      }
       if (active.has(job.state)) {
         const button = el('button', job.can_cancel ? 'Cancel' : 'Finishing file publication…', 'btn');
         button.disabled = !job.can_cancel || job.state === 'cancelling';

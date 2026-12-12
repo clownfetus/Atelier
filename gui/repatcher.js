@@ -258,7 +258,7 @@
   });
 
   function showBatch(result, response, project) {
-    const {checked, saved, links, review: issues, unchanged} = response.batch;
+    const {checked, saved, links, review: issues, unchanged, vfx_skipped = 0, user_skipped = 0} = response.batch;
     const title = document.createElement("strong");
     title.textContent = checked + " checked · " + saved + (saved === 1 ? " copy saved" : " copies saved");
     result.dataset.state = issues ? "warning" : "success";
@@ -270,6 +270,14 @@
     }
     showChanges(result, "Needs review", response.packages.filter(row => row.issues.length).map(row =>
       [row.name, row.files.length ? "Copy saved in Review" : "No copy saved", ...row.issues].join("\n")));
+    if (vfx_skipped || user_skipped) {
+      result.append(document.createElement("br"),
+        `${vfx_skipped + user_skipped} skipped (${[
+          vfx_skipped ? vfx_skipped + " VFX-only" : "", user_skipped ? user_skipped + " by request" : "",
+        ].filter(Boolean).join(", ")})`);
+      showChanges(result, "Skipped mods", response.packages.filter(row => row.skipped).map(row =>
+        `${row.name}: ${row.skipped}`));
+    }
     showChanges(result, "Verified copies", response.packages.filter(row => row.files.length).map(row =>
       [row.name, ...row.files, ...row.links.map(link =>
         `${link.material} · ${link.slot}\n${link.before} → ${link.after}`)].join("\n")));

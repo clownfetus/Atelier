@@ -227,6 +227,17 @@ def api_job_cancel(job_id):
             "error": None if accepted else "This job has finished or is publishing its files; cancellation is unavailable."}
 
 
+@app.post("/api/jobs/<job_id>/skip_mod")
+def api_job_skip_mod(job_id):
+    project = get_active_project_for_request()
+    body = request.json
+    token = body.get("token") if isinstance(body, dict) else None
+    manager = jobs.manager()
+    accepted = manager.skip_mod(job_id, project, token)
+    return {"ok": accepted, "job": manager.snapshot(job_id, project),
+            "error": None if accepted else "That mod is no longer active or already being skipped."}
+
+
 def _submit_job(kind, label, work, on_finish=None):
     job = jobs.manager().submit(kind, label, get_import_root(), get_active_project_for_request(), work, on_finish)
     return {"ok": True, "job_id": job["id"], "job": job}

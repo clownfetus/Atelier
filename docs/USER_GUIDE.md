@@ -124,9 +124,13 @@ does not verify its appearance in game. Keep backups until you have tested the r
 Click **Mods → Repair mods folder** to check the installed mods folder set in
 Settings, including its subfolders. The same button is in **Menu → Repatch a mod**.
 For a different collection, use
-**Choose folder… → Repair all in folder**. You can follow or cancel the job in **Activity**.
+**Choose folder… → Repair all in folder**. In **Activity**, use **Skip this mod** to stop the current package and keep
+earlier work, or **Cancel** to discard the unpublished batch. VFX-only mods are
+skipped automatically; mixed costume and VFX mods are still checked.
 This operation only repairs moved texture links. It leaves your installed files and
-project alone.
+project alone. Atelier reads material imports directly when it can. An unreadable
+or ambiguous import still goes through the regular repair checks; it is not
+treated as a clean result.
 
 **Show report and copies** opens a new export folder. The report lists the result for
 each package and any unreadable archives. **Repaired** contains verified copies.
