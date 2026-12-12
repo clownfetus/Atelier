@@ -495,6 +495,8 @@ def run_appearance_checks(page, context, url, report, checks):
         expect(donate).to_have_attribute('href', 'https://ko-fi.com/tendo625')
         expect(donate).to_have_attribute('target', '_blank')
         expect(donate).to_have_attribute('rel', 'noopener noreferrer')
+        assert tab.evaluate("AtelierIcons.hasSymbol('heart')")
+        expect(donate.locator('svg[data-lucide="heart"]')).to_be_visible()
         donate.focus()
         expect(donate).to_be_in_viewport(ratio=1)
         checks.append('About links to Tendo’s Ko-fi in a separate tab and remains keyboard accessible')
