@@ -34,9 +34,20 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
                 "Review the imported model size in 3D."]
     def replacement(route):
         replaced.append(route.request.post_data_buffer)
-        route.fulfill(json={'ok':True,'state':'fit-preview','fit_token':'fixture-proof','validation':{'lods':2,'retained_weight_vertices':20,'transferred_weight_vertices':10,
-            'preserved_parts':['Sleeve'], 'warnings':warnings}})
+        if len(replaced) == 2:
+            return route.fulfill(json={'ok':False,'error':'Could not preview these materials.'})
+        materials = ['Face', 'Hair', 'Sleeve']
+        revised = len(replaced) == 3
+        route.fulfill(json={'ok':True,'state':'fit-preview','fit_token':'fixture-proof-'+str(len(replaced)),
+            'validation':{'lods':2,'retained_weight_vertices':20,'transferred_weight_vertices':10,
+            'preserved_parts':['Sleeve'], 'warnings':warnings, 'materials':materials,
+            'imported_slots':[{'source':'Donor hair','targets':['Hair' if revised else 'Face'],'matched':False}],
+            'material_donors':{'Hair':'Characters/Test/Materials/MI_Donor_Hair'} if revised else {}}})
     tab.route('**/api/mesh_replace',replacement)
+    tab.route('**/api/material_sources?*',lambda route:route.fulfill(json={
+        'ok':True,'materials':['Characters/Test/Materials/MI_Donor_Hair'],
+        'labels':{'Characters/Test/Materials/MI_Donor_Hair':'Donor hair'},'more':False}))
+    tab.route('**/api/mesh_fit_discard',lambda route:route.fulfill(json={'ok':True}))
     try:
         tab.goto(url);tab.wait_for_function('window.AtelierMeshEdit && window.atelierProject?.()')
         tab.wait_for_selector('.hero-portrait.loaded')
@@ -73,6 +84,24 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
         assert 'original parts' in tab.locator('.mesh-fit-proof').inner_text()
         assert tab.locator('#mesh-edit-status').evaluate('el=>getComputedStyle(el).whiteSpace')=='pre-wrap'
         tab.screenshot(path=str(report/'model-replacement-dialog.png'))
+        tab.get_by_role('combobox',name='Donor hair').select_option('Hair')
+        tab.get_by_role('searchbox',name='Find a donor').fill('donor hair')
+        tab.get_by_role('button',name='Find materials').click()
+        tab.get_by_role('combobox',name='Matching donor materials').select_option('Characters/Test/Materials/MI_Donor_Hair')
+        tab.get_by_role('button',name='Use donor').click()
+        tab.get_by_role('checkbox',name='I checked the replacement in motion.').check()
+        assert tab.get_by_role('button',name='Use replacement').is_disabled()
+        tab.get_by_role('button',name='Preview slot changes').click()
+        tab.get_by_text('Could not preview these materials.',exact=True).wait_for()
+        assert tab.get_by_role('button',name='Use replacement').is_disabled()
+        tab.get_by_role('button',name='Preview slot changes').click()
+        tab.get_by_text('Donor links checked.',exact=False).wait_for()
+        assert b'"material_slot_map":{"Donor hair":"Hair"}' in replaced[2]
+        assert b'"material_donors":{"Hair":"Characters/Test/Materials/MI_Donor_Hair"}' in replaced[2]
+        tab.get_by_role('checkbox',name='I checked the replacement in motion.').check()
+        assert tab.get_by_role('button',name='Use replacement').is_enabled()
+        checks.append('Material slot choices use names and a searched donor; a failed refit retains choices and only the refreshed proof can be accepted')
+        tab.screenshot(path=str(report/'model-material-slots.png'))
         tab.get_by_role('button',name='Discard fit').click()
         # A real Khronos structural error must be reported before any upload.
         tab.locator('#mesh-edit-overlay input[type=file]').set_input_files({
@@ -80,7 +109,7 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
         tab.wait_for_function("document.getElementById('mesh-edit-status').textContent.includes('GLB structure check failed')")
         assert '/accessors/0' in tab.locator('#mesh-edit-status').inner_text()
         assert tab.locator('#mesh-replace-choose').is_enabled()
-        assert len(replaced)==1
+        assert len(replaced)==3
         checks.append('Malformed GLB accessor rejected locally before upload; retry stays available')
         # A failed preflight arrives as plain multiline text. Keep every line,
         # keyboard scrolling and the retry/close buttons reachable on a small screen.

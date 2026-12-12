@@ -5,19 +5,20 @@
   let targets,bodyList,weaponList,weaponStatus,fitRow,targetGeneration=0,targetRequest;
   let returnContext = {}, busyProject = '', stopWorking = null;
   let content, proofPanel, proofHost, scrub, scrubTime, motionStatus, materialStatus, fitStatus;
-  let confirmFit, acceptFit, blenderFit, discardFit, rest, fit = null, proofRequest;
+  let confirmFit, acceptFit, blenderFit, discardFit, rest, slotReview, fit = null, proofRequest;
   const postJSON=(url, body, project)=>atelierFetch(url,{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),project
   }).then(response=>response.json());
   function resetProof(discard=true){
     const old=fit;fit=null;proofRequest?.abort();proofRequest=null;
     proofPanel.hidden=acceptFit.hidden=blenderFit.hidden=discardFit.hidden=true;
+    slotReview.replaceChildren();
     content.hidden=false;choose.hidden=preview.hidden=false;confirmFit.checked=false;confirmFit.disabled=true;
     acceptFit.disabled=true;scrub.disabled=true;rest.hidden=true;scrubTime.textContent='Rest pose';
     if(old && discard)void postJSON('/api/mesh_fit_discard',{fit_token:old.token},old.project).catch(()=>{});
   }
-  async function displayProof(result,project,target){
-    fit={token:result.fit_token,project,target};const active=fit;
+  async function displayProof(result,project,target,files,options){
+    fit={token:result.fit_token,project,target,files,options,dirty:false};const active=fit;
     const request=proofRequest=new AbortController();
     proofPanel.hidden=acceptFit.hidden=blenderFit.hidden=discardFit.hidden=false;
     acceptFit.disabled=true;blenderFit.disabled=false;
@@ -25,7 +26,20 @@
     const info=result.validation || {},bundle=info.material_bundle;
     fitStatus.textContent='Fit: '+info.lods+' detail levels checked. '+(info.retained_weight_vertices ?? 0)+' vertices kept their weights; '+(info.transferred_weight_vertices ?? 0)+' used transferred weights.';
     motionStatus.textContent='Motion: loading the comparison…';
-    materialStatus.textContent=bundle?'Materials: '+bundle.textures+' textures prepared for saving. This preview shows geometry only.':'Materials: no new textures assigned. This preview shows geometry only.';
+    const donors=info.material_donors || {};
+    materialStatus.textContent=Object.keys(donors).length
+      ? 'Donor links checked. Highlighted slots show base colour where available, not the full game shader.'
+      : bundle?'Materials: '+bundle.textures+' textures prepared for saving. This preview shows geometry only.'
+      :'Materials: no new textures assigned. This preview shows geometry only.';
+    AtelierMeshSlotReview.mount(slotReview,info,options,{
+      search:query=>atelierFetch('/api/material_sources?q='+encodeURIComponent(query),{project}).then(r=>r.json()),
+      preview:choices=>replace(active.files,choices,active),
+      onDirty:dirty=>{
+        active.dirty=dirty;
+        if(dirty)confirmFit.checked=false;
+        acceptFit.disabled=dirty || !confirmFit.checked || confirmFit.disabled;
+      }
+    });
     if(info.preserved_parts?.length)fitStatus.textContent+=' Kept '+info.preserved_parts.length+' original parts (shown in teal).';
     proofPanel.querySelector('h3').focus();
     try{
@@ -33,7 +47,7 @@
       if(fit!==active || request.signal.aborted)return;
       const result=await showMeshFit({
         host:proofHost,scrub,readout:scrubTime,motion:motionStatus,rest,project,path:target.game_rel,
-        token:active.token,signal:request.signal,preserved:info.preserved_parts || []
+        token:active.token,signal:request.signal,preserved:info.preserved_parts || [],materials:info.material_previews || []
       });
       if(fit!==active || !result)return;
       confirmFit.disabled=false;
@@ -47,7 +61,7 @@
     }
   }
   async function publishFit(){
-    if(busy||!fit||!confirmFit.checked||confirmFit.disabled||fit.project!==atelierProject())return;
+    if(busy||!fit||fit.dirty||!confirmFit.checked||confirmFit.disabled||fit.project!==atelierProject())return;
     const active=fit,{target,project}=active;
     busy=true;acceptFit.disabled=discardFit.disabled=blenderFit.disabled=true;cancel.hidden=false;
     choose.disabled=preview.disabled=true;confirmFit.disabled=true;busyProject=project;
@@ -225,9 +239,10 @@
     const timeline=el('div',undefined,'mesh-fit-timeline');timeline.append(scrub,scrubTime,rest);
     fitStatus=el('p');motionStatus=el('p');motionStatus.setAttribute('role','status');materialStatus=el('p');
     const confirmation=el('label',undefined,'mesh-fit-confirm');
-    confirmFit=el('input');confirmFit.type='checkbox';confirmFit.addEventListener('change',()=>acceptFit.disabled=!confirmFit.checked);
+    confirmFit=el('input');confirmFit.type='checkbox';confirmFit.addEventListener('change',()=>acceptFit.disabled=!confirmFit.checked||Boolean(fit?.dirty));
     confirmation.append(confirmFit,el('span','Check the preview first.'));
-    proofPanel.append(proofTitle,labels,proofHost,timeline,fitStatus,motionStatus,materialStatus,confirmation);
+    slotReview=el('div',undefined,'mesh-slot-review');
+    proofPanel.append(proofTitle,labels,proofHost,timeline,fitStatus,motionStatus,materialStatus,slotReview,confirmation);
     content=el('div',undefined,'mesh-edit-content');
     const advanced=el('details',undefined,'mesh-import-details');advanced.append(el('summary','Advanced fit and texture options'),rigHelp,coverage,repairRow,unitsRow,options,placement,textures,companions);
     const steps=el('p','Drop a model here or choose a file. Atelier fits it to the game rig so you can preview it before adding it to your mod.','mesh-fit-drop');
@@ -269,16 +284,18 @@
       refreshSidebarEntry(target.game_rel,target.name,'');renderGrid();await open(target,context);
     }catch(error){toast(error.message,'warning');}
   }
-  async function replace(files){
-    if(busy||fit)return;
-    for(const control of Object.values(importControls))if(!control.checkValidity()){control.reportValidity();return;}
+  async function replace(files,choices=null,previous=null){
+    if(busy||(fit && fit!==previous) || (previous && previous.project!==atelierProject()))return;
+    if(!previous)for(const control of Object.values(importControls))if(!control.checkValidity()){control.reportValidity();return;}
     const project=atelierProject(),target={...item},form=new FormData();form.append('game_rel',target.game_rel);form.append('review','1');for(const file of files)form.append('files',file,file.name);
-    form.append('options',JSON.stringify(Object.fromEntries(Object.entries(importControls).map(([key,control])=>[key,control.tagName==='SELECT'?control.value:control.type==='number'?control.valueAsNumber:control.checked]))));
+    const options=choices || Object.fromEntries(Object.entries(importControls).map(([key,control])=>[key,control.tagName==='SELECT'?control.value:control.type==='number'?control.valueAsNumber:control.checked]));
+    form.append('options',JSON.stringify(options));
+    slotReview.inert=true;
     busy=true;choose.disabled=preview.disabled=true;for(const control of [...Object.values(importControls),...targets.querySelectorAll('button')])control.disabled=true;cancel.hidden=false;busyProject=project;
     try{
       const glbs=files.filter(file=>/\.glb$/i.test(file.name));
       let glbNote='';
-      if(glbs.length===1){
+      if(!previous && glbs.length===1){
         showStatus('Checking GLB structure…');showMotion();
         glbCheck=new AbortController();
         const check=await checkGlb(glbs[0],glbCheck.signal);
@@ -301,9 +318,10 @@
       if(info.repaired_weight_vertices)notes.push('Some weights were repaired to fit the game rig. Check those parts in motion.');
       notes.push(...(info.material_bundle?.notes||[]));
       showStatus('Preview only. No changes have been added to the mod tray.', notes);
-      void displayProof(result,project,target);
+      if(previous)resetProof();
+      void displayProof(result,project,target,files,options);
     }catch(error){showStatus(error.message);}
-    finally{glbCheck=null;stopMotion();busy=false;choose.disabled=preview.disabled=false;for(const control of [...Object.values(importControls),...targets.querySelectorAll('button')])control.disabled=false;cancel.hidden=true;input.value='';}
+    finally{glbCheck=null;stopMotion();busy=false;slotReview.inert=false;choose.disabled=preview.disabled=false;for(const control of [...Object.values(importControls),...targets.querySelectorAll('button')])control.disabled=false;cancel.hidden=true;input.value='';}
   }
   window.AtelierMeshEdit=Object.freeze({add,open,replace});
 })();

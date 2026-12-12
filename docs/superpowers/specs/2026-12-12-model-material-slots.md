@@ -1,0 +1,5 @@
+# Model replacement material slots
+
+In Review replacement, show imported material groups beside the target mesh slots. Confirm exact name matches, label geometry-based fallback as automatic, and allow a named target to be selected for each imported group. No list-order matching. Map a hair group to the target hair slot and optionally link an installed donor MI from another costume. Use a fresh preview before accepting any changes. Show affected sections in the model and distinguish that from validating game shaders.
+
+The first fit stays fast and behaves as before. Re-preview reuses the user-selected files and publishes nothing; a failed attempt leaves the prior proof and the user's choices intact. Passing the fit commits the same validated choices as the geometry. Export repoints only the named slots on the replacement mesh; other meshes, material packages, the game and projects stay untouched. Donors must resolve to exact installed material instances. No automatic target or donor for ambiguous names. This feature is required for the held next patch.

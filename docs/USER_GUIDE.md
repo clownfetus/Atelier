@@ -199,7 +199,14 @@ rebuilt detail levels without adding anything to the mod tray.
 
 - **Preview the fit** compares the original and replacement at the same camera
   angle and frame. Scrub the game idle if available, or check the rest pose.
-  The two previews show geometry; texture assignments are reported separately.
+  The previews show geometry. A linked donor is highlighted and shows its base
+  colour when available; game shader effects are not reproduced here.
+- In **Material slots**, select a target slot for each imported part that needs
+  remapping. For a hair swap, match the imported hair to the target hair slot.
+  Under **Find a donor**, search by costume or material name and choose **Use
+  donor** to link an installed material on that mesh slot only. **Preview slot
+  changes** reruns the checks before you can save. Room lighting, dye, and
+  costume-specific material overrides still need an in-game check.
 - **Use replacement** adds the exact fitted mesh to your mod tray after you
   confirm the review. It does not install the mod. **Discard fit** leaves any
   existing project edits intact.
