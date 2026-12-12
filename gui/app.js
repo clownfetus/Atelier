@@ -539,7 +539,12 @@ function renderLibraryBanner(path) {
     if (window.AtelierViewport) window.AtelierViewport.open(skinId, `3D Preview — ${skinId}`);
     else toast("3D viewport failed to load", "warning");
   } : null;
-  return window.AtelierContinuity?.banner(path, _pathLabels, _folderArtwork, inspect);
+  const textures = skinId ? (opener, name) => window.AtelierCostumeTextures?.open({
+    skin:skinId, name, opener,
+    returnFocus:() => nav.path === path ? document.getElementById('library-costume-textures') : null,
+    openAsset:(gameRel, project) => revealLibraryAsset({gameRel, fileType:'texture'}, project),
+  }) : null;
+  return window.AtelierContinuity?.banner(path, _pathLabels, _folderArtwork, inspect, textures);
 }
 
 function showLibraryLoading(area) {

@@ -10,6 +10,9 @@ The app, installers and update checker identify each release by its full number,
 - **Fix known moved textures in installed mods.** Check active packages from Mods,
   then use Fix and replace to rebuild supported S11.5 texture edits and
   back up the originals. Unclear matches stay untouched.
+- **Find shared maps from the costume.** Used textures opens exact Library cards,
+  shows which materials use shared maps, and offers **Copy path** for reference-only
+  files. Supported summons appear under **Ability equipment**.
 
 ## 1.2.19 — 2026-12-08
 
