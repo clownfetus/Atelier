@@ -93,6 +93,43 @@ def overlay_rebuilt_assets(source, stage, rebuilt):
                 old_sidecar.unlink(missing_ok=True)
 
 
+def isolate_optional_mips(container, root):
+    """retoc can append a game's optional mip after the selected mod's chunk.
+
+    Resolve ownership by package ID in the selected TOC. Only touch the private
+    unpack directory. Never keep a game-only mip or accept an unverified prefix.
+    """
+    import io_lib
+
+    root = Path(root)
+    optional = list(root.rglob("*.uptnl"))
+    if not optional:
+        return
+    toc = io_lib.parse_toc(str(container))
+    owners = {name.replace("\\", "/").removeprefix("../../../").lower(): toc.chunk_ids[i][:8]
+              for name, i in io_lib.parse_dir_index(toc) if name.lower().endswith(".uasset")}
+    chunks = {chunk[:8]: i for i, chunk in enumerate(toc.chunk_ids) if chunk[-1] == 3}
+    for path in optional:
+        jobs.checkpoint()
+        owner = owners.get(path.relative_to(root).with_suffix(".uasset").as_posix().lower())
+        if not owner:
+            raise ValueError(f"Cannot identify the optional mip for {path.name}.")
+        if owner not in chunks:
+            path.unlink()
+            continue
+        i = chunks[owner]
+        size = toc.offlen[i][1]
+        if path.stat().st_size == size:
+            continue
+        if not 0 < size < path.stat().st_size or size > 256 * 1024 * 1024:
+            raise ValueError(f"Invalid optional mip size for {path.name}.")
+        original = io_lib.read_chunk(toc, str(Path(container).with_suffix(".ucas")), i)
+        with path.open("r+b") as stream:
+            if len(original) != size or stream.read(size) != original:
+                raise ValueError(f"Optional mip read-back failed for {path.name}.")
+            stream.truncate(size)
+
+
 def _packed_inventory(root):
     inventory = {}
     for path in root.rglob("*"):
@@ -110,7 +147,7 @@ def _packed_inventory(root):
     return inventory
 
 
-def publish(stage, companion, output, work, pack, unpack):
+def publish(stage, companion, output, work, pack, unpack, *, verify=None):
     stage = Path(stage)
     packed_dir = Path(work, "packed")
     jobs.progress("Packing repaired assets…")
@@ -126,5 +163,7 @@ def publish(stage, companion, output, work, pack, unpack):
     unpack(packed.with_suffix(".utoc"), readback)
     if _packed_inventory(stage) != _packed_inventory(readback):
         raise RuntimeError("Package read-back did not match the staged assets.")
+    if verify:
+        verify(readback)
     jobs.checkpoint()
     publish_files(artifacts, str(Path(output).parent))

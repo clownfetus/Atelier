@@ -86,5 +86,64 @@ def run_mod_repair_checks(context, url, report, checks):
         assert panel.get_by_role('button', name='Save repaired copy').count() == 0
         checks.append('The startup scan runs in the background and offers only confirmed repairs')
         checks.append('Repatch shows uncertain material checks without offering repair')
+
+        old = 'Characters/1000/1000001/Textures/T_1000001_Head_D'
+        owner = 'Characters/1000/1000001/Materials/Lobby/MI_1000001_Head'
+        link = {'material': owner, 'slot': 'BaseColor', 'before': 'Characters/Common/Textures/T_Shared',
+                'after': old}
+
+        def repatch(route):
+            if route.request.post_data_json.get('folder_repair'):
+                assert route.request.post_data_json == {'folder_repair': True, 'background': True}
+                route.fulfill(json={'ok': True, 'batch': {'checked': 3, 'saved': 1, 'review': 1, 'unchanged': 1, 'links': 1},
+                                    'packages': [{'name': 'Outfit.utoc', 'links': [link],
+                                                  'files': ['Repaired/Outfit.pak'], 'issues': []},
+                                                 {'name': 'Gloves.utoc', 'links': [], 'files': [],
+                                                  'issues': ['No confirmed current texture.']}],
+                                    'report': 'exported/Texture repairs.json'})
+                return
+            options = route.request.post_data_json['cooked_repair']
+            assert options['relink_textures']
+            if 'extra_links' not in options:
+                route.fulfill(json={'ok': False, 'error': 'No applicable changes were found.',
+                                    'manifest': {'unlinked_textures': [old]}})
+                return
+            assert options['extra_links'] == [{'texture': old, 'material': owner, 'slot': 'BaseColor'}]
+            route.fulfill(json={'ok': True, 'mod': 'Outfit', 'manifest': {'texture_links': [link]}})
+
+        page.route('**/api/repatch', repatch)
+        page.set_viewport_size({'width': 1024, 'height': 768})
+        page.emulate_media(color_scheme='dark', reduced_motion='reduce')
+        panel.locator('#repatch-run').click()
+        panel.get_by_role('button', name='Link a missing texture…').click()
+        panel.get_by_label('Current material path').fill(owner)
+        panel.get_by_label('Texture slot', exact=True).fill('BaseColor')
+        body = panel.locator('.repatch-body')
+        assert body.evaluate('node => node.scrollWidth <= node.clientWidth')
+        panel.locator('#repatch-extra-links').evaluate('node => node.scrollIntoView({block:"center"})')
+        page.screenshot(path=str(report / 'repatch-manual-link.png'), animations='disabled')
+        panel.locator('#repatch-run').click()
+        panel.get_by_text('Review restored texture links').click()
+        panel.get_by_text(owner, exact=False).last.scroll_into_view_if_needed()
+        result = panel.locator('#repatch-result')
+        assert '1 texture link restored' in result.inner_text()
+        assert old in result.inner_text() and owner in result.inner_text()
+        assert body.evaluate('node => node.scrollWidth <= node.clientWidth')
+        page.emulate_media(color_scheme='light', reduced_motion='no-preference')
+        body.evaluate('node => node.scrollTop = node.scrollHeight')
+        page.screenshot(path=str(report / 'repatch-restored-links.png'), animations='disabled')
+        page.evaluate('openRepatcher()')
+        page.screenshot(path=str(report / 'repatch-folder-start.png'), animations='disabled')
+        panel.get_by_role('button', name='Repair mods folder').click()
+        result.get_by_text('Needs review').click()
+        assert 'Gloves.utoc' in result.inner_text()
+        assert '3 checked · 1 copy saved' in result.inner_text()
+        assert body.evaluate('node => node.scrollWidth <= node.clientWidth')
+        body.evaluate('node => node.scrollTop = 0')
+        page.screenshot(path=str(report / 'repatch-folder.png'), animations='disabled')
+        checks.append('One click checks the configured mods folder and separates verified copies from unresolved items')
+        page.keyboard.press('Escape')
+        panel.wait_for(state='hidden')
+        checks.append('Repatch accepts an exact missing texture slot and shows both verified paths in a narrow window')
     finally:
         page.close()

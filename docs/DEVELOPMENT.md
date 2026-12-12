@@ -87,6 +87,33 @@ On first run, select your Marvel Rivals installation. The wizard fetches the
 current key and mapping when available. See [first-run setup](USER_GUIDE.md#first-run-setup)
 for manual setup and Blender paths.
 
+## Keeping Repatch texture history current
+
+An Unreal `.usmap` describes how to decode properties. Paths can change even when
+that schema stays the same. Repatch uses full game texture paths, material instance
+paths and texture parameter names. Keep the current mapping for writing and use
+older mappings only for reading supported older packages.
+
+- On original game material reads, Atelier records mounted character Texture2D slots
+  in `_state/texture-history.sqlite3`. Before saving a newly built, complete game index,
+  it checks which observed paths disappeared. Failed builds cannot retire links.
+  On repair, the current game material decides where the slot points today.
+- The bundled `atelier/texture_bindings.json.gz` covers users without local history.
+  Run `python scripts/update_texture_bindings.py` with a clean, configured game and
+  native reader before and after content updates to extend it. If a previous game
+  is no longer available, use `--previous-cache <old _cache directory>` with a
+  matching clean index and original native material previews. Only cached materials
+  can be recovered this way. Use `--output <file>` for a separate catalogue.
+- Review additions as path and slot metadata only. Never ship caches, keys, material
+  values or images. Both forms of history retain earlier names through repeated moves.
+  New textures need a catalogue entry or an observed binding before they disappear.
+
+Run `python -m unittest tests.test_texture_repair tests.test_folder_repair` and the
+`--mod-repair-only` browser smoke. For a native check, use an isolated data directory
+and copies of an old texture override, an old material and a current mod. Compare input
+hashes and verify the packed inventory and changed slots after unpacking. Check
+conflicts and skipped items in the report before any in-game testing.
+
 ## Build a release
 
 Successful `Checks` runs for pushes to `main` now queue an automatic patch release.

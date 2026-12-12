@@ -121,7 +121,7 @@ def _packages(items, archive=None, prefix=''):
         yield Package(identity, label, files, archive, signed)
 
 
-def catalog(source, children=None):
+def catalog(source, children=None, *, archive_problem=None):
     """Describe possible package sets without writing or unpacking their contents."""
     source = os.path.abspath(source)
     if os.path.isdir(source):
@@ -130,7 +130,14 @@ def catalog(source, children=None):
         loose = [(relative(path), path) for path in children if path.lower().endswith(_SIDE_FILES)]
         packages = list(_packages(loose))
         for archive in (path for path in children if path.lower().endswith(mod_archive.EXTENSIONS)):
-            packages.extend(_packages(_archives(archive), archive, relative(archive) + ' / '))
+            try:
+                group = list(_packages(_archives(archive), archive, relative(archive) + ' / '))
+            except (OSError, ValueError, RuntimeError) as error:
+                if archive_problem is None:
+                    raise
+                archive_problem(relative(archive), str(error))
+                continue
+            packages.extend(group)
             if len(packages) > mod_archive.MAX_ENTRIES:
                 raise ValueError('The folder exceeds the Open Mod package limit.')
     elif source.lower().endswith(mod_archive.EXTENSIONS):

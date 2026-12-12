@@ -159,7 +159,8 @@ class CookedRepairTests(unittest.TestCase):
             output.write_bytes(b"restored companion")
             return 2
 
-        with (patch.object(repatch, "decode_source", return_value=(({}, {}, {("scalar", "Value"): 1}), False)),
+        with (patch.object(repatch, "decode_source", return_value=(({}, {}), False)),
+              patch.object(repatch, "parameter_values", return_value={("scalar", "Value"): 1}),
               patch.object(repatch, "stage_rebuilt_material", side_effect=rebuild),
               patch.object(repatch, "pak_game_path", side_effect=lambda path: "Marvel/Content/Marvel/" + path),
               patch("atelier.handlers.file_repair.restore_legacy_pak", side_effect=restore)):

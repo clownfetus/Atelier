@@ -1105,13 +1105,17 @@
   <div class="modal repatch-modal" role="dialog" aria-modal="true" aria-labelledby="repatch-title">
     <div class="repatch-head">
       <h2 id="repatch-title"><i data-lucide="wrench" size="18" style="color:var(--acc)"></i> Repatch a mod</h2>
-      <span class="muted">Port an older or broken mod to the current game patch</span>
+      <span class="muted">Update mods for the current game patch</span>
       <button class="sb-clear" id="repatch-close" title="Close"><i data-lucide="x" size="16"></i></button>
     </div>
     <div class="repatch-body">
+      <div class="repatch-batch">
+        <p class="repatch-desc" id="repatch-batch-hint">Check all installed mods for moved textures. Save repaired copies separately.</p>
+        <button class="btn primary" id="repatch-batch" aria-describedby="repatch-batch-hint">Repair mods folder</button>
+      </div>
       <p class="repatch-desc">
-        Rebuilds material and texture overrides for the current patch and applies available cooked physics
-        and visibility repairs. Repatch restores recoverable PAK file names and saves a separate copy by default.
+        <strong>Repatch one package</strong> to rebuild materials and textures, reconnect moved textures
+        and repair supported physics, visibility and PAK file names.
       </p>
       <div class="repatch-pickers">
         <button class="btn" id="repatch-pick"><i data-lucide="folder-open" size="14"></i> Choose mod…</button>
@@ -1140,6 +1144,10 @@
       <details class="repatch-repair-options">
         <summary>Cooked asset options</summary>
         <fieldset id="repatch-cooked-options">
+          <label><input type="checkbox" id="repatch-relink" checked> Reconnect moved textures</label>
+          <p class="repatch-desc">Uses the original material slots to keep edits local to the costume.
+            Review any added materials for conflicts with other mods.</p>
+          <div id="repatch-extra-links" hidden></div>
           <label><input type="checkbox" id="repatch-kawaii" checked> Repair KawaiiPhysics</label>
           <div id="repatch-kawaii-settings">
             <label><input type="checkbox" id="repatch-rebuild-chains"> Rebuild existing physics chains</label>
@@ -1166,7 +1174,7 @@
       <button class="btn" id="repatch-check" disabled>Check for repairable issues</button>
       <div id="repatch-repair-results" class="repatch-repair-results" aria-live="polite"></div>
       <button class="btn primary" id="repatch-run" disabled><i data-lucide="wrench" size="14"></i> <span id="repatch-run-label">Repatch</span></button>
-      <div id="repatch-result" class="repatch-result-card" style="display:none"></div>
+      <div id="repatch-result" class="repatch-result-card" role="status" style="display:none"></div>
     </div>
   </div>
 </div>
