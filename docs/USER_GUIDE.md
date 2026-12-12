@@ -6,6 +6,7 @@
 - [Recolour your first costume](tutorials/first-recolour.md) and [build your first mod](#build-your-first-mod)
 - [Open a cooked mod](#open-a-cooked-mod)
 - [Find textures used by a costume](#find-textures-used-by-a-costume)
+- [Fix installed texture paths](#fix-installed-texture-paths)
 - [Repatch an older mod](#repatch-an-older-mod)
 - [Preview and edit models](#model-studio-and-showcase) and [work in Blender](BLENDER.md#send-to-blender-or-export-a-portable-scene)
 - [Edit textures and materials](#textures-and-materials) and [replace a texture with your own image](tutorials/replace-a-texture.md)
@@ -89,6 +90,20 @@ This shows installed material links, not the active project's edits or runtime-o
 effects. A **Shared** map is in a shared game folder. Its row shows the materials
 that use it on this costume; replacing it may affect other costumes.
 Opening or copying a link does not import or edit the texture.
+
+## Fix installed texture paths
+
+In **Mods**, choose **Check texture paths** to scan active installed packages without
+changing them. **Fix and replace** runs the same checks and replaces only mods with a
+verified repair. Close Marvel Rivals and exit Clean Test first. The original packages
+are backed up under `assets/repatch-backups`. The result lists each backup by name.
+
+The first repair set covers specific Season 11.5 texture moves using mapping 4190311.
+A known match can still need review if its dimensions differ or the rebuilt package
+does not pass verification. Repairs use private texture copies and bind only the listed materials; they
+never overwrite the game's shared textures. Unrecognised moves, mixed asset edits,
+overlapping mods and unreadable packages are left as they are. Checking the package
+does not verify its appearance in game. Keep backups until you have tested the result.
 
 ## Repatch an older mod
 

@@ -20,6 +20,10 @@ The app, installers and update checker identify each release by its full number,
 
 - **Hair swaps can keep their materials.** Map an imported part to a named slot in Model Replacer, pick a material from another costume, and preview it before saving.
 
+- **Fix known moved textures in installed mods.** Check active packages from Mods,
+  then use Fix and replace to rebuild supported S11.5 texture edits and
+  back up the originals. Unclear matches stay untouched.
+
 ## 1.2.19 — 2026-12-08
 
 This patch fixes a few things that made the Library and viewer hard to trust: thumbnails that came out striped, previews that showed the original after an edit, and a summoned demon that opened the wrong mesh.

@@ -11,6 +11,7 @@
   let filterText = '';
   let busy = false;
   let refreshVersion = 0;
+  let repairBusy = false;
 
   const currentModName = () => document.getElementById('mod-name-input')?.value.trim()
     || window.atelierProject?.() || '';
@@ -52,6 +53,15 @@
       '<div class="md-notice" id="md-notice" role="status" hidden></div>' +
       '<div class="md-notice" id="md-error" role="alert" hidden></div>' +
       '<div class="md-sandbox" id="md-sandbox" hidden></div>' +
+      '<div class="md-repair" id="md-repair" hidden>' +
+        '<div class="md-head-actions">' +
+          '<button type="button" class="btn" id="md-repair-scan">Check texture paths</button>' +
+          '<button type="button" class="btn" id="md-repair-run">Fix and replace</button>' +
+        '</div>' +
+        '<p class="muted">Fixes known texture moves and backs up replaced mods. Other mods stay as they are.</p>' +
+        '<div id="md-repair-status" role="status"></div>' +
+        '<div id="md-repair-results"></div>' +
+      '</div>' +
       '<div class="md-search-wrap" id="md-search-wrap" hidden>' +
         '<input type="search" class="md-search" id="md-search" placeholder="Filter installed mods…" aria-label="Filter installed mods">' +
       '</div>' +
@@ -75,6 +85,8 @@
         if (!res.ok) throw new Error(res.error || 'Could not open the mods folder.');
       } catch (err) { showError(err.message); }
     });
+    panel.querySelector('#md-repair-scan').addEventListener('click', () => repairTextures(false));
+    panel.querySelector('#md-repair-run').addEventListener('click', () => repairTextures(true));
     panel.querySelector('#md-search').addEventListener('input', event => {
       filterText = event.target.value.trim().toLowerCase();
       render();
@@ -122,14 +134,14 @@
       if (list.contains(document.activeElement)) panel.focus({ preventScroll: true });
       state = null;
       panel.querySelector('#md-count').textContent = '';
-      for (const id of ['md-notice', 'md-sandbox', 'md-search-wrap']) panel.querySelector(`#${id}`).hidden = true;
+      for (const id of ['md-notice', 'md-sandbox', 'md-search-wrap', 'md-repair']) panel.querySelector(`#${id}`).hidden = true;
       list.replaceChildren();
       showError(err.message);
     }
   }
 
   async function updateMods(path, body, failure, success) {
-    if (busy) return;
+    if (busy || repairBusy) return;
     busy = true;
     showError('');
     render();
@@ -146,6 +158,56 @@
     } finally {
       busy = false;
       await refresh();
+    }
+  }
+
+  async function repairTextures(replace) {
+    if (repairBusy || (replace && (state?.game_running || state?.clean_test?.active))) return;
+    repairBusy = true;
+    const status = panel.querySelector('#md-repair-status');
+    const rows = panel.querySelector('#md-repair-results');
+    const button = panel.querySelector(replace ? '#md-repair-run' : '#md-repair-scan');
+    const restore = document.activeElement === button;
+    const keepFocus = () => {
+      if (restore && open && document.activeElement === document.body && !button.disabled) button.focus();
+    };
+    status.textContent = replace ? 'Checking mods before replacing any files.' : 'Checking installed mods.';
+    rows.replaceChildren();
+    render();
+    try {
+      const result = await window.AtelierJobs.run('/api/mod_repair/texture_paths', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({replace}),
+      });
+      if (!result.ok) {
+        status.textContent = result.error || 'Could not check texture paths.';
+        return;
+      }
+      const changed = result.mods.filter(row => row.status === 'repaired');
+      const ready = result.mods.filter(row => row.status === 'repairable');
+      const review = result.mods.filter(row => row.status === 'review');
+      status.textContent = replace
+        ? `Checked ${result.checked}. Replaced ${changed.length}. Needs review: ${review.length}.`
+        : `Checked ${result.checked}. Candidates: ${ready.length}. Needs review: ${review.length}.`;
+      if (changed.length || ready.length || review.length) {
+        const details = document.createElement('details');
+        const heading = document.createElement('summary');
+        heading.textContent = 'Repair details';
+        details.append(heading);
+        const ul = document.createElement('ul');
+        for (const row of [...changed, ...ready, ...review]) {
+          const li = document.createElement('li');
+          li.textContent = `${row.name}: ${row.reason}${row.backup ? ' Backup: ' + row.backup : ''}`;
+          ul.append(li);
+        }
+        details.append(ul);
+        rows.append(details);
+      }
+    } catch (_) {
+      status.textContent = 'Could not check texture paths.';
+    } finally {
+      repairBusy = false;
+      await refresh();
+      keepFocus();
     }
   }
 
@@ -178,6 +240,7 @@
 
     if (!state.configured || !state.exists) {
       sandbox.hidden = true;
+      panel.querySelector('#md-repair').hidden = true;
       searchWrap.hidden = true;
       list.innerHTML = '';
       const empty = document.createElement('div');
@@ -198,6 +261,9 @@
 
     const clean = state.clean_test;
     const mods = state.mods || [];
+    panel.querySelector('#md-repair').hidden = !mods.some(mod => mod.enabled);
+    panel.querySelector('#md-repair-scan').disabled = busy || repairBusy;
+    panel.querySelector('#md-repair-run').disabled = busy || repairBusy || !!state.game_running || !!clean?.active;
     const current = mods.find(mod => mod.is_current);
     sandbox.hidden = !clean?.active && !mods.some(mod => mod.enabled && mod !== current);
     sandbox.classList.toggle('is-active', !!clean?.active);
@@ -282,7 +348,7 @@
       input.type = 'checkbox';
       input.id = name.htmlFor;
       input.checked = !!mod.enabled;
-      input.disabled = !!state.game_running || !!clean?.active;
+      input.disabled = repairBusy || !!state.game_running || !!clean?.active;
       input.dataset.modId = mod.id;
       input.setAttribute('role', 'switch');
       input.setAttribute('aria-label', mod.folder ? `${mod.name} in ${mod.folder}` : mod.name);

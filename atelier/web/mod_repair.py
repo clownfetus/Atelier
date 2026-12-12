@@ -57,6 +57,16 @@ def register(app, submit_job):
         response.set_header("Cache-Control", "no-store")
         return _scan_installed()
 
+    @app.post("/api/mod_repair/texture_paths")
+    def api_mod_repair_texture_paths():
+        from atelier.handlers import installed_texture_repair
+        body = request.json or {}
+        replace = body.get("replace") is True
+        folder = config.get_mods_folder()
+        return submit_job("installed-texture-repair",
+                          "Fix installed texture paths" if replace else "Check installed texture paths",
+                          lambda job: installed_texture_repair.run(folder, replace=replace))
+
     @app.post("/api/mod_repair/scan")
     def api_mod_repair_scan():
         body = request.json or {}

@@ -49,6 +49,14 @@ class RepairRoutesTests(unittest.TestCase):
                 self.assertEqual(reply["job_id"], "repair-job")
                 self.assertEqual(manager.return_value.submit.call_args.args[3], "")
 
+    def test_installed_texture_repair_uses_configured_folder_and_explicit_boolean(self):
+        from atelier.handlers import installed_texture_repair
+        with (patch.object(mod_repair.config, "get_mods_folder", return_value="configured"),
+              patch.object(installed_texture_repair, "run", return_value={"ok": True}) as run):
+            for body, replace in (({"path": "injected", "replace": "true"}, False), ({"replace": True}, True)):
+                self.assertTrue(self.query("/api/mod_repair/texture_paths", body)["ok"])
+                run.assert_called_with("configured", replace=replace)
+
     def test_save_only_writes_in_the_chosen_folder(self):
         with tempfile.TemporaryDirectory() as directory:
             with (patch.object(mod_repair.hostos, "pick_folder", return_value=directory),
