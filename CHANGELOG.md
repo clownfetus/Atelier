@@ -17,6 +17,7 @@ The app, installers and update checker identify each release by its full number,
   interrupted installs intact and still stops if the mod you are replacing
   is missing a backup.
 - **Open a mod keeps more custom textures.** Atelier corrects a known DXT1 encoding error when adding textures to the Mod tray or exporting them. It still refuses malformed textures it cannot safely repair.
+- **Hair swaps can keep their materials.** Map an imported part to a named slot in Model Replacer, pick a material from another costume, and preview it before saving.
 
 ## 1.2.19 — 2026-12-08
 

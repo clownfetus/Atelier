@@ -17,11 +17,44 @@ IMPORT_DEFAULTS={'keep_skeleton':True,'keep_weights':True,'keep_morphs':True}
 _NAMED_COSTUME_BODY = re.compile(r'Characters/(\d{4})/(\d{7})/Meshes/(SK_\1_\2(?:_Lobby)?)', re.I)
 
 
+def _slot_choices(value, *, donors=False):
+    if not isinstance(value, dict) or len(value) > 128:
+        raise ValueError('Choose at most 128 named material slots.')
+    result = {}
+    for source, target in value.items():
+        if any(not isinstance(name, str) or not name.strip() or len(name) > 480 or
+               not name.isprintable() for name in (source, target)):
+            raise ValueError('Choose valid material slot names.')
+        if donors:
+            target = target.removeprefix('/Game/Marvel/').removesuffix('.uasset')
+            config.validate_game_rel(target)
+            if not target.rsplit('/', 1)[-1].startswith('MI_'):
+                raise ValueError('Choose an installed material instance.')
+        result[source] = target
+    return result
+
+
+def validate_material_donors(donors, slots, imported):
+    if not donors:
+        return {}
+    from atelier.handlers.material import _material_path
+    used = {name for row in imported for name in row['targets']}
+    for slot, path in donors.items():
+        if slot not in slots or slot not in used:
+            raise ValueError('Donor materials can only be linked to slots used by imported faces.')
+        if _material_path(path) != path:
+            raise ValueError('Select the donor material’s exact Library path.')
+    return donors
+
+
 def import_options(options=None):
+    options = dict(options) if isinstance(options, dict) else options
     if options is not None:
         if not isinstance(options,dict):raise ValueError('Invalid model import options')
         for key,value in options.items():
-            if key=='source_units':
+            if key in ('material_slot_map', 'material_donors'):
+                options[key] = _slot_choices(value, donors=key=='material_donors')
+            elif key=='source_units':
                 if value not in ('auto','metres','centimetres'):raise ValueError('Choose valid PSK units')
             elif key in ('normal_encoding','pbr_layout','ao_channel'):
                 from atelier.handlers.meshtextures import CHOICES
@@ -116,7 +149,24 @@ def prepare(game_rel,source,options=None,companions=(),*,review=False):
         info=json.loads(summary.read_text(encoding='utf-8'))
         jobs.checkpoint();jobs.progress('Validating every LOD and the Unreal package…')
         validation=work/'validation'
-        rebuilt=meshedit.stage_mesh(game_rel,str(validation),blend_path=str(candidate),base_path=original,preserve_parts=info.get('preserved_parts',[]))
+        donors=validate_material_donors(options.get('material_donors',{}),info.get('materials',[]),info.get('imported_slots',[]))
+        rebuilt=meshedit.stage_mesh(game_rel,str(validation),blend_path=str(candidate),base_path=original,
+                                   preserve_parts=info.get('preserved_parts',[]),material_donors=donors)
+        info['material_donors']=donors
+        if donors:
+            from atelier.handlers.material import _base_colour_slot, _material_export, _original_document
+            decoded=mesh.Mesh(str(Path(rebuilt['uasset']).with_suffix('')))
+            source_keys=mesh.material_slot_names(decoded.materials)
+            preview_names=mesh.material_fnames(decoded.materials)
+            material_previews=[]
+            for slot, donor_path in donors.items():
+                doc=_original_document(donor_path)
+                _material_export(doc,donor_path)
+                base_colour=_base_colour_slot(doc)
+                name=preview_names[source_keys.index(slot)]
+                if preview_names.count(name)==1:
+                    material_previews.append({'slot':name,'texture':base_colour[1]['game_rel'] if base_colour else None})
+            info['material_previews']=material_previews
         info['lods']=len(rebuilt['applied'])
         info['morph_targets']=max((lod.get('morph_targets',0) for lod in rebuilt['applied']),default=0)
         info['morph_vertices']=sum(lod.get('morph_vertices',0) for lod in rebuilt['applied'])
@@ -144,7 +194,8 @@ def prepare(game_rel,source,options=None,companions=(),*,review=False):
         record=work/(Path(base).name+'.mesh.json')
         atomic_json(str(record),{'version':1,'game_rel':game_rel,'state':'replacement',
             'source_name':source.name,'source_format':source.suffix.lower(),'options':options,'validation':info,
-            'bundle':bundle['record'] if bundle else None,'blend_sha256':digest(candidate)})
+            'bundle':bundle['record'] if bundle else None,'blend_sha256':digest(candidate),
+            'material_donors':donors})
         changes=[{'path':os.path.relpath(base+suffix,root).replace('\\','/'),'before':before[suffix],'source':str(path)}
                  for suffix,path in zip(suffixes,(candidate,preview,record))]
         if bundle:changes.extend(bundle['changes'])

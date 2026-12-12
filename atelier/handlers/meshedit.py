@@ -212,7 +212,7 @@ def extract_blend(game_rel, base_path=None, blend_path=None, force=False, with_m
             'material_issues':(manifest or {}).get('incomplete',[])}
 
 
-def stage_mesh(game_rel, stage, blend_path=None, base_path=None, preserve_parts=None):
+def stage_mesh(game_rel, stage, blend_path=None, base_path=None, preserve_parts=None, material_donors=None):
     """Rebuild every LOD from the edited .blend into an export stage, ready to be packed.
 
     LOD0 uses the mesh as edited. Ordinary lower LODs use the original triangle ratios.
@@ -234,14 +234,20 @@ def stage_mesh(game_rel, stage, blend_path=None, base_path=None, preserve_parts=
     blend_path = blend_path or (project_base(game_rel) + ".blend")
     if not os.path.exists(blend_path):
         raise RuntimeError(f"no .blend at {blend_path} -- run extract first")
-    if preserve_parts is None:
+    if preserve_parts is None or material_donors is None:
         # Imported partial assets retain the original untouched sections at EVERY
         # LOD. Once the user edits the Blender file, all its sections are editable.
         from atelier.handlers.meshreplace import digest
         try:
             with open(project_base(game_rel)+'.mesh.json',encoding='utf-8') as stream:record=json.load(stream)
         except (OSError,ValueError):record={}
-        preserve_parts=(record.get('validation',{}).get('preserved_parts',[]) if record.get('blend_sha256')==digest(blend_path) else [])
+        if preserve_parts is None:
+            preserve_parts=(record.get('validation',{}).get('preserved_parts',[]) if record.get('blend_sha256')==digest(blend_path) else [])
+        if material_donors is None:
+            from atelier.handlers.meshreplace import _slot_choices
+            project_blend = project_base(game_rel) + '.blend'
+            saved = record.get('material_donors',{}) if os.path.realpath(blend_path)==os.path.realpath(project_blend) else {}
+            material_donors = _slot_choices(saved, donors=True)
     m = _mesh.Mesh(base)
     slot_names = _mesh.material_slot_names(m.materials)
     from atelier.handlers import mesh_lods
@@ -355,6 +361,8 @@ def stage_mesh(game_rel, stage, blend_path=None, base_path=None, preserve_parts=
     # Cross-character grafts: point a slot at ANOTHER character's material. Adds imports to
     # the .uasset, so it must run BEFORE uat fix -- fix stays the last word on SerialSize.
     grafted = _meshgraft.repoint(os.path.join(target, asset_name), repoints) if repoints else []
+    if material_donors:
+        grafted += _meshgraft.repoint(os.path.join(target, asset_name), material_donors, unique_names=True)
 
     # The engine reads the SkeletalMesh export's SerialSize from the .uasset; every LOD
     # resize changes it (and the .ubulk length feeds into UAssetTool's formula), so this
@@ -363,6 +371,8 @@ def stage_mesh(game_rel, stage, blend_path=None, base_path=None, preserve_parts=
     r = uat(["fix", os.path.abspath(uasset), USMAP])
     if r.returncode != 0:
         raise RuntimeError("uat fix failed: " + ((r.stdout or "") + (r.stderr or ""))[-400:])
+    if material_donors:
+        _meshgraft.verify_repoints(uasset, material_donors, USMAP)
     from atelier.handlers.meshvisibility import apply_to_staged
     visibility = apply_to_staged(game_rel, uasset)
     return {"applied": applied, "stage": stage, "uasset": uasset, "grafted": grafted, "visibility": visibility}
