@@ -187,6 +187,63 @@ class Install(unittest.TestCase):
     def decide(self, token, install=True, project='A', **extra):
         return request('/api/install_mod/confirm', {'token': token, 'install': install, **extra}, project)[1]
 
+    def interrupted_install(self, entries):
+        from atelier.storage import atomic_json
+
+        folder = self.mods / '.atelier-publish-interrupted'
+        (folder / 'backup').mkdir(parents=True)
+        (folder / 'new').mkdir()
+        atomic_json(folder / 'journal.json', {'state': 'publishing', 'entries': entries})
+        return folder
+
+    def test_missing_backup_for_unrelated_install_does_not_block_copy(self):
+        old = write_pak(self.mods / 'Unrelated_9999999_P.pak', ['Elsewhere/Other.uasset'])
+        journal = self.interrupted_install([{'name': old.name, 'had_old': True}])
+        original = old.read_bytes()
+        exported = {p.name: p.read_bytes() for p in self.files}
+        result = self.build_request()
+        self.assertTrue(result['ok'], result)
+        self.assertIn('installed_dir', result)
+        self.assertEqual(old.read_bytes(), original)
+        self.assertTrue((journal / 'journal.json').is_file())
+        self.assertEqual({p.name: (self.mods / p.name).read_bytes() for p in self.files}, exported)
+
+    def test_unrelated_backup_does_not_bypass_confirmed_conflict_review(self):
+        old = write_pak(self.mods / 'Other.pak', self.entries)
+        self.interrupted_install([{'name': old.name, 'had_old': True}])
+        result = self.build_request()
+        self.assertTrue(result.get('install_token'), result)
+        self.assertFalse((self.mods / self.files[0].name).exists())
+        finished = self.decide(result['install_token'])
+        self.assertTrue(finished['ok'], finished)
+        self.assertIn('installed_dir', finished)
+
+    def test_missing_backup_for_same_container_family_blocks_copy_without_partial_restore(self):
+        stem = 'Demo_9999999_P'
+        pak = write_pak(self.mods / (stem + '.pak'), ['Elsewhere/Old.uasset'])
+        old = pak.read_bytes()
+        partition = stem.upper() + '_S1.UCAS'
+        journal = self.interrupted_install([
+            {'name': pak.name, 'had_old': True}, {'name': partition, 'had_old': True},
+        ])
+        (journal / 'backup' / pak.name).write_bytes(b'not yet restored')
+        result = self.build_request()
+        self.assertFalse(result['ok'], result)
+        self.assertTrue(result['built'])
+        self.assertIn('Missing publication backup', result['error'])
+        self.assertIn('Use a clean mods folder', result['error'])
+        self.assertEqual(pak.read_bytes(), old)
+        self.assertTrue((journal / 'journal.json').is_file())
+
+    def test_invalid_recovery_journal_is_not_treated_as_unrelated(self):
+        journal = self.interrupted_install([{'name': '../Elsewhere.pak', 'had_old': True}])
+        result = self.build_request()
+        self.assertFalse(result['ok'], result)
+        self.assertTrue(result['built'])
+        self.assertIn('Invalid publication journal', result['error'])
+        self.assertFalse((self.mods / self.files[0].name).exists())
+        self.assertTrue((journal / 'journal.json').is_file())
+
     def pending_result(self):
         write_pak(self.mods / 'Other.pak', self.entries)
         result = self.build_request()

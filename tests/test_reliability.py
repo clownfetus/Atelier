@@ -304,6 +304,35 @@ class Reliability(unittest.TestCase):
         self.assertTrue(all(Path(p).read_bytes().startswith(b"old") for p in old))
         self.assertFalse(transaction.exists())
 
+    def test_rolled_back_install_stays_final_if_backup_cleanup_is_interrupted(self):
+        old = triple(self.mods / 'Demo', b'old')
+        sources = triple(self.root / 'new/Demo', b'new')
+        real_replace, failed = S.os.replace, False
+
+        def fail_once(src, dst):
+            nonlocal failed
+            if str(dst) == old[1] and not failed:
+                failed = True
+                raise PermissionError("locked companion")
+            return real_replace(src, dst)
+
+        abandoned = []
+        def interrupted_cleanup(folder, receipt=None):
+            # Model cleanup deleting a backup before it can remove the journal.
+            folder = Path(folder)
+            (folder / 'backup' / Path(old[0]).name).unlink()
+            abandoned.append(folder)
+
+        with patch.object(S.os, 'replace', fail_once), patch.object(S, '_remove_publication', interrupted_cleanup):
+            with self.assertRaises(PermissionError):
+                S.publish_files(sources, self.mods, recover_mod_only=True)
+        transaction, = abandoned
+        self.assertEqual(json.loads((transaction / 'journal.json').read_text())['state'], 'committed')
+        self.assertTrue(all(Path(path).read_bytes().startswith(b'old') for path in old))
+        S.publish_files(sources, self.mods, recover_mod_only=True)
+        self.assertTrue(all(Path(path).read_bytes().startswith(b'new') for path in old))
+        self.assertFalse(transaction.exists())
+
     def test_failed_companion_removal_restores_removed_and_replaced_files(self):
         old = [Path(path) for path in triple(self.mods / "Demo", b"old")]
         source = triple(self.root / "new/Demo", b"new")[0]

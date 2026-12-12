@@ -13,6 +13,9 @@ The app, installers and update checker identify each release by its full number,
 - **Find shared maps from the costume.** Used textures opens exact Library cards,
   shows which materials use shared maps, and offers **Copy path** for reference-only
   files. Supported summons appear under **Ability equipment**.
+- **An unrelated recovery no longer blocks a new install.** Atelier keeps
+  interrupted installs intact and still stops if the mod you are replacing
+  is missing a backup.
 
 ## 1.2.19 — 2026-12-08
 
