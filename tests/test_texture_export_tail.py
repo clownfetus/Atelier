@@ -117,6 +117,37 @@ class TextureTail(unittest.TestCase):
         self.assertEqual(self.asset.with_suffix('.uexp').read_bytes(), self.raw[:-8] + MAGIC)
         self.assertEqual(self.asset.with_suffix('.ubulk').read_bytes(), b'unchanged external mips')
 
+    def _short_dxt1_skip(self, platform_words=(1, 0), extra=b''):
+        raw = bytearray(self.prefix + struct.pack('<II', *platform_words) + self.none + extra)
+        # The encoded skip lands on platform data, not an FName in the format chain.
+        self.doc['NameMap'] = ['A', 'ImportedSize', 'PF_DXT1', 'None']
+        struct.pack_into('<I', raw, 48, 2)
+        self.asset.with_suffix('.uexp').write_bytes(raw + MAGIC)
+        self.doc['Exports'][0]['SerialSize'] = len(raw)
+        return raw
+
+    def test_short_injected_dxt1_skip_is_repaired_without_modifying_mips(self):
+        raw = self._short_dxt1_skip()
+        with self.assertRaisesRegex(RuntimeError, 'format chain'):
+            CT._duplicate_none_bytes(self.doc, str(self.asset))
+        asset, bulk = self.asset.read_bytes(), self.asset.with_suffix('.ubulk').read_bytes()
+        with patch.object(CT, 'uat', side_effect=self.native):
+            self.assertTrue(CT.repair_export_tail(str(self.asset), self.root / 'repair'))
+            self.assertFalse(CT.repair_export_tail(str(self.asset), self.root / 'recheck'))
+        struct.pack_into('<q', raw, 56, 524428 - 56)
+        self.assertEqual(self.asset.with_suffix('.uexp').read_bytes(), raw + MAGIC)
+        self.assertEqual(self.asset.read_bytes(), asset)
+        self.assertEqual(self.asset.with_suffix('.ubulk').read_bytes(), bulk)
+
+    def test_staged_skip_repair_rejects_other_tails_unchanged(self):
+        for words, extra in [((2, 0), b''), ((1, 1), b''), ((1, 0), self.none)]:
+            with self.subTest(words=words, extra=extra):
+                raw = self._short_dxt1_skip(words, extra)
+                with patch.object(CT, 'uat', side_effect=self.native):
+                    with self.assertRaisesRegex(RuntimeError, 'format chain'):
+                        CT.repair_export_tail(str(self.asset), self.root / 'reject')
+                self.assertEqual(self.asset.with_suffix('.uexp').read_bytes(), raw + MAGIC)
+
     def test_bad_native_rebuild_preserves_both_staged_package_files(self):
         before = [self.asset.read_bytes(), self.asset.with_suffix('.uexp').read_bytes()]
         with patch.object(CT, 'uat', side_effect=lambda args: self.native(args, corrupt=True)):
