@@ -21,7 +21,7 @@ import threading
 import time
 import uuid
 
-from atelier import config, hostos, jobs
+from atelier import config, hostos, jobs, texture_history
 from atelier.storage import atomic_json, _filesystem_path
 from atelier.inflight import key_lock
 
@@ -371,6 +371,7 @@ def material(game_rel):
         if target.is_file():
             data = json.loads(target.read_text(encoding='utf-8'))
             if not _unconfirmed(data):
+                texture_history.observe(asset, data)
                 return data  # Older caches may hold an empty read; those are read again.
         reader = (source[0], getattr(_worker, 'pid', None))
         held = _unconfirmed_reads.get(asset)
@@ -390,6 +391,7 @@ def material(game_rel):
             return data
         _unconfirmed_reads.pop(asset, None)
         atomic_json(str(target), data)
+        texture_history.observe(asset, data)
         return data
 
 

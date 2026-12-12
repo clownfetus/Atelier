@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { authoredMeshClip } from './viewport-animation.js';
 
-export async function showMeshFit({ host, scrub, readout, motion, rest, project, path, token, signal, preserved }) {
+export async function showMeshFit({ host, scrub, readout, motion, rest, project, path, token, signal, preserved, materials = [] }) {
   const loader = new GLTFLoader();
   loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(project)});
   const renderer = new THREE.WebGLRenderer({antialias:true});
@@ -19,6 +19,10 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
   const clay = new THREE.MeshStandardMaterial({color:0xb5bec9,roughness:.85,side:THREE.DoubleSide});
   const retained = new THREE.MeshStandardMaterial({color:0x73b7a6,roughness:.85,side:THREE.DoubleSide});
   const kept = new Set(preserved.map(name=>name.toLowerCase()));
+  const donorSurfaces = new Map();
+  for (const row of materials) {
+    donorSurfaces.set(row.slot,new THREE.MeshStandardMaterial({color:0x98adeb,roughness:.85,side:THREE.DoubleSide}));
+  }
   let disposed = false, roots = [], scenes = [], mixers = [], observer, duration = 0;
   const suffix = '?original=1&game_rel='+encodeURIComponent(path);
   let lastWidth=0,lastHeight=0;
@@ -40,7 +44,7 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
     root.traverse(node=>{
       for(const resource of [node.geometry,node.skeleton,...[].concat(node.material || [])]){
         if(!resource || seen.has(resource))continue;
-        if(resource===clay || resource===retained)continue;
+        if(resource===clay || resource===retained || Array.from(donorSurfaces.values()).includes(resource))continue;
         seen.add(resource);
         if(resource.isMaterial)for(const value of Object.values(resource)){if(value?.isTexture && !seen.has(value)){seen.add(value);value.dispose();}}
         resource.dispose?.();
@@ -51,7 +55,9 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
     if(disposed)return;
     disposed=true;observer?.disconnect();controls.dispose();renderer.dispose();renderer.forceContextLoss();
     for(const mixer of mixers){mixer.stopAllAction();mixer.uncacheRoot(mixer.getRoot());}
-    roots.forEach(free);clay.dispose();retained.dispose();renderer.domElement.remove();
+    roots.forEach(free);clay.dispose();retained.dispose();
+    for(const surface of donorSurfaces.values()){ surface.map?.dispose();surface.dispose(); }
+    renderer.domElement.remove();
     scrub.oninput=null;rest.onclick=null;
   }
   signal.addEventListener('abort',dispose,{once:true});
@@ -63,6 +69,16 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
     draw();
   }
   try{
+    for(const row of materials){
+      if(!row.texture)continue;
+      const url='/api/texture_png?original=1&max_dim=512&game_rel='+encodeURIComponent(row.texture);
+      new THREE.TextureLoader().loadAsync(url).then(texture=>{
+        if(disposed){texture.dispose();return;}
+        texture.colorSpace=THREE.SRGBColorSpace; texture.flipY=false;
+        const surface=donorSurfaces.get(row.slot);
+        surface.map=texture;surface.color.setHex(0xffffff);surface.needsUpdate=true;draw();
+      }).catch(()=>{}); // The section highlight still shows the binding if a texture is unavailable.
+    }
     await Promise.all(['/api/model_gltf'+suffix,'/api/mesh_fit_preview/'+encodeURIComponent(token)].map(async(url,index)=>{
       const result=await loader.loadAsync(url);
       if(disposed){free(result.scene);return;}
@@ -75,7 +91,7 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
       const surface=material=>{
         if(!material)return clay;
         sourceMaterials.add(material);
-        return index===1&&kept.has(material.name.toLowerCase())?retained:clay;
+        return index===1?(donorSurfaces.get(material.name) || (kept.has(material.name.toLowerCase())?retained:clay)):clay;
       };
       root.traverse(node=>{
         if(node.isMesh)node.material=Array.isArray(node.material)?node.material.map(surface):surface(node.material);

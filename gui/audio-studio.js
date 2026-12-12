@@ -286,8 +286,31 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     if (version === state.version) return;
     stopPlayback({keepPosition: true});
     state.version = version;
-    renderStage();
+    syncAudition();
     dlg.querySelector('#' + focusId)?.focus({preventScroll: true});
+  }
+
+  // A/B changes only the preview. Keep the waveform, mix controls and focus in place.
+  function syncAudition() {
+    const clip = state.clip;
+    const original = state.version === 'original';
+    dlg.querySelector('#as-ver-orig').setAttribute('aria-pressed', String(original));
+    dlg.querySelector('#as-ver-edit').setAttribute('aria-pressed', String(!original));
+    const notice = dlg.querySelector('.as-wave-notice');
+    notice.hidden = !original || !clip.original_error;
+    notice.textContent = notice.hidden ? '' : `${clip.original_error} You can still drop and audition your replacement clip below.`;
+    const origLufs = clip.original_wave?.lufs;
+    const editLufs = clip.edited_wave?.lufs;
+    const lufsParts = [];
+    if (typeof origLufs === 'number') lufsParts.push(`Original: ${origLufs.toFixed(1)} LUFS`);
+    if (!original && typeof editLufs === 'number') {
+      lufsParts.push(`Edited: ${editLufs.toFixed(1)} LUFS`);
+    } else if (state.dsp.match_lufs && typeof origLufs === 'number') {
+      lufsParts.push('Auto-match ON');
+    }
+    dlg.querySelector('#as-lufs-readout').textContent = lufsParts.join(' · ');
+    updateTransportReadout();
+    requestAnimationFrame(drawWaveform);
   }
 
   let _cachedWaveThemeKey = '';
@@ -1607,8 +1630,6 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const clip = state.clip;
     const hasEdited = !!(clip.edited || state.pendingWavBytes);
     const wem = clip.wem || {};
-    const origLufs = clip.original_wave?.lufs;
-    const editLufs = clip.edited_wave?.lufs;
 
     // 1. Clip Header + Original/Edited A/B Toggle
     const head = document.createElement('div');
@@ -1672,7 +1693,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
            title="Click or use arrow keys to seek">
         <canvas id="as-wave-canvas" aria-hidden="true"></canvas>
       </div>
-      ${state.version === 'original' && clip.original_error ? `<div class="as-wave-notice"></div>` : ''}
+      <div class="as-wave-notice" hidden></div>
       <div class="as-transport">
         <div class="as-transport-left">
           <button type="button" class="as-play-btn" id="as-play-btn" title="Play or pause (Space)">${PLAY_SVG}<span>Play</span></button>
@@ -1682,18 +1703,6 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
         <span class="as-lufs-readout" id="as-lufs-readout"></span>
       </div>
     `;
-    const noticeEl = waveCard.querySelector('.as-wave-notice');
-    if (noticeEl) {
-      noticeEl.textContent = `${clip.original_error} You can still drop and audition your replacement clip below.`;
-    }
-    const lufsParts = [];
-    if (typeof origLufs === 'number') lufsParts.push(`Original: ${origLufs.toFixed(1)} LUFS`);
-    if (state.version === 'edited' && typeof editLufs === 'number') {
-      lufsParts.push(`Edited: ${editLufs.toFixed(1)} LUFS`);
-    } else if (state.dsp.match_lufs && typeof origLufs === 'number') {
-      lufsParts.push('Auto-match ON');
-    }
-    waveCard.querySelector('#as-lufs-readout').textContent = lufsParts.join(' · ');
 
     waveCard.querySelector('#as-play-btn').addEventListener('click', togglePlay);
     waveCard.querySelector('#as-loop-btn').addEventListener('click', e => {
@@ -1921,8 +1930,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     if (window.lucide) window.lucide.createIcons({ nodes: [stage] });
     placeTransport();
     if (state.subSearchOpen) renderSubtitleSearchResults();
-    updateTransportReadout();
-    requestAnimationFrame(drawWaveform);
+    syncAudition();
   }
 
   // ── Public lifecycle ───────────────────────────────────────────────────────

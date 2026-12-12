@@ -23,6 +23,7 @@ datas = [
     (str(ROOT / 'version'), '.'),
     (str(ROOT / 'CHANGELOG.md'), '.'),
     (str(ROOT / 'update_keys.json'), '.'),
+    (str(ROOT / 'atelier/texture_bindings.json.gz'), 'atelier'),
     (str(update_helper), 'updates'),
     (str(bridge_zip), 'extensions'),
     # Blender runs these as standalone --python scripts, so they must exist as real .py files on

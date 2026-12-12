@@ -392,6 +392,7 @@
             </details>
             <button id="viewport-ability-weapons" type="button" class="vp-text-button" aria-pressed="false" hidden title="Show or hide integrated ability weapons in the preview">Ability weapons</button>
             <div id="viewport-chroma-row" style="display:none"><label for="viewport-chroma">Material set</label><select id="viewport-chroma"></select></div>
+            <button type="button" class="vp-text-button" id="viewport-used-textures">Textures used by this costume</button>
             <div class="vp-popover-group vp-popover-group--sep">Blender &amp; export</div>
             <button id="viewport-mesh-edit" title="Add this model to the edit list and choose a replacement"><i data-lucide="plus" size="16"></i> Add to edit list</button>
             <button id="viewport-blender-send" disabled title="Send the visible body and held weapons into a running Blender session with Atelier Live Bridge enabled"><i data-lucide="arrow-right" size="16"></i> Send to Blender (live)</button>
@@ -941,6 +942,7 @@
       <div class="setup-field" data-settings-group="about">
         <p class="setup-note"><strong>Atelier</strong> — an independent, community-developed modding studio for Marvel Rivals.</p>
         <p class="setup-note">Developed by Noobmaster, Clownfetus, Tendo and contributors. Atelier's GPL-covered code is licensed under GNU GPL v3.</p>
+        <a class="btn" id="about-donate" href="https://ko-fi.com/tendo625" target="_blank" rel="noopener noreferrer"><i data-lucide="heart" size="15" aria-hidden="true"></i>Donate to Tendo on Ko-fi</a>
         <p class="setup-note">Third-party tools and data: Xzant (UAssetToolRivals), Natimerry (repak-rivals retoc), Saturn (Repak-X and SpaceHost), Psylocke.gg, Starsong Game Data API, RivalSkins and donutman07 (Character IDs). Third-party materials retain their respective terms.</p>
         <p class="setup-note">Marvel Rivals and associated game content belong to their respective rights holders. Atelier is not an official Marvel Rivals product.</p>
         <p class="setup-note">
@@ -1105,13 +1107,17 @@
   <div class="modal repatch-modal" role="dialog" aria-modal="true" aria-labelledby="repatch-title">
     <div class="repatch-head">
       <h2 id="repatch-title"><i data-lucide="wrench" size="18" style="color:var(--acc)"></i> Repatch a mod</h2>
-      <span class="muted">Port an older or broken mod to the current game patch</span>
+      <span class="muted">Update mods for the current game patch</span>
       <button class="sb-clear" id="repatch-close" title="Close"><i data-lucide="x" size="16"></i></button>
     </div>
     <div class="repatch-body">
+      <div class="repatch-batch">
+        <p class="repatch-desc" id="repatch-batch-hint">Check all installed mods for moved textures. Save repaired copies separately.</p>
+        <button class="btn primary" id="repatch-batch" aria-describedby="repatch-batch-hint">Repair mods folder</button>
+      </div>
       <p class="repatch-desc">
-        Rebuilds material and texture overrides for the current patch and applies available cooked physics
-        and visibility repairs. Repatch restores recoverable PAK file names and saves a separate copy by default.
+        <strong>Repatch one package</strong> to rebuild materials and textures, reconnect moved textures
+        and repair supported physics, visibility and PAK file names.
       </p>
       <div class="repatch-pickers">
         <button class="btn" id="repatch-pick"><i data-lucide="folder-open" size="14"></i> Choose mod…</button>
@@ -1140,6 +1146,10 @@
       <details class="repatch-repair-options">
         <summary>Cooked asset options</summary>
         <fieldset id="repatch-cooked-options">
+          <label><input type="checkbox" id="repatch-relink" checked> Reconnect moved textures</label>
+          <p class="repatch-desc">Uses the original material slots to keep edits local to the costume.
+            Review any added materials for conflicts with other mods.</p>
+          <div id="repatch-extra-links" hidden></div>
           <label><input type="checkbox" id="repatch-kawaii" checked> Repair KawaiiPhysics</label>
           <div id="repatch-kawaii-settings">
             <label><input type="checkbox" id="repatch-rebuild-chains"> Rebuild existing physics chains</label>
@@ -1166,7 +1176,7 @@
       <button class="btn" id="repatch-check" disabled>Check for repairable issues</button>
       <div id="repatch-repair-results" class="repatch-repair-results" aria-live="polite"></div>
       <button class="btn primary" id="repatch-run" disabled><i data-lucide="wrench" size="14"></i> <span id="repatch-run-label">Repatch</span></button>
-      <div id="repatch-result" class="repatch-result-card" style="display:none"></div>
+      <div id="repatch-result" class="repatch-result-card" role="status" style="display:none"></div>
     </div>
   </div>
 </div>
@@ -1265,6 +1275,7 @@
 <script src="/static/mod-repair.js"></script>
 <script src="/static/bulk-edit.js"></script>
 <link rel="stylesheet" href="/static/mesh-edit.css">
+<script src="/static/mesh-slot-review.js"></script>
 <script src="/static/mesh-edit.js"></script>
 <script src="/static/s-maps.js"></script>
 <script src="/static/add-asset.js"></script>
@@ -1276,6 +1287,7 @@
 <script src="/static/roster.js"></script>
 <script src="/static/catalogue-art.js"></script>
 <script src="/static/continuity.js"></script>
+<script src="/static/costume-textures.js"></script>
 <script src="/static/dialog.js"></script>
 <script src="/static/modal-trap.js"></script>
 <script src="/static/trash-dialog.js"></script>

@@ -556,7 +556,10 @@ ConvertTo-Json -InputObject $items -Compress
                 assert not notes['available'] and notes['version'] == expected_version, notes
                 result['checks'].append('Reinstall retains the acknowledged changelog version without another update popup')
             journal('same-version-first-launch-verified', **repeated)
-            page.screenshot(path=str(report / 'reinstalled-first-launch.png'))
+            # Reinstall switches runtime directories. A cold WebView2 font
+            # cache can still be filling after DOMContentLoaded on Server 2022.
+            page.wait_for_function("document.fonts.status === 'loaded'", timeout=90000)
+            page.screenshot(path=str(report / 'reinstalled-first-launch.png'), timeout=60000)
             assert not result['page_errors'], result['page_errors']
             result['checks'].append('Same-version reinstall preserves synthetic user files and browser preferences')
             patch_canary = runtime_dir(upgrade) / 'gui/later-patch-canary.js'

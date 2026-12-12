@@ -37,6 +37,11 @@ _GAMBIT_POLE = re.compile(
 )
 BLADE_SHARED_DAGGER_SKINS = {'1044301', '1044302'}
 _NAMOR_SHARED_TRIDENT_SKINS = frozenset({'1045500', '1045501', '1045502', '1045503'})
+
+_SHARED_SHOW_WEAPONS = {
+    '1071002': 'characters/1071/1071001/weapons/sword/meshes/sk_wp_1071001_sword',
+    '1067002': 'characters/1067/1067001/weapons/necrosword02/meshes/sk_wp_1067001_sword',
+}
 _PENI_LAUNCHER = re.compile(r'Characters/1042/(1042\d{3})/Weapons/Launcher_([LR])/Meshes/SK_WP_\1_Launcher_\2', re.I)
 _DEADPOOL_STOCK_PISTOL_BODIES = frozenset(
     f'characters/1057/{skin}/meshes/sk_1057_{skin}' for skin in ('1057102', '1057301', '1057800')
@@ -437,6 +442,23 @@ def skin_meshes(skin_id):
         daggers = {(part['game_rel'] + '.uasset', '') for part in installed_components(skin_id)
                    if part['kind'] == 'weapon' and is_blade_dagger(part['game_rel'])}
         own.extend(_indexed_meshes(skin_id, sorted(daggers)))
+    shared_weapon = _SHARED_SHOW_WEAPONS.get(skin_id)
+    if (shared_weapon and any(row['kind'] == 'body' for row in own)
+            and not any(row['game_rel'].casefold() == shared_weapon for row in own)):
+        from atelier.handlers.costume_components import installed_components
+
+        # These costumes have their own body, but shape zero still references
+        # the stock weapon. Reuse its normal equip policy (Gorr stays manual).
+        try:
+            parts = installed_components(skin_id, lobby=True)
+        except (OSError, ValueError, RuntimeError) as error:
+            print(f'[skin_meshes] Could not read shared equipment for {skin_id}: {error}')
+        else:
+            inherited = next((part['game_rel'] for part in parts
+                              if part['kind'] == 'weapon' and part['shape'] == '0'
+                              and part['game_rel'].casefold() == shared_weapon), None)
+            if inherited:
+                own.extend(_indexed_meshes(skin_id, [(inherited + '.uasset', '')]))
     if skin_id == '1033501' and any(row['kind'] == 'body' for row in own):
         from atelier.handlers.costume_components import installed_components
 
@@ -943,7 +965,18 @@ def _preview_material_override(source, record, material):
     return entry[0][:-7] if entry else None
 
 
-def material_bindings(skin_id, meshes):
+def _stock_bindings(game_rel):
+    """Use installed slot identities without opening or exporting a preview mesh."""
+    from atelier import import_server
+
+    slots = import_server.mesh_slots(game_rel) or cooked_slots(game_rel)
+    return [{'key': str(slot['index']), 'slot_index': slot['index'], 'slot_name': slot['slot'],
+             'game_rel': slot.get('mi'), 'mesh_game_rel': game_rel, 'mapping_via': slot.get('via'),
+             'gameplay_tags': list(slot.get('gameplay_tags') or ())}
+            for slot in slots]
+
+
+def material_bindings(skin_id, meshes, *, stock_slots=False):
     """Bind component overrides, mesh defaults and manually selected recolour materials."""
     from atelier.paths import skin_entries
     from atelier.handlers.meshvisibility import hidden_sections, is_saved
@@ -982,10 +1015,13 @@ def material_bindings(skin_id, meshes):
         config.validate_game_rel(gr)
         requested = record.get('slots', [])
         try:
-            bindings = preview_bindings(gr, requested)
+            bindings = _stock_bindings(gr) if stock_slots else preview_bindings(gr, requested)
         except jobs.Cancelled:
             raise
         except Exception as exc:
+            if stock_slots:
+                yield {'key': 'unreadable', 'mesh_game_rel': gr, 'mapping_error': str(exc)}
+                continue
             bindings = []
             for item in requested:
                 matches = [] if 'cooked_slot_index' in item else candidates.get(canon(item['name']), [])

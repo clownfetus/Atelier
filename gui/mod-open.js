@@ -6,7 +6,7 @@
   const $ = id => document.getElementById(id);
   const KINDS = [
     ['texture', 'Textures', 'Each one goes into your Mod tray. Right-click it to open it in your image app.'],
-    ['material', 'Materials', "Each one goes into your Mod tray with the mod's colours and numbers on the game's material."],
+    ['material', 'Materials', 'Select the material and its new textures together to keep their links when you export.'],
     ['mesh', 'Meshes', 'Read only for now. Save the JSON to see what the mod changes.'],
     ['animation', 'Animations', 'Read only for now. Save the JSON to see what the mod changes.'],
     ['sound', 'Sounds', "Read only for now. Atelier can't play or add sounds yet."],
@@ -188,6 +188,10 @@
 
   function status(asset) {
     const outcome = outcomes[asset.id];
+    if (asset.repair_suggested && (!outcome || outcome.added) && (!asset.in_tray || outcome?.added)) {
+      const hint = outcome ? 'Added at its old path.' : 'You can edit this texture at its old path.';
+      return [outcome ? 'yours' : 'ready', hint + ' To restore its links, try Repatch a mod and open the repaired copy.'];
+    }
     if (outcome?.added) return ['yours', 'Added to your Mod tray.' + (outcome.note ? ' ' + outcome.note : '')];
     if (outcome) return ['problem', outcome.note || 'Atelier could not add this asset.'];
     if (asset.editable && asset.in_tray) return ['replace', `Already in your Mod tray. Tick it to replace your edit with the mod's version.`];

@@ -367,19 +367,25 @@ def _duplicate_none_bytes(doc, injected):
     some injected textures. Follow the game's skip offsets rather than removing
     everything the JSON reader did not consume.
     """
+    return _format_tail_layout(doc, injected)[0]
+
+
+def _format_tail_layout(doc, injected, *, payload=None, allow_short_skip=False):
+    """Return (duplicate size, optional staged DXT1, DXT5 or BC5 skip-word position)."""
     exports = doc.get('Exports') or []
     from atelier.handlers.hdr_texture import texture_class
     if texture_class(doc) == 'TextureCube':
-        return 0  # The cube format chain is validated by the HDR path, not the 2D reader's flags.
+        return 0, None  # The cube format chain is validated by the HDR path, not the 2D reader's flags.
     if doc.get('ObjectVersionUE5') != 'DATA_RESOURCES' or len(exports) != 1:
-        return 0
+        return 0, None
     export = exports[0]
     if 'TextureExport' not in export.get('$type', '') or not export.get('IsTexture2D', True):
-        return 0
+        return 0, None
     try:
         names = doc['NameMap']
         none = struct.pack('<II', names.index('None'), 0)
-        payload = Path(injected[:-7] + '.uexp').read_bytes()
+        if payload is None:
+            payload = Path(injected[:-7] + '.uexp').read_bytes()
         raw = payload[:-4]
         if payload[-4:] != b'\xc1\x83\x2a\x9e' or export['SerialOffset'] != Path(injected).stat().st_size or export['SerialSize'] != len(raw):
             raise ValueError('Invalid texture export range')
@@ -409,22 +415,56 @@ def _duplicate_none_bytes(doc, injected):
         return None
 
     ends = []
+    short_skips = []
     cursor = raw.find(marker, 8, min(len(raw), 65536))
     while cursor >= 0:
         if raw[cursor-8:cursor] == flags:
             end = end_of_formats(cursor)
             if end is not None:
                 ends.append(end)
+            elif (allow_short_skip and fmt in ('DXT1', 'DXT5', 'BC5') and flags == struct.pack('<II', 1, 1)
+                  and cursor <= len(raw) - 32):
+                # The native re-encoder can leave the two final platform words in
+                # place but omit them from its skip count. Accept only the observed
+                # single-format shape: (1, 0), exact None, then end of export.
+                skip_word = cursor + 8
+                skip = struct.unpack_from('<q', raw, skip_word)[0]
+                landing = skip_word + skip
+                if (skip >= 8 and landing == len(raw) - 16
+                        and raw[landing:] == struct.pack('<II', 1, 0) + none):
+                    short_skips.append(skip_word)
         cursor = raw.find(marker, cursor + 1, min(len(raw), 65536))
     ends = set(ends)
-    if len(ends) != 1:
+    if not ends and len(short_skips) == 1:
+        return 0, short_skips[0]
+    if len(ends) != 1 or short_skips:
         raise RuntimeError('The cooked texture format chain could not be validated')
     remaining = raw[ends.pop():]
     if not remaining:
-        return 0
+        return 0, None
     if remaining != none:
         raise RuntimeError('The texture has unrecognized trailing data; choose another game texture template')
-    return len(none)
+    return len(none), None
+
+
+def _staged_texture_tail(doc, injected):
+    """Correct only the proven short skip in bytes just emitted by injection."""
+    trim, skip_word = _format_tail_layout(doc, injected, allow_short_skip=True)
+    if skip_word is None:
+        return trim, False
+    export = Path(injected).with_suffix('.uexp')
+    payload = bytearray(export.read_bytes())
+    count = struct.unpack_from('<q', payload, skip_word)[0]
+    struct.pack_into('<q', payload, skip_word, count + 8)
+    if _format_tail_layout(doc, injected, payload=payload) != (0, None):
+        raise RuntimeError('Could not safely correct the cooked texture format skip')
+    # Only the staged .uexp changes; the header, mip bytes and companions stay intact.
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='.texture-skip-', dir=export.parent) as tmp:
+        repaired = Path(tmp) / export.name
+        repaired.write_bytes(payload)
+        os.replace(repaired, export)
+    return 0, True
 
 
 def _preserve_export_bytes(doc, injected, *, trim_tail=0):
@@ -462,7 +502,7 @@ def _preserve_export_bytes(doc, injected, *, trim_tail=0):
 
 
 def repair_export_tail(uasset, scratch):
-    """Repair only a confirmed duplicate None in a privately staged texture.
+    """Repair a confirmed duplicate terminator or short skip after texture injection.
 
     Older added-asset copies can carry this eight-byte trailer into every later
     injection. Keep the project source unchanged; rebuild its staged export.
@@ -475,9 +515,9 @@ def repair_export_tail(uasset, scratch):
     if result.returncode or not document.is_file():
         raise RuntimeError('Could not validate the texture export: ' + _uat_error(result, 'to_json failed'))
     doc = json.loads(document.read_text(encoding='utf-8-sig'))
-    trim = _duplicate_none_bytes(doc, str(source))
+    trim, corrected = _staged_texture_tail(doc, str(source))
     if not trim:
-        return False
+        return corrected
     original = source.with_suffix('.uexp').read_bytes()
     _preserve_export_bytes(doc, str(source), trim_tail=trim)
     document.write_text(json.dumps(doc), encoding='utf-8')
@@ -523,7 +563,7 @@ def build_texture(scratch, template_game_rel, png, new_game_rel):
         raise RuntimeError("could not read the encoded texture: " + _uat_error(r, "to_json produced no JSON"))
     with open(jp, encoding="utf-8-sig") as f:
         doc = json.load(f)
-    trim = _duplicate_none_bytes(doc, injected)
+    trim, _ = _staged_texture_tail(doc, injected)
     rename_package(doc, template_name, name, GAME_PREFIX + new_game_rel)
     opaque=_preserve_export_bytes(doc,injected,trim_tail=trim)
     with open(jp, "w", encoding="utf-8") as f:

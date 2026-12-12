@@ -5,7 +5,9 @@
 - [First-run setup](#first-run-setup) and [updates](#updates)
 - [Recolour your first costume](tutorials/first-recolour.md) and [build your first mod](#build-your-first-mod)
 - [Open a cooked mod](#open-a-cooked-mod)
-- [Repatch an older mod](#repatch-an-older-mod)
+- [Find textures used by a costume](#find-textures-used-by-a-costume)
+- [Repair a folder of mods](#repair-moved-textures-across-a-folder) or [repatch one package](#repatch-one-package)
+- [Check or replace installed mods](#fix-installed-texture-paths)
 - [Preview and edit models](#model-studio-and-showcase) and [work in Blender](BLENDER.md#send-to-blender-or-export-a-portable-scene)
 - [Edit textures and materials](#textures-and-materials) and [replace a texture with your own image](tutorials/replace-a-texture.md)
 - [Find and edit game audio](#game-audio)
@@ -29,7 +31,13 @@ notice. On Linux, choose the x86-64 AppImage and follow the [Linux setup guide](
    See [AES key help on Discord](https://discord.com/channels/1419106202511609958/1485413590310584374/1485417747834863616)
    and [USMAP mapping files from SpaceHost](https://spacedepot.github.io/SpaceHost/).
 3. When you see **Ready to open Atelier**, click **Open Atelier**. You can
-   update the key and mapping file later in **Menu → Settings**.
+   update the key and mapping file later in **Menu → Settings**. Atelier
+   checks for a new mapping when it opens after the installed game files
+   change, or after three days on an unchanged installation. If the mapping
+   is not published yet, reopening Atelier can retry every 30 minutes for
+   the first day after it detects the change. A downloaded mapping takes
+   effect when you restart Atelier; a custom-named mapping you chose in
+   Settings is not replaced automatically.
 4. Set your mods folder in **Menu → Settings** to enable **Export and install**.
    Under **Paths**, you can also choose your preferred image editor and set the
    Blender executable for portable export and per-mesh editing.
@@ -64,17 +72,94 @@ loose IoStore companions together. **Choose folder…** scans a folder and its s
 packages and archives. When Atelier finds multiple packages, choose the one you want and select
 **Open package**. You can then browse the assets, save their JSON or add editable assets to the Mod tray.
 
+You can open the original even if a game update broke its texture links. Adding a texture
+at its old path lets you edit the image. To restore the links, try [Repatch a mod](#repatch-one-package)
+and open the repaired copy. Tick the material and its new textures together when adding
+them to the Mod tray. Include both when you export. If you’ve already imported the original,
+use a fresh project for the repaired copy to keep your edits separate.
+
+Some mods change the material itself. If the mod uses a different parent material or
+different texture slots, Atelier keeps that setup when it can resolve the references.
+If files are missing, check the note beside the material before exporting.
+
 7z and RAR require the system archive reader. If your Windows build or Linux distribution cannot
 open the archive, extract it locally and choose the resulting folder. Extract archives that need an
 archive password before opening the mod in Atelier.
 
+## Find textures used by a costume
+
+Open the costume folder in Library and choose **Used textures**, or open **Model →
+Textures used by this costume** in Model Studio. Choose Gameplay or Lobby, then look
+under Body, Head or Equipment. In Gameplay, supported summons such as Magik's
+demon are listed separately under **Ability equipment**. Search by map type, material
+or name, or tick **Shared only**. Select an editable texture to focus the exact
+card in Library. References the Library cannot edit, such as some lighting
+cubemaps, offer **Copy path** instead.
+
+This shows installed material links, not the active project's edits or runtime-only
+effects. A **Shared** map is in a shared game folder. Its row shows the materials
+that use it on this costume; replacing it may affect other costumes.
+Opening or copying a link does not import or edit the texture.
+
+## Fix installed texture paths
+
+For separate copies, use [Repair mods folder](#repair-moved-textures-across-a-folder).
+To work on the installed files, open **Mods → Check or replace installed mods**.
+Choose **Check texture paths** to scan active installed packages without
+changing them. **Fix and replace** runs the same checks and replaces only mods with a
+verified repair. Close Marvel Rivals and exit Clean Test first. The original packages
+are backed up under `assets/repatch-backups`. The result lists each backup by name.
+
+The first repair set covers specific Season 11.5 texture moves using mapping 4190311.
+A known match can still need review if its dimensions differ or the rebuilt package
+does not pass verification. Repairs use private texture copies and bind only the listed materials; they
+never overwrite the game's shared textures. Unrecognised moves, mixed asset edits,
+overlapping mods and unreadable packages are left as they are. Checking the package
+does not verify its appearance in game. Keep backups until you have tested the result.
+
 ## Repatch an older mod
 
+### Repair moved textures across a folder
+
+Click **Mods → Repair mods folder** to check the installed mods folder set in
+Settings, including its subfolders. The same button is in **Menu → Repatch a mod**.
+For a different collection, use
+**Choose folder… → Repair all in folder**. You can follow or cancel the job in **Activity**.
+This operation only repairs moved texture links. It leaves your installed files and
+project alone.
+
+**Show report and copies** opens a new export folder. The report lists the result for
+each package and any unreadable archives. **Repaired** contains verified copies.
+**Review** holds verified copies with outstanding issues, including clashes where two
+mods would supply the same material. An item with no confirmed change gets no copy.
+Check the notes and keep just one version of each mod active when testing in game.
+
+When a texture moves into a shared folder, Atelier can reconnect the original costume’s
+materials to the mod’s texture. This keeps other costumes using the shared game texture.
+For an old material with a missing game texture, Atelier follows the original material
+slots to a single texture in the current installation. Missing or conflicting evidence
+goes to review. A successful file check still needs a visual check in game.
+
+The mapping file tells Atelier how to read an asset. It doesn’t list where a texture
+moved. Atelier keeps a local record of original material slots it has read from the
+game. When it rebuilds the game index, it checks which paths have disappeared and
+uses that history alongside the links included with Atelier. You don’t need to keep
+an old mapping file to use this feature.
+
+### Repatch one package
+
 Choose **Repatch a mod** from the menu and select a loose package, an archive or a folder.
-If the source contains more than one package, select the one to repair. **Repatch** rebuilds
+If the source contains several packages, select the one to repair. **Repatch** rebuilds
 supported material and texture overrides, repairs eligible cooked physics and mesh visibility,
 and restores PAK file names it can recover from the local game catalogue. The result shows
 the changes applied and any skipped repairs. Atelier saves a separate copy in your export folder.
+
+**Reconnect moved textures** is on by default in **Cooked asset options**. Expand
+**Review restored texture links** for the material, slot and both paths. When a mod
+texture has no known owner, **Link a missing texture…** lets you specify the current
+material path from the Library and its exact texture slot for this run. Run **Repatch**
+again to verify the link. Repaired links are in the cooked output only.
+The separate **Check for repairable issues** button checks file layout and PAK names.
 
 Choose **Replace original mod** to update loose mod files or the selected package inside a ZIP
 in its current location. Close Marvel Rivals first when replacing an installed mod. Atelier
@@ -177,7 +262,14 @@ rebuilt detail levels without adding anything to the mod tray.
 
 - **Preview the fit** compares the original and replacement at the same camera
   angle and frame. Scrub the game idle if available, or check the rest pose.
-  The two previews show geometry; texture assignments are reported separately.
+  The previews show geometry. A linked donor is highlighted and shows its base
+  colour when available; game shader effects are not reproduced here.
+- In **Material slots**, select a target slot for each imported part that needs
+  remapping. For a hair swap, match the imported hair to the target hair slot.
+  Under **Find a donor**, search by costume or material name and choose **Use
+  donor** to link an installed material on that mesh slot only. **Preview slot
+  changes** reruns the checks before you can save. Room lighting, dye, and
+  costume-specific material overrides still need an in-game check.
 - **Use replacement** adds the exact fitted mesh to your mod tray after you
   confirm the review. It does not install the mod. **Discard fit** leaves any
   existing project edits intact.

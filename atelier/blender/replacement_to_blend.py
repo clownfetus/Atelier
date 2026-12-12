@@ -266,16 +266,28 @@ for vertex in replacement.data.vertices:
     tracking['_ATELIER_MORPH_ID'].data[vertex.index].value=source_ids.data[vertex.index].value if same_topology and source_ids else -1
     tracking['_ATELIER_MORPH_LOD'].data[vertex.index].value=source_lods.data[0].value if source_lods else -1
 assignments=[]
+explicit_slots=options.get('material_slot_map',{})
+imported_slots={}
 for face in replacement.data.polygons:
     mat=replacement.data.materials[face.material_index] if face.material_index<len(replacement.data.materials) else None
     name = material_name(mat)
-    if name in stock_names:index=stock_names[name]
+    source_name=mat.name if mat else '(No material)'
+    explicit=explicit_slots.get(source_name)
+    if explicit is not None:
+        if explicit not in stock_names:raise ValueError('The selected target slot is no longer on this mesh: '+explicit)
+        index=stock_names[explicit]
+    elif name in stock_names:index=stock_names[name]
     else:
         center=sum((replacement.data.vertices[i].co for i in face.vertices),Vector())/len(face.vertices)
         nearest=bvh.find_nearest(center)[2]
         if nearest is None:raise ValueError('Could not match replacement face to any original mesh triangle')
         index=triangles[nearest].material_index
+    row=imported_slots.setdefault(source_name,{'source':source_name,'targets':set(),'matched':name in stock_names})
+    row['targets'].add(stock_materials[index].name)
     assignments.append(index)
+if set(explicit_slots)-imported_slots.keys():
+    raise ValueError('An imported material group changed. Open the replacement again.')
+for row in imported_slots.values():row['targets']=sorted(row['targets'])
 replacement.data.materials.clear()
 for material in stock_materials:replacement.data.materials.append(material)
 for face,index in zip(replacement.data.polygons,assignments):face.material_index=index
@@ -315,8 +327,9 @@ for level, donor in donors.items():
         if not slot.material:
             continue
         original_name = material_name(slot.material)
-        if original_name in stock_names:
-            slot.material = stock_materials[stock_names[original_name]]
+        target=explicit_slots.get(slot.material.name,original_name)
+        if target in stock_names:
+            slot.material = stock_materials[stock_names[target]]
     donor.name = f'Atelier LOD {level}'
     donor.select_set(False)
     donor.hide_viewport = donor.hide_render = donor.hide_select = True
@@ -330,5 +343,5 @@ bpy.context.view_layer.objects.active=replacement;replacement.select_set(True)
 bpy.ops.wm.save_as_mainfile(filepath=destination)
 with open(report,'w',encoding='utf-8') as stream:json.dump({'vertices':len(replacement.data.vertices),'faces':len(replacement.data.polygons),
     'retained_weight_vertices':retained,'transferred_weight_vertices':transferred,'default_skeleton':options['keep_skeleton'],
-    'materials':list(stock_names),'preserved_parts':preserved_parts,'source_scale':scale_info,'alignment':alignment,'source_channels':source_channels,'geometry_import':geometry_reports,**({'section_fit_changed':section_fit_changed} if section_fit else {})},stream)
+    'materials':list(stock_names),'imported_slots':list(imported_slots.values()),'preserved_parts':preserved_parts,'source_scale':scale_info,'alignment':alignment,'source_channels':source_channels,'geometry_import':geometry_reports,**({'section_fit_changed':section_fit_changed} if section_fit else {})},stream)
 print('REPLACEMENT_OK',destination)

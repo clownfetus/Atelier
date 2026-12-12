@@ -27,6 +27,7 @@ Start on the candidate checkout with [the source dependencies and Playwright Chr
 
 ## Combined review
 
+- In the Mods drawer, keep **Repair mods folder** and its separate-copy hint together. Group the installed-file check and replacement under **Check or replace installed mods**. Check keyboard focus when opening Repatch and confirm that long package names and review details scroll within the drawer. [Shell transitions](../../../../tests/test_shell_transitions.py)
 - Keep the Model menu anchored without clipping at short windows or larger interface scales. Contextual Colour regions help is optional; status and required steps stay inline. In Assembly, offer a single optional Surface label only with an exact selection and anchor. It is not another way to edit or save, and it must clear rather than show stale labels on a changed view or pose.
 - Supplement manual keyboard and contrast checks with the [scoped axe runner](../../../../tests/a11y/README.md). Audit rendered inspector and Review mod states in both themes, not the idle page alone. Record incomplete checks separately rather than treating zero rule violations as conformance.
 - Truncate long asset filenames in the middle when the surface has no room to wrap, so the suffix and extension survive. Keep the complete name available to assistive technology and for copying. Checkbox and switch labels toggle their own control, not adjacent actions. On the Model Studio loading view, keep the moving spectrum behind the model during texture loading only and stop it with reduced motion.

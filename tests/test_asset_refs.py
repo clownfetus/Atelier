@@ -59,6 +59,19 @@ class AssetRefsTests(unittest.TestCase):
             self.assertEqual(len(info["verified_referrers"]), 1)
             self.assertEqual(info["verified_referrers"][0]["game_rel"], "Characters/1060/1060502/Materials/MI_Chroma")
 
+            old = cache / '3dview' / 'previous'
+            old.mkdir(parents=True)
+            (cache / 'MI_Chroma.json').rename(old / 'MI_Chroma.json')
+            current = old.parent / 'current'
+            with (patch.multiple(asset_refs.config, _CACHE=str(cache), CACHE_3DVIEW=str(current)),
+                  patch.object(asset_refs.config, 'get_import_root', return_value=str(cache / 'project')),
+                  patch("atelier.index.ensure_index", return_value=entries)):
+                target = "Characters/1060/1060501/Textures/T_Shared_D"
+                self.assertFalse(asset_refs.find_references(target, deep=True)["verified_referrers"])
+                current.mkdir()
+                (old / 'MI_Chroma.json').rename(current / 'MI_Chroma.json')
+                self.assertEqual(len(asset_refs.find_references(target, deep=True)["verified_referrers"]), 1)
+
     def test_safe_fork_auto_increments_on_name_collision(self):
         calls = []
 

@@ -82,10 +82,10 @@
     } catch (_) { return ['', '']; }
   }
 
-  function banner(path, labels = {}, artwork = {}, inspect = null) {
+  function banner(path, labels = {}, artwork = {}, inspect = null, textures = null) {
     window.AtelierCatalogueArt?.corner(path);
-    const restoreInspectFocus = bannerArgs?.[0] === path && document.activeElement?.id === 'library-inspect-costume';
-    const args=[path,labels,artwork,inspect];bannerArgs=args;
+    const previousFocus = bannerArgs?.[0] === path ? document.activeElement?.id : null;
+    const args=[path,labels,artwork,inspect,textures];bannerArgs=args;
     const host = document.getElementById('library-hero');
     if(!host)return;
     const current=()=>bannerArgs===args&&host.isConnected&&!host.hidden;
@@ -190,9 +190,20 @@
       button.addEventListener('click', inspect);
       if (detail.textContent) row.append(detail);
       row.append(button);
+      if (textures) {
+        const used = document.createElement('button');
+        used.id = 'library-costume-textures';
+        used.type = 'button';
+        used.className = 'btn';
+        used.textContent = 'Used textures';
+        used.setAttribute('aria-label', 'Textures used by this costume');
+        used.addEventListener('click', () => textures(used, skinPath ? label(skinPath) : null));
+        row.append(used);
+      }
       identityCopy.append(row);
       lucide.createIcons({nodes: [button]});
-      if (restoreInspectFocus) button.focus({preventScroll: true});
+      if (previousFocus === button.id) button.focus({preventScroll: true});
+      else if (previousFocus === 'library-costume-textures') row.querySelector('#library-costume-textures')?.focus({preventScroll:true});
     } else if (detail.textContent) {
       identityCopy.append(detail);
     }

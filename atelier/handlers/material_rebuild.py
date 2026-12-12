@@ -205,25 +205,17 @@ def _decode(asset, game_rel, mapping, work, converter):
     return document, export
 
 
-def _read_source(asset, game_rel, mapping, work, converter):
-    document, export = _decode(asset, game_rel, mapping, work, converter)
-    edits = parameter_values(export)
-    if not edits:
-        raise ValueError("Source material has no scalar or vector overrides")
-    return document, export, edits
-
-
 def decode_source(asset, game_rel, mapping, older_mappings, work, converter):
     """Only a confirmed raw material is eligible for older source mappings."""
     try:
-        return _read_source(asset, game_rel, mapping, work, converter), False
+        return _decode(asset, game_rel, mapping, work, converter), False
     except material.UndecodedMaterial as error:
         attempts = 0
         detail = ""
         for older in older_mappings.paths():
             attempts += 1
             try:
-                return _read_source(asset, game_rel, older, work, converter), True
+                return _decode(asset, game_rel, older, work, converter), True
             except material.UndecodedMaterial:
                 continue
             except (ValueError, RuntimeError, OSError) as rejected:

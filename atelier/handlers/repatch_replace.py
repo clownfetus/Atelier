@@ -201,7 +201,7 @@ def _rewrite_zip(original, target, outputs, names, selected_names):
                 _copy_stream(stream, entry)
 
 
-def publish(package, snapshot, artifacts, work, backups):
+def publish(package, snapshot, artifacts, work, backups, *, check_session=None):
     _check_unchanged(package, snapshot)
     originals = _originals(package)
     outputs = mod_inputs.output_members(artifacts)
@@ -233,6 +233,8 @@ def publish(package, snapshot, artifacts, work, backups):
     obsolete = [] if package.archive else [Path(path).name for key, path in package.files.items() if key not in outputs]
 
     def confirm_destination():
+        if check_session is not None:
+            check_session()
         if capture(package) != snapshot:
             raise ValueError("The mod files changed during repair. Choose the package again.")
         for path in prepared:

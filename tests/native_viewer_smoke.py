@@ -190,17 +190,23 @@ def main():
                 page.locator('#assembly-material-browse').click()
                 body=page.locator('.vp-material-select').filter(has_text='Body')
                 (body.first if body.count() else page.locator('.vp-material-select').first).click()
-                page.locator('#assembly-material-context .assembly-path').wait_for()
+                context = page.locator('#assembly-material-context')
+                details = context.locator('.assembly-material-details')
+                if not details.evaluate('el => el.open'):
+                    details.locator('summary').click()
+                context.locator('.assembly-path').wait_for()
+                details.locator('summary').click()
                 show_colours = page.get_by_role('button', name='Show colour controls')
                 if show_colours.is_visible():show_colours.click()
                 assert page.locator('#viewport-material-editor').is_visible()
                 assert not page.locator('.vp-advanced').evaluate('el=>el.open')
                 page.mouse.move(1,1);page.wait_for_timeout(500)
                 page.screenshot(path=str(report/'studio-light-editing.png'))
-                picker=page.locator('#viewport-material-editor input[type=color]').first
-                if picker.count():
-                    picker.fill('#70459B');page.wait_for_timeout(200)
-                    assert page.locator('#viewport-material-editor .vp-hex').first.input_value()=='#70459B'
+                colour = page.locator('#viewport-mat-section .vp-color-field:visible').first
+                if colour.count():
+                    colour.locator('input[type=color]').fill('#70459B')
+                    page.wait_for_function("!document.getElementById('viewport-mat-save').disabled")
+                    assert colour.locator('.vp-hex').input_value() == '#70459B'
                     assert not page.locator('#viewport-mat-save').is_disabled()
                     page.screenshot(path=str(report/'studio-light-draft.png'))
                     page.locator('.vp-revert-material').click()

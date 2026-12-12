@@ -99,6 +99,7 @@
 #agent-setup .setup-field[hidden] { display: none; }
 #agent-setup textarea { min-height: 42px; resize: vertical; }
 #agent-setup .setup-field > button { align-self: start; }
+#about-donate { align-self: flex-start; margin-block: 6px; text-decoration: none; }
 #agent-setup .setup-row { flex-wrap: wrap; }
 #agent-setup .setup-label-link { margin-left: 0; }
 

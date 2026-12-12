@@ -56,6 +56,35 @@ class ShellTransitionsTest(unittest.TestCase):
         self.assertEqual(opened, [True])
         expect(page.locator('#md-error')).to_be_hidden()
 
+    def test_drawer_repair_saves_copies_and_keeps_the_installed_actions_separate(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.evaluate("""() => {
+            document.body.insertAdjacentHTML('afterbegin', '<button id="mods-drawer-btn"></button>');
+            window.fetch = async () => ({ok: true, json: async () => ({
+                ok: true, configured: true, exists: true, enabled_count: 1, total_count: 1,
+                mods: [{id:'one', name:'Fixture', enabled:true}], clean_test: {active:true, paused_ids:[]}
+            })});
+            window.AtelierJobs = {run: api};
+        }""")
+        self.load_script('mods-drawer.js')
+        page.locator('#mods-drawer-btn').click()
+        panel = page.locator('#mods-drawer-panel')
+        expect(panel.locator('#md-repair-run')).to_be_hidden()
+        panel.get_by_text('Check or replace installed mods').click()
+        expect(panel.locator('#md-repair-run')).to_be_disabled()
+        panel.get_by_role('button', name='Check texture paths').click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[0].options.body)'), {'replace': False})
+        page.evaluate('reply(0, {ok:true, checked:1, mods:[{status:"unchanged"}]})')
+        panel.get_by_role('button', name='Repair mods folder').click()
+        expect(panel).to_be_hidden()
+        expect(page.locator('#repatch-overlay')).to_be_visible()
+        self.assertEqual(page.evaluate('pending.map(x => [x.url, JSON.parse(x.options.body)])'), [
+            ['/api/mod_repair/texture_paths', {'replace': False}],
+            ['/api/repatch', {'folder_repair': True}],
+        ])
+        expect(page.locator('#repatch-batch')).to_be_disabled()
+
     def test_open_export_review_updates_when_profiles_arrive(self):
         page = self.page
         page.set_content('<button id="install-btn">Export</button>')
@@ -175,16 +204,80 @@ class ShellTransitionsTest(unittest.TestCase):
                          ['/api/pick_mod_file', '/api/repatch'])
         self.assertEqual(page.evaluate('JSON.parse(pending[1].options.body)'), {
             'path': 'Mixed', 'unlock': '', 'package_id': 'chosen', 'stage_as_project': False,
-            'cooked_repair': {'kawaii': True, 'visibility': 'auto', 'rebuild_chains': False},
+            'cooked_repair': {'kawaii': True, 'visibility': 'auto', 'rebuild_chains': False, 'relink_textures': True},
         })
         page.evaluate("""reply(1, {ok: true, mod: 'Cloth', manifest: {materials: 1,
             ported_anim_nodes: 2, skipped_existing_chains: 3, patched_hidden_material_lods: 4,
-            restored_pak_entries: 5}})""")
+            restored_pak_entries: 5, texture_links: [{material:'Characters/Costume/MI_Head', slot:'BaseColor',
+              before:'Characters/Common/Textures/T_Shared', after:'Characters/Costume/T_Head'}]}})""")
         result = page.locator('#repatch-result')
         for text in ('2 physics nodes repaired', '3 existing physics chains kept',
-                     '4 LOD visibility masks written', '5 PAK file names restored'):
+                     '4 LOD visibility masks written', '5 PAK file names restored', '1 texture link restored'):
             expect(result).to_contain_text(text)
         expect(result).to_have_attribute('data-state', 'success')
+        page.get_by_text('Review restored texture links').click()
+        expect(result).to_contain_text('Characters/Costume/MI_Head · BaseColor')
+        expect(result).to_contain_text('Characters/Common/Textures/T_Shared → Characters/Costume/T_Head')
+        page.get_by_text('Cooked asset options').click()
+        page.get_by_label('Reconnect moved textures').uncheck()
+        page.get_by_role('button', name='Repatch', exact=True).click()
+        self.assertFalse(page.evaluate('JSON.parse(pending[2].options.body).cooked_repair.relink_textures'))
+
+    def test_repair_mods_folder_is_one_click_and_never_inherits_replacement_or_project_options(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.evaluate('openRepatcher()')
+        batch = page.get_by_role('button', name='Repair mods folder')
+        batch.click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[0].options.body)'), {'folder_repair': True})
+        expect(batch).to_be_disabled()
+        expect(page.locator('#repatch-pick')).to_be_disabled()
+        page.evaluate("""reply(0, {ok:true, batch:{checked:3, saved:1, review:1, unchanged:1, links:2},
+          packages:[{name:'partial.utoc', issues:['Missing normal'], files:[], links:[]},
+                    {name:'fixed.utoc', issues:[], files:['Repaired/Head.pak'], links:[]}],
+          report:'exported/repairs/Texture repairs.json'})""")
+        result = page.locator('#repatch-result')
+        expect(result).to_contain_text('3 checked · 1 copy saved')
+        expect(result).to_have_attribute('data-state', 'warning')
+        result.get_by_text('Needs review').click()
+        expect(result).to_contain_text('Missing normal')
+        expect(page.locator('#repatch-run')).to_be_disabled()
+        result.get_by_text('Show report and copies').click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[1].options.body).select'), 'exported/repairs/Texture repairs.json')
+        page.evaluate('reply(1,{ok:true})')
+        page.locator('#repatch-pick-folder').click()
+        page.evaluate("""reply(2, {ok:true,path:'Chosen',packages:[{id:'first',name:'Test',can_replace:true}]})""")
+        page.locator('#repatch-replace').check()
+        page.locator('#repatch-stage').check()
+        page.get_by_role('button', name='Repair all in folder').click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[3].options.body)'), {'folder_repair': True, 'path': 'Chosen'})
+        page.evaluate("reply(3, {ok:false, cancelled:true, error:'Operation cancelled.'})")
+        expect(result).to_have_text('Operation cancelled.')
+        expect(page.locator('#repatch-run')).to_be_enabled()
+
+    def test_repatch_manual_texture_links_are_local_to_the_selected_package(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.evaluate('openRepatcher()')
+        page.locator('#repatch-pick').click()
+        page.evaluate("""reply(0, {ok:true, path:'Mod.zip', packages:[
+            {id:'first', name:'Outfit'}, {id:'other', name:'Cape'}]})""")
+        run = page.locator('#repatch-run')
+        run.click()
+        page.evaluate("""reply(1, {ok:false, error:'No changes', manifest:{
+            unlinked_textures:['Characters/1000/T_Head_D']}})""")
+        page.get_by_role('button', name='Link a missing texture…').click()
+        expect(page.get_by_label('Mod texture')).to_be_focused()
+        page.get_by_label('Current material path').fill('Characters/1000/MI_Head')
+        page.get_by_label('Texture slot', exact=True).fill('BaseColor')
+        run.click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[2].options.body).cooked_repair.extra_links'),
+                         [{'texture': 'Characters/1000/T_Head_D', 'material': 'Characters/1000/MI_Head',
+                           'slot': 'BaseColor'}])
+        page.evaluate("reply(2, {ok:false, error:'Try again'})")
+        expect(page.get_by_label('Current material path')).to_have_value('Characters/1000/MI_Head')
+        page.locator('#repatch-package').select_option('other')
+        expect(page.locator('#repatch-extra-links')).to_be_empty()
 
     def test_repatch_replacement_requires_opt_in_for_the_current_package(self):
         self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')

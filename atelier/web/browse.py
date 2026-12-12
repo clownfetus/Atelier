@@ -184,6 +184,11 @@ def _classify_file(name, rel_path=""):
         return "texture"
     return "other"
 
+def stock_texture_has_library_card(game_rel):
+    """Use the Library's stock naming rules, not a material reference alone."""
+    return _classify_file(game_rel.rsplit("/", 1)[-1], game_rel) == "texture"
+
+
 def _asset_label(path, labels):
     # These are already virtual package paths from the index. Preserve their
     # exact basenames and mount roots instead of stripping soft-object suffixes.
