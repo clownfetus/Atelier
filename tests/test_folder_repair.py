@@ -13,13 +13,15 @@ from atelier.web import routes
 
 class FolderRepairTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(TemporaryDirectory()))
+        # JobManager resolves its root; Windows TEMP can use an 8.3 alias.
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.mods = self.root / "mods"
         self.mods.mkdir()
         self.out = self.root / "exports"
         mapping = self.root / "fixture.usmap"
         mapping.touch()
         self.enterContext(patch.object(config, "USMAP", str(mapping)))
+        self.enterContext(patch("atelier.window_game._game_running", return_value=False))
         self.enterContext(patch.object(config, "PAKS", str(self.root / "game")))
         self.enterContext(patch.object(routes, "get_mods_folder", return_value=str(self.mods)))
         self.enterContext(patch.object(config, "get_mods_folder", return_value=str(self.mods)))
