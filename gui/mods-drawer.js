@@ -280,9 +280,11 @@
       const changed = result.mods.filter(row => row.status === 'repaired');
       const ready = result.mods.filter(row => row.status === 'repairable');
       const review = result.mods.filter(row => row.status === 'review');
+      const previous = result.mods.filter(row => row.already_fixed).length;
       status.textContent = replace
         ? `Checked ${result.checked}. Replaced ${changed.length}. Needs review: ${review.length}.`
         : `Checked ${result.checked}. Candidates: ${ready.length}. Needs review: ${review.length}.`;
+      if (previous) status.textContent += ` ${previous} already fixed.`;
       const conflicts = result.mods.filter(hasConflicts).length;
       if (conflicts) status.textContent += conflicts === 1 ? ' 1 mod has conflicts.' : ` ${conflicts} mods have conflicts.`;
       if (result.mods.length) {
@@ -354,6 +356,7 @@
       list.innerHTML = '';
       const empty = document.createElement('div');
       empty.className = 'md-empty';
+      empty.dataset.emptyArt = 'mods';
       empty.textContent = state.configured
         ? 'Your configured mods folder does not exist yet. Export and install a mod to create it.'
         : 'Set your Marvel Rivals mods folder in Settings to manage installed mods here.';
@@ -418,6 +421,7 @@
     if (!visible.length) {
       const empty = document.createElement('div');
       empty.className = 'md-empty';
+      empty.dataset.emptyArt = mods.length ? 'search' : 'mods';
       empty.textContent = mods.length ? 'No installed mods match that filter.' : 'No mods found in your ~mods folder yet.';
       list.append(empty);
       restoreFocus();

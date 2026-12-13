@@ -282,8 +282,11 @@ class Reliability(unittest.TestCase):
                 failed = True
                 raise PermissionError("locked second file")
             return real_replace(src, dst)
+        hashes = {}
         with patch.object(S.os, "replace", fail):
-            with self.assertRaises(PermissionError): S.publish_files(sources, str(self.mods))
+            with self.assertRaises(PermissionError):
+                S.publish_files(sources, str(self.mods), published_digests=hashes)
+        self.assertEqual(hashes, {})
         self.assertTrue(failed)
         self.assertTrue(all(Path(p).read_bytes().startswith(b"old") for p in old))
 

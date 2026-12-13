@@ -55,7 +55,9 @@ class InstalledRepairDrawerTest(unittest.TestCase):
                                backup:'Outfit-123.zip', backup_path:'D:/private/backups/Outfit-123.zip',
                                original_folder:'D:/Mods/Gold'}
                             : {name:'Gold/Outfit.utoc', status:'repairable', reason:'One move.'},
-                    ...['Red','Green','Light','Dark'].map(folder => ({
+                    {name:'Red/Outfit.utoc', status:'unchanged', already_fixed:true,
+                     reason:'Already fixed. The mod files are unchanged.'},
+                    ...['Green','Light','Dark'].map(folder => ({
                         name:folder + '/Outfit.utoc', status:'unchanged', reason:'Nothing missing.',
                     })),
                 ]};
@@ -72,6 +74,10 @@ class InstalledRepairDrawerTest(unittest.TestCase):
         expect(page.locator('#md-repair-status')).to_contain_text('1 mod has conflicts')
         page.get_by_text('Repair details').click()
         results = page.locator('#md-repair-results')
+        expect(page.locator('#md-repair-status')).to_contain_text('1 already fixed')
+        results.get_by_role('combobox', name='Filter repair results').select_option('Already fixed')
+        expect(results.locator('li')).to_have_count(1)
+        expect(results.locator('li')).to_contain_text('Red/Outfit.utoc')
         results.get_by_role('combobox', name='Filter repair results').select_option('Needs review')
         expect(results.locator('li')).to_have_count(1)
         search = results.get_by_role('searchbox', name='Search mods by filename')

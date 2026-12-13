@@ -1,4 +1,5 @@
 """Resolve bank event hashes against Wwise asset names in the installed game."""
+from collections import Counter
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -84,8 +85,49 @@ def clip_names(chunks, version, *, paks_dir, loose_names) -> dict[int, list[str]
         return {}
     if not events:
         return {}
+    return _resolved(events, _name_index(paks_dir, loose_names))
+
+
+class ClipEvents(list):
+    """Preserve all display names, even for shared playback containers."""
+
+    def __init__(self, event_ids, names, counts):
+        # A named event that triggers one recording anchors its subtitle.
+        # Unnamed actions cannot supply text. Many recordings also have one
+        # of those, alongside their exact, named dialogue event.
+        self.has_direct_event = any(names.get(i) and counts[i] == 1 for i in event_ids)
+        super().__init__(dict.fromkeys(names[i] for i in event_ids if names.get(i)))
+
+
+def _resolved(events, names):
+    counts = Counter(i for ids in events.values() for i in ids)
+    return {int(mid): ClipEvents(ids, names, counts) for mid, ids in events.items()}
+
+
+def batch_clip_names(hierarchies, version, *, paks_dir, loose_names):
+    """Resolve independent HIRC tables without starting one process per bank."""
+    tool = str(import_server.tool_path())
+    if not hierarchies or not hostos.installed_tool(tool):
+        return {}
     names = _name_index(paks_dir, loose_names)
-    return {
-        int(media_id): list(dict.fromkeys(names[event_id] for event_id in event_ids if names.get(event_id)))
-        for media_id, event_ids in events.items()
-    }
+    try:
+        with tempfile.TemporaryDirectory(prefix="atelier-bank-events-") as tmp:
+            for i, hierarchy in enumerate(hierarchies.values()):
+                (Path(tmp) / f"{i}.bin").write_bytes(hierarchy)
+            result = hostos.run_exe([tool, "bank-events", str(version), tmp],
+                                    capture_output=True, text=True, timeout=60)
+        if result.returncode == 0:
+            batches = json.loads(result.stdout)
+            return {key: _resolved(batches[str(i)], names) for i, key in enumerate(hierarchies)
+                    if batches.get(str(i)) is not None}
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+        return {}
+
+    # Existing installations can still search with a single-bank helper.
+    resolved = {}
+    for key, hierarchy in hierarchies.items():
+        try:
+            resolved[key] = _resolved(_read_hierarchy(tool, version, hierarchy), names)
+        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+            continue
+    return resolved

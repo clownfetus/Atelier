@@ -4514,8 +4514,8 @@ function _renderProjectPicker(projects, keepQuery) {
   grid.className = _projView === "list" ? "proj-list-mode" : "proj-grid-mode";
   if (!projects.length) {
     grid.innerHTML = q
-      ? `<div class="proj-empty"><i data-lucide="search-x" size="40"></i><div>No project matches “${_esc(q)}”.</div></div>`
-      : '<div class="proj-empty"><i data-lucide="folder-plus" size="40"></i><div>No projects yet. Create one to get started.</div></div>';
+      ? `<div class="proj-empty" data-empty-art="search"><i data-lucide="search-x" size="40"></i><div>No project matches “${_esc(q)}”.</div></div>`
+      : '<div class="proj-empty" data-empty-art="projects"><i data-lucide="folder-plus" size="40"></i><div>No projects yet. Create one to get started.</div></div>';
     lucide.createIcons({ nodes: [grid] });
     restoreFocus();
     return;

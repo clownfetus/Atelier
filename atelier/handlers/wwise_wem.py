@@ -249,7 +249,7 @@ def decode_wem_to_wav(wem_bytes: bytes, *, tools_dir: str | Path | None = None) 
         src = Path(tmp) / "in.wem"
         dst = Path(tmp) / "out.wav"
         src.write_bytes(wem_bytes)
-        res = hostos.run_exe([_launcher(vgm), "-o", str(dst), str(src)], capture_output=True, text=True, timeout=60)
+        res = hostos.run_exe([_launcher(vgm), "-i", "-o", str(dst), str(src)], capture_output=True, text=True, timeout=60)
         if res.returncode != 0 or not dst.is_file():
             detail = (res.stderr or res.stdout or "vgmstream failed").strip()[-400:]
             raise RuntimeError(f"Could not decode {info['codec']} preview: {detail}")

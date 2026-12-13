@@ -4,6 +4,7 @@
 
   const DEFAULT_DSP = Object.freeze({
     match_lufs: true,
+    mute: false,
     gain_db: 0,
     trim_start: 0,
     trim_end: 0,
@@ -85,11 +86,10 @@
   }
 
   function formatTime(sec) {
-    const s = Math.max(0, Number(sec) || 0);
-    const mins = Math.floor(s / 60);
-    const rem = s - mins * 60;
-    const whole = Math.floor(rem);
-    const hundredths = Math.floor((rem - whole) * 100);
+    const ticks = Math.round(Math.max(0, Number(sec) || 0) * 100);
+    const mins = Math.floor(ticks / 6000);
+    const whole = Math.floor(ticks / 100) % 60;
+    const hundredths = ticks % 100;
     return `${mins}:${String(whole).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
   }
 

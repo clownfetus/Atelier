@@ -10,7 +10,7 @@ from time import monotonic
 import uuid
 
 from atelier import config, index, jobs, mod_inputs, mod_sandbox, window_game
-from atelier.handlers import folder_repair, repatch_replace
+from atelier.handlers import folder_repair, repair_history, repatch_replace
 from atelier.storage import PUBLICATION_PREFIX
 
 _TTL = 30 * 60
@@ -88,8 +88,10 @@ def check(source, work, cache, project):
             row["ready"] = snapshot is not None
         rows = result["packages"]
         summary = {"ok": True, "checked": len(rows), "copyable": len(items),
+                   "already_fixed": result["batch"].get("already_fixed", 0),
                    "fixable": sum(bool(row.get("ready")) for row in rows), "packages": [
             {"name": row["name"], "issues": row["issues"], "skipped": row.get("skipped"), "copy_only": row.get("copy_only"),
+             "already_fixed": bool(row.get("already_fixed")),
              "id": row.get("id"), "ready": bool(row.get("ready")), "link_count": len(row["links"])} for row in rows
         ]}
         if items:
@@ -167,6 +169,7 @@ def save_copies(source, token, exports, project, *, package_ids):
     if len(items) < len(plan.items):
         batch["not_selected"] = len(plan.items) - len(items)
     exports.mkdir(parents=True, exist_ok=True)
+    history = repair_history.History()
     _claim(token, plan)
     try:
         with tempfile.TemporaryDirectory(dir=exports, prefix=PUBLICATION_PREFIX) as temporary:
@@ -184,9 +187,13 @@ def save_copies(source, token, exports, project, *, package_ids):
                     shutil.copyfile(path, output / relative)
                 if repatch_replace._file_stamps(paths) != staged:
                     raise NeedsCheck("A prepared repair changed. Check the folder again.")
-            if _inventory(root) != plan.folder or _game() != plan.game:
-                raise NeedsCheck("The folder or game changed. Check the folder again.")
-            return folder_repair.publish_report(output, destination, batch, rows)
+
+            def verify_session():
+                if _inventory(root) != plan.folder or _game() != plan.game:
+                    raise NeedsCheck("The folder or game changed. Check the folder again.")
+
+            return folder_repair.publish_report(output, destination, batch, rows, history=history,
+                                                check_session=verify_session)
     except NeedsCheck:
         raise
     except (OSError, ValueError) as error:
@@ -217,6 +224,7 @@ def fix(source, token, work, backups, project, *, package_ids, configured=False)
 
     # A blocked session does not consume an otherwise valid review.
     check_session()
+    history = repair_history.History()
     _claim(token, plan)
     expected = plan.folder.copy()
     rows = []
@@ -238,7 +246,7 @@ def fix(source, token, work, backups, project, *, package_ids, configured=False)
                     raise ValueError("A prepared repair changed. Check the folder again.")
                 with tempfile.TemporaryDirectory(dir=work, prefix="fix-") as scratch:
                     paths, backup = repatch_replace.publish(
-                        package, original, files, scratch, backups, check_session=verify_session)
+                        package, original, files, scratch, backups, check_session=verify_session, history=history)
                 row.update(fixed=True, backup=str(backup))
                 for path in original:
                     expected.pop(path, None)

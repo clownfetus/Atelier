@@ -236,7 +236,7 @@ def _batch(action, files, mapping, output):
     return {}
 
 
-def decode_batch(files, mapping, work):
+def decode_batch(files, mapping, work, *, raw=None):
     """Leave unsupported workers, raw exports and invalid documents to the individual reader."""
     if len(files) < 2 or not mapping or not os.path.isfile(mapping):
         return {}
@@ -249,11 +249,29 @@ def decode_batch(files, mapping, work):
                 try:
                     with path.open(encoding="utf-8-sig") as stream:
                         documents[owner] = _validated(json.load(stream), owner, mapping)
+                except material.UndecodedMaterial:
+                    if raw is not None:
+                        raw.add(owner)
                 except (ValueError, RuntimeError, OSError):
                     continue
     except (ValueError, RuntimeError, OSError):
         return {}
     return documents
+
+
+def decode_source_batch(files, mapping, older_mappings, work):
+    """Only confirmed raw instances may use an older mapping. Keep each retry bounded."""
+    raw = set()
+    decoded = decode_batch(files, mapping, work, raw=raw)
+    recovered = {}
+    if len(raw) > 1:
+        for older in older_mappings.paths():
+            remaining = {key: path for key, path in files.items() if key in raw}
+            recovered.update(decode_batch(remaining, older, work))
+            raw.difference_update(recovered)
+            if len(raw) < 2:
+                break
+    return decoded, recovered
 
 
 def compile_batch(documents, mapping, folder):
@@ -323,6 +341,69 @@ def _check_cooked_overrides(source, current):
         differences.append("additional exports")
     if differences:
         raise ValueError("A scalar/colour rebuild would replace " + ", ".join(differences))
+
+
+def _texture_layout(export):
+    """Include layer identity even when two shader versions use the same slot name."""
+    array = _field(export["Data"], "TextureParameterValues") or {}
+    return sorted(_parameter_key("texture", entry["Value"]) for entry in array.get("Value") or [])
+
+
+def _parent_identity(document):
+    path = material._instance_parent(document)
+    parent = _field(document["Exports"][0]["Data"], "Parent") or {}
+    index = parent.get("Value")
+    if not path or type(index) is not int or not -len(document["Imports"]) <= index < 0:
+        raise ValueError("Cannot verify the material parent.")
+    item = document["Imports"][-index - 1]
+    return path, item["ObjectName"], item["ClassName"]
+
+
+def rebase_legacy_material(owner, source, current):
+    """Transfer compatible overrides without carrying an obsolete unversioned header.
+
+    The current instance owns the shader, streaming metadata and property layout.
+    Only a matching parent, static settings and set of parameters can represent
+    the supplied instance. A different shader or an extra export needs review.
+    """
+    old, new = (material._material_export(doc, owner) for doc in (source, current))
+    if (len(source["Exports"]) != 1 or len(current["Exports"]) != 1
+            or _parent_identity(source) != _parent_identity(current)
+            or source.get("FolderName") != current.get("FolderName")
+            or any(source.get(key) != current.get(key) for key in
+                   ("DataResources", "BulkData", "SoftObjectPathList", "SoftPackageReferenceList"))):
+        raise ValueError("The older material does not match the current package or parent.")
+
+    runtime = {"Parent", "TextureStreamingData", "TextureParameterValues", *_PARAMETER_LISTS.values()}
+    if ([p for p in old["Data"] if p["Name"] not in runtime] !=
+            [p for p in new["Data"] if p["Name"] not in runtime]):
+        raise ValueError("The older material has different static settings.")
+
+    edits = parameter_values(old)
+    if edits.keys() != parameter_values(new).keys():
+        raise ValueError("The older material has different scalar or colour parameters.")
+    slots = material.unique_texture_slots(source, owner)
+    targets = material.unique_texture_slots(current, owner)
+    layout = _texture_layout(old)
+    if len(slots) != len(layout) or layout != _texture_layout(new) or slots.keys() != targets.keys():
+        raise ValueError("The older material has different texture parameters.")
+
+    transfer_parameters(new, edits)
+    for name, slot in slots.items():
+        path = material.texture_slot_path(slot, unresolved=True)
+        target = targets[name]
+        if not path or not material.texture_slot_path(target, unresolved=True):
+            raise ValueError(f"Cannot transfer the older material's {name} texture.")
+        if path != target["game_rel"]:
+            material.repoint_texture(current, target, {"game_rel": path, "object": path.rsplit("/", 1)[-1]})
+    return current
+
+
+def override_signature(document, owner):
+    """Compare full-precision numeric edits and parameter identities after packing."""
+    export = material._material_export(document, owner)
+    return (_parent_identity(document), _texture_layout(export), material._mat_textures(document),
+            {key: _float_bytes(value) for key, value in parameter_values(export).items()})
 
 
 def stage_rebuilt_material(stage, game_rel, edits, mapping, work, *, cooked_source=None):

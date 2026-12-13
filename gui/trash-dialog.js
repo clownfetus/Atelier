@@ -124,6 +124,7 @@
     if (!entries.length) {
       const empty = document.createElement('div');
       empty.className = 'trash-empty';
+      empty.dataset.emptyArt = 'trash';
       const strong = document.createElement('strong');
       strong.textContent = 'Project trash is empty';
       const desc = document.createElement('span');

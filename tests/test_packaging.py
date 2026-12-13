@@ -111,6 +111,7 @@ class InstallerShutdown(unittest.TestCase):
             source.write_text(r'''
 #define AppName "Atelier"
 #define AppExeName "Atelier.exe"
+#define AppVersion "1.2.11"
 [Setup]
 AppName=Atelier shutdown probe
 AppVersion=1
@@ -130,8 +131,11 @@ var
   NeedsRestart: Boolean;
 begin
   Result := Page <> wpReady;
-  if not Result then
+  if not Result then begin
+    Log('Welcome plates: ' + WelcomePlate('') + ', ' +
+        WelcomePlate(ExpandConstant('{app}\\{#AppExeName}')));
     Log('Shutdown probe result [' + PrepareToInstall(NeedsRestart) + ']');
+  end;
   // Stop before the installer enters its preparation or install steps.
 end;
 ''', encoding="utf-8")
@@ -166,7 +170,9 @@ end;
                         self.assertIsNone(app.poll())
                         app.communicate(b"done\r\n", timeout=5)
                         setup.wait(timeout=10)
-                        self.assertIn("Shutdown probe result []", log.read_text(encoding="utf-8-sig", errors="replace"))
+                        finished = log.read_text(encoding="utf-8-sig", errors="replace")
+                        self.assertIn("Shutdown probe result []", finished)
+                        self.assertIn("Welcome plates: welcome, update", finished)
                         self.assertIsNone(other.poll(), "Setup affected the other Atelier installation.")
                     finally:
                         if setup.poll() is None:
@@ -232,15 +238,16 @@ Source: "dist/Atelier/LICENSE"; DestDir: "{tmp}"; BeforeInstall: PauseDuringExtr
 ''',
             )
             setup_source = setup_source.replace(
-                "[Code]", r'''[Code]
+                "procedure UpdateInstallerArtwork(Page: Integer);", r'''
 procedure PauseDuringExtraction;
 begin
+  Log('Reinstall plate: ' + WelcomePlate(ExpandConstant('{app}\{#AppExeName}')));
   if not FileExists(ExpandConstant('{app}\pause-setup')) then Exit;
   if not SaveStringToFile(ExpandConstant('{app}\extracting'), 'yes', False) then
     RaiseException('Could not write the interruption marker');
   Sleep(30000);
 end;
-''',
+procedure UpdateInstallerArtwork(Page: Integer);''',
             )
             setup_source = setup_source.replace(
                 "  Runtime := StagedRuntimeDir('');",
@@ -311,6 +318,7 @@ end;
             subprocess.run(command, check=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
             self.assertEqual(launch(), b"new interface")
             install_log = (scratch / "setup.log").read_text(encoding="utf-8-sig")
+            self.assertIn("Reinstall plate: repair", install_log)
             self.assertIn("wizard-installing.png", install_log)
             self.assertNotIn("Could not display Atelier installer artwork", install_log)
             self.assertFalse(old_page.exists())

@@ -201,7 +201,7 @@ def _rewrite_zip(original, target, outputs, names, selected_names):
                 _copy_stream(stream, entry)
 
 
-def publish(package, snapshot, artifacts, work, backups, *, check_session=None):
+def publish(package, snapshot, artifacts, work, backups, *, check_session=None, history=None):
     _check_unchanged(package, snapshot)
     originals = _originals(package)
     outputs = mod_inputs.output_members(artifacts)
@@ -248,6 +248,9 @@ def publish(package, snapshot, artifacts, work, backups, *, check_session=None):
     confirm_destination()
     jobs.checkpoint()
     jobs.begin_publication("Replacing the original mod…")
+    digests = {}
     paths = publish_files(prepared, destination, remove_names=obsolete, before_replace=confirm_destination,
-                          recovery_directory=_recovery_directory())
+                          recovery_directory=_recovery_directory(), published_digests=digests)
+    if history is not None:
+        history.remember([(destination, digests)])
     return list(map(Path, paths)), backup

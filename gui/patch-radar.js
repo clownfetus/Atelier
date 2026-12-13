@@ -92,7 +92,10 @@
     dialog.querySelector('#pr-close').addEventListener('click', close);
     dialog.querySelector('#pr-done').addEventListener('click', close);
     dialog.addEventListener('click', e => { if (e.target === dialog) close(); });
-    dialog.addEventListener('close', () => { if (!dialog.open && opener?.isConnected) opener.focus(); });
+    dialog.addEventListener('close', () => {
+      // Native focus restoration can precede the close event, even by a Tab press.
+      if (!dialog.open && document.activeElement === document.body && opener?.isConnected) opener.focus();
+    });
 
     dialog.querySelector('#pr-repatch').addEventListener('click', () => {
       close();

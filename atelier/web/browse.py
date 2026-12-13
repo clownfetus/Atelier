@@ -515,7 +515,12 @@ def all_imported(game_rel=None):
                         am = json.load(af)
                     if am.get("hero_id"):
                         cid = str(am["hero_id"])
-                    name = am.get("label") or str(am.get("media_id") or name)
+                    # Raw media IDs repeat across languages. Keep the source
+                    # recognisable in Review mod without creating a custom note.
+                    media_id = str(am.get("media_id") or name)
+                    name = am.get("label") or " · ".join(filter(None, (
+                        am.get("group_label") or am.get("bank_stem"), am.get("locale"), f"#{media_id}",
+                    )))
                     audio_extra = {
                         "audio_label": am.get("label") or "",
                         "audio_subtitle": am.get("subtitle") or "",

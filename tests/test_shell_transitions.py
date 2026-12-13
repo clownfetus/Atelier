@@ -1,5 +1,6 @@
 """Browser regressions for transitions across Atelier's shell surfaces."""
 from pathlib import Path
+import re
 import sys
 import unittest
 
@@ -211,6 +212,54 @@ class ShellTransitionsTest(unittest.TestCase):
         self.assertEqual(page.evaluate('batches.map(({project, releaseKit}) => [project, releaseKit])'),
                          [['Costume', True]])
 
+    def test_update_notices_share_space_with_the_library_and_keep_actions_reachable(self):
+        page = self.page
+        gui = ROOT / 'gui'
+        html = (gui / 'index.html').read_text(encoding='utf-8')
+        # Keep the real shell and stylesheet order, including the late decorative rules.
+        page.set_content(html)
+        for stylesheet in re.findall(r'<link rel="stylesheet" href="/static/([^"]+)"', html):
+            page.add_style_tag(path=str(gui / stylesheet))
+        page.evaluate("""() => {
+            window.atelierProject = () => 'Costume';
+            window.atelierFetch = async () => ({json: async () => ({
+                ok: true, needs_attention: true, changed: [{name:'Fixture'}]
+            })});
+            document.querySelector('#usmap-update-name').textContent = 'a'.repeat(180) + '.usmap';
+        }""")
+        self.load_script('patch-radar.js')
+        for width, height, theme in [(1384, 886, 'dark'), (1024, 768, 'light')]:
+            page.set_viewport_size(dict(width=width, height=height))
+            page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
+            page.evaluate('AtelierPatchRadar.checkQuiet()')
+            for both in (False, True):
+                page.evaluate("both => document.querySelector('#usmap-update-banner').hidden = !both", both)
+                previous = page.locator('#topbar').bounding_box()
+                notices = page.locator('.notice-banner:visible')
+                self.assertEqual(notices.count(), 2 if both else 1)
+                for banner in notices.all():
+                    bounds = banner.bounding_box()
+                    self.assertGreaterEqual(bounds['y'], previous['y'] + previous['height'])
+                    self.assertTrue(banner.evaluate("el => el.scrollWidth <= el.clientWidth"))
+                    for action in banner.get_by_role('button').all():
+                        action.click(trial=True, timeout=1500)
+                    previous = bounds
+                library = page.locator('#body').bounding_box()
+                self.assertGreaterEqual(library['y'], previous['y'] + previous['height'])
+                self.assertEqual(library['y'] + library['height'], height)
+                self.assertGreater(library['height'], height / 2)
+            page.evaluate("document.querySelector('#usmap-update-banner').hidden = true")
+        inspect = page.locator('#patch-radar-inspect')
+        inspect.press('Enter')
+        expect(page.locator('#patch-radar-dialog')).to_be_visible()
+        page.keyboard.press('Escape')
+        expect(inspect).to_be_focused()
+        page.keyboard.press('Tab')
+        expect(page.locator('#patch-radar-dismiss')).to_be_focused()
+        page.keyboard.press('Enter')
+        expect(page.locator('.notice-banner:visible')).to_have_count(0)
+        self.assertEqual(page.locator('#body').bounding_box()['y'], page.locator('#topbar').bounding_box()['height'])
+
     def test_late_patch_scan_cannot_replace_current_projects_banner(self):
         page = self.page
         page.set_content('''
@@ -314,6 +363,20 @@ class ShellTransitionsTest(unittest.TestCase):
         page.get_by_label('Reconnect moved textures').uncheck()
         page.get_by_role('button', name='Repatch', exact=True).click()
         self.assertFalse(page.evaluate('JSON.parse(pending[2].options.body).cooked_repair.relink_textures'))
+
+    def test_remembered_batch_repairs_are_visible_but_cannot_be_selected_again(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.evaluate('openRepatcher({repairFolder:true})')
+        page.get_by_role('button', name='Check folder').click()
+        page.evaluate("""reply(0, {ok:true,checked:1,already_fixed:1,copyable:0,fixable:0,
+          packages:[{name:'outfit.utoc',already_fixed:true,issues:[]}]})""")
+        result = page.locator('#repatch-result')
+        expect(result).to_contain_text('1 already fixed')
+        expect(result).to_contain_text('outfit.utoc')
+        expect(result).to_have_attribute('data-state', 'success')
+        expect(result.get_by_role('checkbox')).to_have_count(0)
+        expect(page.get_by_role('button', name='Save copies')).to_be_disabled()
 
     def test_folder_copies_are_the_default_and_consume_only_the_checked_review(self):
         self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')

@@ -14,24 +14,25 @@ static class AudioEventsCommand
     {
         if (args.Length != 2 || !uint.TryParse(args[0], out var version))
         {
-            Console.Error.WriteLine("Usage: AtelierNative bank-events <version> <hierarchy.bin>");
+            Console.Error.WriteLine("Usage: AtelierNative bank-events <version> <hierarchy.bin|directory>");
             return 2;
         }
         try
         {
-            using var archive = new FWwiseArchive("HIRC", File.ReadAllBytes(args[1])) { Version = version };
-            var nodes = ReadNodes(archive);
-            var events = new Dictionary<uint, List<uint>>();
-            foreach (var soundEvent in nodes.Values.OfType<HierarchyEvent>())
+            if (Directory.Exists(args[1]))
             {
-                foreach (var mediaId in PlayedMedia(soundEvent.Id, nodes))
+                // One process per search batch. Banks have independent object ID spaces.
+                var results = new Dictionary<string, Dictionary<uint, List<uint>>?>();
+                foreach (var file in Directory.EnumerateFiles(args[1], "*.bin"))
                 {
-                    if (!events.TryGetValue(mediaId, out var ids))
-                        events[mediaId] = ids = [];
-                    ids.Add(soundEvent.Id);
+                    var key = Path.GetFileNameWithoutExtension(file);
+                    try { results[key] = ReadEvents(version, file); }
+                    catch (Exception) { results[key] = null; }
                 }
+                Console.WriteLine(JsonSerializer.Serialize(results));
             }
-            Console.WriteLine(JsonSerializer.Serialize(events));
+            else
+                Console.WriteLine(JsonSerializer.Serialize(ReadEvents(version, args[1])));
             return 0;
         }
         catch (Exception error)
@@ -39,6 +40,23 @@ static class AudioEventsCommand
             Console.Error.WriteLine($"Could not read Wwise bank events. {error.Message}");
             return 1;
         }
+    }
+
+    private static Dictionary<uint, List<uint>> ReadEvents(uint version, string file)
+    {
+        using var archive = new FWwiseArchive("HIRC", File.ReadAllBytes(file)) { Version = version };
+        var nodes = ReadNodes(archive);
+        var events = new Dictionary<uint, List<uint>>();
+        foreach (var soundEvent in nodes.Values.OfType<HierarchyEvent>())
+        {
+            foreach (var mediaId in PlayedMedia(soundEvent.Id, nodes))
+            {
+                if (!events.TryGetValue(mediaId, out var ids))
+                    events[mediaId] = ids = [];
+                ids.Add(soundEvent.Id);
+            }
+        }
+        return events;
     }
 
     private static Dictionary<uint, AbstractHierarchy> ReadNodes(FWwiseArchive archive)

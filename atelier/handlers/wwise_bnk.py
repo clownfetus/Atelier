@@ -4,12 +4,13 @@ Supports standard Wwise RIFF-like four-CC chunk banks:
   - ``BKHD``: bank header (version, bank ID)
   - ``DIDX``: media index table (array of 12-byte ``<III`` entries: media_id, offset, size)
   - ``DATA``: concatenated ``.wem`` payloads (16-byte aligned between entries)
-  - ``HIRC``: hierarchy objects (preserved verbatim; embedded ``Sound`` object ``uInMemoryMediaSize``
-              fields are updated in place when a matching ``media_id`` changes size)
+  - ``HIRC``: hierarchy objects (version 145 source records can be retargeted
+              for replacement media while preserving unrelated playback data)
   - Any additional chunks (``STID``, ``ENVS``, ``FXPR``, ``INIT``, ``PLAT``, etc.) are preserved
     byte-for-byte.
 """
 from dataclasses import dataclass
+import math
 import struct
 
 _ALIGNMENT = 16
@@ -130,6 +131,119 @@ def extract_media(chunks: list[BnkChunk], media_id: int) -> bytes:
                 raise BnkError(f"Embedded media {target} points past the end of DATA.")
             return blob[entry.offset:end]
     raise KeyError(f"Media ID {target} not found in SoundBank.")
+
+
+# Version 145 HIRC source records, shared by ordinary exports, test packs and browsing.
+_HIRC_SOUND = 2
+_HIRC_MUSIC_TRACK = 11
+_SOURCE = struct.Struct("<IBIIB")
+_TRACK_CLIP = struct.Struct("<IIIdddd")
+_PCM = 0x00010001
+_VORBIS = 0x00040001
+_DATA, _PREFETCH, _STREAMING = range(3)
+_PREFETCH_FLAG = 1 << 1
+
+
+def rewrite_sources(payload: bytes, replacements: dict[int, bytes], *, marker_durations=None) -> tuple[bytes, set[int]]:
+    """Retarget exact local media references while preserving every other HIRC object."""
+    from atelier.handlers.wwise_wem import inspect_wem
+
+    if len(payload) < 4:
+        raise ValueError("This SoundBank has no readable playback metadata for these clips.")
+    patched = bytearray(payload) if replacements else payload
+    handled = set()
+    loose = set()
+
+    def patch_source(offset, end):
+        if offset + _SOURCE.size > end:
+            raise ValueError("SoundBank playback metadata has a truncated media source.")
+        plugin, source_type, media_id, _, flags = _SOURCE.unpack_from(payload, offset)
+        changed = media_id in replacements
+        if changed:
+            if plugin not in (_PCM, _VORBIS) or source_type not in (_DATA, _PREFETCH):
+                raise ValueError(f"Media ID {media_id} uses an unsupported source type or codec for replacement.")
+            # The entire replacement lives in DATA. A prefetch flag would let
+            # playback fall through to the remainder of the original loose file.
+            wem = replacements[media_id]
+            codec = inspect_wem(wem)["format_tag"]
+            if codec not in (0x0001, 0xFFFE, 0xFFFF):
+                raise ValueError(f"Unsupported replacement format for media ID {media_id}.")
+            _SOURCE.pack_into(patched, offset, _VORBIS if codec == 0xFFFF else _PCM,
+                              _DATA, media_id, len(wem), flags & ~_PREFETCH_FLAG)
+            handled.add(media_id)
+        elif source_type == _STREAMING and (plugin & 0xFFFF) == 1 and media_id:
+            loose.add(media_id)
+
+        offset += _SOURCE.size
+        if (plugin & 0x0F) == 2:
+            # Non-file source plug-ins carry an extra size-prefixed settings block.
+            if offset + 4 > end:
+                raise ValueError("SoundBank playback metadata has truncated source settings.")
+            offset += 4 + struct.unpack_from("<I", payload, offset)[0]
+            if offset > end:
+                raise ValueError("SoundBank playback metadata has truncated source settings.")
+        return offset, media_id if changed else None
+
+    (count,) = struct.unpack_from("<I", payload)
+    offset = 4
+    for _ in range(count):
+        if offset + 5 > len(payload):
+            raise ValueError("SoundBank playback metadata has a truncated object header.")
+        kind, size = struct.unpack_from("<BI", payload, offset)
+        body = offset + 5
+        end = body + size
+        if size < 4 or end > len(payload):
+            raise ValueError("SoundBank playback metadata has an invalid object size.")
+        if kind == _HIRC_SOUND:
+            patch_source(body + 4, end)
+        elif kind == _HIRC_MUSIC_TRACK:
+            # A MusicTrack has a flags byte and a source count after its object ID.
+            if body + 9 > end:
+                raise ValueError("SoundBank playback metadata has a truncated music track.")
+            (source_count,) = struct.unpack_from("<I", payload, body + 5)
+            source_end = body + 9
+            durations = {}
+            for _ in range(source_count):
+                source_end, media_id = patch_source(source_end, end)
+                if media_id is not None and marker_durations is not None:
+                    durations[media_id] = marker_durations[media_id]
+            if durations:
+                _rewrite_music_clips(patched, source_end, end, durations)
+        offset = end
+
+    missing = replacements.keys() - handled
+    if missing:
+        media_id = min(missing)
+        raise ValueError(f"Media ID {media_id} has no local playback source in this SoundBank.")
+    return bytes(patched), loose
+
+
+def _rewrite_music_clips(hirc, offset, end, durations):
+    if offset + 4 > end:
+        raise ValueError("SoundBank playback metadata has a truncated music playlist.")
+    (clip_count,) = struct.unpack_from("<I", hirc, offset)
+    offset += 4
+    if offset + clip_count * _TRACK_CLIP.size > end:
+        raise ValueError("SoundBank playback metadata has a truncated music playlist.")
+    for _ in range(clip_count):
+        track_id, media_id, event_id, play_at, begin_trim, _, _ = _TRACK_CLIP.unpack_from(hirc, offset)
+        if media_id in durations:
+            start = play_at + begin_trim
+            if not math.isfinite(start):
+                raise ValueError("SoundBank playback metadata has an invalid music clip start.")
+            # Start the short marker where the original clip became audible. Keeping
+            # the original source trim can seek past the end of the marker.
+            _TRACK_CLIP.pack_into(hirc, offset, track_id, media_id, event_id,
+                                  start, 0.0, 0.0, durations[media_id])
+        offset += _TRACK_CLIP.size
+
+
+def streamed_ids(chunks, version):
+    """Return the media played directly from loose files, excluding prefetch copies."""
+    hierarchy = next((part.payload for part in chunks if part.tag == b"HIRC"), None)
+    if not hierarchy or version != 145:
+        return set()
+    return rewrite_sources(hierarchy, {})[1]
 
 
 def _patch_hirc_media_sizes(hirc_payload: bytes, old_sizes: dict[int, int], new_sizes: dict[int, int]) -> bytes:

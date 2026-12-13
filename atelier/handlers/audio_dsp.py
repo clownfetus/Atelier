@@ -116,25 +116,9 @@ def resample_audio(samples: np.ndarray, src_rate: int, dst_rate: int) -> np.ndar
     return out
 
 
-def _biquad_filter(x: np.ndarray, b0: float, b1: float, b2: float, a1: float, a2: float) -> np.ndarray:
-    """Direct Form II Transposed biquad over a 1D float64 signal."""
-    # Vectorized over channels when called per-channel; fast enough for game clips (< 15s) or FFT fallback.
-    n = len(x)
-    if n == 0:
-        return x
-    # Frequency-domain exact IIR application via rfft (orders of magnitude faster in pure NumPy than Python loops).
-    n_fft = 1 << int(math.ceil(math.log2(max(256, n + 512))))
-    freqs = np.fft.rfftfreq(n_fft, d=1.0)
-    z_inv = np.exp(-2j * np.pi * freqs)
-    z_inv2 = z_inv * z_inv
-    H = (b0 + b1 * z_inv + b2 * z_inv2) / (1.0 + a1 * z_inv + a2 * z_inv2)
-    X = np.fft.rfft(x, n=n_fft)
-    return np.fft.irfft(X * H, n=n_fft)[:n]
-
-
 def measure_lufs(samples: np.ndarray, sample_rate: int) -> float:
     """Measure integrated ITU-R BS.1770-4 K-weighted loudness (LUFS). Returns -70.0 for silence."""
-    arr = np.asarray(samples, dtype=np.float64)
+    arr = np.asarray(samples)
     if arr.ndim == 1:
         arr = arr[:, None]
     if arr.shape[0] == 0:
@@ -166,22 +150,38 @@ def measure_lufs(samples: np.ndarray, sample_rate: int) -> float:
     a1_2 = 2.0 * (K2 * K2 - 1.0) / a0_2
     a2_2 = (1.0 - K2 / q_hp + K2 * K2) / a0_2
 
-    ch_weights = [1.0, 1.0, 1.0, 0.0, 1.41, 1.41]  # L, R, C, LFE(ignored), Ls, Rs
+    # Limit FFT scratch space even on long music streams. Include a lead-in
+    # for the filter to settle and zero padding to prevent circular wrap.
+    pad = max(512, sample_rate // 10)
+    block = min(len(arr), 2 * sample_rate)
+    n_fft = 1 << (block + 2 * pad - 1).bit_length()
+    z = np.exp(-2j * np.pi * np.fft.rfftfreq(n_fft))
+    z2 = z * z
+    response = ((b0_1 + b1_1 * z + b2_1 * z2) / (1.0 + a1_1 * z + a2_1 * z2)
+                * (b0_2 + b1_2 * z + b2_2 * z2) / (1.0 + a1_2 * z + a2_2 * z2))
+    ch_weights = [1.0, 1.0, 1.0, 0.0, 1.41, 1.41]  # L, R, C, LFE (ignored), Ls, Rs
     weighted_energy = 0.0
     total_active = 0
     for ch in range(arr.shape[1]):
         w = ch_weights[ch] if ch < len(ch_weights) else 1.0
         if w == 0.0:
             continue
-        y = _biquad_filter(arr[:, ch], b0_1, b1_1, b2_1, a1_1, a2_1)
-        y = _biquad_filter(y, b0_2, b1_2, b2_2, a1_2, a2_2)
-        # Gate out leading/trailing silence (< -65 dBFS) so short voice barks measure accurately.
-        sq = y * y
-        if len(sq) > 0:
+        energy = 0.0
+        count = 0
+        for start in range(0, len(arr), block):
+            lead = min(start, pad)
+            part = arr[start - lead:start + block, ch]
+            if not np.any(part):
+                continue
+            spectrum = np.fft.rfft(part, n=n_fft)
+            y = np.fft.irfft(spectrum * response, n=n_fft)[lead:len(part)]
+            sq = y * y
             active = sq[sq > 1e-7]
-            if len(active) > 0:
-                weighted_energy += w * float(np.mean(active))
-                total_active += 1
+            energy += float(np.sum(active))
+            count += len(active)
+        if count:
+            weighted_energy += w * energy / count
+            total_active += 1
 
     if total_active == 0 or weighted_energy <= 1e-12:
         return -70.0
@@ -217,13 +217,14 @@ def process_audio(
     fade_out_ms: float = 0.0,
     match_lufs: float | None = None,
     gain_db: float = 0.0,
+    mute: bool = False,
 ) -> tuple[bytes, dict]:
     """Apply trim, fade, resampling, optional LUFS loudness match, gain and peak limiting."""
     samples, rate = read_wav_float(wav_bytes)
     n_total = samples.shape[0]
 
     start_idx = max(0, min(n_total, int(round(max(0.0, float(trim_start)) * rate))))
-    end_idx = n_total if (not trim_end or trim_end <= 0.0) else max(start_idx + 1, min(n_total, int(round(float(trim_end) * rate))))
+    end_idx = min(n_total, round(trim_end * rate)) if trim_end > 0 else n_total
     samples = samples[start_idx:end_idx]
     if samples.shape[0] == 0:
         raise ValueError("Trim range leaves no audio samples.")
@@ -247,7 +248,9 @@ def process_audio(
         samples = samples.copy()
         samples[n_cur - fo:] *= ramp[:, None]
 
-    measured_before = measure_lufs(samples, rate)
+    if mute:
+        samples = np.zeros_like(samples)
+    measured_before = -70.0 if mute else measure_lufs(samples, rate)
     total_gain_db = float(gain_db or 0.0)
     if match_lufs is not None and measured_before > -65.0:
         delta = max(-24.0, min(24.0, float(match_lufs) - measured_before))
@@ -256,7 +259,7 @@ def process_audio(
         samples = samples * float(10.0 ** (total_gain_db / 20.0))
 
     samples = soft_limit(samples, ceiling_db=-1.0)
-    measured_after = measure_lufs(samples, rate)
+    measured_after = -70.0 if mute else measure_lufs(samples, rate)
     out_wav = write_wav_pcm16(samples, rate)
     return out_wav, {
         "sample_rate": rate,

@@ -124,6 +124,10 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 Source: "dist\installer-runtime.sha256"; Flags: dontcopy
 Source: "gui\brand\installer\wizard-welcome-light.png"; Flags: dontcopy
 Source: "gui\brand\installer\wizard-welcome-dark.png"; Flags: dontcopy
+Source: "gui\brand\installer\wizard-update-light.png"; Flags: dontcopy
+Source: "gui\brand\installer\wizard-update-dark.png"; Flags: dontcopy
+Source: "gui\brand\installer\wizard-repair-light.png"; Flags: dontcopy
+Source: "gui\brand\installer\wizard-repair-dark.png"; Flags: dontcopy
 Source: "gui\brand\installer\wizard-installing.png"; Flags: dontcopy
 Source: "gui\brand\installer\wizard-finished-light.png"; Flags: dontcopy
 Source: "gui\brand\installer\wizard-finished-dark.png"; Flags: dontcopy
@@ -371,6 +375,20 @@ begin
     Result := 'wizard-' + PageName + '-light.png';
 end;
 
+function WelcomePlate(Executable: String): String;
+var
+  Major, Minor, Revision, Build: Word;
+begin
+  Result := 'welcome';
+  // The fourth component identifies the active runtime slot, not the release.
+  if GetVersionComponents(Executable, Major, Minor, Revision, Build) then begin
+    if Format('%d.%d.%d', [Major, Minor, Revision]) = '{#AppVersion}' then
+      Result := 'repair'
+    else
+      Result := 'update';
+  end;
+end;
+
 procedure UpdateInstallerArtwork(Page: Integer);
 var
   Header: TBitmap;
@@ -400,7 +418,7 @@ begin
 
     if WizardSilent then Exit;
     if Page = wpWelcome then
-      LoadInstallerArtwork(WizardForm.WizardBitmapImage, InstallerPlateFile('welcome'))
+      LoadInstallerArtwork(WizardForm.WizardBitmapImage, InstallerPlateFile(WelcomePlate(ExpandConstant('{app}\{#AppExeName}'))))
     else if (Page = wpFinished) and Activated then
       LoadInstallerArtwork(WizardForm.WizardBitmapImage2, InstallerPlateFile('finished'));
   except

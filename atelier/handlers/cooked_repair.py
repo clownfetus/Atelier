@@ -94,10 +94,10 @@ def overlay_rebuilt_assets(source, stage, rebuilt):
 
 
 def isolate_optional_mips(container, root):
-    """retoc can append a game's optional mip after the selected mod's chunk.
+    """retoc can concatenate the game and mod optional mips in either order.
 
     Resolve ownership by package ID in the selected TOC. Only touch the private
-    unpack directory. Never keep a game-only mip or accept an unverified prefix.
+    unpack directory. Only keep bytes read back from the selected container.
     """
     import io_lib
 
@@ -108,7 +108,12 @@ def isolate_optional_mips(container, root):
     toc = io_lib.parse_toc(str(container))
     owners = {name.replace("\\", "/").removeprefix("../../../").lower(): toc.chunk_ids[i][:8]
               for name, i in io_lib.parse_dir_index(toc) if name.lower().endswith(".uasset")}
-    chunks = {chunk[:8]: i for i, chunk in enumerate(toc.chunk_ids) if chunk[-1] == 3}
+    chunks = {}
+    for i, chunk in enumerate(toc.chunk_ids):
+        if chunk[-1] == 3:
+            if chunk[:8] in chunks:
+                raise ValueError("Multiple optional mips share the same package ID.")
+            chunks[chunk[:8]] = i
     for path in optional:
         jobs.checkpoint()
         owner = owners.get(path.relative_to(root).with_suffix(".uasset").as_posix().lower())
@@ -119,15 +124,21 @@ def isolate_optional_mips(container, root):
             continue
         i = chunks[owner]
         size = toc.offlen[i][1]
-        if path.stat().st_size == size:
-            continue
-        if not 0 < size < path.stat().st_size or size > 256 * 1024 * 1024:
+        extracted = path.stat().st_size
+        if not 0 < size <= extracted or size > 256 * 1024 * 1024:
             raise ValueError(f"Invalid optional mip size for {path.name}.")
         original = io_lib.read_chunk(toc, str(Path(container).with_suffix(".ucas")), i)
         with path.open("r+b") as stream:
-            if len(original) != size or stream.read(size) != original:
+            if len(original) != size:
                 raise ValueError(f"Optional mip read-back failed for {path.name}.")
-            stream.truncate(size)
+            if stream.read(size) != original:
+                stream.seek(-size, os.SEEK_END)
+                if stream.read(size) != original:
+                    raise ValueError(f"Optional mip read-back failed for {path.name}.")
+                stream.seek(0)
+                stream.write(original)
+            if extracted != size:
+                stream.truncate(size)
 
 
 def _packed_inventory(root):

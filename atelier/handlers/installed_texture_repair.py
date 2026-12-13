@@ -11,7 +11,8 @@ import threading
 from PIL import Image
 
 from atelier import config, index, jobs, legacy_pak, mod_inputs, mod_sandbox, window_game
-from atelier.handlers import cooked_repair, custom_texture, material, material_rebuild, repatch, repatch_replace
+from atelier.handlers import (cooked_repair, custom_texture, material, material_rebuild, repair_history,
+                              repatch, repatch_replace)
 from atelier.index import _virtual_path, index_lookup
 from atelier.texture_history import MOUNT, RELOCATIONS
 from atelier.tools import container_retoc, uat
@@ -129,7 +130,7 @@ def _check_writable(root):
         raise ValueError('Exit Clean Test mode before fixing installed mods.')
 
 
-def _replace(root, package, paths, recipes, expected):
+def _replace(root, package, paths, recipes, expected, history):
     from atelier import import_server
 
     if repatch_replace.capture(package) != expected:
@@ -219,7 +220,7 @@ def _replace(root, package, paths, recipes, expected):
 
         _, backup = repatch_replace.publish(
             package, expected, mod_inputs.iostore_outputs(str(out_base)), work,
-            Path(config.ASSETS, 'repatch-backups'), check_session=check_session)
+            Path(config.ASSETS, 'repatch-backups'), check_session=check_session, history=history)
         return backup
 
 
@@ -308,6 +309,7 @@ def _run(folder, *, replace):
             repatch_replace.recover(root)
         packages = _scan(root)
         ready = _mapping_ready()
+        history = repair_history.History()
         rows, owners, directories, staged = [], defaultdict(dict), {}, {}
         errors = (OSError, ValueError, RuntimeError, IndexError, KeyError, struct.error, subprocess.SubprocessError)
         for i, package in enumerate(packages):
@@ -319,6 +321,9 @@ def _run(folder, *, replace):
                 directories[package.name] = paths
                 for path in paths:
                     owners[path.casefold()][package.name] = 'installed'
+                if history.matches(package):
+                    row.update(status='unchanged', already_fixed=True, reason='Already fixed. The mod files are unchanged.')
+                    continue
                 status, reason, recipes = plan(paths, stock)
                 row.update(status=status, reason=reason)
                 if status == 'repairable':
@@ -344,10 +349,11 @@ def _run(folder, *, replace):
             if blocked:
                 row.update(status='review', reason='This repair overlaps another installed mod.')
             elif row['status'] == 'unchanged' and (row.get('conflicts') or row.get('conflict_refs')):
+                row.pop('already_fixed', None)
                 row.update(status='review', reason='Another active mod uses the same assets.')
             if replace and recipes and not blocked:
                 try:
-                    backup = _replace(root, package, paths, recipes, snapshot)
+                    backup = _replace(root, package, paths, recipes, snapshot, history)
                     row.update(status='repaired', backup=backup.name, backup_path=backup.as_posix(),
                                original_folder=(root / package.name).parent.as_posix(),
                                reason='Verified and replaced. Original backed up.')

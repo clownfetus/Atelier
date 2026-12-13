@@ -5,6 +5,30 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+### Audio & Voice Studio
+
+- **Find a recording without opening every SoundBank.** Search by hero, costume, event, media ID or subtitle. You can browse past the first 150 clips in a bank and find loose recordings under **Streams**.
+- **Listen as you browse.** Turn on **Autoplay** and use the up and down arrows to move between clips. Press **Space** to play or pause, or drag across the waveform to jump to a different point. You can save the original as a WAV or WEM.
+- **Subtitles only appear when the game confirms the line** for that recording, costume and language. You can still play every clip and add your own notes.
+- **Hear your changes before you save.** Choose **Edit original**, **Mute** or drop in a replacement. Switch between **Original** and **Edited** to hear your trim, fades, gain and loudness changes. **Drafts** takes you back to unsaved mixes in the same project. Use **Save edit** before switching projects or quitting.
+- **Save edit** now shows the saved recording straight away. Open **Review mod** to check the language and clip ID before exporting. Replacing a short preview in a bank now updates the playback references for the full recording.
+
+### Repatch
+
+- **Repair older mods without losing their colours.** When the material layouts match, Repatch keeps the mod’s colours, settings and texture choices. Anything it can’t safely match goes to **Needs review**.
+- **Skip mods you’ve already fixed.** Open **Mods** and choose **Repair mods folder**. Click **Check folder**, tick the mods you want and choose **Save copies** to leave your originals alone. Both folder repair and the installed mod checker now recognise unchanged repairs under **Already fixed**. They still check those mods for conflicts.
+- **Game patch and mapping notices** now sit below the toolbar. You can see both at once without covering the Library.
+
+The [Repatch guide from 1.2.22](https://github.com/clownfetus/Atelier/releases/tag/v1.2.22) covers backups, conflicts and how to resume a folder check.
+
+### Artwork and controls
+
+- Audio Studio, Projects, Mods and Project trash have new illustrations when there’s nothing selected or listed. Compact windows keep the extra room for controls.
+- The underline follows **Original** and **Edited** as you switch. The keyboard focus and playback position stay with you.
+- Windows Setup now has different welcome artwork for a new installation, an update and a reinstall.
+
+<!-- atelier:include-release 1.2.22 -->
+
 ## 1.2.22 — 2026-12-13
 
 You can now pick which mods to fix after 11.5. If you’ve got a few versions of the same recolour in one folder, you can keep them all there and just fix the ones you use.

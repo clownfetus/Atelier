@@ -144,6 +144,8 @@ def outputs():
         result[f'wizard-{theme}.svg'] = vector(theme).encode()
         result[f'wizard-welcome-{theme}.png'] = brand_mark.png_bytes(plate(theme, 'registration'))
         result[f'wizard-finished-{theme}.png'] = brand_mark.png_bytes(plate(theme, 'proof-strip'))
+        result[f'wizard-update-{theme}.png'] = brand_mark.png_bytes(plate(theme, 'update'))
+        result[f'wizard-repair-{theme}.png'] = brand_mark.png_bytes(plate(theme, 'repair'))
     result['wizard-mark.png'] = brand_mark.png_bytes(brand_mark.raster(224, canvas=(256, 256)))
     result['wizard-installing.png'] = brand_mark.png_bytes(installing_header())
     return result

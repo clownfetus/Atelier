@@ -110,6 +110,19 @@ feedback without decoration.
 
 Native buttons, selects and inputs provide keyboard behavior. Asset cards and breadcrumb ancestors are keyboard-operable buttons. Context menus support arrows, Home/End, Escape and focus return. Focus rings remain visible. Image previews use a native modal dialog; export review contains keyboard focus. Full legacy-modal focus containment, screen-reader workflow auditing, high-contrast mode and smaller windows remain follow-up work.
 
+### Empty views and installation
+
+Audio Studio, Projects, Mods and Project trash use decorative spot illustrations
+from `gui/brand/spots`. Apply `data-empty-art` only once the empty state is known.
+Keep the action and instructions in live text. The illustration gives way to
+the compact presentation at 780 px wide or 620 px high and in forced colours.
+The audio source selector uses the same selection plate as VFX comparison.
+The selected button retains its underline and pressed state in every motion mode.
+
+Windows Setup keeps the static master mark. The accent below it distinguishes
+a new installation, a version change and a same-version reinstall. Compare
+the three release numbers, ignoring the fourth component used for runtime slots.
+
 ## Theme and motion
 
 Appearance lives in Menu → Settings; first-run setup only points there. The toolbar ends with Activity and Menu; it has no dedicated theme selector. The header logo and wordmark are black in Light and white in Dark, including the optional logo animation and its fallback.

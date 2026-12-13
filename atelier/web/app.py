@@ -65,6 +65,8 @@ _NON_JSON_BODIES = {
     "/api/replace_texture":         ("multipart/form-data",),
     "/api/mesh_replace":            ("multipart/form-data",),
     "/api/showcase_webp":           ("application/octet-stream",),
+    "/api/audio/save":              ("application/json", "multipart/form-data"),
+    "/api/audio/mix":               ("application/json", "multipart/form-data"),
     "/api/audio/tools/run":         ("application/json", "multipart/form-data"),
     "/api/audio/wem/decode":        ("application/octet-stream",),
 }

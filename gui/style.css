@@ -742,30 +742,34 @@ svg.card-icon.folder-icon { display: block; }
 
 /* ── progress overlay ── */
 #prog-overlay { pointer-events: all; }
-/* Non-blocking notices sit under the top bar and below every overlay, so they never cover a dialog. */
+/* Each visible notice takes its own row. The decorative sweep stays inside it. */
 .notice-banner {
-  position: fixed;
-  top: 64px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: calc(var(--studio-layer-overlay) - 10);
+  --notice-accent: var(--acc);
+  position: relative;
+  overflow: hidden;
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 12px;
-  max-width: min(620px, calc(100vw - 32px));
-  padding: 12px 12px 12px 16px;
-  background: var(--md-sys-color-surface-container);
-  border: 1px solid var(--border2);
-  border-radius: var(--studio-shape-medium);
-  box-shadow: var(--studio-shadow);
+  gap: var(--studio-space-2);
+  padding: var(--studio-space-2) var(--studio-space-6);
+  background: color-mix(in srgb, var(--notice-accent) 7%, var(--bg2));
+  border-bottom: 1px solid color-mix(in srgb, var(--notice-accent) 26%, var(--border));
   font-size: var(--studio-text-label);
   line-height: 1.5;
-  color: var(--text);
+  color: var(--muted);
 }
-.notice-banner[hidden] { display: none; }
-.notice-banner > svg { color: var(--acc); flex-shrink: 0; }
+.notice-banner > svg { color: var(--notice-accent); flex-shrink: 0; }
+.notice-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--studio-space-3);
+  overflow-wrap: anywhere;
+}
+.notice-copy strong { color: var(--text); font-weight: 600; }
 .notice-banner .btn { flex-shrink: 0; }
-#usmap-update-name { color: var(--muted); }
+.notice-banner .btn:not(.primary) { color: var(--text); }
 /* #prog-box (the Edit All import dialog) is styled by identity.css. */
 .progress-bar-bg {
   width: 100%;
@@ -1179,6 +1183,33 @@ progress:not([value]) { display: none; }
   flex-wrap: nowrap;
   gap: 4px;
   padding: 8px 24px 22px;
+}
+/* Decorative only. Retain compact and high-contrast icons, and never
+   reserve room for illustrations in loading, error or populated states. */
+@media (min-width: 781px) and (min-height: 621px) and (forced-colors: none) {
+  [data-empty-art]::before {
+    content: "";
+    width: min(144px, 100%);
+    height: 62px;
+    background: center / 132px auto no-repeat;
+  }
+  [data-empty-art] > [data-lucide] { display: none; }
+  [data-empty-art="audio"]::before {
+    width: 168px;
+    height: 52px;
+    background-image: url("/static/brand/spots/audio-stage.webp");
+    background-size: 100% auto;
+  }
+  [data-empty-art="projects"]::before {
+    height: 46px;
+    background-image: url("/static/brand/spots/empty-projects.webp");
+  }
+  [data-empty-art="search"]::before {
+    background-image: url("/static/brand/spots/search-empty.webp");
+    background-size: contain;
+  }
+  [data-empty-art="mods"]::before { background-image: url("/static/brand/spots/mods-empty.webp"); }
+  [data-empty-art="trash"]::before { background-image: url("/static/brand/spots/trash-empty.webp"); }
 }
 .proj-empty {
   grid-column: 1 / -1;

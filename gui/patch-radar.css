@@ -1,9 +1,6 @@
 /* Game Patch Radar — non-blocking banner & post-update review dialog */
 #patch-radar-banner {
-  border-color: color-mix(in srgb, var(--status-warning) 50%, var(--border));
-}
-#patch-radar-banner svg {
-  color: var(--status-warning);
+  --notice-accent: var(--status-warning);
 }
 
 #patch-radar-dialog {

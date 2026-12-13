@@ -11,7 +11,7 @@ import zipfile
 from atelier import hostos, jobs, mod_inputs
 from atelier.config import PAKS, _CACHE, USMAP, dir_glob, get_aes_key, project_base, validate_game_rel
 from atelier.handlers import cooked_repair as cooked
-from atelier.handlers.material_rebuild import (MATERIAL_BATCH, decode_batch, decode_source, parameter_values,
+from atelier.handlers.material_rebuild import (MATERIAL_BATCH, decode_source, decode_source_batch, parameter_values,
                                                save_rebuilt_material, stage_rebuilt_material)
 from atelier.paths import pak_game_path
 from atelier.repair_mappings import OlderMappings
@@ -222,24 +222,30 @@ def _repair_folder_materials(assets, clean_imports, links, stage, rebuilt):
     number = recovered = 0
     for group in batched(materials, MATERIAL_BATCH):
         jobs.checkpoint()
-        decoded = decode_batch({gr: asset for asset, gr in group if gr}, mapping, work)
+        files = {gr: asset for asset, gr in group if gr}
+        decoded, legacy = decode_source_batch(files, mapping, older_mappings, work)
         for asset, gr in group:
             jobs.checkpoint()
             number += 1
             base = os.path.basename(asset)
             jobs.progress(f"Checking material {number}/{len(materials)}: {base}")
+            used_older = False
             try:
                 if gr is None:
                     raise ValueError(f"path not under {_PREFIX}")
                 validate_game_rel(gr)
-                if gr in decoded:
+                if gr in legacy:
+                    (document, _), used_older = legacy[gr], True
+                elif gr in decoded:
                     (document, _), used_older = decoded[gr], False
                 else:
                     (document, _), used_older = decode_source(asset, gr, mapping, older_mappings, work, uat)
-                if relinked := links.repair_material(stage, gr, document):
+                if relinked := links.repair_material(stage, gr, document, recovered=used_older):
                     rebuilt.append(relinked)
                     recovered += int(used_older)
             except Exception as error:
+                if used_older:
+                    raise ValueError(f"{gr}: could not rebuild the older material. {error}") from error
                 kept = "kept original cooked material. " if gr is not None else ""
                 links.skipped.append(f"{gr or base}: {kept}{error}")
     return recovered
@@ -336,15 +342,27 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
         except (ValueError, OSError, RuntimeError, SubprocessError) as error:
             return {"ok": False, "error": f"Could not check moved textures. {error}", "skipped": skipped}
     if links_only:
-        manifest["recovered_materials"] = _repair_folder_materials(assets, clean_imports, links, stage, rebuilt_assets)
+        try:
+            count = _repair_folder_materials(assets, clean_imports, links, stage, rebuilt_assets)
+            if count:
+                # The fast import check proves that texture paths exist, not
+                # that the sibling materials use the current property layout.
+                if clean_imports:
+                    siblings = [asset for asset in assets if _game_rel(asset) in clean_imports]
+                    count += _repair_folder_materials(siblings, (), links, stage, rebuilt_assets)
+                manifest["recovered_materials"] = count
+                manifest["rebuilt_materials"] = list(links.rebased)
+        except ValueError as error:
+            return {"ok": False, "error": str(error), "skipped": skipped}
         to_rebuild = ()
     else:
-        # Only single-package repatches rebase numeric overrides and rebuild textures.
+        # Single-package repatches also rebuild textures and current-format overrides.
         older_mappings = OlderMappings(USMAP)
         to_rebuild = assets
     for position, asset in enumerate(to_rebuild, 1):
         base = os.path.basename(asset)
         gr = _game_rel(asset)
+        recovered = False
         jobs.progress(f"Rebuilding {base}", position, len(to_rebuild))
         if gr is None:
             skipped.append(f"{base}: path not under {_PREFIX}")
@@ -354,9 +372,12 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
             low = base.lower()
             if low.startswith("mi_"):
                 (source_doc, source_export), recovered = decode_source(asset, gr, USMAP, older_mappings, work, uat)
-                if links and (relinked := links.repair_material(stage, gr, source_doc)):
+                if links and (relinked := links.repair_material(stage, gr, source_doc, recovered=recovered)):
                     rebuilt_assets.append(relinked)
                     manifest["recovered_materials"] += int(recovered)
+                    if recovered:
+                        manifest["materials"] += 1
+                        applied.append(f"Rebuilt older material {base}")
                     continue
                 edits = parameter_values(source_export)
                 if not edits:
@@ -398,6 +419,8 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
             elif not combined:
                 skipped.append(f"{base}: unsupported type")
         except Exception as error:
+            if recovered and links:
+                return {"ok": False, "error": f"{gr}: could not rebuild the older material. {error}", "skipped": skipped}
             kept = "kept original cooked material. " if combined and base.lower().startswith("mi_") else ""
             skipped.append(f"{gr if links else base}: {kept}{error}")
     if links and links.unlinked:

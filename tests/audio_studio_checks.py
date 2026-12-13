@@ -144,6 +144,8 @@ def run_audio_studio_checks(context, url, checks):
 
         tab.set_viewport_size({'width': 740, 'height': 580})
         instructions = studio.locator('.as-empty-stage p')
+        assert instructions.evaluate("""node =>
+            getComputedStyle(node.parentElement, '::before').content === 'none'""")
         assert instructions.evaluate("""node => {
             const text = node.getBoundingClientRect();
             const editor = node.closest('.as-stage').getBoundingClientRect();
@@ -332,6 +334,9 @@ def run_audio_studio_checks(context, url, checks):
             wav.setparams((1, 2, 48000, 48000, 'NONE', 'not compressed'))
             wav.writeframes(bytes(96000))
         tab.route('**/api/audio/wav?*', lambda route: route.fulfill(body=test_wav.getvalue(), content_type='audio/wav'))
+        tab.route('**/api/audio/mix', lambda route: route.fulfill(
+            body=test_wav.getvalue(), content_type='audio/wav',
+            headers={'X-Atelier-Wave': '{"peaks":[0.1,0.2],"duration":1,"lufs":-20}'}))
         waveform = studio.locator('#as-wave-canvas').element_handle()
         studio.locator('#as-ver-orig').click()
         assert waveform.evaluate("el => el === document.getElementById('as-wave-canvas')")
@@ -355,6 +360,13 @@ def run_audio_studio_checks(context, url, checks):
         expect(seek).to_be_focused()
         expect(seek).to_be_in_viewport()
         expect(seek).to_have_attribute('aria-valuenow', '50')
+        x, y = bounds['x'] + 10, bounds['y'] + bounds['height'] / 2
+        tab.mouse.move(x, y)
+        tab.mouse.down()
+        tab.mouse.move(x + (bounds['width'] - 20) * 0.75, y, steps=4)
+        tab.mouse.up()
+        expect(seek).to_have_attribute('aria-valuenow', '75')
+        wrap.click(position={'x': bounds['width'] / 2, 'y': bounds['height'] / 2})
         expect(seek).to_have_attribute('aria-valuetext', '0:00.50 of 0:01.00')
         seek.press('ArrowRight')
         expect(seek).to_have_attribute('aria-valuenow', '51')
@@ -378,11 +390,25 @@ def run_audio_studio_checks(context, url, checks):
         expect(studio.locator('#as-ver-orig')).to_have_attribute('aria-pressed', 'false')
         expect(studio.locator('#as-time')).to_have_text(scrubbed)
         expect(studio.locator('#as-ver-edit')).to_be_focused()
+        plate = studio.locator('.as-ab-segment .at-detent-plate')
+        expect(plate).to_have_count(1)
+        expect(plate).to_have_attribute('aria-hidden', 'true')
+        tab.wait_for_function("""() => {
+            const selected = document.querySelector('.as-ab-segment [aria-pressed="true"]');
+            const plate = document.querySelector('.as-ab-segment .at-detent-plate');
+            const a = selected.getBoundingClientRect(), b = plate.getBoundingClientRect();
+            return !plate.hidden && Math.abs(a.x - b.x) < 1 && Math.abs(a.width - b.width) < 1;
+        }""", timeout=3000)
+        checks.append('Switching preview sources keeps focus, waveform and playback position with a single selection indicator')
         studio.get_by_text('Fine-tune gain, trim & fades').click()
         studio.locator('#as-gain').fill('2')
         expect(edit_state).to_have_text('Unsaved mix changes')
         studio.locator('#as-gain').fill('0')
         expect(edit_state).to_have_text('Saved to Mod tray')
+        studio.locator('#as-gain').fill('3')
+        studio.locator('#as-clear-file-btn').click()
+        expect(edit_state).to_have_text('Saved to Mod tray')
+        expect(studio.locator('#as-gain')).to_have_value('0')
         studio.locator('#as-file-input').set_input_files(
             {'name': 'audit.wav', 'mimeType': 'audio/wav', 'buffer': test_wav.getvalue()})
         expect(edit_state).to_have_text('Unsaved replacement')
@@ -390,6 +416,9 @@ def run_audio_studio_checks(context, url, checks):
         expect(edit_state).to_have_text('Saved to Mod tray')
         tab.unroute('**/api/audio/wav?*')
         checks.append('Audio Studio identifies the active bank and save state, preserves A/B position and keyboard focus, and labels unsaved mix/replacement edits')
+        _check_audio_draft(tab, studio, english_row, japanese_row, test_wav.getvalue(), checks)
+        english_row.click()
+        studio.get_by_role('heading', name='English voices clip').wait_for()
         _check_save_cue(tab, studio, clips['bank-en'], checks)
         _check_clip_writes(tab, studio, english_row, japanese_row, clips['bank-en'], sample.getvalue(), checks)
         _check_subtitle_search(tab, studio, english_row, checks)
@@ -614,6 +643,41 @@ def _check_save_cue(tab, studio, clip, checks):
         tab.locator('[data-theme-preset=studio]').dispatch_event('click')
         tab.evaluate("document.documentElement.dataset.motionMode = 'full'")
     checks.append('Atmospheric Audio uses a palette-aware header and flat banks; only current confirmed Full-motion saves pulse')
+
+
+def _check_audio_draft(tab, studio, english_row, japanese_row, wav_bytes, checks):
+    japanese_row.click()
+    studio.get_by_role('heading', name='Japanese voices clip').wait_for()
+    expect(studio.locator('#as-gain')).to_be_disabled()
+    expect(studio.locator('.as-subtitle-quote')).to_be_hidden()
+    with tab.expect_request('**/api/audio/mix') as mix:
+        studio.locator('#as-file-input').set_input_files(
+            {'name': 'new.wav', 'mimeType': 'audio/wav', 'buffer': wav_bytes})
+    assert 'multipart/form-data' in mix.value.headers['content-type']
+    expect(studio.locator('#as-play-btn')).to_be_enabled()
+    english_row.click()
+    studio.get_by_role('heading', name='English voices clip').wait_for()
+    expect(studio.locator('.as-drop-title')).not_to_contain_text('new.wav')
+    studio.get_by_role('button', name='Drafts (1)').click()
+    expect(studio.locator('.as-drop-title')).to_contain_text('new.wav')
+    expect(studio.locator('#as-play-btn')).to_be_enabled()
+    # The real endpoint returns a sidecar and processed waveform, not a clip.
+    url = '**/api/audio/save'
+    tab.route(url, lambda route: route.fulfill(json={
+        'ok': True, 'meta': {'dsp': {'gain_db': 2}}, 'edited_wave': {'duration': 0.6, 'peaks': [0.2]},
+    }))
+    try:
+        with tab.expect_request(url) as save:
+            studio.locator('#as-save-btn').click()
+        assert 'multipart/form-data' in save.value.headers['content-type']
+        expect(studio.locator('.as-edit-state')).to_have_text('Saved to Mod tray')
+        expect(studio.locator('#as-time')).to_contain_text('/ 0:00.60')
+        expect(studio.locator('#as-reset-btn')).to_be_enabled()
+        expect(studio.locator('#as-ver-edit')).to_have_attribute('aria-pressed', 'true')
+        expect(studio.locator('#as-drafts')).to_be_hidden()
+        checks.append('Drafts stay with their source and a sidecar-only save immediately enables edited playback and reset')
+    finally:
+        tab.unroute(url)
 
 
 def _check_clip_writes(tab, studio, english_row, japanese_row, english_clip, wav_bytes, checks):
