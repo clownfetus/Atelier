@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.22 — 2026-12-13
+
 You can now pick which mods to fix after 11.5. If you’ve got a few versions of the same recolour in one folder, you can keep them all there and just fix the ones you use.
 
 - **Open Mods and click Repair mods folder.** Click **Check folder**, tick the mods you want and choose **Save copies**. Your originals stay as they are. If you’d rather replace them, tick **Replace original mods after fixing**. Atelier backs up each original first.
