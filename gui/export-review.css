@@ -95,6 +95,10 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 .export-review-path { overflow-wrap: anywhere; font-family: var(--studio-font-mono, monospace); font-size: var(--studio-text-detail) !important; }
 .export-review-notice { color: var(--yellow) !important; padding: 12px 12px; border-left: 3px solid var(--yellow); background: var(--bg); }
 .export-review-actions { flex-wrap: wrap; flex-shrink: 0; align-items:center; }
+/* Keep secondary labels legible over the light review panel, including its gradient. */
+:root[data-theme=light] .export-review-modal[data-state='review'] .export-review-actions .btn:not(.primary) {
+  color: color-mix(in srgb, var(--acc) 75%, var(--text));
+}
 .export-review-actions .export-review-action-scope { margin:0 auto 0 0; color:var(--text); font:var(--studio-type-detail); }
 .export-review-result .export-review-content {
   display: grid;
@@ -124,6 +128,9 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 }
 .export-review-warning strong { color: var(--status-warning-text); font-size: 15px; }
 .export-review-warning p { color: var(--text); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
+#export-review-links { grid-template-columns: minmax(0, 1fr); }
+#export-review-links code { font-family: var(--studio-mono); }
+#export-review-include-links { justify-self: start; margin-top: 4px; }
 .export-review-output { display: grid; gap: 4px; }
 .export-review-output p { color: var(--text); font: var(--studio-type-label); font-weight: 600; }
 .export-review-output code { color: var(--muted); }
@@ -214,3 +221,7 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
   }
 }
 @keyframes export-worklight { 0%,100% { opacity:0; } 22%,42% { opacity:1; } }
+#confirm-overwrite-overlay .modal-row { flex-wrap: wrap; }
+#confirm-overwrite-overlay .btn:not(.primary) { color: color-mix(in srgb, var(--acc) 75%, var(--text)); }
+#confirm-overwrite-overlay p { overflow-wrap: anywhere; }
+#confirm-overwrite-hint[hidden], #confirm-overwrite-both[hidden] { display: none; }

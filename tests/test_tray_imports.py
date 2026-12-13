@@ -134,6 +134,39 @@ class TrayImports(unittest.TestCase):
         with self.assertRaises(ValueError):
             B.all_imported('../outside')
 
+    def test_export_links_follow_model_bundle_and_saved_material_slot_overrides(self):
+        material = 'Characters/Fixture/MI_Body'
+        mesh = 'Characters/Fixture/SK_Body'
+        other = 'Characters/Other/T_1024503_Equip_02_D'
+        self.write(self.gr)
+        with C.project_context(str(self.project)):
+            source = Path(C.project_base(material) + '.json')
+            source.parent.mkdir(parents=True)
+            source.write_text(json.dumps({'_atelier_mod_textures': {
+                'BaseColor': self.gr, 'Detail': other, 'Mask': other,
+            }}))
+            mesh_file = Path(C.project_base(mesh) + '.mesh.json')
+            mesh_file.write_text(json.dumps({'bundle': {'material': material}}))
+            rows = {item['game_rel']: item for item in R._imported_items()}
+            self.assertEqual(rows[mesh]['export_links'], [material])
+            self.assertEqual(rows[material]['export_links'], [self.gr, other])
+            PM.set_asset_opts(str(self.project), material, {'custom_textures': {
+                'BaseColor': {'name': 'T_Custom', 'file': 'a' * 20 + '.png'},
+                'Detail': {'name': 'T_Detail', 'file': 'bad-record.png'},
+            }})
+            self.assertEqual(R._imported_items(material)[0]['export_links'], [other])
+            source.write_text('{}')
+            self.assertEqual(R._imported_items(material)[0]['export_links'], [])
+            source.write_text(json.dumps({'_atelier_mod_textures': {'BaseColor': self.gr},
+                                          'Exports': {'0': {}}}))
+            rows = {item['game_rel']: item for item in R._imported_items()}
+            self.assertEqual(rows[material]['export_links'], [])
+            self.assertIn(self.gr, rows)
+            source.write_text('broken')
+            mesh_file.write_text('[]')
+            self.assertEqual(R._imported_items(material)[0]['export_links'], [])
+            self.assertEqual(R._imported_items(mesh)[0]['export_links'], [])
+
 
 if __name__ == '__main__':
     unittest.main()

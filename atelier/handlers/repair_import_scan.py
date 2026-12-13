@@ -1,7 +1,6 @@
 """Bounded read-only UE5 Zen import preflight for folder texture repair.
 
-Scanner approach inspired by Mods No Worky v1.0.0. Uses Atelier's existing
-IoStore reader, with no third-party executable, data table or writer.
+Uses Atelier's IoStore reader and the verified moved-texture catalogue.
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,11 +8,27 @@ import struct
 
 from atelier import index, jobs
 import io_lib
-from atelier.texture_history import MOUNT
+from atelier.texture_history import MOUNT, moves_for
 
 _GAME = "/game/marvel/"
 _MAX_CHUNK = 4 * 1024 * 1024
 _MAX_SCAN = 128 * 1024 * 1024
+
+
+def needs_texture_check(relative, lookup):
+    entry = lookup.get(relative.lower())
+    return not entry or entry[2] != MOUNT or bool(moves_for(relative[:-7]))
+
+
+def complete_exports(toc, entries):
+    """A partial directory can hide a material or texture, even in an apparently VFX-only mod."""
+    remaining = {n for n, chunk in enumerate(toc.chunk_ids) if chunk[-1] == 1}
+    for path, chunk in entries:
+        if path.lower().endswith((".uasset", ".umap")):
+            if chunk not in remaining:
+                return False
+            remaining.remove(chunk)
+    return not remaining
 
 
 def is_vfx_only(entries):
@@ -108,6 +123,12 @@ class Result:
     clean: frozenset[str] = frozenset()
     vfx_only: bool = False
 
+    @property
+    def unchanged(self):
+        # Texture paths were checked separately. Only material packages have
+        # import maps that can require link repairs.
+        return self.vfx_only or (bool(self.assets) and set(self.materials) == self.clean)
+
 
 def inspect(utoc, lookup):
     """Make no assertion about paths we cannot read; the existing repair handles them."""
@@ -116,35 +137,34 @@ def inspect(utoc, lookup):
         if toc.encrypted or toc.signed or toc.version != 5 or toc.partition_count != 1 or not 0 < toc.cblk_size <= 1024 * 1024:
             return Result()
         entries = io_lib.parse_dir_index(toc)
+        if not complete_exports(toc, entries) or len(toc.offlen) != len(toc.chunk_ids):
+            return Result()
         if is_vfx_only(entries):
             return Result(materials=tuple(
                 index._virtual_path(path)[0][:-7] for path, _ in entries
                 if path.lower().endswith(".uasset") and path.rsplit("/", 1)[-1].lower().startswith("mi_")
             ), vfx_only=True)
-        assets, candidates, touched = {}, {}, set()
+        assets, candidates = {}, {}
         for path, chunk in entries:
             if not path.lower().endswith(".uasset"):
                 continue
             rel, mount = index._virtual_path(path)
-            if mount != MOUNT or not rel or chunk in touched or rel[:-7].lower() in assets:
+            if mount != MOUNT or not rel or rel[:-7].lower() in assets:
                 return Result()
-            touched.add(chunk)
             path = rel[:-7]
             assets[path.lower()] = path
             leaf = path.rsplit("/", 1)[-1].lower()
-            if leaf.startswith("t_") and rel.lower() not in lookup:
-                # Missing in-bundle textures need the full owner/unknown-link accounting.
+            if leaf.startswith("t_") and needs_texture_check(rel, lookup):
+                # Missing and reassigned textures need the full owner/unknown-link accounting.
                 return Result()
             if leaf.startswith("mi_"):
                 candidates[path] = chunk
-        if not candidates:
+        if not assets:
             return Result()
         ucas = Path(utoc).with_suffix(".ucas")
         size = ucas.stat().st_size
         heads = [n for n, chunk in enumerate(toc.chunk_ids) if chunk[-1] == 6]
         if len(heads) != 1 or not _read(toc, ucas, size, heads[0], 6).startswith(b"nCoI\x03\0\0\0"):
-            return Result()
-        if any(not 0 <= chunk < len(toc.offlen) for chunk in candidates.values()):
             return Result()
         if sum(toc.offlen[chunk][1] for chunk in candidates.values()) > _MAX_SCAN:
             return Result()

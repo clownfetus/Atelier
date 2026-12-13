@@ -1,5 +1,7 @@
 """Unit tests for Batch Variant Builder & Release Kit Exporter (atelier/release_kit.py)."""
 from pathlib import Path
+import hashlib
+import os
 import tempfile
 import unittest
 import zipfile
@@ -29,6 +31,35 @@ class ReleaseKitTests(unittest.TestCase):
         self.assertEqual(plan[2]["mod_stem"], "Kumiho_NoCape_2")
         self.assertEqual(plan[3]["items"], [])
         self.assertTrue(plan[3]["skipped_reason"])
+
+    def test_variant_zip_ignores_filesystem_dates_and_artifact_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fresh = Path(tmp) / 'Demo_9999999_P.pak'
+            other = fresh.with_suffix('.ucas')
+            fresh.write_bytes(b'package')
+            other.write_bytes(b'container' * 150000)
+            archive = Path(release_kit.package_variant_zip(tmp, 'Demo', [str(other), str(fresh)], tmp))
+            expected = archive.read_bytes()
+            os.utime(fresh, (1200000000, 1200000000))
+            release_kit.package_variant_zip(tmp, 'Demo', [str(fresh), str(other)], tmp)
+            self.assertEqual(hashlib.sha256(archive.read_bytes()).digest(), hashlib.sha256(expected).digest())
+            with zipfile.ZipFile(archive) as items:
+                self.assertEqual(items.namelist(), sorted([other.name, fresh.name]))
+                for path in (fresh, other):
+                    self.assertEqual(items.read(path.name), path.read_bytes())
+            fresh.write_bytes(b'different')
+            release_kit.package_variant_zip(tmp, 'Demo', [str(fresh), str(other)], tmp)
+            self.assertNotEqual(expected, archive.read_bytes())
+
+    def test_missing_build_artifact_prevents_a_partial_or_stale_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pak = root / 'Demo_9999999_P.pak'
+            pak.write_bytes(b'new')
+            (root / 'Demo.utoc').write_bytes(b'unrelated')
+            with self.assertRaisesRegex(FileNotFoundError, 'Demo_9999999_P.utoc'):
+                release_kit.package_variant_zip(tmp, 'Demo', [str(pak), str(pak.with_suffix('.utoc'))], tmp)
+            self.assertFalse((root / 'Demo.zip').exists())
 
     def test_write_release_kit_creates_zips_and_readme(self):
         with tempfile.TemporaryDirectory() as tmp:

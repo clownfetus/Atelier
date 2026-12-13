@@ -494,7 +494,7 @@ def present(manifest):
         retired = texture_history.retired()
         for asset in unlinked:
             path = asset['game_rel']
-            if path in texture_history.RELOCATIONS or path in retired or path in _history():
+            if path in texture_history.RELOCATIONS or path in retired or path in _history() or texture_history.moves_for(path):
                 asset['repair_suggested'] = True
     return {**{k: v for k, v in manifest.items() if k != 'assets'}, 'assets': assets}
 

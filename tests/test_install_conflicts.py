@@ -11,7 +11,9 @@ import sys
 import tempfile
 from threading import Barrier
 import unittest
+import zipfile
 from unittest.mock import patch
+from urllib.parse import urlencode
 from wsgiref.util import setup_testing_defaults
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -332,6 +334,187 @@ class Install(unittest.TestCase):
         self.assertTrue(result['ok'], result)
         self.assertIn('installed_dir', result)
         self.assertNotIn('install_token', result)
+
+    def test_keep_both_searches_relevant_folders_and_companions_without_writes(self):
+        self.mods.mkdir()
+        (self.export / 'Demo_2_9999999_P.utoc').touch()
+        (self.mods / 'Demo_3_9999999_P.ucas').touch()
+        (self.mods / 'Demo_4_9999999_P_s1.ucas').touch()
+        (self.export / 'Demo_5_Audio_9999999_P.pak').touch()
+        (self.export / 'Demo_6_ReleaseKit').mkdir()
+        for options, name in (('', 'Demo_3'), ('&copy_to_mods=1', 'Demo_5'),
+                              ('&copy_to_mods=1&mixed_audio=1&release_kit=1', 'Demo_7')):
+            _, result = request('/api/check_mod_conflict', query='mod_name=Demo' + options)
+            self.assertEqual(result['suggested_name'], name)
+        _, result = request('/api/check_mod_conflict', query='mod_name=Demo_2')
+        self.assertEqual(result['suggested_name'], 'Demo_3')
+        self.assertEqual(len(list(self.export.iterdir())), 6)
+        self.build.assert_not_called()
+
+    def test_keep_both_suffix_fits_both_editors_and_unicode(self):
+        for name, limit in [('a' * 80, 80), ('é' * 77 + '🌙z', 80), ('A' * 48, 48)]:
+            (self.export / (name + '_9999999_P.pak')).touch()
+            query = urlencode({'mod_name': name, 'skin_swapper': int(limit == 48)})
+            _, result = request('/api/check_mod_conflict', query=query)
+            proposal = result['suggested_name']
+            self.assertTrue(proposal.endswith('_2'))
+            self.assertLessEqual(len(proposal.encode('utf-16-le')), limit * 2)
+            self.assertTrue(name.startswith(proposal[:-2]))
+
+    def test_late_export_collision_preserves_the_new_file_and_existing_mod(self):
+        from atelier.handlers import texture
+        _, preflight = request('/api/check_mod_conflict', query='mod_name=Demo_2')
+        original = [path.read_bytes() for path in self.files]
+        late = self.export / 'Demo_2_9999999_P.ucas'
+
+        def staged(name, textures, materials, out, *args, **kwargs):
+            built = write_iostore(Path(out) / (name + '_9999999_P'), self.entries)
+            late.write_bytes(b'appeared during build')
+            return {'ok': True, 'pak': str(built[0])}
+
+        with patch.object(routes, 'build_mod', texture.build_mod), patch.object(texture, '_build_mod_staged', staged):
+            result = self.build_request(mod_name='Demo_2', export_check=preflight['export_check'])
+        self.assertFalse(result['ok'])
+        self.assertIn('export files changed', result['error'])
+        self.assertEqual(late.read_bytes(), b'appeared during build')
+        self.assertFalse(late.with_suffix('.pak').exists())
+        self.assertEqual([path.read_bytes() for path in self.files], original)
+        self.assertFalse(self.mods.exists())
+
+    def test_keep_both_publishes_a_separate_container_and_preserves_the_original(self):
+        from atelier.handlers import texture
+        _, first = request('/api/check_mod_conflict', query='mod_name=Demo')
+        name = first['suggested_name']
+        _, preflight = request('/api/check_mod_conflict', query='mod_name=' + name)
+        original = [path.read_bytes() for path in self.files]
+
+        def staged(stem, textures, materials, out, *args, **kwargs):
+            built = write_iostore(Path(out) / (stem + '_9999999_P'), self.entries)
+            return {'ok': True, 'pak': str(built[0])}
+
+        with patch.object(routes, 'build_mod', texture.build_mod), patch.object(texture, '_build_mod_staged', staged):
+            result = self.build_request(mod_name=name, copy_to_mods=False, export_check=preflight['export_check'])
+        self.assertTrue(result['ok'], result)
+        self.assertEqual([path.read_bytes() for path in self.files], original)
+        self.assertEqual({Path(path).name for path in result['artifacts']},
+                         {name + '_9999999_P' + ext for ext in ('.pak', '.ucas', '.utoc')})
+        self.assertTrue(all(Path(path).exists() for path in result['artifacts']))
+        self.assertFalse(self.mods.exists())
+
+    def test_approval_is_not_reused_if_export_companions_change(self):
+        _, approved = request('/api/check_mod_conflict', query='mod_name=Demo')
+        self.files[-1].write_bytes(b'changed while prompt was open')
+        result = self.build_request(export_check=approved['export_check'])
+        self.assertFalse(result['ok'])
+        self.build.assert_not_called()
+        self.assertEqual(self.files[-1].read_bytes(), b'changed while prompt was open')
+
+    def test_existing_release_kit_edits_invalidate_overwrite_consent(self):
+        kit = self.export / 'Demo_ReleaseKit'
+        kit.mkdir()
+        readme, archive = kit / 'README.md', kit / 'Demo.zip'
+        readme.write_bytes(b'original')
+        archive.write_bytes(b'original')
+        _, approved = request('/api/check_mod_conflict', query='mod_name=Demo&release_kit=1')
+        readme.write_bytes(b'edited during review')
+        result = self.build_request(release_kit=True, export_check=approved['export_check'])
+        self.assertFalse(result['ok'])
+        self.build.assert_not_called()
+
+        def changed_during_build(*args, **kwargs):
+            archive.write_bytes(b'edited during build')
+            return self.build.return_value
+
+        self.build.side_effect = changed_during_build
+        _, approved = request('/api/check_mod_conflict', query='mod_name=Demo&release_kit=1')
+        result = self.build_request(release_kit=True, export_check=approved['export_check'])
+        self.assertFalse(result['ok'])
+        self.assertTrue(result['built'])
+        self.assertEqual(archive.read_bytes(), b'edited during build')
+        self.assertEqual(readme.read_bytes(), b'edited during review')
+
+    def test_keep_both_kit_only_contains_the_new_build_artifacts(self):
+        from atelier.handlers import texture
+        for name in ('Demo_2.pak', 'Demo_2_P.utoc', 'Demo_2.ucas'):
+            (self.export / name).write_bytes(b'unrelated mod')
+        _, first = request('/api/check_mod_conflict', query='mod_name=Demo&release_kit=1')
+        name = first['suggested_name']
+        self.assertEqual(name, 'Demo_2')
+        query = 'mod_name=' + name + '&release_kit=1'
+        _, preflight = request('/api/check_mod_conflict', query=query)
+
+        def staged(stem, textures, materials, out, *args, **kwargs):
+            built = write_iostore(Path(out) / (stem + '_9999999_P'), self.entries)
+            return {'ok': True, 'pak': str(built[0])}
+
+        with patch.object(routes, 'build_mod', texture.build_mod), patch.object(texture, '_build_mod_staged', staged):
+            result = self.build_request(mod_name=name, copy_to_mods=False, release_kit=True,
+                                        export_check=preflight['export_check'])
+        self.assertTrue(result['ok'], result)
+        kit = result['release_kit']
+        self.assertEqual(kit['zips'], [kit['variants'][0]['zip_path']])
+        self.assertTrue(Path(kit['readme_path']).is_file())
+        with zipfile.ZipFile(kit['zips'][0]) as archive:
+            self.assertCountEqual(archive.namelist(), [Path(p).name for p in result['artifacts']])
+
+    def test_release_kit_rechecks_saved_files_after_compression(self):
+        from atelier import release_kit
+        kit = self.export / 'Demo_ReleaseKit'
+        kit.mkdir()
+        readme, archive = kit / 'README.md', kit / 'Demo.zip'
+        readme.write_bytes(b'original')
+        archive.write_bytes(b'original')
+        package = release_kit.package_variant_zip
+
+        def edit_while_compressing(*args, **kwargs):
+            readme.write_bytes(b'edited while compressing')
+            return package(*args, **kwargs)
+
+        def export_kit():
+            _, approved = request('/api/check_mod_conflict', query='mod_name=Demo&release_kit=1')
+            return self.build_request(release_kit=True, export_check=approved['export_check'])
+
+        with patch.object(release_kit, 'package_variant_zip', edit_while_compressing):
+            result = export_kit()
+        self.assertFalse(result['ok'])
+        self.assertTrue(result['built'])
+        self.assertTrue(result['kit_failed'])
+        self.assertEqual(readme.read_bytes(), b'edited while compressing')
+        self.assertEqual(archive.read_bytes(), b'original')
+        self.assertFalse(self.mods.exists())
+        publish = routes.publish_files
+
+        def edit_before_publication(*args, **kwargs):
+            archive.write_bytes(b'edited after compression')
+            return publish(*args, **kwargs)
+
+        with patch.object(routes, 'publish_files', edit_before_publication):
+            result = export_kit()
+        self.assertTrue(result['kit_failed'])
+        self.assertEqual(readme.read_bytes(), b'edited while compressing')
+        self.assertEqual(archive.read_bytes(), b'edited after compression')
+        self.assertFalse(self.mods.exists())
+        # Staging inside this same directory changes its timestamps. A fresh
+        # confirmation must still allow replacing both files in an unchanged kit.
+        result = export_kit()
+        self.assertTrue(result['ok'], result)
+        self.assertTrue(zipfile.is_zipfile(archive))
+        self.assertIn('# Demo', readme.read_text(encoding='utf-8'))
+
+    def test_late_install_collision_requires_another_review(self):
+        late = self.mods / self.files[0].name
+        publish = routes.publish_files
+
+        def racing_publish(*args, **kwargs):
+            late.write_bytes(b'appeared after scanning')
+            return publish(*args, **kwargs)
+
+        with patch.object(routes, 'publish_files', racing_publish):
+            result = self.build_request()
+        self.assertFalse(result['ok'])
+        self.assertTrue(result['built'])
+        self.assertEqual(late.read_bytes(), b'appeared after scanning')
+        self.assertFalse(late.with_suffix('.utoc').exists())
 
     def test_a_filename_collision_appearing_after_preflight_also_requires_consent(self):
         _, preflight = request('/api/check_mod_conflict', query='mod_name=Demo&copy_to_mods=1')

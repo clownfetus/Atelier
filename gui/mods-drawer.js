@@ -56,11 +56,11 @@
       '<div class="md-repair" id="md-repair" hidden>' +
         '<div class="md-head-actions">' +
           '<button type="button" class="btn" id="md-repair-copies">Repair mods folder</button>' +
-          '<span class="muted">Saves separate copies</span>' +
+          '<span class="muted">Saves copies by default</span>' +
         '</div>' +
         '<details>' +
           '<summary>Check or replace installed mods</summary>' +
-          '<p class="muted">Check active mods for known 11.5 texture moves. Fix and replace backs up each original first.</p>' +
+          '<p class="muted">Check active mods for conflicting assets and known 11.5 texture moves. Fix and replace backs up each original first.</p>' +
           '<div class="md-head-actions">' +
             '<button type="button" class="btn" id="md-repair-scan">Check texture paths</button>' +
             '<button type="button" class="btn" id="md-repair-run">Fix and replace</button>' +
@@ -172,9 +172,89 @@
     }
   }
 
+  function findInstalledMod(name, folder) {
+    // A bundle can own several files. Match the exact relative file from this scan.
+    const mod = state?.mods_folder === folder && state?.mods?.find(candidate =>
+      candidate.enabled && candidate.files?.some(file =>
+        (candidate.folder ? candidate.folder + '/' + file : file) === name));
+    if (!mod) {
+      showError('This mod is no longer active in the checked folder. Check texture paths again.');
+      panel.querySelector('#md-error').scrollIntoView({block: 'nearest'});
+      return;
+    }
+    showError('');
+    panel.querySelector('#md-search').value = mod.id;
+    filterText = mod.id.toLowerCase();
+    render();
+    const input = [...panel.querySelectorAll('#md-list input')].find(node => node.dataset.modId === mod.id);
+    // Focus the row without toggling the mod, including when the game locks its switch.
+    const row = input.closest('.md-row');
+    row.tabIndex = -1;
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', mod.id);
+    row.focus({preventScroll: true});
+    row.scrollIntoView({block: 'center'});
+  }
+
+  function findModButton(name, folder, own = false) {
+    const find = document.createElement('button');
+    find.type = 'button';
+    find.className = 'btn';
+    find.textContent = own ? 'Find this mod' : 'Find ' + name;
+    if (own) find.setAttribute('aria-label', 'Find this mod · ' + name);
+    find.addEventListener('click', () => findInstalledMod(name, folder));
+    return find;
+  }
+
+  function hasConflicts(row) {
+    return row.conflicts?.length || row.conflict_refs?.length;
+  }
+
+  function repairItem(row, folder, project, result, openNames) {
+    const item = document.createElement('li');
+    const name = document.createElement('strong');
+    name.textContent = row.name;
+    item.append(name, document.createElement('br'), row.reason);
+    if (hasConflicts(row)) {
+      item.append(findModButton(row.name, folder, true));
+      window.AtelierJobs.appendRepairConflicts(item, result, row, openNames, (target, conflict) => {
+        target.append(findModButton(conflict.name, folder));
+        const planned = new Set(conflict.planned_paths);
+        const installed = conflict.paths.filter(path => !planned.has(path));
+        for (const [label, paths] of [['Installed', installed], ['Planned repair', [...planned]]]) {
+          if (!paths.length) continue;
+          const assets = document.createElement('code');
+          assets.textContent = paths.join('\n');
+          target.append(label, assets);
+        }
+      });
+    }
+    if (row.backup_path) {
+      const backup = document.createElement('button');
+      backup.type = 'button';
+      backup.className = 'btn';
+      backup.textContent = 'Show backup';
+      backup.setAttribute('aria-label', 'Show backup for ' + row.name);
+      backup.addEventListener('click', async () => {
+        showError('');
+        try {
+          const result = await api('/api/open_export_folder', {
+            project, method: 'POST', body: JSON.stringify({select: row.backup_path}),
+          });
+          if (!result.ok) throw new Error(result.error || 'Could not show the backup.');
+        } catch (error) { showError(error.message); }
+      });
+      item.append(backup);
+    }
+    if (row.backup) item.append(' Backup · ' + row.backup);
+    return item;
+  }
+
   async function repairTextures(replace) {
     if (repairBusy || (replace && (state?.game_running || state?.clean_test?.active))) return;
     repairBusy = true;
+    const folder = state.mods_folder;
+    const project = window.atelierProject?.();
     const status = panel.querySelector('#md-repair-status');
     const rows = panel.querySelector('#md-repair-results');
     const button = panel.querySelector(replace ? '#md-repair-run' : '#md-repair-scan');
@@ -182,15 +262,19 @@
     const keepFocus = () => {
       if (restore && open && document.activeElement === document.body && !button.disabled) button.focus();
     };
+    showError('');
     status.textContent = replace ? 'Checking mods before replacing any files.' : 'Checking installed mods.';
     rows.replaceChildren();
     render();
     try {
       const result = await window.AtelierJobs.run('/api/mod_repair/texture_paths', {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({replace}),
+        project, method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({replace}),
       });
       if (!result.ok) {
         status.textContent = result.error || 'Could not check texture paths.';
+        if (!result.cancelled && window.AtelierJobs.repairDiagnostics) {
+          rows.append(window.AtelierJobs.repairDiagnostics(result));
+        }
         return;
       }
       const changed = result.mods.filter(row => row.status === 'repaired');
@@ -199,20 +283,34 @@
       status.textContent = replace
         ? `Checked ${result.checked}. Replaced ${changed.length}. Needs review: ${review.length}.`
         : `Checked ${result.checked}. Candidates: ${ready.length}. Needs review: ${review.length}.`;
-      if (changed.length || ready.length || review.length) {
+      const conflicts = result.mods.filter(hasConflicts).length;
+      if (conflicts) status.textContent += conflicts === 1 ? ' 1 mod has conflicts.' : ` ${conflicts} mods have conflicts.`;
+      if (result.mods.length) {
         const details = document.createElement('details');
         const heading = document.createElement('summary');
         heading.textContent = 'Repair details';
         details.append(heading);
+        const items = [...changed, ...ready, ...review, ...result.mods.filter(row => row.status === 'unchanged')];
         const ul = document.createElement('ul');
-        for (const row of [...changed, ...ready, ...review]) {
-          const li = document.createElement('li');
-          li.textContent = `${row.name}: ${row.reason}${row.backup ? ' Backup: ' + row.backup : ''}`;
-          ul.append(li);
+        const empty = document.createElement('p');
+        empty.textContent = 'No mods match these filters.';
+        empty.setAttribute('role', 'status');
+        const openNames = new Set();
+        const draw = matches => {
+          empty.hidden = matches.length > 0;
+          ul.hidden = !matches.length;
+          ul.replaceChildren();
+          for (const row of matches) ul.append(repairItem(row, folder, project, result, openNames));
+          ul.scrollTop = 0;
+        };
+        if (window.AtelierJobs.repairFilters) {
+          details.append(window.AtelierJobs.repairFilters(items, draw));
         }
-        details.append(ul);
+        draw(items);
+        details.append(empty, ul);
         rows.append(details);
       }
+      if (window.AtelierJobs.repairDiagnostics) rows.append(window.AtelierJobs.repairDiagnostics(result));
     } catch (_) {
       status.textContent = 'Could not check texture paths.';
     } finally {
@@ -313,7 +411,7 @@
 
     searchWrap.hidden = mods.length < 6 && !filterText;
     const visible = filterText
-      ? mods.filter(m => m.name.toLowerCase().includes(filterText) || (m.folder || '').toLowerCase().includes(filterText))
+      ? mods.filter(m => m.id.toLowerCase().includes(filterText) || m.name.toLowerCase().includes(filterText))
       : mods;
 
     list.replaceChildren();

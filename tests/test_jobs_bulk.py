@@ -34,12 +34,13 @@ def cleanup():
 atexit.register(cleanup)
 
 
-def call(path, body=None, method="POST", project="A"):
+def call(path, body=None, method="POST", project="A", revision=""):
     env = {}
     setup_testing_defaults(env)
     payload = json.dumps(body or {}).encode()
     env.update(REQUEST_METHOD=method, PATH_INFO=path, CONTENT_TYPE="application/json",
                CONTENT_LENGTH=str(len(payload)), HTTP_X_ATELIER_PROJECT=quote(project, safe=""),
+               HTTP_X_ATELIER_JOBS_REVISION=revision,
                **{"wsgi.input": io.BytesIO(payload)})
     status = []
     response = R.app(env, lambda s, h, exc_info=None: status.append(s))
@@ -116,6 +117,30 @@ class Cases(unittest.TestCase):
         self.assertEqual(result["result"]["root"], str(self.project))
         reopened = J.JobManager(self.root / "jobs")
         self.assertEqual(reopened.snapshot(record["id"], "A")["result"], result["result"])
+
+    def test_unchanged_history_skips_copying_large_repairs_without_losing_details(self):
+        result = {"ok": True, "mods": [{"name": "A.utoc", "conflicts": [
+            {"name": "B.utoc", "paths": ["Shared/" + str(i) for i in range(200)]},
+        ]}]}
+        self.wait(self.submit(lambda job: result, kind="installed-texture-repair"))
+        root = str(self.project.parent)
+        with (patch.object(C, "PROJECTS_ROOT", root), patch.object(R, "PROJECTS_ROOT", root),
+              patch.object(J, "_instance", self.manager)):
+            code, first = call("/api/jobs", method="GET")
+            self.assertEqual(code, 200)
+            self.assertEqual(first["jobs"][0]["result"], result)
+            with patch.object(J.copy, "deepcopy", side_effect=AssertionError("copied unchanged history")):
+                code, same = call("/api/jobs", method="GET", revision=first["revision"])
+            self.assertEqual(code, 200)
+            self.assertTrue(same["unchanged"])
+            self.assertNotIn("jobs", same)
+            self.assertEqual(self.manager.history("B", first["revision"])["jobs"], [])
+            self.wait(self.submit(lambda job: {"ok": True}))
+            code, next_page = call("/api/jobs", method="GET", revision=first["revision"])
+            self.assertEqual(code, 200)
+            self.assertNotEqual(next_page["revision"], first["revision"])
+            self.assertEqual(next_page["jobs"][1]["result"], result)
+            self.assertEqual(call("/api/jobs", method="GET")[1]["jobs"], next_page["jobs"])
 
     def test_job_retries_a_transient_windows_lock_on_its_result(self):
         atomic_json = J.atomic_json

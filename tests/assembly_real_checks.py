@@ -147,7 +147,7 @@ def main():
                 result['surfaces'].append({'material':candidate['material'],'mesh':candidate['mesh'],'cooked_slot':candidate['slot'],
                     'face_index':candidate['faceIndex'],'texture_slots':expected})
             passed(f'Real mouse clicks select {len(result["surfaces"])} exact Magik sections; material paths match native cooked-slot metadata and all texture cards match their bindings')
-            page.get_by_role('button',name='Highlight sections using this material',exact=True).click()
+            page.get_by_role('button',name='Highlight sections using this material').click()
             current=page.evaluate('__assemblyReal.state()')
             expected_keys={key for key,info in current['data'].items() if info.get('mapping_via')=='imports' and not info.get('mapping_error') and not info.get('material_set_override')
                 and info.get('game_rel','').lower()==chosen['material'].lower()}

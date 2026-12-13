@@ -17,6 +17,7 @@ _BULK = b"\x00\x00\x00\x02"
 
 _toc_cache: dict = {}
 _toc_lock  = threading.Lock()
+_toc_closed = False
 
 # lazy map: game_rel.lower() -> container_basename  (built from ensure_index on first use)
 _gr_to_cont: dict = {}
@@ -68,29 +69,45 @@ def _ensure_gr_map():
         _gr_map_ready = True
 
 
+def close_toc_cache():
+    """Drop the parsed block tables before Python.NET repeatedly collects the heap."""
+    global _toc_closed
+    with _toc_lock:
+        _toc_closed = True
+        _toc_cache.clear()
+
+
+def _remember_toc(name, entry):
+    # Warm-up threads are independent of the thumbnail pool and can finish late.
+    with _toc_lock:
+        if not _toc_closed:
+            _toc_cache[name] = entry
+    return entry
+
+
 def _get_toc(cont_basename: str):
     with _toc_lock:
+        if _toc_closed:
+            return None
         if cont_basename in _toc_cache:
             return _toc_cache[cont_basename]
     from atelier.inflight import key_lock
     with key_lock("pak_thumb_toc", cont_basename):
         with _toc_lock:
+            if _toc_closed:
+                return None
             if cont_basename in _toc_cache:
                 return _toc_cache[cont_basename]
         utoc = os.path.join(PAKS, cont_basename)
         ucas = utoc[:-5] + ".ucas"
         if not os.path.exists(utoc):
-            with _toc_lock:
-                _toc_cache[cont_basename] = None
-            return None
+            return _remember_toc(cont_basename, None)
         try:
             t = io_lib.parse_toc(utoc)
             ents = io_lib.parse_dir_index(t)
         except Exception as e:
             print(f"  [warn] pak_thumb {cont_basename}: {e}", file=sys.stderr, flush=True)
-            with _toc_lock:
-                _toc_cache[cont_basename] = None
-            return None
+            return _remember_toc(cont_basename, None)
         # Free the raw .utoc byte buffer now that dir_index/blocks/offlen are parsed.
         t.buf = None
         # game_rel -> main chunk index (evaluate _path_to_gr once per entry)
@@ -101,10 +118,7 @@ def _get_toc(cont_basename: str):
             cid = t.chunk_ids[i]
             h2t[cid[:8]][cid[8:12]] = i
         t._h2t = h2t
-        entry = (t, ucas)
-        with _toc_lock:
-            _toc_cache[cont_basename] = entry
-        return entry
+        return _remember_toc(cont_basename, (t, ucas))
 
 
 def _make_dds_dx10(w: int, h: int, dxgi_fmt: int, data: bytes) -> bytes:

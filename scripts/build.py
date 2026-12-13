@@ -14,13 +14,16 @@ Steps (each fails the build on error, nothing is skipped silently):
 Run it from the repository's .venv (BUILD.bat does this on Windows).
 """
 import argparse
+import csv
 import hashlib
+import io
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_VERSION = (3, 15)
@@ -56,6 +59,32 @@ def verify_frozen_openexr(executable):
     archive = CArchiveReader(str(executable)).open_embedded_archive("PYZ.pyz")
     if "Imath" not in archive.toc:
         raise SystemExit(f"The frozen OpenEXR decoder is missing Imath: {executable}")
+
+
+def normalise_windows_runtime(runtime):
+    """Make repeat freezes byte-stable before the installer and updater hash them."""
+    # PyInstaller gives each module a fixed timestamp, but varies the order.
+    library = runtime / "base_library.zip"
+    ordered = io.BytesIO()
+    with zipfile.ZipFile(library) as source, zipfile.ZipFile(ordered, "w") as target:
+        for entry in sorted(source.infolist(), key=lambda item: item.filename):
+            target.writestr(entry, source.read(entry))
+    library.write_bytes(ordered.getvalue())
+
+    # pip generates console launchers with the build time and venv path. These
+    # live outside site-packages and never ship. Keep their RECORD rows, with
+    # the optional hash and size empty, in the frozen copy only.
+    for record in runtime.glob("*.dist-info/RECORD"):
+        with record.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.reader(stream))
+        changed = False
+        for row in rows:
+            if row and re.fullmatch(r"\.\./\.\./Scripts/[^/]+\.exe", row[0]) and row[1:] != ["", ""]:
+                row[1:] = ["", ""]
+                changed = True
+        if changed:
+            with record.open("w", encoding="utf-8", newline="") as stream:
+                csv.writer(stream).writerows(rows)
 
 
 def write_installer_runtime_manifest():
@@ -114,6 +143,8 @@ def main():
 
     # Verify both Windows runtime slots, and the binary that goes into AppImage.
     executable = ROOT / "dist" / "Atelier" / ("Atelier.exe" if args.platform == "windows" else "Atelier")
+    if args.platform == "windows":
+        normalise_windows_runtime(executable.parent / "_internal")
     verify_frozen_openexr(executable)
     if args.platform == "windows":
         verify_frozen_openexr(ROOT / "dist" / "AtelierInstallerAlt.exe")

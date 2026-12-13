@@ -97,7 +97,126 @@ class PlanTests(unittest.TestCase):
             answer = repair.run(root, replace=True)
         self.assertEqual(["review", "unchanged"], [row["status"] for row in answer["mods"]])
         self.assertIn("overlaps", answer["mods"][0]["reason"])
+        self.assertEqual(answer["mods"][0]["conflicts"], [{"name": "second.utoc", "paths": [MAT]}])
         replace.assert_not_called()
+
+    def test_conflicts_distinguish_existing_assets_from_other_plans_and_same_named_mods(self):
+        index = {p.lower() + ".uasset": (p + ".uasset", "stock.utoc", repair.MOUNT) for p in self.stock}
+        with (tempfile.TemporaryDirectory() as root,
+              patch.dict(repair.RELOCATIONS, {OTHER: repair.RELOCATIONS[BODY]}),
+              patch.object(repair, 'index_lookup', return_value=index),
+              patch.object(repair, '_mapping_ready', return_value=True),
+              patch.object(repair, '_directory', side_effect=([BODY], [OTHER], [MAT.lower()])),
+              patch.object(repair, '_replace') as replace):
+            for name in ('Blue', 'Green', 'Red'):
+                folder = Path(root, name)
+                folder.mkdir()
+                for suffix in ('.utoc', '.ucas'):
+                    (folder / ('Outfit' + suffix)).touch()
+            answer = repair.run(root)
+        self.assertFalse(answer['replace'])
+        blue, green, red = answer['mods']
+        self.assertEqual((blue['status'], green['status'], red['status']), ('review', 'review', 'review'))
+        targets = sorted([MAT, MAT.replace('/Materials/', '/Materials/Lobby/')])
+        for row, other in ((blue, 'Green'), (green, 'Blue')):
+            self.assertEqual(row['conflicts'], [
+                {'name': other + '/Outfit.utoc', 'paths': targets, 'planned_paths': targets},
+                {'name': 'Red/Outfit.utoc', 'paths': [MAT]},
+            ])
+        replace.assert_not_called()
+
+    def test_current_and_unsupported_packages_both_report_existing_overlaps(self):
+        index = {MAT.lower() + ".uasset": (MAT + ".uasset", "stock.utoc", repair.MOUNT)}
+        mods = [Package(name, name + '/Outfit.utoc', {}) for name in ('Blue', 'Gold', 'Red', 'Green')]
+        with (tempfile.TemporaryDirectory() as root,
+              patch.object(repair, '_scan', return_value=mods),
+              patch.object(repair, 'index_lookup', return_value=index),
+              patch.object(repair, '_directory', side_effect=([MAT], [MAT], [OTHER], [OTHER])) as directories,
+              patch.object(repair, '_replace') as replace):
+            answer = repair.run(root)
+        self.assertEqual(directories.call_count, 4)
+        for row, other, path in zip(answer['mods'], ('Gold', 'Blue', 'Green', 'Red'), (MAT, MAT, OTHER, OTHER)):
+            self.assertEqual(row['status'], 'review')
+            self.assertEqual(row['conflicts'], [{'name': other + '/Outfit.utoc', 'paths': [path]}])
+            self.assertNotIn('original_folder', row)
+        self.assertIn('manual review', answer['mods'][2]['reason'])
+        replace.assert_not_called()
+
+    def test_unrelated_overlap_does_not_block_a_repair_or_hide_its_backup(self):
+        kept = 'Characters/1028/1028500/Textures/T_Kept'
+        index = {p.lower() + ".uasset": (p + ".uasset", "stock.utoc", repair.MOUNT) for p in self.stock | {kept}}
+        mods = [Package('one', 'Blue/Outfit.utoc', {}), Package('two', 'Gold/Outfit.utoc', {})]
+        with (tempfile.TemporaryDirectory() as root,
+              patch.object(repair, '_scan', return_value=mods),
+              patch.object(repair, 'index_lookup', return_value=index),
+              patch.object(repair, '_mapping_ready', return_value=True),
+              patch.object(repair, '_directory', side_effect=([BODY, kept], [kept])),
+              patch.object(repair, '_check_writable'),
+              patch.object(repair.repatch_replace, 'capture', return_value={}),
+              patch.object(repair.repatch_replace, 'recover'),
+              patch.object(repair, '_replace') as replace):
+            backup = Path(root, 'repatch-backups', 'Outfit-1234.zip')
+            replace.return_value = backup
+            answer = repair.run(root, replace=True)
+            self.assertTrue(answer['replace'])
+            replace.assert_called_once()
+            row, other = answer['mods']
+            self.assertEqual(row['conflicts'], [{'name': 'Gold/Outfit.utoc', 'paths': [kept]}])
+            self.assertNotIn('original_folder', other)
+            self.assertEqual(row['status'], 'repaired')
+            self.assertEqual(row['backup'], backup.name)
+            self.assertEqual(row['backup_path'], backup.as_posix())
+            self.assertEqual(row['original_folder'], (Path(root).resolve() / 'Blue').as_posix())
+
+    def test_large_overlap_records_each_asset_once_and_never_replaces_blocked_mods(self):
+        common = [f"Characters/1028/1028500/Textures/T_Shared_{n:03d}" for n in range(100)]
+        mods = [Package(str(n), f"Variant{n:02d}/Outfit.utoc", {}) for n in range(50)]
+        stock = self.stock | set(common)
+        index = {p.lower() + ".uasset": (p + ".uasset", "stock.utoc", repair.MOUNT) for p in stock}
+        with (tempfile.TemporaryDirectory() as root,
+              patch.object(repair, '_scan', return_value=mods),
+              patch.object(repair, 'index_lookup', return_value=index),
+              patch.object(repair, '_mapping_ready', return_value=True),
+              patch.object(repair, '_directory', side_effect=[[BODY, *common]] * 2 + [common] * 48),
+              patch.object(repair, '_check_writable'),
+              patch.object(repair.repatch_replace, 'capture', return_value={}),
+              patch.object(repair.repatch_replace, 'recover'),
+              patch.object(repair, '_replace') as replace):
+            result = repair.run(root, replace=True)
+        replace.assert_not_called()
+        payload = json.dumps(result)
+        self.assertLess(len(payload), 150_000)
+        self.assertEqual(payload.count(common[0]), 1)
+        saved = json.loads(payload)
+        self.assertEqual(len(saved['conflict_assets']), len(common) + 3)
+        self.assertTrue(all(row['status'] == 'review' for row in saved['mods']))
+        self.assertIn('overlaps', saved['mods'][0]['reason'])
+        self.assertEqual(len(saved['mods'][0]['conflict_refs']), len(common) + 3)
+        self.assertEqual(len(saved['mods'][2]['conflict_refs']), len(common))
+        by_path = {a['path']: a for a in saved['conflict_assets']}
+        self.assertEqual(by_path[MAT]['planned'], [0, 1])
+        self.assertEqual(by_path[common[0]]['installed'], list(range(50)))
+
+    def test_indexed_overlap_keeps_original_spelling_and_plans_only_for_touched_paths(self):
+        names = ['Blue/Outfit.utoc', 'Gold/Outfit.utoc', 'Red/Outfit.utoc']
+        mods = [Package(name, name, {}) for name in names]
+        index = {p.lower() + ".uasset": (p + ".uasset", "stock.utoc", repair.MOUNT) for p in self.stock}
+        with (tempfile.TemporaryDirectory() as root,
+              patch.object(repair, '_MAX_INLINE_CONFLICT_PATHS', 0),
+              patch.object(repair, '_scan', return_value=mods),
+              patch.object(repair, 'index_lookup', return_value=index),
+              patch.object(repair, '_mapping_ready', return_value=True),
+              patch.object(repair, '_directory', side_effect=([BODY], [MAT], [MAT.lower()]))):
+            saved = json.loads(json.dumps(repair.run(root)))
+        blue, gold, red = saved['mods']
+        self.assertIn('overlaps', blue['reason'])
+        self.assertEqual(gold['status'], 'review')
+        self.assertEqual(red['status'], 'review')
+        asset = saved['conflict_assets'][gold['conflict_refs'][0]]
+        self.assertEqual(asset['path'], MAT)
+        self.assertEqual(asset['installed'], [1, 2])
+        self.assertEqual(red['conflict_refs'], [[gold['conflict_refs'][0], MAT.lower()]])
+        self.assertFalse(asset.get('planned'))
 
     def test_scan_does_not_recover_or_replace_packages(self):
         index = {p.lower() + ".uasset": (p + ".uasset", "stock.utoc", repair.MOUNT) for p in self.stock}

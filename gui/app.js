@@ -3544,7 +3544,9 @@ async function _runInstall(modName, exportable, skipped, copyToMods, project = _
     } else {
       const outcome = res.built ? "warning" : "error";
       finishFeedback(outcome);
-      settle(`${res.built ? "Export succeeded; installation failed" : "Export failed"}: ${res.error || "unknown error"}`, outcome, 10000);
+      const summary = res.kit_failed ? "Mod exported, release kit failed"
+        : res.built ? "Export succeeded; installation failed" : "Export failed";
+      settle(`${summary}: ${res.error || "unknown error"}`, outcome, 10000);
       if (project === _activeProjectName) setStatus(res.built ? `Exported → ${res.pak_path || ""}` : "");
     }
     if (review) window.AtelierExportReview?.finish(review, res);
@@ -3578,10 +3580,27 @@ function _captureExportReview() {
   const modsPath = _modsFolderSet ? _modsFolderPath : "";
   const copyToMods = _copyToMods && !!modsPath;
   const included = [], excluded = [];
+  // build_mod always stages a model's bundled material, even when its own
+  // checkbox is off. Keep the user's actual selection intact for profiles.
+  const bundled = new Set(items.filter(i => i.selected && i.file_type === "mesh" && i.game_rel)
+    .flatMap(i => i.export_links || []));
   for (const item of items) {
+    if (!item.selected && item.file_type === "material" && bundled.has(item.game_rel)) {
+      included.push(Object.freeze({...item, includedWithModel: true}));
+      continue;
+    }
     const reason = item.selected ? _exportBlockReason(item) : "Not selected";
     if (reason) excluded.push(Object.freeze({...item, reason}));
     else included.push(Object.freeze(item));
+  }
+  const textures = new Map(items.filter(i => i.file_type === "texture").map(i => [i.game_rel, i]));
+  const missingLinks = [];
+  for (const item of included) {
+    if (item.file_type !== "material") continue;
+    for (const target of item.export_links || []) {
+      const texture = textures.get(target);
+      if (!texture?.selected) missingLinks.push({material: item.game_rel, target, available: !!texture});
+    }
   }
   // Compare the editable filename separately so a rename cannot refresh stale edits or settings.
   const fingerprint = JSON.stringify({
@@ -3591,12 +3610,26 @@ function _captureExportReview() {
   });
   return Object.freeze({project: _activeProjectName, modName, included: Object.freeze(included),
     excluded: Object.freeze(excluded), skipped: excluded.filter(i => i.selected).length,
-    copyToMods, modsPath, fingerprint});
+    missingLinks, copyToMods, modsPath, fingerprint});
 }
 
 function _exportReviewCurrent(snapshot) {
   const current = _captureExportReview();
   return snapshot.fingerprint === current.fingerprint && snapshot.modName === current.modName;
+}
+
+function _includeLinkedTextures(snapshot) {
+  if (!_exportReviewCurrent(snapshot)) {
+    window.AtelierExportReview.notice("The project or selection changed. Refresh the review before including textures.");
+    return;
+  }
+  const paths = new Set(snapshot.missingLinks.filter(link => link.available).map(link => link.target));
+  for (const item of Object.values(sidebarData)) {
+    if (item.file_type === "texture" && paths.has(item.game_rel)) item.selected = true;
+  }
+  renderSidebar();
+  saveSelection();
+  return doInstallMod();
 }
 
 function _blockExportForDrafts(snapshot = null) {
@@ -3636,13 +3669,19 @@ function _blockExportForDrafts(snapshot = null) {
 async function _confirmExportReview(snapshot, extra = null) {
   if (_exportReviewChecking || _exportRunningCount) return;
   if (_blockExportForDrafts(snapshot)) return;
+  if (!extra && snapshot.missingLinks?.length) {
+    const message = "Include the linked textures or untick the affected material before exporting.";
+    if (window.AtelierExportReview) window.AtelierExportReview.notice(message);
+    else toast(message, "warning");
+    return;
+  }
   if (!_exportReviewCurrent(snapshot)) {
     window.AtelierExportReview?.notice("The project, selected edits or export settings changed. Refresh the review before exporting.");
     return;
   }
   _exportReviewChecking = true; updateInstallBtn();
   window.AtelierExportReview?.checking(snapshot);
-  const proceed = async (replacementCheck = null) => {
+  const proceed = async (conflict) => {
     // This check also covers a project/selection change while overwrite confirmation was open.
     if (_blockExportForDrafts(snapshot)) return;
     if (!_exportReviewCurrent(snapshot)) {
@@ -3652,16 +3691,23 @@ async function _confirmExportReview(snapshot, extra = null) {
       return;
     }
     _exportReviewChecking = false;
-    const mergedExtra = snapshot.releaseKit
-      ? { ...(extra || {}), body: { ...(extra?.body || {}), release_kit: true } }
-      : extra;
-    await _runInstall(snapshot.modName, snapshot.included, snapshot.skipped,
-      snapshot.copyToMods, snapshot.project, snapshot, mergedExtra, replacementCheck);
+    const mergedExtra = {...extra, body: {
+      ...extra?.body,
+      ...(snapshot.releaseKit && !extra ? {release_kit: true} : {}),
+      ...(conflict.export_check ? {export_check: conflict.export_check} : {}),
+    }};
+    const selected = snapshot.included.filter(item => !item.includedWithModel);
+    await _runInstall(snapshot.modName, selected, snapshot.skipped,
+      snapshot.copyToMods, snapshot.project, snapshot, mergedExtra, conflict.replacement_check);
   };
   const destinationCheck = new AbortController();
   const checkTimeout = setTimeout(() => destinationCheck.abort(), 15000);
   try {
-    const q = `/api/check_mod_conflict?mod_name=${encodeURIComponent(snapshot.modName)}&copy_to_mods=${snapshot.copyToMods ? "1" : "0"}`;
+    const audio = snapshot.included.filter(item => item.file_type === "audio").length;
+    const q = `/api/check_mod_conflict?mod_name=${encodeURIComponent(snapshot.modName)}&copy_to_mods=${snapshot.copyToMods ? "1" : "0"}`
+      + (extra ? "&skin_swapper=1" : "")
+      + (audio && audio < snapshot.included.length ? "&mixed_audio=1" : "")
+      + (snapshot.releaseKit ? "&release_kit=1" : "");
     const conflict = await api(q, {project: snapshot.project, signal: destinationCheck.signal});
     clearTimeout(checkTimeout);
     if (typeof conflict.default !== "boolean" || typeof conflict.mods !== "boolean") {
@@ -3672,8 +3718,25 @@ async function _confirmExportReview(snapshot, extra = null) {
       if (conflict.default) locs.push("the export folder");
       if (conflict.mods) locs.push("your mods folder");
       document.getElementById("confirm-overwrite-msg").textContent =
-        `A mod named "${snapshot.modName}" already exists in ${locs.join(" and ")}. Exporting will replace it.`;
-      _pendingOverwriteConfirm = () => proceed(conflict.replacement_check);
+        `A mod named "${snapshot.modName}" already exists in ${locs.join(" and ")}. Replace will overwrite the matching files.`;
+      const suggestion = window.AtelierExportReview && conflict.suggested_name;
+      document.getElementById("confirm-overwrite-both").hidden = !suggestion;
+      document.getElementById("confirm-overwrite-hint").hidden = !suggestion;
+      document.getElementById("confirm-overwrite-name").textContent = suggestion || "";
+      _pendingOverwriteConfirm = () => proceed(conflict);
+      _pendingOverwriteConfirm.keepBoth = () => {
+        if (!suggestion || !_exportReviewCurrent(snapshot)) {
+          window.AtelierExportReview?.notice("The project or selection changed. Refresh the review before renaming.");
+          return;
+        }
+        // Use the existing filename editor so the tray, review and any
+        // Skin Swapper plan stay in sync. Nothing is built until confirmed.
+        const field = document.getElementById("export-review-filename");
+        field.value = suggestion;
+        field.dispatchEvent(new Event("input", {bubbles: true}));
+        field.focus();
+        field.select();
+      };
       _pendingOverwriteConfirm.cancel = () => {
         _exportReviewChecking = false; updateInstallBtn();
         window.AtelierExportReview?.cancelCheck(snapshot);
@@ -3683,7 +3746,7 @@ async function _confirmExportReview(snapshot, extra = null) {
         document.getElementById("confirm-overwrite-cancel").focus();
       };
       if (!window.AtelierExportReview?.confirmOverwrite(snapshot, prompt)) prompt();
-    } else await proceed();
+    } else await proceed(conflict);
   } catch (error) {
     _exportReviewChecking = false; updateInstallBtn();
     const message = error.name === "AbortError" ? "The export destination check timed out. Retry when the connection is available." : error.message;
@@ -3774,6 +3837,7 @@ async function doInstallMod() {
   const swapper = await _skinSwapperOffer(snapshot);
   window.AtelierExportReview.open(Object.freeze({...snapshot, profileCount}), {
     confirm: reviewed => _confirmExportReview(reviewed),
+    includeLinkedTextures: _includeLinkedTextures,
     batchExport: reviewed => _runBatchProfileExport(reviewed),
     refresh: doInstallMod, settings: openPaths,
     locateTexture: item => locateExportTexture(snapshot.project, item),
@@ -3822,6 +3886,11 @@ function _cancelOverwriteConfirm() {
   _pendingOverwriteConfirm = null;
 }
 document.getElementById("confirm-overwrite-cancel").addEventListener("click", _cancelOverwriteConfirm);
+document.getElementById("confirm-overwrite-both").addEventListener("click", () => {
+  const keepBoth = _pendingOverwriteConfirm?.keepBoth;
+  _cancelOverwriteConfirm();
+  keepBoth?.();
+});
 document.getElementById("confirm-overwrite-overlay").addEventListener("click", e => {
   if (e.target.id === "confirm-overwrite-overlay") _cancelOverwriteConfirm();
 });

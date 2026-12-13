@@ -80,7 +80,8 @@ class ShellTransitionsTest(unittest.TestCase):
         expect(panel).to_be_hidden()
         expect(page.locator('#repatch-overlay')).to_be_visible()
         expect(page.get_by_role('button', name='Check folder')).to_be_enabled()
-        expect(page.get_by_role('button', name='Fix mods')).to_be_disabled()
+        expect(page.get_by_role('button', name='Save copies')).to_be_disabled()
+        expect(page.get_by_role('checkbox', name='Replace original mods after fixing')).not_to_be_checked()
         self.assertEqual(page.evaluate('pending.map(x => x.url)'), ['/api/mod_repair/texture_paths'])
         page.get_by_role('button', name='Check folder').click()
         self.assertEqual(page.evaluate('JSON.parse(pending[1].options.body)'),
@@ -314,12 +315,90 @@ class ShellTransitionsTest(unittest.TestCase):
         page.get_by_role('button', name='Repatch', exact=True).click()
         self.assertFalse(page.evaluate('JSON.parse(pending[2].options.body).cooked_repair.relink_textures'))
 
+    def test_folder_copies_are_the_default_and_consume_only_the_checked_review(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.evaluate('openRepatcher({repairFolder:true})')
+        check = page.get_by_role('button', name='Check folder')
+        replace = page.get_by_role('checkbox', name='Replace original mods after fixing')
+        save = page.get_by_role('button', name='Save copies')
+        expect(check).to_be_focused()
+        expect(replace).not_to_be_checked()
+        expect(save).to_be_disabled()
+        check.click()
+        expect(replace).to_be_disabled()
+        page.evaluate("""reply(0, {ok:true,checked:1,copyable:1,fixable:1,folder_token:'review',
+          packages:[{id:'outfit',name:'outfit.utoc',ready:true,issues:[]}]})""")
+        replace.focus()
+        page.keyboard.press('Space')
+        expect(page.get_by_role('button', name='Replace originals')).to_be_enabled()
+        page.keyboard.press('Space')
+        save.click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[1].options.body)'),
+                         {'folder_repair': True, 'folder_action': 'copy',
+                          'folder_token': 'review', 'package_ids': ['outfit']})
+        expect(replace).to_be_disabled()
+        page.evaluate("""reply(1, {ok:true,batch:{checked:1,saved:1,review:0},report:'repairs.json',
+           packages:[{name:'outfit.utoc',files:['Repaired/outfit.utoc'],issues:[]}]})""")
+        expect(save).to_be_disabled()
+        expect(page.locator('#repatch-result')).to_contain_text('1 copy saved')
+        page.get_by_role('link', name='Show report and copies').click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[2].options.body)'), {'select': 'repairs.json'})
+        replace.check()
+        page.locator('#repatch-close').click()
+        page.evaluate('openRepatcher()')
+        expect(replace).not_to_be_checked()
+        expect(save).to_be_disabled()
+
+    def test_blocked_folder_replacement_preserves_checked_subset_for_retry(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.evaluate('openRepatcher()')
+        page.locator('#repatch-batch').click()
+        page.evaluate("""reply(0, {ok:true,checked:2,fixable:2,folder_token:'review',
+            packages:[{id:'one',name:'A/Cape.utoc',ready:true},{id:'two',name:'B/Cape.utoc',ready:true}]})""")
+        page.locator('#repatch-replace-folder').check()
+        first = page.get_by_role('checkbox', name='A/Cape.utoc')
+        first.uncheck()
+        fix = page.get_by_role('button', name='Replace originals')
+        fix.click()
+        page.evaluate("""reply(1, {ok:false,error:'Close Marvel Rivals before fixing mods.'})""")
+        expect(page.locator('#repatch-result')).to_contain_text('Close Marvel Rivals')
+        expect(first).not_to_be_checked()
+        expect(page.get_by_role('checkbox', name='B/Cape.utoc')).to_be_checked()
+        fix.click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[2].options.body).package_ids'), ['two'])
+
+    def test_copy_only_review_and_failed_save_return_to_check_folder(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.evaluate('openRepatcher()')
+        check = page.get_by_role('button', name='Check folder')
+        replace = page.locator('#repatch-replace-folder')
+        save = page.get_by_role('button', name='Save copies')
+        for n, error in enumerate(('{ok:false,needs_check:true,error:"Disk full. Check the folder again."}',
+                                   '{ok:false,cancelled:true,error:"Cancelled"}')):
+            replace.check()
+            check.click()
+            page.evaluate(f"""reply({2*n}, {{ok:true,checked:1,fixable:0,copyable:1,folder_token:'copies',
+                packages:[{{id:'a',name:'a.7z',copy_only:'Extract first',issues:[]}}]}})""")
+            expect(replace).not_to_be_checked()
+            expect(replace).to_be_disabled()
+            expect(save).to_be_enabled()
+            save.click()
+            self.assertEqual(page.evaluate('JSON.parse(pending.at(-1).options.body).folder_action'), 'copy')
+            page.evaluate(f"reply({2*n+1}, {error})")
+            expect(save).to_be_disabled()
+            expect(check).to_be_focused()
+            expect(replace).to_be_enabled()
+
     def test_folder_check_unlocks_fix_and_a_different_folder_invalidates_it(self):
         self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
         page = self.page
         page.evaluate('openRepatcher()')
         check = page.get_by_role('button', name='Check folder')
-        fix = page.get_by_role('button', name='Fix mods')
+        replace = page.get_by_role('checkbox', name='Replace original mods after fixing')
+        fix = page.locator('#repatch-fix-folder')
         result = page.locator('#repatch-result')
         expect(fix).to_be_disabled()
         check.click()
@@ -327,27 +406,53 @@ class ShellTransitionsTest(unittest.TestCase):
                          {'folder_repair': True, 'folder_action': 'check'})
         expect(fix).to_be_disabled()
         page.evaluate("""reply(0, {ok:true,checked:2,fixable:1,folder_token:'first-review',
-          packages:[{name:'fixed.utoc',ready:true,issues:[]}, {name:'review.utoc',issues:['Conflict']}]})""")
+          packages:[{id:'fixed',name:'fixed.utoc',ready:true,issues:[]}, {name:'review.utoc',issues:['Conflict']}]})""")
         expect(fix).to_be_enabled()
         expect(result).to_contain_text('1 ready to fix')
         expect(page.locator('#repatch-run')).to_be_disabled()
+        replace.check()
         page.locator('#repatch-pick-folder').click()
         page.evaluate("""reply(1, {ok:true,path:'Chosen',packages:[{id:'first',name:'Test',can_replace:true}]})""")
         expect(fix).to_be_disabled()
+        expect(replace).not_to_be_checked()
         page.locator('#repatch-replace').check()
         page.locator('#repatch-stage').check()
         check.click()
         self.assertEqual(page.evaluate('JSON.parse(pending[2].options.body)'),
                          {'folder_repair': True, 'folder_action': 'check', 'path': 'Chosen'})
         page.evaluate("""reply(2, {ok:true,checked:1,fixable:1,folder_token:'second-review',
-          packages:[{name:'fixed.utoc',ready:true,issues:[]}]})""")
+          packages:[{id:'fixed',name:'fixed.utoc',ready:true,issues:[]}]})""")
+        expect(fix).to_have_text('Save copies')
+        replace.check()
+        expect(fix).to_have_text('Replace originals')
         fix.click()
         self.assertEqual(page.evaluate('JSON.parse(pending[3].options.body)'),
                          {'folder_repair': True, 'folder_action': 'fix', 'path': 'Chosen',
-                          'folder_token': 'second-review'})
+                          'folder_token': 'second-review', 'package_ids': ['fixed']})
         page.evaluate("""reply(3,{ok:true,fixed:1,packages:[{name:'fixed.utoc',fixed:true,backup:'backup.zip'}]})""")
         expect(result).to_contain_text('1 mod replaced')
         expect(fix).to_be_disabled()
+        expect(replace).not_to_be_checked()
+
+    def test_invalid_single_mod_run_clears_the_previous_folder_selection(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.evaluate('openRepatcher()')
+        page.locator('#repatch-pick-folder').click()
+        page.evaluate("""reply(0, {ok:true,path:'Chosen',packages:[{id:'one',name:'Cape.utoc'}]})""")
+        page.locator('#repatch-batch').click()
+        page.evaluate("""reply(1, {ok:true,checked:1,fixable:1,folder_token:'review',
+            packages:[{id:'one',name:'Cape.utoc',ready:true}]})""")
+        replace = page.locator('#repatch-replace-folder')
+        replace.check()
+        expect(page.locator('#repatch-fix-folder')).to_be_enabled()
+        page.locator('.repatch-repair-options summary').click()
+        page.locator('#repatch-kawaii-json').fill('invalid')
+        page.locator('#repatch-run').click()
+        expect(page.locator('#repatch-result')).to_contain_text('Enter valid JSON')
+        expect(page.locator('#repatch-fix-folder')).to_be_disabled()
+        expect(replace).not_to_be_checked()
+        self.assertEqual(page.evaluate('pending.length'), 2)
 
     def test_repatch_manual_texture_links_are_local_to_the_selected_package(self):
         self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
@@ -386,7 +491,7 @@ class ShellTransitionsTest(unittest.TestCase):
             {id: 'rar', name: 'old.rar / Old.pak', can_replace: false,
                 replacement_reason: 'Extract the 7z or RAR and choose the loose mod files to replace them.'},
         ]})""")
-        replacement = page.get_by_role('checkbox', name='Replace original mod')
+        replacement = page.get_by_role('checkbox', name='Replace original mod', exact=True)
         packages = page.get_by_role('combobox', name='Mod package')
         expect(replacement).not_to_be_checked()
         replacement.check()

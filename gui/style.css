@@ -1654,6 +1654,7 @@ progress:not([value]) { display: none; }
 .repatch-pickers { display: flex; flex-wrap: wrap; gap: 8px; }
 .repatch-batch { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .repatch-batch p { flex: 1 1 220px; }
+.repatch-batch .repatch-option { flex: 1 0 100%; }
 #repatch-package-row label { display: block; margin-bottom: 4px; font-size: var(--studio-text-detail); }
 .repatch-lock-label { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; color: var(--muted); font-size: var(--studio-text-detail); }
 .repatch-file-pill {
@@ -1713,6 +1714,18 @@ progress:not([value]) { display: none; }
 .repatch-result-card summary { cursor: pointer; margin-top: 6px; }
 .repatch-result-card ul { margin: 4px 0; padding-left: 18px; }
 .repatch-result-card li { white-space: pre-line; overflow-wrap: anywhere; margin-bottom: 6px; }
+.repatch-selection, .repatch-selection label, .repatch-mod-list > * {
+  display: flex; align-items: center; gap: 8px;
+}
+.repatch-selection { flex-wrap: wrap; justify-content: space-between; padding: 6px 0; }
+.repatch-selection span { color: var(--muted); }
+.repatch-mod-list { max-height: 28dvh; overflow: auto; overscroll-behavior: contain; }
+.repatch-mod-list > * { padding: 7px 0; overflow-wrap: anywhere; border-top: 1px solid var(--border); }
+.repatch-mod-list .muted { display: block; font-size: var(--studio-text-micro); }
+.repatch-selection input, .repatch-mod-list input { margin: 0; accent-color: var(--acc); flex: none; }
+.repatch-selection label:has(:enabled), .repatch-mod-list label:has(:enabled) { cursor: pointer; }
+.repatch-mod-list label:has(:enabled):hover { background: var(--bg); }
+.repatch-blocked { color: var(--status-error, var(--md-sys-color-error)); }
 #mod-repair-notice { flex-wrap: wrap; }
 .repatch-field { flex: none; width: 100%; height: var(--studio-control-height); box-sizing: border-box; padding: 0 12px; }
 

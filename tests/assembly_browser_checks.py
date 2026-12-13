@@ -130,6 +130,9 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
             from scoped_a11y_checks import run_scoped_a11y_audit
             click_surface()
             expect(tab.locator('[data-colour-regions-target]')).to_be_visible()
+            card = tab.locator('.assembly-material-card')
+            label = ' '.join(card.locator('.assembly-material-description').inner_text().split())
+            expect(card).to_have_accessible_name(label + ' Highlight sections using this material')
             for theme in ('dark', 'light'):
                 tab.locator('#settings-theme').select_option(theme, force=True)
                 run_scoped_a11y_audit(tab, report, checks, 'assembly-inspector', theme)
@@ -373,8 +376,11 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         tab.locator('.assembly-texture-card[data-slot="Normal"]').click()
         tab.get_by_role('button', name='Edit texture slot',exact=True).click()
         tab.wait_for_selector('#material-overlay.active'); tab.wait_for_selector('#mattex0')
+        maps[2]['game_rel'] = 'MyMod/T_UpdatedNormal'
         tab.locator('#mat-close').click(); tab.wait_for_selector('#viewport-overlay.active')
         tab.wait_for_function("document.getElementById('viewport-canvas').getAttribute('aria-busy')==='false'")
+        selected_normal = tab.locator('.assembly-texture-card[data-slot="Normal"][aria-pressed="true"]')
+        expect(selected_normal).to_have_attribute('data-asset', maps[2]['game_rel'])
         count = tab.evaluate('__bindingPulses.length')
         click_surface('Unverified fixture')
         tab.wait_for_function("document.getElementById('assembly-material-context').textContent.includes('Reference unverified')")

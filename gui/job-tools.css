@@ -15,9 +15,30 @@
 .job-body p, .bulk-body p { margin: 4px 0; line-height: 1.5; }
 .job-row { border: 1px solid var(--border); padding: 14px 16px; border-radius: var(--studio-shape-small); background: var(--bg2); box-shadow: var(--studio-elevation-card); transition: border-color var(--studio-motion-fast) var(--studio-easing); }
 .job-row:hover { border-color: var(--border2); }
+.job-row.job-repatch { cursor: pointer; }
 .job-state { float: right; font-size: var(--studio-text-detail); color: var(--muted); text-transform: capitalize; }
 .job-row .btn { margin: 8px 8px 0 0; }
 .job-path, .bulk-path { font: 400 var(--studio-text-micro)/1.45 var(--studio-mono); overflow-wrap: anywhere; color: var(--muted); }
+.job-folder-details { margin-top: 8px; font-size: var(--studio-text-label); line-height: 1.5; }
+.job-folder-details summary { width: fit-content; padding: 4px 0; cursor: pointer; }
+.job-folder-details ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.job-folder-details li { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.job-folder-details .btn { flex-shrink: 0; margin: 0; }
+.job-folder-details .warning { color: var(--status-warning-text); }
+.job-folder-details li > div { min-width: 0; }
+.repair-filters, .repair-diagnostics {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin: 8px 0; font-size: var(--studio-text-label); line-height: 1.5;
+}
+.repair-filters input, .repair-filters select {
+  min-width: 0; min-height: 36px; max-width: 100%; padding: 6px 10px;
+  color: var(--text); background: var(--bg); border: 1px solid var(--border2);
+  border-radius: var(--studio-shape-small); font: inherit;
+}
+.repair-filters input { flex: 1 1 180px; }
+.repair-filters select { flex: 0 1 160px; }
+.repair-filters input::placeholder { color: var(--muted); }
+.repair-diagnostics .btn { margin: 0; }
 .bulk-controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
 .bulk-controls label { display: grid; gap: 8px; font-size: var(--studio-text-detail); }
 .bulk-controls .bulk-intensity { display: flex; align-items: center; min-height: 36px; }

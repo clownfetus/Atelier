@@ -5,6 +5,7 @@
   const live = new Map();
   const liveSig = new Map();
   let timer = 0, polling = false, hidden = false, overlay, body, activityButton, rendered = '', lastActivityKey = '', renderedStructure = '';
+  let historyRequest = 0, renderedHistory;
   // Row glyphs: a job's glyph animates only when its state changes. Each job keeps its glyph across
   // refreshes, so a progress tick doesn't restart its motion and a result lets the piece in flight land
   // before the glyph moves to it (D7). The row's text updates at once.
@@ -30,7 +31,13 @@
   }
   function jobGlyph(job) {
     if (active.has(job.state)) return 'busy';
-    if (job.state === 'succeeded') return job.result?.batch?.review || (job.result?.skipped || []).length ? 'warning' : 'success';
+    if (job.state === 'succeeded') {
+      const {batch, packages, skipped, mods} = job.result || {};
+      const partial = job.kind === 'installed-texture-repair' ? mods?.some(item => item.status === 'review')
+        : job.kind === 'repatch' && (batch?.user_skipped || batch?.vfx_skipped || batch?.not_selected ||
+          packages?.some(item => item.skipped || item.issues?.length || item.fixed === false));
+      return partial || batch?.review || skipped?.length ? 'warning' : 'success';
+    }
     if (job.state === 'cancelled') return 'info';
     return 'error';
   }
@@ -67,15 +74,18 @@
     return result;
   }
   function notify(job, {update = true} = {}) {
+    // Activity and a job's own poll can arrive out of order.
+    const known = live.get(job.id);
+    if (known?.updated > job.updated) return known;
     const sig = JSON.stringify(job);
     const changed = liveSig.get(job.id) !== sig;
     live.set(job.id, job);
     liveSig.set(job.id, sig);
-    if (!changed) return false;
+    if (!changed) return job;
     window.dispatchEvent(new CustomEvent('atelier-job', {detail: job}));
     if (job.kind === 'export') window.AtelierExportReview?.jobProgress?.(job);
     if (update) updateActivity();
-    return true;
+    return job;
   }
   function updateActivity() {
     if (!activityButton) return;
@@ -123,6 +133,29 @@
     }, project);
     if (response.job) notify(response.job);
     return response;
+  }
+  function current(kind, project = window.atelierProject()) {
+    return [...live.values()].find(job => job.project === project && job.kind === kind && active.has(job.state));
+  }
+  function hide() {
+    overlay.classList.remove('active');
+    shownJobs = null;
+    activityButton.focus();
+  }
+  function linkRepatch(row, job) {
+    const open = el('button', 'Open Repatch', 'btn');
+    open.type = 'button';
+    row.classList.add('job-repatch');
+    row.append(open);
+    row.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (button && button !== open) return;
+      // Progress can change without rebuilding the row. Use its latest snapshot.
+      const latest = live.get(job.id);
+      if (!latest || latest.project !== window.atelierProject() || !active.has(latest.state)) return;
+      hide();
+      window.openRepatcher({job: latest});
+    });
   }
   function updateRowProgress(row, job) {
     const stage = row.querySelector('.job-stage'), counts = row.querySelector('.job-count');
@@ -174,6 +207,254 @@
     });
     return [action,notice];
   }
+  function revealButton(job, label, input) {
+    const reveal = el('button', label, 'btn');
+    reveal.type = 'button';
+    reveal.addEventListener('click', async () => {
+      try {
+        const opened = await request('/api/open_export_folder', {method:'POST', body:JSON.stringify(input)}, job.project);
+        if (!opened.ok) throw Error(opened.error || 'Could not show the selected files.');
+      } catch (error) { window.toast?.(error.message, 'warning'); }
+    });
+    return reveal;
+  }
+  function repairCategory(item) {
+    if (item.skipped) return 'Skipped';
+    if (item.status === 'review' || item.issues?.length || item.issue || item.fixed === false) return 'Needs review';
+    if (item.status === 'repaired' || item.fixed || item.files?.length) return 'Repaired';
+    if (item.copy_only) return 'Copies only';
+    if (item.ready || item.status === 'repairable') return 'Ready to fix';
+    return 'Unchanged';
+  }
+  function repairFilters(items, onChange, previous) {
+    const controls = el('div', undefined, 'repair-filters');
+    const search = el('input'), outcome = el('select');
+    search.type = 'search';
+    search.placeholder = 'Search by filename';
+    search.setAttribute('aria-label', 'Search mods by filename');
+    outcome.setAttribute('aria-label', 'Filter repair results');
+    const categories = new Set(items.map(repairCategory));
+    for (const label of ['All', 'Repaired', 'Needs review', 'Skipped', 'Unchanged', 'Ready to fix', 'Copies only']) {
+      if (label === 'All' || categories.has(label)) outcome.add(new Option(label, label));
+    }
+    function filter() {
+      const query = search.value.trim().toLowerCase();
+      onChange(items.filter(item => (outcome.value === 'All' || repairCategory(item) === outcome.value)
+        && (!query || String(item.name).toLowerCase().includes(query))));
+    }
+    search.addEventListener('input', filter);
+    outcome.addEventListener('change', filter);
+    controls.append(search, outcome);
+    if (previous) {
+      search.value = previous.query;
+      if (categories.has(previous.category)) outcome.value = previous.category;
+      filter();
+    }
+    return controls;
+  }
+  function packageOutcome(item) {
+    if (item.skipped) return 'Skipped';
+    if (item.fixed !== undefined) return item.fixed ? 'Replaced' : 'Not replaced';
+    if (item.files?.length) return item.issues?.length ? 'Copy saved for review' : 'Copy saved';
+    return repairCategory(item);
+  }
+  function repairSummary(result) {
+    const {batch, checked, fixable, copyable = fixable, fixed, packages = [], mods} = result;
+    if (mods) {
+      const count = status => mods.filter(item => item.status === status).length;
+      const changed = count('repaired'), ready = count('repairable');
+      const totals = [`${checked ?? mods.length} checked`];
+      if (changed || result.replace) totals.push(`${changed} replaced`);
+      if (ready) totals.push(`${ready} ready to fix`);
+      totals.push(`${count('review')} to review`, `${count('unchanged')} unchanged`);
+      return totals.join(' · ');
+    }
+    if (batch) {
+      const skipped = (batch.user_skipped || 0) + (batch.vfx_skipped || 0) + (batch.not_selected || 0);
+      return `${batch.checked} scanned · ${batch.saved} saved · ${batch.review} to review`
+        + (skipped ? ` · ${skipped} skipped` : '');
+    }
+    if (fixed !== undefined) {
+      const skipped = packages.filter(item => item.skipped).length;
+      const failed = packages.length - fixed - skipped;
+      return (fixed === 1 ? '1 mod replaced' : `${fixed} mods replaced`)
+        + (failed ? ` · ${failed} not replaced` : '') + (skipped ? ` · ${skipped} skipped` : '');
+    }
+    const copyOnly = copyable - fixable;
+    return `${checked} checked · ${fixable} ready to fix`
+      + (copyOnly ? ` · ${copyOnly} copy only` : '') + ' · No mods were replaced.';
+  }
+  function repairNotes(item) {
+    return [item.skipped, item.reason, item.copy_only, item.issue, ...(item.issues || [])].filter(Boolean);
+  }
+  function backupPath(item) {
+    return item.status === 'repaired' ? item.backup_path : item.fixed && item.backup;
+  }
+  function diagnosticName(name) {
+    const file = String(name || '').split(/[\\/]/).pop();
+    if (!/^[\p{L}\p{N}\p{M} .,()'’_·—–-]{1,160}\.(pak|utoc|ucas|zip|7z|rar)$/iu.test(file)) return 'Mod';
+    const sensitive = /(?:token|(?:^|[^\p{L}\p{N}]|api|private)key|secret|pass(?:word|phrase|code)|unlock|\baes\b|bearer|credential|authori[sz]ation|cookie|[a-f0-9]{24}|[a-z0-9_-]{40})/iu;
+    return sensitive.test(file) ? 'Mod' : file;
+  }
+  // Even short, plain tool messages can include personal data. Copy only known
+  // outcomes verbatim and summarise everything else by category.
+  const repairOutcomes = new Set([
+    'Not selected', 'Copies only', 'VFX-only mod', 'Skipped by request',
+    'No missing stock paths found in the package directory.', 'Verified and replaced. Original backed up.',
+    'This repair overlaps another installed mod.', 'Another active mod uses the same assets.',
+    'Some asset paths or other edits need manual review. No partial repair was made.',
+  ]);
+  function diagnosticReason(note) {
+    if (repairOutcomes.has(note)) return note;
+    if (/conflict|also appears|overlap/i.test(note)) return 'Overlapping assets';
+    if (/missing texture|texture.*missing/i.test(note)) return 'Missing texture';
+    if (/material/i.test(note)) return 'Material issue';
+    if (/texture/i.test(note)) return 'Texture issue';
+    if (/mapping/i.test(note)) return 'Check the game mapping';
+    if (/permission|access denied/i.test(note)) return 'Access denied';
+    if (/archive|extract/i.test(note)) return 'Archive issue';
+    return 'Details omitted for privacy';
+  }
+  // Large installed scans reference the original mods array. Filtered lists
+  // and the drawer's status order must never change the meaning of an index.
+  function repairConflicts(result, item, namesOnly = false) {
+    if (!item.conflict_refs) return item.conflicts || [];
+    const peers = new Map();
+    for (const ref of item.conflict_refs) {
+      const [number, spelling] = Array.isArray(ref) ? ref : [ref];
+      const asset = result.conflict_assets[number];
+      const path = spelling ?? asset.path;
+      for (const source of ['installed', 'planned']) {
+        for (const index of asset[source]) {
+          const other = result.mods[index];
+          if (other === item) continue;
+          if (!peers.has(index)) peers.set(index, {name:other.name, paths:[], planned_paths:[]});
+          if (namesOnly) continue;
+          const conflict = peers.get(index);
+          conflict.paths.push(path);
+          if (source === 'planned') conflict.planned_paths.push(path);
+        }
+      }
+    }
+    // The catalogue is already sorted by case-folded relative filename.
+    return [...peers.keys()].sort((a, b) => a - b).map(index => peers.get(index));
+  }
+  function appendRepairConflicts(parent, result, item, openNames, renderConflict) {
+    // Preserve the inline view for small scans and previously saved jobs.
+    if (!item.conflict_refs) {
+      for (const conflict of item.conflicts || []) renderConflict(parent, conflict);
+      return;
+    }
+    const details = el('details', undefined, 'repair-conflicts');
+    const summary = el('summary', 'Conflicts');
+    summary.setAttribute('aria-label', 'Conflicts · ' + item.name);
+    details.append(summary);
+    details.dataset.mod = item.name;
+    function draw() {
+      if (details.open) {
+        openNames.add(item.name);
+        if (details.childElementCount > 1) return;
+        for (const conflict of repairConflicts(result, item)) renderConflict(details, conflict);
+      } else {
+        openNames.delete(item.name);
+        details.replaceChildren(summary);
+      }
+    }
+    if (openNames.has(item.name)) {
+      details.open = true;
+      draw();
+    }
+    details.addEventListener('toggle', draw);
+    parent.append(details);
+  }
+  function repairReport(result) {
+    const version = value => /^\d{1,10}(?:[._-]\d{1,6}){0,3}(?:\.usmap)?$/i.test(value) ? value : 'unknown';
+    const lines = [`Atelier ${version(result.atelier_version)} · Mapping ${version(result.mapping_version)}`];
+    if (result.ok === false) {
+      lines.push('Repair failed', diagnosticReason(result.error));
+      return lines.join('\n');
+    }
+    const action = result.mods ? (result.replace ? 'Fix and replace' : result.replace === false
+      ? 'Check texture paths' : 'Installed texture repairs')
+      : result.batch ? 'Save copies' : result.fixed !== undefined ? 'Replace originals' : 'Check folder';
+    lines.push(action, repairSummary(result));
+    for (const item of result.mods || result.packages || []) {
+      const notes = repairNotes(item).map(diagnosticReason);
+      for (const other of repairConflicts(result, item, true)) notes.push('Conflict with ' + diagnosticName(other.name));
+      if (backupPath(item)) notes.push('Backup saved');
+      lines.push(['- ' + diagnosticName(item.name), packageOutcome(item), ...new Set(notes)].join(' · '));
+    }
+    return lines.join('\n');
+  }
+  function repairDiagnostics(result) {
+    const group = el('div', undefined, 'repair-diagnostics');
+    const copy = el('button', 'Copy repair diagnostics', 'btn');
+    copy.type = 'button';
+    const status = el('span', '', 'muted');
+    status.setAttribute('role', 'status');
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(repairReport(result));
+        status.textContent = 'Repair diagnostics copied.';
+      } catch (_) {
+        status.textContent = 'Could not copy. Check clipboard access and try again.';
+      }
+    });
+    group.append(copy, status);
+    return group;
+  }
+  function folderResults(row, job, previous) {
+    const result = job.result, items = result.mods || result.packages || [];
+    row.append(el('p', repairSummary(result)));
+    if (result.batch && result.report) row.append(revealButton(job, 'Show report and copies', {select:result.report}));
+    row.append(repairDiagnostics(result));
+    if (!items.length) return;
+    const details = el('details', undefined, 'job-folder-details');
+    details.append(el('summary', items.some(backupPath) ? 'Mod details and backups' : 'Mod details'));
+    row.append(details);
+    // History can contain several large folders. Build the lists only when requested.
+    function showPackages() {
+      if (!details.open || details.querySelector('ul')) return;
+      const list = el('ul'), count = el('p', undefined, 'muted');
+      const openNames = previous?.conflicts || new Set();
+      count.setAttribute('role', 'status');
+      function draw(matches) {
+        count.textContent = matches.length ? `${matches.length} of ${items.length} mods` : 'No mods match these filters.';
+        list.replaceChildren();
+        for (const item of matches) {
+          const entry = el('li'), info = el('div', item.name + ' · ' + packageOutcome(item));
+          for (const note of repairNotes(item)) {
+            info.append(el('p', note, repairCategory(item) === 'Needs review' ? 'warning' : 'muted'));
+          }
+          appendRepairConflicts(info, result, item, openNames, (target, conflict) => {
+            target.append(el('p', 'Also used by ' + conflict.name, 'warning'));
+            const planned = new Set(conflict.planned_paths);
+            for (const path of conflict.paths) {
+              target.append(el('p', (planned.has(path) ? 'Planned repair · ' : '') + path, 'job-path'));
+            }
+          });
+          entry.append(info);
+          const path = backupPath(item);
+          if (path) {
+            if (item.original_folder) info.append(el('p', 'Original folder · ' + item.original_folder, 'job-path'));
+            const backup = revealButton(job, 'Show backup', {select:path});
+            backup.setAttribute('aria-label', 'Show backup for ' + item.name);
+            entry.append(backup);
+          } else if (item.status === 'repaired' && item.backup) {
+            info.append(el('p', 'Backup · ' + item.backup, 'job-path'));
+          }
+          list.append(entry);
+        }
+      }
+      details.append(repairFilters(items, draw, previous), count, list);
+      if (!previous) draw(items);
+    }
+    details.addEventListener('toggle', showPackages);
+    if (previous?.open) {
+      details.open = true;
+      showPackages();
+    }
+  }
   function render(rows) {
     const signature = JSON.stringify([window.atelierProject(), rows]);
     if (signature === rendered) return;
@@ -190,7 +471,14 @@
     renderedStructure = structure;
     const focusedRow = document.activeElement.closest?.('.job-row');
     const focusJob = focusedRow?.dataset.jobId;
-    const focusLabel = focusedRow ? document.activeElement.textContent : null;
+    const controlLabel = node => node.getAttribute('aria-label') || node.textContent;
+    const focusLabel = focusedRow ? controlLabel(document.activeElement) : null;
+    const caret = document.activeElement.selectionStart;
+    const expanded = new Map([...body.querySelectorAll('.job-folder-details[open]')]
+      .map(details => [details.closest('.job-row').dataset.jobId, {
+        open: true, query: details.querySelector('input')?.value || '', category: details.querySelector('select')?.value,
+        conflicts: new Set([...details.querySelectorAll('.repair-conflicts[open]')].map(node => node.dataset.mod)),
+      }]));
     for(const kept of rowGlyphs.values())kept.used=false;
     body.replaceChildren();
     body.append(el('p', 'Project: ' + (window.atelierProject() || 'Default project')));
@@ -213,13 +501,9 @@
         for (const skipped of result.skipped) row.append(el('p', `${skipped.d || skipped.s}: ${skipped.reason}`, 'job-path'));
         if (result.backup) row.append(el('p', 'Backups: ' + result.backup, 'job-path'));
       }
-      if (job.kind === 'repatch' && result.batch) {
-        const {saved, checked, review, user_skipped = 0, vfx_skipped = 0} = result.batch;
-        row.append(el('p', `${checked} scanned · ${saved} saved · ${review} to review`
-          + (user_skipped + vfx_skipped ? ` · ${user_skipped + vfx_skipped} skipped` : '')));
-      }
       const outputPath = result.replacement?.path || result.pak_path || result.pak;
       if (outputPath) row.append(el('p', outputPath, 'job-path'));
+      if (job.kind === 'repatch' && active.has(job.state) && window.openRepatcher) linkRepatch(row, job);
       if (job.state === 'running' && job.skip_mod?.token) {
         const candidate = job.skip_mod;
         const button = el('button', candidate.pending ? 'Skipping this mod…' : 'Skip this mod', 'btn');
@@ -258,21 +542,17 @@
         review.addEventListener('click', () => { overlay.classList.remove('active'); document.getElementById('install-btn').click(); });
         row.append(review);
       }
-      if (result.ok || result.built) {
+      if ((job.kind === 'repatch' && (result.batch || Array.isArray(result.packages)
+          || (job.state === 'failed' && result.mapping_version)))
+          || job.kind === 'installed-texture-repair') {
+        if (job.state === 'succeeded' && result.ok) folderResults(row, job, expanded.get(job.id));
+        else if (job.state === 'failed' && result.error) row.append(repairDiagnostics(result));
+      } else if (result.ok || result.built) {
         if (job.kind === 'export' || job.kind === 'repatch') {
-          const locations = result.batch ? [['Show report and copies', {select:result.report}]] : result.replacement
+          const locations = result.replacement
             ? [['Show replaced mod', {job_id:job.id, artifact:'replacement'}], ['Show backup', {job_id:job.id, artifact:'backup'}]]
             : [['Show exported files', {}]];
-          for (const [label, input] of locations) {
-            const reveal = el('button', label, 'btn');
-            reveal.addEventListener('click', async () => {
-              try {
-                const opened = await request('/api/open_export_folder', {method:'POST', body:JSON.stringify(input)}, job.project);
-                if (!opened.ok) throw Error(opened.error || 'Could not show the exported files.');
-              } catch (error) { window.toast?.(error.message, 'warning'); }
-            });
-            row.append(reveal);
-          }
+          for (const [label, input] of locations) row.append(revealButton(job, label, input));
         }
       }
       const asset = finishedAsset(job);
@@ -284,8 +564,10 @@
     updateActivity();
     if (focusJob) {
       const row = [...body.querySelectorAll('.job-row')].find(node => node.dataset.jobId === focusJob);
-      const buttons = [...(row?.querySelectorAll('button:not(:disabled)') || [])];
-      (buttons.find(node => node.textContent === focusLabel) || buttons[0] || body.parentElement).focus();
+      const controls = [...(row?.querySelectorAll('button:not(:disabled), summary, input, select') || [])];
+      const target = controls.find(node => controlLabel(node) === focusLabel) || controls[0] || body.parentElement;
+      target.focus();
+      if (target.type === 'search' && Number.isInteger(caret)) target.setSelectionRange(caret, caret);
     }
   }
   function connectionNotice(message = '') {
@@ -298,12 +580,16 @@
   async function refresh() {
     if (!window.atelierFetch) return;
     const project = window.atelierProject();
-    const result = await request('/api/jobs', {}, project);
-    if (project !== window.atelierProject()) return;
+    const sequence = ++historyRequest;
+    const known = renderedHistory?.project === project && renderedHistory?.revision;
+    const result = await request('/api/jobs', known ? {headers: {'X-Atelier-Jobs-Revision': known}} : {}, project);
+    if (sequence !== historyRequest || project !== window.atelierProject()) return;
     connectionNotice();
-    for (const job of result.jobs || []) notify(job, {update: false});
+    if (result.unchanged) return;
+    const rows = (result.jobs || []).map(job => notify(job, {update: false}));
     updateActivity();
-    render(result.jobs || []);
+    render(rows);
+    renderedHistory = {project, revision: result.revision};
   }
   async function tick() {
     timer = 0;
@@ -335,7 +621,6 @@
     dismiss.append(icon); header.append(title, dismiss);
     body = el('div', undefined, 'job-body');
     const close = el('button', 'Close', 'btn');
-    const hide = () => { overlay.classList.remove('active'); shownJobs = null; activityButton.focus(); };
     dismiss.addEventListener('click', hide);
     close.addEventListener('click', hide);
     panel.append(header, body, close); overlay.append(panel); document.body.append(overlay);
@@ -371,6 +656,8 @@
     },
   };
   window.AtelierJobs = {
+    repairFilters, repairCategory, repairDiagnostics, appendRepairConflicts,
+    current,
     async run(path, options = {}) {
       // onUpdate receives each job snapshot, for a page that shows the stage in its own status line.
       const {project = window.atelierProject(), onUpdate, ...opts} = options;
@@ -382,14 +669,17 @@
       // Keep old callers and fixture responses compatible.
       if (!result.job_id) return result;
       if (result.job) notify(result.job);
+      return window.AtelierJobs.follow(result.job_id, project, onUpdate);
+    },
+    async follow(jobId, project, onUpdate) {
       let failures = 0;
       while (!hidden) {
         await delay(350);
         try {
-          const payload = await request('/api/jobs/' + encodeURIComponent(result.job_id), {}, project);
-          const job = payload.job;
-          if (!job) throw new Error('Job status is unavailable');
-          notify(job); failures = 0;
+          const payload = await request('/api/jobs/' + encodeURIComponent(jobId), {}, project);
+          if (!payload.job) throw new Error('Job status is unavailable');
+          const job = notify(payload.job);
+          failures = 0;
           try { onUpdate?.(job); } catch (_) {}
           if (!active.has(job.state)) return job.result || {ok: false, interrupted: job.state === 'interrupted', error: job.error || job.stage};
         } catch (error) {
@@ -401,7 +691,7 @@
       return {ok: false, error: 'This view was closed. Reopen Activity to check the job.'};
     },
     async cancelCurrent(kind, project = window.atelierProject()) {
-      const job = [...live.values()].find(j => j.project === project && j.kind === kind && active.has(j.state));
+      const job = current(kind, project);
       if (!job) return {ok: false, error: 'Waiting for the job to start. Check Activity.'};
       return cancel(job, project);
     },

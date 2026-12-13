@@ -24,7 +24,7 @@ export function createAssemblyView(api) {
   let candidateMaterial = null;
   let query = '', effectsKey = '', effectsRequest = null, effectResults = new Map(), materialFocus = false;
   let thumbnails = new Map(), thumbPending = new Map(), thumbQueue = [], thumbReaders = 0, thumbGeneration = 0;
-  let imageObserver = null, shelfSignature = '', syncFrame = 0;
+  let imageObserver = null, shelfSignature = '', shelfOwner = '', syncFrame = 0;
   let worklight = null, cueSurface = null, returnedBinding = null, returnedCard = null;
   let labelHit = null, labelPinned = false;
   let geometryCollapsed = false, compactSidebarOpen = false, texturesCollapsed = false, resizeState = null;
@@ -219,12 +219,11 @@ export function createAssemblyView(api) {
     }
 
     const card = button('', () => { materialFocus = true; texture = null; updateRelationships(); renderTextureActions(); api.signalChanged?.(); pulse(); }, 'assembly-material-card');
-    card.setAttribute('aria-label', 'Highlight sections using this material'); card.disabled = !trusted;
+    card.disabled = !trusted;
     if (trusted) card.dataset.asset = info.game_rel;
     const swatch = make('span', null, 'assembly-material-swatch');
     const description = make('span', null, 'assembly-material-description');
     description.id = 'assembly-material-description';
-    card.setAttribute('aria-describedby', description.id);
     if (info) swatch.style.background = api.swatch(selected, info);
     description.append(make('strong', trusted ? leaf(info.game_rel) : info?.slot_name || api.label(selected)));
     card.append(swatch, description); context.append(card);
@@ -248,6 +247,11 @@ export function createAssemblyView(api) {
     const materialNames = relatedMaterials(data, info.game_rel), affected = sections.filter(s => materialNames.includes(s.name));
     const visible = affected.filter(section => section.material.visible).length;
     description.append(make('span', `Affects ${visible} visible section${visible === 1 ? '' : 's'}`, 'assembly-material-scope'));
+    const action = make('span', 'Highlight sections using this material');
+    action.id = 'assembly-material-action';
+    action.hidden = true;
+    card.append(action);
+    card.setAttribute('aria-labelledby', description.id + ' ' + action.id);
     const used = make('div', null, 'assembly-affected');
     used.hidden = !affected.length;
     for (const other of affected) {
@@ -324,14 +328,22 @@ export function createAssemblyView(api) {
     else delete textureHeading.dataset.piece;
     if (!info && selected && loading) return;
     const trusted = verifiedBinding(info), owners = sources.map(source => ownership(source.game_rel, source.custom));
-    const signature = JSON.stringify([project, selected, sources, owners, texturesCollapsed]);
+    const owner = trusted ? JSON.stringify([project, selected, assetKey(info.game_rel)]) : '';
+    const signature = JSON.stringify([project, selected, owner, sources, owners, texturesCollapsed]);
     $('assembly-texture-count').textContent = sources.length ? String(sources.length) : '';
     $('assembly-texture-context').textContent = trusted ? leaf(info.game_rel) : '';
     $('assembly-textures')?.classList.toggle('is-empty', !sources.length);
     if (signature === shelfSignature && !force) { renderTextureActions(); return; }
     shelfSignature = signature; clearThumbnailWork();
     const cards = $('assembly-texture-cards'); cards.replaceChildren();
-    if (texture && info) texture = sources.find(source => source.slot === texture.slot && assetKey(source.game_rel) === assetKey(texture.game_rel)) || null;
+    if (texture && info) {
+      const matches = sources.filter(source => source.slot === texture.slot);
+      // Assigning a project image changes its package path but preserves the material slot.
+      const assigned = owner && owner === shelfOwner && matches.length === 1 && matches[0].custom;
+      texture = matches.find(source => assetKey(source.game_rel) === assetKey(texture.game_rel))
+        || (assigned ? matches[0] : null);
+    }
+    shelfOwner = owner;
     if (texturesCollapsed || !active) return;
     if (!sources.length) {
       const message = trusted ? 'No texture slots were found for this material.'

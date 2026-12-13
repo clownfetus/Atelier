@@ -78,6 +78,12 @@ and open the repaired copy. Tick the material and its new textures together when
 them to the Mod tray. Include both when you export. If you’ve already imported the original,
 use a fresh project for the repaired copy to keep your edits separate.
 
+If you untick a linked texture later, **Review mod** lists its path beside the
+material that needs it. Choose **Include linked textures** to tick just those
+textures in the Mod tray. If a texture is missing, add it from the same mod
+before exporting. **Included with model** marks materials the exporter bundles
+with a selected model, even when their own boxes are unticked.
+
 Some mods change the material itself. If the mod uses a different parent material or
 different texture slots, Atelier keeps that setup when it can resolve the references.
 If files are missing, check the note beside the material before exporting.
@@ -106,9 +112,15 @@ Opening or copying a link does not import or edit the texture.
 For separate copies, use [Repair mods folder](#repair-moved-textures-across-a-folder).
 To work on the installed files, open **Mods → Check or replace installed mods**.
 Choose **Check texture paths** to scan active installed packages without
-changing them. **Fix and replace** runs the same checks and replaces only mods with a
+changing them. Open **Repair details** to see which IoStore mods share an asset
+and which paths a planned repair would add. In large reports, expand **Conflicts**
+under a mod to see its shared paths. Use **Find** beside a filename to locate
+the mod in the list. This leaves the mod enabled.
+
+**Fix and replace** runs the same checks and replaces only mods with a
 verified repair. Close Marvel Rivals and exit Clean Test first. The original packages
-are backed up under `assets/repatch-backups`. The result lists each backup by name.
+are backed up under `assets/repatch-backups`. Choose **Show backup** in the
+results or reopen **Activity → Mod details and backups** to find the ZIP later.
 
 The first repair set covers specific Season 11.5 texture moves using mapping 4190311.
 A known match can still need review if its dimensions differ or the rebuilt package
@@ -125,23 +137,47 @@ Open **Mods → Repair mods folder**, then choose **Check folder** to check the
 installed mods folder and its subfolders. For a different collection open
 **Menu → Repatch a mod**, choose a folder, then choose **Check folder**.
 Atelier prepares verified repairs privately without changing the original mods.
-VFX-only mods are skipped; mixed costume and VFX mods are still checked.
+**Ready to fix** shows how many texture links each repair restores.
+Filter by **Unchanged** to see mods where the check found no moved texture links.
+Atelier skips VFX-only mods but checks mixed costume and VFX mods.
 
-When the check finds a verified replacement, **Fix mods** becomes available.
-Close Marvel Rivals and leave Clean Test before fixing. Atelier backs up each
-original before replacing it in the checked folder. **Show backup** reveals the
-individual backup after replacement. Conflicts, unsupported archives and
-unverified results stay unchanged in **Needs review**. If files or the game
-change, check the folder again. ZIP archives with more than one mod package
-must be extracted to a loose folder before bulk replacement.
+Atelier selects every eligible mod after a check. Untick any mod to leave it
+out. **Select all** toggles the whole list. When you search by filename or filter
+by result, **Select all shown** affects only visible mods. The count includes
+any selected mods hidden by the filter. Check the count before saving.
 
+Choose how to save the selected repairs.
+
+- **Save copies** is the default. It leaves the originals unchanged. Click
+  **Show report and copies** to find the report and the **Repaired** folder.
+- To replace files in place, close Marvel Rivals and leave Clean Test. Tick
+  **Replace original mods after fixing**, then click **Replace originals**.
+  Atelier backs up each original before replacing it. The checkbox resets
+  after use and when you choose a different folder.
+
+Open **Activity** to revisit individual results, reveal the saved copies or
+choose **Show backup** for a replaced mod. Conflicts and unverified results
+stay unchanged in **Needs review**. If files or the game change, check the
+folder again. Some archives support separate copies only. To replace mods in
+a ZIP containing several packages, extract them first and check the loose folder.
+
+**Copy repair diagnostics** copies the full result, including filtered-out mods,
+to your clipboard. It includes the Atelier version, mapping build, mod filenames
+and outcomes. Local paths and detailed tool output are omitted. Review the
+filenames before sharing the report.
+
+You can close Repatch while it runs. Reopen it from the menu or select the
+running job in **Activity** to see the same progress. If the check finishes
+while the window is closed, reopen Repatch to see the results.
 During the check, **Skip this mod** in **Activity** leaves the current original
 alone and continues with the next mod. **Cancel** discards the unfinished check.
 Once verified replacements start publishing, Atelier finishes each replacement
 as a complete file set.
 
 When a texture moves into a shared folder, Atelier can reconnect the original costume’s
-materials to the mod’s texture. This keeps other costumes using the shared game texture.
+materials, including known VFX materials, to the mod’s texture. This keeps other costumes
+using the shared game texture. A texture can still exist at its original path even if
+some materials have switched to another one.
 For an old material with a missing game texture, Atelier follows the original material
 slots to a single texture in the current installation. Missing or conflicting evidence
 goes to review. A successful file check still needs a visual check in game.
@@ -212,6 +248,11 @@ illustrated walkthrough from choosing a costume to exporting a mod.
 4. Select the edits you want under **Mod tray** and enter a mod filename.
 5. Click **Review mod** and check the included assets. Under **Destination**,
    choose **Export only** or **Export and install**, then confirm.
+
+If the filename already exists, **Keep both** returns you to **Review mod**
+with an available name such as `MyRecolour_2`. You can edit it before confirming.
+Atelier checks the name again before writing. This also works with Skin Swapper.
+Two mods with different filenames can still change the same game assets.
 
 Open **Activity** to see progress, results and warnings, or cancel work before
 files are written to their final destination. Interrupted jobs are recorded

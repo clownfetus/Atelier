@@ -1,8 +1,9 @@
-"""Prepare a folder's verified repairs privately, then replace only the reviewed sets."""
+"""Prepare verified repairs once, then save copies or replace the reviewed sets."""
 from collections import Counter, OrderedDict
 from dataclasses import dataclass
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import threading
 from time import monotonic
@@ -10,6 +11,7 @@ import uuid
 
 from atelier import config, index, jobs, mod_inputs, mod_sandbox, window_game
 from atelier.handlers import folder_repair, repatch_replace
+from atelier.storage import PUBLICATION_PREFIX
 
 _TTL = 30 * 60
 _reviews = OrderedDict()
@@ -17,7 +19,7 @@ _lock = threading.Lock()
 
 
 class NeedsCheck(ValueError):
-    """The previous review no longer authorises a replacement."""
+    """A fresh folder check is needed before saving or replacing files."""
 
 
 @dataclass
@@ -28,6 +30,7 @@ class Plan:
     temp: tempfile.TemporaryDirectory
     expires: float
     items: list
+    result: dict
 
 
 def _inventory(root):
@@ -72,21 +75,22 @@ def check(source, work, cache, project):
         for package, row in prepared:
             if not row["files"] or row["issues"]:
                 continue
-            if package.archive and archive_counts[package.archive] > 1:
-                row["issues"].append("This archive contains multiple mod packages. Extract them and check the loose folder.")
-                continue
+            # A verified loose copy can be saved even if its source archive cannot be replaced.
             options = repatch_replace.describe(package)
-            if not options["can_replace"]:
-                row["issues"].append(options["replacement_reason"])
-                continue
-            snapshot = repatch_replace._stamps(package)
+            if package.archive and archive_counts[package.archive] > 1:
+                row["copy_only"] = "Extract the packages and check the loose folder to replace them."
+            elif not options["can_replace"]:
+                row["copy_only"] = options["replacement_reason"]
+            snapshot = None if row.get("copy_only") else repatch_replace._stamps(package)
             paths = tuple(output / name for name in row["files"])
             items.append((package, snapshot, paths, repatch_replace._file_stamps(paths)))
-            row["ready"] = True
+            row["id"] = package.id
+            row["ready"] = snapshot is not None
         rows = result["packages"]
-        summary = {"ok": True, "checked": len(rows), "fixable": len(items), "packages": [
-            {"name": row["name"], "issues": row["issues"], "skipped": row.get("skipped"),
-             "ready": bool(row.get("ready"))} for row in rows
+        summary = {"ok": True, "checked": len(rows), "copyable": len(items),
+                   "fixable": sum(bool(row.get("ready")) for row in rows), "packages": [
+            {"name": row["name"], "issues": row["issues"], "skipped": row.get("skipped"), "copy_only": row.get("copy_only"),
+             "id": row.get("id"), "ready": bool(row.get("ready")), "link_count": len(row["links"])} for row in rows
         ]}
         if items:
             token = uuid.uuid4().hex
@@ -94,7 +98,7 @@ def check(source, work, cache, project):
                 _prune()
                 while len(_reviews) >= 2:
                     _reviews.popitem(last=False)[1].temp.cleanup()
-                _reviews[token] = Plan(scope, inventory, game, temp, monotonic() + _TTL, items)
+                _reviews[token] = Plan(scope, inventory, game, temp, monotonic() + _TTL, items, result)
                 retained = True
             expiry = threading.Timer(_TTL, _expire, args=(token,))
             expiry.daemon = True
@@ -106,10 +110,7 @@ def check(source, work, cache, project):
             temp.cleanup()
 
 
-def fix(source, token, work, backups, project, *, configured=False):
-    root = Path(source).resolve(strict=True)
-    if Path(backups).resolve().is_relative_to(root):
-        raise ValueError("Choose a mods folder outside Atelier’s backup location.")
+def _review(root, token, project):
     if not isinstance(token, str) or len(token) != 32:
         raise NeedsCheck("Check this folder before fixing its mods.")
     with _lock:
@@ -119,6 +120,87 @@ def fix(source, token, work, backups, project, *, configured=False):
             raise NeedsCheck("Check this folder again before fixing its mods.")
     if _inventory(root) != plan.folder or _game() != plan.game:
         raise NeedsCheck("The folder or game changed. Check the folder again before fixing mods.")
+    return plan
+
+
+def _claim(token, plan):
+    with _lock:
+        if _reviews.get(token) is not plan:
+            raise NeedsCheck("Check this folder again before fixing its mods.")
+        _reviews.pop(token)
+
+
+def _selection(plan, package_ids, *, replacing=False):
+    """Limit publication to an explicit subset of this review, in checked order."""
+    if (not isinstance(package_ids, list) or not package_ids
+            or not all(isinstance(key, str) and key for key in package_ids)):
+        raise ValueError("Select at least one checked mod to repair.")
+    wanted = set(package_ids)
+    items = [item for item in plan.items if item[0].id in wanted]
+    if (len(wanted) != len(package_ids) or len(items) != len(wanted)
+            or {item[0].id for item in items} != wanted):
+        raise ValueError("Select only mods offered by this folder check.")
+    if replacing and any(item[1] is None for item in items):
+        raise ValueError("Some selected mods can only be saved as separate copies.")
+    return items
+
+
+def save_copies(source, token, exports, project, *, package_ids):
+    root = Path(source).resolve(strict=True)
+    exports = Path(exports).resolve()
+    if exports.is_relative_to(root):
+        raise ValueError("Choose a mods folder outside Atelier’s export destination.")
+    plan = _review(root, token, project)
+    items = _selection(plan, package_ids)
+    selected = set(package_ids)
+    # Only publish files that passed the check. Never copy a whole cache directory.
+    report = Path(plan.result["report"])
+    destination = exports / report.parent.name
+    rows = []
+    for row in plan.result["packages"]:
+        if row["issues"]:
+            row = {**row, "files": [], "links": []}
+        elif row.get("id") and row["id"] not in selected:
+            row = {**row, "files": [], "links": [], "ready": False, "skipped": "Not selected"}
+        rows.append(row)
+    batch = {**plan.result["batch"], "saved": len(items), "links": sum(len(row["links"]) for row in rows)}
+    if len(items) < len(plan.items):
+        batch["not_selected"] = len(plan.items) - len(items)
+    exports.mkdir(parents=True, exist_ok=True)
+    _claim(token, plan)
+    try:
+        with tempfile.TemporaryDirectory(dir=exports, prefix=PUBLICATION_PREFIX) as temporary:
+            output = Path(temporary, "copies")
+            output.mkdir()
+            for i, (package, _, paths, staged) in enumerate(items, 1):
+                jobs.checkpoint()
+                jobs.progress(f"Saving a copy of {package.name}…", i, len(items))
+                if repatch_replace._file_stamps(paths) != staged:
+                    raise NeedsCheck("A prepared repair changed. Check the folder again.")
+                for path in paths:
+                    jobs.checkpoint()
+                    relative = path.relative_to(report.parent)
+                    (output / relative).parent.mkdir(exist_ok=True)
+                    shutil.copyfile(path, output / relative)
+                if repatch_replace._file_stamps(paths) != staged:
+                    raise NeedsCheck("A prepared repair changed. Check the folder again.")
+            if _inventory(root) != plan.folder or _game() != plan.game:
+                raise NeedsCheck("The folder or game changed. Check the folder again.")
+            return folder_repair.publish_report(output, destination, batch, rows)
+    except NeedsCheck:
+        raise
+    except (OSError, ValueError) as error:
+        raise NeedsCheck(f"Couldn’t save the copies. {error} Check the folder again.") from error
+    finally:
+        plan.temp.cleanup()
+
+
+def fix(source, token, work, backups, project, *, package_ids, configured=False):
+    root = Path(source).resolve(strict=True)
+    if Path(backups).resolve().is_relative_to(root):
+        raise ValueError("Choose a mods folder outside Atelier’s backup location.")
+    plan = _review(root, token, project)
+    replaceable = _selection(plan, package_ids, replacing=True)
 
     def check_session():
         installed = config.get_mods_folder()
@@ -135,16 +217,13 @@ def fix(source, token, work, backups, project, *, configured=False):
 
     # A blocked session does not consume an otherwise valid review.
     check_session()
-    with _lock:
-        if _reviews.get(token) is not plan:
-            raise NeedsCheck("Check this folder again before fixing its mods.")
-        _reviews.pop(token)
+    _claim(token, plan)
     expected = plan.folder.copy()
     rows = []
     try:
-        for position, (package, original, files, staged) in enumerate(plan.items, 1):
+        for position, (package, original, files, staged) in enumerate(replaceable, 1):
             jobs.checkpoint()
-            jobs.progress(f"Fixing {package.name}…", position, len(plan.items))
+            jobs.progress(f"Fixing {package.name}…", position, len(replaceable))
             row = {"name": package.name, "fixed": False}
             rows.append(row)
 
@@ -166,6 +245,9 @@ def fix(source, token, work, backups, project, *, configured=False):
                 expected.update(repatch_replace._file_stamps(paths))
             except (OSError, ValueError, RuntimeError) as error:
                 row["issue"] = str(error)
-        return {"ok": True, "fixed": sum(row["fixed"] for row in rows), "packages": rows}
+        selected = set(package_ids)
+        rows.extend({"name": package.name, "skipped": "Not selected" if snapshot is not None else "Copies only"}
+                    for package, snapshot, _, _ in plan.items if package.id not in selected)
+        return {"ok": True, "fixed": sum(bool(row.get("fixed")) for row in rows), "packages": rows}
     finally:
         plan.temp.cleanup()

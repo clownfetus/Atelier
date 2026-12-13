@@ -6,6 +6,7 @@ step so a request cannot leave half of a container set installed.
 """
 from contextvars import ContextVar
 from contextlib import contextmanager
+from hashlib import sha256
 import copy
 import json
 import os
@@ -278,9 +279,19 @@ class JobManager:
             return copy.deepcopy(record)
 
     def list(self, project):
+        return self.history(project)["jobs"]
+
+    def history(self, project, revision=None):
+        """Skip copying and resending large repair reports on unchanged Activity polls."""
         with self.lock:
-            items = [copy.deepcopy(r) for r in self.records.values() if r.get("project") == project]
-            return sorted(items, key=lambda r: r["created"], reverse=True)[:40]
+            items = sorted((r for r in self.records.values() if r.get("project") == project),
+                           key=lambda r: r["created"], reverse=True)[:40]
+            # save() stamps every change. Include state for the transition to a terminal result.
+            stamps = [(r["id"], r.get("updated"), r["state"]) for r in items]
+            current = sha256(json.dumps([project, stamps]).encode()).hexdigest()
+            if current == revision:
+                return {"revision": current, "unchanged": True}
+            return {"revision": current, "jobs": copy.deepcopy(items)}
 
     def cancel(self, job_id, project):
         with self.lock:

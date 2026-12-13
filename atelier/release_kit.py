@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import os
 from pathlib import Path
 import re
+import shutil
 import zipfile
 
 _SLUG_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -111,26 +112,43 @@ def package_variant_zip(out_dir: str, mod_stem: str, artifacts: list[str], kit_d
     seen: set[str] = set()
 
     def _add(p: Path):
-        if p.is_file():
-            key = os.path.normcase(str(p.resolve()))
-            if key not in seen:
-                seen.add(key)
-                candidates.append(p)
+        if not p.is_file():
+            if artifacts:
+                raise FileNotFoundError(f"Missing release kit file: {p.name}")
+            return
+        key = os.path.normcase(str(p.resolve()))
+        if key not in seen:
+            seen.add(key)
+            candidates.append(p)
 
-    for art in artifacts or []:
-        _add(Path(art))
-    base_dir = Path(out_dir)
-    for ext in _MOD_EXTS:
-        _add(base_dir / f"{mod_stem}{ext}")
-        _add(base_dir / f"{mod_stem}_P{ext}")
+    if artifacts:
+        # The build's inventory is authoritative. Similar filenames in the
+        # export folder can belong to an entirely different mod.
+        for art in artifacts:
+            _add(Path(art))
+    else:
+        # Older builders supplied a stem without an inventory.
+        base_dir = Path(out_dir)
+        for ext in _MOD_EXTS:
+            _add(base_dir / f"{mod_stem}{ext}")
+            _add(base_dir / f"{mod_stem}_P{ext}")
 
     if not candidates:
         return None
     os.makedirs(kit_dir, exist_ok=True)
     zip_path = Path(kit_dir) / f"{mod_stem}.zip"
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for file_path in candidates:
-            zf.write(file_path, arcname=file_path.name)
+        # Keep archive metadata independent of the staging directory. Stream
+        # container data so large UCAS files never need to fit in memory.
+        for file_path in sorted(candidates, key=lambda item: item.name):
+            info = zipfile.ZipInfo(file_path.name, (1980, 1, 1, 0, 0, 0))
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            with file_path.open("rb") as source:
+                info.file_size = os.fstat(source.fileno()).st_size
+                with zf.open(info, "w") as member:
+                    shutil.copyfileobj(source, member, length=1024 * 1024)
     return str(zip_path).replace("\\", "/")
 
 

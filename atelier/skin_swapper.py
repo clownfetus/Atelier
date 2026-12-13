@@ -715,7 +715,7 @@ def _check_packed_files(utoc, expected):
         raise RuntimeError("The packed Skin Swapper mod does not match the build: " + "; ".join(problems))
 
 
-def build(mod_folder, meshes, skin_name, author, out_dir):
+def build(mod_folder, meshes, skin_name, author, out_dir, *, before_replace=None):
     """Build one IoStore container holding each mesh and its config, then publish it to out_dir."""
     from atelier import jobs
     from atelier.config import USMAP
@@ -756,7 +756,7 @@ def build(mod_folder, meshes, skin_name, author, out_dir):
         sources = container_files(base)
         _check_packed_files(base + ".utoc", expected_files)
         jobs.begin_publication()
-        artifacts = publish_files(sources, out_dir)
+        artifacts = publish_files(sources, out_dir, before_replace=before_replace)
         print(f"[skin_swapper] built {mod_folder}: " + "; ".join(applied), file=sys.stderr, flush=True)
         return {"ok": True, "applied": applied, "skipped": [], "artifacts": artifacts,
                 "pak": os.path.join(os.path.abspath(out_dir), os.path.basename(base) + ".pak"),

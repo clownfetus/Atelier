@@ -32,7 +32,7 @@ def _skipped_owners(package, materials):
         toc = io_lib.parse_toc(package.files[".utoc"])
         entries = io_lib.parse_dir_index(toc)
         _owners(entries, package.name, materials)
-        return bool(entries)
+        return bool(entries) and repair_import_scan.complete_exports(toc, entries)
     except (OSError, ValueError, RuntimeError, IndexError, AttributeError, struct.error):
         return False
 
@@ -55,28 +55,39 @@ def _candidate(package, lookup, materials, row):
     if not entries:
         raise ValueError("No asset paths could be read from the package.")
     _owners(entries, package.name, materials)
-    candidate = False
+    if not repair_import_scan.complete_exports(toc, entries):
+        return True
+    if repair_import_scan.is_vfx_only(entries):
+        row["skipped"] = "VFX-only mod"
+        return False
+    has_materials = False
     for path, _ in entries:
         if not path.lower().endswith(".uasset"):
             continue
         relative, mount = index._virtual_path(path)
         if mount != MOUNT:
-            continue
+            return True
         name = relative.rsplit("/", 1)[-1].lower()
         if name.startswith("mi_"):
-            candidate = True
-        if name.startswith("t_") and relative.lower() not in lookup:
-            candidate = True
-    if repair_import_scan.is_vfx_only(entries):
-        row["skipped"] = "VFX-only mod"
+            has_materials = True
+        if name.startswith("t_") and repair_import_scan.needs_texture_check(relative, lookup):
+            return True
+    if not has_materials:
         return False
-    return candidate
+    # A clean loose package can include gigabytes of mesh and texture data.
+    # Check its material imports in place before copying the entire payload.
+    if (package.files.keys() <= {".pak", ".ucas", ".utoc"}
+            and repair_import_scan.inspect(package.files[".utoc"], lookup).unchanged):
+        if problem := mod_inputs.password_problem(package.files.values(), None):
+            raise ValueError(problem)
+        return False
+    return True
 
 
 def _repair(package, row, lookup, materials, scratch, output):
     if not _candidate(package, lookup, materials, row):
         return
-    stem = re.sub(r'[/\\:*?"<>|.\x00-\x1f]', '', Path(package.name).stem)[:60] or "Mod"
+    stem = re.sub(r'[/\\:*?"<>|.\x00-\x1f]', '', Path(package.name).stem).strip()[:60] or "Mod"
     base = output / f"{stem}_{package.id[:10]}_Repatched_9999999_P"
     source = package.archive or package.files[".utoc"]
     result = repatch.repatch_mod(source, str(base), package=package, links_only=True,
@@ -96,6 +107,20 @@ def _repair(package, row, lookup, materials, scratch, output):
     row["links"] = manifest["texture_links"]
     for link in row["links"]:
         materials[link["material"].lower()].add(package.name)
+
+
+def publish_report(output, destination, batch, rows, *, private=False):
+    """Publish a completed set and its report together on the destination volume."""
+    report = "Texture repairs.json"
+    (output / report).write_text(json.dumps({**batch, "packages": rows}, ensure_ascii=False, indent=2),
+                                 encoding="utf-8")
+    if private:
+        jobs.checkpoint()
+    else:
+        jobs.begin_publication("Saving the texture repair report and verified copies…")
+    output.rename(destination)
+    return {"ok": True, "batch": batch, "packages": rows, "report": (destination / report).as_posix(),
+            "artifacts": [(destination / name).as_posix() for row in rows for name in row["files"]]}
 
 
 def repair_folder(source, exports, work, *, prepared=None):
@@ -189,13 +214,4 @@ def repair_folder(source, exports, work, *, prepared=None):
         user_skipped = sum(row.get("skipped") == "Skipped by request" for row in rows)
         if user_skipped:
             batch["user_skipped"] = user_skipped
-        report = "Texture repairs.json"
-        (output / report).write_text(json.dumps({**batch, "packages": rows}, ensure_ascii=False, indent=2),
-                                     encoding="utf-8")
-        if prepared is None:
-            jobs.begin_publication("Saving the texture repair report and verified copies…")
-        else:
-            jobs.checkpoint()
-        output.rename(destination)
-    return {"ok": True, "batch": batch, "packages": rows, "report": (destination / report).as_posix(),
-            "artifacts": [(destination / name).as_posix() for row in rows for name in row["files"]]}
+        return publish_report(output, destination, batch, rows, private=prepared is not None)

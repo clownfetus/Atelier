@@ -24,6 +24,9 @@ datas = [
     (str(ROOT / 'CHANGELOG.md'), '.'),
     (str(ROOT / 'update_keys.json'), '.'),
     (str(ROOT / 'atelier/texture_bindings.json.gz'), 'atelier'),
+    (str(ROOT / 'atelier/vendor/mods_no_worky/texture_moves.json.gz'), 'atelier/vendor/mods_no_worky'),
+    (str(ROOT / 'atelier/vendor/mods_no_worky/NOTICE.md'), 'atelier/vendor/mods_no_worky'),
+    (str(ROOT / 'LICENSE'), 'atelier/vendor/mods_no_worky'),
     (str(update_helper), 'updates'),
     (str(bridge_zip), 'extensions'),
     # Blender runs these as standalone --python scripts, so they must exist as real .py files on
