@@ -280,9 +280,11 @@
       const changed = result.mods.filter(row => row.status === 'repaired');
       const ready = result.mods.filter(row => row.status === 'repairable');
       const review = result.mods.filter(row => row.status === 'review');
+      const previous = result.mods.filter(row => row.already_fixed).length;
       status.textContent = replace
         ? `Checked ${result.checked}. Replaced ${changed.length}. Needs review: ${review.length}.`
         : `Checked ${result.checked}. Candidates: ${ready.length}. Needs review: ${review.length}.`;
+      if (previous) status.textContent += ` ${previous} already fixed.`;
       const conflicts = result.mods.filter(hasConflicts).length;
       if (conflicts) status.textContent += conflicts === 1 ? ' 1 mod has conflicts.' : ` ${conflicts} mods have conflicts.`;
       if (result.mods.length) {

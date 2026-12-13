@@ -228,7 +228,7 @@ def recover_recorded_publications(directory, should_recover):
 
 
 def publish_files(sources, destination, *, remove_names=(), before_replace=None, recovery_directory=None,
-                  recover_mod_only=False):
+                  recover_mod_only=False, published_digests=None):
     """Copy, verify, back up, then replace. Restore previous files on any failure.
 
     A multi-file mod is not an atomic filesystem object. A durable journal and
@@ -238,6 +238,7 @@ def publish_files(sources, destination, *, remove_names=(), before_replace=None,
     If supplied, before_replace validates the destination after staging.
     recovery_directory records the transaction in app-owned state.
     recover_mod_only scopes legacy recovery to this install's bundle families.
+    published_digests, if supplied, receives the verified hashes only after commit.
     """
     sources = [_filesystem_path(os.path.abspath(p)) for p in sources]
     names = [os.path.basename(p) for p in sources]
@@ -322,6 +323,8 @@ def publish_files(sources, destination, *, remove_names=(), before_replace=None,
             raise
         # A cleanup failure after commit must not turn a successful publication into a failure.
         _remove_publication(folder, receipt)
+        if published_digests is not None:
+            published_digests.update(digests)
     return [os.path.join(public_destination, n) for n in names]
 
 

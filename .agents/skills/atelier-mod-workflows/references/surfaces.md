@@ -35,4 +35,6 @@ To use the keyboard in guided Recolour, focus search with Ctrl+F or Ctrl+K → *
 
 When testing older Repatch inputs, use **Check folder** and **Save copies** on an isolated set. Compare the original texture payloads and bulk files with the saved package. Check that materials read with the current mapping and retain the original parent, scalar and colour values, and texture assignments apart from the reported moves. Include rebuilt materials with unchanged slots in conflict checks. Leave incompatible layouts in **Needs review**.
 
+For batch history, replace only scratch copies, restart Atelier and check the folder again. **Already fixed** entries must retain their ownership in conflict checks. Change a companion or restore the original to verify that a fresh check runs. A preview, failure, skipped selection or separate copy must never mark the original as fixed.
+
 The guided disclosure and Colour ID/Contact Trace changes above describe this source candidate. Do not describe them as shipped or verified in-game until the corresponding release evidence exists.

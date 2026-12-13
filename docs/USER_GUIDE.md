@@ -141,6 +141,12 @@ Atelier prepares verified repairs privately without changing the original mods.
 Filter by **Unchanged** to see mods where the check found no moved texture links.
 Atelier skips VFX-only mods but checks mixed costume and VFX mods.
 
+**Already fixed** lists repaired copies and replacements from earlier batches.
+Atelier checks the whole package, including its companion files, before
+skipping the repair. These mods still count when checking for conflicts.
+Changing a file, restoring a backup or updating the game, mapping or Atelier
+triggers a fresh check. **Save copies** leaves the originals eligible for repair.
+
 Atelier selects every eligible mod after a check. Untick any mod to leave it
 out. **Select all** toggles the whole list. When you search by filename or filter
 by result, **Select all shown** affects only visible mods. The count includes

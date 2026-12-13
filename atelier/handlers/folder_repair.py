@@ -8,9 +8,10 @@ import re
 import struct
 import tempfile
 import uuid
+import zipfile
 
-from atelier import config, index, jobs, mod_inputs
-from atelier.handlers import repair_import_scan, repatch
+from atelier import config, index, jobs, mod_archive, mod_inputs
+from atelier.handlers import repair_history, repair_import_scan, repatch
 from atelier.storage import PUBLICATION_PREFIX
 from atelier.texture_history import MOUNT
 
@@ -23,17 +24,29 @@ def _owners(entries, name, materials):
                 materials[relative[:-7].lower()].add(name)
 
 
-def _skipped_owners(package, materials):
+def _skipped_owners(package, materials, *, scratch=None):
     """Retain a skipped mod's ownership, or send other copies to Review."""
-    if package.archive or ".utoc" not in package.files:
+    if ".utoc" not in package.files:
         return False
     import io_lib
     try:
-        toc = io_lib.parse_toc(package.files[".utoc"])
+        path = package.files[".utoc"]
+        if package.archive:
+            # Only a verified single-package ZIP can have a replacement receipt.
+            # Read its directory without staging the entire payload.
+            if scratch is None or Path(package.archive).suffix.lower() != ".zip":
+                return False
+            with mod_archive.open_zip(package.archive) as archive:
+                entry = archive.getinfo(path)
+                if entry.file_size > 64 * 1024 * 1024 or not mod_archive.regular_zip_member(entry):
+                    return False
+                path = Path(scratch, "directory.utoc")
+                path.write_bytes(archive.read(entry))
+        toc = io_lib.parse_toc(path)
         entries = io_lib.parse_dir_index(toc)
         _owners(entries, package.name, materials)
         return bool(entries) and repair_import_scan.complete_exports(toc, entries)
-    except (OSError, ValueError, RuntimeError, IndexError, AttributeError, struct.error):
+    except (OSError, ValueError, RuntimeError, IndexError, AttributeError, KeyError, struct.error, zipfile.BadZipFile):
         return False
 
 
@@ -111,7 +124,7 @@ def _repair(package, row, lookup, materials, scratch, output):
         materials[link["material"].lower()].add(package.name)
 
 
-def publish_report(output, destination, batch, rows, *, private=False):
+def publish_report(output, destination, batch, rows, *, history, private=False, check_session=None):
     """Publish a completed set and its report together on the destination volume."""
     report = "Texture repairs.json"
     (output / report).write_text(json.dumps({**batch, "packages": rows}, ensure_ascii=False, indent=2),
@@ -119,8 +132,13 @@ def publish_report(output, destination, batch, rows, *, private=False):
     if private:
         jobs.checkpoint()
     else:
+        receipts = history.copies(output, destination, rows)
+        if check_session is not None:
+            check_session()
         jobs.begin_publication("Saving the texture repair report and verified copies…")
     output.rename(destination)
+    if not private:
+        history.remember(receipts)
     return {"ok": True, "batch": batch, "packages": rows, "report": (destination / report).as_posix(),
             "artifacts": [(destination / name).as_posix() for row in rows for name in row["files"]]}
 
@@ -150,6 +168,7 @@ def repair_folder(source, exports, work, *, prepared=None):
     packages = mod_inputs.catalog(str(root), archive_problem=lambda name, error: record(name)["issues"].append(error))
     if not packages and not rows:
         raise ValueError("No mod packages found in this folder.")
+    history = repair_history.History()
     materials = defaultdict(set)
     exports.mkdir(parents=True, exist_ok=True)
     destination = exports / f"Texture repairs {datetime.now():%Y-%m-%d %H%M%S}-{uuid.uuid4().hex[:6]}"
@@ -168,7 +187,10 @@ def repair_folder(source, exports, work, *, prepared=None):
                 private = Path(pending)
                 try:
                     with jobs.skippable_mod(package.name), tempfile.TemporaryDirectory(dir=work) as scratch:
-                        _repair(package, row, lookup, materials, Path(scratch), private)
+                        if history.matches(package) and _skipped_owners(package, materials, scratch=scratch):
+                            row["already_fixed"] = True
+                        else:
+                            _repair(package, row, lookup, materials, Path(scratch), private)
                         if {path.name for path in private.iterdir()} != set(row["files"]):
                             raise ValueError("Repair produced an incomplete set of files.")
                 except jobs.ModSkipped:
@@ -200,6 +222,8 @@ def repair_folder(source, exports, work, *, prepared=None):
                                      + ", ".join(unchecked_owners) + ".")
             if row["issues"]:
                 batch["review"] += 1
+            elif row.get("already_fixed"):
+                batch["already_fixed"] = batch.get("already_fixed", 0) + 1
             elif not row["files"] and not row.get("skipped"):
                 batch["unchanged"] += 1
             if row["files"]:
@@ -218,4 +242,4 @@ def repair_folder(source, exports, work, *, prepared=None):
         user_skipped = sum(row.get("skipped") == "Skipped by request" for row in rows)
         if user_skipped:
             batch["user_skipped"] = user_skipped
-        return publish_report(output, destination, batch, rows, private=prepared is not None)
+        return publish_report(output, destination, batch, rows, history=history, private=prepared is not None)

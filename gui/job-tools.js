@@ -221,6 +221,7 @@
   function repairCategory(item) {
     if (item.skipped) return 'Skipped';
     if (item.status === 'review' || item.issues?.length || item.issue || item.fixed === false) return 'Needs review';
+    if (item.already_fixed) return 'Already fixed';
     if (item.status === 'repaired' || item.fixed || item.files?.length) return 'Repaired';
     if (item.copy_only) return 'Copies only';
     if (item.ready || item.status === 'repairable') return 'Ready to fix';
@@ -234,7 +235,7 @@
     search.setAttribute('aria-label', 'Search mods by filename');
     outcome.setAttribute('aria-label', 'Filter repair results');
     const categories = new Set(items.map(repairCategory));
-    for (const label of ['All', 'Repaired', 'Needs review', 'Skipped', 'Unchanged', 'Ready to fix', 'Copies only']) {
+    for (const label of ['All', 'Repaired', 'Needs review', 'Already fixed', 'Skipped', 'Unchanged', 'Ready to fix', 'Copies only']) {
       if (label === 'All' || categories.has(label)) outcome.add(new Option(label, label));
     }
     function filter() {
@@ -260,19 +261,21 @@
   }
   function repairSummary(result) {
     const {batch, checked, fixable, copyable = fixable, fixed, packages = [], mods} = result;
+    const previous = (mods || packages).filter(item => item.already_fixed).length;
+    const remembered = previous ? ` · ${previous} already fixed` : '';
     if (mods) {
       const count = status => mods.filter(item => item.status === status).length;
       const changed = count('repaired'), ready = count('repairable');
       const totals = [`${checked ?? mods.length} checked`];
       if (changed || result.replace) totals.push(`${changed} replaced`);
       if (ready) totals.push(`${ready} ready to fix`);
-      totals.push(`${count('review')} to review`, `${count('unchanged')} unchanged`);
-      return totals.join(' · ');
+      totals.push(`${count('review')} to review`, `${count('unchanged') - previous} unchanged`);
+      return totals.join(' · ') + remembered;
     }
     if (batch) {
       const skipped = (batch.user_skipped || 0) + (batch.vfx_skipped || 0) + (batch.not_selected || 0);
       return `${batch.checked} scanned · ${batch.saved} saved · ${batch.review} to review`
-        + (skipped ? ` · ${skipped} skipped` : '');
+        + (skipped ? ` · ${skipped} skipped` : '') + remembered;
     }
     if (fixed !== undefined) {
       const skipped = packages.filter(item => item.skipped).length;
@@ -282,7 +285,7 @@
     }
     const copyOnly = copyable - fixable;
     return `${checked} checked · ${fixable} ready to fix`
-      + (copyOnly ? ` · ${copyOnly} copy only` : '') + ' · No mods were replaced.';
+      + (copyOnly ? ` · ${copyOnly} copy only` : '') + remembered + ' · No mods were replaced.';
   }
   function repairNotes(item) {
     return [item.skipped, item.reason, item.copy_only, item.issue, ...(item.issues || [])].filter(Boolean);
@@ -300,6 +303,7 @@
   // outcomes verbatim and summarise everything else by category.
   const repairOutcomes = new Set([
     'Not selected', 'Copies only', 'VFX-only mod', 'Skipped by request',
+    'Already fixed. The mod files are unchanged.',
     'No missing stock paths found in the package directory.', 'Verified and replaced. Original backed up.',
     'This repair overlaps another installed mod.', 'Another active mod uses the same assets.',
     'Some asset paths or other edits need manual review. No partial repair was made.',

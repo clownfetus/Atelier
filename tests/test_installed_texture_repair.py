@@ -100,6 +100,25 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(answer["mods"][0]["conflicts"], [{"name": "second.utoc", "paths": [MAT]}])
         replace.assert_not_called()
 
+    def test_remembered_mod_skips_planning_but_keeps_its_material_ownership(self):
+        mods = [Package('one', 'one.utoc', {}), Package('two', 'two.utoc', {})]
+        stock = {p.lower() + '.uasset': (p + '.uasset', 'stock.utoc', repair.MOUNT) for p in self.stock}
+        with (tempfile.TemporaryDirectory() as root, patch.object(repair, '_scan', return_value=mods),
+              patch.object(repair, 'index_lookup', return_value=stock),
+              patch.object(repair, '_mapping_ready', return_value=True),
+              patch.object(repair, '_directory', side_effect=([MAT], [BODY])),
+              patch.object(repair.repair_history.History, 'matches', side_effect=[True, False]),
+              patch.object(repair, 'plan', wraps=repair.plan) as plan,
+              patch.object(repair, '_check_writable'), patch.object(repair.repatch_replace, 'recover'),
+              patch.object(repair.repatch_replace, 'capture', return_value={}),
+              patch.object(repair, '_replace') as replace):
+            answer = repair.run(root, replace=True)
+        plan.assert_called_once_with([BODY], self.stock)
+        self.assertTrue(answer['mods'][0]['already_fixed'])
+        self.assertEqual(answer['mods'][1]['status'], 'review')
+        self.assertIn('overlaps', answer['mods'][1]['reason'])
+        replace.assert_not_called()
+
     def test_conflicts_distinguish_existing_assets_from_other_plans_and_same_named_mods(self):
         index = {p.lower() + ".uasset": (p + ".uasset", "stock.utoc", repair.MOUNT) for p in self.stock}
         with (tempfile.TemporaryDirectory() as root,

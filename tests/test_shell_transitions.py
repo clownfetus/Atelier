@@ -364,6 +364,20 @@ class ShellTransitionsTest(unittest.TestCase):
         page.get_by_role('button', name='Repatch', exact=True).click()
         self.assertFalse(page.evaluate('JSON.parse(pending[2].options.body).cooked_repair.relink_textures'))
 
+    def test_remembered_batch_repairs_are_visible_but_cannot_be_selected_again(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.evaluate('openRepatcher({repairFolder:true})')
+        page.get_by_role('button', name='Check folder').click()
+        page.evaluate("""reply(0, {ok:true,checked:1,already_fixed:1,copyable:0,fixable:0,
+          packages:[{name:'outfit.utoc',already_fixed:true,issues:[]}]})""")
+        result = page.locator('#repatch-result')
+        expect(result).to_contain_text('1 already fixed')
+        expect(result).to_contain_text('outfit.utoc')
+        expect(result).to_have_attribute('data-state', 'success')
+        expect(result.get_by_role('checkbox')).to_have_count(0)
+        expect(page.get_by_role('button', name='Save copies')).to_be_disabled()
+
     def test_folder_copies_are_the_default_and_consume_only_the_checked_review(self):
         self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
         page = self.page

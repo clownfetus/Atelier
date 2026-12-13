@@ -373,7 +373,7 @@
         info.textContent = row.name;
         const note = document.createElement("span");
         note.className = "muted";
-        note.textContent = [window.AtelierJobs?.repairCategory?.(row),
+        note.textContent = [window.AtelierJobs?.repairCategory?.(row) || (row.already_fixed ? "Already fixed" : ""),
           row.link_count ? (row.link_count === 1 ? "1 texture link" : `${row.link_count} texture links`) : "",
           row.skipped, row.issue, ...(row.issues || []), !row.files?.length && row.copy_only].filter(Boolean).join(" · ");
         info.append(note);
@@ -397,6 +397,7 @@
     result.dataset.state = packages.some(row => row.issues?.length || row.skipped) ? "warning" : "success";
     const title = document.createElement("strong");
     title.textContent = `${checked} checked · ${fixable} ready to fix`;
+    if (response.already_fixed) title.textContent += ` · ${response.already_fixed} already fixed`;
     const copyOnly = packages.filter(row => row.copy_only);
     if (copyOnly.length) title.textContent += ` · ${copyOnly.length} for separate copies only`;
     result.replaceChildren(title, document.createElement("br"), "No mods were replaced.");
@@ -407,6 +408,7 @@
     result.dataset.state = batch.review || batch.user_skipped || batch.vfx_skipped ? "warning" : "success";
     const title = document.createElement("strong");
     title.textContent = batch.saved + (batch.saved === 1 ? " copy saved" : " copies saved");
+    if (batch.already_fixed) title.textContent += ` · ${batch.already_fixed} already fixed`;
     result.replaceChildren(title, " · Originals unchanged", document.createElement("br"),
       revealLink("Show report and copies", {select: report}, project));
   }

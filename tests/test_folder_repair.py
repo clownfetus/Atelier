@@ -1,5 +1,6 @@
 """Folder-wide Repatch publishes only independently verified texture repairs."""
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -22,6 +23,7 @@ class FolderRepairTests(unittest.TestCase):
         mapping = self.root / "fixture.usmap"
         mapping.touch()
         self.enterContext(patch.object(config, "USMAP", str(mapping)))
+        self.enterContext(patch.object(config, "DATA_ROOT", str(self.root)))
         self.enterContext(patch("atelier.window_game._game_running", return_value=False))
         self.enterContext(patch.object(config, "PAKS", str(self.root / "game")))
         self.enterContext(patch.object(routes, "get_mods_folder", return_value=str(self.mods)))
@@ -305,6 +307,130 @@ class FolderRepairTests(unittest.TestCase):
         with zipfile.ZipFile(applied["packages"][0]["backup"]) as archive:
             self.assertEqual(archive.read("one.ucas"), b"original")
         self.assertFalse(self.run_folder(folder_action="fix", **self.selection(review))["ok"])
+
+    def replace_one(self):
+        check = self.run_folder(folder_action="check")
+        result = self.run_folder(folder_action="fix", **self.selection(check))
+        self.assertEqual(result["fixed"], 1, result)
+        self.build.reset_mock()
+
+    def test_unchanged_batch_output_skips_repair_but_same_size_edits_do_not(self):
+        self.add("coat")
+        self.replace_one()
+        before = list((self.root / "assets/repatch-backups").iterdir())
+        checked = self.run_folder(folder_action="check")
+        self.assertEqual((checked["already_fixed"], checked["fixable"], checked["copyable"]), (1, 0, 0))
+        self.assertNotIn("folder_token", checked)
+        self.assertTrue(checked["packages"][0]["already_fixed"])
+        self.assertEqual(self.run_folder()["batch"]["already_fixed"], 1)
+        self.assertEqual(list((self.root / "assets/repatch-backups").iterdir()), before)
+        self.build.assert_not_called()
+        for suffix in (".ucas", ".pak", ".utoc"):
+            with self.subTest(suffix=suffix):
+                file = self.mods / ("coat" + suffix)
+                stat = file.stat()
+                file.write_bytes(b"modified")
+                os.utime(file, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+                self.assertEqual(self.run_folder(folder_action="check")["fixable"], 1)
+                file.write_bytes(b"verified")
+        self.assertEqual(self.build.call_count, 3)
+        self.add("coat", [".sig"])
+        self.assertIn("signature", self.run_folder(folder_action="check")["packages"][0]["issues"][0])
+
+    def test_recheck_after_game_mapping_or_repair_version_changes_and_damaged_history(self):
+        self.add("one")
+        self.replace_one()
+        for target in ("atelier.index._utoc_key", "atelier.project_meta.current_version"):
+            with self.subTest(target=target), patch(target, return_value="new build"):
+                self.assertEqual(self.run_folder(folder_action="check")["fixable"], 1)
+        Path(config.USMAP).write_bytes(b"new mapping")
+        self.assertEqual(self.run_folder(folder_action="check")["fixable"], 1)
+        Path(config.USMAP).write_bytes(b"")
+        self.assertEqual(self.run_folder(folder_action="check")["already_fixed"], 1)
+        receipt = self.root / "_state" / "batch-repairs.json"
+        self.assertNotIn(str(self.mods), receipt.read_text())
+        receipt.write_text("{")
+        self.assertEqual(self.run_folder(folder_action="check")["fixable"], 1)
+
+    def test_repaired_owner_still_blocks_a_conflicting_new_repair(self):
+        self.add("b-skip")
+        self.replace_one()
+        self.add("new")
+        checked = self.run_folder(folder_action="check")
+        self.assertEqual((checked["already_fixed"], checked["copyable"]), (1, 0))
+        self.assertIn("b-skip.utoc", checked["packages"][1]["issues"][0])
+        self.build.assert_called_once()
+
+    def test_zip_receipt_uses_the_complete_published_archive(self):
+        package = self.mods / "coat.zip"
+        with zipfile.ZipFile(package, "w") as archive:
+            for suffix in (".utoc", ".ucas", ".pak"):
+                archive.writestr("folder/coat" + suffix, b"original")
+        self.replace_one()
+        self.assertEqual(self.run_folder(folder_action="check")["already_fixed"], 1)
+        self.build.assert_not_called()
+        with zipfile.ZipFile(package, "a") as archive:
+            archive.writestr("notes.txt", b"new")
+        self.assertEqual(self.run_folder(folder_action="check")["fixable"], 1)
+
+    def test_check_copy_and_failed_replacement_never_mark_the_original_as_fixed(self):
+        self.add("one")
+        first = self.run_folder(folder_action="check")
+        saved = self.run_folder(folder_action="copy", **self.selection(first))
+        self.assertTrue(saved["ok"])
+        copies = Path(saved["artifacts"][0]).parent
+        self.assertEqual(self.run_folder(folder_action="check", path=str(copies))["already_fixed"], 1)
+        second = self.run_folder(folder_action="check")
+        with patch("atelier.handlers.repatch_replace.publish_files", side_effect=OSError("Full")):
+            failed = self.run_folder(folder_action="fix", **self.selection(second))
+        self.assertEqual(failed["fixed"], 0)
+        self.assertEqual(self.run_folder(folder_action="check")["fixable"], 1)
+        self.assertEqual((self.mods / "one.ucas").read_bytes(), b"original")
+
+    def test_numbered_partitions_and_missing_companions_invalidate_the_receipt(self):
+        self.add("one")
+        self.replace_one()
+        self.add("one_s1", [".ucas"])
+        self.assertEqual(self.run_folder(folder_action="check")["already_fixed"], 0)
+        (self.mods / "one_s1.ucas").unlink()
+        (self.mods / "one.ucas").unlink()
+        checked = self.run_folder(folder_action="check")
+        self.assertEqual(checked["already_fixed"], 0)
+        self.assertTrue(checked["packages"][0]["issues"])
+
+    def test_history_write_failure_does_not_fail_a_replacement_or_skip_the_next_check(self):
+        self.add("one")
+        from atelier import storage
+        save = storage.atomic_json
+
+        def fail_history(path, *args, **kwargs):
+            if Path(path).name == "batch-repairs.json":
+                raise OSError("Read only")
+            return save(path, *args, **kwargs)
+
+        with patch.object(storage, "atomic_json", side_effect=fail_history):
+            self.replace_one()
+        self.assertEqual(self.run_folder(folder_action="check")["fixable"], 1)
+
+    def test_partial_selection_remembers_only_the_published_mod(self):
+        self.add("first/cape")
+        self.add("second/cape")
+
+        def distinct(source, base, **options):
+            result = self.build_copy(source, base, **options)
+            result["manifest"]["texture_links"][0]["material"] += options["package"].id
+            return result
+
+        self.build.side_effect = distinct
+        review = self.run_folder(folder_action="check")
+        request = self.selection(review)
+        request["package_ids"] = request["package_ids"][:1]
+        self.assertEqual(self.run_folder(folder_action="fix", **request)["fixed"], 1)
+        self.build.reset_mock()
+        checked = self.run_folder(folder_action="check")
+        self.assertEqual([row["already_fixed"] for row in checked["packages"]], [True, False])
+        self.assertEqual(checked["fixable"], 1)
+        self.build.assert_called_once()
 
     def test_fix_respects_game_running_and_can_retry_once_closed(self):
         self.add("one")
