@@ -166,7 +166,7 @@ def load_custom_subtitles(project_dir: str | Path | None = None) -> dict[str, di
     return merged
 
 
-def _subtitle_override(key: str, subtitle: str, label: str, event: str | None, project_dir: str | Path | None) -> dict:
+def _subtitle_override(key: str, subtitle: str, label: str, event: str | None, project_dir: str | Path | None) -> tuple[Path, dict, dict]:
     root = Path(project_dir or config.get_import_root())
     path = root / _CUSTOM_SUBS_FILE
     existing = _read_edit_metadata(path) or {}
@@ -987,7 +987,9 @@ def save_audio_edit(
     project_dir: str | Path | None = None,
 ) -> dict:
     """Save an uploaded replacement WAV and DSP recipe for an audio clip into the active project."""
-    src = _resolve_clip_source(game_rel, paks_dir=paks_dir, project_dir=project_dir)
+    # Sidecars and project notes must share one spelling, including Windows 8.3 paths.
+    root = Path(project_dir or config.get_import_root()).resolve()
+    src = _resolve_clip_source(game_rel, paks_dir=paks_dir, project_dir=root)
     meta_path, wav_path = src["meta_path"], src["wav_path"]
     if wav_bytes is None and wav_b64:
         wav_bytes = base64.b64decode(wav_b64, validate=True)
@@ -1010,7 +1012,6 @@ def save_audio_edit(
     }
     # Validate the entire recipe before replacing any part of a previous edit.
     # Publish the source, sidecar and optional note as one recoverable change.
-    root = Path(project_dir or config.get_import_root())
     files = {meta_path: json.dumps(meta).encode()}
     if wav_bytes is not None:
         files[wav_path] = wav_bytes
@@ -1023,7 +1024,7 @@ def save_audio_edit(
             staged = Path(tmp) / str(i)
             staged.write_bytes(content)
             before = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
-            changes.append({"path": path.relative_to(root.resolve()).as_posix(), "before": before, "source": staged})
+            changes.append({"path": path.relative_to(root).as_posix(), "before": before, "source": staged})
         publish_project_files(str(root), changes)
     return {"ok": True, "game_rel": src["game_rel"], "meta": meta, "edited_wave": wave}
 

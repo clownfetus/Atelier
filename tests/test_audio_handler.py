@@ -98,6 +98,20 @@ class AudioHandlerEndToEndTests(unittest.TestCase):
         self.assertFalse(np.any(audio_dsp.read_wav_float(muted)[0]))
         self.assertEqual(audio.clip_wav_bytes(rel, version="edited", **opts), preview)
 
+    def test_save_clip_and_note_through_an_aliased_project_path(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        paks, project = root / "Paks", root / "Project"
+        project.mkdir()
+        # Exercise the same spelling mismatch as a Windows short-name temp folder.
+        alias = project / ".." / project.name
+        original = wwise_wem.encode_wav_to_wem_pcm(_sine_wav())
+        wwise_pak.write_loose_pak(paks / "base.pak", {"WwiseAudio/42.wem": original})
+        rel = audio.scan_audio_catalog(paks)["streams"][0]["game_rel"]
+        audio.save_audio_edit(rel, wav_bytes=_sine_wav(), label="Take 2",
+                              paks_dir=paks, project_dir=alias)
+        self.assertEqual(audio.load_custom_subtitles(project)[rel.casefold()]["label"], "Take 2")
+        self.assertTrue(audio.inspect_clip(rel, paks_dir=paks, project_dir=project)["edited"])
+
     def test_search_pages_unopened_banks_and_reads_current_notes_outside_the_cache(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         paks, project = root / "Paks", root / "Project"
