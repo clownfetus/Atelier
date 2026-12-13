@@ -106,6 +106,47 @@ class AudioIdentificationTests(unittest.TestCase):
         self.assertEqual(list(reader.names), [JAPANESE])
         return reader.read_file(JAPANESE), legend, instructions, files
 
+    def test_normal_mod_rewrites_all_selected_sources_and_keeps_siblings(self):
+        rel = audio.audio_game_rel_for_bank_clip(self.source["bank_id"], 42)
+        wav = audio_dsp.write_wav_pcm16(np.full(800, 0.25, dtype=np.float32), 8000)
+        audio.save_audio_edit(rel, wav_bytes=wav, dsp={"match_lufs": False}, **self.options)
+        out = self.root / "audio.pak"
+        result = audio.build_audio_pak([rel], out, **self.options)
+        self.assertEqual(result["skipped"], [])
+        reader = wwise_pak.PakReader(out)
+        self.assertEqual(list(reader.names), [JAPANESE])
+        bank = reader.read_file(JAPANESE)
+        selected = wwise_bnk.extract_wem(bank, 42)
+        sources = _sound_sources(_chunks(bank)[b"HIRC"])
+        self.assertEqual(sources[1002], (PCM, 0, 42, len(selected), 9))
+        self.assertEqual(sources[1003], (PCM, 0, 42, len(selected), 1))
+        original = _sound_sources(_chunks(_bank(self.media, self.nodes))[b"HIRC"])
+        for key in (1001, 1004):
+            self.assertEqual(sources[key], original[key])
+        self.assertEqual(wwise_bnk.extract_wem(bank, 91), self.media[91])
+        self.assertEqual(wwise_wem.decode_wem_to_wav(selected),
+                         audio.clip_wav_bytes(rel, version="edited", **self.options))
+
+    def test_stream_only_sound_uses_exact_language_and_exports_as_loose_media(self):
+        en, ja = _original_media(0.3), _original_media(0.5)
+        wwise_pak.write_loose_pak(self.paks / "streams.pak", {
+            "English(US)/99.wem": en, "Japanese(JP)/99.wem": ja,
+        }, mount="../../../Marvel/Content/WwiseAudio/")
+        result = audio.list_bank_clips(self.source["bank_id"], **self.options)
+        stream, = [item for item in result["clips"] if item["kind"] == "stream"]
+        self.assertEqual(stream["media_id"], "99")
+        rel = stream["game_rel"]
+        self.assertEqual(audio.clip_wav_bytes(rel, **self.options), wwise_wem.decode_wem_to_wav(ja))
+        audio.save_audio_edit(rel, wav_bytes=wwise_wem.decode_wem_to_wav(en),
+                              dsp={"match_lufs": False, "mute": True}, **self.options)
+        out = self.root / "loose.pak"
+        result = audio.build_audio_pak([rel], out, **self.options)
+        self.assertEqual(result["skipped"], [])
+        reader = wwise_pak.PakReader(out)
+        self.assertEqual(list(reader.names), ["Marvel/Content/WwiseAudio/Japanese(JP)/99.wem"])
+        samples, _ = audio_dsp.read_wav_float(wwise_wem.decode_wem_to_wav(reader.read_file(next(iter(reader.names)))))
+        self.assertFalse(np.any(samples))
+
     def test_numbered_selection_retargets_prefetch_without_touching_sibling_sources(self):
         vanilla = self.vanilla.read_bytes()
         output, legend, instructions, files = self.read_bundle(self.build(media_id=42))

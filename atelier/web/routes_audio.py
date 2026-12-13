@@ -1,8 +1,19 @@
 """Audio & Voice Line Studio routes (catalog, bank clips, waveform, WAV streaming, save/reset, subtitles)."""
 import json
+import re
 from bottle import request, response, static_file
 
-from atelier.handlers import audio, audio_labels, audio_tests, audio_tools, wwise_wem
+from atelier.handlers import audio, audio_labels, audio_search, audio_tests, audio_tools, wwise_wem
+
+
+def _mix_request():
+    if not request.content_type.lower().startswith("multipart/form-data"):
+        return request.json or {}, None
+    data = json.loads(request.forms.getunicode("options") or "{}")
+    upload = request.files.get("wav")
+    if not isinstance(data, dict) or not upload:
+        raise ValueError("Choose a replacement audio file.")
+    return data, upload.file.read()
 
 
 def register(app, get_import_root):
@@ -60,12 +71,6 @@ def register(app, get_import_root):
         try:
             cat = audio.scan_audio_catalog()
             edited = audio._edited_map(get_import_root(), catalog=cat)
-            streams = cat['streams']
-            sheet = audio_labels.load()
-            loose_labels = audio_labels.labels_for_streams(sheet, streams)
-            if loose_labels:
-                streams = [{**stream, 'label': loose_labels[stream['media_id']], 'label_source': 'sheet'}
-                           if stream['media_id'] in loose_labels else stream for stream in streams]
             edited_items = [
                 {
                     'game_rel': m.get('game_rel', ''),
@@ -80,6 +85,7 @@ def register(app, get_import_root):
                     'group_label': m.get('group_label', ''),
                     'label': m.get('label', ''),
                     'subtitle': m.get('subtitle', ''),
+                    'subtitle_source': 'custom' if m.get('subtitle') else '',
                 }
                 for m in edited.values() if m.get('game_rel')
             ]
@@ -87,7 +93,10 @@ def register(app, get_import_root):
                 'ok': True,
                 'catalogue_id': cat['catalogue_id'],
                 'banks': cat['banks'],
-                'streams': streams,
+                'stream_count': len(cat['streams']),
+                'warnings': cat.get('warnings', []),
+                'languages': sorted({b['locale'] for group in ('banks', 'streams')
+                                     for b in cat[group] if b['locale']}),
                 'edited_count': len(edited_items),
                 'edited_rels': [m['game_rel'] for m in edited_items],
                 'edited_items': edited_items,
@@ -97,6 +106,23 @@ def register(app, get_import_root):
         except Exception as exc:
             response.status = 500
             return json.dumps({'ok': False, 'error': str(exc)})
+
+    @app.get('/api/audio/search')
+    def api_audio_search():
+        return audio_search.search(
+            request.query.getunicode('q', ''), request.query.get('language', 'all'),
+            request.query.get('category', 'all'), request.query.get('cursor', '0.0'),
+            hero=request.query.get('hero', ''), bank_type=request.query.get('type', ''),
+            project_dir=get_import_root(),
+        )
+
+    @app.get('/api/audio/streams')
+    def api_audio_streams():
+        return audio.stream_page(
+            request.query.getunicode('q', ''), request.query.get('language', 'all'),
+            request.query.get('category', 'all'), int(request.query.get('offset', 0)),
+            project_dir=get_import_root(),
+        )
 
     @app.get('/api/audio/bank')
     def api_audio_bank():
@@ -176,13 +202,47 @@ def register(app, get_import_root):
             response.content_type = 'application/json'
             return json.dumps({'ok': False, 'error': str(exc)})
 
+    @app.get('/api/audio/extract')
+    def api_audio_extract():
+        try:
+            gr = request.query.get('game_rel', '')
+            kind = request.query.get('format')
+            if kind not in ('wav', 'wem'):
+                raise ValueError('Choose WAV or WEM.')
+            source = audio._resolve_clip_source(gr, project_dir=get_import_root(), include_events=True)
+            original = audio._original_wem(source)
+            payload = audio._decode_original_wav_cached(original) if kind == 'wav' else original
+            event = next(iter(source.get('event_names') or []), '') or source['bank_stem']
+            name = re.sub(r'[^A-Za-z0-9_-]', '_', f"{source['media_id']}-{event}".rstrip('-'))[:150]
+            response.content_type = 'audio/wav' if kind == 'wav' else 'application/octet-stream'
+            response.set_header('Content-Disposition', f'attachment; filename="{name}.{kind}"')
+            return payload
+        except (LookupError, OSError, RuntimeError, ValueError) as exc:
+            response.status = 400
+            return {'ok': False, 'error': str(exc)}
+
+    @app.post('/api/audio/mix')
+    def api_audio_mix():
+        try:
+            body, wav = _mix_request()
+            processed, wave = audio.preview_audio_edit(
+                body.get('game_rel', ''), wav_bytes=wav, dsp=body.get('dsp'), project_dir=get_import_root())
+            response.content_type = 'audio/wav'
+            response.set_header('Cache-Control', 'no-store')
+            response.set_header('X-Atelier-Wave', json.dumps(wave, separators=(',', ':')))
+            return processed
+        except (LookupError, OSError, RuntimeError, TypeError, ValueError) as exc:
+            response.status = 400
+            return {'ok': False, 'error': str(exc)}
+
     @app.post('/api/audio/save')
     def api_audio_save():
         response.content_type = 'application/json'
-        body = request.json or {}
         try:
+            body, wav = _mix_request()
             res = audio.save_audio_edit(
                 body.get('game_rel', ''),
+                wav_bytes=wav,
                 wav_b64=body.get('wav_b64') or None,
                 dsp=body.get('dsp') or None,
                 label=body.get('label'),
@@ -241,7 +301,7 @@ def register(app, get_import_root):
         hero_id = request.query.get('hero_id', '')
         q = request.query.get('q', '')
         try:
-            idx = audio.subtitle_index(project_dir=get_import_root())
+            idx = audio.subtitle_index(project_dir=get_import_root(), find_text=True)
             return json.dumps({'ok': True, 'lines': idx.hero_subtitles(hero_id, query=q)})
         except Exception as exc:
             response.status = 500

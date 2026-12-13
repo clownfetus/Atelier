@@ -96,7 +96,7 @@ _GLOBAL_API_PREFIXES = (
 )
 _READONLY_POST_ROUTES = frozenset({
     "/api/thumb_status", "/api/prefetch_thumbs", "/api/skin_materials",
-    "/api/eye_preview", "/api/dye_preview", "/api/audio/wem/decode",
+    "/api/eye_preview", "/api/dye_preview", "/api/audio/wem/decode", "/api/audio/mix",
     "/api/open_explorer", "/api/open_with",
 })
 

@@ -88,6 +88,15 @@ class AudioDspPakSubtitleTests(unittest.TestCase):
         self.assertEqual(bcrypt.BCryptDestroyKey.call_count, 4)
         self.assertEqual(bcrypt.BCryptCloseAlgorithmProvider.call_count, 4)
 
+    def test_music_loudness_uses_bounded_windows_without_counting_the_overlap(self):
+        samples, rate = audio_dsp.read_wav_float(_sine_wav(seconds=1, channels=1))
+        expected = audio_dsp.measure_lufs(samples, rate)
+        with patch.object(np.fft, "rfft", wraps=np.fft.rfft) as transform:
+            measured = audio_dsp.measure_lufs(np.tile(samples, (7, 1)), rate)
+        self.assertAlmostEqual(measured, expected, delta=0.02)
+        self.assertGreater(transform.call_count, 1)
+        self.assertLessEqual(max(call.kwargs["n"] for call in transform.call_args_list), 131072)
+
     def test_lufs_matching_trim_fade_and_peak_safety(self):
         quiet = _sine_wav(amp=0.05, seconds=0.5, rate=44100, channels=1)
         loud = _sine_wav(amp=0.45, seconds=0.5, rate=48000, channels=2)

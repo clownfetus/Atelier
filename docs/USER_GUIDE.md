@@ -483,25 +483,39 @@ Atelier does not author new Spine animations or choose among multiple atlas page
 ## Game audio
 
 Open **Audio & Voice Studio** from the app menu or search for it with **Ctrl+K**.
-Search soundbanks by hero, costume, type or language. Open a bank to see its
-clips, then search the list by Wwise event name, subtitle, category or media ID.
-When the game’s voice table identifies a line, Audio Studio shows its subtitle
-and category for that costume and bank language. Use **Edit note** to add a
-searchable project label or override the subtitle.
+Choose a hero, bank type and language, or search by costume, Wwise event, media
+ID, project note or subtitle. Search includes unopened banks. The first search
+builds a local index and shows results as it goes. Use **Streams** for loose
+recordings and **Edited** to revisit saved changes.
 
-Atelier downloads community descriptions in the background on first launch and
-saves them for offline use. **Load sheet labels** refreshes the saved copy.
-Labels saved in your project take priority. [Community audio spreadsheet](https://docs.google.com/spreadsheets/d/14gbnE0TD2O4e8zrn2jSJm9HsNl5vWxFYWm4ZsndQJlA/edit?gid=880348355#gid=880348355)
+Use **↑** and **↓** to move through the list and **Space** to play or pause.
+Turn on **Autoplay** to hear each recording as you select it. **Extract
+original** downloads the selected source as a WAV or WEM.
+
+**Verified game subtitle** means a named playback event leads to that recording
+alone, and the game’s voice table and translation agree on a single line for
+that costume and language. Clips without a verified match stay playable.
+**Edit note** and **Import subtitles** add searchable project notes. **Find hero
+subtitle** lets you look up text for a note. These notes do not change the game
+text. **Sheet labels** lists descriptions from the [community audio spreadsheet](https://docs.google.com/spreadsheets/d/14gbnE0TD2O4e8zrn2jSJm9HsNl5vWxFYWm4ZsndQJlA/edit?gid=880348355#gid=880348355).
+Atelier saves the sheet for offline use. Use the refresh button to update it.
+
+Choose **Edit original**, **Mute**, or drop a replacement recording onto the
+editor. Adjust loudness, gain, trim and fades, then switch between **Original**
+and **Edited** to hear the mix. When you move to another clip, **Drafts** takes
+you back to unsaved work in this session. Save each edit before switching
+projects or quitting Atelier.
+
+Choose **Save edit** or press **Ctrl+S** to add the recording to the Mod tray.
+Use **Review mod** to check the selected files and choose **Export only** to
+build a package without installing it. **Reset to original** removes a saved
+audio edit from the project.
 
 Open **In-game test** on a bank clip to number the bank or the chosen clip,
 isolate it, or mute it for a test. **Download test package** saves a ZIP with
 the test `.pak` and a legend that maps the spoken numbers to clips. Use the
 included instructions to install and remove the test. You can also copy the
 clip’s media ID and event name from this panel.
-
-Select a clip to preview the original, then drop in a replacement. Use trim,
-fade and gain to adjust it, or match its loudness to the original. Save the
-replacement to the Mod tray and build it from **Review mod**.
 
 Open **Audio mod tools** in Audio & Voice Studio to inspect, preview or extract
 modded sounds and their matching originals. Choose **Merge audio mods** to

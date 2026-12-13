@@ -11,7 +11,7 @@ import numpy as np
 
 from atelier import config, hostos, import_server, legacy_pak
 from atelier.handlers import skinnames, texture
-from atelier.handlers import audio, audio_dsp, audio_subtitles, wwise_bnk, wwise_pak, wwise_wem
+from atelier.handlers import audio, audio_dsp, audio_search, audio_subtitles, wwise_bnk, wwise_pak, wwise_wem
 
 
 def _sine_wav(freq: float = 440.0, seconds: float = 0.25, rate: int = 48000, amp: float = 0.25, channels: int = 2) -> bytes:
@@ -62,6 +62,75 @@ def _synthetic_bnk(media: dict[int, bytes]) -> bytes:
 
 
 class AudioHandlerEndToEndTests(unittest.TestCase):
+    def test_shared_voiceline_requires_all_events_to_verify_the_same_subtitle(self):
+        ok = {"subtitle": "On my way", "verified": True}
+        names = ["VO_A", "vo_b"]
+        self.assertEqual(audio.verified_line(names, {"vo_a": ok, "vo_b": ok}), ok)
+        for other in ({}, {"subtitle": "On my way"}, {"subtitle": "On my way", "verified": False},
+                      {"subtitle": "Something else", "verified": True}):
+            self.assertEqual(audio.verified_line(names, {"vo_a": ok, "vo_b": other}), {})
+        events = audio.wwise_events._resolved({"1": [1, 2], "2": [1], "3": [3, 4]}, {1: "VO_A", 3: "VO_B"})
+        self.assertEqual(events[1], ["VO_A"])
+        self.assertEqual(audio.verified_line(events[1], {"vo_a": ok}), {})
+        self.assertEqual(audio.verified_line(events[3], {"vo_b": ok}), ok)
+        self.assertEqual(audio.verified_line([], {"vo_a": ok}), {})
+
+    def test_preview_save_and_reopen_share_one_mix_and_invalid_trim_preserves_it(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        paks, proj = root / "Paks", root / "Project"
+        proj.mkdir()
+        opts = {"paks_dir": paks, "project_dir": proj}
+        original = wwise_wem.encode_wav_to_wem_pcm(_sine_wav(rate=44100))
+        wwise_pak.write_loose_pak(paks / "base.pak", {"WwiseAudio/42.wem": original})
+        rel = audio.scan_audio_catalog(paks)["streams"][0]["game_rel"]
+        wav = _sine_wav(550, seconds=1, channels=1)
+        dsp = {"trim_start": 0.1, "trim_end": 0.7, "gain_db": -2.0, "fade_out_ms": 80}
+        preview, wave = audio.preview_audio_edit(rel, wav_bytes=wav, dsp=dsp, **opts)
+        self.assertAlmostEqual(wave["duration"], 0.6, places=4)
+        self.assertFalse(audio.inspect_clip(rel, **opts)["edited"])
+        saved = audio.save_audio_edit(rel, wav_bytes=wav, dsp=dsp, **opts)
+        self.assertEqual(saved["edited_wave"], wave)
+        self.assertEqual(audio.clip_wav_bytes(rel, version="edited", **opts), preview)
+        with self.assertRaises(ValueError):
+            audio.save_audio_edit(rel, wav_bytes=_sine_wav(), dsp={"trim_start": 0.8, "trim_end": 0.4}, **opts)
+        self.assertEqual(audio.clip_wav_bytes(rel, version="edited", **opts), preview)
+        muted, _ = audio.preview_audio_edit(rel, dsp={"mute": True}, **opts)
+        self.assertFalse(np.any(audio_dsp.read_wav_float(muted)[0]))
+        self.assertEqual(audio.clip_wav_bytes(rel, version="edited", **opts), preview)
+
+    def test_search_pages_unopened_banks_and_reads_current_notes_outside_the_cache(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        paks, project = root / "Paks", root / "Project"
+        project.mkdir()
+        opts = {"paks_dir": paks, "project_dir": project}
+        self.enterContext(patch.object(config, "_CACHE", str(root / "cache")))
+        wem = wwise_wem.encode_wav_to_wem_pcm(_sine_wav(seconds=0.01))
+        media = {10000 + i: wem for i in range(103)}
+        wwise_pak.write_loose_pak(paks / "game.pak", {
+            "English(US)/bnk_vo_1016001.bnk": _synthetic_bnk(media),
+            "Japanese(JP)/bnk_vo_1016001.bnk": _synthetic_bnk(media),
+            **{f"English(US)/{mid}.wem": wem for mid in media},
+        }, mount="../../../Marvel/Content/WwiseAudio/")
+        first = audio_search.search("10", "english", "all", **opts)
+        # A hero ID also contains 10. Use a media-only term for the paged query.
+        self.assertEqual(first["clips"], [])
+        with patch.object(audio_search, "_PAGE", 3):
+            first = audio_search.search("1009", "english", "all", **opts)
+            self.assertEqual(len(first["clips"]), 3)
+            second = audio_search.search("1009", "english", "all", first["next"], **opts)
+            self.assertFalse({c["game_rel"] for c in first["clips"]} & {c["game_rel"] for c in second["clips"]})
+        streams = audio.stream_page("", "english", "all", **opts)
+        self.assertEqual((len(streams["clips"]), streams["total"]), (100, 103))
+        more = audio.stream_page("", "english", "all", 100, **opts)
+        self.assertEqual(len(more["clips"]), 3)
+        clip = first["clips"][0]
+        audio.save_custom_subtitle(clip["media_id"], game_rel=clip["game_rel"], subtitle="My project note", **opts)
+        hits = audio_search.search("project note", "all", "all", **opts)["clips"]
+        self.assertEqual([c["game_rel"] for c in hits], [clip["game_rel"]])
+        self.assertEqual(hits[0]["subtitle_source"], "custom")
+        self.assertFalse(audio_search.search("project note", "all", "all", paks_dir=paks,
+                                             project_dir=root / "Other")["clips"])
+
     def test_sheet_browser_lists_only_exact_installed_bank_and_stream_matches(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(config, "_CACHE", tmp):
             root = Path(tmp)
@@ -316,7 +385,7 @@ class AudioHandlerEndToEndTests(unittest.TestCase):
                 self.assertEqual({name.casefold() for name in events}, {event})
                 self.assertEqual((hero_id, locale), ("1048", "Japanese(JP)"))
                 return {event: {"subtitle": "Costume dialogue" if skin_id == "1048301" else "Default dialogue",
-                                "category": "Ultimate callout"}}
+                                "category": "Ultimate callout", "verified": True}}
 
             with patch.object(audio.wwise_events, "clip_names", return_value={42: [event.upper()]}), \
                     patch.object(import_server, "voice_lines", side_effect=voice_lines, create=True):
@@ -363,7 +432,7 @@ class AudioHandlerEndToEndTests(unittest.TestCase):
             bank_res = audio.list_bank_clips("bnk_vo_1029", paks_dir=paks, project_dir=proj)
             self.assertEqual(bank_res["clip_count"], 2)
             ult = next(c for c in bank_res["clips"] if c["media_id"] == "681577199")
-            self.assertEqual(ult["subtitle"], "BEHOLD, DARKCHYLDE!")
+            self.assertEqual(ult["subtitle"], "")  # A similar locres key is not a verified voice line.
             self.assertFalse(ult["edited"])
 
             # Save a custom replacement WAV with LUFS matching + trim + fade.

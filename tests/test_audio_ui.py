@@ -49,6 +49,7 @@ assert.ok(peaks.peaks[0] >= 0.99);
 // 3. Time formatter
 assert.equal(studio.formatTime(0), '0:00.00');
 assert.equal(studio.formatTime(65.42), '1:05.42');
+assert.equal(studio.formatTime(59.999), '1:00.00');
 
 // 4. Subtitle-aware clip and bank filters
 const clips = [

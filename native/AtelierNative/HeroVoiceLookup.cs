@@ -11,7 +11,7 @@ namespace Atelier.Native;
 // The import worker owns this index and all package reads. It is built on first audio use.
 sealed class HeroVoiceLookup(DefaultFileProvider provider)
 {
-    record Line(string Table, string Category, string Text, string Namespace, string Key);
+    record Line(string Table, string Category, string Namespace, string Key);
 
     readonly Dictionary<string, string> tableNamespaces = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, Dictionary<(string, string), string>> translations = new(StringComparer.OrdinalIgnoreCase);
@@ -19,22 +19,29 @@ sealed class HeroVoiceLookup(DefaultFileProvider provider)
 
     public Dictionary<string, object> Find(IEnumerable<string> events, string hero, string costume, string locale)
     {
-        byEvent ??= ReadTables();
-        string culture = locale.Split('(')[0].Trim().ToLowerInvariant() switch
-        {
-            "japanese" => "ja",
-            "chinese" => "zh-Hans-CN",
-            _ => "en",
-        };
         var matches = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        string? culture = locale.Replace(" ", "").ToLowerInvariant() switch
+        {
+            "japanese(jp)" => "ja",
+            "chinese(cn)" => "zh-Hans-CN",
+            "english(us)" => "en",
+            _ => null,
+        };
+        if (culture is null || hero.Length == 0 || costume.Length == 0 ||
+            !costume.StartsWith(hero, StringComparison.Ordinal)) return matches;
+        byEvent ??= ReadTables();
         foreach (var name in events)
         {
             if (!byEvent.TryGetValue(name, out var candidates)) continue;
-            var line = candidates.MinBy(line => Rank(line.Table, hero, costume))!;
-            var subtitle = line.Key.Length == 0 ? line.Text
-                : Localise(culture).GetValueOrDefault((line.Namespace, line.Key))
-                  ?? Localise("en").GetValueOrDefault((line.Namespace, line.Key)) ?? line.Text;
-            matches[name.ToLowerInvariant()] = new { subtitle, category = line.Category };
+            // A different costume, a nearby key or English fallback text cannot
+            // establish what this recording says. Require a single exact link.
+            var exact = candidates.Where(line => line.Table.Equals($"{costume}_HeroVoice",
+                StringComparison.OrdinalIgnoreCase)).Distinct().ToArray();
+            if (exact.Length != 1) continue;
+            var line = exact[0];
+            if (line.Key.Length == 0 || line.Namespace.Length == 0 ||
+                !Localise(culture).TryGetValue((line.Namespace, line.Key), out var subtitle)) continue;
+            matches[name.ToLowerInvariant()] = new { subtitle, category = line.Category, verified = true };
         }
         return matches;
     }
@@ -57,12 +64,11 @@ sealed class HeroVoiceLookup(DefaultFileProvider provider)
                 var text = row.GetOrDefault<FText?>("Lines");
                 var line = text?.TextHistory switch
                 {
-                    FTextHistory.Base value => new Line(stem, category, value.SourceString, value.Namespace, value.Key),
-                    FTextHistory.StringTableEntry value => new Line(stem, category, value.SourceString ?? "",
+                    FTextHistory.Base value => new Line(stem, category, value.Namespace, value.Key),
+                    FTextHistory.StringTableEntry value => new Line(stem, category,
                         TableNamespace(value.TableId.Text), value.Key),
-                    _ => new Line(stem, category, text?.Text ?? "", "", ""),
+                    _ => new Line(stem, category, "", ""),
                 };
-                if (line.Category.Length == 0 && line.Text.Length == 0 && line.Key.Length == 0) continue;
                 if (!result.TryGetValue(name, out var lines)) result[name] = lines = [];
                 lines.Add(line);
             }
@@ -70,20 +76,11 @@ sealed class HeroVoiceLookup(DefaultFileProvider provider)
         return result;
     }
 
-    static int Rank(string table, string hero, string costume)
-    {
-        if (costume.Length > 0 && table.Equals($"{costume}_HeroVoice", StringComparison.OrdinalIgnoreCase)) return 0;
-        if (hero.Length == 0) return 4;
-        if (table.Equals($"{hero}001_HeroVoice", StringComparison.OrdinalIgnoreCase)) return 1;
-        if (table.StartsWith(hero, StringComparison.Ordinal)) return 2;
-        return table.Contains($"_{hero}", StringComparison.Ordinal) ? 3 : 4;
-    }
-
     string TableNamespace(string id)
     {
         if (!tableNamespaces.TryGetValue(id, out var ns))
         {
-            ns = provider.TryLoadPackageObject<UStringTable>(id, out var table) ? table.StringTable.TableNamespace : id;
+            ns = provider.TryLoadPackageObject<UStringTable>(id, out var table) ? table.StringTable.TableNamespace : "";
             tableNamespaces[id] = ns;
         }
         return ns;

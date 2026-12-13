@@ -5,16 +5,24 @@ if (typeof module !== 'undefined' && module.exports && typeof window === 'undefi
   module.exports = require('./audio-studio-entry.js');
 }
 if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
-  DEFAULT_DSP, bankKey, encodePcm16Wav, peaksFromChannels, uint8ToBase64, formatTime, filterClips, filterBanks,
+  DEFAULT_DSP, bankKey, encodePcm16Wav, formatTime, filterClips, filterBanks,
 }) => {
 
+  // Keep untranslated developer identifiers searchable and available on hover.
+  const readableCategory = clip => /[\u3400-\u9fff]/u.test(clip.voice_category) ? '' : clip.voice_category;
+
   function labelContext(clip) {
-    return [clip.label_source === 'sheet' ? 'Community spreadsheet label' : '', ...(clip.event_names || [])]
+    return [clip.label_source === 'sheet' ? 'Community spreadsheet label' : '', clip.voice_category, ...(clip.event_names || [])]
       .filter(Boolean).join('\n');
   }
 
+  const showVoiceName = clip => clip.subtitle_source === 'hero_voice' &&
+    !clip.label_source && (!clip.label || clip.label === clip.event);
+
   function displayClipHeading(heading, clip) {
-    heading.textContent = clip.label || (clip.subtitle ? clip.subtitle.slice(0, 48) : `Clip #${clip.media_id}`);
+    const name = showVoiceName(clip)
+      ? [clip.group_label, readableCategory(clip)].filter(Boolean).join(' · ') : '';
+    heading.textContent = name || clip.label || `Clip #${clip.media_id}`;
     heading.title = labelContext(clip);
   }
 
@@ -25,6 +33,12 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
   const notify = (msg, kind = 'info', ms = 3200) => window.toast?.(msg, kind, ms);
   const BANK_PAGE_SIZE = 120;
   const SHEET_PAGE_SIZE = 100;
+  const CLIP_PAGE_SIZE = 100;
+  const WAVE_INSET = 10;
+  let browseRequest;
+  let mixRequest;
+  let mixTimer;
+  let auditionRevision = 0;
 
   const PLAY_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5L4 2.5z"/></svg>';
   const PAUSE_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="2.5" width="3.5" height="11" rx="0.8"/><rect x="9" y="2.5" width="3.5" height="11" rx="0.8"/></svg>';
@@ -47,6 +61,13 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     loadingCatalog: false,
     category: 'all',
     language: 'english',
+    hero: '',
+    type: '',
+    autoplay: false,
+    visibleClips: new Map(),
+    remoteStreams: null,
+    matches: null,
+    bankErrors: new Map(),
     query: '',
     visibleBanks: BANK_PAGE_SIZE,
     visibleSheetClips: SHEET_PAGE_SIZE,
@@ -56,6 +77,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     clipsByBank: {},
     loadingBanks: new Map(),
     selectedGameRel: '',
+    drafts: new Map(),
     clip: null,
     loadingClip: false,
     version: 'original', // 'original' | 'edited'
@@ -65,6 +87,9 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     pendingWavUrl: '',
     pendingFileName: '',
     pendingWave: null,
+    mixBusy: false,
+    mixError: '',
+    decoding: false,
     dsp: { ...DEFAULT_DSP },
     subEditorOpen: false,
     subSearchOpen: false,
@@ -89,6 +114,11 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     if (state.project === project) return project;
     state.project = project;
     ++clipRevision;
+    browseRequest?.abort();
+    state.remoteStreams = null;
+    state.matches = null;
+    state.visibleClips.clear();
+    state.bankErrors.clear();
     state.catalog = null;
     state.catalogError = '';
     state.loadingCatalog = false;
@@ -97,6 +127,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     state.clipsByBank = {};
     state.visibleBanks = BANK_PAGE_SIZE;
     state.selectedGameRel = '';
+    state.drafts.clear();
     state.clip = null;
     state.loadingClip = false;
     state.version = 'original';
@@ -119,9 +150,19 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     }
   }
 
+  // Keep uncommitted sources in this project's editor session. Object URLs
+  // and rendered WAVs belong only to the selected clip.
+  function parkDraft() {
+    if (!state.clip || !(state.pendingWavBytes || dirtyMix())) return;
+    state.drafts.set(state.clip.game_rel, {
+      bytes: state.pendingWavBytes, name: state.pendingFileName, dsp: {...state.dsp}, row: state.clip,
+    });
+  }
+
   function clearReplacement() {
     ++dropRevision;
-    revokePendingUrl();
+    state.decoding = false;
+    cancelMix();
     state.pendingWavBytes = null;
     state.pendingFileName = '';
     state.pendingWave = null;
@@ -134,6 +175,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     state.auditionTime = keepPosition ? auditionPosition() : 0;
     pendingSeek = null;
     ++audioVersion;
+    ++auditionRevision;
     if (rafId) {
       cancelAnimationFrame(rafId);
       rafId = 0;
@@ -197,8 +239,9 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
 
   function activeWave() {
     if (state.version === 'edited') {
+      if (state.mixBusy || state.mixError) return null;
       if (state.pendingWave) return state.pendingWave;
-      if (state.clip?.edited_wave) return state.clip.edited_wave;
+      return state.clip?.edited_wave || null;
     }
     return state.clip?.original_wave || null;
   }
@@ -206,8 +249,9 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
   function activeAudioUrl() {
     if (!state.clip || state.project !== window.atelierProject?.()) return '';
     if (state.version === 'edited') {
+      if (state.mixBusy || state.mixError || state.decoding) return '';
       if (state.pendingWavUrl) return state.pendingWavUrl;
-      if (state.clip.edited) {
+      if (state.clip.edited && !state.clip.edited_error) {
         const proj = encodeURIComponent(window.atelierProject?.() || '');
         return `/api/audio/wav?game_rel=${encodeURIComponent(state.clip.game_rel)}&version=edited&_project=${proj}&t=${Date.now()}`;
       }
@@ -261,10 +305,17 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       setStatus('No preview audio available for this version yet.');
       return;
     }
+    if (el.ended || auditionPosition() >= auditionDuration()) {
+      state.auditionTime = 0;
+      if (el.readyState && el.dataset.srcKey === auditionKey()) el.currentTime = 0;
+    }
+    const revision = ++auditionRevision;
     prepareAudition(el, url);
     el.loop = state.loop;
     try { await el.play(); }
-    catch (err) { setStatus(`Playback unavailable: ${err.message}`); }
+    catch (err) {
+      if (revision === auditionRevision) setStatus(`Playback unavailable: ${err.message}`);
+    }
   }
 
   function seekToFraction(frac) {
@@ -297,15 +348,18 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     dlg.querySelector('#as-ver-orig').setAttribute('aria-pressed', String(original));
     dlg.querySelector('#as-ver-edit').setAttribute('aria-pressed', String(!original));
     const notice = dlg.querySelector('.as-wave-notice');
-    notice.hidden = !original || !clip.original_error;
-    notice.textContent = notice.hidden ? '' : `${clip.original_error} You can still drop and audition your replacement clip below.`;
+    const issue = original ? clip.original_error : state.mixError || (!state.pendingWavUrl && clip.edited_error);
+    notice.hidden = !issue;
+    notice.textContent = issue || '';
     const origLufs = clip.original_wave?.lufs;
-    const editLufs = clip.edited_wave?.lufs;
+    const editLufs = activeWave()?.lufs;
     const lufsParts = [];
     if (typeof origLufs === 'number') lufsParts.push(`Original: ${origLufs.toFixed(1)} LUFS`);
-    if (!original && typeof editLufs === 'number') {
+    if (!original && state.mixBusy) {
+      lufsParts.push('Rendering mix…');
+    } else if (!original && typeof editLufs === 'number') {
       lufsParts.push(`Edited: ${editLufs.toFixed(1)} LUFS`);
-    } else if (state.dsp.match_lufs && typeof origLufs === 'number') {
+    } else if (state.dsp.match_lufs && (clip.edited || state.pendingWavBytes) && typeof origLufs === 'number') {
       lufsParts.push('Auto-match ON');
     }
     dlg.querySelector('#as-lufs-readout').textContent = lufsParts.join(' · ');
@@ -390,7 +444,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
 
     const cw = rect.width;
     const ch = rect.height;
-    const mid = ch / 2;
+    const mid = (ch - 16) / 2;
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, cw, ch);
 
@@ -414,7 +468,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       ctx.textBaseline = 'middle';
       ctx.fillText(
         state.version === 'edited'
-          ? 'Drop any WAV, MP3, OGG or FLAC file below to preview your replacement waveform'
+          ? state.mixBusy ? 'Rendering mix…' : 'Edited waveform unavailable'
           : 'Waveform preview unavailable for this compressed Wwise clip',
         cw / 2,
         mid,
@@ -422,59 +476,37 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       return;
     }
 
-    const padX = 10;
-    const usableW = Math.max(10, cw - padX * 2);
-    const maxAmp = (ch - 26) / 2;
+    const padX = WAVE_INSET;
+    const usableW = Math.max(1, cw - padX * 2);
+    // Use the same vertical scale for both sides of the comparison.
+    const edited = state.pendingWave || state.clip?.edited_wave;
+    const peak = Math.max(0.15, ...(state.clip?.original_wave?.peaks || []), ...(edited?.peaks || []));
+    const maxAmp = (mid - 8) / peak;
+    const intervals = Math.min(8, Math.max(1, Math.floor(usableW / 92)));
+    ctx.font = '11px ui-monospace, monospace';
+    ctx.fillStyle = muted;
+    ctx.textBaseline = 'bottom';
+    for (let tick = 0; tick <= intervals; tick++) {
+      const x = padX + tick * usableW / intervals;
+      ctx.beginPath();
+      ctx.moveTo(x, ch - 22);
+      ctx.lineTo(x, ch - 18);
+      ctx.stroke();
+      ctx.textAlign = tick === 0 ? 'left' : tick === intervals ? 'right' : 'center';
+      ctx.fillText(formatTime(dur * tick / intervals), x, ch - 3);
+    }
     const step = usableW / peaks.length;
     const barW = Math.max(1.5, step * 0.64);
 
     for (let i = 0; i < peaks.length; i++) {
       const frac = i / peaks.length;
-      const amp = Math.max(2, peaks[i] * maxAmp);
+      const amp = Math.max(0.75, peaks[i] * maxAmp);
       const x = padX + i * step;
       ctx.fillStyle = frac <= progress ? acc : (state.version === 'edited' ? text : muted);
       ctx.globalAlpha = frac <= progress ? 0.96 : 0.62;
       ctx.fillRect(x, mid - amp, barW, amp * 2);
     }
     ctx.globalAlpha = 1;
-
-    // Trim overlay shading when previewing edited version
-    if (state.version === 'edited' && dur > 0) {
-      const tStart = Math.max(0, Number(state.dsp.trim_start) || 0);
-      const tEnd = Math.max(0, Number(state.dsp.trim_end) || 0);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
-      if (tStart > 0) {
-        const xStart = padX + Math.min(1, tStart / dur) * usableW;
-        ctx.fillRect(padX, 0, xStart - padX, ch);
-      }
-      if (tEnd > 0) {
-        const endFrac = Math.max(0, 1 - tEnd / dur);
-        const xEnd = padX + endFrac * usableW;
-        ctx.fillRect(xEnd, 0, padX + usableW - xEnd, ch);
-      }
-      // Subtle fade ramps
-      const fi = Math.max(0, Number(state.dsp.fade_in_ms) || 0) / 1000;
-      const fo = Math.max(0, Number(state.dsp.fade_out_ms) || 0) / 1000;
-      ctx.strokeStyle = acc;
-      ctx.lineWidth = 1.5;
-      if (fi > 0) {
-        const x0 = padX + Math.min(1, tStart / dur) * usableW;
-        const x1 = padX + Math.min(1, (tStart + fi) / dur) * usableW;
-        ctx.beginPath();
-        ctx.moveTo(x0, ch - 8);
-        ctx.lineTo(x1, 10);
-        ctx.stroke();
-      }
-      if (fo > 0) {
-        const endT = Math.max(0, dur - tEnd);
-        const x1 = padX + Math.min(1, endT / dur) * usableW;
-        const x0 = padX + Math.max(0, (endT - fo) / dur) * usableW;
-        ctx.beginPath();
-        ctx.moveTo(x0, 10);
-        ctx.lineTo(x1, ch - 8);
-        ctx.stroke();
-      }
-    }
 
     // Playhead cursor
     if (dur > 0) {
@@ -483,7 +515,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       ctx.lineWidth = 1.75;
       ctx.beginPath();
       ctx.moveTo(px, 6);
-      ctx.lineTo(px, ch - 6);
+      ctx.lineTo(px, ch - 19);
       ctx.stroke();
       ctx.fillStyle = acc;
       ctx.beginPath();
@@ -496,7 +528,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     dlg?.querySelector('.as-save-pulse')?.remove();
     state.statusText = text || '';
     const el = dlg?.querySelector('#as-status');
-    if (el) el.textContent = state.statusText;
+    if (el) el.textContent = el.title = state.statusText;
   }
 
   // ── Seamless browser-native decoding (WAV / MP3 / OGG / FLAC / M4A) ────────
@@ -518,9 +550,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
         for (let c = 0; c < decoded.numberOfChannels; c++) {
           channels.push(decoded.getChannelData(c));
         }
-        const wavBytes = encodePcm16Wav(channels, decoded.sampleRate);
-        const wave = peaksFromChannels(channels, decoded.sampleRate);
-        return { wavBytes, wave, sampleRate: decoded.sampleRate, channels: decoded.numberOfChannels };
+        return encodePcm16Wav(channels, decoded.sampleRate);
       } finally {
         ctx.close?.().catch?.(() => {});
       }
@@ -529,33 +559,114 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const u8 = new Uint8Array(rawBuf);
     const sig = String.fromCharCode(u8[0], u8[1], u8[2], u8[3]);
     if (sig === 'RIFF') {
-      return { wavBytes: u8, wave: null, sampleRate: 48000, channels: 2 };
+      return u8;
     }
     throw new Error('Could not decode this audio format in this browser — try a .wav or .mp3 file.');
   }
 
-  async function handleDroppedFile(file) {
+  function mixBody(options, bytes) {
+    if (!bytes) return JSON.stringify(options);
+    // A few minutes of uncompressed stereo already exceed the JSON upload limit.
+    const body = new FormData();
+    body.append('options', JSON.stringify(options));
+    body.append('wav', new Blob([bytes], {type: 'audio/wav'}), 'replacement.wav');
+    return body;
+  }
+
+  function dirtyMix() {
+    const saved = { ...DEFAULT_DSP, ...state.clip?.dsp };
+    return !!state.clip?.edited && Object.keys(DEFAULT_DSP).some(key => state.dsp[key] !== saved[key]);
+  }
+
+  function cancelMix() {
+    clearTimeout(mixTimer);
+    mixRequest?.abort();
+    mixRequest = null;
+    revokePendingUrl();
+    state.pendingWave = null;
+    state.mixBusy = false;
+    state.mixError = '';
+  }
+
+  function queueMix(delay = 180) {
+    if (!state.clip || (!state.pendingWavBytes && !state.clip.edited)) return;
+    if (state.version === 'edited') stopPlayback({keepPosition: true});
+    cancelMix();
+    if (!state.pendingWavBytes && !dirtyMix()) {
+      syncAudition();
+      renderFooterButtons();
+      return;
+    }
+    const {clip, project, current} = clipContext();
+    const task = mixRequest = new AbortController();
+    state.mixBusy = true;
+    if (!state.loadingClip) syncAudition();
+    renderFooterButtons();
+    mixTimer = setTimeout(async () => {
+      try {
+        const body = mixBody({game_rel: clip.game_rel, dsp: state.dsp}, state.pendingWavBytes);
+        const res = await fetchApi('/api/audio/mix', {method: 'POST', body, signal: task.signal}, project);
+        if (!res.ok) throw new Error((await res.json()).error || 'Could not render the mix.');
+        const wave = JSON.parse(res.headers.get('X-Atelier-Wave'));
+        const blob = await res.blob();
+        if (!current() || task !== mixRequest) return;
+        state.pendingWave = wave;
+        state.pendingWavUrl = URL.createObjectURL(blob);
+        state.auditionTime = Math.min(state.auditionTime, wave.duration);
+      } catch (error) {
+        if (!current() || task !== mixRequest) return;
+        state.mixError = error.message;
+      } finally {
+        if (current() && task === mixRequest) {
+          state.mixBusy = false;
+          syncAudition();
+          renderFooterButtons();
+        }
+      }
+    }, delay);
+  }
+
+  async function handleDroppedFile(file, {mute = false} = {}) {
     const context = clipContext();
-    if (!context.clip || !context.current() || !file) return;
+    if (!context.clip || !context.current()) return;
     const revision = ++dropRevision;
     const current = () => revision === dropRevision && context.current();
-    setStatus(`Decoding ${file.name}…`);
+    const name = file?.name || 'Original recording';
+    state.decoding = true;
+    renderFooterButtons();
+    setStatus(`Loading ${name}…`);
     try {
-      const decoded = await decodeDroppedAudioFile(file);
+      let bytes;
+      if (file) {
+        bytes = await decodeDroppedAudioFile(file);
+      } else {
+        const url = `/api/audio/wav?game_rel=${encodeURIComponent(context.clip.game_rel)}&version=original`;
+        const result = await fetchApi(url, {}, context.project);
+        if (!result.ok) throw new Error((await result.json()).error || 'Could not read original audio.');
+        bytes = new Uint8Array(await result.arrayBuffer());
+      }
       if (!current()) return;
       stopPlayback();
-      revokePendingUrl();
-      state.pendingWavBytes = decoded.wavBytes;
-      state.pendingFileName = file.name;
-      state.pendingWave = decoded.wave;
-      state.pendingWavUrl = URL.createObjectURL(new Blob([decoded.wavBytes], { type: 'audio/wav' }));
+      cancelMix();
+      state.pendingWavBytes = bytes;
+      state.pendingFileName = name;
+      state.dsp.mute = mute;
+      if (!file) state.dsp = {...DEFAULT_DSP, match_lufs: false, fade_out_ms: 0, mute};
+      if (!context.clip.original_wave) state.dsp.match_lufs = false;
       state.version = 'edited';
-      setStatus(`Ready: ${file.name} — audition above, then click Save edit to add to your Mod tray.`);
+      setStatus('Listen to the mix, then save it to your Mod tray.');
       renderStage();
+      queueMix(0);
     } catch (err) {
       if (!current()) return;
-      setStatus(`Could not load ${file.name}: ${err.message}`);
-      notify(`Could not decode ${file.name}: ${err.message}`, 'warning', 5000);
+      setStatus(`Could not load ${name}: ${err.message}`);
+      notify(state.statusText, 'warning', 5000);
+    } finally {
+      if (current()) {
+        state.decoding = false;
+        renderFooterButtons();
+        updateTransportReadout();
+      }
     }
   }
 
@@ -586,6 +697,9 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       catalogueId = data.catalogue_id;
       if (catalogueChanged) invalidateSheetClips();
       state.catalog = data;
+      updateFilters();
+      renderFooterButtons();
+      requestResults();
       const banks = data.banks || [];
       const bankRels = new Set(banks.map(bankKey));
       if (refreshClips || catalogueChanged) {
@@ -623,6 +737,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const load = {};
     const current = () => state.loadingBanks.get(bankRel) === load && project === window.atelierProject?.();
     state.loadingBanks.set(bankRel, load);
+    state.bankErrors.delete(bankRel);
     renderBrowser();
     try {
       const res = await fetchApi(`/api/audio/bank?bank_rel=${encodeURIComponent(bankRel)}`, {}, project);
@@ -631,6 +746,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       if (!res.ok || !data.ok) throw new Error(data.error || 'Could not read SoundBank.');
       state.clipsByBank[bankRel] = data.clips || [];
     } catch (err) {
+      if (current()) state.bankErrors.set(bankRel, err.message);
       if (current() && reportError()) setStatus(err.message);
     } finally {
       if (current()) {
@@ -640,13 +756,20 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     }
   }
 
-  async function selectClip(gameRel) {
+  async function selectClip(gameRel, {autoplay = false, row = null} = {}) {
     if (!gameRel) return;
+    if (gameRel === state.clip?.game_rel && state.project === window.atelierProject?.() && dlg?.open &&
+        (state.pendingWavBytes || dirtyMix())) {
+      setCompactPane('editor', true);
+      if (autoplay && activeAudioUrl()) void togglePlay();
+      return state.clip;
+    }
     const project = syncProject();
     const revision = ++clipRevision;
     const current = () => revision === clipRevision && project === window.atelierProject?.();
     dlg?.querySelector('.as-save-pulse')?.remove();
     stopPlayback();
+    parkDraft();
     clearReplacement();
     state.selectedGameRel = gameRel;
     state.clip = null;
@@ -655,23 +778,46 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     state.subSearchOpen = false;
     state.subSearchHits = [];
     setCompactPane('editor', true);
-    renderBrowser();
+    for (const button of dlg.querySelectorAll('#as-browser-list [data-audio-clip]')) {
+      if (button.dataset.audioClip === gameRel) button.setAttribute('aria-current', 'true');
+      else button.removeAttribute('aria-current');
+    }
     renderStage();
     try {
       const res = await fetchApi(`/api/audio/clip?game_rel=${encodeURIComponent(gameRel)}`, {}, project);
       const data = await res.json();
       if (!current()) return;
       if (!res.ok || !data.ok) throw new Error(data.error || 'Could not inspect audio clip.');
+      const draft = state.drafts.get(data.game_rel);
+      row ||= draft?.row;
+      if (data.kind === 'stream' && row?.game_rel === data.game_rel && row.bank_stem) {
+        for (const field of ['group_label', 'bank_stem', 'event_names', 'voice_category']) {
+          if (row[field]) data[field] = row[field];
+        }
+        data.event ||= row.event_names?.[0];
+        data.label ||= row.label;
+        if (!data.subtitle && row.subtitle_source === 'hero_voice') {
+          data.subtitle = row.subtitle;
+          data.subtitle_source = row.subtitle_source;
+        }
+      }
       state.clip = data;
       state.selectedGameRel = data.game_rel || gameRel;
       state.dsp = { ...DEFAULT_DSP, ...(data.dsp || {}) };
       state.version = data.edited ? 'edited' : 'original';
-      setStatus(
+      if (draft) {
+        state.drafts.delete(data.game_rel);
+        state.pendingWavBytes = draft.bytes;
+        state.pendingFileName = draft.name;
+        state.dsp = draft.dsp;
+        state.version = 'edited';
+        setStatus('Unsaved changes restored. Save the edit to include it in your mod.');
+        queueMix(0);
+      } else setStatus(
         data.edited
           ? 'Saved in your Mod tray — tweak mix or drop a new file anytime.'
-          : 'Drop any WAV, MP3, OGG or FLAC file to replace this clip.',
+          : 'Use the arrow keys to browse clips and Space to play or pause.',
       );
-      renderBrowser();
       return data;
     } catch (err) {
       if (current()) setStatus(err.message);
@@ -679,6 +825,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       if (current()) {
         state.loadingClip = false;
         renderStage();
+        if (autoplay && dlg.open && activeAudioUrl()) void togglePlay();
       }
     }
   }
@@ -698,7 +845,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
   async function saveCurrentClip() {
     const context = clipContext();
     const { clip, project, current, sameProject } = context;
-    if (!clip || !sameProject() || state.saving) return;
+    if (!clip || !sameProject() || state.saving || state.decoding) return;
     if (!state.pendingWavBytes && !clip.edited) {
       setStatus('Drop or choose a replacement audio file first.');
       notify('Drop or choose a replacement audio file first.', 'info');
@@ -709,23 +856,25 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const submittedDsp = { ...state.dsp };
     const submittedWav = state.pendingWavBytes;
     renderFooterButtons();
-    setStatus('Processing volume matching and saving to Mod tray…');
+    setStatus('Saving the mix to your Mod tray…');
     try {
       const payload = {
         game_rel: clip.game_rel,
         dsp: submittedDsp,
-        label: clip.label_source === 'sheet' ? undefined : clip.label || '',
-        subtitle: clip.subtitle_source === 'hero_voice' ? undefined : clip.subtitle || '',
+        label: clip.label_source === 'custom' ? clip.label : undefined,
+        subtitle: clip.subtitle_source === 'custom' ? clip.subtitle : undefined,
       };
-      if (submittedWav) {
-        payload.wav_b64 = uint8ToBase64(submittedWav);
-      }
       const res = await fetchApi('/api/audio/save', {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: mixBody(payload, submittedWav),
       }, project);
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Save failed.');
+      const parked = state.drafts.get(clip.game_rel);
+      if (parked && sameProject() && parked.bytes === submittedWav &&
+          Object.keys(submittedDsp).every(key => parked.dsp[key] === submittedDsp[key])) {
+        state.drafts.delete(clip.game_rel);
+      }
       if (current()) {
         const newerReplacement = submittedDrop !== dropRevision || submittedWav !== state.pendingWavBytes;
         const newerMix = Object.keys(submittedDsp).some(key => submittedDsp[key] !== state.dsp[key]);
@@ -733,15 +882,15 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
           stopPlayback();
           clearReplacement();
         }
-        if (data.clip) {
-          state.clip = data.clip;
-          if (!newerMix) state.dsp = { ...DEFAULT_DSP, ...(data.clip.dsp || {}) };
-          state.version = 'edited';
-        }
+        state.clip = data.clip || {...state.clip, edited: true, edited_error: '',
+          edited_wave: data.edited_wave, dsp: data.meta?.dsp || submittedDsp};
+        if (!newerMix && !newerReplacement) state.dsp = {...DEFAULT_DSP, ...state.clip.dsp};
+        state.version = 'edited';
         setStatus(newerReplacement || newerMix
           ? 'Submitted audio saved. Newer changes are still in the editor.'
-          : 'Saved to Mod tray — exports automatically in your mod .pak.');
+          : 'Saved to Mod tray. Review your mod to export it.');
         renderStage();
+        if (!newerReplacement && newerMix) queueMix();
         if (!newerReplacement && !newerMix) pulseSavedClip();
       }
       if (sameProject()) notify('Audio edit saved to Mod tray', 'success');
@@ -770,7 +919,11 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Reset failed.');
       await refreshClipSources(context);
-      if (current()) await selectClip(clip.game_rel);
+      if (current()) {
+        clearReplacement();
+        state.clip = null;
+        await selectClip(clip.game_rel);
+      }
       if (sameProject()) notify('Audio clip restored to original', 'success');
     } catch (err) {
       if (current()) setStatus(err.message);
@@ -787,7 +940,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     if (bank) await loadBankClips(bank, { force: true, project, reportError: current });
     if (!sameProject()) return;
     await loadCatalog({ project });
-    if (sameProject()) window.loadSidebar?.();
+    if (sameProject()) await window.loadSidebar?.();
   }
 
   async function saveSubtitleNote(subtitle, label) {
@@ -814,8 +967,9 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
         subtitle: customSubtitle || gameSubtitle,
         label: sheetLabel ? clip.label : label || '',
         subtitle_source: customSubtitle ? 'custom' : gameSubtitle ? 'hero_voice' : '',
-        label_source: sheetLabel ? 'sheet' : '',
+        label_source: sheetLabel ? 'sheet' : label ? 'custom' : '',
       };
+      requestResults();
       // Update cached bank clip label/subtitle immediately so left pane stays in sync.
       const bankClips = state.clipsByBank[bankKey(clip)];
       const hit = bankClips?.find(c => c.game_rel === clip.game_rel);
@@ -825,6 +979,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
         Object.assign(state.clip, note);
         state.subEditorOpen = false;
         renderStage();
+        dlg.querySelector('#as-edit-sub-btn').focus();
       }
       notify('Subtitle saved for this clip', 'success');
     } catch (err) {
@@ -868,7 +1023,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Import failed.');
-      notify(`Imported ${data.imported} subtitle entries from ${file.name}`, 'success');
+      notify(`Imported ${data.imported_count} subtitle entries from ${file.name}`, 'success');
       state.clipsByBank = {};
       for (const bankRel of state.openBanks) {
         await loadBankClips(bankRel, { force: true });
@@ -971,6 +1126,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       button.setAttribute('aria-pressed', String(selected));
       if (selected && focus && compactLayout.matches) button.focus({preventScroll: true});
     }
+    if (pane === 'browse' && compactLayout.matches) dlg.querySelector('#as-browser').scrollTop = 0;
     if (pane === 'editor' && dlg.open) requestAnimationFrame(drawWaveform);
   }
 
@@ -994,7 +1150,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
           <span class="as-head-icon" aria-hidden="true"><i data-lucide="folder-audio" size="18"></i></span>
           <div>
             <h2 id="as-title">Audio &amp; Voice Studio</h2>
-            <p class="as-head-sub">Pick a clip, drop a replacement file, and save straight to your Mod tray.</p>
+            <p class="as-head-sub">Browse game audio, compare recordings and save edits to your Mod tray.</p>
           </div>
         </div>
         <div class="as-head-actions">
@@ -1019,18 +1175,26 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
               <button type="button" class="as-cat-pill" data-cat="hero" aria-pressed="false">Heroes</button>
               <button type="button" class="as-cat-pill" data-cat="ui" aria-pressed="false">UI &amp; Announcer</button>
               <button type="button" class="as-cat-pill" data-cat="music" aria-pressed="false">Music</button>
+              <button type="button" class="as-cat-pill" data-cat="streams" aria-pressed="false">Streams</button>
               <button type="button" class="as-cat-pill" data-cat="sheet" aria-pressed="false" title="Browse clips with community spreadsheet labels">Sheet labels</button>
               <button type="button" class="as-cat-pill" data-cat="edited" aria-pressed="false" id="as-cat-edited">Edited</button>
             </div>
-            <label class="as-language" for="as-language-select">Audio language
-              <select id="as-language-select">
+            <div class="as-filters">
+              <label>Hero<select id="as-hero" aria-label="Filter by hero"><option value="">All heroes</option></select></label>
+              <label>Bank<select id="as-type" aria-label="Filter by bank type"><option value="">All banks</option></select></label>
+              <label>Language
+              <select id="as-language-select" aria-label="Audio language">
                 <option value="english">English</option>
                 <option value="all">All languages</option>
-              </select>
-            </label>
+              </select></label>
+            </div>
           </div>
           <div class="as-browser-list" id="as-browser-list"></div>
           <div class="as-browser-foot">
+            <label class="as-autoplay" title="Play the selected clip, including when you move with the arrow keys">
+              <input type="checkbox" id="as-autoplay"> Autoplay
+            </label>
+            <button type="button" class="btn as-subtle-btn" id="as-drafts" hidden title="Return to the next unsaved clip in this project"></button>
             <button type="button" class="btn as-subtle-btn" id="as-import-subs-btn" title="Import a JSON, CSV or TSV subtitle mapping sheet"><i data-lucide="folder-open" size="13"></i> Import subtitles</button>
             <input type="file" id="as-import-subs-input" accept=".json,.csv,.tsv,.txt" hidden>
           </div>
@@ -1043,6 +1207,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
         <div class="as-foot-actions">
           <button type="button" class="btn as-subtle-btn" id="as-audio-mod-tools">Audio mod tools</button>
           <button type="button" class="btn" id="as-reset-btn" hidden><i data-lucide="rotate-ccw" size="13"></i> Reset to original</button>
+          <button type="button" class="btn" id="as-review" hidden>Review mod</button>
           <button type="button" class="btn primary" id="as-save-btn" disabled><i data-lucide="save" size="13"></i> Save edit</button>
         </div>
       </footer>
@@ -1062,6 +1227,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
 
     dlg.querySelector('#as-close-btn').addEventListener('click', close);
     dlg.querySelector('#as-refresh-btn').addEventListener('click', e => loadSheetLabels(e.currentTarget));
+    dlg.querySelector('#as-drafts').addEventListener('click', () => {
+      const [next] = state.drafts.keys();
+      if (next) void selectClip(next);
+    });
     dlg.querySelector('#as-import-subs-btn').addEventListener('click', () => {
       dlg.querySelector('#as-import-subs-input').click();
     });
@@ -1072,28 +1241,50 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     });
     dlg.querySelector('#as-search-input').addEventListener('input', e => {
       state.query = e.target.value;
-      state.visibleBanks = BANK_PAGE_SIZE;
-      state.visibleSheetClips = SHEET_PAGE_SIZE;
-      renderBrowser();
+      filterChanged();
       if (state.query.trim()) void loadSheetClips();
+    });
+    dlg.querySelector('#as-autoplay').addEventListener('change', e => { state.autoplay = e.target.checked; });
+    dlg.querySelector('#as-hero').addEventListener('change', e => {
+      const hero = e.target.value;
+      if (hero && !['all', 'hero'].includes(state.category)) setCategory('all');
+      state.hero = e.target.value = hero;
+      filterChanged();
+    });
+    dlg.querySelector('#as-type').addEventListener('change', e => {
+      const type = e.target.value;
+      if (type && !['all', 'hero'].includes(state.category)) setCategory('all');
+      state.type = e.target.value = type;
+      filterChanged();
     });
     dlg.querySelector('#as-browser-list').addEventListener('keydown', e => {
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
       const rows = [...dlg.querySelectorAll('#as-browser-list .as-clip-row, #as-browser-list .as-bank-btn')];
-      const idx = rows.indexOf(document.activeElement);
+      const idx = rows.indexOf(e.target.closest('button'));
       if (idx < 0) return;
       const next = rows[idx + (e.key === 'ArrowDown' ? 1 : -1)];
-      if (next) { e.preventDefault(); next.focus(); }
+      if (next) {
+        e.preventDefault();
+        next.focus();
+        if (state.autoplay && next.dataset.audioClip) next.click();
+      }
     });
     dlg.querySelector('.as-browser-top').addEventListener('click', e => {
       const btn = e.target.closest('.as-cat-pill');
       if (!btn) return;
       const category = btn.dataset.cat === 'sheet' && state.category === 'sheet' ? 'all' : btn.dataset.cat;
       setCategory(category);
-      renderBrowser();
+      filterChanged();
       if (category === 'sheet') void loadSheetClips();
     });
     dlg.querySelector('#as-language-select').addEventListener('change', e => setLanguage(e.target.value));
+    dlg.querySelector('#as-review').addEventListener('click', async () => {
+      const project = state.project;
+      await window.loadSidebar?.();
+      if (project !== window.atelierProject?.() || !dlg.open || dlg.querySelector('#as-review').disabled) return;
+      close();
+      window.doInstallMod?.();
+    });
     dlg.querySelector('#as-save-btn').addEventListener('click', saveCurrentClip);
     dlg.querySelector('#as-reset-btn').addEventListener('click', resetCurrentClip);
 
@@ -1165,7 +1356,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     btn.type = 'button';
     btn.className = 'as-clip-row';
     btn.dataset.audioClip = clip.game_rel;
-    btn.title = labelContext(clip);
+    btn.title = [clip.subtitle, labelContext(clip)].filter(Boolean).join('\n');
     if (isSelected) btn.setAttribute('aria-current', 'true');
     const top = document.createElement('span');
     top.className = 'as-clip-row-top';
@@ -1175,8 +1366,8 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       dot.title = 'Edited in this project';
       top.append(dot);
     }
-    const sheetLabel = clip.label_source === 'sheet' && clip.label;
-    const quoteAsTitle = clip.subtitle && !sheetLabel;
+    const verified = clip.subtitle_source === 'hero_voice';
+    const quoteAsTitle = verified && clip.subtitle && !clip.label_source;
     const title = document.createElement('span');
     title.className = 'as-clip-title' + (quoteAsTitle ? ' is-quote' : '');
     title.textContent = quoteAsTitle
@@ -1184,26 +1375,33 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       : (clip.label || `Clip #${clip.media_id}`);
     top.append(title);
     btn.append(top);
-    if (sheetLabel && clip.subtitle) {
+    if (!quoteAsTitle && clip.subtitle) {
       const quote = document.createElement('span');
       quote.className = 'as-clip-title is-quote';
-      quote.textContent = `“${clip.subtitle}”`;
+      quote.textContent = verified ? `“${clip.subtitle}”` : `Note · ${clip.subtitle}`;
       btn.append(quote);
     }
 
     const sub = document.createElement('span');
     sub.className = 'as-clip-sub';
     const metaBits = [`#${clip.media_id}`];
+    if (clip.edited) metaBits.unshift('Edited');
+    if (clip.kind === 'stream') metaBits.push('Stream');
     if (showSource && clip.group_label) metaBits.unshift(clip.group_label);
-    if (clip.voice_category) metaBits.push(clip.voice_category);
-    if (clip.locale) metaBits.push(clip.locale);
+    if (readableCategory(clip)) metaBits.push(readableCategory(clip));
+    if (clip.locale && (showSource || state.language === 'all')) metaBits.push(clip.locale);
     if (clip.duration) metaBits.push(`${Number(clip.duration).toFixed(2)}s`);
-    if (clip.codec && clip.codec !== 'Unknown') metaBits.push(clip.codec);
-    else if (clip.bank_stem) metaBits.push(clip.bank_stem);
+    if (showSource && clip.bank_stem) metaBits.push(clip.bank_stem);
     sub.textContent = metaBits.join(' · ');
 
     btn.append(sub);
-    btn.addEventListener('click', () => selectClip(clip.game_rel));
+    btn.addEventListener('click', () => selectClip(clip.game_rel, {autoplay: state.autoplay, row: clip}));
+    btn.addEventListener('keydown', e => {
+      if (e.code !== 'Space') return;
+      e.preventDefault();
+      if (clip.game_rel === state.clip?.game_rel) void togglePlay();
+      else void selectClip(clip.game_rel, {autoplay: true, row: clip});
+    });
     return btn;
   }
 
@@ -1226,6 +1424,12 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
 
   function setCategory(category) {
     state.category = category;
+    if (category !== 'hero') {
+      state.hero = '';
+      dlg.querySelector('#as-hero').value = '';
+    }
+    state.type = '';
+    dlg.querySelector('#as-type').value = '';
     state.visibleBanks = BANK_PAGE_SIZE;
     state.visibleSheetClips = SHEET_PAGE_SIZE;
     dlg.querySelectorAll('.as-cat-pill').forEach(button =>
@@ -1237,16 +1441,158 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     state.visibleBanks = BANK_PAGE_SIZE;
     state.visibleSheetClips = SHEET_PAGE_SIZE;
     dlg.querySelector('#as-language-select').value = language;
-    renderBrowser();
+    filterChanged();
   }
 
   function matchesLanguage(item) {
-    return state.language === 'all' || !item.locale || /^English(?:\s*\([a-z]{2}\))?$/i.test(item.locale.trim());
+    return state.language === 'all' || !item.locale || item.locale === state.language || state.language === 'english' && /^English(?:\s*\([a-z]{2}\))?$/i.test(item.locale.trim());
   }
 
   function matchingBanks() {
-    const banks = (state.catalog?.banks || []).filter(matchesLanguage);
+    const banks = (state.catalog?.banks || []).filter(bank => matchesLanguage(bank)
+      && (!state.hero || bank.hero_id === state.hero) && (!state.type || bank.bank_type === state.type));
     return filterBanks(banks, state.query, state.category, state.clipsByBank);
+  }
+
+  function updateFilters() {
+    const banks = state.catalog.banks || [];
+    const options = (id, entries, value, fixed = 1) => {
+      const select = dlg.querySelector(id);
+      select.options.length = fixed;
+      for (const [key, label] of entries) select.add(new Option(label, key));
+      select.value = value;
+      if (select.selectedIndex === -1) select.selectedIndex = 0;
+      return select.value;
+    };
+    const heroes = new Map(banks.filter(b => b.hero_id).map(b =>
+      [b.hero_id, (b.group_label || b.hero_id).split(' · ')[0]]));
+    const types = new Set(banks.map(b => b.bank_type).filter(Boolean));
+    state.hero = options('#as-hero', [...heroes].sort((a,b) => a[1].localeCompare(b[1])), state.hero);
+    state.type = options('#as-type', [...types].sort().map(t => [t,t]), state.type);
+    state.language = options('#as-language-select', (state.catalog.languages || [])
+      .filter(name => !/^English/i.test(name)).map(name => [name, name.split('(')[0].trim()]), state.language, 2);
+  }
+
+  function filterChanged() {
+    state.visibleBanks = BANK_PAGE_SIZE;
+    state.visibleSheetClips = SHEET_PAGE_SIZE;
+    state.visibleClips.clear();
+    dlg.querySelector('#as-browser-list').scrollTop = 0;
+    requestResults();
+    renderBrowser();
+  }
+
+  function requestResults() {
+    browseRequest?.abort();
+    state.remoteStreams = state.matches = null;
+    if (!dlg?.open || state.catalog?.stream_count == null || ['sheet', 'edited'].includes(state.category)) return;
+    const controller = browseRequest = new AbortController();
+    if (!state.type && !state.hero) {
+      state.remoteStreams = {clips: [], total: 0, loading: true, skipped: 0};
+    }
+    const query = state.query.trim();
+    const exactBank = query && matchingBanks().some(bank => bank.stem?.toLowerCase() === query.toLowerCase());
+    if (query.length >= 2 && state.category !== 'streams' && !exactBank) {
+      state.matches = {clips: [], next: '0.0', loading: true, skipped: 0};
+    }
+    setTimeout(() => {
+      if (controller.signal.aborted) return;
+      if (state.remoteStreams) void requestPage('streams', controller);
+      if (state.matches) void requestPage('search', controller);
+    }, query ? 220 : 0);
+  }
+
+  async function requestPage(kind, controller) {
+    const project = state.project;
+    const results = kind === 'search' ? state.matches : state.remoteStreams;
+    if (!results || controller.signal.aborted || results.pending) return;
+    results.loading = results.pending = true;
+    results.error = '';
+    const params = new URLSearchParams({q: state.query, language: state.language,
+      category: state.category === 'streams' ? 'all' : state.category, hero: state.hero, type: state.type});
+    const initial = results.clips.length;
+    const active = () => !controller.signal.aborted && project === window.atelierProject?.() && dlg?.open;
+    try {
+      do {
+        if (kind === 'search') params.set('cursor', results.next);
+        else params.set('offset', results.clips.length);
+        const res = await fetchApi(`/api/audio/${kind}?${params}`, {signal: controller.signal}, project);
+        const data = await res.json();
+        if (!active()) return;
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Could not search audio.');
+        if (data.catalogue_id !== catalogueId) throw new Error('Game files changed. Refresh the catalogue.');
+        results.clips.push(...data.clips);
+        results.total = data.total;
+        results.next = data.next;
+        results.searched = data.searched;
+        results.skipped += data.skipped || 0;
+        if (data.clips.length) renderBrowser();
+        else {
+          const progress = dlg.querySelector('#as-search-progress');
+          if (progress) progress.textContent = searchProgress();
+        }
+      } while (results.next && results.clips.length - initial < CLIP_PAGE_SIZE && active());
+    } catch (error) {
+      if (active()) results.error = error.message;
+    } finally {
+      results.loading = results.pending = false;
+      if (active()) {
+        renderBrowser();
+        if (initial && results.clips[initial]) focusClip(results.clips[initial].game_rel);
+      }
+    }
+  }
+
+  function searchProgress() {
+    const hits = state.matches;
+    if (!hits?.loading) return '';
+    return hits.searched ? `Searching banks · ${hits.searched} of ${hits.total}` : 'Searching all matching banks…';
+  }
+
+  function addMore(parent, title, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn as-more-banks';
+    button.textContent = title;
+    button.addEventListener('click', action);
+    parent.append(button);
+  }
+
+  function focusClip(rel) {
+    dlg.querySelector(`[data-audio-clip="${CSS.escape(rel)}"]`)?.focus();
+  }
+
+  function renderResults(list) {
+    const section = document.createDocumentFragment();
+    const hits = state.matches;
+    const visible = new Set(Array.from(list.querySelectorAll('[data-audio-clip]'), row => row.dataset.audioClip));
+    const rows = hits?.clips.filter(c => !visible.has(c.game_rel)) || [];
+    if (rows.length) {
+      const heading = document.createElement('div');
+      heading.className = 'as-group-label';
+      heading.textContent = `Matching clips (${rows.length})`;
+      section.append(heading);
+      const edited = new Set(state.catalog.edited_rels);
+      for (const clip of rows) {
+        section.append(renderClipRow({...clip, edited: edited.has(clip.game_rel)}, clip.game_rel === state.selectedGameRel, true));
+      }
+    }
+    if (hits?.next && !hits.loading && !hits.error) addMore(section, 'Show more matching clips', () => requestPage('search', browseRequest));
+    const status = hits?.error || state.remoteStreams?.error || searchProgress() ||
+      (hits?.skipped ? `Incomplete results · ${hits.skipped} banks could not be fully read.` :
+        state.remoteStreams?.loading && !list.children.length ? 'Finding streams…' : '');
+    if (status) {
+      const label = document.createElement('div');
+      label.className = 'as-progress';
+      label.id = 'as-search-progress';
+      label.setAttribute('role', 'status');
+      label.textContent = status;
+      section.append(label);
+      if (hits?.error || state.remoteStreams?.error) addMore(section, 'Retry search', filterChanged);
+    }
+    if (!section.childNodes.length) return false;
+    list.prepend(section);
+    return true;
   }
 
   function renderSheetClips(list) {
@@ -1258,6 +1604,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const visible = new Set(Array.from(list.querySelectorAll('[data-audio-clip]'), row => row.dataset.audioClip));
     const candidates = (results?.clips || []).filter(clip => {
       if (visible.has(clip.game_rel) || !matchesLanguage(clip)) return false;
+      if (state.hero || state.type) {
+        const bank = state.catalog.banks.find(b => bankKey(b) === clip.game_rel.split('/')[2]);
+        if (!bank || (state.hero && bank.hero_id !== state.hero) || (state.type && bank.bank_type !== state.type)) return false;
+      }
       if (category === 'edited') return edited.has(clip.game_rel);
       return browsing || category === 'all' || clip.category === category;
     });
@@ -1285,7 +1635,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
         section.append(more);
       }
     }
-    const showStatus = browsing ? !matches.length || results?.skipped_banks : sheetClipTask || state.sheetError;
+    const showStatus = browsing ? !matches.length || results?.skipped_banks : !list.childNodes.length && (sheetClipTask || state.sheetError);
     if (showStatus) {
       const status = document.createElement('div');
       status.className = 'as-browser-empty';
@@ -1337,7 +1687,8 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     // Show saved edits without having to open their banks.
     if (state.category === 'edited') {
       const editedItems = state.catalog.edited_items || [];
-      const edited = filterClips(editedItems.filter(matchesLanguage), state.query);
+      const edited = filterClips(editedItems.filter(item => matchesLanguage(item)
+        && (!state.hero || item.hero_id === state.hero) && (!state.type || item.bank_type === state.type)), state.query);
       if (!edited.length) {
         if (renderSheetClips(list)) return;
         const empty = document.createElement('div');
@@ -1353,28 +1704,29 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       head.textContent = `Edited in project (${edited.length})`;
       list.append(head);
       for (const item of edited) {
-        list.append(renderClipRow({ ...item, edited: true }, item.game_rel === state.selectedGameRel));
+        list.append(renderClipRow({ ...item, edited: true }, item.game_rel === state.selectedGameRel, true));
       }
       renderSheetClips(list);
       return;
     }
 
     const banks = matchingBanks();
-    const streams = (state.catalog.streams || []).filter(s => {
+    const streams = state.remoteStreams?.clips || (state.catalog.streams || []).filter(s => {
       if (!matchesLanguage(s)) return false;
-      if (state.category !== 'all' && s.category !== state.category) return false;
+      if (!['all', 'streams'].includes(state.category) && s.category !== state.category) return false;
       if (!state.query.trim()) return true;
       const hay = [s.media_id, s.group_label, s.label, s.locale, s.source_folder || s.pak_entry].join(' ').toLowerCase();
       return state.query.trim().toLowerCase().split(/\s+/).every(t => hay.includes(t));
     });
 
     if (!banks.length && !streams.length) {
-      if (renderSheetClips(list)) return;
+      const matched = renderResults(list);
+      if (renderSheetClips(list) || matched) return;
       const empty = document.createElement('div');
       empty.className = 'as-browser-empty';
-      empty.textContent = state.catalog.banks?.length || state.catalog.streams?.length
-        ? 'No SoundBanks or loaded subtitles match your filter.'
-        : 'No Wwise SoundBanks (.bnk) were found in your configured Paks folder.';
+      empty.textContent = state.catalog.banks?.length || state.catalog.stream_count || state.catalog.streams?.length
+        ? 'No sounds match these filters.'
+        : state.catalog.warnings?.[0] || 'No SoundBanks found. Check your game Paks folder in Settings.';
       list.append(empty);
       return;
     }
@@ -1409,7 +1761,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       btn.querySelector('.as-bank-name').textContent = bank.group_label || bank.stem;
       const clips = state.clipsByBank[id];
       btn.querySelector('.as-bank-meta').textContent =
-        [bank.bank_type, bank.locale || bank.source_folder, bank.stem, clips ? `${clips.length} clips` : '']
+        [bank.bank_type, bank.locale, bank.stem, clips ? `${clips.length} clips` : '']
           .filter(Boolean).join(' · ');
       btn.addEventListener('click', () => {
         if (state.openBanks.has(id)) {
@@ -1437,14 +1789,30 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
             const msg = document.createElement('div');
             msg.className = 'as-clip-sub';
             msg.style.padding = '6px 8px';
-            msg.textContent = clips?.length ? 'No clips match this search.' : 'No embedded clips in this bank.';
+            msg.textContent = state.bankErrors.get(id) || (clips?.length ? 'No clips match this search.' : 'No playable clips in this bank.');
+            if (state.bankErrors.has(id)) {
+              const retry = document.createElement('button');
+              retry.type = 'button';
+              retry.className = 'btn';
+              retry.textContent = 'Try again';
+              retry.onclick = () => loadBankClips(id);
+              msg.append(retry);
+            }
             body.append(msg);
           } else {
-            for (const clip of visibleClips.slice(0, 150)) {
+            const limit = state.visibleClips.get(id) || CLIP_PAGE_SIZE;
+            for (const clip of visibleClips.slice(0, limit)) {
               body.append(renderClipRow(
                 { ...clip, edited: clip.edited || editedSet.has(clip.game_rel) },
                 clip.game_rel === state.selectedGameRel,
               ));
+            }
+            if (visibleClips.length > limit) {
+              addMore(body, `Show ${Math.min(visibleClips.length - limit, CLIP_PAGE_SIZE)} more clips`, () => {
+                state.visibleClips.set(id, limit + CLIP_PAGE_SIZE);
+                renderBrowser();
+                focusClip(visibleClips[limit].game_rel);
+              });
             }
           }
         }
@@ -1470,23 +1838,18 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     if (streams.length) {
       const head = document.createElement('div');
       head.className = 'as-group-label';
-      head.textContent = `Streamed audio (${streams.length})`;
+      const count = state.remoteStreams?.total || streams.length;
+      head.textContent = `Streamed audio (${count})`;
       list.append(head);
-      for (const s of streams.slice(0, 80)) {
-        list.append(renderClipRow(
-          {
-            game_rel: s.game_rel,
-            media_id: s.media_id,
-            locale: s.locale || s.source_folder,
-            label: s.label || `${s.group_label} · #${s.media_id}`,
-            label_source: s.label_source,
-            edited: editedSet.has(s.game_rel),
-          },
-          s.game_rel === state.selectedGameRel,
-        ));
+      for (const s of streams) {
+        list.append(renderClipRow({...s, label: s.label || `${s.group_label} · #${s.media_id}`,
+          edited: editedSet.has(s.game_rel)}, s.game_rel === state.selectedGameRel));
+      }
+      if (count > streams.length) {
+        addMore(list, 'Show more streams', () => requestPage('streams', browseRequest));
       }
     }
-
+    renderResults(list);
     renderSheetClips(list);
     if (window.lucide) window.lucide.createIcons({ nodes: [list] });
   }
@@ -1536,8 +1899,19 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     if (!dlg) return;
     const saveBtn = dlg.querySelector('#as-save-btn');
     const resetBtn = dlg.querySelector('#as-reset-btn');
+    const drafts = dlg.querySelector('#as-drafts');
+    drafts.hidden = !state.drafts.size;
+    drafts.textContent = `Drafts (${state.drafts.size})`;
     const canSave = !!(state.clip && !state.saving && (state.pendingWavBytes || state.clip.edited));
-    if (saveBtn) saveBtn.disabled = !canSave;
+    if (saveBtn) saveBtn.disabled = !canSave || state.decoding || !!state.mixError;
+    const review = dlg.querySelector('#as-review');
+    if (review) {
+      review.hidden = !state.catalog?.edited_count;
+      review.disabled = state.saving || state.decoding || !!state.pendingWavBytes || dirtyMix();
+      const reviewReady = !review.hidden && !state.pendingWavBytes && !dirtyMix();
+      review.classList.toggle('primary', reviewReady);
+      saveBtn.classList.toggle('primary', !reviewReady);
+    }
     if (resetBtn) {
       resetBtn.hidden = !(state.clip && state.clip.edited);
       resetBtn.disabled = state.saving;
@@ -1599,6 +1973,26 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     return details;
   }
 
+  async function extractOriginal(button, clip) {
+    const {project, current} = clipContext();
+    const format = button.dataset.format;
+    button.disabled = true;
+    try {
+      const result = await fetchApi(`/api/audio/extract?game_rel=${encodeURIComponent(clip.game_rel)}&format=${format}`, {}, project);
+      if (!result.ok) throw new Error((await result.json()).error || 'Could not extract this recording.');
+      const blob = await result.blob();
+      if (!current() || !dlg.open) return;
+      const link = document.createElement('a');
+      link.download = result.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ||
+        `${clip.media_id}.${format}`;
+      link.href = URL.createObjectURL(blob);
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (error) {
+      if (current()) setStatus(error.message);
+    } finally { button.disabled = false; }
+  }
+
   function renderStage() {
     if (!dlg) return;
     const stage = dlg.querySelector('#as-stage');
@@ -1620,7 +2014,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       box.innerHTML = `
         <i data-lucide="folder-audio" size="40"></i>
         <h3>Choose a voice line or sound clip</h3>
-        <p>Open a SoundBank, then choose a clip to preview or replace it.</p>
+        <p>Open a SoundBank or search by hero, subtitle or media ID. Select a clip to listen, extract it or edit the recording.</p>
+        <div class="as-shortcuts" role="group" aria-label="Keyboard shortcuts">
+          <kbd>↑</kbd><kbd>↓</kbd> Browse <kbd>Space</kbd> Play or pause <kbd>Ctrl S</kbd> Save edit
+        </div>
       `;
       stage.append(box);
       if (window.lucide) window.lucide.createIcons({ nodes: [box] });
@@ -1637,7 +2034,6 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     head.innerHTML = `
       <div>
         <div class="as-clip-crumb"></div>
-        <div class="as-selected-clip">Selected clip</div>
         <h3 class="as-clip-heading"></h3>
         <div class="as-specs"></div>
         <div class="as-edit-state" role="status"></div>
@@ -1649,16 +2045,19 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     `;
     head.querySelector('.as-clip-crumb').textContent =
       [clip.kind === 'bank' ? 'SoundBank: ' + (clip.bank_stem || clip.group_label || 'Unknown') : 'Streamed audio',
-        clip.group_label === clip.bank_stem ? null : clip.group_label, clip.locale || clip.source_folder, `#${clip.media_id}`]
+        showVoiceName(clip) ? clip.event :
+          clip.group_label === clip.bank_stem ? null : clip.group_label,
+        clip.locale || clip.source_folder, `#${clip.media_id}`]
         .filter(Boolean).join(' · ');
     displayClipHeading(head.querySelector('.as-clip-heading'), clip);
     const specs = head.querySelector('.as-specs');
     const specList = [
       wem.codec || 'WEM',
-      wem.sample_rate ? `${Math.round(wem.sample_rate / 1000)} kHz` : '',
+      wem.sample_rate ? `${wem.sample_rate / 1000} kHz` : '',
+      clip.kind === 'stream' ? 'Streamed' : '',
       wem.channels === 1 ? 'Mono' : wem.channels ? `${wem.channels} ch` : '',
       wem.duration ? `${Number(wem.duration).toFixed(2)}s` : '',
-      clip.voice_category,
+      showVoiceName(clip) ? '' : readableCategory(clip),
     ].filter(Boolean);
     for (const text of specList) {
       const chip = document.createElement('span');
@@ -1672,11 +2071,12 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     });
     const editState = head.querySelector('.as-edit-state');
     const updateEditState = () => {
-      const savedDsp = {...DEFAULT_DSP, ...(clip.dsp || {})};
-      const dirtyMix = clip.edited && Object.keys(DEFAULT_DSP).some(key => state.dsp[key] !== savedDsp[key]);
-      const mode = state.pendingFileName ? 'draft' : dirtyMix ? 'draft' : clip.edited ? 'saved' : 'original';
-      const label = state.pendingFileName ? 'Unsaved replacement'
-        : dirtyMix ? 'Unsaved mix changes' : clip.edited ? 'Saved to Mod tray' : 'No replacement';
+      const unsaved = dirtyMix();
+      const mode = state.pendingFileName || unsaved ? 'draft' : clip.edited ? 'saved' : 'original';
+      const label = state.pendingFileName === 'Original recording' ? 'Unsaved mix changes' : state.pendingFileName ? 'Unsaved replacement'
+        : unsaved ? 'Unsaved mix changes' : clip.edited ? 'Saved to Mod tray' : 'No replacement';
+      const clear = stage.querySelector('#as-clear-file-btn');
+      if (clear) clear.hidden = !state.pendingFileName && !unsaved;
       editState.dataset.state = mode;
       if (editState.textContent !== label) editState.textContent = label;
     };
@@ -1690,7 +2090,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     waveCard.innerHTML = `
       <div class="as-wave-canvas-wrap" id="as-wave-wrap" role="slider" aria-label="Playback position"
            aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-disabled="true" tabindex="-1"
-           title="Click or use arrow keys to seek">
+           title="Click, drag or use the arrow keys to seek">
         <canvas id="as-wave-canvas" aria-hidden="true"></canvas>
       </div>
       <div class="as-wave-notice" hidden></div>
@@ -1711,9 +2111,17 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       if (audioEl) audioEl.loop = state.loop;
     });
     const wrap = waveCard.querySelector('#as-wave-wrap');
-    wrap.addEventListener('click', e => {
+    const seekPointer = e => {
       const r = wrap.getBoundingClientRect();
-      seekToFraction((e.clientX - r.left) / Math.max(1, r.width));
+      seekToFraction((e.clientX - r.left - WAVE_INSET) / Math.max(1, r.width - WAVE_INSET * 2));
+    };
+    wrap.addEventListener('pointerdown', e => {
+      if (!e.isPrimary || e.button !== 0 || wrap.dataset.seekAvailable !== 'true') return;
+      wrap.setPointerCapture(e.pointerId);
+      seekPointer(e);
+    });
+    wrap.addEventListener('pointermove', e => {
+      if (wrap.hasPointerCapture(e.pointerId)) seekPointer(e);
     });
     wrap.addEventListener('keydown', e => {
       if (e.altKey || e.ctrlKey || e.metaKey || wrap.dataset.seekAvailable !== 'true') return;
@@ -1730,6 +2138,33 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       seekToFraction(target);
     });
     stage.append(waveCard);
+    const sources = document.createElement('div');
+    sources.className = 'as-source-actions';
+    sources.innerHTML = `
+      <span>Extract original</span>
+      <button type="button" class="btn as-subtle-btn" data-format="wav" aria-label="Extract original WAV">WAV</button>
+      <button type="button" class="btn as-subtle-btn" data-format="wem" aria-label="Extract original WEM">WEM</button>
+      <span class="as-source-spacer"></span>
+      <button type="button" class="btn as-subtle-btn" id="as-use-original" title="Adjust the original recording without importing a file">Edit original</button>
+      <button type="button" class="btn as-subtle-btn" id="as-mute" aria-pressed="${!!state.dsp.mute}">${state.dsp.mute ? 'Unmute' : 'Mute'}</button>`;
+    for (const button of sources.querySelectorAll('[data-format]')) {
+      button.addEventListener('click', () => extractOriginal(button, clip));
+    }
+    const useOriginal = sources.querySelector('#as-use-original');
+    useOriginal.disabled = !clip.original_wave;
+    useOriginal.addEventListener('click', () => handleDroppedFile(null));
+    const mute = sources.querySelector('#as-mute');
+    mute.disabled = !clip.original_wave && !hasEdited;
+    mute.addEventListener('click', () => {
+      if (!hasEdited) return handleDroppedFile(null, {mute: true});
+      state.dsp.mute = !state.dsp.mute;
+      mute.setAttribute('aria-pressed', String(state.dsp.mute));
+      mute.textContent = state.dsp.mute ? 'Unmute' : 'Mute';
+      updateEditState();
+      if (state.version !== 'edited') chooseAudition('edited', 'as-mute');
+      queueMix(0);
+    });
+    stage.append(sources);
 
     // 3. Universal Dropzone (WAV / WEM / MP3 / OGG / FLAC / M4A) — directly below playback
     const drop = document.createElement('div');
@@ -1739,24 +2174,26 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     drop.innerHTML = `
       <div class="as-drop-copy">
         <span class="as-drop-title"></span>
-        <span class="as-drop-hint">WAV, WEM, MP3, OGG, FLAC or M4A — converted automatically on save.</span>
+        <span class="as-drop-hint">WAV, WEM, MP3, OGG, FLAC or M4A</span>
       </div>
       <div class="as-drop-actions">
-        ${state.pendingFileName ? '<button type="button" class="btn as-subtle-btn" id="as-clear-file-btn" title="Discard staged replacement">Clear</button>' : ''}
+        <button type="button" class="btn as-subtle-btn" id="as-clear-file-btn" title="Discard unsaved audio changes" ${state.pendingFileName || dirtyMix() ? '' : 'hidden'}>Clear</button>
         <span class="btn"><i data-lucide="arrow-up-from-line" size="13"></i> Choose file…</span>
       </div>
       <input type="file" id="as-file-input" accept="audio/*,.wav,.wem,.mp3,.ogg,.flac,.m4a" hidden>
     `;
-    drop.querySelector('.as-drop-title').textContent = state.pendingFileName
+    drop.querySelector('.as-drop-title').textContent = state.pendingFileName === 'Original recording'
+      ? 'Editing the original recording' : state.pendingFileName
       ? `Replacement ready: ${state.pendingFileName} (drop another to swap)`
-      : 'Drop a replacement audio file here, or click to browse';
+      : 'Drop a replacement recording here';
     const fileInput = drop.querySelector('#as-file-input');
     drop.querySelector('#as-clear-file-btn')?.addEventListener('click', e => {
       e.stopPropagation();
       stopPlayback();
       clearReplacement();
       state.version = clip.edited ? 'edited' : 'original';
-      setStatus('Staged replacement cleared.');
+      state.dsp = {...DEFAULT_DSP, ...clip.dsp};
+      setStatus('Unsaved audio changes cleared.');
       renderStage();
     });
     drop.addEventListener('click', () => fileInput.click());
@@ -1798,8 +2235,8 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
             <span class="as-gain-head"><span>Extra gain</span><output id="as-gain-out"></output></span>
             <input type="range" id="as-gain" min="-12" max="12" step="0.5">
           </label>
-          <label class="as-field">Trim start (seconds)<input type="number" id="as-trim-start" min="0" step="0.05"></label>
-          <label class="as-field">Trim end (seconds)<input type="number" id="as-trim-end" min="0" step="0.05"></label>
+          <label class="as-field">Start at (seconds)<input type="number" id="as-trim-start" min="0" step="0.05"></label>
+          <label class="as-field">End at (seconds, 0 for full length)<input type="number" id="as-trim-end" min="0" step="0.05"></label>
           <label class="as-field">Fade in (ms)<input type="number" id="as-fade-in" min="0" max="5000" step="10"></label>
           <label class="as-field">Fade out (ms)<input type="number" id="as-fade-out" min="0" max="5000" step="10"></label>
         </div>
@@ -1813,7 +2250,12 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const fadeIn = mix.querySelector('#as-fade-in');
     const fadeOut = mix.querySelector('#as-fade-out');
 
-    lufsChk.checked = !!state.dsp.match_lufs;
+    lufsChk.checked = !!state.dsp.match_lufs && !!clip.original_wave;
+    lufsChk.disabled = !clip.original_wave || !hasEdited;
+    if (!hasEdited) {
+      for (const input of mix.querySelectorAll('.as-advanced input')) input.disabled = true;
+      mix.querySelector('.as-switch-copy span').textContent = 'Choose Edit original or add a recording to adjust the mix.';
+    }
     gainInput.value = String(state.dsp.gain_db ?? 0);
     gainOut.textContent = `${Number(state.dsp.gain_db || 0) >= 0 ? '+' : ''}${Number(state.dsp.gain_db || 0).toFixed(1)} dB`;
     trimStart.value = String(state.dsp.trim_start ?? 0);
@@ -1821,10 +2263,11 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     fadeIn.value = String(state.dsp.fade_in_ms ?? 0);
     fadeOut.value = String(state.dsp.fade_out_ms ?? 15);
 
-    lufsChk.addEventListener('change', () => { state.dsp.match_lufs = lufsChk.checked; updateEditState(); });
+    lufsChk.addEventListener('change', () => { state.dsp.match_lufs = lufsChk.checked; updateEditState(); queueMix(); });
     gainInput.addEventListener('input', () => {
       state.dsp.gain_db = parseFloat(gainInput.value) || 0;
       updateEditState();
+      queueMix();
       gainOut.textContent = `${state.dsp.gain_db >= 0 ? '+' : ''}${state.dsp.gain_db.toFixed(1)} dB`;
     });
     const syncOverlay = () => {
@@ -1833,7 +2276,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       state.dsp.fade_in_ms = Math.max(0, parseFloat(fadeIn.value) || 0);
       state.dsp.fade_out_ms = Math.max(0, parseFloat(fadeOut.value) || 0);
       updateEditState();
-      drawWaveform();
+      queueMix();
     };
     trimStart.addEventListener('input', syncOverlay);
     trimEnd.addEventListener('input', syncOverlay);
@@ -1848,15 +2291,15 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const subCard = document.createElement('section');
     subCard.className = 'as-subtitle-card' + (!clip.subtitle && !state.subEditorOpen && !state.subSearchOpen ? ' is-compact' : '');
     subCard.setAttribute('aria-label', 'Associated subtitle');
-    const srcLabel = ['soundbanks_info', 'locres', 'hero_voice'].includes(clip.subtitle_source)
-      ? 'Game subtitle'
+    const srcLabel = clip.subtitle_source === 'hero_voice'
+      ? 'Verified game subtitle'
       : clip.subtitle_source === 'custom'
         ? 'Custom note'
-        : clip.subtitle ? 'Linked' : '';
+        : clip.subtitle ? 'Project note' : '';
 
     subCard.innerHTML = `
       <div class="as-subtitle-top">
-        <span class="as-subtitle-eyebrow">Subtitle &amp; note${srcLabel ? ' <span class="as-sub-source"></span>' : ''}</span>
+        <span class="as-subtitle-eyebrow">${srcLabel ? '<span class="as-sub-source"></span>' : 'Project note'}</span>
         <div class="as-subtitle-actions">
           <button type="button" class="btn as-subtle-btn" id="as-find-sub-btn"><i data-lucide="search" size="13"></i> Find hero subtitle</button>
           <button type="button" class="btn as-subtle-btn" id="as-edit-sub-btn"><i data-lucide="pencil" size="13"></i> Edit note</button>
@@ -1866,18 +2309,22 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     `;
     const srcBadge = subCard.querySelector('.as-sub-source');
     if (srcBadge) srcBadge.textContent = srcLabel;
-    subCard.querySelector('.as-subtitle-quote').textContent = clip.subtitle
-      ? `“${clip.subtitle}”`
-      : 'No subtitle linked yet.';
+    subCard.querySelector('.as-subtitle-quote').textContent = clip.subtitle_source === 'hero_voice' && clip.subtitle
+      ? `“${clip.subtitle}”` : clip.subtitle || '';
+    subCard.querySelector('.as-subtitle-quote').hidden = !clip.subtitle;
 
     subCard.querySelector('#as-edit-sub-btn').addEventListener('click', () => {
       state.subEditorOpen = !state.subEditorOpen;
       renderStage();
+      dlg.querySelector(state.subEditorOpen ? '#as-label-input' : '#as-edit-sub-btn').focus();
     });
     subCard.querySelector('#as-find-sub-btn').addEventListener('click', () => {
       state.subSearchOpen = !state.subSearchOpen;
       renderStage();
-      if (state.subSearchOpen) searchHeroSubtitles(state.subSearchQuery);
+      if (state.subSearchOpen) {
+        dlg.querySelector('#as-sub-search-input').focus();
+        searchHeroSubtitles(state.subSearchQuery);
+      } else dlg.querySelector('#as-find-sub-btn').focus();
     });
 
     if (state.subEditorOpen) {
@@ -1893,7 +2340,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
           <button type="button" class="btn" id="as-cancel-sub-btn">Cancel</button>
         </div>
       `;
-      ed.querySelector('#as-label-input').value = clip.label_source === 'sheet' ? '' : clip.label || '';
+      ed.querySelector('#as-label-input').value = clip.label_source === 'custom' ? clip.label : '';
       ed.querySelector('#as-subtitle-input').value = clip.subtitle || '';
       ed.querySelector('#as-save-sub-btn').addEventListener('click', () => {
         saveSubtitleNote(
@@ -1904,6 +2351,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       ed.querySelector('#as-cancel-sub-btn').addEventListener('click', () => {
         state.subEditorOpen = false;
         renderStage();
+        dlg.querySelector('#as-edit-sub-btn').focus();
       });
       subCard.append(ed);
     }
@@ -1924,6 +2372,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       subCard.append(drawer);
     }
     secondary.append(subCard);
+    if (clip.subtitle) stage.insertBefore(subCard, waveCard);
     if (clip.kind === 'bank' && bankKey(clip)) secondary.append(renderTestTools(clip));
     stage.append(secondary);
 
@@ -1941,8 +2390,12 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       setCompactPane('browse');
       dialog.showModal();
     }
-    renderStage();
-    await loadCatalog();
+    if (!state.clip && state.selectedGameRel) {
+      await Promise.all([selectClip(state.selectedGameRel), loadCatalog()]);
+    } else {
+      renderStage();
+      await loadCatalog();
+    }
   }
 
   async function openClip(gameRel) {
@@ -1966,7 +2419,12 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     state.openBanks.add(key);
     await loadBankClips(key);
     if (clip === state.clip && dialog.open) {
-      dialog.querySelector(`[data-audio-bank="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest' });
+      const at = filterClips(state.clipsByBank[key], state.query, bank).findIndex(c => c.game_rel === clip.game_rel);
+      if (at >= CLIP_PAGE_SIZE) {
+        state.visibleClips.set(key, at + CLIP_PAGE_SIZE);
+        renderBrowser();
+      }
+      dialog.querySelector(`[data-audio-clip="${CSS.escape(clip.game_rel)}"]`)?.scrollIntoView({ block: 'nearest' });
     }
   }
 
@@ -1977,7 +2435,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     state.loadingClip = false;
     state.subSearchOpen = false;
     stopPlayback();
+    parkDraft();
     clearReplacement();
+    state.clip = null;
+    browseRequest?.abort();
     if (dlg?.open) dlg.close();
   }
 
