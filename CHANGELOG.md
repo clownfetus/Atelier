@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.23 — 2026-12-13
+
 ### Audio & Voice Studio
 
 - **Find a recording without opening every SoundBank.** Search by hero, costume, event, media ID or subtitle. You can browse past the first 150 clips in a bank and find loose recordings under **Streams**.
