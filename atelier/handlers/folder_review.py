@@ -86,7 +86,7 @@ def check(source, work, cache, project):
         rows = result["packages"]
         summary = {"ok": True, "checked": len(rows), "fixable": len(items), "packages": [
             {"name": row["name"], "issues": row["issues"], "skipped": row.get("skipped"),
-             "ready": bool(row.get("ready"))} for row in rows
+             "ready": bool(row.get("ready")), "link_count": len(row["links"])} for row in rows
         ]}
         if items:
             token = uuid.uuid4().hex

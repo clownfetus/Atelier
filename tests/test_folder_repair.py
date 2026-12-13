@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -29,10 +30,12 @@ class FolderRepairTests(unittest.TestCase):
         self.enterContext(patch.object(routes, "ASSETS_MODS", str(self.out)))
         self.enterContext(patch.object(routes, "ASSETS", str(self.root / "assets")))
         self.enterContext(patch.object(routes, "get_import_root", return_value=str(self.root / "project")))
-        self.enterContext(patch.object(index, "index_lookup", return_value={"characters/t_current.uasset": True}))
+        self.enterContext(patch.object(index, "index_lookup", return_value={
+            "characters/t_current.uasset": ("Characters/T_Current.uasset", "stock", folder_repair.MOUNT)}))
         self.enterContext(patch.object(index, "index_warnings", return_value=[]))
-        self.enterContext(patch("io_lib.parse_toc", side_effect=lambda path: path))
-        self.enterContext(patch("io_lib.parse_dir_index", side_effect=self.paths))
+        self.enterContext(patch("io_lib.parse_toc", side_effect=lambda path:
+                                SimpleNamespace(path=path, encrypted=True, chunk_ids=[b"\x01"] * len(self.paths(path)))))
+        self.enterContext(patch("io_lib.parse_dir_index", side_effect=lambda toc: self.paths(toc.path)))
         self.build = self.enterContext(patch.object(repatch, "repatch_mod", side_effect=self.build_copy))
 
     @staticmethod
@@ -179,6 +182,8 @@ class FolderRepairTests(unittest.TestCase):
         review = self.run_folder(folder_action="check")
         self.assertTrue(review["ok"], review)
         self.assertEqual(review["fixable"], 1)
+        self.assertEqual({row["name"]: row["link_count"] for row in review["packages"]},
+                         {"one.utoc": 1, "vfx.utoc": 0})
         self.assertFalse(self.out.exists())
         self.assertEqual(originals, {p: p.read_bytes() for p in self.mods.iterdir()})
         applied = self.run_folder(folder_action="fix", folder_token=review["folder_token"])

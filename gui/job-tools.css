@@ -15,6 +15,7 @@
 .job-body p, .bulk-body p { margin: 4px 0; line-height: 1.5; }
 .job-row { border: 1px solid var(--border); padding: 14px 16px; border-radius: var(--studio-shape-small); background: var(--bg2); box-shadow: var(--studio-elevation-card); transition: border-color var(--studio-motion-fast) var(--studio-easing); }
 .job-row:hover { border-color: var(--border2); }
+.job-row.job-repatch { cursor: pointer; }
 .job-state { float: right; font-size: var(--studio-text-detail); color: var(--muted); text-transform: capitalize; }
 .job-row .btn { margin: 8px 8px 0 0; }
 .job-path, .bulk-path { font: 400 var(--studio-text-micro)/1.45 var(--studio-mono); overflow-wrap: anywhere; color: var(--muted); }

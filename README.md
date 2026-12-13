@@ -209,6 +209,7 @@ Atelier is licensed under the [GNU General Public License v3](LICENSE). Marvel R
 - **Xzant** · [UAssetToolRivals](https://github.com/X-zant/UAssetToolRivals)
 - **Natimerry** · [repak-rivals retoc](https://github.com/natimerry/repak-rivals/)
 - **Saturn** · [Repak-X](https://github.com/X-zant/Repak-X) and [SpaceHost](https://spacedepot.github.io/SpaceHost/)
+- **0xSaturno** · [Mods No Worky](https://github.com/0xSaturno/mods-no-worky) for additional texture move data in Repatch
 - [**Psylocke.gg**](https://psylocke.gg/) and the [Starsong Game Data API](https://starsong.dev/docs/game-data-api) for hero and skin data and catalogue artwork
 - [**RivalSkins**](https://rivalskins.com/heroes/) for fallback catalogue artwork
 - **donutman07** · [Character IDs](https://github.com/donutman07/MarvelRivalsCharacterIDs/) for the offline reference

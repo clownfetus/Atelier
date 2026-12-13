@@ -67,15 +67,18 @@
     return result;
   }
   function notify(job, {update = true} = {}) {
+    // Activity and a job's own poll can arrive out of order.
+    const known = live.get(job.id);
+    if (known?.updated > job.updated) return known;
     const sig = JSON.stringify(job);
     const changed = liveSig.get(job.id) !== sig;
     live.set(job.id, job);
     liveSig.set(job.id, sig);
-    if (!changed) return false;
+    if (!changed) return job;
     window.dispatchEvent(new CustomEvent('atelier-job', {detail: job}));
     if (job.kind === 'export') window.AtelierExportReview?.jobProgress?.(job);
     if (update) updateActivity();
-    return true;
+    return job;
   }
   function updateActivity() {
     if (!activityButton) return;
@@ -123,6 +126,29 @@
     }, project);
     if (response.job) notify(response.job);
     return response;
+  }
+  function current(kind, project = window.atelierProject()) {
+    return [...live.values()].find(job => job.project === project && job.kind === kind && active.has(job.state));
+  }
+  function hide() {
+    overlay.classList.remove('active');
+    shownJobs = null;
+    activityButton.focus();
+  }
+  function linkRepatch(row, job) {
+    const open = el('button', 'Open Repatch', 'btn');
+    open.type = 'button';
+    row.classList.add('job-repatch');
+    row.append(open);
+    row.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (button && button !== open) return;
+      // Progress can change without rebuilding the row. Use its latest snapshot.
+      const latest = live.get(job.id);
+      if (!latest || latest.project !== window.atelierProject() || !active.has(latest.state)) return;
+      hide();
+      window.openRepatcher({job: latest});
+    });
   }
   function updateRowProgress(row, job) {
     const stage = row.querySelector('.job-stage'), counts = row.querySelector('.job-count');
@@ -220,6 +246,7 @@
       }
       const outputPath = result.replacement?.path || result.pak_path || result.pak;
       if (outputPath) row.append(el('p', outputPath, 'job-path'));
+      if (job.kind === 'repatch' && active.has(job.state) && window.openRepatcher) linkRepatch(row, job);
       if (job.state === 'running' && job.skip_mod?.token) {
         const candidate = job.skip_mod;
         const button = el('button', candidate.pending ? 'Skipping this mod…' : 'Skip this mod', 'btn');
@@ -301,9 +328,9 @@
     const result = await request('/api/jobs', {}, project);
     if (project !== window.atelierProject()) return;
     connectionNotice();
-    for (const job of result.jobs || []) notify(job, {update: false});
+    const rows = (result.jobs || []).map(job => notify(job, {update: false}));
     updateActivity();
-    render(result.jobs || []);
+    render(rows);
   }
   async function tick() {
     timer = 0;
@@ -335,7 +362,6 @@
     dismiss.append(icon); header.append(title, dismiss);
     body = el('div', undefined, 'job-body');
     const close = el('button', 'Close', 'btn');
-    const hide = () => { overlay.classList.remove('active'); shownJobs = null; activityButton.focus(); };
     dismiss.addEventListener('click', hide);
     close.addEventListener('click', hide);
     panel.append(header, body, close); overlay.append(panel); document.body.append(overlay);
@@ -371,6 +397,7 @@
     },
   };
   window.AtelierJobs = {
+    current,
     async run(path, options = {}) {
       // onUpdate receives each job snapshot, for a page that shows the stage in its own status line.
       const {project = window.atelierProject(), onUpdate, ...opts} = options;
@@ -382,14 +409,17 @@
       // Keep old callers and fixture responses compatible.
       if (!result.job_id) return result;
       if (result.job) notify(result.job);
+      return window.AtelierJobs.follow(result.job_id, project, onUpdate);
+    },
+    async follow(jobId, project, onUpdate) {
       let failures = 0;
       while (!hidden) {
         await delay(350);
         try {
-          const payload = await request('/api/jobs/' + encodeURIComponent(result.job_id), {}, project);
-          const job = payload.job;
-          if (!job) throw new Error('Job status is unavailable');
-          notify(job); failures = 0;
+          const payload = await request('/api/jobs/' + encodeURIComponent(jobId), {}, project);
+          if (!payload.job) throw new Error('Job status is unavailable');
+          const job = notify(payload.job);
+          failures = 0;
           try { onUpdate?.(job); } catch (_) {}
           if (!active.has(job.state)) return job.result || {ok: false, interrupted: job.state === 'interrupted', error: job.error || job.stage};
         } catch (error) {
@@ -401,7 +431,7 @@
       return {ok: false, error: 'This view was closed. Reopen Activity to check the job.'};
     },
     async cancelCurrent(kind, project = window.atelierProject()) {
-      const job = [...live.values()].find(j => j.project === project && j.kind === kind && active.has(j.state));
+      const job = current(kind, project);
       if (!job) return {ok: false, error: 'Waiting for the job to start. Check Activity.'};
       return cancel(job, project);
     },

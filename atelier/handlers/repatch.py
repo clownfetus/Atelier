@@ -1,4 +1,5 @@
 """Rebuild material and texture overrides and repair supported cooked assets."""
+from itertools import batched
 import os
 from pathlib import Path
 import re
@@ -10,7 +11,8 @@ import zipfile
 from atelier import hostos, jobs, mod_inputs
 from atelier.config import PAKS, _CACHE, USMAP, dir_glob, get_aes_key, project_base, validate_game_rel
 from atelier.handlers import cooked_repair as cooked
-from atelier.handlers.material_rebuild import decode_source, parameter_values, save_rebuilt_material, stage_rebuilt_material
+from atelier.handlers.material_rebuild import (MATERIAL_BATCH, decode_batch, decode_source, parameter_values,
+                                               save_rebuilt_material, stage_rebuilt_material)
 from atelier.paths import pak_game_path
 from atelier.repair_mappings import OlderMappings
 from atelier.storage import publish_files
@@ -192,6 +194,57 @@ def _restore_standalone_pak(source, out_base, work):
             "manifest": {"restored_pak_entries": count}}
 
 
+def _texture_packages(assets):
+    """Do not share a converted document between two packages mounted at the same path."""
+    packages, seen = {}, set()
+    for asset in assets:
+        if gr := _game_rel(asset):
+            if gr.casefold() in seen:
+                raise ValueError(f"Multiple packages use the same game path: {gr}")
+            seen.add(gr.casefold())
+            packages[gr] = asset
+    return packages
+
+
+def _repair_folder_materials(assets, clean_imports, links, stage, rebuilt):
+    """Decode in native batches, then update links and staged files in input order."""
+    materials = []
+    for asset in assets:
+        jobs.checkpoint()
+        if os.path.basename(asset).lower().startswith("mi_") and (gr := _game_rel(asset)) not in clean_imports:
+            materials.append((asset, gr))
+    if not materials:
+        return 0
+
+    work, mapping = links.work, links.mapping
+    older_mappings = OlderMappings(mapping)
+
+    number = recovered = 0
+    for group in batched(materials, MATERIAL_BATCH):
+        jobs.checkpoint()
+        decoded = decode_batch({gr: asset for asset, gr in group if gr}, mapping, work)
+        for asset, gr in group:
+            jobs.checkpoint()
+            number += 1
+            base = os.path.basename(asset)
+            jobs.progress(f"Checking material {number}/{len(materials)}: {base}")
+            try:
+                if gr is None:
+                    raise ValueError(f"path not under {_PREFIX}")
+                validate_game_rel(gr)
+                if gr in decoded:
+                    (document, _), used_older = decoded[gr], False
+                else:
+                    (document, _), used_older = decode_source(asset, gr, mapping, older_mappings, work, uat)
+                if relinked := links.repair_material(stage, gr, document):
+                    rebuilt.append(relinked)
+                    recovered += int(used_older)
+            except Exception as error:
+                kept = "kept original cooked material. " if gr is not None else ""
+                links.skipped.append(f"{gr or base}: {kept}{error}")
+    return recovered
+
+
 def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cooked_args, package, unlock,
                          before_project_save, *, texture_options=None, links_only=False):
     combined = cooked_args is not None
@@ -226,7 +279,7 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
         if lookup and not index.index_warnings():
             preflight = repair_import_scan.inspect(utocs[0], lookup)
             clean_imports = preflight.clean
-            if preflight.vfx_only or (clean_imports and set(preflight.assets) == clean_imports):
+            if preflight.unchanged:
                 return {"ok": True, "unchanged": True, "skipped": [],
                         "vfx_only": preflight.vfx_only, "manifest": {
                             "packages": len(preflight.assets), "supplied_materials": list(preflight.materials)}}
@@ -259,7 +312,6 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
     stage = os.path.join(work, "stage"); os.makedirs(stage)
     applied, rebuilt_assets = [], []
     project_materials, project_textures = [], []
-    older_mappings = OlderMappings(USMAP)
     manifest = {"packages": len(assets), "materials": 0, "textures": 0, "skipped": 0,
                 "staged_project": 0, "recovered_materials": 0}
     if combined:
@@ -276,28 +328,24 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
         from atelier.handlers.texture_repair import TextureRepair
         jobs.progress("Checking for moved textures…")
         try:
-            packages = {gr: asset for asset in assets if (gr := _game_rel(asset))}
+            packages = _texture_packages(assets)
             if links_only:
                 manifest["supplied_materials"] = [gr for gr in packages if os.path.basename(gr).lower().startswith("mi_")]
             links = TextureRepair(packages, work, USMAP, skipped, texture_options.get("extra_links", []))
             links.add_materials(stage, rebuilt_assets)
         except (ValueError, OSError, RuntimeError, SubprocessError) as error:
             return {"ok": False, "error": f"Could not check moved textures. {error}", "skipped": skipped}
-    material_count = sum(os.path.basename(asset).lower().startswith("mi_") for asset in assets)
-    material_number = 0
-    for position, asset in enumerate(assets, 1):
+    if links_only:
+        manifest["recovered_materials"] = _repair_folder_materials(assets, clean_imports, links, stage, rebuilt_assets)
+        to_rebuild = ()
+    else:
+        # Only single-package repatches rebase numeric overrides and rebuild textures.
+        older_mappings = OlderMappings(USMAP)
+        to_rebuild = assets
+    for position, asset in enumerate(to_rebuild, 1):
         base = os.path.basename(asset)
         gr = _game_rel(asset)
-        if links_only:
-            jobs.checkpoint()
-            if not base.lower().startswith("mi_"):
-                continue
-            material_number += 1
-            if gr in clean_imports:
-                continue
-            jobs.progress(f"Checking material {material_number}/{material_count}: {base}")
-        else:
-            jobs.progress(f"Rebuilding {base}", position, len(assets))
+        jobs.progress(f"Rebuilding {base}", position, len(to_rebuild))
         if gr is None:
             skipped.append(f"{base}: path not under {_PREFIX}")
             continue
@@ -309,8 +357,6 @@ def _repatch_mod_in_work(mod_source, out_base, aes, work, stage_as_project, cook
                 if links and (relinked := links.repair_material(stage, gr, source_doc)):
                     rebuilt_assets.append(relinked)
                     manifest["recovered_materials"] += int(recovered)
-                    continue
-                if links_only:
                     continue
                 edits = parameter_values(source_export)
                 if not edits:

@@ -8,10 +8,11 @@ import hashlib
 import json
 import math
 import os
+from pathlib import Path
 import struct
 import tempfile
 
-from atelier import config, jobs
+from atelier import config, jobs, tools
 from atelier.handlers import material
 from atelier.paths import pak_game_path
 from atelier.properties import mark_changed
@@ -193,6 +194,10 @@ def _decode(asset, game_rel, mapping, work, converter):
         with open(expected, encoding="utf-8-sig") as stream:
             document = json.load(stream)
 
+    return _validated(document, game_rel, mapping)
+
+
+def _validated(document, game_rel, mapping):
     if not isinstance(document, dict) or not isinstance(document.get("Exports"), list):
         raise ValueError("Material conversion produced invalid JSON")
     _fields(document["Exports"], "the exports table")
@@ -203,6 +208,71 @@ def _decode(asset, game_rel, mapping, work, converter):
     if _tag(export) != "NormalExport" or not isinstance(export.get("Data"), list):
         raise ValueError("MaterialInstanceConstant conversion produced invalid export data")
     return document, export
+
+
+# Bound resident documents and the time between progress updates. UAssetTool
+# parallelises each batch internally, loading the mapping once for all files.
+MATERIAL_BATCH = 16
+
+
+def _batch(action, files, mapping, output):
+    """Use fresh output paths and accept a batch only when every file was converted."""
+    paths = {owner: Path(path).resolve() for owner, path in files.items()}
+    if (len(paths) < 2 or len(set(paths.values())) != len(paths)
+            or not all(path.is_file() for path in paths.values())):
+        return {}
+    base = Path(os.path.commonpath([p.parent for p in paths.values()]))
+    suffix = ".json" if action == "batch_to_json" else ".uasset"
+    targets = {owner: output / path.relative_to(base).with_suffix(suffix) for owner, path in paths.items()}
+    jobs.checkpoint()
+    result = tools.uat_json({"action": action, "file_paths": list(map(str, paths.values())),
+                             "base_path": str(base), "output_path": str(output.resolve()),
+                             "usmap_path": os.path.abspath(mapping)})
+    jobs.checkpoint()
+    counts = result.get("data")
+    if (result.get("success") and isinstance(counts, dict) and counts.get("success_count") == len(paths)
+            and counts.get("fail_count") == 0 and all(p.is_file() and p.stat().st_size for p in targets.values())):
+        return targets
+    return {}
+
+
+def decode_batch(files, mapping, work):
+    """Leave unsupported workers, raw exports and invalid documents to the individual reader."""
+    if len(files) < 2 or not mapping or not os.path.isfile(mapping):
+        return {}
+    documents = {}
+    try:
+        with tempfile.TemporaryDirectory(prefix=".read-", dir=work) as folder:
+            outputs = _batch("batch_to_json", files, mapping, Path(folder))
+            for owner, path in outputs.items():
+                jobs.checkpoint()
+                try:
+                    with path.open(encoding="utf-8-sig") as stream:
+                        documents[owner] = _validated(json.load(stream), owner, mapping)
+                except (ValueError, RuntimeError, OSError):
+                    continue
+    except (ValueError, RuntimeError, OSError):
+        return {}
+    return documents
+
+
+def compile_batch(documents, mapping, folder):
+    """Keep all batch output private until the worker confirms the entire group."""
+    if len(documents) < 2 or not mapping or not os.path.isfile(mapping):
+        return {}
+    try:
+        files = {}
+        for owner, document in documents.items():
+            jobs.checkpoint()
+            config.validate_game_rel(owner)
+            path = Path(folder, "in", owner + ".json")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("x", encoding="utf-8") as stream:
+                json.dump(document, stream)
+            files[owner] = path
+        return _batch("batch_from_json", files, mapping, Path(folder, "out"))
+    except (ValueError, RuntimeError, OSError):
+        return {}
 
 
 def decode_source(asset, game_rel, mapping, older_mappings, work, converter):

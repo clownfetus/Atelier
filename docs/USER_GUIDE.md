@@ -125,7 +125,9 @@ Open **Mods → Repair mods folder**, then choose **Check folder** to check the
 installed mods folder and its subfolders. For a different collection open
 **Menu → Repatch a mod**, choose a folder, then choose **Check folder**.
 Atelier prepares verified repairs privately without changing the original mods.
-VFX-only mods are skipped; mixed costume and VFX mods are still checked.
+**Ready to fix** shows how many texture links each repair restores.
+**No moved texture links found** lists mods that need no changes for this check.
+Atelier skips VFX-only mods but checks mixed costume and VFX mods.
 
 When the check finds a verified replacement, **Fix mods** becomes available.
 Close Marvel Rivals and leave Clean Test before fixing. Atelier backs up each
@@ -135,13 +137,18 @@ unverified results stay unchanged in **Needs review**. If files or the game
 change, check the folder again. ZIP archives with more than one mod package
 must be extracted to a loose folder before bulk replacement.
 
+You can close Repatch while it runs. Reopen it from the menu or select the
+running job in **Activity** to see the same progress. If the check finishes
+while the window is closed, reopen Repatch to see the results.
 During the check, **Skip this mod** in **Activity** leaves the current original
 alone and continues with the next mod. **Cancel** discards the unfinished check.
 Once verified replacements start publishing, Atelier finishes each replacement
 as a complete file set.
 
 When a texture moves into a shared folder, Atelier can reconnect the original costume’s
-materials to the mod’s texture. This keeps other costumes using the shared game texture.
+materials, including known VFX materials, to the mod’s texture. This keeps other costumes
+using the shared game texture. A texture can still exist at its original path even if
+some materials have switched to another one.
 For an old material with a missing game texture, Atelier follows the original material
 slots to a single texture in the current installation. Missing or conflicting evidence
 goes to review. A successful file check still needs a visual check in game.

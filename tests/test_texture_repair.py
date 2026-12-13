@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from atelier import config, index, texture_history
 from atelier.handlers import cooked_repair, material, mod_open, repatch, texture_repair as repair
+from scripts import import_texture_moves
 from scripts.update_texture_bindings import capture, extend
 
 
@@ -224,6 +225,54 @@ class TextureRepairTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "read-back"):
             plan.verify(self.root)
 
+    def test_a_still_mounted_texture_only_repairs_the_verified_moved_slot(self):
+        self.lookup.update(mounted(OLD))
+        # Both owners used this texture in older builds. Only Lobby has a known move.
+        with patch.object(texture_history, "moves_for", return_value=[(LOBBY, "BaseColor", SHARED)]):
+            plan = self.plan({OLD: self.tex})
+            plan.add_materials(self.root, self.files)
+        self.assertEqual(plan.changes, [{"material": LOBBY, "slot": "BaseColor", "before": SHARED, "after": OLD}])
+        self.assertEqual(self.skips, [])
+        plan.verify(self.root)
+        self.assertFalse(Path(self.root, PREFIX, OWNER + ".uasset").exists())
+
+    def test_verified_moves_respect_already_correct_and_subsequently_changed_slots(self):
+        self.lookup.update(mounted(OLD))
+        self.game = {OWNER: document(OLD), LOBBY: document(OTHER)}
+        rows = [(path, "BaseColor", SHARED) for path in (OWNER, LOBBY)]
+        with patch.object(texture_history, "moves_for", return_value=rows):
+            plan = self.plan({OLD: self.tex})
+            plan.add_materials(self.root, self.files)
+        self.assertEqual(self.files, [])
+        self.assertEqual(plan.changes, [])
+        self.assertEqual(len(self.skips), 1)
+        self.assertIn(LOBBY, self.skips[0])
+
+    def test_verified_move_never_overrides_a_bundled_owner_or_current_texture(self):
+        rows = [(OWNER, "BaseColor", SHARED)]
+        self.history[OLD] = [[OWNER, "BaseColor"]]
+        with patch.object(texture_history, "moves_for", side_effect=lambda path: rows if path == OLD else ()):
+            for supplied in (OWNER, SHARED):
+                with self.subTest(supplied=supplied):
+                    plan = self.plan({OLD: self.tex, supplied: self.tex})
+                    plan.add_materials(self.root, self.files)
+                    self.assertEqual(self.files, [])
+                    self.assertEqual(plan.unlinked, [])
+                    self.assertEqual(plan.changes, [])
+                    self.assertEqual(self.skips, [])
+
+    def test_missing_import_uses_verified_move_but_rejects_changed_target_without_history(self):
+        self.history.clear()
+        with patch.object(texture_history, "moves_for", return_value=[(LOBBY, "BaseColor", SHARED)]):
+            source = document(OLD, kind="Object")
+            self.plan().repair_material(self.root, OWNER, source)
+            self.assertEqual(material._mat_textures(source), {"BaseColor": SHARED})
+            self.game[LOBBY] = document(OTHER)
+            changed = document(OLD, kind="Object")
+            self.assertIsNone(self.plan().repair_material(self.root, OWNER, changed))
+        self.assertEqual(changed, document(OLD, kind="Object"))
+        self.assertIn("changed again", self.skips[0])
+
     def test_reference_only_uses_live_slot_after_a_second_rename_and_keeps_cooked_properties(self):
         future = "Characters/Shared/New/T_Renamed"
         self.lookup.update(mounted(future))
@@ -414,6 +463,67 @@ class TextureRepairTests(unittest.TestCase):
 
 
 class CatalogueTests(unittest.TestCase):
+    def test_phoenix_gains_four_normal_map_links_and_mounted_storm_textures_stay_unchanged(self):
+        phoenix = "Characters/1054/1054001/Texture/T_1054001_Head_N"
+        storm = ["Characters/1015/1015503/Texture/T_1015503_" + suffix
+                 for suffix in ("Equip_01_D", "Body_D", "Body_N")]
+        with (patch.object(index, "index_lookup", return_value=mounted(*storm)),
+              patch.object(index, "index_warnings", return_value=[]),
+              patch.object(texture_history, "retired", return_value={})):
+            plan = repair.TextureRepair({}, "", "", [])
+        known = set(plan._bindings(phoenix))
+        targets = plan._repair_targets(phoenix)
+        self.assertEqual(len(known), 6)
+        self.assertEqual({key for key, target in targets.items() if target is None}, known)
+        added = set(targets) - known
+        self.assertEqual(len(added), 4)
+        for owner, slot in added:
+            self.assertTrue(owner.startswith("VFX/Materials/Characters/1054/"))
+            self.assertEqual(slot, "Normal")
+            self.assertEqual(targets[owner, slot], "Characters/Common/Textures/T_Common_Head_N_1054_100")
+        for path in storm:
+            self.assertFalse(texture_history.moves_for(path))
+            self.assertEqual(plan._repair_targets(path), {})
+
+    def test_move_capture_only_accepts_unique_live_character_texture_slots(self):
+        vfx = "VFX/Materials/Characters/1000/Materials/1000001/MI_Head"
+        unsupported = "UI/MI_Icon"
+        lookup = mounted(OWNER, LOBBY, vfx, unsupported, SHARED, OTHER)
+        lookup[OTHER.lower() + ".uasset"] = (OTHER + ".uasset", "other.utoc", "Engine/Content/")
+
+        def row(owner, old=OLD, new=SHARED, ambiguous="0"):
+            return "\t".join([repair.GAME + owner, repair.GAME + old, repair.GAME + new, ambiguous])
+
+        rows = [row(OWNER), row(OWNER), row(vfx), row(LOBBY, ambiguous="1"),
+                row(unsupported), row(LOBBY, new=OTHER), row(LOBBY, new="Characters/T_Missing"),
+                row(LOBBY, old="UI/T_Icon"), row("Characters/Missing/MI_Head")]
+        data = {"textures": {"BaseColor": SHARED.lower()}, "texture_classes": {"BaseColor": "Texture2D"}}
+        calls = []
+
+        def read(owner):
+            calls.append(owner)
+            return data
+
+        moves = import_texture_moves.verified_moves(rows, lookup, read)
+        self.assertEqual(calls, [OWNER, vfx])
+        self.assertEqual(moves, {OLD: [(OWNER, "BaseColor", SHARED), (vfx, "BaseColor", SHARED)]})
+        for textures, kind in (({"A": SHARED, "B": SHARED}, "Texture2D"),
+                               ({"A": SHARED, "B": OLD}, "Texture2D"),
+                               ({"A": SHARED}, "TextureCube"), ({"A": OTHER}, "Texture2D")):
+            with self.subTest(textures=textures, kind=kind):
+                data = {"textures": textures, "texture_classes": dict.fromkeys(textures, kind)}
+                self.assertEqual(import_texture_moves.verified_moves([row(OWNER)], lookup, read), {})
+
+    def test_move_capture_rejects_an_unreviewed_table_before_reading_the_game(self):
+        with TemporaryDirectory() as root, patch.object(index, "index_lookup") as lookup:
+            table, output = Path(root, "input.gz"), Path(root, "output.gz")
+            table.write_bytes(b"unreviewed")
+            output.write_bytes(b"previous catalogue")
+            with self.assertRaisesRegex(ValueError, "reviewed"):
+                import_texture_moves.build(table, output)
+            lookup.assert_not_called()
+            self.assertEqual(output.read_bytes(), b"previous catalogue")
+
     def test_reader_and_index_compare_before_cache_publication(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.object(config, "DATA_ROOT", str(root)))

@@ -15,6 +15,7 @@ Atelier's GPL-covered code is distributed under the GNU General Public License, 
 - Xzant — [UAssetToolRivals](https://github.com/X-zant/UAssetToolRivals)
 - Natimerry — [repak-rivals retoc](https://github.com/natimerry/repak-rivals/)
 - Saturn — [Repak-X](https://github.com/X-zant/Repak-X) and [SpaceHost](https://spacedepot.github.io/SpaceHost/)
+- 0xSaturno — [Mods No Worky](https://github.com/0xSaturno/mods-no-worky) supplied the [additional texture move data](atelier/vendor/mods_no_worky/NOTICE.md) for Repatch.
 - [Psylocke.gg](https://psylocke.gg/) and the [Starsong Game Data API](https://starsong.dev/docs/game-data-api) — hero and skin data and catalogue artwork
 - [RivalSkins](https://rivalskins.com/heroes/) — fallback catalogue artwork
 - donutman07 — [Marvel Rivals Character IDs](https://github.com/donutman07/MarvelRivalsCharacterIDs/) offline reference

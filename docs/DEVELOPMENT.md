@@ -104,11 +104,18 @@ older mappings only for reading supported older packages.
   is no longer available, use `--previous-cache <old _cache directory>` with a
   matching clean index and original native material previews. Only cached materials
   can be recovered this way. Use `--output <file>` for a separate catalogue.
+- [Additional move data](../atelier/vendor/mods_no_worky/NOTICE.md) comes from
+  Mods No Worky. Run `python scripts/import_texture_moves.py moved-textures.tsv.gz`
+  with the pinned input and a complete game index. This pairs each unambiguous
+  character move with one live Texture2D slot, including character VFX. A link
+  supported only by this table must still match the verified stock texture at
+  repair time. Review the input checksum, build and attribution together on updates.
 - Review additions as path and slot metadata only. Never ship caches, keys, material
   values or images. Both forms of history retain earlier names through repeated moves.
   New textures need a catalogue entry or an observed binding before they disappear.
 
-Run `python -m unittest tests.test_texture_repair tests.test_folder_repair` and the
+Run `python -m unittest discover -s tests -p "test_folder*.py"`,
+`python -m unittest tests.test_texture_repair tests.test_repair_import_scan` and the
 `--mod-repair-only` browser smoke. For a native check, use an isolated data directory
 and copies of an old texture override, an old material and a current mod. Compare input
 hashes and verify the packed inventory and changed slots after unpacking. Check
