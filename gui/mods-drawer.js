@@ -56,7 +56,7 @@
       '<div class="md-repair" id="md-repair" hidden>' +
         '<div class="md-head-actions">' +
           '<button type="button" class="btn" id="md-repair-copies">Repair mods folder</button>' +
-          '<span class="muted">Saves separate copies</span>' +
+          '<span class="muted">Saves copies by default</span>' +
         '</div>' +
         '<details>' +
           '<summary>Check or replace installed mods</summary>' +

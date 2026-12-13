@@ -78,9 +78,11 @@
 
 If your recolour stopped working after 11.5, the texture might have moved. A lot of the textures that used to sit in each costume’s folder are now shared between skins.
 
-Open **Mods** next to **Launch game** and click **Repair mods folder**. You can do the whole folder in one go, including the subfolders. Atelier saves separate copies and leaves your installed mods alone.
+Open **Mods** next to **Launch game** and click **Repair mods folder**. Choose **Check folder** to review the repairs, including mods in subfolders. **Save copies** keeps your originals unchanged.
 
-Click **Show report and copies** when it’s done. Try the copies in **Repaired** with the originals switched off. If two mods change the same material, check **Review** before installing either one.
+Click **Show report and copies** when it’s done. Try the copies in **Repaired** with the originals switched off. If two mods change the same material, look under **Needs review**.
+
+To fix the original files in place, tick **Replace original mods after fixing** and choose **Replace originals**. Atelier backs up each mod first. You can find the backups again in **Activity**.
 
 - To check a download or another folder, go to **Menu → Repatch a mod**. You can also [link a missing texture yourself](docs/USER_GUIDE.md#repatch-one-package).
 - Want to edit it? [**Open a mod**](docs/USER_GUIDE.md#open-a-cooked-mod) works with the original and the repaired copy. Open the copy and tick the material and its textures together to keep the fix.

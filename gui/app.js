@@ -3578,10 +3578,27 @@ function _captureExportReview() {
   const modsPath = _modsFolderSet ? _modsFolderPath : "";
   const copyToMods = _copyToMods && !!modsPath;
   const included = [], excluded = [];
+  // build_mod always stages a model's bundled material, even when its own
+  // checkbox is off. Keep the user's actual selection intact for profiles.
+  const bundled = new Set(items.filter(i => i.selected && i.file_type === "mesh" && i.game_rel)
+    .flatMap(i => i.export_links || []));
   for (const item of items) {
+    if (!item.selected && item.file_type === "material" && bundled.has(item.game_rel)) {
+      included.push(Object.freeze({...item, includedWithModel: true}));
+      continue;
+    }
     const reason = item.selected ? _exportBlockReason(item) : "Not selected";
     if (reason) excluded.push(Object.freeze({...item, reason}));
     else included.push(Object.freeze(item));
+  }
+  const textures = new Map(items.filter(i => i.file_type === "texture").map(i => [i.game_rel, i]));
+  const missingLinks = [];
+  for (const item of included) {
+    if (item.file_type !== "material") continue;
+    for (const target of item.export_links || []) {
+      const texture = textures.get(target);
+      if (!texture?.selected) missingLinks.push({material: item.game_rel, target, available: !!texture});
+    }
   }
   // Compare the editable filename separately so a rename cannot refresh stale edits or settings.
   const fingerprint = JSON.stringify({
@@ -3591,12 +3608,26 @@ function _captureExportReview() {
   });
   return Object.freeze({project: _activeProjectName, modName, included: Object.freeze(included),
     excluded: Object.freeze(excluded), skipped: excluded.filter(i => i.selected).length,
-    copyToMods, modsPath, fingerprint});
+    missingLinks, copyToMods, modsPath, fingerprint});
 }
 
 function _exportReviewCurrent(snapshot) {
   const current = _captureExportReview();
   return snapshot.fingerprint === current.fingerprint && snapshot.modName === current.modName;
+}
+
+function _includeLinkedTextures(snapshot) {
+  if (!_exportReviewCurrent(snapshot)) {
+    window.AtelierExportReview.notice("The project or selection changed. Refresh the review before including textures.");
+    return;
+  }
+  const paths = new Set(snapshot.missingLinks.filter(link => link.available).map(link => link.target));
+  for (const item of Object.values(sidebarData)) {
+    if (item.file_type === "texture" && paths.has(item.game_rel)) item.selected = true;
+  }
+  renderSidebar();
+  saveSelection();
+  return doInstallMod();
 }
 
 function _blockExportForDrafts(snapshot = null) {
@@ -3636,6 +3667,12 @@ function _blockExportForDrafts(snapshot = null) {
 async function _confirmExportReview(snapshot, extra = null) {
   if (_exportReviewChecking || _exportRunningCount) return;
   if (_blockExportForDrafts(snapshot)) return;
+  if (!extra && snapshot.missingLinks?.length) {
+    const message = "Include the linked textures or untick the affected material before exporting.";
+    if (window.AtelierExportReview) window.AtelierExportReview.notice(message);
+    else toast(message, "warning");
+    return;
+  }
   if (!_exportReviewCurrent(snapshot)) {
     window.AtelierExportReview?.notice("The project, selected edits or export settings changed. Refresh the review before exporting.");
     return;
@@ -3655,7 +3692,8 @@ async function _confirmExportReview(snapshot, extra = null) {
     const mergedExtra = snapshot.releaseKit
       ? { ...(extra || {}), body: { ...(extra?.body || {}), release_kit: true } }
       : extra;
-    await _runInstall(snapshot.modName, snapshot.included, snapshot.skipped,
+    const selected = snapshot.included.filter(item => !item.includedWithModel);
+    await _runInstall(snapshot.modName, selected, snapshot.skipped,
       snapshot.copyToMods, snapshot.project, snapshot, mergedExtra, replacementCheck);
   };
   const destinationCheck = new AbortController();
@@ -3774,6 +3812,7 @@ async function doInstallMod() {
   const swapper = await _skinSwapperOffer(snapshot);
   window.AtelierExportReview.open(Object.freeze({...snapshot, profileCount}), {
     confirm: reviewed => _confirmExportReview(reviewed),
+    includeLinkedTextures: _includeLinkedTextures,
     batchExport: reviewed => _runBatchProfileExport(reviewed),
     refresh: doInstallMod, settings: openPaths,
     locateTexture: item => locateExportTexture(snapshot.project, item),

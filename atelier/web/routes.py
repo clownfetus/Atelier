@@ -968,8 +968,13 @@ def api_imported():
 def _imported_items(game_rel=None):
     items = all_imported() if game_rel is None else all_imported(game_rel)
     from atelier.ui_preview import saved_preview
+    from atelier.handlers.meshtextures import dependencies as bundled_materials
     for item in items:
         item['modified'] = item['mtime']
+        if item['file_type'] == 'material':
+            item['export_links'] = _material_mod.export_texture_links(item['game_rel'])
+        elif item['file_type'] == 'mesh':
+            item['export_links'] = bundled_materials(item['game_rel'])
         hidden = item.get('opts', {}).get('hidden_sections') or []
         if item['file_type'] == 'mesh' and hidden:
             item['name'] += f" · {len(hidden)} hidden section{'s' if len(hidden) != 1 else ''}"
@@ -2181,8 +2186,8 @@ def api_repatch():
         title = "Repatch mod"
         if body.get("folder_repair") is True:
             action = body.get("folder_action")
-            title = ("Check mods folder" if action == "check" else "Fix checked mods" if action == "fix"
-                     else "Repair moved textures in mods folder")
+            title = {"check": "Check mods folder", "copy": "Save repaired copies", "fix": "Fix checked mods"}.get(
+                action, "Repair moved textures in mods folder")
         return _submit_job("repatch", title, lambda job: _repatch_payload(body))
     response.content_type = "application/json"
     return json.dumps(_repatch_payload(body))
@@ -2197,7 +2202,7 @@ def _repatch_payload(body):
         if not src or not os.path.isdir(src):
             return {"ok": False, "error": "Set your mods folder in Settings or choose a folder in Repatch."}
         if body.get("stage_as_project") or body.get("replace_original"):
-            return {"ok": False, "error": "Folder repair saves separate copies only."}
+            return {"ok": False, "error": "Use Check folder before saving copies or replacing originals."}
     if not src or not os.path.exists(src):
         return {"ok": False, "error": "Pick a mod file first."}
     from atelier import mod_inputs
@@ -2218,14 +2223,16 @@ def _repatch_payload(body):
             project = get_import_root()
             if action == "check":
                 return folder_review.check(src, work, _CACHE, project)
-            if action == "fix":
+            if action in ("copy", "fix"):
                 try:
+                    if action == "copy":
+                        return folder_review.save_copies(src, body.get("folder_token"), ASSETS_MODS, project)
                     return folder_review.fix(src, body.get("folder_token"), work,
                                              os.path.join(ASSETS, "repatch-backups"), project,
                                              configured=configured_folder)
                 except folder_review.NeedsCheck as error:
                     return {"ok": False, "needs_check": True, "error": str(error)}
-            return {"ok": False, "error": "Choose Check folder or Fix mods."}
+            return {"ok": False, "error": "Choose Check folder, Save copies or Replace originals."}
         repatch_replace.recover(src)
         replace_original = body.get("replace_original") is True
         cooked = body.get("cooked_repair")

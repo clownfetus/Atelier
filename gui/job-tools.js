@@ -30,7 +30,12 @@
   }
   function jobGlyph(job) {
     if (active.has(job.state)) return 'busy';
-    if (job.state === 'succeeded') return job.result?.batch?.review || (job.result?.skipped || []).length ? 'warning' : 'success';
+    if (job.state === 'succeeded') {
+      const {batch, packages, skipped} = job.result || {};
+      const partial = job.kind === 'repatch' && (batch?.user_skipped || batch?.vfx_skipped ||
+        packages?.some(item => item.skipped || item.issues?.length || item.fixed === false));
+      return partial || batch?.review || skipped?.length ? 'warning' : 'success';
+    }
     if (job.state === 'cancelled') return 'info';
     return 'error';
   }
@@ -174,6 +179,71 @@
     });
     return [action,notice];
   }
+  function revealButton(job, label, input) {
+    const reveal = el('button', label, 'btn');
+    reveal.type = 'button';
+    reveal.addEventListener('click', async () => {
+      try {
+        const opened = await request('/api/open_export_folder', {method:'POST', body:JSON.stringify(input)}, job.project);
+        if (!opened.ok) throw Error(opened.error || 'Could not show the selected files.');
+      } catch (error) { window.toast?.(error.message, 'warning'); }
+    });
+    return reveal;
+  }
+  function packageOutcome(item) {
+    if (item.fixed !== undefined) return item.fixed ? 'Replaced' : 'Not replaced';
+    if (item.skipped) return item.skipped;
+    if (item.files?.length) return item.issues?.length ? 'Copy saved for review' : 'Copy saved';
+    if (item.copy_only) return 'Copy only';
+    if (item.ready) return 'Ready to fix';
+    return item.issues?.length ? 'Needs review' : 'Unchanged';
+  }
+  function folderResults(row, job, expanded) {
+    const {batch, checked, fixable, copyable = fixable, fixed, packages = [], report} = job.result;
+    if (batch) {
+      const skipped = (batch.user_skipped || 0) + (batch.vfx_skipped || 0);
+      row.append(el('p', `${batch.checked} scanned · ${batch.saved} saved · ${batch.review} to review`
+        + (skipped ? ` · ${skipped} skipped` : '')));
+      if (report) row.append(revealButton(job, 'Show report and copies', {select:report}));
+    } else if (fixed !== undefined) {
+      const failed = packages.length - fixed;
+      row.append(el('p', (fixed === 1 ? '1 mod replaced' : `${fixed} mods replaced`)
+        + (failed ? ` · ${failed} not replaced` : '')));
+    } else {
+      const copyOnly = copyable - fixable;
+      row.append(el('p', `${checked} checked · ${fixable} ready to fix`
+        + (copyOnly ? ` · ${copyOnly} copy only` : '') + ' · No mods were replaced.'));
+    }
+    if (!packages.length) return;
+    const details = el('details', undefined, 'job-folder-details');
+    details.append(el('summary', fixed ? 'Mod details and backups' : 'Mod details'));
+    row.append(details);
+    // History can contain several large folders. Build the lists only when requested.
+    function showPackages() {
+      if (!details.open || details.querySelector('ul')) return;
+      const list = el('ul');
+      for (const item of packages) {
+        const entry = el('li');
+        const info = el('div', item.name + ' · ' + packageOutcome(item));
+        if (item.copy_only) info.append(el('p', item.copy_only));
+        const issues = item.issue ? [item.issue] : item.issues || [];
+        for (const issue of issues) info.append(el('p', issue, 'warning'));
+        entry.append(info);
+        if (item.fixed && item.backup) {
+          const backup = revealButton(job, 'Show backup', {select:item.backup});
+          backup.setAttribute('aria-label', 'Show backup for ' + item.name);
+          entry.append(backup);
+        }
+        list.append(entry);
+      }
+      details.append(list);
+    }
+    details.addEventListener('toggle', showPackages);
+    if (expanded) {
+      details.open = true;
+      showPackages();
+    }
+  }
   function render(rows) {
     const signature = JSON.stringify([window.atelierProject(), rows]);
     if (signature === rendered) return;
@@ -190,7 +260,10 @@
     renderedStructure = structure;
     const focusedRow = document.activeElement.closest?.('.job-row');
     const focusJob = focusedRow?.dataset.jobId;
-    const focusLabel = focusedRow ? document.activeElement.textContent : null;
+    const controlLabel = node => node.getAttribute('aria-label') || node.textContent;
+    const focusLabel = focusedRow ? controlLabel(document.activeElement) : null;
+    const expanded = new Set([...body.querySelectorAll('.job-folder-details[open]')]
+      .map(details => details.closest('.job-row').dataset.jobId));
     for(const kept of rowGlyphs.values())kept.used=false;
     body.replaceChildren();
     body.append(el('p', 'Project: ' + (window.atelierProject() || 'Default project')));
@@ -212,11 +285,6 @@
         for (const pair of result.processed) row.append(el('p', `${pair.d} → ${pair.s}`, 'job-path'));
         for (const skipped of result.skipped) row.append(el('p', `${skipped.d || skipped.s}: ${skipped.reason}`, 'job-path'));
         if (result.backup) row.append(el('p', 'Backups: ' + result.backup, 'job-path'));
-      }
-      if (job.kind === 'repatch' && result.batch) {
-        const {saved, checked, review, user_skipped = 0, vfx_skipped = 0} = result.batch;
-        row.append(el('p', `${checked} scanned · ${saved} saved · ${review} to review`
-          + (user_skipped + vfx_skipped ? ` · ${user_skipped + vfx_skipped} skipped` : '')));
       }
       const outputPath = result.replacement?.path || result.pak_path || result.pak;
       if (outputPath) row.append(el('p', outputPath, 'job-path'));
@@ -258,21 +326,14 @@
         review.addEventListener('click', () => { overlay.classList.remove('active'); document.getElementById('install-btn').click(); });
         row.append(review);
       }
-      if (result.ok || result.built) {
+      if (job.kind === 'repatch' && (result.batch || Array.isArray(result.packages))) {
+        if (job.state === 'succeeded' && result.ok) folderResults(row, job, expanded.has(job.id));
+      } else if (result.ok || result.built) {
         if (job.kind === 'export' || job.kind === 'repatch') {
-          const locations = result.batch ? [['Show report and copies', {select:result.report}]] : result.replacement
+          const locations = result.replacement
             ? [['Show replaced mod', {job_id:job.id, artifact:'replacement'}], ['Show backup', {job_id:job.id, artifact:'backup'}]]
             : [['Show exported files', {}]];
-          for (const [label, input] of locations) {
-            const reveal = el('button', label, 'btn');
-            reveal.addEventListener('click', async () => {
-              try {
-                const opened = await request('/api/open_export_folder', {method:'POST', body:JSON.stringify(input)}, job.project);
-                if (!opened.ok) throw Error(opened.error || 'Could not show the exported files.');
-              } catch (error) { window.toast?.(error.message, 'warning'); }
-            });
-            row.append(reveal);
-          }
+          for (const [label, input] of locations) row.append(revealButton(job, label, input));
         }
       }
       const asset = finishedAsset(job);
@@ -284,8 +345,8 @@
     updateActivity();
     if (focusJob) {
       const row = [...body.querySelectorAll('.job-row')].find(node => node.dataset.jobId === focusJob);
-      const buttons = [...(row?.querySelectorAll('button:not(:disabled)') || [])];
-      (buttons.find(node => node.textContent === focusLabel) || buttons[0] || body.parentElement).focus();
+      const controls = [...(row?.querySelectorAll('button:not(:disabled), summary') || [])];
+      (controls.find(node => controlLabel(node) === focusLabel) || controls[0] || body.parentElement).focus();
     }
   }
   function connectionNotice(message = '') {

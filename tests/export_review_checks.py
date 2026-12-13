@@ -117,6 +117,15 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
             for theme in ('dark', 'light'):
                 review.locator('#settings-theme').select_option(theme, force=True)
                 run_scoped_a11y_audit(review, report, checks, 'review-mod', theme)
+            review.evaluate("""() => {
+              sidebarData.material.export_links = [sidebarData.texture.game_rel];
+              sidebarData.texture.selected = false;
+              return doInstallMod();
+            }""")
+            for theme in ('dark', 'light'):
+                review.locator('#settings-theme').select_option(theme, force=True)
+                audit = run_scoped_a11y_audit(review, report, checks, 'review-mod', 'links-' + theme)
+                assert not audit['violations'], audit['violations']
             assert not errors, errors
             return
         expected_included = ['Characters/Fixture/MI_Body', 'Characters/Fixture/T_Body', 'Audio/Banks/bank-fixture/42']
@@ -444,6 +453,59 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
             review.locator('#settings-theme').select_option(theme, force=True)
             review.locator('#export-review-refresh').click()
             review.screenshot(path=str(report / f'export-review-{theme}.png'), animations='disabled')
+
+        # The model brings its material even with the material unticked. Its
+        # repaired texture, however, must be explicitly included by exact path.
+        review.set_viewport_size({'width': 1024, 'height': 768})
+        review.evaluate("""() => {
+          sidebarData = {
+            mesh: {token:'mesh', name:'SK_Body', game_rel:'Characters/Fixture/SK_Body', file_type:'mesh',
+                   selected:true, export_links:['Characters/Fixture/MI_Body']},
+            material: {token:'material', name:'MI_Body', game_rel:'Characters/Fixture/MI_Body', file_type:'material',
+                       selected:false, export_links:['Characters/Fixture/T_Body']},
+            texture: {token:'texture', name:'T_Body', game_rel:'Characters/Fixture/T_Body', file_type:'texture', selected:false},
+            other: {token:'other', name:'T_Body', game_rel:'Characters/Other/T_Body', file_type:'texture', selected:false}
+          };
+          renderSidebar(); doInstallMod();
+        }""")
+        warning = overlay.locator('#export-review-links')
+        include = warning.get_by_role('button', name='Include linked textures')
+        expect(confirm).to_be_disabled()
+        expect(warning).to_contain_text('Characters/Fixture/MI_Body needs Characters/Fixture/T_Body')
+        expect(slip.get_by_text('Included with model', exact=True)).to_have_count(1)
+        expect(overlay.get_by_text('2 of 4 included', exact=True)).to_be_visible()
+        for theme in ('dark', 'light'):
+            review.locator('#settings-theme').select_option(theme, force=True)
+            expect(include).to_be_in_viewport()
+            overlay.locator('.export-review-modal').screenshot(path=str(report / f'linked-textures-{theme}.png'), animations='disabled')
+        destination.select_option('export')
+        filename.fill('Linked fixture')
+        review.evaluate("_activeProjectName = 'Other project'")
+        include.click()
+        assert not review.evaluate('sidebarData.texture.selected')
+        review.evaluate("_activeProjectName = 'Review Ω'")
+        include.press('Enter')
+        expect(warning).to_have_count(0)
+        expect(filename).to_have_value('Linked fixture')
+        expect(overlay.get_by_text('3 of 4 included', exact=True)).to_be_visible()
+        assert review.evaluate('Object.values(sidebarData).map(i => i.selected)') == [True, False, True, False]
+        conflict_response.update(default=False, mods=False)
+        confirm.click()
+        wait_for_request(pending, 'linked texture export')
+        assert installs[-1]['body']['items'] == ['Characters/Fixture/SK_Body', 'Characters/Fixture/T_Body']
+        assert not installs[-1]['body']['copy_to_mods']
+        pending.pop().fulfill(json={'ok': True, 'pak_path': 'D:/Fixture/Linked.pak', 'applied': ['mesh SK_Body', 'mat MI_Body', 'tex T_Body']})
+        expect(overlay.get_by_role('heading', name='Mod exported', exact=True)).to_be_visible()
+        review.evaluate("""() => {
+          sidebarData.mesh.selected = false; sidebarData.material.selected = true;
+          sidebarData.material.export_links = ['Characters/Fixture/T_Absent'];
+          renderSidebar(); doInstallMod();
+        }""")
+        expect(confirm).to_be_disabled()
+        expect(warning).to_contain_text('Characters/Fixture/T_Absent (missing from the Mod tray)')
+        expect(include).to_have_count(0)
+        assert not errors, errors
+        checks.append('Review mod shows bundled materials, checks exact texture paths and only includes available links on request')
     finally:
         for route in pending + held_checks:
             try:

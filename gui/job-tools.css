@@ -18,6 +18,12 @@
 .job-state { float: right; font-size: var(--studio-text-detail); color: var(--muted); text-transform: capitalize; }
 .job-row .btn { margin: 8px 8px 0 0; }
 .job-path, .bulk-path { font: 400 var(--studio-text-micro)/1.45 var(--studio-mono); overflow-wrap: anywhere; color: var(--muted); }
+.job-folder-details { margin-top: 8px; font-size: var(--studio-text-label); line-height: 1.5; }
+.job-folder-details summary { width: fit-content; padding: 4px 0; cursor: pointer; }
+.job-folder-details ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.job-folder-details li { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.job-folder-details .btn { flex-shrink: 0; margin: 0; }
+.job-folder-details .warning { color: var(--status-warning-text); }
 .bulk-controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
 .bulk-controls label { display: grid; gap: 8px; font-size: var(--studio-text-detail); }
 .bulk-controls .bulk-intensity { display: flex; align-items: center; min-height: 36px; }

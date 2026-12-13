@@ -78,6 +78,12 @@ and open the repaired copy. Tick the material and its new textures together when
 them to the Mod tray. Include both when you export. If you’ve already imported the original,
 use a fresh project for the repaired copy to keep your edits separate.
 
+If you untick a linked texture later, **Review mod** lists its path beside the
+material that needs it. Choose **Include linked textures** to tick just those
+textures in the Mod tray. If a texture is missing, add it from the same mod
+before exporting. **Included with model** marks materials the exporter bundles
+with a selected model, even when their own boxes are unticked.
+
 Some mods change the material itself. If the mod uses a different parent material or
 different texture slots, Atelier keeps that setup when it can resolve the references.
 If files are missing, check the note beside the material before exporting.
@@ -127,13 +133,20 @@ installed mods folder and its subfolders. For a different collection open
 Atelier prepares verified repairs privately without changing the original mods.
 VFX-only mods are skipped; mixed costume and VFX mods are still checked.
 
-When the check finds a verified replacement, **Fix mods** becomes available.
-Close Marvel Rivals and leave Clean Test before fixing. Atelier backs up each
-original before replacing it in the checked folder. **Show backup** reveals the
-individual backup after replacement. Conflicts, unsupported archives and
-unverified results stay unchanged in **Needs review**. If files or the game
-change, check the folder again. ZIP archives with more than one mod package
-must be extracted to a loose folder before bulk replacement.
+After the check, choose how to save the verified repairs.
+
+- **Save copies** is the default. It leaves the originals unchanged. Click
+  **Show report and copies** to find the report and the **Repaired** folder.
+- To replace files in place, close Marvel Rivals and leave Clean Test. Tick
+  **Replace original mods after fixing**, then click **Replace originals**.
+  Atelier backs up each original before replacing it. The checkbox resets
+  after use and when you choose a different folder.
+
+Open **Activity** to revisit individual results, reveal the saved copies or
+choose **Show backup** for a replaced mod. Conflicts and unverified results
+stay unchanged in **Needs review**. If files or the game change, check the
+folder again. Some archives support separate copies only. To replace mods in
+a ZIP containing several packages, extract them first and check the loose folder.
 
 During the check, **Skip this mod** in **Activity** leaves the current original
 alone and continues with the next mod. **Cancel** discards the unfinished check.

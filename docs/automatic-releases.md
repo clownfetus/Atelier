@@ -52,6 +52,12 @@ patch is available. The complete portable package covers skipped versions,
 modified application files and unusable patches. A changed Python runtime or
 packaged dependency requires Setup.
 
+Before computing the Windows inventory, the build sorts the modules in
+`base_library.zip` and clears the optional hash and size of unshipped pip
+launchers in the frozen package records. This keeps identical runtime builds
+comparable. The first build using this format may require Setup. The updater
+still checks every shipped runtime file.
+
 Linux AppImage installations download and replace the AppImage in-app. Linux
 currently uses the full image, rather than a binary delta. The original AppImage
 must remain in a writable location; extracted/source launches use the release page.

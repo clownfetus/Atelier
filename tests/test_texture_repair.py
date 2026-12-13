@@ -112,6 +112,7 @@ class TextureRepairTests(unittest.TestCase):
         self.assertEqual(result["skipped"], [])
         self.assertEqual(material._mat_textures(saved), {"BaseColor": OLD})
         material.save_material(OWNER, {}, {})
+        self.assertEqual(material.export_texture_links(OWNER), [OLD])
         stage = self.root / "stage"
         def decode(args):
             Path(args[3], "MI_Head.json").write_text(json.dumps(document(SHARED)))
@@ -131,6 +132,7 @@ class TextureRepairTests(unittest.TestCase):
 
     def test_open_a_mod_leaves_unticked_textures_disconnected(self):
         result, saved = self.open_repaired(["m"])
+        self.assertEqual(material.export_texture_links(OWNER), [])
         self.assertEqual(material._mat_textures(saved), {"BaseColor": SHARED})
         self.assertTrue(result["added"][0]["note"])
 

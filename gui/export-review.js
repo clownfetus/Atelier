@@ -322,14 +322,46 @@
   function assetRow(item) {
     const row = document.createDocumentFragment();
     const heading = el('div', undefined, 'export-review-asset');
-    const state = item.reason ? (item.selected ? 'Cannot export' : 'Not selected') : 'Included';
+    const state = item.reason ? (item.selected ? 'Cannot export' : 'Not selected')
+      : item.includedWithModel ? 'Included with model' : 'Included';
     const label = el('span', state, 'export-review-asset-state');
     if (item.reason && item.selected) label.classList.add('export-review-asset-blocked');
     heading.append(el('strong', assetName(item)), label);
     row.append(heading);
     if (item.game_rel) row.append(el('code', item.game_rel, 'export-review-asset-path'));
+    if (!item.reason && item.file_type === 'mesh') {
+      for (const material of item.export_links || []) {
+        const detail = el('span', 'Includes material ', 'export-review-asset-reason');
+        detail.append(el('code', material, 'export-review-asset-path'));
+        row.append(detail);
+      }
+    }
     if (item.reason && item.selected) row.append(el('span', item.reason, 'export-review-asset-reason'));
     return row;
+  }
+  function linkedTextureWarning(links) {
+    const warning = el('section', undefined, 'export-review-warning');
+    warning.id = 'export-review-links';
+    warning.setAttribute('aria-labelledby', 'export-review-links-heading');
+    const heading = el('strong', 'Linked textures needed');
+    heading.id = 'export-review-links-heading';
+    warning.append(heading);
+    for (const link of links) {
+      const line = el('p');
+      line.append(el('code', link.material), ' needs ', el('code', link.target),
+        link.available ? ' (not selected).' : ' (missing from the Mod tray).');
+      warning.append(line);
+    }
+    if (links.some(link => !link.available)) {
+      warning.append(el('p', 'Open the same mod and add the missing textures to the Mod tray. You can also untick the affected material and any model that includes it.'));
+    }
+    if (links.some(link => link.available)) {
+      const include = el('button', 'Include linked textures', 'btn');
+      include.type = 'button'; include.id = 'export-review-include-links';
+      include.addEventListener('click', () => current.callbacks.includeLinkedTextures(current.snapshot));
+      warning.append(include);
+    }
+    body.append(warning);
   }
   function packingSlip(snapshot) {
     const slip = el('section', undefined, 'export-review-packing-slip');
@@ -337,7 +369,7 @@
     heading.id = 'export-review-package-contents';
     slip.setAttribute('aria-labelledby', heading.id);
     slip.append(heading, el('p', snapshot.included.length
-      ? 'Only the included saved edits below go into this export.'
+      ? 'Check the saved edits and any materials included with models.'
       : 'No saved edits can be exported with this selection.', 'export-review-summary'));
     list('Included changes', snapshot.included, assetRow, true, slip);
     list('Excluded changes', snapshot.excluded, assetRow, true, slip);
@@ -495,6 +527,7 @@
     renderTargetCostume(swapper ? offer.meshes : snapshot.included);
     if (offer) formatChoice(offer);
     if (swapper) { renderSkinSwapper(offer, note); return; }
+    if (snapshot.missingLinks?.length) linkedTextureWarning(snapshot.missingLinks);
     count.textContent = snapshot.included.length + ' of ' + (snapshot.included.length + snapshot.excluded.length) + ' included';
     count.hidden = false;
     if (snapshot.included.length && window.AtelierMotion?.compositionStrip) {
@@ -523,8 +556,9 @@
     build.id = 'export-review-confirm';
     const n = snapshot.included.length, omitted = snapshot.excluded.length;
     const scope = el('p', `${n} saved edit${n === 1 ? '' : 's'} to export${omitted ? ` · ${omitted} excluded` : ''}`, 'export-review-action-scope');
+    if (snapshot.missingLinks?.length) scope.textContent = 'Check linked textures before exporting';
     actions.prepend(scope);
-    build.disabled = !snapshot.included.length;
+    build.disabled = !snapshot.included.length || !!snapshot.missingLinks?.length;
     syncBatchExport(window.AtelierTrayFilters?.profileCount(snapshot.project) ?? snapshot.profileCount ?? 0);
   }
 

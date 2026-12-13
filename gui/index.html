@@ -1112,9 +1112,13 @@
     </div>
     <div class="repatch-body">
       <div class="repatch-batch">
-        <p class="repatch-desc" id="repatch-batch-hint">Check installed mods for moved textures, then replace verified mods with backups.</p>
+        <p class="repatch-desc" id="repatch-batch-hint">Check the installed mods folder for moved textures.</p>
         <button class="btn primary" id="repatch-batch" aria-describedby="repatch-batch-hint">Check folder</button>
-        <button class="btn" id="repatch-fix-folder" type="button" aria-describedby="repatch-batch-hint" disabled>Fix mods</button>
+        <button class="btn" id="repatch-fix-folder" type="button" aria-describedby="repatch-folder-destination" disabled>Save copies</button>
+        <label class="repatch-option">
+          <input type="checkbox" id="repatch-replace-folder" aria-labelledby="repatch-folder-label" aria-describedby="repatch-folder-destination">
+          <span><strong id="repatch-folder-label">Replace original mods after fixing</strong><small id="repatch-folder-destination">Save repaired copies separately and leave the originals unchanged.</small></span>
+        </label>
       </div>
       <p class="repatch-desc">
         <strong>Repatch one package</strong> to rebuild materials and textures, reconnect moved textures
@@ -1139,8 +1143,8 @@
       </label>
       <div id="repatch-replace-row" hidden>
         <label class="repatch-option">
-          <input type="checkbox" id="repatch-replace" disabled>
-          <span><strong>Replace original mod</strong><small>Back up the selected mod, then replace it in its current location.</small></span>
+          <input type="checkbox" id="repatch-replace" aria-labelledby="repatch-replace-label" aria-describedby="repatch-replace-hint" disabled>
+          <span><strong id="repatch-replace-label">Replace original mod</strong><small id="repatch-replace-hint">Back up the selected mod, then replace it in its current location.</small></span>
         </label>
       </div>
       <p class="repatch-desc" id="repatch-replace-unavailable" hidden></p>

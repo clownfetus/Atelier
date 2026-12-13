@@ -124,6 +124,9 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 }
 .export-review-warning strong { color: var(--status-warning-text); font-size: 15px; }
 .export-review-warning p { color: var(--text); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
+#export-review-links { grid-template-columns: minmax(0, 1fr); }
+#export-review-links code { font-family: var(--studio-mono); }
+#export-review-include-links { justify-self: start; margin-top: 4px; }
 .export-review-output { display: grid; gap: 4px; }
 .export-review-output p { color: var(--text); font: var(--studio-type-label); font-weight: 600; }
 .export-review-output code { color: var(--muted); }

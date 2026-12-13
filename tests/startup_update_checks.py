@@ -100,6 +100,13 @@ def run_mod_repair_checks(context, url, report, checks):
                     route.fulfill(json={'ok': True, 'checked': 3, 'fixable': 1, 'folder_token': 'review-fixture',
                                         'packages': [{'name': 'Outfit.utoc', 'ready': True, 'issues': []},
                                                      {'name': 'Gloves.utoc', 'issues': ['No confirmed current texture.']}]})
+                elif payload["folder_action"] == "copy":
+                    assert payload == {'folder_repair': True, 'folder_action': 'copy',
+                                       'folder_token': 'review-fixture', 'background': True}
+                    route.fulfill(json={'ok': True, 'batch': {'checked': 3, 'saved': 1, 'review': 1},
+                                        'report': 'Texture repairs.json',
+                                        'packages': [{'name': 'Outfit.utoc', 'files': ['Repaired/Outfit.utoc']},
+                                                     {'name': 'Gloves.utoc', 'issues': ['No confirmed current texture.']}]})
                 else:
                     assert payload == {'folder_repair': True, 'folder_action': 'fix',
                                        'folder_token': 'review-fixture', 'background': True}
@@ -138,8 +145,9 @@ def run_mod_repair_checks(context, url, report, checks):
         page.screenshot(path=str(report / 'repatch-restored-links.png'), animations='disabled')
         page.evaluate('openRepatcher()')
         page.screenshot(path=str(report / 'repatch-folder-start.png'), animations='disabled')
-        fix = panel.get_by_role('button', name='Fix mods')
-        assert fix.is_disabled()
+        fix = panel.locator('#repatch-fix-folder')
+        replace = panel.get_by_role('checkbox', name='Replace original mods after fixing')
+        assert fix.is_disabled() and not replace.is_checked() and fix.inner_text() == 'Save copies'
         panel.get_by_role('button', name='Check folder').click()
         result.get_by_text('Needs review').click()
         assert 'Gloves.utoc' in result.inner_text()
@@ -148,9 +156,19 @@ def run_mod_repair_checks(context, url, report, checks):
         body.evaluate('node => node.scrollTop = 0')
         page.screenshot(path=str(report / 'repatch-folder.png'), animations='disabled')
         fix.click()
+        result.get_by_role('link', name='Show report and copies').wait_for()
+        assert '1 copy saved' in result.inner_text() and fix.is_disabled()
+        panel.get_by_role('button', name='Check folder').click()
+        result.get_by_text('Ready to fix', exact=True).wait_for()
+        replace.check()
+        assert fix.inner_text() == 'Replace originals'
+        assert body.evaluate('node => node.scrollWidth <= node.clientWidth')
+        page.screenshot(path=str(report / 'repatch-replace-originals.png'), animations='disabled')
+        fix.click()
         result.get_by_text('1 mod replaced').wait_for()
-        assert fix.is_disabled()
-        checks.append('Folder check enables Fix only for verified mods and shows the backup after replacement')
+        result.get_by_role('link', name='Show backup for Outfit.utoc').wait_for()
+        assert fix.is_disabled() and not replace.is_checked()
+        checks.append('Folder repair saves copies by default and shows a backup after explicit replacement')
         page.keyboard.press('Escape')
         panel.wait_for(state='hidden')
         checks.append('Repatch accepts an exact missing texture slot and shows both verified paths in a narrow window')

@@ -233,7 +233,7 @@ def dependencies(game_rel):
         with open(config.project_base(game_rel)+'.mesh.json',encoding='utf-8') as stream:bundle=json.load(stream).get('bundle') or {}
         material=bundle.get('material','');config.validate_game_rel(material)
         if os.path.basename(material).upper().startswith('MI_'):return [material]
-    except (OSError,ValueError,TypeError):pass
+    except (OSError,ValueError,TypeError,AttributeError):pass
     return []
 
 

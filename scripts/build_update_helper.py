@@ -1,4 +1,5 @@
 """Build the small independent updater; it must not hold installed DLLs open."""
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -35,7 +36,12 @@ def build(destination):
     for path, target in compatibility_binaries():
         command.extend(['--add-binary', path + ':' + target])
     command.append(str(ROOT / 'atelier' / 'update_helper.py'))
-    subprocess.run(command, cwd=ROOT, check=True)
+    # Keep the embedded module order and PE timestamp stable so a patch
+    # needn't ship the whole helper again when its inputs haven't changed.
+    env = None
+    if sys.platform == 'win32':
+        env = dict(os.environ, PYTHONHASHSEED='1', SOURCE_DATE_EPOCH='946684800')
+    subprocess.run(command, cwd=ROOT, check=True, env=env)
     # Importing and using the frozen signature library catches missing native
     # dependencies that --help alone cannot detect.
     subprocess.run([str(executable), '--self-test'], cwd=ROOT, check=True, timeout=60)

@@ -98,6 +98,20 @@ def _repair(package, row, lookup, materials, scratch, output):
         materials[link["material"].lower()].add(package.name)
 
 
+def publish_report(output, destination, batch, rows, *, private=False):
+    """Publish a completed set and its report together on the destination volume."""
+    report = "Texture repairs.json"
+    (output / report).write_text(json.dumps({**batch, "packages": rows}, ensure_ascii=False, indent=2),
+                                 encoding="utf-8")
+    if private:
+        jobs.checkpoint()
+    else:
+        jobs.begin_publication("Saving the texture repair report and verified copies…")
+    output.rename(destination)
+    return {"ok": True, "batch": batch, "packages": rows, "report": (destination / report).as_posix(),
+            "artifacts": [(destination / name).as_posix() for row in rows for name in row["files"]]}
+
+
 def repair_folder(source, exports, work, *, prepared=None):
     if not source or not Path(source).is_dir():
         raise ValueError("Set your mods folder in Settings or choose a folder in Repatch.")
@@ -189,13 +203,4 @@ def repair_folder(source, exports, work, *, prepared=None):
         user_skipped = sum(row.get("skipped") == "Skipped by request" for row in rows)
         if user_skipped:
             batch["user_skipped"] = user_skipped
-        report = "Texture repairs.json"
-        (output / report).write_text(json.dumps({**batch, "packages": rows}, ensure_ascii=False, indent=2),
-                                     encoding="utf-8")
-        if prepared is None:
-            jobs.begin_publication("Saving the texture repair report and verified copies…")
-        else:
-            jobs.checkpoint()
-        output.rename(destination)
-    return {"ok": True, "batch": batch, "packages": rows, "report": (destination / report).as_posix(),
-            "artifacts": [(destination / name).as_posix() for row in rows for name in row["files"]]}
+        return publish_report(output, destination, batch, rows, private=prepared is not None)

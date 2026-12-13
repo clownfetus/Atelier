@@ -341,6 +341,7 @@ class ToolStaging(unittest.TestCase):
             ran.append(f"verify {executable.name}")
 
         with patch.object(B, "run", fake_run), patch.object(B, "verify_frozen_openexr", fake_verify), \
+             patch.object(B, "normalise_windows_runtime", lambda path: ran.append(f"normalise {path.name}")), \
              patch.object(B, "PYTHON_VERSION", sys.version_info[:2]), \
              patch.object(B.sys, "prefix", "venv"), patch.object(B.sys, "base_prefix", "base"), \
              patch.object(B, "find_iscc", side_effect=AssertionError("installer must not be built")), \
@@ -352,7 +353,7 @@ class ToolStaging(unittest.TestCase):
         self.assertTrue(any("PyInstaller" in r for r in ran), ran)
         frozen_index = next(i for i, step in enumerate(ran) if "PyInstaller" in step)
         stage_index = next(i for i, step in enumerate(ran) if "stage_tools.py" in step)
-        expected = (["verify Atelier.exe", "verify AtelierInstallerAlt.exe"]
+        expected = (["normalise _internal", "verify Atelier.exe", "verify AtelierInstallerAlt.exe"]
                     if B.HOST == "windows" else ["verify Atelier"])
         self.assertEqual(ran[frozen_index + 1:stage_index], expected)
         self.assertFalse(any("ISCC" in r or "build_appimage" in r for r in ran), ran)

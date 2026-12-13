@@ -793,6 +793,32 @@ def _publish_replacement(game_rel, d):
         changes.append(meta_change)
     publish_project_json(root, changes)
 
+def export_texture_links(game_rel):
+    """Return exact saved texture dependencies, without extracting or editing a material."""
+    from atelier.handlers import custom_texture
+    try:
+        for base in (project_base(game_rel), project_base_legacy(game_rel)):
+            path = Path(base + ".json")
+            if not path.is_file():
+                continue
+            # Most materials have no imported links. Avoid decoding their full
+            # Unreal documents each time the Mod tray refreshes.
+            raw = path.read_bytes()
+            if _MOD_TEXTURES_KEY.encode() not in raw:
+                return []
+            saved = json.loads(raw)
+            links = saved.get(_MOD_TEXTURES_KEY)
+            if not isinstance(links, dict) or _holds_nothing(saved):
+                return []
+            custom = custom_texture.assignments(game_rel)
+            return list(dict.fromkeys(target for slot, target in links.items()
+                                      if slot not in custom and isinstance(target, str) and target))
+    except (OSError, ValueError, TypeError, AttributeError, IndexError):
+        # Leave unreadable project files visible. Staging reports the original error.
+        pass
+    return []
+
+
 def _link_mod_textures(document, game_rel, links, *, stage=None, custom=()):
     """Reconnect exact project textures after rebasing the material on the current game."""
     if not links:

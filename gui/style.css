@@ -1654,6 +1654,7 @@ progress:not([value]) { display: none; }
 .repatch-pickers { display: flex; flex-wrap: wrap; gap: 8px; }
 .repatch-batch { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .repatch-batch p { flex: 1 1 220px; }
+.repatch-batch .repatch-option { flex: 1 0 100%; }
 #repatch-package-row label { display: block; margin-bottom: 4px; font-size: var(--studio-text-detail); }
 .repatch-lock-label { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; color: var(--muted); font-size: var(--studio-text-detail); }
 .repatch-file-pill {
