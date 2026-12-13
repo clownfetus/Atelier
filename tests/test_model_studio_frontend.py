@@ -581,7 +581,7 @@ function rig(name,reflected=true){
  const scene=new THREE.Group(),root=new THREE.Bone(),socket=new THREE.Bone();root.name='root';socket.name=name;
  root.quaternion.setFromAxisAngle(new THREE.Vector3(0,0,1),Math.PI/2);socket.position.set(1,0,0);
  scene.add(root);root.add(socket);scene.updateMatrixWorld(true);
- return {root:scene,rig:attachmentRig({scene,parser:{json:{asset:{generator:reflected?'SharpGLTF 1':'Atelier Python'}}}}),socket};
+ return {root:scene,rig:attachmentRig({scene,parser:{json:{asset:{generator:reflected===true?'SharpGLTF 1':'Atelier mesh.py',extras:reflected==='project'?{atelierPreviewVersion:4,animationSpace:'atelier-gltf-local'}:undefined}}}}),socket};
 }
 const body=rig('weapon_r'),weapon=rig('grip');
 assert.equal(weaponSide('SK_WP_CannonL'),'l');assert.equal(weaponSide('SK_WP_CannonR'),'r');
@@ -593,6 +593,8 @@ assert.equal(weaponSide('SK_WP_1022506_Shield','right'),'r');assert.equal(weapon
 near(new THREE.Vector3().setFromMatrixPosition(body.socket.matrixWorld),[0,1,0]);
 near(new THREE.Vector3().setFromMatrixPosition(body.rig.nodes.get('weapon_r').physical),[0,-1,0]);
 near(new THREE.Vector3().setFromMatrixPosition(rig('weapon_r',false).rig.nodes.get('weapon_r').physical),[0,1,0]);
+// Rebuilt project previews use the same bind basis as stock meshes, not the Blender export basis.
+near(new THREE.Vector3().setFromMatrixPosition(rig('weapon_r','project').rig.nodes.get('weapon_r').physical),[0,-1,0]);
 const rootOnly=new THREE.Group(),grip=new THREE.Bone();grip.name='root';grip.position.set(.25,0,0);rootOnly.add(grip);
 const held={root:rootOnly,rig:attachmentRig({scene:rootOnly}),name:'SK_Gun'};
 let binding=bindWeapon(held,body,'right');assert.equal(binding.kind,'socket');updateWeapon(held,binding);
