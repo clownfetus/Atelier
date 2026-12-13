@@ -200,7 +200,8 @@ def api_changelog_acknowledge():
 
 @app.get("/api/jobs")
 def api_jobs():
-    return {"ok": True, "jobs": jobs.manager().list(get_active_project_for_request())}
+    history = jobs.manager().history(get_active_project_for_request(), request.get_header("X-Atelier-Jobs-Revision"))
+    return {"ok": True, **history}
 
 
 def get_active_project_for_request():
@@ -1994,6 +1995,41 @@ def _kit_names(mod_name):
     return [folder, os.path.join(folder, "README.md"), os.path.join(folder, mod_name + ".zip")]
 
 
+def _write_export_kit(out_dir, mod_name, reviewed, **details):
+    """Compress privately, then publish the README and ZIP as one recoverable update."""
+    from atelier import release_kit
+
+    folder, *files = _kit_names(mod_name)
+    kit_dir = os.path.join(out_dir, folder)
+    with tempfile.TemporaryDirectory(prefix=".atelier-kit-", dir=out_dir) as stage:
+        kit = release_kit.write_release_kit(kit_dir=stage, mod_name=mod_name, out_dir=out_dir, **details)
+        if reviewed and _replacement_stamps(out_dir, [folder, *files]) != reviewed:
+            raise ValueError("The release kit changed during export. Review the filename again.")
+        if reviewed == {}:
+            try:
+                os.mkdir(kit_dir)
+            except FileExistsError:
+                raise ValueError("The release kit folder appeared during export. Review the filename again.") from None
+            reviewed = {folder: _file_stamp(kit_dir)}
+
+        def verify_kit():
+            # The publication journal changes directory timestamps. Compare
+            # directory identity and the complete stamps of both target files.
+            current = _replacement_stamps(out_dir, files)
+            if (_file_stamp(kit_dir)[:2] != reviewed[folder][:2]
+                    or any(current.get(name) != reviewed.get(name) for name in files)):
+                raise ValueError("The release kit changed during export. Review the filename again.")
+
+        published = publish_files([kit["readme_path"], *kit["zips"]], kit_dir,
+                                  before_replace=verify_kit if reviewed is not None else None)
+        kit["kit_dir"] = kit_dir.replace("\\", "/")
+        kit["readme_path"] = published[0].replace("\\", "/")
+        kit["zips"] = [path.replace("\\", "/") for path in published[1:]]
+        if kit["zips"]:
+            kit["variants"][0]["zip_path"] = kit["zips"][0]
+        return kit
+
+
 def _export_names(mod_name, *, mixed_audio=False, release_kit=False):
     names = [f"{mod_name}_9999999_P{ext}" for ext in _MOD_EXTENSIONS]
     if mixed_audio:
@@ -2098,8 +2134,8 @@ def _install_mod_payload(body):
             names = _export_names(mod_name, mixed_audio=bool(audio_items and len(audio_items) < len(items)),
                                   release_kit=bool(body.get("release_kit")))
             # The kit is written separately, after the container files have changed.
-            kit_targets = _kit_names(mod_name) if body.get("release_kit") and body.get("export_check") else []
-            reviewed_kit = _replacement_stamps(out_dir, kit_targets)
+            reviewed_kit = (_replacement_stamps(out_dir, _kit_names(mod_name))
+                            if body.get("release_kit") and body.get("export_check") else None)
             result = build_mod(mod_name, tex_items, mat_items, out_dir, force=True,
                                before_replace=_export_guard(body, names),
                                curve_items=curve_items, vfx_items=vfx_items,
@@ -2119,34 +2155,23 @@ def _install_mod_payload(body):
                 except Exception:
                     pass
             if body.get("release_kit") and resp["ok"]:
-                from atelier import release_kit
                 project_name = os.path.basename(get_import_root().rstrip("/\\")) or "Project"
-                kit_dir = os.path.join(out_dir, f"{mod_name}_ReleaseKit")
-                if kit_targets and _replacement_stamps(out_dir, kit_targets) != reviewed_kit:
-                    return {**resp, "ok": False, "built": True,
-                            "error": "The release kit changed during export. Review the filename again."}
-                if kit_targets and not reviewed_kit:
-                    try:
-                        os.mkdir(kit_dir)
-                    except FileExistsError:
-                        return {**resp, "ok": False, "built": True,
-                                "error": "The release kit folder appeared during export. Review the filename again."}
-                resp["release_kit"] = release_kit.write_release_kit(
-                    kit_dir=kit_dir,
-                    project_name=project_name,
-                    mod_name=mod_name,
-                    built_variants=[{
-                        "profile": mod_name,
-                        "mod_stem": mod_name,
-                        "items": items,
-                        "ok": True,
-                        "artifacts": resp["artifacts"],
-                        "skipped": resp["skipped"],
-                    }],
-                    all_items=items,
-                    out_dir=out_dir,
-                    atelier_version=_project_meta.current_version(),
-                )
+                try:
+                    resp["release_kit"] = _write_export_kit(
+                        out_dir, mod_name, reviewed_kit, project_name=project_name,
+                        built_variants=[{
+                            "profile": mod_name,
+                            "mod_stem": mod_name,
+                            "items": items,
+                            "ok": True,
+                            "artifacts": resp["artifacts"],
+                            "skipped": resp["skipped"],
+                        }],
+                        all_items=items,
+                        atelier_version=_project_meta.current_version(),
+                    )
+                except Exception as error:
+                    return {**resp, "ok": False, "built": True, "kit_failed": True, "error": str(error)}
             if mods and pak:
                 return _review_built_install(resp, mod_name, out_dir, mods, body.get('replacement_check'))
             return resp
@@ -2820,6 +2845,7 @@ def shutdown(timeout=15):
         return False
     # Let queued batches observe cancellation and release their cache reservations too.
     _thumb_executor.shutdown(wait=True)
+    _pak_thumb_mod.close_toc_cache()
     import_server.shutdown()
     _observer.stop()
     _observer.join(timeout=5)

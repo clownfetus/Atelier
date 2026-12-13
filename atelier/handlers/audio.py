@@ -705,7 +705,10 @@ def _original_wem(source, paks_dir=None, pak_readers: dict | None = None):
                     pak_readers[mpak] = reader
             else:
                 reader = wwise_pak.PakReader(mpak)
-            return reader.read_file(match["pak_entry"])
+            # A different recording can reuse the same ID and language.
+            stream = reader.read_file(match["pak_entry"])
+            if len(stream) > len(data) and stream.startswith(data):
+                return stream
     return data
 
 

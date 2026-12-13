@@ -11,6 +11,7 @@ import sys
 import tempfile
 from threading import Barrier
 import unittest
+import zipfile
 from unittest.mock import patch
 from urllib.parse import urlencode
 from wsgiref.util import setup_testing_defaults
@@ -431,6 +432,74 @@ class Install(unittest.TestCase):
         self.assertTrue(result['built'])
         self.assertEqual(archive.read_bytes(), b'edited during build')
         self.assertEqual(readme.read_bytes(), b'edited during review')
+
+    def test_keep_both_kit_only_contains_the_new_build_artifacts(self):
+        from atelier.handlers import texture
+        for name in ('Demo_2.pak', 'Demo_2_P.utoc', 'Demo_2.ucas'):
+            (self.export / name).write_bytes(b'unrelated mod')
+        _, first = request('/api/check_mod_conflict', query='mod_name=Demo&release_kit=1')
+        name = first['suggested_name']
+        self.assertEqual(name, 'Demo_2')
+        query = 'mod_name=' + name + '&release_kit=1'
+        _, preflight = request('/api/check_mod_conflict', query=query)
+
+        def staged(stem, textures, materials, out, *args, **kwargs):
+            built = write_iostore(Path(out) / (stem + '_9999999_P'), self.entries)
+            return {'ok': True, 'pak': str(built[0])}
+
+        with patch.object(routes, 'build_mod', texture.build_mod), patch.object(texture, '_build_mod_staged', staged):
+            result = self.build_request(mod_name=name, copy_to_mods=False, release_kit=True,
+                                        export_check=preflight['export_check'])
+        self.assertTrue(result['ok'], result)
+        kit = result['release_kit']
+        self.assertEqual(kit['zips'], [kit['variants'][0]['zip_path']])
+        self.assertTrue(Path(kit['readme_path']).is_file())
+        with zipfile.ZipFile(kit['zips'][0]) as archive:
+            self.assertCountEqual(archive.namelist(), [Path(p).name for p in result['artifacts']])
+
+    def test_release_kit_rechecks_saved_files_after_compression(self):
+        from atelier import release_kit
+        kit = self.export / 'Demo_ReleaseKit'
+        kit.mkdir()
+        readme, archive = kit / 'README.md', kit / 'Demo.zip'
+        readme.write_bytes(b'original')
+        archive.write_bytes(b'original')
+        package = release_kit.package_variant_zip
+
+        def edit_while_compressing(*args, **kwargs):
+            readme.write_bytes(b'edited while compressing')
+            return package(*args, **kwargs)
+
+        def export_kit():
+            _, approved = request('/api/check_mod_conflict', query='mod_name=Demo&release_kit=1')
+            return self.build_request(release_kit=True, export_check=approved['export_check'])
+
+        with patch.object(release_kit, 'package_variant_zip', edit_while_compressing):
+            result = export_kit()
+        self.assertFalse(result['ok'])
+        self.assertTrue(result['built'])
+        self.assertTrue(result['kit_failed'])
+        self.assertEqual(readme.read_bytes(), b'edited while compressing')
+        self.assertEqual(archive.read_bytes(), b'original')
+        self.assertFalse(self.mods.exists())
+        publish = routes.publish_files
+
+        def edit_before_publication(*args, **kwargs):
+            archive.write_bytes(b'edited after compression')
+            return publish(*args, **kwargs)
+
+        with patch.object(routes, 'publish_files', edit_before_publication):
+            result = export_kit()
+        self.assertTrue(result['kit_failed'])
+        self.assertEqual(readme.read_bytes(), b'edited while compressing')
+        self.assertEqual(archive.read_bytes(), b'edited after compression')
+        self.assertFalse(self.mods.exists())
+        # Staging inside this same directory changes its timestamps. A fresh
+        # confirmation must still allow replacing both files in an unchanged kit.
+        result = export_kit()
+        self.assertTrue(result['ok'], result)
+        self.assertTrue(zipfile.is_zipfile(archive))
+        self.assertIn('# Demo', readme.read_text(encoding='utf-8'))
 
     def test_late_install_collision_requires_another_review(self):
         late = self.mods / self.files[0].name

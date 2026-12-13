@@ -813,7 +813,7 @@ def export_texture_links(game_rel):
             custom = custom_texture.assignments(game_rel)
             return list(dict.fromkeys(target for slot, target in links.items()
                                       if slot not in custom and isinstance(target, str) and target))
-    except (OSError, ValueError, TypeError, AttributeError, IndexError):
+    except (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError):
         # Leave unreadable project files visible. Staging reports the original error.
         pass
     return []

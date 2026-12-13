@@ -90,6 +90,39 @@ class InstalledRepairDrawerTest(unittest.TestCase):
         page.keyboard.press('Escape')
         expect(page.locator('#mods-drawer-btn')).to_be_focused()
 
+    def test_indexed_conflicts_use_the_original_catalogue_after_filtering(self):
+        page = self.page
+        page.evaluate("""() => {
+            window.AtelierJobs.run = async () => ({
+                ok:true, checked:3, replace:false,
+                mods:[
+                    {name:'Blue/Outfit.utoc', status:'unchanged', reason:'No missing assets.'},
+                    {name:'Gold/Outfit.utoc', status:'review', reason:'Overlap', conflict_refs:[0, 1]},
+                    {name:'Green/Outfit.utoc', status:'review', reason:'Overlap',
+                     conflict_refs:[0, [1,'T_Kept']]},
+                ],
+                conflict_assets:[
+                    {path:'MI_Body', installed:[], planned:[1,2]},
+                    {path:'T_KEPT', installed:[1,2], planned:[]},
+                ],
+            });
+        }""")
+        page.get_by_role('button', name='Check texture paths').click()
+        expect(page.locator('#md-repair-status')).to_contain_text('2 mods have conflicts')
+        page.get_by_text('Repair details').click()
+        results = page.locator('#md-repair-results')
+        expect(results.locator('code')).to_have_count(0)
+        results.get_by_role('searchbox').fill('green')
+        expect(results.locator('li')).to_have_count(1)
+        summary = results.get_by_label('Conflicts · Green/Outfit.utoc')
+        summary.press('Enter')
+        expect(results.locator('code')).to_have_text(['T_Kept', 'MI_Body'])
+        expect(results).to_contain_text('Planned repair')
+        results.get_by_role('button', name='Find Gold/Outfit.utoc').press('Enter')
+        expect(page.get_by_role('switch', name='Outfit in Gold')).to_be_checked()
+        summary.press('Enter')
+        expect(results.locator('code')).to_have_count(0)
+
     def test_check_during_game_keeps_switch_locked_and_avoids_a_stale_folder(self):
         page = self.page
         page.evaluate("""() => {

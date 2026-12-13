@@ -76,6 +76,8 @@ class Thumbnails(unittest.TestCase):
         self.events = []
         self.executor = ThreadPoolExecutor(max_workers=2)
         self.stack = ExitStack()
+        self.stack.enter_context(patch.multiple(R._pak_thumb_mod,
+            _toc_cache={}, _toc_closed=False))
         self.stack.enter_context(patch.multiple(C, PROJECTS_ROOT=str(self.projects),
             IMPORT_ROOT=str(self.root / "imported"), _active_project="A"))
         self.stack.enter_context(patch.multiple(R, PROJECTS_ROOT=str(self.projects), IMPORT_ROOT=C.IMPORT_ROOT,
@@ -131,6 +133,27 @@ class Thumbnails(unittest.TestCase):
         with patch.object(R.import_server, "shutdown"), patch.object(R, "_observer"), \
                 patch.object(R, "_png_handler"), patch("atelier.tools._shutdown"):
             self.assertTrue(R.shutdown(1))
+
+    def test_toc_cache_outlives_busy_jobs_but_cannot_be_refilled_after_shutdown(self):
+        thumb = R._pak_thumb_mod
+        thumb._toc_cache["cached.utoc"] = object()
+        with patch.object(R.jobs, "shutdown", return_value=False):
+            self.assertFalse(R.shutdown(0))
+        self.assertIn("cached.utoc", thumb._toc_cache)
+        # A daemon warm-up can finish parsing after the thumbnail pool has drained.
+        def finish_during_parse(path):
+            self.shutdown_thumbnails()
+            return Mock(entry_count=0)
+        (self.root / "late.utoc").touch()
+        with patch.object(thumb, "PAKS", str(self.root)), \
+                patch.object(thumb.io_lib, "parse_toc", side_effect=finish_during_parse) as parse, \
+                patch.object(thumb.io_lib, "parse_dir_index", return_value=[]):
+            thumb._get_toc("late.utoc")
+            self.assertEqual(thumb._toc_cache, {})
+            self.assertIsNone(thumb._get_toc("late.utoc"))
+            parse.assert_called_once()
+        self.shutdown_thumbnails()
+        self.assertEqual(thumb._toc_cache, {})
 
     def test_legacy_generated_thumb_does_not_block_regeneration(self):
         gr = "Textures/Rectangular"

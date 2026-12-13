@@ -3544,7 +3544,9 @@ async function _runInstall(modName, exportable, skipped, copyToMods, project = _
     } else {
       const outcome = res.built ? "warning" : "error";
       finishFeedback(outcome);
-      settle(`${res.built ? "Export succeeded; installation failed" : "Export failed"}: ${res.error || "unknown error"}`, outcome, 10000);
+      const summary = res.kit_failed ? "Mod exported, release kit failed"
+        : res.built ? "Export succeeded; installation failed" : "Export failed";
+      settle(`${summary}: ${res.error || "unknown error"}`, outcome, 10000);
       if (project === _activeProjectName) setStatus(res.built ? `Exported → ${res.pak_path || ""}` : "");
     }
     if (review) window.AtelierExportReview?.finish(review, res);

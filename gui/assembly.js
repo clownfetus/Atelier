@@ -219,12 +219,11 @@ export function createAssemblyView(api) {
     }
 
     const card = button('', () => { materialFocus = true; texture = null; updateRelationships(); renderTextureActions(); api.signalChanged?.(); pulse(); }, 'assembly-material-card');
-    card.setAttribute('aria-label', 'Highlight sections using this material'); card.disabled = !trusted;
+    card.disabled = !trusted;
     if (trusted) card.dataset.asset = info.game_rel;
     const swatch = make('span', null, 'assembly-material-swatch');
     const description = make('span', null, 'assembly-material-description');
     description.id = 'assembly-material-description';
-    card.setAttribute('aria-describedby', description.id);
     if (info) swatch.style.background = api.swatch(selected, info);
     description.append(make('strong', trusted ? leaf(info.game_rel) : info?.slot_name || api.label(selected)));
     card.append(swatch, description); context.append(card);
@@ -248,6 +247,11 @@ export function createAssemblyView(api) {
     const materialNames = relatedMaterials(data, info.game_rel), affected = sections.filter(s => materialNames.includes(s.name));
     const visible = affected.filter(section => section.material.visible).length;
     description.append(make('span', `Affects ${visible} visible section${visible === 1 ? '' : 's'}`, 'assembly-material-scope'));
+    const action = make('span', 'Highlight sections using this material');
+    action.id = 'assembly-material-action';
+    action.hidden = true;
+    card.append(action);
+    card.setAttribute('aria-labelledby', description.id + ' ' + action.id);
     const used = make('div', null, 'assembly-affected');
     used.hidden = !affected.length;
     for (const other of affected) {

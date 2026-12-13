@@ -161,6 +161,7 @@ def run_mod_repair_checks(context, url, report, checks):
         select.wait_for()
         assert 'Gloves.utoc' in result.inner_text()
         assert '4 checked · 2 ready to fix' in result.inner_text()
+        assert '1 texture link' in result.locator('label').filter(has_text='Outfit.utoc').inner_text()
         assert '3 of 3 selected' in result.inner_text()
         assert body.evaluate('node => node.scrollWidth <= node.clientWidth')
         body.evaluate('node => node.scrollTop = 0')
@@ -204,5 +205,196 @@ def run_mod_repair_checks(context, url, report, checks):
         page.keyboard.press('Escape')
         panel.wait_for(state='hidden')
         checks.append('Repatch accepts an exact missing texture slot and shows both verified paths in a narrow window')
+        _check_live_repatch(page, report, checks)
     finally:
         page.close()
+
+
+def _check_live_repatch(page, report, checks):
+    """Drive the real job pollers, with only the server snapshots and chosen folder controlled."""
+    from playwright.sync_api import expect
+
+    folder = 'D:/Workshop/Outfits'
+    posts, actions, polls, errors = [], [], [], []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    job = dict(id='folder-check', kind='repatch', label='Check mods folder',
+               project=page.evaluate('atelierProject()'), state='running', can_cancel=True,
+               current=2, total=4, stage='Checking Gloves.utoc…',
+               skip_mod={'name': 'Gloves.utoc', 'token': 'gloves', 'pending': False})
+
+    def submit(route):
+        payload = route.request.post_data_json
+        posts.append(payload)
+        if payload.get('folder_action') == 'fix':
+            route.fulfill(json={'ok': True, 'fixed': 1, 'packages': [
+                {'name': 'Outfit.utoc', 'fixed': True, 'backup': 'backup.zip'}]})
+        else:
+            route.fulfill(json={'ok': True, 'job_id': job['id'], 'job': job})
+
+    def poll(route):
+        polls.append(route.request.url.rsplit('/', 1)[-1])
+        route.fulfill(json={'job': job})
+
+    def control(route):
+        _, job_id, action = route.request.url.rsplit('/', 2)
+        actions.append((job_id, action, route.request.post_data_json))
+        if action == 'skip_mod':
+            job.update(current=3, stage='Checking Boots.utoc…')
+            job.pop('skip_mod')
+        else:
+            job.update(state='cancelling', stage='Stopping…')
+        route.fulfill(json={'ok': True, 'job': job})
+
+    page.route('**/api/pick_mod_file', lambda route: route.fulfill(json={'ok': True, 'path': folder}))
+    page.route('**/api/repatch', submit)
+    page.route('**/api/jobs', lambda route: route.fulfill(json={'jobs': [job] if posts else []}))
+    page.route('**/api/jobs/*', poll)
+    page.route('**/api/jobs/*/skip_mod', control)
+    page.route('**/api/jobs/*/cancel', control)
+    activity = page.locator('#job-activity')
+    row = page.locator('#job-overlay .job-row')
+    panel = page.locator('#repatch-overlay')
+    result = panel.locator('#repatch-result')
+    check = panel.locator('#repatch-batch')
+    fix = panel.locator('#repatch-fix-folder')
+
+    def open_menu():
+        page.locator('#menu-btn').click()
+        page.get_by_text('Repatch a mod…', exact=True).click()
+
+    def progress():
+        expect(page.locator('#job-overlay')).to_be_hidden()
+        expect(result).to_be_visible()
+        expect(result).to_contain_text(f"Mod {job['current']} of 4 · {job['stage']}")
+        # The current package is still in progress.
+        bar = result.get_by_role('progressbar')
+        expect(bar).to_be_visible()
+        assert bar.evaluate('el => [el.value, el.max]') == [job['current'] - 1, 4]
+        assert check.is_disabled() and fix.is_disabled() and panel.locator('#repatch-pick-folder').is_disabled()
+
+    open_menu()
+    panel.locator('#repatch-pick-folder').click()
+    expect(panel.locator('#repatch-file')).to_have_text(folder)
+    check.click()
+    progress()
+    panel.locator('#repatch-close').click()
+    open_menu()
+    progress()
+    panel.locator('#repatch-close').click()
+    activity.click()
+    row.get_by_role('button', name='Skip this mod').click()
+    expect(row.locator('.job-count')).to_have_text('3 / 4')
+    expect(panel).to_be_hidden()
+    assert actions == [('folder-check', 'skip_mod', {'token': 'gloves'})]
+    page.screenshot(path=str(report / 'repatch-activity.png'), animations='disabled')
+    row.locator('.job-stage').click()
+    progress()
+    job.update(stage='Scanning material imports (32/64).')
+    progress()
+    page.keyboard.press('Escape')
+    expect(activity).to_be_focused()
+    activity.click()
+    job.update(current=4, stage='Checking Outfit.utoc…')
+    expect(row.locator('.job-count')).to_have_text('4 / 4')
+    row.get_by_role('button', name='Open Repatch').press('Enter')
+    progress()
+    page.screenshot(path=str(report / 'repatch-resumed.png'), animations='disabled')
+    panel.locator('#repatch-close').click()
+    job.update(state='succeeded', stage='Finished', can_cancel=False, result={
+        'ok': True, 'checked': 4, 'fixable': 1, 'folder_token': 'outfit-review',
+        'packages': [{'name': 'Cape.utoc', 'issues': []},
+                     {'name': 'Gloves.utoc', 'skipped': 'Skipped by request', 'issues': []},
+                     {'name': 'Boots.utoc', 'issues': []},
+                     {'name': 'Outfit.utoc', 'id': 'outfit', 'ready': True, 'link_count': 2, 'issues': []}]})
+    expect(result).to_contain_text('4 checked · 1 ready to fix')
+    expect(panel).to_be_hidden()
+    open_menu()
+    expect(panel.locator('#repatch-file')).to_have_text(folder)
+    expect(result.locator('label').filter(has_text='Outfit.utoc')).to_contain_text('2 texture links')
+    filters = result.get_by_role('combobox', name='Filter repair results')
+    filters.select_option('Unchanged')
+    unchanged = result.locator('.repatch-mod-list > div > span')
+    expect(unchanged).to_have_text(['Cape.utocUnchanged', 'Boots.utocUnchanged'])
+    expect(result).to_contain_text('1 selected outside this filter')
+    filters.select_option('All')
+    expect(fix).to_have_text('Save copies')
+    panel.locator('#repatch-replace-folder').check()
+    expect(fix).to_have_text('Replace originals')
+    expect(fix).to_be_enabled()
+    fix.click()
+    result.get_by_text('1 mod replaced').wait_for()
+    request = {'path': folder, 'background': True, 'folder_repair': True}
+    assert posts == [dict(request, folder_action='check'),
+                     dict(request, folder_action='fix', folder_token='outfit-review', package_ids=['outfit'])], posts
+    checks.append('Menu and Activity restore live progress. Skip stays separate and Fix uses the chosen folder')
+
+    # After a reload, Activity can still follow a running job without the original form.
+    job.update(id='other-check', state='running', current=2, stage='Checking Mask.utoc…', can_cancel=True, result=None)
+    page.route('**/api/mod_repair/installed', lambda route: route.fulfill(json={'ok': True, 'repairs': []}))
+    page.reload()
+    page.wait_for_selector('#grid-area .folder-card, #grid-area .card')
+    activity.click()
+    row.locator('.job-stage').click()
+    progress()
+    panel.locator('#repatch-close').click()
+    activity.click()
+    row.get_by_role('button', name='Cancel', exact=True).click()
+    expect(row.locator('.job-stage')).to_have_text('Stopping…')
+    expect(panel).to_be_hidden()
+    row.get_by_role('button', name='Open Repatch').click()
+    job.update(state='cancelled', can_cancel=False, result={
+        'ok': False, 'cancelled': True, 'error': 'Operation cancelled.'})
+    expect(result).to_have_text('Operation cancelled.')
+    assert check.is_enabled() and fix.is_disabled()
+    assert len(posts) == 2 and actions[1:] == [('other-check', 'cancel', {})]
+    assert set(polls) == {'folder-check', 'other-check'}, polls
+    assert not errors, errors
+    checks.append('A reloaded page follows the existing Repatch job and Cancel leaves the Activity row open')
+
+    # Activity knows the job ID after a reload, but not which folder the user picked.
+    # Never offer to save these results against the configured mods folder.
+    panel.locator('#repatch-close').click()
+    job.update(id='external-check', state='running', current=2, can_cancel=True,
+               stage='Checking Mask.utoc…', result=None)
+    activity.click()
+    expect(row.locator('.job-stage')).to_have_text(job['stage'])
+    row.get_by_role('button', name='Open Repatch').click()
+    progress()
+    job.update(state='succeeded', can_cancel=False, result={
+        'ok': True, 'checked': 1, 'fixable': 1, 'copyable': 1, 'folder_token': 'unknown-folder',
+        'packages': [{'name': 'Mask.utoc', 'id': 'mask', 'ready': True, 'link_count': 1, 'issues': []}]})
+    expect(result).to_contain_text('Check the original folder again')
+    expect(result).to_contain_text('1 texture link')
+    expect(result.get_by_role('checkbox')).to_have_count(0)
+    expect(fix).to_be_disabled()
+    panel.locator('#repatch-replace-folder').check()
+    expect(fix).to_be_disabled()
+    assert len(posts) == 2 and not errors, (posts, errors)
+    checks.append('A reconnected review cannot save copies or replace originals in an unknown folder')
+
+    panel.locator('#repatch-close').click()
+    job.update(id='single', label='Repatch mod', state='running', current=3, total=5,
+               stage='Rebuilding MI_Jacket.uasset', can_cancel=True, result=None)
+    activity.click()
+    expect(row.locator('.job-stage')).to_have_text(job['stage'])
+    row.get_by_role('button', name='Open Repatch').click()
+    expect(result).to_contain_text('Asset 3 of 5')
+    panel.locator('#repatch-close').click()
+    open_menu()
+    expect(result.get_by_role('progressbar', name='Assets processed')).to_be_visible()
+    job.update(state='succeeded', can_cancel=False, result={'ok': True, 'mod': 'Jacket', 'manifest': {'materials': 1}})
+    expect(result).to_contain_text('Repatched Jacket')
+    panel.locator('#repatch-close').click()
+    job.update(id='copies', label='Repair moved textures in mods folder', state='running', current=2,
+               total=4, stage='Checking Cape.utoc…', can_cancel=True, result=None)
+    activity.click()
+    expect(row.locator('.job-stage')).to_have_text(job['stage'])
+    row.get_by_role('button', name='Open Repatch').click()
+    progress()
+    job.update(state='succeeded', can_cancel=False, result={
+        'ok': True, 'batch': {'checked': 4, 'saved': 2, 'review': 1}, 'report': 'report.json'})
+    expect(result).to_contain_text('2 copies saved')
+    expect(result.get_by_role('link', name='Show report and copies')).to_be_visible()
+    assert result.get_attribute('data-state') == 'warning'
+    assert len(posts) == 2 and not errors, (posts, errors)
+    checks.append('Single repatches and separate-copy jobs reconnect to the right progress and results')

@@ -5,6 +5,19 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+You can now pick which mods to fix after 11.5. If you’ve got a few versions of the same recolour in one folder, you can keep them all there and just fix the ones you use.
+
+- **Open Mods and click Repair mods folder.** Click **Check folder**, tick the mods you want and choose **Save copies**. Your originals stay as they are. If you’d rather replace them, tick **Replace original mods after fixing**. Atelier backs up each original first.
+- **Checking a folder is quicker.** You can close Repatch while it’s running and open it again from **Activity** or the menu. You’ll see how many texture links changed and which mods didn’t need a fix.
+- **Repatch can fix more character and VFX textures.** Some of these were still missing after a repair. Thanks to [Mods No Worky](https://github.com/0xSaturno/mods-no-worky/tree/v1.0.0) for the extra paths. Atelier checks each one against your game and keeps the materials that came with the mod.
+- **See which mods use the same files.** Under **Check or replace installed mods**, click **Check texture paths**. In a long report, open **Conflicts** under a mod and use **Find** to jump to either one. If a fix would change a file another mod uses, Atelier skips that fix. Reports take up less space when lots of mods share the same files.
+- **Find a mod in a long list of results.** Search by filename or filter the list and click **Select all shown**. The count still includes anything you ticked before filtering. **Activity** keeps your reports and backups. **Copy repair diagnostics** leaves out your local folder paths.
+- **A couple of changes to Review mod.** You can see which materials come with a model and click **Include linked textures** to tick the saved textures you missed. If you’ve already exported a mod with the same name, **Keep both** suggests a free filename. This works in Skin Swapper too.
+- **Release kits only include the files you just built.** An older file with the same name can’t slip into the ZIP. Changing the dates on the same files no longer changes the ZIP, and Atelier checks for edits to the ZIP and README before saving over them.
+- **Audio Studio could play the wrong clip** when two recordings shared the same ID and language. Atelier checks the start of the recording too. If it can’t find a match, you may only hear the short preview.
+- **Cancel** and **Refresh review** are easier to read in the light theme. In Assembly View, a screen reader now reads out the material name and how many visible sections use it.
+- **Atelier closes faster on Windows** once it’s loaded your game files. Portable updates can be smaller when the runtime stays the same. You might still need Setup for this update. If you installed Atelier with Setup, you’ll keep getting updates through Setup.
+
 ## 1.2.20 — 2026-12-12
 
 A lot of textures moved into shared folders in 11.5. If you’ve got a folder full of old recolours, you can now try fixing them all in one go.

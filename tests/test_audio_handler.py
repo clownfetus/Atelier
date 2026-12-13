@@ -128,6 +128,21 @@ class AudioHandlerEndToEndTests(unittest.TestCase):
                              wwise_wem.decode_wem_to_wav(english))
             self.assertAlmostEqual(audio.inspect_clip(clip["game_rel"], **options)["original_wave"]["duration"], 0.25)
 
+    def test_prefetch_preview_keeps_bank_audio_when_the_stream_prefix_differs(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(config, "_CACHE", tmp):
+            paks = Path(tmp) / "Paks"
+            fragment = wwise_wem.encode_wav_to_wem_pcm(_sine_wav(freq=440))[:256]
+            unrelated = wwise_wem.encode_wav_to_wem_pcm(_sine_wav(freq=660))
+            root = "Marvel/Content/WwiseAudio"
+            wwise_pak.write_loose_pak(paks / "audio.pak", {
+                f"{root}/English(US)/bnk_vo_1048001.bnk": _synthetic_bnk({42: fragment}),
+                f"{root}/Media/English(US)/42/42.wem": unrelated,
+            })
+            options = {"paks_dir": paks, "project_dir": Path(tmp) / "Project"}
+            clip = audio.list_bank_clips("bnk_vo_1048001", **options)["clips"][0]
+            self.assertEqual(audio.clip_wav_bytes(clip["game_rel"], **options),
+                             wwise_wem.decode_wem_to_wav(fragment))
+
     def test_character_banks_are_named_from_costume_ids_and_keep_their_locale(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

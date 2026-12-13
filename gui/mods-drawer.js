@@ -206,22 +206,28 @@
     return find;
   }
 
-  function repairItem(row, folder, project) {
+  function hasConflicts(row) {
+    return row.conflicts?.length || row.conflict_refs?.length;
+  }
+
+  function repairItem(row, folder, project, result, openNames) {
     const item = document.createElement('li');
     const name = document.createElement('strong');
     name.textContent = row.name;
     item.append(name, document.createElement('br'), row.reason);
-    if (row.conflicts?.length) item.append(findModButton(row.name, folder, true));
-    for (const conflict of row.conflicts || []) {
-      item.append(findModButton(conflict.name, folder));
-      const planned = new Set(conflict.planned_paths);
-      const installed = conflict.paths.filter(path => !planned.has(path));
-      for (const [label, paths] of [['Installed', installed], ['Planned repair', [...planned]]]) {
-        if (!paths.length) continue;
-        const assets = document.createElement('code');
-        assets.textContent = paths.join('\n');
-        item.append(label, assets);
-      }
+    if (hasConflicts(row)) {
+      item.append(findModButton(row.name, folder, true));
+      window.AtelierJobs.appendRepairConflicts(item, result, row, openNames, (target, conflict) => {
+        target.append(findModButton(conflict.name, folder));
+        const planned = new Set(conflict.planned_paths);
+        const installed = conflict.paths.filter(path => !planned.has(path));
+        for (const [label, paths] of [['Installed', installed], ['Planned repair', [...planned]]]) {
+          if (!paths.length) continue;
+          const assets = document.createElement('code');
+          assets.textContent = paths.join('\n');
+          target.append(label, assets);
+        }
+      });
     }
     if (row.backup_path) {
       const backup = document.createElement('button');
@@ -277,7 +283,7 @@
       status.textContent = replace
         ? `Checked ${result.checked}. Replaced ${changed.length}. Needs review: ${review.length}.`
         : `Checked ${result.checked}. Candidates: ${ready.length}. Needs review: ${review.length}.`;
-      const conflicts = result.mods.filter(row => row.conflicts?.length).length;
+      const conflicts = result.mods.filter(hasConflicts).length;
       if (conflicts) status.textContent += conflicts === 1 ? ' 1 mod has conflicts.' : ` ${conflicts} mods have conflicts.`;
       if (result.mods.length) {
         const details = document.createElement('details');
@@ -289,11 +295,12 @@
         const empty = document.createElement('p');
         empty.textContent = 'No mods match these filters.';
         empty.setAttribute('role', 'status');
+        const openNames = new Set();
         const draw = matches => {
           empty.hidden = matches.length > 0;
           ul.hidden = !matches.length;
           ul.replaceChildren();
-          for (const row of matches) ul.append(repairItem(row, folder, project));
+          for (const row of matches) ul.append(repairItem(row, folder, project, result, openNames));
           ul.scrollTop = 0;
         };
         if (window.AtelierJobs.repairFilters) {

@@ -552,6 +552,22 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         expect(overlay.get_by_role('heading', name='Mod exported', exact=True)).to_be_visible()
         assert not errors, errors
         checks.append('Keep both preserves the destination, selected edits and release kit, rechecks each name and drops old approvals')
+        for target in ('export', 'install'):
+            review.locator('#export-review-refresh').click()
+            destination.select_option(target)
+            kit.check()
+            confirm.click()
+            wait_for_request(pending, 'release kit')
+            pending.pop().fulfill(json={'ok': False, 'built': True, 'kit_failed': True,
+                                        'pak_path': 'D:/Fixture/MyRecolour_3.pak',
+                                        'error': 'The release kit changed during export.'})
+            expect(overlay.get_by_role('heading', name='Mod exported, release kit failed')).to_be_visible()
+            expect(overlay).to_contain_text('The release kit changed during export.')
+            expect(overlay).not_to_contain_text('Installation failed')
+            assert ('The mod was not installed.' in overlay.inner_text()) == (target == 'install')
+            expect(overlay.locator('#export-review-reveal')).to_be_visible()
+        assert not errors, errors
+        checks.append('A release kit failure keeps the built mod visible and distinguishes a skipped installation')
     finally:
         for route in pending + held_checks:
             try:

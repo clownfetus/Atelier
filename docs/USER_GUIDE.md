@@ -113,8 +113,9 @@ For separate copies, use [Repair mods folder](#repair-moved-textures-across-a-fo
 To work on the installed files, open **Mods → Check or replace installed mods**.
 Choose **Check texture paths** to scan active installed packages without
 changing them. Open **Repair details** to see which IoStore mods share an asset
-and which paths a planned repair would add. Use **Find** beside a filename to
-locate the mod in the list. This leaves the mod enabled.
+and which paths a planned repair would add. In large reports, expand **Conflicts**
+under a mod to see its shared paths. Use **Find** beside a filename to locate
+the mod in the list. This leaves the mod enabled.
 
 **Fix and replace** runs the same checks and replaces only mods with a
 verified repair. Close Marvel Rivals and exit Clean Test first. The original packages
@@ -136,7 +137,9 @@ Open **Mods → Repair mods folder**, then choose **Check folder** to check the
 installed mods folder and its subfolders. For a different collection open
 **Menu → Repatch a mod**, choose a folder, then choose **Check folder**.
 Atelier prepares verified repairs privately without changing the original mods.
-VFX-only mods are skipped; mixed costume and VFX mods are still checked.
+**Ready to fix** shows how many texture links each repair restores.
+Filter by **Unchanged** to see mods where the check found no moved texture links.
+Atelier skips VFX-only mods but checks mixed costume and VFX mods.
 
 Atelier selects every eligible mod after a check. Untick any mod to leave it
 out. **Select all** toggles the whole list. When you search by filename or filter
@@ -163,13 +166,18 @@ to your clipboard. It includes the Atelier version, mapping build, mod filenames
 and outcomes. Local paths and detailed tool output are omitted. Review the
 filenames before sharing the report.
 
+You can close Repatch while it runs. Reopen it from the menu or select the
+running job in **Activity** to see the same progress. If the check finishes
+while the window is closed, reopen Repatch to see the results.
 During the check, **Skip this mod** in **Activity** leaves the current original
 alone and continues with the next mod. **Cancel** discards the unfinished check.
 Once verified replacements start publishing, Atelier finishes each replacement
 as a complete file set.
 
 When a texture moves into a shared folder, Atelier can reconnect the original costume’s
-materials to the mod’s texture. This keeps other costumes using the shared game texture.
+materials, including known VFX materials, to the mod’s texture. This keeps other costumes
+using the shared game texture. A texture can still exist at its original path even if
+some materials have switched to another one.
 For an old material with a missing game texture, Atelier follows the original material
 slots to a single texture in the current installation. Missing or conflicting evidence
 goes to review. A successful file check still needs a visual check in game.

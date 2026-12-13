@@ -8,6 +8,56 @@ GUI = Path(__file__).resolve().parents[1] / 'gui'
 
 
 class FolderActivityTest(unittest.TestCase):
+    def test_unchanged_history_keeps_full_results_and_refreshes_on_project_change(self):
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            page = browser.new_page()
+            page.clock.install(time="2026-08-01T00:00:00Z")
+            page.clock.pause_at("2026-08-01T00:00:10Z")
+            page.set_content('<div id="topbar"><button id="menu-btn">Menu</button></div>')
+            page.evaluate("""() => {
+                window.project = 'A';
+                window.atelierProject = () => project;
+                window.revisions = [];
+                window.atelierFetch = async (_, options) => {
+                    const known = options.headers?.['X-Atelier-Jobs-Revision'] || '';
+                    revisions.push(known);
+                    const revision = project + '-history';
+                    const result = known === revision ? {unchanged:true, revision} : {revision, jobs:[{
+                        id:project, project, state:'succeeded', label:'Check folder', kind:'repatch',
+                        result:{ok:true, checked:1, fixable:0, packages:[
+                            {name:project + '.utoc', issues:['Shared material']},
+                        ]},
+                    }]};
+                    return {ok:true, json:async () => result};
+                };
+            }""")
+            page.add_script_tag(path=GUI / 'job-tools.js')
+            page.evaluate("document.dispatchEvent(new Event('DOMContentLoaded'))")
+            page.locator('#job-activity').click()
+            page.locator('.job-row summary').click()
+            expect(page.locator('.job-row li')).to_contain_text('A.utoc')
+            page.evaluate('AtelierJobs.refresh()')
+            expect(page.locator('.job-row li')).to_contain_text('Shared material')
+            page.evaluate("project = 'B'; AtelierJobs.refresh()")
+            expect(page.locator('.job-row')).to_have_attribute('data-job-id', 'B')
+            self.assertEqual(page.evaluate('revisions'), ['', 'A-history', ''])
+            # An older, delayed snapshot cannot undo the latest unchanged response.
+            page.evaluate("""async () => {
+                const fetchNow = window.atelierFetch;
+                let release;
+                window.atelierFetch = () => new Promise(resolve => {
+                    release = () => resolve({ok:true, json:async () => ({jobs:[], revision:'stale'})});
+                });
+                const delayed = AtelierJobs.refresh();
+                window.atelierFetch = fetchNow;
+                await AtelierJobs.refresh();
+                release();
+                await delayed;
+            }""")
+            expect(page.locator('.job-row')).to_have_attribute('data-job-id', 'B')
+            browser.close()
+
     def test_check_copies_and_replacements_show_their_own_results(self):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
@@ -132,17 +182,25 @@ class FolderActivityTest(unittest.TestCase):
                                      planned_paths:['Characters/123/M_Hat']}]},
                         {name:'Hands.utoc', status:'unchanged', reason:'No changes needed'},
                     ]}),
+                    job('indexed', {checked:2, mods:[
+                        {name:'Gold/Hat.utoc', status:'review', conflict_refs:[0,1]},
+                        {name:'Green/Hat colours.utoc', status:'review', conflict_refs:[0,1]},
+                    ], conflict_assets:[
+                        {path:'Characters/123/M_Hat', installed:[], planned:[0,1]},
+                        {path:'Characters/123/T_Kept', installed:[0,1], planned:[]},
+                    ]}),
                     job('legacy', {checked:1, mods:[{name:'Cape.utoc', status:'repaired', backup:'Cape.zip'}]}),
                     {...job('failed', {ok:false, error:'Access denied /home/PrivateName/Games'}), state:'failed'},
                     job('folder', {fixed:1, not_selected:1, folder_token:'DoNotShare',
                         packages:[
                             {name:'C:\\Users\\PrivateName\\Hair.utoc', fixed:true, backup:'/home/PrivateName/backup.zip'},
-                            {name:'NotSelected.utoc', fixed:false, skipped:'Not selected'},
+                            {name:'Hawkeye_9999999_P.utoc', fixed:false, skipped:'Not selected'},
                             {name:'/home/PrivateName/Trouble.utoc', fixed:false, issue:'Missing texture',
                              issues:['Access denied C:\\Users\\PrivateName\\Mods\\Broken.utoc',
                                      'Cannot open /home/PrivateName/My files/Failed.utoc',
                                      'Network \\\\PrivateHost\\PrivateName\\File.zip',
-                                     'Custom key DoNotShare', 'token=DoNotShare', 'a19e5eb03bfabb85365eb45621ddc94a']},
+                                     'Tool failed for account PrivateName', 'Custom key DoNotShare',
+                                     'token=DoNotShare', 'a19e5eb03bfabb85365eb45621ddc94a']},
                         ]}, 'repatch'),
                 ];
                 window.atelierFetch = async (path, options, project) => {
@@ -175,6 +233,23 @@ class FolderActivityTest(unittest.TestCase):
                            'Overlap', 'Hat colours.utoc', 'Hands.utoc'):
                 self.assertIn(detail, report)
             self.assertNotIn('PrivateName', report)
+            indexed = page.locator('[data-job-id="indexed"]')
+            indexed.get_by_role('button', name='Copy repair diagnostics').click()
+            indexed_report = page.evaluate('copied')
+            self.assertIn('Conflict with Hat colours.utoc', indexed_report)
+            self.assertNotIn('Characters/', indexed_report)
+            self.assertNotIn('Green/', indexed_report)
+            indexed.locator('summary').first.click()
+            expect(indexed.locator('.job-path')).to_have_count(0)
+            indexed.get_by_role('searchbox').fill('gold')
+            summary = indexed.get_by_label('Conflicts · Gold/Hat.utoc')
+            summary.press('Enter')
+            expect(indexed.locator('.job-path')).to_have_text([
+                'Planned repair · Characters/123/M_Hat', 'Characters/123/T_Kept'])
+            page.evaluate("() => { jobs[0].label = 'Updated'; return AtelierJobs.refresh(); }")
+            expect(summary).to_be_focused()
+            expect(indexed.locator('li')).to_have_count(1)
+            expect(indexed.locator('.job-path')).to_have_count(2)
             legacy = page.locator('[data-job-id="legacy"]')
             legacy.locator('summary').click()
             expect(legacy.locator('li')).to_contain_text('Backup · Cape.zip')
@@ -190,7 +265,8 @@ class FolderActivityTest(unittest.TestCase):
             copy = folder.get_by_role('button', name='Copy repair diagnostics')
             copy.click()
             report = page.evaluate('copied')
-            for detail in ('Replace originals', 'Hair.utoc', 'Not selected', 'Trouble.utoc', 'Missing texture'):
+            for detail in ('Replace originals', 'Hair.utoc', 'Hawkeye_9999999_P.utoc', 'Not selected',
+                           'Trouble.utoc', 'Missing texture'):
                 self.assertIn(detail, report)
             for private in ('C:', 'PrivateName', 'PrivateHost', '/home/', 'DoNotShare', 'a19e5eb03bf'):
                 self.assertNotIn(private, report)

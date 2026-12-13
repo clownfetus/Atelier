@@ -130,6 +130,9 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
             from scoped_a11y_checks import run_scoped_a11y_audit
             click_surface()
             expect(tab.locator('[data-colour-regions-target]')).to_be_visible()
+            card = tab.locator('.assembly-material-card')
+            label = ' '.join(card.locator('.assembly-material-description').inner_text().split())
+            expect(card).to_have_accessible_name(label + ' Highlight sections using this material')
             for theme in ('dark', 'light'):
                 tab.locator('#settings-theme').select_option(theme, force=True)
                 run_scoped_a11y_audit(tab, report, checks, 'assembly-inspector', theme)

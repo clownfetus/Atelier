@@ -567,10 +567,15 @@
     message.setAttribute('role', 'status');
     return message;
   }
-  function warningMessage(snapshot, skipped, copyError) {
+  function warningMessage(snapshot, skipped, copyError, kitFailed) {
     const note = el('div', undefined, 'export-review-warning');
     let heading, message, nextStep, texture;
-    if (copyError) {
+    if (kitFailed) {
+      heading = 'Could not save the release kit';
+      message = copyError;
+      nextStep = (snapshot.copyToMods ? 'The mod was not installed. ' : '') +
+        'Check the filename and export folder before trying again.';
+    } else if (copyError) {
       heading = 'Installation failed';
       message = copyError;
       nextStep = 'Check the mods folder in Settings, then retry the export and install.';
@@ -705,14 +710,16 @@
     const suffix = warning && result.ok ? ' with warnings' : '';
     const builtHeading = result.batch
       ? `${result.built_count || 0} of ${result.total_count || 0} variants exported` + suffix
+      : result.kit_failed ? 'Mod exported, release kit failed'
       : result.installed_dir ? 'Mod installed' + suffix : result.ok ? 'Mod exported' + suffix : 'Export built; copy failed';
     reset(pending ? 'Review install warnings' : built ? builtHeading : result.cancelled ? 'Export cancelled' : 'Export failed',
       built ? warning ? 'warning' : 'success' : 'error', {result: true, stageState: result.cancelled && !built ? 'info' : undefined, worklight: Boolean(built && !warning && !result.cancelled)});
     if (pending) {
       body.append(resultMessage(result.error || 'The built files are in the export folder. Choose whether to copy them to your mods folder.'));
     } else if (built && (!result.ok || buildWarnings)) {
-      const copyError = !result.ok ? result.error || 'The mod could not be copied to your mods folder.' : '';
-      body.append(warningMessage(snapshot, skipped, copyError));
+      const copyError = !result.ok ? result.error || (result.kit_failed
+        ? 'Check that the export folder is writable.' : 'The mod could not be copied to your mods folder.') : '';
+      body.append(warningMessage(snapshot, skipped, copyError, result.kit_failed));
     } else if (!built) {
       body.append(resultMessage(result.error || (result.need_mods_folder ? 'Set the mods folder in Settings before installing.' :
         result.cancelled ? 'Export cancelled.' : 'The build could not finish.')));

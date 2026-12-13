@@ -168,6 +168,56 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(row['backup_path'], backup.as_posix())
             self.assertEqual(row['original_folder'], (Path(root).resolve() / 'Blue').as_posix())
 
+    def test_large_overlap_records_each_asset_once_and_never_replaces_blocked_mods(self):
+        common = [f"Characters/1028/1028500/Textures/T_Shared_{n:03d}" for n in range(100)]
+        mods = [Package(str(n), f"Variant{n:02d}/Outfit.utoc", {}) for n in range(50)]
+        stock = self.stock | set(common)
+        index = {p.lower() + ".uasset": (p + ".uasset", "stock.utoc", repair.MOUNT) for p in stock}
+        with (tempfile.TemporaryDirectory() as root,
+              patch.object(repair, '_scan', return_value=mods),
+              patch.object(repair, 'index_lookup', return_value=index),
+              patch.object(repair, '_mapping_ready', return_value=True),
+              patch.object(repair, '_directory', side_effect=[[BODY, *common]] * 2 + [common] * 48),
+              patch.object(repair, '_check_writable'),
+              patch.object(repair.repatch_replace, 'capture', return_value={}),
+              patch.object(repair.repatch_replace, 'recover'),
+              patch.object(repair, '_replace') as replace):
+            result = repair.run(root, replace=True)
+        replace.assert_not_called()
+        payload = json.dumps(result)
+        self.assertLess(len(payload), 150_000)
+        self.assertEqual(payload.count(common[0]), 1)
+        saved = json.loads(payload)
+        self.assertEqual(len(saved['conflict_assets']), len(common) + 3)
+        self.assertTrue(all(row['status'] == 'review' for row in saved['mods']))
+        self.assertIn('overlaps', saved['mods'][0]['reason'])
+        self.assertEqual(len(saved['mods'][0]['conflict_refs']), len(common) + 3)
+        self.assertEqual(len(saved['mods'][2]['conflict_refs']), len(common))
+        by_path = {a['path']: a for a in saved['conflict_assets']}
+        self.assertEqual(by_path[MAT]['planned'], [0, 1])
+        self.assertEqual(by_path[common[0]]['installed'], list(range(50)))
+
+    def test_indexed_overlap_keeps_original_spelling_and_plans_only_for_touched_paths(self):
+        names = ['Blue/Outfit.utoc', 'Gold/Outfit.utoc', 'Red/Outfit.utoc']
+        mods = [Package(name, name, {}) for name in names]
+        index = {p.lower() + ".uasset": (p + ".uasset", "stock.utoc", repair.MOUNT) for p in self.stock}
+        with (tempfile.TemporaryDirectory() as root,
+              patch.object(repair, '_MAX_INLINE_CONFLICT_PATHS', 0),
+              patch.object(repair, '_scan', return_value=mods),
+              patch.object(repair, 'index_lookup', return_value=index),
+              patch.object(repair, '_mapping_ready', return_value=True),
+              patch.object(repair, '_directory', side_effect=([BODY], [MAT], [MAT.lower()]))):
+            saved = json.loads(json.dumps(repair.run(root)))
+        blue, gold, red = saved['mods']
+        self.assertIn('overlaps', blue['reason'])
+        self.assertEqual(gold['status'], 'review')
+        self.assertEqual(red['status'], 'review')
+        asset = saved['conflict_assets'][gold['conflict_refs'][0]]
+        self.assertEqual(asset['path'], MAT)
+        self.assertEqual(asset['installed'], [1, 2])
+        self.assertEqual(red['conflict_refs'], [[gold['conflict_refs'][0], MAT.lower()]])
+        self.assertFalse(asset.get('planned'))
+
     def test_scan_does_not_recover_or_replace_packages(self):
         index = {p.lower() + ".uasset": (p + ".uasset", "stock.utoc", repair.MOUNT) for p in self.stock}
         with (tempfile.TemporaryDirectory() as root,

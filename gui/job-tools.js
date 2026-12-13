@@ -5,6 +5,7 @@
   const live = new Map();
   const liveSig = new Map();
   let timer = 0, polling = false, hidden = false, overlay, body, activityButton, rendered = '', lastActivityKey = '', renderedStructure = '';
+  let historyRequest = 0, renderedHistory;
   // Row glyphs: a job's glyph animates only when its state changes. Each job keeps its glyph across
   // refreshes, so a progress tick doesn't restart its motion and a result lets the piece in flight land
   // before the glyph moves to it (D7). The row's text updates at once.
@@ -73,15 +74,18 @@
     return result;
   }
   function notify(job, {update = true} = {}) {
+    // Activity and a job's own poll can arrive out of order.
+    const known = live.get(job.id);
+    if (known?.updated > job.updated) return known;
     const sig = JSON.stringify(job);
     const changed = liveSig.get(job.id) !== sig;
     live.set(job.id, job);
     liveSig.set(job.id, sig);
-    if (!changed) return false;
+    if (!changed) return job;
     window.dispatchEvent(new CustomEvent('atelier-job', {detail: job}));
     if (job.kind === 'export') window.AtelierExportReview?.jobProgress?.(job);
     if (update) updateActivity();
-    return true;
+    return job;
   }
   function updateActivity() {
     if (!activityButton) return;
@@ -129,6 +133,29 @@
     }, project);
     if (response.job) notify(response.job);
     return response;
+  }
+  function current(kind, project = window.atelierProject()) {
+    return [...live.values()].find(job => job.project === project && job.kind === kind && active.has(job.state));
+  }
+  function hide() {
+    overlay.classList.remove('active');
+    shownJobs = null;
+    activityButton.focus();
+  }
+  function linkRepatch(row, job) {
+    const open = el('button', 'Open Repatch', 'btn');
+    open.type = 'button';
+    row.classList.add('job-repatch');
+    row.append(open);
+    row.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (button && button !== open) return;
+      // Progress can change without rebuilding the row. Use its latest snapshot.
+      const latest = live.get(job.id);
+      if (!latest || latest.project !== window.atelierProject() || !active.has(latest.state)) return;
+      hide();
+      window.openRepatcher({job: latest});
+    });
   }
   function updateRowProgress(row, job) {
     const stage = row.querySelector('.job-stage'), counts = row.querySelector('.job-count');
@@ -263,20 +290,23 @@
   function backupPath(item) {
     return item.status === 'repaired' ? item.backup_path : item.fixed && item.backup;
   }
-  // Native errors can contain arbitrary command lines, credentials or personal
-  // paths. Share short plain reasons or a known failure category, never raw jobs.
-  function diagnosticLabel(text) {
-    return typeof text === 'string' && /^[\p{L}\p{N}\p{M} .,()'’_·—–-]{1,160}$/u.test(text)
-      && !/(?:token|key|secret|pass(?:word|phrase|code)|unlock|\baes\b|bearer|credential|authori[sz]ation|cookie|[a-f0-9]{24}|[a-z0-9_-]{40})/i.test(text);
-  }
   function diagnosticName(name) {
     const file = String(name || '').split(/[\\/]/).pop();
-    if (file !== name && !/\.(pak|utoc|ucas|zip|7z|rar)$/i.test(file)) return 'Mod';
-    return diagnosticLabel(file) ? file : 'Mod';
+    if (!/^[\p{L}\p{N}\p{M} .,()'’_·—–-]{1,160}\.(pak|utoc|ucas|zip|7z|rar)$/iu.test(file)) return 'Mod';
+    const sensitive = /(?:token|(?:^|[^\p{L}\p{N}]|api|private)key|secret|pass(?:word|phrase|code)|unlock|\baes\b|bearer|credential|authori[sz]ation|cookie|[a-f0-9]{24}|[a-z0-9_-]{40})/iu;
+    return sensitive.test(file) ? 'Mod' : file;
   }
+  // Even short, plain tool messages can include personal data. Copy only known
+  // outcomes verbatim and summarise everything else by category.
+  const repairOutcomes = new Set([
+    'Not selected', 'Copies only', 'VFX-only mod', 'Skipped by request',
+    'No missing stock paths found in the package directory.', 'Verified and replaced. Original backed up.',
+    'This repair overlaps another installed mod.', 'Another active mod uses the same assets.',
+    'Some asset paths or other edits need manual review. No partial repair was made.',
+  ]);
   function diagnosticReason(note) {
-    if (diagnosticLabel(note)) return note;
-    if (/conflict|also appears|overlap/i.test(note)) return 'Conflicting mods';
+    if (repairOutcomes.has(note)) return note;
+    if (/conflict|also appears|overlap/i.test(note)) return 'Overlapping assets';
     if (/missing texture|texture.*missing/i.test(note)) return 'Missing texture';
     if (/material/i.test(note)) return 'Material issue';
     if (/texture/i.test(note)) return 'Texture issue';
@@ -284,6 +314,58 @@
     if (/permission|access denied/i.test(note)) return 'Access denied';
     if (/archive|extract/i.test(note)) return 'Archive issue';
     return 'Details omitted for privacy';
+  }
+  // Large installed scans reference the original mods array. Filtered lists
+  // and the drawer's status order must never change the meaning of an index.
+  function repairConflicts(result, item, namesOnly = false) {
+    if (!item.conflict_refs) return item.conflicts || [];
+    const peers = new Map();
+    for (const ref of item.conflict_refs) {
+      const [number, spelling] = Array.isArray(ref) ? ref : [ref];
+      const asset = result.conflict_assets[number];
+      const path = spelling ?? asset.path;
+      for (const source of ['installed', 'planned']) {
+        for (const index of asset[source]) {
+          const other = result.mods[index];
+          if (other === item) continue;
+          if (!peers.has(index)) peers.set(index, {name:other.name, paths:[], planned_paths:[]});
+          if (namesOnly) continue;
+          const conflict = peers.get(index);
+          conflict.paths.push(path);
+          if (source === 'planned') conflict.planned_paths.push(path);
+        }
+      }
+    }
+    // The catalogue is already sorted by case-folded relative filename.
+    return [...peers.keys()].sort((a, b) => a - b).map(index => peers.get(index));
+  }
+  function appendRepairConflicts(parent, result, item, openNames, renderConflict) {
+    // Preserve the inline view for small scans and previously saved jobs.
+    if (!item.conflict_refs) {
+      for (const conflict of item.conflicts || []) renderConflict(parent, conflict);
+      return;
+    }
+    const details = el('details', undefined, 'repair-conflicts');
+    const summary = el('summary', 'Conflicts');
+    summary.setAttribute('aria-label', 'Conflicts · ' + item.name);
+    details.append(summary);
+    details.dataset.mod = item.name;
+    function draw() {
+      if (details.open) {
+        openNames.add(item.name);
+        if (details.childElementCount > 1) return;
+        for (const conflict of repairConflicts(result, item)) renderConflict(details, conflict);
+      } else {
+        openNames.delete(item.name);
+        details.replaceChildren(summary);
+      }
+    }
+    if (openNames.has(item.name)) {
+      details.open = true;
+      draw();
+    }
+    details.addEventListener('toggle', draw);
+    parent.append(details);
   }
   function repairReport(result) {
     const version = value => /^\d{1,10}(?:[._-]\d{1,6}){0,3}(?:\.usmap)?$/i.test(value) ? value : 'unknown';
@@ -298,7 +380,7 @@
     lines.push(action, repairSummary(result));
     for (const item of result.mods || result.packages || []) {
       const notes = repairNotes(item).map(diagnosticReason);
-      for (const other of item.conflicts || []) notes.push('Conflict with ' + diagnosticName(other.name));
+      for (const other of repairConflicts(result, item, true)) notes.push('Conflict with ' + diagnosticName(other.name));
       if (backupPath(item)) notes.push('Backup saved');
       lines.push(['- ' + diagnosticName(item.name), packageOutcome(item), ...new Set(notes)].join(' · '));
     }
@@ -334,6 +416,7 @@
     function showPackages() {
       if (!details.open || details.querySelector('ul')) return;
       const list = el('ul'), count = el('p', undefined, 'muted');
+      const openNames = previous?.conflicts || new Set();
       count.setAttribute('role', 'status');
       function draw(matches) {
         count.textContent = matches.length ? `${matches.length} of ${items.length} mods` : 'No mods match these filters.';
@@ -343,12 +426,13 @@
           for (const note of repairNotes(item)) {
             info.append(el('p', note, repairCategory(item) === 'Needs review' ? 'warning' : 'muted'));
           }
-          for (const conflict of item.conflicts || []) {
-            info.append(el('p', 'Also used by ' + conflict.name, 'warning'));
+          appendRepairConflicts(info, result, item, openNames, (target, conflict) => {
+            target.append(el('p', 'Also used by ' + conflict.name, 'warning'));
+            const planned = new Set(conflict.planned_paths);
             for (const path of conflict.paths) {
-              info.append(el('p', (conflict.planned_paths?.includes(path) ? 'Planned repair · ' : '') + path, 'job-path'));
+              target.append(el('p', (planned.has(path) ? 'Planned repair · ' : '') + path, 'job-path'));
             }
-          }
+          });
           entry.append(info);
           const path = backupPath(item);
           if (path) {
@@ -393,6 +477,7 @@
     const expanded = new Map([...body.querySelectorAll('.job-folder-details[open]')]
       .map(details => [details.closest('.job-row').dataset.jobId, {
         open: true, query: details.querySelector('input')?.value || '', category: details.querySelector('select')?.value,
+        conflicts: new Set([...details.querySelectorAll('.repair-conflicts[open]')].map(node => node.dataset.mod)),
       }]));
     for(const kept of rowGlyphs.values())kept.used=false;
     body.replaceChildren();
@@ -418,6 +503,7 @@
       }
       const outputPath = result.replacement?.path || result.pak_path || result.pak;
       if (outputPath) row.append(el('p', outputPath, 'job-path'));
+      if (job.kind === 'repatch' && active.has(job.state) && window.openRepatcher) linkRepatch(row, job);
       if (job.state === 'running' && job.skip_mod?.token) {
         const candidate = job.skip_mod;
         const button = el('button', candidate.pending ? 'Skipping this mod…' : 'Skip this mod', 'btn');
@@ -494,12 +580,16 @@
   async function refresh() {
     if (!window.atelierFetch) return;
     const project = window.atelierProject();
-    const result = await request('/api/jobs', {}, project);
-    if (project !== window.atelierProject()) return;
+    const sequence = ++historyRequest;
+    const known = renderedHistory?.project === project && renderedHistory?.revision;
+    const result = await request('/api/jobs', known ? {headers: {'X-Atelier-Jobs-Revision': known}} : {}, project);
+    if (sequence !== historyRequest || project !== window.atelierProject()) return;
     connectionNotice();
-    for (const job of result.jobs || []) notify(job, {update: false});
+    if (result.unchanged) return;
+    const rows = (result.jobs || []).map(job => notify(job, {update: false}));
     updateActivity();
-    render(result.jobs || []);
+    render(rows);
+    renderedHistory = {project, revision: result.revision};
   }
   async function tick() {
     timer = 0;
@@ -531,7 +621,6 @@
     dismiss.append(icon); header.append(title, dismiss);
     body = el('div', undefined, 'job-body');
     const close = el('button', 'Close', 'btn');
-    const hide = () => { overlay.classList.remove('active'); shownJobs = null; activityButton.focus(); };
     dismiss.addEventListener('click', hide);
     close.addEventListener('click', hide);
     panel.append(header, body, close); overlay.append(panel); document.body.append(overlay);
@@ -567,7 +656,8 @@
     },
   };
   window.AtelierJobs = {
-    repairFilters, repairCategory, repairDiagnostics,
+    repairFilters, repairCategory, repairDiagnostics, appendRepairConflicts,
+    current,
     async run(path, options = {}) {
       // onUpdate receives each job snapshot, for a page that shows the stage in its own status line.
       const {project = window.atelierProject(), onUpdate, ...opts} = options;
@@ -579,14 +669,17 @@
       // Keep old callers and fixture responses compatible.
       if (!result.job_id) return result;
       if (result.job) notify(result.job);
+      return window.AtelierJobs.follow(result.job_id, project, onUpdate);
+    },
+    async follow(jobId, project, onUpdate) {
       let failures = 0;
       while (!hidden) {
         await delay(350);
         try {
-          const payload = await request('/api/jobs/' + encodeURIComponent(result.job_id), {}, project);
-          const job = payload.job;
-          if (!job) throw new Error('Job status is unavailable');
-          notify(job); failures = 0;
+          const payload = await request('/api/jobs/' + encodeURIComponent(jobId), {}, project);
+          if (!payload.job) throw new Error('Job status is unavailable');
+          const job = notify(payload.job);
+          failures = 0;
           try { onUpdate?.(job); } catch (_) {}
           if (!active.has(job.state)) return job.result || {ok: false, interrupted: job.state === 'interrupted', error: job.error || job.stage};
         } catch (error) {
@@ -598,7 +691,7 @@
       return {ok: false, error: 'This view was closed. Reopen Activity to check the job.'};
     },
     async cancelCurrent(kind, project = window.atelierProject()) {
-      const job = [...live.values()].find(j => j.project === project && j.kind === kind && active.has(j.state));
+      const job = current(kind, project);
       if (!job) return {ok: false, error: 'Waiting for the job to start. Check Activity.'};
       return cancel(job, project);
     },

@@ -6,6 +6,8 @@ cache so even a failed re-index cannot erase the last good evidence.
 """
 from contextlib import closing
 from functools import lru_cache
+import gzip
+import json
 from pathlib import Path
 import sqlite3
 import sys
@@ -13,6 +15,18 @@ import sys
 from atelier import config
 
 MOUNT = "Marvel/Content/Marvel/"
+MOVES_FILE = Path(__file__).parent / "vendor" / "mods_no_worky" / "texture_moves.json.gz"
+
+
+@lru_cache(maxsize=1)
+def _moves():
+    """Slot-verified Mods No Worky data. Keep the mod's spelling for cooked paths."""
+    with gzip.open(MOVES_FILE, "rt", encoding="utf-8") as stream:
+        return {path.lower(): links for path, links in json.load(stream).items()}
+
+
+def moves_for(path):
+    return _moves().get(path.lower(), ())
 
 
 _ULTRON = 'Characters/1028/1028500/'

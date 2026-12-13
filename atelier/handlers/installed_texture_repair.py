@@ -233,22 +233,66 @@ def run(folder, *, replace=False):
         return _run(folder, replace=False)
 
 
-def _conflicts(name, paths, touched, owners):
-    """Report existing overlaps too, but only block a repair on paths it changes."""
-    conflicts = {}
-    blocked = False
-    shared = {path for path in paths if len(owners[path.casefold()]) > 1}
-    for path in sorted(touched | shared, key=str.casefold):
-        for other, source in owners[path.casefold()].items():
-            if other == name or (source == 'planned' and path not in touched):
+# Bound the number of repeated path strings saved in a job and sent to Activity.
+_MAX_INLINE_CONFLICT_PATHS = 1024
+
+
+class _ConflictReport:
+    """Group shared assets once. Only the server decides which repairs to block."""
+
+    def __init__(self, rows, owners):
+        self.rows = rows
+        self.owners = owners
+        self.numbers = {row['name']: number for number, row in enumerate(rows)}
+        self.assets = []
+        self.asset_ids = {}
+        self.indexed = sum(len(group) * (len(group) - 1) for group in owners.values()) > _MAX_INLINE_CONFLICT_PATHS
+
+    def _asset(self, path, changed):
+        # A planned path is relevant only if this repair also changes it. A
+        # package that merely contains the asset sees the installed owners.
+        key = path.casefold(), changed
+        if key not in self.asset_ids:
+            asset = {'path': path, 'installed': [], 'planned': []}
+            for name, source in self.owners[key[0]].items():
+                if source == 'installed' or changed:
+                    asset[source].append(self.numbers[name])
+            # The current mod itself is always one of these owners.
+            if len(asset['installed']) + len(asset['planned']) > 1:
+                self.asset_ids[key] = len(self.assets)
+                self.assets.append(asset)
+            else:
+                self.asset_ids[key] = None
+        return self.asset_ids[key]
+
+    def record(self, row, paths, touched):
+        conflicts = {}
+        blocked = False
+        shared = {path for path in paths if len(self.owners[path.casefold()]) > 1}
+        for path in sorted(touched | shared, key=str.casefold):
+            changed = path in touched
+            number = self._asset(path, changed)
+            if number is None:
                 continue
-            if path in touched:
-                blocked = True
-            match = conflicts.setdefault(other, {'name': other, 'paths': []})
-            match['paths'].append(path)
-            if source == 'planned':
-                match.setdefault('planned_paths', []).append(path)
-    return [conflicts[key] for key in sorted(conflicts, key=str.casefold)], blocked
+            blocked |= changed
+            asset = self.assets[number]
+            if self.indexed:
+                # Only store a second spelling when a mod differs in case.
+                ref = number if asset['path'] == path else [number, path]
+                row.setdefault('conflict_refs', []).append(ref)
+                continue
+            for source in ('installed', 'planned'):
+                for owner in asset[source]:
+                    other = self.rows[owner]['name']
+                    if other == row['name']:
+                        continue
+                    match = conflicts.setdefault(other, {'name': other, 'paths': []})
+                    match['paths'].append(path)
+                    if source == 'planned':
+                        match.setdefault('planned_paths', []).append(path)
+        if conflicts:
+            row['conflicts'] = [conflicts[key] for key in sorted(conflicts, key=str.casefold)]
+        return blocked
 
 
 def _run(folder, *, replace):
@@ -291,17 +335,16 @@ def _run(folder, *, replace):
                     staged[package.name] = (recipes, touched, snapshot)
             except errors as exc:
                 row.update(status='review', reason=str(exc))
+        report = _ConflictReport(rows, owners)
         for package, row in zip(packages, rows):
             jobs.checkpoint()
             paths = directories.get(package.name, ())
             recipes, touched, snapshot = staged.get(package.name, (None, set(), None))
-            conflicts, blocked = _conflicts(package.name, paths, touched, owners)
-            if conflicts:
-                row['conflicts'] = conflicts
-                if blocked:
-                    row.update(status='review', reason='This repair overlaps another installed mod.')
-                elif row['status'] == 'unchanged':
-                    row.update(status='review', reason='Another active mod uses the same assets.')
+            blocked = report.record(row, paths, touched)
+            if blocked:
+                row.update(status='review', reason='This repair overlaps another installed mod.')
+            elif row['status'] == 'unchanged' and (row.get('conflicts') or row.get('conflict_refs')):
+                row.update(status='review', reason='Another active mod uses the same assets.')
             if replace and recipes and not blocked:
                 try:
                     backup = _replace(root, package, paths, recipes, snapshot)
@@ -310,6 +353,9 @@ def _run(folder, *, replace):
                                reason='Verified and replaced. Original backed up.')
                 except errors as exc:
                     row.update(status='review', reason=str(exc))
-        return {'ok': True, 'mods': rows, 'checked': len(rows), 'replace': replace}
+        result = {'ok': True, 'mods': rows, 'checked': len(rows), 'replace': replace}
+        if report.indexed:
+            result['conflict_assets'] = report.assets
+        return result
     except (OSError, ValueError, RuntimeError) as exc:
         return {'ok': False, 'error': str(exc)}

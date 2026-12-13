@@ -157,6 +157,11 @@ class TrayImports(unittest.TestCase):
             self.assertEqual(R._imported_items(material)[0]['export_links'], [other])
             source.write_text('{}')
             self.assertEqual(R._imported_items(material)[0]['export_links'], [])
+            source.write_text(json.dumps({'_atelier_mod_textures': {'BaseColor': self.gr},
+                                          'Exports': {'0': {}}}))
+            rows = {item['game_rel']: item for item in R._imported_items()}
+            self.assertEqual(rows[material]['export_links'], [])
+            self.assertIn(self.gr, rows)
             source.write_text('broken')
             mesh_file.write_text('[]')
             self.assertEqual(R._imported_items(material)[0]['export_links'], [])
