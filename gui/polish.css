@@ -42,10 +42,10 @@
   clip-path:polygon(0 0, 56% 0, 34% 100%, 0 100%);
 }
 .mat-color-well > input[type=color] { position:relative; z-index:0; }
-:root[data-theme=dark] :is(.card, .modal, #ctx-menu, .vp-popover, #search-results, .notice-banner, #sidebar) {
+:root[data-theme=dark] :is(.card, .modal, #ctx-menu, .vp-popover, #search-results, #sidebar) {
   box-shadow:inset 0 1px 0 rgb(255 255 255 / 5%), var(--studio-elevation-card);
 }
-:root[data-theme=dark] :is(#ctx-menu, .vp-popover, #search-results, .notice-banner) {
+:root[data-theme=dark] :is(#ctx-menu, .vp-popover, #search-results) {
   box-shadow:inset 0 1px 0 rgb(255 255 255 / 6%), var(--studio-elevation-menu);
 }
 :root[data-theme=dark] .overlay > :first-child {

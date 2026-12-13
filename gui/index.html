@@ -91,6 +91,25 @@
   <button class="menu-btn" id="menu-btn"><i data-lucide="menu" size="15"></i> Menu</button>
 </div>
 
+<!-- Notices share the shell layout so both can appear without covering the workspace. -->
+<div class="notice-banner" id="patch-radar-banner" role="status" hidden>
+  <i data-lucide="alert-triangle" size="18" aria-hidden="true"></i>
+  <div class="notice-copy">
+    <strong>Game update detected</strong>
+    <span id="patch-radar-banner-summary">Some edited assets changed in the latest game files.</span>
+  </div>
+  <button class="btn primary" id="patch-radar-inspect" type="button">Inspect changes</button>
+  <button class="btn" id="patch-radar-dismiss" type="button">Dismiss</button>
+</div>
+<div class="notice-banner" id="usmap-update-banner" role="status" hidden>
+  <i data-lucide="refresh-cw" size="18" aria-hidden="true"></i>
+  <div class="notice-copy">
+    <span><strong>New USMAP mapping downloaded</strong> <span id="usmap-update-name"></span></span>
+    <span>Restart Atelier when you’re ready to use it. Your open work is unaffected.</span>
+  </div>
+  <button class="btn" id="usmap-update-dismiss" type="button">Got it</button>
+</div>
+
 <!-- ── body ── -->
 <main id="workspace" class="at-identity" aria-label="Project workspace" hidden>
   <header class="workspace-heading"><div><span class="proj-eyebrow">Your workspace</span><h1 id="workspace-title"></h1><p id="workspace-help">Choose a costume, make it yours, then review your mod.</p></div><div class="workspace-heading-actions"><button class="at-btn" id="workspace-themes" type="button" title="Apply a curated colour look or hero theme"><i data-lucide="palette" size="15"></i> Looks &amp; themes</button><button class="at-btn" id="workspace-choose" type="button">Change costume</button><button class="at-btn at-btn--quiet" id="workspace-advanced" type="button">Open Library <i data-lucide="arrow-right" size="15"></i></button></div></header>
@@ -990,21 +1009,6 @@
       </div>
     </div>
   </div>
-</div>
-
-<!-- ── USMAP update notice: non-blocking, the new mapping applies at next launch ── -->
-<div class="notice-banner" id="usmap-update-banner" role="status" hidden>
-  <i data-lucide="refresh-cw" size="16"></i>
-  <span><strong>New USMAP mapping downloaded</strong> <span id="usmap-update-name"></span><br>Restart Atelier when you're ready to use it. Your open work is not affected.</span>
-  <button class="btn" id="usmap-update-dismiss" type="button">Got it</button>
-</div>
-
-<!-- ── Game Patch Radar notice: invisible unless a game update changed an edited target ── -->
-<div class="notice-banner" id="patch-radar-banner" role="status" hidden>
-  <i data-lucide="alert-triangle" size="16"></i>
-  <span><strong>Game update detected</strong><br><span id="patch-radar-banner-summary">Some edited assets changed in the latest game files.</span></span>
-  <button class="btn primary" id="patch-radar-inspect" type="button">Inspect changes</button>
-  <button class="btn" id="patch-radar-dismiss" type="button">Dismiss</button>
 </div>
 
 <!-- ── project picker ── -->

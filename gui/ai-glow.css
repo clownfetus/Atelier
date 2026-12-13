@@ -812,12 +812,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   border-top: 2px solid var(--status-warning);
 }
 
-#patch-radar-banner,
-#usmap-update-banner {
-  position: relative;
-  overflow: hidden;
-}
-
 #patch-radar-banner:not([hidden])::after,
 #usmap-update-banner:not([hidden])::after {
   content: "";
