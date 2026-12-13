@@ -182,6 +182,13 @@ For an old material with a missing game texture, Atelier follows the original ma
 slots to a single texture in the current installation. Missing or conflicting evidence
 goes to review. A successful file check still needs a visual check in game.
 
+When an older material needs a different mapping to open, Atelier checks its
+parent, static settings and parameter layout against the current game. For
+compatible materials it transfers the mod’s colours, scalar values and texture
+assignments to the current layout. It checks the packed result with the current
+mapping, including related materials whose texture paths were already correct.
+If the layouts disagree, the package goes to **Needs review**.
+
 The mapping file tells Atelier how to read an asset. It doesn’t list where a texture
 moved. Atelier keeps a local record of original material slots it has read from the
 game. When it rebuilds the game index, it checks which paths have disappeared and

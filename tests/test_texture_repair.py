@@ -47,6 +47,24 @@ def mounted(*paths):
     return {path.lower() + ".uasset": (path + ".uasset", "game.utoc", PREFIX) for path in paths}
 
 
+def mapped_material(path, header, tint):
+    data = document(path)
+    data["Imports"].extend([
+        {"ObjectName": repair.GAME + "Materials/M_Base", "ClassName": "Package", "OuterIndex": 0},
+        {"ObjectName": "M_Base", "ClassName": "Material", "OuterIndex": -4},
+    ])
+    export = data["Exports"][0]
+    export["OriginalUnversionedHeader"] = header
+    export["Data"].extend([
+        {"Name": "Parent", "Value": -5},
+        {"Name": "ScalarParameterValues", "Value": [{"Value": [
+            {"Name": "ParameterInfo", "Value": [{"Name": "Name", "Value": "Tint"}]},
+            {"Name": "ParameterValue", "Value": tint},
+        ]}]},
+    ])
+    return data
+
+
 class TextureRepairTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
@@ -338,6 +356,53 @@ class TextureRepairTests(unittest.TestCase):
         self.assertIsNone(plan.repair_material(self.root, OWNER, source))
         self.assertEqual(source, document(OLD))
         self.assertIn("ambiguous", self.skips[0])
+
+    def test_recovered_materials_rebuild_even_siblings_with_custom_texture_links(self):
+        custom = "Atelier/Custom/Example/T_Eyes"
+        self.game = {owner: mapped_material(SHARED, "current", 1.0) for owner in (OWNER, LOBBY)}
+        plan = self.plan({custom: self.tex})
+        source = mapped_material(OLD, "old", .625)
+        sibling = mapped_material(custom, "old", .125)
+        plan.repair_material(self.root, OWNER, source, recovered=True)
+        target = plan.repair_material(self.root, LOBBY, sibling, recovered=True)
+        self.assertEqual(plan.changes, [{"material": OWNER, "slot": "BaseColor", "before": OLD, "after": SHARED}])
+        self.assertEqual(plan.unlinked, [])
+        plan.verify(self.root)
+        doc = json.loads(Path(target).read_text())
+        self.assertEqual(doc["Exports"][0]["OriginalUnversionedHeader"], "current")
+        self.assertEqual(material._mat_textures(doc), {"BaseColor": custom})
+        value = doc["Exports"][0]["Data"][-1]["Value"][0]["Value"][1]
+        self.assertEqual(value["Value"], .125)
+        value["Value"] = 1.0
+        Path(target).write_text(json.dumps(doc))
+        with self.assertRaisesRegex(ValueError, "override read-back"):
+            plan.verify(self.root)
+
+    def test_recovery_refuses_an_incompatible_current_material(self):
+        self.game[OWNER] = mapped_material(SHARED, "current", .25)
+        for reason, change in [
+            ("parent", lambda d: d["Imports"][3].update(ObjectName=repair.GAME + "Materials/M_Other")),
+            ("static settings", lambda d: d["Exports"][0]["Data"][1].update(Value="other switch")),
+            ("scalar", lambda d: d["Exports"][0]["Data"].pop()),
+            ("texture parameters", lambda d: d["Exports"][0]["Data"][0]["Value"][0]["Value"][0]["Value"].append(
+                {"Name": "Index", "Value": 3})),
+            ("package", lambda d: d["Exports"].append({"ObjectName": "Extra"})),
+        ]:
+            with self.subTest(reason=reason):
+                source = mapped_material(OLD, "old", .625)
+                change(source)
+                plan = self.plan()
+                with self.assertRaisesRegex(ValueError, reason):
+                    plan.repair_material(self.root, OWNER, source, recovered=True)
+                self.assertEqual(plan.expected, {})
+                self.assertEqual(plan.changes, [])
+
+    def test_unresolved_older_texture_does_not_publish_a_rebuilt_material(self):
+        plan = self.plan()
+        with self.assertRaisesRegex(ValueError, "no confirmed current texture"):
+            plan.repair_material(self.root, OWNER, mapped_material("Textures/T_Unknown", "old", .5),
+                                 recovered=True)
+        self.assertEqual(plan.expected, {})
         self.assertEqual(plan.changes, [])
 
     def test_live_texture_and_custom_files_have_priority_over_history_and_basename(self):
@@ -463,6 +528,47 @@ class TextureRepairTests(unittest.TestCase):
         doc["Exports"].insert(0, {"ObjectName": "Meta", "Data": []})
         with self.assertRaisesRegex(ValueError, "first export"):
             self.plan().repair_material(self.root, OWNER, doc)
+
+    def test_folder_rechecks_clean_siblings_and_never_publishes_an_incompatible_layout(self):
+        source = self.root / "OtherHero.utoc"
+        source.write_bytes(b"toc")
+        source.with_suffix(".ucas").write_bytes(b"data")
+        base = self.root / "Repaired_9999999_P"
+        work = self.root / "work"
+        self.game = {owner: mapped_material(SHARED, "current", 1.0) for owner in (OWNER, LOBBY)}
+        preflight = SimpleNamespace(clean={LOBBY}, unchanged=False)
+
+        def unpack(_reader, _container, output, *_args, **_kwargs):
+            for owner in (OWNER, LOBBY):
+                rel = PREFIX + owner + ".uasset"
+                path = Path(output, rel)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((work / base.name / rel).read_bytes() if Path(output).name == "read-back" else b"old")
+
+        def decode(_asset, owner, *_):
+            doc = mapped_material(OLD if owner == OWNER else SHARED, "legacy", .5)
+            return (doc, doc["Exports"][0]), True
+
+        def pack(_reader, _stage, output, _aes):
+            output.mkdir()
+            for suffix in (".pak", ".ucas", ".utoc"):
+                (output / (base.name + suffix)).write_bytes(b"packed")
+
+        with (patch("atelier.handlers.repair_import_scan.inspect", return_value=preflight),
+              patch.object(repatch, "_unpack", side_effect=unpack),
+              patch.object(repatch, "decode_source", side_effect=decode),
+              patch.object(repatch, "_pack_cooked", side_effect=pack) as packed):
+            result = repatch.repatch_mod(str(source), str(base), work_dir=str(work), links_only=True)
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(result["manifest"]["rebuilt_materials"], [OWNER, LOBBY])
+            self.assertEqual(len(result["manifest"]["texture_links"]), 1)
+            self.game[LOBBY]["Exports"][0]["Data"][1]["Value"] = "changed switch"
+            base.with_suffix(".ucas").write_bytes(b"previous")
+            failed = repatch.repatch_mod(str(source), str(base), work_dir=str(work), links_only=True)
+            self.assertFalse(failed["ok"])
+            self.assertIn("static settings", failed["error"])
+            self.assertEqual(base.with_suffix(".ucas").read_bytes(), b"previous")
+            packed.assert_called_once()
 
     def test_full_repatch_allows_link_only_repair_and_refuses_corrupt_readback(self):
         root = self.root
@@ -629,12 +735,21 @@ class CatalogueTests(unittest.TestCase):
               patch("io_lib.parse_dir_index", return_value=[("../../../T_Test.uasset", 0)]),
               patch("io_lib.read_chunk", return_value=b"mod")):
             mip = Path(root, "T_Test.uptnl")
-            mip.write_bytes(b"modgame")
-            cooked_repair.isolate_optional_mips("source.utoc", root)
-            self.assertEqual(mip.read_bytes(), b"mod")
-            mip.write_bytes(b"badgame")
-            with self.assertRaisesRegex(ValueError, "read-back"):
+            for data in (b"modgame", b"gamemod", b"mod"):
+                with self.subTest(data=data):
+                    mip.write_bytes(data)
+                    cooked_repair.isolate_optional_mips("source.utoc", root)
+                    self.assertEqual(mip.read_bytes(), b"mod")
+            for data in (b"badgame", b"gamebad", b"bad", b"amodb", b"mo"):
+                with self.subTest(data=data):
+                    mip.write_bytes(data)
+                    with self.assertRaisesRegex(ValueError, "optional mip|read-back"):
+                        cooked_repair.isolate_optional_mips("source.utoc", root)
+                    self.assertEqual(mip.read_bytes(), data)
+            toc.chunk_ids.append(toc.chunk_ids[1])
+            with self.assertRaisesRegex(ValueError, "Multiple optional"):
                 cooked_repair.isolate_optional_mips("source.utoc", root)
+            toc.chunk_ids.pop()
             toc.chunk_ids.pop()
             cooked_repair.isolate_optional_mips("source.utoc", root)
             self.assertFalse(mip.exists())

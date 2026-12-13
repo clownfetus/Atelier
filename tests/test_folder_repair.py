@@ -336,6 +336,23 @@ class FolderRepairTests(unittest.TestCase):
         self.assertTrue(any(row["issues"] for row in reviewed["packages"]))
         self.assertEqual((self.mods / "other.ucas").read_bytes(), b"original")
 
+    def test_rebuilt_sibling_with_no_moved_slot_still_conflicts(self):
+        self.add("material")
+        self.add("other")
+
+        def legacy_copy(source, base, **options):
+            result = self.build_copy(source, base, **options)
+            if options["package"].name == "other.utoc":
+                result["manifest"]["texture_links"][0]["material"] = "Characters/MI_Body"
+                result["manifest"]["rebuilt_materials"] = ["Characters/MI_Head"]
+            return result
+
+        self.build.side_effect = legacy_copy
+        reviewed = self.run_folder(folder_action="check")
+        self.assertEqual(reviewed["fixable"], 0)
+        self.assertNotIn("folder_token", reviewed)
+        self.assertIn("Characters/MI_Head also appears in material.utoc", str(reviewed["packages"]))
+
     def test_folder_fix_refuses_changes_after_scan_without_writing(self):
         self.add("one")
         review = self.run_folder(folder_action="check")

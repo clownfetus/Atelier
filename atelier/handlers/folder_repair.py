@@ -105,6 +105,8 @@ def _repair(package, row, lookup, materials, scratch, output):
         return
     row["files"] = [Path(path).name for path in mod_inputs.iostore_outputs(base)]
     row["links"] = manifest["texture_links"]
+    if manifest.get("rebuilt_materials"):
+        row["rebuilt_materials"] = manifest["rebuilt_materials"]
     for link in row["links"]:
         materials[link["material"].lower()].add(package.name)
 
@@ -187,7 +189,9 @@ def repair_folder(source, exports, work, *, prepared=None):
         batch = {"checked": len(rows), "saved": 0, "review": 0, "unchanged": 0, "links": 0}
         for row in rows:
             jobs.checkpoint()
-            for owner in sorted({link["material"] for link in row["links"]}):
+            changed = {link["material"] for link in row["links"]}
+            changed.update(row.get("rebuilt_materials", ()))
+            for owner in sorted(changed):
                 others = materials[owner.lower()] - {row["name"]}
                 if others:
                     row["issues"].append(f"{owner} also appears in {', '.join(sorted(others))}.")

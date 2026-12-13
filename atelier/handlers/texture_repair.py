@@ -52,6 +52,7 @@ class TextureRepair:
         self._unknown = {}
         self._referenced = set()
         self.expected = {}
+        self.rebased = {}
         self._current = {}
         self._summaries = {}
         self._owners = defaultdict(lambda: defaultdict(set))
@@ -215,7 +216,7 @@ class TextureRepair:
         return destinations.pop()
 
     def _save(self, stage, owner, document, changes, compiled=None):
-        if not changes:
+        if not changes and owner not in self.rebased:
             return
         target = Path(stage, MOUNT, owner + ".uasset")
         expected = {name: slot["game_rel"] for name, slot in material.unique_texture_slots(document, owner).items()}
@@ -228,8 +229,8 @@ class TextureRepair:
                             for name, before, after in changes)
         return str(target)
 
-    def repair_material(self, stage, owner, document):
-        """Fix missing external inputs without rebasing over a mod author's custom material."""
+    def repair_material(self, stage, owner, document, *, recovered=False):
+        """Keep supplied assignments and migrate obsolete layouts using the installed game."""
         slots = material.unique_texture_slots(document, owner)
         changes = []
         for name, paths in self._owners.get(self.mounted(owner), {}).items():
@@ -246,10 +247,21 @@ class TextureRepair:
             try:
                 target = self._destination(old)
             except ValueError as error:
+                if recovered:
+                    raise
                 self.skipped.append(f"{owner} · {name} — {error}")
                 continue
             _redirect_import(document, slots[name], target)
             changes.extend((slot_name, old, target) for slot_name, old in uses)
+        if recovered:
+            # The old mapping is for reading only. Even a sibling with no
+            # moved slots may have the same obsolete material layout.
+            if self.mounted(owner) != owner:
+                raise ValueError("No matching current material was found.")
+            current, _, _ = self._original(owner)
+            signature = material_rebuild.override_signature(document, owner)
+            document = material_rebuild.rebase_legacy_material(owner, document, current)
+            self.rebased[owner] = signature
         return self._save(stage, owner, document, changes)
 
     def _restore_slots(self, owner, data):
@@ -330,6 +342,9 @@ class TextureRepair:
             for owner, asset in files.items():
                 jobs.checkpoint()
                 pair = decoded.get(owner) or material_rebuild._decode(asset, owner, self.mapping, self.work, material.uat)
+                if (owner in self.rebased and
+                        material_rebuild.override_signature(pair[0], owner) != self.rebased[owner]):
+                    raise ValueError(f"Material override read-back failed for {owner}.")
                 slots = material.unique_texture_slots(pair[0], owner)
                 if ({name: slot["game_rel"] for name, slot in slots.items()} != self.expected[owner]
                         or any(material.texture_slot_path(slots.get(name)) != path

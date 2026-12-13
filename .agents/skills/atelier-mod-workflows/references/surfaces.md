@@ -33,4 +33,6 @@ The regular desktop export route is **Mod tray → Review mod → Export only**.
 
 To use the keyboard in guided Recolour, focus search with Ctrl+F or Ctrl+K → **Focus search**. That opens **Advanced** when it contains the active search; verify the actual **Find a part** field receives focus. Use the explicit **Whole texture** tab when checking whole-texture controls instead of assuming they are visible on first load. The source's loaded costume render is contextual loading art, not proof of decoded geometry or a saved edit.
 
+When testing older Repatch inputs, use **Check folder** and **Save copies** on an isolated set. Compare the original texture payloads and bulk files with the saved package. Check that materials read with the current mapping and retain the original parent, scalar and colour values, and texture assignments apart from the reported moves. Include rebuilt materials with unchanged slots in conflict checks. Leave incompatible layouts in **Needs review**.
+
 The guided disclosure and Colour ID/Contact Trace changes above describe this source candidate. Do not describe them as shipped or verified in-game until the corresponding release evidence exists.
