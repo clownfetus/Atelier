@@ -1,5 +1,5 @@
 """Backed-up repair of installed texture-only mods using reviewed stock bindings."""
-from collections import Counter, defaultdict
+from collections import defaultdict
 from hashlib import file_digest, sha256
 from pathlib import Path
 import stat
@@ -220,7 +220,7 @@ def _replace(root, package, paths, recipes, expected):
         _, backup = repatch_replace.publish(
             package, expected, mod_inputs.iostore_outputs(str(out_base)), work,
             Path(config.ASSETS, 'repatch-backups'), check_session=check_session)
-        return backup.name
+        return backup
 
 
 def run(folder, *, replace=False):
@@ -231,6 +231,24 @@ def run(folder, *, replace=False):
             with jobs.cancellable_lock(_build_lock):
                 return _run(folder, replace=True)
         return _run(folder, replace=False)
+
+
+def _conflicts(name, paths, touched, owners):
+    """Report existing overlaps too, but only block a repair on paths it changes."""
+    conflicts = {}
+    blocked = False
+    shared = {path for path in paths if len(owners[path.casefold()]) > 1}
+    for path in sorted(touched | shared, key=str.casefold):
+        for other, source in owners[path.casefold()].items():
+            if other == name or (source == 'planned' and path not in touched):
+                continue
+            if path in touched:
+                blocked = True
+            match = conflicts.setdefault(other, {'name': other, 'paths': []})
+            match['paths'].append(path)
+            if source == 'planned':
+                match.setdefault('planned_paths', []).append(path)
+    return [conflicts[key] for key in sorted(conflicts, key=str.casefold)], blocked
 
 
 def _run(folder, *, replace):
@@ -246,7 +264,7 @@ def _run(folder, *, replace):
             repatch_replace.recover(root)
         packages = _scan(root)
         ready = _mapping_ready()
-        staged, rows, counts = [], [], Counter()
+        rows, owners, directories, staged = [], defaultdict(dict), {}, {}
         errors = (OSError, ValueError, RuntimeError, IndexError, KeyError, struct.error, subprocess.SubprocessError)
         for i, package in enumerate(packages):
             jobs.progress('Checking ' + package.name, i, len(packages))
@@ -254,7 +272,9 @@ def _run(folder, *, replace):
             rows.append(row)
             try:
                 paths = _directory(package)
-                counts.update(p.casefold() for p in paths)
+                directories[package.name] = paths
+                for path in paths:
+                    owners[path.casefold()][package.name] = 'installed'
                 status, reason, recipes = plan(paths, stock)
                 row.update(status=status, reason=reason)
                 if status == 'repairable':
@@ -263,24 +283,33 @@ def _run(folder, *, replace):
                     if package.signed:
                         raise ValueError('A repair would invalidate the companion signature.')
                     _check_companion(package)
-                    touched = {m.casefold() for bindings in recipes.values() for m, _, _ in bindings}
-                    touched.update(p.casefold() for p in recipes)
+                    touched = {m for bindings in recipes.values() for m, _, _ in bindings}
+                    touched.update(recipes)
                     snapshot = repatch_replace.capture(package) if replace else None
-                    staged.append((package, paths, recipes, touched, snapshot, row))
+                    for path in touched:
+                        owners[path.casefold()].setdefault(package.name, 'planned')
+                    staged[package.name] = (recipes, touched, snapshot)
             except errors as exc:
                 row.update(status='review', reason=str(exc))
-        planned_targets = Counter(key for _, _, _, touched, _, _ in staged for key in touched)
-        for package, paths, recipes, touched, snapshot, row in staged:
-            other_paths = counts - Counter(p.casefold() for p in paths)
-            if any(other_paths[key] or planned_targets[key] > 1 for key in touched):
-                row.update(status='review', reason='Another installed mod overlaps these assets.')
-                continue
-            if replace:
+        for package, row in zip(packages, rows):
+            jobs.checkpoint()
+            paths = directories.get(package.name, ())
+            recipes, touched, snapshot = staged.get(package.name, (None, set(), None))
+            conflicts, blocked = _conflicts(package.name, paths, touched, owners)
+            if conflicts:
+                row['conflicts'] = conflicts
+                if blocked:
+                    row.update(status='review', reason='This repair overlaps another installed mod.')
+                elif row['status'] == 'unchanged':
+                    row.update(status='review', reason='Another active mod uses the same assets.')
+            if replace and recipes and not blocked:
                 try:
-                    row.update(status='repaired', backup=_replace(root, package, paths, recipes, snapshot),
+                    backup = _replace(root, package, paths, recipes, snapshot)
+                    row.update(status='repaired', backup=backup.name, backup_path=backup.as_posix(),
+                               original_folder=(root / package.name).parent.as_posix(),
                                reason='Verified and replaced. Original backed up.')
                 except errors as exc:
                     row.update(status='review', reason=str(exc))
-        return {'ok': True, 'mods': rows, 'checked': len(rows)}
+        return {'ok': True, 'mods': rows, 'checked': len(rows), 'replace': replace}
     except (OSError, ValueError, RuntimeError) as exc:
         return {'ok': False, 'error': str(exc)}

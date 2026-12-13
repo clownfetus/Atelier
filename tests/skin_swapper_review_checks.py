@@ -122,20 +122,29 @@ def run_skin_swapper_review_checks(page, context, url, report, checks):
             filename.fill('RedeemedReduxFinal')
         assert renamed_plan.value.post_data_json['mod_name'] == 'RedeemedReduxFinal'
         tab.get_by_text('/Game/Marvel/ProjectGalacta/Meshes/1024/1024503/RedeemedReduxFinal/', exact=True).wait_for()
+        tab.route('**/api/check_mod_conflict?**', lambda route: route.fulfill(json={
+            'default': True, 'mods': False, 'suggested_name': 'RedeemedReduxFinal_2'}), times=1)
+        with tab.expect_request('**/api/check_mod_conflict?**') as collision:
+            tab.locator('#export-review-confirm').click()
+        assert 'skin_swapper=1' in collision.value.url
+        tab.locator('#confirm-overwrite-both').click()
+        tab.get_by_text('/Game/Marvel/ProjectGalacta/Meshes/1024/1024503/RedeemedReduxFinal_2/', exact=True).wait_for()
+        tab.wait_for_function("!document.getElementById('export-review-confirm').disabled")
+        assert plans[-1]['mod_name'] == 'RedeemedReduxFinal_2' and not builds
         tab.locator('#export-review-confirm').click()
         tab.wait_for_function("document.getElementById('export-review-title').textContent.startsWith('Mod exported')")
         body = builds[0]
-        assert (body['mod_name'], body['author'], body['skin_name']) == ('RedeemedReduxFinal', 'Tendo', 'Redeemed Redux'), body
+        assert (body['mod_name'], body['author'], body['skin_name']) == ('RedeemedReduxFinal_2', 'Tendo', 'Redeemed Redux'), body
         assert body['copy_to_mods'] is False
         assert body['meshes'] == [{'game_rel': MESH}] and 'hero_id' not in body and 'skin_id' not in body
         result = tab.locator('#export-review-overlay').inner_text()
-        assert 'Galacta folder: /Game/Marvel/ProjectGalacta/Meshes/1024/1024503/RedeemedReduxFinal' in result
+        assert 'Galacta folder: /Game/Marvel/ProjectGalacta/Meshes/1024/1024503/RedeemedReduxFinal_2' in result
         assert 'Copy the exported .pak, .utoc and .ucas' in result and 'Write to game' in result and 'Equip The Redeemed' in result
         tab.get_by_text('Mesh paths for Skin VFX', exact=False).click()
         assert '1 texture' not in tab.locator('.export-review-comp').inner_text()
         tab.evaluate("Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText: async v => window.copiedPath = v}})")
         tab.get_by_role('button', name='Copy mesh path for form 0').click()
-        assert tab.evaluate('window.copiedPath').endswith('/RedeemedReduxFinal/SK_1024_1024503.SK_1024_1024503')
+        assert tab.evaluate('window.copiedPath').endswith('/RedeemedReduxFinal_2/SK_1024_1024503.SK_1024_1024503')
         assert tab.evaluate("localStorage.getItem('atelier.skinSwapper.author')") == 'Tendo'
         tab.screenshot(path=str(report / 'skin-swapper-result.png'))
 

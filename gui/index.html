@@ -277,11 +277,13 @@
 
 <!-- ── confirm: overwrite existing mod on install ── -->
 <div class="overlay" id="confirm-overwrite-overlay">
-  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-overwrite-title">
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-overwrite-title" aria-describedby="confirm-overwrite-msg confirm-overwrite-hint">
     <h2 id="confirm-overwrite-title"><i data-lucide="alert-triangle" size="18" style="color:var(--yellow)"></i> Replace existing mod?</h2>
     <p id="confirm-overwrite-msg">A mod with this name already exists and will be replaced.</p>
+    <p id="confirm-overwrite-hint" hidden>Choose Keep both to review the new name <strong id="confirm-overwrite-name"></strong>. Mods with different filenames can still change the same assets.</p>
     <div class="modal-row">
       <button class="btn" id="confirm-overwrite-cancel">Cancel</button>
+      <button class="btn" id="confirm-overwrite-both" hidden>Keep both</button>
       <button class="btn primary" id="confirm-overwrite-ok">
         <i data-lucide="hard-drive-download" size="14"></i>
         Replace

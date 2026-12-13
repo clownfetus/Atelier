@@ -97,19 +97,25 @@ def run_mod_repair_checks(context, url, report, checks):
                 payload = route.request.post_data_json
                 if payload.get("folder_action") == "check":
                     assert payload == {'folder_repair': True, 'folder_action': 'check', 'background': True}
-                    route.fulfill(json={'ok': True, 'checked': 3, 'fixable': 1, 'folder_token': 'review-fixture',
-                                        'packages': [{'name': 'Outfit.utoc', 'ready': True, 'issues': []},
+                    route.fulfill(json={'ok': True, 'checked': 4, 'fixable': 2, 'copyable': 3,
+                                        'atelier_version': '1.2.21', 'mapping_version': '4190311',
+                                        'folder_token': 'review-fixture',
+                                        'packages': [{'name': 'Outfit.utoc', 'id': 'one', 'ready': True, 'link_count': 1},
+                                                     {'name': 'Cape.utoc', 'id': 'two', 'ready': True},
+                                                     {'name': 'Hat.7z', 'id': 'three', 'copy_only': 'Extract first.'},
                                                      {'name': 'Gloves.utoc', 'issues': ['No confirmed current texture.']}]})
                 elif payload["folder_action"] == "copy":
                     assert payload == {'folder_repair': True, 'folder_action': 'copy',
-                                       'folder_token': 'review-fixture', 'background': True}
-                    route.fulfill(json={'ok': True, 'batch': {'checked': 3, 'saved': 1, 'review': 1},
+                                       'folder_token': 'review-fixture', 'package_ids': ['one'], 'background': True}
+                    route.fulfill(json={'ok': True, 'batch': {'checked': 4, 'saved': 1, 'review': 1, 'not_selected': 2},
                                         'report': 'Texture repairs.json',
                                         'packages': [{'name': 'Outfit.utoc', 'files': ['Repaired/Outfit.utoc']},
+                                                     {'name': 'Cape.utoc', 'skipped': 'Not selected'},
+                                                     {'name': 'Hat.7z', 'skipped': 'Not selected'},
                                                      {'name': 'Gloves.utoc', 'issues': ['No confirmed current texture.']}]})
                 else:
                     assert payload == {'folder_repair': True, 'folder_action': 'fix',
-                                       'folder_token': 'review-fixture', 'background': True}
+                                       'folder_token': 'review-fixture', 'package_ids': ['one'], 'background': True}
                     route.fulfill(json={'ok': True, 'fixed': 1,
                                         'packages': [{'name': 'Outfit.utoc', 'fixed': True, 'backup': 'backup.zip'}]})
                 return
@@ -149,17 +155,43 @@ def run_mod_repair_checks(context, url, report, checks):
         replace = panel.get_by_role('checkbox', name='Replace original mods after fixing')
         assert fix.is_disabled() and not replace.is_checked() and fix.inner_text() == 'Save copies'
         panel.get_by_role('button', name='Check folder').click()
-        result.get_by_text('Needs review').click()
+        search = result.get_by_role('searchbox', name='Search mods by filename')
+        filters = result.get_by_role('combobox', name='Filter repair results')
+        select = result.get_by_role('checkbox', name='Select all')
+        select.wait_for()
         assert 'Gloves.utoc' in result.inner_text()
-        assert '3 checked · 1 ready to fix' in result.inner_text()
+        assert '4 checked · 2 ready to fix' in result.inner_text()
+        assert '3 of 3 selected' in result.inner_text()
         assert body.evaluate('node => node.scrollWidth <= node.clientWidth')
         body.evaluate('node => node.scrollTop = 0')
         page.screenshot(path=str(report / 'repatch-folder.png'), animations='disabled')
+        select.uncheck()
+        assert fix.is_disabled()
+        search.fill('oUTfit')
+        result.get_by_role('checkbox', name='Select all shown').check()
+        filters.select_option('Needs review')
+        assert 'No mods match' in result.inner_text() and '1 selected outside this filter' in result.inner_text()
+        search.clear()
+        assert 'Gloves.utoc' in result.inner_text() and 'Outfit.utoc' not in result.inner_text()
+        assert select.is_disabled()
+        filters.select_option('All')
+        assert select.evaluate('node => node.indeterminate')
+        page.evaluate("""Object.defineProperty(navigator, 'clipboard', {configurable: true,
+                      value: {writeText: async text => window.repairText = text}})""")
+        result.get_by_role('button', name='Copy repair diagnostics').click()
+        assert '4190311' in page.evaluate('window.repairText') and 'Gloves.utoc' in page.evaluate('window.repairText')
         fix.click()
         result.get_by_role('link', name='Show report and copies').wait_for()
         assert '1 copy saved' in result.inner_text() and fix.is_disabled()
+        filters.select_option('Skipped')
+        assert 'Cape.utoc' in result.inner_text() and 'Outfit.utoc' not in result.inner_text()
         panel.get_by_role('button', name='Check folder').click()
-        result.get_by_text('Ready to fix', exact=True).wait_for()
+        result.get_by_role('checkbox', name='Cape.utoc').uncheck()
+        replace.check()
+        assert result.get_by_role('checkbox', name='Hat.7z').is_disabled()
+        assert '1 of 2 selected' in result.inner_text()
+        replace.uncheck()
+        assert result.get_by_role('checkbox', name='Hat.7z').is_checked()
         replace.check()
         assert fix.inner_text() == 'Replace originals'
         assert body.evaluate('node => node.scrollWidth <= node.clientWidth')
@@ -168,7 +200,7 @@ def run_mod_repair_checks(context, url, report, checks):
         result.get_by_text('1 mod replaced').wait_for()
         result.get_by_role('link', name='Show backup for Outfit.utoc').wait_for()
         assert fix.is_disabled() and not replace.is_checked()
-        checks.append('Folder repair saves copies by default and shows a backup after explicit replacement')
+        checks.append('Folder repair selects only checked mods across filters, copies diagnostics and links backups')
         page.keyboard.press('Escape')
         panel.wait_for(state='hidden')
         checks.append('Repatch accepts an exact missing texture slot and shows both verified paths in a narrow window')

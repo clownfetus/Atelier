@@ -3679,7 +3679,7 @@ async function _confirmExportReview(snapshot, extra = null) {
   }
   _exportReviewChecking = true; updateInstallBtn();
   window.AtelierExportReview?.checking(snapshot);
-  const proceed = async (replacementCheck = null) => {
+  const proceed = async (conflict) => {
     // This check also covers a project/selection change while overwrite confirmation was open.
     if (_blockExportForDrafts(snapshot)) return;
     if (!_exportReviewCurrent(snapshot)) {
@@ -3689,17 +3689,23 @@ async function _confirmExportReview(snapshot, extra = null) {
       return;
     }
     _exportReviewChecking = false;
-    const mergedExtra = snapshot.releaseKit
-      ? { ...(extra || {}), body: { ...(extra?.body || {}), release_kit: true } }
-      : extra;
+    const mergedExtra = {...extra, body: {
+      ...extra?.body,
+      ...(snapshot.releaseKit && !extra ? {release_kit: true} : {}),
+      ...(conflict.export_check ? {export_check: conflict.export_check} : {}),
+    }};
     const selected = snapshot.included.filter(item => !item.includedWithModel);
     await _runInstall(snapshot.modName, selected, snapshot.skipped,
-      snapshot.copyToMods, snapshot.project, snapshot, mergedExtra, replacementCheck);
+      snapshot.copyToMods, snapshot.project, snapshot, mergedExtra, conflict.replacement_check);
   };
   const destinationCheck = new AbortController();
   const checkTimeout = setTimeout(() => destinationCheck.abort(), 15000);
   try {
-    const q = `/api/check_mod_conflict?mod_name=${encodeURIComponent(snapshot.modName)}&copy_to_mods=${snapshot.copyToMods ? "1" : "0"}`;
+    const audio = snapshot.included.filter(item => item.file_type === "audio").length;
+    const q = `/api/check_mod_conflict?mod_name=${encodeURIComponent(snapshot.modName)}&copy_to_mods=${snapshot.copyToMods ? "1" : "0"}`
+      + (extra ? "&skin_swapper=1" : "")
+      + (audio && audio < snapshot.included.length ? "&mixed_audio=1" : "")
+      + (snapshot.releaseKit ? "&release_kit=1" : "");
     const conflict = await api(q, {project: snapshot.project, signal: destinationCheck.signal});
     clearTimeout(checkTimeout);
     if (typeof conflict.default !== "boolean" || typeof conflict.mods !== "boolean") {
@@ -3710,8 +3716,25 @@ async function _confirmExportReview(snapshot, extra = null) {
       if (conflict.default) locs.push("the export folder");
       if (conflict.mods) locs.push("your mods folder");
       document.getElementById("confirm-overwrite-msg").textContent =
-        `A mod named "${snapshot.modName}" already exists in ${locs.join(" and ")}. Exporting will replace it.`;
-      _pendingOverwriteConfirm = () => proceed(conflict.replacement_check);
+        `A mod named "${snapshot.modName}" already exists in ${locs.join(" and ")}. Replace will overwrite the matching files.`;
+      const suggestion = window.AtelierExportReview && conflict.suggested_name;
+      document.getElementById("confirm-overwrite-both").hidden = !suggestion;
+      document.getElementById("confirm-overwrite-hint").hidden = !suggestion;
+      document.getElementById("confirm-overwrite-name").textContent = suggestion || "";
+      _pendingOverwriteConfirm = () => proceed(conflict);
+      _pendingOverwriteConfirm.keepBoth = () => {
+        if (!suggestion || !_exportReviewCurrent(snapshot)) {
+          window.AtelierExportReview?.notice("The project or selection changed. Refresh the review before renaming.");
+          return;
+        }
+        // Use the existing filename editor so the tray, review and any
+        // Skin Swapper plan stay in sync. Nothing is built until confirmed.
+        const field = document.getElementById("export-review-filename");
+        field.value = suggestion;
+        field.dispatchEvent(new Event("input", {bubbles: true}));
+        field.focus();
+        field.select();
+      };
       _pendingOverwriteConfirm.cancel = () => {
         _exportReviewChecking = false; updateInstallBtn();
         window.AtelierExportReview?.cancelCheck(snapshot);
@@ -3721,7 +3744,7 @@ async function _confirmExportReview(snapshot, extra = null) {
         document.getElementById("confirm-overwrite-cancel").focus();
       };
       if (!window.AtelierExportReview?.confirmOverwrite(snapshot, prompt)) prompt();
-    } else await proceed();
+    } else await proceed(conflict);
   } catch (error) {
     _exportReviewChecking = false; updateInstallBtn();
     const message = error.name === "AbortError" ? "The export destination check timed out. Retry when the connection is available." : error.message;
@@ -3861,6 +3884,11 @@ function _cancelOverwriteConfirm() {
   _pendingOverwriteConfirm = null;
 }
 document.getElementById("confirm-overwrite-cancel").addEventListener("click", _cancelOverwriteConfirm);
+document.getElementById("confirm-overwrite-both").addEventListener("click", () => {
+  const keepBoth = _pendingOverwriteConfirm?.keepBoth;
+  _cancelOverwriteConfirm();
+  keepBoth?.();
+});
 document.getElementById("confirm-overwrite-overlay").addEventListener("click", e => {
   if (e.target.id === "confirm-overwrite-overlay") _cancelOverwriteConfirm();
 });

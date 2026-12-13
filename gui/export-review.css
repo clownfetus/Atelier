@@ -217,3 +217,7 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
   }
 }
 @keyframes export-worklight { 0%,100% { opacity:0; } 22%,42% { opacity:1; } }
+#confirm-overwrite-overlay .modal-row { flex-wrap: wrap; }
+#confirm-overwrite-overlay .btn:not(.primary) { color: color-mix(in srgb, var(--acc) 75%, var(--text)); }
+#confirm-overwrite-overlay p { overflow-wrap: anywhere; }
+#confirm-overwrite-hint[hidden], #confirm-overwrite-both[hidden] { display: none; }

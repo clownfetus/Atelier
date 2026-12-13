@@ -56,10 +56,34 @@ class FolderActivityTest(unittest.TestCase):
                 'Ready.utoc', 'Extract the packages to replace them.', 'Skipped by request', 'Missing texture',
             ])
             expect(check.get_by_text('Shared material', exact=False)).to_be_visible()
+            search = check.get_by_role('searchbox', name='Search mods by filename')
+            category = check.get_by_role('combobox', name='Filter repair results')
+            category.select_option('Copies only')
+            expect(check.locator('li')).to_have_count(1)
+            expect(check.locator('li')).to_contain_text('Pack.zip')
+            category.select_option('Ready to fix')
+            expect(check.locator('li')).to_contain_text('Ready.utoc')
+            category.select_option('Needs review')
+            search.fill('READY')
+            expect(check.get_by_text('No mods match these filters.')).to_be_visible()
+            search.fill('cONfl')
+            expect(check.locator('li')).to_contain_text('Conflict.utoc')
+            search.focus()
+            page.evaluate("""() => {
+                jobs.push({id:'another', state:'running', label:'Import', kind:'import', project:'Costume'});
+                return AtelierJobs.refresh();
+            }""")
+            expect(search).to_be_focused()
+            expect(search).to_have_value('cONfl')
+            expect(category).to_have_value('Needs review')
+            expect(check.locator('li')).to_have_count(1)
             copies = page.locator('[data-job-id="copies"]')
             expect(copies).to_contain_text('2 scanned · 1 saved · 0 to review · 1 skipped')
             copies.locator('summary').click()
             expect(copies.locator('li')).to_contain_text(['Ready.utoc · Copy saved', 'VFX-only mod'])
+            copies.locator('select').select_option('Skipped')
+            expect(copies.locator('li')).to_have_count(1)
+            expect(copies.locator('li')).to_contain_text('Effects.utoc')
             copies.get_by_role('button', name='Show report and copies').click()
             fix = page.locator('[data-job-id="fix"]')
             expect(fix).to_contain_text('2 mods replaced')
@@ -80,6 +104,100 @@ class FolderActivityTest(unittest.TestCase):
             ])
             page.keyboard.press('Escape')
             expect(page.locator('#job-activity')).to_be_focused()
+            browser.close()
+
+    def test_installed_backups_and_private_repair_diagnostics(self):
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            page = browser.new_page(viewport={'width': 1024, 'height': 768}, reduced_motion='reduce')
+            page.set_content('<div id="topbar"><button id="menu-btn">Menu</button></div>')
+            for sheet in ('tokens.css', 'style.css', 'job-tools.css'):
+                page.add_style_tag(path=GUI / sheet)
+            page.evaluate(r"""() => {
+                window.atelierProject = () => 'Costume';
+                Object.defineProperty(navigator, 'clipboard', {value: {
+                    writeText: async text => {window.copied = text;},
+                }});
+                const job = (id, result, kind='installed-texture-repair') => ({
+                    id, kind, label:id, state:'succeeded', project:'Costume',
+                    result:{ok:true, atelier_version:'1.2.21', mapping_version:'4190311', ...result},
+                });
+                window.jobs = [
+                    job('installed', {checked:3, replace:true, mods:[
+                        {name:'Hair.utoc', status:'repaired', reason:'Repaired links',
+                         backup:'Hair.zip', backup_path:'C:/Users/PrivateName/backups/Hair.zip',
+                         original_folder:'/home/PrivateName/Mods'},
+                        {name:'HAT.utoc', status:'review', reason:'Overlapping materials',
+                         conflicts:[{name:'Hat colours.utoc', paths:['Characters/123/M_Hat'],
+                                     planned_paths:['Characters/123/M_Hat']}]},
+                        {name:'Hands.utoc', status:'unchanged', reason:'No changes needed'},
+                    ]}),
+                    job('legacy', {checked:1, mods:[{name:'Cape.utoc', status:'repaired', backup:'Cape.zip'}]}),
+                    {...job('failed', {ok:false, error:'Access denied /home/PrivateName/Games'}), state:'failed'},
+                    job('folder', {fixed:1, not_selected:1, folder_token:'DoNotShare',
+                        packages:[
+                            {name:'C:\\Users\\PrivateName\\Hair.utoc', fixed:true, backup:'/home/PrivateName/backup.zip'},
+                            {name:'NotSelected.utoc', fixed:false, skipped:'Not selected'},
+                            {name:'/home/PrivateName/Trouble.utoc', fixed:false, issue:'Missing texture',
+                             issues:['Access denied C:\\Users\\PrivateName\\Mods\\Broken.utoc',
+                                     'Cannot open /home/PrivateName/My files/Failed.utoc',
+                                     'Network \\\\PrivateHost\\PrivateName\\File.zip',
+                                     'Custom key DoNotShare', 'token=DoNotShare', 'a19e5eb03bfabb85365eb45621ddc94a']},
+                        ]}, 'repatch'),
+                ];
+                window.atelierFetch = async (path, options, project) => {
+                    if (path === '/api/jobs') return {ok:true, json:async () => ({jobs})};
+                    window.reveal = [path, project, JSON.parse(options.body)];
+                    return {ok:true, json:async () => ({ok:true})};
+                };
+            }""")
+            page.add_script_tag(path=GUI / 'job-tools.js')
+            page.evaluate("document.dispatchEvent(new Event('DOMContentLoaded'))")
+            page.locator('#job-activity').click()
+            installed = page.locator('[data-job-id="installed"]')
+            expect(installed.locator('.job-state')).to_have_text('Succeeded with warnings')
+            expect(installed).to_contain_text('3 checked · 1 replaced · 1 to review · 1 unchanged')
+            installed.locator('summary').click()
+            installed.locator('select').select_option('Unchanged')
+            expect(installed.locator('li')).to_contain_text('Hands.utoc')
+            installed.locator('select').select_option('Repaired')
+            expect(installed.locator('li')).to_contain_text('Original folder · /home/PrivateName/Mods')
+            installed.get_by_role('button', name='Show backup for Hair.utoc').click()
+            self.assertEqual(page.evaluate('reveal'), ['/api/open_export_folder', 'Costume',
+                                                       {'select': 'C:/Users/PrivateName/backups/Hair.zip'}])
+            installed.locator('select').select_option('Needs review')
+            expect(installed.locator('li')).to_contain_text('Hat colours.utoc')
+            expect(installed.locator('li')).to_contain_text('Planned repair · Characters/123/M_Hat')
+            installed.get_by_role('button', name='Copy repair diagnostics').click()
+            expect(installed.get_by_text('Repair diagnostics copied.')).to_be_visible()
+            report = page.evaluate('copied')
+            for detail in ('Atelier 1.2.21', '4190311', 'Fix and replace', 'Hair.utoc', 'Backup saved',
+                           'Overlap', 'Hat colours.utoc', 'Hands.utoc'):
+                self.assertIn(detail, report)
+            self.assertNotIn('PrivateName', report)
+            legacy = page.locator('[data-job-id="legacy"]')
+            legacy.locator('summary').click()
+            expect(legacy.locator('li')).to_contain_text('Backup · Cape.zip')
+            expect(legacy.get_by_role('button', name='Show backup for Cape.utoc')).to_have_count(0)
+            failed = page.locator('[data-job-id="failed"]')
+            failed.get_by_role('button', name='Copy repair diagnostics').click()
+            self.assertEqual(page.evaluate('copied'), 'Atelier 1.2.21 · Mapping 4190311\nRepair failed\nAccess denied')
+            folder = page.locator('[data-job-id="folder"]')
+            expect(folder).to_contain_text('1 mod replaced · 1 not replaced · 1 skipped')
+            folder.locator('summary').click()
+            folder.locator('select').select_option('Skipped')
+            expect(folder.locator('li')).to_contain_text('Not selected')
+            copy = folder.get_by_role('button', name='Copy repair diagnostics')
+            copy.click()
+            report = page.evaluate('copied')
+            for detail in ('Replace originals', 'Hair.utoc', 'Not selected', 'Trouble.utoc', 'Missing texture'):
+                self.assertIn(detail, report)
+            for private in ('C:', 'PrivateName', 'PrivateHost', '/home/', 'DoNotShare', 'a19e5eb03bf'):
+                self.assertNotIn(private, report)
+            page.evaluate("() => { navigator.clipboard.writeText = async () => {throw Error('denied')} }")
+            copy.click()
+            expect(folder.get_by_text('Could not copy.', exact=False)).to_be_visible()
+            expect(folder.get_by_text('Repair diagnostics copied.')).to_have_count(0)
             browser.close()
 
 

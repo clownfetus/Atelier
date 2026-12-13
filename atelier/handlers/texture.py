@@ -1232,7 +1232,7 @@ _build_lock = threading.Lock()  # legacy staging helpers still share scratch fil
 
 def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=None, vfx_items=None,
               mesh_items=None, asset_opts=None,
-              *, audio_items=None, private_output=False):
+              *, audio_items=None, private_output=False, before_replace=None):
     """Build privately, validate every container, then publish with rollback.
 
     Profile batches use private output because they publish together after all builds.
@@ -1267,7 +1267,7 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
         jobs.checkpoint()
         if not private_output:
             jobs.begin_publication()
-        result["artifacts"] = publish_files(sources, out_dir)
+        result["artifacts"] = publish_files(sources, out_dir, before_replace=before_replace)
         result["pak"] = os.path.join(os.path.abspath(out_dir), os.path.basename(result["pak"]))
         result["audio_mods"] = [os.path.join(os.path.abspath(out_dir), os.path.basename(p))
                                 for p in result.get("audio_mods", [])]

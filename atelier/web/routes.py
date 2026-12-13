@@ -1846,7 +1846,7 @@ def _split_export_items(items):
     return (by_type["texture"], mat_items, curve_items, by_type["vfx"] + by_type["widget"],
             by_type["mesh"], by_type["audio"])
 
-def _install_to_mods(mod_name, export_dir, artifacts=None, *, destination=None):
+def _install_to_mods(mod_name, export_dir, artifacts=None, *, destination=None, reviewed=None):
     """Copy a freshly-built mod's .pak/.ucas/.utoc from export_dir into the configured mods folder,
     with verification and rollback of replacements. Returns (ok, error, dest_dir)."""
     mods = get_mods_folder() if destination is None else destination
@@ -1860,7 +1860,10 @@ def _install_to_mods(mod_name, export_dir, artifacts=None, *, destination=None):
     try:
         sources = artifacts or container_files(os.path.join(export_dir, stem))
         jobs.begin_publication("Installing exported files…")
-        publish_files(sources, mods, recover_mod_only=True)
+        def verify_install():
+            if reviewed is not None and _replacement_stamps(mods, map(os.path.basename, sources)) != reviewed:
+                raise ValueError("The files in your mods folder changed. Review the installation again.")
+        publish_files(sources, mods, recover_mod_only=True, before_replace=verify_install)
         return True, None, mods
     except Exception as e:
         return False, f"Could not install mod: {e}", None
@@ -1903,8 +1906,8 @@ def _replacement_check(destination, stamps):
     return sha256(identity.encode()).hexdigest() if stamps else None
 
 
-def _install_result(result, mod_name, out_dir, artifacts, destination):
-    ok, error, folder = _install_to_mods(mod_name, out_dir, artifacts, destination=destination)
+def _install_result(result, mod_name, out_dir, artifacts, destination, reviewed):
+    ok, error, folder = _install_to_mods(mod_name, out_dir, artifacts, destination=destination, reviewed=reviewed)
     if not ok:
         return {**result, "ok": False, "built": True, "error": error}
     return {**result, "installed_dir": folder.replace("\\", "/")}
@@ -1924,7 +1927,7 @@ def _review_built_install(result, mod_name, out_dir, destination, replacement_ch
             jobs.progress("Checking installed mods for overlapping packages…")
             stamps = {path: _file_stamp(path) for path in sources}
             replacements = _replacement_stamps(destination, map(os.path.basename, sources))
-            expected = {stem + ext for ext in _MOD_EXTENSIONS}
+            expected = set(_export_names(_mod_stem(mod_name), mixed_audio=True))
             checked = {name: stamp for name, stamp in replacements.items() if name in expected}
             approved = checked and replacement_check == _replacement_check(destination, checked)
             warning = install_conflicts.scan(sources, destination)
@@ -1937,7 +1940,7 @@ def _review_built_install(result, mod_name, out_dir, destination, replacement_ch
                           'warning': warning, 'replacements': replacements}
                 _pending_installs[_install_path_key(get_import_root())] = review
                 return _wait_for_install(review)
-            return _install_result(result, mod_name, out_dir, sources, destination)
+            return _install_result(result, mod_name, out_dir, sources, destination, replacements)
     except (OSError, ValueError, RuntimeError) as error:
         return {**result, 'ok': False, 'built': True, 'error': str(error)}
 
@@ -1976,7 +1979,7 @@ def api_confirm_mod_install():
                     review.update(warning=warning, replacements=replacements)
                     return _wait_for_install(review)
                 result['install_warning'] = warning
-                installed = _install_result(result, review['mod_name'], review['out_dir'], tuple(sources), destination)
+                installed = _install_result(result, review['mod_name'], review['out_dir'], tuple(sources), destination, replacements)
                 if installed['ok']:
                     del _pending_installs[project]
                     return installed
@@ -1986,24 +1989,84 @@ def api_confirm_mod_install():
             return {**result, 'ok': False, 'built': True, 'error': str(error)}
 
 
+def _kit_names(mod_name):
+    folder = f"{mod_name}_ReleaseKit"
+    return [folder, os.path.join(folder, "README.md"), os.path.join(folder, mod_name + ".zip")]
+
+
+def _export_names(mod_name, *, mixed_audio=False, release_kit=False):
+    names = [f"{mod_name}_9999999_P{ext}" for ext in _MOD_EXTENSIONS]
+    if mixed_audio:
+        names.append(f"{mod_name}_Audio_9999999_P.pak")
+    if release_kit:
+        names.extend(_kit_names(mod_name))
+    return names
+
+
+def _available_mod_name(mod_name, mods, *, skin_swapper, mixed_audio, release_kit):
+    """Suggest a shared free stem, keeping the suffix inside both filename limits."""
+    occupied = set()
+    for folder in (ASSETS_MODS, mods):
+        if not folder:
+            continue
+        try:
+            for name in os.listdir(folder):
+                # An orphaned numbered IoStore companion still belongs to this stem.
+                occupied.add(re.sub(r"_s\d+\.ucas$", ".ucas", name.casefold()))
+        except FileNotFoundError:
+            pass
+    suffix = re.search(r"_([1-9][0-9]{0,6})$", mod_name)
+    start = int(suffix[1]) + 1 if suffix else 2
+    base = mod_name[:suffix.start()] if suffix else mod_name
+    for number in range(start, start + len(occupied) + 2):
+        tail = f"_{number}"
+        # HTML maxlength measures UTF-16 units. Avoid cutting a surrogate pair.
+        limit = (48 if skin_swapper else 80) - len(tail)
+        prefix = base.encode("utf-16-le")[:limit * 2].decode("utf-16-le", "ignore").rstrip()
+        proposed = prefix + tail
+        if all(name.casefold() not in occupied for name in _export_names(
+                proposed, mixed_audio=mixed_audio, release_kit=release_kit)):
+            return proposed
+    raise ValueError("Could not suggest a free mod filename.")
+
+
+def _export_guard(body, names):
+    """Recheck the reviewed files inside publish_files, after the build and staging."""
+    expected = body.get("export_check")
+    if expected is None:
+        return None  # Legacy callers do not send an Export Review receipt.
+
+    def verify():
+        current = _replacement_check(ASSETS_MODS, _replacement_stamps(ASSETS_MODS, names)) or "new"
+        if current != expected:
+            raise ValueError("The export files changed. Review the filename again before exporting.")
+
+    verify()
+    return verify
+
+
 @app.get("/api/check_mod_conflict")
 def api_check_mod_conflict():
     """Whether installing this mod name would overwrite an existing file, in the default export
     folder and/or the configured mods folder — so the frontend can raise a single confirm popup
     covering both destinations at once instead of one per destination."""
-    mod_name     = _mod_stem(request.query.get("mod_name", ""))
+    mod_name = _mod_stem(request.query.getunicode("mod_name", ""))
     copy_to_mods = request.query.get("copy_to_mods") == "1"
-    stem = f"{mod_name}_9999999_P"
-    default_exists = any(os.path.exists(os.path.join(ASSETS_MODS, stem + ext))
-                         for ext in _MOD_EXTENSIONS)
-    replacements, check = {}, None
-    if copy_to_mods:
-        mods = get_mods_folder()
-        if mods:
-            replacements = _replacement_stamps(mods, (stem + ext for ext in _MOD_EXTENSIONS))
-            check = _replacement_check(mods, replacements)
+    skin_swapper = request.query.get("skin_swapper") == "1"
+    mixed_audio = not skin_swapper and request.query.get("mixed_audio") == "1"
+    release_kit = not skin_swapper and request.query.get("release_kit") == "1"
+    mods = get_mods_folder() if copy_to_mods else None
+    exported = _replacement_stamps(ASSETS_MODS, _export_names(
+        mod_name, mixed_audio=mixed_audio, release_kit=release_kit))
+    replacements = _replacement_stamps(mods, _export_names(mod_name, mixed_audio=mixed_audio)) if mods else {}
+    result = {"default": bool(exported), "mods": bool(replacements),
+              "export_check": _replacement_check(ASSETS_MODS, exported) or "new",
+              "replacement_check": _replacement_check(mods, replacements) if replacements else None}
+    if exported or replacements:
+        result["suggested_name"] = _available_mod_name(mod_name, mods, skin_swapper=skin_swapper,
+                                                       mixed_audio=mixed_audio, release_kit=release_kit)
     response.content_type = "application/json"
-    return json.dumps({"default": default_exists, "mods": bool(replacements), "replacement_check": check})
+    return json.dumps(result)
 
 @app.post("/api/install_mod")
 def api_install_mod():
@@ -2032,7 +2095,13 @@ def _install_mod_payload(body):
         with key_lock('export-review-install'):
             tex_items, mat_items, curve_items, vfx_items, mesh_items, audio_items = \
                 _split_export_items(items)
+            names = _export_names(mod_name, mixed_audio=bool(audio_items and len(audio_items) < len(items)),
+                                  release_kit=bool(body.get("release_kit")))
+            # The kit is written separately, after the container files have changed.
+            kit_targets = _kit_names(mod_name) if body.get("release_kit") and body.get("export_check") else []
+            reviewed_kit = _replacement_stamps(out_dir, kit_targets)
             result = build_mod(mod_name, tex_items, mat_items, out_dir, force=True,
+                               before_replace=_export_guard(body, names),
                                curve_items=curve_items, vfx_items=vfx_items,
                                mesh_items=mesh_items, audio_items=audio_items,
                                asset_opts=_project_meta.get_asset_opts(get_import_root()))
@@ -2053,6 +2122,15 @@ def _install_mod_payload(body):
                 from atelier import release_kit
                 project_name = os.path.basename(get_import_root().rstrip("/\\")) or "Project"
                 kit_dir = os.path.join(out_dir, f"{mod_name}_ReleaseKit")
+                if kit_targets and _replacement_stamps(out_dir, kit_targets) != reviewed_kit:
+                    return {**resp, "ok": False, "built": True,
+                            "error": "The release kit changed during export. Review the filename again."}
+                if kit_targets and not reviewed_kit:
+                    try:
+                        os.mkdir(kit_dir)
+                    except FileExistsError:
+                        return {**resp, "ok": False, "built": True,
+                                "error": "The release kit folder appeared during export. Review the filename again."}
                 resp["release_kit"] = release_kit.write_release_kit(
                     kit_dir=kit_dir,
                     project_name=project_name,
@@ -2135,7 +2213,8 @@ def _skin_swapper_payload(body):
     try:
         with key_lock('export-review-install'):
             result = skin_swapper.build(mod_name, body.get("meshes") or [], body.get("skin_name"),
-                                        body.get("author"), out_dir)
+                                        body.get("author"), out_dir,
+                                        before_replace=_export_guard(body, _export_names(_mod_stem(mod_name))))
             if not result.get("ok"):
                 return {"ok": False, "error": result.get("error", "build failed"),
                         "problems": result.get("problems") or []}
@@ -2194,6 +2273,11 @@ def api_repatch():
 
 
 def _repatch_payload(body):
+    result = _run_repatch(body)
+    return mod_repair.with_versions(result) if body.get("folder_repair") is True else result
+
+
+def _run_repatch(body):
     src  = (body.get("path") or "").strip()
     folder = body.get("folder_repair") is True
     configured_folder = folder and not src
@@ -2218,6 +2302,8 @@ def _repatch_payload(body):
             work = jobs.build_workspace(_CACHE)
             action = body.get("folder_action")
             if action is None:
+                if "package_ids" in body or "folder_token" in body:
+                    return {"ok": False, "error": "Choose Save copies or Replace originals for a selection."}
                 return repair_folder(src, ASSETS_MODS, work)
             from atelier.handlers import folder_review
             project = get_import_root()
@@ -2226,10 +2312,11 @@ def _repatch_payload(body):
             if action in ("copy", "fix"):
                 try:
                     if action == "copy":
-                        return folder_review.save_copies(src, body.get("folder_token"), ASSETS_MODS, project)
+                        return folder_review.save_copies(src, body.get("folder_token"), ASSETS_MODS, project,
+                                                         package_ids=body.get("package_ids"))
                     return folder_review.fix(src, body.get("folder_token"), work,
                                              os.path.join(ASSETS, "repatch-backups"), project,
-                                             configured=configured_folder)
+                                             package_ids=body.get("package_ids"), configured=configured_folder)
                 except folder_review.NeedsCheck as error:
                     return {"ok": False, "needs_check": True, "error": str(error)}
             return {"ok": False, "error": "Choose Check folder, Save copies or Replace originals."}

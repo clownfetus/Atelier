@@ -328,14 +328,15 @@ class ShellTransitionsTest(unittest.TestCase):
         check.click()
         expect(replace).to_be_disabled()
         page.evaluate("""reply(0, {ok:true,checked:1,copyable:1,fixable:1,folder_token:'review',
-          packages:[{name:'outfit.utoc',ready:true,issues:[]}]})""")
+          packages:[{id:'outfit',name:'outfit.utoc',ready:true,issues:[]}]})""")
         replace.focus()
         page.keyboard.press('Space')
         expect(page.get_by_role('button', name='Replace originals')).to_be_enabled()
         page.keyboard.press('Space')
         save.click()
         self.assertEqual(page.evaluate('JSON.parse(pending[1].options.body)'),
-                         {'folder_repair': True, 'folder_action': 'copy', 'folder_token': 'review'})
+                         {'folder_repair': True, 'folder_action': 'copy',
+                          'folder_token': 'review', 'package_ids': ['outfit']})
         expect(replace).to_be_disabled()
         page.evaluate("""reply(1, {ok:true,batch:{checked:1,saved:1,review:0},report:'repairs.json',
            packages:[{name:'outfit.utoc',files:['Repaired/outfit.utoc'],issues:[]}]})""")
@@ -349,6 +350,25 @@ class ShellTransitionsTest(unittest.TestCase):
         expect(replace).not_to_be_checked()
         expect(save).to_be_disabled()
 
+    def test_blocked_folder_replacement_preserves_checked_subset_for_retry(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.evaluate('openRepatcher()')
+        page.locator('#repatch-batch').click()
+        page.evaluate("""reply(0, {ok:true,checked:2,fixable:2,folder_token:'review',
+            packages:[{id:'one',name:'A/Cape.utoc',ready:true},{id:'two',name:'B/Cape.utoc',ready:true}]})""")
+        page.locator('#repatch-replace-folder').check()
+        first = page.get_by_role('checkbox', name='A/Cape.utoc')
+        first.uncheck()
+        fix = page.get_by_role('button', name='Replace originals')
+        fix.click()
+        page.evaluate("""reply(1, {ok:false,error:'Close Marvel Rivals before fixing mods.'})""")
+        expect(page.locator('#repatch-result')).to_contain_text('Close Marvel Rivals')
+        expect(first).not_to_be_checked()
+        expect(page.get_by_role('checkbox', name='B/Cape.utoc')).to_be_checked()
+        fix.click()
+        self.assertEqual(page.evaluate('JSON.parse(pending[2].options.body).package_ids'), ['two'])
+
     def test_copy_only_review_and_failed_save_return_to_check_folder(self):
         self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
         page = self.page
@@ -361,7 +381,7 @@ class ShellTransitionsTest(unittest.TestCase):
             replace.check()
             check.click()
             page.evaluate(f"""reply({2*n}, {{ok:true,checked:1,fixable:0,copyable:1,folder_token:'copies',
-                packages:[{{name:'a.7z',copy_only:'Extract first',issues:[]}}]}})""")
+                packages:[{{id:'a',name:'a.7z',copy_only:'Extract first',issues:[]}}]}})""")
             expect(replace).not_to_be_checked()
             expect(replace).to_be_disabled()
             expect(save).to_be_enabled()
@@ -386,7 +406,7 @@ class ShellTransitionsTest(unittest.TestCase):
                          {'folder_repair': True, 'folder_action': 'check'})
         expect(fix).to_be_disabled()
         page.evaluate("""reply(0, {ok:true,checked:2,fixable:1,folder_token:'first-review',
-          packages:[{name:'fixed.utoc',ready:true,issues:[]}, {name:'review.utoc',issues:['Conflict']}]})""")
+          packages:[{id:'fixed',name:'fixed.utoc',ready:true,issues:[]}, {name:'review.utoc',issues:['Conflict']}]})""")
         expect(fix).to_be_enabled()
         expect(result).to_contain_text('1 ready to fix')
         expect(page.locator('#repatch-run')).to_be_disabled()
@@ -401,18 +421,38 @@ class ShellTransitionsTest(unittest.TestCase):
         self.assertEqual(page.evaluate('JSON.parse(pending[2].options.body)'),
                          {'folder_repair': True, 'folder_action': 'check', 'path': 'Chosen'})
         page.evaluate("""reply(2, {ok:true,checked:1,fixable:1,folder_token:'second-review',
-          packages:[{name:'fixed.utoc',ready:true,issues:[]}]})""")
+          packages:[{id:'fixed',name:'fixed.utoc',ready:true,issues:[]}]})""")
         expect(fix).to_have_text('Save copies')
         replace.check()
         expect(fix).to_have_text('Replace originals')
         fix.click()
         self.assertEqual(page.evaluate('JSON.parse(pending[3].options.body)'),
                          {'folder_repair': True, 'folder_action': 'fix', 'path': 'Chosen',
-                          'folder_token': 'second-review'})
+                          'folder_token': 'second-review', 'package_ids': ['fixed']})
         page.evaluate("""reply(3,{ok:true,fixed:1,packages:[{name:'fixed.utoc',fixed:true,backup:'backup.zip'}]})""")
         expect(result).to_contain_text('1 mod replaced')
         expect(fix).to_be_disabled()
         expect(replace).not_to_be_checked()
+
+    def test_invalid_single_mod_run_clears_the_previous_folder_selection(self):
+        self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
+        page = self.page
+        page.evaluate('openRepatcher()')
+        page.locator('#repatch-pick-folder').click()
+        page.evaluate("""reply(0, {ok:true,path:'Chosen',packages:[{id:'one',name:'Cape.utoc'}]})""")
+        page.locator('#repatch-batch').click()
+        page.evaluate("""reply(1, {ok:true,checked:1,fixable:1,folder_token:'review',
+            packages:[{id:'one',name:'Cape.utoc',ready:true}]})""")
+        replace = page.locator('#repatch-replace-folder')
+        replace.check()
+        expect(page.locator('#repatch-fix-folder')).to_be_enabled()
+        page.locator('.repatch-repair-options summary').click()
+        page.locator('#repatch-kawaii-json').fill('invalid')
+        page.locator('#repatch-run').click()
+        expect(page.locator('#repatch-result')).to_contain_text('Enter valid JSON')
+        expect(page.locator('#repatch-fix-folder')).to_be_disabled()
+        expect(replace).not_to_be_checked()
+        self.assertEqual(page.evaluate('pending.length'), 2)
 
     def test_repatch_manual_texture_links_are_local_to_the_selected_package(self):
         self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')

@@ -506,6 +506,52 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         expect(include).to_have_count(0)
         assert not errors, errors
         checks.append('Review mod shows bundled materials, checks exact texture paths and only includes available links on request')
+
+        review.evaluate("""() => {
+          sidebarData.material.selected = false;
+          renderSidebar(); doInstallMod();
+        }""")
+        filename.fill('MyRecolour')
+        destination.select_option('install')
+        kit = overlay.locator('#export-review-kit')
+        kit.check()
+        before = len(installs)
+        conflict_response.update(default=True, mods=True, export_check='existing',
+                                 replacement_check='old approval', suggested_name='MyRecolour_2')
+        confirm.click()
+        keep = overwrite.get_by_role('button', name='Keep both')
+        expect(keep).to_be_visible()
+        expect(overwrite).to_contain_text('MyRecolour_2')
+        expect(overwrite).to_contain_text('same assets')
+        overwrite.locator('.modal').screenshot(path=str(report / 'keep-both.png'), animations='disabled')
+        keep.press('Enter')
+        expect(filename).to_be_focused()
+        expect(filename).to_have_value('MyRecolour_2')
+        expect(destination).to_have_value('install')
+        expect(kit).to_be_checked()
+        assert len(installs) == before
+        # Another writer took the suggested name before the user confirmed it.
+        conflict_response.update(default=False, mods=True, suggested_name='MyRecolour_3')
+        confirm.click()
+        expect(overwrite).to_contain_text('MyRecolour_3')
+        keep.click()
+        expect(filename).to_have_value('MyRecolour_3')
+        assert len(installs) == before
+        conflict_response.clear()
+        conflict_response.update(default=False, mods=False, export_check='new')
+        with review.expect_request('**/api/check_mod_conflict?**') as rechecked:
+            confirm.click()
+        assert 'mod_name=MyRecolour_3&copy_to_mods=1&release_kit=1' in rechecked.value.url
+        wait_for_request(pending, 'keep both')
+        request_body = installs[-1]['body']
+        assert request_body['mod_name'] == 'MyRecolour_3'
+        assert request_body['items'] == ['Characters/Fixture/T_Body']
+        assert request_body['copy_to_mods'] and request_body['release_kit']
+        assert request_body['export_check'] == 'new' and 'replacement_check' not in request_body
+        pending.pop().fulfill(json={'ok': True, 'pak_path': 'D:/Fixture/MyRecolour_3.pak', 'applied':['tex T_Body']})
+        expect(overlay.get_by_role('heading', name='Mod exported', exact=True)).to_be_visible()
+        assert not errors, errors
+        checks.append('Keep both preserves the destination, selected edits and release kit, rechecks each name and drops old approvals')
     finally:
         for route in pending + held_checks:
             try:

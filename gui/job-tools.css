@@ -24,6 +24,20 @@
 .job-folder-details li { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .job-folder-details .btn { flex-shrink: 0; margin: 0; }
 .job-folder-details .warning { color: var(--status-warning-text); }
+.job-folder-details li > div { min-width: 0; }
+.repair-filters, .repair-diagnostics {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin: 8px 0; font-size: var(--studio-text-label); line-height: 1.5;
+}
+.repair-filters input, .repair-filters select {
+  min-width: 0; min-height: 36px; max-width: 100%; padding: 6px 10px;
+  color: var(--text); background: var(--bg); border: 1px solid var(--border2);
+  border-radius: var(--studio-shape-small); font: inherit;
+}
+.repair-filters input { flex: 1 1 180px; }
+.repair-filters select { flex: 0 1 160px; }
+.repair-filters input::placeholder { color: var(--muted); }
+.repair-diagnostics .btn { margin: 0; }
 .bulk-controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
 .bulk-controls label { display: grid; gap: 8px; font-size: var(--studio-text-detail); }
 .bulk-controls .bulk-intensity { display: flex; align-items: center; min-height: 36px; }

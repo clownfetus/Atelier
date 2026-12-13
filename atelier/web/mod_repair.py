@@ -5,13 +5,20 @@ import threading
 
 from bottle import request, response
 
-from atelier import config, hostos, jobs, operations
+from atelier import config, hostos, jobs, operations, project_meta
 from atelier.handlers import file_repair
 
 
 _startup_lock = threading.Lock()
 _startup_job = None
 _active_stages = {"queued", "running"}
+
+
+def with_versions(result):
+    """Record the running build and mapping number without including local paths."""
+    build = config._usmap_build(config.USMAP or "")
+    return {**result, "atelier_version": project_meta.current_version() or "unknown",
+            "mapping_version": str(build) if build >= 0 else "unknown"}
 
 
 def _scan_installed():
@@ -65,7 +72,7 @@ def register(app, submit_job):
         folder = config.get_mods_folder()
         return submit_job("installed-texture-repair",
                           "Fix installed texture paths" if replace else "Check installed texture paths",
-                          lambda job: installed_texture_repair.run(folder, replace=replace))
+                          lambda job: with_versions(installed_texture_repair.run(folder, replace=replace)))
 
     @app.post("/api/mod_repair/scan")
     def api_mod_repair_scan():

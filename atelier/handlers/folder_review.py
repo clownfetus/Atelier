@@ -84,12 +84,13 @@ def check(source, work, cache, project):
             snapshot = None if row.get("copy_only") else repatch_replace._stamps(package)
             paths = tuple(output / name for name in row["files"])
             items.append((package, snapshot, paths, repatch_replace._file_stamps(paths)))
+            row["id"] = package.id
             row["ready"] = snapshot is not None
         rows = result["packages"]
         summary = {"ok": True, "checked": len(rows), "copyable": len(items),
                    "fixable": sum(bool(row.get("ready")) for row in rows), "packages": [
             {"name": row["name"], "issues": row["issues"], "skipped": row.get("skipped"), "copy_only": row.get("copy_only"),
-             "ready": bool(row.get("ready"))} for row in rows
+             "id": row.get("id"), "ready": bool(row.get("ready")), "link_count": len(row["links"])} for row in rows
         ]}
         if items:
             token = uuid.uuid4().hex
@@ -129,27 +130,51 @@ def _claim(token, plan):
         _reviews.pop(token)
 
 
-def save_copies(source, token, exports, project):
+def _selection(plan, package_ids, *, replacing=False):
+    """Limit publication to an explicit subset of this review, in checked order."""
+    if (not isinstance(package_ids, list) or not package_ids
+            or not all(isinstance(key, str) and key for key in package_ids)):
+        raise ValueError("Select at least one checked mod to repair.")
+    wanted = set(package_ids)
+    items = [item for item in plan.items if item[0].id in wanted]
+    if (len(wanted) != len(package_ids) or len(items) != len(wanted)
+            or {item[0].id for item in items} != wanted):
+        raise ValueError("Select only mods offered by this folder check.")
+    if replacing and any(item[1] is None for item in items):
+        raise ValueError("Some selected mods can only be saved as separate copies.")
+    return items
+
+
+def save_copies(source, token, exports, project, *, package_ids):
     root = Path(source).resolve(strict=True)
     exports = Path(exports).resolve()
     if exports.is_relative_to(root):
         raise ValueError("Choose a mods folder outside Atelier’s export destination.")
     plan = _review(root, token, project)
+    items = _selection(plan, package_ids)
+    selected = set(package_ids)
     # Only publish files that passed the check. Never copy a whole cache directory.
     report = Path(plan.result["report"])
     destination = exports / report.parent.name
-    rows = [row if not row["issues"] else {**row, "files": [], "links": []}
-            for row in plan.result["packages"]]
-    batch = {**plan.result["batch"], "saved": len(plan.items), "links": sum(len(row["links"]) for row in rows)}
+    rows = []
+    for row in plan.result["packages"]:
+        if row["issues"]:
+            row = {**row, "files": [], "links": []}
+        elif row.get("id") and row["id"] not in selected:
+            row = {**row, "files": [], "links": [], "ready": False, "skipped": "Not selected"}
+        rows.append(row)
+    batch = {**plan.result["batch"], "saved": len(items), "links": sum(len(row["links"]) for row in rows)}
+    if len(items) < len(plan.items):
+        batch["not_selected"] = len(plan.items) - len(items)
     exports.mkdir(parents=True, exist_ok=True)
     _claim(token, plan)
     try:
         with tempfile.TemporaryDirectory(dir=exports, prefix=PUBLICATION_PREFIX) as temporary:
             output = Path(temporary, "copies")
             output.mkdir()
-            for i, (package, _, paths, staged) in enumerate(plan.items, 1):
+            for i, (package, _, paths, staged) in enumerate(items, 1):
                 jobs.checkpoint()
-                jobs.progress(f"Saving a copy of {package.name}…", i, len(plan.items))
+                jobs.progress(f"Saving a copy of {package.name}…", i, len(items))
                 if repatch_replace._file_stamps(paths) != staged:
                     raise NeedsCheck("A prepared repair changed. Check the folder again.")
                 for path in paths:
@@ -170,14 +195,12 @@ def save_copies(source, token, exports, project):
         plan.temp.cleanup()
 
 
-def fix(source, token, work, backups, project, *, configured=False):
+def fix(source, token, work, backups, project, *, package_ids, configured=False):
     root = Path(source).resolve(strict=True)
     if Path(backups).resolve().is_relative_to(root):
         raise ValueError("Choose a mods folder outside Atelier’s backup location.")
     plan = _review(root, token, project)
-    replaceable = [item for item in plan.items if item[1] is not None]
-    if not replaceable:
-        raise ValueError("This check has no mods that can be replaced. Save separate copies instead.")
+    replaceable = _selection(plan, package_ids, replacing=True)
 
     def check_session():
         installed = config.get_mods_folder()
@@ -222,6 +245,9 @@ def fix(source, token, work, backups, project, *, configured=False):
                 expected.update(repatch_replace._file_stamps(paths))
             except (OSError, ValueError, RuntimeError) as error:
                 row["issue"] = str(error)
-        return {"ok": True, "fixed": sum(row["fixed"] for row in rows), "packages": rows}
+        selected = set(package_ids)
+        rows.extend({"name": package.name, "skipped": "Not selected" if snapshot is not None else "Copies only"}
+                    for package, snapshot, _, _ in plan.items if package.id not in selected)
+        return {"ok": True, "fixed": sum(bool(row.get("fixed")) for row in rows), "packages": rows}
     finally:
         plan.temp.cleanup()

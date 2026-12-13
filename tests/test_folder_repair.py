@@ -70,6 +70,57 @@ class FolderRepairTests(unittest.TestCase):
     def run_folder(self, **kwargs):
         return routes._repatch_payload({"folder_repair": True, **kwargs})
 
+    @staticmethod
+    def selection(review):
+        return {"folder_token": review["folder_token"],
+                "package_ids": [row["id"] for row in review["packages"] if row.get("id")]}
+
+    def test_checked_selection_is_explicit_and_distinguishes_identical_filenames(self):
+        self.add("first/cape")
+        self.add("second/cape")
+        self.add("failed")
+
+        def distinct(source, base, **options):
+            result = self.build_copy(source, base, **options)
+            result["manifest"]["texture_links"][0]["material"] += options["package"].id
+            return result
+
+        self.build.side_effect = distinct
+        mapping = self.root / "5.3.2-4190311+++depot_marvel+S11.5_release-Marvel.usmap"
+        mapping.touch()
+        with patch.object(config, "USMAP", str(mapping)), patch("atelier.project_meta.current_version", return_value="1.2.21"):
+            review = self.run_folder(folder_action="check")
+            self.assertEqual((review["atelier_version"], review["mapping_version"]), ("1.2.21", "4190311"))
+            self.assertNotIn(str(self.root), str(review))
+            selection = self.selection(review)
+            first, second = selection["package_ids"]
+            self.assertNotEqual(first, second)
+            self.assertFalse(self.run_folder(**selection)["ok"])
+            for action in ("fix", "copy"):
+                request = {"folder_action": action, "folder_token": selection["folder_token"]}
+                self.assertFalse(self.run_folder(**request)["ok"])
+                for invalid in ([], None, first, [first, first], [first, "unknown"], [{}], [""]):
+                    with self.subTest(action=action, invalid=invalid):
+                        self.assertFalse(self.run_folder(**request, package_ids=invalid)["ok"])
+            self.assertFalse(self.out.exists())
+            self.assertFalse((self.root / "assets/repatch-backups").exists())
+            saved = self.run_folder(folder_action="copy", folder_token=review["folder_token"], package_ids=[second])
+            self.assertTrue(saved["ok"], saved)
+            self.assertEqual(len(saved["artifacts"]), 3)
+            self.assertTrue(all(second[:10] in path for path in saved["artifacts"]))
+            report = json.loads(Path(saved["report"]).read_text(encoding="utf-8"))
+            self.assertEqual((report["saved"], report["not_selected"], report["links"]), (1, 1, 1))
+            omitted = next(row for row in report["packages"] if row.get("id") == first)
+            self.assertEqual((omitted["files"], omitted["links"], omitted["skipped"]), ([], [], "Not selected"))
+            self.assertEqual(len(list(Path(saved["report"]).parent.rglob("*.ucas"))), 1)
+            review = self.run_folder(folder_action="check")
+            applied = self.run_folder(folder_action="fix", folder_token=review["folder_token"], package_ids=[first])
+        self.assertEqual(applied["fixed"], 1, applied)
+        self.assertEqual(applied["packages"][1], {"name": "second/cape.utoc", "skipped": "Not selected"})
+        self.assertEqual((self.mods / "first/cape.ucas").read_bytes(), b"verified")
+        self.assertEqual((self.mods / "second/cape.ucas").read_bytes(), b"original")
+        self.assertEqual(len(list((self.root / "assets/repatch-backups").rglob("*.zip"))), 1)
+
     def test_one_call_skips_healthy_mods_and_isolates_failures_and_malformed_archives(self):
         self.add("current")
         self.add("failed")
@@ -177,11 +228,11 @@ class FolderRepairTests(unittest.TestCase):
         self.add("vfx")
         originals = {p: p.read_bytes() for p in self.mods.iterdir()}
         review = self.run_folder(folder_action="check")
-        token = review["folder_token"]
+        selection = self.selection(review)
         self.assertFalse(self.out.exists())
         self.build.reset_mock()
         with patch("atelier.window_game._game_running", return_value=True):
-            saved = self.run_folder(folder_action="copy", folder_token=token)
+            saved = self.run_folder(folder_action="copy", **selection)
         self.assertTrue(saved["ok"], saved)
         self.build.assert_not_called()
         self.assertEqual(originals, {p: p.read_bytes() for p in self.mods.iterdir()})
@@ -194,17 +245,17 @@ class FolderRepairTests(unittest.TestCase):
         self.assertEqual(report, {**saved["batch"], "packages": saved["packages"]})
         self.assertEqual((report["saved"], report["review"], report["vfx_skipped"]), (1, 1, 1))
         for action in ("fix", "copy"):
-            self.assertTrue(self.run_folder(folder_action=action, folder_token=token)["needs_check"])
+            self.assertTrue(self.run_folder(folder_action=action, **selection)["needs_check"])
 
     def test_checked_copies_reject_stale_inputs_and_changed_prepared_files(self):
         self.add("one")
         self.assertFalse(self.run_folder(folder_action="copy")["ok"])
         for change in ("input", "prepared"):
-            token = self.run_folder(folder_action="check")["folder_token"]
+            selection = self.selection(self.run_folder(folder_action="check"))
             target = (self.mods / "one.ucas" if change == "input" else
                       next((self.root / "cache").rglob("*.ucas")))
             target.write_bytes(b"changed")
-            result = self.run_folder(folder_action="copy", folder_token=token)
+            result = self.run_folder(folder_action="copy", **selection)
             self.assertTrue(result["needs_check"], result)
             self.assertFalse(list(self.out.glob("Texture repairs*")))
 
@@ -215,16 +266,16 @@ class FolderRepairTests(unittest.TestCase):
             review = self.run_folder(folder_action="check")
         self.assertEqual((review["copyable"], review["fixable"]), (1, 0))
         self.assertEqual(review["packages"][0]["copy_only"], "Extract this archive first.")
-        token = review["folder_token"]
-        self.assertFalse(self.run_folder(folder_action="fix", folder_token=token)["ok"])
-        self.assertEqual(self.run_folder(folder_action="copy", folder_token=token)["batch"]["saved"], 1)
+        selection = self.selection(review)
+        self.assertFalse(self.run_folder(folder_action="fix", **selection)["ok"])
+        self.assertEqual(self.run_folder(folder_action="copy", **selection)["batch"]["saved"], 1)
         self.assertEqual((self.mods / "one.ucas").read_bytes(), b"original")
 
     def test_checked_copy_failure_cannot_publish_an_incomplete_package(self):
         self.add("one")
-        token = self.run_folder(folder_action="check")["folder_token"]
+        selection = self.selection(self.run_folder(folder_action="check"))
         with patch("atelier.handlers.folder_review.shutil.copyfile", side_effect=[None, OSError("Disk full")]):
-            result = self.run_folder(folder_action="copy", folder_token=token)
+            result = self.run_folder(folder_action="copy", **selection)
         self.assertFalse(result["ok"])
         self.assertIn("Disk full", result["error"])
         self.assertTrue(result["needs_check"])
@@ -241,14 +292,14 @@ class FolderRepairTests(unittest.TestCase):
         self.assertEqual(review["fixable"], 1)
         self.assertFalse(self.out.exists())
         self.assertEqual(originals, {p: p.read_bytes() for p in self.mods.iterdir()})
-        applied = self.run_folder(folder_action="fix", folder_token=review["folder_token"])
+        applied = self.run_folder(folder_action="fix", **self.selection(review))
         self.assertTrue(applied["ok"], applied)
         self.assertEqual(applied["fixed"], 1)
         self.assertEqual((self.mods / "one.ucas").read_bytes(), b"verified")
         self.assertEqual((self.mods / "vfx.ucas").read_bytes(), b"original")
         with zipfile.ZipFile(applied["packages"][0]["backup"]) as archive:
             self.assertEqual(archive.read("one.ucas"), b"original")
-        self.assertFalse(self.run_folder(folder_action="fix", folder_token=review["folder_token"])["ok"])
+        self.assertFalse(self.run_folder(folder_action="fix", **self.selection(review))["ok"])
 
     def test_fix_respects_game_running_and_can_retry_once_closed(self):
         self.add("one")
@@ -264,11 +315,11 @@ class FolderRepairTests(unittest.TestCase):
         check = self.run_folder(folder_action="check")
         self.assertEqual(check["fixable"], 2)
         with patch("atelier.window_game._game_running", return_value=True):
-            blocked = self.run_folder(folder_action="fix", folder_token=check["folder_token"])
+            blocked = self.run_folder(folder_action="fix", **self.selection(check))
             self.assertIn("Close Marvel Rivals", blocked["error"])
         self.assertEqual((self.mods / "one.ucas").read_bytes(), b"original")
         with patch("atelier.window_game._game_running", return_value=False):
-            done = self.run_folder(folder_action="fix", folder_token=check["folder_token"])
+            done = self.run_folder(folder_action="fix", **self.selection(check))
         self.assertEqual(done["fixed"], 2, done)
 
     def test_prepared_folder_conflicts_do_not_enable_fix(self):
@@ -285,7 +336,7 @@ class FolderRepairTests(unittest.TestCase):
         review = self.run_folder(folder_action="check")
         self.assertTrue(review["ok"], review)
         self.add("new-arrival")
-        applied = self.run_folder(folder_action="fix", folder_token=review["folder_token"])
+        applied = self.run_folder(folder_action="fix", **self.selection(review))
         self.assertFalse(applied["ok"], applied)
         self.assertIn("changed", applied["error"])
         self.assertEqual((self.mods / "one.ucas").read_bytes(), b"original")

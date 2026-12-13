@@ -225,6 +225,10 @@
   background: var(--bg);
   border-color: var(--border);
 }
+.md-row:focus {
+  outline: 2px solid var(--acc);
+  outline-offset: -2px;
+}
 .md-row.is-disabled .md-name {
   color: var(--muted);
 }
@@ -291,4 +295,22 @@
 .md-repair summary { margin-top: 6px; cursor: pointer; }
 .md-repair [role="status"]:not(:empty) { margin-top: 6px; }
 .md-repair p { margin: 6px 0; }
-.md-repair ul { margin: 6px 0; padding-inline-start: 18px; max-height: 100px; overflow: auto; overflow-wrap: anywhere; }
+.md-repair ul { margin: 6px 0; padding: 0; max-height: min(240px, 36vh); overflow: auto; overflow-wrap: anywhere; list-style: none; }
+.md-repair li { padding: 8px 4px; border-top: 1px solid var(--border); line-height: 1.5; }
+.md-repair li .btn {
+  display: block;
+  margin: 6px 0;
+  padding: 4px 10px;
+  min-height: 30px;
+  max-width: 100%;
+  text-align: left;
+  white-space: normal;
+  font-size: var(--studio-text-detail);
+}
+.md-repair code {
+  display: block;
+  margin-bottom: 4px;
+  white-space: pre-wrap;
+  font: 400 var(--studio-text-detail)/1.45 var(--studio-mono);
+  color: var(--muted);
+}
