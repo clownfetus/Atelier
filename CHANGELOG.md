@@ -15,7 +15,8 @@ You can now pick which mods to fix after 11.5. If you’ve got a few versions of
 - **A couple of changes to Review mod.** You can see which materials come with a model and click **Include linked textures** to tick the saved textures you missed. If you’ve already exported a mod with the same name, **Keep both** suggests a free filename. This works in Skin Swapper too.
 - **Release kits only include the files you just built.** An older file with the same name can’t slip into the ZIP. Changing the dates on the same files no longer changes the ZIP, and Atelier checks for edits to the ZIP and README before saving over them.
 - **Audio Studio could play the wrong clip** when two recordings shared the same ID and language. Atelier checks the start of the recording too. If it can’t find a match, you may only hear the short preview.
-- **Cancel** and **Refresh review** are easier to read in the light theme. In Assembly View, a screen reader now reads out the material name and how many visible sections use it.
+- **Assembly View keeps the texture slot selected** when you use your own image. A screen reader now reads out the material name and how many visible sections use it.
+- **Cancel** and **Refresh review** are easier to read in the light theme when you review a mod.
 - **Atelier closes faster on Windows** once it’s loaded your game files. Portable updates can be smaller when the runtime stays the same. You might still need Setup for this update. If you installed Atelier with Setup, you’ll keep getting updates through Setup.
 
 ## 1.2.20 — 2026-12-12
