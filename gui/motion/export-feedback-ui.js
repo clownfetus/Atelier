@@ -81,6 +81,7 @@
   function toast(msg, type, duration, state, options) {
     const el = document.createElement('div');
     el.className = `toast export-feedback-toast ${type}`;
+    if (options?.quiet) el.dataset.reviewFeedback = '';
     el.setAttribute('role', 'status'); el.setAttribute('aria-atomic', 'true');
     el.dataset.operationState = state;
     const slot = document.createElement('span');

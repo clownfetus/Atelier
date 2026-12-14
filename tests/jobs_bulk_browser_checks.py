@@ -196,3 +196,81 @@ def run_job_bulk_checks(page, context, url, report, checks):
         check_import_receipt(tab, checks)
     finally:
         tab.close()
+    check_export_history(context, url, report, checks)
+
+
+def check_export_history(context, url, report, checks):
+    """Use the real HTTP job manager. Only the package writer and fixture edits are substituted."""
+    from playwright.sync_api import expect
+    from atelier.web import routes as R
+    tab = context.new_page()
+    tab.set_viewport_size({'width': 1024, 'height': 768})
+    errors, submissions, ids, edits = [], [], [], []
+    tab.on('pageerror', lambda error: errors.append(str(error)))
+    tab.route('**/api/imported', lambda route: route.fulfill(json=edits))
+    tab.route('**/api/check_mod_conflict?**', lambda route: route.fulfill(json={'default':False,'mods':False}))
+
+    def export(body):
+        submissions.append(body)
+        return {'ok':True, 'pak_path':'Scratch/' + body['mod_name'] + '.pak', 'applied':body['items']}
+
+    def open_first():
+        tab.locator('#job-activity').click()
+        row = tab.locator(f'.job-row[data-job-id="{ids[0]}"]')
+        action = row.get_by_role('button', name='View this result')
+        action.press('Enter')
+        expect(pane).to_have_attribute('data-job-id',ids[0])
+        expect(pane).to_have_attribute('data-still','')
+        expect(pane.get_by_text('Recorded result',exact=True)).to_be_visible()
+        expect(pane.locator('.export-review-report-details')).to_contain_text('Job ' + ids[0])
+        assert not pane.evaluate('el=>el.hasAttribute("data-worklight")')
+        expect(pane).to_contain_text('Scratch/ReceiptA.pak')
+        expect(pane).not_to_contain_text('Scratch/ReceiptB.pak')
+        expect(pane.locator('#export-review-confirm, #export-review-retry, [data-worklight]')).to_have_count(0)
+        return action
+
+    try:
+        with patch.object(R,'_install_mod_payload',side_effect=export):
+            tab.goto(url)
+            tab.wait_for_selector('#grid-area .card')
+            pane = tab.locator('.export-review-modal')
+            tab.evaluate('_copyToMods=false')
+            for variant in ('A','B'):
+                item = 'Fixture/MI_' + variant
+                edits[:] = [{'token':variant, 'game_rel':item, 'name':'Coat ' + variant,
+                             'file_type':'material', 'selected':True}]
+                tab.evaluate('loadSidebar()')
+                tab.locator('#mod-name-input').fill('Receipt' + variant)
+                tab.locator('#install-btn').click()
+                expect(pane.locator('.export-review-packing-slip')).to_contain_text(item)
+                with tab.expect_response('**/api/install_mod') as reply:
+                    tab.locator('#export-review-confirm').click()
+                ids.append(reply.value.json()['job_id'])
+                expect(pane).to_contain_text('Scratch/Receipt' + variant + '.pak')
+                expect(pane).to_have_attribute('data-job-id',ids[-1])
+                expect(tab.locator('.export-feedback-toast:visible')).to_have_count(0,timeout=600)
+                tab.keyboard.press('Escape')
+                expect(pane).to_be_hidden()
+                expect(tab.locator('.export-feedback-toast.success')).to_have_count(0,timeout=600)
+            assert ids[0] != ids[1]
+            action = open_first()
+            expect(pane.locator('.export-review-packing-slip')).to_contain_text('Fixture/MI_A')
+            pane.get_by_text('Reviewed selection',exact=True).click()
+            expect(pane.get_by_text('Coat A',exact=True)).to_be_visible()
+            tab.screenshot(path=str(report/'history-export-A.png'), animations='disabled')
+            pane.get_by_role('button',name='Review current selection').click()
+            expect(pane.locator('.export-review-packing-slip')).to_contain_text('Fixture/MI_B')
+            tab.keyboard.press('Escape')
+            expect(action).to_be_focused()
+            # No in-memory review snapshot is available on the next visit.
+            tab.reload()
+            tab.wait_for_selector('#grid-area .card')
+            action = open_first()
+            tab.keyboard.press('Escape')
+            expect(action).to_be_focused()
+            assert [s['items'] for s in submissions] == [['Fixture/MI_A'], ['Fixture/MI_B']]
+            assert not any(s['copy_to_mods'] for s in submissions)
+            assert not errors, errors
+            checks.append('Export A, change edits, export B, read A and review B, reload and read A: exactly two HTTP workers, no install or replay')
+    finally:
+        tab.close()

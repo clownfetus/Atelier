@@ -3,6 +3,9 @@
 body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toast-area {
   z-index: calc(var(--studio-layer-overlay) - 1);
 }
+/* Feedback belongs to the foreground task. Only a hidden build needs the
+   background copy of its status. Leave unrelated notifications alone. */
+body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { display: none; }
 .export-review-modal { max-width: 720px !important; gap: 16px; --glyph-halo: var(--md-sys-color-surface-container); }
 .export-review-banner {
   position: relative;
@@ -284,7 +287,6 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
   cursor: pointer; color: var(--text); font: var(--type-group, 600 13px/20px Inter, sans-serif);
   padding: 6px 0;
 }
-.export-review-identity { color: var(--text); overflow-wrap: anywhere; }
 .export-review-actions {
   margin: 0; padding-block-start: 10px; border-block-start: 1px solid var(--border);
   gap: var(--control-gap, 8px);

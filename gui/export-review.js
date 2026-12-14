@@ -199,12 +199,14 @@
   function updateContext() {
     const {project, modName, included} = current.snapshot;
     const costume = [...new Set(included.map(item => item.skin_name).filter(Boolean))];
-    context.textContent = [project || 'Default project', costume.length === 1 && costume[0], modName,
-      current.jobId && 'Job ' + current.jobId.slice(0,8)].filter(Boolean).join(' / ');
-    context.title = context.textContent;
+    const name = [project || 'Default project', costume.length === 1 && costume[0], modName].filter(Boolean).join(' / ');
+    context.textContent = current.jobId ? name + ' / Job ' + current.jobId.slice(0,8) : name;
+    context.title = current.jobId ? name + ' / Job ' + current.jobId : name;
   }
   function reviewedSelection() {
-    if (!current.slip || current.format !== 'standard' || current.snapshot.batch) return;
+    if (current.format !== 'standard' || current.snapshot.batch) return;
+    if (current.history && !current.slip) packingSlip(current.snapshot);
+    if (!current.slip) return;
     const details = el('details', undefined, 'export-reviewed-selection');
     details.append(el('summary', 'Reviewed selection'), current.slip);
     body.append(details);
@@ -438,7 +440,7 @@
     const heading = el('h3', 'Package contents');
     heading.id = 'export-review-package-contents';
     slip.setAttribute('aria-labelledby', heading.id);
-    slip.append(heading, el('p', snapshot.included.length
+    slip.append(heading, el('p', current.history ? 'Saved edits at the time of this review.' : snapshot.included.length
       ? 'Check the saved edits and any materials included with models.'
       : 'No saved edits can be exported with this selection.', 'export-review-summary'));
     list('Included changes', snapshot.included, item => assetRow(item, linked?.has(item)), true, slip);
@@ -732,6 +734,7 @@
     if (totals.length) summary.append(el('span', ' · ' + totals.join(', '), 'export-review-report-count'));
     const details = el('div', undefined, 'export-review-report-details');
     metadata(snapshot, false, details);
+    if (current.jobId) details.append(el('p', 'Job ' + current.jobId, 'export-review-path'));
     if (result.error) details.append(el('p', result.error, 'export-review-path'));
     for (const [heading, items] of sections) list(heading, items, String, true, details);
     build.append(summary, details);
@@ -794,7 +797,7 @@
     const installWarning = result.install_warning;
     const skipped = result.skipped || [];
     const buildWarnings = snapshot.skipped || skipped.length;
-    const warning = built && (!result.ok || buildWarnings || pending || current.awaitedDecision ||
+    const warning = built && (!result.ok || result.kit_failed || buildWarnings || pending || current.awaitedDecision ||
       Object.values(installWarning || {}).some(items => items.length));
     const suffix = warning && result.ok ? ' with warnings' : '';
     const builtHeading = result.batch
@@ -804,8 +807,8 @@
     reset(current.awaitedDecision ? 'Install decision requested' : pending ? 'Review install warnings' : built ? builtHeading : result.cancelled ? 'Export cancelled' : 'Export failed',
       built ? warning ? 'warning' : 'success' : 'error', {result: true, stageState: result.cancelled && !built ? 'info' : undefined, complete: Boolean(built && !warning && !result.cancelled && !result.kit_failed)});
     if (current.history) {
-      body.append(el('strong', snapshot.project + ' · ' + snapshot.modName, 'export-review-identity'));
-      body.append(el('p', 'Recorded result · Job ' + current.jobId, 'export-review-path'));
+      count.textContent = 'Recorded result';
+      count.hidden = false;
     }
     if (current.awaitedDecision) {
       body.append(resultMessage('This build paused for an install decision. The build record does not confirm a later installation.'));
@@ -1015,7 +1018,7 @@
           } else window.AtelierModTray.review({returnToActivity:back});
         },
       };
-      current = {snapshot, result, callbacks, history:true, jobId:job.id,
+      current = {snapshot, result, callbacks, history:true, jobId:job.id, format:saved?.format,
         awaitedDecision:saved ? saved.awaitedDecision : !!install_token, fresh:false};
       returnToActivity = back;
       renderResult();
@@ -1127,8 +1130,11 @@
         const {install_token, ...record} = result;
         // Retain just the reviewed identity and outcome; do not retain run capabilities.
         const {project, modName, copyToMods, modsPath, skipped} = snapshot;
-        const describe = ({game_rel, name, file_type, selected, reason}) => ({game_rel, name, file_type, selected, reason});
+        const describe = ({game_rel, name, display_name, file_type, selected, reason, includedWithModel, export_links, skin_name}) =>
+          ({game_rel, name, display_name, file_type, selected, reason, includedWithModel, skin_name,
+            export_links: Array.isArray(export_links) ? [...export_links] : []});
         recent.set(keyOf({project, id:current.jobId}), {
+          format:current.format === 'standard' && !snapshot.batch && current.slip ? 'standard' : undefined,
           snapshot:{project, modName, copyToMods, modsPath, skipped,
             included:snapshot.included.map(describe), excluded:snapshot.excluded.map(describe)},
           result:record, awaitedDecision:!!install_token,
@@ -1140,6 +1146,7 @@
       if (visible) show();
     },
     isBusy: () => busy,
+    presenting: snapshot => current?.snapshot === snapshot && !!overlay?.classList.contains('active'),
     // The toast carries feedback for a hidden job. The stage displays the settled receipt on reopen.
     staging() {
       return !!glyph && stageHost.isConnected && overlay.classList.contains('active');

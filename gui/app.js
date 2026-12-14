@@ -3778,6 +3778,10 @@ async function _runInstall(modName, exportable, skipped, copyToMods, project = _
   const t = toastExportFeedback(`Exporting ${modName}…`, "", 0, "busy", {quiet});
   // The busy toast resolves in place, so its charge hands over to the result instead of a new toast.
   const settle = (message, outcome, duration) => {
+    if (outcome === 'success' && review && window.AtelierExportReview?.presenting?.(review)) {
+      t?.remove();
+      return;
+    }
     if (t?.resolve && t.isConnected) { t.resolve(message, outcome, duration); return; }
     t?.remove();
     toastExportFeedback(message, outcome, duration, outcome, {quiet});
