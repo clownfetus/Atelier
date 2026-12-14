@@ -61,4 +61,3 @@ def drag_probe(page, control, surface, *, handle=None, area=None):
     assert len(metrics['moves']) >= 32, surface
     assert min(values[::2]) > max(values[1::2]) and settled == values[-1], (surface, values, settled)
     assert not metrics['transitions'], (surface, metrics['transitions'])
-
