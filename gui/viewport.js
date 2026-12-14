@@ -19,6 +19,7 @@ import { loadTorchFlames } from './viewport-torch.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre, fitMagikStandingSword, fitMoonKnightStandingCrescents, fitThorStandingHammer } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
 import { createStudioTaskRail } from './viewport-task-rail.js';
+import { createCompactStudio } from './viewport-compact.js';
 import { createStudioSelection } from './viewport-session.js';
 import { createViewportRecolour } from './viewport-recolour.js';
 import { bindModelMenu } from './viewport-model-menu.js';
@@ -78,6 +79,7 @@ const selection = createStudioSelection(() => ({
   loading:materialTask, pending:modelLoading || hasPendingEdits() || recolour.pending(),
 }), section => { inspection.selectSurface(section); pickMaterial(section.name, false, section); });
 const taskRail = createStudioTaskRail();
+let compactStudio;
 const recolour = createViewportRecolour({
   taskRail, label:name => materialLabel(name),
   texturePaths:() => Object.values(matData).map(info => info.texture_roles?.basecolor).filter(Boolean),
@@ -584,6 +586,7 @@ function init() {
     replaceMesh:editAssemblyMesh,
     effect:effect=>openConnectedEditor('vfx-overlay',()=>window.openVfxEditor?.(effect), false),
   });
+  compactStudio = createCompactStudio(assembly);
   controls.addEventListener('change', assembly.clearWorklight);
   controls.addEventListener('change', assembly.clearSurfaceLabel);
   $('viewport-showcase').addEventListener('click', () => {
@@ -2917,6 +2920,7 @@ function mount(host) {
   box.setAttribute('role',host?'region':'dialog');
   if(host)box.removeAttribute('aria-modal');else box.setAttribute('aria-modal','true');
   configureInspector(!!host);
+  compactStudio?.sync();
   requestAnimationFrame(()=>{if(inited)onResize();});
 }
 
@@ -3048,6 +3052,7 @@ window.addEventListener('keydown', e => {
     const menu = document.querySelector('#viewport-box .vp-menu[open]');
     if (menu) {menu.open=false;menu.querySelector('summary').focus();return;}
     if (skinVfx?.dismiss()) return;
+    if (compactStudio?.dismissPanels()) return;
     close();
   }
   else inspection?.keydown(e);

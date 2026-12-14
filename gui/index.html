@@ -62,6 +62,7 @@
 <link rel="stylesheet" href="/static/audio-studio.css">
 <link rel="stylesheet" href="/static/creative-controls.css">
 <link rel="stylesheet" href="/static/workbench.css">
+<link rel="stylesheet" href="/static/viewport-compact.css">
 <link rel="stylesheet" href="/static/contact-trace.css">
 <link rel="stylesheet" href="/static/ai-glow.css">
 <link rel="stylesheet" href="/static/atmospheric.css">
@@ -379,7 +380,7 @@
       <button id="viewport-inspector-mode" type="button" aria-controls="viewport-body" aria-pressed="true" title="Switch between guided recolour and Assembly tools without reloading the model">Assembly</button>
       <div id="viewport-view-actions" role="group" aria-label="View options">
         <button id="viewport-panels" type="button" aria-expanded="true" aria-controls="assembly-geometry viewport-materials assembly-textures">Hide panels</button>
-        <button id="viewport-showcase" type="button" aria-pressed="false">Showcase</button>
+        <button id="viewport-showcase" type="button" aria-pressed="false" aria-label="Showcase"><i data-lucide="eye" size="16" aria-hidden="true"></i><span>Showcase</span></button>
       </div>
       <span id="viewport-unsaved" role="status"></span>
       <div id="viewport-task-rail" role="group" aria-label="Next action">
@@ -401,6 +402,7 @@
       <i class="vp-status-icon" data-outcome="error" data-lucide="x" size="16" aria-hidden="true"></i>
       <span id="viewport-save-message"></span>
     </div>
+    <div id="viewport-compact-bar" hidden></div>
     <div id="viewport-body">
       <div id="viewport-stage">
         <div id="viewport-inspect-tools">
@@ -439,6 +441,7 @@
             <button id="viewport-blender-btn" disabled title="Export a standalone .blend with packed materials and textures"><i data-lucide="box" size="16"></i> Export portable .blend</button>
           </div></details>
           <details id="viewport-settings-menu" class="vp-menu"><summary><span>View settings</span><i data-lucide="chevron-down" size="14"></i></summary><div class="vp-popover">
+            <div id="viewport-compact-tools" hidden><h3>Studio tools</h3></div>
             <h3>View settings</h3>
             <label class="vp-setting">Camera
         <select id="viewport-view" aria-label="Camera view">

@@ -841,7 +841,7 @@ export function createAssemblyView(api) {
     candidateMaterial = null;
     compactSidebarOpen = false;
     selectSidebarTab(geometryTab);
-    setPanelsVisible(true);
+    setPanelsVisible(!box.classList.contains('compact-studio'));
     materialBrowse.setAttribute('aria-expanded', 'false');
     effectsRequest?.abort(); effectsRequest = null; query = ''; $('assembly-search').value = '';
     releaseThumbnails(); shelfSignature = ''; clearLink(); api.highlight(null); schedule();
@@ -862,7 +862,7 @@ export function createAssemblyView(api) {
   window.addEventListener('atelier:project-assets', schedule);
   window.addEventListener('pagehide', () => { reset(); cancelAnimationFrame(syncFrame); });
   setActive(false);
-  return {setActive, sync:schedule, reset, canEditCandidate, resolveLibraryBinding, restoreLibraryBinding, clearWorklight:clearLink, clearSurfaceLabel, surfacePicked(hit) {
+  return {setActive, setPanelsVisible, sync:schedule, reset, canEditCandidate, resolveLibraryBinding, restoreLibraryBinding, clearWorklight:clearLink, clearSurfaceLabel, surfacePicked(hit) {
     clearLink(); clearSurfaceLabel();
     if (hit.point) labelHit = hit;
     surface = hit; texture = null; materialFocus = false; lastMaterial = hit.name;
