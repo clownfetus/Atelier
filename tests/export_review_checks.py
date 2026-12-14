@@ -61,6 +61,7 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
           updateInstallBtn();
         }""")
         overlay = review.locator('#export-review-overlay')
+        primary = overlay.locator('button.primary:visible')
         review.evaluate("""() => {
           window.seedExportDraft = () => {
             matEditor = {name:'Review material', game_rel:'Characters/Fixture/MI_Body', project:'Review Ω',
@@ -352,6 +353,10 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         review.wait_for_selector('#export-review-retry')
         assert 'Export built; copy failed' in overlay.inner_text()
         assert 'Fixture copy denied' in overlay.inner_text()
+        expect(overlay).to_contain_text('The mod was exported but not installed.')
+        expect(overlay).to_contain_text('D:/Fixture/exported/Review.pak')
+        expect(primary).to_have_text('Check mods folder')
+        overlay.locator('.export-review-modal').screenshot(path=str(report / 'export-copy-failed.png'), animations='disabled')
         assert review.locator('#export-review-reveal').is_visible()
         assert overlay.evaluate("""el => Number(getComputedStyle(el).zIndex) >
           Number(getComputedStyle(document.getElementById('toast-area')).zIndex)"""), 'A toast can cover the retry controls'
@@ -388,6 +393,8 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         expect(mod_name).to_be_focused()
         receipt.press('Enter')
         expect(overwrite).to_be_visible()
+        expect(overwrite.locator('button.primary:visible')).to_have_text('Cancel')
+        expect(review.locator('#confirm-overwrite-cancel')).to_be_focused()
         review.locator('#confirm-overwrite-cancel').click()
         hold_check['value'] = False
         checks.append('A hidden export preserves keyboard focus and makes delayed overwrite confirmation and build results available on demand')
@@ -398,6 +405,10 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         review.locator('#export-review-confirm').click()
         review.wait_for_selector('#export-review-retry')
         assert 'Fixture destination check failed' in overlay.inner_text()
+        expect(primary).to_have_text('Retry export')
+        expect(overlay).to_contain_text('Your project edits are preserved')
+        expect(overlay.locator('#export-review-reveal')).to_have_count(0)
+        overlay.locator('.export-review-modal').screenshot(path=str(report / 'export-check-failed.png'), animations='disabled')
         assert len(installs) == before
         conflict_response.clear()
         conflict_response.update(default=False, mods=False)
@@ -432,6 +443,11 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
                 },
             })
             review.wait_for_selector('#export-review-title:text-is("Review install warnings")', timeout=4000)
+            expect(overlay).to_contain_text('The mod was exported. Installation is waiting for your decision.')
+            expect(primary).to_have_text('Keep export only')
+            review.keyboard.press('Shift+Tab')
+            expect(primary).to_be_focused()
+            overlay.locator('.export-review-modal').screenshot(path=str(report / 'export-install-decision.png'), animations='disabled')
             assert 'Nested/Other.pak' in overlay.inner_text()
             assert 'Marvel/Content/MI_Body<img>.uasset' in overlay.inner_text()
             assert 'The conflict scan is incomplete' in overlay.inner_text()
@@ -469,8 +485,13 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
           renderSidebar(); doInstallMod();
         }""")
         warning = overlay.locator('#export-review-links')
-        include = warning.get_by_role('button', name='Include linked textures')
+        include = overlay.get_by_role('button', name='Include linked textures')
         expect(confirm).to_be_disabled()
+        expect(confirm).to_be_hidden()
+        expect(primary).to_have_text('Include linked textures')
+        expect(include).to_have_accessible_description('1 linked texture needed for export.')
+        review.keyboard.press('Shift+Tab')
+        expect(include).to_be_focused()
         expect(warning).to_contain_text('Characters/Fixture/MI_Body needs Characters/Fixture/T_Body')
         expect(slip.get_by_text('Included with model', exact=True)).to_have_count(1)
         expect(overlay.get_by_text('2 of 4 included', exact=True)).to_be_visible()
@@ -486,6 +507,10 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         review.evaluate("_activeProjectName = 'Review Ω'")
         include.press('Enter')
         expect(warning).to_have_count(0)
+        expect(primary).to_have_text('Export mod')
+        expect(include).to_have_count(0)
+        review.keyboard.press('Shift+Tab')
+        expect(confirm).to_be_focused()
         expect(filename).to_have_value('Linked fixture')
         expect(overlay.get_by_text('3 of 4 included', exact=True)).to_be_visible()
         assert review.evaluate('Object.values(sidebarData).map(i => i.selected)') == [True, False, True, False]
@@ -503,6 +528,8 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         }""")
         expect(confirm).to_be_disabled()
         expect(warning).to_contain_text('Characters/Fixture/T_Absent (missing from the Mod tray)')
+        expect(primary).to_have_text('Back to Mod tray')
+        expect(confirm).to_be_hidden()
         expect(include).to_have_count(0)
         assert not errors, errors
         checks.append('Review mod shows bundled materials, checks exact texture paths and only includes available links on request')
@@ -521,6 +548,8 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         confirm.click()
         keep = overwrite.get_by_role('button', name='Keep both')
         expect(keep).to_be_visible()
+        expect(overwrite.locator('button.primary:visible')).to_have_text('Keep both')
+        expect(review.locator('#confirm-overwrite-cancel')).to_be_focused()
         expect(overwrite).to_contain_text('MyRecolour_2')
         expect(overwrite).to_contain_text('same assets')
         overwrite.locator('.modal').screenshot(path=str(report / 'keep-both.png'), animations='disabled')
@@ -564,6 +593,7 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
             expect(overlay.get_by_role('heading', name='Mod exported, release kit failed')).to_be_visible()
             expect(overlay).to_contain_text('The release kit changed during export.')
             expect(overlay).not_to_contain_text('Installation failed')
+            expect(primary).to_have_text('Retry export')
             assert ('The mod was not installed.' in overlay.inner_text()) == (target == 'install')
             expect(overlay.locator('#export-review-reveal')).to_be_visible()
         assert not errors, errors
@@ -672,6 +702,9 @@ def run_export_review_glyph_checks(context, url, report, checks):
         assert not tab.evaluate(settled), 'A fresh success must visibly assemble'
         assert tab.get_by_role('heading', name='Mod exported', exact=True).is_visible()
         assert tab.get_by_role('button', name='Show exported files', exact=True).is_enabled()
+        main_action = tab.locator('.export-review-modal button.primary:visible')
+        expect(main_action).to_have_text('Show exported files')
+        assert main_action.evaluate('b => getComputedStyle(b).color !== getComputedStyle(b).backgroundColor')
         # Complete has short holds of its own, so wait until nothing has changed for longer than any of them.
         for _ in range(12):
             if tab.evaluate(settled.replace('250', '800')):
@@ -734,6 +767,12 @@ def run_export_review_glyph_checks(context, url, report, checks):
             tab.evaluate(f"AtelierExportReview.finish(reviewSnapshot, {result})")
             got = tab.evaluate(f"({{state: {stage}.dataset.glyphState, title: document.getElementById('export-review-title').textContent}})")
             assert got == {'state': want, 'title': title}, got
+            expect(main_action).to_have_text({
+                'Mod exported with warnings': 'Go to texture',
+                'Export built; copy failed': 'Check mods folder',
+                'Export failed': 'Retry export',
+                'Export cancelled': 'Review current selection',
+            }[title])
             if title == 'Mod exported with warnings':
                 assert tab.get_by_text('1 texture skipped', exact=True).is_visible()
                 assert tab.get_by_text('Cape texture could not be read.', exact=True).is_visible()
@@ -769,6 +808,7 @@ def run_export_review_glyph_checks(context, url, report, checks):
         tab.get_by_role('button', name='Go to texture', exact=True).click()
         assert tab.evaluate('document.activeElement.dataset.token') == 'verified'
         tab.evaluate('nextWarning(true)')
+        expect(main_action).to_have_text('Review current selection')
         assert not tab.get_by_role('button', name='Go to texture', exact=True).count()
         assert tab.get_by_text('Review the build report before testing this mod.', exact=True).is_visible()
         checks.append('A single exact skipped texture goes to the same-project Mod tray row with focus; duplicate paths and changed projects do not guess')

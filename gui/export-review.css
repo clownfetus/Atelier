@@ -130,7 +130,7 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 .export-review-warning p { color: var(--text); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
 #export-review-links { grid-template-columns: minmax(0, 1fr); }
 #export-review-links code { font-family: var(--studio-mono); }
-#export-review-include-links { justify-self: start; margin-top: 4px; }
+#export-review-confirm[hidden] { display: none; }
 .export-review-output { display: grid; gap: 4px; }
 .export-review-output p { color: var(--text); font: var(--studio-type-label); font-weight: 600; }
 .export-review-output code { color: var(--muted); }
@@ -176,6 +176,7 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 }
 .export-review-modal[data-state='success'] {
   --acc:var(--studio-success);
+  --studio-primary-hover:color-mix(in srgb,var(--studio-success) 92%,var(--text));
   --border:color-mix(in srgb,var(--studio-success) 48%,var(--md-sys-color-outline-variant));
   --bg:color-mix(in srgb,var(--studio-success) 7%,var(--md-sys-color-surface));
   background:color-mix(in srgb,var(--studio-success) 12%,var(--md-sys-color-surface-container));
@@ -184,8 +185,8 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 }
 .export-review-modal[data-state='success'] h2 { color:var(--studio-success); }
 .export-review-modal[data-state='success'] .export-review-summary { color:var(--studio-success) !important; font-weight:600; }
-.export-review-modal[data-state='success'] .btn { color:var(--studio-success); border-color:var(--border); }
-.export-review-modal[data-state='success'] .btn:hover { background:color-mix(in srgb,var(--studio-success) 14%,var(--bg)); }
+.export-review-modal[data-state='success'] .btn:not(.primary) { color:var(--studio-success); border-color:var(--border); }
+.export-review-modal[data-state='success'] .btn:not(.primary):hover { background:color-mix(in srgb,var(--studio-success) 14%,var(--bg)); }
 @media (max-width: 600px) {
   .export-review-meta { grid-template-columns: 1fr; gap: 4px; }
   .export-review-meta dd { margin-bottom: 8px; }
@@ -201,7 +202,7 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 
 /* Calm uses a small header cue instead of assembling the result glyph. */
 .export-review-header { position:relative; isolation:isolate; }
-.export-warning-jump { align-self:flex-start; margin-top:8px; }
+.export-warning-jump { justify-self:start; margin-top:8px; }
 :is(#workspace-dock .workspace-slot,#sidebar-list .sb-item)[tabindex="-1"]:focus {
   outline:2px solid var(--acc); outline-offset:-2px;
 }

@@ -355,12 +355,6 @@
     if (links.some(link => !link.available)) {
       warning.append(el('p', 'Open the same mod and add the missing textures to the Mod tray. You can also untick the affected material and any model that includes it.'));
     }
-    if (links.some(link => link.available)) {
-      const include = el('button', 'Include linked textures', 'btn');
-      include.type = 'button'; include.id = 'export-review-include-links';
-      include.addEventListener('click', () => current.callbacks.includeLinkedTextures(current.snapshot));
-      warning.append(include);
-    }
     body.append(warning);
   }
   function packingSlip(snapshot) {
@@ -546,19 +540,34 @@
     if (note) {
       const alert = el('p', note, 'export-review-notice'); alert.setAttribute('role', 'alert'); body.append(alert);
     }
-    button('Cancel', hide);
+    const links = snapshot.missingLinks || [];
+    const available = new Set(links.filter(link => link.available).map(link => link.target)).size;
+    if (!links.length || available) button('Cancel', hide);
     button('Refresh review', callbacks.refresh).id = 'export-review-refresh';
     const build = button(exportLabel(snapshot.copyToMods), () => {
       const reviewed = Object.freeze({...current.snapshot, releaseKit: includeReleaseKit});
       current.snapshot = reviewed;
       current.retry = () => callbacks.confirm(reviewed); current.retry();
-    }, true);
+    }, !links.length && !!snapshot.included.length);
     build.id = 'export-review-confirm';
+    build.disabled = !snapshot.included.length || !!links.length;
+    build.hidden = !!links.length;
     const n = snapshot.included.length, omitted = snapshot.excluded.length;
     const scope = el('p', `${n} saved edit${n === 1 ? '' : 's'} to export${omitted ? ` · ${omitted} excluded` : ''}`, 'export-review-action-scope');
-    if (snapshot.missingLinks?.length) scope.textContent = 'Check linked textures before exporting';
+    if (links.length) {
+      // Keep the next usable action in the same footer slot, even with a long package list.
+      scope.id = 'export-review-link-scope';
+      const absent = new Set(links.filter(link => !link.available).map(link => link.target)).size;
+      scope.textContent = absent
+        ? (available ? available + ' to select · ' : '') + absent + ' missing from the Mod tray.'
+        : available + ' linked texture' + (available === 1 ? '' : 's') + ' needed for export.';
+      const next = available
+        ? button('Include linked textures', () => callbacks.includeLinkedTextures(current.snapshot), true)
+        : button('Back to Mod tray', hide, true);
+      if (available) next.id = 'export-review-include-links';
+      next.setAttribute('aria-describedby', scope.id);
+    }
     actions.prepend(scope);
-    build.disabled = !snapshot.included.length || !!snapshot.missingLinks?.length;
     syncBatchExport(window.AtelierTrayFilters?.profileCount(snapshot.project) ?? snapshot.profileCount ?? 0);
   }
 
@@ -576,7 +585,7 @@
       nextStep = (snapshot.copyToMods ? 'The mod was not installed. ' : '') +
         'Check the filename and export folder before trying again.';
     } else if (copyError) {
-      heading = 'Installation failed';
+      heading = 'The mod was exported but not installed.';
       message = copyError;
       nextStep = 'Check the mods folder in Settings, then retry the export and install.';
     } else if (skipped.length) {
@@ -604,11 +613,13 @@
     note.append(el('strong', heading), resultMessage(message), el('p', nextStep));
     const resolve = current.callbacks.locateTexture;
     if (texture?.game_rel && resolve?.(texture)) {
-      const jump = el('button', 'Go to texture', 'btn export-warning-jump'); jump.type = 'button';
+      const jump = el('button', 'Go to texture', 'btn primary export-warning-jump'); jump.type = 'button';
       jump.addEventListener('click', () => {
         const open = resolve(texture);
         if (!open) {
           jump.disabled = true;
+          jump.classList.remove('primary');
+          actions.querySelector('#export-review-refresh')?.classList.add('primary');
           note.append(resultMessage('This texture is no longer in this project. Use the build report for its path.'));
           return;
         }
@@ -715,18 +726,25 @@
     reset(pending ? 'Review install warnings' : built ? builtHeading : result.cancelled ? 'Export cancelled' : 'Export failed',
       built ? warning ? 'warning' : 'success' : 'error', {result: true, stageState: result.cancelled && !built ? 'info' : undefined, complete: Boolean(built && !warning && !result.cancelled && !result.kit_failed)});
     if (pending) {
-      body.append(resultMessage(result.error || 'The built files are in the export folder. Choose whether to copy them to your mods folder.'));
+      body.append(resultMessage('The mod was exported. Installation is waiting for your decision.'));
+      if (result.error) body.append(el('p', result.error, 'export-review-notice'));
     } else if (built && (!result.ok || buildWarnings)) {
       const copyError = !result.ok ? result.error || (result.kit_failed
         ? 'Check that the export folder is writable.' : 'The mod could not be copied to your mods folder.') : '';
       body.append(warningMessage(snapshot, skipped, copyError, result.kit_failed));
     } else if (!built) {
-      body.append(resultMessage(result.error || (result.need_mods_folder ? 'Set the mods folder in Settings before installing.' :
-        result.cancelled ? 'Export cancelled.' : 'The build could not finish.')));
-      body.append(el('p', result.cancelled ? 'Your project edits are preserved.' :
-        'Your project edits are preserved. Resolve the error, then retry. Retry checks for existing output first.'));
+      if (result.cancelled) {
+        body.append(resultMessage('Your project edits are preserved.'));
+        if (result.error && !/^Export cancelled\.?$/i.test(result.error)) body.append(el('p', result.error));
+      } else {
+        body.append(resultMessage(result.error || (result.need_mods_folder ? 'Set the mods folder in Settings before installing.' :
+          'The build could not finish.')));
+        body.append(el('p', 'Your project edits are preserved. Fix the problem, then retry. Atelier checks for existing files first.'));
+      }
     } else if (result.kept_export) {
-      body.append(resultMessage('The files are saved in the export folder.'));
+      body.append(resultMessage('The files are saved in the export folder. Nothing was installed.'));
+    } else if (!result.batch && !result.galacta_folder) {
+      body.append(resultMessage(result.installed_dir ? 'The mod was exported and installed.' : 'The mod is saved in the export folder.'));
     }
     if (built && included.length && window.AtelierMotion?.compositionStrip) {
       const comp = el('div', undefined, 'export-review-comp');
@@ -779,12 +797,13 @@
     current.fresh = false;
     if (pending) {
       button('Show exported files', callbacks.reveal).id = 'export-review-reveal';
-      button('Keep export only', () => decideInstall(false));
-      button('Install anyway', () => decideInstall(true), true);
+      button('Install anyway', () => decideInstall(true));
+      button('Keep export only', () => decideInstall(false), true);
       return;
     }
     button('Close', hide);
-    if (built) button('Show exported files', callbacks.reveal).id = 'export-review-reveal';
+    const reveal = built && button('Show exported files', callbacks.reveal);
+    if (reveal) reveal.id = 'export-review-reveal';
     if (built && window.AtelierMotion?.composeSpecSheet) {
       const specBtn = button('Save spec sheet', () => {
         const swatches = [...(window.AtelierProjectPalette?.colours?.() || [])];
@@ -813,9 +832,23 @@
       });
       specBtn.id = 'export-review-spec-sheet';
     }
-    if (!result.ok || result.need_mods_folder) button('Settings', () => { hide(); callbacks.settings(); });
-    button('Review current selection', callbacks.refresh).id = 'export-review-refresh';
-    if (!result.ok) button('Retry export', current.retry || (() => callbacks.confirm(snapshot)), true).id = 'export-review-retry';
+    const checkFolder = result.need_mods_folder || (built && !result.ok && !result.kit_failed && !result.batch);
+    const settings = (!result.ok || checkFolder) && button(checkFolder ? 'Check mods folder' : 'Settings', () => {
+      hide();
+      callbacks.settings(checkFolder ? {field: 'setup-mods', onSave: () => {
+        if (snapshot.project === window.atelierProject()) return callbacks.refresh();
+      }} : {});
+    });
+    const refresh = button('Review current selection', callbacks.refresh);
+    refresh.id = 'export-review-refresh';
+    const retry = !result.ok && button('Retry export', current.retry || (() => callbacks.confirm(snapshot)));
+    if (retry) retry.id = 'export-review-retry';
+    // Prioritise recovery, not a blind rebuild. The safe action is also last in tab order.
+    const next = checkFolder ? settings : result.cancelled ? refresh : retry || (buildWarnings ? refresh : reveal);
+    if (next && !body.querySelector('.export-warning-jump')) {
+      next.classList.add('primary');
+      actions.append(next);
+    }
   }
   async function decideInstall(install) {
     if (busy || !current.result?.install_token) return;

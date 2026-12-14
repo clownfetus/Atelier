@@ -3721,6 +3721,7 @@ async function _confirmExportReview(snapshot, extra = null) {
         `A mod named "${snapshot.modName}" already exists in ${locs.join(" and ")}. Replace will overwrite the matching files.`;
       const suggestion = window.AtelierExportReview && conflict.suggested_name;
       document.getElementById("confirm-overwrite-both").hidden = !suggestion;
+      document.getElementById("confirm-overwrite-cancel").classList.toggle("primary", !suggestion);
       document.getElementById("confirm-overwrite-hint").hidden = !suggestion;
       document.getElementById("confirm-overwrite-name").textContent = suggestion || "";
       _pendingOverwriteConfirm = () => proceed(conflict);
