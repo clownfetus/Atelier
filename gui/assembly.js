@@ -29,7 +29,10 @@ export function createAssemblyView(api) {
   let labelHit = null, labelPinned = false;
   let geometryCollapsed = false, compactSidebarOpen = false, texturesCollapsed = false, resizeState = null;
   let lastGeometrySection = null;
-  const compactSidebar = matchMedia('(max-width:850px)');
+  const compactSidebar = matchMedia('(max-width:960px)');
+  // Honour an explicit shelf choice, otherwise give short windows the canvas first.
+  const shortStudio = matchMedia('(max-height:680px)');
+  let shelfChoice = null;
   const stillWorklight = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
   const geometry = make('aside', null, 'assembly-geometry'); geometry.id = 'assembly-geometry';
   geometry.setAttribute('aria-label', 'Geometry and effects');
@@ -105,6 +108,10 @@ export function createAssemblyView(api) {
   function choose(section) {
     surface = section; texture = null; materialFocus = false;
     api.choose(section.name, section);
+    if (compactSidebar.matches && compactSidebarOpen) {
+      compactSidebarOpen = false; layout();
+      focusPanel.focus({preventScroll:true});
+    }
   }
   function selectTexture(source) {
     texture = source; updateRelationships(); renderTextureActions(); api.signalChanged?.(); pulse();
@@ -765,6 +772,7 @@ export function createAssemblyView(api) {
   });
   function layout() {
     clearLink(); clearSurfaceLabel();
+    texturesCollapsed = shelfChoice ?? shortStudio.matches;
     const sidebarExpanded = compactSidebar.matches ? compactSidebarOpen : !geometryCollapsed;
     box.classList.toggle('assembly-geometry-collapsed', geometryCollapsed);
     box.classList.toggle('assembly-sidebar-open', compactSidebarOpen);
@@ -776,6 +784,7 @@ export function createAssemblyView(api) {
     resourceResize.setAttribute('aria-valuenow', Math.round($('viewport-materials').getBoundingClientRect().width));
     api.resize();
   }
+  shortStudio.addEventListener('change', () => { if (active && shelfChoice === null) { layout(); renderTextures(true); } });
   compactSidebar.addEventListener('change', () => { compactSidebarOpen = false; if (active) layout(); });
   $('assembly-search').addEventListener('input', event => { query = event.target.value.toLowerCase().trim(); renderGeometry(); updateRelationships(); });
   $('assembly-geometry-collapse').addEventListener('click', () => {
@@ -788,7 +797,7 @@ export function createAssemblyView(api) {
     else geometryCollapsed = false;
     layout(); schedule(); sidebarTabs.find(tab => tab.tabIndex === 0)?.focus();
   });
-  $('assembly-textures-collapse').addEventListener('click', () => { texturesCollapsed = !texturesCollapsed; layout(); renderTextures(true); updateReturnedFile(); });
+  $('assembly-textures-collapse').addEventListener('click', () => { shelfChoice = !texturesCollapsed; layout(); renderTextures(true); updateReturnedFile(); });
   function mountResize(handle, property, minimum, maximum, direction) {
     const set = value => { clearLink(); clearSurfaceLabel(); const clamped = Math.round(Math.max(minimum, Math.min(maximum, value))); box.style.setProperty(property, `${clamped}px`); handle.setAttribute('aria-valuenow', clamped); api.resize(); };
     handle.setAttribute('aria-valuemin', minimum); handle.setAttribute('aria-valuemax', maximum);

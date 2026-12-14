@@ -95,8 +95,9 @@ body[data-page=workspace] .topbar-navigation { margin-right:auto; }
 :root[data-theme=dark] #workspace #viewport-box { --vp-stage-top:var(--md-sys-color-surface-container); --vp-stage-bottom:var(--md-sys-color-surface-container-lowest); }
 #workspace #viewport-head { min-height:60px; padding:10px 16px; }
 #workspace :is(#viewport-close,#viewport-expand,.vp-workspace-label) { display:none; }
-/* Workspace exposes colour editing and comparison. The full model tools are in Library. */
-#workspace :is(#viewport-view-actions,.vp-uv-toggle,#viewport-skin-card,#viewport-mesh-edit,#viewport-blender-send,#viewport-blender-btn,.vp-blender-help,#viewport-wireframe,#viewport-regions) { display:none; }
+/* Both entry points own one session; the inspector controls which tools are shown. */
+#viewport-box.is-guided .vp-uv-toggle:has(#viewport-skin-vfx-toggle[hidden]) { display:none; }
+#viewport-overlay #viewport-box.is-guided :is(#viewport-view-actions,#viewport-skin-card,#viewport-mesh-edit,#viewport-blender-send,#viewport-blender-btn,.vp-blender-help,#viewport-wireframe,#viewport-regions) { display:none; }
 #workspace #viewport-playback:has(#viewport-play:disabled) { display:none; }
 #workspace #viewport-status { margin-left:auto; }
 #workspace #viewport-head #viewport-mat-save { background:var(--drop); border-color:var(--drop); color:var(--on-drop); }
@@ -135,7 +136,7 @@ body[data-page=workspace] .topbar-navigation { margin-right:auto; }
 .workspace-slot-text span { color:var(--text-muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .workspace-restore { flex:none; min-height:32px; padding:0 10px; font-size:13px; }
 #workspace-dock button:focus-visible { outline:2px solid var(--drop); outline-offset:2px; }
-@media(max-width:1100px) { #workspace { padding:16px; gap:16px; } #workspace #viewport-head { flex-wrap:wrap; } }
+@media(max-width:1100px) { #workspace { padding:16px; gap:16px; } #workspace #viewport-head { flex-wrap:nowrap; } }
 @media(max-height:800px) { #workspace { padding-top:16px; gap:16px; } }
 @media(max-width:800px) {
   .workspace-heading { align-items:flex-start; flex-wrap:wrap; gap:10px; }
@@ -156,7 +157,7 @@ body[data-page=workspace] .topbar-navigation { margin-right:auto; }
 
 .workspace-heading .proj-eyebrow { font:500 13px/1.4 var(--font-ui); letter-spacing:0; color:var(--text-muted); }
 
-#workspace #viewport-mat-section { display:block; }
+#viewport-box.is-guided #viewport-mat-section { display:block; }
 #viewport-recolour-start { padding:var(--inspector-inset, 16px); }
 #viewport-recolour-start label { display:block; margin-bottom:6px; font:var(--studio-type-label); }
 #viewport-recolour-part { width:100%; min-width:0; }
@@ -165,7 +166,7 @@ body[data-page=workspace] .topbar-navigation { margin-right:auto; }
 #viewport-guided-advanced > summary span { color:var(--muted); font:var(--studio-type-detail); padding-inline-start:6px; }
 #viewport-guided-shaders { padding:0 var(--inspector-inset, 16px) 12px; }
 #workspace #viewport-material-editor { border-inline:0; }
-#workspace #viewport-guided-advanced .vp-material-search { display:flex; }
+#viewport-box.is-guided #viewport-guided-advanced .vp-material-search { display:flex; }
 #workspace .vp-region-fine > summary { margin-block-start:4px; color:var(--muted); font:var(--studio-type-detail); cursor:pointer; }
-#workspace #viewport-guided-advanced:not([open]) { position:sticky; bottom:0; z-index:1; background:var(--bg2); }
+#viewport-box.is-guided #viewport-guided-advanced:not([open]) { position:sticky; bottom:0; z-index:1; background:var(--bg2); }
 #workspace .vp-recolour { border-top:0; margin-top:0; }

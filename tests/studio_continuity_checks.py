@@ -182,13 +182,110 @@ def identity(context, url, report):
     return records
 
 
+TEXTURE = 'Characters/1029/1029001/Textures/10290/T_Shared_D'
+
+
+def editing(context, url, report):
+    errors, writes, items = [], [], []
+    page = start(context, url, MANNEQUIN + """
+      window.__studioState = () => ({generation, materialGeneration, skin:meshSkin,
+        camera:camera.position.toArray(), target:controls.target.toArray(), edited, selectedMaterial,
+        preview:recolour.previewing(), decodes:window.__assemblyDecodes, material:matData[selectedMaterial]?.game_rel});
+      window.__picks = []; document.addEventListener('atelier:studio-selection', event => __picks.push(event.detail));
+    """, errors)
+
+    def materials(route):
+        result = {}
+        for model in route.request.post_data_json['meshes']:
+            for slot in model['slots']:
+                index = slot['material_index']
+                path = TEXTURE.replace('10290/', f'{10290 + index}/')
+                result[slot['key']] = dict(
+                    game_rel='Materials/' + slot['name'], mesh_game_rel=model['game_rel'],
+                    slot_name=slot['name'], slot_index=index, mapping_via='imports' if index != 3 else 'name',
+                    colors=[{'name': 'BaseTint', 'rgba': [.1, .3, .65, 1]}], scalars=[],
+                    textures={'BaseColor': path}, texture_roles={'basecolor': path}, tex_ver={path: '0'},
+                    texture_sources=[{'game_rel': path, 'role': 'basecolor', 'slot': 'BaseColor',
+                                      'url': '/api/texture_png?game_rel=' + path}])
+        route.fulfill(json={'ok': True, 'materials': result})
+
+    def save(route):
+        data = route.request.post_data_json
+        writes.append(data)
+        items.append(dict(token='texture-edit', game_rel=data['game_rel'], name='T_Shared_D',
+                          file_type='texture', mtime=1, selected=True, opts={}))
+        route.fulfill(json={'ok': True, 'token': 'texture-edit', 'game_rel': data['game_rel'], 'ver': '2'})
+
+    page.route('**/api/imported', lambda r: r.fulfill(json=items))
+    page.route('**/api/skin_materials', materials)
+    page.route('**/api/texture_recolour', save)
+    page.route('**/api/texture_recolour?*', lambda r: r.fulfill(json={'ok': True, 'recipe': None, 'edited': False}))
+    page.route('**/api/texture_recolour/detect', lambda r: r.fulfill(json={'ok': True, 'colours': ['#2050FF', '#1923AF']}))
+    page.route('**/api/assembly_references', lambda r: r.fulfill(json={'ok': True, 'effects': []}))
+    for pattern in ('texture_recolour/preview', 'texture_png?*', 'assembly_thumbnail?*'):
+        page.route('**/api/' + pattern, lambda r: r.fulfill(body=png(), content_type='image/png'))
+    page.route('**/api/dye_info?*', lambda r: r.fulfill(json={'dyeable': False}))
+    page.route('**/api/material_original?*', lambda r: r.fulfill(json={'ok': True, 'colors': [],
+                                                                   'textures': {'BaseColor': TEXTURE},
+                                                                   'texture_roles': {'basecolor': TEXTURE}}))
+    page.route('**/api/project/workspace', lambda r: r.fulfill(json={'ok': True, 'workspace': {}}))
+    page.locator('#page-workspace').click()
+    page.locator('.workspace-costume').first.click()
+    page.wait_for_function("document.querySelector('#viewport-canvas').getAttribute('aria-busy') === 'false'")
+    page.emulate_media(reduced_motion='reduce')
+    page.set_viewport_size({'width': 900, 'height': 600})
+    switch = page.locator('#viewport-inspector-mode')
+    expect(switch).to_be_in_viewport(ratio=1)
+    assert not page.evaluate('__picks')
+    page.locator('#viewport-recolour-part').select_option(index=1)
+    page.wait_for_selector('.vp-recolour-region')
+    page.get_by_role('tab', name='Whole texture').click()
+    page.get_by_role('slider', name='Strength').fill('67')
+    page.wait_for_function('!!__studioState().preview')
+    camera = page.locator('#viewport-canvas')
+    camera.focus()
+    camera.press('Shift+ArrowRight')
+    page.wait_for_function('!__assembly.state().raf')
+    before = page.evaluate('__studioState()')
+    snap = page.evaluate('AtelierViewport.sessionSelection()')
+    assert snap and snap['slot_index'] == 0, snap
+    for i in range(4):
+        switch.press('Enter')
+        expect(switch).to_be_focused()
+        expect(switch).to_have_attribute('aria-pressed', 'true' if i % 2 == 0 else 'false')
+        if i < 2:
+            page.screenshot(path=str(report / f'editor-900-{i}.png'))
+        expect(page.locator('#viewport-box .vp-recolour-apply')).to_be_in_viewport(ratio=1)
+        expect(page.get_by_role('slider', name='Strength')).to_have_value('67')
+        assert not writes
+        current = page.evaluate('__studioState()')
+        for vector in ('camera', 'target'):
+            assert max(abs(x-y) for x, y in zip(current[vector], before[vector])) < 1e-8, (before, current)
+            current[vector] = before[vector]
+        assert current == before, (before, current)
+        assert page.evaluate('AtelierViewport.sessionSelection()') == snap
+    assert not page.evaluate("s=>AtelierViewport.restoreSelection({...s, project:'Wrong'})", snap)
+    assert not page.evaluate("s=>AtelierViewport.restoreSelection({...s, slot_index:99})", snap)
+    page.locator('.vp-recolour-undo').click()
+    page.wait_for_function('!__studioState().preview')
+    assert not writes
+    assert page.evaluate('s=>AtelierViewport.restoreSelection(s)', snap)
+    assert page.evaluate('AtelierViewport.sessionSelection()') == snap
+    page.close()
+    assert not errors, errors
+    print('Editing:', before, snap, flush=True)
+    return {'selection': snap, 'state': before}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--report-dir', required=True, type=Path)
+    parser.add_argument('--only', choices=['identity', 'editing'])
     args = parser.parse_args()
     args.report_dir.mkdir(exist_ok=True, parents=True)
     with studio() as (context, url):
-        results = {'identity': identity(context, url, args.report_dir)}
+        results = {fn.__name__: fn(context, url, args.report_dir) for fn in (identity, editing)
+                   if not args.only or args.only == fn.__name__}
     (args.report_dir / 'results.json').write_text(json.dumps(results, indent=2), encoding='utf-8')
 
 

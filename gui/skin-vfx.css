@@ -3,7 +3,7 @@
   display: flex;
   gap: 8px;
 }
-#workspace #viewport-uv-toggle { display: none; }
+#viewport-box.is-guided #viewport-uv-toggle { display: none; }
 #viewport-box #viewport-skin-vfx-toggle,
 #viewport-materials:has(#viewport-skin-vfx-toggle:not([hidden])) #viewport-uv-toggle {
   flex: 1;

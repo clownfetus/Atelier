@@ -310,7 +310,7 @@
 .assembly-resize:hover::after, .assembly-resize:focus-visible::after { opacity:1; background:var(--acc); }
 .assembly-resize:focus-visible { outline:2px solid var(--acc); outline-offset:-2px; }
 #viewport-box .assembly-geometry-reopen { display:none; position:absolute; top:55px; left:12px; z-index:3; padding-inline:var(--studio-space-2); }
-@media (width > 850px) {
+@media (width > 960px) {
   .is-assembly.assembly-geometry-collapsed #viewport-body { grid-template-columns:0 minmax(0,1fr) minmax(260px,var(--assembly-material-width)); }
   .assembly-geometry-collapsed .assembly-geometry { visibility:hidden; }
   #viewport-box.is-assembly.assembly-geometry-collapsed .assembly-geometry-reopen { display:block; }
@@ -338,14 +338,15 @@
   .assembly-sidebar-content { padding-inline:8px; }
   .assembly-stage-selection { gap:8px; font-size:var(--studio-text-micro); left:10px; right:10px; }
 }
-@media (max-width:850px) {
+@media (max-width:960px) {
   #viewport-head .vp-workspace-identity { display:block; }
   #viewport-head .vp-workspace-label { font-size:var(--studio-text-micro); margin-bottom:2px; }
   #viewport-head .vp-workspace-label svg { display:none; }
-  #viewport-head #viewport-capture-menu { display:none; }
   .is-assembly #viewport-body { position:relative; grid-template-columns:minmax(0,1fr) 270px; }
   .is-assembly .assembly-geometry { display:none; }
-  .is-assembly.assembly-sidebar-open .assembly-geometry { display:flex; position:absolute; inset:0 auto 0 0; width:min(240px,100%); z-index:8; border-right:1px solid var(--border2); box-shadow:var(--studio-elevation-menu); }
+  /* One context column. Never layer a focusable geometry drawer over the canvas. */
+  .is-assembly.assembly-sidebar-open .assembly-geometry { display:flex; grid-column:2; grid-row:1 / 3; }
+  .is-assembly.assembly-sidebar-open #viewport-materials { visibility:hidden; }
   .is-assembly .assembly-geometry-resize { display:none; }
   #viewport-box.is-assembly:not(.assembly-sidebar-open) .assembly-geometry-reopen { display:block; }
   .is-assembly #viewport-stage,.is-assembly .assembly-textures { grid-column:1; }
@@ -356,7 +357,7 @@
 }
 @media (max-width:720px) {
   .is-assembly #viewport-body { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(160px,1fr) auto minmax(120px,38%); }
-  .is-assembly #viewport-materials { grid-column:1; grid-row:3; height:auto; }
+  .is-assembly #viewport-materials,.is-assembly.assembly-sidebar-open .assembly-geometry { grid-column:1; grid-row:3; height:auto; }
   .is-assembly .assembly-material-resize { display:none; }
   .is-assembly .vp-status-line { flex-basis:100%; max-width:100%; }
 }
