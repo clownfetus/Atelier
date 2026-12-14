@@ -262,19 +262,51 @@ function skinIdFromPath(path) {
 }
 
 // ── navigation ────────────────────────────────────────────────────────────────
-async function openRosterSkin(skin) {
-  const project=_activeProjectName, skinId=skin.path?.split('/').at(-1);
-  if(!/^\d{7}$/.test(skinId||''))return;
+let rosterOpen = null;
+function cancelRosterOpen() {
+  if (!rosterOpen) return;
+  rosterOpen.controller.abort();
+  rosterOpen.tile?.removeAttribute('aria-busy');
+  rosterOpen = null;
+}
+window.atelierCancelRosterOpen = cancelRosterOpen;
+
+async function openRosterSkin(skin, tile) {
+  const project = _activeProjectName, skinId = skin.path?.split('/').at(-1);
+  if (!/^\d{7}$/.test(skinId || '') || document.body.dataset.page !== 'library') return;
+  if (rosterOpen?.tile === tile && tile) return;
+  cancelRosterOpen();
+  const controller = new AbortController();
+  const intent = rosterOpen = {controller, tile};
+  const current = () => rosterOpen === intent && project === _activeProjectName &&
+    !_projectOpening && document.body.dataset.page === 'library';
+  tile?.setAttribute('aria-busy', 'true');
   try {
-    const meshes=await api('/api/skin_meshes?skin_id='+encodeURIComponent(skinId),{project});
-    if(project!==_activeProjectName)return;
-    if(!Array.isArray(meshes))throw Error(meshes?.error || 'The costume models could not be read.');
-    if(meshes.length)await window.AtelierViewport?.open(skinId,skin.name);
-    else {await pushNav({path:skin.path});toast('No meshes were found for this costume. Its folder is open.','info');}
-  } catch(error) {if(project===_activeProjectName){await pushNav({path:skin.path});toast('Could not load this costume’s meshes: '+error.message,'warning');}}
+    const meshes = await api('/api/skin_meshes?skin_id=' + encodeURIComponent(skinId),
+      {project, signal: controller.signal});
+    if (!current()) return;
+    if (!Array.isArray(meshes)) throw Error(meshes?.error || 'The costume models could not be read.');
+    if (meshes.length) {
+      await window.AtelierViewport?.open(skinId, skin.name, null, null, null,
+        {discoveredMeshes: meshes, current, sourceTile: tile});
+    } else {
+      void pushNav({path: skin.path});
+      toast('No meshes were found for this costume. Its folder is open.', 'info');
+    }
+  } catch (error) {
+    if (!current()) return;
+    void pushNav({path: skin.path});
+    toast("Could not load this costume's meshes: " + error.message, 'warning');
+  } finally {
+    if (rosterOpen === intent) {
+      tile?.removeAttribute('aria-busy');
+      rosterOpen = null;
+    }
+  }
 }
 
 function pushNav(newNav, {focusPath = '__first__'} = {}) {
+  cancelRosterOpen();
   const direction = nav.path && (!newNav.path || nav.path.startsWith(newNav.path + '/')) ? 'back' : 'forward';
   rememberLibraryPosition();
   AtelierLibraryTools.closePreview();
@@ -343,6 +375,7 @@ function updateNavBtns() {
 
 document.getElementById("btn-back").addEventListener("click", () => {
   if (histIdx <= 0) return;
+  cancelRosterOpen();
   rememberLibraryPosition();
   AtelierLibraryTools.closePreview();
   AtelierLibraryTools.resetFilters(false);
@@ -356,6 +389,7 @@ document.getElementById("btn-back").addEventListener("click", () => {
 });
 document.getElementById("btn-forward").addEventListener("click", () => {
   if (histIdx >= history.length - 1) return;
+  cancelRosterOpen();
   rememberLibraryPosition();
   AtelierLibraryTools.closePreview();
   AtelierLibraryTools.resetFilters(false);
@@ -4755,6 +4789,7 @@ async function _projExportRun(names) {
 function _applyActiveProject(name) {
   window.AtelierEmptyAssetsUI?.begin();
   if (name !== _activeProjectName) {
+    cancelRosterOpen();
     window.AtelierTrash?.close();
     window.AtelierTrayFilters?.closeProfiles();
   }
@@ -4795,6 +4830,7 @@ document.getElementById('project-overlay').addEventListener('click', event => {
 let _projectOpening=false;
 async function _selectProject(name, workspace=null) {
   if(_projectOpening)return;
+  cancelRosterOpen();
   _projectOpening=true;
   try {
   const previousProject = _activeProjectName;

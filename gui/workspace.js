@@ -74,6 +74,7 @@
       ? 'Your saved edits are still in this project.' : 'Loading the costume you last worked on.';
   }
   function page(name) {
+    if (name !== 'library') window.atelierCancelRosterOpen?.();
     window.AtelierRoster?.hideHoverCard?.();
     document.body.dataset.page=name;
     $('workspace').hidden=name!=='workspace'; $('body').hidden=name!=='library';

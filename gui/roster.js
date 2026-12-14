@@ -366,6 +366,7 @@
     const cutout=skin=>window.AtelierCatalogueArt?.costumeCutout(skin);
     function choose(hero, button,record=false) {
       const changed = selected !== hero.path;
+      if (record && changed) window.atelierCancelRosterOpen?.();
       selected = hero.path;
       if(record){recent=[hero.path,...recent.filter(path=>path!==hero.path)].slice(0,30);write({recent});}
       heroes.querySelectorAll('button').forEach(node=>node.setAttribute('aria-pressed',String(node===button)));
@@ -385,7 +386,7 @@
         if(full||skin.icon||skin.badge){const icon=document.createElement('img');icon.className='roster-skin-icon';icon.alt='';icon.loading='lazy';icon.decoding='async';
           window.AtelierCatalogueArt.load(icon,[full,skin.icon,skin.badge]);tile.append(icon);}
         const label=document.createElement('span'); label.textContent=skin.name; tile.append(label);
-        tile.addEventListener('click',()=>{hideHoverCard();options.openSkin?options.openSkin(skin):navigate?.(skin.path);}); skins.append(tile);
+        tile.addEventListener('click',()=>{hideHoverCard();options.openSkin?options.openSkin(skin,tile):navigate?.(skin.path);}); skins.append(tile);
         tintSkin(tile,skin,hero);
         const skinMatch=/^Characters\/(\d{4})(?:\/(\d{7}))?/i.exec(skin.path||'');
         attachHoverCard(tile,()=>({

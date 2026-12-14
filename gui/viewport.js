@@ -2646,8 +2646,9 @@ function studioTitle(skinId, title) {
   return title && !/^3D Preview\b/i.test(title) ? title : skinId ? `Skin ${skinId}` : 'Mesh preview';
 }
 
-async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=null) {
-  if (!(await canLeave())) return;
+async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=null, intent=null) {
+  if (!intent) window.atelierCancelRosterOpen?.();
+  if (!(await canLeave()) || (intent && !intent.current())) return;
   init();
   viewportProject = window.atelierProject?.() || '';
   loader.setRequestHeader({ 'X-Atelier-Project': encodeURIComponent(viewportProject) });
@@ -2675,7 +2676,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
   try {
     const lobbyForm = lobbyShape === null ? null : lobbyForms.find(form => form.shape === lobbyShape);
     if (lobbyShape !== null && !lobbyForm) throw Error('The chosen lobby form is unavailable');
-    const meshes = lobbyForm ? [...lobbyForm.meshes] :
+    const meshes = lobbyForm ? [...lobbyForm.meshes] : intent?.discoveredMeshes ? [...intent.discoveredMeshes] :
       await projectFetch(`/api/skin_meshes?skin_id=${encodeURIComponent(skinId)}`).then(r => r.json());
     if (gen !== generation) return;
     if (!Array.isArray(meshes)) throw Error(meshes?.error || 'Could not read this costume’s model.');
@@ -2745,6 +2746,7 @@ async function openMesh(gameRel, name, skinId) {
   const summon = /^Characters\/1029\/(1029\d{3})\/Weapons\/Demon\/Meshes\/SK_WP_\1_Demon$/i
     .test(gameRel.replaceAll('\\', '/'));
   if (skin && !summon) return open(skin,name,gameRel);
+  window.atelierCancelRosterOpen?.();
   if (!(await canLeave())) return;
   init();
   viewportProject = window.atelierProject?.() || '';

@@ -9,7 +9,8 @@ def run_find_checks(page,context,url,report,checks):
     from PIL import Image
     output=BytesIO();Image.new('RGB',(100,120),'#7954bf').save(output,'PNG');art=output.getvalue()
     tab=context.new_page();errors=[];held=[];tab.on('pageerror',lambda error:errors.append(str(error)))
-    heroes=[{'name':'Fixture Magik','path':'Characters/1029','avatar':'/find-art','skins':[{'name':'Amethyst','path':'Characters/1029/1029001','thumbnail':'/find-art'}]},
+    heroes=[{'name':'Fixture Magik','path':'Characters/1029','avatar':'/find-art','skins':[{'name':'Amethyst','path':'Characters/1029/1029001','thumbnail':'/find-art'},
+             {'name':'Jade','path':'Characters/1029/1029002','thumbnail':'/find-art'}]},
             {'name':'Fixture Venom','path':'Characters/1035','avatar':'/find-art','skins':[{'name':'No mesh','path':'Characters/1035/1035001','thumbnail':'/find-art'}]}]
     imported=[{'token':'find-curve','game_rel':'Characters/1029/1029001/Curve_Test','name':'Curve_Test','file_type':'curve','selected':True,
                'char_id':'1029','skin_id':'1029001','char_name':'Fixture Magik','skin_name':'Amethyst','modified':time.time()-7200}]
@@ -39,7 +40,14 @@ def run_find_checks(page,context,url,report,checks):
                     for row in (asset, duplicate)]
         route.fulfill(json={'heroes':[],'skins':[],'folders':[],'assets':rows,'totals':{'heroes':0,'skins':0,'folders':0,'assets':len(rows)}})
     tab.route('**/api/search?*',search)
-    tab.route('**/api/skin_meshes?*',lambda route:route.fulfill(json=[] if '1035001' in route.request.url else [{'name':'Body','game_rel':'Characters/1029/1029001/Meshes/SK_Body'}]))
+    pending_meshes, hold_meshes = [], set()
+    def skin_meshes(route):
+        skin = parse_qs(urlparse(route.request.url).query)['skin_id'][0]
+        if skin in hold_meshes:
+            pending_meshes.append(route)
+            return
+        route.fulfill(json=[] if skin == '1035001' else [{'name':'Body','game_rel':f'Characters/1029/{skin}/Meshes/SK_Body'}])
+    tab.route('**/api/skin_meshes?*', skin_meshes)
     try:
         tab.goto(url);tab.wait_for_function("document.querySelectorAll('.roster-portrait').length===2 && window.AtelierViewport")
         tab.evaluate("() => {window.studioOpens=[];AtelierViewport.open=async (...args)=>studioOpens.push(args);window.continued=[];openCurveEditor=async item=>continued.push(item.game_rel);}")
@@ -67,12 +75,53 @@ def run_find_checks(page,context,url,report,checks):
         assert tab.locator('#grid-area .card').count()==10
         checks.append('Home leads with hero costume/edit counts, per-project recent/edited filters, keyboard movement, category chips and a Continue ribbon from actual edit time')
         tab.evaluate("() => {window.studioOpens=[];AtelierViewport.open=async (...args)=>studioOpens.push(args);}")
-        tab.locator('.roster-portrait').first.click();tab.locator('.roster-skin').click()
+        tab.locator('.roster-portrait').first.click();tab.get_by_role('button',name='Amethyst',exact=True).click()
         tab.wait_for_function('studioOpens.length===1');assert tab.evaluate('studioOpens[0][0]')=='1029001'
         tab.locator('.roster-portrait').nth(1).click();tab.locator('.roster-skin').click()
         tab.wait_for_function("nav.path==='Characters/1035/1035001'")
         tab.wait_for_function("document.getElementById('toast-area').textContent.includes('No meshes')")
         checks.append('A costume opens Model Studio directly and the no-mesh case opens its folder with an explanation')
+        # Hold an older discovery, release it after the newest button resolves.
+        tab.evaluate('''() => {
+            const open = openRosterSkin;
+            window.rosterCompletions = 0;
+            openRosterSkin = (...args) => open(...args).finally(() => rosterCompletions++);
+            studioOpens.length = 0;
+        }''')
+        tab.evaluate("pushNav({path:''})");tab.wait_for_selector('.roster-portrait')
+        tab.locator('.roster-portrait').first.click()
+        first, latest = [tab.get_by_role('button', name=name,exact=True) for name in ('Amethyst','Jade')]
+        hold_meshes.add('1029001')
+        with tab.expect_request('**/api/skin_meshes?skin_id=1029001'):
+            first.click()
+        was_busy = first.get_attribute('aria-busy')
+        latest.click()
+        tab.wait_for_function('rosterCompletions >= 1 && studioOpens.length >= 1')
+        try:
+            pending_meshes.pop().fulfill(json=[{'name':'Stale','game_rel':'Characters/1029/1029001/Meshes/Stale'}])
+        except Exception as error:
+            if 'not found' not in str(error).lower() and 'interception' not in str(error).lower():
+                raise
+        tab.wait_for_function('rosterCompletions === 2')
+        opens = tab.evaluate('studioOpens')
+        assert [args[0] for args in opens] == ['1029002'], f'Late costume replaced latest: {opens}'
+        assert opens[0][5]['discoveredMeshes'][0]['game_rel'].endswith('1029002/Meshes/SK_Body')
+        assert was_busy == 'true' and not first.get_attribute('aria-busy')
+        with tab.expect_request('**/api/skin_meshes?skin_id=1029001'):
+            first.click()
+        tab.locator('#page-workspace').click()
+        tab.wait_for_function("document.body.dataset.page==='workspace'")
+        try:
+            pending_meshes.pop().fulfill(json={'error':'A stale discovery failed'})
+        except Exception as error:
+            if 'not found' not in str(error).lower() and 'interception' not in str(error).lower():
+                raise
+        tab.wait_for_function('rosterCompletions === 3')
+        assert tab.evaluate('studioOpens.length') == 1
+        assert tab.locator('#toast-area').get_by_text('A stale discovery failed',exact=False).count() == 0
+        tab.locator('#page-library').click()
+        tab.wait_for_function("document.body.dataset.page==='library'")
+        checks.append('Most recent roster costume wins; loading feedback clears, discovery is reused and stale errors cannot interrupt Recolour')
         field=tab.locator('#search-input');field.fill('cafe')
         tab.wait_for_selector('#search-results .search-result')
         original_size = tab.viewport_size
