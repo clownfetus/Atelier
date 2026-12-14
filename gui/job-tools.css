@@ -85,3 +85,55 @@
 .job-state { display: inline-flex; align-items: center; gap: 8px; }
 .job-state[data-outcome='warning'] { text-transform: none; }
 .job-state-glyph { display: inline-flex; width: 25px; height: 16px; flex: 0 0 25px; }
+
+/* Keep the scope and destination in one place. Only the checked rows scroll;
+   single-package settings have a separate reading surface. */
+#repatch-overlay { --repatch-inset: clamp(8px, 4dvh, 40px); }
+#repatch-overlay .repatch-modal { width: min(680px, 96vw); max-width: 96vw; }
+#repatch-overlay .repatch-head { flex: none; flex-wrap: wrap; padding: 12px 18px; }
+#repatch-overlay .repatch-head h2 { font: var(--type-pane, 600 20px/28px Inter, sans-serif); }
+#repatch-overlay .repatch-head .sb-clear { margin: 0; }
+.repatch-modes { display: flex; gap: 4px; margin-inline-start: auto; }
+.repatch-modes .btn { border-radius: var(--shape-filter, 16px); padding-inline: 12px; }
+.repatch-modes .btn[aria-pressed="true"] {
+  background: var(--selection-bg, var(--md-sys-color-secondary-container));
+  color: var(--selection-ink, var(--md-sys-color-on-secondary-container));
+  text-decoration: underline; text-underline-offset: 4px;
+}
+#repatch-overlay .repatch-body { padding: 12px 18px; max-height: none; gap: 10px; scroll-padding: 8px; }
+#repatch-overlay .repatch-body > :not(.repatch-result-card) { flex: none; }
+#repatch-overlay .repatch-pickers { align-items: center; }
+#repatch-overlay .repatch-file-pill { flex: 1 1 120px; min-width: 0; max-height: 4em; overflow: auto; }
+#repatch-overlay .repatch-batch { gap: 8px; padding: 0; border: 0; }
+#repatch-overlay .repatch-batch .repatch-option { padding: 8px; }
+#repatch-overlay .repatch-batch .btn { min-inline-size: 116px; }
+#repatch-overlay #repatch-fix-folder { min-inline-size: 150px; }
+#repatch-overlay [hidden] { display: none !important; }
+#repatch-single:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#repatch-overlay[data-scope="folder"] .repatch-result-card:has(.repatch-reviewed) {
+  flex-direction: column; min-height: 210px; flex: 1 1 auto;
+  border: 0; padding: 0; background: transparent; overflow-wrap: anywhere;
+}
+#repatch-overlay .repatch-reviewed { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+#repatch-overlay .repatch-mod-list {
+  max-height: min(38dvh, 345px); min-height: 48px; flex: 1 1 auto;
+  scrollbar-gutter: stable; scroll-padding: 6px; padding-inline: 4px;
+}
+#repatch-overlay .repatch-mod-list:empty { min-height: 0; }
+#repatch-overlay .repair-filters, #repatch-overlay .repair-diagnostics,
+#repatch-overlay .repatch-selection { flex: none; margin-block: 4px; padding: 0; }
+#repatch-overlay .repatch-row-warning .muted, .repatch-warning-symbol { color: var(--status-warning-text, var(--text)); }
+.repatch-warning-symbol {
+  display: inline-grid; place-items: center; inline-size: 18px; block-size: 18px;
+  border-radius: 50%; border: 1px solid currentColor; flex: none; font: 700 13px/1 Inter, sans-serif;
+}
+@media (max-height: 660px) {
+  #repatch-overlay .repatch-head { padding-block: 6px; }
+  #repatch-overlay .repatch-body { gap: 6px; padding-block: 8px; }
+  #repatch-overlay .repatch-batch .repatch-option { padding-block: 4px; }
+}
+@media (max-width: 565px) {
+  #repatch-overlay .repatch-modes { order: 1; flex: 1 0 100%; }
+  #repatch-overlay .repatch-head .sb-clear { margin-inline-start: auto; }
+  #repatch-overlay .repatch-batch .btn { min-inline-size: 0; }
+}

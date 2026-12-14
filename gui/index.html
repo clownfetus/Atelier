@@ -1113,11 +1113,19 @@
   <div class="modal repatch-modal" role="dialog" aria-modal="true" aria-labelledby="repatch-title">
     <div class="repatch-head">
       <h2 id="repatch-title"><i data-lucide="wrench" size="18" style="color:var(--acc)"></i> Repatch a mod</h2>
-      <span class="muted">Update mods for the current game patch</span>
-      <button class="sb-clear" id="repatch-close" title="Close"><i data-lucide="x" size="16"></i></button>
+      <div class="repatch-modes" role="group" aria-label="Repair scope">
+        <button class="btn" type="button" id="repatch-mode-folder" aria-pressed="true" aria-controls="repatch-folder">Installed mods</button>
+        <button class="btn" type="button" id="repatch-mode-package" aria-pressed="false" aria-controls="repatch-single">One package</button>
+      </div>
+      <button class="sb-clear" id="repatch-close" title="Close" aria-label="Close Repatch"><i data-lucide="x" size="16"></i></button>
     </div>
     <div class="repatch-body">
-      <div class="repatch-batch">
+      <div class="repatch-pickers">
+        <button class="btn" id="repatch-pick" hidden><i data-lucide="folder-open" size="14"></i> Choose mod…</button>
+        <button class="btn" id="repatch-pick-folder"><i data-lucide="folder-open" size="14"></i> Choose folder…</button>
+        <div id="repatch-file" class="repatch-file-pill"></div>
+      </div>
+      <div class="repatch-batch" id="repatch-folder">
         <p class="repatch-desc" id="repatch-batch-hint">Check the installed mods folder for moved textures.</p>
         <button class="btn primary" id="repatch-batch" aria-describedby="repatch-batch-hint">Check folder</button>
         <button class="btn" id="repatch-fix-folder" type="button" aria-describedby="repatch-folder-destination" disabled>Save copies</button>
@@ -1136,15 +1144,11 @@
           </svg>
         </label>
       </div>
+      <section id="repatch-single" aria-label="Package options" hidden>
       <p class="repatch-desc">
         <strong>Repatch one package</strong> to rebuild materials and textures, reconnect moved textures
         and repair supported physics, visibility and PAK file names.
       </p>
-      <div class="repatch-pickers">
-        <button class="btn" id="repatch-pick"><i data-lucide="folder-open" size="14"></i> Choose mod…</button>
-        <button class="btn" id="repatch-pick-folder"><i data-lucide="folder-open" size="14"></i> Choose folder…</button>
-      </div>
-      <div id="repatch-file" class="repatch-file-pill"></div>
       <div id="repatch-package-row" hidden>
         <label for="repatch-package">Mod package</label>
         <select id="repatch-package" class="setup-input repatch-field"></select>
@@ -1197,7 +1201,8 @@
       <button class="btn" id="repatch-check" disabled>Check for repairable issues</button>
       <div id="repatch-repair-results" class="repatch-repair-results" aria-live="polite"></div>
       <button class="btn primary" id="repatch-run" disabled><i data-lucide="wrench" size="14"></i> <span id="repatch-run-label">Repatch</span></button>
-      <div id="repatch-result" class="repatch-result-card" role="status" style="display:none"></div>
+      </section>
+      <div id="repatch-result" class="repatch-result-card" style="display:none"></div>
     </div>
   </div>
 </div>
