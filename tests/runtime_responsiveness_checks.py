@@ -180,7 +180,106 @@ def route_ownership(context, url, checks):
                       'or set root direction with 0, 50 and 394 edits')
 
 
+def window_projection(context, url, checks):
+    with tray_fixture(context, url) as (page, _, writes):
+        png = ('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8'
+               '/x8AAusB9Wl6mXcAAAAASUVORK5CYII=')
+        cards = []
+        for i in range(250):
+            name = ('T_X_Z_' if i < 120 else 'T_X_Y_' if i == 120 else 'T_W_') + str(i).zfill(3)
+            cards.append(dict(type='asset', file_type='texture', name=name, rel_path='Test/' + name,
+                              game_rel='Test/' + name, thumbnail=png))
+        page.route('**/api/browse?*', lambda r: r.fulfill(json=cards))
+        page.evaluate("""() => {
+          const animate = Element.prototype.animate;
+          const seen = new Set();
+          window.replays = [];
+          Element.prototype.animate = function(...args) {
+            if (this.matches('img[data-game-rel]')) {
+              if (seen.has(this.dataset.gameRel)) replays.push(this.dataset.gameRel);
+              seen.add(this.dataset.gameRel);
+            }
+            return animate.apply(this, args);
+          };
+        }""")
+        page.evaluate("pushNav({path:'Test'})")
+        grid, field = page.locator('#grid-area'), page.locator('#search-input')
+        page.locator('#search-scope').click()
+        assert page.evaluate("""() => {
+          const list = document.querySelector('#sidebar-list');
+          const observer = new MutationObserver(() => {});
+          observer.observe(list, {childList:true});
+          const field = document.querySelector('#search-input');
+          field.value = 'Hero'; // Still matches all three edits in the tray.
+          field.dispatchEvent(new Event('input', {bubbles:true}));
+          return !observer.takeRecords().length && list.querySelectorAll('.sb-item').length === 3;
+        }"""), 'A Library refinement remounted an unchanged tray projection'
+        field.fill('T_X_')
+        ready = """() => {
+          const cards = [...document.querySelectorAll('#grid-area button.card')];
+          return cards.length && cards.every(card => card.querySelector('[data-preview-state=ready]'));
+        }"""
+        page.wait_for_function(ready)
+        original = grid.evaluate_handle("el => [...el.querySelectorAll('button.card')]")
+        initial = original.evaluate('nodes => nodes.length')
+        assert 0 < initial < 60, initial
+        for key, expected in [('z', 120), ('Backspace', 121)]:
+            field.press(key)
+            expect(page.locator('#library-count')).to_have_text(f'{expected} items of 250')
+            page.wait_for_function(ready)
+            expect(field).to_be_focused()
+            mounted = grid.locator('button.card').count()
+            assert mounted == initial, (key, initial, mounted)
+            assert original.evaluate('nodes => nodes.every(node => node.isConnected)'), key
+        # Move the window rather than scrolling a little within the overscan.
+        grid.evaluate('el => el.scrollTop = el.scrollHeight')
+        expect(grid.locator('[data-library-path="Test/T_X_Y_120"]')).to_be_in_viewport()
+        page.wait_for_function(ready)
+        grid.evaluate('el => el.scrollTop = 0')
+        first = grid.locator('[data-library-path="Test/T_X_Z_000"]')
+        expect(first).to_be_in_viewport()
+        page.wait_for_function(ready)
+        order = page.locator('#library-sort')
+        saved = order.input_value()
+        try:
+            order.select_option('name-desc')
+            page.wait_for_function(ready)
+            order.select_option('name')
+            page.wait_for_function(ready)
+        finally:
+            order.select_option(saved)
+        field.fill('T_X_Z_009')
+        expect(grid.locator('button.card')).to_have_count(1)
+        field.fill('T_X_')
+        page.wait_for_function(ready)
+        expect(first).to_be_visible()
+        first.focus()
+        page.keyboard.press('End')
+        last = grid.locator('[data-library-path="Test/T_X_Y_120"]')
+        expect(last).to_be_focused()
+        page.set_viewport_size({'width': 1400, 'height': 768})
+        expect(last).to_be_in_viewport(ratio=1)
+        expect(last).to_be_focused()
+        page.wait_for_function(ready)
+        field.fill('')
+        cards[:] = cards[:4] + cards[-1:]
+        page.evaluate("pushNav({path:'Small'})")
+        expect(grid.locator('button.card')).to_have_count(5)
+        retained = first.element_handle()
+        field.fill('T_X_Z')
+        expect(grid.locator('button.card')).to_have_count(4)
+        assert retained.evaluate('node => node.isConnected')
+        field.fill('')
+        expect(grid.locator('button.card')).to_have_count(5)
+        page.wait_for_function(ready)
+        assert not page.evaluate('replays'), page.evaluate('replays')
+        assert not writes
+        checks.append('121/120/121 keeps the live viewport and input focus; warm scroll, sort, filter and '
+                      'resize do not replay image reveals or lose the focused card')
+
+
 def run_runtime_responsiveness_checks(context, url, checks):
     route_ownership(context, url, checks)
     latest_search(context, url, checks)
     interrupted_surfaces(context, url, checks)
+    window_projection(context, url, checks)

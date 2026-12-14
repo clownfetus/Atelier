@@ -5,6 +5,20 @@
   const {Virtualizer, observeElementRect, observeElementOffset, elementScroll, defaultRangeExtractor} = AtelierVirtualCore;
   const pathFor = card => card.rel_path || card.game_rel || card.label;
   const cardButton = root => root?.matches('button.card') ? root : root?.querySelector('button.card');
+  const overscan = 2;
+
+  // Choose once for the whole folder, not again for each keystroke. Allow two
+  // rows of headroom before switching a simple grid to a windowed one.
+  function shouldWindow(area, size, windowed) {
+    if (size <= 1 + overscan * 2) return false;
+    const style = getComputedStyle(area);
+    const width = parseFloat(style.getPropertyValue('--card-w')) || 156;
+    const gap = parseFloat(style.getPropertyValue('--studio-space-3')) || 0;
+    const available = area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const columns = Math.max(1, Math.floor((available + gap) / (width + gap)));
+    const visible = Math.max(1, Math.ceil(area.clientHeight / (width + gap)));
+    return size > columns * (visible + overscan * 2 + (windowed ? 0 : 2));
+  }
 
   function measureCardHeights(grid, width) {
     // Measure folder, artwork and specimen layouts with/without secondary context.
@@ -49,9 +63,11 @@
   }
 
   function mount({area, grid, cards, drawCard, forgetCard, onVisible, position, focusPath}) {
-    const indexes = new Map(cards.map((card, index) => [pathFor(card), index]));
+    const indexCards = list => new Map(list.map((card, index) => [pathFor(card), index]));
+    let indexes = indexCards(cards);
     const rows = new Map();
     let columns = 0, width = 0, gap = 0, margin = 0, heights = [];
+    let sizes, regroup = false;
     let activeIndex = indexes.get(focusPath || position?.focusPath) ?? 0;
     let renderFrame = 0, resizeFrame = 0;
     let reportOffset;
@@ -65,7 +81,7 @@
       const activeRow = Math.floor(activeIndex / columns);
       return {
         count: heights.length, getScrollElement: () => area,
-        estimateSize: index => heights[index], gap, scrollMargin: margin, overscan: 2,
+        estimateSize: index => heights[index], gap, scrollMargin: margin, overscan,
         observeElementRect, observeElementOffset: observeOffset, scrollToFn: elementScroll,
         onChange: scheduleRender,
         rangeExtractor(range) {
@@ -91,30 +107,52 @@
       if (!grid.isConnected || !columns) return;
       const items = virtualizer.getVirtualItems();
       const keep = new Set(items.map(item => item.index));
+      // A filter, sort or column change can move a card between rows. Keep its
+      // exact button, decoded image and preview opener across that move.
+      const reusable = new Map();
+      if (regroup) {
+        for (const row of rows.values()) {
+          for (const root of row.children) reusable.set(cardButton(root).dataset.libraryPath, root);
+        }
+      }
       for (const [index, row] of rows) {
-        if (!keep.has(index)) { discard(row); rows.delete(index); }
+        if (!regroup && !keep.has(index)) { discard(row); rows.delete(index); }
       }
       let cursor = grid.firstElementChild;
       const added = [];
       for (const item of items) {
         let row = rows.get(item.index);
-        if (!row) {
-          row = document.createElement('div');
-          row.className = 'library-window-row';
+        if (!row || regroup) {
+          if (!row) {
+            row = document.createElement('div');
+            row.className = 'library-window-row';
+            rows.set(item.index, row);
+          }
           const start = item.index * columns;
           const end = Math.min(start + columns, cards.length);
           for (let index = start; index < end; index++) {
-            const root = drawCard(cards[index]);
-            root.dataset.libraryIndex = index;
-            cardButton(root).tabIndex = index === activeIndex ? 0 : -1;
-            row.append(root);
+            const key = pathFor(cards[index]);
+            let root = reusable.get(key);
+            if (root) reusable.delete(key);
+            else { root = drawCard(cards[index]); added.push(root); }
+            if (root.dataset.libraryIndex !== String(index)) root.dataset.libraryIndex = index;
+            const tab = index === activeIndex ? 0 : -1;
+            const button = cardButton(root);
+            if (button.tabIndex !== tab) button.tabIndex = tab;
+            const before = row.children[index - start];
+            if (before !== root) row.insertBefore(root, before || null);
           }
-          rows.set(item.index, row);
-          added.push(row);
         }
         row.style.transform = `translateY(${item.start - margin}px)`;
         if (row !== cursor) grid.insertBefore(row, cursor);
         cursor = row.nextElementSibling;
+      }
+      if (regroup) {
+        for (const root of reusable.values()) { forgetCard(root); root.remove(); }
+        for (const [index, row] of rows) {
+          if (!keep.has(index)) { row.remove(); rows.delete(index); }
+        }
+        regroup = false;
       }
       if (added.length) lucide.createIcons({nodes: added});
       grid.style.height = `${virtualizer.getTotalSize()}px`;
@@ -135,11 +173,13 @@
       };
     }
 
-    function positionTo(snapshot) {
+    function positionTo(snapshot, initial) {
       if (!snapshot) return;
       const index = indexes.get(snapshot.path);
       const row = index === undefined ? null : virtualizer.getMeasurements()[Math.floor(index / columns)];
-      jumpTo(row ? row.start + snapshot.delta : snapshot.offset);
+      const target = row ? row.start + snapshot.delta : snapshot.offset;
+      // Setting scrollTop after every keystroke forces layout, even at zero.
+      if (initial || target || snapshot.offset) jumpTo(target);
     }
 
     function jumpTo(offset) {
@@ -184,10 +224,21 @@
       const initial = !columns;
       const snapshot = initial ? position : capture();
       const returnFocus = grid.contains(document.activeElement);
-      for (const row of rows.values()) discard(row);
-      rows.clear();
+      // A user may have scrolled away from the last keyboard focus. Do not
+      // undo that scroll merely because they changed the card size.
+      const range = virtualizer.range;
+      const activeRow = Math.floor(activeIndex / columns);
+      const wasVisible = range && activeRow >= range.startIndex && activeRow <= range.endIndex;
       columns = nextColumns; width = nextWidth; gap = nextGap; margin = nextMargin;
-      const sizes = measureCardHeights(grid, width);
+      sizes = measureCardHeights(grid, width);
+      layout(snapshot, initial);
+      if (initial && focusPath) focusAt(activeIndex, !position);
+      else if (returnFocus) focusAt(activeIndex, wasVisible);
+      else render();
+    }
+
+    function layout(snapshot, initial = false) {
+      regroup = true;
       heights = [];
       for (const [index, card] of cards.entries()) {
         const row = Math.floor(index / columns);
@@ -199,9 +250,15 @@
       virtualizer._willUpdate();
       virtualizer.measure();
       grid.style.height = `${virtualizer.getTotalSize()}px`;
-      positionTo(snapshot);
-      if (initial && focusPath) focusAt(activeIndex, !position);
-      else if (returnFocus) focusAt(activeIndex, false);
+      positionTo(snapshot, initial);
+    }
+
+    function refine(next, snapshot, focus) {
+      cards = next;
+      indexes = indexCards(cards);
+      activeIndex = indexes.get(focus || snapshot?.focusPath) ?? 0;
+      layout(snapshot);
+      if (focus) focusAt(activeIndex, true);
       else render();
     }
 
@@ -211,7 +268,7 @@
     const indexOf = button => Number(button.closest('[data-library-index]')?.dataset.libraryIndex);
     grid.classList.add('library-window');
     const view = {
-      capture, resize,
+      capture, resize, refine,
       card(path) { return cards[indexes.get(path)]; },
       focusPath(path) {
         const index = indexes.get(path);
@@ -262,5 +319,5 @@
     return view;
   }
 
-  window.AtelierLibraryWindow = Object.freeze({mount});
+  window.AtelierLibraryWindow = Object.freeze({mount, shouldWindow});
 })();

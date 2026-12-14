@@ -507,6 +507,7 @@ function _makeCard(item) {
     imported:  item.imported,
     thumbnail: item.imported ? null : item.thumbnail,
     token:     item.token,
+    previewRevision: item.preview_version ?? item.mtime,
     swatches:  item.swatches,
     game_rel:  item.game_rel,
     rel_path:  item.rel_path,
@@ -520,6 +521,7 @@ function _makeCard(item) {
 let _gridRequest = 0;
 let _gridThumbs = null;
 let _gridWindow = null;
+let _refineGrid = null;
 let _gridStatus = 'ready';
 let _gridRenderedPath = '';
 let librarySpecimen = null;
@@ -624,6 +626,7 @@ function rememberLibraryPosition() {
     entry.position = AtelierLibraryTools.capture(document.getElementById('grid-area'));
 }
 function releaseGrid({preserveRows = false} = {}) {
+  _refineGrid = null;
   _gridWindow?.destroy({preserveRows});
   _gridWindow = null;
   _gridThumbs?.destroy();
@@ -721,9 +724,8 @@ function renderHomePins() {
   });
 }
 
-function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosition = null) {
+function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosition = null, refine = false) {
   const position = savedPosition ?? _gridWindow?.capture();
-  releaseGrid();
   renderHomePins();
   const area = document.getElementById("grid-area");
   area.classList.toggle('home-categories',!nav.path);
@@ -741,6 +743,15 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
   else document.getElementById('library-count').textContent = countLabel;
 
   document.getElementById("import-all-btn").disabled = !filtered.some(c => c.type === 'asset' && c.file_type === 'texture');
+
+  // Only presentation changes may reuse cards. A real edit, new browse result,
+  // thumbnail retry or project change always gets a fresh set of handlers.
+  if (refine && _refineGrid && filtered.length) {
+    _refineGrid(filtered, position, focusPath);
+    return;
+  }
+  const windowed = nav.path && window.AtelierLibraryWindow?.shouldWindow(area, cards.length, !!_gridWindow);
+  releaseGrid();
 
   if (!filtered.length) {
     area.innerHTML = `<div id="empty-state">
@@ -908,25 +919,46 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     return decorated;
   }
 
-  if (nav.path && filtered.length > 120 && window.AtelierLibraryWindow) {
+  function forgetCard(root) {
+    for (const img of root.querySelectorAll('img')) {
+      thumbnails?.detach(img);
+      img.onload = img.onerror = null;
+      img.removeAttribute('src');
+    }
+  }
+
+  if (windowed) {
     area.replaceChildren(grid);
     _gridWindow = AtelierLibraryWindow.mount({area, grid, cards: filtered, drawCard, position, focusPath,
-      forgetCard(root) {
-        for (const img of root.querySelectorAll('img')) {
-          thumbnails?.detach(img);
-          img.onload = img.onerror = null;
-          img.removeAttribute('src');
-        }
-      },
+      forgetCard,
       onVisible: visible => thumbnails?.start(retryThumbs, visible.map(card => card.game_rel)),
     });
+    _refineGrid = _gridWindow.refine;
   } else {
-    for (const card of filtered) grid.append(drawCard(card));
-    area.replaceChildren(grid);
-    lucide.createIcons({nodes: [grid]});
-    AtelierLibraryTools.ready(grid, focusPath);
-    if (position) area.scrollTop = position.offset;
-    thumbnails?.start(retryThumbs);
+    _refineGrid = (next, snapshot, focus) => {
+      const roots = new Map();
+      for (const button of grid.querySelectorAll('button.card')) {
+        let root = button;
+        while (root.parentElement !== grid) root = root.parentElement;
+        roots.set(button.dataset.libraryPath, root);
+        if (button.tabIndex === 0) button.tabIndex = -1;
+      }
+      const added = [];
+      next.forEach((card, index) => {
+        const key = card.rel_path || card.game_rel || card.label;
+        let root = roots.get(key);
+        if (root) roots.delete(key);
+        else { root = drawCard(card); added.push(root); }
+        if (grid.children[index] !== root) grid.insertBefore(root, grid.children[index] || null);
+      });
+      for (const root of roots.values()) { forgetCard(root); root.remove(); }
+      if (!grid.isConnected) area.replaceChildren(grid);
+      if (added.length) lucide.createIcons({nodes: added});
+      AtelierLibraryTools.ready(grid, focus);
+      if (snapshot) area.scrollTop = snapshot.offset;
+      thumbnails?.start(retryThumbs);
+    };
+    _refineGrid(filtered, position, focusPath);
   }
 }
 
@@ -1051,7 +1083,7 @@ function libraryParent() {
 }
 function applyLibraryView() {
   window.AtelierSearch?.reset();
-  if (_gridStatus === 'ready') buildGrid(allItems.map(_makeCard));
+  if (_gridStatus === 'ready') buildGrid(allItems.map(_makeCard), false, null, null, true);
   else if (_gridStatus === 'loading') {
     const area=document.getElementById('grid-area');
     showLibraryLoading(area);
@@ -3449,7 +3481,19 @@ function renderSidebar({filterOnly = false} = {}) {
     window.AtelierRoster?.update(all, _activeProjectName);
   }
   const list = document.getElementById("sidebar-list");
-  const existing = new Map([...list.querySelectorAll('.sb-item')].map(row=>[row.dataset.token,row]));
+  const q = trayLibraryQuery = _libraryQuery().toLowerCase();
+  const items = window.AtelierTrayFilters ? window.AtelierTrayFilters.filter(all, q)
+    : (q ? all.filter(i => AtelierLibraryTools.matches(i, q)) : all);
+  const rows = [...list.querySelectorAll('.sb-item')];
+  // Query text can change without changing this projection. Keep connected
+  // rows (and the empty-state glyph) in that case; update only the controls.
+  if (filterOnly && (items.length
+    ? rows.length === items.length && items.every((item, i) => rows[i].dataset.token === item.token)
+    : list.querySelector(all.length ? '.tray-empty-filtered' : '.sidebar-empty'))) {
+    window.AtelierTrayFilters?.updateControls(all, items, q);
+    return;
+  }
+  const existing = new Map(rows.map(row=>[row.dataset.token,row]));
   const scroll=list.scrollTop, focused=list.contains(document.activeElement)?document.activeElement:null;
   const previousRows = window.AtelierPolish?.sidebarBefore(list, existing, sidebarData, _activeProjectName);
   // Observe this synchronous render's final state, including empty/search branches.
@@ -3468,9 +3512,6 @@ function renderSidebar({filterOnly = false} = {}) {
     window.AtelierCatalogueArt?.tray(all);
     window.AtelierSMapsUI?.update(all);
   }
-  const q = trayLibraryQuery = _libraryQuery().toLowerCase();
-  const items = window.AtelierTrayFilters ? window.AtelierTrayFilters.filter(all, q)
-    : (q ? all.filter(i => AtelierLibraryTools.matches(i, q)) : all);
   window.AtelierTrayFilters?.updateControls(all, items, q);
   if (!all.length) {
     list.innerHTML = '<div class="sidebar-empty"><i data-lucide="package" size="36"></i><strong>Your Mod tray is empty</strong><span>Choose an asset in the library to start editing. Your changes will appear here.</span></div>';

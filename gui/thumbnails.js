@@ -42,6 +42,16 @@
   const viewportId = createViewportId();
   const visibleLimit = 256;
   let viewportGeneration = 0;
+  // A virtual card is disposable; an asset revision is not a fresh arrival
+  // every time its row re-enters the viewport. Retain keys, never image data.
+  const arrivals = new Set();
+  function firstArrival(project, card) {
+    const key = JSON.stringify([project, card.game_rel, card.token, card.previewRevision]);
+    if (arrivals.has(key)) return false;
+    arrivals.add(key);
+    if (arrivals.size > 4096) arrivals.delete(arrivals.values().next().value);
+    return true;
+  }
 
   function create({project, request, makeFallback}) {
     const entries = new Map(), requests = new Set(), requeued = new Set();
@@ -98,22 +108,28 @@
       thumb.dataset.previewState = 'loading';
       img.style.display = 'none';
       img.onload = () => {
-        if (destroyed) return;
+        if (destroyed || entries.get(card.game_rel) !== entry) return;
+        const first = !entry.loaded && !usesArtwork(entry) && firstArrival(project, card);
         clearTimeout(entry.imageTimer); entry.reading = false;
         entry.loaded = true; entry.failed = false;
         img.style.display = '';
         entry.fallback?.remove(); entry.fallback = null;
         thumb.dataset.previewState = 'ready';
         thumb.removeAttribute('title');
-        // It opens downwards out of its top edge over the plate; no fade, no travel (P4b.7).
-        window.AtelierPolish?.play(img,[{clipPath:'inset(0 0 100% 0)'},{clipPath:'inset(0)'}],AtelierMotion.unfoldMs||280,AtelierMotion.ease.unfold);
+        // Ready artwork and cache hits are static. Only confirm a successful
+        // decode after a real cache miss; edited pixels own their own swap.
+        if (first && entry.missed && entry.cacheAttempt) {
+          window.AtelierPolish?.play(img, [{clipPath:'inset(0 0 15% 0)'}, {clipPath:'inset(0)'}],
+            AtelierMotion.fastMs, AtelierMotion.ease.standard);
+        }
         if (!remaining().length) schedule();
       };
       img.onerror = () => {
-        if (destroyed) return;
+        if (destroyed || entries.get(card.game_rel) !== entry) return;
         clearTimeout(entry.imageTimer); entry.reading = false;
         entry.loaded = false;
         if (usesArtwork(entry) || entry.cacheAttempt || entry.failed) fail(entry);
+        else entry.missed = true;
         // A cache miss while queued is recovered by ready/status, not treated as failure yet.
       };
       load(entry);
