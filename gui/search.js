@@ -15,6 +15,7 @@
   function reset() {
     cancel();$('search-input')?.setAttribute('aria-expanded','false');
     const panel=$('search-results');if(!panel||!open(panel))return;
+    panel.inert=true;
     panel.dataset.folding='1';
     const gone=()=>{if(!panel.dataset.folding)return;delete panel.dataset.folding;panel.hidden=true;};
     if(window.AtelierMotion?.fold)AtelierMotion.fold(panel,'top',gone);else gone();
@@ -22,6 +23,7 @@
   function reveal(panel) {
     const was=open(panel);
     if(panel.dataset.folding){window.AtelierMotion?.unfoldStop?.(panel);delete panel.dataset.folding;}
+    panel.inert=false;
     panel.hidden=false;
     fitResults(panel);
     if(!was)window.AtelierMotion?.unfold?.(panel,'top');
@@ -135,7 +137,12 @@
             copy.append(exact);
           }
           if(isFilename) row.setAttribute('aria-label',[fullName, path.textContent, copy.querySelector('.search-exact-path')?.textContent].filter(Boolean).join(' '));
-          row.append(thumb,copy);row.addEventListener('click',()=>{reset();$('search-input').blur();callbacks.open?.(group,item);});section.append(row);
+          row.append(thumb,copy);
+          row.addEventListener('click',()=>{
+            if(gen!==generation || !open(panel) || !panel.contains(row) || project!==window.atelierProject())return;
+            reset(); $('search-input').blur(); callbacks.open?.(group,item);
+          });
+          section.append(row);
         }
         panel.append(section);
       }

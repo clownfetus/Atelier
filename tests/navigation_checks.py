@@ -62,6 +62,8 @@ def _check_damaged_project_startup(context, url, checks):
 
 
 def run_navigation_checks(context, url, report, checks):
+    from navigation_motion_checks import run_navigation_motion_checks
+    run_navigation_motion_checks(context, url, checks)
     _check_damaged_project_startup(context, url, checks)
     run_settings_navigation_checks(context, url, report, checks)
     from project_race_checks import run_project_race_checks

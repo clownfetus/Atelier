@@ -17,12 +17,16 @@
     try { return el.animate(frames, {duration, easing}); } catch (_) {}
   }
   async function transition(update, before, after, fallback) {
-    if (active) {
+    // Several input events can be waiting on the same owner. Each must acquire
+    // the surface again after its predecessor has restored the original names.
+    while (active) {
       active.skipTransition();
-      await active.finished.catch(() => {});
+      await active.finished;
     }
     if (!document.startViewTransition || reduced.matches || document.hidden) {
-      update(); fallback?.(); return;
+      update();
+      if (!reduced.matches && !document.hidden) fallback?.();
+      return;
     }
     const cleanup = [];
     const name = (el, value) => {
@@ -31,28 +35,42 @@
       el.style.viewTransitionName = value;
       cleanup.push(() => { el.style.viewTransitionName = previous; });
     };
-    let updated = false;
-    const commit = () => { if (!updated) { updated = true; const ready=update(); after?.(name); return ready; } };
-    let current, deferred = false;
-    const release = () => {
-      // Last named, first restored: an element named before and after the update (the banner)
-      // must end with its original name, not the one the second call recorded.
-      cleanup.splice(0).reverse().forEach(fn => fn());
-      if (active === current) active = null;
+    // The same banner or grid can be named on both sides of an update.
+    const release = () => cleanup.reverse().forEach(fn => fn());
+    let current, updated = false, interrupted = false;
+    const commit = () => {
+      if (updated) return;
+      updated = true;
+      const ready = update();
+      after?.(name);
+      return ready;
     };
     try {
       before?.(name);
       current = document.startViewTransition(commit);
-      active = current;
-      // Skipped/unsupported snapshots still run the update exactly once.
-      current.ready.catch(() => {});
-      await current.updateCallbackDone;
-      deferred = true;
-      current.finished.catch(() => {}).finally(release);
-    } catch (_) { commit(); }
-    finally {
-      if (!deferred) release();
+    } catch (_) {
+      release();
+      if (!updated) update();
+      fallback?.();
+      return;
     }
+    const owner = {
+      skipTransition() {
+        if (!interrupted) current.skipTransition();
+        interrupted = true;
+      },
+      finished: Promise.all([
+        current.ready.then(() => null, error => error),
+        current.finished.then(() => true, () => false),
+      ]).then(([failure, committed]) => {
+        release();
+        active = null;
+        if (failure && failure.name !== 'AbortError' && committed && !interrupted &&
+            !reduced.matches && !document.hidden) fallback?.();
+      }),
+    };
+    active = owner;
+    await current.updateCallbackDone;
   }
 
   // Read just the outer strips of the displayed artwork, ignoring transparent padding.
