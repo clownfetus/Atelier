@@ -38,6 +38,37 @@ def _point(page, target):
     page.mouse.move(r['x'] + r['width'] / 2, r['y'] + r['height'] / 2)
 
 
+def _custom_colours(tab, colours):
+    # Editing an existing draft should not mutate its chosen swatches.
+    for key, value in colours.items():
+        tab.locator(f'[data-theme-color="{key}"]').evaluate(
+            "(el, value) => { el.value=value; el.dispatchEvent(new Event('input')); }", value)
+
+
+def _mixed_surfaces(tab, report):
+    # Each endpoint has enough contrast with black. Their sRGB mixtures
+    # can be *darker* than either endpoint, despite both endpoints passing.
+    colours = dict(background='#e5119a', surface='#02b441', foreground='#000000', accent='#99412f')
+    _custom_colours(tab, colours)
+    scores = tab.evaluate("""() => {
+        const style = getComputedStyle(document.documentElement);
+        const colour = role => style.getPropertyValue('--' + role).trim();
+        const ink = ['text','muted','acc','status-complete-text','status-warning-text','status-error-text'];
+        const surfaces = ['surface-canvas','surface-workspace','surface-pane','surface-decision'];
+        return surfaces.flatMap(surface => ink.map(role =>
+            [surface,role,AtelierColourFit.contrast(colour(surface),colour(role))]));
+    }""")
+    (report / 'interface-custom.json').write_text(json.dumps(scores, indent=2), encoding='utf-8')
+    fails = [row for row in scores if row[2] < 4.5]
+    assert not fails, fails
+    assert tab.locator('#theme-contrast').evaluate("el => !el.hidden")
+    for key, value in colours.items():
+        expect(tab.locator(f'[data-theme-color="{key}"]')).to_have_value(value)
+    for label in ('#repatch-title', '#repatch-batch-hint', '#repatch-folder-destination'):
+        pair = tab.locator(label).evaluate(CONTROL)
+        assert pair['ratio'] >= 4.5, (label, pair)
+
+
 def _palette_matrix(tab, report):
     root = tab.locator('html')
     tab.emulate_media(reduced_motion='reduce')
@@ -55,11 +86,8 @@ def _palette_matrix(tab, report):
             tab.locator(f'[data-theme-preset="{palette}"]').dispatch_event('click')
             expect(root).to_have_attribute('data-palette', palette)
             if palette == 'custom':
-                # This changes only the test profile; the swatches must never be rewritten to fitted values.
-                for key, value in {'background':'#727272', 'surface':'#f9e5ef',
-                                   'foreground':'#777777', 'accent':'#d51212'}.items():
-                    tab.locator(f'[data-theme-color="{key}"]').evaluate(
-                        "(el, value) => { el.value=value; el.dispatchEvent(new Event('input')); }", value)
+                _custom_colours(tab, dict(background='#727272', surface='#f9e5ef',
+                                          foreground='#777777', accent='#d51212'))
             _point(tab, tab.locator('#repatch-title'))
             trigger.focus()
             rest = trigger.evaluate(CONTROL)
@@ -78,6 +106,7 @@ def _palette_matrix(tab, report):
                 'disabled': tab.locator('#repatch-fix-folder').evaluate(CONTROL),
                 'selected': tab.locator(f'[data-theme-preset="{palette}"]').evaluate(CONTROL),
             }
+    _mixed_surfaces(tab, report)
     (report / 'interface-pairs.json').write_text(json.dumps(measurements, indent=2), encoding='utf-8')
     low_contrast = [(name, state, round(value['ratio'], 3)) for name, row in measurements.items()
                     for state, value in row.items() if value['ratio'] < 4.5]
@@ -179,6 +208,46 @@ def _tooltip_names(tab):
     expect(tab.locator('#setup-dialog')).to_be_hidden()
 
 
+def _task_panes(tab):
+    """Visit the real dynamic titles as well as the two static headings."""
+    tab.locator('#job-activity').press('Enter')
+    check_title(tab, '#job-title')
+    expect(tab.locator('#job-close')).to_be_in_viewport(ratio=.9)
+    tab.keyboard.press('Escape')
+    expect(tab.locator('#job-title')).not_to_be_visible()
+
+    # An empty catalogue makes the Audio heading a test of the no-data
+    # path too. Isolate sheet refresh and do not read any local game files.
+    tab.route('**/api/audio/catalog', lambda route: route.fulfill(json={
+        'ok': True, 'banks': [], 'streams': [], 'tools': {},
+    }))
+    tab.route('**/api/audio/labels/sheet', lambda route: route.fulfill(json={
+        'ok': True, 'labels': 0, 'cached': True,
+    }))
+    tab.keyboard.press('Control+k')
+    tab.locator('#cmd-input').fill('Audio & Voice Studio')
+    tab.keyboard.press('Enter')
+    check_title(tab, '#as-title')
+    expect(tab.locator('#as-close-btn')).to_be_in_viewport(ratio=.9)
+    tab.keyboard.press('Escape')
+    expect(tab.locator('#as-title')).not_to_be_visible()
+
+    # Open the same review an included tray row would request. No action
+    # is confirmed. The isolated page gets its previous selection back.
+    tab.evaluate("""async () => {
+        const savedTray=sidebarData;
+        try {
+            sidebarData = {item: {name:'Fixture texture', selected:true, file_type:'texture',
+                game_rel:'Characters/Fixture/Textures/Costume/Skin/Materials/Colour/T_Example_Body_D'}};
+            await doInstallMod();
+        } finally { sidebarData=savedTray; }
+    }""")
+    check_title(tab, '#export-review-title')
+    expect(tab.locator('#export-review-confirm')).to_be_in_viewport(ratio=.9)
+    tab.keyboard.press('Escape')
+    expect(tab.locator('#export-review-title')).not_to_be_visible()
+
+
 def _sizing(tab, report):
     tab.emulate_media(reduced_motion='reduce')
     # Preserve a complete matching command at the smallest existing
@@ -205,6 +274,8 @@ def _sizing(tab, report):
         check_title(tab, '#setup-dialog .setup-head h2')
         tab.keyboard.press('Escape')
         expect(tab.locator('#setup-dialog')).not_to_be_visible()
+        if width in (1024, 819):
+            _task_panes(tab)
         tab.evaluate('openRepatcher({repairFolder:true})')
         check_title(tab, '#repatch-title')
         trigger = tab.locator('#repatch-batch')
@@ -285,11 +356,12 @@ def run_interface_role_checks(context, url, report, checks):
         _tooltip_names(tab)
         checks.append('One accessible name per Settings icon; distinct tooltip details preserve existing descriptions')
         _sizing(tab, report)
-        checks.append('Settings and Repatch share 20/28 titles and opaque surfaces; actions fit desktop through 819x614 CSS pixels')
+        checks.append('Settings, Activity, Audio, Review and Repatch share 20/28 titles; desktop actions fit through 819x614 CSS pixels')
         _artwork_pixels(tab, report)
         checks.append('Library portraits preserve fixture pixels on hover across themes; missing art keeps the name and icon')
         _palette_matrix(tab, report)
         checks.append('Repatch uses legible, distinct live fills at rest, hover and press across seven palettes and Custom in both modes')
+        checks.append('Conflicting Custom hues keep saved swatches and fit text, hints, actions and three status inks on four surfaces')
         assert not failures, failures
     finally:
         if 'saved' in locals() and not tab.is_closed():
@@ -309,7 +381,13 @@ def run_native_role_checks(page, report, checks):
     _focused(page, '#cmd-input')
     page.keyboard.press('Escape')
     _focused(page, '#search-input', ring='#searchbar')
+    page.locator('#menu-btn').press('Enter')
+    page.locator('#ctx-menu button', has_text='Settings').press('Enter')
+    check_title(page, '#setup-dialog .setup-head h2')
+    page.keyboard.press('Escape')
+    expect(page.locator('#setup-dialog')).not_to_be_visible()
+    _task_panes(page)
     _palette_matrix(page, report)
     check_title(page, '#repatch-title')
     page.keyboard.press('Escape')
-    checks.append('Hidden WebView2: Search and Commands return focus; 16 Repatch palette/mode combinations pass live state contrast')
+    checks.append('Hidden WebView2: Search and Commands return focus; five titles use 20/28; 16 Repatch palette/mode combinations pass live state contrast')

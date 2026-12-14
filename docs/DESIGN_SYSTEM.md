@@ -35,7 +35,8 @@ release to a current pass.
 
 1. Follow [development setup](DEVELOPMENT.md). Run
    `python tests/browser_smoke.py --interface-roles-only --report-dir <fresh-dir>`.
-   Compare `interface-pairs.json`, `interface-art-*.png`, `interface-repatch-*.png` and
+   Compare `interface-pairs.json`, `interface-custom.json`, `interface-art-*.png`,
+   `interface-repatch-*.png` and
    `interface-keyboard-forced.png`. Use `--appearance-only` for defaults,
    palette persistence and native-select fallback. Run the linked task’s
    focused flag from `--help` in a separate directory, then the full browser
@@ -244,8 +245,9 @@ Custom restores a draft or starts from the current palette. The four native
 pickers store background, surface, foreground and accent. Save up to 24 named
 palettes without overwriting one just by editing. Names render as text.
 Preserve requested swatches. Fit conflicting text, surface and action colours
-for display and explain the adjustment. Treat the computed states, not the
-saved hex codes, as the contrast evidence.
+for display and explain the adjustment. Check intermediate mixes too: two
+readable endpoint swatches can produce an unreadable pane. Treat the
+computed states, not the saved hex codes, as the contrast evidence.
 
 Palette selection, custom drafts and named palettes use version 2 of `atelier.appearance` browser/WebView storage. The reader accepts version 1 and validates stored colors, names and IDs. Appearance applies immediately, independently of the Settings path Save/Cancel buttons. It never writes Python configuration or project metadata. The preference is applied before CSS to avoid an opposite-theme flash, follows OS changes in System and synchronizes other windows through storage events. Malformed or unavailable storage falls back safely. Browser mode and the desktop profile have separate preferences.
 

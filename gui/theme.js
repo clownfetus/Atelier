@@ -122,14 +122,19 @@
     const end = contrast(ink, mix(primary, toward, .14)) >= 4.5 ? toward : away;
     return {hover: mix(primary, end, .07), pressed: mix(primary, end, .14)};
   }
+  // Two contrasting hues can both support black labels while their
+  // intermediate sRGB mixture does not. The pane is also a reading surface.
+  const layers = (bg, surface) => [bg, mix(bg, surface, .35), mix(bg, surface, .65), surface];
+  const readableOn = (fg, surfaces) => surfaces.every(bg => contrast(fg, bg) >= 4.5);
   function roles(p, mode) {
     const bg = p.background, fg = readable(p.foreground, [bg]);
-    let surface = p.surface;
-    // A black background with a white surface cannot share one text color.
-    // Bring the surface toward the chosen background until both remain readable.
-    for (let step = 0; contrast(fg, surface) < 4.5 && step <= 100; step++) surface = mix(p.surface, bg, step / 100);
-    const low = mix(bg, surface, .35), pane = mix(bg, surface, .65);
-    const backgrounds = [bg, low, pane, surface];
+    let backgrounds = layers(bg, p.surface);
+    // Move only the rendered surface. The final step is the known-safe
+    // background; never change the stored swatch or the user's canvas.
+    for (let step = 1; step <= 100 && !readableOn(fg, backgrounds); step++) {
+      backgrounds = layers(bg, mix(p.surface, bg, step / 100));
+    }
+    const [, low, pane, surface] = backgrounds;
     const primary = readable(p.accent, backgrounds);
     const primaryContainer = mix(surface, primary, .18);
     const secondaryContainer = mix(surface, primary, .08);
@@ -217,7 +222,7 @@
     });
     const warning = document.getElementById('theme-contrast');
     if (warning) {
-      warning.hidden = Math.min(contrast(p.foreground, p.background), contrast(p.foreground, p.surface)) >= 4.5;
+      warning.hidden = readableOn(p.foreground, layers(p.background, p.surface));
       warning.textContent = warning.hidden ? '' : 'Text and surface shades have been adjusted for readable contrast. Your chosen colours are kept in the palette.';
     }
     const remove = document.getElementById('theme-palette-delete');
