@@ -142,7 +142,7 @@
   // package is not complete until the result arrives; verification has no count.
   function repatchProgress(job) {
     const total = Number(job.total), position = Number(job.current);
-    if (job.can_cancel === false || !Number.isInteger(total) || total <= 1 ||
+    if (job.state !== 'running' || job.can_cancel === false || !Number.isInteger(total) || total <= 1 ||
         job.current == null || !Number.isInteger(position) || position < 0 || position > total) return null;
     return {total, position, completed: Math.max(0, position - 1)};
   }
@@ -224,7 +224,7 @@
       const target = [...body.querySelectorAll('.job-row')].find(item => item.dataset.jobId === job.id);
       if (!target) { body.scrollTop = 0; return; }
       const control = target.querySelector('[data-job-action="'+action+'"]:not(:disabled)') ||
-        target.querySelector('.job-stage');
+        target.querySelector('[data-job-action="status"]');
       body.scrollTop = scroll;
       control?.focus({preventScroll:true});
       control?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
@@ -329,16 +329,177 @@
       window.openRepatcher({job: latest, returnToActivity:leaveFor(job, 'open')});
     };
   }
+  // A package can have hundreds of material-scan ticks. The live region owns
+  // the operation phase, never the filename, ordinal, substep or progress bar.
+  function repatchPhase(job) {
+    if (job.state === 'starting') return 'Starting';
+    if (job.state === 'queued') return 'Queued';
+    if (job.state === 'cancelling') return 'Cancelling';
+    if (job.can_cancel === false && /^Verifying\b/.test(job.stage)) return 'Verifying';
+    if (job.label === 'Fix checked mods') return 'Replacing originals';
+    if (job.can_cancel === false) return 'Finishing';
+    if (job.label === 'Save repaired copies') return 'Preparing copies';
+    if (job.label === 'Repatch mod') {
+      if (/^Rebuilding\b/.test(job.stage)) return 'Rebuilding assets';
+      if (/^Packing\b/.test(job.stage)) return 'Packing';
+      if (/^Verifying\b/.test(job.stage)) return 'Verifying';
+      return 'Repatching';
+    }
+    return /^Finding mod packages/.test(job.stage) ? 'Finding packages' : 'Checking mods';
+  }
+  function cancelAction(job, fallback) {
+    const button = el('button', job.can_cancel || job.kind === 'repatch' ? 'Cancel' : 'Finishing file publication…', 'btn');
+    button.type = 'button';
+    button.dataset.jobAction = 'cancel';
+    button.setAttribute('aria-description', 'Cancel the entire job.');
+    button.disabled = !job.can_cancel || job.state === 'cancelling';
+    button.addEventListener('click', async () => {
+      if (!button.isConnected || job.project !== window.atelierProject()) return;
+      if (document.activeElement === button) fallback.focus({preventScroll: true});
+      button.disabled = true;
+      button.setAttribute('aria-busy','true');
+      try { await cancel(job); await refresh(); }
+      catch (error) { window.toast?.(error.message, 'warning'); }
+      finally {
+        button.removeAttribute('aria-busy');
+        const latest = current(job.kind, job.project, job.id);
+        button.disabled = !latest?.can_cancel || latest.state === 'cancelling';
+      }
+    });
+    return button;
+  }
+  const pendingSkips = new Set();
+  function skipAction(job, fallback, update) {
+    const candidate = job.skip_mod;
+    const button = el('button', candidate.pending ? 'Skipping this mod…' : 'Skip this mod', 'btn');
+    button.type = 'button';
+    button.dataset.jobAction = 'skip';
+    button.title = 'Skip ' + candidate.name + ' and continue';
+    button.setAttribute('aria-description', button.title);
+    button.disabled = candidate.pending;
+    // Do not silently retarget a focused or held button to the next package.
+    const key = JSON.stringify([job.project, job.id, candidate.token]);
+    button.addEventListener('click', async () => {
+      const latest = current('repatch', window.atelierProject(), job.id);
+      if (!button.isConnected || pendingSkips.has(key) || latest?.project !== job.project ||
+          latest?.state !== 'running' || latest.can_cancel === false ||
+          latest.skip_mod?.token !== candidate.token || latest.skip_mod.pending) return;
+      pendingSkips.add(key);
+      if (document.activeElement === button) fallback.focus({preventScroll:true});
+      button.disabled = true;
+      try {
+        const response = await request('/api/jobs/' + encodeURIComponent(job.id) + '/skip_mod', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({token:candidate.token}),
+        }, job.project);
+        if (response.job && keyOf(response.job) === keyOf(job)) {
+          const next = notify(response.job);
+          if (button.isConnected && active.has(next.state)) update(next);
+        }
+        await refresh();
+        if (!response.ok) window.toast?.(response.error || 'That mod is no longer active.', 'warning');
+      } catch (error) {
+        window.toast?.(error.message, 'warning');
+      } finally {
+        pendingSkips.delete(key);
+        if (button.isConnected) button.disabled = !!current('repatch', job.project, job.id)?.skip_mod?.pending;
+      }
+    });
+    return button;
+  }
+  // Keep the same header, status node and measured bar while either view
+  // follows this job. Only the package-local control is keyed to the Skip token.
+  const repatchRows = new WeakMap();
+  function repatchHeader(target, initial, inActivity = false) {
+    const header = el('div', undefined, 'job-progress');
+    const line = el('div', undefined, inActivity ? 'job-progress-line' : 'job-progress-line repatch-progress-line');
+    const name = el('strong', initial.label, 'job-name');
+    const identity = el('small', undefined, 'job-identity');
+    const state = el('span', undefined, 'job-state');
+    const phase = el('span', undefined, 'job-phase');
+    phase.setAttribute('role','status');
+    phase.setAttribute('aria-live','polite');
+    phase.setAttribute('aria-atomic','true');
+    phase.tabIndex = -1;
+    phase.dataset.jobAction = 'status';
+    const spinner = el('span', undefined, 'spinner');
+    spinner.setAttribute('aria-hidden','true');
+    state.append(phase);
+    line.append(name, identity, state);
+    const detail = el('div', undefined, 'job-current');
+    const currentFile = el('span', undefined, 'job-detail');
+    const ordinal = el('span', undefined, 'job-position');
+    const stage = el('span', undefined, 'job-stage');
+    const file = el('span', undefined, 'job-file');
+    const counts = el('span', undefined, 'job-count');
+    currentFile.append(ordinal, stage, file);
+    detail.append(currentFile, counts);
+    const bar = el('progress');
+    const actions = el('div', undefined, 'job-actions');
+    header.append(line, detail, actions);
+    target.replaceChildren(header);
+    const cancel = inActivity && cancelAction(initial, phase);
+    if (inActivity) {
+      if (window.openRepatcher) linkRepatch(target, initial, actions);
+      actions.append(cancel);
+    }
+    let skip, skipKey;
+    const put = (node, value) => { if (node.textContent !== value) node.textContent = value; };
+    function update(job) {
+      const label = job.label || initial.label;
+      const single = label === 'Repatch mod';
+      const count = repatchProgress(job);
+      const candidate = job.state === 'running' && job.can_cancel !== false && job.skip_mod?.token ? job.skip_mod : null;
+      put(name, label);
+      put(identity, job.id ? 'Job ' + job.id.slice(0, 8) : '');
+      if (identity.hidden !== !job.id) identity.hidden = !job.id;
+      if (job.id && identity.title !== job.id) identity.title = job.id;
+      put(phase, repatchPhase({...job, label}));
+      put(ordinal, count?.position ? (single ? 'Asset ' : 'Mod ') + count.position + ' of ' + count.total + ' · ' : '');
+      const step = job.stage || '';
+      put(stage, step);
+      put(file, candidate?.name && !step.includes(candidate.name) ? candidate.name : '');
+      put(counts, count ? count.completed + ' of ' + count.total + ' processed' : '');
+      if (counts.hidden !== !count) counts.hidden = !count;
+      if (count) {
+        spinner.remove();
+        const unit = single ? 'Assets processed' : label === 'Check mods folder'
+          ? 'Mod packages checked' : 'Mods processed';
+        if (bar.getAttribute('aria-label') !== unit) bar.setAttribute('aria-label', unit);
+        if (bar.getAttribute('aria-valuetext') !== counts.textContent)
+          bar.setAttribute('aria-valuetext', counts.textContent);
+        if (bar.max !== count.total) bar.max = count.total;
+        if (!bar.hasAttribute('value') || bar.value !== count.completed) bar.value = count.completed;
+        if (!bar.parentNode) actions.before(bar);
+      } else {
+        bar.remove();
+        if (!inActivity && !spinner.parentNode) line.prepend(spinner);
+      }
+      const key = candidate && JSON.stringify([candidate.token, candidate.pending]);
+      if (skipKey !== key) {
+        if (skip && document.activeElement === skip) phase.focus({preventScroll:true});
+        skip?.remove();
+        skip = candidate && skipAction(job, phase, update);
+        if (skip) actions.insertBefore(skip, cancel || null);
+        skipKey = key;
+      }
+      if (cancel) {
+        const locked = !job.can_cancel || job.state === 'cancelling' || cancel.hasAttribute('aria-busy');
+        if (locked && document.activeElement === cancel) phase.focus({preventScroll:true});
+        if (cancel.disabled !== locked) cancel.disabled = locked;
+      }
+    }
+    update(initial);
+    return update;
+  }
   function updateRowProgress(row, job) {
     const stage = row.querySelector('.job-stage'), counts = row.querySelector('.job-count');
     const step = job.stage || '';
     const total = Number(job.total), current = Number(job.current) || 0;
     if (stage.textContent !== step) stage.textContent = step;
-    let countText = total > 0 ? current + ' / ' + total : '';
-    if (job.kind === 'repatch' && active.has(job.state)) {
-      const count = repatchProgress(job);
-      countText = count ? count.completed + ' of ' + count.total + ' processed' : '';
-    }
+    // Terminal Repatch snapshots can retain the last ordinal even on Cancel.
+    // Only the result below can say how many items actually finished.
+    const countText = job.kind !== 'repatch' && total > 0 ? current + ' / ' + total : '';
     if (counts.textContent !== countText) counts.textContent = countText;
     if (counts.hidden !== !countText) counts.hidden = !countText;
   }
@@ -667,9 +828,11 @@
       if (row !== cursor) body.insertBefore(row, cursor);
       cursor = row.nextElementSibling;
       const {stage: step, current, total, updated, updated_at, ...structure} = job;
-      const shape = JSON.stringify(structure);
+      const liveRepatch = job.kind === 'repatch' && active.has(job.state);
+      const shape = liveRepatch ? 'live-repatch' : JSON.stringify(structure);
       if (rowShapes.get(row) === shape) {
-        updateRowProgress(row, job);
+        if (liveRepatch) repatchRows.get(row)(job);
+        else updateRowProgress(row, job);
         const kept = rowGlyphs.get(keyOf(job));
         if (kept) kept.used = true;
         continue;
@@ -683,6 +846,12 @@
       row.replaceChildren();
       row.classList.remove('job-repatch');
       row.onclick = null;
+      if (liveRepatch) {
+        repatchRows.set(row, repatchHeader(row, job, true));
+        decorateState(row, job);
+        continue;
+      }
+      repatchRows.delete(row);
       // The label carries the outcome; the glyph beside it only gives it character.
       const warned = jobGlyph(job) === 'warning', state = el('span', warned ? 'Succeeded with warnings' : job.state, 'job-state');
       if (warned) state.dataset.outcome = 'warning';
@@ -725,46 +894,9 @@
       const outputPath = result.replacement?.path || result.pak_path || result.pak;
       if (outputPath) row.append(el('p', outputPath, 'job-path'));
       const actions = active.has(job.state) && !job.local ? el('div', undefined, 'job-actions') : null;
-      if (actions && job.kind === 'repatch' && window.openRepatcher) linkRepatch(row, job, actions);
-      if (actions && ['export','import'].includes(job.kind)) linkRunningJob(job, actions);
-      if (job.state === 'running' && job.can_cancel !== false && job.skip_mod?.token) {
-        const candidate = job.skip_mod;
-        const button = el('button', candidate.pending ? 'Skipping this mod…' : 'Skip this mod', 'btn');
-        button.type = 'button';
-        button.dataset.jobAction = 'skip';
-        button.title = 'Skip ' + candidate.name + ' and continue';
-        button.disabled = candidate.pending;
-        button.addEventListener('click', async () => {
-          // Disabling the focused button drops keyboard focus to the page body.
-          if (document.activeElement === button) stage.focus({preventScroll: true});
-          button.disabled = true;
-          try {
-            const response = await request('/api/jobs/' + encodeURIComponent(job.id) + '/skip_mod', {
-              method: 'POST', headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({token: candidate.token}),
-            }, job.project);
-            if (response.job) notify(response.job);
-            await refresh();
-            if (!response.ok) window.toast?.(response.error || 'That mod is no longer active.', 'warning');
-          } catch (error) {
-            window.toast?.(error.message, 'warning');
-          } finally {
-            if (button.isConnected) button.disabled = candidate.pending;
-          }
-        });
-        actions.append(button);
-      }
       if (actions) {
-        const button = el('button', job.can_cancel ? 'Cancel' : 'Finishing file publication…', 'btn');
-        button.dataset.jobAction = 'cancel';
-        button.disabled = !job.can_cancel || job.state === 'cancelling';
-        button.addEventListener('click', async () => {
-          if (document.activeElement === button) stage.focus({preventScroll: true});
-          button.disabled = true;
-          try { await cancel(job); await refresh(); }
-          catch (error) { toast(error.message, 'warning'); button.disabled = false; }
-        });
-        actions.append(button);
+        if (['export','import'].includes(job.kind)) linkRunningJob(job, actions);
+        actions.append(cancelAction(job, stage));
         row.append(actions);
       } else if (job.kind === 'export') linkExport(row, job);
       if ((job.kind === 'repatch' && (result.batch || Array.isArray(result.packages)
@@ -791,7 +923,7 @@
       const row = focusedRow.isConnected ? focusedRow : null;
       const controls = [...(row?.querySelectorAll('button:not(:disabled), summary, input, select') || [])];
       // Never transfer a missing action to its neighbour (especially Cancel).
-      const target = controls.find(node => action(node) === focusAction) || row?.querySelector('.job-stage') || body.parentElement;
+      const target = controls.find(node => action(node) === focusAction) || row?.querySelector('[data-job-action="status"]') || body.parentElement;
       target.focus({preventScroll: true});
       if (target.type === 'search' && Number.isInteger(caret)) target.setSelectionRange(caret, caret);
     }
@@ -900,7 +1032,7 @@
     },
   };
   window.AtelierJobs = {
-    repairFilters, repairCategory, repairDiagnostics, appendRepairConflicts, repatchProgress,
+    repairFilters, repairCategory, repairDiagnostics, appendRepairConflicts, repatchProgress, repatchHeader,
     current, beginLocal, bindHandoff,
     projectChanged() {
       updateActivity();

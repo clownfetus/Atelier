@@ -155,6 +155,157 @@ class RepairActivityTest(unittest.TestCase):
                     && button.clientHeight === peer.clientHeight && button.scrollWidth <= button.clientWidth;
             }"""))
 
+    def test_package_ticks_are_readable_but_only_a_major_phase_changes_the_live_status(self):
+        page = self.page
+        page.evaluate("folder.total=394")
+        self.activity.press('Enter')
+        status = self.row.get_by_role('status')
+        self.assertEqual(status.inner_text(), 'Checking mods')
+        session = page.context.new_cdp_session(page)
+
+        def watch(surface):
+            # Chromium's live-region contract, not a claim about audible screen reader output.
+            region = surface.get_by_role('status')
+            expect(region).to_have_text('Checking mods')
+            expect(page.get_by_role('status').filter(has_text='Checking mods')).to_have_count(1)
+            self.assertEqual(surface.locator('[role=status], [aria-live]').count(), 1)
+            props = region.evaluate("""target => {
+                window.trackedPhase = target;
+                window.phases = [];
+                new MutationObserver(()=>phases.push(target.textContent))
+                    .observe(target,{subtree:true,childList:true,characterData:true});
+                return target.getAttribute('aria-live');
+            }""")
+            self.assertEqual(props, 'polite')
+            target = session.send('Runtime.evaluate', {'expression':'trackedPhase'})['result']['objectId']
+            node = session.send('Accessibility.getPartialAXTree', {
+                'objectId':target, 'fetchRelatives':False})['nodes'][0]
+            self.assertFalse(node['ignored'])
+            self.assertEqual(node['role']['value'], 'status')
+            properties = {p['name']:p['value']['value'] for p in node['properties']}
+            self.assertEqual(properties['live'], 'polite')
+            self.assertTrue(properties['atomic'])
+            self.assertFalse(region.locator('progress, button, .job-stage, .job-count').count())
+
+        watch(self.row)
+        page.evaluate("""async () => {
+            for(let n=3; n<=214; n++) {
+                const name = 'Coat_'+n+'.utoc';
+                Object.assign(folder,{current:n, stage:'Checking '+name,
+                    skip_mod:{name,token:'token-'+n,pending:false}});
+                await AtelierJobs.refresh();
+            }
+            folder.stage = 'Scanning material imports (32/64).';
+            await AtelierJobs.refresh();
+        }""")
+        self.assertTrue(page.evaluate('trackedPhase.isConnected && phases.length===0'))
+        expect(self.row).to_contain_text('Coat_214.utoc')
+        page.evaluate("""async () => {
+            window.barUpdates = 0;
+            const bar = document.querySelector('.job-row progress');
+            new MutationObserver(()=>barUpdates++).observe(bar,{attributes:true});
+            for (const n of [33,34,35]) {
+                folder.stage = 'Scanning material imports ('+n+'/64).';
+                await AtelierJobs.refresh();
+            }
+        }""")
+        self.assertEqual(page.evaluate('barUpdates'), 0)
+        resume = self.row.get_by_role('button', name='Open Repatch')
+        resume.press('Enter')
+        watch(self.result)
+        for surface in (self.row, self.result):
+            expect(surface.locator('.job-identity')).to_have_text('Job folder')
+            expect(surface.locator('.job-stage')).to_have_text('Scanning material imports (35/64).')
+            expect(surface.locator('.job-count')).to_have_text('213 of 394 processed')
+            expect(surface.locator('progress')).to_have_attribute('value', '213')
+            expect(surface.locator('progress')).to_have_attribute('max', '394')
+            expect(surface).to_contain_text('Coat_214.utoc')
+        page.evaluate("""Object.assign(folder,{current:394, stage:'Checking Final.utoc',
+            skip_mod:{name:'Final.utoc',token:'last',pending:false}})""")
+        expect(self.result.locator('progress')).to_have_attribute('value','393')
+        self.assertTrue(page.evaluate("trackedPhase.isConnected && phases.length===0"))
+        page.evaluate("Object.assign(folder,{can_cancel:false,stage:'Verifying copies',skip_mod:null})")
+        expect(self.result.get_by_role('status')).to_have_text('Verifying')
+        expect(self.result.locator('progress')).to_have_count(0)
+        self.assertEqual(page.evaluate('phases'), ['Verifying'])
+        page.keyboard.press('Escape')
+        expect(resume).to_be_focused()
+        expect(status).to_have_text('Verifying')
+        self.assertEqual(page.evaluate('posts'), [])
+
+    def test_repatch_skip_is_local_to_the_displayed_package_and_cancel_stays_in_activity(self):
+        page = self.page
+        page.set_viewport_size({'width':819,'height':614})
+        page.evaluate("""() => {
+            folder.stage = 'Scanning material imports (30/64).';
+            folder.skip_mod.name = 'Unusually_long_'+'Outfit_'.repeat(14)+'Gloves.utoc';
+        }""")
+        self.activity.press('Enter')
+        resume = self.row.get_by_role('button', name='Open Repatch')
+        resume.press('Enter')
+        skip = self.result.get_by_role('button', name='Skip this mod')
+        expect(skip).to_be_in_viewport(ratio=1)
+        self.assertIn('Gloves.utoc', skip.get_attribute('aria-description'))
+        self.assertTrue(self.result.evaluate('node=>node.scrollWidth<=node.clientWidth'))
+        expect(self.result.get_by_role('button', name='Cancel')).to_have_count(0)
+        skip.focus()
+        page.evaluate("""window.stale = document.activeElement;
+            folder.skip_mod = {name:'Cape.utoc',token:'cape',pending:false};""")
+        expect(skip).to_have_attribute('title', 'Skip Cape.utoc and continue')
+        expect(self.result.get_by_role('status')).to_be_focused()
+        page.evaluate('stale.click()')
+        self.assertEqual(page.evaluate('posts'), [])
+        skip.press('Enter')
+        expect(self.result.get_by_role('button', name='Skipping this mod')).to_be_disabled()
+        expect(self.result.get_by_role('status')).to_be_focused()
+        page.get_by_role('button', name='Back to Activity').press('Enter')
+        expect(resume).to_be_focused()
+        cancel = self.row.get_by_role('button', name='Cancel', exact=True)
+        expect(cancel).to_be_enabled()
+        self.assertIn('entire job', cancel.get_attribute('aria-description'))
+        self.assertEqual(page.evaluate('posts'), [['/api/jobs/folder/skip_mod', {'token':'cape'}]])
+
+    def test_cancelled_last_package_is_not_a_completed_count(self):
+        page = self.page
+        self.activity.click()
+        phase = self.row.get_by_role('status')
+        page.evaluate("folder.state='cancelling'; folder.stage='Stopping'; AtelierJobs.refresh()")
+        expect(phase).to_have_text('Cancelling')
+        expect(self.row.locator('progress')).to_have_count(0)
+        expect(self.row.locator('[data-job-action=skip]')).to_have_count(0)
+        expect(self.row.get_by_role('button', name='Cancel', exact=True)).to_be_disabled()
+        page.evaluate("""Object.assign(folder,{state:'cancelled',stage:'Cancelled',can_cancel:false,
+            result:{ok:false,cancelled:true,error:'Operation cancelled.'}}); AtelierJobs.refresh()""")
+        expect(phase).to_have_text('Cancelled')
+        expect(self.row.locator('.job-count')).to_be_hidden()
+        expect(self.row).not_to_contain_text('2 / 2')
+        self.assertEqual(page.evaluate('posts'), [])
+
+    def test_resumed_progress_and_skip_are_reachable_in_short_windows(self):
+        page = self.page
+        page.evaluate("""Object.assign(folder,{current:214,total:394,stage:'Scanning material imports (32/64).',
+            skip_mod:{name:'Sample_Outfit_214.utoc',token:'214',pending:false}})""")
+        for width, height, mode in [(536,421,'contrast'), (429,400,'off'), (429,225,'system')]:
+            with self.subTest(size=(width,height), mode=mode):
+                page.set_viewport_size({'width':width, 'height':height})
+                self.set_motion(mode)
+                self.activity.press('Enter')
+                resume = self.row.get_by_role('button', name='Open Repatch')
+                resume.press('Enter')
+                skip = self.result.get_by_role('button', name='Skip this mod')
+                if height >= 400:
+                    expect(self.result.locator('progress')).to_be_in_viewport(ratio=1)
+                    expect(skip).to_be_in_viewport(ratio=1)
+                expect(page.get_by_role('button', name='Back to Activity')).to_be_in_viewport(ratio=1)
+                skip.focus()
+                expect(skip).to_be_in_viewport(ratio=1)
+                self.assertTrue(self.result.evaluate('node=>node.scrollWidth<=node.clientWidth'))
+                page.keyboard.press('Escape')
+                expect(resume).to_be_focused()
+                expect(resume).to_be_in_viewport(ratio=1)
+                page.keyboard.press('Escape')
+        self.assertEqual(page.evaluate('posts'), [])
+
     def test_job_bookmark_is_static_in_calm_off_and_when_the_system_limits_motion(self):
         page = self.page
         page.set_viewport_size({'width': 819, 'height': 614})

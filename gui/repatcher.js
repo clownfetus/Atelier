@@ -567,40 +567,15 @@
   document.getElementById("repatch-run")?.addEventListener("click", () => runRepatch(false));
 
   function repatchProgress(result, batch, action) {
-    const line = document.createElement("div");
-    line.className = "repatch-progress-line";
-    line.setAttribute("role", "status");
-    const spinner = document.createElement("span");
-    spinner.className = "spinner";
-    spinner.setAttribute("aria-hidden", "true");
-    const label = document.createElement("span");
-    label.textContent = !batch ? "Repatching…" : action === "copy" ? "Saving repaired copies…"
+    const stage = !batch ? "Repatching…" : action === "copy" ? "Saving repaired copies…"
       : action === "fix" ? "Replacing checked mods…" : "Checking mods for moved textures…";
-    line.append(spinner, label);
-    result.replaceChildren(line);
-    let bar;
-    return job => {
-      const count = window.AtelierJobs.repatchProgress(job);
-      if (count) {
-        const {total, position, completed} = count;
-        if (!bar) {
-          bar = document.createElement("progress");
-          bar.setAttribute("aria-label", !batch ? "Assets processed" : action === "copy" ? "Copies saved"
-            : action === "fix" ? "Mods processed" : "Mod packages checked");
-          spinner.remove();
-        }
-        bar.max = total;
-        bar.value = completed;
-        if (!bar.isConnected) result.append(bar);
-        label.textContent = position < 1 ? job.stage : `${batch ? "Mod" : "Asset"} ${position} of ${total} · ${job.stage}`;
-      } else {
-        // A single package or the final verification/save has no useful partial count.
-        bar?.remove();
-        bar = null;
-        if (!spinner.isConnected) line.prepend(spinner);
-        if (job.stage) label.textContent = job.stage;
-      }
-    };
+    if (!window.AtelierJobs?.repatchHeader) {
+      result.textContent = stage;
+      return () => {};
+    }
+    const label = !batch ? "Repatch mod" : action === "copy" ? "Save repaired copies"
+      : action === "fix" ? "Fix checked mods" : "Check mods folder";
+    return window.AtelierJobs.repatchHeader(result, {label, stage, state:"starting"});
   }
 
   async function runRepatch(batch, fixing = false, existing = null) {
