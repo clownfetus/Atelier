@@ -362,14 +362,14 @@
 <div class="overlay" id="viewport-overlay">
   <div id="viewport-box" role="dialog" aria-modal="true" aria-labelledby="viewport-title">
     <div id="viewport-head">
-      <div class="vp-workspace-identity"><span class="vp-workspace-label"><i data-lucide="box" size="15"></i><span id="viewport-workspace-label">Model Studio</span></span><h2><img id="viewport-hero-logo" class="hero-emblem" alt="" hidden><span id="viewport-title">3D Preview</span></h2></div>
+      <div class="vp-workspace-identity"><span class="vp-workspace-label"><i data-lucide="box" size="15"></i><span id="viewport-workspace-label">Model Studio</span></span><h2><span class="vp-costume-art" aria-hidden="true"><img id="viewport-skin-icon" alt="" hidden><img id="viewport-hero-logo" class="hero-emblem" alt="" hidden></span><span id="viewport-title">3D Preview</span></h2></div>
       <div id="viewport-view-actions" role="group" aria-label="View options">
         <button id="viewport-panels" type="button" aria-expanded="true" aria-controls="assembly-geometry viewport-materials assembly-textures">Hide panels</button>
         <button id="viewport-showcase" type="button" aria-pressed="false">Showcase</button>
       </div>
       <span id="viewport-unsaved" role="status"></span>
       <button id="viewport-mat-save" aria-describedby="viewport-save-feedback" disabled>Save changes</button>
-      <details id="viewport-capture-menu" class="vp-menu"><summary title="Capture an image or turntable"><i data-lucide="camera" size="18"></i><span>Capture</span></summary><div class="vp-popover vp-capture-panel">
+      <details id="viewport-capture-menu" class="vp-menu"><summary title="Capture an image or turntable" aria-label="Capture"><i data-lucide="camera" size="18"></i><span>Capture</span></summary><div class="vp-popover vp-capture-panel">
         <h3>Capture this view</h3>
         <label>Image name<input id="viewport-capture-name" maxlength="100" placeholder="Edited skin"></label>
         <button id="viewport-poster">Save poster PNG</button><button id="viewport-share-card" type="button" title="Use a static halftone trim in the footer only">Save share card PNG</button><button id="viewport-spec-sheet">Save spec sheet PNG</button><button id="viewport-turnaround">Save turnaround sheet PNG</button><button id="viewport-turntable">Save turntable WebP</button><button id="viewport-turntable-webm">Save turntable WebM</button>

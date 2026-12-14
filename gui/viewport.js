@@ -1747,6 +1747,7 @@ async function buildChromaPicker(skinId, meshGameRel) {
   sel.onchange = async () => {
     if (!(await canLeave())) { sel.value = chromaSkin || skinId; return; }
     chromaSkin = sel.value;
+    showStudioIdentity(chromaSkin, sel.selectedOptions[0]?.textContent);
     $('viewport-status').textContent = `Materials: ${sel.selectedOptions[0]?.textContent || chromaSkin}`;
     loadMaterials(chromaSkin);
     rememberWorkspace();
@@ -2642,6 +2643,20 @@ function studioTitle(skinId, title) {
   return title && !/^3D Preview\b/i.test(title) ? title : skinId ? `Skin ${skinId}` : 'Mesh preview';
 }
 
+function showStudioIdentity(skinId, title, sourceTile) {
+  const full = studioTitle(skinId, title), heading = $('viewport-title');
+  // Keep textContent intact for saved Workspace titles and capture filenames.
+  // Compact chrome drops only the redundant hero qualifier, never the variant.
+  const owner = window.AtelierRoster?.describe(`Characters/${heroId}/${skinId}`)?.hero?.name;
+  const prefix = owner && full.startsWith(owner + ' / ') ? owner + ' / ' : '';
+  const qualifier = document.createElement('span'), costume = document.createElement('span');
+  qualifier.className = 'vp-title-owner'; qualifier.textContent = prefix;
+  window.AtelierFileLabel(costume, full.slice(prefix.length));
+  heading.title = full; heading.setAttribute('aria-label', full);
+  heading.replaceChildren(qualifier, costume);
+  window.AtelierViewportIdentity?.show(skinId, heroId, sourceTile);
+}
+
 async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=null, intent=null) {
   if (!intent) window.atelierCancelRosterOpen?.();
   if (!(await canLeave()) || (intent && !intent.current())) return;
@@ -2653,8 +2668,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
   meshSkin = skinId; chromaSkin = materialSet;
   updateHeroLogo(/^\d{4}/.exec(skinId)?.[0] || '');
   const _cr = $('viewport-chroma-row'); if (_cr) _cr.style.display = 'none';
-  $('viewport-title').textContent = studioTitle(skinId,title);
-  window.AtelierViewportIdentity?.show(skinId);
+  showStudioIdentity(materialSet || skinId, title, intent?.sourceTile);
   note('');
   inspection.show();
   $('viewport-loading').style.display = 'flex';
@@ -2754,8 +2768,7 @@ async function openMesh(gameRel, name, skinId) {
   meshSkin = _sk; chromaSkin = null;                         // reset the material-set choice
   updateHeroLogo(/characters\/(\d{4})\//i.exec(gameRel)?.[1] || '');
   const _cr = $('viewport-chroma-row'); if (_cr) _cr.style.display = 'none';
-  $('viewport-title').textContent = studioTitle(_sk,name);
-  window.AtelierViewportIdentity?.show(_sk, /characters\/(\d{4})\//i.exec(gameRel)?.[1]);
+  showStudioIdentity(_sk, name);
   note('');
   inspection.show();
   $('viewport-loading').style.display = 'flex';

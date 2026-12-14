@@ -4,7 +4,7 @@
 // user's theme. Artwork is optional catalogue data; anything that fails to load is simply left out.
 (() => {
   'use strict';
-  let token = 0;
+  let token = 0, current = null;
   const $ = id => document.getElementById(id);
   function load(img, sources, stamp, done) {
     if (stamp !== token) return;
@@ -19,13 +19,17 @@
     if (!node && parent) { node = document.createElement(tag); node.id = id; parent[where](node); }
     return node;
   }
-  function show(skinId, heroId) {
-    const box = $('viewport-box'), stamp = ++token;
+  function show(skinId, heroId, sourceTile) {
+    const box = $('viewport-box');
     if (!box) return;
     const skin = /^\d{7}$/.test(skinId || '') ? skinId : '';
     const hero = skin ? skin.slice(0, 4) : (/^\d{4}$/.test(heroId || '') ? heroId : '');
+    // The material pass is a continuation of this model, not a new art request.
+    if (current?.skin === skin && current.hero === hero && !sourceTile) return;
+    current = {skin, hero};
+    const stamp = ++token;
     box.classList.remove('has-skin-colour'); box.style.removeProperty('--vp-skin-colour');
-    const icon = element('viewport-skin-icon', 'img', $('viewport-title')?.parentElement, 'prepend');
+    const icon = $('viewport-skin-icon');
     const card = element('viewport-skin-card', 'figure', $('viewport-materials'), 'prepend');
     const emptyHost = $('viewport-material-empty');
     const emptyArt = emptyHost ? element('viewport-empty-art', 'img', emptyHost, 'prepend') : null;
@@ -51,8 +55,14 @@
       return null;
     };
     const enc = encodeURIComponent;
-    load(icon, [skin && '/api/catalogue/icon/' + enc(skin), skin && '/api/catalogue/badge/' + enc(skin),
-      hero && '/api/catalogue/hero/' + enc(hero) + '/avatar'], stamp, src => {
+    // Use the exact already decoded tile when present. Never borrow a previous
+    // subject, a speculative poster or a different skin's hero fallback.
+    const source = sourceTile?.querySelector('img');
+    const ready = source?.naturalWidth && source.getAttribute('src');
+    const match = ready && /^\/api\/catalogue\/(?:icon|badge|thumbnail|fullskin)\/(\d{7})(?:\?|$)/.exec(ready);
+    const thumbnail = match && match[1] === skin ? ready : '';
+    load(icon, [...new Set([thumbnail, skin && '/api/catalogue/icon/' + enc(skin), skin && '/api/catalogue/badge/' + enc(skin),
+      hero && '/api/catalogue/hero/' + enc(hero) + '/avatar'])], stamp, src => {
       if (stamp !== token) return;
       iconColour = src && accent(icon);
       if (!iconColour && artReady) accent(art);
@@ -80,7 +90,7 @@
     }
   }
   function clear() {
-    token++;
+    token++; current = null;
     for (const id of ['viewport-skin-icon', 'viewport-skin-card', 'viewport-empty-art']) {
       const node = $(id);
       if (node) {
