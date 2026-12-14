@@ -89,6 +89,9 @@ class JobRoutesTest(unittest.TestCase):
                     expect(self.save).to_be_enabled()
                     self.replace.check()
                     pane = self.result.locator('.repatch-mod-list')
+                    # Enough space to see more than a single status line; the
+                    # report must also remain usable after scrolling to its end.
+                    self.assertGreaterEqual(self.result.evaluate('el => el.clientHeight'), 100)
                     pane.evaluate('el=>el.scrollTop=el.scrollHeight')
                     diagnostics = self.result.get_by_role('button', name='Copy repair diagnostics')
                     diagnostics.focus()
@@ -111,6 +114,34 @@ class JobRoutesTest(unittest.TestCase):
                 finally:
                     page.evaluate('cancelAnimationFrame(nextSample)')
                     page.locator('#repatch-close').click()
+
+    def test_short_window_keeps_the_chosen_folder_and_review_reachable(self):
+        page = self.page
+        page.emulate_media(reduced_motion='reduce')
+        folder = 'D:/Fixture/' + 'A long folder name/' * 8 + 'Chosen'
+        for width, height in ((536,421),(429,400),(429,225)):
+            with self.subTest(size=(width,height)):
+                page.set_viewport_size({'width':width,'height':height})
+                page.evaluate("""path=>{
+                    window.api = async () => ({ok:true,path});
+                    openRepatcher();
+                }""",folder)
+                page.locator('#repatch-pick-folder').press('Enter')
+                expect(page.locator('#repatch-file')).to_have_text(folder)
+                expect(page.locator('#repatch-batch-hint')).to_be_hidden()
+                self.check.press('Enter')
+                page.evaluate("""reply({ok:true,checked:1,fixable:1,folder_token:'review',
+                    packages:[{id:'a',name:'Coat',ready:true}]})""")
+                row = self.result.get_by_label('Coat')
+                row.focus()
+                expect(row).to_be_in_viewport(ratio=1)
+                diagnostics = self.result.get_by_role('button', name='Copy repair diagnostics')
+                diagnostics.focus()
+                expect(diagnostics).to_be_in_viewport(ratio=1)
+                self.save.focus()
+                expect(self.save).to_be_in_viewport(ratio=1)
+                expect(page.locator('#repatch-close')).to_be_in_viewport(ratio=1)
+                page.keyboard.press('Escape')
 
     def test_replace_names_the_exact_commit_even_when_selected_mods_are_filtered_out(self):
         page = self.page

@@ -222,12 +222,46 @@
   #repatch-overlay .repatch-body { padding-inline: 10px; }
   #repatch-overlay .repatch-modes .btn { padding-inline: 6px; }
   #repatch-overlay .repatch-head .sb-clear { margin-inline-start: auto; }
+  /* Give the lower report real space. Pair each choice with its action and
+     let the hint or exact folder path use the full line, even at 429px. */
+  #repatch-overlay[data-scope="folder"] .repatch-body {
+    display: grid; grid-template-columns: 18px minmax(0, 1fr) 46%;
+    grid-template-rows: repeat(4, auto) 1fr; align-items: center; gap: 4px 6px;
+    grid-template-areas:
+      "picker picker check"
+      "hint hint hint"
+      "switch label commit"
+      "destination destination destination"
+      "report report report";
+  }
+  #repatch-overlay[data-scope="folder"] :is(.repatch-pickers, .repatch-batch, .repatch-option, .repatch-option > span) {
+    display: contents;
+  }
+  #repatch-pick-folder { grid-area: picker; }
+  #repatch-batch { grid-area: check; }
+  #repatch-overlay .repatch-pickers:has(#repatch-file:not([hidden]):not(:empty)) + #repatch-folder #repatch-batch-hint {
+    display: none;
+  }
+  #repatch-overlay[data-scope="folder"] #repatch-file { padding: 2px 6px; max-height: 2.5em; }
+  #repatch-file, #repatch-batch-hint { grid-area: hint; }
+  #repatch-replace-folder { grid-area: switch; margin: 0; }
+  #repatch-folder-label { grid-area: label; }
+  #repatch-fix-folder { grid-area: commit; }
+  #repatch-folder-label, #repatch-fix-folder { text-wrap: balance; }
+  #repatch-folder-destination { grid-area: destination; min-height: auto; line-height: 1.35; }
+  #repatch-overlay[data-scope="folder"] #repatch-result { grid-area: report; align-self: stretch; }
   #repatch-overlay .repatch-batch .repatch-carbon { display: none; }
   #repatch-overlay .repatch-batch .btn {
     min-block-size: calc(2lh + 10px); padding-block: 4px; line-height: 1.25;
   }
-  #repatch-folder-destination { min-block-size: 3lh; }
 }
 @media (max-width: 475px) {
   #repatch-overlay .repatch-modes { order: 1; flex: 1 0 100%; }
+}
+@media (max-height: 345px) {
+  /* When even one report row would collapse, keep the title and Close in
+     view and let keyboard focus scroll the body to the requested row. */
+  #repatch-overlay[data-scope="folder"] .repatch-result-card:not([data-state="busy"]) {
+    flex: none; min-height: max-content; overflow: visible;
+  }
 }
