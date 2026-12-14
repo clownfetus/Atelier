@@ -898,7 +898,7 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
       if (card.imported) el.title += '\nIn your edit list';
       el.insertBefore(meta, name);
       el.addEventListener('focus', () => showLibrarySpecimen(card));
-      el.addEventListener('pointerdown', () => showLibrarySpecimen(card));
+      el.addEventListener('pointerdown', event => { if (!isHistoryButton(event)) showLibrarySpecimen(card); });
       el.addEventListener('contextmenu', () => showLibrarySpecimen(card));
     }
     if (card.type === "asset" && card.file_type === "mesh") {
@@ -914,7 +914,7 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     const decorated = AtelierLibraryTools.decorate(card, el, wrapper);
     if (card.type === 'asset' && decorated !== el) {
       decorated.addEventListener('focusin', () => showLibrarySpecimen(card));
-      decorated.addEventListener('pointerdown', () => showLibrarySpecimen(card));
+      decorated.addEventListener('pointerdown', event => { if (!isHistoryButton(event)) showLibrarySpecimen(card); });
     }
     return decorated;
   }
@@ -1121,8 +1121,15 @@ document.getElementById("search-input").addEventListener("input", () => {
 });
 
 // Side buttons belong to the app, not the embedded browser's page history.
+function isHistoryButton(event) { return event.button === 3 || event.button === 4; }
+// Do not let a side-button press focus whichever card happens to sit under
+// the pointer. The subsequent release must bookmark the user's actual focus.
+document.addEventListener('mousedown', e => {
+  if (isHistoryButton(e) && document.body.dataset.page === 'library' &&
+      !document.querySelector('.overlay.active, dialog[open]')) e.preventDefault();
+}, {capture:true});
 document.addEventListener('mouseup', e => {
-  if (e.button !== 3 && e.button !== 4) return;
+  if (!isHistoryButton(e)) return;
   e.preventDefault();
   if (document.body.dataset.page !== 'library' || document.querySelector('.overlay.active, dialog[open]')) return;
   document.getElementById(e.button === 3 ? 'btn-back' : 'btn-forward').click();
