@@ -103,11 +103,7 @@
       // At short heights, open each task at its heading so the check status
       // and then the first repair match are visible above the installed filter.
       const section = event.target;
-      if (!open || !section.open || !section.matches('#md-repair > details, #md-repair-results > details')) return;
-      const area = panel.querySelector('.md-maintenance');
-      if (area.scrollHeight > area.clientHeight) {
-        area.scrollTop += section.getBoundingClientRect().top - area.getBoundingClientRect().top - 8;
-      }
+      if (section.matches('#md-repair > details, #md-repair-results > details')) showTask(section);
     }, true);
     panel.querySelector('#md-repair-run').addEventListener('click', () => repairTextures(true));
     panel.querySelector('#md-search').addEventListener('input', event => {
@@ -115,6 +111,14 @@
       render();
     });
     return panel;
+  }
+
+  function showTask(section) {
+    if (!open || !section.open || !section.isConnected) return;
+    const area = panel.querySelector('.md-maintenance');
+    if (area.scrollHeight > area.clientHeight) {
+      area.scrollTop += section.getBoundingClientRect().top - area.getBoundingClientRect().top - 8;
+    }
   }
 
   function showError(message) {
@@ -278,12 +282,17 @@
     const button = panel.querySelector(replace ? '#md-repair-run' : '#md-repair-scan');
     const restore = document.activeElement === button;
     const keepFocus = () => {
-      if (restore && open && document.activeElement === document.body && !button.disabled) button.focus();
+      if (!restore || !open) return;
+      if (document.activeElement === document.body && !button.disabled) button.focus({preventScroll: true});
+      // A result can be the first thing that overflows the maintenance area.
+      // Do not pull someone back if they moved on to search or the list.
+      if (document.activeElement === button) showTask(button.closest('details'));
     };
     showError('');
     status.textContent = replace ? 'Checking mods before replacing any files.' : 'Checking installed mods.';
     rows.replaceChildren();
     render();
+    if (restore) showTask(button.closest('details'));
     try {
       const result = await window.AtelierJobs.run('/api/mod_repair/texture_paths', {
         project, method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({replace}),

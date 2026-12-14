@@ -69,7 +69,7 @@ class InstalledRepairDrawerTest(unittest.TestCase):
 
     def test_long_scan_preserves_installed_search_and_focused_row_across_refresh(self):
         page = self.page
-        for width, height in ((1024, 768), (819, 614)):  # 1024 x 768 at 100% and 125%
+        for width, height in ((819, 614), (1024, 768)):  # 1024 x 768 at 125% and 100%
             with self.subTest(width=width):
                 page.set_viewport_size({'width': width, 'height': height})
                 page.evaluate("""() => {
@@ -86,6 +86,7 @@ class InstalledRepairDrawerTest(unittest.TestCase):
                 scan.click()
                 expect(scan).to_be_in_viewport(ratio=1)
                 expect(page.locator('#md-repair-status')).to_be_in_viewport(ratio=1)
+                expect(page.get_by_text('Repair details', exact=True)).to_be_in_viewport(ratio=1)
                 page.get_by_text('Repair details', exact=True).click()
                 expect(page.locator('#md-repair-results li').first).to_be_in_viewport(ratio=1)
                 search = page.locator('#md-search')
