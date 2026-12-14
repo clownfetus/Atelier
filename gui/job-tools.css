@@ -95,6 +95,9 @@
    single-package settings have a separate reading surface. */
 #repatch-overlay { --repatch-inset: clamp(8px, 4dvh, 40px); }
 #repatch-overlay .repatch-modal { width: min(680px, 96vw); max-width: 96vw; }
+/* A fast check can finish during the shared dialog entrance. Keep the
+   working edge still from first layout; only the report unfolds. */
+#repatch-overlay[data-scope="folder"] .repatch-modal { align-self: flex-start; translate: none; }
 #repatch-overlay .repatch-head { flex: none; flex-wrap: wrap; padding: 12px 18px; }
 #repatch-overlay .repatch-head h2 { font: var(--type-pane, 600 20px/28px Inter, sans-serif); }
 #repatch-overlay .repatch-head .sb-clear { margin: 0; }
@@ -113,14 +116,23 @@
 #repatch-overlay .repatch-body > :not(.repatch-result-card) { flex: none; }
 #repatch-overlay .repatch-pickers { align-items: center; }
 #repatch-overlay .repatch-file-pill { flex: 1 1 120px; min-width: 0; max-height: 4em; overflow: auto; }
-#repatch-overlay .repatch-batch { gap: 8px; padding: 0; border: 0; }
-#repatch-overlay .repatch-batch .repatch-option { padding: 8px; }
-#repatch-overlay .repatch-batch .btn { min-inline-size: 116px; }
-#repatch-overlay #repatch-fix-folder { min-inline-size: 150px; }
+#repatch-overlay .repatch-batch {
+  display: grid; grid-template-columns: minmax(0, 1fr) min(245px, 46%);
+  gap: 8px; padding: 0; border: 0;
+}
+#repatch-overlay .repatch-batch .repatch-option { padding: 8px; min-width: 0; }
+#repatch-folder-destination { min-block-size: 2lh; }
+#repatch-overlay .repatch-batch .btn {
+  min-inline-size: 0; white-space: normal; padding-inline: 8px; font-variant-numeric: tabular-nums;
+  transition-property: border-color;
+}
 #repatch-overlay [hidden] { display: none !important; }
 #repatch-single:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#repatch-overlay[data-scope="folder"] .repatch-result-card {
+  min-height: 0; overflow: auto; overscroll-behavior: contain; scroll-padding: 4px;
+}
 #repatch-overlay[data-scope="folder"] .repatch-result-card:has(.repatch-reviewed) {
-  flex-direction: column; min-height: 210px; flex: 1 1 auto;
+  flex-direction: column; flex: 1 1 auto;
   border: 0; padding: 0; background: transparent; overflow-wrap: anywhere;
 }
 #repatch-overlay .repatch-reviewed { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
@@ -141,8 +153,22 @@
   #repatch-overlay .repatch-body { gap: 6px; padding-block: 8px; }
   #repatch-overlay .repatch-batch .repatch-option { padding-block: 4px; }
 }
+@media (max-height: 565px), (max-width: 565px) {
+  /* In short windows the report scrolls, never the decision above it. */
+  #repatch-overlay .repatch-reviewed { flex: none; }
+}
 @media (max-width: 565px) {
-  #repatch-overlay .repatch-modes { order: 1; flex: 1 0 100%; }
+  #repatch-overlay { --repatch-inset: 8px; }
+  #repatch-overlay .repatch-head { gap: 6px; padding-inline: 10px; }
+  #repatch-overlay .repatch-body { padding-inline: 10px; }
+  #repatch-overlay .repatch-modes .btn { padding-inline: 6px; }
   #repatch-overlay .repatch-head .sb-clear { margin-inline-start: auto; }
-  #repatch-overlay .repatch-batch .btn { min-inline-size: 0; }
+  #repatch-overlay .repatch-batch .repatch-carbon { display: none; }
+  #repatch-overlay .repatch-batch .btn {
+    min-block-size: calc(2lh + 10px); padding-block: 4px; line-height: 1.25;
+  }
+  #repatch-folder-destination { min-block-size: 3lh; }
+}
+@media (max-width: 475px) {
+  #repatch-overlay .repatch-modes { order: 1; flex: 1 0 100%; }
 }

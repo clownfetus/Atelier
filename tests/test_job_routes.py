@@ -51,6 +51,144 @@ class JobRoutesTest(unittest.TestCase):
         self.result = page.locator('#repatch-result')
         self.activity = page.locator('#job-activity')
 
+    def test_folder_chrome_is_stationary_even_for_an_immediate_result(self):
+        page = self.page
+        # Start at the first layout, not after Playwright has waited for any
+        # entrance motion. Sample the real controls, not the growing report.
+        page.evaluate("""() => {
+            window.positions = () => Object.fromEntries([
+                '.repatch-head','#repatch-title','#repatch-pick-folder','#repatch-batch',
+                '#repatch-fix-folder','#repatch-replace-folder'
+            ].map(sel => {
+                const r = document.querySelector(sel).getBoundingClientRect();
+                return [sel,[r.x,r.y,r.right,r.bottom]];
+            }));
+        }""")
+        for width, height, motion in ((1440,900,'no-preference'), (1024,768,'reduce'),
+                                      (819,614,'no-preference'), (640,480,'reduce'),
+                                      (536,421,'reduce'), (429,400,'reduce')):
+            with self.subTest(size=(width,height), motion=motion):
+                page.set_viewport_size({'width':width, 'height':height})
+                page.emulate_media(reduced_motion=motion)
+                start = page.evaluate("""() => {
+                    openRepatcher({repairFolder:true});
+                    window.framesSeen = [];
+                    const sample = () => {
+                        framesSeen.push(positions());
+                        window.nextSample = requestAnimationFrame(sample);
+                    };
+                    sample();
+                    return framesSeen[0];
+                }""")
+                try:
+                    self.check.press('Enter')
+                    expect(self.save).to_be_disabled()
+                    page.evaluate("""reply({ok:true,checked:394,fixable:394,folder_token:'check',
+                        packages:Array.from({length:394},(_,i)=>({name:'Coat '+i,id:'m'+i,ready:true}))})""")
+                    expect(self.save).to_be_focused()
+                    expect(self.save).to_be_enabled()
+                    self.replace.check()
+                    pane = self.result.locator('.repatch-mod-list')
+                    pane.evaluate('el=>el.scrollTop=el.scrollHeight')
+                    diagnostics = self.result.get_by_role('button', name='Copy repair diagnostics')
+                    diagnostics.focus()
+                    expect(diagnostics).to_be_in_viewport(ratio=1)
+                    expect(self.check).to_be_in_viewport(ratio=1)
+                    expect(self.save).to_be_in_viewport(ratio=1)
+                    self.save.press('Enter')
+                    expect(self.save).to_be_disabled()
+                    page.evaluate("""reply({ok:true,fixed:394,
+                        packages:[{name:'Coat 0',fixed:true,backup:'backed up'}]})""")
+                    expect(self.result).to_contain_text('394 mods replaced')
+                    expect(self.check).to_be_focused()
+                    samples = page.evaluate('()=>[...framesSeen, positions()]')
+                    for selector, rect in start.items():
+                        distance = max(abs(b-a) for frame in samples
+                                       for a,b in zip(rect, frame[selector]))
+                        self.assertLessEqual(distance, 2, (selector, rect, samples[-1][selector]))
+                    self.assertTrue(page.locator('.repatch-body').evaluate(
+                        'e => !e.scrollTop && e.scrollWidth<=e.clientWidth'))
+                finally:
+                    page.evaluate('cancelAnimationFrame(nextSample)')
+                    page.locator('#repatch-close').click()
+
+    def test_replace_names_the_exact_commit_even_when_selected_mods_are_filtered_out(self):
+        page = self.page
+        page.evaluate('openRepatcher({repairFolder:true})')
+        self.check.click()
+        page.evaluate("""reply({ok:true,checked:5,fixable:2,copyable:3,folder_token:'exact',
+            packages:[{id:'a',name:'Coat',ready:true},{id:'b',name:'Hat',ready:true},
+                {id:'zip',name:'Archive',copy_only:'Extract first'},
+                {name:'Uncertain',issues:['No exact match']},{name:'Skipped',skipped:'VFX'}]})""")
+        self.replace.check()
+        expect(self.save).to_have_accessible_name('Back up and replace 2 mods')
+        expect(self.result.get_by_label('Archive')).to_be_disabled()
+        expect(self.result.get_by_label('Uncertain')).to_have_count(0)
+        self.result.get_by_role('searchbox').fill('Coat')
+        self.result.get_by_label('Coat').uncheck()
+        expect(self.result).to_contain_text('1 selected outside this filter')
+        expect(self.save).to_have_text('Back up and replace 1 mod')
+        self.result.get_by_role('searchbox').clear()
+        self.result.get_by_label('Hat').uncheck()
+        expect(self.save).to_be_disabled()
+        expect(self.save).to_have_accessible_description(re.compile('Select.*mod'))
+        self.replace.uncheck()
+        expect(self.save).to_have_text('Save copies')
+        expect(self.result.get_by_label('Archive')).to_be_checked()
+        self.result.get_by_label('Hat').check()
+        self.replace.check()
+        self.save.click()
+        self.assertEqual(page.evaluate('posts.at(-1)[1]'), {
+            'folder_repair':True, 'folder_action':'fix', 'package_ids':['b'],
+            'folder_token':'exact', 'background':True})
+        page.evaluate("""reply({ok:false,needs_check:true,error:'The folder or game changed.'})""")
+        expect(self.save).to_be_disabled()
+        expect(self.replace).not_to_be_checked()
+        expect(self.result).to_contain_text('The folder or game changed.')
+        expect(self.save).to_have_accessible_description(re.compile('Check the folder again'))
+        expect(self.check).to_be_focused()
+
+    def test_stale_or_inconsistent_folder_selection_never_offers_replace(self):
+        page = self.page
+        page.evaluate('openRepatcher({repairFolder:true})')
+        for bad in ({'id':'a','name':'Duplicate','ready':True},
+                    {'id':'b','name':'Uncertain','ready':True,'issues':['Not an exact match']},
+                    {'id':'b','name':'Archive','ready':True,'copy_only':'Extract first'}):
+            self.check.click()
+            page.evaluate("""row=>reply({ok:true,checked:2,fixable:2,folder_token:'unusable',
+                packages:[{id:'a',name:'Coat',ready:true},row]})""",bad)
+            expect(self.save).to_be_disabled()
+            expect(self.save).to_have_accessible_description('Selection unavailable. Check the folder again.')
+            expect(self.result.get_by_role('checkbox')).to_have_count(0)
+        self.check.click()
+        page.evaluate("""reply({ok:true,checked:1,fixable:1,folder_token:'used',
+            packages:[{id:'a',name:'Coat',ready:true}]})""")
+        self.replace.check()
+        page.evaluate("window.project='Another'")
+        self.save.click()
+        expect(self.save).to_be_disabled()
+        expect(self.replace).not_to_be_checked()
+        expect(self.save).to_have_accessible_description(re.compile('Project changed'))
+        self.assertTrue(page.evaluate("posts.every(([,p])=>p.folder_action==='check')"))
+
+    def test_cancel_does_not_steal_focus_or_leave_the_previous_review_armed(self):
+        page = self.page
+        page.evaluate('openRepatcher({repairFolder:true})')
+        self.check.click()
+        page.evaluate("""reply({ok:true,checked:1,fixable:1,folder_token:'used',
+            packages:[{id:'a',name:'Coat',ready:true}]})""")
+        self.replace.check()
+        self.check.click()
+        close = page.locator('#repatch-close')
+        close.focus()
+        page.evaluate("""reply({ok:false,cancelled:true,error:'Operation cancelled.'})""")
+        expect(close).to_be_focused()
+        expect(self.save).to_be_disabled()
+        expect(self.replace).not_to_be_checked()
+        expect(self.result).to_contain_text('Operation cancelled.')
+        expect(self.save).to_have_accessible_description(re.compile('Check the folder again'))
+        self.assertTrue(page.evaluate("posts.every(([,p])=>p.folder_action==='check')"))
+
     def test_next_action_only_promotes_verified_eligible_copies(self):
         page = self.page
         page.evaluate('openRepatcher({repairFolder:true})')

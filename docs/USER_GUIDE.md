@@ -178,9 +178,11 @@ Review flagged rows and choose how to save the selected repairs.
 - **Save copies** is the default. It leaves the originals unchanged. Click
   **Show report and copies** to find the report and the **Repaired** folder.
 - To replace files in place, close Marvel Rivals and leave Clean Test. Tick
-  **Replace original mods after fixing**, then click **Replace originals**.
-  Atelier backs up each original before replacing it. The checkbox resets
-  after use and when you choose a different folder.
+  **Replace original mods after fixing**. The button shows the exact count,
+  for example **Back up and replace 2 mods**. It includes selected mods hidden
+  by filters, but never copy-only archives. Click only if that count matches
+  what you want. Atelier backs up each original before replacing it. The
+  checkbox resets after use and when you choose a different folder.
 
 Open **Activity** to revisit individual results, reveal the saved copies or
 choose **Show backup** for a replaced mod. Conflicts and unverified results

@@ -203,7 +203,7 @@ def run_mod_repair_checks(context, url, report, checks):
         replace.uncheck()
         assert result.get_by_role('checkbox', name='Hat.7z').is_checked()
         replace.check()
-        assert fix.inner_text() == 'Replace originals'
+        assert fix.inner_text() == 'Back up and replace 1 mod'
         assert body.evaluate('node => node.scrollWidth <= node.clientWidth')
         page.screenshot(path=str(report / 'repatch-replace-originals.png'), animations='disabled')
         fix.click()
@@ -338,7 +338,7 @@ def _check_live_repatch(page, report, checks):
     filters.select_option('All')
     expect(fix).to_have_text('Save copies')
     panel.locator('#repatch-replace-folder').check()
-    expect(fix).to_have_text('Replace originals')
+    expect(fix).to_have_text('Back up and replace 1 mod')
     expect(fix).to_be_enabled()
     fix.click()
     result.get_by_text('1 mod replaced').wait_for()
