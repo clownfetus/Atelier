@@ -72,3 +72,35 @@
   color: var(--text);
 }
 #setup-issues-detail { white-space: pre-wrap; }
+
+/* File intake. Keep each editor’s original validation and action labels. */
+.intake-state {
+  display: inline-block;
+  font: var(--type-group, var(--studio-type-label));
+  color: var(--text);
+  flex: none;
+}
+.intake-state:is([data-phase="unsupported"], [data-phase="failed"]) { color: var(--status-error-text); }
+.intake-state[data-phase="inspection"] { color: var(--status-warning-text); }
+#mod-archive-list {
+  margin-block: 12px;
+  font: var(--type-body, var(--studio-type-body));
+  color: var(--text);
+}
+#mod-archive-list summary { padding: 8px 0; cursor: pointer; }
+#mod-archive-list li { overflow-wrap: anywhere; font: var(--type-path, var(--studio-type-detail)); }
+.intake-image-review {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+  font: var(--type-body, var(--studio-type-body));
+  color: var(--text);
+}
+.intake-image-review img { grid-row: 1 / span 2; width: 76px; height: 76px; object-fit: contain; }
+.intake-image-review:has(img[hidden]) { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 560px) {
+  .mesh-edit-feedback, .add-asset-feedback { flex-wrap: wrap; }
+  .mesh-edit-feedback .intake-state, .add-asset-feedback .intake-state { flex-basis: 100%; }
+}

@@ -96,6 +96,10 @@ Some mods change the material itself. If the mod uses a different parent materia
 different texture slots, Atelier keeps that setup when it can resolve the references.
 If files are missing, check the note beside the material before exporting.
 
+An Atelier project ZIP without a cooked mod opens in **Inspection only**.
+You can check the first 100 file names without extracting them or changing
+your project. Choose a cooked mod to add editable assets instead.
+
 7z and RAR require the system archive reader. If your Windows build or Linux distribution cannot
 open the archive, extract it locally and choose the resulting folder. Extract archives that need an
 archive password before opening the mod in Atelier.

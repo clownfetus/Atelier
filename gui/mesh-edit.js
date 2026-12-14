@@ -1,7 +1,7 @@
 // Model replacements use the game's skeleton and the same export list as other edits.
 (() => {
   'use strict';
-  let overlay,panel,title,description,status,choose,cancel,preview,input,item,busy=false,opener;
+  let overlay,panel,title,description,status,intake,choose,cancel,preview,input,item,busy=false,opener;
   let targets,bodyList,weaponList,weaponStatus,fitRow,targetGeneration=0,targetRequest;
   let returnContext = {}, busyProject = '', stopWorking = null;
   let content, proofPanel, proofHost, scrub, scrubTime, motionStatus, materialStatus, fitStatus;
@@ -36,6 +36,7 @@
       preview:choices=>replace(active.files,choices,active),
       onDirty:dirty=>{
         active.dirty=dirty;
+        if(!confirmFit.disabled)stage(dirty?'select':'ready');
         if(dirty)confirmFit.checked=false;
         acceptFit.disabled=dirty || !confirmFit.checked || confirmFit.disabled;
       }
@@ -50,13 +51,13 @@
         token:active.token,signal:request.signal,preserved:info.preserved_parts || [],materials:info.material_previews || []
       });
       if(fit!==active || !result)return;
-      confirmFit.disabled=false;
+      stage('ready');confirmFit.disabled=false;
       confirmFit.nextElementSibling.textContent=result.motionAvailable
         ? 'I checked the replacement in motion.'
         : 'I checked the rest pose and understand motion was not checked.';
     }catch(error){
       if(fit!==active)return;
-      motionStatus.textContent='Comparison unavailable. The replacement has not been added.';
+      stage('inspection');motionStatus.textContent='Comparison unavailable. The replacement has not been added.';
       showStatus(error.message+' Open the fitted copy in Blender or try another file.');
     }
   }
@@ -65,7 +66,7 @@
     const active=fit,{target,project}=active;
     busy=true;acceptFit.disabled=discardFit.disabled=blenderFit.disabled=true;cancel.hidden=false;
     choose.disabled=preview.disabled=true;confirmFit.disabled=true;busyProject=project;
-    showStatus('Adding the reviewed replacement to the mod tray.');showMotion();
+    stage('working');showStatus('Adding the reviewed replacement to the mod tray.');showMotion();
     try{
       const result=await AtelierJobs.run('/api/mesh_fit_accept',{
         method:'POST',headers:{'Content-Type':'application/json'},
@@ -76,11 +77,11 @@
       if(project===atelierProject() && overlay.classList.contains('active')){
         refreshSidebarEntry(target.game_rel,target.name,'');renderGrid();returnContext.onChanged?.(target.game_rel);
       }
-      showStatus('Model saved to the mod tray. Nothing was installed in the game.');
+      stage('done');showStatus('Model saved to the mod tray. Nothing was installed in the game.');
       if(returnContext.preserveViewport){busy=false;hide();toast('Replacement added to the mod tray.','success');}
       else if(overlay.classList.contains('active'))preview.focus();
     }catch(error){
-      showStatus(error.message);
+      stage('failed');showStatus(error.message);
       if(fit===active && project===atelierProject()){
         confirmFit.disabled=false;acceptFit.disabled=!confirmFit.checked;
         discardFit.disabled=blenderFit.disabled=false;
@@ -112,6 +113,7 @@
   }
 
   const el=(...args)=>AtelierJobDialogs.el(...args);
+  function stage(phase){window.AtelierIntake?.mark(intake,phase);}
   function showStatus(message,notes=[]){
     status.replaceChildren(el('p',message));
     if(notes.length){
@@ -136,7 +138,7 @@
     item={...target};title.textContent='Replace '+(target.name||'model');description.textContent=target.game_rel;
     choose.textContent=target.kind==='weapon'?'Choose weapon replacement…':'Choose replacement…';input.value='';
     if(importControls.fit_weapon){importControls.fit_weapon.checked=target.kind==='weapon';fitRow.hidden=target.kind!=='weapon';}
-    showStatus('Choose a replacement for '+(target.name||'this model')+'.');
+    stage('select');showStatus('Choose a replacement for '+(target.name||'this model')+'.');
     for(const button of targets.querySelectorAll('button[data-mesh]'))button.setAttribute('aria-pressed',String(button.dataset.mesh===target.game_rel));
   }
   function targetButton(target){
@@ -223,7 +225,7 @@
     preview=el('button','View in 3D','btn');preview.addEventListener('click',()=>{hide();if(!returnContext.preserveViewport)AtelierViewport.openMesh(item.game_rel,item.name);});
     acceptFit=el('button','Use replacement','btn primary');acceptFit.addEventListener('click',publishFit);
     discardFit=el('button','Discard fit','btn');discardFit.addEventListener('click',()=>{
-      resetProof();showStatus('Fit discarded. Your original and saved edits are unchanged.');choose.focus();
+      resetProof();stage('select');showStatus('Fit discarded. Your original and saved edits are unchanged.');choose.focus();
     });
     blenderFit=el('button','Open fitted copy in Blender','btn');blenderFit.addEventListener('click',async()=>{
       if(!fit||busy)return;
@@ -257,7 +259,8 @@
     panel.addEventListener('dragover',event=>{if(!busy&&!fit&&event.dataTransfer?.types.includes('Files'))event.preventDefault();});
     panel.addEventListener('drop',event=>{event.preventDefault();if(!busy&&!fit&&event.dataTransfer?.files.length)replace([...event.dataTransfer.files]);});
 
-    const feedback=el('div',undefined,'mesh-edit-feedback');feedback.append(status);
+    intake=el('strong');intake.id='mesh-intake';
+    const feedback=el('div',undefined,'mesh-edit-feedback');feedback.append(intake,status);
     const footer=el('div',undefined,'mesh-edit-footer');footer.append(feedback,actions);
     panel.append(title,description,content,proofPanel,input,footer);resetProof(false);overlay.append(panel);document.body.append(overlay);
     AtelierJobDialogs.trap(overlay,panel,hide);
@@ -293,7 +296,10 @@
   }
   async function replace(files,choices=null,previous=null){
     if(busy||(fit && fit!==previous) || (previous && previous.project!==atelierProject()))return;
+    const issue=window.AtelierIntake?.modelIssue(files);
+    if(issue){stage('unsupported');showStatus(issue);input.value='';choose.focus();return;}
     if(!previous)for(const control of Object.values(importControls))if(!control.checkValidity()){control.reportValidity();return;}
+    stage('checking');
     const project=atelierProject(),target={...item},form=new FormData();form.append('game_rel',target.game_rel);form.append('review','1');for(const file of files)form.append('files',file,file.name);
     const options=choices || Object.fromEntries(Object.entries(importControls).map(([key,control])=>[key,control.tagName==='SELECT'?control.value:control.type==='number'?control.valueAsNumber:control.checked]));
     form.append('options',JSON.stringify(options));
@@ -309,7 +315,7 @@
         glbCheck=null;
         if(check.cancelled||project!==atelierProject())throw Error('Replacement cancelled; existing edits were kept.');
         if(check.errors?.length){
-          showStatus('GLB structure check failed. Fix the file and choose it again.',check.errors);
+          stage('unsupported');showStatus('GLB structure check failed. Fix the file and choose it again.',check.errors);
           return;
         }
         if(check.skipped)glbNote='Local GLB check skipped; Atelier used its normal mesh checks.';
@@ -327,7 +333,10 @@
       showStatus('Preview only. No changes have been added to the mod tray.', notes);
       if(previous)resetProof();
       void displayProof(result,project,target,files,options);
-    }catch(error){showStatus(error.message);}
+    }catch(error){
+      stage(/not supported|unsupported/i.test(error.message)?'unsupported':'failed');
+      showStatus(error.message);
+    }
     finally{glbCheck=null;stopMotion();busy=false;slotReview.inert=false;choose.disabled=preview.disabled=false;for(const control of [...Object.values(importControls),...targets.querySelectorAll('button')])control.disabled=false;cancel.hidden=true;input.value='';}
   }
   window.AtelierMeshEdit=Object.freeze({add,open,replace});

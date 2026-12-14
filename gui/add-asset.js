@@ -3,7 +3,7 @@
   'use strict';
   const el = (...args) => AtelierJobDialogs.el(...args);
   const prefixes = {texture: 'T_', mesh: 'SK_', material: 'MI_'};
-  let overlay, panel, form, kind, name, exactName, mode, files, fileRow, fileNames, sourceRow, sourceLabel,
+  let overlay, panel, form, intake, kind, name, exactName, mode, files, fileRow, fileNames, sourceRow, sourceLabel,
     source, folder, destination, status, submit, browser, browserItems, browserPath, useFolder,
     up, closeButton, help, browseMode, browseLocation = '', browseRequest = 0, project, busy = false, stopWorking;
   function gamePath(value) { return value.trim().replaceAll('\\', '/').replace(/^\/Game\/Marvel(?:\/|$)/, '').replace(/\/$/, ''); }
@@ -43,6 +43,16 @@
         'Choose a cooked .uasset with its .uexp, .ubulk and .uptnl files when present.');
     const target = [gamePath(folder.value), assetName() || prefix + 'YourName'].filter(Boolean).join('/');
     destination.textContent = '/Game/Marvel/' + target;
+    if (busy) return;
+    const issue = upload ? AtelierIntake.assetIssue([...files.files], kind.value) : '';
+    const needsFile = upload && !files.files.length;
+    const needsSource = !sourceRow.hidden && !source.value.trim();
+    const ready = !issue && !needsFile && !needsSource && !!name.value.trim() && name.validity.valid;
+    AtelierIntake.mark(intake, issue ? 'unsupported' : ready ? 'ready' : 'select');
+    submit.disabled = !ready;
+    message(issue || (needsFile ? 'Choose the file to add.' : needsSource ?
+      (upload ? 'Choose a game texture to use as the template.' : 'Choose a game asset to copy.') :
+      !ready ? 'Enter a valid asset name.' : 'Check the new asset path before adding it.'), !!issue);
   }
   function field(labelText, id, control) {
     const wrap = el('div', undefined, 'add-asset-field');
@@ -140,7 +150,8 @@
     const output = el('div', undefined, 'add-asset-destination'); destination = el('code'); destination.id = 'add-asset-path';
     output.append(el('span', 'New asset path'), destination);
     status = el('p', '', 'add-asset-status'); status.id = 'add-asset-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
-    const feedback = el('div', undefined, 'add-asset-feedback'); feedback.append(status);
+    intake = el('strong'); intake.id = 'add-asset-intake';
+    const feedback = el('div', undefined, 'add-asset-feedback'); feedback.append(intake, status);
     const actions = el('div', undefined, 'add-asset-actions');
     closeButton = button('Cancel', hide); closeButton.dataset.close = 'true';
     submit = el('button', 'Add custom asset', 'btn primary'); submit.type = 'submit'; submit.id = 'add-asset-submit';
@@ -162,7 +173,7 @@
   }
   async function add(event) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || submit.disabled) return;
     if (project !== atelierProject()) { message('Project changed. Close this dialog and click Add asset again.', true); return; }
     const uploading = mode.value === 'file';
     if (uploading && !files.files.length) { message('Choose the file to add first.', true); return; }
@@ -173,6 +184,7 @@
     body.append('source', sourceRow.hidden ? '' : source.value.trim());
     if (uploading) for (const file of files.files) body.append('files', file, file.name);
     busy = true; browser.hidden = true; browseRequest++;
+    AtelierIntake.mark(intake, 'checking');
     const controls = [...form.querySelectorAll('input,select,button')].filter(node => !node.dataset.close);
     const disabled = controls.map(node => node.disabled); controls.forEach(node => node.disabled = true);
     submit.textContent = 'Adding asset…'; closeButton.textContent = 'Hide'; message('Preparing your asset…'); panel.focus();
@@ -182,7 +194,7 @@
         onUpdate: job => { if (project === atelierProject()) message(job.stage); else stopMotion(); }});
       if (!result.ok) throw Error(result.error || 'Could not add the asset.');
       hide(); window.dispatchEvent(new CustomEvent('atelier-asset-added', {detail: {...result, project}}));
-    } catch (error) { message(error.message, true); }
+    } catch (error) { AtelierIntake.mark(intake, 'failed'); message(error.message, true); }
     finally {
       stopMotion();
       busy = false; controls.forEach((node, i) => node.disabled = disabled[i]); submit.textContent = 'Add custom asset';

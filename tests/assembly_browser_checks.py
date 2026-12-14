@@ -820,6 +820,9 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
             with tab.expect_file_chooser() as chooser:
                 action()
             chooser.value.set_files({'name':'authored-diffuse.png','mimeType':'image/png','buffer':authored_pixels})
+            expect(tab.locator('#texture-intake')).to_have_attribute('data-phase', 'ready')
+            expect(tab.locator('#atelier-confirm-body')).to_contain_text(texture)
+            tab.locator('#atelier-confirm-ok').click()
         result = response.value.json()
         assert result['ok'] and result['game_rel'] == texture
         assert response.value.request.headers['x-atelier-project'] == quote(project, safe='')

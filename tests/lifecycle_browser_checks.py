@@ -197,3 +197,114 @@ def check_task_menu(context, url, report, checks):
         checks.append('Menu groups setup, guide and repair, works without catalogue data and resumes only the exact current edit among 394')
     finally:
         tab.close()
+
+
+def check_intakes(context, url, report, checks):
+    from io import BytesIO
+    from pathlib import Path
+    import tempfile
+    import zipfile
+    from PIL import Image
+    from playwright.sync_api import expect
+
+    tab = context.new_page()
+    tab.set_viewport_size({'width': 1024, 'height': 768})
+    tab.emulate_media(reduced_motion='reduce')
+    errors, writes = [], []
+    tab.on('pageerror', lambda error: errors.append(str(error)))
+    target = 'Fixture/Blue/T_Matching'
+    rows = [{'token': 'f', 'game_rel': target, 'file_type': 'texture', 'name': 'T_Matching', 'selected': True}]
+    tab.route('**/api/imported*', lambda route: route.fulfill(json=rows))
+    image = BytesIO()
+    Image.new('RGB', (32, 16), '#185f99').save(image, 'PNG')
+
+    def write(route):
+        writes.append((route.request.url.split('/')[-1], route.request.headers, route.request.post_data_buffer))
+        route.fulfill(json={'ok': True, 'game_rel': target, 'token': 'f'})
+
+    for action in ('replace_texture', 'assets/add', 'mesh_replace', 'mod_open/add'):
+        tab.route('**/api/' + action, write)
+    try:
+        tab.goto(url)
+        tab.wait_for_function("window.AtelierViewport && window.AtelierAssetEditors?.projectAssets().length === 1")
+        current_project = tab.evaluate('encodeURIComponent(atelierProject())')
+        tab.locator('#add-asset-open').click()
+        custom = tab.locator('#add-asset-files')
+        custom.set_input_files({'name': 'Missing.uexp', 'mimeType': '', 'buffer': b'x'})
+        expect(tab.locator('#add-asset-intake')).to_have_attribute('data-phase', 'unsupported')
+        expect(tab.locator('#add-asset-status')).to_contain_text('.uasset')
+        expect(tab.locator('#add-asset-submit')).to_be_disabled()
+        custom.set_input_files({'name': 'Blue.png', 'mimeType': 'image/png', 'buffer': image.getvalue()})
+        expect(tab.locator('#add-asset-intake')).to_have_attribute('data-phase', 'select')
+        tab.locator('#add-asset-source').fill(target)
+        expect(tab.locator('#add-asset-intake')).to_have_attribute('data-phase', 'ready')
+        tab.keyboard.press('Escape')
+        expect(tab.locator('#add-asset-open')).to_be_focused()
+        tab.evaluate("AtelierMeshEdit.open({game_rel:'Fixture/Body', name:'Body'})")
+        model = tab.locator('#mesh-edit-overlay input[type=file]')
+        model.set_input_files({'name': 'wrong.txt', 'mimeType': 'text/plain', 'buffer': b'x'})
+        expect(tab.locator('#mesh-intake')).to_have_attribute('data-phase', 'unsupported')
+        model.set_input_files({'name': 'Blue.uasset', 'mimeType': '', 'buffer': b'x'})
+        expect(tab.locator('#mesh-edit-status')).to_contain_text('.uexp')
+        tab.keyboard.press('Escape')
+        assert not writes, writes
+        checks.append('A wrong model or missing companion stays local; custom asset requires its template and Cancel preserves focus')
+
+        with tempfile.TemporaryDirectory(prefix='atelier-archive-preview-') as folder:
+            archive = Path(folder, 'Project.zip')
+            with zipfile.ZipFile(archive, 'w') as source:
+                source.writestr('.atelier/project.json', b'not parsed or published')
+                source.writestr('Character/Original.png', image.getvalue())
+            tab.route('**/api/mod_open/pick', lambda route: route.fulfill(json={'ok': True, 'path': str(archive)}))
+            tab.locator('#menu-btn').click()
+            tab.get_by_role('button', name='Open a mod…', exact=True).click()
+            tab.locator('#mod-open-pick').click()
+            expect(tab.locator('#mod-open-intake')).to_have_attribute('data-phase', 'inspection')
+            expect(tab.locator('#mod-open-add')).to_be_hidden()
+            tab.locator('#mod-archive-list summary').press('Enter')
+            expect(tab.locator('#mod-archive-list')).to_contain_text('Character/Original.png')
+            expect(tab.locator('#mod-archive-list')).not_to_contain_text('not parsed or published')
+            tab.screenshot(path=str(report / 'lifecycle-archive-inspection.png'))
+            tab.keyboard.press('Escape')
+            expect(tab.locator('#menu-btn')).to_be_focused()
+            assert [p.name for p in Path(folder).iterdir()] == ['Project.zip']
+            assert not writes
+            checks.append('Real ZIP directory inspection lists names only, without unpacking the files or offering to merge the project')
+
+        tab.evaluate("""() => {
+            const decode = HTMLImageElement.prototype.decode;
+            HTMLImageElement.prototype.decode = function() {
+              if (!this.matches('[data-intake-preview]') || window.resumeDecode) return decode.call(this);
+              return new Promise(resolve => {window.resumeDecode = () => resolve(decode.call(this))});
+            };
+        }""")
+        def choose(name, data):
+            tab.locator('#menu-btn').focus()
+            with tab.expect_file_chooser() as picker:
+                tab.evaluate('target => AtelierAssetEditors.replaceTexture(target)', target)
+            picker.value.set_files({'name': name, 'mimeType': 'image/png', 'buffer': data})
+
+        choose('Slow.png', image.getvalue())
+        expect(tab.locator('#texture-intake')).to_have_attribute('data-phase', 'checking')
+        expect(tab.locator('#atelier-confirm-ok')).to_be_disabled()
+        tab.keyboard.press('Escape')
+        expect(tab.locator('#menu-btn')).to_be_focused()
+        tab.evaluate('resumeDecode()')
+        choose('NotAnImage.png', b'not an image')
+        expect(tab.locator('#texture-intake')).to_have_attribute('data-phase', 'unsupported')
+        expect(tab.locator('#atelier-confirm-ok')).to_be_disabled()
+        tab.keyboard.press('Escape')
+        choose('Original.png', image.getvalue())
+        expect(tab.locator('#texture-intake')).to_have_attribute('data-phase', 'ready')
+        expect(tab.locator('#atelier-confirm')).to_contain_text(target)
+        assert not writes
+        tab.screenshot(path=str(report / 'lifecycle-texture-review.png'))
+        tab.locator('#atelier-confirm-ok').press('Enter')
+        tab.wait_for_function("document.body.innerText.includes('Texture replaced')")
+        assert len(writes) == 1 and writes[0][0] == 'replace_texture'
+        assert current_project and writes[0][1]['x-atelier-project'] == current_project
+        assert image.getvalue() in writes[0][2] and target.encode() in writes[0][2]
+        assert not errors, errors
+        checks.append('Slow and failed decode cannot write; only explicit confirmation uploads the original bytes for the captured project and mounted path')
+    finally:
+        tab.close()

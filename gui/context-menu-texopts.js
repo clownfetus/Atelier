@@ -88,9 +88,10 @@ _ctxFileInput.addEventListener("change", async () => {
   const file = _ctxFileInput.files[0];
   _ctxFileInput.value = "";
   if (!file || !_ctxFileTarget) return;
-  const game_rel = _ctxFileTarget;
+  const {gameRel, project} = _ctxFileTarget;
   _ctxFileTarget = null;
-  await replaceTextureFromFile(file,game_rel);
+  if (await AtelierIntake.confirmTexture(file, gameRel, project))
+    await replaceTextureFromFile(file, gameRel, project);
 });
 
 const _isImageFile=file=>/^image\//i.test(file.type)||/\.(png|jpe?g|tga|bmp|dds|hdr|exr|webp|tiff?)$/i.test(file.name||'');
@@ -190,7 +191,8 @@ window.AtelierAssetEditors = Object.freeze({
     input.addEventListener('change',async()=>{
       const file = input.files[0];
       if (!file || project !== _activeProjectName) return;
-      await replaceTextureFromFile(file,gameRel,project);
+      if (await AtelierIntake.confirmTexture(file, gameRel, project))
+        await replaceTextureFromFile(file, gameRel, project);
     },{once:true});
     input.click();
   },
@@ -217,11 +219,9 @@ for(const name of ['dragenter','dragover','dragleave','drop'])document.getElemen
         btn.addEventListener('click',async ev=>{
           ev.stopPropagation();
           notice.remove();
-          if(project!==_activeProjectName)return;
-          await editAsset({game_rel:item.game_rel,name:item.name||item.label||item.game_rel.split('/').pop(),file_type:'texture',skin_id:item.skin_id||skinIdFromPath(item.game_rel)});
-          if(project!==_activeProjectName)return;
-          if(await _confirmAction(`Replace "${item.label}" with ${file.name}?`,'Replace texture?','Replace'))
-            await replaceTextureFromFile(file,item.game_rel,project);
+          if (!(await AtelierIntake.confirmTexture(file, item.game_rel, project, true))) return;
+          const added = await editAsset({game_rel:item.game_rel,name:item.name||item.label||item.game_rel.split('/').pop(),file_type:'texture',skin_id:item.skin_id||skinIdFromPath(item.game_rel)});
+          if (added && project === _activeProjectName) await replaceTextureFromFile(file,item.game_rel,project);
         });
         notice.append(btn);
       }
@@ -235,8 +235,9 @@ for(const name of ['dragenter','dragover','dragleave','drop'])document.getElemen
     const file=event.dataTransfer.files[0];  // Read before awaiting: the drop's data expires with the event.
     if(!file)return;
     if(!_isImageFile(file)){toast('Drop an image file to replace this texture.','warning');return;}
-    if(await _confirmAction(`Replace your edit to "${item.label}" with ${file.name}? The current edit is overwritten and cannot be undone.`,'Replace texture?','Replace'))
-      await replaceTextureFromFile(file,item.game_rel);
+    const project = _activeProjectName;
+    if (await AtelierIntake.confirmTexture(file, item.game_rel, project))
+      await replaceTextureFromFile(file, item.game_rel, project);
   }
 });
 
@@ -340,7 +341,7 @@ function _ctxItemsCard(card) {
     items.push({ icon: "compass", label: "Find in Atelier", action: () => { const p = card.game_rel.split("/"); pushNav({ path: p.slice(0, -1).join("/") }); } });
   if (card.imported && card.file_type === "texture" && card.game_rel) {
     if (items.length) items.push("sep");
-    items.push({ icon: "image-plus", label: "Replace with Image", action: () => { _ctxFileTarget = card.game_rel; _ctxFileInput.click(); } });
+    items.push({ icon: "image-plus", label: "Replace with Image", action: () => { _ctxFileTarget = {gameRel: card.game_rel, project: _activeProjectName}; _ctxFileInput.click(); } });
     if (window.AtelierSMapsUI?.eligible(card)) items.push({
       icon: 'palette', label: 'Process matching project S map…', action: () => processSMaps(card.game_rel),
     });
@@ -367,7 +368,7 @@ function _ctxItemsSidebar(item) {
   if (item.file_type === "texture" && item.game_rel) {
     if (items.length) items.push("sep");
     items.push(textureEditorMenuItem({...item, imported:true}));
-    items.push({ icon: "image-plus", label: "Replace with Image", action: () => { _ctxFileTarget = item.game_rel; _ctxFileInput.click(); } });
+    items.push({ icon: "image-plus", label: "Replace with Image", action: () => { _ctxFileTarget = {gameRel: item.game_rel, project: _activeProjectName}; _ctxFileInput.click(); } });
     if (window.AtelierSMapsUI?.eligible(item)) items.push({
       icon: 'palette', label: 'Process matching project S map…', action: () => processSMaps(item.game_rel),
     });

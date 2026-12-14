@@ -1228,6 +1228,7 @@
   <div class="modal at-modopen" role="dialog" aria-modal="true" aria-labelledby="mod-open-title">
     <header class="at-modopen-head">
       <div>
+        <span id="mod-open-intake"></span>
         <h1 id="mod-open-title" tabindex="-1">Open a mod</h1>
         <p class="at-modopen-lede" id="mod-open-lede" role="status" aria-live="polite">Choose a cooked mod. Atelier shows what each asset is, where it lives in the game and what it uses, and adds what you can edit to your Mod tray.</p>
       </div>
@@ -1270,6 +1271,10 @@
           </div>
         </li>
       </ul>
+      <details id="mod-archive-list" hidden>
+        <summary>Inspect archive contents</summary>
+        <ul></ul>
+      </details>
       <div id="mod-open-groups"></div>
     </div>
     <footer class="at-modopen-foot" id="mod-open-foot" hidden>
@@ -1318,6 +1323,7 @@
 <script src="/static/bulk-edit.js"></script>
 <link rel="stylesheet" href="/static/mesh-edit.css">
 <script src="/static/mesh-slot-review.js"></script>
+<script src="/static/file-intake.js"></script>
 <script src="/static/mesh-edit.js"></script>
 <script src="/static/s-maps.js"></script>
 <script src="/static/add-asset.js"></script>

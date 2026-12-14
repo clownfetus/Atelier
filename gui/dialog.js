@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   let active = null;
-  function show({title='Continue?', body='', confirmLabel='Continue', cancelLabel='Cancel', tone='default'} = {}) {
+  function show({title='Continue?', body='', confirmLabel='Continue', cancelLabel='Cancel', tone='default', review=null} = {}) {
     if (active) return Promise.resolve(false);
     const opener = document.activeElement;
     const overlay = document.createElement('div'); overlay.id='atelier-confirm'; overlay.className='overlay active';
@@ -22,10 +22,15 @@
     cancel.dataset.purpose = 'close';
     accept.dataset.purpose = tone === 'danger' ? 'risk' : 'commit';
     actions.append(cancel,accept); panel.append(heading,text,actions); overlay.append(panel); document.body.append(overlay);
+    if (review) {
+      accept.disabled = true;
+      actions.before(review.element);
+    }
     return new Promise(resolve => {
       const finish = answer => {
         if (active?.overlay !== overlay) return;
         document.removeEventListener('keydown', keys, true); document.removeEventListener('focusin', focus, true);
+        review?.dispose();
         overlay.remove(); active=null;
         if (opener?.isConnected) opener.focus();
         resolve(answer);
@@ -36,10 +41,17 @@
         if (event.key==='Escape') { event.preventDefault(); finish(false); }
         else if (event.key==='Tab') {
           event.preventDefault();
-          (document.activeElement===cancel ? accept : cancel).focus();
+          (document.activeElement===cancel && !accept.disabled ? accept : cancel).focus();
         }
       };
       active={overlay,finish};
+      if (review) {
+        review.prepare().then(ready => {
+          if (active?.overlay === overlay) accept.disabled = !ready;
+        }).catch(() => {
+          if (active?.overlay === overlay) review.element.textContent = 'Could not check this file. Cancel and choose another.';
+        });
+      }
       cancel.addEventListener('click',()=>finish(false)); accept.addEventListener('click',()=>finish(true));
       overlay.addEventListener('click', event=>{if(event.target===overlay)finish(false);});
       document.addEventListener('keydown',keys,true); document.addEventListener('focusin',focus,true);
