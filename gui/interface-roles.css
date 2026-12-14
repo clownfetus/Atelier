@@ -1,0 +1,54 @@
+/* Shared desktop controls. The owner picks the active action; this sheet
+   never promotes a particular ID just because it used to be primary. */
+.btn, .at-btn {
+  gap: var(--control-gap);
+  border-radius: var(--shape-utility);
+}
+:is(.btn.primary, .at-btn--primary):not(.danger, .at-btn--danger) {
+  --button-fill: var(--action-rest);
+  --button-ink: var(--on-action-rest);
+  background: var(--button-fill);
+  border-color: var(--button-fill);
+  color: var(--button-ink);
+  border-radius: var(--shape-commit);
+  /* Never tween a label against its previous fill while disabling a task. */
+  transition-property: border-color;
+}
+:is(.btn.primary, .at-btn--primary):not(.danger, .at-btn--danger, :disabled, [aria-disabled="true"]):hover {
+  --button-fill: var(--action-hover);
+  --button-ink: var(--on-action-hover);
+}
+:is(.btn.primary, .at-btn--primary):not(.danger, .at-btn--danger, :disabled, [aria-disabled="true"]):active {
+  --button-fill: var(--action-pressed);
+  --button-ink: var(--on-action-pressed);
+}
+:is(.btn, .at-btn):not(.primary, .at-btn--primary, .danger, .at-btn--danger, :disabled, [aria-disabled="true"]):hover {
+  color: var(--text);
+  background: var(--surface-pane);
+}
+:is(.btn.danger, .at-btn--danger) {
+  color: var(--status-error-text);
+  border-radius: var(--shape-danger);
+}
+:is(.btn.danger, .at-btn--danger):is(.primary, .at-btn--primary, :hover, :active) {
+  background: var(--md-sys-color-error-container);
+  border-color: var(--status-error-text);
+  color: var(--md-sys-color-on-error-container);
+}
+:is(.btn, .at-btn, .btn.primary, .at-btn--primary):is(:disabled, [aria-disabled="true"]) {
+  --button-fill: var(--action-disabled);
+  --button-ink: var(--on-action-disabled);
+  color: var(--button-ink);
+  background: var(--button-fill);
+  opacity: 1;
+  border-color: var(--border);
+  cursor: default;
+}
+.theme-preset[aria-pressed="true"] { background: var(--selection-bg); color: var(--selection-ink); }
+
+:is(#setup-dialog .setup-head h2, #job-title, #repatch-title, #audio-studio-dialog #as-title, #export-review-title) {
+  font: var(--type-pane);
+}
+:is(.setup-label, .setup-section, .repatch-option strong) { font: var(--type-group); }
+:is(.repatch-file-pill, .export-review-asset-path, .export-review-path) { font: var(--type-path); }
+:is(.at-count, #prog-counter, .activity-pip) { font: var(--type-metric); font-variant-numeric: tabular-nums; }

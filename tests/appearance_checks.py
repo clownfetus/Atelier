@@ -2,6 +2,7 @@
 from playwright.sync_api import expect
 
 from design_checks import assert_theme_tokens, measure_contrast
+from interface_roles_checks import run_interface_role_checks
 
 
 def assert_brand_follows_theme(tab):
@@ -304,6 +305,7 @@ def run_appearance_checks(page, context, url, report, checks):
     check_surface_hierarchy(context, url, report, checks)
     run_workspace_finish_checks(context, url, report, checks)
     run_invocation_halo_checks(context, url, checks)
+    run_interface_role_checks(context, url, report, checks)
     run_eyedropper_checks(context, url, checks)
     tab = context.new_page()
     failures = []

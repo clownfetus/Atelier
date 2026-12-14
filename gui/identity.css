@@ -12,7 +12,6 @@
   --text: var(--md-sys-color-on-surface);
   --text-muted: var(--md-sys-color-on-surface-variant);
   --action: var(--md-sys-color-primary);
-  --action-hover: var(--studio-primary-hover);
   --on-action: var(--md-sys-color-on-primary);
   --drop: var(--md-sys-color-primary);  /* yours: selection, focus, owned work */
   --drop-text: var(--md-sys-color-primary);
@@ -32,12 +31,10 @@
   --font-display: var(--studio-display);
   --font-ui: var(--studio-font);
   --font-mono: var(--studio-mono);
-  --type-display: 600 64px/1.05 var(--font-display);
-  --type-headline: 600 36px/1.05 var(--font-display);
-  --type-title: 600 20px/26px var(--font-ui);
-  --type-body: 400 14px/21px var(--font-ui);
+  --type-headline: var(--type-display);
+  --type-title: var(--type-pane);
   --type-label: 600 11px/14px var(--font-ui);   /* uppercase, 0.09em */
-  --type-data: 400 12px/18px var(--font-mono);
+  --type-data: var(--type-path);
 
   /* Space: the drop scale, x1.6 */
   --space-1: 4px;
@@ -49,13 +46,12 @@
   --space-7: 68px;
   --space-8: 110px;
 
-  /* Shape: containers are soft-cornered, primary meaning is pill-round */
-  --radius-control: 8px;
+  /* Pills mark counts and filters, not commits. */
+  --radius-control: var(--shape-utility);
   --radius-card: 12px;
   --radius-panel: 18px;
   --radius-drop: 999px;
   --halo: 2px;                  /* paper gap between touching forms */
-  --control-height: 32px;
 
   /* Motion timing lives in tokens.css (--studio-motion-*, --studio-easing*, --motion-beat) and the glyph's
      curves in motion/assembly/pieces.js. */
@@ -76,15 +72,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  font: 600 13px/1 var(--font-ui);
+  gap: var(--control-gap);
+  font: var(--type-group);
   background: var(--surface-panel);
   color: var(--text);
   cursor: pointer;
   transition: background-color var(--studio-motion-fast) var(--studio-easing);
 }
 .at-btn:hover { background: var(--surface-sunk); }
-.at-btn--primary { background: var(--action); color: var(--on-action); border-radius: var(--radius-drop); padding-inline: 18px; }
+.at-btn--primary { background: var(--action); color: var(--on-action); border-radius: var(--shape-commit); padding-inline: 18px; }
 .at-btn--primary:hover { background: var(--action-hover); }
 .at-btn--quiet { background: transparent; }
 .at-btn--quiet:hover { background: var(--surface-panel); }

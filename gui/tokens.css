@@ -1,5 +1,5 @@
-/* Atelier's desktop interpretation of Material 3 color, type, shape and motion.
-   Paired foreground/container roles are deliberate; see DESIGN_SYSTEM.md. */
+/* Atelier desktop roles. The md-sys and studio aliases keep existing editors
+   working; new components use the task roles below. See docs/DESIGN_SYSTEM.md. */
 /* One variable file carries Inter and Inter Display: its optical size axis follows the text's size. */
 @font-face {
   font-family: 'Inter';
@@ -82,10 +82,17 @@
   --studio-mono: 'Fragment Mono', 'Cascadia Code', ui-monospace, monospace;
   /* Only uppercase labels get letter-spacing. */
   --studio-label-tracking: .09em;
-  --studio-type-title: 600 20px/1.4 var(--studio-font);
-  --studio-type-body: 400 14px/1.5 var(--studio-font);
-  --studio-type-label: 500 13px/1.4 var(--studio-font);
-  --studio-type-detail: 400 12px/1.5 var(--studio-font);
+  --type-display: 600 36px/1.1 var(--studio-display);
+  --type-pane: 600 20px/28px var(--studio-font);
+  --type-group: 600 13px/18px var(--studio-font);
+  --type-body: 400 14px/21px var(--studio-font);
+  --type-secondary: 400 12px/18px var(--studio-font);
+  --type-path: 400 12px/18px var(--studio-mono);
+  --type-metric: 600 13px/18px var(--studio-font);
+  --studio-type-title: var(--type-pane);
+  --studio-type-body: var(--type-body);
+  --studio-type-label: 500 13px/18px var(--studio-font);
+  --studio-type-detail: var(--type-secondary);
   /* Text sizes. 11px is the floor for eyebrows, badges and paths; display sizes stay with their components. */
   --studio-text-micro: 11px;
   --studio-text-detail: 12px;
@@ -157,7 +164,10 @@
   --studio-layer-menu: 400;
   --studio-layer-workspace: 2200;
   --studio-layer-top: 10000;
-  --studio-control-height: 36px;
+  --control-height: 36px;
+  --control-gap: 8px;
+  --control-inline: 28px;
+  --studio-control-height: var(--control-height);
   --studio-icon-size: 18px;
 
   /* Stable preview surrounds: UI themes must not recolor creative content. */
@@ -186,7 +196,37 @@
   --line: var(--border);
   --card-w: 156px;
   --studio-hover: color-mix(in srgb, var(--text) 8%, transparent);
-  --studio-primary-hover: color-mix(in srgb, var(--md-sys-color-on-primary) 8%, var(--acc));
+  /* A task can change state without changing shape or moving its action. */
+  --shape-destination: 10px;
+  --shape-filter: var(--studio-shape-full);
+  --shape-utility: var(--studio-shape-small);
+  --shape-commit: var(--studio-shape-medium);
+  --shape-danger: var(--studio-shape-xs);
+  --surface-canvas: var(--bg);
+  --surface-workspace: var(--bg2);
+  --surface-pane: var(--bg3);
+  --surface-decision: var(--md-sys-color-surface-container);
+  --focus-ink: var(--acc);
+  --focus-rail: var(--surface-workspace);
+  --selection-bg: var(--md-sys-color-primary-container);
+  --selection-ink: var(--md-sys-color-on-primary-container);
+  --action-rest: var(--acc);
+  --on-action-rest: var(--md-sys-color-on-primary);
+  /* Static defaults are for the neutral Atelier preset. theme.js fits custom
+     and named palettes, checking the limiting state before the first paint. */
+  --action-hover: color-mix(in srgb, var(--action-rest) 93%, var(--on-action-rest));
+  --action-pressed: color-mix(in srgb, var(--action-rest) 86%, var(--on-action-rest));
+  --on-action-hover: var(--on-action-rest);
+  --on-action-pressed: var(--on-action-rest);
+  --action-disabled: var(--surface-pane);
+  --on-action-disabled: var(--muted);
+  --studio-primary-hover: var(--action-hover);
+}
+
+:root[data-density="compact"] {
+  --control-height: 32px;
+  --control-gap: 6px;
+  --control-inline: 26px;
 }
 
 /* The springs above as sampled unit-step responses, x(t) = 1 - e^(-ζωt)(cos ω_d t + ζω/ω_d · sin ω_d t),
