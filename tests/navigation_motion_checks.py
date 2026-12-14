@@ -58,37 +58,28 @@ def _dismiss_search(page):
 
 
 def _interrupt_library(page):
-    if not page.evaluate('!!document.startViewTransition'):
-        return
-    # Observe the browser's real snapshot promises. No fake timers or forced completion.
-    states = page.evaluate("""async () => {
-        const original = document.startViewTransition.bind(document);
-        const snapshots = [], commits = [], settled = [];
-        window.navigationSnapshots = snapshots;
-        document.startViewTransition = update => {
-            const vt = original(update);
-            snapshots.push(vt.ready.then(() => true, () => false));
-            settled.push(vt.finished.catch(() => {}));
-            return vt;
+    # A folder now moves only its own surface. Rapid changes must not queue
+    # snapshots, steal focus, accumulate owners, or reintroduce a root style.
+    state = page.evaluate("""() => {
+        const original = document.startViewTransition?.bind(document);
+        const commits = [], owners = [], snapshots = [];
+        if (original) document.startViewTransition = update => {
+            snapshots.push(true); return original(update);
         };
-        const run = i => AtelierContinuity.library('', 'fixture', 'forward', () => commits.push(i));
-        await Promise.all(Array.from({length:6}, (_, i) => run(i)));
-        await Promise.all(settled);
-        await run(6);
-        await Promise.all(settled);
-        await run(7);
-        await Promise.all(settled);
-        const leaks = [...document.querySelectorAll('[style]')].map(el => el.style.viewTransitionName)
-            .filter(name => name?.startsWith('atelier-'));
-        return {commits, ready: await Promise.all(snapshots.slice(-2)), leaks};
+        const area = document.getElementById('grid-area');
+        for (let i = 0; i < 8; ++i) {
+            AtelierContinuity.library('', 'fixture', i % 2 ? 'forward' : 'back', () => commits.push(i));
+            owners.push(area.getAnimations().filter(a => a.effect.getKeyframes()[0].translate).length);
+        }
+        return {commits, owners, snapshots, root:document.documentElement.hasAttribute('data-library-direction')};
     }""")
-    assert states == {'commits': list(range(8)), 'ready': [True, True], 'leaks': []}, states
+    assert state == dict(commits=list(range(8)), owners=[1] * 8, snapshots=[], root=False), state
     page.locator('#grid-area [data-library-path="Characters"]').click()
     page.wait_for_function("_gridRenderedPath === 'Characters'")
+    expect(page.locator('#grid-area')).to_have_attribute('data-library-direction', 'forward')
     page.locator('#btn-back').click()
     page.wait_for_function("_gridRenderedPath === ''")
-    assert page.evaluate("Promise.all(navigationSnapshots.slice(-2))") == [True, True]
-    page.wait_for_function("!document.querySelector('[style*=\"view-transition-name: atelier-\"]')")
+    expect(page.locator('#grid-area')).to_have_attribute('data-library-direction', 'back')
     page.evaluate("delete document.startViewTransition")
 
 
@@ -247,6 +238,8 @@ def _asset_identity(page):
 
 
 def run_navigation_motion_checks(context, url, checks):
+    from runtime_responsiveness_checks import run_runtime_responsiveness_checks
+    run_runtime_responsiveness_checks(context, url, checks)
     page = context.new_page()
     page.set_viewport_size({'width': 1024, 'height': 768})
     errors = []
@@ -278,6 +271,6 @@ def run_navigation_motion_checks(context, url, checks):
         checks.append('Settings preserves per-tab scroll and only reveals on pointer switches. The asset palette '
                       'keeps its width, opens from the left and immediately releases focus and hit testing on Escape')
         checks.append('Costume filtering keeps selection on screen and retains cards; dismissed search cannot activate; '
-                      'rapid Library navigation releases snapshot names before ordinary folder and Back clicks')
+                      'rapid Library navigation has one local owner and no document snapshots')
     finally:
         page.close()

@@ -1,76 +1,13 @@
-// Presentation only: navigation, shared elements and optional editor transitions.
+// Presentation only: local navigation cues, banner artwork and optional editor transitions.
 (() => {
   'use strict';
   const reduced = (window.AtelierMotionPolicy?.query() || matchMedia('(prefers-reduced-motion: reduce)'));
-  let active = null;
+  let movement = null;
   let bannerArgs = null;
   const origins = new WeakMap();
   const cardFor = path => [...document.querySelectorAll('#grid-area .card')]
     .find(card => card.dataset.libraryPath === path);
   const visible = el => el?.isConnected && el.getClientRects().length;
-  function animate(el, frames, duration = 160, easing = window.AtelierMotion?.ease?.standard || 'cubic-bezier(.2,0,0,1)') {
-    if (!el || reduced.matches) return;
-    if (window.AtelierMotion?.polish) {
-      const motion = window.AtelierMotion.polish.mount(el,{frames,duration,easing,state:'playing'});
-      motion.finished.catch(() => {}).finally(() => motion.destroy()); return motion;
-    }
-    try { return el.animate(frames, {duration, easing}); } catch (_) {}
-  }
-  async function transition(update, before, after, fallback) {
-    // Several input events can be waiting on the same owner. Each must acquire
-    // the surface again after its predecessor has restored the original names.
-    while (active) {
-      active.skipTransition();
-      await active.finished;
-    }
-    if (!document.startViewTransition || reduced.matches || document.hidden) {
-      update();
-      if (!reduced.matches && !document.hidden) fallback?.();
-      return;
-    }
-    const cleanup = [];
-    const name = (el, value) => {
-      if (!visible(el)) return;
-      const previous = el.style.viewTransitionName;
-      el.style.viewTransitionName = value;
-      cleanup.push(() => { el.style.viewTransitionName = previous; });
-    };
-    // The same banner or grid can be named on both sides of an update.
-    const release = () => cleanup.reverse().forEach(fn => fn());
-    let current, updated = false, interrupted = false;
-    const commit = () => {
-      if (updated) return;
-      updated = true;
-      const ready = update();
-      after?.(name);
-      return ready;
-    };
-    try {
-      before?.(name);
-      current = document.startViewTransition(commit);
-    } catch (_) {
-      release();
-      if (!updated) update();
-      fallback?.();
-      return;
-    }
-    let failedSnapshot = false;
-    current.ready.catch(error => { failedSnapshot = error.name !== 'AbortError'; });
-    const finish = committed => {
-      release();
-      active = null;
-      if (failedSnapshot && committed && !interrupted && !reduced.matches && !document.hidden) fallback?.();
-    };
-    active = {
-      skipTransition() {
-        if (!interrupted) current.skipTransition();
-        interrupted = true;
-      },
-      finished: current.finished.then(() => finish(true), () => finish(false)),
-    };
-    await current.updateCallbackDone;
-  }
-
   // Read just the outer strips of the displayed artwork, ignoring transparent padding.
   function bannerEdgeColours(image) {
     try {
@@ -224,38 +161,35 @@
       identityCopy.append(detail);
     }
     nextSource();
-    // Shared-element snapshots wait only for decoding an image already on screen.
-    if (preloaded && image.decode) return image.decode().catch(()=>{});
   }
   window.addEventListener('atelier:catalogue-updated',()=>{if(bannerArgs)banner(...bannerArgs);});
   window.addEventListener('atelier:identities-updated',()=>{if(bannerArgs)banner(...bannerArgs);});
 
+  function stopMovement() {
+    movement?.cancel();
+    movement = null;
+  }
+
   function library(from, to, direction, update) {
-    const source = cardFor(to);
-    const sourceLabel = source?.querySelector('.card-name');
-    const banner = document.getElementById('library-hero');
-    const gridSurface = () => {
-      const grid = document.querySelector('#grid-area > .grid');
-      return grid?.classList.contains('library-window') ? grid.parentElement : grid;
-    };
-    document.documentElement.dataset.libraryDirection = direction;
-    // The banner enters and leaves on its own. Morphing the square card portrait into the wide
-    // story art zoomed and stretched two different pictures into each other.
-    return transition(update, name => {
-      name(gridSurface(), 'atelier-grid');
-      name(direction === 'back' ? document.querySelector('#breadcrumbs > :last-child') : sourceLabel, 'atelier-folder-name');
-      name(banner, 'atelier-banner');
-    }, name => {
-      name(gridSurface(), 'atelier-grid');
-      name(direction === 'back' ? cardFor(from)?.querySelector('.card-name') : sourceLabel && document.querySelector('#breadcrumbs > :last-child'), 'atelier-folder-name');
-      name(banner, 'atelier-banner');
-    }, () => {
-      const grid = gridSurface();
-      // Without view transitions the new grid still opens out of the side you're travelling from (P4b.7).
-      const back = direction === 'back';
-      animate(grid, [{clipPath: back ? 'inset(0 100% 0 0)' : 'inset(0 0 0 100%)', translate: `${back ? -6 : 6}px 0`}, {clipPath: 'inset(0)', translate: '0 0'}],
-        window.AtelierMotion?.unfoldMs || 280, window.AtelierMotion?.ease?.unfold);
+    // Routine navigation doesn't need a document snapshot. Keep Back/Forward live
+    // and the grid hittable throughout; the direction belongs to this surface alone.
+    const area = document.getElementById('grid-area');
+    const still = reduced.matches || document.hidden || !area?.animate;
+    const current = !still && movement ? getComputedStyle(area).translate : null;
+    stopMovement();
+    update();
+    if (!area) return;
+    area.dataset.libraryDirection = direction;
+    if (still || !area.querySelector('.grid')) return;
+    const start = direction === 'back' ? '-6px 0' : '6px 0';
+    const frames = [{translate:start}, {translate:'0 0'}];
+    if (current && current !== 'none') frames.unshift({translate:current});
+    const animation = movement = area.animate(frames, {
+      duration:window.AtelierMotion?.fastMs || 120,
+      easing:window.AtelierMotion?.ease?.standard || 'cubic-bezier(.2,0,0,1)',
     });
+    const clear = () => { if (movement === animation) movement = null; };
+    animation.finished.then(clear, clear);
   }
 
   // The material, curve and VFX editors are dialogs: they unfold out of their centre line and fold back like
@@ -277,6 +211,8 @@
     el.dataset.unfoldEdge = edge;
     window.AtelierMotion?.unfold?.(el, edge);
   }
-  reduced.addEventListener('change', () => { if (reduced.matches) active?.skipTransition(); });
+  reduced.addEventListener('change', () => { if (reduced.matches) stopMovement(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopMovement(); });
+  window.addEventListener('pagehide', stopMovement);
   window.AtelierContinuity = Object.freeze({banner, library, openEditor, closeEditor, menu});
 })();

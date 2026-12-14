@@ -317,9 +317,7 @@ function pushNav(newNav, {focusPath = '__first__'} = {}) {
   nav = { ...newNav };
   updateNavBtns();
   document.getElementById("search-input").value = "";
-  const rendered = renderGrid(focusPath, direction);
-  renderSidebar();
-  return rendered;
+  return renderGrid(focusPath, direction);
 }
 
 function focusLibraryAsset(cardPath) {
@@ -385,7 +383,6 @@ document.getElementById("btn-back").addEventListener("click", () => {
   updateNavBtns();
   const position = history[histIdx].position;
   renderGrid(position?.focusPath || '__first__', 'back', position);
-  renderSidebar();
 });
 document.getElementById("btn-forward").addEventListener("click", () => {
   if (histIdx >= history.length - 1) return;
@@ -399,7 +396,6 @@ document.getElementById("btn-forward").addEventListener("click", () => {
   updateNavBtns();
   const position = history[histIdx].position;
   renderGrid(position?.focusPath || '__first__', 'forward', position);
-  renderSidebar();
 });
 
 // ── breadcrumbs ───────────────────────────────────────────────────────────────
@@ -619,6 +615,7 @@ function releaseGrid({preserveRows = false} = {}) {
 }
 async function renderGrid(focusPath = null, direction = 'forward', savedPosition = null) {
   window.AtelierSearch?.reset();
+  syncLibraryTrayFilter();
   const requestId = ++_gridRequest, project = _activeProjectName, path = nav.path || '';
   _gridStatus = 'loading';
   allItems = [];
@@ -632,7 +629,7 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
   renderHomePins();
   const area = document.getElementById("grid-area");
   const current = () => requestId === _gridRequest && project === _activeProjectName;
-  // Retain the old grid until the response can be committed in one transition.
+  // Report the wait immediately; keep the current grid available until the latest reply wins.
   area.setAttribute('aria-busy', 'true');
   if (!area.querySelector('.grid')) showLibraryLoading(area);
   document.getElementById("library-count").textContent = "Loading…";
@@ -680,8 +677,7 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
       await window.AtelierContinuity.library(_gridRenderedPath, path, direction, commit);
     } else commit();
 
-    document.getElementById("import-all-btn").disabled = _shownTextures().length === 0;
-
+    // buildGrid already set Edit all from this exact projection.
   } catch (e) {
     if (requestId !== _gridRequest || project !== _activeProjectName) return;
     _gridStatus = 'error';
@@ -1037,7 +1033,7 @@ function applyLibraryView() {
     const area=document.getElementById('grid-area');
     showLibraryLoading(area);
   }
-  renderSidebar();
+  syncLibraryTrayFilter();
 }
 AtelierLibraryTools.init({
   change: applyLibraryView,
@@ -3404,6 +3400,13 @@ function _toggleTrayInclusion(token) {
   saveSelection();
 }
 
+// A route, sort or Library filter isn't an edit. Only This folder's text filter
+// can change the tray projection, and even that must not publish a project update.
+let trayLibraryQuery = '';
+function syncLibraryTrayFilter() {
+  if (_libraryQuery().toLowerCase() !== trayLibraryQuery) renderSidebar({filterOnly:true});
+}
+
 function renderSidebar({filterOnly = false} = {}) {
   // Local filters change the visible rows, not the project, dock or export selection.
   if (!filterOnly) window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project:_activeProjectName}}));
@@ -3432,7 +3435,7 @@ function renderSidebar({filterOnly = false} = {}) {
     window.AtelierCatalogueArt?.tray(all);
     window.AtelierSMapsUI?.update(all);
   }
-  const q     = _libraryQuery().toLowerCase();
+  const q = trayLibraryQuery = _libraryQuery().toLowerCase();
   const items = window.AtelierTrayFilters ? window.AtelierTrayFilters.filter(all, q)
     : (q ? all.filter(i => AtelierLibraryTools.matches(i, q)) : all);
   window.AtelierTrayFilters?.updateControls(all, items, q);

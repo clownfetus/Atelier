@@ -118,12 +118,12 @@ loader.loadAsync=async()=>{const root=new THREE.Group(),material=new THREE.MeshS
         }""")
         tab.locator('#grid-area .card').click(); tab.wait_for_selector('#library-hero.has-art')
         assert 'Fixture hero' in tab.locator('#library-hero h2').inner_text()
-        assert tab.locator('html').get_attribute('data-library-direction') == 'forward'
+        assert tab.locator('#grid-area').get_attribute('data-library-direction') == 'forward'
         transition_names_cleared = "() => [...document.querySelectorAll('[style]')].every(node => !node.style.viewTransitionName)"
         tab.wait_for_function(transition_names_cleared, timeout=3000)
         tab.locator('#btn-back').click(); tab.wait_for_selector('.hero-portrait.loaded')
         tab.wait_for_function("document.getElementById('grid-area').getAttribute('aria-busy')==='false' && nav.path==='Characters'")
-        assert tab.locator('html').get_attribute('data-library-direction') == 'back'
+        assert tab.locator('#grid-area').get_attribute('data-library-direction') == 'back'
         tab.wait_for_function(transition_names_cleared, timeout=3000)
         tab.evaluate("pushNav({path:'Characters/1029/1029001'})"); tab.wait_for_selector('#grid-area .card.imported')
         tab.wait_for_selector('#library-hero.has-art')
