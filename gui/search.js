@@ -254,7 +254,8 @@
     input.setAttribute('aria-controls', local ? 'grid-area' : 'search-results');
     input.setAttribute('aria-autocomplete', local ? 'none' : 'list');
     input.placeholder = matchMedia('(min-width: 1101px)').matches
-      ? (local ? 'Search names, paths or IDs' : 'Search heroes, costumes, assets or IDs') : 'Search…';
+      ? (local ? 'Search names, paths or IDs' : 'Search heroes, costumes, assets or IDs')
+      : (local ? 'Search this folder' : 'Search assets or IDs');
   }
   function restore(state = {}) {
     reset();

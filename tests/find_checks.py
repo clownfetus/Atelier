@@ -6,6 +6,12 @@ from playwright.sync_api import expect
 
 
 def run_find_checks(page,context,url,report,checks):
+    from library_trail_checks import isolated_home_history
+    with isolated_home_history(page):
+        _check(context, url, report, checks)
+
+
+def _check(context, url, report, checks):
     from PIL import Image
     output=BytesIO();Image.new('RGB',(100,120),'#7954bf').save(output,'PNG');art=output.getvalue()
     tab=context.new_page();errors=[];held=[];tab.on('pageerror',lambda error:errors.append(str(error)))

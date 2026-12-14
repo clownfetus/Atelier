@@ -8,6 +8,24 @@ from playwright.sync_api import expect
 
 
 @contextmanager
+def isolated_home_history(page):
+    """Home and Find supply different synthetic edits for the same project names."""
+    keys = [f'atelier.{kind}.Smoke {project}.v1' for kind in ('continue', 'roster', 'editors')
+            for project in ('A', 'B')] + ['atelier.homeHeroesOpen']
+    previous = page.evaluate("""keys => {
+        const saved = Object.fromEntries(keys.map(k => [k, localStorage.getItem(k)]));
+        for (const key of keys) localStorage.removeItem(key);
+        localStorage.setItem('atelier.homeHeroesOpen', '1');
+        return saved;
+    }""", keys)
+    try:
+        yield
+    finally:
+        page.evaluate("""entries => { for (const [key,value] of Object.entries(entries))
+            value === null ? localStorage.removeItem(key) : localStorage.setItem(key,value); }""", previous)
+
+
+@contextmanager
 def _library(context, url):
     tab = context.new_page()
     errors = []

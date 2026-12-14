@@ -100,7 +100,12 @@
     const counts = countPieces(list);
     const total = list.length;
     const previous = compositions.get(host);
-    const signature = Object.values(counts).join(':');
+    // Curves and VFX share a colour, but not a name. A single type needs a
+    // readable caption, even when switching between equal-size selections.
+    const single = compact && total && Object.values(counts).filter(Boolean).length === 1;
+    const raw = single ? list[0]?.file_type : '';
+    const type = raw && list.every(item => item?.file_type === raw) ? raw : '';
+    const signature = Object.values(counts).join(':') + ':' + type;
     const reuse = previous?.bar.parentNode === host && previous.project === project && previous.compact === compact;
     if (reuse && previous.signature === signature && (total || showEmpty)) return;
     // Only a live project's tray owns motion. First reads, project switches and receipts are still.
@@ -144,13 +149,18 @@
       const num = document.createElement('strong');
       num.textContent = String(n);
       chip.append(num);
-      if (!compact) {
+      let name = n === 1 ? singular : plural;
+      if (single) {
+        if (type === 'curve') name = n === 1 ? 'curve' : 'curves';
+        else if (key === 'other' || !type) name = n === 1 ? 'edit' : 'edits';
+      }
+      if (!compact || single) {
         const lbl = document.createElement('span');
-        lbl.textContent = n === 1 ? singular : plural;
+        lbl.textContent = name + (single ? ' included' : '');
         chip.append(lbl);
       }
       legend.append(chip);
-      summaryParts.push(`${n} ${n === 1 ? singular : plural}`);
+      summaryParts.push(`${n} ${name}`);
     }
     host.setAttribute('aria-label', summaryParts.length ? `Mod composition: ${summaryParts.join(', ')}` : 'Mod composition: empty');
     if (!total) legend.textContent = 'No edits included';

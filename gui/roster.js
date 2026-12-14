@@ -486,7 +486,17 @@
     }
     const filters=document.createElement('div');filters.className='roster-filters';filters.setAttribute('role','group');filters.setAttribute('aria-label','Filter heroes');
     for(const [value,label] of [['all','All'],['edited','Edited'],['recent','Recently opened']]) {
-      const button=document.createElement('button');button.className='btn';button.textContent=label;button.setAttribute('aria-pressed',String(value===filter));button.addEventListener('click',()=>{filter=value;render();});filters.append(button);
+      const button = document.createElement('button');
+      button.className = 'btn';
+      button.textContent = label;
+      button.setAttribute('aria-pressed', String(value === filter));
+      button.addEventListener('click', () => {
+        if (value === filter) return;
+        filter = value;
+        render();
+        root.querySelector('.roster-filters [aria-pressed=true]')?.focus({preventScroll:true});
+      });
+      filters.append(button);
     }
     const heroes=document.createElement('div'); heroes.className='roster-strip'; heroes.setAttribute('role','group'); heroes.setAttribute('aria-label','Heroes');
     const skins=document.createElement('div'); skins.className='roster-skins'; skins.setAttribute('role','group'); skins.setAttribute('aria-label','Selected hero costumes');
@@ -690,6 +700,7 @@
     asset.className = 'continue-asset';
     asset.textContent = snapshot.label;
     asset.title = asset.textContent;
+    caption.hidden = !target.missing && !target.section;
     copy.append(caption, asset);
 
     const detail = document.createElement('p');
