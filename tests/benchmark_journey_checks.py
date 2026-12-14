@@ -81,8 +81,15 @@ def run_benchmark_journey(page, url, report, checks, *, capture=True):
             page.locator('#library-type').select_option('texture')
             search.fill('Midnight')
             card = page.get_by_role('button', name='Fixture Midnight 077', exact=True)
-            card.scroll_into_view_if_needed()
-            card.focus()
+            # Beyond the live window a locator cannot scroll a detached card.
+            # Use the same keyboard path available from the visible results.
+            page.locator('#grid-area button.card').first.focus()
+            page.keyboard.press('End')
+            for _ in range(43):
+                if card.count() and card.evaluate('el => document.activeElement === el'):
+                    break
+                page.keyboard.press('ArrowLeft')
+            expect(card).to_be_focused()
             assert card.evaluate(FOCUS_IN_VIEW)
             page.evaluate('(path) => pushNav({path})', destination)
             page.wait_for_function('path => _gridStatus === "ready" && _gridRenderedPath === path', arg=destination)
