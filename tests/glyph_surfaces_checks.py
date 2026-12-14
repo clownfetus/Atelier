@@ -4,6 +4,55 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def check_interrupted_fold(tab, checks):
+    # Escape restores the card immediately. Cut only the animation, not its cleanup.
+    card = tab.locator('#grid-area .card').first
+    menu = tab.locator('#ctx-menu')
+    tab.wait_for_function("!document.querySelector('.overlay.active')")
+    tab.locator('#settings-motion').select_option('full', force=True)
+    card.focus()
+    card.click(button='right')
+    interrupted = menu.evaluate("""el => {
+      el.querySelector('button').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+      const closing = !!el.dataset.folding && el.inert && el.getAnimations().length > 0;
+      const dial = document.getElementById('settings-motion');
+      dial.value = 'off'; dial.dispatchEvent(new Event('change'));
+      return [closing, el.classList.contains('active'), el.inert, el.getAnimations().length];
+    }""")
+    assert interrupted == [True, False, False, 0], interrupted
+    assert card.evaluate('el => el === document.activeElement')
+
+    # Reopening supersedes the close (including its timeout); an OS cut keeps the new menu usable.
+    tab.locator('#settings-motion').select_option('full', force=True)
+    card.click(button='right')
+    reopened = card.evaluate("""el => {
+      const menu = document.getElementById('ctx-menu');
+      menu.querySelector('button').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+      const closing = !!menu.dataset.folding;
+      el.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, clientX:140, clientY:180}));
+      return [closing, menu.inert, menu.getAnimations().length > 0];
+    }""")
+    assert reopened == [True, False, True], reopened
+    tab.emulate_media(reduced_motion='reduce')
+    tab.wait_for_function("AtelierMotionPolicy.mode() === 'off'")
+    assert menu.evaluate("el => !el.getAnimations().length && !el.inert && el.classList.contains('active')")
+    tab.wait_for_timeout(330)  # Beyond the original fold and its fallback.
+    assert menu.evaluate("el => el.classList.contains('active') && el.contains(document.activeElement)")
+    tab.keyboard.press('Escape')
+    assert not menu.evaluate("el => el.classList.contains('active')")
+    tab.emulate_media(reduced_motion='no-preference')
+    tab.wait_for_function("AtelierMotionPolicy.mode() === 'full'")
+    edges = tab.locator('#library-count').evaluate("""el => ['left','right'].map(edge => {
+      const start = AtelierMotion.unfold(el, edge).effect.getKeyframes()[0];
+      const end = AtelierMotion.fold(el, edge).effect.getKeyframes().at(-1);
+      AtelierMotion.unfoldStop(el);
+      return [start.clipPath, start.translate, end.clipPath, end.translate];
+    })""")
+    for (start, nudge, end, finish), side in zip(edges, ('-6px', '6px')):
+        assert start == end and nudge == finish and nudge.startswith(side) and '100%' in start, edges
+    checks.append('Off settles an active fold; reopening and changing OS motion keeps the new menu focused; horizontal edges mirror')
+
+
 def run_glyph_surfaces_checks(page, context, url, report, checks):
     tab = context.new_page()
     errors = []
@@ -13,6 +62,7 @@ def run_glyph_surfaces_checks(page, context, url, report, checks):
         tab.wait_for_function("window.AtelierMotion?.glyph && window.AtelierEmptyGlyph && window.atelierProject?.()")
         tab.wait_for_selector('#grid-area .card')
         tab.emulate_media(reduced_motion='no-preference')
+        check_interrupted_fold(tab, checks)
 
         # Every spinner is the Micro glyph, working, however it was added, and it goes when the spinner does.
         spinner = tab.evaluate("""async () => {
