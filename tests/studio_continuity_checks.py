@@ -106,6 +106,13 @@ def start(context, url, hook, errors):
 def identity(context, url, report):
     errors, records, held, late = [], [], [], []
     page = start(context, url, MOTION, errors)
+    page.evaluate("""() => {
+      window.__previewJobs = [];
+      window.AtelierJobs = {...window.AtelierJobs, beginLocal(kind, label, project) {
+        const entry = {kind, label, project, stages:[], end:[]}; __previewJobs.push(entry);
+        return {update:message=>entry.stages.push(message), finish:(state, message)=>entry.end.push(state)};
+      }};
+    }""")
     page.route('**/api/catalogue/icon/*', lambda route: held.append(route))
     page.route('**/api/catalogue/hero/*/logo', lambda route: held.append(route))
     variants = [(800, 1200, 255), (900, 1600, 255), (1600, 900, 255), (640, 1138, 0), None, 'late']
@@ -175,6 +182,15 @@ def identity(context, url, report):
         held.pop().fulfill(body=png(), content_type='image/png')
     assert page.locator('#viewport-title').text_content().endswith('02')
     assert page.locator('#viewport-skin-icon').get_attribute('src').endswith('/1029002')
+    page.evaluate('__viewportMotion.configure({skinList:[]})')
+    page.evaluate("AtelierViewport.open('1029003', 'Missing body')")
+    jobs = page.evaluate('__previewJobs.filter(item => item.kind === "preview")')
+    assert [job['end'] for job in jobs] == [['succeeded']] * 6 + [['cancelled'], ['succeeded'], ['failed']], jobs
+    assert all(job['project'] == 'Smoke A' and job['stages'] for job in jobs), jobs
+    while held:
+        held.pop().fulfill(body=png(), content_type='image/png')
+    page.evaluate("AtelierViewport.close()")
+    page.unroute_all(behavior='wait')
     page.close()
     print('Identity:', json.dumps(records), flush=True)
     assert not errors, errors

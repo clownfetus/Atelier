@@ -765,7 +765,33 @@ function startViewportLoader() {
   }
 }
 
+// One local Activity per explicit geometry load. Appearance, animation,
+// section selection and subsequent redraws are not separate jobs.
+function beginModelPreview() {
+  modelLoading = true;
+  modelLoad = {id:crypto.randomUUID(), project:viewportProject};
+  loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(viewportProject),'X-Atelier-Preview':modelLoad.id});
+  inspection.setLoading(true);
+  try {
+    const label = $('viewport-title').title || 'Model';
+    modelLoad.job = window.AtelierJobs?.beginLocal?.('preview', label, viewportProject);
+    modelLoad.job?.update('Decoding geometry');
+  } catch (error) { console.warn('Preview activity unavailable', error); }
+}
+
+function finishModelPreview(load, state, message) {
+  const job = load?.job;
+  if (!job) return;
+  load.job = null;
+  try {
+    job.finish(state, message, {ok:state === 'succeeded', error:state === 'failed' ? message : ''});
+  } catch (error) { console.warn('Preview activity could not update', error); }
+}
+
 function setViewportLoaderState(state) {
+  if (state === 'ready') finishModelPreview(modelLoad, 'succeeded', 'Geometry ready');
+  else if (state === 'empty') finishModelPreview(modelLoad, 'failed', 'No model found for this costume');
+  else if (state === 'error') finishModelPreview(modelLoad, 'failed', 'Could not load model geometry');
   window.AtelierMotion?.viewportPoster?.end();
   setViewportLoaderFallback(state);
   // The loader carries the wait and nothing else: a model that arrives is its own result, so it never forms the A.
@@ -786,6 +812,7 @@ function clearModel() {
   modelLoading=false;
   if (modelLoad) {
     const load=modelLoad;modelLoad=null;
+    finishModelPreview(load, 'cancelled', 'Preview closed or replaced');
     cancelPreviewRequest(load);
   }
   cancelMaterialLoad();
@@ -2720,9 +2747,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
   lobbyForms = lobby?.forms ?? [];
   lobbyShape = lobby?.shape ?? null;
   const gen = generation;
-  modelLoading=true;modelLoad={id:crypto.randomUUID(),project:viewportProject};
-  loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(viewportProject),'X-Atelier-Preview':modelLoad.id});
-  inspection.setLoading(true);
+  beginModelPreview();
   window.AtelierMotion?.viewportPoster?.begin({skinId:materialSet || skinId, origin, loading:$('viewport-loading')});
   $('viewport-loading-msg').textContent = 'Decoding model…';
   startViewportLoader();
@@ -2819,9 +2844,7 @@ async function openMesh(gameRel, name, skinId) {
   invalidateFrame();
   clearModel();
   const gen = generation;
-  modelLoading=true;modelLoad={id:crypto.randomUUID(),project:viewportProject};
-  loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(viewportProject),'X-Atelier-Preview':modelLoad.id});
-  inspection.setLoading(true);
+  beginModelPreview();
   window.AtelierMotion?.viewportPoster?.begin({skinId:_sk, loading:$('viewport-loading')});
   startViewportLoader();
   try {
