@@ -117,6 +117,8 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
     try:
         tab.goto(url); tab.wait_for_function('window.__assembly && window.atelierProject?.()')
         tab.wait_for_selector('#grid-area .card')
+        if not audit_only:
+            check_target_discovery(tab, report, checks)
         tab.evaluate("localStorage.setItem('atelier.assembly','0')")
         open_mesh = "mesh=>AtelierViewport.openMesh(mesh,'Assembly verification · synthetic mannequin')"
         tab.evaluate(open_mesh, 'Meshes/SK_StandaloneFixture')
@@ -464,6 +466,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
             tab.locator('.assembly-section').first.click(); tab.wait_for_selector('.assembly-texture-card')
             tab.screenshot(path=str(report/f'assembly-{theme}-1600.png'))
         assert_brand_presentation(tab)
+        check_texture_shelf(tab, report, checks)
         checks.append('Assembly uses the approved mesh band, typography and contrast across all seven presets in light and dark')
         tab.set_viewport_size({'width':1024,'height':768})
         tab.mouse.move(0, 0)
@@ -577,6 +580,69 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         tab.screenshot(path=str(report/'assembly-failure.png')); raise
     finally:
         tab.close()
+
+
+def check_target_discovery(tab, report, checks):
+    """An outstanding discovery must not remove a focused target or shift the footer."""
+    pending = []
+    body = {'name': 'SK_AssemblyFixture', 'game_rel': MESH}
+    extra = [{'name': f'SK_AssemblyFixture_{i}_Companion',
+              'game_rel': f'Characters/1029/1029001/Weapons/Fixture_{i}'} for i in range(3)]
+    pattern = '**/api/skin_meshes?*'
+    def defer(route):
+        pending.append(route)
+
+    tab.route(pattern, defer)
+    try:
+        for width, height in [(900, 600), (1024, 768), (1600, 1000)]:
+            tab.set_viewport_size({'width':width, 'height':height})
+            tab.locator('#project-chip').focus()
+            with tab.expect_request(pattern):
+                tab.evaluate('item=>AtelierMeshEdit.open(item)', body)
+            target = tab.locator('.mesh-edit-target[aria-pressed=true]')
+            target.focus()
+            choose = tab.locator('#mesh-replace-choose')
+            tab.screenshot(path=str(report / f'assembly-replace-pending-{width}.png'), animations='disabled')
+            before = choose.bounding_box()
+            pending.pop().fulfill(json=[body, *extra, extra[0]])
+            expect(tab.locator('#mesh-edit-weapons button')).to_have_count(3)
+            after = choose.bounding_box()
+            assert abs(after['y'] - before['y']) <= 1, (width, before, after)
+            expect(target).to_be_focused()
+            expect(choose).to_be_in_viewport(ratio=1)
+            tab.screenshot(path=str(report / f'assembly-replace-ready-{width}.png'), animations='disabled')
+            # Move off the asset path tooltip before testing the dialog's Escape handler.
+            choose.press('Escape')
+            expect(tab.locator('#mesh-edit-overlay')).to_be_hidden()
+            expect(tab.locator('#project-chip')).to_be_focused()
+    finally:
+        tab.unroute(pattern, defer)
+    checks.append('Replace model keeps the focused target and footer in place during delayed discovery at three sizes')
+
+
+def check_texture_shelf(tab, report, checks):
+    """Selection changes content, not the camera's working area."""
+    canvas = tab.locator('#viewport-canvas')
+    for width, height in [(900, 600), (1024, 768), (1600, 1000)]:
+        tab.set_viewport_size({'width':width, 'height':height})
+        tab.locator('.assembly-section').filter(has_text='Trim').click()
+        expect(tab.locator('#assembly-texture-cards')).to_contain_text('No texture slots')
+        sizes = [canvas.bounding_box()['height']]
+        tab.locator('.assembly-section').first.click()
+        expect(tab.locator('.assembly-texture-card')).to_have_count(4)
+        sizes.append(canvas.bounding_box()['height'])
+        for slot in ('BaseColor', 'Normal'):
+            card = tab.locator(f'.assembly-texture-card[data-slot="{slot}"]')
+            card.press('Enter')
+            expect(card).to_have_attribute('aria-pressed','true')
+            expect(card).to_be_focused()
+            sizes.append(canvas.bounding_box()['height'])
+            tab.screenshot(path=str(report / f'assembly-{slot}-{width}.png'), animations='disabled')
+            assert tab.locator('#assembly-texture-actions').evaluate(
+                'el=>el.scrollWidth<=el.clientWidth+1 && el.scrollHeight<=el.clientHeight+1')
+        assert max(sizes)-min(sizes) <= 1 and min(sizes) >= 200, (width, sizes)
+    tab.locator('.assembly-section').first.click()
+    checks.append('Empty, linked and custom texture selections preserve the Assembly canvas from 900 to 1600px')
 
 
 def assert_brand_presentation(tab):

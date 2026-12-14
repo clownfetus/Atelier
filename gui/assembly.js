@@ -62,12 +62,14 @@ export function createAssemblyView(api) {
   shelf.setAttribute('aria-label', 'Connected textures');
   shelf.innerHTML = `<div class="assembly-panel-head"><h3 class="assembly-piece">Textures</h3><span id="assembly-texture-count" class="assembly-count"></span><span id="assembly-texture-context"></span><button id="assembly-textures-collapse" class="assembly-icon" aria-label="Collapse textures" aria-expanded="true"><i data-lucide="chevron-down" size="16"></i></button></div>
     <div id="assembly-texture-cards" role="group" aria-label="Material texture bindings"></div>
-    <div id="assembly-texture-actions" hidden></div>`;
+    <div id="assembly-texture-actions" role="group" aria-label="Texture actions" hidden></div>`;
   body.append(shelf);
   const textureHeading = shelf.querySelector('h3');
 
   const context = make('div'); context.id = 'assembly-material-context';
   $('viewport-material-editor').before(context);
+  // Edit status belongs to the inspector. A new signal must not shrink the stage.
+  $('viewport-materials').append($('viewport-signal'));
   const resourceResize = geometryResize.cloneNode(); resourceResize.className = 'assembly-resize assembly-material-resize';
   resourceResize.setAttribute('aria-label', 'Resize material panel'); $('viewport-materials').prepend(resourceResize);
 
@@ -403,37 +405,52 @@ export function createAssemblyView(api) {
     renderTextureActions();
   }
 
+  function textureAction(label, icon, action, cls = '') {
+    const control = button('', action, cls);
+    control.title = label;
+    control.setAttribute('aria-label', label);
+    const symbol = make('i');
+    symbol.dataset.lucide = icon; symbol.setAttribute('size', '16'); symbol.setAttribute('aria-hidden', 'true');
+    control.append(symbol, make('span', label));
+    return control;
+  }
+
   function renderTextureActions() {
-    const host = $('assembly-texture-actions'); host.replaceChildren(); host.hidden = !texture;
+    const host = $('assembly-texture-actions'), entering = host.hidden;
+    host.replaceChildren(); host.hidden = !texture;
     if (!texture) return;
     const info = selectedInfo(), selected = api.state().selected;
     host.append(make('span', `${texture.slot} · ${textureUsers(api.state().data, texture).length} material slot(s)`, 'assembly-texture-usage'));
     const originalSrc = !texture.custom && projectRecord(texture.game_rel)
       ? api.url(`/api/texture_png?game_rel=${encodeURIComponent(texture.game_rel)}&original=1`) : '';
-    const preview = button('Preview', () => window.AtelierLibraryTools?.previewImage({label:leaf(texture.game_rel), path:texture.game_rel,
+    const preview = textureAction('Preview', 'eye', () => window.AtelierLibraryTools?.previewImage({label:leaf(texture.game_rel), path:texture.game_rel,
       src:api.url(texture.url), originalSrc, isTexture:true, caption:`${texture.slot} · ${ownership(texture.game_rel, texture.custom)}`}, preview));
     host.append(preview);
-    if (texture.custom) host.append(button('Edit texture slot', () => api.editMaterial(selected, texture.slot)));
+    if (texture.custom) host.append(textureAction('Edit texture slot', 'image', () => api.editMaterial(selected, texture.slot)));
     else {
       const source = texture;
-      const replace = button('Replace texture', () => api.replaceTexture(source));
+      const replace = textureAction('Replace texture', 'image-plus', () => api.replaceTexture(source));
       replace.disabled = !projectRecord(source.game_rel);
       replace.title = replace.disabled ? 'Add this texture to the edit list before replacing it.' : 'Replace this project texture with an image';
-      if (replace.disabled) host.append(button('Add to edit list', () => api.editTexture(source)));
+      if (replace.disabled) host.append(textureAction('Add to edit list', 'plus', () => api.editTexture(source)));
       host.append(replace);
     }
-    if (info?.game_rel) host.append(button('Edit material slot', () => api.editMaterial(selected, texture.slot)));
+    if (info?.game_rel) host.append(textureAction('Edit material slot', 'pencil', () => api.editMaterial(selected, texture.slot)));
     appendLibraryAction(host, info, texture);
     const path = make('span', texture.game_rel, 'assembly-texture-path'); path.title = texture.game_rel; host.append(path);
+    window.AtelierIcons?.createIcons({nodes:[host]});
+    if (entering) window.AtelierPolish?.play(host, [{translate:'0 4px'}, {translate:'0 0'}]);
   }
 
   function appendLibraryAction(host, info, source = null) {
     const target = libraryBinding(hitSection(sections, surface), info, source);
     if (target) {
-      host.append(button('Reveal in Library', () => {
+      const reveal = () => {
         const current = libraryBinding(hitSection(sections, surface), selectedInfo(), source ? texture : null);
         if (sameLibraryBinding(current, target)) api.revealAsset(target);
-      }, 'assembly-library-reveal'));
+      };
+      host.append(source ? textureAction('Reveal in Library', 'folder-search', reveal, 'assembly-library-reveal')
+        : button('Reveal in Library', reveal, 'assembly-library-reveal'));
     } else {
       const reason = source?.custom ? 'This image belongs to the material slot.'
         : 'This selection has no verified Library link.';

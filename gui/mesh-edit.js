@@ -155,9 +155,16 @@
       if(!response.ok)throw Error('Could not load weapons');
       const meshes=await response.json();if(!Array.isArray(meshes))throw Error('Could not load weapons');
       if(generation!==targetGeneration||project!==atelierProject()||!overlay.classList.contains('active'))return;
-      const seen=new Set(),rows=[target,...meshes].filter(row=>row?.game_rel&&skinOf(row.game_rel)===skin&&!seen.has(row.game_rel)&&seen.add(row.game_rel));
-      bodyList.replaceChildren();weaponList.replaceChildren();
-      for(const row of rows){const entry={...row,kind:/\/Weapons\//i.test(row.game_rel)?'weapon':'body'};(entry.kind==='weapon'?weaponList:bodyList).append(targetButton(entry));}
+      // The initial target is already interactive. Do not unmount it under keyboard focus.
+      const seen=new Set([target.game_rel]);
+      const incoming=target.kind==='weapon'?bodyList:weaponList;
+      for(const row of meshes){
+        if(!row?.game_rel||skinOf(row.game_rel)!==skin||seen.has(row.game_rel))continue;
+        seen.add(row.game_rel);
+        const entry={...row,kind:/\/Weapons\//i.test(row.game_rel)?'weapon':'body'};
+        (entry.kind==='weapon'?weaponList:bodyList).append(targetButton(entry));
+      }
+      if(incoming.childElementCount)window.AtelierPolish?.play(incoming,[{translate:'0 -4px'},{translate:'0 0'}]);
       weaponStatus.textContent=weaponList.childElementCount?'Select a weapon to replace it separately. Each replacement keeps that weapon’s material slots and export destination.':'No separate weapon meshes were found for this skin.';
     }catch(error){if(error.name!=='AbortError'&&generation===targetGeneration&&project===atelierProject())weaponStatus.textContent='Weapons could not be loaded. Reopen the replacer to try again.';}
   }
