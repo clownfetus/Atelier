@@ -2716,8 +2716,9 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
     modelLoading=false;
     buildObjectPanel();
     refreshBlenderBtn();
-    frameCamera();
-    inspection?.weightedSettle?.(2.6);
+    // The body became interactive before its accessories arrived. Respect an
+    // orbit or zoom made in that interval; don't launch a second camera cue.
+    if (objects.length > 1) inspection.frameIfFit();
     setViewportLoaderState('ready');
     destroyViewportLoader();
     $('viewport-loading').style.display = 'none';

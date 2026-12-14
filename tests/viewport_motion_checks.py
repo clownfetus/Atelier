@@ -46,6 +46,10 @@ HOOK = r"""
     model: (index, fail=false) => modelRequests[index][fail ? 'reject' : 'resolve'](),
     skin: (index, value, fail=false) => skinRequests[index][fail ? 'reject' : 'resolve'](value),
     settleMaterials: () => materialRequests.splice(0).forEach(resolve=>resolve()),
+    view:() => [[-.5,1,-.5],[.5,-1,.5],[.5,1,.5]].flatMap(p => {
+      const v = new THREE.Vector3(...p).project(camera);
+      return [v.x * renderer.domElement.clientWidth / 2, v.y * renderer.domElement.clientHeight / 2];
+    }),
     guard(kind) { saving = kind === 'saving'; edited = kind === 'edited' ? {Fixture:{Tint:[1,0,0,1]}} : {}; refreshFoot(); },
     state: () => ({generation, animating:!!raf, children:modelRoot?.children.map(child=>child.name) || [],
       modelRequests:modelRequests.length, skinRequests:skinRequests.length,
@@ -216,9 +220,51 @@ def run_viewport_motion_checks(page, context, url, report, checks):
             diff = ImageChops.difference(model_shot, empty_shot).getbbox()
             assert diff and diff[2]-diff[0] > 60 and diff[3]-diff[1] > 60, diff
         assert not motion_page.locator('.vp-poster').count()
+        # Orbit through the real canvas while materials are deliberately held.
+        bounds = canvas.bounding_box()
+        x, y = bounds['x'] + .5*bounds['width'], bounds['y'] + .5*bounds['height']
+        initial_view = motion_page.evaluate('__viewportMotion.view()')
+        motion_page.mouse.move(x, y)
+        motion_page.mouse.down()
+        motion_page.mouse.move(x + 76, y + 15, steps=5)
+        motion_page.mouse.up()
+        motion_page.wait_for_function('!__viewportMotion.state().animating', timeout=10000)
+        inspected_view = motion_page.evaluate('__viewportMotion.view()')
+        assert inspected_view != initial_view and motion_page.locator('#viewport-appearance').is_visible()
         settle_materials()
         motion_page.wait_for_function("!document.querySelector('.vp-poster')")
+        motion_page.wait_for_function('!__viewportMotion.state().animating', timeout=10000)
+        final_view = motion_page.evaluate('__viewportMotion.view()')
+        # OrbitControls can retain subpixel damping after it stops emitting changes.
+        assert max(abs(a-b) for a,b in zip(final_view, inspected_view)) < 1, (initial_view, inspected_view, final_view)
+        checks.append('Orbit is live before the materials finish and their arrival keeps the inspected camera pose')
         assert motion_page.evaluate("(n => n.hidden && !n.querySelector('svg,canvas') && !n.querySelector('[data-atelier-motion]'))(document.getElementById('viewport-appearance'))")
+        close_preview()
+
+        # A separate late part must not reset a zoom made on the already-visible body.
+        before = motion_page.evaluate('__viewportMotion.state().modelRequests')
+        motion_page.evaluate("""() => {
+          __viewportMotion.configure({skinList:[
+            {name:'Body', game_rel:'Characters/1029/1029001/Meshes/Body', kind:'body'},
+            {name:'Accessory', game_rel:'Characters/1029/1029001/Meshes/Accessory', kind:'weapon'}
+          ]});
+          window.viewportOpen=AtelierViewport.open('1029001','Late accessory');
+        }""")
+        motion_page.wait_for_function(f'__viewportMotion.state().modelRequests === {before + 1}')
+        motion_page.evaluate(f'__viewportMotion.model({before})')
+        motion_page.wait_for_function(f'__viewportMotion.state().modelRequests === {before + 2}')
+        assert motion_page.locator('#viewport-loading').is_hidden() and not motion_page.locator('.vp-poster').count()
+        motion_page.mouse.move(x, y)
+        motion_page.mouse.wheel(0, -240)
+        motion_page.wait_for_function("document.getElementById('viewport-view').value === 'custom'")
+        motion_page.wait_for_function('!__viewportMotion.state().animating', timeout=10000)
+        zoomed = motion_page.evaluate('__viewportMotion.view()')
+        motion_page.evaluate(f'__viewportMotion.model({before + 1}); viewportOpen')
+        settle_materials()
+        motion_page.wait_for_function('!__viewportMotion.state().animating', timeout=10000)
+        after = motion_page.evaluate('__viewportMotion.view()')
+        assert max(abs(a-b) for a,b in zip(zoomed, after)) < 1, (zoomed, after)
+        checks.append('A late accessory does not reset the zoom applied while the body was already inspectable')
         close_preview()
 
         # The selected material-set costume, not the donor mesh ID, is requested.
