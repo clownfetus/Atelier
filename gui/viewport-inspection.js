@@ -1123,6 +1123,20 @@ export function createViewportInspection(api) {
     camera.updateProjectionMatrix();
   }
 
+  // Final status can add or remove the View output row. Measure that final
+  // layout without auto-fitting over the orbit we just restored; a later
+  // window resize must still honour the user's ordinary fit setting.
+  function finishCapture(handoff) {
+    const fit = fitOnResize;
+    fitOnResize = false;
+    try {
+      handoff.finish();
+      api.resize();
+    } finally {
+      fitOnResize = fit;
+    }
+  }
+
   async function captureTurnaroundSheet() {
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
@@ -1245,8 +1259,8 @@ export function createViewportInspection(api) {
       $('viewport-blender-btn').disabled = blenderDisabled;
       if ($('viewport-blender-send')) $('viewport-blender-send').disabled = liveDisabled;
       $('viewport-expand').disabled = false;
-      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh(); api.resize();
-      handoff.finish();
+      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh();
+      finishCapture(handoff);
     }
   }
 
@@ -1282,7 +1296,7 @@ export function createViewportInspection(api) {
     } finally {
       capture = null;
       delete button.dataset.saving;
-      handoff.finish();
+      finishCapture(handoff);
     }
   }
 
@@ -1355,8 +1369,8 @@ export function createViewportInspection(api) {
       $('viewport-blender-btn').disabled = blenderDisabled;
       if ($('viewport-blender-send')) $('viewport-blender-send').disabled = liveDisabled;
       $('viewport-expand').disabled = false;
-      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh(); api.resize();
-      handoff.finish();
+      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh();
+      finishCapture(handoff);
     }
   }
   async function captureTurntableWebm() {
@@ -1421,8 +1435,8 @@ export function createViewportInspection(api) {
       $('viewport-blender-btn').disabled = blenderDisabled;
       if ($('viewport-blender-send')) $('viewport-blender-send').disabled = liveDisabled;
       $('viewport-expand').disabled = false;
-      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh(); api.resize();
-      handoff.finish();
+      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh();
+      finishCapture(handoff);
     }
   }
 
@@ -1467,8 +1481,8 @@ export function createViewportInspection(api) {
       camera.updateProjectionMatrix(); controls.enabled = saved.enabled; fitOnResize = saved.fitOnResize;
       renderer.setPixelRatio(ratio); renderer.setSize(size.x, size.y, false);
       capture = null; api.resumeAnimation?.(animationState);
-      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh(); api.resize();
-      handoff.finish();
+      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh();
+      finishCapture(handoff);
     }
   }
   $('viewport-poster').addEventListener('click', () => captureShowcase(false));
