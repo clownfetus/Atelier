@@ -37,6 +37,10 @@
     return !!(query.trim() || type !== 'all' || hero);
   }
 
+  function renderFilter() {
+    window.renderSidebar?.({filterOnly: true});
+  }
+
   function clear() {
     clearTimeout(searchTimer);
     searchTimer = 0;
@@ -57,14 +61,14 @@
         return;
       }
     }
-    window.renderSidebar?.();
+    renderFilter();
   }
 
   function toggleHero(heroId) {
     showAll = false;
     hero = hero === heroId ? '' : (heroId || '');
     syncHeroChips();
-    window.renderSidebar?.();
+    renderFilter();
   }
 
   function syncHeroChips() {
@@ -148,7 +152,7 @@
             btn.addEventListener('click', () => {
               showAll = false;
               type = key;
-              window.renderSidebar?.();
+              renderFilter();
             });
             pills.append(btn);
           }
@@ -420,7 +424,7 @@
     }
     document.getElementById('tray-show-all')?.addEventListener('click', () => {
       showAll = !showAll;
-      window.renderSidebar?.();
+      renderFilter();
     });
     const input = document.getElementById('tray-search');
     if (input) {
@@ -428,7 +432,7 @@
         query = input.value;
         showAll = false;
         clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => { searchTimer = 0; window.renderSidebar?.(); }, 100);
+        searchTimer = setTimeout(() => { searchTimer = 0; renderFilter(); }, 100);
       });
     }
     window.addEventListener('atelier:project-assets', event => {

@@ -3331,15 +3331,18 @@ function _refreshGridSubtreePips(editedItems) {
   }
 }
 
-function renderSidebar() {
-  window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project:_activeProjectName}}));
-  const sidebarItems = Object.values(sidebarData);
-  _rememberProjectCardMeta(_activeProjectName, sidebarItems);
-  window.AtelierRoster?.update(sidebarItems,_activeProjectName);
+function renderSidebar({filterOnly = false} = {}) {
+  // Local filters change the visible rows, not the project, dock or export selection.
+  if (!filterOnly) window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project:_activeProjectName}}));
+  const all = Object.values(sidebarData);
+  if (!filterOnly) {
+    _rememberProjectCardMeta(_activeProjectName, all);
+    window.AtelierRoster?.update(all, _activeProjectName);
+  }
   const list = document.getElementById("sidebar-list");
   const existing = new Map([...list.querySelectorAll('.sb-item')].map(row=>[row.dataset.token,row]));
   const scroll=list.scrollTop, focused=list.contains(document.activeElement)?document.activeElement:null;
-  const previousRows = window.AtelierPolish?.sidebarBefore(list);
+  const previousRows = window.AtelierPolish?.sidebarBefore(list, existing, sidebarData, _activeProjectName);
   // Observe this synchronous render's final state, including empty/search branches.
   Promise.resolve().then(() => {
     list.scrollTop=scroll;
@@ -3348,15 +3351,16 @@ function renderSidebar() {
   });
   window.AtelierEmptyAssetsUI?.dispose();
   list.innerHTML = "";
-  const all = Object.values(sidebarData);
-  _refreshGridSubtreePips(all);
-  const compEl = document.getElementById('tray-composition');
-  if (compEl && window.AtelierMotion?.compositionStrip) {
-    const included = all.filter(i => i.selected);
-    window.AtelierMotion.compositionStrip(compEl, included, { compact: true });
+  if (!filterOnly) {
+    _refreshGridSubtreePips(all);
+    const compEl = document.getElementById('tray-composition');
+    if (compEl && window.AtelierMotion?.compositionStrip) {
+      const included = all.filter(i => i.selected);
+      window.AtelierMotion.compositionStrip(compEl, included, { compact: true });
+    }
+    window.AtelierCatalogueArt?.tray(all);
+    window.AtelierSMapsUI?.update(all);
   }
-  window.AtelierCatalogueArt?.tray(all);
-  window.AtelierSMapsUI?.update(all);
   const q     = _libraryQuery().toLowerCase();
   const items = window.AtelierTrayFilters ? window.AtelierTrayFilters.filter(all, q)
     : (q ? all.filter(i => AtelierLibraryTools.matches(i, q)) : all);
