@@ -3060,7 +3060,7 @@ document.getElementById("usmap-update-dismiss").addEventListener("click", () => 
 });
 
 // ── sidebar / export ──────────────────────────────────────────────────────────
-let _sidebarRequest = 0, _sidebarReadProject = null;
+let _sidebarRequest = 0, _sidebarReadProject = null, _sidebarUnavailable = null;
 function projectAssetsReady(project) {
   return project === _activeProjectName && project === _sidebarReadProject;
 }
@@ -3076,9 +3076,11 @@ async function loadSidebar() {
   const data = await _readSidebarItems(project);
   if (requestId !== _sidebarRequest || project !== _activeProjectName) return;
   _sidebarReadProject = data ? project : null;
+  _sidebarUnavailable = data ? null : project;
   if (!data) {
     window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project}}));
-    toast("Could not refresh the Mod tray.", "warning");
+    if (Object.keys(sidebarData).length) toast("Could not refresh the Mod tray.", "warning");
+    else renderSidebar({filterOnly:true});
     return;
   }
   data.forEach(item => {
@@ -3527,6 +3529,22 @@ function renderSidebar({filterOnly = false} = {}) {
   }
   window.AtelierTrayFilters?.updateControls(all, items, q);
   if (!all.length) {
+    if (_sidebarUnavailable === _activeProjectName) {
+      list.innerHTML = '<div class="sidebar-empty"><strong role="status">Could not load the Mod tray.</strong><span>You can still browse the Library.</span><button type="button" class="btn tray-retry">Retry Mod tray</button></div>';
+      const retry = list.querySelector('.tray-retry');
+      retry.addEventListener('click', async () => {
+        if (retry.hasAttribute('aria-busy')) return;
+        const project = _activeProjectName;
+        retry.setAttribute('aria-busy','true');
+        retry.textContent = 'Checking…';
+        await loadSidebar();
+        if (project === _activeProjectName && document.activeElement === document.body) {
+          (list.querySelector('.tray-retry, .tray-find-asset') || document.getElementById('tray-controls-toggle'))?.focus();
+        }
+      });
+      updateInstallBtn();
+      return;
+    }
     list.innerHTML = '<div class="sidebar-empty"><i data-lucide="package" size="36"></i><strong>Your Mod tray is empty</strong><span>Edits you save in the library appear here.</span><button type="button" class="btn tray-find-asset">Find an asset</button></div>';
     list.querySelector('.tray-find-asset').addEventListener('click', async () => {
       if (document.body.dataset.page === 'workspace' && await window.AtelierWorkspace.library() === false) return;
@@ -5008,12 +5026,14 @@ function resetLibraryTrail() {
 function _applyActiveProject(name) {
   window.AtelierEmptyAssetsUI?.begin();
   if (name !== _activeProjectName) {
+    _sidebarUnavailable = null;
     cancelRosterOpen();
     resetLibraryTrail();
     window.AtelierTrash?.close();
     window.AtelierTrayFilters?.closeProfiles();
   }
   _activeProjectName = name;
+  window.AtelierJobs?.projectChanged?.();
   window.AtelierExportReview?.projectChanged?.(name);
   renderTrayProgress();
   const modInput = document.getElementById("mod-name-input");

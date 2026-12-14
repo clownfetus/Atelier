@@ -58,6 +58,7 @@
     total = items.length; imported = 0; held = false;
     back = null;
     delete box.dataset.jobId;
+    box.dataset.jobProject = window.atelierProject?.() || '';
     box.dataset.importState = 'busy';
     box.setAttribute('aria-busy', 'true');
     $('import-kicker').textContent = `Import · ${plural(total, 'texture')}`;
@@ -102,12 +103,16 @@
     clearGlyph();
   }
   function identify(job) {
-    if (job.project !== window.atelierProject() || held || job.kind !== 'import') return;
+    if (job.project !== box.dataset.jobProject || held || job.kind !== 'import' ||
+        (box.dataset.jobId && box.dataset.jobId !== job.id)) return;
+    if (box.dataset.jobId === job.id) return;
     box.dataset.jobId = job.id;
     $('import-kicker').textContent = `Import · ${plural(total, 'texture')} · Job ${job.id.slice(0,8)}`;
+    window.AtelierJobs?.bindHandoff?.(job);
   }
   function canResume(job) {
-    return job.project === window.atelierProject() && box.dataset.jobId === job.id && !held &&
+    return job.project === window.atelierProject() && job.project === box.dataset.jobProject &&
+      box.dataset.jobId === job.id && !held &&
       box.dataset.importState === 'busy';
   }
   function resume(job, restore) {

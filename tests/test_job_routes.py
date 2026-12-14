@@ -179,6 +179,8 @@ class JobRoutesTest(unittest.TestCase):
         page.keyboard.press('Escape')
         expect(page.locator('#job-title')).to_be_focused()
         expect(page.locator('#job-title')).to_be_in_viewport(ratio=1)
+        self.assertFalse(page.evaluate("!!AtelierJobs.current('repatch', project, 'scan')"))
+        expect(self.activity).to_have_accessible_name('Activity', timeout=600)
         self.assertEqual(page.evaluate('posts'), [])
 
     def test_activity_reads_exact_export_not_latest_or_a_removed_result(self):
@@ -207,6 +209,11 @@ class JobRoutesTest(unittest.TestCase):
         a.get_by_role('button', name='View this result').click()
         expect(a).to_contain_text('no longer available')
         expect(panel).to_be_hidden()
+        page.evaluate("jobs[1].state='unrecognised'")
+        b.get_by_role('button', name='View this result').click()
+        expect(b).to_contain_text('no longer available', timeout=600)
+        expect(panel).to_be_hidden()
+        expect(page.locator('#job-overlay')).to_be_visible()
         self.assertEqual(page.evaluate('posts'), [])
 
     def test_receipt_request_cannot_steal_focus_after_activity_closed(self):
@@ -268,6 +275,32 @@ class JobRoutesTest(unittest.TestCase):
             if job == 'copy':
                 expect(panel).to_contain_text('E_READONLY: cannot replace Cape')
             page.get_by_role('button', name='Back to Activity').click()
+        self.assertEqual(page.evaluate('posts'), [])
+
+    def test_late_job_binding_updates_visible_controls_once_and_never_crosses_projects(self):
+        page = self.page
+        page.evaluate("""() => {
+            jobs.push({id:'same',project,kind:'import',label:'Import',state:'running',stage:'Starting',can_cancel:true});
+            AtelierImportDialog.begin([{}]);
+        }""")
+        self.activity.click()
+        resume = page.get_by_role('button', name='View import progress')
+        cancel = page.locator('.job-row [data-job-action="cancel"]')
+        expect(cancel).to_be_visible()
+        expect(resume).to_have_count(0)
+        cancel.focus()
+        page.evaluate('AtelierImportDialog.identify(jobs[0]); AtelierImportDialog.identify(jobs[0])')
+        expect(resume).to_have_count(1, timeout=600)
+        expect(cancel).to_be_focused()
+        page.keyboard.press('Escape')
+        page.evaluate("""() => {
+            project = 'Other';
+            jobs.push({...jobs[0],project});
+        }""")
+        self.activity.click()
+        expect(page.locator('.job-body')).to_contain_text('Project: Other')
+        expect(cancel).to_be_visible()
+        expect(resume).to_have_count(0, timeout=600)
         self.assertEqual(page.evaluate('posts'), [])
 
     def test_exact_running_import_and_export_resume_and_escape(self):

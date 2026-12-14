@@ -1108,6 +1108,7 @@
       if (current.jobId !== job.id) {
         current.jobId = panel.dataset.jobId = job.id;
         updateContext();
+        window.AtelierJobs?.bindHandoff?.(job);
       }
       this.jobProgress(job);
     },

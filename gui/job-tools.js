@@ -2,6 +2,7 @@
 (function () {
   'use strict';
   const active = new Set(['queued', 'running', 'cancelling']);
+  const finished = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
   const live = new Map();
   const liveSig = new Map();
   const keyOf = job => JSON.stringify([job.project, job.id]);
@@ -38,12 +39,13 @@
     if (job.state === 'succeeded') {
       const {batch, packages, skipped, mods} = job.result || {};
       const {install_token, install_warning, kit_failed, ok, results, total} = job.result || {};
-      if (ok === false || install_token || kit_failed ||
+      if (ok === false || job.error || job.result?.error || install_token || kit_failed ||
           Object.values(install_warning || {}).some(items => items?.length) ||
           (job.kind === 'import' && Array.isArray(results) && results.length < total)) return 'warning';
       const partial = job.kind === 'installed-texture-repair' ? mods?.some(item => item.status === 'review')
         : job.kind === 'repatch' && (batch?.user_skipped || batch?.vfx_skipped || batch?.not_selected ||
-          packages?.some(item => item.skipped || item.issues?.length || item.fixed === false));
+          packages?.some(item => item.skipped || item.issues?.length || item.issue ||
+            item.status === 'review' || item.fixed === false));
       return partial || batch?.review || skipped?.length ? 'warning' : 'success';
     }
     if (job.state === 'cancelled') return 'info';
@@ -269,7 +271,7 @@
         if (receiptRequest !== sequence || !result.isConnected || !overlay.classList.contains('active') ||
             job.project !== window.atelierProject()) return;
         if (exact?.id !== job.id || exact.project !== job.project || exact.kind !== 'export' ||
-            active.has(exact.state) || !window.AtelierExportReview?.openResult) {
+            !finished.has(exact.state) || !window.AtelierExportReview?.openResult) {
           return explain(row, 'This export result is no longer available. Review your current selection instead.');
         }
         if (window.AtelierExportReview.isBusy()) return explain(row, 'Finish the current export before opening another receipt.');
@@ -300,7 +302,17 @@
         owner.resume(latest, leaveFor(job, 'resume'));
       }
     });
-    actions.append(open);
+    actions.prepend(open);
+  }
+  // Activity can discover the worker before the originating dialog receives
+  // its ID. Bind just that progress control without rebuilding a focused row.
+  function bindHandoff(job) {
+    if (!body || renderedProject !== job.project || job.project !== window.atelierProject()) return;
+    const latest = live.get(keyOf(job));
+    if (!latest || !active.has(latest.state) || latest.kind !== job.kind) return;
+    const row = [...body.querySelectorAll('.job-row')].find(node => node.dataset.jobId === job.id);
+    const actions = row?.querySelector('.job-actions');
+    if (actions && !actions.querySelector('[data-job-action="resume"]')) linkRunningJob(latest, actions);
   }
   function linkRepatch(row, job, actions) {
     const open = el('button', 'Open Repatch', 'btn primary');
@@ -795,6 +807,7 @@
     if (!window.atelierFetch) return;
     const project = window.atelierProject();
     const sequence = ++historyRequest;
+    const prior = serverRows.filter(job => job.project === project);
     const known = renderedHistory?.project === project && renderedHistory?.revision;
     const result = await request('/api/jobs', known ? {headers: {'X-Atelier-Jobs-Revision': known}} : {}, project);
     if (sequence !== historyRequest || project !== window.atelierProject()) return;
@@ -802,6 +815,17 @@
     if (result.unchanged) return;
     serverRows = (result.jobs || []).filter(job => job.project === project)
       .map(job => notify(job, {update: false}));
+    // A vanished job must not leave a phantom spinner or a Cancel target. A
+    // limited history may omit older workers, and a concurrent poll may have
+    // already supplied a newer snapshot; neither case means the job vanished.
+    const retained = new Set(serverRows.map(keyOf));
+    const oldest = serverRows.at(-1)?.created;
+    for (const job of prior) {
+      const key = keyOf(job);
+      if (retained.has(key) || live.get(key) !== job || (active.has(job.state) && job.created < oldest)) continue;
+      live.delete(key);
+      liveSig.delete(key);
+    }
     updateActivity();
     drawHistory();
     renderedHistory = {project, revision: result.revision};
@@ -877,7 +901,11 @@
   };
   window.AtelierJobs = {
     repairFilters, repairCategory, repairDiagnostics, appendRepairConflicts, repatchProgress,
-    current, beginLocal,
+    current, beginLocal, bindHandoff,
+    projectChanged() {
+      updateActivity();
+      if (overlay?.classList.contains('active')) drawHistory();
+    },
     async run(path, options = {}) {
       // onUpdate receives each job snapshot, for a page that shows the stage in its own status line.
       const {project = window.atelierProject(), onUpdate, ...opts} = options;

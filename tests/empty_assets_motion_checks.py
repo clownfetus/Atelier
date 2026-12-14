@@ -72,10 +72,15 @@ def run_empty_assets_motion_checks(page, context, url, report, checks):
         fixture['fail'] = True
         empty_page.evaluate('async()=>{try{await loadSidebar();}catch{} renderSidebar();}')
         assert glyphs.count() == 0
+        assert first_action.count() == 0, 'A failed read is not confirmation of an empty tray'
+        retry = empty_page.get_by_role('button', name='Retry Mod tray')
+        assert retry.is_visible()
         fixture['fail'] = False
-        empty_page.evaluate('loadSidebar()')
+        retry.press('Enter')
+        empty_page.wait_for_selector(GLYPH)
+        assert first_action.evaluate('el=>el===document.activeElement')
         assert glyphs.count() == 1
-        checks.append('Only a genuinely empty project gets the glyph: filtered results, pending switches and failed reads do not')
+        checks.append('Only a genuinely empty project gets the glyph; a failed read offers a focused retry, not an empty result')
 
         empty_page.set_viewport_size({'width': 1400, 'height': 900})
         for theme in ('dark', 'light'):
