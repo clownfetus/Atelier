@@ -2737,6 +2737,12 @@ document.getElementById("confirm-all-ok").addEventListener("click", async () => 
 
   const res = await (window.AtelierJobs?.run || api)("/api/import_all", {
     project: run.project,
+    onUpdate(job) {
+      if (importing !== run || job.project !== run.project || job.kind !== 'import') return;
+      if (run.jobId && run.jobId !== job.id) return;
+      run.jobId = job.id;
+      window.AtelierImportDialog?.identify?.(job);
+    },
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ items, import_id: run.id }),
@@ -2772,7 +2778,7 @@ document.getElementById('import-hide').addEventListener('click', () => {
 });
 document.getElementById('import-cancel').addEventListener('click', async () => {
   try {
-    const result = await window.AtelierJobs.cancelCurrent('import', importing?.project);
+    const result = await window.AtelierJobs.cancelCurrent('import', importing?.project, importing?.jobId || null);
     if (!result.ok) toast(result.error, 'warning');
   } catch (error) { toast(error.message, 'warning'); }
 });
@@ -3644,6 +3650,7 @@ async function _runInstall(modName, exportable, skipped, copyToMods, project = _
   try {
     const res = await (window.AtelierJobs?.run || api)(extra?.endpoint || "/api/install_mod", {
       project,
+      onUpdate: job => window.AtelierExportReview?.attachJob?.(review, job),
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         mod_name: modName,
@@ -3962,7 +3969,7 @@ function locateExportTexture(project, snapshotItem) {
   };
 }
 
-async function doInstallMod({linkedFrom} = {}) {
+async function doInstallMod({linkedFrom, returnToActivity} = {}) {
   if (_exportRunningCount || _exportReviewChecking) return;
   if (_blockExportForDrafts()) return;
   const snapshot = _captureExportReview();
@@ -3981,6 +3988,7 @@ async function doInstallMod({linkedFrom} = {}) {
     return;
   }
   window.AtelierExportReview.open(Object.freeze({...snapshot, profileCount}), {
+    returnToActivity,
     confirm: reviewed => _confirmExportReview(reviewed),
     includeLinkedTextures: _includeLinkedTextures,
     batchExport: reviewed => _runBatchProfileExport(reviewed),
@@ -4946,6 +4954,7 @@ function _applyActiveProject(name) {
     window.AtelierTrayFilters?.closeProfiles();
   }
   _activeProjectName = name;
+  window.AtelierExportReview?.projectChanged?.(name);
   renderTrayProgress();
   const modInput = document.getElementById("mod-name-input");
   modInput.value       = name;

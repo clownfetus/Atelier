@@ -10,6 +10,13 @@
   const replaceFolder = document.getElementById("repatch-replace-folder");
   const folderMode = document.getElementById("repatch-mode-folder");
   const packageMode = document.getElementById("repatch-mode-package");
+  const back = document.createElement("button");
+  back.type = "button";
+  back.className = "btn";
+  back.textContent = "Back to Activity";
+  back.hidden = true;
+  document.getElementById("repatch-close").before(back);
+  back.addEventListener("click", () => closeRepatcher(true));
 
   function showMode(batch) {
     if (!review || review.busy) return;
@@ -200,17 +207,20 @@
     // Recheck the exact Activity run, never another active job or a stale snapshot.
     const job = window.AtelierJobs?.current?.("repatch", project, source?.id);
     if (source && (!job || source.id !== job.id || source.project !== project || source.kind !== job.kind)) return;
+    back.hidden = !options?.returnToActivity;
     // Hiding the window leaves the existing polling loop, controls and review intact.
     // A folder check may even finish while hidden, with the review ready to reopen.
     if (review?.project === project && (review?.update || review?.hidden) &&
         (!job || !review.jobId || review.jobId === job.id)) {
       review.hidden = false;
       review.fromActivity = !!options?.job;
+      review.returnToActivity = options?.returnToActivity;
       if (job) review.update?.(job);
       showProgress(source && job);
       return;
     }
-    review = {path: "", busy: false, packages: [], project, fromActivity: !!options?.job};
+    review = {path: "", busy: false, packages: [], project, fromActivity: !!options?.job,
+      returnToActivity: options?.returnToActivity};
     resetFolderChoice();
     updateBatch();
     document.getElementById("repatch-pick").disabled = false;
@@ -265,13 +275,15 @@
     container.append(details);
   }
 
-  function closeRepatcher() {
+  function closeRepatcher(returnToJob = false) {
+    const restore = returnToJob === true && review?.returnToActivity;
     stopCues();
     _repatchOverlay.querySelector(".repatch-bookmark")?.remove();
     _repatchOverlay.classList.remove("active");
     if (review?.fromActivity) document.getElementById("job-activity")?.focus();
     if (review?.update) review.hidden = true;
     else review = null;
+    if (restore) restore();
   }
 
   function updateCookedOptions() {
@@ -334,7 +346,7 @@
     if (CSS.supports("selector(select:open)") && _repatchOverlay.querySelector("select:open")) return;
     event.preventDefault();
     event.stopPropagation();
-    closeRepatcher();
+    closeRepatcher(true);
   });
 
   async function chooseRepatchSource(folder) {
@@ -593,6 +605,8 @@
     const replacementToken = chosenPackage()?.replace_token;
     const result = document.getElementById("repatch-result");
     result.dataset.scope = batch ? "folder" : "package";
+    // Announce the summary, not every control in a long folder report.
+    result.removeAttribute("role");
     result.hidden = false;
     result.style.display = "block";
     let cooked;
@@ -604,6 +618,7 @@
       }
     } catch (error) {
       result.dataset.state = "error";
+      result.setAttribute("role", "status");
       result.textContent = error.message;
       return;
     }
@@ -647,9 +662,13 @@
         if (r.needs_check || (batch && (r.cancelled || r.interrupted))) resetFolderChoice();
         result.dataset.state = r.cancelled ? "warning" : "error";
         result.textContent = r.error || (batch ? "Couldn’t check this folder." : "Couldn’t repatch this mod.");
+        if (r.cancelled || r.interrupted) result.append(" Check Activity before starting again.");
+        else if (r.needs_check) result.append(" Check the folder again before saving.");
+        if (!(reviewed && selected.folderToken)) result.setAttribute("role", "status");
         if (reviewed && selected.folderToken) {
           const blocked = document.createElement("div");
           blocked.className = "repatch-blocked";
+          blocked.setAttribute("role", "status");
           blocked.textContent = result.textContent;
           result.replaceChildren(blocked, reviewed);
           result.style.display = "flex";
@@ -699,6 +718,7 @@
       const m = r.manifest || {};
       const links = m.texture_links || [];
       result.dataset.state = m.skipped ? "warning" : "success";
+      result.setAttribute("role", "status");
       const title = document.createElement("strong");
       title.textContent = (r.replacement ? "Replaced " : "Repatched ") + r.mod;
       const counts = document.createElement("span");
@@ -739,13 +759,20 @@
         `${link.material} · ${link.slot}\n${link.before} → ${link.after}`));
       showChanges(result, "Review skipped changes", r.skipped || []);
       offerMissingLinks(result, m.unlinked_textures);
-      if (!selected.hidden) toast(title.textContent, m.skipped ? "warning" : "success", 5000);
-    } catch (_) {
+    } catch (error) {
       if (review === selected) {
         if (fixing) resetFolderChoice();
         result.dataset.state = "error";
+        result.setAttribute("role", "status");
         result.textContent = fixing ? "Couldn’t confirm the result. Check Activity before trying again."
           : batch ? "Couldn’t check this folder." : "Couldn’t repatch this mod.";
+        if (error?.message) {
+          const details = document.createElement("details");
+          const summary = document.createElement("summary");
+          summary.textContent = "Error details";
+          details.append(summary, error.message);
+          result.append(details);
+        }
       }
     } finally {
       if (review === selected) {

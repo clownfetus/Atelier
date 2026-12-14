@@ -1,10 +1,13 @@
-/* Export review and latest session result. No build logic or credentials live here. */
+/* Export review and read-only job receipts. No build logic or credentials live here. */
 (function () {
   'use strict';
   let overlay, panel, banner, koStamp, body, title, count, report, actions, opener, stageHost, glyph = null;
   let current = null, busy = false, lastResult = null, preferredFormat = 'standard', includeReleaseKit = false, bannerToken = 0;
   let hiddenByUser = false, glyphStill = false;
   const receiptButtons = [];
+  const recent = new Map();
+  const keyOf = job => JSON.stringify([job.project, job.id]);
+  let returnToActivity, context;
 
   function el(tag, text, className) {
     const node = document.createElement(tag);
@@ -12,8 +15,9 @@
     if (className) node.className = className;
     return node;
   }
-  function button(label, action, primary = false) {
+  function button(label, action, primary = false, purpose = 'utility') {
     const node = el('button', label, 'btn' + (primary ? ' primary' : ''));
+    node.dataset.purpose = action === hide ? 'close' : primary ? 'commit' : purpose;
     node.type = 'button'; node.addEventListener('click', action);
     actions.append(node); return node;
   }
@@ -22,7 +26,7 @@
     overlay = el('div', undefined, 'overlay export-review-overlay');
     overlay.id = 'export-review-overlay';
     panel = el('section', undefined, 'modal export-review-modal');
-    panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true');
+    panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'false');
     panel.setAttribute('aria-labelledby', 'export-review-title'); panel.tabIndex = -1;
     banner = el('div', undefined, 'export-review-banner');
     banner.setAttribute('aria-hidden', 'true'); banner.hidden = true;
@@ -42,17 +46,22 @@
     title = el('h2'); title.id = 'export-review-title';
     count = el('span', undefined, 'export-review-count'); count.hidden = true;
     header.append(title, count);
+    context = el('div', undefined, 'export-review-context');
     const content = el('div', undefined, 'export-review-content');
     body = el('div', undefined, 'export-review-body');
     report = el('div', undefined, 'export-review-report'); report.hidden = true;
     actions = el('div', undefined, 'modal-row export-review-actions');
+    actions.setAttribute('role', 'group');
+    actions.setAttribute('aria-label', 'Export actions');
     stageHost = el('div', undefined, 'export-review-stage');
     content.append(stageHost, body, report);
-    panel.append(banner, header, content, actions); overlay.append(panel); document.body.append(overlay);
+    panel.append(banner, header, context, content, actions); overlay.append(panel); document.body.append(overlay);
     addReceiptButton('install-btn', 'export-last-result', 'btn export-last-result');
     addReceiptButton('workspace-review', 'workspace-export-result', 'at-btn at-btn--quiet');
     overlay.addEventListener('keydown', event => {
+      if (event.defaultPrevented) return;
       if (event.key === 'Escape') {
+        if (CSS.supports('selector(select:open)') && panel.querySelector('select:open')) return;
         event.preventDefault(); event.stopPropagation(); hide(); return;
       }
       if (event.key !== 'Tab') return;
@@ -60,12 +69,23 @@
         .filter(node => node.getClientRects().length);
       const first = focusable[0], last = focusable[focusable.length - 1];
       if (!first) { event.preventDefault(); panel.focus(); }
-      else if (event.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
+      else if (event.shiftKey && document.activeElement === panel) {
         event.preventDefault(); last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault(); first.focus();
+      } else if (event.shiftKey && document.activeElement === first || !event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        if (panel.getAttribute('aria-modal') === 'true') (event.shiftKey ? last : first).focus();
+        else hide();
       }
     });
+    // Ordinary review is a supporting pane. A deliberate click in the editor
+    // returns to that exact tool; a genuine install decision keeps its scrim.
+    document.addEventListener('pointerdown', event => {
+      if (!overlay.classList.contains('active') || panel.contains(event.target) ||
+          panel.getAttribute('aria-modal') === 'true' || event.target.closest('.overlay.active')) return;
+      if (busy) hiddenByUser = true;
+      returnToActivity = null;
+      closeDialog(false);
+    }, true);
   }
   // Export feedback elsewhere (toast, button) holds still while this dialog's stage carries the job.
   const announce = () => document.dispatchEvent(new Event('atelier:export-review'));
@@ -75,12 +95,14 @@
     const receipt = el('button', '', className);
     receipt.id = id; receipt.type = 'button'; receipt.hidden = true;
     receipt.addEventListener('click', () => {
+      returnToActivity = null;
       if (busy) {
+        if (current.snapshot.project !== window.atelierProject()) return;
         const resume = current.resume;
         current.resume = null;
         show();
         resume?.();
-      } else if (lastResult) {
+      } else if (lastResult?.snapshot.project === window.atelierProject()) {
         current = lastResult; renderResult(); show();
       }
     });
@@ -109,12 +131,16 @@
   function hide() {
     if (busy) hiddenByUser = true;
     closeDialog();
+    const restore = returnToActivity;
+    returnToActivity = null;
+    restore?.();
   }
-  function closeDialog() {
+  function closeDialog(restoreFocus = true) {
     if (!overlay.classList.contains('active')) return;
     overlay.classList.remove('active');
     panel.removeAttribute('data-worklight');
     announce();
+    if (!restoreFocus) return;
     if (opener?.getClientRects().length && !opener.disabled) opener.focus();
     else (receiptButtons.find(receipt => receipt.getClientRects().length) ||
       document.getElementById('install-btn'))?.focus();
@@ -170,14 +196,35 @@
       koProbe.src = koUrl;
     }
   }
+  function updateContext() {
+    const {project, modName, included} = current.snapshot;
+    const costume = [...new Set(included.map(item => item.skin_name).filter(Boolean))];
+    context.textContent = [project || 'Default project', costume.length === 1 && costume[0], modName,
+      current.jobId && 'Job ' + current.jobId.slice(0,8)].filter(Boolean).join(' / ');
+    context.title = context.textContent;
+  }
+  function reviewedSelection() {
+    if (!current.slip || current.format !== 'standard' || current.snapshot.batch) return;
+    const details = el('details', undefined, 'export-reviewed-selection');
+    details.append(el('summary', 'Reviewed selection'), current.slip);
+    body.append(details);
+  }
   function reset(heading, state, {stageState = state, result = false, complete = false} = {}) {
     title.textContent = heading; body.replaceChildren(); actions.replaceChildren();
     count.hidden = true; report.hidden = true; report.replaceChildren();
     panel.classList.toggle('export-review-result', result);
+    const decision = !!(result && !current.history && current.result?.install_token);
+    panel.setAttribute('aria-modal',String(decision));
+    overlay.toggleAttribute('data-decision',decision);
+    updateContext();
     panel.removeAttribute('aria-describedby');
     panel.querySelector('.export-review-content').scrollTop = 0;
     panel.dataset.state = state; panel.setAttribute('aria-busy', String(state === 'busy'));
-    updateBanner(current?.snapshot, state);
+    panel.toggleAttribute('data-history', !!current?.history);
+    panel.toggleAttribute('data-still', !!result && !current?.fresh);
+    panel.dataset.jobId = current?.jobId || '';
+    if (current.bannerState !== state) updateBanner(current.snapshot, state);
+    current.bannerState = state;
     panel.removeAttribute('data-worklight');
     const mode = complete && current?.fresh && !document.hidden &&
       !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches
@@ -247,12 +294,16 @@
     input.value = snapshot.modName; input.spellcheck = false; input.autocomplete = 'off';
     const review = current;
     review.callbacks.editFilename(input, modName => {
-      if (current === review) review.snapshot = Object.freeze({...review.snapshot, modName});
+      if (current === review) {
+        review.snapshot = Object.freeze({...review.snapshot, modName});
+        updateContext();
+      }
     });
     return input;
   }
 
-  function reviewFields(snapshot, destination = snapshot.copyToMods ? 'Export folder + ' + snapshot.modsPath : 'Export folder') {
+  function reviewFields(snapshot, destination = snapshot.recordedDestination ||
+                          (snapshot.copyToMods ? 'Export folder + ' + snapshot.modsPath : 'Export folder')) {
     return [
       ['Project', snapshot.project || 'Default project'], ['Mod filename', snapshot.modName],
       ['Destination', destination],
@@ -392,6 +443,7 @@
       : 'No saved edits can be exported with this selection.', 'export-review-summary'));
     list('Included changes', snapshot.included, item => assetRow(item, linked?.has(item)), true, slip);
     list('Excluded changes', snapshot.excluded, assetRow, true, slip);
+    current.slip = slip;
     body.append(slip);
   }
   function excludedText(item) {
@@ -680,6 +732,7 @@
     if (totals.length) summary.append(el('span', ' · ' + totals.join(', '), 'export-review-report-count'));
     const details = el('div', undefined, 'export-review-report-details');
     metadata(snapshot, false, details);
+    if (result.error) details.append(el('p', result.error, 'export-review-path'));
     for (const [heading, items] of sections) list(heading, items, String, true, details);
     build.append(summary, details);
 
@@ -737,20 +790,26 @@
     const included = swapper ? swapper.meshes : snapshot.included;
     const leftOut = swapper ? snapshot.included.filter(item => !included.includes(item)) : [];
     const built = result.ok || result.built;
-    const pending = !!result.install_token;
+    const pending = !!result.install_token && !current.history;
     const installWarning = result.install_warning;
     const skipped = result.skipped || [];
     const buildWarnings = snapshot.skipped || skipped.length;
-    const warning = built && (!result.ok || buildWarnings || pending ||
+    const warning = built && (!result.ok || buildWarnings || pending || current.awaitedDecision ||
       Object.values(installWarning || {}).some(items => items.length));
     const suffix = warning && result.ok ? ' with warnings' : '';
     const builtHeading = result.batch
       ? `${result.built_count || 0} of ${result.total_count || 0} variants exported` + suffix
       : result.kit_failed ? 'Mod exported, release kit failed'
       : result.installed_dir ? 'Mod installed' + suffix : result.ok ? 'Mod exported' + suffix : 'Export built; copy failed';
-    reset(pending ? 'Review install warnings' : built ? builtHeading : result.cancelled ? 'Export cancelled' : 'Export failed',
+    reset(current.awaitedDecision ? 'Install decision requested' : pending ? 'Review install warnings' : built ? builtHeading : result.cancelled ? 'Export cancelled' : 'Export failed',
       built ? warning ? 'warning' : 'success' : 'error', {result: true, stageState: result.cancelled && !built ? 'info' : undefined, complete: Boolean(built && !warning && !result.cancelled && !result.kit_failed)});
-    if (pending) {
+    if (current.history) {
+      body.append(el('strong', snapshot.project + ' · ' + snapshot.modName, 'export-review-identity'));
+      body.append(el('p', 'Recorded result · Job ' + current.jobId, 'export-review-path'));
+    }
+    if (current.awaitedDecision) {
+      body.append(resultMessage('This build paused for an install decision. The build record does not confirm a later installation.'));
+    } else if (pending) {
       body.append(resultMessage('The mod was exported. Installation is waiting for your decision.'));
       if (result.error) body.append(el('p', result.error, 'export-review-notice'));
     } else if (built && (!result.ok || buildWarnings)) {
@@ -819,10 +878,18 @@
     const reportSnapshot = {...snapshot, included, copyToMods: snapshot.copyToMods && !result.kept_export,
       excluded: [...snapshot.excluded, ...leftOut.map(item => ({...item, reason: 'Outside the Skin Swapper mesh export'}))]};
     buildReport(reportSnapshot, result, paths, installSections);
+    reviewedSelection();
     current.fresh = false;
+    if (current.history) {
+      // Never reuse a live retry, an install token, or an unrelated latest export.
+      button('Back to Activity', hide);
+      if (built && result.pak_path) button('Show exported files', callbacks.reveal);
+      button('Review current selection', callbacks.refresh, true);
+      return;
+    }
     if (pending) {
       button('Show exported files', callbacks.reveal).id = 'export-review-reveal';
-      button('Install anyway', () => decideInstall(true));
+      button('Install anyway', () => decideInstall(true), false, 'risk');
       button('Keep export only', () => decideInstall(false), true);
       return;
     }
@@ -866,12 +933,13 @@
     });
     const refresh = button('Review current selection', callbacks.refresh);
     refresh.id = 'export-review-refresh';
-    const retry = !result.ok && button('Retry export', current.retry || (() => callbacks.confirm(snapshot)));
+    const retry = !result.ok && button('Retry export', current.retry || (() => callbacks.confirm(snapshot)), false, 'retry');
     if (retry) retry.id = 'export-review-retry';
     // Prioritise recovery, not a blind rebuild. The safe action is also last in tab order.
     const next = checkFolder ? settings : result.cancelled ? refresh : retry || (buildWarnings ? refresh : reveal);
     if (next && !body.querySelector('.export-warning-jump')) {
       next.classList.add('primary');
+      next.dataset.purpose = 'commit';
       actions.append(next);
     }
   }
@@ -915,10 +983,64 @@
     mark.dataset.joining = '';
   }
   window.AtelierExportReview = {
+    openResult(job, back) {
+      if (busy || job.project !== window.atelierProject() || job.kind !== 'export' ||
+          !['succeeded','failed','cancelled','interrupted'].includes(job.state)) return;
+      ensure();
+      const saved = recent.get(keyOf(job));
+      const {install_token, ...record} = job.result || {};
+      const result = saved?.result || {...record, cancelled:job.state === 'cancelled',
+        error:record.error || job.error, ok:job.state === 'succeeded' && !!record.ok};
+      const snapshot = saved?.snapshot || {project:job.project, included:[], excluded:[],
+        modName:fileName(result.pak_path || '') || job.label,
+        recordedDestination:result.installed_dir || result.pak_path || result.galacta_folder || 'No destination recorded'};
+      const callbacks = {
+        async reveal() {
+          try {
+            const response = await window.atelierFetch('/api/open_export_folder', {
+              method:'POST', body:JSON.stringify({select:result.pak_path}),
+            }, job.project);
+            const data = await response.json();
+            if (!data.ok) throw Error(data.error || 'Could not show the recorded file.');
+          } catch (error) {
+            if (current?.jobId === job.id && current.snapshot.project === job.project) {
+              window.AtelierExportReview.notice(error.message);
+            }
+          }
+        },
+        refresh() {
+          const install = document.getElementById('install-btn');
+          if (job.project !== window.atelierProject() || !install || install.disabled || !window.AtelierModTray?.review) {
+            window.AtelierExportReview.notice('Include an edit in the current project before reviewing it.');
+          } else window.AtelierModTray.review({returnToActivity:back});
+        },
+      };
+      current = {snapshot, result, callbacks, history:true, jobId:job.id,
+        awaitedDecision:saved ? saved.awaitedDecision : !!install_token, fresh:false};
+      returnToActivity = back;
+      renderResult();
+      show();
+    },
+    projectChanged(project) {
+      if (!overlay) return;
+      updateReceipt(busy && current?.snapshot.project === project ? 'View export progress'
+        : lastResult?.snapshot.project === project ? resultLabel(lastResult.result) : '');
+    },
+    canResume(job) {
+      return busy && job.project === window.atelierProject() && current.snapshot.project === job.project &&
+        current.jobId === job.id;
+    },
+    resume(job, back) {
+      if (!this.canResume(job)) return;
+      returnToActivity = back;
+      this.jobProgress(job);
+      show();
+    },
     open(snapshot, callbacks, note, linkedFrom) {
       ensure(); if (busy) return;
       if (linkedFrom && (!overlay.classList.contains('active') || panel.dataset.state !== 'review' ||
           current?.snapshot !== linkedFrom || current.format !== 'standard' || linkedFrom.project !== snapshot.project)) return;
+      if (!overlay.classList.contains('active') || callbacks.returnToActivity) returnToActivity = callbacks.returnToActivity;
       const offer = callbacks.skinSwapper;
       const previous = current?.callbacks.skinSwapper;
       const sameCostume = offer && previous && previous.hero === offer.hero && previous.skin === offer.skin;
@@ -932,9 +1054,11 @@
     },
     checking(snapshot) {
       if (current?.snapshot !== snapshot) return;
+      current.jobId = null;
       busy = true; reset('Checking export destinations…', 'busy'); metadata(snapshot);
       updateReceipt('View export progress');
       body.append(el('p', 'Checking whether this mod would replace existing output.'));
+      reviewedSelection();
       button('Hide', hide); show();
     },
     confirmOverwrite(snapshot, prompt) {
@@ -957,6 +1081,7 @@
     start(snapshot) {
       if (current?.snapshot !== snapshot) return;
       busy = true;
+      current.jobId = null;
       reset(snapshot.batch ? 'Building profile variants…' : 'Building mod…', 'busy');
       metadata(snapshot);
       const message = snapshot.batch ? 'Building each saved selection profile in the export folder.'
@@ -965,9 +1090,10 @@
       body.append(el('p', message));
       body.append(el('p', 'This operation has no percentage estimate. You can hide this window; the build will continue.'));
       const stage = el('p', 'Starting…'); stage.id = 'export-job-stage'; stage.setAttribute('role','status'); body.append(stage);
+      reviewedSelection();
       const cancel = button('Cancel export', async () => {
         try {
-          const result = await window.AtelierJobs?.cancelCurrent('export', snapshot.project);
+          const result = await window.AtelierJobs?.cancelCurrent('export', snapshot.project, current.jobId || null);
           if (!result?.ok) window.AtelierExportReview.notice(result?.error || 'Job controls are unavailable.');
         } catch (error) { window.AtelierExportReview.notice(error.message); }
       });
@@ -976,8 +1102,17 @@
       updateReceipt('View export progress');
       if (!hiddenByUser) show();
     },
+    attachJob(snapshot, job) {
+      if (!busy || current?.snapshot !== snapshot || snapshot?.project !== job.project ||
+          job.kind !== 'export' || (current.jobId && current.jobId !== job.id)) return;
+      if (current.jobId !== job.id) {
+        current.jobId = panel.dataset.jobId = job.id;
+        updateContext();
+      }
+      this.jobProgress(job);
+    },
     jobProgress(job) {
-      if (!busy || current?.snapshot?.project !== job.project) return;
+      if (!busy || current?.snapshot?.project !== job.project || current.jobId !== job.id) return;
       const stage = document.getElementById('export-job-stage');
       if (stage) stage.textContent = job.stage;
       const cancel = document.getElementById('export-job-cancel');
@@ -987,7 +1122,19 @@
       if (current?.snapshot !== snapshot) return;
       const visible = overlay.classList.contains('active');
       busy = false; current.resume = null; current.result = result; current.fresh = visible; lastResult = current;
-      updateReceipt(resultLabel(result));
+      if (current.jobId) {
+        const {install_token, ...record} = result;
+        // Retain just the reviewed identity and outcome; do not retain run capabilities.
+        const {project, modName, copyToMods, modsPath, skipped} = snapshot;
+        const describe = ({game_rel, name, file_type, selected, reason}) => ({game_rel, name, file_type, selected, reason});
+        recent.set(keyOf({project, id:current.jobId}), {
+          snapshot:{project, modName, copyToMods, modsPath, skipped,
+            included:snapshot.included.map(describe), excluded:snapshot.excluded.map(describe)},
+          result:record, awaitedDecision:!!install_token,
+        });
+        if (recent.size > 24) recent.delete(recent.keys().next().value);
+      }
+      updateReceipt(snapshot.project === window.atelierProject() ? resultLabel(result) : '');
       renderResult();
       if (visible) show();
     },

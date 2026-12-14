@@ -248,3 +248,78 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 #confirm-overwrite-overlay .btn:not(.primary) { color: color-mix(in srgb, var(--acc) 75%, var(--text)); }
 #confirm-overwrite-overlay p { overflow-wrap: anywhere; }
 #confirm-overwrite-hint[hidden], #confirm-overwrite-both[hidden] { display: none; }
+
+/* One right-hand reading pane, from package review to receipt. Keep the
+   workspace visible and operable until an install decision actually blocks. */
+#export-review-overlay {
+  justify-content: flex-end; align-items: stretch; padding: 12px;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+#export-review-overlay:not([data-decision]) {
+  background: transparent; pointer-events: none; animation: none;
+}
+#export-review-overlay.active > .export-review-modal { pointer-events: auto; }
+#export-review-overlay .export-review-modal {
+  width: min(100%, clamp(490px, 45vw, 650px)); height: 100%; max-height: none;
+  min-height: 0; overflow: hidden; padding: 18px;
+  box-sizing: border-box; gap: 12px; animation: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  border-radius: var(--studio-shape-medium);
+}
+#export-review-overlay .export-review-modal:not([data-state="success"]) {
+  background: var(--surface-pane, var(--md-sys-color-surface-container));
+}
+#export-review-overlay .export-review-modal[data-still]::after { animation: none; content: none; }
+#export-review-title { font: var(--type-pane, 600 20px/28px Inter,sans-serif); }
+.export-review-context {
+  color: var(--muted); flex: none; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font: var(--type-secondary, var(--studio-type-detail));
+}
+#export-review-overlay .export-review-content { flex: 1 1 auto; min-height: 0; align-content: start; }
+#export-review-overlay .export-review-body { gap: 12px; padding: 3px; min-width: 0; scroll-padding: 6px; }
+#export-review-overlay .export-review-result .export-review-body { min-height: auto; }
+#export-review-overlay .export-review-meta { grid-template-columns: 106px minmax(0,1fr); gap: 8px; }
+#export-review-overlay .export-review-list ul { max-height: none; overflow: visible; }
+.export-reviewed-selection > summary {
+  cursor: pointer; color: var(--text); font: var(--type-group, 600 13px/20px Inter, sans-serif);
+  padding: 6px 0;
+}
+.export-review-identity { color: var(--text); overflow-wrap: anywhere; }
+.export-review-actions {
+  margin: 0; padding-block-start: 10px; border-block-start: 1px solid var(--border);
+  gap: var(--control-gap, 8px);
+}
+.export-review-actions .export-review-action-scope { flex: 1 0 100%; }
+.export-review-actions .btn { justify-content: center; padding-inline: 12px; }
+.export-review-actions .btn[data-purpose="close"] { margin-inline-end: auto; }
+:is(#confirm-overwrite-overlay, #atelier-confirm, #export-review-overlay) .btn[data-purpose="risk"] {
+  margin-inline-start: auto; border-color: var(--status-error, var(--red));
+  border-radius: var(--shape-danger, var(--studio-shape-small));
+}
+#export-review-overlay[data-decision] .btn[data-purpose="risk"] { margin-inline: 0 auto; }
+@media (max-width: 1050px) {
+  #export-review-overlay { padding: 8px; }
+  #export-review-overlay .export-review-modal { padding: 14px; gap: 8px; }
+  #export-review-overlay .export-review-result .export-review-content:has(.export-review-stage:not(:empty)) {
+    grid-template-columns: minmax(0, 1fr) 112px; column-gap: 10px;
+  }
+  #export-review-overlay .export-review-result .export-review-stage { width: 112px !important; height: 94px !important; }
+}
+@media (max-height: 520px), (max-width: 600px) {
+  #export-review-overlay { padding: 0; }
+  #export-review-overlay .export-review-modal { padding: 10px; border-radius: 0; gap: 6px; }
+  #export-review-overlay .export-review-actions { gap: 6px; padding-block-start: 6px; }
+  #export-review-overlay .export-review-actions .btn { white-space: normal; padding-inline: 8px; }
+}
+@media (max-height: 420px) {
+  #export-review-overlay .export-review-context { display: none; }
+  #export-review-overlay .export-review-actions { max-height: 44dvh; overflow-y: auto; }
+}
+@media (max-width: 440px) {
+  #export-review-overlay .export-review-result .export-review-content:has(.export-review-stage:not(:empty)),
+  #export-review-overlay .export-review-meta { grid-template-columns: minmax(0, 1fr); }
+}
+@media (forced-colors: active) {
+  #export-review-overlay .export-review-modal { border: 2px solid CanvasText; }
+  :is(#confirm-overwrite-overlay, #atelier-confirm, #export-review-overlay) .btn[data-purpose="risk"] { border: 3px double ButtonText; }
+}

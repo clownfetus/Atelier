@@ -16,8 +16,11 @@
     const heading=document.createElement('h2'); heading.id='atelier-confirm-title'; heading.textContent=title;
     const text=document.createElement('p'); text.id='atelier-confirm-body'; text.textContent=body;
     const actions=document.createElement('div'); actions.className='modal-row';
+    actions.setAttribute('role','group'); actions.setAttribute('aria-label','Decision');
     const cancel=document.createElement('button'); cancel.id='atelier-confirm-cancel'; cancel.className='btn'; cancel.textContent=cancelLabel;
     const accept=document.createElement('button'); accept.id='atelier-confirm-ok'; accept.className='btn primary'+(tone==='danger'?' danger':''); accept.textContent=confirmLabel;
+    cancel.dataset.purpose = 'close';
+    accept.dataset.purpose = tone === 'danger' ? 'risk' : 'commit';
     actions.append(cancel,accept); panel.append(heading,text,actions); overlay.append(panel); document.body.append(overlay);
     return new Promise(resolve => {
       const finish = answer => {

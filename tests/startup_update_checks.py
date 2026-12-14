@@ -308,8 +308,7 @@ def _check_live_repatch(page, report, checks):
     job.update(stage='Scanning material imports (32/64).')
     progress()
     page.keyboard.press('Escape')
-    expect(activity).to_be_focused()
-    activity.click()
+    expect(row.get_by_role('button', name='Open Repatch')).to_be_focused()
     job.update(current=4, stage='Checking Outfit.utoc…')
     expect(row.locator('.job-count')).to_have_text('3 of 4 processed')
     assert activity.locator('.activity-ring').evaluate("el=>el.style.getPropertyValue('--job-progress')") == '75%'

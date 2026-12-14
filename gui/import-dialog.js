@@ -10,7 +10,7 @@
   if (!overlay || !box) return;
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const GLYPH = {success: 'success', warning: 'warning', error: 'error', cancelled: 'info'};
-  let total = 0, imported = 0, held = false, glyph = null;
+  let total = 0, imported = 0, held = false, glyph = null, back = null;
 
   function clearGlyph() {
     try { glyph?.destroy(); } catch (_) { /* presentation is optional */ }
@@ -56,6 +56,8 @@
 
   function begin(items) {
     total = items.length; imported = 0; held = false;
+    back = null;
+    delete box.dataset.jobId;
     box.dataset.importState = 'busy';
     box.setAttribute('aria-busy', 'true');
     $('import-kicker').textContent = `Import · ${plural(total, 'texture')}`;
@@ -99,13 +101,44 @@
     box.dataset.importState = 'idle';
     clearGlyph();
   }
+  function identify(job) {
+    if (job.project !== window.atelierProject() || held || job.kind !== 'import') return;
+    box.dataset.jobId = job.id;
+    $('import-kicker').textContent = `Import · ${plural(total, 'texture')} · Job ${job.id.slice(0,8)}`;
+  }
+  function canResume(job) {
+    return job.project === window.atelierProject() && box.dataset.jobId === job.id && !held &&
+      box.dataset.importState === 'busy';
+  }
+  function resume(job, restore) {
+    if (!canResume(job)) return;
+    back = restore;
+    overlay.classList.add('active');
+    $('import-hide').focus();
+  }
+  function returnToJob() {
+    const restore = back;
+    back = null;
+    restore?.();
+  }
+  $('import-hide').addEventListener('click', returnToJob);
   function dismiss() {
     if (!held) return;
     held = false;
     overlay.classList.remove('active');
+    returnToJob();
   }
   $('import-done').addEventListener('click', dismiss);
-  overlay.addEventListener('keydown', event => { if (held && event.key === 'Escape') { event.preventDefault(); dismiss(); } });
+  overlay.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (held) dismiss();
+    else {
+      overlay.classList.remove('active');
+      returnToJob();
+    }
+  });
 
-  window.AtelierImportDialog = Object.freeze({begin, progress, finish, abandon});
+  window.AtelierImportDialog = Object.freeze({begin, progress, finish, abandon, identify, canResume, resume});
 })();

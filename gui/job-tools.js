@@ -4,13 +4,16 @@
   const active = new Set(['queued', 'running', 'cancelling']);
   const live = new Map();
   const liveSig = new Map();
+  const keyOf = job => JSON.stringify([job.project, job.id]);
+  const sessionJobs = new Map();
+  let nextSessionId = 0;
+  let serverRows = [];
   let timer = 0, polling = false, hidden = false, overlay, body, activityButton, rendered = '', lastActivityKey = '', renderedProject;
   const rowShapes = new WeakMap();
-  let historyRequest = 0, renderedHistory;
+  let historyRequest = 0, receiptRequest = 0, renderedHistory;
   // Row glyphs: a job's glyph animates only when its state changes. Each job keeps its glyph across
   // refreshes, so a progress tick doesn't restart its motion and a result lets the piece in flight land
   // before the glyph moves to it (D7). The row's text updates at once.
-  const shownStates = new Map();
   const rowGlyphs=new Map();
   // A job that starts while Activity is open seats into the list like a Mod tray piece (P4b.6): its slot
   // opens, the row snaps in and its glyph squashes at the impact, and the text wipes in. Opening the panel,
@@ -34,6 +37,10 @@
     if (active.has(job.state)) return 'busy';
     if (job.state === 'succeeded') {
       const {batch, packages, skipped, mods} = job.result || {};
+      const {install_token, install_warning, kit_failed, ok, results, total} = job.result || {};
+      if (ok === false || install_token || kit_failed ||
+          Object.values(install_warning || {}).some(items => items?.length) ||
+          (job.kind === 'import' && Array.isArray(results) && results.length < total)) return 'warning';
       const partial = job.kind === 'installed-texture-repair' ? mods?.some(item => item.status === 'review')
         : job.kind === 'repatch' && (batch?.user_skipped || batch?.vfx_skipped || batch?.not_selected ||
           packages?.some(item => item.skipped || item.issues?.length || item.fixed === false));
@@ -44,9 +51,9 @@
   }
   function decorateState(row, job) {
     if (!window.AtelierMotion?.glyph) return;
-    const state = jobGlyph(job), seen = shownStates.get(job.id) === state, target = row.querySelector('.job-state');
-    shownStates.set(job.id, state);
-    const kept = rowGlyphs.get(job.id);
+    const key = keyOf(job);
+    const state = jobGlyph(job), target = row.querySelector('.job-state');
+    const kept = rowGlyphs.get(key);
     if (kept) {
       target.prepend(kept.host); kept.used = true;
       try { kept.glyph.set(state); } catch (_) { /* The label carries the state. */ }
@@ -55,8 +62,9 @@
     const host = el('span', undefined, 'job-state-glyph'); host.setAttribute('aria-hidden', 'true');
     try {
       target.prepend(host);
-      const glyph = window.AtelierMotion.glyph.mount(host, {state, reducedMotion: seen && state !== 'busy' ? 'reduce' : 'system'});
-      rowGlyphs.set(job.id, {host, glyph, used: true});
+      // Past results are records, not new completion events.
+      const glyph = window.AtelierMotion.glyph.mount(host, {state, still: state !== 'busy'});
+      rowGlyphs.set(key, {host, glyph, used: true});
     } catch (_) { host.remove(); }
   }
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -76,17 +84,57 @@
   }
   function notify(job, {update = true} = {}) {
     // Activity and a job's own poll can arrive out of order.
-    const known = live.get(job.id);
-    if (known?.updated > job.updated) return known;
+    const key = keyOf(job), known = live.get(key);
+    if (known?.updated > job.updated ||
+        (known?.updated != null && !active.has(known.state) && active.has(job.state))) return known;
     const sig = JSON.stringify(job);
-    const changed = liveSig.get(job.id) !== sig;
-    live.set(job.id, job);
-    liveSig.set(job.id, sig);
+    const changed = liveSig.get(key) !== sig;
+    live.set(key, job);
+    liveSig.set(key, sig);
     if (!changed) return job;
     window.dispatchEvent(new CustomEvent('atelier-job', {detail: job}));
     if (job.kind === 'export') window.AtelierExportReview?.jobProgress?.(job);
     if (update) updateActivity();
     return job;
+  }
+  function drawHistory() {
+    if (!body) return;
+    const project = window.atelierProject();
+    const local = [...sessionJobs.values()].filter(job => job.project === project).reverse();
+    const server = serverRows.filter(job => job.project === project).map(job => live.get(keyOf(job)) || job);
+    const rows = [...local, ...server];
+    // A long list of session previews must never bury a pending worker.
+    if (local.length) rows.sort((a, b) => Number(active.has(b.state)) - Number(active.has(a.state)) ||
+      (b.updated || 0) - (a.updated || 0));
+    render(rows);
+  }
+  // Browser-only work has no server worker to cancel, restart or poll. Keep its
+  // small receipts for this session, and never expose an invented output action.
+  function beginLocal(kind, label, project = window.atelierProject()) {
+    const id = 'session-' + ++nextSessionId;
+    let job = {id, project, kind, label, local:true, state:'running', stage:'Starting…', can_cancel:false};
+    const update = change => {
+      if (!active.has(job.state)) return;
+      job = {...job, ...change, updated:Date.now()/1000};
+      sessionJobs.set(id, job);
+      notify(job);
+      const completed = [...sessionJobs.values()].filter(item => !active.has(item.state));
+      for (const old of completed.slice(0, -24)) {
+        sessionJobs.delete(old.id);
+        live.delete(keyOf(old));
+        liveSig.delete(keyOf(old));
+      }
+      if (overlay?.classList.contains('active') && project === window.atelierProject()) drawHistory();
+    };
+    update({});
+    return Object.freeze({id,
+      update: stage => update({stage}),
+      finish(state, stage, result = {}) {
+        if (!['succeeded','cancelled','failed'].includes(state)) return;
+        const {ok, name, error, pak_path} = result || {};
+        update({state, stage, error, result:{ok, name, error, pak_path}});
+      },
+    });
   }
   // Repatch workers report the ordinal of the item being processed. The last
   // package is not complete until the result arrives; verification has no count.
@@ -134,7 +182,7 @@
     if (determinate) ring.style.setProperty('--job-progress', progress);
     const pip = el('span', previous, 'activity-pip');
     window.AtelierPolish?.count(pip, jobs.length);
-    if (!pip.textContent) pip.textContent = jobs.length;
+    if (!window.AtelierPolish?.count || !pip.textContent) pip.textContent = jobs.length;
     activityButton.prepend(ring);
     activityButton.append(pip);
   }
@@ -150,10 +198,43 @@
       active.has(job.state) && (id === undefined || job.id === id));
   }
   function hide() {
+    ++receiptRequest;
     overlay.classList.remove('active');
     body.querySelectorAll('.job-review-help').forEach(note => note.remove());
     shownJobs = null;
     activityButton.focus();
+  }
+  // Keep keyed rows in place, including open folders, filters and conflicts.
+  // Restore by identity, never by index or a nearby destructive action.
+  function leaveFor(job, action) {
+    const scroll = body.scrollTop;
+    const original = job.project;
+    hide();
+    return async () => {
+      overlay.classList.add('active');
+      const title = document.getElementById('job-title');
+      title.focus({preventScroll:true});
+      if (renderedProject !== window.atelierProject()) drawHistory();
+      try { await refresh(); }
+      catch (error) { connectionNotice(error.message); }
+      if (!overlay.classList.contains('active') || original !== window.atelierProject() ||
+          document.activeElement !== title) return;
+      const target = [...body.querySelectorAll('.job-row')].find(item => item.dataset.jobId === job.id);
+      if (!target) { body.scrollTop = 0; return; }
+      const control = target.querySelector('[data-job-action="'+action+'"]:not(:disabled)') ||
+        target.querySelector('.job-stage');
+      body.scrollTop = scroll;
+      control?.focus({preventScroll:true});
+      control?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+    };
+  }
+  function explain(row, message) {
+    const help = row.querySelector('.job-review-help') || el('p', undefined, 'job-review-help');
+    help.setAttribute('role','status');
+    help.tabIndex = -1;
+    help.textContent = message;
+    row.append(help);
+    help.focus();
   }
   function reviewExport(row, job) {
     const install = document.getElementById('install-btn');
@@ -165,19 +246,61 @@
         ? 'Wait for the current export or check to finish, then try again.'
         : 'Include an edit in the Mod tray, then choose Review mod.';
     }
-    if (message) {
-      const help = row.querySelector('.job-review-help') || el('p', undefined, 'job-review-help');
-      help.setAttribute('role', 'status');
-      help.tabIndex = -1;
-      help.textContent = message;
-      row.append(help);
-      help.focus();
-      return;
+    if (message) return explain(row, message);
+    if (window.AtelierModTray?.review) {
+      window.AtelierModTray.review({returnToActivity:leaveFor(job, 'review')});
+    } else {
+      hide();
+      install.click();
     }
-    // Review remembers its opener. Hand it the visible Activity button, not
-    // the job action that disappears with this overlay.
-    hide();
-    install.click();
+  }
+  function linkExport(row, job) {
+    const actions = el('div', undefined, 'job-actions');
+    const result = el('button', 'View this result', 'btn');
+    result.dataset.jobAction = 'result';
+    result.type = 'button';
+    result.addEventListener('click', async () => {
+      if (job.project !== window.atelierProject() || result.hasAttribute('aria-busy')) return;
+      if (window.AtelierExportReview?.isBusy?.()) return explain(row, 'Finish the current export before opening another receipt.');
+      const sequence = ++receiptRequest;
+      result.setAttribute('aria-busy','true');
+      try {
+        const {job: exact} = await request('/api/jobs/' + encodeURIComponent(job.id), {}, job.project);
+        if (receiptRequest !== sequence || !result.isConnected || !overlay.classList.contains('active') ||
+            job.project !== window.atelierProject()) return;
+        if (exact?.id !== job.id || exact.project !== job.project || exact.kind !== 'export' ||
+            active.has(exact.state) || !window.AtelierExportReview?.openResult) {
+          return explain(row, 'This export result is no longer available. Review your current selection instead.');
+        }
+        if (window.AtelierExportReview.isBusy()) return explain(row, 'Finish the current export before opening another receipt.');
+        window.AtelierExportReview.openResult(exact, leaveFor(job, 'result'));
+      } catch (error) {
+        if (receiptRequest === sequence && result.isConnected && overlay.classList.contains('active')) {
+          explain(row, 'Could not open this result. ' + error.message);
+        }
+      } finally { result.removeAttribute('aria-busy'); }
+    });
+    const review = el('button', 'Review current export', 'btn');
+    review.type = 'button';
+    review.dataset.jobAction = 'review';
+    review.addEventListener('click', () => reviewExport(row, job));
+    actions.append(result, review);
+    row.append(actions);
+  }
+  function linkRunningJob(job, actions) {
+    const exportJob = job.kind === 'export';
+    const owner = exportJob ? window.AtelierExportReview : window.AtelierImportDialog;
+    if (!owner?.canResume?.(job)) return;
+    const open = el('button', exportJob ? 'View export progress' : 'View import progress', 'btn');
+    open.type = 'button';
+    open.dataset.jobAction = 'resume';
+    open.addEventListener('click', () => {
+      const latest = live.get(keyOf(job));
+      if (latest && active.has(latest.state) && owner.canResume(latest)) {
+        owner.resume(latest, leaveFor(job, 'resume'));
+      }
+    });
+    actions.append(open);
   }
   function linkRepatch(row, job, actions) {
     const open = el('button', 'Open Repatch', 'btn primary');
@@ -189,10 +312,9 @@
       const button = event.target.closest('button');
       if (button && button !== open) return;
       // Progress can change without rebuilding the row. Use its latest snapshot.
-      const latest = live.get(job.id);
+      const latest = live.get(keyOf(job));
       if (!latest || latest.project !== window.atelierProject() || !active.has(latest.state)) return;
-      hide();
-      window.openRepatcher({job: latest});
+      window.openRepatcher({job: latest, returnToActivity:leaveFor(job, 'open')});
     };
   }
   function updateRowProgress(row, job) {
@@ -514,7 +636,7 @@
     if (renderedProject !== project || !body.childElementCount) {
       renderedProject = project;
       body.replaceChildren(el('p', 'Project: ' + (project || 'Default project')),
-        el('p', 'Jobs belong to this project. Completed results remain available after reopening Atelier.'));
+        el('p', 'Jobs belong to this project. Results marked “This session” clear when Atelier closes.'));
     }
     body.querySelector('.job-empty')?.remove();
     if (!rows.length) {
@@ -536,7 +658,7 @@
       const shape = JSON.stringify(structure);
       if (rowShapes.get(row) === shape) {
         updateRowProgress(row, job);
-        const kept = rowGlyphs.get(job.id);
+        const kept = rowGlyphs.get(keyOf(job));
         if (kept) kept.used = true;
         continue;
       }
@@ -553,14 +675,35 @@
       const warned = jobGlyph(job) === 'warning', state = el('span', warned ? 'Succeeded with warnings' : job.state, 'job-state');
       if (warned) state.dataset.outcome = 'warning';
       row.append(el('strong', job.label), state);
+      const identity = el('small', job.local ? 'This session · ' + job.id.split('-').at(-1)
+        : 'Job ' + job.id.slice(0, 8), 'job-identity');
+      identity.title = job.id;
+      row.append(identity);
       decorateState(row, job);
       const stage = el('p', undefined,'job-stage'); stage.setAttribute('role', 'status');
       stage.tabIndex = -1;
       stage.dataset.jobAction = 'status';
       row.append(stage, el('p', undefined, 'job-count'));
       updateRowProgress(row, job);
-      if (job.error) row.append(el('p', job.error, 'warning'));
       const result = job.result || {};
+      if (job.error || result.error || job.state === 'cancelled' || job.state === 'interrupted') {
+        const reason = result.error || job.error;
+        const hint = result.built && !result.ok ? result.kit_failed
+          ? 'The mod was built. Check the release kit folder before retrying.'
+          : 'The mod was built but not installed. Check the mods folder in Settings.'
+          : job.state === 'cancelled' ? 'Cancelled. Check what finished before starting again.'
+          : job.state === 'interrupted' ? 'Check the output before starting another job.'
+          : /missing|not found|dependency|not installed/i.test(reason) ? 'Check the required files and tools in Settings.'
+          : /validat|invalid|unsupported/i.test(reason) ? 'Check the selected file and its format.'
+          : 'Check the error details before trying again.';
+        row.append(el('p', hint, 'job-recovery'));
+        if (reason) {
+          const details = el('details', undefined, 'job-error');
+          details.append(el('summary', 'Error details'), el('p', reason, 'job-path'));
+          if (job.error && job.error !== reason) details.append(el('p', job.error, 'job-path'));
+          row.append(details);
+        }
+      }
       if (job.kind === 's-map-process' && result.ok) {
         row.append(el('p', `${result.processed.length} S maps processed; ${result.skipped.length} skipped.`));
         for (const pair of result.processed) row.append(el('p', `${pair.d} → ${pair.s}`, 'job-path'));
@@ -569,8 +712,9 @@
       }
       const outputPath = result.replacement?.path || result.pak_path || result.pak;
       if (outputPath) row.append(el('p', outputPath, 'job-path'));
-      const actions = active.has(job.state) ? el('div', undefined, 'job-actions') : null;
+      const actions = active.has(job.state) && !job.local ? el('div', undefined, 'job-actions') : null;
       if (actions && job.kind === 'repatch' && window.openRepatcher) linkRepatch(row, job, actions);
+      if (actions && ['export','import'].includes(job.kind)) linkRunningJob(job, actions);
       if (job.state === 'running' && job.can_cancel !== false && job.skip_mod?.token) {
         const candidate = job.skip_mod;
         const button = el('button', candidate.pending ? 'Skipping this mod…' : 'Skip this mod', 'btn');
@@ -610,11 +754,7 @@
         });
         actions.append(button);
         row.append(actions);
-      } else if (job.kind === 'export' && (job.state === 'interrupted' || job.state === 'cancelled' || job.state === 'failed')) {
-        const review = el('button', 'Review current export', 'btn');
-        review.addEventListener('click', () => reviewExport(row, job));
-        row.append(review);
-      }
+      } else if (job.kind === 'export') linkExport(row, job);
       if ((job.kind === 'repatch' && (result.batch || Array.isArray(result.packages)
           || (job.state === 'failed' && result.mapping_version)))
           || job.kind === 'installed-texture-repair') {
@@ -624,7 +764,7 @@
         if (job.kind === 'export' || job.kind === 'repatch') {
           const locations = result.replacement
             ? [['Show replaced mod', {job_id:job.id, artifact:'replacement'}], ['Show backup', {job_id:job.id, artifact:'backup'}]]
-            : [['Show exported files', {}]];
+            : [['Show exported files', outputPath ? {select:outputPath} : {}]];
           for (const [label, input] of locations) row.append(revealButton(job, label, input));
         }
       }
@@ -660,9 +800,10 @@
     if (sequence !== historyRequest || project !== window.atelierProject()) return;
     connectionNotice();
     if (result.unchanged) return;
-    const rows = (result.jobs || []).map(job => notify(job, {update: false}));
+    serverRows = (result.jobs || []).filter(job => job.project === project)
+      .map(job => notify(job, {update: false}));
     updateActivity();
-    render(rows);
+    drawHistory();
     renderedHistory = {project, revision: result.revision};
   }
   async function tick() {
@@ -690,7 +831,7 @@
     overlay = el('div', undefined, 'overlay job-overlay'); overlay.id = 'job-overlay';
     const panel = el('section', undefined, 'modal job-modal'); panel.tabIndex = -1;
     panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); panel.setAttribute('aria-labelledby', 'job-title');
-    const title = el('h2', 'Activity'); title.id = 'job-title';
+    const title = el('h2', 'Activity'); title.id = 'job-title'; title.tabIndex = -1;
     const header = el('div', undefined, 'job-header');
     const dismiss = el('button', undefined, 'sb-clear'); dismiss.id = 'job-close'; dismiss.type = 'button';
     dismiss.setAttribute('aria-label', 'Close activity'); dismiss.title = 'Close activity';
@@ -704,6 +845,8 @@
     window.lucide?.createIcons({nodes: [dismiss]});
     activityButton.addEventListener('click', async () => {
       overlay.classList.add('active'); panel.focus(); shownJobs = null;
+      drawHistory();
+      shownJobs = null; // The initial server fetch is still part of the baseline.
       try { await refresh(); } catch (error) { connectionNotice(error.message); }
       // The rows the panel opened on are its baseline, even when the refresh found nothing new to draw.
       if (overlay.classList.contains('active') && !shownJobs) seatNewRows(window.atelierProject());
@@ -734,7 +877,7 @@
   };
   window.AtelierJobs = {
     repairFilters, repairCategory, repairDiagnostics, appendRepairConflicts, repatchProgress,
-    current,
+    current, beginLocal,
     async run(path, options = {}) {
       // onUpdate receives each job snapshot, for a page that shows the stage in its own status line.
       const {project = window.atelierProject(), onUpdate, ...opts} = options;
@@ -745,7 +888,10 @@
       const result = await request(path, opts, project);
       // Keep old callers and fixture responses compatible.
       if (!result.job_id) return result;
-      if (result.job) notify(result.job);
+      if (result.job && result.job.id === result.job_id && result.job.project === project) {
+        const job = notify(result.job);
+        try { onUpdate?.(job); } catch (_) { /* optional progress rendering */ }
+      }
       return window.AtelierJobs.follow(result.job_id, project, onUpdate);
     },
     async follow(jobId, project, onUpdate) {
@@ -754,7 +900,9 @@
         await delay(350);
         try {
           const payload = await request('/api/jobs/' + encodeURIComponent(jobId), {}, project);
-          if (!payload.job) throw new Error('Job status is unavailable');
+          if (payload.job?.id !== jobId || payload.job.project !== project) {
+            return {ok:false, interrupted:true, error:'Job status is unavailable. Check Activity before retrying.'};
+          }
           const job = notify(payload.job);
           failures = 0;
           try { onUpdate?.(job); } catch (_) {}
@@ -767,8 +915,8 @@
       }
       return {ok: false, error: 'This view was closed. Reopen Activity to check the job.'};
     },
-    async cancelCurrent(kind, project = window.atelierProject()) {
-      const job = current(kind, project);
+    async cancelCurrent(kind, project = window.atelierProject(), id) {
+      const job = current(kind, project, id);
       if (!job) return {ok: false, error: 'Waiting for the job to start. Check Activity.'};
       return cancel(job, project);
     },

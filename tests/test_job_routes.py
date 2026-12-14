@@ -23,7 +23,8 @@ class JobRoutesTest(unittest.TestCase):
         html = (GUI / 'index.html').read_text(encoding='utf-8')
         toolbar = html[html.index('<div id="topbar">'):html.index('<div class="notice-banner"')]
         panel = html[html.index('<div class="overlay" id="repatch-overlay">'):html.index('Open a mod: a page on the identity ground')]
-        page.set_content(toolbar + '<button id="install-btn">Review mod</button>' + panel)
+        progress = html[html.index('<div class="overlay" id="prog-overlay">'):html.index('<div class="overlay" id="material-overlay">')]
+        page.set_content(toolbar + '<button id="install-btn">Review mod</button>' + progress + panel)
         for sheet in re.findall(r'<link rel="stylesheet" href="/static/([^"]+)"', html):
             page.add_style_tag(path=GUI / sheet)
         page.evaluate("""() => {
@@ -37,11 +38,11 @@ class JobRoutesTest(unittest.TestCase):
                     window.reply = answer => resolve({ok:true,json:async()=>answer});
                 });
                 const data = url === '/api/jobs' ? {jobs:jobs.filter(job=>job.project===project)}
-                    : {ok:true,job:jobs.find(job => url.endsWith('/'+job.id) && job.project===project)};
+                    : {ok:true,job:jobs.find(job => job.id!==window.gone && url.endsWith('/'+job.id) && job.project===project)};
                 return {ok:true, json:async()=>structuredClone(data)};
             };
         }""")
-        for script in ('preferences.js', 'motion/timing.js', 'job-tools.js', 'repatcher.js', 'export-review.js', 'dialog.js'):
+        for script in ('preferences.js', 'motion/timing.js', 'job-tools.js', 'repatcher.js', 'export-review.js', 'import-dialog.js', 'dialog.js'):
             page.add_script_tag(path=GUI / script)
         page.evaluate("document.dispatchEvent(new Event('DOMContentLoaded'))")
         self.check = page.locator('#repatch-batch')
@@ -115,6 +116,233 @@ class JobRoutesTest(unittest.TestCase):
             'folder_repair': True, 'folder_action': 'copy', 'folder_token': 'exact',
             'package_ids': ['a'], 'background': True,
         })
+
+    def test_session_handoffs_are_project_bound_and_settle_once(self):
+        page = self.page
+        page.evaluate("""() => {
+            window.preview = AtelierJobs.beginLocal('preview', 'Outfit model');
+            preview.update('Waiting for geometry');
+            window.capture = AtelierJobs.beginLocal('capture', 'Save portrait');
+            capture.update('Encoding');
+        }""")
+        self.activity.click()
+        expect(page.locator('.job-row')).to_have_count(2)
+        expect(page.locator('.job-activity-button .activity-pip')).to_have_text('2')
+        page.evaluate("""() => {
+            window.first = document.querySelector('[data-job-id="'+preview.id+'"]');
+            preview.update('Checking materials');
+            capture.finish('failed','Could not save',{ok:false,error:'E_WRITE: 42'});
+            capture.finish('succeeded','Stale success',{ok:true});
+        }""")
+        self.assertTrue(page.evaluate('first.isConnected'))
+        expect(page.locator('.job-row').filter(has_text='Checking materials')).to_have_count(1)
+        failure = page.locator('.job-row').filter(has_text='Could not save')
+        expect(failure.locator('details')).to_contain_text('E_WRITE: 42')
+        expect(failure.locator('.job-state')).to_have_text('failed')
+        expect(page.locator('.job-row button')).to_have_count(0)
+        page.evaluate("project='Other'; AtelierJobs.refresh()")
+        expect(page.locator('.job-row')).to_have_count(0)
+        page.evaluate("""() => {
+            preview.finish('cancelled','Preview closed');
+            project='Outfit'; return AtelierJobs.refresh();
+        }""")
+        expect(page.locator('.job-row')).to_have_count(2)
+        expect(page.locator('.activity-pip')).to_have_count(0)
+        self.assertEqual(page.evaluate('posts'), [])
+
+    def test_repatch_return_reuses_filtered_details_and_falls_back_if_pruned(self):
+        page = self.page
+        page.evaluate("""() => {
+            jobs.push({id:'previous',project,kind:'repatch',label:'Previous',state:'succeeded',
+                result:{ok:true,checked:2,fixable:0,packages:[{name:'Boot'},{name:'Cape'}]}},
+                ...Array.from({length:8},(_,i)=>({id:'job'+i,project,kind:'import',
+                    label:'Textures '+i,state:'succeeded',stage:'Finished',result:{ok:true}})),
+                {id:'scan',project,kind:'repatch',label:'Check mods folder',state:'running',
+                    stage:'Checking',current:45,total:100,can_cancel:true});
+        }""")
+        self.activity.click()
+        details = page.locator('.job-folder-details')
+        details.locator('summary').click()
+        details.get_by_role('searchbox').fill('Boot')
+        open_run = page.locator('[data-job-id="scan"] [data-job-action="open"]')
+        open_run.scroll_into_view_if_needed()
+        scroll = page.locator('.job-body').evaluate('el=>el.scrollTop')
+        open_run.press('Enter')
+        expect(self.result.locator('progress')).to_have_attribute('value', '44')
+        page.get_by_role('button', name='Back to Activity').click()
+        expect(open_run).to_be_focused()
+        expect(open_run).to_be_in_viewport(ratio=1)
+        expect(details.get_by_role('searchbox')).to_have_value('Boot')
+        self.assertAlmostEqual(page.locator('.job-body').evaluate('el=>el.scrollTop'), scroll, delta=2)
+        open_run.press('Enter')
+        page.evaluate('jobs.pop(); AtelierJobs.refresh()')
+        page.keyboard.press('Escape')
+        expect(page.locator('#job-title')).to_be_focused()
+        expect(page.locator('#job-title')).to_be_in_viewport(ratio=1)
+        self.assertEqual(page.evaluate('posts'), [])
+
+    def test_activity_reads_exact_export_not_latest_or_a_removed_result(self):
+        page = self.page
+        page.evaluate("""() => {
+            for (const id of ['a','b']) jobs.push({id, project, kind:'export',
+                label:'Export outfit', state:'succeeded', stage:'Finished',updated:1,
+                result:{ok:true,pak_path:'Exports/'+id+'/Outfit.pak',applied:[id+' exact asset']}});
+        }""")
+        self.activity.click()
+        a = page.locator('.job-row[data-job-id="a"]')
+        b = page.locator('.job-row[data-job-id="b"]')
+        panel = page.locator('#export-review-overlay')
+        for row, name in ((b,'b'), (a,'a')):
+            open_receipt = row.get_by_role('button', name='View this result')
+            open_receipt.press('Enter')
+            expect(panel).to_be_visible()
+            expect(panel).to_contain_text('Exports/'+name+'/Outfit.pak')
+            expect(panel).to_contain_text(name+' exact asset')
+            expect(panel.locator('#export-review-confirm,#export-review-retry,[data-worklight]')).to_have_count(0)
+            expect(panel.get_by_role('button', name='Review current selection')).to_be_visible()
+            page.keyboard.press('Escape')
+            expect(open_receipt).to_be_focused()
+        # Simulate pruning between receiving the history list and opening a receipt.
+        page.evaluate("window.gone='a'")
+        a.get_by_role('button', name='View this result').click()
+        expect(a).to_contain_text('no longer available')
+        expect(panel).to_be_hidden()
+        self.assertEqual(page.evaluate('posts'), [])
+
+    def test_receipt_request_cannot_steal_focus_after_activity_closed(self):
+        page = self.page
+        page.evaluate("""() => {
+            const first = {id:'first',project,kind:'export',label:'Export',state:'succeeded',
+                stage:'Done',result:{ok:true,pak_path:'A.pak'}};
+            jobs.push(first);
+            const original = atelierFetch;
+            window.atelierFetch = (...args) => args[0] === '/api/jobs/first'
+                ? new Promise(done => {window.release = () => done({ok:true,json:()=>({job:first})})})
+                : original(...args);
+        }""")
+        self.activity.click()
+        page.get_by_role('button', name='View this result').click()
+        page.keyboard.press('Escape')
+        self.activity.click()
+        page.evaluate("release()")
+        expect(page.locator('#export-review-overlay')).to_be_hidden(timeout=500)
+        expect(page.locator('#job-overlay')).to_be_visible()
+        self.assertEqual(page.evaluate('posts'), [])
+
+    def test_errors_keep_raw_diagnostics_and_name_the_next_safe_step(self):
+        page = self.page
+        page.evaluate("""() => {
+            jobs.push({id:'cancel',project,kind:'import',label:'Import',state:'cancelled',stage:'Stopped'},
+              {id:'tool',project,kind:'export',label:'Export',state:'failed',error:'Missing dependency: Tool X'},
+              {id:'format',project,kind:'import',label:'Import',state:'failed',error:'Unsupported file X'});
+        }""")
+        self.activity.click()
+        for key, recovery, raw in (('tool','in Settings','Missing dependency: Tool X'),
+                                   ('format','its format','Unsupported file X'),
+                                   ('cancel','Check what finished',None)):
+            row = page.locator('.job-row[data-job-id="'+key+'"]')
+            expect(row.locator('.job-recovery')).to_contain_text(recovery, timeout=600)
+            if raw:
+                row.get_by_text('Error details').click()
+                expect(row.get_by_text(raw)).to_be_visible()
+        self.assertEqual(page.evaluate('posts'), [])
+
+    def test_partial_export_receipt_never_reoffers_install_or_retries(self):
+        page = self.page
+        page.evaluate("""() => {
+            jobs.push({id:'copy',project,kind:'export',label:'Export Cape',state:'failed',
+              error:'Access denied',stage:'Finished',result:{ok:false,built:true,
+                error:'E_READONLY: cannot replace Cape',pak_path:'Exports/Cape.pak'}},
+              {id:'warnings',project,kind:'export',label:'Export Coat',state:'succeeded',
+                result:{ok:true,install_token:'never-render',pak_path:'Exports/Coat.pak'}});
+        }""")
+        self.activity.click()
+        panel = page.locator('#export-review-overlay')
+        for job, text in (('copy','Export built; copy failed'),('warnings','Install decision')):
+            row = page.locator('.job-row[data-job-id="'+job+'"]')
+            row.get_by_role('button', name='View this result').click()
+            expect(panel).to_contain_text(text)
+            expect(panel.get_by_text('Install anyway')).to_have_count(0)
+            expect(panel.get_by_text('Retry export')).to_have_count(0)
+            expect(panel).not_to_contain_text('never-render')
+            if job == 'copy':
+                expect(panel).to_contain_text('E_READONLY: cannot replace Cape')
+            page.get_by_role('button', name='Back to Activity').click()
+        self.assertEqual(page.evaluate('posts'), [])
+
+    def test_exact_running_import_and_export_resume_and_escape(self):
+        page = self.page
+        page.evaluate("""() => {
+            jobs.push({id:'exact',project,kind:'import',label:'Edit textures',state:'running',stage:'Reading',can_cancel:true});
+            AtelierImportDialog.begin([{}]);
+            AtelierImportDialog.identify(jobs[0]);
+        }""")
+        self.activity.press('Enter')
+        resume = page.get_by_role('button', name='View import progress')
+        resume.press('Enter')
+        expect(page.locator('#import-kicker')).to_contain_text('Job exact')
+        page.keyboard.press('Escape')
+        expect(resume).to_be_focused()
+        page.evaluate("""() => {
+            const job = {id:'build',project,kind:'export',label:'Export Coat',
+                state:'running',stage:'Building textures',can_cancel:true};
+            jobs.splice(0,1,job);
+            document.getElementById('job-close').click();
+            const snapshot = {project,modName:'Coat',included:[{game_rel:'Coat'}],excluded:[]};
+            AtelierExportReview.open(snapshot,{refresh:()=>{}});
+            AtelierExportReview.start(snapshot);
+            AtelierExportReview.attachJob(snapshot,job);
+            AtelierExportReview.jobProgress({...job,id:'stale',stage:'Wrong job'});
+            AtelierExportReview.jobProgress({...job,project:'Other',stage:'Wrong project'});
+        }""")
+        expect(page.locator('#export-job-stage')).to_have_text('Building textures')
+        page.keyboard.press('Escape')
+        self.activity.press('Enter')
+        resume = page.locator('.job-row').get_by_role('button', name='View export progress')
+        resume.press('Enter')
+        expect(page.locator('#export-job-stage')).to_have_text('Building textures')
+        page.keyboard.press('Escape')
+        expect(resume).to_be_focused()
+        self.assertEqual(page.evaluate('posts'), [])
+
+    def test_review_build_and_receipt_keep_the_same_supporting_pane_and_origin(self):
+        page = self.page
+        page.emulate_media(reduced_motion='reduce')
+        page.evaluate("""() => {
+            const trigger = document.getElementById('install-btn');
+            trigger.addEventListener('click', () => {
+                window.snapshot = {project,modName:'Cape',modsPath:'Scratch/mods',copyToMods:false,
+                    included:[{name:'Coat',file_type:'texture',game_rel:'Characters/Coat'}],excluded:[]};
+                AtelierExportReview.open(snapshot,{refresh:()=>{}, confirm:()=>{}});
+            });
+        }""")
+        trigger = page.locator('#install-btn')
+        pane = page.locator('.export-review-modal')
+        for width, height in [(1440,900),(900,600),(819,614)]:
+            page.set_viewport_size({'width':width,'height':height})
+            trigger.press('Enter')
+            expect(pane).to_be_visible()
+            self.assertEqual(pane.get_attribute('aria-modal'), 'false')
+            rect = pane.bounding_box()
+            self.assertGreater(rect['x'], width * .32)
+            self.assertLessEqual(width - rect['x'] - rect['width'], 24)
+            self.assertEqual(page.locator('#export-review-overlay').evaluate('n=>getComputedStyle(n).backdropFilter'), 'none')
+            page.evaluate("""() => {
+                window.stable = document.querySelector('.export-review-context');
+                AtelierExportReview.start(snapshot);
+            }""")
+            expect(page.locator('.export-review-context')).to_contain_text('Cape')
+            expect(page.get_by_role('button',name='Hide',exact=True)).to_be_in_viewport(ratio=1)
+            self.assertAlmostEqual(rect['x'], pane.bounding_box()['x'], delta=1)
+            page.evaluate("""AtelierExportReview.finish(snapshot,
+              {ok:false,built:true,pak_path:'Exports/Cape.pak',error:'Copy failed: Fixture'})""")
+            self.assertTrue(page.evaluate("stable.isConnected && stable===document.querySelector('.export-review-context')"))
+            self.assertAlmostEqual(rect['x'], pane.bounding_box()['x'], delta=1)
+            expect(pane.get_by_role('button', name='Check mods folder')).to_be_in_viewport(ratio=1)
+            expect(pane.get_by_role('button', name='Copy diagnostics')).to_be_visible()
+            page.keyboard.press('Escape')
+            expect(trigger).to_be_focused()
+        self.assertEqual(page.evaluate('posts'), [])
 
 
 if __name__ == '__main__':

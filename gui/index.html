@@ -313,9 +313,9 @@
     <p id="confirm-overwrite-msg">A mod with this name already exists and will be replaced.</p>
     <p id="confirm-overwrite-hint" hidden>Choose Keep both to review the new name <strong id="confirm-overwrite-name"></strong>. Mods with different filenames can still change the same assets.</p>
     <div class="modal-row">
-      <button class="btn" id="confirm-overwrite-cancel">Cancel</button>
-      <button class="btn primary" id="confirm-overwrite-both" hidden>Keep both</button>
-      <button class="btn" id="confirm-overwrite-ok">
+      <button class="btn" id="confirm-overwrite-cancel" data-purpose="close">Cancel</button>
+      <button class="btn primary" id="confirm-overwrite-both" data-purpose="commit" hidden>Keep both</button>
+      <button class="btn" id="confirm-overwrite-ok" data-purpose="risk">
         <i data-lucide="hard-drive-download" size="14"></i>
         Replace
       </button>

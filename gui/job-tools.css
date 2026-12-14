@@ -18,6 +18,11 @@
 .job-body p, .bulk-body p { margin: 4px 0; line-height: 1.5; }
 .job-row { border: 1px solid var(--border); padding: 14px 16px; border-radius: var(--studio-shape-small); background: var(--bg2); box-shadow: var(--studio-elevation-card); transition: border-color var(--studio-motion-fast) var(--studio-easing); }
 .job-row:hover { border-color: var(--border2); }
+.job-identity { margin-inline-start: 8px; color: var(--muted); font: var(--type-secondary, var(--studio-type-detail)); }
+.job-error summary { cursor: pointer; font: var(--type-secondary, var(--studio-type-detail)); }
+.job-error .job-path { white-space: pre-wrap; }
+#job-title:focus-visible { outline: 2px solid var(--focus-ink, var(--acc)); outline-offset: 2px; }
+.job-body .job-recovery { color: var(--status-warning-text, var(--text)); }
 .job-row.job-repatch { cursor: pointer; }
 .job-state { float: right; font-size: var(--studio-text-detail); color: var(--muted); text-transform: capitalize; }
 .job-row .btn { margin: 8px 8px 0 0; }
