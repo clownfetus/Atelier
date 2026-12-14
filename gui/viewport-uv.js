@@ -200,7 +200,7 @@ function createSourceComparison(api) {
 export function createUVInspector(api) {
   const host = api.host;
   host.innerHTML = `
-    <div class="vp-uv-heading"><h3>UV X-Ray <small>v1 · Read-only</small></h3></div>
+    <div class="vp-uv-heading"><h3>UV X-Ray <small>Read-only · Layout preview</small></h3></div>
     <p id="viewport-uv-empty">Click a mesh surface to inspect its material section, source texture and UV coordinates.</p>
     <div id="viewport-uv-content" hidden>
       <dl class="vp-uv-identity"><dt>Mesh / section</dt><dd id="viewport-uv-mesh"></dd><dt>Material</dt><dd id="viewport-uv-material"></dd></dl>
@@ -224,7 +224,10 @@ export function createUVInspector(api) {
       <p id="viewport-uv-status" role="status" aria-live="polite"></p>
       <div id="viewport-uv-scroll" tabindex="0" aria-label="Texture with mesh UV wireframe. Scroll to pan when zoomed."><div id="viewport-uv-sheet" hidden><canvas id="viewport-uv-image" aria-label="Source texture"></canvas><img id="viewport-uv-baseline" alt="Original texture" hidden><canvas id="viewport-uv-wire" aria-label="Mesh UV wireframe"></canvas></div></div>
       <p id="viewport-uv-resolution"></p>
-      <button id="viewport-uv-export" disabled>Export UV layout PNG</button>
+      <div class="vp-uv-actions" role="group" aria-label="View and export">
+        <button id="viewport-uv-reset-view" type="button" title="Fit the preview and restore 80% opacity. Keeps the texture and UV channel.">Reset view</button>
+        <button id="viewport-uv-export" type="button" disabled>Export UV layout PNG</button>
+      </div>
       <p class="vp-uv-note">Exports white UV lines on transparency at the source image’s exact resolution. The texture and click marker are excluded.</p>
       <p id="viewport-uv-mapping-note" class="vp-uv-note"></p>
     </div>`;
@@ -529,6 +532,18 @@ export function createUVInspector(api) {
     wireCanvas.style.opacity = String(Number(event.target.value)/100); $('viewport-uv-opacity-value').value = `${event.target.value}%`;
   });
   wireCanvas.style.opacity = '.8';
+  $('viewport-uv-reset-view').addEventListener('click', () => {
+    // Only reset the inspection camera. Never switch the source, alter its UV
+    // mapping, or substitute a different channel for an unsupported export.
+    resetLoupe();
+    pendingPan = null;
+    $('viewport-uv-zoom').value = '1';
+    $('viewport-uv-opacity').value = '80';
+    $('viewport-uv-opacity-value').value = '80%';
+    wireCanvas.style.opacity = '.8';
+    scroll.scrollTo(0, 0);
+    render();
+  });
   $('viewport-uv-export').addEventListener('click',exportLayout);
   new ResizeObserver(scheduleRender).observe($('viewport-uv-scroll'));
   return {select,clear,hover};

@@ -455,3 +455,143 @@ def check_handoffs(context, url, report, checks):
         checks.append('Real synthetic PNG capture: exact costume, view output, Escape to opener, cancellation and encoder failure each produce one local Activity receipt and no project edit')
     finally:
         tab.close()
+
+
+def check_uv_keyboard(tab):
+    """Run inside the real UV X-Ray section fixture, not a copied range control."""
+    from playwright.sync_api import expect
+
+    opacity = tab.locator('#viewport-uv-opacity')
+    zoom = tab.locator('#viewport-uv-zoom')
+    source = tab.locator('#viewport-uv-source').input_value()
+    channel = tab.locator('#viewport-uv-channel').input_value()
+    opacity.press('ArrowLeft')
+    expect(opacity).to_have_value('79')
+    zoom.select_option('2')
+    expect(zoom).to_have_value('2')
+    tab.locator('#viewport-uv-reset-view').press('Enter')
+    expect(zoom).to_have_value('1')
+    expect(opacity).to_have_value('80')
+    expect(tab.locator('#viewport-uv-wire')).to_have_css('opacity', '0.8')
+    expect(tab.locator('#viewport-uv-source')).to_have_value(source)
+    expect(tab.locator('#viewport-uv-channel')).to_have_value(channel)
+    expect(tab.locator('#viewport-uv-export')).to_be_enabled()
+
+
+def check_technical_editors(context, url, checks):
+    from io import BytesIO
+    from PIL import Image
+    from playwright.sync_api import expect
+
+    tab = context.new_page()
+    tab.emulate_media(reduced_motion='reduce')
+    tab.set_viewport_size({'width': 1024, 'height': 768})
+    errors, writes, requests = [], [], []
+    tab.on('pageerror', lambda error: errors.append(str(error)))
+
+    def reject(route):
+        writes.append(route.request.url)
+        route.fulfill(json={'ok': False, 'error': 'Unexpected write'})
+
+    for endpoint in ('material_save', 'curve_save', 'vfx_save', 'replace_texture',
+                     'material_reset', 'curve_reset', 'vfx_reset'):
+        tab.route('**/api/' + endpoint, reject)
+    tab.route('**/api/dye_info?*', lambda route: route.fulfill(json={'dyeable': False}))
+    tab.route('**/api/material_params?*', lambda route: route.fulfill(json={
+        'ok': True, 'colors': [], 'scalars': [{'name': 'Roughness', 'value': .25}],
+    }))
+    tab.route('**/api/curve_params?*', lambda route: requests.append(route))
+    tab.route('**/api/vfx_params?*', lambda route: route.fulfill(json={
+        'ok': True, 'kind': 'mpc', 'vectors': [], 'scalars': [{'name': 'Intensity', 'value': .25}],
+    }))
+    try:
+        tab.goto(url)
+        tab.wait_for_function("window.atelierProject?.() && !document.querySelector('.overlay.active')")
+        for prefix, editor, selector in (
+                ('mat', 'Material', '#msn0'),
+                ('curve', 'Curve', '#curve-body input[data-curve-field="value"]'),
+                ('vfx', 'Vfx', '#mpcsn0')):
+            save, undo = (tab.locator('#' + prefix + '-' + name) for name in ('save', 'undo'))
+            shell = tab.locator('#' + ('material' if prefix == 'mat' else prefix) + '-overlay')
+            tab.evaluate("() => { window.opening = open" + editor + "Editor({name:'Fixture',game_rel:'Fixture/Scope'}); }")
+            if prefix == 'curve':
+                tab.wait_for_function("document.getElementById('curve-overlay').classList.contains('active')")
+                expect(save).to_be_disabled()
+                expect(undo).to_be_disabled()
+                expect(tab.locator('#curve-reset')).to_be_disabled()
+                assert requests
+                requests.pop().fulfill(json={'ok': True, 'channels': {
+                    'R': [{'time': 0, 'value': .25, 'interp': 'RCIM_Linear'}],
+                }})
+            tab.evaluate('opening')
+            expect(shell.locator('.mat-status')).to_have_attribute('role', 'status')
+            expect(shell.locator('.mat-foot')).to_have_attribute('aria-label', 'Edit actions')
+            expect(undo).to_have_attribute('aria-keyshortcuts', 'Control+Z Meta+Z')
+            expect(save).to_be_enabled()
+            value = tab.locator(selector).first
+            expect(value).to_have_value('0.25')
+            value.fill('.75')
+            expect(undo).to_be_enabled()
+            expect(shell.locator('.technical-state')).to_contain_text('Unsaved')
+            value.press('Control+z')
+            expect(value).to_have_value('0.25')
+            expect(value).to_be_focused()
+            expect(shell.locator('.technical-state')).to_have_text('All changes saved' if prefix == 'mat' else 'No unsaved edits')
+            tab.keyboard.press('Control+Shift+z')
+            expect(value).to_have_value('0.75')
+            expect(value).to_be_focused()
+            tab.keyboard.press('Control+z')
+            expect(value).to_have_value('0.25')
+            if prefix == 'curve':
+                tab.locator('.curve-stop-handle').first.press('Enter')
+                expect(tab.locator('.curve-key.is-stop-selected input[data-curve-field="time"]')).to_have_value('0')
+            assert undo.bounding_box()['x'] < save.bounding_box()['x']
+            assert not writes, writes
+            tab.locator('#' + prefix + '-close').press('Enter')
+            expect(shell).to_be_hidden()
+        checks.append('Material, curve and VFX/MPC share live status, loading guard and footer roles; keyboard undo/redo retains the exact field without publishing edits')
+
+        frame = BytesIO()
+        Image.new('RGBA', (180, 60), '#2790a2').save(frame, 'PNG')
+        tab.route('**/api/texture_png?*', lambda route: route.fulfill(body=frame.getvalue(), content_type='image/png'))
+        tab.route('**/api/nameplates/animated_textures?*', lambda route: route.fulfill(json={'textures': []}))
+        tab.evaluate("""() => {
+          const card = {type:'asset', file_type:'texture', label:'Banner', game_rel:'UI/NameplateFrame/T_Banner',
+            nameplateRole:'static_fallback', hasAnimatedAtlas:true};
+          const opener = document.getElementById('menu-btn');
+          opener.focus(); showLibrarySpecimen(card); previewLibraryCard(card, opener);
+        }""")
+        preview = tab.locator('#library-preview')
+        caption = preview.locator('.library-preview-footer > span')
+        expect(caption).to_contain_text('Static fallback')
+        hud = preview.get_by_role('button', name='HUD frame', exact=True)
+        hud.press('Enter')
+        preset = preview.get_by_label('HUD frame preset')
+        expect(preset).to_have_value('nameplate')
+        preset.select_option('crosshair')
+        expect(preset).not_to_have_value('nameplate')
+        expect(caption).to_contain_text('Static fallback')
+        preset.select_option('nameplate')
+        expect(preset).to_have_value('nameplate')
+        expect(caption).to_contain_text('Preview only')
+        hud.press('Enter')
+        expect(caption).to_contain_text('Static fallback')
+        expect(caption).not_to_contain_text('Preview only')
+        with tab.expect_response('**/api/nameplates/animated_textures?*'):
+            preview.get_by_role('button', name='Find animated texture').press('Enter')
+        expect(preview).to_be_hidden()
+        expect(tab.locator('#menu-btn')).to_be_focused()
+        with tab.expect_file_chooser() as choose:
+            tab.evaluate("""() => {
+              const card = {type:'asset', file_type:'texture', imported:true, label:'Banner',
+                game_rel:'UI/NameplateFrame/T_Banner', nameplateRole:'static_fallback', hasAnimatedAtlas:true};
+              _ctxItemsCard(card).find(row => row.label === 'Replace with Image').action();
+            }""")
+        choose.value.set_files({'name': 'Replacement.png', 'mimeType': 'image/png', 'buffer': frame.getvalue()})
+        expect(tab.locator('#texture-intake')).to_have_attribute('data-phase', 'ready')
+        expect(tab.locator('#atelier-confirm-body')).to_contain_text('Only the static fallback changes')
+        tab.keyboard.press('Escape')
+        assert not writes and not errors, (writes, errors)
+        checks.append('Keyboard HUD frame and preset choices are reversible; the static fallback warning and verified atlas action survive without touching the project')
+    finally:
+        tab.close()

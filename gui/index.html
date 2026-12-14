@@ -349,7 +349,7 @@
 
 <!-- ── material parameter editor ── -->
 <div class="overlay" id="material-overlay">
-  <div class="modal mat-modal" role="dialog" aria-modal="true" aria-labelledby="mat-title">
+  <div class="modal mat-modal technical-editor" role="dialog" aria-modal="true" aria-labelledby="mat-title">
     <div class="mat-head">
       <div class="mat-head-titles">
         <div class="mat-tool-label">Material editor</div>
@@ -360,10 +360,10 @@
     </div>
     <div id="mat-shared-banner" class="shared-banner" role="status" hidden></div>
     <div id="mat-body" class="mat-body"></div>
-    <div class="mat-foot">
-      <span id="mat-status" class="mat-status"></span>
-      <button class="btn" id="mat-undo" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
-      <button class="btn" id="mat-redo" type="button" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
+    <div class="mat-foot" role="group" aria-label="Edit actions">
+      <span id="mat-status" class="mat-status" role="status"></span>
+      <button class="btn" id="mat-undo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled title="Undo (Ctrl+Z)">Undo</button>
+      <button class="btn" id="mat-redo" type="button" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
       <button class="btn" id="mat-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
       <button class="btn primary" id="mat-save"><i data-lucide="save" size="13"></i> Save</button>
     </div>
@@ -615,19 +615,20 @@
 
 <!-- ── curve editor (CurveLinearColor R/G/B/A keys) ── -->
 <div class="overlay" id="curve-overlay">
-  <div class="modal mat-modal" role="dialog" aria-modal="true" aria-labelledby="curve-title">
+  <div class="modal mat-modal technical-editor" role="dialog" aria-modal="true" aria-labelledby="curve-title">
     <div class="mat-head">
       <div class="mat-head-titles">
+        <div class="mat-tool-label"><span id="curve-tool">Colour curve</span><span class="technical-state" id="curve-draft" role="status"></span></div>
         <h2><i data-lucide="spline" size="18"></i> <span id="curve-title">Curve</span></h2>
         <div id="curve-sub" class="mat-subpath"></div>
       </div>
       <button class="sb-clear" id="curve-close" aria-label="Close curve editor" title="Close curve editor"><i data-lucide="x" size="16"></i></button>
     </div>
     <div id="curve-body" class="mat-body"></div>
-    <div class="mat-foot">
-      <span id="curve-status" class="mat-status"></span>
-      <button class="btn" id="curve-undo" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
-      <button class="btn" id="curve-redo" type="button" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
+    <div class="mat-foot" role="group" aria-label="Edit actions">
+      <span id="curve-status" class="mat-status" role="status"></span>
+      <button class="btn" id="curve-undo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled title="Undo (Ctrl+Z)">Undo</button>
+      <button class="btn" id="curve-redo" type="button" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
       <button class="btn" id="curve-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
       <button class="btn primary" id="curve-save"><i data-lucide="save" size="13"></i> Save</button>
     </div>
@@ -636,9 +637,10 @@
 
 <!-- ── Niagara VFX editor (color-curve group recolor) ── -->
 <div class="overlay" id="vfx-overlay">
-  <div class="modal mat-modal" role="dialog" aria-modal="true" aria-labelledby="vfx-title">
+  <div class="modal mat-modal technical-editor" role="dialog" aria-modal="true" aria-labelledby="vfx-title">
     <div class="mat-head">
       <div class="mat-head-titles">
+        <div class="mat-tool-label"><span id="vfx-tool">VFX editor</span><span class="technical-state" id="vfx-draft" role="status"></span></div>
         <h2><i data-lucide="sparkles" size="18"></i> <span id="vfx-title">VFX</span></h2>
         <div id="vfx-sub" class="mat-subpath"></div>
       </div>
@@ -646,11 +648,11 @@
       <button class="sb-clear" id="vfx-close" aria-label="Close VFX editor" title="Close VFX editor"><i data-lucide="x" size="16"></i></button>
     </div>
     <div id="vfx-body" class="mat-body"></div>
-    <div class="mat-foot">
+    <div class="mat-foot" role="group" aria-label="Edit actions">
       <span id="vfx-status" class="mat-status" role="status"></span>
       <div class="vfx-actions">
-        <button class="btn" id="vfx-undo" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
-        <button class="btn" id="vfx-redo" type="button" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
+        <button class="btn" id="vfx-undo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled title="Undo (Ctrl+Z)">Undo</button>
+        <button class="btn" id="vfx-redo" type="button" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
         <button class="btn" id="vfx-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
         <button class="btn primary" id="vfx-save"><i data-lucide="save" size="13"></i> Save</button>
       </div>

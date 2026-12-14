@@ -271,6 +271,8 @@ window.__uvTest = {
             if os.environ.get('ATELIER_UV_REPORT_DIR'):
                 report = Path(os.environ['ATELIER_UV_REPORT_DIR']); report.mkdir(parents=True,exist_ok=True)
                 page.screenshot(path=str(report/'uv-xray.png'))
+            from lifecycle_browser_checks import check_uv_keyboard
+            check_uv_keyboard(page)
             page.select_option('#viewport-uv-zoom','4')
             page.locator('#viewport-uv-opacity').fill('0')
             with page.expect_download() as download:

@@ -12,7 +12,7 @@ def _curve_history(tab):
     tab.route('**/api/curve_save', lambda route: saves.append(route))
     tab.route('**/api/curve_reset', lambda route: route.fulfill(json={'ok': True, 'channels': original}))
     tab.evaluate("openCurveEditor({name:'Curve fixture',game_rel:'Fixture/Curve'})")
-    value = tab.locator('#curve-body input[title="value"]').first
+    value = tab.locator('#curve-body input[data-curve-field="value"]').first
     value.fill('2')
     tab.locator('#curve-save').click()
     tab.wait_for_function("document.getElementById('curve-status').textContent==='Saving…'")
@@ -41,7 +41,7 @@ def _curve_history(tab):
     add_key.click()
     add_key.click()
     tab.locator('#curve-undo').click()
-    assert tab.locator('#curve-body input[title="value"]').count() == 2, 'Separate add-key clicks coalesced'
+    assert tab.locator('#curve-body input[data-curve-field="value"]').count() == 2, 'Separate add-key clicks coalesced'
 
 
 def _material_history(tab):
@@ -343,6 +343,8 @@ def _tray_keeps_the_saved_texture(tab):
 
 
 def run_editor_improvements_checks(context, url, checks):
+    from lifecycle_browser_checks import check_technical_editors
+    check_technical_editors(context, url, checks)
     failures = []
     for scenario, description in (
         (_curve_history, 'Curve history tracks the latest save, protects in-flight saves and clears on reset'),

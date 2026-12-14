@@ -534,7 +534,10 @@ skipped paths. Original S inputs and a batch record are kept in
 
 ## Animated nameplates
 An animated nameplate's **static fallback** can be edited as an image, but changing
-it does not replace the animated card. In Library, select the fallback and use
+it does not replace the animated card. **Quick preview → HUD frame** shows
+the banner mask without saving or changing the texture. The static fallback
+warning stays visible when the preset changes and before replacing an image.
+In Library or the preview, select the fallback and use
 **Find animated texture** to open its atlas page when Atelier verifies a single
 texture from the installed Spine atlas. Keep the atlas dimensions, transparency
 and sprite positions intact; a flat banner PNG is not a replacement for it.

@@ -51,7 +51,7 @@
     return '';
   }
 
-  async function confirmTexture(file, target, project, adding = false) {
+  async function confirmTexture(file, target, project, {adding = false, nameplateRole} = {}) {
     if (project !== window.atelierProject()) return false;
     const details = document.createElement('div');
     details.className = 'intake-image-review';
@@ -108,6 +108,7 @@
     const accepted = await window.AtelierDialog.confirm({
       title: adding ? 'Add and replace texture?' : 'Replace texture?',
       body: project + ' · ' + target + '\n' + file.name + '\n' +
+        (nameplateRole === 'static_fallback' ? 'Only the static fallback changes. The animated nameplate uses a separate atlas.\n' : '') +
         (adding ? 'Adds this texture to your project and replaces it with the selected image.' :
           'This overwrites your current edit and cannot be undone.'),
       confirmLabel: adding ? 'Add and replace' : 'Replace', tone: 'danger', review,

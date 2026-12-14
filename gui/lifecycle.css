@@ -141,3 +141,69 @@
 #capture-output footer span { flex: 1; overflow-wrap: anywhere; font: var(--type-path, var(--studio-type-detail)); }
 #capture-output a { color: var(--acc); padding: 6px; }
 #capture-output :is(a,button) { border-radius: var(--shape-utility, 8px); }
+
+/* Read-only editors keep view controls distinct from project edits. */
+.vp-uv-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--control-gap, 8px); }
+#viewport-box #viewport-uv-reset-view {
+  font: var(--type-secondary, var(--studio-type-detail));
+  border-radius: var(--shape-utility, var(--studio-shape-small));
+}
+#viewport-box .vp-uv-actions #viewport-uv-export { flex: 1 1 auto; }
+
+/* Same reading order, status and action roles. Curves keep their graph, audio
+   its transport, and inspection-only tools never acquire a Save shortcut. */
+.technical-editor .mat-head .mat-tool-label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--control-gap, 8px);
+  font: var(--type-secondary, var(--studio-type-detail));
+  color: var(--muted);
+}
+.technical-editor .mat-head .technical-state:not(:empty) {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: var(--control-gap, 8px);
+}
+.technical-editor .mat-head .technical-state[data-dirty=true] { color: var(--status-warning-text); }
+.technical-editor .mat-foot {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--control-gap, 8px);
+}
+.technical-editor .mat-foot .mat-status, .library-preview-footer > span, .as-foot .as-status {
+  font: var(--type-secondary, var(--studio-type-detail));
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.technical-editor .mat-foot .mat-status:not(:empty) { flex-basis: 12rem; }
+.library-preview-footer .lp-footer-actions, .library-preview-footer #library-preview-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-inline-start: auto;
+}
+.technical-editor .mat-foot :is([id$="-undo"], [id$="-redo"]),
+.as-foot-actions :is([id*="undo"], [id*="redo"]) {
+  border-radius: var(--shape-utility, var(--studio-shape-small));
+}
+.technical-editor .mat-foot .primary, .as-foot-actions #as-save-btn {
+  border-radius: var(--shape-commit, var(--studio-shape-full));
+}
+@media (min-width: 900px) and (min-height: 640px) {
+  .technical-editor .mat-head h2, #library-preview-title, .as-head #as-title, .vp-uv-heading h3 {
+    font: var(--type-pane, var(--studio-type-title));
+  }
+}
+@media (max-height: 540px) {
+  .technical-editor .mat-head .mat-tool-label { line-height: 1.1; }
+}
+
+@media (max-height: 350px) {
+  /* Keep transport, errors and actions usable together in a shallow pane.
+     The editor context and draft state remain available to assistive tech. */
+  #vfx-overlay.has-motionboard .mat-head .mat-tool-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+}

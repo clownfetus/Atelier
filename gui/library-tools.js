@@ -395,6 +395,14 @@
     updatePixelReadout();
   }
 
+  function previewCaption(state, hint = '') {
+    if (state !== previewState) return;
+    const scope = state.staticFallback ? 'Static fallback. The animation uses a separate atlas. ' : '';
+    const text = scope + (hint ? 'Preview only · ' + hint : state.baseCaption);
+    const caption = previewDialog.querySelector('.library-preview-footer > span');
+    if (caption.textContent !== text) caption.textContent = text;
+  }
+
   async function renderHudMockup(state) {
     const overlay = previewElement('hud-overlay');
     if (!overlay) return;
@@ -415,10 +423,11 @@
       const img = state.edited?.image;
       const info = mod.renderHudOverlay(overlay, state.hudPreset, img?.naturalWidth || 0, img?.naturalHeight || 0);
       overlay.hidden = false;
-      const captionEl = previewDialog?.querySelector('.library-preview-footer span');
-      if (captionEl && info?.caption) captionEl.textContent = info.caption;
+      previewCaption(state, info?.caption);
     } catch (_) {
+      if (state !== previewState || !state.hudOn) return;
       overlay.hidden = true;
+      previewCaption(state, 'HUD frame unavailable. The source image is unchanged.');
     }
   }
 
@@ -494,10 +503,7 @@
       hudBtn.setAttribute('aria-pressed', String(!!previewState.hudOn));
     }
     if (hudPreset) hudPreset.hidden = !(previewState.isUi && previewState.hudOn);
-    if (!previewState.hudOn && previewState.baseCaption) {
-      const captionEl = previewDialog?.querySelector('.library-preview-footer span');
-      if (captionEl) captionEl.textContent = previewState.baseCaption;
-    }
+    if (!previewState.hudOn) previewCaption(previewState);
     previewElement('stage').classList.toggle('is-checker', previewState.checker);
     renderPreview();
   }
@@ -519,7 +525,7 @@
     previewOpener = previewReturn = null;
   }
 
-  function previewImage({label, path, src, caption, isTexture = false, originalSrc = '', actions = []}, opener) {
+  function previewImage({label, path, src, caption, isTexture = false, staticFallback = false, originalSrc = '', actions = []}, opener) {
     if (!previewDialog) {
       previewDialog = document.createElement('dialog'); previewDialog.id = 'library-preview';
       previewDialog.setAttribute('aria-labelledby', 'library-preview-title');
@@ -562,7 +568,7 @@
           '</div>' +
           '<p class="library-preview-message" id="library-preview-message" role="status"></p>' +
         '</div>' +
-        '<div class="library-preview-footer"><span></span><div class="lp-footer-actions"><div id="library-preview-actions"></div><button type="button" class="btn" id="library-preview-retry">Retry preview</button></div></div>';
+        '<div class="library-preview-footer"><span role="status"></span><div class="lp-footer-actions" role="group" aria-label="Texture actions"><div id="library-preview-actions"></div><button type="button" class="btn" id="library-preview-retry">Retry preview</button></div></div>';
       document.body.append(previewDialog);
       previewElement('close').addEventListener('click', closePreview);
       previewDialog.addEventListener('click', e => { if (e.target === previewDialog) closePreview(); });
@@ -644,7 +650,7 @@
     const view = isTexture && path && lastTextureView?.project === project && lastTextureView?.path === path ? lastTextureView : null;
     previewState = {
       project, pan:view?.pan, inspected:!!view,
-      isTexture,
+      isTexture, staticFallback,
       isUi: isTexture && isUiTexture(path),
       hudOn: false,
       hudPreset: '',
@@ -677,7 +683,7 @@
     }
     previewElement('title').textContent = label;
     previewElement('path').textContent = path;
-    previewDialog.querySelector('.library-preview-footer span').textContent = caption;
+    previewCaption(previewState);
     syncPreviewToolbar();
     if (!previewDialog.open) previewDialog.showModal();
     previewElement('stage').scrollTo(0, 0);

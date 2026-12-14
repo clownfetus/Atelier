@@ -1057,11 +1057,23 @@ function previewLibraryCard(card, opener) {
   const src = card.thumbnail || (imported ? `/api/preview?${query}` : isTexture ? gameTexture : `/api/thumb?${query}`);
   const originalSrc = isTexture && imported ? gameTexture : '';
   const actions = [];
+  const staticFallback = isTexture && card.nameplateRole === 'static_fallback';
+  if (staticFallback && card.hasAnimatedAtlas) {
+    const project = _activeProjectName, request = _gridRequest;
+    actions.push({label:'Find animated texture', action:() => {
+      if (project !== _activeProjectName || request !== _gridRequest || document.body.dataset.page !== 'library') {
+        toast('The selection changed. Choose the nameplate again.', 'info');
+        return;
+      }
+      if (librarySpecimen?.key !== card.game_rel) showLibrarySpecimen(card);
+      void findAnimatedNameplateTexture(card.game_rel);
+    }});
+  }
   const showOnModel = window.AtelierAssetEditors?.showOnModelAction?.(card);
   if (showOnModel) actions.push(showOnModel);
   if (isTexture) {
     if (imported) {
-      actions.push({ label: 'Replace image…', action: () => window.AtelierAssetEditors?.replaceTexture(card.game_rel) });
+      actions.push({ label: 'Replace image…', action: () => window.AtelierAssetEditors?.replaceTexture(card.game_rel, card.nameplateRole) });
       const openItem = textureEditorMenuItem(card);
       actions.push({ label: openItem.label, action: openItem.action });
     } else {
@@ -1074,6 +1086,7 @@ function previewLibraryCard(card, opener) {
     src,
     originalSrc,
     isTexture,
+    staticFallback,
     actions,
     caption: isTexture ? imported ? 'Edited texture · project image' : 'Original game texture' : 'Character artwork',
   }, opener);
@@ -1367,7 +1380,45 @@ const _matHistory = window.AtelierHistory?.create();
 const _curveHistory = window.AtelierHistory?.create();
 const _vfxHistory = window.AtelierHistory?.create();
 
+// An earlier editor's controls must not remain active while reading a new
+// target, or after a failed read. The tool enables them from its own data.
+function _beginEditorRead(prefix) {
+  for (const action of ['undo', 'redo', 'reset', 'save']) {
+    const button = document.getElementById(prefix + '-' + action);
+    button.disabled = true;
+    delete button.dataset.steps;
+  }
+  const state = document.getElementById(prefix + '-draft');
+  if (state) state.textContent = '';
+  document.getElementById(prefix + '-status').textContent = '';
+}
+
+// History rerenders number fields. Keep keyboard undo/redo in the exact
+// control, not on <body> or in a replacement editor.
+function _historyFocus(prefix) {
+  const field = document.activeElement, body = document.getElementById(prefix + '-body');
+  if (!body?.contains(field)) return;
+  const key = field.closest('.curve-key'), name = field.dataset.curveField;
+  const id = field.id;
+  return () => {
+    if (field.isConnected || document.activeElement !== document.body) return;
+    let next = id && document.getElementById(id);
+    if (!next && key && name) {
+      const row = body.querySelector('.curve-key[data-ch="' + key.dataset.ch + '"][data-index="' + key.dataset.index + '"]');
+      next = row && [...row.querySelectorAll('[data-curve-field]')].find(input => input.dataset.curveField === name);
+    }
+    if (next && body.contains(next)) next.focus({preventScroll: true});
+  };
+}
+
 function _syncHistoryButtons(prefix, stack, busy = false) {
+  const draft = document.getElementById(prefix + '-draft');
+  if (draft) {
+    const dirty = prefix === 'curve' ? _curveDirty() : _vfxDirty();
+    const text = busy ? 'Working…' : dirty ? 'Unsaved' : 'No unsaved edits';
+    if (draft.textContent !== text) draft.textContent = text;
+    draft.dataset.dirty = String(dirty);
+  }
   const u = document.getElementById(prefix + "-undo");
   const r = document.getElementById(prefix + "-redo");
   const uCount = stack?.undoCount?.() || 0;
@@ -1397,11 +1448,13 @@ function _matHistoryApply(dir) {
   if (_materialSaving.has(matEditor)) return true;
   const snap = dir === "undo" ? _matHistory.undo() : _matHistory.redo();
   if (!snap) return true;
+  const restoreFocus = _historyFocus("mat");
   matEditor.colors = snap.colors;
   matEditor.scalars = snap.scalars;
   renderMatEditor();
   dyeRefresh(0);
   _syncHistoryButtons("mat", _matHistory);
+  restoreFocus?.();
   return true;
 }
 
@@ -1415,12 +1468,14 @@ function _curveHistoryApply(dir) {
   if (_curveSaving.has(curveEditor)) return true;
   const channels = dir === "undo" ? _curveHistory.undo() : _curveHistory.redo();
   if (!channels) return true;
+  const restoreFocus = _historyFocus("curve");
   curveEditor.channels = channels;
   curveEditor.stops = _resampleStops(channels);
   const status = document.getElementById("curve-status");
   if (!_curveDirty() && status.textContent.startsWith("Submitted edits saved")) status.textContent = "Saved changes restored.";
   renderCurveEditor();
   _syncHistoryButtons("curve", _curveHistory);
+  restoreFocus?.();
   return true;
 }
 
@@ -1446,6 +1501,7 @@ function _vfxHistoryApply(dir) {
   if (_vfxSaving.has(vfxEditor)) return true;
   const snap = dir === "undo" ? _vfxHistory.undo() : _vfxHistory.redo();
   if (!snap) return true;
+  const restoreFocus = _historyFocus("vfx");
   (vfxEditor.groups || []).forEach((g, idx) => {
     const s = snap.groups?.[idx];
     if (!s) return;
@@ -1462,6 +1518,7 @@ function _vfxHistoryApply(dir) {
     window.AtelierMotionboard?.sync(undefined, { forceValue: true });
   }
   _syncHistoryButtons("vfx", _vfxHistory);
+  restoreFocus?.();
   return true;
 }
 
@@ -1728,7 +1785,7 @@ async function openMaterialEditor(item) {
   document.getElementById("mat-body").inert = false;
   document.getElementById("mat-title").textContent = item.partLabel || item.name;
   document.getElementById("mat-sub").textContent = item.game_rel || "";
-  document.getElementById("mat-status").textContent = "";
+  _beginEditorRead("mat");
   _decorateMaterialHead(item.game_rel);
   document.getElementById("mat-body").innerHTML = '<div class="spinner" style="margin:48px auto"></div>';
   if (window.AtelierContinuity) await window.AtelierContinuity.openEditor(ov, item.game_rel);
@@ -2286,7 +2343,7 @@ function renderMatEditor() {
   const filterValue = _matEscape(m.paramFilter || "");
   const changedOnly = !!m.changedOnly;
   let h = `<div class="mat-workflow-toolbar">
-    <span id="mat-dirty" class="mat-dirty" role="status" aria-live="polite"></span>
+    <span id="mat-dirty" class="mat-dirty technical-state" role="status" aria-live="polite"></span>
     <div class="mat-compare-controls"><span>Compare</span>
       <button type="button" class="seg-btn ${m.compareMode === "saved" ? "on" : ""}" aria-pressed="${m.compareMode === "saved"}" onclick="matCompare('saved')">Saved values</button>
       <button type="button" class="seg-btn ${m.compareMode === "original" ? "on" : ""}" aria-pressed="${m.compareMode === "original"}" onclick="matCompare('original')">Game original</button>
