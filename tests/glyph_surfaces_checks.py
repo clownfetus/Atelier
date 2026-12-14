@@ -33,15 +33,21 @@ def check_interrupted_fold(tab, checks):
       return [closing, menu.inert, menu.getAnimations().length > 0];
     }""")
     assert reopened == [True, False, True], reopened
+    # matchMedia.matches updates before the browser delivers its change event. Sample at dispatch,
+    # not before the app can react and not a frame later when a slow animation could have settled.
+    menu.evaluate("""el => {
+      window.foldCut = new Promise(resolve => window.addEventListener('atelier:preferences', () =>
+        resolve(!el.getAnimations().length && !el.inert && el.classList.contains('active')), {once:true}));
+    }""")
     tab.emulate_media(reduced_motion='reduce')
-    tab.wait_for_function("AtelierMotionPolicy.mode() === 'off'")
-    assert menu.evaluate("el => !el.getAnimations().length && !el.inert && el.classList.contains('active')")
+    tab.wait_for_function("document.documentElement.dataset.motionMode === 'off'")
+    assert tab.evaluate('window.foldCut')
     tab.wait_for_timeout(330)  # Beyond the original fold and its fallback.
     assert menu.evaluate("el => el.classList.contains('active') && el.contains(document.activeElement)")
     tab.keyboard.press('Escape')
     assert not menu.evaluate("el => el.classList.contains('active')")
     tab.emulate_media(reduced_motion='no-preference')
-    tab.wait_for_function("AtelierMotionPolicy.mode() === 'full'")
+    tab.wait_for_function("document.documentElement.dataset.motionMode === 'full'")
     edges = tab.locator('#library-count').evaluate("""el => ['left','right'].map(edge => {
       const start = AtelierMotion.unfold(el, edge).effect.getKeyframes()[0];
       const end = AtelierMotion.fold(el, edge).effect.getKeyframes().at(-1);
@@ -184,8 +190,25 @@ def run_glyph_surfaces_checks(page, context, url, report, checks):
           const p = splash.querySelector('progress'), ps = splash.querySelector('svg.progress-disc'), pr = p.getBoundingClientRect(), sr = ps.getBoundingClientRect();
           out.startup = {sibling: p.nextElementSibling === ps, role: p.getAttribute('role') || p.tagName, value: p.value,
             over: Math.abs((sr.top + sr.height / 2) - (pr.top + pr.height / 2)) < 1 && Math.abs(sr.left - pr.left) < 1 && Math.abs(sr.width - pr.width) < 1};
-          p.removeAttribute('value'); await wait(30);
-          out.startup.empty = getComputedStyle(ps).display;
+          // A reset must win over the roll still headed to the old target, even before it passes 4%.
+          const native = AtelierMotion.progressDisc.of(p);
+          const snapshot = () => [native.p, native.moving, native.sx, native.sy, native.tweens.length];
+          p.max = 100; p.value = 92; await frame();
+          out.started = native.moving;
+          p.value = 4; await frame();
+          out.reset = snapshot();
+          p.value = 85; await frame();
+          setMode('off'); await frame();
+          out.motionCut = snapshot();
+          setMode('full'); p.value = 100; await frame();
+          p.removeAttribute('value'); await frame();
+          out.uncounted = [native.moving, native.tweens.length, getComputedStyle(ps).display];
+          p.value = 0; await frame();
+          out.zero = [native.p, getComputedStyle(ps).display !== 'none'];
+          p.value = 7; await frame(); setMode('off');
+          await wait(700); // Past the previous roll, which must not overwrite the new count.
+          out.afterReset = snapshot();
+          setMode('full');
           splash.remove(); await wait(30);
           out.startup.gone = !ps.isConnected;
 
@@ -201,6 +224,12 @@ def run_glyph_surfaces_checks(page, context, url, report, checks):
           const next = AtelierMotion.progressDisc.of(button.firstChild);
           out.ring = {first, carried: next.p, track: getComputedStyle(button.firstChild).backgroundImage};
           await wait(900); out.ring.end = next.p;
+          button.replaceChildren(ring(75), 'Activity'); await frame();
+          const same = AtelierMotion.progressDisc.of(button.firstChild);
+          out.ring.still = !!same.arc.getAttribute('d') && !same.moving;
+          button.firstChild.style.setProperty('--job-progress', '90%'); await frame();
+          button.firstChild.style.setProperty('--job-progress', '0%'); await frame();
+          out.ring.reset = same.p === 0 && !same.moving && !same.tweens.length;
           button.remove();
           return out;
         }""")
@@ -210,9 +239,14 @@ def run_glyph_surfaces_checks(page, context, url, report, checks):
         assert disc['back'] == .1 and disc['off'] == .9 and disc['calm'] == 1 and disc['calmEnd'] == .7, disc
         assert disc['fades'] == 0 and disc['gone'], disc
         assert disc['closed'] == {'p': .3, 'moving': False, 'drawn': 'block'}, disc
-        assert disc['startup'] == {'sibling': True, 'role': 'PROGRESS', 'value': 4, 'over': True, 'empty': 'none', 'gone': True}, disc
+        assert disc['startup'] == {'sibling': True, 'role': 'PROGRESS', 'value': 4, 'over': True, 'gone': True}, disc
+        assert disc['started'] and disc['reset'] == [.04, False, 1, 1, 0], disc
+        assert disc['motionCut'] == [.85, False, 1, 1, 0] and disc['afterReset'] == [.07, False, 1, 1, 0], disc
+        assert disc['uncounted'] == [False, 0, 'none'], disc
+        assert disc['zero'] == [0, True], disc
         assert disc['ring']['first'] == .5 and disc['ring']['carried'] >= .5 - 1e-6 and disc['ring']['carried'] < .75 and disc['ring']['end'] == .75, disc
-        assert disc['ring']['track'] == 'none', disc
+        assert disc['ring']['track'] == 'none' and disc['ring']['still'] and disc['ring']['reset'], disc
+        checks.append('A progress reset, an uncounted step or switching Off cancels all previous disc travel and stretch')
         checks.append('Counted bars roll the material disc to the count, landing within 640 ms and never past it; '
                       'Calm rolls without the stretch, Off steps, a new count goes straight back, and the Activity ring carries on across refreshes')
 
