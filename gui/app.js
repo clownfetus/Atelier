@@ -5380,7 +5380,7 @@ document.getElementById("menu-btn").addEventListener("click", e => {
       "sep",
       { heading: "Setup and help" },
       { icon: "folder-search", label: "Game setup…", action: () => openPaths({field: 'setup-path'}) },
-      { icon: "book-open", label: "First recolour guide", title: "Opens the tutorial in your browser",
+      { icon: "compass", label: "First recolour guide", title: "Opens the tutorial in your browser",
         action: () => window.open("https://github.com/clownfetus/Atelier/blob/main/docs/tutorials/first-recolour.md", "_blank", "noopener") },
       { icon: "sliders-horizontal", label: "Settings…", action: () => openPaths() },
       { icon: "circle-help", label: "Help and info", action: () => window.open("https://github.com/clownfetus/Atelier#usage", "_blank", "noopener") },

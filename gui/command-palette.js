@@ -90,7 +90,7 @@
           if (!result.ok) window.toast?.(result.error || 'Could not open the export folder.', 'warning');
         } catch (_) { window.toast?.('Could not open the export folder.', 'warning'); }
       } },
-      { group: 'Tools', icon: 'book-open', label: 'What’s new…', keywords: 'changelog release notes', action: () => window.AtelierChangelog?.show() },
+      { group: 'Tools', icon: 'sparkles', label: 'What’s new…', keywords: 'changelog release notes', action: () => window.AtelierChangelog?.show() },
       { group: 'Tools', icon: 'keyboard', label: 'Keyboard shortcuts…', shortcut: '?', keywords: 'keys hotkeys help', action: () => openShortcuts() },
     ];
     const assets = window.AtelierAssetEditors?.projectAssets?.() || [];
