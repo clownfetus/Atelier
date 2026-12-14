@@ -1,6 +1,7 @@
-"""Upgrade popup checks using bundled notes and real config persistence."""
+"""On-demand upgrade notes checks using bundled notes and real config persistence."""
 from pathlib import Path
 from atelier import config as C
+from lifecycle_browser_checks import review_notes, review_update
 
 
 def run_changelog_checks(context, url, report, checks):
@@ -28,7 +29,7 @@ def run_changelog_checks(context, url, report, checks):
         assert held, 'Local release notes were not requested'
         assert tab.locator('#changelog-overlay.active').count() == 0
         held[0].continue_()
-        tab.wait_for_selector('#changelog-overlay.active')
+        review_notes(tab)
         tab.unroute('**/api/changelog')
         assert tab.locator('#changelog-version').inner_text() == 'Atelier ' + current
         versions = tab.locator('.changelog-release h3').all_text_contents()
@@ -84,27 +85,27 @@ def run_changelog_checks(context, url, report, checks):
         offers = []
         tab.route('**/api/update_check', lambda route: offers.append(route))
         tab.reload()
-        tab.wait_for_selector('#changelog-overlay.active')
+        review_notes(tab)
         offers[0].fulfill(json={'available': True, 'tag': '9.9.9', 'manual': True})
         assert tab.locator('#update-overlay.active').count() == 0
         dismiss(lambda: tab.locator('#changelog-close').click())
-        tab.wait_for_selector('#update-overlay.active')
+        review_update(tab)
         tab.locator('#update-later').click()
         tab.unroute('**/api/update_check')
-        checks.append('A delayed update offer waits for the changelog to close, keeping a single focused dialog')
+        checks.append('An update discovered while reading the release notes stays in Menu until requested')
 
         upgraded('0.4.1')
         tab.route('**/api/update_check', lambda route: route.fulfill(json={
             'available': True, 'tag': '9.9.9', 'manual': True}))
         tab.reload()
-        tab.wait_for_selector('#update-overlay.active')
+        review_update(tab)
         tab.wait_for_selector('#grid-area .folder-card, #grid-area .card')
         assert tab.locator('#changelog-overlay.active').count() == 0
         tab.locator('#update-later').click()
-        tab.wait_for_selector('#changelog-overlay.active')
+        review_notes(tab)
         dismiss(lambda: tab.locator('#changelog-overlay').click(position={'x': 2, 'y': 2}))
         tab.unroute('**/api/update_check')
-        checks.append('The changelog waits for an existing update dialog and backdrop dismissal acknowledges the installed version')
+        checks.append('Release notes stay available alongside an update and backdrop dismissal acknowledges the installed version')
 
         upgraded('0.4.1')
         tab.route('**/api/setup_status', lambda route: route.fulfill(json={'configured': False}))

@@ -1,7 +1,9 @@
-"""Startup never waits for the GitHub release check, and its offer still appears once answered."""
+"""Startup never waits for the release check or interrupts the current task."""
+from lifecycle_browser_checks import check_draft_notice, review_update
 
 
 def run_startup_update_checks(context, url, report, checks):
+    check_draft_notice(context, url, checks)
     tab = context.new_page()
     held, errors = [], []
     tab.on('pageerror', lambda error: errors.append(str(error)))
@@ -12,15 +14,18 @@ def run_startup_update_checks(context, url, report, checks):
         tab.wait_for_selector('#grid-area .folder-card, #grid-area .card')
         assert held, 'the release check was never requested'
         assert tab.locator('#update-overlay.active').count() == 0
+        tab.locator('#menu-btn').focus()
         held[0].fulfill(json={'available': True, 'tag': '9.9.9', 'manual': True})
-        tab.wait_for_selector('#update-overlay.active')
+        tab.wait_for_selector('#menu-btn[data-update]', timeout=5000)
+        assert tab.locator('#menu-btn').evaluate("el => el === document.activeElement")
+        review_update(tab)
         assert '9.9.9' in tab.locator('#update-tag').inner_text()
         assert tab.evaluate("getComputedStyle(document.getElementById('update-overlay')).zIndex") == '250'
         tab.screenshot(path=str(report / 'startup-update-offer.png'))
         tab.locator('#update-later').click()
         tab.wait_for_function("!document.getElementById('update-overlay').classList.contains('active')")
         assert not errors, errors
-        checks.append('Startup shows the library while the release check is pending; the update offer appears once it answers')
+        checks.append('Startup shows the library while the release check is pending; a quiet menu offer preserves focus until opened')
     finally:
         tab.close()
 
@@ -31,10 +36,10 @@ def run_startup_update_checks(context, url, report, checks):
     try:
         picker.goto(url)
         picker.wait_for_selector('#project-overlay.active')
-        picker.wait_for_selector('#update-overlay.active')
-        picker.locator('#update-later').click()
+        picker.wait_for_selector('#menu-btn[data-update]', state='attached')
+        assert not picker.locator('#update-overlay.active').count()
         assert picker.locator('#project-overlay.active').count() == 1
-        checks.append('Update offer appears above an empty project picker without requiring project creation')
+        checks.append('A pending update leaves the first project picker in charge')
     finally:
         picker.close()
 

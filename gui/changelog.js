@@ -1,11 +1,11 @@
-// Bundled release notes: once after an upgrade, with no dependency on the release check.
+// Bundled release notes: a quiet Menu notice, independent of the release check.
 (() => {
   'use strict';
   const overlay = document.getElementById('changelog-overlay');
   const panel = overlay.querySelector('.changelog-modal');
   const body = document.getElementById('changelog-body');
   const done = document.getElementById('changelog-done');
-  let request, info, ready = false, pending = false, opened = false, opener, closed, resolveClosed;
+  let request, info, ready = false, opened = false, opener;
 
   function inline(parent, value) {
     // Keep the small subset used by CHANGELOG.md. Markdown links become their labels;
@@ -52,11 +52,9 @@
 
   function show(data) {
     if (opened || !data?.releases?.length) return;
-    pending = false; opened = true; info = data;
-    observer.disconnect();
+    opened = true; info = data;
     opener = document.activeElement;
     render(data);
-    closed = new Promise(resolve => { resolveClosed = resolve; });
     overlay.classList.add('active');
     body.scrollTop = 0;
     document.addEventListener('keydown', keys, true);
@@ -71,8 +69,8 @@
     document.removeEventListener('keydown', keys, true);
     document.removeEventListener('focusin', focus, true);
     (opener?.isConnected ? opener : document.getElementById('menu-btn'))?.focus();
-    resolveClosed?.();
     info.available = false;
+    updateMenuNotice();
     fetch('/api/changelog/acknowledge', {method: 'POST', keepalive: true,
       headers: {'Content-Type': 'application/json'}, body: JSON.stringify({version: info.version})})
       .catch(() => {});
@@ -93,34 +91,35 @@
     }
   }
 
-  function offer() {
-    if (ready && pending && !document.hidden && !document.querySelector('.overlay.active, dialog[open], #ctx-menu.active')) show(info);
-  }
-
   function start() {
     if (!request) request = fetch('/api/changelog').then(response => response.ok ? response.json() : null)
       .then(data => {
         info = data;
-        pending = !!data?.available;
-        if (!pending) observer.disconnect();
-        else offer();
+        if (!data) request = null;
+        if (ready) updateMenuNotice();
         return data;
       })
-      .catch(() => { observer.disconnect(); return null; });
+      .catch(() => { request = null; return null; });
     return request;
   }
 
-  const observer = new MutationObserver(offer);
-  observer.observe(document.body, {subtree: true, attributes: true, attributeFilter: ['class', 'open']});
-  document.addEventListener('visibilitychange', offer);
   done.addEventListener('click', dismiss);
   document.getElementById('changelog-close').addEventListener('click', dismiss);
   overlay.addEventListener('click', event => { if (event.target === overlay) dismiss(); });
-  window.addEventListener('pagehide', () => observer.disconnect());
   window.AtelierChangelog = Object.freeze({
     start,
-    ready() { ready = true; offer(); },
-    async show() { const data = await start(); show(data); },
-    whenClosed() { return opened ? closed : undefined; },
+    ready() { ready = true; updateMenuNotice(); },
+    unread() { return ready && info?.available && info.releases?.length ? info.version : ''; },
+    async show() {
+      const trigger = document.activeElement;
+      const data = await start();
+      if (document.activeElement !== trigger || document.hidden ||
+          document.querySelector('.overlay.active:not(.mounted), dialog[open]')) return;
+      if (!data?.releases?.length) {
+        toast('Release notes are unavailable. Try again from Menu.', 'warning');
+        return;
+      }
+      show(data);
+    },
   });
 })();

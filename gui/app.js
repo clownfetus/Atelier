@@ -4274,16 +4274,26 @@ function _showUpdatePanel(id) {
   });
 }
 
-// Launch dialogs take turns: first-run setup keeps the screen until it closes.
-function _whenSetupClosed() {
-  const setup = document.getElementById("setup-overlay");
-  if (!setup.classList.contains("active")) return Promise.resolve();
-  return new Promise(resolve => {
-    const observer = new MutationObserver(() => {
-      if (!setup.classList.contains("active")) { observer.disconnect(); resolve(); }
-    });
-    observer.observe(setup, { attributes: true, attributeFilter: ["class"] });
-  });
+// Background discoveries never take focus, open a modal or insert a moving
+// target into the toolbar. Recalculate both notices without replacing Menu.
+let _availableAppUpdate = null;
+function updateMenuNotice() {
+  const menu = document.getElementById('menu-btn');
+  const notes = window.AtelierChangelog?.unread();
+  if (notes) menu.dataset.notes = notes; else delete menu.dataset.notes;
+  if (_availableAppUpdate) menu.dataset.update = _availableAppUpdate.tag;
+  else delete menu.dataset.update;
+  const description = [
+    _availableAppUpdate && 'Update available: ' + _availableAppUpdate.tag,
+    notes && 'New release notes: ' + notes,
+  ].filter(Boolean).join('. ');
+  if (description) {
+    menu.title = description;
+    menu.setAttribute('aria-description', description);
+  } else {
+    menu.removeAttribute('title');
+    menu.removeAttribute('aria-description');
+  }
 }
 
 let _appUpdateRequest = null;
@@ -4297,10 +4307,10 @@ function requestAppUpdate() {
 }
 
 let _manualAppUpdate = false;
-async function openAppUpdate() {
+async function openAppUpdate(offer) {
   if (_manualAppUpdate || document.getElementById("update-overlay").classList.contains("active")) return;
   _manualAppUpdate = true;
-  try { await checkUpdate(requestAppUpdate(), true); }
+  try { await checkUpdate(offer || requestAppUpdate(), true); }
   finally { _manualAppUpdate = false; }
 }
 
@@ -4308,21 +4318,23 @@ async function openAppUpdate() {
 // skipping a version or changing the separately updated modding tools.
 async function checkUpdate(pending, userRequested = false) {
   const overlay = document.getElementById("update-overlay");
+  const opener = document.activeElement;
   const info = await pending;
   if (typeof info?.available !== "boolean" || info.check_failed) {
     if (userRequested) toast("Could not check for Atelier updates. Try again.", "error");
     return false;
   }
+  _availableAppUpdate = info.available ? info : null;
+  updateMenuNotice();
+  if (!userRequested) return false;
   if (!info.available) {
-    window.AtelierSurfaces?.clearUpdateDrop?.('app');
-    if (userRequested) toast("Atelier is up to date.", "success");
+    toast("Atelier is up to date.", "success");
     return false;
   }
-  await _whenSetupClosed();
-  await window.AtelierChangelog?.whenClosed();
-  // The manual action may share startup's request. Leave an open offer alone.
-  if (overlay.classList.contains("active")) return false;
-  window.AtelierSurfaces?.clearUpdateDrop?.('app');
+  // A delayed manual check may finish after the person resumed another task.
+  // Keep the offer, but never queue a surprise dialog behind that task.
+  if (document.activeElement !== opener || document.hidden ||
+      document.querySelector('.overlay.active:not(.mounted), dialog[open]')) return false;
   overlay.classList.add("active");
 
   const tag = document.getElementById("update-tag");
@@ -4335,20 +4347,28 @@ async function checkUpdate(pending, userRequested = false) {
   tag.nextSibling.textContent = info.manual ? " is available to download." : " is ready to install.";
   _showUpdatePanel(info.ready ? "update-ready" : "update-confirm");
   lucide.createIcons();
-  if (userRequested) document.getElementById(info.ready ? "update-restart-later" : "update-later").focus();
+  document.getElementById(info.ready ? "update-restart-later" : "update-later").focus();
 
   return new Promise(resolve => {
-    const dismiss = (remind = false) => {
+    const dismiss = () => {
+      overlay.removeEventListener("keydown", escape);
       overlay.classList.remove("active");
-      if (remind) window.AtelierSurfaces?.updateDrop('app', () => overlay.classList.add('active'));
-      if (userRequested) document.getElementById("menu-btn")?.focus();
+      document.getElementById("menu-btn")?.focus();
       resolve(false);
     };
+    const escape = event => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault(); event.stopPropagation();
+      if (document.getElementById('update-downloading').style.display === 'none' &&
+          !document.getElementById('update-restart').disabled) dismiss();
+    };
+    overlay.addEventListener("keydown", escape);
     const failed = message => {
       document.getElementById("update-error-message").textContent = message || "Could not download the update. Check your connection and try again.";
       _showUpdatePanel("update-error");
+      document.getElementById("update-error-ok").focus();
     };
-    document.getElementById("update-restart-later").onclick = () => dismiss(true);
+    document.getElementById("update-restart-later").onclick = dismiss;
     document.getElementById("update-restart").onclick = async () => {
       const button = document.getElementById("update-restart");
       button.disabled = true;
@@ -4357,7 +4377,7 @@ async function checkUpdate(pending, userRequested = false) {
         if (!result?.ok) throw new Error(result?.error || "Could not restart Atelier.");
       } catch (error) { failed(error.message); button.disabled = false; }
     };
-    document.getElementById("update-later").onclick = ()=>dismiss(true);
+    document.getElementById("update-later").onclick = dismiss;
     if (info.manual) {
       document.getElementById("update-now").onclick = async () => {
         try { await api("/api/update_open_release", { method: "POST" }); } catch {}
@@ -4367,8 +4387,11 @@ async function checkUpdate(pending, userRequested = false) {
     }
     document.getElementById("update-now").onclick = async () => {
       _showUpdatePanel("update-downloading");
+      document.getElementById("update-downloading").focus();
       const fill  = document.getElementById("update-dl-fill");
       const label = document.getElementById("update-dl-label");
+      fill.style.width = "0%";
+      label.textContent = "Starting…";
       try {
         const result = await api("/api/update_download", { method: "POST" });
         if (!result?.ok) throw new Error(result?.error || "Could not start the download.");
@@ -4397,14 +4420,16 @@ async function checkUpdate(pending, userRequested = false) {
           return;
         }
         if (s.state === "ready") {
+          _availableAppUpdate = {...info, ready: true};
           _showUpdatePanel("update-ready");
+          document.getElementById("update-restart-later").focus();
           return;
         }
         setTimeout(poll, 300);
       };
       setTimeout(poll, 300);
     };
-    document.getElementById("update-error-ok").onclick = () => dismiss(true);
+    document.getElementById("update-error-ok").onclick = dismiss;
   });
 }
 
@@ -5134,8 +5159,10 @@ document.getElementById("menu-btn").addEventListener("click", e => {
       { icon: "sliders-horizontal", label: "Settings…", action: () => openPaths() },
       { icon: "search", label: "Command palette…", shortcut: "Ctrl+K", action: () => window.AtelierCommands?.openPalette() },
       { icon: "list", label: "Keyboard shortcuts…", shortcut: "?", action: () => window.AtelierCommands?.openShortcuts() },
+      ...(_availableAppUpdate ? [{ icon: "arrow-down-to-line", label: "Review update " + _availableAppUpdate.tag,
+        action: () => void openAppUpdate(_availableAppUpdate) }] : []),
       { icon: "arrow-down-to-line", label: "Check for Atelier updates", action: () => void openAppUpdate() },
-      { icon: "sparkles", label: "What’s new…", action: () => window.AtelierChangelog?.show() },
+      { icon: "sparkles", label: "What’s new…", shortcut: window.AtelierChangelog?.unread() ? "New" : "", action: () => window.AtelierChangelog?.show() },
       { icon: "circle-help", label: "Help and info", action: () => { window.open("https://github.com/clownfetus/Atelier#usage", "_blank"); toast("Browser tab opened", "info"); } },
       "sep",
       { icon: "trash-2", label: "Reset data…", danger: true, action: () => document.getElementById("reset-overlay").classList.add("active") },
@@ -5178,7 +5205,7 @@ async function init() {
   window.AtelierChangelog?.start();
   void window.AtelierModRepair?.checkInstalled();
   // The release check runs alongside startup instead of before it, so a slow or offline GitHub
-  // never delays setup or the library. Its dialog appears once one of them is on screen.
+  // never delays setup or the library. Only a deliberate choice in Menu opens the offer.
   const update = requestAppUpdate();
   if (await checkSetup()) {
     window.AtelierPolish?.startupDone(); console.log("[init] halted for setup");

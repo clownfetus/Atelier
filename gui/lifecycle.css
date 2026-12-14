@@ -1,0 +1,21 @@
+/* Quiet availability marker. It never displaces an action or takes focus.
+   Menu names the exact update; its description also announces unread notes. */
+#menu-btn:is([data-update], [data-notes]) { position: relative; }
+#menu-btn:is([data-update], [data-notes])::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-end: 3px;
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: var(--focus-ink, var(--acc));
+  outline: 1px solid var(--surface-workspace, var(--bg));
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  #menu-btn:is([data-update], [data-notes])::after {
+    background: ButtonText;
+    outline-color: ButtonText;
+  }
+}

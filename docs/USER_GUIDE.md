@@ -230,7 +230,14 @@ comma-separated mask per LOD for a single mesh. Bit zero corresponds to material
 
 ## Updates
 
-Atelier checks for the latest published release on every launch. **Later** only dismisses the current offer. To check again, use **Menu → Check for Atelier updates**. **Check for tool updates** in Settings only updates the modding tools.
+Atelier checks for an update on launch without interrupting your work. A dot on
+**Menu** means there’s an update or unread release notes. Choose **Review update**
+to see the available version or **What’s new** to read the installed version’s notes
+offline. **Later** keeps the offer in Menu. A download never restarts Atelier on its
+own. Save your edits before choosing **Restart and Update**.
+
+**Menu → Check for Atelier updates** asks for the latest version again.
+**Check for tool updates** in Settings only updates the modding tools.
 
 Choose **Download Update**, then **Restart and Update** when you’re ready. **Restart Later** lets
 you finish your work first. Compatible Windows updates download only changed
