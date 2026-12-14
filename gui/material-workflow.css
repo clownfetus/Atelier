@@ -109,7 +109,8 @@
   display: flex;
   grid-column: 1 / -1;
   justify-content: space-between;
-  align-items: baseline;
+  /* Align mixed type sizes without growing the row when Unsaved appears. */
+  align-items: center;
   gap: 4px;
   font: var(--studio-type-body);
   font-weight: 600;

@@ -248,6 +248,8 @@ def _project_palette(tab):
     neighbour = palette.get_by_role('button', name='Apply colour #DD5522')
     selected = palette.locator('.project-palette-chip[aria-pressed=true]')
     primary.focus()
+    # Finish the editor entrance before isolating the swatch gesture itself.
+    neighbour.element_handle().wait_for_element_state('stable')
     before = neighbour.bounding_box()
     tab.keyboard.press('Space')
     assert tab.locator('#matsw0').input_value() == '#00aabb'
@@ -255,7 +257,8 @@ def _project_palette(tab):
     assert primary.evaluate("""el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'
         && getComputedStyle(el, '::before').borderStyle === 'solid'"""), 'Keyboard ring was replaced by the swatch cue'
     assert selected.count() == 1 and primary.get_attribute('aria-pressed') == 'true'
-    assert neighbour.bounding_box() == before
+    after = neighbour.bounding_box()
+    assert after == before, f'Applying a colour moved the adjacent palette chip: {before} → {after}'
     assert not tab.locator('.is-colour-transfer,.is-transfer-pop,.is-colour-traced,.swatch-wipe').count()
     neighbour.click()
     assert tab.evaluate("__choices.length === 2 && __choices[0].playState === 'idle'")
