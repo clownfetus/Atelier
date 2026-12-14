@@ -254,6 +254,13 @@ def run_audio_studio_checks(context, url, checks):
         english_row = studio.locator(f'[data-audio-clip="{english_clip}"]')
         japanese_row = studio.locator(f'[data-audio-clip="{japanese_clip}"]')
 
+        studio.locator('#as-stage').evaluate('el=>el.scrollTop=0')
+        canvas = studio.locator('#as-wave-canvas').element_handle()
+        transport = studio.locator('.as-transport').element_handle()
+        def positions():
+            return [target.bounding_box()['y'] for target in (canvas, transport)]
+        start = positions()
+        clips['bank-ja']['subtitle'] = 'A long project note that wraps across several lines. ' * 4
         tab.evaluate("""path => {
             const fetch = window.atelierFetch;
             window.atelierFetch = (url, ...opts) => {
@@ -270,9 +277,22 @@ def run_audio_studio_checks(context, url, checks):
         }""", english_clip)
         english_row.click()
         tab.wait_for_function('!!window.resumeAudioClip')
+        assert canvas.evaluate('el=>el.isConnected') and transport.evaluate('el=>el.isConnected')
+        expect(studio.locator('.as-wave-card')).to_have_attribute('aria-busy', 'true')
+        expect(studio.locator('#as-play-btn')).to_be_disabled()
+        expect(english_row).to_be_focused()
+        assert positions() == start
         japanese_row.click()
         studio.get_by_role('heading', name='Japanese voices clip').wait_for()
+        expect(japanese_row).to_be_focused()
+        expect(studio.locator('#as-play-btn')).to_be_enabled()
+        expect(studio.locator('.as-wave-card')).to_have_attribute('aria-busy', 'false')
+        baseline = canvas.evaluate('async el=>{await new Promise(requestAnimationFrame);return el.toDataURL()}')
         tab.evaluate('window.resumeAudioClip()')
+        assert canvas.evaluate('async el=>{await new Promise(requestAnimationFrame);return el.toDataURL()}') == baseline
+        assert positions() == start
+        del clips['bank-ja']['subtitle']
+        checks.append('Delayed clip and a long subtitle keep the same waveform, transport and row focus; stale results never repaint the active clip')
         assert studio.locator('.as-clip-heading').count() == 1
         latest_clip_wins = studio.locator('.as-clip-heading').inner_text() == 'Japanese voices clip'
 
