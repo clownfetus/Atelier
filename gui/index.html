@@ -75,7 +75,7 @@
 <!-- ── top bar ── -->
 <div id="topbar">
   <div class="topbar-navigation">
-    <div class="studio-brand" role="img" aria-label="Atelier"><img src="/static/brand/atelier-mark.svg" alt="" width="49" height="32"><svg class="studio-wordmark" role="img" aria-label="Atelier" focusable="false"><use href="#atelier-wordmark"/></svg></div>
+    <div class="studio-brand" role="img" aria-label="Atelier"><img src="/static/brand/atelier-mark.svg" alt="" width="49" height="32"><svg class="studio-wordmark" aria-hidden="true" focusable="false"><use href="#atelier-wordmark"/></svg></div>
     <button class="project-chip" id="project-chip" type="button" title="Switch project" hidden><i data-lucide="folder-open" size="15"></i><span id="project-chip-name"></span><span id="project-chip-count" class="project-chip-count"></span></button>
     <nav id="app-pages" aria-label="Main navigation"><button id="page-library" type="button" aria-current="page">Library</button><button id="page-workspace" type="button" title="Guided costume and colour editing">Recolour costume</button></nav>
   </div>
@@ -354,7 +354,7 @@
         <h2><i data-lucide="circle-star" size="18"></i> <span id="mat-title">Material</span></h2>
         <div id="mat-sub" class="mat-subpath"></div>
       </div>
-      <button class="sb-clear" id="mat-close" title="Close"><i data-lucide="x" size="16"></i></button>
+      <button class="sb-clear" id="mat-close" aria-label="Close material editor" title="Close material editor"><i data-lucide="x" size="16"></i></button>
     </div>
     <div id="mat-shared-banner" class="shared-banner" role="status" hidden></div>
     <div id="mat-body" class="mat-body"></div>
@@ -616,7 +616,7 @@
         <h2><i data-lucide="spline" size="18"></i> <span id="curve-title">Curve</span></h2>
         <div id="curve-sub" class="mat-subpath"></div>
       </div>
-      <button class="sb-clear" id="curve-close" title="Close"><i data-lucide="x" size="16"></i></button>
+      <button class="sb-clear" id="curve-close" aria-label="Close curve editor" title="Close curve editor"><i data-lucide="x" size="16"></i></button>
     </div>
     <div id="curve-body" class="mat-body"></div>
     <div class="mat-foot">
@@ -638,7 +638,7 @@
         <div id="vfx-sub" class="mat-subpath"></div>
       </div>
       <select id="vfx-vision-lens" class="vfx-vision-select" aria-label="VFX colourblind and contrast lens" title="Preview-only colourblind and readability check"></select>
-      <button class="sb-clear" id="vfx-close" title="Close"><i data-lucide="x" size="16"></i></button>
+      <button class="sb-clear" id="vfx-close" aria-label="Close VFX editor" title="Close VFX editor"><i data-lucide="x" size="16"></i></button>
     </div>
     <div id="vfx-body" class="mat-body"></div>
     <div class="mat-foot">
@@ -780,7 +780,7 @@
     </section>
     <div class="setup-head">
       <h2><i data-lucide="settings" size="18" style="color:var(--acc)"></i> <span id="setup-title">Initial configuration</span><a href="https://github.com/clownfetus/Atelier#help" target="_blank" rel="noopener" class="setup-help-btn" title="Help"><i data-lucide="circle-help" size="15"></i></a></h2>
-      <button class="sb-clear" id="setup-close" title="Close"><i data-lucide="x" size="16"></i></button>
+      <button class="sb-clear" id="setup-close" aria-label="Close settings" title="Close settings"><i data-lucide="x" size="16"></i></button>
     </div>
     <div id="settings-tabs" class="settings-tabs" role="tablist" aria-label="Settings sections"></div>
     <div class="setup-body">
@@ -1011,7 +1011,7 @@
     <div class="setup-head">
       <h2 id="texopt-heading"><i data-lucide="sliders-horizontal" size="18"></i>
           Export options<span id="texopt-title" class="muted" style="font-weight:400;font-size:13px"></span></h2>
-      <button class="sb-clear" id="texopt-close" title="Close"><i data-lucide="x" size="16"></i></button>
+      <button class="sb-clear" id="texopt-close" aria-label="Close texture options" title="Close texture options"><i data-lucide="x" size="16"></i></button>
     </div>
     <div class="setup-body" id="texopt-body"></div>
     <div class="setup-foot">

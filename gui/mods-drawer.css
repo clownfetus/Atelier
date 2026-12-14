@@ -55,13 +55,11 @@
   max-height: min(72vh, 560px, var(--mods-drawer-room, 72vh));
   display: flex;
   flex-direction: column;
-  background: var(--studio-glass-surface-strong);
-  backdrop-filter: blur(var(--studio-glass-blur)) saturate(135%);
-  -webkit-backdrop-filter: blur(var(--studio-glass-blur)) saturate(135%);
+  background: var(--surface-workspace);
   color: var(--text);
-  border: 1px solid var(--studio-glass-border);
+  border: 1px solid var(--border2);
   border-radius: var(--studio-shape-dialog);
-  box-shadow: var(--studio-glass-specular), var(--studio-elevation-menu);
+  box-shadow: var(--studio-elevation-menu);
   overflow-y: auto;
 }
 #mods-drawer-panel[hidden] { display: none; }

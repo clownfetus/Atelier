@@ -87,17 +87,155 @@ def _palette_matrix(tab, report):
         assert len({tuple(row[key]['bg']) for key in ('rest', 'hover', 'pressed')}) == 3, (name, row)
 
 
+def _focused(tab, selector, *, ring=None):
+    item = tab.locator(selector)
+    expect(item).to_be_focused()
+    expect(item).to_be_in_viewport(ratio=.9)
+    style = tab.locator(ring or selector).evaluate("""el => {
+      const css = getComputedStyle(el);
+      const pulses = [el, el.parentElement].flatMap(node =>
+        ['::before', '::after'].map(pseudo => getComputedStyle(node, pseudo).animationName));
+      return {style:css.outlineStyle, width:parseFloat(css.outlineWidth), pulses};
+    }""")
+    assert style['style'] == 'solid' and style['width'] >= 2, (selector, style)
+    assert 'ai-invocation-pulse' not in style['pulses'], (selector, style)
+
+
+def _orientation(tab, report):
+    # Don't write data-motion-mode directly: exercise the production policy
+    # (including OS changes while a surface is open) and its event subscribers.
+    root = tab.locator('html')
+    picker = tab.locator('#settings-motion')
+    for preference in ('full', 'calm', 'off'):
+        picker.select_option(preference, force=True)
+        expect(root).to_have_attribute('data-motion-mode', preference)
+        tab.keyboard.press('Control+f')
+        _focused(tab, '#search-input', ring='#searchbar')
+        tab.keyboard.press('Control+k')
+        _focused(tab, '#cmd-input')
+        expect(tab.get_by_role('dialog', name='Command palette')).to_have_count(1)
+        tab.keyboard.press('Escape')
+        _focused(tab, '#search-input', ring='#searchbar')
+        # Exhaust the real dialog keyboard path, with no export or other mutation.
+        tab.evaluate("""() => { window.answer = AtelierDialog.confirm({
+            title:'Replace the selected copy?', body:'The saved copy would change.',
+            confirmLabel:'Replace copy', tone:'danger'}); }""")
+        _focused(tab, '#atelier-confirm-cancel')
+        tab.keyboard.press('Tab')
+        _focused(tab, '#atelier-confirm-ok')
+        accept = tab.locator('#atelier-confirm-ok')
+        accept.hover()
+        danger = accept.evaluate(CONTROL)
+        assert danger['ratio'] >= 4.5 and danger['radius'] == '4px', danger
+        assert accept.evaluate("el => getComputedStyle(el, '::after').animationName") == 'none'
+        tab.keyboard.press('Escape')
+        assert tab.evaluate('answer') is False
+        _focused(tab, '#search-input', ring='#searchbar')
+    picker.select_option('full', force=True)
+    tab.keyboard.press('Control+k')
+    for condition in ('reduced_motion', 'forced_colors'):
+        tab.emulate_media(**{condition: 'reduce' if condition == 'reduced_motion' else 'active'})
+        expect(root).to_have_attribute('data-motion-mode', 'off')
+        _focused(tab, '#cmd-input')
+        assert tab.evaluate("""() => AtelierMotionPolicy.query().matches &&
+            !AtelierMotionPolicy.allows(1) && localStorage.getItem('atelier.motion') === 'full'""")
+        assert tab.locator('.cmd-modal').evaluate('el => getComputedStyle(el).backdropFilter') == 'none'
+        if condition == 'forced_colors':
+            tab.screenshot(path=str(report / 'interface-keyboard-forced.png'))
+        tab.emulate_media(reduced_motion='no-preference', forced_colors='none')
+        expect(root).to_have_attribute('data-motion-mode', 'full')
+    tab.keyboard.press('Escape')
+    _focused(tab, '#search-input', ring='#searchbar')
+
+
+def _sizing(tab, report):
+    tab.emulate_media(reduced_motion='reduce')
+    # Preserve a complete matching command at the smallest existing
+    # appearance-smoke viewport. Group headings must not own that last row.
+    tab.set_viewport_size({'width': 429, 'height': 225})
+    tab.keyboard.press('Control+k')
+    tab.locator('#cmd-input').fill('audio')
+    expect(tab.locator('.cmd-item.is-active .cmd-item-label')).to_be_in_viewport(ratio=1)
+    tab.keyboard.press('Escape')
+    for width, height, density in ((1440, 900, 'comfortable'), (900, 600, 'comfortable'),
+                                   (1024, 768, 'compact'), (819, 614, 'compact')):
+        tab.set_viewport_size({'width':width, 'height':height})
+        tab.locator('#settings-density').select_option(density, force=True)
+        # This is the layout viewport available at 1024x768 / 1.25, not native zoom.
+        tab.keyboard.press('Control+f')
+        _focused(tab, '#search-input', ring='#searchbar')
+        tab.locator('#menu-btn').press('Enter')
+        menu = tab.locator('#ctx-menu')
+        expect(menu).to_be_visible()
+        assert menu.evaluate('el => getComputedStyle(el).backdropFilter') == 'none'
+        menu.get_by_role('button', name='Settings', exact=False).first.press('Enter')
+        expect(tab.locator('#setup-dialog')).to_be_visible()
+        expect(tab.locator('#setup-close')).to_have_accessible_name('Close settings')
+        check_title(tab, '#setup-dialog .setup-head h2')
+        tab.keyboard.press('Escape')
+        expect(tab.locator('#setup-dialog')).not_to_be_visible()
+        tab.evaluate('openRepatcher({repairFolder:true})')
+        check_title(tab, '#repatch-title')
+        trigger = tab.locator('#repatch-batch')
+        expect(trigger).to_be_in_viewport(ratio=.95)
+        expect(tab.locator('#repatch-close')).to_be_in_viewport(ratio=.95)
+        state = trigger.evaluate(CONTROL)
+        assert state['height'] >= (36 if density == 'comfortable' else 32), (width, state)
+        assert state['radius'] == '12px'
+        assert tab.locator('.repatch-modal').evaluate("""el => {
+          const s=getComputedStyle(el);
+          return s.backdropFilter==='none' && s.backgroundColor.startsWith('rgb(')
+            && getComputedStyle(el.parentElement).backdropFilter==='none';
+        }""")
+        tab.screenshot(path=str(report / f'interface-repatch-{width}.png'))
+        tab.keyboard.press('Escape')
+        expect(tab.locator('#repatch-overlay')).not_to_have_class('overlay active')
+
+
+def check_title(tab, selector):
+    title = tab.locator(selector)
+    expect(title).to_be_visible()
+    expect(title).to_have_css('font-size', '20px')
+    expect(title).to_have_css('line-height', '28px')
+    expect(title).to_be_in_viewport(ratio=.9)
+
+
 def run_interface_role_checks(context, url, report, checks):
     tab = context.new_page()
-    tab.set_default_timeout(6000)
+    tab.set_default_timeout(7500)
+    failures = []
+    tab.on('pageerror', lambda error: failures.append(str(error)))
     try:
         tab.goto(url)
         tab.wait_for_selector('#grid-area .card')
+        saved = tab.evaluate("""() => Object.fromEntries(['theme','appearance','workspaceFinish','motion','density']
+            .map(key => ['atelier.' + key, localStorage.getItem('atelier.' + key)]))""")
+        _orientation(tab, report)
+        checks.append('Search, Commands and a safe Cancel path keep one static focus mark through Full, Calm, Off and system overrides')
+        _sizing(tab, report)
+        checks.append('Settings and Repatch share 20/28 titles and opaque surfaces; actions fit desktop through 819x614 CSS pixels')
         _palette_matrix(tab, report)
         checks.append('Repatch uses legible, distinct live fills at rest, hover and press across seven palettes and Custom in both modes')
+        assert not failures, failures
     finally:
-        tab.evaluate("""() => {
-            for (const key of ['atelier.theme', 'atelier.appearance', 'atelier.workspaceFinish'])
-              localStorage.removeItem(key);
-        }""")
+        if 'saved' in locals() and not tab.is_closed():
+            tab.evaluate("""saved => {
+                for (const [key, value] of Object.entries(saved)) {
+                  if (value == null) localStorage.removeItem(key); else localStorage.setItem(key, value);
+                }
+            }""", saved)
         tab.close()
+
+
+def run_native_role_checks(page, report, checks):
+    """Use the existing hidden WebView2. No capture, second view or game access."""
+    page.keyboard.press('Control+f')
+    _focused(page, '#search-input', ring='#searchbar')
+    page.keyboard.press('Control+k')
+    _focused(page, '#cmd-input')
+    page.keyboard.press('Escape')
+    _focused(page, '#search-input', ring='#searchbar')
+    _palette_matrix(page, report)
+    check_title(page, '#repatch-title')
+    page.keyboard.press('Escape')
+    checks.append('Hidden WebView2: Search and Commands return focus; 16 Repatch palette/mode combinations pass live state contrast')

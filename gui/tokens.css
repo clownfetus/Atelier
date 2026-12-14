@@ -111,12 +111,7 @@
   --studio-workspace-gutter:var(--bg);
   --studio-shape-full: 999px;
 
-  /* Google AI-era frosted floating layers & energy spectrum (earned, never behind artwork). */
-  --studio-glass-blur: 20px;
-  --studio-glass-surface: color-mix(in srgb, var(--bg2) 86%, transparent);
-  --studio-glass-surface-strong: color-mix(in srgb, var(--bg2) 92%, transparent);
-  --studio-glass-border: color-mix(in srgb, var(--border2) 55%, transparent);
-  --studio-glass-specular: inset 0 1px 0 rgb(255 255 255 / 68%);
+  /* Optional work and confirmation cues. Never the substrate for reading or artwork. */
   --energy-cobalt: #2B7FFF;
   --energy-sky: #69C9FF;
   --energy-emerald: #00C868;
@@ -134,13 +129,10 @@
   --studio-motion-exit: 120ms;
   /* A panel or artwork moving as one block (the roster fold, the library hero art). Large, so no overshoot. */
   --studio-motion-panel: 320ms;
-  /* Something crossing a good part of the window (a costume flying onto the stage), on an arc. */
+  /* Long cross-surface travel where justified. A poster never waits on this duration. */
   --studio-motion-travel: 520ms;
-  /* Pop-ups (P4b.7, Thiago's "unfold"): a toast, menu, tooltip or dialog opens out of the edge it belongs to
-     with a 6px travel and no overshoot, and folds back the same way, faster. Nothing that pops up fades;
-     only a dialog's dimmed backdrop does (--studio-motion-exit). Off and reduced motion cut instantly.
-     The same language replaces the other fades (art arriving, a picture changing, a row leaving).
-     Thiago slowed it a touch so nothing flickers; a large surface (banner art, a theme) takes the long one. */
+  /* Visibility recipes, not required timings. Input ownership changes now;
+     retarget the current pose or cut. See docs/DESIGN_SYSTEM.md. */
   --studio-motion-unfold: 280ms;
   --studio-motion-fold: 190ms;
   --studio-motion-unfold-large: 400ms;
@@ -285,10 +277,6 @@
   --studio-elevation-card: 0 1px 2px rgb(0 0 0 / 45%);
   --studio-elevation-menu: 0 8px 24px rgb(0 0 0 / 48%);
   --studio-elevation-dialog: 0 18px 64px rgb(0 0 0 / 62%);
-  --studio-glass-surface: color-mix(in srgb, var(--bg2) 78%, transparent);
-  --studio-glass-surface-strong: color-mix(in srgb, var(--bg2) 86%, transparent);
-  --studio-glass-border: rgb(255 255 255 / 12%);
-  --studio-glass-specular: inset 0 1px 0 rgb(255 255 255 / 11%), inset 1px 0 0 rgb(255 255 255 / 5%);
   --studio-uplight-cobalt: radial-gradient(95% 68% at 50% 106%, rgb(43 127 255 / 34%) 0%, rgb(28 66 178 / 12%) 52%, transparent 82%);
   --studio-uplight-complete: radial-gradient(95% 68% at 50% 106%, rgb(92 255 224 / 28%) 0%, rgb(0 200 104 / 10%) 52%, transparent 82%);
   --studio-rim-cobalt: linear-gradient(90deg, transparent, rgb(110 175 255 / 70%), transparent);

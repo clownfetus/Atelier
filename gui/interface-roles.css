@@ -52,3 +52,90 @@
 :is(.setup-label, .setup-section, .repatch-option strong) { font: var(--type-group); }
 :is(.repatch-file-pill, .export-review-asset-path, .export-review-path) { font: var(--type-path); }
 :is(.at-count, #prog-counter, .activity-pip) { font: var(--type-metric); font-variant-numeric: tabular-nums; }
+
+/* Filter = reversible scope. Destination = persistent location. A close
+   control is ordinary navigation, not a destructive command. */
+#app-pages, #app-pages button, .settings-tab { border-radius: var(--shape-destination); }
+#searchbar, #topbar .project-chip, #menu-btn { border-radius: var(--shape-utility); }
+#library-type, #library-status, #search-scope { border-radius: var(--shape-filter); }
+.sb-clear[id$="-close"]:hover { background: var(--surface-pane); color: var(--text); }
+:is(.sb-clear, .nav-btn, .settings-tab, .btn-small) {
+  min-height: var(--control-inline);
+  min-width: var(--control-inline);
+}
+:is(.modal-row, .setup-row, .at-import-actions) { gap: var(--control-gap); }
+:is(.setup-body, .cmd-list, .job-body, .repatch-body, .export-review-body) {
+  scroll-padding-block: var(--control-gap);
+}
+:where(.setup-body, .cmd-list, .job-body, .repatch-body, .export-review-body) :focus-visible {
+  scroll-margin-block: 4px;
+}
+
+/* A single, immediate indicator. The neutral backing follows keyboard
+   focus over art or canvas; a selected option is not another focus owner. */
+#searchbar:has(> #search-input:focus-visible) { outline-color: var(--focus-ink); }
+:is(.artwork-card, .hero-portrait, .roster-tile, #viewport-canvas):focus-visible {
+  box-shadow: 0 0 0 5px var(--focus-rail);
+}
+:is(.cmd-item.is-active, .settings-tab[aria-selected="true"]) {
+  background: var(--selection-bg);
+  color: var(--selection-ink);
+}
+:is(.cmd-item.is-active .cmd-item-main, .settings-tab[aria-selected="true"]) { font-weight: 600; }
+
+@media (max-width: 940px) and (min-height: 421px), (min-height: 421px) and (max-height: 640px) {
+  /* Spend the smaller window on the task, not repeated inset. Never clip
+     the footer to get a second scroll pane or shrink a drag target. */
+  :root { --control-gap: 6px; }
+  :where(.modal, dialog) .modal-row { flex-wrap: wrap; }
+  :is(.setup-modal, .repatch-modal, .job-modal) .setup-head,
+  :is(.setup-modal, .repatch-modal, .job-modal) .setup-foot { padding: 12px 16px; }
+  #setup-overlay:not([data-setup-page]) .setup-body { padding: 12px 16px; gap: 12px; }
+  .repatch-head { padding: 12px 16px; }
+  .repatch-head > .muted { min-width: 0; }
+  .repatch-body { padding-inline: 16px; }
+}
+
+/* WebView2 snaps a 2px stroke down to 1.6 CSS px at 125% and
+   1.33 at 75%. Leave enough width after device-pixel rounding. */
+@media (min-resolution: 1.01dppx), (max-resolution: .99dppx) {
+  :focus-visible, #searchbar:has(> #search-input:focus-visible),
+  .switch input:focus-visible + .switch-track { outline-width: 3px !important; }
+}
+
+@media (forced-colors: active) {
+  :root {
+    --focus-ink: Highlight;
+    --focus-rail: Canvas;
+    --surface-canvas: Canvas;
+    --surface-workspace: Canvas;
+    --surface-pane: Canvas;
+    --surface-decision: Canvas;
+  }
+  :focus-visible, #searchbar:has(> #search-input:focus-visible),
+  .switch input:focus-visible + .switch-track { outline-color: Highlight !important; }
+  :is(.modal, dialog, #mods-drawer-panel, #search-results, #ctx-menu, .vp-popover) {
+    border: 2px solid CanvasText;
+    box-shadow: none;
+  }
+  :is(.btn.primary, .at-btn--primary):not(:disabled, [aria-disabled="true"]) {
+    border: 2px solid ButtonText;
+    font-weight: 700;
+  }
+  :is(.btn, .at-btn):is(:disabled, [aria-disabled="true"]) {
+    color: GrayText;
+    border: 1px dashed GrayText;
+  }
+  :is(.btn.danger, .at-btn--danger):not(:disabled) { border-style: double; border-width: 3px; }
+  :is(.cmd-item.is-active, .search-active, [aria-current="page"],
+      .settings-tab[aria-selected="true"], .theme-preset[aria-pressed="true"]) {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    font-weight: 700;
+  }
+  .cmd-list.has-rail .cmd-item.is-active { border-left-color: Highlight; }
+  :is(.warning, .export-review-notice, [data-kind="warning"]) {
+    border-inline-start: 3px double CanvasText;
+    padding-inline-start: 6px;
+  }
+}

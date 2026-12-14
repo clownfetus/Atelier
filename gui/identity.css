@@ -88,8 +88,8 @@
 .at-btn[disabled] { color: var(--text-muted); opacity: 0.55; cursor: not-allowed; }
 .at-btn[hidden] { display: none; }
 .at-identity :focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 var(--halo) var(--surface), 0 0 0 calc(var(--halo) + 2px) var(--drop);
+  outline: 2px solid var(--focus-ink);
+  outline-offset: var(--halo);
 }
 
 /* ── Edit All import dialog ─────────────────────────────────────── */
@@ -101,13 +101,11 @@
   display: grid;
   gap: var(--space-4);
   padding: var(--space-5);
-  background: var(--studio-glass-surface-strong);
-  backdrop-filter: blur(var(--studio-glass-blur)) saturate(135%);
-  -webkit-backdrop-filter: blur(var(--studio-glass-blur)) saturate(135%);
+  background: var(--surface-decision);
   color: var(--text);
-  border: 1px solid var(--studio-glass-border);
+  border: 1px solid var(--border2);
   border-radius: var(--radius-panel);
-  box-shadow: var(--studio-glass-specular), var(--studio-elevation-dialog, 0 16px 48px rgb(0 0 0 / 28%));
+  box-shadow: var(--studio-elevation-dialog, 0 16px 48px rgb(0 0 0 / 28%));
   font: var(--type-body);
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
@@ -209,7 +207,7 @@
   font: var(--type-data);
 }
 .at-field::placeholder { color: var(--text-muted); }
-.at-field:focus-visible { outline: none; box-shadow: 0 0 0 var(--halo) var(--surface), 0 0 0 calc(var(--halo) + 2px) var(--drop); }
+.at-field:focus-visible { outline: 2px solid var(--focus-ink); outline-offset: var(--halo); }
 .at-count {
   display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 7px;
   border-radius: var(--radius-drop); background: var(--drop); color: var(--on-drop);
@@ -326,7 +324,7 @@
   background: var(--surface-sunk); color: var(--text); font: var(--type-data);
 }
 #setup-page .setup-input::placeholder { color: var(--text-muted); font-weight: 400; }
-#setup-page .setup-input:focus { outline: none; box-shadow: 0 0 0 var(--halo) var(--surface), 0 0 0 calc(var(--halo) + 2px) var(--drop); }
+#setup-page .setup-input:focus { outline: 2px solid var(--focus-ink); outline-offset: var(--halo); }
 #setup-page .setup-input.setup-invalid:not(:focus) { box-shadow: inset 0 0 0 1px var(--caution); }
 #setup-page .setup-row .btn {
   height: var(--control-height); padding: 0 14px; border: 0; border-radius: var(--radius-control);
@@ -360,7 +358,7 @@
 .at-setup-foot[hidden] { display: none; }
 .at-setup-foot .at-setup-note { text-align: center; }
 #setup-page #setup-save {
-  min-width: 200px; height: 40px; padding: 0 var(--space-5); border: 0; border-radius: var(--radius-control);
+  min-width: 200px; height: 40px; padding: 0 var(--space-5); border: 0; border-radius: var(--shape-commit);
   display: flex; align-items: center; justify-content: center;
   background: var(--action); color: var(--on-action); font: 600 14px/1 var(--font-ui); white-space: nowrap; cursor: pointer;
 }
@@ -436,7 +434,7 @@
   padding: 0 12px; border: 0; border-radius: var(--radius-control);
   background: var(--surface-sunk); color: var(--text); font: var(--type-data);
 }
-#mod-open-password:focus, #mod-open-package:focus { outline: none; box-shadow: 0 0 0 var(--halo) var(--surface), 0 0 0 calc(var(--halo) + 2px) var(--drop); }
+#mod-open-password:focus, #mod-open-package:focus { outline: 2px solid var(--focus-ink); outline-offset: var(--halo); }
 .at-modopen-problems { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: var(--space-1); }
 .at-modopen-problems:empty { display: none; }
 .at-modopen-problems li { font: 400 13px/1.45 var(--font-ui); color: var(--caution-text); overflow-wrap: anywhere; }

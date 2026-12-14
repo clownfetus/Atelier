@@ -1,9 +1,5 @@
-/*
- * Earned Google AI-era glow primitives.
- * Everything stays quiet at rest and illuminates strictly during active intent
- * (focused search, hovered/focused enabled commit actions, drag targets, mode scans, or verified completion).
- * Artwork thumbnails, colour swatches, and 3D canvases never receive ambient glows.
- */
+/* These are working and result cues. Focus, hover and navigation are not
+   events to celebrate. No glows belong on game art or the model canvas. */
 
 @property --ai-glow-angle {
   syntax: "<angle>";
@@ -23,8 +19,7 @@
   inherits: true;
 }
 
-/* The halo is a short opacity pulse paired with a single-pass angular sweep over the border.
-   Focus stays visible through the control's own outline after the effect finishes. */
+/* Audio Studio uses this once, on a confirmed current save. */
 @keyframes ai-invocation-pulse {
   0% {
     opacity: 0;
@@ -153,187 +148,9 @@
   );
 }
 
-/* ── 1. Prismatic invocation halo (search & primary commit CTAs) ─────────────────────────── */
-#searchbar,
-#install-btn,
-#workspace-review,
-#import-all-btn,
-#viewport-mat-save,
-#export-review-confirm,
-#launch-game,
-#mat-save,
-#curve-save,
-#vfx-save,
-#repatch-run,
-#mod-open-add,
-#update-now,
-#update-restart,
-#patch-radar-inspect,
-#ht-apply {
-  position: relative;
-}
-
-/* Lift focused search above neighbouring chrome so #search-results and outer aura stay crisp. */
+/* Keep live results above neighbouring chrome, without a glowing wrapper. */
 #searchbar:is(:focus-within, :has(#search-results:not([hidden]))) {
   z-index: calc(var(--studio-layer-overlay) + 70);
-}
-
-#searchbar::before,
-#install-btn::before,
-#workspace-review::before,
-#import-all-btn::before,
-#viewport-mat-save::before,
-#export-review-confirm::before,
-#launch-game::before,
-#mat-save::before,
-#curve-save::before,
-#vfx-save::before,
-#repatch-run::before,
-#mod-open-add::before,
-#update-now::before,
-#update-restart::before,
-#patch-radar-inspect::before,
-#ht-apply::before {
-  content: "";
-  position: absolute;
-  inset: -1.5px;
-  padding: 1.5px;
-  border-radius: inherit;
-  background: var(--ai-spectrum-conic);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  opacity: 0;
-  pointer-events: none;
-  z-index: 2;
-  transition: opacity var(--studio-motion-standard) var(--studio-easing);
-}
-
-#searchbar::after,
-#install-btn::after,
-#workspace-review::after,
-#import-all-btn::after,
-#viewport-mat-save::after,
-#export-review-confirm::after,
-#launch-game::after,
-#mat-save::after,
-#curve-save::after,
-#vfx-save::after,
-#repatch-run::after,
-#mod-open-add::after,
-#update-now::after,
-#update-restart::after,
-#patch-radar-inspect::after,
-#ht-apply::after {
-  content: "";
-  position: absolute;
-  inset: -12px;
-  padding: 12px;
-  border-radius: inherit;
-  background: var(--ai-spectrum-conic);
-  filter: blur(8px);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  opacity: 0;
-  pointer-events: none;
-  z-index: 1;
-  transition: opacity var(--studio-motion-standard) var(--studio-easing);
-}
-
-#searchbar:focus-within::before,
-:is(
-  #install-btn,
-  #workspace-review,
-  #import-all-btn,
-  #viewport-mat-save,
-  #export-review-confirm,
-  #launch-game,
-  #mat-save,
-  #curve-save,
-  #vfx-save,
-  #repatch-run,
-  #mod-open-add,
-  #update-now,
-  #update-restart,
-  #patch-radar-inspect,
-  #ht-apply
-):not(:disabled):not([aria-disabled="true"]):is(:hover, :focus-visible)::before {
-  --ai-halo-peak: 0.92;
-  animation: ai-invocation-pulse 640ms var(--studio-easing) 1 both;
-}
-
-#searchbar:focus-within::after,
-:is(
-  #install-btn,
-  #workspace-review,
-  #import-all-btn,
-  #viewport-mat-save,
-  #export-review-confirm,
-  #launch-game,
-  #mat-save,
-  #curve-save,
-  #vfx-save,
-  #repatch-run,
-  #mod-open-add,
-  #update-now,
-  #update-restart,
-  #patch-radar-inspect,
-  #ht-apply
-):not(:disabled):not([aria-disabled="true"]):is(:hover, :focus-visible)::after {
-  --ai-halo-peak: 0.34;
-  animation: ai-invocation-pulse 640ms var(--studio-easing) 1 both;
-}
-
-:root[data-theme="light"] #searchbar:focus-within::after,
-:root[data-theme="light"] :is(
-  #install-btn,
-  #workspace-review,
-  #import-all-btn,
-  #viewport-mat-save,
-  #export-review-confirm,
-  #launch-game,
-  #mat-save,
-  #curve-save,
-  #vfx-save,
-  #repatch-run,
-  #mod-open-add,
-  #update-now,
-  #update-restart,
-  #patch-radar-inspect,
-  #ht-apply
-):not(:disabled):not([aria-disabled="true"]):is(:hover, :focus-visible)::after {
-  --ai-halo-peak: 0.22;
-}
-
-/* Command Palette active input seam & glowing navigation rail */
-.cmd-search-bar::after {
-  content: "";
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: -1px;
-  height: 1.5px;
-  border-radius: var(--studio-shape-full);
-  background: var(--ai-energy-linear);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--studio-motion-standard) var(--studio-easing);
-}
-
-.cmd-search-bar:focus-within::after {
-  --ai-halo-peak: 0.9;
-  animation: ai-invocation-pulse 640ms var(--studio-easing) 1 both;
-}
-
-.cmd-rail {
-  box-shadow: 0 0 10px color-mix(in srgb, var(--energy-sky) 50%, var(--acc));
-}
-
-.cmd-item.is-active {
-  background-image: linear-gradient(90deg, color-mix(in srgb, var(--acc) 12%, transparent), transparent 72%);
 }
 
 /* ── 2. Ambient bottom uplight + 1.5px luminous rim on stage & footer anchors ────────────── */
@@ -1278,43 +1095,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 }
 
 /* ── 15. Motion & accessibility guardrails ────────────────────────────────────────────────── */
-:root[data-motion-mode="calm"] #searchbar::before,
-:root[data-motion-mode="calm"] #searchbar::after,
-:root[data-motion-mode="calm"] :is(
-  #install-btn,
-  #workspace-review,
-  #import-all-btn,
-  #viewport-mat-save,
-  #export-review-confirm,
-  #launch-game,
-  #mat-save,
-  #curve-save,
-  #vfx-save,
-  #repatch-run,
-  #mod-open-add,
-  #update-now,
-  #update-restart,
-  #patch-radar-inspect,
-  #ht-apply
-)::before,
-:root[data-motion-mode="calm"] :is(
-  #install-btn,
-  #workspace-review,
-  #import-all-btn,
-  #viewport-mat-save,
-  #export-review-confirm,
-  #launch-game,
-  #mat-save,
-  #curve-save,
-  #vfx-save,
-  #repatch-run,
-  #mod-open-add,
-  #update-now,
-  #update-restart,
-  #patch-radar-inspect,
-  #ht-apply
-)::after,
-:root[data-motion-mode="calm"] .cmd-search-bar::after,
 :root[data-motion-mode="calm"] #topbar.is-logo-ignited::after,
 :root[data-motion-mode="calm"] #topbar::before,
 :root[data-motion-mode="calm"] .export-review-modal[data-state="success"]::after,
@@ -1362,43 +1142,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   opacity: 0 !important;
 }
 
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) #searchbar::before,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) #searchbar::after,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(
-  #install-btn,
-  #workspace-review,
-  #import-all-btn,
-  #viewport-mat-save,
-  #export-review-confirm,
-  #launch-game,
-  #mat-save,
-  #curve-save,
-  #vfx-save,
-  #repatch-run,
-  #mod-open-add,
-  #update-now,
-  #update-restart,
-  #patch-radar-inspect,
-  #ht-apply
-)::before,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(
-  #install-btn,
-  #workspace-review,
-  #import-all-btn,
-  #viewport-mat-save,
-  #export-review-confirm,
-  #launch-game,
-  #mat-save,
-  #curve-save,
-  #vfx-save,
-  #repatch-run,
-  #mod-open-add,
-  #update-now,
-  #update-restart,
-  #patch-radar-inspect,
-  #ht-apply
-)::after,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) .cmd-search-bar::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(#sidebar-footer, .at-import-stage, #startup-splash, .export-review-stage)::before,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) :is(#sidebar-footer, .at-import-stage, #startup-splash, .export-review-stage)::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #continue-ribbon::after,
@@ -1450,43 +1193,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #searchbar::before,
-  #searchbar::after,
-  :is(
-    #install-btn,
-    #workspace-review,
-    #import-all-btn,
-    #viewport-mat-save,
-    #export-review-confirm,
-    #launch-game,
-    #mat-save,
-    #curve-save,
-    #vfx-save,
-    #repatch-run,
-    #mod-open-add,
-    #update-now,
-    #update-restart,
-    #patch-radar-inspect,
-    #ht-apply
-  )::before,
-  :is(
-    #install-btn,
-    #workspace-review,
-    #import-all-btn,
-    #viewport-mat-save,
-    #export-review-confirm,
-    #launch-game,
-    #mat-save,
-    #curve-save,
-    #vfx-save,
-    #repatch-run,
-    #mod-open-add,
-    #update-now,
-    #update-restart,
-    #patch-radar-inspect,
-    #ht-apply
-  )::after,
-  .cmd-search-bar::after,
   #sidebar-footer::before,
   #sidebar-footer::after,
   .at-import-stage::before,
@@ -1546,43 +1252,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 }
 
 @media (forced-colors: active) {
-  #searchbar::before,
-  #searchbar::after,
-  :is(
-    #install-btn,
-    #workspace-review,
-    #import-all-btn,
-    #viewport-mat-save,
-    #export-review-confirm,
-    #launch-game,
-    #mat-save,
-    #curve-save,
-    #vfx-save,
-    #repatch-run,
-    #mod-open-add,
-    #update-now,
-    #update-restart,
-    #patch-radar-inspect,
-    #ht-apply
-  )::before,
-  :is(
-    #install-btn,
-    #workspace-review,
-    #import-all-btn,
-    #viewport-mat-save,
-    #export-review-confirm,
-    #launch-game,
-    #mat-save,
-    #curve-save,
-    #vfx-save,
-    #repatch-run,
-    #mod-open-add,
-    #update-now,
-    #update-restart,
-    #patch-radar-inspect,
-    #ht-apply
-  )::after,
-  .cmd-search-bar::after,
   #sidebar-footer::before,
   #sidebar-footer::after,
   .at-import-stage::before,

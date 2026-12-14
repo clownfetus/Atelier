@@ -96,6 +96,7 @@ def main():
     parser.add_argument('--jobs-bulk-only', action='store_true', help='Run only tracked job and bulk editing workflows')
     parser.add_argument('--material-bulk-only', action='store_true', help='Run material-folder selection and reviewed batch saves')
     parser.add_argument('--motionboard-only', action='store_true', help='Run the VFX Motionboard timeline, proxy and persistence checks')
+    parser.add_argument('--interface-roles-only', action='store_true', help='Check desktop role pairs, focus, density and fallback states')
     parser.add_argument('--appearance-only', action='store_true', help='Run only interface appearance and dropdown workflows')
     parser.add_argument('--category-icons-only', action='store_true', help='Check category artwork and file-icon plates in both themes')
     parser.add_argument('--glyph-only', action='store_true', help='Run only the assembly glyph checks: planner, clearance, states and Preview motion')
@@ -262,6 +263,13 @@ def main():
                     return
                 from browser_startup import enter_library_on_startup
                 enter_library_on_startup(context)
+                if args.interface_roles_only:
+                    from interface_roles_checks import run_interface_role_checks
+                    run_interface_role_checks(context, url, report, checks)
+                    (report / 'results.json').write_text(json.dumps({'checks': checks}, indent=2), encoding='utf-8')
+                    for check in checks: print('PASS ' + check)
+                    browser.close()
+                    return
                 if args.editor_improvements_only:
                     from editor_improvements_browser_checks import run_editor_improvements_checks
                     run_editor_improvements_checks(context, url, checks)

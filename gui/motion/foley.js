@@ -128,7 +128,7 @@
 
   function sync(){const control=document.getElementById('settings-foley');if(control)control.checked=enabled;}
   document.addEventListener('DOMContentLoaded',()=>{sync();document.getElementById('settings-foley')?.addEventListener('change',event=>{enabled=event.target.checked;try{localStorage.setItem('atelier.foley',enabled?'1':'0');}catch(_){}if(!enabled)stop();});});
-  window.addEventListener('storage',event=>{if(event.key==='atelier.foley'){enabled=event.newValue==='1';sync();}});
+  window.addEventListener('storage',event=>{if(event.key==='atelier.foley'){enabled=event.newValue==='1';sync();if(!enabled)stop();}});
   const stop=()=>{for(const {source,gain} of active){try{source.stop();}catch(_){}try{gain.disconnect();}catch(_){}}active.clear();if(context?.state==='running')context.suspend().catch(()=>{});};
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
   AtelierMotionPolicy.query().addEventListener('change',()=>{if(!allowed())stop();});
