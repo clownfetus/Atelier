@@ -119,7 +119,7 @@ def _texture_inspector(tab):
     tab.evaluate("asset=>previewLibraryCard({type:'asset',file_type:'texture',imported:true,label:'Texture fixture',game_rel:asset})", asset)
     dialog = tab.locator('#library-preview')
     hold_choice_motion(tab)
-    dialog.get_by_role('button', name='Wipe').click()
+    dialog.get_by_role('button', name='Compare', exact=True).click()
     wipe = dialog.get_by_role('slider', name='Original and edited split')
     wipe.wait_for()
     assert_choice_motion(tab, '.lp-wipe-line')
@@ -151,11 +151,21 @@ def _texture_inspector(tab):
     }""")
     dialog.wait_for(state='hidden')
     tab.evaluate("asset=>previewLibraryCard({type:'asset',file_type:'texture',imported:true,label:'Texture fixture',game_rel:asset})", asset)
-    dialog.get_by_role('button', name='Wipe').click()
+    dialog.get_by_role('button', name='Compare', exact=True).click()
     wipe.wait_for()
     assert wipe.bounding_box()['width'] == 1024 and wipe.input_value() == '25'
     assert tab.evaluate("__choices.length === 1"), 'Off animated the comparison'
+    from studio_drag_probe import drag_probe
+    wipe.press('0')
+    assert wipe.input_value() == '50'
+    wipe.press('c')
+    assert not wipe.is_visible()
+    dialog.get_by_role('button', name='Edited', exact=True).press('c')
+    wipe.wait_for()
+    assert wipe.input_value() == '50'
     assert stage.evaluate('el => [el.scrollLeft,el.scrollTop]') == pan
+    dialog.get_by_role('button', name='Fit', exact=True).click()
+    drag_probe(tab, wipe, 'library-split')
     dialog.get_by_role('button', name='Edited', exact=True).click()
     dialog.get_by_role('button', name='Fit', exact=True).click()
     dialog.get_by_role('button', name='R', exact=True).click()

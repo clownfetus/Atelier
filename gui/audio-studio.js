@@ -2144,6 +2144,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       chip.textContent = text;
       specs.append(chip);
     }
+    window.AtelierCompare?.bind({original:head.querySelector('#as-ver-orig'), edited:head.querySelector('#as-ver-edit')});
     head.querySelector('#as-ver-orig').addEventListener('click', () => chooseAudition('original', 'as-ver-orig'));
     head.querySelector('#as-ver-edit').addEventListener('click', () => {
       if (hasEdited) chooseAudition('edited', 'as-ver-edit');

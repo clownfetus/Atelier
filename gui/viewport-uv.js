@@ -117,6 +117,86 @@ export function hairUVSource(source, info) {
   return hair && exact(source.slot) === 'anisotropybrightness' ? 'Hair shine placement' : '';
 }
 
+// UV comparison is an optional, read-only source layer. Never composite
+// the original into the edited canvas, UV wireframe or exported PNG.
+function createSourceComparison(api) {
+  const controls = $('viewport-uv-comparison'), split = $('viewport-uv-split');
+  const sheet = $('viewport-uv-sheet'), baseline = $('viewport-uv-baseline');
+  const feedback = $('viewport-uv-comparison-note');
+  const buttons = {edited:$('viewport-uv-edited'), original:$('viewport-uv-original'), compare:$('viewport-uv-compare')};
+  let key, source, signal, request = null, activeURL = null, wanted = 'edited';
+
+  function setMode(mode) {
+    sheet.dataset.compare = mode;
+    for (const [name, button] of Object.entries(buttons)) button.setAttribute('aria-pressed', String(mode === name));
+    split.hidden = $('viewport-uv-split-labels').hidden = mode !== 'compare';
+    baseline.hidden = mode === 'edited';
+  }
+  function updateSplit() {
+    sheet.style.setProperty('--uv-split', split.value + '%');
+    split.setAttribute('aria-valuetext', split.value + '% original, ' + (100 - Number(split.value)) + '% edited');
+  }
+  function clear() {
+    controls.hidden = true;
+    request = source = signal = null;
+    wanted = 'edited';
+    setMode(wanted);
+    baseline.removeAttribute('src');
+    if (activeURL) URL.revokeObjectURL(activeURL);
+    activeURL = null;
+    feedback.textContent = '';
+  }
+  function attach(next, info, nextSignal) {
+    if (!next.game_rel || next.embedded || next.custom || next.inferred ||
+        !verifiedBinding(info) || info.preview_game_rel || info.preview_hidden) return;
+    source = next; signal = nextSignal;
+    const nextKey = JSON.stringify([window.atelierProject?.(), source.game_rel, source.slot]);
+    if (key !== nextKey) split.value = '50';
+    key = nextKey;
+    updateSplit();
+    controls.hidden = false;
+  }
+  async function choose(mode) {
+    if (!source || signal.aborted) return;
+    wanted = mode;
+    if (mode === 'edited' || activeURL) {
+      feedback.textContent = '';
+      setMode(mode);
+      return;
+    }
+    feedback.textContent = 'Loading original…';
+    if (request) return;
+    const pending = request = signal;
+    let url;
+    try {
+      const response = await api.fetch('/api/texture_png?game_rel=' + encodeURIComponent(source.game_rel) +
+        '&original=1&max_dim=1536', {signal:pending});
+      if (!response.ok) throw Error('Original unavailable');
+      const blob = await response.blob();
+      if (pending.aborted || request !== pending) return;
+      url = URL.createObjectURL(blob);
+      baseline.src = url;
+      await baseline.decode();
+      if (pending.aborted || request !== pending) return;
+      activeURL = url; url = null;
+      feedback.textContent = '';
+      setMode(wanted);
+    } catch {
+      if (!pending.aborted && request === pending && wanted !== 'edited') {
+        feedback.textContent = 'Original unavailable. Showing the project texture. Select Compare to retry.';
+        setMode('edited');
+      }
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+      if (request === pending) request = null;
+    }
+  }
+  for (const [mode, button] of Object.entries(buttons)) button.addEventListener('click', () => choose(mode));
+  split.addEventListener('input', updateSplit);
+  window.AtelierCompare?.bind({...buttons, range:split, surfaces:[$('viewport-uv-scroll')]});
+  return {clear, attach};
+}
+
 export function createUVInspector(api) {
   const host = api.host;
   host.innerHTML = `
@@ -129,10 +209,20 @@ export function createUVInspector(api) {
       <div class="vp-uv-controls"><label class="vp-uv-field">UV channel<select id="viewport-uv-channel"></select></label>
         <label class="vp-uv-field">Zoom<select id="viewport-uv-zoom"><option value="1">Fit</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label></div>
       <label class="vp-uv-opacity">Overlay opacity <output id="viewport-uv-opacity-value">80%</output><input id="viewport-uv-opacity" type="range" min="0" max="100" value="80" title="Preview opacity; exported UV lines are opaque"></label>
+      <div id="viewport-uv-comparison" hidden>
+        <div class="vp-segment" role="group" aria-label="Compare UV source textures">
+          <button type="button" id="viewport-uv-edited" aria-pressed="true" title="Current project texture, unchanged if not edited">Edited</button>
+          <button type="button" id="viewport-uv-original" aria-pressed="false">Original</button>
+          <button type="button" id="viewport-uv-compare" aria-pressed="false">Compare</button>
+        </div>
+        <div id="viewport-uv-split-labels" aria-hidden="true" hidden><span>Original</span><span>Edited</span></div>
+        <input type="range" id="viewport-uv-split" min="0" max="100" value="50" aria-label="Original and edited split" hidden>
+        <p role="status" id="viewport-uv-comparison-note"></p>
+      </div>
       <p id="viewport-uv-point" class="vp-uv-coordinate"></p>
       <p id="viewport-uv-hover" class="vp-uv-coordinate" hidden></p>
       <p id="viewport-uv-status" role="status" aria-live="polite"></p>
-      <div id="viewport-uv-scroll" tabindex="0" aria-label="Texture with mesh UV wireframe. Scroll to pan when zoomed."><div id="viewport-uv-sheet" hidden><canvas id="viewport-uv-image" aria-label="Source texture"></canvas><canvas id="viewport-uv-wire" aria-label="Mesh UV wireframe"></canvas></div></div>
+      <div id="viewport-uv-scroll" tabindex="0" aria-label="Texture with mesh UV wireframe. Scroll to pan when zoomed."><div id="viewport-uv-sheet" hidden><canvas id="viewport-uv-image" aria-label="Source texture"></canvas><img id="viewport-uv-baseline" alt="Original texture" hidden><canvas id="viewport-uv-wire" aria-label="Mesh UV wireframe"></canvas></div></div>
       <p id="viewport-uv-resolution"></p>
       <button id="viewport-uv-export" disabled>Export UV layout PNG</button>
       <p class="vp-uv-note">Exports white UV lines on transparency at the source image’s exact resolution. The texture and click marker are excluded.</p>
@@ -140,6 +230,7 @@ export function createUVInspector(api) {
     </div>`;
   let surface = null, info = null, sources = [], image = null, objectURL = null, layout = null, hoverPoint = null;
   let revision = 0, controller = null, exporting = false, previewFrame = 0;
+  const comparison = createSourceComparison(api);
   const imageCanvas = $('viewport-uv-image'), wireCanvas = $('viewport-uv-wire');
   const sourceSelect = $('viewport-uv-source'), channelSelect = $('viewport-uv-channel');
   const dimensions = () => ({width:image?.naturalWidth || image?.width || 0, height:image?.naturalHeight || image?.height || 0});
@@ -181,6 +272,7 @@ export function createUVInspector(api) {
     $('viewport-uv-status').textContent = text; $('viewport-uv-status').dataset.kind = error ? 'warning' : 'info';
   }
   function releaseImage() {
+    comparison.clear();
     image = null; path.removeAttribute('data-current-slot');
     if (objectURL) URL.revokeObjectURL(objectURL);
     objectURL = null; imageCanvas.width = imageCanvas.height = wireCanvas.width = wireCanvas.height = 1;
@@ -325,6 +417,7 @@ export function createUVInspector(api) {
         if (stamp !== revision) return;
         image = decoded; objectURL = pendingURL; pendingURL = null;
       }
+      comparison.attach(source, info, controller.signal);
       updateLayout();
     } catch (error) { if (stamp === revision && error.name !== 'AbortError') status(error.message,true); }
     finally { if (pendingURL) URL.revokeObjectURL(pendingURL); }

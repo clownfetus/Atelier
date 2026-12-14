@@ -771,3 +771,23 @@
 @media (max-width:1050px) {
   #viewport-head #viewport-task-rail > button { padding-inline:9px; font-size:var(--studio-text-detail); }
 }
+
+/* Compare layers always share the source's UV frame and pan. The split clips
+   both sides so a transparent pixel never reveals the other version. */
+#viewport-uv-comparison { margin-block:8px; }
+#viewport-uv-comparison .vp-segment { width:100%; }
+#viewport-uv-comparison .vp-segment button { flex:1; padding-inline:6px; }
+#viewport-uv-comparison-note:empty { display:none; }
+#viewport-uv-split-labels:not([hidden]) { display:flex; justify-content:space-between; margin-top:8px; font:var(--type-secondary,var(--studio-type-detail)); }
+#viewport-uv-split { width:100%; margin:0; }
+#viewport-uv-sheet[data-compare=compare] { isolation:isolate; contain:paint; }
+#viewport-uv-baseline { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+#viewport-uv-sheet[data-compare=original] #viewport-uv-image { visibility:hidden; }
+#viewport-uv-sheet[data-compare=compare] #viewport-uv-image { clip-path:inset(0 0 0 var(--uv-split)); }
+#viewport-uv-sheet[data-compare=compare] #viewport-uv-baseline { clip-path:inset(0 calc(100% - var(--uv-split)) 0 0); }
+#viewport-uv-sheet[data-compare=compare]::after {
+  content:''; position:absolute; left:var(--uv-split); inset-block:0;
+  border-left:1px solid #111; border-right:1px solid white; pointer-events:none;
+}
+#viewport-wipe-range, #viewport-wipe-line, #viewport-uv-split,
+#viewport-uv-sheet :is(img,canvas), #viewport-uv-opacity { transition:none; }

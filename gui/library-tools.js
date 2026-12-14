@@ -536,7 +536,7 @@
           '<div class="lp-group" id="library-preview-compare-group" role="group" aria-label="Compare original and edited" hidden>' +
             '<button type="button" class="lp-btn" data-compare="edited" aria-pressed="true">Edited</button>' +
             '<button type="button" class="lp-btn" data-compare="original" aria-pressed="false">Original</button>' +
-            '<button type="button" class="lp-btn" data-compare="wipe" aria-pressed="false">Wipe</button>' +
+            '<button type="button" class="lp-btn" data-compare="wipe" aria-pressed="false">Compare</button>' +
           '</div>' +
           '<div class="lp-group" role="group" aria-label="Zoom">' +
             '<button type="button" class="lp-btn" data-zoom="fit" aria-pressed="true">Fit</button>' +
@@ -589,6 +589,9 @@
         previewState.hudPreset = event.target.value;
         renderHudMockup(previewState);
       });
+      const sourceButton = key => previewElement('compare-group').querySelector('[data-compare="' + key + '"]');
+      window.AtelierCompare?.bind({edited:sourceButton('edited'), original:sourceButton('original'),
+        compare:sourceButton('wipe'), range:previewElement('wipe')});
       previewElement('wipe').addEventListener('pointerdown', clearPreviewPin);
       previewElement('wipe').addEventListener('input', event => {
         clearPreviewPin();

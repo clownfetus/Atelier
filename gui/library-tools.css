@@ -125,6 +125,7 @@
 .lp-layer :is(img, canvas) { display: block; width: 100%; height: 100%; }
 .lp-layer :is(img, canvas)[hidden] { display: none; }
 .lp-layer canvas { image-rendering: pixelated; }
+.lp-frame.is-wipe :is(#library-preview-original, #library-preview-edited), .lp-frame.is-wipe .lp-wipe-line { transition: none; }
 .lp-frame.is-wipe #library-preview-edited { clip-path: inset(0 0 0 var(--preview-split)); }
 .lp-frame.is-wipe #library-preview-original { clip-path: inset(0 calc(100% - var(--preview-split)) 0 0); }
 .library-preview-toolbar {
@@ -177,6 +178,7 @@
 .lp-wipe-left { left: 8px; }
 .lp-wipe-right { right: 8px; }
 .lp-wipe-wrap input[type="range"] {
+  transition: none;
   position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
   opacity: 0; cursor: ew-resize; pointer-events: auto;
 }

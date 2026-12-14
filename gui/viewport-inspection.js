@@ -757,7 +757,7 @@ export function createViewportInspection(api) {
     try {
       await loadOriginals();
       if (request !== requestedMode || stamp !== revision) return;
-      setComparison(mode); $('viewport-status').textContent = mode === 'wipe' ? 'Original ← drag divider → Edited' : 'Original game textures and materials';
+      setComparison(mode); $('viewport-status').textContent = mode === 'wipe' ? 'Original ← drag → Edited · 0 centres the split' : 'Original game textures and materials';
     } catch (error) {
       if (stamp === revision && request === requestedMode) api.notify(`Comparison unavailable: ${error.message}`, 'warning');
     }
@@ -1043,6 +1043,8 @@ export function createViewportInspection(api) {
     invalidate();
   });
   const wipeLine = $('viewport-wipe-line');
+  window.AtelierCompare?.bind({original:$('viewport-original'), edited:$('viewport-edited'),
+    compare:$('viewport-wipe'), range:$('viewport-wipe-range'), handle:wipeLine, surfaces:[$('viewport-canvas')]});
   const moveWipe = event => {
     const rect = $('viewport-stage').getBoundingClientRect();
     const percent = Math.round(Math.max(0,Math.min(100,(event.clientX-rect.left)/rect.width*100)));

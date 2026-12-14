@@ -17,6 +17,7 @@ from PIL import Image
 from playwright.sync_api import sync_playwright, expect
 
 from browser_smoke import Quiet, ROOT
+from studio_drag_probe import drag_probe
 from browser_startup import enter_library_on_startup
 from viewport_motion_checks import HOOK as MOTION
 from assembly_browser_checks import HOOK as MANNEQUIN
@@ -329,6 +330,21 @@ def editing(context, url, report):
     expect(page.locator('#workspace-review')).to_be_disabled()
     expect(check).to_be_focused()
     assert len(writes) == 1 and writes[0]['strength'] == .55, writes
+    camera.press('c')
+    split = page.locator('#viewport-wipe-range')
+    expect(split).to_be_visible()
+    split.fill('34')
+    split.press('c')
+    expect(split).not_to_be_visible()
+    camera.press('c')
+    expect(split).to_have_value('34')
+    split.press('ArrowRight')
+    expect(split).to_have_value('35')
+    split.press('0')
+    expect(split).to_have_value('50')
+    assert page.evaluate('AtelierViewport.sessionSelection()') == snap
+    drag_probe(page, split, 'studio-split')
+    drag_probe(page, split, 'studio-wipe', handle=page.locator('#viewport-wipe-line'), area=page.locator('#viewport-stage'))
     page.close()
     assert not errors, errors
     print('Editing:', before, snap, flush=True)

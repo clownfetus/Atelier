@@ -642,6 +642,9 @@
     on(document, 'visibilitychange', visibilityChanged);
     get('mb-speed').value = state.speed; get('mb-duration').value = state.duration; get('mb-loop').checked = state.loop; get('mb-arrangement').value = state.arrangement;
     get('mb-reticle').setAttribute('aria-pressed', String(state.reticle));
+    window.AtelierCompare?.bind({original:root.querySelector('[data-mb-compare="original"]'),
+      edited:root.querySelector('[data-mb-compare="edited"]'), compare:root.querySelector('[data-mb-compare="compare"]'),
+      surfaces:[canvas, get('mb-scrub')]});
     const originalsAvailable = groups.every(g => D.original(g));
     if (!originalsAvailable) root.querySelectorAll('[data-mb-compare]:not([data-mb-compare="edited"])').forEach(button => { button.disabled = true; button.title = 'Original LUT samples are unavailable'; });
     get('mb-unsupported').textContent = (editor.unsupportedExports?.length || 0) + ' exports have no supported LUT. ' + (editor.unmatchedEdits || 0) + ' saved edit groups are unavailable and are preserved; restore the entire effect to clear them.';
