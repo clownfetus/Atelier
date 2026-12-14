@@ -310,13 +310,13 @@ function pushNav(newNav, {focusPath = '__first__'} = {}) {
   const direction = nav.path && (!newNav.path || nav.path.startsWith(newNav.path + '/')) ? 'back' : 'forward';
   rememberLibraryPosition();
   AtelierLibraryTools.closePreview();
+  window.AtelierSearch?.restore({scope:window.AtelierSearch.scope()});
   AtelierLibraryTools.resetFilters(false);
   history = history.slice(0, histIdx + 1);
   history.push({ ...newNav });
   histIdx = history.length - 1;
   nav = { ...newNav };
   updateNavBtns();
-  document.getElementById("search-input").value = "";
   return renderGrid(focusPath, direction);
 }
 
@@ -371,32 +371,21 @@ function updateNavBtns() {
   document.getElementById("btn-forward").disabled = histIdx >= history.length - 1;
 }
 
-document.getElementById("btn-back").addEventListener("click", () => {
-  if (histIdx <= 0) return;
+function travelLibrary(step) {
+  const entry = history[histIdx + step];
+  if (!entry || (entry.project && entry.project !== _activeProjectName)) return;
   cancelRosterOpen();
   rememberLibraryPosition();
   AtelierLibraryTools.closePreview();
-  AtelierLibraryTools.resetFilters(false);
-  histIdx--;
-  nav = { ...history[histIdx] };
-  document.getElementById("search-input").value = "";
+  histIdx += step;
+  nav = {path:entry.path};
+  window.AtelierSearch?.restore(entry.search);
+  AtelierLibraryTools.restore(entry.filters);
   updateNavBtns();
-  const position = history[histIdx].position;
-  renderGrid(position?.focusPath || '__first__', 'back', position);
-});
-document.getElementById("btn-forward").addEventListener("click", () => {
-  if (histIdx >= history.length - 1) return;
-  cancelRosterOpen();
-  rememberLibraryPosition();
-  AtelierLibraryTools.closePreview();
-  AtelierLibraryTools.resetFilters(false);
-  histIdx++;
-  nav = { ...history[histIdx] };
-  document.getElementById("search-input").value = "";
-  updateNavBtns();
-  const position = history[histIdx].position;
-  renderGrid(position?.focusPath || '__first__', 'forward', position);
-});
+  return renderGrid(entry.position?.focusPath || '__first__', step < 0 ? 'back' : 'forward', entry.position);
+}
+document.getElementById('btn-back').addEventListener('click', () => travelLibrary(-1));
+document.getElementById('btn-forward').addEventListener('click', () => travelLibrary(1));
 
 // ── breadcrumbs ───────────────────────────────────────────────────────────────
 function renderBreadcrumbs() {
@@ -603,9 +592,12 @@ function showLibraryLoading(area) {
   if (!area.querySelector('.library-loading')) area.replaceChildren(libraryLoading.cloneNode(true));
 }
 function rememberLibraryPosition() {
-  if (_gridStatus === 'ready' && _gridRenderedPath === nav.path) {
-    history[histIdx].position = _gridWindow?.capture();
-  }
+  const entry = history[histIdx];
+  entry.project = _activeProjectName;
+  entry.search = window.AtelierSearch?.snapshot();
+  entry.filters = AtelierLibraryTools.snapshot();
+  if (_gridStatus === 'ready' && _gridRenderedPath === nav.path)
+    entry.position = AtelierLibraryTools.capture(document.getElementById('grid-area'));
 }
 function releaseGrid({preserveRows = false} = {}) {
   _gridWindow?.destroy({preserveRows});
@@ -617,6 +609,7 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
   window.AtelierSearch?.reset();
   syncLibraryTrayFilter();
   const requestId = ++_gridRequest, project = _activeProjectName, path = nav.path || '';
+  const opener = document.activeElement;
   _gridStatus = 'loading';
   allItems = [];
   if (_gridRenderedPath !== path) {
@@ -654,10 +647,13 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
     AtelierLibraryPins.updateLabels(_pathLabels);
 
     // Restore navigation focus unless the user started interacting elsewhere while loading.
-    const focusElsewhere = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]') ||
-      document.querySelector('.overlay.active, dialog[open]');
     const commit = () => {
       if (requestId !== _gridRequest || project !== _activeProjectName) return;
+      const active = document.activeElement;
+      const focusElsewhere = document.body.dataset.page !== 'library' ||
+        active?.matches('input, textarea, select, [contenteditable="true"]') ||
+        (active !== opener && active !== document.body && !area.contains(active)) ||
+        document.querySelector('.overlay.active, dialog[open]');
       const bannerReady = renderLibraryBanner(path);
       const category = path.split('/').reverse().map(part=>folderIconCls(part)).find(cls=>cls!=='folder-icon') || 'folder-icon';
       document.getElementById('library-category-line').className = 'card-icon ' + category;
@@ -665,7 +661,9 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
         openSkin: openRosterSkin,
         continue:(item,kind)=>kind==='studio'&&item.skin_id?window.AtelierViewport?.open(item.skin_id,item.skin_name):handleImportedFileAction({...item,file_type:kind==='studio'?item.file_type:kind}),
       });
-      buildGrid(data.map(_makeCard), false, focusElsewhere ? null : focusPath, position);
+      const destination = focusElsewhere ? null : focusPath;
+      buildGrid(data.map(_makeCard), false, destination, position);
+      AtelierLibraryTools.restorePosition(area, position, destination);
       _gridStatus = 'ready';
       renderBreadcrumbs();
       _gridRenderedPath = path;
@@ -706,8 +704,9 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
   const area = document.getElementById("grid-area");
   area.classList.toggle('home-categories',!nav.path);
   const q = _libraryQuery().toLowerCase();
-  const focusPath = navigationFocus || (area.contains(document.activeElement) ? document.activeElement.closest('.card')?.dataset.libraryPath : null);
   const filtered = AtelierLibraryTools.sort(AtelierLibraryTools.filter(cards, q), {home: !nav.path});
+  const focusPath = navigationFocus ? AtelierLibraryTools.resolvePath(filtered, navigationFocus, position)
+    : (area.contains(document.activeElement) ? document.activeElement.closest('.card')?.dataset.libraryPath : null);
   showLibrarySpecimen(filtered.find(card => card.type === 'asset' &&
     (focusPath ? [card.rel_path, card.game_rel].includes(focusPath) : (card.game_rel || card.rel_path) === librarySpecimen?.key)));
   document.getElementById('bulk-material-open').hidden = !filtered.some(card => card.file_type === 'material' && card.game_rel);
@@ -1052,10 +1051,13 @@ window.AtelierSearch?.init({
     return {meta:libraryAssetCaption(card), description:libraryAssetDescription(card)};
   },
   open: async (group, item) => {
-    if(group==='assets') {
-      await pushNav({path:item.parent},{focusPath:item.game_rel});
-      focusLibraryAsset(item.game_rel);
-    } else await pushNav({path:item.path});
+    if (group !== 'assets') return pushNav({path:item.path});
+    const request = pushNav({path:item.parent}, {focusPath:item.game_rel});
+    const ticket = _gridRequest, project = _activeProjectName;
+    await request;
+    if (ticket === _gridRequest && project === _activeProjectName && _gridStatus === 'ready' &&
+        !allItems.some(row => row.game_rel === item.game_rel))
+      toast('This result is no longer available. Its folder is open.', 'info');
   },
 });
 document.getElementById("search-input").addEventListener("input", () => {
@@ -1079,7 +1081,8 @@ document.addEventListener("keydown", e => {
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && !document.querySelector('.overlay.active, dialog[open]')) {
     e.preventDefault();
-    const si = document.getElementById(document.body.dataset.page==='workspace'
+    const tray = e.target.closest('#sidebar') && document.getElementById('tray-search');
+    const si = tray?.getClientRects?.().length ? tray : document.getElementById(document.body.dataset.page==='workspace'
       ? document.getElementById('workspace-choice').hidden ? 'viewport-material-search' : 'workspace-search'
       : 'search-input');
     const advanced = si.closest('details#viewport-guided-advanced');
@@ -4889,10 +4892,20 @@ async function _projExportRun(names) {
   }
 }
 
+function resetLibraryTrail() {
+  history = [{ ...NAV_ROOT }];
+  histIdx = 0;
+  nav = { ...NAV_ROOT };
+  updateNavBtns();
+  window.AtelierSearch?.restore();
+  AtelierLibraryTools.resetFilters(false, true);
+}
+
 function _applyActiveProject(name) {
   window.AtelierEmptyAssetsUI?.begin();
   if (name !== _activeProjectName) {
     cancelRosterOpen();
+    resetLibraryTrail();
     window.AtelierTrash?.close();
     window.AtelierTrayFilters?.closeProfiles();
   }
@@ -4944,7 +4957,6 @@ async function _selectProject(name, workspace=null) {
     return;
   }
   AtelierLibraryTools.closePreview();
-  AtelierLibraryTools.resetFilters(false);
   const r = await api("/api/project/select", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
@@ -4966,11 +4978,7 @@ async function _selectProject(name, workspace=null) {
     resolve();
   } else {
     sidebarData = {};
-    nav = { ...NAV_ROOT };
-    history = [{ ...NAV_ROOT }];
-    histIdx = 0;
-    updateNavBtns();
-    document.getElementById("search-input").value = "";
+    if (previousProject === name) resetLibraryTrail();
     renderBreadcrumbs();
     await renderGrid();
     await loadSidebar();

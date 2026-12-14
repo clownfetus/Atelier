@@ -298,3 +298,13 @@
   border-radius:50%;
   border:1px solid color-mix(in srgb, var(--text) 24%, transparent);
 }
+
+/* Touch has no hover: keep the full costume label and its owner on the tile. */
+@media (hover:none) {
+  .roster-skin span { white-space:normal; overflow-wrap:anywhere; }
+  .roster-skin[aria-description], .workspace-hero[aria-description] { flex-wrap:wrap; }
+  .roster-skin[aria-description]::after, .workspace-hero[aria-description]::after {
+    content:attr(aria-description); display:block; flex-basis:100%;
+    font:var(--studio-type-detail); color:var(--muted); overflow-wrap:anywhere;
+  }
+}

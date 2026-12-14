@@ -44,23 +44,14 @@
   function clear() {
     clearTimeout(searchTimer);
     searchTimer = 0;
-    const hadLib = !!lastLibraryQuery;
     query = '';
     type = 'all';
     hero = '';
-    lastLibraryQuery = '';
-    showAll = false;
+    // Clearing the Mod tray must never erase the parked Library search.
+    showAll = !!lastLibraryQuery;
     const input = document.getElementById('tray-search');
     if (input) input.value = '';
     syncHeroChips();
-    if (hadLib && window.AtelierSearch?.scope?.() === 'folder') {
-      const searchInput = document.getElementById('search-input');
-      if (searchInput && searchInput.value) {
-        searchInput.value = '';
-        searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-        return;
-      }
-    }
     renderFilter();
   }
 
@@ -185,7 +176,7 @@
           exc.type = 'button'; exc.className = 'tray-filter-link'; exc.textContent = 'Exclude shown';
           exc.addEventListener('click', () => setShownSelection(visibleItems, false));
           const clr = document.createElement('button');
-          clr.type = 'button'; clr.className = 'tray-filter-link'; clr.textContent = 'Clear';
+          clr.type = 'button'; clr.className = 'tray-filter-link'; clr.textContent = 'Clear'; clr.setAttribute('aria-label', 'Clear Mod tray filters');
           clr.addEventListener('click', clear);
           summary.append(inc, exc, clr);
         }

@@ -167,13 +167,41 @@
     }
     finally {if(gen===generation)panel.removeAttribute('aria-busy');}
   }
+  // Each scope has its own draft. Route history stores text, never live option nodes,
+  // pending lookups or an active descendant belonging to an older result set.
+  let queries = {folder:'', everywhere:''};
+  function snapshot() {
+    return {scope, ...queries, [scope]:$('search-input').value};
+  }
+  function describeScope() {
+    const input = $('search-input'), chip = $('search-scope'), local = scope === 'folder';
+    chip.textContent = local ? 'This folder' : 'Everywhere';
+    chip.setAttribute('aria-label', 'Search scope: ' + chip.textContent);
+    input.setAttribute('aria-label', local ? 'Search this folder by name, path or ID' :
+      'Search everywhere for heroes, costumes, assets or IDs');
+    input.setAttribute('aria-controls', local ? 'grid-area' : 'search-results');
+    input.setAttribute('aria-autocomplete', local ? 'none' : 'list');
+    input.placeholder = matchMedia('(min-width: 1101px)').matches
+      ? (local ? 'Search names, paths or IDs' : 'Search heroes, costumes, assets or IDs') : 'Search…';
+  }
+  function restore(state = {}) {
+    reset();
+    scope = state.scope === 'folder' ? 'folder' : 'everywhere';
+    queries = {folder:state.folder || '', everywhere:state.everywhere || ''};
+    $('search-input').value = queries[scope];
+    describeScope();
+  }
   function init(options) {
     callbacks=options;const input=$('search-input'),chip=$('search-scope');
-    // The full hint fits the wide box only; the scope chip beside it already says where.
-    const wide=matchMedia('(min-width: 1101px)'),hint=input.placeholder,fit=()=>{input.placeholder=wide.matches?hint:'Search…';};
-    wide.addEventListener('change',fit);fit();
-    chip.addEventListener('click',()=>{scope=scope==='everywhere'?'folder':'everywhere';chip.textContent=scope==='folder'?'This folder':'Everywhere';chip.setAttribute('aria-label','Search scope: '+chip.textContent);reset();callbacks.changed?.();if(scope==='everywhere')lookup();input.focus();});
-    input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-controls','search-results');input.setAttribute('aria-expanded','false');
+    matchMedia('(min-width: 1101px)').addEventListener('change', describeScope);
+    describeScope();
+    chip.addEventListener('click', () => {
+      restore({...snapshot(), scope:scope === 'everywhere' ? 'folder' : 'everywhere'});
+      callbacks.changed?.();
+      if (scope === 'everywhere' && input.value.trim()) lookup();
+      input.focus();
+    });
+    input.setAttribute('role','combobox');input.setAttribute('aria-expanded','false');
     input.addEventListener('input',()=>{cancel();if(scope==='everywhere'&&input.value.trim())timer=setTimeout(lookup,150);else reset();});
     input.addEventListener('keydown',event=>{
       if(scope!=='everywhere'||!open($('search-results')))return;
@@ -198,5 +226,5 @@
     window.addEventListener('resize', () => { const panel = $('search-results'); if (open(panel)) fitResults(panel); });
     window.addEventListener('pagehide',reset);
   }
-  window.AtelierSearch=Object.freeze({init,reset,scope:()=>scope,query:()=>scope==='folder'?$('search-input').value.trim():''});
+  window.AtelierSearch=Object.freeze({init,reset,snapshot,restore,scope:()=>scope,query:()=>scope==='folder'?$('search-input').value.trim():''});
 })();

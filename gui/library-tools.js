@@ -10,6 +10,7 @@
     if (sizes.has(saved?.size)) prefs.size = saved.size;
     if (sorts.has(saved?.sort)) prefs.sort = saved.sort;
   } catch (_) {}
+  let orderBy = prefs.sort;
   let type = 'all', status = 'all', callbacks = {}, previewDialog, previewOpener, previewReveal, previewReturn;
   let hudModulePromise = null;
   const UI_TEXTURE_RE = /(?:^|\/)(?:ui|nameplates?|sprays?|crosshairs?|reticles?)(?:\/|$)|(?:nameplateframe|playerheadframe|herohead|herogallery|killicon|item_kill|item_herohead|lordicon|abilityicon|skillicon|crosshair|reticle)/i;
@@ -34,7 +35,7 @@
   }
   const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
   function sort(cards, {home = false} = {}) {
-    const recommended = prefs.sort === 'recommended';
+    const recommended = orderBy === 'recommended';
     const roles = window.AtelierFolderEmblems?.roles;
     const coloured = [], featured = [], rest = [];
     for (const card of cards) {
@@ -51,20 +52,27 @@
       b.type === 'asset' ? b.displayName || b.label : b.label);
     const folders = (a, b) => Number(b.type === 'folder') - Number(a.type === 'folder');
     const compare = (a, b) => folders(a, b) ||
-      (prefs.sort === 'type' ? collator.compare(a.file_type || '', b.file_type || '') :
-        prefs.sort === 'edited' ? Number(!!b.imported) - Number(!!a.imported) : 0) ||
-      (prefs.sort === 'name-desc' ? -name(a, b) : name(a, b));
+      (orderBy === 'type' ? collator.compare(a.file_type || '', b.file_type || '') :
+        orderBy === 'edited' ? Number(!!b.imported) - Number(!!a.imported) : 0) ||
+      (orderBy === 'name-desc' ? -name(a, b) : name(a, b));
     return coloured.sort(compare).concat(rest.sort(compare));
   }
   function persist() {
     try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch (_) {}
   }
-  function resetFilters(notify = true) {
-    type = status = 'all';
-    for (const id of ['library-type', 'library-status']) {
-      const control = document.getElementById(id); if (control) control.value = 'all';
-    }
-    syncFilterControls('');
+  function snapshot() {
+    return {type, status, sort:orderBy};
+  }
+  function restore(state = {}) {
+    const field = id => document.getElementById('library-' + id);
+    field('type').value = type = state.type || 'all';
+    field('status').value = status = state.status || 'all';
+    // History isn't a preference change: don't persist an old sort on Back.
+    if (sorts.has(state.sort)) field('sort').value = orderBy = state.sort;
+    syncFilterControls(window.AtelierSearch?.query());
+  }
+  function resetFilters(notify = true, projectChanged = false) {
+    restore(projectChanged ? {sort:prefs.sort} : {});
     if (notify) callbacks.change?.();
   }
   function hasFilters() { return type !== 'all' || status !== 'all'; }
@@ -92,17 +100,32 @@
     });
     order.addEventListener('change', () => {
       if (!sorts.has(order.value)) return;
-      prefs.sort = order.value; persist(); callbacks.change?.();
+      orderBy = prefs.sort = order.value; persist(); callbacks.change?.();
     });
     document.getElementById('library-type').addEventListener('change', e => { type = e.target.value; callbacks.change?.(); });
     document.getElementById('library-status').addEventListener('change', e => { status = e.target.value; callbacks.change?.(); });
     document.getElementById('library-clear').addEventListener('click', () => {
       const restoreFocus = document.activeElement === document.getElementById('library-clear');
       const destination = type !== 'all' ? 'library-type' : status !== 'all' ? 'library-status' : 'search-input';
-      document.getElementById('search-input').value = ''; resetFilters();
+      if (window.AtelierSearch?.scope() !== 'everywhere') document.getElementById('search-input').value = '';
+      resetFilters();
       if (restoreFocus) document.getElementById(destination).focus();
     });
-    document.getElementById('grid-area').addEventListener('keydown', onKey);
+    const area = document.getElementById('grid-area');
+    area.addEventListener('keydown', onKey);
+    // A dialog may hand back a connected but scrolled-away opener. Wait for
+    // the normal grid positioning pass before correcting a clipped focus ring.
+    area.addEventListener('focusin', event => {
+      const button = event.target;
+      if (!button.matches('.card, .library-preview-button')) return;
+      requestAnimationFrame(() => {
+        if (document.activeElement === button) reveal(button);
+      });
+    });
+    if (window.ResizeObserver) new ResizeObserver(() => {
+      const active = document.activeElement;
+      if (area.contains(active) && active.matches('button.card')) reveal(active);
+    }).observe(area);
   }
   function supportsPreview(card) {
     return !!(card.thumbnail || card.type === 'asset' && ['texture', 'mesh'].includes(card.file_type) ||
@@ -132,6 +155,61 @@
     preview.addEventListener('click', () => callbacks.preview?.(card, preview));
     wrapper.append(preview);
     return wrapper;
+  }
+  // Capture the same coordinates on either side of the virtual window budget.
+  // A scrolled-away roving tab stop is not a useful destination on return.
+  function capture(area) {
+    const pane = area.getBoundingClientRect();
+    const cards = [...area.querySelectorAll('button.card[data-library-path]')];
+    const visible = cards.map((button, index) => ({
+      button, rect:button.getBoundingClientRect(),
+      index:Number(button.closest('[data-library-index]')?.dataset.libraryIndex ?? index),
+    })).filter(({rect}) => rect.bottom > pane.top && rect.top < pane.bottom);
+    const anchor = visible[0];
+    if (!anchor) return null;
+    const target = visible.find(({button}) => button.tabIndex === 0)
+      || visible.find(({rect}) => rect.top >= pane.top && rect.bottom <= pane.bottom) || anchor;
+    return {
+      offset:area.scrollTop, path:anchor.button.dataset.libraryPath, delta:pane.top - anchor.rect.top,
+      focusPath:target.button.dataset.libraryPath, focusIndex:target.index,
+      explorerOffset:document.getElementById('explorer').scrollTop,
+    };
+  }
+  function resolvePath(cards, path, position) {
+    if (!path || path === '__first__') return path;
+    const exact = cards.find(card => card.game_rel === path || card.rel_path === path);
+    // An expired result may expose its closest neighbour but must never open it.
+    const target = exact || cards[Math.min(position?.focusIndex ?? 0, cards.length - 1)];
+    return target?.rel_path || target?.game_rel || path;
+  }
+  function reveal(button) {
+    if (!button?.isConnected || !button.getClientRects().length) return;
+    // This also scrolls the outer pane on short Home layouts. Unlike a raw
+    // scrollTop, nearest leaves a still-visible anchor alone after reflow.
+    const rect = button.getBoundingClientRect(), pane = document.getElementById('grid-area').getBoundingClientRect();
+    if (rect.top < Math.max(pane.top, 0) || rect.bottom > Math.min(pane.bottom, innerHeight))
+      button.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
+  }
+  function restorePosition(area, position, focus) {
+    const grid = area.querySelector('.grid');
+    if (position && grid && !grid._libraryWindow) {
+      const anchor = [...grid.querySelectorAll('button.card')].find(card => card.dataset.libraryPath === position.path);
+      if (anchor) area.scrollTop += anchor.getBoundingClientRect().top - area.getBoundingClientRect().top + position.delta;
+    }
+    if (!focus) return;
+    if (position) document.getElementById('explorer').scrollTop = position.explorerOffset || 0;
+    if (!grid) {
+      const clear = document.getElementById('library-clear');
+      (clear.hidden ? document.getElementById('search-input') : clear).focus();
+      return;
+    }
+    const button = grid.querySelector('button.card[tabindex="0"]');
+    if (!button) return;
+    if (position) {
+      button.dataset.libraryReturn = '';
+      button.addEventListener('blur', () => delete button.dataset.libraryReturn, {once:true});
+    }
+    reveal(button);
   }
   function ready(grid, focusPath) {
     const buttons = [...grid.querySelectorAll('button.card')];
@@ -431,6 +509,8 @@
       if (replacement) replacement.focus({preventScroll: true});
       else if (!grid?._libraryWindow?.focusPath(key)) document.getElementById('search-input')?.focus({preventScroll: true});
     }
+    const active = document.activeElement;
+    if (active?.closest('#grid-area')) reveal(active);
     previewOpener = previewReturn = null;
   }
 
@@ -636,5 +716,6 @@
   });
 
   window.AtelierLibraryTools = Object.freeze({init, matches, filter, sort, resetFilters, hasFilters,
+    snapshot, restore, capture, resolvePath, restorePosition,
     decorate, ready, supportsPreview, previewImage, closePreview, reloadPreviewTexture});
 })();

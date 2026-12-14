@@ -125,7 +125,7 @@
     <button class="at-btn" id="workspace-retry" type="button" hidden>Try again</button>
   </section>
   <section id="workspace-choice" aria-labelledby="workspace-choice-title" hidden>
-    <div class="workspace-choice-heading"><h2 id="workspace-choice-title">Choose a costume</h2><input class="at-field" id="workspace-search" type="search" placeholder="Find a hero or costume…" aria-label="Find a hero or costume"></div>
+    <div class="workspace-choice-heading"><h2 id="workspace-choice-title">Choose a costume</h2><input class="at-field" id="workspace-search" type="search" placeholder="Search heroes or costumes…" aria-label="Search heroes and costumes in the costume picker" aria-controls="workspace-heroes workspace-costumes"></div>
     <p id="workspace-choice-status" role="status"></p>
     <div id="workspace-heroes" aria-label="Heroes"></div>
     <button id="workspace-fullskin" class="at-btn" type="button" aria-pressed="false" aria-controls="workspace-costumes" hidden>Full body</button>
@@ -153,10 +153,10 @@
       </div>
       <div id="searchbar">
         <i data-lucide="search" size="15"></i>
-        <input id="search-input" type="search" aria-label="Search heroes, skins, assets and IDs" placeholder="Search heroes, skins, assets or IDs" aria-keyshortcuts="Control+f Meta+f">
+        <input id="search-input" type="search" aria-label="Search everywhere for heroes, costumes, assets or IDs" placeholder="Search heroes, costumes, assets or IDs" aria-keyshortcuts="Control+f Meta+f">
         <button id="search-scope" class="search-scope" type="button" aria-label="Search scope: Everywhere">Everywhere</button>
         <kbd>Ctrl+F</kbd>
-        <div id="search-results" role="listbox" aria-label="Search results" hidden></div>
+        <div id="search-results" role="listbox" aria-label="Everywhere search results" hidden></div>
       </div>
 
       <div class="library-location">
@@ -246,7 +246,7 @@
           <div id="mod-tray-heroes" role="group" aria-label="Filter Mod tray by hero" hidden></div>
           <div id="tray-filter-bar" hidden>
             <div class="tray-search-row">
-              <input id="tray-search" type="search" placeholder="Filter Mod tray…" aria-label="Filter Mod tray assets">
+              <input id="tray-search" type="search" placeholder="Search Mod tray…" aria-label="Search Mod tray assets" aria-controls="sidebar-list">
             </div>
             <div class="tray-type-pills" role="group" aria-label="Filter Mod tray by type"></div>
             <div class="tray-filter-summary" hidden></div>

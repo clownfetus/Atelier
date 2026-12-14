@@ -166,11 +166,15 @@
 
   function attachHoverCard(el, getInfo) {
     if (!el) return;
+    // The text and description survive a missing image and are available on touch.
+    // Do not give the delegated title tooltip a second claim on the same tile.
+    const info = typeof getInfo === 'function' ? getInfo() : getInfo;
+    if (info?.subtitle) el.setAttribute('aria-description', info.subtitle);
     const schedule = (delay) => {
-      clearTimeout(hoverCardTimer);
+      hideHoverCard();
       hoverCardTimer = setTimeout(() => {
         if (!el.isConnected) return;
-        showHoverCard(el, typeof getInfo === 'function' ? getInfo() : getInfo);
+        showHoverCard(el, info);
       }, delay);
     };
     el.addEventListener('pointerenter', event => {
@@ -192,7 +196,15 @@
   }
 
   window.addEventListener('scroll', hideHoverCard, { capture: true, passive: true });
-  window.addEventListener('keydown', event => { if (event.key === 'Escape') hideHoverCard(); });
+  window.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    const visible = hoverCardAnchor?.isConnected && !hoverCardEl?.hidden;
+    hideHoverCard();
+    if (visible) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
   window.addEventListener('blur', hideHoverCard);
   window.addEventListener('pagehide', hideHoverCard);
   const homeHeroesKey='atelier.homeHeroesOpen';
@@ -381,7 +393,7 @@
       };
       const open=document.createElement('button'); open.className='roster-open'; open.textContent='Open '+hero.name; open.addEventListener('click',()=>navigate?.(hero.path)); skins.append(open);
       for (const skin of hero.skins || []) {
-        const tile=document.createElement('button'); tile.className='roster-skin'; tile.title=skin.name; tile.setAttribute('aria-label',skin.name);
+        const tile=document.createElement('button'); tile.className='roster-skin'; tile.setAttribute('aria-label',skin.name);
         const full=showFullSkin && cutout(skin);
         if(full||skin.icon||skin.badge){const icon=document.createElement('img');icon.className='roster-skin-icon';icon.alt='';icon.loading='lazy';icon.decoding='async';
           window.AtelierCatalogueArt.load(icon,[full,skin.icon,skin.badge]);tile.append(icon);}
@@ -437,6 +449,7 @@
         editLabel.textContent = `${count} edit${count === 1 ? '' : 's'}`;
         counts.append(editLabel);
       }
+      button.setAttribute('aria-description', [...counts.children].map(el=>el.textContent).join(', '));
       button.append(label, counts);
       button.addEventListener('click',()=>choose(hero,button,true));
       button.addEventListener('dblclick',()=>navigate?.(hero.path));
