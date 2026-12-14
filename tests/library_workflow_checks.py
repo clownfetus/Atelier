@@ -229,10 +229,33 @@ def run_library_workflow_checks(page, context, url, report, checks):
         assert cards.first.evaluate('el=>el===document.activeElement')
         assert target.locator('#grid-area .card[tabindex="0"]').count() == 1
         texture = cards.filter(has=target.locator('.card-name', has_text='Texture 2'))
+        # Retry disappears on activation. A late decode must not reclaim focus
+        # after the user has moved from the safe exit to a texture control.
+        held = []
+        def delay_retry(route):
+            if '_t' in parse_qs(urlsplit(route.request.url).query):
+                held.append(route)
+            else:
+                route.fulfill(status=404, body='Missing')
+        target.route('**/api/texture_png?*', delay_retry, times=2)
         texture.focus(); target.keyboard.press('Space')
         target.wait_for_selector('#library-preview[open]')
         assert target.locator('#library-preview-title').inner_text() == 'Texture 2'
         assert 'game_rel=Characters' in target.locator('#library-preview img').get_attribute('src')
+        retry = target.locator('#library-preview-retry')
+        retry.wait_for()
+        with target.expect_request(lambda r: '/api/texture_png?' in r.url and '&_t=' in r.url):
+            retry.press('Enter')
+        try:
+            assert target.locator('#library-preview-close').evaluate('el => el.matches(":focus-visible")')
+            target.keyboard.press('Tab')
+            rgb = target.locator('#library-preview [data-channel="rgb"]')
+            assert rgb.evaluate('el => el.matches(":focus-visible")')
+        finally:
+            held.pop().fulfill(body=png, content_type='image/png')
+        target.locator('#library-preview-edited img').wait_for()
+        assert rgb.evaluate('el => el.matches(":focus-visible")')
+        checks.append('Retry keeps keyboard focus in the preview and a late response respects the next focus move')
         target.wait_for_function('document.querySelector("#library-preview img").naturalWidth > 0')
         preview = target.locator('#library-preview')
         preview.evaluate('dialog => Promise.allSettled(dialog.getAnimations().map(animation => animation.finished))')

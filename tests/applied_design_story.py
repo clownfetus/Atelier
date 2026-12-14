@@ -267,6 +267,11 @@ def journey(page, url, report, mode, theme, art, names):
     assert urlsplit(recovered.get_attribute('src')).path == f'/api/catalogue/thumbnail/{MISSING}'
     expect(path).to_have_text(missing + '/Meshes')
     expect(retry).to_be_hidden()
+    close = page.locator('#library-preview-close')
+    focused(close)
+    for key in ('Tab', 'Shift+Tab'):
+        page.keyboard.press(key)
+        focused(close)
     record('same-target-retry')
     page.keyboard.press('Escape')
     focused(opener)

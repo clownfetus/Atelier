@@ -102,7 +102,10 @@ off as real art. Do not commit or distribute the artwork or recordings.
 2. Compare **Blue Blitz** and **Lavender Limbo** at card size. Open the
    second and go Back to that card, not its lookalike. A third card,
    **Blue Breaker**, has no picture. Open it, fail its child preview,
-   retry the same path, then Escape and Back to visible focus.
+   retry the same path and check that focus moves to Close before Retry
+   disappears. Tab stays on Close if it is the only control. A delayed
+   texture response must respect a later focus move. Escape and Back
+   restore visible focus.
 3. Filter to **Blitz**, open and return. The included Venom edit is hidden,
    not excluded. Reveal it and return to the filter. Open **Review mod**:
    the target is **Snow Symbiote**, not the visible Magik card. Escape

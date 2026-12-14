@@ -361,7 +361,12 @@
     // Hiding the frame to decode channels collapses its scroll area.
     if (blocked && !frame.hidden) state.pan ??= previewPan();
     frame.hidden = !!blocked;
-    retry.hidden = !(imageMissing?.status === 'error' || imageMissing?.status === 'timeout' || pixelsMissing?.pixelError);
+    const hideRetry = !(imageMissing?.status === 'error' || imageMissing?.status === 'timeout' || pixelsMissing?.pixelError);
+    // Hand off focus before hiding Retry. A late response must not move it again.
+    if (hideRetry && previewDialog.open && document.activeElement === retry) {
+      previewElement('close').focus({preventScroll:true});
+    }
+    retry.hidden = hideRetry;
     if (!retry.hidden) clearPreviewPin();
     if (imageMissing) {
       const name = imageMissing === state.original ? 'Original preview' : 'Preview';
@@ -634,7 +639,14 @@
         clearPreview();
         restorePreviewFocus();
       });
-      previewDialog.addEventListener('keydown', e => { if (e.key === 'Escape') e.stopPropagation(); });
+      previewDialog.addEventListener('keydown', e => {
+        if (e.key === 'Escape') e.stopPropagation();
+        // Native Tab can leave the window when artwork has only one stop.
+        if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey &&
+            e.target === previewElement('close') && window.AtelierModal?.focusables(previewDialog).length === 1) {
+          e.preventDefault();
+        }
+      });
     }
     clearPreview();
     previewReturn?.button.removeAttribute('data-preview-active');
