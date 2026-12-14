@@ -258,8 +258,10 @@ def check_surface_hierarchy(context, url, report, checks):
         tab.emulate_media(reduced_motion='reduce')
         tab.goto(url)
         tab.wait_for_selector('#grid-area .card')
+        # Earlier suites may have changed the shared context's palette. Each
+        # comparison below selects its own palette; fresh-profile defaults are
+        # covered separately by run_workspace_finish_checks.
         root = tab.locator('html')
-        expect(root).to_have_attribute('data-palette', 'atmospheric')
         for theme in ('dark', 'light'):
             tab.locator('#settings-theme').select_option(theme, force=True)
             expect(root).to_have_attribute('data-theme', theme)
