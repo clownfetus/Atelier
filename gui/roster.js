@@ -527,6 +527,13 @@
       const sources=item.file_type==='texture'?[`/api/preview?game_rel=${encodeURIComponent(item.game_rel)}&_project=${encodeURIComponent(project)}`]:
         ['/api/catalogue/badge/'+item.skin_id,'/api/catalogue/icon/'+item.skin_id,'/api/catalogue/thumbnail/'+item.skin_id];
       window.AtelierCatalogueArt.load(img,sources);root.append(img);}
+    // The artwork loader removes a failed image. Keep its footprint even for
+    // edits with no portrait so neither the filename nor the action moves.
+    const fallback = document.createElement('span');
+    fallback.className = 'continue-fallback';
+    fallback.setAttribute('aria-hidden', 'true');
+    if (window.AtelierMotion?.microPiece) fallback.append(window.AtelierMotion.microPiece(item.file_type, 24));
+    root.append(fallback);
     const copy = document.createElement('div');
     copy.className = 'continue-copy';
     const caption = document.createElement('p');
@@ -561,7 +568,7 @@
       time.textContent = 'Edited ' + ago;
       detail.append(time);
     }
-    if (detail.childElementCount) copy.append(detail);
+    copy.append(detail);
     root.append(copy);
     const button=document.createElement('button');button.className='btn primary';button.textContent='Continue editing';button.addEventListener('click',()=>options.continue?.(item,editorFor(item)));root.append(button);
     // Match the library/roster identity art; an asset path also works when sidebar IDs are absent.

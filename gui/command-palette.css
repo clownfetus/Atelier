@@ -1,7 +1,14 @@
 /* Command Palette (Ctrl+K) and Keyboard Shortcuts (?) overlays */
-.cmd-modal {
-  width: min(560px, calc(100vw - 32px));
-  max-height: min(560px, calc(100vh - 64px));
+/* Keep the input anchored when a long list narrows to a single match. */
+#command-overlay {
+  --palette-height: min(560px, calc(100vh - 64px));
+  align-items: flex-start;
+  padding-block-start: calc((100vh - var(--palette-height)) / 2);
+}
+#command-overlay .cmd-modal {
+  max-width: none;
+  width: min(var(--palette-width, 560px), calc(100vw - 32px));
+  max-height: var(--palette-height);
   display: flex;
   flex-direction: column;
   padding: 0;
@@ -11,10 +18,9 @@
   border-color: var(--studio-glass-border);
   backdrop-filter: blur(var(--studio-glass-blur)) saturate(135%);
   -webkit-backdrop-filter: blur(var(--studio-glass-blur)) saturate(135%);
-  transition: width var(--studio-motion-fast) var(--studio-easing);
 }
-.cmd-modal.has-preview {
-  width: min(760px, calc(100vw - 32px));
+@media (min-width: 681px) {
+  .cmd-modal.can-preview { --palette-width: 760px; }
 }
 .cmd-body {
   display: flex;

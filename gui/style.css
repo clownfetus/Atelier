@@ -543,6 +543,9 @@ svg.card-icon.folder-icon { display: block; }
 .file-label-start { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .file-label-end { display: flex; justify-content: flex-end; flex: 0 0 auto; min-width: 0; max-width: 65%; overflow: hidden; }
 .file-label-end > bdi { flex: none; }
+/* A filename can use both reserved title lines. Long names keep their map suffix. */
+.card-name.file-label { display:flex; flex-wrap:wrap; align-content:flex-start; }
+.card-name.file-label > bdi { max-width:100%; }
 .sb-name { display: flex; align-items: center; position: relative; padding-left: 12px; font-size: var(--studio-text-detail); font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-name .sb-opt { max-width: 40%; flex: 0 0 auto; overflow: hidden; text-overflow: ellipsis; }
 .sb-name::before {
@@ -1978,7 +1981,12 @@ select:focus-visible { border-color: var(--acc); }
 .search-thumb-emblem { width: 17px; height: 17px; fill: currentColor; }
 .search-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .search-copy strong { font-size: var(--studio-text-label); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.search-copy :is(span, .search-exact-path) { color: var(--muted); font: 400 var(--studio-text-micro)/1.35 var(--studio-mono); overflow-wrap: anywhere; }
+.search-asset-copy { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:10px; }
+.search-asset-copy :is(.search-path, .search-exact-path) { grid-column:1 / -1; }
+@media (max-width:480px) {
+  .search-asset-copy { grid-template-columns:minmax(0,1fr); }
+}
+.search-copy :is(.search-path, .search-exact-path) { color: var(--muted); font: 400 var(--studio-text-micro)/1.35 var(--studio-mono); overflow-wrap: anywhere; }
 .search-exact-path { display: none; }
 .search-active .search-exact-path { display: block; color: var(--text); }
 .search-result:hover, .search-active { background: var(--bg3); border-left-color: var(--acc); outline: 1px solid color-mix(in srgb, var(--acc) 45%, transparent); }

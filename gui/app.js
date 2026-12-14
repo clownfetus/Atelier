@@ -519,6 +519,28 @@ const libraryKindLabel = card => ({
   texture:'Texture', mesh:'Mesh', material:'Material', audio:'Audio', animation:'Animation',
   curve:'Curve', vfx:'VFX', widget:'Widget Blueprint', world:'World', text:'Text',
 }[card.file_type] || 'Asset');
+function libraryAssetCaption(card) {
+  const badge = document.createElement('span'); badge.className = 'card-type-badge'; badge.setAttribute('aria-hidden','true');
+  const glyph = makeIcon(card); glyph.classList.remove('card-icon'); glyph.classList.add('card-type-glyph');
+  if (card.file_type === 'audio' || card.file_type === 'animation') glyph.setAttribute('size', '16');
+  badge.style.color = `var(--studio-icon-${['texture','material','mesh'].includes(card.file_type) ? card.file_type : 'neutral'})`;
+  badge.appendChild(glyph);
+  const meta = document.createElement('span'); meta.className = 'card-specimen-meta';
+  const kind = libraryKindLabel(card);
+  const kindLabel = document.createElement('span'); kindLabel.className = 'card-specimen-kind';
+  kindLabel.textContent = kind;
+  meta.append(badge, kindLabel);
+  if (card.imported) {
+    const editing = document.createElement('span');
+    editing.className = 'card-editing-badge'; editing.textContent = 'Edited';
+    meta.append(editing);
+  }
+  return meta;
+}
+function libraryAssetDescription(card) {
+  return [libraryKindLabel(card), card.imported ? 'Edited' : '', card.contextLabel, card.asset_path || card.game_rel]
+    .filter(Boolean).join('. ');
+}
 function showLibrarySpecimen(card) {
   const shelf = document.getElementById('library-specimen');
   const path = card?.type === 'asset' && (card.asset_path || card.game_rel);
@@ -827,7 +849,10 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
 
     const name = document.createElement("div");
     name.className = "card-name";
-    name.textContent = card.displayName || card.label;
+    if (card.type === 'asset' && !card.displayName && card.label?.length > 18 && window.AtelierFileLabel) {
+      window.AtelierFileLabel(name, card.label, {twoLines:true});
+      name.removeAttribute('title'); // The card's tooltip also includes the path.
+    } else name.textContent = card.displayName || card.label;
 
     el.appendChild(thumb);
     if (card.contextLabel) {
@@ -837,24 +862,10 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     el.appendChild(name);
     if (card.type === 'folder') _applySubtreePips(card, thumb, Object.values(sidebarData));
     if (card.type === 'asset') {
-      const badge = document.createElement('span'); badge.className = 'card-type-badge'; badge.setAttribute('aria-hidden','true');
-      const glyph = makeIcon(card); glyph.classList.remove('card-icon'); glyph.classList.add('card-type-glyph');
-      if (card.file_type === 'audio' || card.file_type === 'animation') glyph.setAttribute('size', '16');
-      badge.style.color = `var(--studio-icon-${['texture','material','mesh'].includes(card.file_type) ? card.file_type : 'neutral'})`;
-      badge.appendChild(glyph);
-      const meta = document.createElement('span'); meta.className = 'card-specimen-meta';
-      const kind = libraryKindLabel(card);
-      const kindLabel = document.createElement('span'); kindLabel.className = 'card-specimen-kind';
-      kindLabel.textContent = kind;
-      meta.append(badge, kindLabel);
+      const meta = libraryAssetCaption(card);
       el.setAttribute('aria-label', name.textContent);
-      el.setAttribute('aria-description', [kind, card.imported ? 'Edited' : '', card.contextLabel].filter(Boolean).join('. '));
-      if (card.imported) {
-        const editing = document.createElement('span');
-        editing.className = 'card-editing-badge'; editing.textContent = 'Edited';
-        meta.append(editing);
-        el.title += '\nIn your edit list';
-      }
+      el.setAttribute('aria-description', libraryAssetDescription(card));
+      if (card.imported) el.title += '\nIn your edit list';
       el.insertBefore(meta, name);
       el.addEventListener('focus', () => showLibrarySpecimen(card));
       el.addEventListener('pointerdown', () => showLibrarySpecimen(card));
@@ -934,6 +945,7 @@ function updateImportedCard(gameRel, record) {
     Object.assign(button._libraryCard, {imported:true, token:record.token});
     delete button._libraryCard.thumbnail;
     button.classList.add('imported');
+    button.setAttribute('aria-description', libraryAssetDescription(button._libraryCard));
     if (!button.querySelector('.card-editing-badge')) {
       const badge=document.createElement('span');badge.className='card-editing-badge';badge.textContent='Edited';
       button.querySelector('.card-specimen-meta').append(badge);button.title+='\nIn your edit list';
@@ -1036,12 +1048,20 @@ AtelierLibraryTools.init({
     _ctxShow({preventDefault() {}, stopPropagation() {}, currentTarget: button, clientX: bounds.left + 12, clientY: bounds.top + 12}, _ctxItemsCard(card));
   },
 });
-window.AtelierSearch?.init({changed:applyLibraryView, open:async (group,item)=>{
-  if(group==='assets') {
-    await pushNav({path:item.parent},{focusPath:item.game_rel});
-    focusLibraryAsset(item.game_rel);
-  } else await pushNav({path:item.path});
-}});
+window.AtelierSearch?.init({
+  changed: applyLibraryView,
+  editedPaths: () => new Set(Object.values(sidebarData).map(item => item.game_rel)),
+  caption(file_type, imported) {
+    const card = {file_type, imported, iconCls:assetIconCls(file_type)};
+    return {meta:libraryAssetCaption(card), description:libraryAssetDescription(card)};
+  },
+  open: async (group, item) => {
+    if(group==='assets') {
+      await pushNav({path:item.parent},{focusPath:item.game_rel});
+      focusLibraryAsset(item.game_rel);
+    } else await pushNav({path:item.path});
+  },
+});
 document.getElementById("search-input").addEventListener("input", () => {
   if(!window.AtelierSearch || AtelierSearch.scope()==='folder')applyLibraryView();
 });

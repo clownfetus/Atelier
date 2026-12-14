@@ -12,6 +12,7 @@
   ];
 
   let active = 'all';
+  const scrollPositions = new Map();
 
   function dialog() {
     return document.getElementById('setup-dialog');
@@ -21,15 +22,24 @@
     return document.getElementById('settings-tabs');
   }
 
-  function select(tabId, { scrollTop = true } = {}) {
+  function select(tabId, { scrollTop = true, pointer = false } = {}) {
     if (!TABS.some(t => t.id === tabId)) tabId = 'all';
-    active = tabId;
+    const previous = active;
     const dlg = dialog();
-    if (dlg) dlg.dataset.settingsTab = tabId;
     const body = dlg?.querySelector('.setup-body');
+    if (body && previous !== tabId) scrollPositions.set(previous, body.scrollTop);
+    active = tabId;
+    if (dlg) dlg.dataset.settingsTab = tabId;
     if (body) {
       body.setAttribute('aria-labelledby', `settings-tab-${tabId}`);
-      if (scrollTop) body.scrollTop = 0;
+      if (scrollTop && previous !== tabId) body.scrollTop = scrollPositions.get(tabId) || 0;
+      const motion = window.AtelierMotion;
+      motion?.unfoldStop?.(body);
+      if (pointer && previous !== tabId && window.AtelierMotionPolicy?.allows(2) &&
+          !matchMedia('(forced-colors: active)').matches) {
+        const index = id => TABS.findIndex(tab => tab.id === id);
+        motion?.unfold?.(body, index(previous) < index(tabId) ? 'right' : 'left', motion.exitMs);
+      }
     }
     const nav = bar();
     if (nav) {
@@ -42,8 +52,12 @@
   }
 
   function revealField(fieldId) {
+    // Opening Settings starts a new visit. A deep link takes precedence over old offsets.
+    scrollPositions.clear();
     if (!fieldId) {
-      select('all', { scrollTop: true });
+      select('all', { scrollTop: false });
+      const body = dialog()?.querySelector('.setup-body');
+      if (body) body.scrollTop = 0;
       return;
     }
     const el = document.getElementById(fieldId);
@@ -64,6 +78,9 @@
     if (!nav) return;
     const body = dialog()?.querySelector('.setup-body');
     if (!body) return;
+    window.addEventListener('atelier:preferences', () => {
+      if (!window.AtelierMotionPolicy?.allows(2)) window.AtelierMotion?.unfoldStop?.(body);
+    });
     body.id = 'settings-panel';
     body.setAttribute('role', 'tabpanel');
     nav.replaceChildren();
@@ -76,7 +93,7 @@
       btn.setAttribute('aria-controls', body.id);
       btn.dataset.tab = tab.id;
       btn.textContent = tab.label;
-      btn.addEventListener('click', () => select(tab.id));
+      btn.addEventListener('click', event => select(tab.id, {pointer:event.detail > 0}));
       nav.append(btn);
     }
     nav.addEventListener('keydown', event => {

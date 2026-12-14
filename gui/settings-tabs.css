@@ -1,3 +1,6 @@
+/* Shorter categories must not pull the tab strip or footer away from the pointer. */
+#setup-overlay:not([data-setup-page]) #setup-dialog { height: min(90vh, 820px); }
+
 /* Tabbed category filter bar for Settings */
 .settings-tabs {
   display: flex;

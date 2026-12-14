@@ -73,7 +73,10 @@ a visible border, quiet hover fill and distinct imported-state outline.
 Left-aligned names occupy two lines so long explanatory
 folder labels do not stretch an entire row; full names remain in the card title
 and accessible name, and search still uses the complete text. Keep artwork apart
-from the asset type and name, which form a single caption. In one-line asset and
+from the asset type and name, which form a single caption. Library tiles and
+Everywhere results share a type glyph, type and Edited marker. Long filenames
+can use both tile lines, with the map or variant on the second line. Keyboard
+focus exposes the mounted path without needing a tooltip. In one-line asset and
 mod lists, shorten filenames in the middle so map suffixes, variants and file
 extensions stay visible. Keep the exact text available for hover and assistive
 tech; do not shorten IDs or alter search and export data. A visible label for a

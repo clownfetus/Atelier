@@ -43,7 +43,7 @@
     if(items[active]){$('search-input').setAttribute('aria-activedescendant',items[active].id);items[active].scrollIntoView({block:'nearest'});}
   }
   function fallbackEmblemClass(group, item) {
-    const type = String(item.type || item.file_type || '').toLowerCase();
+    const type = String(item.file_type || item.type || '').toLowerCase();
     const raw = String(item.game_rel || item.path || item.name || '').toLowerCase();
     if (group === 'heroes' || group === 'skins') return 'char-icon';
     if (type === 'texture' || /\btextures?\b/.test(raw)) return 'texture-folder-icon';
@@ -114,6 +114,7 @@
         if(!data[group]?.length)continue;
         const section=document.createElement('div');section.setAttribute('role','group');section.setAttribute('aria-label',label);
         const heading=document.createElement('p');heading.className='search-group';heading.textContent=label+' · '+data.totals[group];section.append(heading);
+        const edited = group === 'assets' ? callbacks.editedPaths?.() : null;
         for(const item of data[group]) {
           const row=document.createElement('button');row.type='button';row.className='search-result';row.setAttribute('role','option');row.tabIndex=-1;row.id='search-result-'+gen+'-'+group+'-'+section.children.length;
           row.setAttribute('aria-selected','false');
@@ -125,10 +126,18 @@
           else name.textContent=fullName;
           const raw=item.game_rel||item.path;row.title=raw;
           const friendly=window.AtelierCatalogueArt?.pathLabel(raw)||raw;
-          const path=document.createElement('span');
+          const path=document.createElement('span');path.className='search-path';
           const detail=friendly===raw&&item.identity_label ? item.identity_label+' · '+raw : friendly;
           path.textContent=[item.asset_kind_label, detail].filter(Boolean).join(' · ');
-          copy.append(name,path);
+          copy.append(name);
+          if (group === 'assets' && callbacks.caption) {
+            const imported = item.imported || edited?.has(raw);
+            const {meta, description} = callbacks.caption(item.file_type || item.type, imported);
+            copy.classList.add('search-asset-copy');
+            copy.append(meta);
+            row.setAttribute('aria-description', description);
+          }
+          copy.append(path);
           // Catalogue labels can mask which mounted path an option will open. Reveal
           // the exact identity in the existing active row; if a label wasn't
           // substituted the secondary line already shows the unmodified path.
@@ -136,7 +145,7 @@
             const exact=document.createElement('code');exact.className='search-exact-path';exact.textContent=raw;
             copy.append(exact);
           }
-          if(isFilename) row.setAttribute('aria-label',[fullName, path.textContent, copy.querySelector('.search-exact-path')?.textContent].filter(Boolean).join(' '));
+          if(group==='assets') row.setAttribute('aria-label',[fullName, path.textContent, copy.querySelector('.search-exact-path')?.textContent].filter(Boolean).join(' '));
           row.append(thumb,copy);
           row.addEventListener('click',()=>{
             if(gen!==generation || !open(panel) || !panel.contains(row) || project!==window.atelierProject())return;
@@ -145,6 +154,7 @@
           section.append(row);
         }
         panel.append(section);
+        if (group === 'assets') window.lucide?.createIcons({nodes:[section]});
       }
       if(!panel.childNodes.length&&data.labels_building)panel.textContent='Looking up asset names…';
       if(!panel.childNodes.length){const text=document.createElement('p');text.textContent='No results';panel.append(text);const bubbles=document.createElement('span');bubbles.className='search-no-results';bubbles.setAttribute('aria-hidden','true');bubbles.textContent='● ● ●';panel.append(bubbles);}

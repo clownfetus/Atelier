@@ -60,6 +60,11 @@ def run_changelog_checks(context, url, report, checks):
                 tab.screenshot(path=str(report / f'changelog-{theme}-{width}x{height}.png'))
         checks.append('Scrollable release notes fit both themes at desktop, small-window and narrow-window sizes')
         dismiss(lambda: tab.locator('#changelog-done').click())
+        tab.locator('#changelog-overlay').wait_for(state='hidden')
+        assert tab.evaluate("""() => ['changelog-overlay', 'grid-area'].every(id =>
+            !document.getElementById(id).getAnimations({subtree:id === 'changelog-overlay'})
+              .some(animation => animation.playState === 'running'))""")
+        checks.append('Acknowledgement settles locally without replaying the Library entrance')
         assert C._load_config()['changelog_version'] == current
         with tab.expect_response('**/api/changelog') as response:
             tab.reload()
