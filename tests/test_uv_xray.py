@@ -265,15 +265,32 @@ window.__uvTest = {
             self.assertEqual(image.getpixel((20,43))[3],0,'The export must not vertically mirror a glTF UV layout')
             self.assertEqual(image.getpixel((19,16))[3],0,'The clicked-point marker and source pixels are excluded')
             self.assertIsNone(image.getchannel('A').crop((49,0,96,48)).getbbox(),'A shared material must not include the other geometry section')
+            page.select_option('#viewport-uv-zoom','8')
+            scroll = page.locator('#viewport-uv-scroll')
+            point = scroll.evaluate("""el => {
+              el.scrollTo(135, 77);
+              const r = el.getBoundingClientRect();
+              document.querySelector('#viewport-uv-wire').dispatchEvent(new PointerEvent('pointermove',
+                {clientX:r.left+36,clientY:r.top+54}));
+              return [el.scrollLeft, el.scrollTop];
+            }""")
+            self.assertGreater(point[0], 0)
+            self.assertTrue(scroll.evaluate("el=>el.classList.contains('has-uv-reticle')"))
             for index, path, label in [('3', 'T_HairColor', 'Hair colour / shadow'), ('4', 'T_HairShine', 'Hair shine placement')]:
                 page.select_option('#viewport-uv-source',index)
                 page.wait_for_function("!document.getElementById('viewport-uv-export').disabled")
                 self.assertEqual(page.input_value('#viewport-uv-channel'),'1')
                 self.assertIn(path,page.inner_text('#viewport-uv-source-path'))
+                self.assertEqual(page.input_value('#viewport-uv-zoom'), '8')
+                self.assertEqual(scroll.evaluate("el=>[el.scrollLeft,el.scrollTop]"), point)
+                self.assertFalse(scroll.evaluate("el=>el.classList.contains('has-uv-reticle')"))
+                self.assertTrue(page.is_hidden('#viewport-uv-hover'))
+                self.assertTrue(page.locator('#viewport-uv-source-path[data-current-slot]').count())
                 self.assertIn(label,page.inner_text('#viewport-uv-mapping-note'))
                 page.select_option('#viewport-uv-channel','0')
                 self.assertTrue(page.is_disabled('#viewport-uv-export'))
                 self.assertIn('Inspection only',page.inner_text('#viewport-uv-status'))
+                self.assertFalse(page.locator('#viewport-uv-source-path[data-current-slot]').count())
                 page.select_option('#viewport-uv-channel','1')
                 self.assertFalse(page.is_disabled('#viewport-uv-export'))
                 with page.expect_download() as uv1:

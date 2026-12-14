@@ -170,6 +170,12 @@
   }
   function closePreview() { if (previewDialog?.open) previewDialog.close(); }
   let previewState = null;
+  // One in-memory view bookmark. Never bring pixels or a comparison across projects.
+  let lastTextureView = null;
+  function previewPan() {
+    const stage = previewElement('stage');
+    return [stage.scrollLeft, stage.scrollTop];
+  }
   const previewElement = id => document.getElementById('library-preview-' + id);
 
   function previewLayers(state) {
@@ -264,6 +270,8 @@
     if (!imageMissing && state.channel !== 'rgb') layers.forEach(layer => requestPreviewPixels(state, layer));
     const pixelsMissing = !imageMissing && state.channel !== 'rgb' && layers.find(layer => !layer.pixels);
     const blocked = imageMissing || pixelsMissing;
+    // Hiding the frame to decode channels collapses its scroll area.
+    if (blocked && !frame.hidden) state.pan ??= previewPan();
     frame.hidden = !!blocked;
     retry.hidden = !(imageMissing?.status === 'error' || imageMissing?.status === 'timeout' || pixelsMissing?.pixelError);
     if (imageMissing) {
@@ -284,6 +292,10 @@
       previewElement('wipe-wrap').hidden = state.compare !== 'wipe';
       frame.classList.toggle('is-wipe', state.compare === 'wipe');
       resizePreviewFrame();
+      if (state.pan) {
+        previewElement('stage').scrollTo(...state.pan);
+        state.pan = null;
+      }
       renderHudMockup(state);
     }
     updatePixelReadout();
@@ -325,7 +337,7 @@
       clearTimeout(layer.timer);
       layer.status = 'loaded';
       renderPreview();
-      if (layer === state.edited && !image.hidden) {
+      if (layer === state.edited && !image.hidden && !state.inspected) {
         previewReveal?.destroy();
         previewReveal = window.AtelierPolish?.play(image, [{clipPath: 'inset(0 0 100% 0)'}, {clipPath: 'inset(0)'}],
           window.AtelierMotion.unfoldMs, window.AtelierMotion.ease.unfold);
@@ -343,6 +355,11 @@
   }
 
   function clearPreview() {
+    if (previewState) {
+      const {isTexture, path, project, zoom, wipe, pan} = previewState;
+      lastTextureView = isTexture && path ? {project, path, zoom, wipe, pan:pan || previewPan()} : null;
+      previewElement('frame').hidden = true;
+    }
     previewState?.abort.abort();
     for (const layer of [previewState?.edited, previewState?.original].filter(Boolean)) {
       clearTimeout(layer.timer);
@@ -456,6 +473,8 @@
         const btn = event.target.closest('button');
         const state = previewState;
         if (!btn || !state) return;
+        previewReveal?.destroy(); previewReveal = null;
+        state.inspected = true;
         if (btn.dataset.channel) state.channel = btn.dataset.channel;
         else if (btn.dataset.zoom) state.zoom = btn.dataset.zoom;
         else if (btn.dataset.compare) {
@@ -517,7 +536,10 @@
 
     const img = previewElement('edited').querySelector('img');
     img.alt = label;
+    const project = window.atelierProject?.();
+    const view = isTexture && path && lastTextureView?.project === project && lastTextureView?.path === path ? lastTextureView : null;
     previewState = {
+      project, pan:view?.pan, inspected:!!view,
       isTexture,
       isUi: isTexture && isUiTexture(path),
       hudOn: false,
@@ -529,13 +551,13 @@
         canvas: previewElement('original-canvas') } : null,
       channel: 'rgb',
       compare: 'edited',
-      zoom: 'fit',
-      wipe: 50,
+      zoom: view?.zoom || 'fit',
+      wipe: view?.wipe ?? 50,
       checker: false,
       abort: new AbortController(),
     };
-    previewElement('wipe').value = '50';
-    previewElement('frame').style.setProperty('--preview-split', '50%');
+    previewElement('wipe').value = String(previewState.wipe);
+    previewElement('frame').style.setProperty('--preview-split', previewState.wipe + '%');
     const actionHost = previewElement('actions');
     actionHost.replaceChildren();
     for (const act of actions) {

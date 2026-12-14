@@ -189,6 +189,11 @@
 .vp-uv-identity { margin:0; font-size:var(--studio-text-micro); }
 .vp-uv-identity dt { color:var(--muted); margin-bottom:4px; }
 .vp-uv-identity dd { margin:0 0 8px; white-space:pre-line; overflow-wrap:anywhere; user-select:text; }
+#viewport-uv-source-path { padding:4px 7px; border:1px solid transparent; border-radius:var(--studio-shape-xs); }
+#viewport-uv-source-path[data-current-slot] { border-color:var(--acc); color:var(--text); }
+@media (forced-colors:active) {
+  #viewport-uv-source-path[data-current-slot] { border-color:Highlight; }
+}
 .vp-uv-field { display:flex; flex-direction:column; gap:4px; min-width:0; color:var(--muted); font-size:var(--studio-text-micro); }
 #viewport-box .vp-uv-field select { width:100%; min-width:0; min-height:34px; padding:4px 8px; font-size:var(--studio-text-detail); }
 .vp-uv-controls { display:grid; grid-template-columns:1fr 1fr; gap:12px; }

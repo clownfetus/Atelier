@@ -105,6 +105,18 @@ def _texture_inspector(tab):
     assert wipe.bounding_box()['width'] == 1024
     stage = dialog.locator('.library-preview-stage')
     assert stage.evaluate('el => {el.scrollLeft=100;el.scrollTop=100;return el.scrollLeft>0 && el.scrollTop>0;}')
+    pan = stage.evaluate('el => [el.scrollLeft,el.scrollTop]')
+    dialog.get_by_role('button', name='R', exact=True).click()
+    dialog.locator('#library-preview-canvas').wait_for()
+    assert stage.evaluate('el => [el.scrollLeft,el.scrollTop]') == pan
+    assert wipe.input_value() == '25'
+    tab.evaluate('AtelierLibraryTools.closePreview()')
+    dialog.wait_for(state='hidden')
+    tab.evaluate("asset=>previewLibraryCard({type:'asset',file_type:'texture',imported:true,label:'Texture fixture',game_rel:asset})", asset)
+    dialog.get_by_role('button', name='Wipe').click()
+    wipe.wait_for()
+    assert wipe.bounding_box()['width'] == 1024 and wipe.input_value() == '25'
+    assert stage.evaluate('el => [el.scrollLeft,el.scrollTop]') == pan
     dialog.get_by_role('button', name='Edited', exact=True).click()
     dialog.get_by_role('button', name='Fit', exact=True).click()
     dialog.get_by_role('button', name='R', exact=True).click()

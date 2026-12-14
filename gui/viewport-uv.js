@@ -144,6 +144,22 @@ export function createUVInspector(api) {
   const sourceSelect = $('viewport-uv-source'), channelSelect = $('viewport-uv-channel');
   const dimensions = () => ({width:image?.naturalWidth || image?.width || 0, height:image?.naturalHeight || image?.height || 0});
   const selectedSource = () => sources[Number(sourceSelect.value)];
+  const scroll = $('viewport-uv-scroll'), path = $('viewport-uv-source-path');
+  let pendingPan = null;
+  function viewPosition() {
+    if (!image || $('viewport-uv-sheet').hidden) return pendingPan;
+    return {x:scroll.scrollLeft / Math.max(1,scroll.scrollWidth-scroll.clientWidth),
+      y:scroll.scrollTop / Math.max(1,scroll.scrollHeight-scroll.clientHeight)};
+  }
+  function resetLoupe() {
+    hoverPoint = null;
+    $('viewport-uv-hover').textContent = '';
+    $('viewport-uv-hover').hidden = true;
+    scroll.classList.remove('has-uv-reticle');
+    $('viewport-uv-point').classList.remove('is-uv-locked');
+    $('viewport-uv-hover').classList.remove('is-uv-locked');
+    api.onUvHover?.(null);
+  }
   function exportSizeSupported() {
     const {width,height} = dimensions();
     return width > 0 && height > 0 && width <= 16384 && height <= 16384 && width*height <= 67108864;
@@ -165,19 +181,17 @@ export function createUVInspector(api) {
     $('viewport-uv-status').textContent = text; $('viewport-uv-status').dataset.kind = error ? 'warning' : 'info';
   }
   function releaseImage() {
-    image = null;
+    image = null; path.removeAttribute('data-current-slot');
     if (objectURL) URL.revokeObjectURL(objectURL);
     objectURL = null; imageCanvas.width = imageCanvas.height = wireCanvas.width = wireCanvas.height = 1;
     $('viewport-uv-sheet').hidden = true;
   }
   function clear() {
     revision++; controller?.abort(); controller = null; surface = info = layout = hoverPoint = null; sources = [];
-    api.onUvHover?.(null);
+    resetLoupe(); pendingPan = null;
     cancelAnimationFrame(previewFrame); releaseImage();
     sourceSelect.replaceChildren(); channelSelect.replaceChildren();
     for (const id of ['viewport-uv-source-path','viewport-uv-point','viewport-uv-hover','viewport-uv-resolution','viewport-uv-status','viewport-uv-mapping-note']) $(id).textContent = '';
-    $('viewport-uv-scroll')?.classList.remove('has-uv-reticle');
-    $('viewport-uv-hover').hidden = true;
     $('viewport-uv-empty').hidden = false; $('viewport-uv-content').hidden = true; $('viewport-uv-export').disabled = true;
   }
   function render() {
@@ -194,6 +208,11 @@ export function createUVInspector(api) {
       if (canvas.height !== targetH) canvas.height = targetH;
     }
     sheet.style.width = `${cssWidth}px`; sheet.style.height = `${cssHeight}px`; sheet.hidden = false;
+    if (pendingPan) {
+      scroll.scrollTo(pendingPan.x * (scroll.scrollWidth-scroll.clientWidth),
+        pendingPan.y * (scroll.scrollHeight-scroll.clientHeight));
+      pendingPan = null;
+    }
     const context = imageCanvas.getContext('2d');
     if (context) {
       context.clearRect(0, 0, imageCanvas.width, imageCanvas.height);
@@ -234,9 +253,9 @@ export function createUVInspector(api) {
     const channel = Number(channelSelect.value), point = uvPoint(surface,channel);
     const pointEl = $('viewport-uv-point');
     pointEl.textContent = point ? `Clicked UV${channel}: U ${point.u.toFixed(6)} · V ${point.v.toFixed(6)}` : 'Clicked coordinates unavailable for this channel.';
-    if (point) window.AtelierAIMotion?.pulseClass?.(pointEl, 'is-uv-locked', 480);
   }
   function updateLayout() {
+    path.removeAttribute('data-current-slot');
     layout = null; $('viewport-uv-export').disabled = true; $('viewport-uv-resolution').textContent = '';
     updatePoint();
     if (!surface || !image) return;
@@ -251,6 +270,14 @@ export function createUVInspector(api) {
     if (issue) status(issue,true);
     else {
       status(hair && channel !== 1 ? 'Inspection only. Select UV1 to export the matching hair layout.' : `${layout.triangles.toLocaleString()} triangle${layout.triangles === 1 ? '' : 's'} · Mesh UV layout. Cooked shader mapping unavailable.`);
+      // Identify the selected file, not a guessed shader mapping or an unverified island.
+      if (source.game_rel && !info.mapping_error && !source.embedded &&
+          (hair ? channel === 1 : !texture || channel === texture.channel)) {
+        path.setAttribute('data-current-slot', source.slot);
+        if (layout.point && window.AtelierMotionPolicy?.mode() === 'full') {
+          window.AtelierAIMotion?.pulseClass?.($('viewport-uv-point'), 'is-uv-locked', 480);
+        }
+      }
       refreshExport();
       if (!exportSizeSupported()) status('This source exceeds the v1 export limit (16,384 px per side / 64 megapixels). Its resolution will not be reduced.',true);
     }
@@ -261,7 +288,11 @@ export function createUVInspector(api) {
   }
   async function loadSource() {
     const stamp = ++revision; controller?.abort(); controller = new AbortController();
+    pendingPan = viewPosition();
+    resetLoupe();
     releaseImage(); layout = null; $('viewport-uv-export').disabled = true;
+    $('viewport-uv-mapping-note').textContent = '';
+    path.textContent = '';
     $('viewport-uv-point').textContent = ''; $('viewport-uv-resolution').textContent = '';
     const source = selectedSource();
     if (!surface) return;
@@ -299,7 +330,10 @@ export function createUVInspector(api) {
     finally { if (pendingURL) URL.revokeObjectURL(pendingURL); }
   }
   function select(hit) {
-    clear(); surface = hit;
+    const keepView = !!surface && !!hit;
+    const previousPan = keepView ? viewPosition() : null;
+    const previousSource = selectedSource();
+    clear(); surface = hit; pendingPan = previousPan;
     if (!surface) return;
     info = api.materials().data[hit.name] || {};
     $('viewport-uv-empty').hidden = true; $('viewport-uv-content').hidden = false;
@@ -313,8 +347,10 @@ export function createUVInspector(api) {
       return new Option(`${source.slot}${source.custom ? ' · Custom' : ''}${hair ? ' · UV1' : ''}`,String(index));
     }));
     sourceSelect.disabled = sources.length < 2;
-    sourceSelect.value = String(Math.max(0,sources.findIndex(source => source.role === 'basecolor')));
-    $('viewport-uv-zoom').value = '1'; $('viewport-uv-scroll').scrollTo(0,0);
+    const sameSlot = previousSource?.game_rel ? sources.findIndex(source =>
+      source.game_rel === previousSource.game_rel && source.slot === previousSource.slot) : -1;
+    sourceSelect.value = String(sameSlot >= 0 ? sameSlot : Math.max(0,sources.findIndex(source => source.role === 'basecolor')));
+    if (!keepView) { $('viewport-uv-zoom').value = '1'; scroll.scrollTo(0,0); }
     loadSource();
   }
   async function exportLayout() {
@@ -394,7 +430,7 @@ export function createUVInspector(api) {
     api.onUvHover?.(null);
   });
   sourceSelect.addEventListener('change',loadSource);
-  channelSelect.addEventListener('change',() => { if (image) revision++; updateLayout(); });
+  channelSelect.addEventListener('change',() => { resetLoupe(); if (image) revision++; updateLayout(); });
   $('viewport-uv-zoom').addEventListener('change',render);
   $('viewport-uv-opacity').addEventListener('input',event => {
     wireCanvas.style.opacity = String(Number(event.target.value)/100); $('viewport-uv-opacity-value').value = `${event.target.value}%`;
