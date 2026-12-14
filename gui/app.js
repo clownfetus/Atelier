@@ -1119,54 +1119,78 @@ async function _checkBlenderReady() {
   }
 }
 
+function blendInspectionReason(error) {
+  // The survey lists blockers first (-), warnings (!) and per-LOD statistics
+  // afterwards. Morphs and bone weights are not the reason a cloth mesh failed.
+  const details = String(error || '').trim();
+  const reasons = Array.from(details.matchAll(/^\s*-\s+([\w-]+):\s*(.+)$/gm), ([, key, reason]) =>
+    key === 'cloth' ? 'Cloth is tied to the original vertices. Rebuilding this mesh would break that mapping.' : reason);
+  return reasons.join('\n') || details || 'Atelier could not verify that this mesh can be rebuilt.';
+}
+
 async function meshBlendExtract(game_rel, name, force = false) {
-  if (!(await _checkBlenderReady())) return;
+  const project = _activeProjectName;
+  if (!(await _checkBlenderReady()) || project !== _activeProjectName) return;
   const projectTextures = _store.get('atelier.blenderProjectTextures') !== '0';
-  if (projectTextures && !force && !(await _confirmAction(`Extracting "${name}" will add its textures to this project for painting in Blender. You can turn this off in Settings → Behaviour & motion.\n\nContinue?`, 'Edit in Blender?', 'Extract', 'default')))
+  if (projectTextures && !force && !(await _confirmAction('Extracting "' + name + '" will add its textures to this project for painting in Blender. You can turn this off in Settings → Behaviour & motion.\n\nContinue?', 'Edit in Blender?', 'Extract', 'default')))
     return;
-  const t = toastSpinner(`Preparing ${name} for Blender…`);
-  setStatus(`Preparing ${name} for Blender…`);
+
+  const progress = toastSpinner('Preparing ' + name + ' for Blender…');
+  const stage = message => { progress.lastElementChild.textContent = message; };
+  const prepare = inspect => api('/api/mesh_blend_extract', {
+    project, method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({game_rel, force:inspect ? 1 : 0, project_textures:projectTextures}),
+  });
+  let prepared = false;
   try {
-    const res = await api("/api/mesh_blend_extract", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel, force: force ? 1 : 0, project_textures: projectTextures }),
-    });
-    setStatus("");
-    if (!res.ok) {
-      if (res.can_force) {
-        // The preflight refuses formats the rebuilder can't pack. Extracting anyway is useful for
-        // INSPECTING such a mesh, so offer it -- but say plainly that a build will not work.
-        t.resolve(res.error || 'Extraction needs confirmation', 'warning', 8000);
-        if (await _confirmAction(`${res.error}\n\nExtract it anyway for inspection? A build will fail.`, 'Extract for inspection?', 'Extract'))
-          return meshBlendExtract(game_rel, name, true);
+    let res = await prepare(force);
+    if (!res.ok && res.can_force && !force && project === _activeProjectName) {
+      stage(name + ' can only be inspected.');
+      const body = blendInspectionReason(res.error) + '\n\nYou can view this mesh in Blender, but Atelier cannot build the edited mesh for the game.';
+      if (!(await _confirmAction(body, 'Extract for inspection?', 'Inspect in Blender', 'default'))) {
+        progress.remove();
         return;
       }
-      t.resolve(res.error || "extract failed", "error", 8000);
+      force = true;
+      stage('Preparing ' + name + ' for inspection…');
+      res = await prepare(true);
+    }
+    if (!res.ok) {
+      progress.resolve(res.error || 'Could not prepare the mesh.', 'error', 8000);
       return;
     }
-    const n = (res.textures || []).length, m = (res.materials || []).length;
-    t.resolve(`${name} ready in Blender — ${m} material${m === 1 ? "" : "s"}, ${n} texture${n === 1 ? "" : "s"}`, "success", 6000);
-    // Blender keeps painted pixels only in memory for LINKED images: saving the .blend does not
-    // save them, and reopening silently restores the original. Say so once, up front, because
-    // the failure is invisible until the user has already lost the work.
-    toast(projectTextures ? "Painted textures must be saved in Blender (Image ▸ Save) — saving the .blend alone isn't enough" :
-      'Textures are packed in the Blender file. Only the model was added to your project.', "info", 12000);
-    (res.warnings || []).slice(0, 4).forEach(w => toast(w, "warning", 9000));
+    prepared = true;
+    if (project !== _activeProjectName) {
+      progress.resolve(name + ' was prepared in ' + project + '. Reopen that project to launch Blender.', 'warning', 8000);
+      return;
+    }
     refreshSidebarEntry(game_rel, name, skinIdFromPath(nav.path));
     renderGrid();
-    openBlend(game_rel);   // This action explicitly opens the model in Blender.
-  } catch (e) {
-    setStatus("");
-    t.resolve(`Error: ${e.message}`, "error");
+    stage('Opening ' + name + ' in Blender…');
+    await requestBlendOpen(game_rel, project);
+    const n = (res.textures || []).length, m = (res.materials || []).length;
+    // The server confirms a launch request, not that Blender has loaded or applied the mesh.
+    progress.resolve(force ? name + ' sent for inspection only. This mesh cannot be rebuilt.'
+      : name + ' sent to Blender · ' + m + ' material' + (m === 1 ? '' : 's') + ', ' + n + ' texture' + (n === 1 ? '' : 's'),
+      force ? 'warning' : 'success', 6000);
+    toast(projectTextures ? "Save painted textures in Blender with Image → Save. Saving the .blend alone isn't enough."
+      : 'Textures are packed in the Blender file. Only the model was added to your project.', 'info', 12000);
+    (res.warnings || []).slice(0, 4).forEach(w => toast(w, 'warning', 9000));
+  } catch (error) {
+    progress.resolve((prepared ? name + ' was prepared but could not open. ' : 'Could not prepare ' + name + '. ') + error.message, 'error', 8000);
   }
 }
 
+async function requestBlendOpen(game_rel, project) {
+  const result = await api('/api/open_blend?game_rel=' + encodeURIComponent(game_rel), {project});
+  if (!result?.ok) throw Error(result?.error || 'Could not open the .blend file.');
+}
+
 async function openBlend(game_rel) {
-  if (!(await _checkBlenderReady())) return;
-  api(`/api/open_blend?game_rel=${encodeURIComponent(game_rel)}`).then(r => {
-    if (r && !r.ok) toast(r.error || "could not open the .blend", "warning");
-  });
+  const project = _activeProjectName;
+  if (!(await _checkBlenderReady()) || project !== _activeProjectName) return;
+  try { await requestBlendOpen(game_rel, project); }
+  catch (error) { toast(error.message, 'warning'); }
 }
 
 function handleAssetClick(item) {

@@ -10,13 +10,23 @@ def run_texture_workflow_checks(context, url, report, checks):
     tab.on('pageerror', lambda error: errors.append(str(error)))
     key = 'atelier.blenderProjectTextures'; saved = None
     tab.route('**/api/blender_status', lambda route: route.fulfill(json={'ok': True}))
+    launches = []
     def extract(route):
         extracts.append(route.request.post_data_json)
+        if extracts[-1]['game_rel'] == 'Fixtures/SK_Cloth' and not extracts[-1]['force']:
+            route.fulfill(json={'ok':False, 'can_force':True, 'error':
+                'SK_Cloth: NOT SUPPORTED\n  - cloth: sections carry cloth mapping data (vertex-indexed; a rebuild invalidates it)\n'
+                '  ! morphs: Morph targets are preserved\n  1 LOD(s), 18 material(s)'})
+            return
         route.fulfill(json={'ok': True, 'blend': 'fixture.blend', 'textures': ['Textures/T_Body'],
                            'materials': ['Body'], 'warnings': [], 'project_textures': extracts[-1]['project_textures']})
     tab.route('**/api/mesh_blend_extract', extract)
     def open_blend(route):
-        opened.append(route.request.url); route.fulfill(json={'ok': True})
+        opened.append(route.request.url)
+        if 'Await' in route.request.url:
+            launches.append(route)
+        else:
+            route.fulfill(json={'ok': True})
     tab.route('**/api/open_blend?*', open_blend)
     def replace(route):
         replacements.append(route.request.post_data_buffer)
@@ -42,6 +52,35 @@ def run_texture_workflow_checks(context, url, report, checks):
         assert extracts[-1]['project_textures'] is False
         tab.wait_for_function('document.body.textContent.includes("Textures are packed in the Blender file")')
         assert opened
+        tab.evaluate("""() => { window.handoff = meshBlendExtract('Fixtures/SK_Await','Await model'); }""")
+        progress = tab.locator('#toast-area .toast').filter(has_text='Await model')
+        progress.filter(has_text='Opening').wait_for(timeout=5000)
+        assert len(launches) == 1 and progress.count() == 1
+        assert progress.get_attribute('data-operation-state') == 'busy'
+        progress.evaluate('node => window.handoffNode = node')
+        launches.pop().fulfill(json={'ok': False, 'error': 'Fixture launch failed'})
+        tab.evaluate('handoff')
+        assert progress.count() == 1 and progress.evaluate('node => window.handoffNode === node')
+        assert progress.get_attribute('data-operation-state') == 'error'
+        assert 'Fixture launch failed' in progress.inner_text()
+        checks.append('Blender keeps one progress row through the launch response; a failed open never claims success')
+
+        tab.emulate_media(reduced_motion='reduce')
+        tab.evaluate("""() => { window.inspection = meshBlendExtract('Fixtures/SK_Cloth','Cloth model'); }""")
+        tab.locator('#atelier-confirm-title').filter(has_text='Extract for inspection').wait_for(timeout=5000)
+        dialog = tab.locator('#atelier-confirm-body')
+        assert 'cloth' in dialog.inner_text().lower() and 'vertices' in dialog.inner_text()
+        assert 'cannot' in dialog.inner_text() and 'morphs' not in dialog.inner_text()
+        assert tab.locator('#atelier-confirm-ok').inner_text() == 'Inspect in Blender'
+        tab.screenshot(path=str(report/'blender-cloth-inspection.png'), animations='disabled')
+        tab.locator('#atelier-confirm-ok').click()
+        tab.evaluate('inspection')
+        assert extracts[-1]['force'] == 1
+        notice = tab.locator('#toast-area .toast').filter(has_text='Cloth model')
+        assert notice.count() == 1 and notice.get_attribute('data-operation-state') == 'warning'
+        assert 'inspection only' in notice.inner_text().lower()
+        tab.emulate_media(reduced_motion='no-preference')
+        checks.append('With motion off, the cloth blocker explains the missing rebuild and opens only after an explicit inspection choice')
         control.evaluate("node=>{node.checked=true;node.dispatchEvent(new Event('change',{bubbles:true}));}")
         with tab.expect_response('**/api/open_blend?*'):
             tab.evaluate("meshBlendExtract('Fixtures/SK_Body','Fixture model',true)")
