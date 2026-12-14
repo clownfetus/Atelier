@@ -33,6 +33,12 @@ theme, density and motion. Mark the **result** of each applicable check as
 passed, failed or not verified. Do not promote an idea, screenshot or previous
 release to a current pass.
 
+For the visual pass, compare the first usable screen and a scrolled task
+state at the same sizes. Check that the selected asset, action and status still
+read in that order after rows load, text wraps or optional art disappears.
+Keep List, Library and inspector scrolling native; an animation must not
+delay a wheel, touch or keyboard scroll.
+
 1. Follow [development setup](DEVELOPMENT.md). Run
    `python tests/browser_smoke.py --interface-roles-only --report-dir <fresh-dir>`.
    Compare `interface-pairs.json`, `interface-custom.json`, `interface-art-*.png`,
@@ -155,6 +161,13 @@ trapping its footer. A dense list is a user choice, not an automatic change
 of data or selection. Resize must never move a destructive action into the
 position of the routine action.
 
+Open a working screen on its task, not a splash or decorative introduction.
+Lead sections with plain sentence-case headings. Prefer the existing group,
+body and secondary sizes for ordinary copy; paths, live counts and the
+workspace title retain their dedicated roles. Put explanatory paragraphs and
+lists at the same reading size. Keep compact technical labels when they
+improve scanning without obscuring the action.
+
 ### Shape and surface
 
 | Role | Token and current recipe | Meaning |
@@ -174,6 +187,11 @@ readable HUD controls need opaque plates over busy content. No mandatory
 blur. Require measured orientation benefit and matched paint evidence before
 introducing a backdrop filter. Keep `--studio-layer-*` bands for stacking;
 visual elevation does not change keyboard ownership.
+
+A chip needs a job: a choice you can operate, or a status that changes what
+you can do. Use unframed text for passive metadata; do not add a status
+badge, numbered heading or extra outline for decoration. Compare the compact
+screen with and without any new container before keeping it.
 
 Texture blue `#4F80CC`, mesh teal `#45AB91` and material copper `#EB9A72`
 belong to the brand. Legacy `--bg`, `--bg2`, `--bg3`, `--text` and `--acc`
@@ -630,6 +648,10 @@ Network requests have time/size limits, an explicit HTTPS source allowlist, redi
 `/api/browse` keeps existing names, paths and type identifiers and adds optional `thumbnail`/`hero_fallback` fields plus display labels. The two new GET endpoints have no project writes. New previews do not enter imported assets, sidecars, built containers or mods folders.
 
 ## Loading, outcomes and return
+
+The workspace-first, readable copy and below-the-fold review checks were
+cross-checked against [Gemini's frontend design guide](https://github.com/google-gemini/demolab/blob/dbb8bb45b23a2bd19c61223559b1e2ba84c18089/skills/gemini-frontend-design/SKILL.md).
+Its marketing hero layouts and fixed web type counts are not Atelier defaults.
 
 For export, show what was requested and what actually happened. Preserve
 skipped items, failures and recovery actions. Tie any result glyph to the
