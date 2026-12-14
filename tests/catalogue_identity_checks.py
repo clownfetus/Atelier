@@ -66,7 +66,9 @@ def run_catalogue_identity_checks(context, url, report, checks):
         project_header = quote(tab.evaluate('atelierProject()'), safe='')
         pixel_ratio = tab.evaluate('devicePixelRatio')
         sharp = '?sharp=1'
-        stored = tab.evaluate("Object.fromEntries(['homePins.v1','motion'].map(k=>['atelier.'+k,localStorage.getItem('atelier.'+k)]))")
+        stored = tab.evaluate("(keys)=>Object.fromEntries([...keys, 'atelier.continue.' + atelierProject() + '.v1', "
+                              "'atelier.editors.' + atelierProject() + '.v1'].map(key=>[key,localStorage.getItem(key)]))",
+                              ['atelier.homePins.v1', 'atelier.motion'])
         tab.wait_for_selector('#mod-tray-heroes .hero-chip-art')
         assert tab.locator('#mod-tray-heroes').inner_text() == 'Magik'
         assert tab.locator('#mod-tray-heroes img').get_attribute('src') == '/api/catalogue/hero/1029/lord'
@@ -96,6 +98,11 @@ def run_catalogue_identity_checks(context, url, report, checks):
         assert chips.first.evaluate(measure) == single
         assert rows.get_attribute('data-token') == 'paint'
         checks.append('Mod tray hero filters include excluded edits, preserve their inclusion state, and keep names compact with dividers when more than one hero is present')
+        # Earlier suites share this browser context and deliberately leave a
+        # resumable Studio section in the same project. Select this fixture's
+        # edit explicitly rather than testing the previous suite's bookmark.
+        tab.evaluate("(path)=>AtelierRoster.rememberEditor(path, 'material')", material)
+        tab.wait_for_function("(path)=>AtelierRoster.currentSession()?.game_rel===path", arg=material)
         tab.wait_for_selector('#continue-ribbon p .hero-chip-art')
         assert tab.locator('#continue-ribbon > img').get_attribute('src') == '/api/catalogue/badge/1029100'
         tab.evaluate("pushNav({path:'Characters/1029/1029100'})")
