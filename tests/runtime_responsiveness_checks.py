@@ -258,6 +258,21 @@ def route_ownership(context, url, checks):
                 item['game_rel'] for item in items if item['selected']]
             assert page.evaluate('JSON.stringify(_captureExportReview())') == before
             assert not writes
+        # Content visibility must not turn an offscreen edit into a missing
+        # keyboard stop or change the scroll extent substantially on reveal.
+        tray = page.locator('#sidebar-list')
+        end = tray.locator('.sb-item').last
+        assert end.evaluate("row => getComputedStyle(row).contentVisibility") == 'auto'
+        size = tray.evaluate('list => list.scrollHeight')
+        end.locator('.sb-clear').focus()
+        page.keyboard.press('Tab')
+        expect(end.locator('.sb-check')).to_be_focused()
+        expect(end.locator('.sb-check')).to_be_in_viewport(ratio=1)
+        assert abs(tray.evaluate('list => list.scrollHeight') - size) < size * .02
+        tray.locator('.sb-item').first.locator('.sb-check').focus()
+        expect(tray.locator('.sb-item').first.locator('.sb-check')).to_be_in_viewport(ratio=1)
+        assert page.evaluate('JSON.stringify(_captureExportReview())') == before
+        assert not writes
         checks.append('Back and Forward preserve selection and do not touch tray or dock rows, announce edits '
                       'or set root direction with 0, 50 and 394 edits')
 

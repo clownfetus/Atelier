@@ -89,6 +89,10 @@
 #tray-menu-btn,#tray-controls-toggle,#tray-include-all { background:transparent; }
 #sidebar-list { padding-inline:12px; }
 #sidebar-list .sb-item {
+  /* Keep every edit in the tab order and export model, but let the browser
+     skip offscreen thumbnails. The 36px thumb sets the row's content height. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 36px;
   padding-inline:4px;
   border:0;
   border-radius:0;
