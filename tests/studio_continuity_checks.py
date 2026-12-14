@@ -311,6 +311,7 @@ def editing(context, url, report):
     strength.press('Control+z')
     expect(strength).to_have_value(initial)
     assert not writes
+    drag_probe(page, strength, 'recolour-strength')
     strength.fill('55')
     rail = page.locator('#viewport-task-rail')
     apply = rail.get_by_role('button', name='Apply recolour')

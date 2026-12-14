@@ -583,6 +583,8 @@ function renderVfxEditor() {
   controls.innerHTML = h; body.replaceChildren();
   if (window.AtelierMotionboard) AtelierMotionboard.mount(body, v, {
     setValue:vfxVal, restore:restoreVfxTrack, savedGroup:i=>v.savedGroups[i], isDirty:()=>_vfxDirty(),
+    beginPoint:(group, stop, channel) => _vfxHistory?.beginGesture('vfx:' + group + ':' + stop + ':' + channel),
+    endPoint:() => _vfxHistory?.endStep(),
   }, controls); else body.append(controls);
   v.groups.forEach((g, gi) => {
     if (g.channels === 4) { const el = document.getElementById("vgrad" + gi); if (el) el.style.background = _vfxGradCss(g); }

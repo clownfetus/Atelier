@@ -7,7 +7,7 @@ from pathlib import Path
 import statistics
 
 
-def drag_probe(page, control, surface, *, handle=None, area=None):
+def drag_probe(page, control, surface, *, handle=None, area=None, y_ratio=.5, point=None):
     destination = os.environ.get('ATELIER_STUDIO_DRAG_REPORT')
     if not destination:
         return
@@ -19,6 +19,8 @@ def drag_probe(page, control, surface, *, handle=None, area=None):
     page.wait_for_function("window.AtelierMotionPolicy?.mode() === 'off'")
     control.scroll_into_view_if_needed()
     active = handle or control
+    if handle:
+        active.scroll_into_view_if_needed()
     active.evaluate("""node => {
       const probe = window.__studioDrag = {active:false, frame:[], down:[], up:[], moves:[], transitions:[]};
       probe.abort = new AbortController();
@@ -35,11 +37,18 @@ def drag_probe(page, control, surface, *, handle=None, area=None):
         box = active.bounding_box()
         track = area.bounding_box() if area else box
         x = box['x'] + box['width'] * (.5 if handle else (.25 if index % 2 == 0 else .75))
-        y = box['y'] + box['height'] * .5
+        y = box['y'] + box['height'] * y_ratio
         target = track['x'] + track['width'] * (.78 if index % 2 == 0 else .22)
+        target_y = y
+        if point:
+            # Live plots redraw their handles. Find the current handle each time.
+            dot = point.bounding_box()
+            x = target = dot['x'] + dot['width'] / 2
+            y = dot['y'] + dot['height'] / 2
+            target_y = track['y'] + track['height'] * (.35 if index % 2 == 0 else .65)
         page.mouse.move(x, y)
         page.mouse.down()
-        page.mouse.move(target, y, steps=3)
+        page.mouse.move(target, target_y, steps=3)
         page.mouse.up()
         values.append(float(control.evaluate("el => el.value || el.getAttribute('aria-valuenow')")))
     metrics = page.evaluate("""async () => {
@@ -50,6 +59,7 @@ def drag_probe(page, control, surface, *, handle=None, area=None):
       return {frames:probe.frame, starts:probe.down, ends:probe.up, moves:probe.moves, transitions:probe.transitions};
     }""")
     settled = float(control.evaluate("el => el.value || el.getAttribute('aria-valuenow')"))
+    page.screenshot(path=str(path / (surface + '-off.png')))
     setting.select_option(old_motion, force=True)
     times = metrics.pop('frames')
     intervals = [round(b-a, 3) for a, b in zip(times, times[1:])]
@@ -61,3 +71,4 @@ def drag_probe(page, control, surface, *, handle=None, area=None):
     assert len(metrics['moves']) >= 32, surface
     assert min(values[::2]) > max(values[1::2]) and settled == values[-1], (surface, values, settled)
     assert not metrics['transitions'], (surface, metrics['transitions'])
+    return len(metrics['ends'])

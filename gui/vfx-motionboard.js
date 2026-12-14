@@ -193,7 +193,7 @@
       const count = groups.filter(D.modified).length;
       const dirty = get('mb-dirty'), hasDraft = callbacks.isDirty();
       dirty.dataset.state = hasDraft ? 'draft' : count ? 'saved' : 'original';
-      dirty.textContent = hasDraft ? 'Unsaved changes' : count ? count + (count === 1 ? ' saved track' : ' saved tracks') : 'Game original';
+      dirty.textContent = hasDraft ? 'Preview · Unsaved' : count ? 'Applied to project · ' + count + (count === 1 ? ' track' : ' tracks') : 'Game original';
       get('mb-view-source').textContent = {original:'Original', edited:'Edited', compare:'Original / Edited'}[state.compare];
       for (const node of legacy.querySelectorAll('[data-vfx-group]')) node.hidden = !get('mb-all-controls').checked && Number(node.dataset.vfxGroup) !== i;
       if (rebuild) {
@@ -308,6 +308,7 @@
       updateTime(true);
     }
     function renderRows() {
+      if (drag && !drag.scrub) callbacks.endPoint?.();
       rowAbort.abort(); rowAbort=new AbortController(); drag=null;
       const rowOn=(node,name,fn)=>on(node,name,fn,{signal:rowAbort.signal});
       const container = get('mb-tracks'); container.replaceChildren(); rows.clear();
@@ -342,6 +343,7 @@
           const point = event.target.closest('[data-mb-point]');
           if (point && state.compare !== 'original') {
             choose(key, Number(point.dataset.mbPoint), Number(point.dataset.mbChannel));
+            callbacks.beginPoint?.(activeGroup().i, state.point, state.channel);
             const rect = svg.getBoundingClientRect();
             drag = {key, id:event.pointerId, bounds: {...rows.get(key).bounds}, top:rect.top, height:rect.height};
           } else {
@@ -366,7 +368,7 @@
           drag = null;
           if (svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
           if (scrubbing) updateTime(true);
-          else plot(key);
+          else { callbacks.endPoint?.(); plot(key); }
           schedule();
         };
         rowOn(svg, 'pointerup', release); rowOn(svg, 'pointercancel', release); rowOn(svg, 'lostpointercapture', release);
@@ -655,7 +657,11 @@
         if (index == null) for (const key of rows.keys()) plot(key); else if (groups[index]) plot(D.key(groups[index]));
         refreshInspector(false, forceValue); updateTime(true); schedule();
       },
-      destroy() { disposed = true; remember(); cancelAnimationFrame(raf); compareDetent?.destroy?.(); abort.abort(); rowAbort.abort(); resize.disconnect(); visibility.disconnect(); theme.disconnect(); rows.clear(); root.remove(); },
+      destroy() {
+        if (drag && !drag.scrub) callbacks.endPoint?.();
+        disposed = true; remember(); cancelAnimationFrame(raf); compareDetent?.destroy?.();
+        abort.abort(); rowAbort.abort(); resize.disconnect(); visibility.disconnect(); theme.disconnect(); rows.clear(); root.remove();
+      },
     };
     return current;
   }

@@ -14,8 +14,17 @@
     let cursor = -1;
     let lastKey = '';
     let lastAt = 0;
+    let heldKey = '';
+
+    // A captured pointer can pause longer than the typing window. Explicit
+    // gestures remain one step until release, cancellation or a different key.
+    function beginGesture(key) {
+      endStep();
+      heldKey = key;
+    }
 
     function endStep() {
+      heldKey = '';
       lastKey = '';
       lastAt = 0;
     }
@@ -29,10 +38,10 @@
     function record(snapshot, key = '') {
       if (snapshot == null) return;
       const now = Date.now();
-      if (!key) endStep();
+      if (!key || (heldKey && heldKey !== key)) endStep();
       if (cursor >= 0 && JSON.stringify(snapshot) === JSON.stringify(entries[cursor])) return;
       const copy = clone(snapshot);
-      if (cursor >= 0 && key && key === lastKey && now - lastAt <= coalesceMs && cursor === entries.length - 1) {
+      if (cursor >= 0 && key && key === lastKey && (heldKey === key || now - lastAt <= coalesceMs) && cursor === entries.length - 1) {
         entries[cursor] = copy;
         lastAt = now;
         return;
@@ -64,6 +73,7 @@
     return {
       reset,
       record,
+      beginGesture,
       endStep,
       undo,
       redo,

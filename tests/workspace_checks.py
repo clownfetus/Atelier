@@ -627,6 +627,8 @@ def run_workspace_checks(context, url, report, checks):
         page.locator('#viewport-play').evaluate('el=>el.click()')
         assert page.locator('#viewport-play').get_attribute('aria-pressed') == 'false'
         before = sleep_when_static()
+        from studio_drag_probe import drag_probe
+        drag_probe(page, page.locator('#viewport-scrub'), 'studio-playhead')
         page.locator('#viewport-scrub').evaluate("""el=>{el.value='0.75';el.dispatchEvent(new Event('input',{bubbles:true}));}""")
         page.wait_for_function('n=>__workspace.renderCount()>n', arg=before)
         sleep_when_static()

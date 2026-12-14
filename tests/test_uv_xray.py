@@ -274,6 +274,7 @@ window.__uvTest = {
             from lifecycle_browser_checks import check_uv_keyboard
             check_uv_keyboard(page)
             page.select_option('#viewport-uv-zoom','4')
+            drag_probe(page, page.locator('#viewport-uv-opacity'), 'uv-overlay')
             page.locator('#viewport-uv-opacity').fill('0')
             with page.expect_download() as download:
                 page.click('#viewport-uv-export')

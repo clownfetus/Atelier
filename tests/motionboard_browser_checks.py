@@ -118,6 +118,15 @@ def run_motionboard_checks(page, context, url, report, checks):
             assert tab.evaluate('_vfxSnapshot(vfxEditor)') == before
             checks.append('Keyboard selection moves one matching static edge from the timeline label to its inspector, without editing the asset')
             check_plot_scrubbing(tab, report, checks)
+            from studio_drag_probe import drag_probe
+            playhead = tab.locator('#mb-scrub')
+            drag_probe(tab, playhead, 'motionboard-ruler')
+            drag_probe(tab, playhead, 'motionboard-plot', handle=tab.locator('.mb-track[data-track-key="3"] svg'), y_ratio=.07)
+            playhead.press('Home')
+            playhead.press('c')
+            expect(tab.locator('[data-mb-compare="compare"]')).to_have_attribute('aria-pressed','true')
+            playhead.press('c')
+            expect(tab.locator('[data-mb-compare="edited"]')).to_have_attribute('aria-pressed','true')
             row=tab.locator('.mb-track[data-track-key="7"]')
             row.get_by_role('button',name='Move up',exact=False).click()
             row.get_by_role('button',name='Hide graph',exact=False).click()
@@ -147,10 +156,33 @@ def run_motionboard_checks(page, context, url, report, checks):
 
             select_opacity()
             svg=tab.locator('.mb-track[data-track-key="3"] svg')
-            point=svg.locator('[data-mb-point="2"]');bounds=point.bounding_box()
+            point=svg.locator('[data-mb-point="2"]')
+            point.scroll_into_view_if_needed()
+            point_steps = drag_probe(tab, tab.locator('#mb-value'), 'motionboard-point', handle=svg, point=point)
+            if point_steps:
+                for _ in range(point_steps):
+                    tab.locator('#vfx-undo').click()
+                assert tab.evaluate('vfxEditor.groups[1].stops[2][0]') == .5
+                point.scroll_into_view_if_needed()
+            bounds=point.bounding_box()
+            assert point.evaluate('el => { const r=el.getBoundingClientRect(); return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("[data-mb-point]")===el; }')
             tab.mouse.move(bounds['x']+bounds['width']/2,bounds['y']+bounds['height']/2)
-            tab.mouse.down();tab.mouse.move(bounds['x']+bounds['width']/2,bounds['y']-10,steps=3);tab.mouse.up()
-            assert tab.evaluate('vfxEditor.groups[1].stops[2][0]')!=.5
+            tab.mouse.down()
+            tab.mouse.move(bounds['x']+bounds['width']/2,bounds['y']-3)
+            # A held handle is still one edit after the keyboard coalescing window.
+            tab.evaluate('window.__realNow=Date.now; Date.now=()=>window.__realNow()+800')
+            try:
+                tab.mouse.move(bounds['x']+bounds['width']/2,bounds['y']-10,steps=3)
+            finally:
+                tab.mouse.up()
+                tab.evaluate('Date.now=window.__realNow; delete window.__realNow')
+            adjusted = tab.evaluate('vfxEditor.groups[1].stops[2][0]')
+            assert adjusted != .5
+            tab.locator('#vfx-undo').click()
+            assert tab.evaluate('vfxEditor.groups[1].stops[2][0]') == .5
+            tab.locator('#vfx-redo').click()
+            assert tab.evaluate('vfxEditor.groups[1].stops[2][0]') == adjusted
+            checks.append('A point drag spanning the keyboard coalescing window remains one undoable gesture')
             tab.locator('#mb-value').fill('.375')
             tab.locator('summary').filter(has_text='Gradient & numeric controls').click()
             legacy=tab.locator('[data-vfx-group="1"] input[data-vfx-stop="2"]')

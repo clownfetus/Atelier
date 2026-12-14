@@ -1,0 +1,48 @@
+/* Clip and track controls share a status lane, not an editing model.  Keep
+   each editor's compact breakpoint and exact playhead calculations. */
+@media (min-width:901px) and (min-height:621px) {
+  :is(#audio-studio-dialog, #vfx-overlay.has-motionboard) :is(.as-clip-head, .mb-toolbar, .as-foot-actions, .vfx-actions) {
+    gap:var(--control-gap,8px);
+  }
+  :is(#audio-studio-dialog, #vfx-overlay.has-motionboard) :is(.as-edit-state, #mb-dirty, #as-status, #vfx-status) {
+    font:var(--type-secondary,var(--studio-type-detail));
+    overflow-wrap:anywhere;
+  }
+  :is(#audio-studio-dialog, #vfx-overlay.has-motionboard) :is(.as-ab-segment, .mb-compare) {
+    flex:none;
+    font:var(--type-group,var(--studio-type-label));
+  }
+  :is(#audio-studio-dialog, #vfx-overlay.has-motionboard) :is(.as-transport, .mb-transport) {
+    font:var(--type-body,var(--studio-type-body));
+  }
+  :is(#audio-studio-dialog, #vfx-overlay.has-motionboard) :is(.as-foot, .mat-foot) {
+    padding:10px 16px; gap:var(--control-gap,8px); background:var(--surface-pane,var(--bg2));
+  }
+  :is(#audio-studio-dialog, #vfx-overlay.has-motionboard) :is(.as-foot-actions, .vfx-actions, .as-ab-segment, .mb-compare) button {
+    min-height:var(--control-height,32px); white-space:nowrap;
+  }
+}
+:is(#audio-studio-dialog, #vfx-overlay.has-motionboard) :is(.as-transport, .mb-transport) output,
+#as-time, #mb-time, #as-gain-out, #mb-value { font-variant-numeric:tabular-nums; }
+#as-wave-wrap, #as-wave-canvas, #as-gain, #mb-scrub, .mb-track svg, .mb-track .mb-playhead,
+.mb-track svg :is(path,circle,line) { transition:none; }
+#as-wave-wrap:active, #mb-scrub:active, .mb-track svg:active {
+  outline:2px solid var(--focus-ink,var(--acc)); outline-offset:-2px;
+}
+@media (min-width:781px) and (min-height:541px) {
+  /* Reserve the same header when the next clip is still decoding. */
+  #audio-studio-dialog .as-clip-head { min-height:calc(var(--control-height,32px) + 6px); }
+}
+@media (max-width:780px), (max-height:540px) {
+  #audio-studio-dialog #as-audio-mod-tools span { display:none; }
+  #audio-studio-dialog .as-foot-actions { gap:4px; flex-wrap:nowrap; }
+  #audio-studio-dialog :is(.as-foot-actions, .as-head-actions) .btn { white-space:nowrap; }
+  #audio-studio-dialog #as-status, #vfx-overlay.has-motionboard #mb-dirty { font-size:var(--studio-text-micro); }
+}
+@media (max-width:540px) {
+  #audio-studio-dialog #as-tool-pill { max-width:9em; overflow:hidden; text-overflow:ellipsis; }
+  #audio-studio-dialog .as-foot { flex-wrap:wrap; justify-content:flex-end; }
+  #audio-studio-dialog #as-status { width:100%; max-height:1.35em; }
+  #audio-studio-dialog #as-status:empty { display:none; }
+  #audio-studio-dialog .as-foot-actions .btn { gap:3px; padding-inline:4px; font-size:var(--studio-text-detail); }
+}
