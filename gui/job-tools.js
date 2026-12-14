@@ -145,8 +145,9 @@
     if (response.job) notify(response.job);
     return response;
   }
-  function current(kind, project = window.atelierProject()) {
-    return [...live.values()].find(job => job.project === project && job.kind === kind && active.has(job.state));
+  function current(kind, project = window.atelierProject(), id) {
+    return [...live.values()].find(job => job.project === project && job.kind === kind &&
+      active.has(job.state) && (id === undefined || job.id === id));
   }
   function hide() {
     overlay.classList.remove('active');

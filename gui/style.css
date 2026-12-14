@@ -1694,8 +1694,23 @@ progress:not([value]) { display: none; }
 .repatch-desc strong { color: var(--text); font-weight: 600; }
 .repatch-pickers { display: flex; flex-wrap: wrap; gap: 8px; }
 .repatch-batch { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-.repatch-batch p { flex: 1 1 220px; }
+.repatch-batch p { flex: 1 1 180px; }
 .repatch-batch .repatch-option { flex: 1 0 100%; }
+.repatch-batch .btn { justify-content: center; }
+@media (min-width: 561px) {
+  /* Switching destination changes a label, not either button's position. */
+  #repatch-fix-folder { min-width: 12em; }
+}
+@media (max-width: 560px) {
+  .repatch-batch p { flex-basis: 100%; }
+  .repatch-batch .btn { flex: 1 1 0; white-space: normal; padding-inline: 6px; }
+}
+.repatch-carbon { flex: none; align-self: center; margin-inline-start: auto; color: var(--muted); }
+.repatch-sheet:nth-child(2) { color: var(--acc); }
+.repatch-pocket { display: none; fill: var(--bg); }
+#repatch-replace-folder:checked ~ .repatch-carbon .repatch-sheet:first-child { transform: translateY(-4px); }
+#repatch-replace-folder:checked ~ .repatch-carbon .repatch-sheet:nth-child(2) { transform: translateX(-4px); }
+#repatch-replace-folder:checked ~ .repatch-carbon .repatch-pocket { display: block; }
 #repatch-package-row label { display: block; margin-bottom: 4px; font-size: var(--studio-text-detail); }
 .repatch-lock-label { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; color: var(--muted); font-size: var(--studio-text-detail); }
 .repatch-file-pill {
@@ -1741,7 +1756,18 @@ progress:not([value]) { display: none; }
 .repatch-result-card[data-state="error"] { border-left-color: var(--status-error, var(--md-sys-color-error)); }
 .repatch-result-card[data-state="busy"] { border-left-color: var(--acc); position: relative; }
 .repatch-progress-line { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
-.repatch-progress-line .spinner { width: 14px; height: 14px; }
+.repatch-progress-line .spinner { width: 14px; height: 14px; flex: none; }
+.repatch-bookmark {
+  order: -1; flex: 0 0 auto; max-width: 42%; padding: 3px 12px 3px 8px;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);
+  font: var(--studio-type-detail); font-weight: 600;
+}
+@media (forced-colors: active) {
+  .repatch-bookmark { border: 1px solid CanvasText; clip-path: none; }
+  .repatch-carbon { stroke: CanvasText; }
+  .repatch-pocket { fill: Canvas; }
+}
 .repatch-result-card progress {
   display: block; width: 100%; height: 6px; margin-top: 9px;
   appearance: none; border: 0; border-radius: 2px; background: var(--border);

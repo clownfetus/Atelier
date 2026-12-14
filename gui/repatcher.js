@@ -9,6 +9,41 @@
   const fixFolder = document.getElementById("repatch-fix-folder");
   const replaceFolder = document.getElementById("repatch-replace-folder");
 
+  const forcedColours = matchMedia("(forced-colors: active)");
+  function canMove() {
+    return !document.hidden && !forcedColours.matches && _repatchOverlay.classList.contains("active") &&
+      window.AtelierMotionPolicy?.mode?.() === "full";
+  }
+
+  // Cues decorate the actual setting/job. No animation owns a state change.
+  function settle(piece, from, duration) {
+    if (!canMove() || !piece?.animate) return;
+    try {
+      for (const cue of piece.getAnimations()) cue.cancel();
+      piece.animate([{translate: from}, {translate: "0 0"}], {
+        duration, easing: window.AtelierMotion?.ease?.standard || "ease-out",
+      });
+    } catch (_) { /* The final pose and label are already in place. */ }
+  }
+
+  function stopCues() {
+    for (const piece of _repatchOverlay.querySelectorAll(".repatch-sheet, .repatch-bookmark, .repatch-reviewed")) {
+      if (piece.classList.contains("repatch-reviewed")) window.AtelierMotion?.unfoldStop?.(piece);
+      else for (const cue of piece.getAnimations()) cue.cancel();
+    }
+  }
+
+  function revealReceipt(details) {
+    if (!canMove() || !details.querySelector(".repatch-mod-list > *") ||
+        _repatchOverlay.querySelector("button:hover") || details.matches(":hover")) return;
+    try {
+      if (!window.AtelierMotion?.unfold?.(details, "top")) return;
+    } catch (_) { return; } // A display failure cannot invalidate a checked folder.
+    const stop = () => window.AtelierMotion.unfoldStop?.(details);
+    details.addEventListener("pointerenter", stop, {once: true});
+    details.addEventListener("focusin", stop, {once: true});
+  }
+
   function updateBatch() {
     batchButton.disabled = review.busy;
     replaceFolder.disabled = review.busy || review.copiesOnly;
@@ -32,9 +67,13 @@
     if (!keepMode) replaceFolder.checked = false;
   }
 
-  replaceFolder.addEventListener("change", () => {
+  replaceFolder.addEventListener("change", event => {
     if (review.updateSelection) review.updateSelection();
     else updateBatch();
+    if (!event.isTrusted || !canMove()) return;
+    const [original, copy] = _repatchOverlay.querySelectorAll(".repatch-sheet");
+    settle(original, replaceFolder.checked ? "0 4px" : "0 -4px", 160);
+    settle(copy, replaceFolder.checked ? "4px 0" : "-4px 0", 160);
   });
 
   function updateRunLabel() {
@@ -108,15 +147,27 @@
     result.append(document.createElement("br"), add);
   }
 
-  function showProgress() {
+  function showProgress(source) {
     _repatchOverlay.classList.add("active");
+    const line = _repatchOverlay.querySelector(".repatch-progress-line");
+    line?.querySelector(".repatch-bookmark")?.remove();
+    if (line && source && review.update && review.jobId === source.id && review.project === source.project) {
+      const tab = document.createElement("span");
+      tab.className = "repatch-bookmark";
+      tab.textContent = source.label;
+      line.prepend(tab);
+      settle(tab, "0 -4px", 140);
+    }
     document.getElementById("repatch-close").focus({preventScroll: true});
     document.getElementById("repatch-result").scrollIntoView({block: "nearest"});
   }
 
   function openRepatcher(options) {
     const project = window.atelierProject?.();
-    const job = options?.job || window.AtelierJobs?.current?.("repatch", project);
+    const source = options?.job;
+    // Recheck the exact Activity run, never another active job or a stale snapshot.
+    const job = window.AtelierJobs?.current?.("repatch", project, source?.id);
+    if (source && (!job || source.id !== job.id || source.project !== project || source.kind !== job.kind)) return;
     // Hiding the window leaves the existing polling loop, controls and review intact.
     // A folder check may even finish while hidden, with the review ready to reopen.
     if (review?.project === project && (review?.update || review?.hidden) &&
@@ -124,7 +175,7 @@
       review.hidden = false;
       review.fromActivity = !!options?.job;
       if (job) review.update?.(job);
-      showProgress();
+      showProgress(source && job);
       return;
     }
     review = {path: "", busy: false, packages: [], project, fromActivity: !!options?.job};
@@ -160,7 +211,7 @@
     if (job) {
       // A page reload can leave a live job without a local form. Follow its ID only.
       runRepatch(job.label !== "Repatch mod", ["Fix checked mods", "Save repaired copies"].includes(job.label), job);
-      showProgress();
+      showProgress(source && job);
     } else if (options?.repairFolder === true) {
       batchButton.focus();
     }
@@ -182,6 +233,8 @@
   }
 
   function closeRepatcher() {
+    stopCues();
+    _repatchOverlay.querySelector(".repatch-bookmark")?.remove();
     _repatchOverlay.classList.remove("active");
     if (review?.fromActivity) document.getElementById("job-activity")?.focus();
     if (review?.update) review.hidden = true;
@@ -237,6 +290,9 @@
 
   document.getElementById("repatch-close")?.addEventListener("click", closeRepatcher);
   const _repatchOverlay = document.getElementById("repatch-overlay");
+  window.addEventListener("atelier:preferences", stopCues);
+  document.addEventListener("visibilitychange", stopCues);
+  forcedColours.addEventListener("change", stopCues);
   _repatchOverlay?.addEventListener("click", event => {
     if (event.target === _repatchOverlay) closeRepatcher();
   });
@@ -571,6 +627,9 @@
         folderRows(details, r, project);
         result.append(details);
         if (window.AtelierJobs?.repairDiagnostics) result.append(window.AtelierJobs.repairDiagnostics(r));
+        if (!r.batch && r.fixed === undefined && !selected.hidden && project === window.atelierProject?.()) {
+          revealReceipt(details);
+        }
         return;
       }
       const jobId = selected.jobId;

@@ -39,6 +39,12 @@ class RepairActivityTest(unittest.TestCase):
                 const data = url === '/api/jobs' ? {jobs} : {ok:true,job:folder};
                 return {ok:true, json:async()=>structuredClone(data)};
             };
+            window.cues = [];
+            const animate = Element.prototype.animate;
+            Element.prototype.animate = function(frames, options) {
+                if (this.closest('#repatch-overlay')) cues.push([this.getAttribute('class'), options.duration]);
+                return animate.call(this,frames,options);
+            };
         }""")
         for script in ('preferences.js', 'motion/timing.js', 'job-tools.js', 'repatcher.js'):
             page.add_script_tag(path=GUI / script)
@@ -103,6 +109,8 @@ class RepairActivityTest(unittest.TestCase):
         self.assertEqual(ring.evaluate("el=>el.style.getPropertyValue('--job-progress')"), '50%')
         expect(self.row.locator('.job-count')).to_have_text('1 of 2 processed')
         self.row.get_by_role('button', name='Open Repatch').press('Enter')
+        marker = self.result.locator('.repatch-bookmark')
+        expect(marker).to_have_text('Check mods folder')
         expect(self.result.locator('progress')).to_have_attribute('value', '1')
         expect(self.result.locator('.spinner')).to_have_count(0)
         page.evaluate("""() => {
@@ -114,8 +122,10 @@ class RepairActivityTest(unittest.TestCase):
         expect(self.result).to_contain_text('Verifying copies')
         expect(self.result.locator('progress')).to_have_count(0)
         expect(self.result.locator('.spinner')).to_have_count(1)
+        self.assertEqual(page.evaluate('cues'), [['repatch-bookmark', 140]])
         page.locator('#repatch-close').click()
         page.evaluate('openRepatcher()')
+        expect(marker).to_have_count(0)
         page.locator('#repatch-close').click()
         page.evaluate("""() => {
             Object.assign(folder,{state:'succeeded', result:{ok:true,checked:2,fixable:0,packages:[]}});
@@ -124,6 +134,8 @@ class RepairActivityTest(unittest.TestCase):
         expect(self.result).to_contain_text('2 checked')
         expect(ring).to_have_count(0)
         page.evaluate('openRepatcher()')
+        expect(marker).to_have_count(0)
+        self.assertEqual(page.evaluate('cues'), [['repatch-bookmark', 140]])
 
     def test_progress_and_dismissal_fit_the_header_and_dialog(self):
         page = self.page
@@ -142,6 +154,119 @@ class RepairActivityTest(unittest.TestCase):
                 return getComputedStyle(button).borderRadius === getComputedStyle(peer).borderRadius
                     && button.clientHeight === peer.clientHeight && button.scrollWidth <= button.clientWidth;
             }"""))
+
+    def test_job_bookmark_is_static_in_calm_off_and_when_the_system_limits_motion(self):
+        page = self.page
+        page.set_viewport_size({'width': 819, 'height': 614})
+        marker = self.result.locator('.repatch-bookmark')
+        for mode in ('calm', 'off', 'system', 'contrast'):
+            with self.subTest(mode=mode):
+                self.set_motion(mode)
+                self.activity.click()
+                self.row.get_by_role('button', name='Open Repatch').click()
+                expect(marker).to_have_text('Check mods folder')
+                expect(marker).to_be_in_viewport(ratio=1)
+                expect(self.result.locator('progress')).to_have_attribute('value', '1')
+                page.locator('#repatch-close').click()
+                self.assertEqual(page.evaluate('cues'), [])
+        # A handoff from a stale row may not switch to a different current job.
+        self.set_motion('full')
+        page.evaluate("openRepatcher({job: {...folder, id:'stale'}})")
+        expect(page.locator('#repatch-overlay')).to_be_hidden()
+        page.evaluate("project = 'Other'; openRepatcher({job:folder})")
+        expect(page.locator('#repatch-overlay')).to_be_hidden()
+        page.evaluate("""async () => {
+            project = folder.project;
+            const stale = structuredClone(folder);
+            folder.state = 'succeeded';
+            await AtelierJobs.refresh();
+            openRepatcher({job:stale});
+        }""")
+        expect(page.locator('#repatch-overlay')).to_be_hidden()
+        expect(marker).to_have_count(0)
+        self.assertEqual(page.evaluate('cues'), [])
+        self.assertEqual(page.evaluate('posts'), [])
+
+    def set_motion(self, mode):
+        self.page.emulate_media(reduced_motion='reduce' if mode == 'system' else 'no-preference',
+                                forced_colors='active' if mode == 'contrast' else 'none')
+        self.page.evaluate("""mode => {
+            dispatchEvent(new StorageEvent('storage', {key:'atelier.motion',newValue:mode}));
+            cues.length = 0;
+        }""", mode if mode in ('calm', 'off') else 'full')
+
+    def test_hidden_or_interactive_check_does_not_start_a_late_reveal(self):
+        page = self.page
+        page.evaluate("""() => {
+            jobs.length = 0;
+            AtelierJobs.run = () => new Promise(resolve => {window.finish = () => resolve({
+                ok:true, checked:1, fixable:1, folder_token:'t',
+                packages:[{id:'coat',name:'Coat.utoc',ready:true,issues:[]}],
+            });});
+            openRepatcher();
+        }""")
+        check = page.locator('#repatch-batch')
+        check.press('Enter')
+        page.locator('#repatch-close').click()
+        page.evaluate('finish()')
+        page.evaluate('openRepatcher()')
+        expect(self.result).to_contain_text('Coat.utoc')
+        check.press('Enter')
+        page.locator('#repatch-close').hover()
+        page.evaluate('finish()')
+        expect(self.result).to_contain_text('Coat.utoc')
+        self.assertEqual(page.evaluate('cues'), [])
+
+    def test_optional_motion_cannot_turn_a_successful_check_into_an_error(self):
+        page = self.page
+        page.evaluate("""() => {
+            jobs.length = 0;
+            AtelierJobs.run = async () => ({
+                ok:true, checked:1, fixable:1, folder_token:'t',
+                packages:[{id:'coat',name:'Coat.utoc',ready:true,issues:[]}],
+            });
+            AtelierMotion.unfold = () => {throw new Error('motion unavailable')};
+            openRepatcher();
+        }""")
+        page.locator('#repatch-batch').press('Enter')
+        expect(self.result).to_contain_text('Coat.utoc')
+        expect(page.locator('#repatch-fix-folder')).to_be_enabled()
+
+    def test_receipt_unfolds_once_and_destination_only_moves_on_explicit_change(self):
+        page = self.page
+        page.evaluate("""() => {
+            jobs.length = 0;
+            AtelierJobs.run = () => new Promise(resolve => {window.finish = () => resolve({
+                ok:true, checked:2, fixable:2, folder_token:'token',
+                packages:['Gloves','Coat'].map(id=>({id, name:id+'.utoc', ready:true, issues:[]})),
+            });});
+            openRepatcher();
+        }""")
+        check = page.locator('#repatch-batch')
+        replace = page.locator('#repatch-replace-folder')
+        destinations = page.locator('#repatch-folder-destination')
+        for mode in ('full', 'calm', 'off', 'system', 'contrast'):
+            with self.subTest(mode=mode):
+                self.set_motion(mode)
+                check.press('Enter')
+                page.evaluate('finish()')
+                search = self.result.get_by_role('searchbox')
+                search.fill('Coat')
+                expect(self.result.locator('.repatch-mod-list label')).to_have_count(1)
+                expect(page.locator('.repatch-carbon')).to_be_visible()
+                replace.dispatch_event('change')
+                before = check.bounding_box()
+                replace.press('Space')
+                self.assertAlmostEqual(check.bounding_box()['x'], before['x'], delta=1)
+                self.assertAlmostEqual(check.bounding_box()['y'], before['y'], delta=1)
+                expect(replace).to_be_checked()
+                expect(destinations).to_contain_text('Back up and replace')
+                replace.press('Space')
+                expect(replace).not_to_be_checked()
+                expect(destinations).to_contain_text('leave the originals unchanged')
+                expected = [['repatch-reviewed', 280]] + [['repatch-sheet', 160]] * 4
+                self.assertEqual(page.evaluate('cues'), expected if mode == 'full' else [])
+        self.assertEqual(page.evaluate('posts'), [])
 
 
 if __name__ == '__main__':
