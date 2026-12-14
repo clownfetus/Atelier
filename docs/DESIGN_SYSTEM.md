@@ -72,6 +72,24 @@ delay a wheel, touch or keyboard scroll.
    lost focus. A hidden WebView, accessibility tree or axe report cannot
    establish what a person heard.
 
+### Optional overlay paint comparison
+
+In a fresh shell set `ATELIER_TRACE_INTERFACE=1` only for the
+`--interface-roles-only` invocation above. The [CDP probe](../tests/interface_surface_probe.py)
+runs after the role checks, on a fresh page in the fixture browser. It keeps
+the same synthetic portrait grid, dark Atmospheric palette, reduced motion
+and keyboard sequence (ten arrows down, ten up). At both 900×600 and 819×614
+it compares the previous glass CSS against the opaque panel, in
+glass/flat/flat/glass order. No product preference changes to glass.
+
+Review `roles-*-flat.png` and `roles-*-glass.png` beside
+`interface-surfaces.json`. Compare `Paint` counts and median animation-frame
+intervals in matched pairs. A flat sample should not add paints. Treat noisy
+counts as a reason to inspect the timeline and repeat, not a performance
+budget from a single machine. The computed solid-background ink checks
+apply to the opaque panel; they cannot predict the filtered pixels under
+glass. The intervals are **not** physical display or input latency.
+
 ## Implementation map
 
 | File | Responsibility |

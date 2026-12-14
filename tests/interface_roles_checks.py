@@ -1,5 +1,6 @@
 """Check the live chrome, with real pointer/keyboard states and no mod writes."""
 import json
+import os
 
 from playwright.sync_api import expect
 
@@ -396,6 +397,10 @@ def run_interface_role_checks(context, url, report, checks):
                 }
             }""", saved)
         tab.close()
+    if os.environ.get('ATELIER_TRACE_INTERFACE') == '1':
+        from interface_surface_probe import measure_surfaces
+        measure_surfaces(context, url, report, CONTROL)
+        checks.append('Captured matched opaque and former glass command surfaces over a busy portrait fixture')
 
 
 def run_native_role_checks(page, report, checks):
