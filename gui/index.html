@@ -849,7 +849,7 @@
       <div class="setup-section" data-settings-group="paths"><span>Paths</span><span class="setup-section-badge">Requires Save</span></div>
       <div class="setup-field" data-settings-group="paths">
         <div class="setup-label">
-          <span>Path to your MarvelRivals install</span>
+          <label id="setup-path-settings-label">Marvel Rivals game folder</label>
           <a href="https://github.com/clownfetus/Atelier#get-marvelrivals-path" target="_blank" rel="noopener" class="setup-label-link">Where do I find this?</a>
         </div>
         <div class="setup-row">
@@ -859,32 +859,34 @@
       </div>
       <div class="setup-field" data-settings-group="paths">
         <div class="setup-label">
-          <span>USMAP mapping file</span>
+          <label id="setup-usmap-settings-label">USMAP mapping file</label>
           <a href="https://spacedepot.github.io/SpaceHost/" target="_blank" rel="noopener" class="setup-label-link">Where do I find this?</a>
         </div>
         <div class="setup-row">
           <input id="setup-usmap" type="text" class="setup-input" placeholder="…/Mappings/xxx.usmap" spellcheck="false">
           <button class="btn" id="setup-usmap-browse"><i data-lucide="folder" size="14"></i> Browse…</button>
         </div>
+        <p class="setup-note" role="status" id="settings-usmap-restart" hidden></p>
       </div>
       <div class="setup-field" id="setup-blender-row" style="display:none" data-settings-group="paths">
-        <div class="setup-label"><span>Path to blender.exe — used for "Edit in Blender" / "Open in Blender"</span></div>
+        <label class="setup-label" for="setup-blender">Blender application (optional)</label>
         <div class="setup-row">
           <input id="setup-blender" type="text" class="setup-input" placeholder="…/Blender Foundation/Blender 4.x/blender.exe" spellcheck="false">
           <button class="btn" id="setup-blender-browse"><i data-lucide="folder" size="14"></i> Browse…</button>
         </div>
       </div>
       <div class="setup-field" id="setup-image-editor-row" style="display:none" data-settings-group="paths">
-        <div class="setup-label"><span>Image editor — textures open here from the right-click menu. Leave blank to use your default image app</span></div>
+        <label class="setup-label" for="setup-image-editor">Image editor for textures (optional)</label>
         <div class="setup-row">
-          <input id="setup-image-editor" type="text" class="setup-input" placeholder="…/Adobe Photoshop/Photoshop.exe" spellcheck="false">
+          <input id="setup-image-editor" type="text" class="setup-input" placeholder="…/Adobe Photoshop/Photoshop.exe" spellcheck="false" aria-describedby="setup-image-editor-help">
           <button class="btn" id="setup-image-editor-browse"><i data-lucide="folder" size="14"></i> Browse…</button>
         </div>
+        <p class="setup-note" id="setup-image-editor-help">Leave blank to open textures in your default app.</p>
       </div>
       <div class="setup-section" data-settings-group="paths"><span>AES Keys</span><span class="setup-section-badge">Requires Save</span></div>
       <div class="setup-field" data-settings-group="paths">
         <div class="setup-label">
-          <span>Main AES key</span>
+          <label id="setup-aes-settings-label">Main AES key</label>
           <a href="https://discord.com/channels/1419106202511609958/1485413590310584374/1485417747834863616" target="_blank" rel="noopener" class="setup-label-link">Where do I find this?</a>
         </div>
         <div class="setup-row">
@@ -900,6 +902,17 @@
           <button class="btn" id="setup-mods-browse"><i data-lucide="folder" size="14"></i> Browse…</button>
         </div>
       </div>
+      <section class="setup-field" id="setup-project-defaults" data-settings-group="export" aria-labelledby="setup-project-defaults-title" hidden>
+        <div class="setup-section">
+          <span id="setup-project-defaults-title">Project defaults</span><span class="setup-section-badge">Applies immediately</span>
+        </div>
+        <label class="toggle-row">
+          <span class="switch"><input type="checkbox" id="settings-project-export-only" aria-describedby="settings-project-default-help"><span class="switch-track"></span></span>
+          Start reviews with Export only
+        </label>
+        <p class="setup-note" id="settings-project-default-help">For <strong id="settings-project-name"></strong> on this device. You can still choose to install during review.</p>
+        <p class="setup-note" id="settings-project-default-status" role="status" hidden></p>
+      </section>
       <section class="setup-field" id="setup-agent-row" style="display:none" data-settings-group="export" aria-labelledby="setup-agent-title">
         <h3 class="setup-label" id="setup-agent-title">Agent connection (MCP)</h3>
         <p class="opt-help">Optional. Connect an agent to selected textures or read original material values.</p>
@@ -995,9 +1008,9 @@
     </div>
     <div class="setup-foot">
       <div class="modal-row">
-        <div id="setup-status"></div>
-        <button class="btn" id="setup-cancel" style="display:none">Cancel</button>
-        <button class="btn primary" id="setup-save" disabled>
+        <div id="setup-status" role="status"></div>
+        <button class="btn" data-purpose="close" id="setup-cancel" style="display:none">Cancel</button>
+        <button class="btn primary" data-purpose="commit" id="setup-save" disabled>
           <i data-lucide="check" size="14"></i>
           <span id="setup-save-label">Save &amp; continue</span>
         </button>

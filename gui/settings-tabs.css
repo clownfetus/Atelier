@@ -50,14 +50,37 @@
 }
 
 .settings-tab.has-error::after {
-  content: '';
+  content: '!';
   display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-left: 6px;
-  border-radius: 50%;
-  background: var(--status-error, var(--red));
-  vertical-align: middle;
+  margin-left: 4px;
+  font-weight: 700;
+  color: var(--md-sys-color-error);
+}
+
+#setup-overlay:not([data-setup-page]) .setup-section {
+  font: var(--type-group, var(--studio-type-body));
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: normal;
+  text-transform: none;
+}
+#setup-project-defaults { gap: var(--control-gap, 8px); }
+#setup-project-defaults .setup-note, #setup-image-editor-help {
+  overflow-wrap: anywhere; margin: 0; background: transparent; padding: 0; border: 0;
+}
+#settings-project-default-status { color: var(--text); }
+#setup-project-defaults .toggle-row { min-height: var(--control-height, 36px); }
+#setup-overlay:not([data-setup-page]) .setup-input[aria-invalid="true"] {
+  border-color: var(--md-sys-color-error);
+  border-inline-start-width: 3px;
+}
+#setup-status { min-width: 0; overflow-wrap: anywhere; }
+#setup-status > svg { flex: none; }
+#setup-overlay:not([data-setup-page]) .setup-foot [data-purpose="commit"] {
+  border-radius: var(--shape-commit, 999px);
+}
+#setup-overlay:not([data-setup-page]) .setup-foot [data-purpose="close"] {
+  border-radius: var(--shape-utility, 8px);
 }
 
 .setup-section-badge {

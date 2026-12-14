@@ -8,6 +8,10 @@ A fitted replacement preview is temporary. Check the rest pose and the shared an
 Use **Material slots** in the fit review to map an imported part by name and optionally link an installed donor material. Refresh the preview before saving; a base-colour preview is not evidence of a full game shader. Verify the exact donor import on the staged mesh after packing. The donor and other meshes are not edited.
 In a large Library folder, thumbnail work follows the visible range. A queued or recovered preview is not an import, and seeing it does not change the asset. Check the exact path even when an image appears. [Thumbnail verification](../../../../docs/DEVELOPMENT.md#library-thumbnail-scheduling)
 
+For **Repatch a mod**, choose **Installed mods** for a folder check or **One package** for a specific input. A completed check is not an applied repair. Use **Save copies** for isolated proof. Selecting a different mode must not carry over consent to replace originals.
+
+For an export, distinguish **Activity → View this result** (the exact retained job, read-only) from **Review current export** (present edits). An unavailable job is not evidence of the most recent build. **This session** entries describe local work, not durable exported files. **Settings → Export & tools → Project defaults** can start reviews with **Export only**; do not infer the destination from a previous run.
+
 | Task | Desktop entry → preview → save | Export or evidence |
 | --- | --- | --- |
 | Hair texture authoring | In Model Studio, use **UV X-Ray** on the exact hair section. Recognised authored **ShadowColor(UV1)** and **AnisotropyBrightness** inputs start on UV1. For a graft, repack only the relevant secondary UV on a Blender working copy; use a separate bake copy and preserve original masking/base UVs. [Hair texture tutorial](../../../../docs/tutorials/hair-textures.md) | Keep colour and shine maps separate. Export matching UV1 only when available, review which bound textures are changed, and distinguish a Studio preview from an in-game result. |

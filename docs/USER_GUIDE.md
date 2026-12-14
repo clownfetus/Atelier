@@ -145,9 +145,10 @@ does not verify its appearance in game. Keep backups until you have tested the r
 
 ### Repair moved textures across a folder
 
-Open **Mods → Repair mods folder**, then choose **Check folder** to check the
-installed mods folder and its subfolders. For a different collection open
-**Menu → Repatch a mod**, choose a folder, then choose **Check folder**.
+Open **Mods → Repair mods folder**, then choose **Check folder** under
+**Installed mods** to check the installed mods folder and its subfolders.
+For a different collection open **Menu → Repatch a mod**, select
+**Installed mods → Choose folder…**, then choose **Check folder**.
 Atelier prepares verified repairs privately without changing the original mods.
 **Ready to fix** shows how many texture links each repair restores.
 Filter by **Unchanged** to see mods where the check found no moved texture links.
@@ -164,7 +165,9 @@ out. **Select all** toggles the whole list. When you search by filename or filte
 by result, **Select all shown** affects only visible mods. The count includes
 any selected mods hidden by the filter. Check the count before saving.
 
-Choose how to save the selected repairs.
+The check does not apply repairs. **Check again** starts a fresh scan. When
+eligible repairs are selected, **Save copies** is the suggested next step.
+Review flagged rows and choose how to save the selected repairs.
 
 - **Save copies** is the default. It leaves the originals unchanged. Click
   **Show report and copies** to find the report and the **Repaired** folder.
@@ -185,7 +188,8 @@ and outcomes. Local paths and detailed tool output are omitted. Review the
 filenames before sharing the report.
 
 You can close Repatch while it runs. Reopen it from the menu or select the
-running job in **Activity** to see the same progress. If the check finishes
+running job in **Activity** to see the same progress. **Back to Activity**
+returns to that job, including any filter you set. If the check finishes
 while the window is closed, reopen Repatch to see the results.
 During the check, **Skip this mod** in **Activity** leaves the current original
 alone and continues with the next mod. **Cancel** discards the unfinished check.
@@ -215,7 +219,7 @@ an old mapping file to use this feature.
 
 ### Repatch one package
 
-Choose **Repatch a mod** from the menu and select a loose package, an archive or a folder.
+Choose **Menu → Repatch a mod → One package**. Choose a loose package, an archive or a folder.
 If the source contains several packages, select the one to repair. **Repatch** rebuilds
 supported material and texture overrides, repairs eligible cooked physics and mesh visibility,
 and restores PAK file names it can recover from the local game catalogue. The result shows
@@ -282,8 +286,15 @@ illustrated walkthrough from choosing a costume to exporting a mod.
    **Edit this asset**, then right-click the imported texture and select
    **Replace with Image** or open it in your image editor.
 4. Select the edits you want under **Mod tray** and enter a mod filename.
-5. Click **Review mod** and check the included assets. Under **Destination**,
-   choose **Export only** or **Export and install**, then confirm.
+   If the tray is empty, **Find an asset** takes you to the Library search.
+5. Click **Review mod**. Check the project, filename and included assets in
+   the side pane. Under **Destination**, choose **Export only** or
+   **Export and install**, then confirm. Opening the review does not build a mod.
+
+To start every review of this project with **Export only**, turn on
+**Menu → Settings → Export & tools → Project defaults → Start reviews with
+Export only**. This setting applies immediately on this device. You can
+still choose to install during review. Paths and keys require **Save**.
 
 If the filename already exists, **Keep both** returns you to **Review mod**
 with an available name such as `MyRecolour_2`. You can edit it before confirming.
@@ -292,7 +303,13 @@ Two mods with different filenames can still change the same game assets.
 
 Open **Activity** to see progress, results and warnings, or cancel work before
 files are written to their final destination. Interrupted jobs are recorded
-when you reopen the app.
+when you reopen the app. Entries marked **This session** are temporary.
+
+For an earlier export, choose **View this result** on its Activity row.
+It shows the recorded outcome, not your current selection. It does not
+repeat the build or install. If that job is no longer available, Atelier
+does not substitute the latest export. Choose **Review current export** to
+check the edits you have selected now.
 
 Deleted edits and their export options go to the project’s trash. Choose
 **Undo** within 10 seconds to restore the batch. Hover over the toast to pause

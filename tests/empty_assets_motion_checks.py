@@ -38,10 +38,22 @@ def run_empty_assets_motion_checks(page, context, url, report, checks):
         assert empty_page.evaluate(STILL, GLYPH)
         checks.append('A confirmed empty project shows the three pieces at rest, and they stay still through repeat renders')
 
+        empty_page.set_viewport_size({'width': 819, 'height': 614})
+        first_action = empty_page.locator('.sidebar-empty').get_by_role('button', name='Find an asset')
+        assert first_action.count() == 1
+        assert first_action.evaluate('b=>b.getBoundingClientRect().bottom<=innerHeight')
+        empty_page.screenshot(path=str(report / 'empty-assets-compact.png'), animations='disabled')
+        first_action.press('Enter')
+        assert empty_page.locator('#search-input').evaluate('el=>el===document.activeElement')
+        assert empty_page.evaluate('Object.keys(sidebarData).length') == 0
+        empty_page.set_viewport_size({'width': 1400, 'height': 900})
+        checks.append('One keyboard action starts an asset search from the empty tray without adding an edit')
+
         fixture['data'] = [{'token': 'empty-fixture', 'name': 'MI_Fixture', 'game_rel': 'Fixture/MI_Fixture',
                             'file_type': 'material', 'selected': True}]
         empty_page.evaluate('loadSidebar()')
         assert empty_page.locator('#sidebar-list .sb-item').count() == 1
+        assert first_action.count() == 0
         assert glyphs.count() == 0
         empty_page.locator('#search-scope').click()
         empty_page.locator('#search-input').fill('unmatched-asset')

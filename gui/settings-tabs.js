@@ -69,7 +69,36 @@
 
   function setTabError(tabId, hasError) {
     const btn = document.getElementById(`settings-tab-${tabId}`);
-    if (btn) btn.classList.toggle('has-error', !!hasError);
+    if (!btn) return;
+    btn.classList.toggle('has-error', !!hasError);
+    if (hasError) btn.setAttribute('aria-description', 'Contains a setting that needs attention.');
+    else btn.removeAttribute('aria-description');
+  }
+
+  // A project may opt into a safer starting point, never into automatic installation.
+  const defaultKey = project => 'atelier.exportOnly.' + project;
+  function startsExportOnly(project) {
+    return !!project && _store.get(defaultKey(project)) === '1';
+  }
+  function projectDefaults(project) {
+    const section = document.getElementById('setup-project-defaults');
+    if (!section) return;
+    section.hidden = !project;
+    if (!project) return;
+    const field = document.getElementById('settings-project-export-only');
+    const status = document.getElementById('settings-project-default-status');
+    document.getElementById('settings-project-name').textContent = project;
+    status.hidden = true;
+    field.checked = startsExportOnly(project);
+    field.onchange = () => {
+      if (window.atelierProject?.() !== project) return projectDefaults(window.atelierProject?.());
+      const requested = field.checked;
+      _store.set(defaultKey(project), requested ? '1' : '0');
+      field.checked = startsExportOnly(project);
+      status.textContent = field.checked !== requested ? 'Could not save the project default on this device.'
+        : requested ? 'Applied to the next review.' : 'Reviews will use your last destination.';
+      status.hidden = false;
+    };
   }
 
   function init() {
@@ -117,5 +146,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();
 
-  window.AtelierSettingsTabs = Object.freeze({ select, revealField, setTabError, current: () => active });
+  window.AtelierSettingsTabs = Object.freeze({ select, revealField, setTabError, projectDefaults, startsExportOnly, current: () => active });
 })();

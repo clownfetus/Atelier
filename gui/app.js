@@ -2979,6 +2979,12 @@ function handleSSE(d) {
     // A notice, not a dialog: the mapping applies at next launch, so nothing here may block open work.
     const banner = document.getElementById("usmap-update-banner");
     document.getElementById("usmap-update-name").textContent = d.name ? `(${d.name})` : "";
+    const pending = document.getElementById('settings-usmap-restart');
+    if (pending) {
+      pending.textContent = 'Restart Atelier to use ' + (d.name || 'the new mapping') +
+        '. Saving a different mapping will replace this update.';
+      pending.hidden = false;
+    }
     banner.hidden = false;
     window.AtelierSurfaces?.updateDrop('usmap',()=>{banner.scrollIntoView({block:'nearest'});document.getElementById('usmap-update-dismiss')?.focus();});
     lucide.createIcons({ nodes: [banner] });
@@ -3514,7 +3520,13 @@ function renderSidebar({filterOnly = false} = {}) {
   }
   window.AtelierTrayFilters?.updateControls(all, items, q);
   if (!all.length) {
-    list.innerHTML = '<div class="sidebar-empty"><i data-lucide="package" size="36"></i><strong>Your Mod tray is empty</strong><span>Choose an asset in the library to start editing. Your changes will appear here.</span></div>';
+    list.innerHTML = '<div class="sidebar-empty"><i data-lucide="package" size="36"></i><strong>Your Mod tray is empty</strong><span>Edits you save in the library appear here.</span><button type="button" class="btn tray-find-asset">Find an asset</button></div>';
+    list.querySelector('.tray-find-asset').addEventListener('click', async () => {
+      if (document.body.dataset.page === 'workspace' && await window.AtelierWorkspace.library() === false) return;
+      const input = document.getElementById('search-input');
+      input.focus();
+      input.select();
+    });
     lucide.createIcons({ nodes: [list] });
     window.AtelierEmptyAssetsUI?.mount(_activeProjectName, list.querySelector('.sidebar-empty'));
     updateInstallBtn();
@@ -3766,7 +3778,7 @@ function _captureExportReview() {
   const items = Object.values(sidebarData).map(item => ({...item}));
   const modName = _exportModName(document.getElementById("mod-name-input").value, _activeProjectName);
   const modsPath = _modsFolderSet ? _modsFolderPath : "";
-  const copyToMods = _copyToMods && !!modsPath;
+  const copyToMods = _copyToMods && !!modsPath && !window.AtelierSettingsTabs?.startsExportOnly?.(_activeProjectName);
   const included = [], excluded = [];
   // build_mod always stages a model's bundled material, even when its own
   // checkbox is off. Keep the user's actual selection intact for profiles.
