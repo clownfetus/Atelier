@@ -104,3 +104,40 @@
   .mesh-edit-feedback, .add-asset-feedback { flex-wrap: wrap; }
   .mesh-edit-feedback .intake-state, .add-asset-feedback .intake-state { flex-basis: 100%; }
 }
+
+/* External actions report what the receiver has actually confirmed. */
+#launch-game[data-state="failed"] { color: var(--status-error-text); }
+#viewport-status .handoff-summary { min-width: 0; overflow-wrap: anywhere; }
+#viewport-status > button[aria-disabled=true] { cursor: wait; }
+#capture-last-output[hidden] { display: none; }
+#capture-output {
+  box-sizing: border-box;
+  width: min(92vw, 920px);
+  margin: auto;
+  max-height: 92vh;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--shape-destination, 16px);
+  background: var(--surface-decision, var(--bg2));
+  color: var(--text);
+  overscroll-behavior: contain;
+}
+#capture-output::backdrop { background: var(--scrim, rgb(0 0 0 / 50%)); }
+#capture-output h2 { font: var(--type-pane, var(--studio-type-title)); margin: 0 0 12px; overflow-wrap: anywhere; }
+#capture-output :is(img,video) {
+  display: block;
+  margin: auto;
+  object-fit: contain;
+  max-width: 100%;
+  max-height: 62vh;
+}
+#capture-output footer {
+  display: flex;
+  align-items: center;
+  gap: var(--control-gap, 8px);
+  margin-top: 12px;
+  font: var(--type-body, var(--studio-type-body));
+}
+#capture-output footer span { flex: 1; overflow-wrap: anywhere; font: var(--type-path, var(--studio-type-detail)); }
+#capture-output a { color: var(--acc); padding: 6px; }
+#capture-output :is(a,button) { border-radius: var(--shape-utility, 8px); }

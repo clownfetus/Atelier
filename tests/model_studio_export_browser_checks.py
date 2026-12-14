@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def run_model_studio_export_browser_checks(page, context, url, report, checks):
+    from lifecycle_browser_checks import check_handoffs
+    check_handoffs(context, url, report, checks)
     from atelier import jobs as J
     from atelier.handlers import meshport
 
@@ -96,8 +98,9 @@ def run_model_studio_export_browser_checks(page, context, url, report, checks):
                 tab.screenshot(path=str(report / ('model-blender-preparing-' + theme + '.png')))
             release.set()
             tab.wait_for_selector('#viewport-status button')
+            tab.wait_for_function("!document.getElementById('viewport-blender-btn').disabled")
             assert button.is_enabled()
-            assert '1 meshes · 3 materials · 4 packed textures' in tab.locator('#viewport-status').inner_text()
+            assert '1 mesh · 3 materials · 4 packed textures' in tab.locator('#viewport-status').inner_text()
             for theme in ('light', 'dark'):
                 tab.locator('#settings-theme').select_option(theme, force=True)
                 for width, height in ((1024, 768), (1400, 900)):
@@ -118,6 +121,7 @@ def run_model_studio_export_browser_checks(page, context, url, report, checks):
             models()
             button.click()
             tab.wait_for_selector('#viewport-status button')
+            tab.wait_for_function("!document.getElementById('viewport-blender-btn').disabled")
             assert button.is_enabled() and len(calls) == 3
         assert headers == ['Smoke A'] * 3, headers
         # The resident receiver is a separate job path; a missing extension must
@@ -132,7 +136,7 @@ def run_model_studio_export_browser_checks(page, context, url, report, checks):
         assert 'Install from Disk' in tab.locator('.vp-blender-help').text_content()
         with patch.object(meshport, 'send_to_blender', side_effect=live_worker):
             tab.locator('#viewport-blender-send').click()
-            tab.wait_for_function("document.getElementById('viewport-status').textContent.includes('Sent 1 mesh(es)')")
+            tab.wait_for_function("document.getElementById('viewport-status').textContent.includes('Sent 1 mesh to Blender')")
             assert live_calls == [('Characters/1029/1029001/Meshes/Body', [])]
         models()
         with patch.object(meshport, 'send_to_blender', side_effect=RuntimeError('Blender live-send add-on is not running')):
@@ -154,7 +158,7 @@ def run_model_studio_export_browser_checks(page, context, url, report, checks):
             lobby_export.assert_called_once_with(lobby_body, [], lobby_shape='1')
         with patch.object(meshport, 'send_to_blender', return_value=packed) as lobby_send:
             models(); tab.locator('#viewport-blender-send').click()
-            tab.wait_for_function("document.getElementById('viewport-status').textContent.includes('Sent 1 mesh(es)')")
+            tab.wait_for_function("document.getElementById('viewport-status').textContent.includes('Sent 1 mesh to Blender')")
             lobby_send.assert_called_once_with(lobby_body, [], lobby_shape='1')
         models()
         tab.locator('#viewport-lobby-form').select_option('')

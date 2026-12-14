@@ -1246,8 +1246,8 @@ async function meshBlendExtract(game_rel, name, force = false) {
     const n = (res.textures || []).length, m = (res.materials || []).length;
     // The server confirms a launch request, not that Blender has loaded or applied the mesh.
     progress.resolve(force ? name + ' sent for inspection only. This mesh cannot be rebuilt.'
-      : name + ' sent to Blender · ' + m + ' material' + (m === 1 ? '' : 's') + ', ' + n + ' texture' + (n === 1 ? '' : 's'),
-      force ? 'warning' : 'success', 6000);
+      : name + ' · Blender open requested · ' + m + ' material' + (m === 1 ? '' : 's') + ', ' + n + ' texture' + (n === 1 ? '' : 's'),
+      force ? 'warning' : 'info', 6000);
     toast(projectTextures ? "Save painted textures in Blender with Image → Save. Saving the .blend alone isn't enough."
       : 'Textures are packed in the Blender file. Only the model was added to your project.', 'info', 12000);
     (res.warnings || []).slice(0, 4).forEach(w => toast(w, 'warning', 9000));

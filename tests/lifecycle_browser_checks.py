@@ -308,3 +308,145 @@ def check_intakes(context, url, report, checks):
         checks.append('Slow and failed decode cannot write; only explicit confirmation uploads the original bytes for the captured project and mounted path')
     finally:
         tab.close()
+
+
+def check_handoffs(context, url, report, checks):
+    from pathlib import Path
+    from playwright.sync_api import expect
+    from viewport_inspection_checks import HOOK
+
+    tab = context.new_page()
+    root = Path(__file__).resolve().parents[1]
+    errors, opens, writes = [], [], []
+    tab.set_viewport_size({'width': 1100, 'height': 760})
+    tab.emulate_media(reduced_motion='reduce')
+    tab.on('pageerror', lambda error: errors.append(str(error)))
+    tab.route('**/static/viewport.js', lambda route: route.fulfill(
+        body=(root / 'gui/viewport.js').read_text(encoding='utf-8') + HOOK,
+        content_type='text/javascript'))
+    mounted = 'Characters/1029/1029001/Meshes/Body'
+    tab.route('**/api/skin_meshes?*', lambda route: route.fulfill(json=[
+        {'name': 'Body fixture', 'kind': 'body', 'game_rel': mounted}]))
+    tab.route('**/api/skin_materials', lambda route: route.fulfill(json={'ok': True, 'materials': {}}))
+    tab.route('**/api/idle_animations?*', lambda route: route.fulfill(json={'ok': True, 'animations': []}))
+    tab.route('**/api/browse_material_dirs?*', lambda route: route.fulfill(json={'dirs': []}))
+
+    def launch(route):
+        opens.append(route)
+        if len(opens) > 1:
+            route.fulfill(json={'ok': True})
+
+    tab.route('**/api/model_blender_open', launch)
+    tab.on('request', lambda request: writes.append(request.url) if request.method == 'POST' and any(
+        endpoint in request.url for endpoint in ('/api/replace_texture', '/api/asset_opts', '/api/material_save')) else None)
+    try:
+        tab.goto(url)
+        tab.wait_for_function("window.__inspection && window.atelierProject?.() && !document.querySelector('.overlay.active')")
+        # This page must have no native bridge. No Steam URI or real Blender process is ever used.
+        assert not tab.evaluate('!!window.pywebview')
+        tab.evaluate("""() => {
+          window.mockGame = {state:'ready', launches:0};
+          window.pywebview = {api:{
+            game_status: async () => ({state:mockGame.state}),
+            launch_game: () => new Promise(resolve => {mockGame.launches++;mockGame.reply = resolve;}),
+          }};
+          window.dispatchEvent(new Event('pywebviewready'));
+        }""")
+        game = tab.locator('#launch-game')
+        expect(game).to_have_attribute('data-state', 'ready')
+        game.press('Enter')
+        game.press('Enter')
+        expect(game).to_have_attribute('data-state', 'starting')
+        assert tab.evaluate('mockGame.launches') == 1
+        tab.evaluate("mockGame.reply({state:'ready', error:'Fixture: Steam unavailable'})")
+        expect(game).to_have_attribute('data-state', 'failed')
+        expect(game).to_have_attribute('title', 'Fixture: Steam unavailable')
+        expect(game).to_be_focused()
+        game.press('Enter')
+        tab.evaluate("mockGame.state = 'starting'; mockGame.reply({state:'starting'})")
+        expect(game).to_have_attribute('aria-disabled', 'true')
+        tab.evaluate("mockGame.state='ready'")
+        expect(game).to_have_attribute('data-state', 'failed', timeout=7000)
+        expect(game).to_have_attribute('aria-disabled', 'false')
+        game.press('Enter')
+        tab.evaluate("mockGame.state='running'; mockGame.reply({state:'starting'})")
+        expect(game).to_have_attribute('data-state', 'running', timeout=7000)
+        assert tab.evaluate('mockGame.launches') == 3
+        checks.append('Mock desktop bridge: one launch request, recoverable failure and unconfirmed timeout; only a running process reports Game running')
+        tab.evaluate("""() => {
+          window.receipts = [];
+          const jobs = window.AtelierJobs;
+          window.AtelierJobs = {...jobs,
+            run(endpoint, opts, ...args) {
+              if (endpoint.endsWith('model_blender_export')) return Promise.resolve({
+                ok:true, meshes:1, materials:3, textures:4, blend:'Fixture/Body.blend',
+              });
+              return jobs.run(endpoint, opts, ...args);
+            },
+            beginLocal(kind,label,project) {
+              const local = jobs.beginLocal?.(kind, label, project);
+              return {update: stage => local?.update(stage), finish(state, stage, result) {
+                receipts.push({kind,label,project,state,stage,result});
+                local?.finish(state, stage, result);
+              }};
+            },
+          };
+          AtelierViewport.open('1029001', 'Synthetic handoff');
+        }""")
+        tab.wait_for_function("document.getElementById('viewport-loading').style.display==='none'")
+        title = tab.locator('#viewport-title').text_content()
+        assert title
+        tab.locator('#viewport-model-menu > summary').click()
+        with tab.expect_request('**/api/model_blender_open'):
+            tab.locator('#viewport-blender-btn').click()
+        status = tab.locator('#viewport-status')
+        expect(status).to_contain_text('Opening')
+        expect(status).to_contain_text(title)
+        expect(status).not_to_contain_text('launched')
+        opens[0].fulfill(json={'ok': False, 'error': 'Fixture: Blender unavailable'})
+        expect(status).to_contain_text('Fixture: Blender unavailable')
+        expect(status).to_contain_text('Fixture/Body.blend')
+        reveal = status.get_by_role('button', name='View output', exact=True)
+        reveal.press('Enter')
+        expect(status).to_contain_text('File location requested')
+        expect(reveal).to_be_focused()
+        assert opens[-1].request.post_data_json == {'game_rel': mounted, 'reveal': True}
+        status.get_by_role('button', name='Open in Blender', exact=True).press('Enter')
+        expect(status).to_contain_text('Open requested')
+        assert len(opens) == 3 and opens[-1].request.post_data_json == {'game_rel': mounted}
+        checks.append('A saved scene survives a rejected Blender open, retains exact target and path, and offers keyboard reveal and retry without claiming the file loaded')
+
+        trigger = tab.locator('#viewport-capture-menu > summary')
+        trigger.press('Enter')
+        with tab.expect_download() as download:
+            tab.locator('#viewport-poster').press('Enter')
+        assert download.value.suggested_filename.endswith('.png')
+        expect(status).to_contain_text(title)
+        expect(status).to_contain_text('Download requested')
+        expect(trigger).to_be_focused()
+        output = status.get_by_role('button', name='View output')
+        output.press('Enter')
+        preview = tab.locator('#capture-output')
+        expect(preview).to_be_visible()
+        expect(preview).to_contain_text(title)
+        assert tab.locator('#capture-output img').evaluate('img=>img.decode().then(()=>img.naturalWidth)') > 0
+        tab.screenshot(path=str(report / 'lifecycle-capture-output.png'))
+        tab.keyboard.press('Escape')
+        expect(output).to_be_focused()
+        trigger.press('Enter')
+        tab.locator('#viewport-turntable').press('Enter')
+        tab.locator('#viewport-capture-cancel').press('Enter')
+        expect(status).to_contain_text('Capture cancelled')
+        expect(trigger).to_be_focused()
+        tab.evaluate("() => { HTMLCanvasElement.prototype.toBlob = callback => callback(null); }")
+        trigger.press('Enter')
+        tab.locator('#viewport-poster').press('Enter')
+        expect(status).to_contain_text('Image encoding failed')
+        receipts = tab.evaluate('receipts')
+        assert [r['state'] for r in receipts] == ['succeeded', 'cancelled', 'failed'], receipts
+        assert all(r['kind'] == 'capture' and title in r['label'] and
+                   r['project'] == tab.evaluate('atelierProject()') for r in receipts)
+        assert not writes and not errors, (writes, errors)
+        checks.append('Real synthetic PNG capture: exact costume, view output, Escape to opener, cancellation and encoder failure each produce one local Activity receipt and no project edit')
+    finally:
+        tab.close()

@@ -234,7 +234,7 @@
         const result=await postJSON('/api/mesh_fit_blender',{fit_token:active.token},active.project);
         if(fit!==active)return;
         if(!result.ok)throw Error(result.error||'Blender could not be opened.');
-        showStatus('Blender opened a temporary copy. Use Save As, then fit the edited file again.');
+        showStatus('Open requested for a temporary copy. In Blender, use Save As, then fit the edited file again.');
       }catch(error){if(fit===active)showStatus(error.message);}
       finally{if(fit===active)blenderFit.disabled=false;}
     });

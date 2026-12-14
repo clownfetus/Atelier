@@ -324,14 +324,21 @@ from the installed game. Choose a lobby rig in **Costume form**, or choose
 Spider-Oni's mask eyes, follow that form into Blender.
 
 Use **Showcase** for cel lighting and a styled backdrop. **Capture** can save a
-poster, spec sheet, turnaround sheet or turntable. Turning off **Showcase**
-restores the editable view.
+poster, spec sheet, turnaround sheet or turntable. **View output** previews the
+rendered file and lets you download it again. **Capture → View last output**
+keeps it available until you change models or close the view. A download
+request doesn't confirm where your browser saved the file. Turning off
+**Showcase** restores the editable view.
 
 - **Send to Blender (live)** imports the visible body and held weapons into an
-  open Blender scene with the bundled Atelier Live Bridge enabled.
+  open Blender scene with the bundled Atelier Live Bridge enabled. **Sent**
+  means the bridge acknowledged the import.
 - **Export portable .blend** saves a standalone scene with connected materials,
   packed images and deformation bones. Game physics and animation controls
-  are outside the scene export.
+  are outside the scene export. **Open requested** means Atelier asked
+  Blender to open the file, not that Blender loaded it. If Blender doesn't
+  open, choose **View output** to locate the saved file or **Open in Blender**
+  to retry without exporting again.
 - **Edit in Blender** opens a project mesh for changes you can bring back into
   the mod. To pack its newly decoded textures into the scene instead of adding
   project edits, turn off **Menu → Settings → Behaviour & motion → Add model textures to

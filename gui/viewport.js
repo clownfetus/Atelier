@@ -860,6 +860,10 @@ function clearModel() {
 // Blender scene. The mesh card's editing route keeps its per-mesh round trip.
 
 let blenderExportPending = false;
+function blenderCount(value, noun) {
+  const plural = noun === 'mesh' ? 'meshes' : noun + 's';
+  return value + ' ' + (value === 1 ? noun : plural);
+}
 function refreshBlenderBtn() {
   for (const id of ['viewport-blender-btn','viewport-blender-send']) {
     const btn = $(id);
@@ -887,7 +891,8 @@ async function sendToBlenderLive() {
   const {target,weapons,gen,project,lobbyShape}=selection;
   const current=()=>gen===generation && project===viewportProject;
   blenderExportPending=true;refreshBlenderBtn();
-  note('Sending model to the running Blender session…','info');
+  const identity = $('viewport-title').textContent;
+  note('Sending ' + identity + ' · Waiting for Blender…','info');
   try {
     const result=await window.AtelierJobs.run('/api/model_blender_send',{
       method:'POST',project,headers:{'Content-Type':'application/json'},
@@ -895,10 +900,10 @@ async function sendToBlenderLive() {
     });
     if(!result.ok)throw Error(result.error || 'Blender live import failed');
     if(!current())return;
-    note('Sent '+result.meshes+' mesh(es) into Blender. Save the Blender project to keep the edits.'+
-      (result.warnings?.length ? ' '+result.warnings.length+' warning(s); see Activity.' : ''),
+    note(identity + ' · Sent ' + blenderCount(result.meshes, 'mesh') + ' to Blender. Save the Blender project to keep the edits.' +
+      (result.warnings?.length ? ' ' + blenderCount(result.warnings.length, 'warning') + '; see Activity.' : ''),
       result.warnings?.length?'warning':'success');
-  } catch(error) {if(current())note(error.message,'warning');}
+  } catch(error) {if(current())note(identity + ' · ' + error.message,'warning');}
   finally {blenderExportPending=false;refreshBlenderBtn();}
 }
 async function editInBlender() {
@@ -908,14 +913,15 @@ async function editInBlender() {
   const {target,weapons,gen,project,lobbyShape}=selection;
   const current=()=>gen===generation && project===viewportProject;
   blenderExportPending=true;refreshBlenderBtn();
-  note('Preparing model, materials and textures for a portable Blender scene…','info');
-  async function openSaved() {
+  const identity = $('viewport-title').textContent;
+  note('Preparing model, materials and textures · ' + identity,'info');
+  async function openSaved(reveal = false) {
     const response=await projectFetch('/api/model_blender_open',{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({game_rel:target.game_rel})
+      body:JSON.stringify({game_rel:target.game_rel, ...(reveal ? {reveal:true} : {})})
     },project);
     const payload=await response.json();
-    if(!response.ok || !payload.ok)throw Error(payload.error || 'Blender could not be opened');
+    if(!response.ok || !payload.ok)throw Error(payload.error || (reveal ? 'Folder unavailable' : 'Blender could not be opened'));
   }
   try {
     const result=await window.AtelierJobs.run('/api/model_blender_export',{
@@ -923,19 +929,43 @@ async function editInBlender() {
       body:JSON.stringify({game_rel:target.game_rel,weapons,...(lobbyShape===null ? {} : {lobby_shape:lobbyShape})})
     });
     if(!result.ok)throw Error(result.error||'Export failed; existing edits remain intact');
-    let launchError=null;
-    try {await openSaved();}catch(error){launchError=error;}
     if(!current())return;
-    note(launchError ? 'Scene saved, but Blender did not open: '+launchError.message :
-      `Blender launched · ${result.meshes} meshes · ${result.materials} materials · ${result.textures} packed textures`,
-      launchError||result.warnings?.length?'warning':'success');
-    const label=document.createElement('span');label.textContent=' Saved at: '+result.blend;
-    const button=document.createElement('button');button.type='button';
-    button.textContent='Open in Blender';
-    button.addEventListener('click',async()=>{
-      try {await openSaved();}catch(error){if(current())note(error.message,'warning');}
-    });
-    $('viewport-status').append(label,' ',button);
+    const status = $('viewport-status');
+    const counts = [blenderCount(result.meshes, 'mesh'), blenderCount(result.materials, 'material'),
+      blenderCount(result.textures, 'packed texture')].join(' · ');
+    note('', 'info');
+    const label = document.createElement('span');
+    label.className = 'handoff-summary';
+    const open = document.createElement('button'), reveal = document.createElement('button');
+    open.type = reveal.type = 'button';
+    open.textContent = 'Open in Blender';
+    reveal.textContent = 'View output';
+    status.append(label, reveal, open);
+    function outcome(message, problem = false) {
+      status.dataset.kind = problem || result.warnings?.length ? 'warning' : 'info';
+      label.textContent = identity + ' · Scene saved · ' + message + ' · ' + counts +
+        (result.blend ? ' · ' + result.blend : '');
+    }
+    let pending = false;
+    async function handoff(showFile) {
+      if (pending || !current() || !label.isConnected) return;
+      pending = true;
+      // Keep focus on the invoked action while the desktop bridge replies.
+      for (const action of [reveal, open]) action.setAttribute('aria-disabled', 'true');
+      outcome(showFile ? 'Locating file…' : 'Opening in Blender…');
+      try {
+        await openSaved(showFile);
+        if (current() && label.isConnected)
+          outcome(showFile ? 'File location requested' : 'Open requested in Blender');
+      } catch (error) {
+        if (current() && label.isConnected) outcome(error.message, true);
+      } finally {
+        pending = false;
+        for (const action of [reveal, open]) action.removeAttribute('aria-disabled');
+      }
+    }
+    reveal.addEventListener('click', () => handoff(true));
+    open.addEventListener('click', () => handoff(false));
     if(result.material_issues?.length){
       const details=document.createElement('details');
       const heading=document.createElement('summary');
@@ -944,7 +974,8 @@ async function editInBlender() {
       body.textContent=result.material_issues.join('\n');
       details.append(heading,body);$('viewport-status').append(details);
     }
-  }catch(error){if(current())note(error.message,'warning');}
+    await handoff(false);
+  }catch(error){if(current())note(identity + ' · ' + error.message,'warning');}
   finally{blenderExportPending=false;refreshBlenderBtn();}
 }
 
