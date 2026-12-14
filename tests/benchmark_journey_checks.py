@@ -68,6 +68,8 @@ def run_benchmark_journey(page, url, report, checks, *, capture=True):
         scope = page.locator('#search-scope')
         review = page.locator('#install-btn')
         page.wait_for_function("document.querySelectorAll('#sidebar-list .sb-item').length === 394")
+        selected = page.evaluate('Object.values(sidebarData).filter(x=>x.selected).map(x=>x.game_rel)')
+        assert len(selected) == 394
         for count in (119, 120, 121):
             data['count'] = count
             # Seed at a named folder; the departure and return use the real nav control.
@@ -90,7 +92,7 @@ def run_benchmark_journey(page, url, report, checks, *, capture=True):
             expect(page.locator('#library-type')).to_have_value('texture')
             expect(card).to_be_focused()
             assert card.evaluate(FOCUS_IN_VIEW), f'{count} assets: the restored focus is clipped'
-            expect(page.locator('#sidebar-list .sb-item')).to_have_count(394)
+            assert page.evaluate('Object.values(sidebarData).filter(x=>x.selected).map(x=>x.game_rel)') == selected
             if capture:
                 page.screenshot(path=str(report / f'benchmark-visible-return-{count}.png'), animations='disabled')
         review.press('Enter')

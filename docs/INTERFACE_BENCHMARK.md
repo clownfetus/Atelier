@@ -26,7 +26,7 @@ See [the design system](DESIGN_SYSTEM.md) and [development checks](DEVELOPMENT.m
 | F03 | P1 | Replace radius-by-widget rules with role-based shape | On the same screen, identify which pill is selection and which button commits even in greyscale; callbacks and shortcuts stay the same. | In progress |
 | F04 | P1 | Retire mandatory blur on every floating layer | Compare flat vs glass on busy hero art and compact windows. Contrast holds at every sampled surface and the flat route has no extra paints. | In progress |
 | F05 | P1 | Unify type by role, not stylesheet | The same level in Settings, Activity, Repatch, Audio and Export reads consistently at 100%/125%, without making long asset paths dominant. | In progress |
-| F06 | P0 | Fit colour in actual interaction states | Rendered resting and interactive normal-text pairs meet 4.5:1 where required; keyboard focus and warning distinctions survive forced colours. | In progress |
+| F06 | P0 | Fit colour in actual interaction states | Rendered resting and interactive normal-text pairs meet 4.5:1 where required; keyboard focus and warning distinctions survive forced colours. | Partial: rest, hover and press passed in the combined Chromium candidate across all seven built-in palettes plus Custom in both modes; native and forced colours pending. |
 | F13 | P1 | Rewrite contradictions, not just components | A fresh profile and the guide agree on default finish, palette, lettering, option count, and the Recolour costume destination. Captures and docs share one component matrix. | In progress |
 
 ## Style guide: rules for space and motion
@@ -45,9 +45,9 @@ See [the design system](DESIGN_SYSTEM.md) and [development checks](DEVELOPMENT.m
 
 | ID | Priority | Change | Acceptance | Status |
 | --- | --- | --- | --- | --- |
-| N01 | P0 | Separate route events from edit events | For unchanged edit data, Back/Forward detaches zero tray/dock rows in Chromium and source WebView2. Selection and export payload match before and after. | In progress |
-| N02 | P0 | Store the whole trail in Library history | Back → Forward → Back reproduces the same 26-item results, filter text and visible item 077. Expired results and project changes have explicit fallbacks. | In progress |
-| N03 | P0 | Restore visible focus in small and virtual grids | Test 119/120/121, resize and one removed item. On return, the focus ring is visible and previous focus/scroll is restored or sensibly resolved. | In progress |
+| N01 | P0 | Separate route events from edit events | For unchanged edit data, Back/Forward detaches zero tray/dock rows in Chromium and source WebView2. Selection and export payload match before and after. | Verified: route-only browser fixture leaves tray and dock nodes attached and selections intact at 0, 50 and 394 edits. |
+| N02 | P0 | Store the whole trail in Library history | Back → Forward → Back reproduces the same 26-item results, filter text and visible item 077. Expired results and project changes have explicit fallbacks. | Verified: Library fixture restores 26 filtered results, scope, sort and exact focused asset across Back and Forward, with stale-project coverage. |
+| N03 | P0 | Restore visible focus in small and virtual grids | Test 119/120/121, resize and one removed item. On return, the focus ring is visible and previous focus/scroll is restored or sensibly resolved. | Verified: Library fixture verifies visible focus at 119, 120, 121, after resize and after removal of the target asset. |
 | N04 | P1 | One shell with fewer visual fences | On Library Home, users find current view, global search and Continue without mistaking filters for navigation. No change to shortcuts or explicit scopes. | In progress |
 | N05 | P1 | Make Continue a portable session, not a home-only promo | Close and reopen test session, load its exact previously selected asset, then switch project with no leakage. No draft writing before explicit confirmation. | In progress |
 | N06 | P1 | Use one library substrate and recover space for assets | At 1400 and 1024, labels, search and the current view are easier to locate; section/art space grows and useful focus rings are retained. | In progress |
@@ -59,16 +59,16 @@ See [the design system](DESIGN_SYSTEM.md) and [development checks](DEVELOPMENT.m
 | S01 | P0 | Label pending and unlink stale keyboard targets immediately | Rapid typing, Escape, arrows, Enter and scope changes never point at the wrong query. Latest-only results; SR announces “searching” and result count without chatter. | In progress |
 | S02 | P1 | Hold the result footprint while the next query arrives | At delayed 100/400/1000ms responses, focus and pointer targets outside search stay put; no false loading animation when a cache hit resolves immediately. | In progress |
 | S03 | P0 | Remove the 120-result virtualisation cliff | 121→120→121 mounts a bounded working set and starts no fleet of warm thumbnail animations; keydown p95 recorded with event/paint split. | In progress |
-| S04 | P1 | Give a tile one hover surface and one dismissal | At 700ms and after focus return, one popup only. Escape dismisses without moving focus. Tooltip is not the only source of asset metadata. | In progress |
-| S05 | P1 | Unify search language without removing task context | Search results make scope and match type visible; shortcuts do not jump into an unexpected search. A parked folder query is not cleared by scope changes elsewhere. | In progress |
+| S04 | P1 | Give a tile one hover surface and one dismissal | At 700ms and after focus return, one popup only. Escape dismisses without moving focus. Tooltip is not the only source of asset metadata. | Verified: Chromium pointer and keyboard fixture shows one costume popup and restores focus after Escape. |
+| S05 | P1 | Unify search language without removing task context | Search results make scope and match type visible; shortcuts do not jump into an unexpected search. A parked folder query is not cleared by scope changes elsewhere. | Partial: independently parked Library and tray query and scopes passed; guided discovery copy and combined usability validation still open. |
 
 ## Model Studio and the costume handoff
 
 | ID | Priority | Change | Acceptance | Status |
 | --- | --- | --- | --- | --- |
-| T01 | P1 | Carry one identity through loading and ready | Warm, slow, missing and late art never block geometry/orbit. Rapid A→B keeps B identity. Escape still returns to the exact roster tile in all six repro paths. | In progress |
-| T02 | P1 | Reserve title/icon space at compact width | 1024 and 900 widths: title origin ≤1px drift on late art; near-identical skins remain distinguishable and full name is accessible. | In progress |
-| T03 | P1 | Constrain tall artwork to the actual canvas | 2:3, 9:16, 16:9, transparent and missing art preserve stage bounds, centre point and fallback name in both themes. | In progress |
+| T01 | P1 | Carry one identity through loading and ready | Warm, slow, missing and late art never block geometry/orbit. Rapid A→B keeps B identity. Escape still returns to the exact roster tile in all six repro paths. | Verified: controlled art and geometry gates retain the selected title and thumbnail; rapid A to B keeps B and Escape returns to the exact tile. |
+| T02 | P1 | Reserve title/icon space at compact width | 1024 and 900 widths: title origin ≤1px drift on late art; near-identical skins remain distinguishable and full name is accessible. | Verified: Chromium fixture measured zero title movement at 900 and 1024 pixels; six costume suffixes remained accessible. |
+| T03 | P1 | Constrain tall artwork to the actual canvas | 2:3, 9:16, 16:9, transparent and missing art preserve stage bounds, centre point and fallback name in both themes. | Verified: six gated art variants remained in the Studio bounds, including transparent, missing, tall and late art. |
 | T04 | P1 | Make simple and expert editors two views of one session | Switch between guided/Assembly twice: same exact component and unsaved draft; no rebuild solely due to mode, camera/zoom/focus stays coherent. | In progress |
 | T05 | P2 | Give the model an inspector role instead of a permanent UI crowd | At 900×600, users can orbit, select, compare and reach save without chasing two stacked drawers; current wide expert capability is preserved. | In progress |
 
@@ -88,9 +88,9 @@ See [the design system](DESIGN_SYSTEM.md) and [development checks](DEVELOPMENT.m
 
 | ID | Priority | Change | Acceptance | Status |
 | --- | --- | --- | --- | --- |
-| J01 | P0 | Move primary emphasis from Check to Fix | Mouse and keyboard cases: focus, visual priority and next click agree after success; no promotion while checking, archived-only or no safe fix exists. | In progress |
-| J02 | P1 | Attach warning tint to the specific affected result | Find safe repairable rows and one problematic row without relying on hue; counts, selection and actual repair mode remain unchanged. | In progress |
-| J03 | P1 | Make folder check and individual mod one choice, not two stacked forms | 44%, verifying, receipt and 394 installed test rows at 125%: controls and eligible counts remain reachable, no page jump or duplicate Run. | In progress |
+| J01 | P0 | Move primary emphasis from Check to Fix | Mouse and keyboard cases: focus, visual priority and next click agree after success; no promotion while checking, archived-only or no safe fix exists. | Verified: real Repatch controls promote Save copies only for eligible checked results and preserve explicit replacement opt-in. |
+| J02 | P1 | Attach warning tint to the specific affected result | Find safe repairable rows and one problematic row without relying on hue; counts, selection and actual repair mode remain unchanged. | Verified: affected rows alone display warning text and icon in the restricted repair fixture; controls and selection stay available. |
+| J03 | P1 | Make folder check and individual mod one choice, not two stacked forms | 44%, verifying, receipt and 394 installed test rows at 125%: controls and eligible counts remain reachable, no page jump or duplicate Run. | Verified: Chromium fixture retains 394 checked rows in bounded Installed mods mode and moves safely to One package and back. |
 | J04 | P1 | Carry job identity between stages and receipts | Start, leave, resume, cancel or finish two projects/jobs. Always distinguish same ID, current phase, completed history, and safe focused action. | In progress |
 | J05 | P2 | Give warnings a useful recovery next step | From each synthetic outcome, user chooses the next safe action without rereading logs. No false success glyph or reinstall action. | In progress |
 | J06 | P1 | Return to the exact Activity job | Back to Activity restores the prior job and its visible controls. Pruned results use the heading fallback, not Cancel or another project. | In progress |
@@ -111,17 +111,17 @@ See [the design system](DESIGN_SYSTEM.md) and [development checks](DEVELOPMENT.m
 | ID | Priority | Change | Acceptance | Status |
 | --- | --- | --- | --- | --- |
 | P01 | P0 | Stop hidden background requests from owning new work | After one in-flight A request, switch B: no more A work launches, B is next; correct swatches, no new duplicate requests, no claimed server speedup without measurement. | In progress |
-| P02 | P0 | Use local animation for routine navigation | Compare six-sample results with 30+ repeated warm trials before choosing. No navigation-during-animation lockout; no change to keyboard semantics. | In progress |
+| P02 | P0 | Use local animation for routine navigation | Compare six-sample results with 30+ repeated warm trials before choosing. No navigation-during-animation lockout; no change to keyboard semantics. | Partial: routine movement is local, native and fallback preserve navigation semantics, and repeated Chromium route runs have cleared the candidate path; compact native latency still needs measurement. |
 | P03 | P1 | Stop warm thumbnail arrival replay | Repeated scroll, sort, filter and tab changes replay zero warm wipes; real newly decoded assets still have a distinct bounded cue or static state. | In progress |
 | P04 | P1 | Budget feedback separately from work completion | Target ≤50ms typical, ≤100ms p95 first feedback where practical, warm folder usable ≤150ms p95 after investigation, no ≥50ms handler. These are internal goals, not Google claims. | In progress |
 | P05 | P2 | Retune all transport and drag controls with motion Off first | 30+ drags per surface at 60 and 144Hz where hardware allows; no queueing, action state visible while scrubbing, intervals recorded rather than guessed. | In progress |
-| P06 | P1 | Keep Direction styling local to the moving grid | A scoped trace shows no unrelated inherited-property restyle when changing direction; both Back/Forward still point the right way and fall back cleanly in Off. | In progress |
+| P06 | P1 | Keep Direction styling local to the moving grid | A scoped trace shows no unrelated inherited-property restyle when changing direction; both Back/Forward still point the right way and fall back cleanly in Off. | Verified: candidate route observer records no changes to root direction or unrelated edit nodes in Chromium. |
 
 ## Adaptive density and accessibility
 
 | ID | Priority | Change | Acceptance | Status |
 | --- | --- | --- | --- | --- |
-| A01 | P0 | Treat keyboard focus as a visible result | Keyboard path across Library → Studio → Review → back at both virtualisation thresholds. Focus intersects viewport/clipping region and has discernible style. | In progress |
+| A01 | P0 | Treat keyboard focus as a visible result | Keyboard path across Library → Studio → Review → back at both virtualisation thresholds. Focus intersects viewport/clipping region and has discernible style. | Partial: visible Library focus verified; final combined Edit and Review keyboard return across viewports pending. |
 | A02 | P1 | Make reduced motion a design path, not an override after styling | Full / Calm / Off / OS reduced / forced colours. Same outcomes and normal keyboard access, no lingering audio or decorative redraw after settling. | In progress |
 | A03 | P1 | One responsive policy for narrow windows, not hidden controls ad hoc | 900×600 and 1024×768 at 125%: current target, primary action, working status and return always reachable; no accidental destructive action due to reflow. | In progress |
 | A04 | P2 | Audit the important labels and status announcements with assistive tech | Narrator/NVDA trial for search, edit, Repatch and export: brief intelligible status sequence, one overlay title and one next step each. | In progress |
@@ -132,7 +132,7 @@ See [the design system](DESIGN_SYSTEM.md) and [development checks](DEVELOPMENT.m
 | ID | Priority | Change | Acceptance | Status |
 | --- | --- | --- | --- | --- |
 | R01 | P1 | Make project setup feel like part of the working app | A new project can reach Library without a second setup flow; failed optional discovery does not hide projects, and urgent setup errors stay visible. | In progress |
-| R02 | P2 | Keep update UI out of active editing | During active edit, capture and copy, an update notification doesn’t steal focus. Release notes are readable when intentionally opened, and do not replay old entrance motion. | In progress |
+| R02 | P2 | Keep update UI out of active editing | During active edit, capture and copy, an update notification doesn’t steal focus. Release notes are readable when intentionally opened, and do not replay old entrance motion. | Partial: quiet Menu-based update and notes are integrated; full integrated reload fixture under investigation, packaged installer not tested. |
 | R03 | P2 | Make archive/import and linked-file workflows share one intake story | Test wrong type, slow decode, missing links, inspection-only and successful import. Preview/cancel keeps project data unchanged and prior focus recoverable. | In progress |
 | R04 | P2 | Give technical editors a family resemblance, not fewer capabilities | Test one keyboard operation and one reversible change in each tool after the shell prototype; no capability lost and no accidental auto-commit. | In progress |
 | R05 | P2 | Make Capture, Blender and the game opening feel like handoffs | Test launch failure, unsupported cloth, pending acknowledgement, link to output and return focus, without actually launching the game or modifying installed mods in test fixtures. | In progress |
