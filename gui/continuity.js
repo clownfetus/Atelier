@@ -192,8 +192,6 @@
     animation.finished.then(clear, clear);
   }
 
-  // The material, curve and VFX editors are dialogs: they unfold out of their centre line and fold back like
-  // every other (continuity.css, P4b.7). The old card-to-panel morph cross-faded the card into the panel, a fade.
   // The editor remembers its card so closing hands focus back to it.
   function openEditor(overlay, path) {
     origins.set(overlay, {path});

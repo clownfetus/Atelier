@@ -17,7 +17,6 @@
 #audio-studio-dialog[open] {
   display: flex;
   flex-direction: column;
-  animation: dialog-unfold var(--studio-motion-unfold) var(--studio-easing-unfold);
 }
 
 /* ── Header ─────────────────────────────────────────────────────────────────── */

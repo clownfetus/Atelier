@@ -136,6 +136,88 @@ def interrupted_surfaces(context, url, checks):
                       'close logically at once and settle immediately in Off')
 
 
+def interrupted_settings(context, url, checks):
+    with tray_fixture(context, url) as (page, _, _):
+        page.locator('#menu-btn').click()
+        page.locator('#ctx-menu').get_by_role('button', name='Settings').click()
+        panel = page.locator('#settings-panel')
+        expect(panel).to_be_visible()
+        probes = panel.evaluate("""el => {
+          const tab = id => document.getElementById('settings-tab-' + id).dispatchEvent(
+            new MouseEvent('click', {detail:1,bubbles:true}));
+          const sample = () => [getComputedStyle(el).clipPath, getComputedStyle(el).translate];
+          return [.25,.5,.75].map(fraction => {
+            AtelierMotion.unfoldStop(el);
+            tab('about');
+            const a = el.getAnimations().find(anim => anim.effect.getKeyframes()[0].translate);
+            a.pause(); a.currentTime = a.effect.getTiming().duration * fraction;
+            const before = sample();
+            tab('all');
+            return {fraction,before,after:sample()};
+          });
+        }""")
+        for probe in probes:
+            assert probe['before'] == probe['after'], probe
+        page.keyboard.press('Escape')
+        checks.append('Rapid Settings tab changes continue from the current pose at 25/50/75%')
+
+
+def interrupted_dialogs(context, url, checks):
+    with tray_fixture(context, url) as (page, _, writes):
+        probes = page.evaluate("""() => {
+          const overlay = document.querySelector('#setup-overlay'), dialog = overlay.firstElementChild;
+          const opener = document.querySelector('#menu-btn');
+          const mode = value => dispatchEvent(new StorageEvent('storage', {key:'atelier.motion', newValue:value}));
+          const position = el => parseFloat(getComputedStyle(el).translate.split(' ')[1]) || 0;
+          const seek = (el, fraction) => {
+            const owners = el.getAnimations().filter(a =>
+              a.transitionProperty === 'translate' || a.effect.getKeyframes()[0].translate);
+            if (owners.length !== 1) throw Error(el.id + ': ' + owners.length + ' travel owners');
+            const a = owners[0];
+            a.currentTime = a.effect.getTiming().duration * fraction;
+            return position(el);
+          };
+          const result = [];
+          const preview = () => AtelierLibraryTools.previewImage({
+            label:'Test', path:'Test/T_01', src:'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>',
+            caption:'Fixture',
+          }, opener);
+          for (const native of [false,true]) {
+            for (const fraction of [.25,.5,.75]) {
+              opener.focus();
+              const show = native ? preview : () => { overlay.classList.add('active'); dialog.focus(); };
+              const close = native ? () => AtelierLibraryTools.closePreview() :
+                () => { overlay.classList.remove('active'); opener.focus(); };
+              show();
+              const target = native ? document.getElementById('library-preview') : dialog;
+              const shown = seek(target, fraction);
+              close();
+              const reversing = position(target);
+              const released = document.activeElement === opener &&
+                (native ? !target.open : getComputedStyle(overlay).pointerEvents === 'none');
+              const closing = seek(target, fraction);
+              show();
+              const reopening = position(target);
+              const focused = target.contains(document.activeElement);
+              result.push({native, fraction, shown, reversing, closing, reopening, released, focused});
+              mode('off');
+              if (position(target) !== 0 || target.getAnimations().length) throw Error('Off kept travel');
+              close();
+              if (getComputedStyle(native ? target : overlay).display !== 'none') throw Error('Close not immediate');
+              mode('full');
+            }
+          }
+          return result;
+        }""")
+        for probe in probes:
+            assert probe['released'] and probe['focused'], probe
+            assert abs(probe['shown'] - probe['reversing']) < .02, probe
+            assert abs(probe['closing'] - probe['reopening']) < .02, probe
+        assert not writes
+        checks.append('Overlay and native preview keep the displayed position through 25/50/75% reversals, '
+                      'release input on close and settle synchronously in Off')
+
+
 def route_ownership(context, url, checks):
     with tray_fixture(context, url) as (page, items, writes):
         page.route('**/api/material_changes?*', lambda r: r.fulfill(json={'ok': True, 'changes': []}))
@@ -313,5 +395,7 @@ def run_runtime_responsiveness_checks(context, url, checks):
     route_ownership(context, url, checks)
     latest_search(context, url, checks)
     interrupted_surfaces(context, url, checks)
+    interrupted_dialogs(context, url, checks)
+    interrupted_settings(context, url, checks)
     window_projection(context, url, checks)
     bounded_idle_planning(context, url, checks)

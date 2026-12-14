@@ -34,12 +34,11 @@
       body.setAttribute('aria-labelledby', `settings-tab-${tabId}`);
       if (scrollTop && previous !== tabId) body.scrollTop = scrollPositions.get(tabId) || 0;
       const motion = window.AtelierMotion;
-      motion?.unfoldStop?.(body);
       if (pointer && previous !== tabId && window.AtelierMotionPolicy?.allows(2) &&
           !matchMedia('(forced-colors: active)').matches) {
         const index = id => TABS.findIndex(tab => tab.id === id);
         motion?.unfold?.(body, index(previous) < index(tabId) ? 'right' : 'left', motion.exitMs);
-      }
+      } else motion?.unfoldStop?.(body);
     }
     const nav = bar();
     if (nav) {

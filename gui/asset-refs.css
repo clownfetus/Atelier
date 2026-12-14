@@ -50,7 +50,6 @@
 #asset-refs-dialog[open] {
   display: flex;
   flex-direction: column;
-  animation: dialog-unfold var(--studio-motion-unfold) var(--studio-easing-unfold);
 }
 .ar-head {
   display: flex;

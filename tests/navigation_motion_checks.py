@@ -106,6 +106,9 @@ def _settings_tabs(page):
     expect(body).to_have_attribute('aria-labelledby', 'settings-tab-about')
     assert tabs.bounding_box()['y'] == initial
     assert page.evaluate("tabFrames.length === 1 && parseFloat(tabFrames[0]) > 0"), page.evaluate("tabFrames")
+    # Steady-state direction only. Interruptions resume the current pose
+    # instead of snapping to a fresh left edge (runtime_responsiveness_checks).
+    body.evaluate("el => Promise.allSettled(el.getAnimations().map(a => a.finished))")
     page.locator('#settings-tab-all').click()
     assert body.evaluate('el => el.scrollTop') == saved
     assert page.evaluate("tabFrames.length === 2 && parseFloat(tabFrames[1]) < 0")
