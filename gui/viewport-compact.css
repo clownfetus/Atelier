@@ -104,3 +104,24 @@
 #viewport-box.compact-studio #viewport-status:has(> button) {
   max-height:calc(38vh - 40px); overflow:auto; white-space:normal;
 }
+
+/* Let loading art use the command row while the model tools are unavailable.
+   Reserve a separate line for progress so the glyph never hides the pose. */
+#viewport-box.compact-studio:has(#viewport-loading[style*="display: flex"]) #viewport-compact-bar { display:none; }
+#viewport-box.compact-studio #viewport-loading {
+  flex-direction:row; gap:6px; padding:6px 10px; font:var(--studio-type-label);
+}
+#viewport-box.compact-studio #viewport-loading-slot { width:40px; height:34px; }
+#viewport-box.compact-studio .viewport-loader-fallback svg { width:32px; height:32px; }
+#viewport-box.compact-studio #viewport-loading-msg { max-height:100%; overflow:auto; }
+#viewport-box.compact-studio #viewport-loading:has(> .vp-poster) {
+  flex-direction:column; gap:2px; padding-block:2px 6px;
+}
+#viewport-box.compact-studio .vp-poster { position:relative; flex:1; min-height:0; width:100%; }
+#viewport-box.compact-studio .vp-poster img { height:96%; width:96%; }
+#viewport-box.compact-studio #viewport-loading:has(> .vp-poster) #viewport-loading-slot {
+  position:absolute; bottom:6px; left:10px;
+}
+#viewport-box.compact-studio #viewport-loading:has(> .vp-poster) #viewport-loading-msg {
+  align-self:stretch; align-content:center; min-height:34px; max-height:50%; padding-inline:46px;
+}
