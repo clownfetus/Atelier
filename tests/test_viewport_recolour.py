@@ -260,6 +260,34 @@ class ColourRegionsBrowserTest(unittest.TestCase):
         expect(self.apply).to_be_enabled()
         expect(page.locator('[data-worklight]')).to_have_count(0)
 
+    def test_status_tracks_the_exact_preview_and_undo_restores_one_gesture(self):
+        page = self.page
+        self.load()
+        state = page.locator('.vp-recolour-preview')
+        expect(state).to_have_text('Original texture')
+        self.draft()
+        page.evaluate("fixture.holdPreview = true")
+        slider = page.get_by_role('slider', name='Strength', exact=True)
+        slider.evaluate("""node => {
+          for (const value of [85, 65, 42]) {
+            node.value = value;
+            node.dispatchEvent(new Event('input', {bubbles: true}));
+          }
+          node.dispatchEvent(new Event('change', {bubbles: true}));
+        }""")
+        expect(state).to_have_text('Unsaved')
+        expect(page.get_by_text('42%', exact=True)).to_be_visible()
+        page.wait_for_function('typeof fixture.releasePreview === "function"')
+        page.evaluate('fixture.holdPreview = false; fixture.releasePreview()')
+        expect(state).to_have_text('Preview only')
+        page.get_by_role('button', name='Undo', exact=True).click()
+        expect(slider).to_have_value('100')
+        expect(page.get_by_label('Target colour', exact=True)).to_have_value('#558811')
+        expect(state).to_have_text('Preview only')
+        self.assertEqual(page.evaluate('fixture.previews.at(-1).strength'), 1)
+        self.assertEqual(page.evaluate('fixture.writes.length'), 0)
+        expect(page.locator('[data-worklight]')).to_have_count(0)
+
     def test_new_draft_in_same_panel_survives_in_flight_save(self):
         page = self.page
         self.load()
@@ -267,7 +295,11 @@ class ColourRegionsBrowserTest(unittest.TestCase):
         page.evaluate('fixture.holdSave = true')
         self.apply.click()
         page.wait_for_function('typeof fixture.releaseSave === "function"')
+        state = page.locator('.vp-recolour-preview')
+        expect(state).to_have_text('Saving recolour…')
         page.get_by_label('Target colour', exact=True).fill('#112255')
+        expect(state).to_have_text('Unsaved')
+        expect(page.get_by_role('button', name='Undo', exact=True)).to_be_disabled()
         page.evaluate('fixture.releaseSave({ok:true})')
         expect(page.get_by_label('Target colour', exact=True)).to_have_value('#112255')
         expect(self.apply).to_be_enabled()

@@ -426,9 +426,9 @@
 .vp-recolour-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
 #viewport-box .vp-recolour-apply { background:var(--acc); border-color:var(--acc); color:var(--bg2); font-weight:600; }
 #viewport-box .vp-recolour-apply:disabled { opacity:.5; }
-#viewport-box :is(.vp-recolour-cancel,.vp-recolour-restore) { background:transparent; border:0; color:var(--acc); padding:7px 4px; }
+#viewport-box :is(.vp-recolour-undo,.vp-recolour-cancel,.vp-recolour-restore) { background:transparent; border:0; color:var(--acc); padding:7px 4px; }
 .vp-recolour-actions [hidden] { display:none; }
-#viewport-box :is(.vp-recolour-apply,.vp-recolour-cancel,.vp-recolour-restore,.vp-curve-reset) { display:inline-flex; align-items:center; gap:8px; }
+#viewport-box :is(.vp-recolour-apply,.vp-recolour-undo,.vp-recolour-cancel,.vp-recolour-restore,.vp-curve-reset) { display:inline-flex; align-items:center; gap:8px; }
 .vp-recolour-curve { margin:7px 0 9px; border-bottom:1px solid var(--border); }
 #viewport-box .vp-recolour-curve > summary { display:flex; align-items:center; justify-content:space-between; min-height:32px; padding:2px 0; color:var(--muted); font:var(--studio-type-detail); cursor:pointer; }
 .vp-recolour-curve[open] > summary svg { transform:rotate(90deg); }
@@ -655,7 +655,7 @@
 .vp-blender-help a { color: var(--acc); text-decoration: underline; }
 
 /* Atelier's accent is neutral, so where its colour was the only cue, these get another one (D3). */
-:root[data-palette=studio] #viewport-box :is(.vp-text-button,.vp-recolour-cancel,.vp-recolour-restore,.vp-curve-reset,.vp-revert-material),
+:root[data-palette=studio] #viewport-box :is(.vp-text-button,.vp-recolour-undo,.vp-recolour-cancel,.vp-recolour-restore,.vp-curve-reset,.vp-revert-material),
 :root[data-palette=studio] .vp-curve-custom > summary { text-decoration:underline; text-underline-offset:2px; }
 :root[data-palette=studio] #viewport-unsaved.is-dirty,
 :root[data-palette=studio] .vp-material-select .vp-draft-marker,
@@ -701,7 +701,12 @@
 #viewport-signal [data-asset-type=texture] { --signal-piece:var(--studio-emblem-texture); }
 #viewport-signal [data-asset-type=mesh] { --signal-piece:var(--studio-emblem-mesh); }
 #viewport-signal [data-asset-type=material] { --signal-piece:var(--studio-emblem-material); }
-.signal-owns-preview-label #viewport-unsaved { display:none; }
+/* Keep Save's status beside its action even when the separate signal rail is visible. */
+@media (min-width:720px) {
+  #viewport-head #viewport-unsaved {
+    display:block; width:auto; min-width:0; flex:0 1 auto; text-overflow:ellipsis; overflow:hidden;
+  }
+}
 
 /* Proof Bench, inside Compare. The viewport remains an original/current wipe. */
 #viewport-proof .viewport-proof-scope { flex:1 1 220px; }

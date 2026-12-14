@@ -528,6 +528,9 @@ def run_workspace_checks(context, url, report, checks):
         page.keyboard.press('Enter')
         footer = page.locator('#viewport-recolour-footer')
         expect(footer.get_by_text('Failed', exact=True)).to_be_in_viewport(ratio=1)
+        expect(page.locator('#viewport-unsaved')).to_be_in_viewport(ratio=1)
+        expect(page.locator('#viewport-unsaved')).to_have_text('Not saved')
+        expect(footer.get_by_role('button', name='Undo', exact=True)).to_be_in_viewport(ratio=1)
         expect(footer.get_by_text('The fixture could not save the recolour.', exact=True)).to_be_visible()
         assert apply_recolour.is_enabled()
         assert not recolour_saves
@@ -540,6 +543,8 @@ def run_workspace_checks(context, url, report, checks):
                                       'curve': lighter, 'replace': False}
         assert not page.evaluate('__workspace.recolouring()')
         expect(footer.get_by_role('status')).to_have_text('Saved to project')
+        expect(page.locator('#viewport-unsaved')).to_be_in_viewport(ratio=1)
+        expect(page.locator('#viewport-unsaved')).to_have_text('All changes saved')
         expect(footer.get_by_text('Saved to project', exact=True)).to_be_in_viewport(ratio=1)
         expect(footer.get_by_role('button')).to_have_count(0)
         expect(apply_recolour).to_be_disabled()

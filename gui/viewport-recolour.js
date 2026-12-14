@@ -193,7 +193,9 @@ export function createViewportRecolour(api) {
   let panel = null;
   let pickingTarget = null;       // {name, info, texture} when 3D/diffuse pick mode is active
   let savePulse = null;          // one fresh, verified save in the current panel session
-  const savingKeys = new Set();
+  const savingKeys = new Map(); // exact submitted recipe, not the next draft
+  const undoSteps = [];          // only this panel's unsaved gestures
+  let gesture = null;
   let stopPulse = () => {};
   let saveFailure = null;
   let transientNote = null;       // {name, text} carried across one panel rebuild
@@ -308,11 +310,17 @@ export function createViewportRecolour(api) {
     const {name, key, previewLabel, heading} = controls;
     const draft = drafts.get(name);
     const failed = saveFailure?.key === key && saveFailure.draft === draft;
-    const state = failed ? 'failed' : savingKeys.has(key) ? ''
-      : draft ? (preview?.name === name ? 'preview' : 'draft')
-      : states.get(key)?.recipe ? 'saved' : '';
+    const saved = states.get(key);
+    const state = failed ? 'failed' : savingKeys.has(key) && (!draft || savingKeys.get(key) === draft) ? 'saving'
+      : draft ? (preview?.draft === draft ? 'preview' : 'draft')
+      : saved?.recipe ? 'saved' : saved?.edited ? 'edited' : saved ? 'original' : '';
     previewLabel.dataset.state = state;
-    const label = {preview:'Preview only', draft:'Unsaved', saved:'Saved to project', failed:'Failed'}[state] || '';
+    const label = {preview:'Preview only', draft:'Unsaved', saved:'Saved to project', failed:'Failed',
+      saving:'Saving recolour…', edited:'Edited texture', original:'Original texture'}[state] || '';
+    if (controls.undo) {
+      controls.undo.hidden = !draft;
+      controls.undo.disabled = savingKeys.has(key) || !undoSteps.length;
+    }
     if (previewLabel.textContent !== label) previewLabel.textContent = label;
     previewLabel.title = state === 'preview' ? 'Click Apply recolour (or press Ctrl+S) to save to your project.' : '';
     if (draft) stopPulse();
@@ -368,7 +376,7 @@ export function createViewportRecolour(api) {
   function discard(keep = null, preserveWarm = false) {
     detectionScope();
     const switching = keep === null || (panel && panel.name !== keep) || (pickingTarget && pickingTarget.name !== keep);
-    if (switching) { session++; stateRequest = null; savePulse = null; saveFailure = null; revealDetected = null; justPicked = null; stopPulse(); }
+    if (switching) { undoSteps.length = 0; gesture = null; session++; stateRequest = null; savePulse = null; saveFailure = null; revealDetected = null; justPicked = null; stopPulse(); }
     if (pickingTarget && pickingTarget.name !== keep) setPicking(null);
     if (panel?.name !== keep) {
       panel?.footer?.replaceChildren();
@@ -407,7 +415,7 @@ export function createViewportRecolour(api) {
       if (preview && preview.name !== name) restoreMap();
       for (const material of api.materials(name)) { material.map = texture; material.needsUpdate = true; }
       disposeTex(previous);
-      preview = {name, texture};
+      preview = {name, texture, draft};
       api.retint(name);
       refreshPreviewLabel();
       if (panel?.name === name && panel.apply && !panel.apply.disabled) panel.status.textContent = '';
@@ -429,11 +437,11 @@ export function createViewportRecolour(api) {
     const key = controls.key, startedIn = session;
     if (!draft || savingKeys.has(key)) return;
     const current = () => session === startedIn && panel?.key === key && panel.name === name;
-    savingKeys.add(key);
+    savingKeys.set(key, draft); gesture = null;
     cancelPick();
     clearTimeout(timer); revision++;
     saveFailure = null;
-    controls.apply.disabled = true; controls.status.textContent = 'Saving recolour…';
+    controls.apply.disabled = true; controls.status.textContent = '';
     refreshPreviewLabel();
     let stopWorking = working(controls.message);
     let saved = false, completed = false;
@@ -460,6 +468,12 @@ export function createViewportRecolour(api) {
       // Keep any newer draft, including a preview still being prepared while the write settles.
       try { await api.applied(textureOf(info), result.ver); }
       catch (error) { console.warn('Could not refresh the saved recolour on the model', error); }
+      if (current()) {
+        // Undo stops at the newly saved baseline. A gesture made during the write survives.
+        const boundary = undoSteps.findIndex(step => step.draft === draft);
+        if (boundary >= 0) undoSteps.splice(0, boundary + 1, {draft:null, rows:null});
+        else undoSteps.length = 0;
+      }
       if (current() && drafts.get(name) === draft) {
         drafts.delete(name); regionRows.delete(name); revision++;
         completed = true;
@@ -483,7 +497,6 @@ export function createViewportRecolour(api) {
       savingKeys.delete(key);
       if (current() && panel.apply) {
         panel.apply.disabled = !drafts.has(name);
-        if (panel.status.textContent === 'Saving recolour…') panel.status.textContent = '';
         refreshPreviewLabel();
       }
       if (completed && current()) savePulse = {key, name, at:performance.now()};
@@ -601,6 +614,7 @@ export function createViewportRecolour(api) {
         // Keep the active tab UI, 3D preview, and Apply recolour in sync.
         if (drafts.has(name)) {
           drafts.delete(name);
+          undoSteps.length = 0; gesture = null;
           if (activeTab === 'regions') regionRows.delete(name);
           clearTimeout(timer);
           revision++;
@@ -643,12 +657,15 @@ export function createViewportRecolour(api) {
     let pickBtn = null;
     const actions = document.createElement('div'); actions.className = 'vp-recolour-actions';
     const applyButton = iconButton('vp-recolour-apply', 'check', 'Apply recolour'); applyButton.disabled = savingKeys.has(key) || !drafts.has(name);
+    const undo = document.createElement('button');
+    undo.type = 'button'; undo.className = 'vp-recolour-undo'; undo.textContent = 'Undo';
+    undo.title = 'Undo the last unsaved recolour change';
     const cancel = iconButton('vp-recolour-cancel', 'x', 'Cancel preview'); cancel.hidden = !drafts.has(name);
     const restore = iconButton('vp-recolour-restore', 'rotate-ccw', 'Restore original texture');
     restore.hidden = !saved?.edited || drafts.has(name);
-    actions.append(applyButton, cancel, restore);
+    actions.append(applyButton, undo, cancel, restore);
     const feedback = document.createElement('div'); feedback.className = 'vp-recolour-feedback'; feedback.append(message);
-    const controls = {name, key, box, tab:activeTab, autoEligible:!isRegionSpec(savedRecipe), apply:applyButton, previewLabel, heading, status, message, feedback, pickBtn: null, footer};
+    const controls = {name, key, box, tab:activeTab, autoEligible:!isRegionSpec(savedRecipe), apply:applyButton, undo, previewLabel, heading, status, message, feedback, pickBtn: null, footer};
     const dockActions = (pending) => {
       // Dock the existing controls, not a duplicate. Once saved, retain only
       // the non-interactive status in the footer; Restore stays in the inspector.
@@ -657,6 +674,45 @@ export function createViewportRecolour(api) {
       if (feedback.parentElement !== feedbackHost) feedbackHost.append(feedback);
       if (actions.parentElement !== actionHost) actionHost.append(actions);
     };
+
+    // Input events stream during a drag. Record one step until change/pointer-up,
+    // not hundreds of intermediate slider positions. A click is its own gesture.
+    let editing = null, previousRows = null;
+    const endGesture = () => { editing = gesture = null; };
+    box.addEventListener('input', e => { editing = e.target; }, true);
+    box.addEventListener('change', endGesture);
+    box.addEventListener('pointerdown', e => { endGesture(); editing = e.target; }, true);
+    for (const type of ['pointerup', 'pointercancel', 'focusout']) box.addEventListener(type, endGesture);
+    function remember(value) {
+      if (!editing || editing !== gesture) {
+        undoSteps.push({draft:drafts.get(name), rows:previousRows});
+        if (undoSteps.length > 24) undoSteps.shift();
+      }
+      gesture = editing;
+      previousRows = regionRows.get(name)?.map(row => ({...row}));
+      const changed = previewLabel.dataset.state !== 'draft';
+      drafts.set(name, value);
+      if (changed) api.previewChanged?.();
+    }
+    undo.addEventListener('click', () => {
+      if (panel !== controls || savingKeys.has(key) || !undoSteps.length) return;
+      const step = undoSteps.pop();
+      endGesture();
+      cancelPick();
+      clearTimeout(timer); const ticket = ++revision;
+      saveFailure = null;
+      if (step.rows) regionRows.set(name, step.rows);
+      else regionRows.delete(name);
+      if (step.draft) drafts.set(name, step.draft);
+      else { drafts.delete(name); restoreMap(); }
+      api.rebuild();
+      if (step.draft) showPreview(name, info, step.draft, ticket);
+      if (panel?.key === key) {
+        const target = panel.undo && !panel.undo.disabled ? panel.undo : step.draft ? panel.apply
+          : panel.box?.querySelector('[role=tab][aria-selected=true]');
+        target?.focus({preventScroll:true});
+      }
+    });
 
     let onCurveChange = () => {};
 
@@ -691,7 +747,7 @@ export function createViewportRecolour(api) {
         if (panel !== controls) return;
         const value = {colour:picker.value.toUpperCase(), mode:mode.value, strength:Number(strength.value) / 100, curve};
         if (saveFailure?.key === key) { saveFailure = null; status.textContent = ''; }
-        drafts.set(name, value);
+        remember(value);
         applyButton.disabled = savingKeys.has(key); cancel.hidden = false; restore.hidden = true;
         syncStateLabel(controls);
         dockActions(true);
@@ -724,12 +780,13 @@ export function createViewportRecolour(api) {
         for (const hex of detections.get(key) || []) rows.push(makeRegion(hex));
       }
 
+      previousRows = rows.map(row => ({...row}));
       const scheduleRegionsPreview = () => {
         if (panel !== controls) return;
         cancelPick();
         const regions = rows.filter(row => !row.candidate).map(cloneRegion);
         if (!regions.length && same(curve, STRAIGHT)) {
-          drafts.delete(name);
+          drafts.delete(name); undoSteps.length = 0; endGesture();
           clearTimeout(timer);
           revision++;
           restoreMap();
@@ -741,7 +798,7 @@ export function createViewportRecolour(api) {
         // A tone curve can be saved on its own using the existing zero-strength whole-texture recipe.
         const value = regions.length ? {regions, curve} : {colour:'#FFFFFF', mode:'multiply', strength:0, curve};
         if (saveFailure?.key === key) { saveFailure = null; status.textContent = ''; }
-        drafts.set(name, value);
+        remember(value);
         applyButton.disabled = savingKeys.has(key); cancel.hidden = false; restore.hidden = true;
         syncStateLabel(controls);
         dockActions(true);
@@ -951,8 +1008,6 @@ export function createViewportRecolour(api) {
 
     if (saveFailure?.key === key && saveFailure.draft === currentDraft) {
       status.textContent = saveFailure.message;
-    } else if (savingKeys.has(key)) {
-      status.textContent = 'Saving recolour…';
     } else if (transientNote?.name === name) {
       status.textContent = transientNote.text;
       transientNote = null;
@@ -964,15 +1019,15 @@ export function createViewportRecolour(api) {
     return box;
   }
 
-  const signalStatus = (name, texture) => {
-    const key = stateKey(texture);
-    if (savingKeys.has(key)) return 'Saving…';
+  const editStatus = (name, key) => {
+    if (savingKeys.has(key) && (!drafts.has(name) || savingKeys.get(key) === drafts.get(name))) return 'Saving…';
     if (drafts.has(name) && panel?.key === key) {
       if (saveFailure?.key === key) return 'Not saved';
-      return preview?.name === name ? 'Preview only' : 'Unsaved';
+      return preview?.draft === drafts.get(name) ? 'Preview only' : 'Unsaved';
     }
     return states.get(key)?.recipe ? 'Saved to mod' : '';
   };
-  return {section, discard, eligible, signalStatus, sourceLoaded, previewing:() => preview?.name || null, picking:() => !!pickingTarget,
+  return {section, discard, eligible, signalStatus:(name, texture) => editStatus(name, stateKey(texture)), sourceLoaded, previewing:() => preview?.name || null, picking:() => !!pickingTarget,
+    draftStatus:() => panel && (drafts.has(panel.name) || savingKeys.has(panel.key)) ? editStatus(panel.name, panel.key) : '',
     pending:() => drafts.size > 0 || savingKeys.size > 0, handlePick, cancelPick};
 }

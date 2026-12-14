@@ -2429,10 +2429,7 @@ function refreshSignalRail() {
   const editingView = $('viewport-original').getAttribute('aria-pressed') !== 'true';
   rail.hidden = !selectedMaterial || !box.classList.contains('is-assembly') ||
     $('viewport-stage').classList.contains('vp-showcase') || !editingView;
-  if (rail.hidden) {
-    box.classList.remove('signal-owns-preview-label');
-    return;
-  }
+  if (rail.hidden) return;
   const verified = verifiedBinding(info) && !info.preview_game_rel;
   const assets = readProjectAssets();
   const diffuse = info?.texture_roles?.basecolor || '';
@@ -2467,15 +2464,14 @@ function refreshSignalRail() {
     if (row.title !== title) row.title = title;
   }
   rail.hidden = visibleStates === 0;
-  // Do not hide the global count: it can include other parts, unlike this rail.
-  box.classList.toggle('signal-owns-preview-label', !rail.hidden && !pendingColourCount() && textureState === 'Preview only');
 }
 function refreshViewportEditStatus(count = pendingColourCount()) {
   const hint = $('viewport-unsaved');
-  const texturePreview = selectedMaterial && recolour.previewing() === selectedMaterial;
-  hint.classList.toggle('is-dirty', count > 0 || !!texturePreview);
+  const textureState = selectedMaterial && recolour.draftStatus();
+  const texturePreview = textureState === 'Preview only';
+  hint.classList.toggle('is-dirty', count > 0 || !!textureState);
   const message = count ? `${count} unsaved change${count === 1 ? '' : 's'}`
-    : texturePreview ? 'Texture preview' : 'All changes saved';
+    : texturePreview ? 'Texture preview' : textureState || 'All changes saved';
   hint.title = texturePreview && !count
     ? 'Texture recolour is preview-only — click Apply recolour (or press Ctrl+S) to save it to your mod.'
     : '';
