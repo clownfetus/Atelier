@@ -5153,15 +5153,44 @@ document.getElementById("proj-export-ok").addEventListener("click", async () => 
   await _projExportRun(names);
 });
 
+// Menu is also available away from Home. Capture one session when the menu
+// opens; never substitute another edit if the project or selection changes.
+function projectStartAction() {
+  if (document.body.dataset.page !== 'library' || !_activeProjectName) return null;
+  const roster = window.AtelierRoster, project = _activeProjectName;
+  const session = roster?.currentSession?.();
+  // A Home-only host can still hand off through its own verified Continue action.
+  const home = !roster?.currentSession && document.querySelector('#continue-ribbon:not([hidden]) button');
+  const label = session?.project === project ? session.label :
+    home && document.querySelector('#continue-ribbon .continue-asset')?.textContent;
+  if (label) return {
+    resume: true, icon: 'rotate-ccw', label: 'Continue editing · ' + (label.length > 38 ? label.slice(0, 35) + '…' : label),
+    title: project + ' · ' + label,
+    action: () => {
+      if (project !== _activeProjectName) return;
+      if (session) return roster.continueSession(session);
+      if (home.isConnected && !home.closest('[hidden]')) return home.click();
+      toast('That edit is no longer available. Choose another in My projects.', 'info');
+    },
+  };
+  const characters = allItems.find(item => item.type === 'folder' && item.rel_path === 'Characters');
+  if (!characters || nav.path) return null;
+  return {icon: 'folder-open', label: 'Browse characters',
+    action: () => { if (project === _activeProjectName) void pushNav({path: characters.rel_path}); }};
+}
+
 document.getElementById("menu-btn").addEventListener("click", e => {
+  const next = projectStartAction();
   const rect = e.currentTarget.getBoundingClientRect();
   _ctxShow(
     { preventDefault: () => {}, stopPropagation: () => e.stopPropagation(), clientX: rect.left, clientY: rect.bottom + 4 },
     [
       { heading: "Project" },
+      ...(next?.resume ? [next] : []),
       { icon: "folder-open", label: "My projects", action: openProjectPicker },
       { icon: "rotate-ccw", label: "Recently deleted…", action: () => window.AtelierTrash?.open() },
       { icon: "refresh-cw", label: "Refresh view", action: () => renderGrid().then(() => toast("Refreshed view", "success")) },
+      ...(next && !next.resume ? [next] : []),
       { icon: "folder-search", label: "Show in Explorer", action: () => { projectFetch("/api/open_projects_folder"); toast("Explorer opened", "success"); } },
       { icon: "package-open", label: "Open export folder", action: async () => {
         try {
@@ -5171,21 +5200,26 @@ document.getElementById("menu-btn").addEventListener("click", e => {
         } catch (_) { toast("Could not open the export folder.", "warning"); }
       } },
       "sep",
-      { heading: "Mod tools" },
+      { heading: "Setup and help" },
+      { icon: "folder-search", label: "Game setup…", action: () => openPaths({field: 'setup-path'}) },
+      { icon: "book-open", label: "First recolour guide", title: "Opens the tutorial in your browser",
+        action: () => window.open("https://github.com/clownfetus/Atelier/blob/main/docs/tutorials/first-recolour.md", "_blank", "noopener") },
+      { icon: "sliders-horizontal", label: "Settings…", action: () => openPaths() },
+      { icon: "circle-help", label: "Help and info", action: () => window.open("https://github.com/clownfetus/Atelier#usage", "_blank", "noopener") },
+      "sep",
+      { heading: "Mod tools and repair" },
       { icon: "scan-box", label: "Open a mod…", title: "Inspect a .pak mod or import it into an Atelier project", action: () => window.AtelierModOpen?.open() },
       { icon: "wrench", label: "Repatch a mod…", title: "Port an older or broken mod to the current game patch", action: () => openRepatcher() },
       { icon: "shield-alert", label: "Game patch radar…", action: () => window.AtelierPatchRadar?.open() },
       { icon: "audio-waveform", label: "Audio & Voice Studio…", action: () => window.AtelierAudioStudio?.open() },
       "sep",
       { heading: "Atelier" },
-      { icon: "sliders-horizontal", label: "Settings…", action: () => openPaths() },
       { icon: "search", label: "Command palette…", shortcut: "Ctrl+K", action: () => window.AtelierCommands?.openPalette() },
       { icon: "list", label: "Keyboard shortcuts…", shortcut: "?", action: () => window.AtelierCommands?.openShortcuts() },
       ...(_availableAppUpdate ? [{ icon: "arrow-down-to-line", label: "Review update " + _availableAppUpdate.tag,
         action: () => void openAppUpdate(_availableAppUpdate) }] : []),
       { icon: "arrow-down-to-line", label: "Check for Atelier updates", action: () => void openAppUpdate() },
       { icon: "sparkles", label: "What’s new…", shortcut: window.AtelierChangelog?.unread() ? "New" : "", action: () => window.AtelierChangelog?.show() },
-      { icon: "circle-help", label: "Help and info", action: () => { window.open("https://github.com/clownfetus/Atelier#usage", "_blank"); toast("Browser tab opened", "info"); } },
       "sep",
       { icon: "trash-2", label: "Reset data…", danger: true, action: () => document.getElementById("reset-overlay").classList.add("active") },
     ]

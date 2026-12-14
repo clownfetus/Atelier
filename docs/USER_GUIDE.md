@@ -45,6 +45,11 @@ notice. On Linux, choose the x86-64 AppImage and follow the [Linux setup guide](
    Under **Paths**, you can also choose your preferred image editor and set the
    Blender executable for portable export and per-mesh editing.
 
+From Library Home, **Menu → Browse characters** works even when hero artwork
+is unavailable. With an edit to resume, **Continue editing** names it instead.
+**Game setup** takes you straight back to the game folder in Settings. The
+**First recolour guide** and the mod repair tools are in the same menu.
+
 <details>
 <summary>See where Steam shows the game folder</summary>
 

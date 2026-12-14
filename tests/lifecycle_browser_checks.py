@@ -3,6 +3,9 @@
 
 def review_update(tab):
     """Open the already discovered version, not a second network check."""
+    # Wait for real startup separately; a busy test host can still be serving
+    # the project list when the page's load event fires.
+    tab.wait_for_selector('#grid-area .folder-card, #grid-area .card')
     tab.wait_for_selector('#menu-btn[data-update]', timeout=5000)
     assert not tab.locator('#update-overlay.active').count()
     tab.locator('#menu-btn').click()
@@ -12,6 +15,7 @@ def review_update(tab):
 
 
 def review_notes(tab):
+    tab.wait_for_selector('#grid-area .folder-card, #grid-area .card')
     tab.wait_for_selector('#menu-btn[data-notes]', timeout=5000)
     assert not tab.locator('#changelog-overlay.active').count()
     tab.locator('#menu-btn').click()
@@ -142,3 +146,54 @@ def check_optional_discovery(context, url, checks):
         assert result.ok and 'configured' in result.json(), result.status
         discover.assert_not_called()
     checks.append('Actual Bottle launch status does not scan optional Blender installations')
+
+
+def check_task_menu(context, url, report, checks):
+    import time
+    from playwright.sync_api import expect
+
+    tab = context.new_page()
+    tab.set_viewport_size({'width': 900, 'height': 600})
+    tab.emulate_media(reduced_motion='reduce')
+    rows, errors = [], []
+    tab.on('pageerror', lambda error: errors.append(str(error)))
+    tab.route('**/api/catalogue/library*', lambda route: route.abort())
+    tab.route('**/api/imported*', lambda route: route.fulfill(json=rows))
+    try:
+        tab.goto(url)
+        tab.wait_for_selector('#grid-area .folder-card, #grid-area .card')
+        menu = tab.locator('#ctx-menu.active')
+        tab.locator('#menu-btn').press('Enter')
+        expect(menu.get_by_role('button', name='Browse characters')).to_be_visible()
+        for label in ('Game setup…', 'First recolour guide', 'Repatch a mod…', 'Settings…'):
+            expect(menu.get_by_role('button', name=label, exact=True)).to_be_enabled()
+        tab.screenshot(path=str(report / 'lifecycle-menu-empty.png'))
+        menu.get_by_role('button', name='Browse characters').press('Enter')
+        tab.wait_for_function("nav.path === 'Characters'")
+        tab.evaluate("pushNav({path:''})")
+        tab.wait_for_function("nav.path === '' && _gridStatus === 'ready'")
+        now = int(time.time())
+        rows.extend({'token': f'curve-{i}', 'game_rel': f'Characters/1029/1029001/Curve_{i}',
+                     'name': f'Curve_{i}', 'file_type': 'curve', 'selected': True,
+                     'char_name': 'Fixture hero', 'modified': now - 395 + i} for i in range(394))
+        tab.evaluate('''async () => {
+          window.continued = [];
+          openCurveEditor = item => continued.push(item.game_rel);
+          await loadSidebar();
+        }''')
+        tab.locator('#menu-btn').press('Enter')
+        resume = menu.get_by_role('button', name='Continue editing', exact=False)
+        expect(resume).to_contain_text('Curve_393')
+        expect(resume).to_be_in_viewport()
+        tab.screenshot(path=str(report / 'lifecycle-menu-resume.png'))
+        resume.press('Enter')
+        assert tab.evaluate('continued') == [rows[-1]['game_rel']]
+        tab.locator('#menu-btn').press('Enter')
+        rows.clear()
+        tab.evaluate('loadSidebar()')
+        resume.press('Enter')
+        assert tab.evaluate('continued') == ['Characters/1029/1029001/Curve_393']
+        assert not errors, errors
+        checks.append('Menu groups setup, guide and repair, works without catalogue data and resumes only the exact current edit among 394')
+    finally:
+        tab.close()
