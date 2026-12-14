@@ -297,6 +297,10 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
   border-radius: var(--shape-danger, var(--studio-shape-small));
 }
 #export-review-overlay[data-decision] .btn[data-purpose="risk"] { margin-inline: 0 auto; }
+@media (max-width: 1050px), (max-height: 800px) {
+  #export-review-overlay .export-review-body { gap: 8px; }
+  #export-review-overlay .export-review-meta { row-gap: 6px; }
+}
 @media (max-width: 1050px) {
   #export-review-overlay { padding: 8px; }
   #export-review-overlay .export-review-modal { padding: 14px; gap: 8px; }
