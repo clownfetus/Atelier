@@ -10,8 +10,8 @@ function _ctxShow(e, items) {
   e.stopPropagation();
   if (!items.length) return;
   _ctxMenu.classList.toggle('over-viewport', !!e.currentTarget?.closest?.('#viewport-overlay.overlay'));
-  // Asked back while it folds away: stop the fold and open afresh.
-  if (_ctxMenu.dataset.folding) { window.AtelierMotion?.unfoldStop?.(_ctxMenu); delete _ctxMenu.dataset.folding; _ctxMenu.inert = false; }
+  // Keep the previous pose until menu() retargets it below.
+  if (_ctxMenu.dataset.folding) { delete _ctxMenu.dataset.folding; _ctxMenu.inert = false; }
   _ctxOpener = document.activeElement;
   _ctxMenu.innerHTML = "";
   for (const item of items) {
@@ -63,7 +63,7 @@ function _ctxHide() {
   const hide = () => { delete _ctxMenu.dataset.folding; _ctxMenu.inert = false; _ctxMenu.classList.remove("active"); };
   if (!window.AtelierMotion?.fold) { hide(); return; }
   _ctxMenu.dataset.folding = "1"; _ctxMenu.inert = true;
-  AtelierMotion.fold(_ctxMenu, _ctxMenu.dataset.unfoldEdge || "top", hide);
+  AtelierMotion.fold(_ctxMenu, _ctxMenu.dataset.unfoldEdge || "top", hide, AtelierMotion.exitMs);
 }
 
 _ctxMenu.addEventListener("keydown", e => {

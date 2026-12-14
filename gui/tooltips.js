@@ -24,14 +24,14 @@
         bubble.hidden = true;
       };
       bubble.dataset.folding = '1';
-      if (window.AtelierMotion?.fold) window.AtelierMotion.fold(bubble, bubble.dataset.unfoldEdge || 'top', gone); else gone();
+      if (window.AtelierMotion?.fold) AtelierMotion.fold(bubble, bubble.dataset.unfoldEdge || 'top', gone, AtelierMotion.exitMs); else gone();
     }
     owner = null; addedLabel = false;
   }
   function show() {
     if (!owner?.isConnected) { hide(); return; }
     tooltip ||= Object.assign(document.createElement('div'), {id, className: 'studio-tooltip'});
-    if (tooltip.dataset.folding) { window.AtelierMotion?.unfoldStop?.(tooltip); delete tooltip.dataset.folding; }
+    delete tooltip.dataset.folding;
     tooltip.setAttribute('role', 'tooltip');
     tooltip.textContent = title;
     // A dialog's top layer makes unrelated body children inert.
@@ -46,7 +46,7 @@
     tooltip.style.top = (below ? bounds.bottom + 6 : Math.max(8, bounds.top - rect.height - 6)) + 'px';
     // Below its owner it opens downwards from its top edge; above, upwards from its bottom edge.
     tooltip.dataset.unfoldEdge = below ? 'top' : 'bottom';
-    window.AtelierMotion?.unfold?.(tooltip, tooltip.dataset.unfoldEdge);
+    window.AtelierMotion?.unfold?.(tooltip, tooltip.dataset.unfoldEdge, AtelierMotion.fastMs);
     owner.setAttribute('aria-describedby', ((owner.getAttribute('aria-describedby') || '') + ' ' + id).trim());
   }
   function begin(target) {

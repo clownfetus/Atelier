@@ -52,12 +52,21 @@
     current.animation.cancel();
   }
   function run(el, frames, duration, easing, done) {
-    stop(el);
     if (!el?.isConnected || typeof el.animate !== 'function' || reduced.matches || document.hidden) {
+      stop(el);
       done?.();
       return null;
     }
-    const animation = el.animate(frames, {duration, easing, fill: done ? 'forwards' : 'none'});
+    // Retarget the currently painted pose, not an assumed fully-open or closed
+    // endpoint. Copy the computed values before cancelling the previous owner.
+    if (playing.has(el)) {
+      const {clipPath, translate} = getComputedStyle(el);
+      if (clipPath !== 'none') frames[0] = {clipPath, translate};
+      stop(el);
+    }
+    let animation;
+    try { animation = el.animate(frames, {duration, easing, fill: done ? 'forwards' : 'none'}); }
+    catch (_) { done?.(); return null; }
     const finish = () => {
       if (playing.get(el)?.animation !== animation) return;
       stop(el);

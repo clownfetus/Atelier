@@ -209,7 +209,7 @@
   function menu(el, x, y) {
     const edge = el.getBoundingClientRect().top < y - 1 ? 'bottom' : 'top';
     el.dataset.unfoldEdge = edge;
-    window.AtelierMotion?.unfold?.(el, edge);
+    window.AtelierMotion?.unfold?.(el, edge, AtelierMotion.fastMs);
   }
   reduced.addEventListener('change', () => { if (reduced.matches) stopMovement(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopMovement(); });
