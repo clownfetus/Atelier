@@ -91,18 +91,28 @@
 }
 #viewport-box.compact-studio #viewport-capture-menu[open] .vp-popover { animation-name:vp-popover-unfold-up; }
 #viewport-box.compact-studio #viewport-capture-menu:not([open]) .vp-popover { animation-name:vp-popover-fold-down; }
-#viewport-box.compact-studio #viewport-foot:has(#viewport-recolour-footer:not(:empty),#viewport-status > button) #viewport-capture-menu .vp-popover {
+#viewport-box.compact-studio #viewport-foot:has(#viewport-recolour-footer:not(:empty),#viewport-status > button):not(:has(.vp-capture-receipt)) #viewport-capture-menu .vp-popover {
   max-height:calc(62vh - 55px);
 }
 #viewport-box.compact-studio #viewport-capture-menu > summary span { display:inline; }
 #viewport-box.compact-studio .vp-status-line { flex:1; min-width:0; max-width:none; }
 #viewport-box.compact-studio #viewport-status { flex:1; max-width:none; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
-#viewport-box.compact-studio #viewport-foot:has(#viewport-recolour-footer:not(:empty), #viewport-status > button) {
+#viewport-box.compact-studio #viewport-foot:has(#viewport-recolour-footer:not(:empty), #viewport-status > button):not(:has(.vp-capture-receipt)) {
   flex-wrap:wrap;
 }
 #viewport-box.compact-studio #viewport-recolour-footer,
 #viewport-box.compact-studio #viewport-status:has(> button) {
   max-height:calc(38vh - 40px); overflow:auto; white-space:normal;
+}
+
+#viewport-box.compact-studio #viewport-foot:has(.vp-capture-receipt) { flex-wrap:nowrap; }
+#viewport-box.compact-studio .vp-status-line:has(.vp-capture-receipt) { flex:1; }
+#viewport-box.compact-studio #viewport-status:has(.vp-capture-receipt) {
+  min-width:0; gap:4px; max-height:30px; line-height:14px; font-size:var(--studio-text-micro);
+}
+#viewport-box.compact-studio .vp-capture-receipt > span { display:none; }
+#viewport-box.compact-studio .vp-capture-receipt + button {
+  min-height:30px; font:var(--studio-type-detail); padding:4px 6px;
 }
 
 /* Let loading art use the command row while the model tools are unavailable.

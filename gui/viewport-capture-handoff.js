@@ -99,7 +99,14 @@ export function createCaptureHandoff(api) {
           button.type = 'button';
           button.textContent = 'View output';
           button.addEventListener('click', view);
-          $('viewport-status').append(button);
+          // In short windows the pinned Studio header already identifies
+          // the costume. Keep the outcome and its action in one footer row.
+          const receipt = document.createElement('span');
+          receipt.className = 'vp-capture-receipt';
+          const source = document.createElement('span');
+          source.textContent = identity + ' · ';
+          receipt.append(source, stage);
+          $('viewport-status').replaceChildren(receipt, button);
         } else {
           api.notify(stage, cancelled ? 'info' : 'error');
         }

@@ -78,6 +78,22 @@ def check(context, url, report):
         page.keyboard.press('Escape')
         expect(panels).to_be_focused()
         expect(canvas).to_be_visible()
+        # Success adds a real View output button. Long costume names must
+        # not take a second row away from the working area at high zoom.
+        capture = page.locator('#viewport-capture-menu > summary')
+        capture.press('Enter')
+        with page.expect_download() as poster:
+            page.locator('#viewport-poster').press('Enter')
+        assert poster.value.suggested_filename.endswith('.png')
+        status = page.locator('#viewport-status')
+        expect(status).to_contain_text('Download requested')
+        expect(capture).to_be_focused()
+        output = status.get_by_role('button', name='View output')
+        expect(output).to_be_in_viewport(ratio=.99)
+        output.click(trial=True)
+        assert status.evaluate('node => node.scrollHeight <= node.clientHeight && node.scrollWidth <= node.clientWidth')
+        assert canvas.bounding_box() == stage, (stage, canvas.bounding_box())
+        page.screenshot(path=str(report / f'studio-output-{width}.png'))
         print(f'PASS {theme} {width}x{height}: {stage} Close {close.bounding_box()}', flush=True)
 
     close.click()
