@@ -168,8 +168,17 @@ def run_model_studio_export_browser_checks(page, context, url, report, checks):
         tab.evaluate('AtelierViewport.close()')
         tab.locator('#job-activity').click()
         from playwright.sync_api import expect
-        expect(tab.locator('.job-row').filter(has_text='Export model to Blender')).to_have_count(4)
-        assert 'Fixture texture could not be packed' in tab.locator('#job-overlay').inner_text()
+        overlay = tab.locator('#job-overlay')
+        expect(overlay).to_be_visible()
+        rows = overlay.locator('.job-row').filter(has_text='Export model to Blender')
+        expect(rows).to_have_count(4)
+        # The Activity row shows recovery first and keeps the worker's exact
+        # error in a disclosure. Exercise that control rather than reading
+        # hidden text or expecting the raw error in the collapsed summary.
+        details = rows.locator('.job-error')
+        expect(details).to_have_count(1)
+        details.get_by_text('Error details', exact=True).press('Enter')
+        expect(details.get_by_text('Fixture texture could not be packed', exact=True)).to_be_visible()
         tab.screenshot(path=str(report / 'model-blender-activity.png'))
         assert not errors, errors
         checks.append('Model Studio exports the selected body through project-scoped jobs, blocks hidden/multiple bodies and duplicate clicks, reports packed counts, keeps Open in Blender clickable in both themes and desktop sizes, and recovers from worker failure; Activity retains the outcomes')
