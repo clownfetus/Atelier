@@ -226,18 +226,33 @@ button.tray-hero-chip[aria-pressed="true"] {
   flex-shrink: 0;
 }
 
+/* One live summary beside Review, including when the controls collapse.
+   The composition strip and normal footer count return with the unfiltered list. */
+#sidebar:has(> #tray-visibility:not([hidden])) :is(#tray-composition, #sel-count) { display: none; }
 #tray-visibility {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 4px 12px;
+  gap: 2px 8px;
+  padding: 6px 14px;
   border-block-start: 1px solid var(--border);
-  background: var(--md-sys-color-surface-container);
   color: var(--text);
-  font: var(--studio-type-detail);
+  font: var(--type-secondary, var(--studio-type-detail));
   font-variant-numeric: tabular-nums;
 }
 #tray-visibility[hidden] { display: none; }
-#tray-show-all { flex: none; min-height: 28px; }
+#tray-hidden-included { text-wrap: balance; }
+#tray-show-all { min-height: 28px; padding-inline: 0; }
+@media (min-height: 501px) {
+  /* With no rows, put the reason and next action right below the search. */
+  #sidebar:has(> #tray-visibility:not([hidden])) #tray-controls:not([hidden]) ~ #sidebar-list:empty {
+    flex: none;
+    padding-block: 0;
+  }
+  .mod-tray-body:has(#tray-controls:not([hidden]) ~ #sidebar-list:empty) + #tray-visibility {
+    margin-block-end: auto;
+    border: 0;
+  }
+}

@@ -41,7 +41,7 @@ def run_benchmark_journey(page, url, report, checks, *, capture=True):
              file_type='texture', game_rel=f'Fixture/Edits/{i:03d}', selected=True)
         for i in range(394)
     ]
-    exports = []
+    exports, selections = [], []
     problems = []
 
     def browse(route):
@@ -56,6 +56,8 @@ def run_benchmark_journey(page, url, report, checks, *, capture=True):
         '**/api/imported': lambda route: route.fulfill(json=edits),
         '**/api/check_mod_conflict?**': lambda route: route.fulfill(json={'default': False, 'mods': False}),
         '**/api/install_mod*': lambda route: (exports.append(route.request.url), route.abort()),
+        '**/api/project/asset_selection': lambda route: (selections.append(route.request.post_data_json),
+                                                         route.fulfill(json={'ok': True})),
         '**/api/thumb?**': lambda route: route.fulfill(status=404, body='No game asset in this fixture'),
         '**/api/prefetch_thumbs': lambda route: route.fulfill(json={'ok': True, 'cached': []}),
     }
@@ -102,14 +104,50 @@ def run_benchmark_journey(page, url, report, checks, *, capture=True):
             assert page.evaluate('Object.values(sidebarData).filter(x=>x.selected).map(x=>x.game_rel)') == selected
             if capture:
                 page.screenshot(path=str(report / f'benchmark-visible-return-{count}.png'), animations='disabled')
+        tray = page.locator('#sidebar')
+        rows = tray.locator('#sidebar-list .sb-item')
+        summary = tray.get_by_text('394 included · 0 visible with this search', exact=True)
+        expect(summary).to_be_in_viewport(ratio=1)
+        expect(rows).to_have_count(0)
+        expect(tray.locator('#sidebar-list')).to_be_empty()
+        duplicates = tray.locator(':is(#tray-composition, #sel-count, .tray-filter-summary):visible')
+        expect(duplicates).to_have_count(0)
+        expect(tray.get_by_role('status')).to_have_count(1)
+        show = tray.get_by_role('button', name='Show included edits', exact=True)
+        expect(show).to_be_in_viewport(ratio=1)
+        expect(tray.get_by_role('button', name='Clear filter', exact=True)).to_have_count(0)
+        expect(review).to_have_accessible_description('394 included · 0 visible with this search')
+        show.press('Enter')
+        expect(rows).to_have_count(394)
+        assert rows.evaluate_all('rows => rows.map(row => row.dataset.gameRel)') == selected
+        expect(search).to_have_value('Midnight')
+        expect(page.locator('#library-type')).to_have_value('texture')
+        expect(scope).to_have_text('This folder')
+        restore = tray.get_by_role('button', name='Return to filtered tray')
+        expect(restore).to_be_focused()
+        expect(tray.locator('#tray-hidden-included')).to_have_text('Showing 394 included edits')
+        assert restore.evaluate(FOCUS_IN_VIEW)
+        if capture:
+            page.screenshot(path=str(report / 'benchmark-local-included.png'), animations='disabled')
+        page.keyboard.press('Space')
+        expect(rows).to_have_count(0)
+        expect(summary).to_be_in_viewport(ratio=1)
+        expect(show).to_be_focused()
+        assert show.evaluate(FOCUS_IN_VIEW)
+        assert page.evaluate('Object.values(sidebarData).filter(x=>x.selected).map(x=>x.game_rel)') == selected
         review.press('Enter')
-        expect(page.locator('#export-review-overlay')).to_be_visible()
+        overlay = page.locator('#export-review-overlay')
+        expect(overlay).to_be_visible()
+        expect(overlay.get_by_text('394 of 394 included', exact=True)).to_be_visible()
         page.keyboard.press('Escape')
         expect(page.locator('#export-review-overlay')).to_be_hidden()
         expect(review).to_be_focused()
         assert review.evaluate(FOCUS_IN_VIEW)
         assert not exports, 'Opening and dismissing review must not export'
+        assert not selections and page.evaluate('_selectionSaves.size === 0'), 'Filtering must never write a selection'
         assert not problems, problems
+        checks.append('One tray summary; keyboard Show included edits reveals the same 394 paths and returns '
+                      'to zero matches without clearing search or changing Review')
         checks.append('Across 119/120/121 Library results, keyboard Back returns visibly to the filtered item with 394 edits intact; Review returns to its opener without exporting')
     finally:
         for pattern, action in routes.items():

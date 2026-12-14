@@ -3521,11 +3521,19 @@ function _toggleTrayInclusion(token) {
   const row = document.querySelector(`#sidebar-list .sb-item[data-token="${CSS.escape(token)}"]`);
   const current = row && row._sidebarSignature === _trayRowSignature(item);
   item.selected = !item.selected;
-  if (!current) {
-    // The workspace can toggle a filtered-out asset. Recompute the hidden count in that case.
+  if (!current || window.AtelierTrayFilters?.showingIncluded()) {
+    // A hidden edit may change in the workspace. In the included-only view
+    // the unchecked row leaves the list; keep keyboard focus on its neighbour.
+    const moveFocus = current && row.contains(document.activeElement);
+    const neighbour = moveFocus && (row.nextElementSibling || row.previousElementSibling)?.querySelector('.sb-check');
     renderSidebar();
+    if (moveFocus) queueMicrotask(() => {
+      if (document.activeElement === document.body) {
+        (neighbour?.isConnected ? neighbour : document.getElementById('tray-show-all')).focus();
+      }
+    });
   } else {
-    // Filters match metadata, never inclusion: a visible toggle changes no other row or hidden count.
+    // Ordinary filters match metadata. A visible toggle changes no other row or hidden count.
     // Keep focus, scroll and thumbnails in place, and notify the other project views as usual.
     row.classList.toggle('selected', item.selected);
     row.querySelector('.sb-check').setAttribute('aria-checked', String(item.selected));
@@ -3561,7 +3569,7 @@ function renderSidebar({filterOnly = false} = {}) {
   // rows (and the empty-state glyph) in that case; update only the controls.
   if (filterOnly && (items.length
     ? rows.length === items.length && items.every((item, i) => rows[i].dataset.token === item.token)
-    : list.querySelector(all.length ? '.tray-empty-filtered' : '.sidebar-empty'))) {
+    : all.length ? !list.firstElementChild : list.querySelector('.sidebar-empty'))) {
     window.AtelierTrayFilters?.updateControls(all, items, q);
     return;
   }
@@ -3615,8 +3623,7 @@ function renderSidebar({filterOnly = false} = {}) {
     return;
   }
   if (!items.length) {
-    list.innerHTML = '<div class="tray-empty-filtered"><span>No Mod tray assets match the filter.</span><button type="button" class="btn tray-empty-clear">Clear filter</button></div>';
-    list.querySelector('.tray-empty-clear')?.addEventListener('click', () => window.AtelierTrayFilters?.clear?.());
+    // The pinned tray summary owns both zero matches and the local recovery action.
     updateInstallBtn();
     return;
   }
@@ -3756,6 +3763,7 @@ function updateInstallBtn() {
   if (count.textContent !== String(sel)) count.textContent = String(sel);
   if (total.textContent !== description) total.textContent = description;
   document.getElementById("sel-count").hidden = edited === 0;
+  window.AtelierTrayFilters?.updateSelection(sel);
   document.getElementById("tray-selection").hidden = edited === 0;
   document.getElementById("tray-menu-btn").hidden = !_activeProjectName;
   document.getElementById("tray-include-all").textContent = sel === edited ? "Exclude all" : "Include all";

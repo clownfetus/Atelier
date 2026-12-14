@@ -4,7 +4,7 @@ from playwright.sync_api import expect
 
 
 @contextmanager
-def tray_fixture(context, url):
+def tray_fixture(context, url, *, excluded=()):
     tab = context.new_page()
     errors, writes = [], []
     tab.on('pageerror', lambda e: errors.append(str(e)))
@@ -16,6 +16,8 @@ def tray_fixture(context, url):
         {'token': 'c', 'game_rel': 'Characters/1035/1035001/MI_Trim', 'name': 'MI_Trim',
          'file_type': 'material', 'char_id': '1035', 'char_name': 'Hero B', 'selected': True},
     ]
+    for item in items:
+        item['selected'] = item['token'] not in excluded
     tab.route('**/api/imported', lambda route: route.fulfill(json=items))
 
     def save_selection(route):
@@ -55,16 +57,16 @@ def run_filter_checks(context, url, report, checks):
         expect(rows).to_have_count(2)
         tab.locator('.tray-type-pill[data-type=material]').click()
         expect(rows).to_have_count(1)
-        assert hidden.inner_text().startswith('2 included'), hidden.inner_text()
+        expect(hidden).to_have_text('3 included · 2 hidden by both filters')
         tab.locator('.tray-type-pill[data-type=all]').click()
         search.fill('')
         expect(rows).to_have_count(3)
         tab.get_by_role('button', name='Hero A', exact=True).click()
         expect(rows).to_have_count(1)
-        assert hidden.inner_text().startswith('2 included'), hidden.inner_text()
+        expect(hidden).to_have_text('3 included · 2 hidden by tray filters')
         tab.locator('#tray-search').fill('Trim')
         expect(rows).to_have_count(0)
-        assert hidden.inner_text().startswith('3 included'), hidden.inner_text()
+        expect(hidden).to_have_text('3 included · 0 visible with tray filters')
         controls.click()
         assert hidden.evaluate("""el => {
           const row = el.closest('#tray-visibility');
@@ -229,23 +231,60 @@ def run_single_toggle_checks(context, url, report, checks):
         tab.locator('#tray-search').fill('Trim')
         expect(tab.locator('#sidebar-list .sb-item')).to_have_count(1)
         hidden = tab.locator('#tray-hidden-included')
-        expect(hidden).to_have_text('393 included edits hidden')
+        expect(hidden).to_have_text('393 included · 393 hidden by tray filters')
         # The workspace can also change inclusion for an asset hidden from the tray.
         tab.evaluate("AtelierModTray.toggleSelected('b')")
-        expect(hidden).to_have_text('392 included edits hidden')
+        expect(hidden).to_have_text('392 included · 392 hidden by tray filters')
         check = tab.get_by_role('checkbox', name='Include MI_Trim in export')
         check.press('Space')
         expect(check).to_be_checked()
         expect(check).to_be_focused()
-        expect(hidden).to_have_text('392 included edits hidden')
+        expect(hidden).to_have_text('393 included · 392 hidden by tray filters')
         expect(tab.locator('#sel-count')).to_have_text('393 of 394 included')
         tab.wait_for_function('_selectionSaves.size === 0')
         assert writes[-1] == {'deselected': [items[1]['game_rel']]}, writes
         checks.append('Toggling one of 394 edits keeps every tray row and focus, syncs the dock once and saves the exact excluded paths')
 
 
+def run_included_reveal_checks(context, url, report, checks):
+    with tray_fixture(context, url, excluded=('b',)) as (tab, items, writes):
+        tab.locator('#search-scope').click()
+        tab.locator('#search-input').fill('Absent')
+        status = tab.locator('#tray-hidden-included')
+        expect(status).to_have_text('2 included · 0 visible with this search')
+        rows = tab.locator('#sidebar-list .sb-item')
+        tab.get_by_role('button', name='Show included edits').press('Enter')
+        expect(rows).to_have_count(2)
+        assert rows.evaluate_all('rows => rows.map(row => row.dataset.token)') == ['a', 'c']
+        assert not writes and tab.evaluate('_selectionSaves.size === 0')
+        # Unchecking an included row removes it from this temporary view.
+        # Keep keyboard focus on the next checkbox, then Show all tray assets.
+        rows.first.locator('.sb-check').press('Space')
+        expect(rows).to_have_count(1)
+        expect(rows.locator('.sb-check')).to_be_focused()
+        expect(status).to_have_text('Showing 1 included edit')
+        tab.keyboard.press('Space')
+        expect(rows).to_have_count(0)
+        expect(status).to_have_text('0 included · 0 visible with this search')
+        show = tab.get_by_role('button', name='Show all tray assets')
+        expect(show).to_be_focused()
+        expect(tab.locator('#install-btn')).to_be_disabled()
+        tab.keyboard.press('Enter')
+        expect(rows).to_have_count(3)
+        expect(tab.locator('#search-input')).to_have_value('Absent')
+        tab.wait_for_function('_selectionSaves.size === 0')
+        assert writes[-1] == {'deselected': [item['game_rel'] for item in items]}, writes
+        items.clear()
+        tab.evaluate('loadSidebar()')
+        expect(tab.locator('#tray-visibility')).to_be_hidden()
+        expect(tab.get_by_text('Your Mod tray is empty')).to_be_visible()
+        expect(tab.get_by_role('button', name='Find an asset')).to_be_visible()
+        checks.append('Show included edits omits exclusions, moves focus after unchecking, and distinguishes no matches from an empty tray')
+
+
 def run_tray_motion_checks(context, url, report, checks):
     run_filter_checks(context, url, report, checks)
+    run_included_reveal_checks(context, url, report, checks)
     run_composition_checks(context, url, report, checks)
     run_arrival_checks(context, url, report, checks)
     run_single_toggle_checks(context, url, report, checks)

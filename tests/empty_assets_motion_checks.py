@@ -62,7 +62,9 @@ def run_empty_assets_motion_checks(page, context, url, report, checks):
         assert glyphs.count() == 0
         empty_page.locator('#search-scope').click()
         empty_page.locator('#search-input').fill('unmatched-asset')
-        assert 'No Mod tray assets match the filter.' in empty_page.locator('#sidebar-list').inner_text()
+        assert empty_page.locator('#tray-hidden-included').inner_text() == '1 included · 0 visible with this search'
+        assert empty_page.get_by_role('button', name='Show included edits').is_visible()
+        assert not empty_page.locator('#sidebar-list').inner_text().strip()
         assert not empty_page.get_by_role('button', name='Include shown', exact=True).is_visible()
         assert not empty_page.get_by_role('button', name='Exclude shown', exact=True).is_visible()
         assert empty_page.locator('#sidebar-list .empty-state-glyph').count() == 0

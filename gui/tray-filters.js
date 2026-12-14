@@ -19,7 +19,8 @@
   let type = 'all';
   let hero = '';
   let lastLibraryQuery = '';
-  let showAll = false;
+  let reveal = ''; // A temporary tray view. Never rewrite the two search inputs.
+  let summaryState = null;
   let activeProject = '';
   let profilesOverlay = null;
   let profilesOpener = null;
@@ -42,21 +43,23 @@
   }
 
   function clear() {
+    const fromActions = document.activeElement?.closest('.tray-filter-summary');
     clearTimeout(searchTimer);
     searchTimer = 0;
     query = '';
     type = 'all';
     hero = '';
     // Clearing the Mod tray must never erase the parked Library search.
-    showAll = !!lastLibraryQuery;
+    reveal = '';
     const input = document.getElementById('tray-search');
     if (input) input.value = '';
     syncHeroChips();
     renderFilter();
+    if (fromActions) (input?.getClientRects().length ? input : document.getElementById('tray-controls-toggle'))?.focus();
   }
 
   function toggleHero(heroId) {
-    showAll = false;
+    reveal = '';
     hero = hero === heroId ? '' : (heroId || '');
     syncHeroChips();
     renderFilter();
@@ -72,8 +75,13 @@
     if (type !== 'all' && !allItems.some(item => itemType(item) === type)) type = 'all';
     if (hero && !allItems.some(item => window.AtelierCatalogueArt?.heroId(item) === hero)) hero = '';
     const libQ = String(libraryQuery || '').trim();
-    if (libQ !== lastLibraryQuery || (!libQ && !hasActiveFilter())) showAll = false;
-    if (showAll) return allItems;
+    if (libQ !== lastLibraryQuery || (!libQ && !hasActiveFilter()) || !allItems.length) reveal = '';
+    if (reveal === 'all') return allItems;
+    if (reveal === 'included') {
+      const included = allItems.filter(item => item.selected);
+      if (included.length) return included;
+      reveal = '';
+    }
     let result = allItems;
     if (libQ) {
       result = result.filter(i => window.AtelierLibraryTools?.matches(i, libQ));
@@ -91,35 +99,57 @@
     return result;
   }
 
+  // A visible checkbox changes the total, not the hidden set. Keep the count
+  // immediate without re-running search, redrawing the list or moving focus.
+  function updateSelection(included) {
+    const status = document.getElementById('tray-hidden-included');
+    if (!status) return;
+    let message = '';
+    if (reveal === 'included') {
+      message = 'Showing ' + included + (included === 1 ? ' included edit' : ' included edits');
+    } else if (summaryState) {
+      const {visible, hidden, source} = summaryState;
+      let detail;
+      if (reveal) detail = 'Showing all edits';
+      else if (!visible) detail = '0 visible with ' + (source === 'Library search' ? 'this search' : source);
+      else if (hidden) detail = hidden + ' hidden by ' + source;
+      else detail = visible + (visible === 1 ? ' edit visible' : ' edits visible');
+      message = included + ' included · ' + detail;
+    }
+    if (status.textContent !== message) status.textContent = message;
+  }
+
   function updateControls(allItems, visibleItems, libraryQuery = '') {
     const bar = document.getElementById('tray-filter-bar');
     if (!bar) return;
     const libQ = String(libraryQuery || '').trim();
     lastLibraryQuery = libQ;
-    const filtered = !showAll && (hasActiveFilter() || !!libQ);
+    const local = hasActiveFilter();
+    const scoped = !!allItems.length && (local || !!libQ);
+    const filtered = scoped && !reveal;
     const visibility = document.getElementById('tray-visibility');
     if (visibility) {
       const toggle = document.getElementById('tray-show-all');
-      // Use the final intersection; a row excluded by several filters still counts only once.
-      const countIncluded = items => items.reduce((total, item) => total + (item.selected ? 1 : 0), 0);
-      const hidden = filtered ? countIncluded(allItems) - countIncluded(visibleItems) : 0;
-      visibility.hidden = !showAll && !hidden;
-      const status = document.getElementById('tray-hidden-included');
-      const description = hasActiveFilter()
-        ? `included ${hidden === 1 ? 'edit' : 'edits'} hidden` : 'included hidden by Library search';
-      const message = showAll ? 'Showing all' : hidden ? `${hidden} ${description}` : '';
-      if (status.textContent !== message) status.textContent = message;
-      const label = showAll ? 'Return to filtered tray' : 'Show all tray assets';
-      if (toggle.getAttribute('aria-label') !== label) {
-        toggle.setAttribute('aria-label', label);
-        toggle.textContent = showAll ? label : 'Show all';
-      }
-      if (visibility.hidden && document.activeElement === toggle) {
-        document.getElementById('tray-controls-toggle')?.focus();
-      }
+      // Count the final intersection once, even when both searches hide a row.
+      const count = items => items.reduce((total, item) => total + (item.selected ? 1 : 0), 0);
+      const included = scoped ? count(allItems) : 0;
+      summaryState = scoped ? {
+        visible: visibleItems.length,
+        hidden: included - count(visibleItems),
+        source: local ? (libQ ? 'both filters' : 'tray filters') : 'Library search',
+        offer: libQ && included && !visibleItems.length ? 'included' : 'all',
+      } : null;
+      const canReveal = scoped && (reveal || visibleItems.length < allItems.length);
+      if (!canReveal && document.activeElement === toggle) document.getElementById('tray-controls-toggle')?.focus();
+      visibility.hidden = !scoped;
+      toggle.hidden = !canReveal;
+      updateSelection(included);
+      const label = reveal ? 'Return to filtered tray'
+        : summaryState?.offer === 'included' ? 'Show included edits' : 'Show all tray assets';
+      if (toggle.textContent !== label) toggle.textContent = label;
     }
     const status = document.getElementById('tray-controls-status');
-    if (status) status.textContent = filtered ? 'Filters active' : '';
+    if (status) status.textContent = reveal ? 'Filters paused' : filtered ? 'Filters active' : '';
     if (allItems.length < 2 && !filtered) {
       bar.hidden = true;
       return;
@@ -148,7 +178,7 @@
             btn.dataset.type = key;
             btn.textContent = TYPE_LABELS[key];
             btn.addEventListener('click', () => {
-              showAll = false;
+              reveal = '';
               type = key;
               renderFilter();
             });
@@ -162,24 +192,20 @@
     }
     const summary = bar.querySelector('.tray-filter-summary');
     if (summary) {
-      summary.hidden = !filtered;
-      if (filtered) {
-        summary.replaceChildren();
-        const span = document.createElement('span');
-        span.textContent = `Showing ${visibleItems.length} of ${allItems.length}` + (libQ ? ' (Library filter)' : '');
-        summary.append(span);
-        if (visibleItems.length) {
-          const inc = document.createElement('button');
-          inc.type = 'button'; inc.className = 'tray-filter-link'; inc.textContent = 'Include shown';
-          inc.addEventListener('click', () => setShownSelection(visibleItems, true));
-          const exc = document.createElement('button');
-          exc.type = 'button'; exc.className = 'tray-filter-link'; exc.textContent = 'Exclude shown';
-          exc.addEventListener('click', () => setShownSelection(visibleItems, false));
-          const clr = document.createElement('button');
-          clr.type = 'button'; clr.className = 'tray-filter-link'; clr.textContent = 'Clear'; clr.setAttribute('aria-label', 'Clear Mod tray filters');
-          clr.addEventListener('click', clear);
-          summary.append(inc, exc, clr);
-        }
+      summary.hidden = !filtered || !visibleItems.length;
+      summary.replaceChildren();
+      if (!summary.hidden) {
+        const action = (label, handler) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'tray-filter-link';
+          btn.textContent = label;
+          btn.addEventListener('click', handler);
+          summary.append(btn);
+        };
+        action('Include shown', () => setShownSelection(visibleItems, true));
+        action('Exclude shown', () => setShownSelection(visibleItems, false));
+        if (local) action('Clear tray filters', clear);
       }
     }
     syncHeroChips();
@@ -421,14 +447,15 @@
       useDefault();
     }
     document.getElementById('tray-show-all')?.addEventListener('click', () => {
-      showAll = !showAll;
+      if (!summaryState) return;
+      reveal = reveal ? '' : summaryState.offer;
       renderFilter();
     });
     const input = document.getElementById('tray-search');
     if (input) {
       input.addEventListener('input', () => {
         query = input.value;
-        showAll = false;
+        reveal = '';
         clearTimeout(searchTimer);
         searchTimer = setTimeout(() => { searchTimer = 0; renderFilter(); }, 100);
       });
@@ -440,7 +467,7 @@
         clearTimeout(searchTimer);
         searchTimer = 0;
         activeProject = next;
-        showAll = false;
+        reveal = '';
         knownProfileCount = 0;
         if (next) refreshProfileCount(next);
         query = '';
@@ -457,6 +484,8 @@
   window.AtelierTrayFilters = Object.freeze({
     filter,
     updateControls,
+    updateSelection,
+    showingIncluded: () => reveal === 'included',
     toggleHero,
     clear,
     hasActiveFilter,

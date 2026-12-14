@@ -67,6 +67,12 @@ or **Ctrl+Minus** to adjust it from anywhere, or **Ctrl+0** to return to 100%.
 Use the arrow in the **Mod tray** header to show or hide its tools, filters and
 filename field. Short windows start with these controls collapsed, with
 **Review mod** visible at the bottom of the tray.
+
+Searching **This folder** also filters the Mod tray. It doesn’t change which edits
+are included. If nothing matches, **Show included edits** lets you check the
+selection without changing either search. **Return to filtered tray** brings
+both filters back.
+
 In short windows, Audio & Voice Studio switches between **Browse sounds** and
 **Clip editor** with playback and **Save edit** at the bottom. VFX Motionboard
 lets you switch between **Timeline**, **Track properties** and **Preview** while
