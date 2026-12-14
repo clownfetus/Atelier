@@ -78,8 +78,6 @@ def _interrupt_library(page):
         await Promise.all(settled);
         await run(7);
         await Promise.all(settled);
-        // Let the owner release names even if it queued cleanup in a finally block.
-        await new Promise(resolve => requestAnimationFrame(resolve));
         const leaks = [...document.querySelectorAll('[style]')].map(el => el.style.viewTransitionName)
             .filter(name => name?.startsWith('atelier-'));
         return {commits, ready: await Promise.all(snapshots.slice(-2)), leaks};

@@ -54,22 +54,20 @@
       fallback?.();
       return;
     }
-    const owner = {
+    let failedSnapshot = false;
+    current.ready.catch(error => { failedSnapshot = error.name !== 'AbortError'; });
+    const finish = committed => {
+      release();
+      active = null;
+      if (failedSnapshot && committed && !interrupted && !reduced.matches && !document.hidden) fallback?.();
+    };
+    active = {
       skipTransition() {
         if (!interrupted) current.skipTransition();
         interrupted = true;
       },
-      finished: Promise.all([
-        current.ready.then(() => null, error => error),
-        current.finished.then(() => true, () => false),
-      ]).then(([failure, committed]) => {
-        release();
-        active = null;
-        if (failure && failure.name !== 'AbortError' && committed && !interrupted &&
-            !reduced.matches && !document.hidden) fallback?.();
-      }),
+      finished: current.finished.then(() => finish(true), () => finish(false)),
     };
-    active = owner;
     await current.updateCallbackDone;
   }
 
