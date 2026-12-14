@@ -1,4 +1,5 @@
 """Real keyboard, pointer and resize checks for Library return paths; no game assets."""
+import re
 from contextlib import contextmanager
 import json
 from urllib.parse import parse_qs, urlsplit
@@ -225,3 +226,113 @@ def run_hover(context, url, report, checks):
             if mode == 'keyboard':
                 expect(tile).to_be_focused()
         checks.append('Roster tiles expose one rich hover, no plain tooltip, an accessible hero description and Escape without focus loss')
+
+
+def run_resume(context, url, report, checks):
+    with _library(context, url) as (tab, _):
+        # Similar names and a newer mtime must not override an explicit choice.
+        costume = 'Characters/1001/1001001'
+        asset = costume + '/Materials/MI_Orchid'
+        mesh = costume + '/Meshes/SK_Orchid'
+        edits = [
+            {'name': 'MI_Orchid', 'file_type': 'material', 'game_rel': folder + '/Materials/MI_Orchid',
+             'selected': True, 'modified': 100 + i, 'token': str(i)}
+            for i, folder in enumerate([costume, 'Characters/1001/1001002'])]
+        section = {'project':'Smoke A', 'skin_id':'1001001', 'material_set':'1001003',
+                   'mesh_game_rel':mesh, 'slot_index':3, 'game_rel':asset,
+                   'group_index':3, 'object_index':1, 'object_name':'Orchid', 'form':None,
+                   'slot_name':'Orchid tint', 'start':3, 'end':12}
+        saved_keys = ['atelier.continue.Smoke A.v1', 'atelier.editors.Smoke A.v1']
+        saved = tab.evaluate('keys => Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)]))', saved_keys)
+        writes = []
+        tab.on('request', lambda r: writes.append(r.url) if r.method == 'POST' and any(
+            x in r.url for x in ('/api/project/workspace', '/api/save', '/api/material_save', '/api/import_', '/api/export')) else None)
+        tab.route('**/api/imported', lambda r:r.fulfill(json=edits))
+        meshes = [{'game_rel':mesh, 'name':'Orchid'}]
+        tab.route('**/api/skin_meshes?*', lambda r:r.fulfill(json=meshes))
+        ribbon = tab.locator('#continue-ribbon')
+        try:
+            tab.evaluate('loadSidebar()')
+            tab.evaluate("path=>AtelierRoster.rememberEditor(path, 'material', 'Smoke A')", asset)
+            tab.reload()
+            expect(ribbon).to_be_visible()
+            tab.evaluate("""() => {
+                window.resumed = [];
+                openMaterialEditor = item => resumed.push(item.game_rel);
+            }""")
+            ribbon.locator('button').click()
+            assert tab.evaluate('resumed') == [asset]
+            tab.evaluate("""selection => document.dispatchEvent(new CustomEvent('atelier:studio-selection',
+                {detail:{...selection, draft:{red:255}, notification:'Must not be replayed'}}))""", section)
+            tab.reload()
+            expect(ribbon).to_be_visible()
+            expect(ribbon).to_contain_text('Section 4')
+            assert tab.evaluate("""() => {
+                const raw = localStorage.getItem('atelier.continue.Smoke A.v1') || '';
+                return !!raw && !raw.includes('draft') && !raw.includes('notification');
+            }""")
+            tab.evaluate("""() => {
+                window.sessions = [];
+                AtelierViewport.open = async (...args) => {
+                  sessions.push(args.slice(0,4)); document.getElementById('viewport-overlay').classList.add('active');
+                };
+                AtelierViewport.close = async () => {document.getElementById('viewport-overlay').classList.remove('active');return true;};
+                AtelierViewport.restoreSelection = async snapshot => {sessions.push(snapshot);return true;};
+            }""")
+            tab.screenshot(path=str(report / 'library-continue-section.png'))
+            ribbon.locator('button').click()
+            tab.wait_for_function('sessions.length===2')
+            opened, restored = tab.evaluate('sessions')
+            assert opened[0] == section['skin_id'] and opened[2:] == [mesh,section['material_set']], opened
+            assert restored == section, restored
+            assert tab.evaluate("""selection => {
+                const opener = document.querySelector('#continue-ribbon button');
+                for (const group of [4, selection.group_index]) {
+                    document.dispatchEvent(new CustomEvent('atelier:studio-selection',
+                        {detail:{...selection,group_index:group}}));
+                }
+                return opener === document.querySelector('#continue-ribbon button');
+            }""", section), 'A changed part detached the Studio return address'
+            tab.evaluate("AtelierViewport.close()")
+            _visit(tab, 'Elsewhere')
+            tab.evaluate("window.exact = AtelierRoster.currentSession()")
+            tab.evaluate("AtelierRoster.continueSession(exact)")
+            tab.wait_for_function('sessions.length===4')
+            tab.evaluate("AtelierViewport.close()")
+            tab.evaluate("_applyActiveProject('Smoke B');AtelierRoster.update([], 'Smoke B')")
+            assert tab.evaluate('AtelierRoster.currentSession()') is None
+            tab.evaluate("AtelierRoster.continueSession(exact)")
+            assert tab.evaluate('sessions.length') == 4
+            tab.evaluate("_applyActiveProject('Smoke A');loadSidebar()")
+            tab.evaluate("AtelierViewport.restoreSelection = async () => false")
+            tab.evaluate("AtelierRoster.continueSession(exact)")
+            tab.wait_for_function("path => _gridStatus==='ready' && nav.path===path", arg=costume)
+            assert tab.evaluate('sessions.length') == 5
+            expect(tab.locator('#viewport-overlay')).not_to_have_class(re.compile(r'\bactive\b'))
+            _visit(tab, 'Elsewhere')
+            meshes.clear()
+            tab.evaluate("AtelierRoster.continueSession(exact)")
+            tab.wait_for_function("path => _gridStatus==='ready' && nav.path===path", arg=costume)
+            assert tab.evaluate('sessions.length') == 5
+            assert not writes, writes
+            checks.append('Continue reopens the exact saved edit or Studio section, works inside a folder, rejects a stale project and falls back to a listing without writes')
+        finally:
+            tab.evaluate("""entries => {for(const [k,v] of Object.entries(entries))
+                v===null ? localStorage.removeItem(k) : localStorage.setItem(k,v);}""", saved)
+
+
+def run_retry(context, url, report, checks):
+    with _library(context, url) as (tab, _):
+        tab.route('**/api/catalogue/library', lambda r:r.fulfill(status=503, json={}), times=1)
+        tab.reload()
+        toggle = tab.locator('.roster-toggle')
+        if toggle.get_attribute('aria-expanded') != 'true':
+            toggle.click()
+        retry = tab.get_by_role('button', name='Retry catalogue')
+        expect(retry).to_be_visible()
+        expect(tab.locator('#grid-area .card').first).to_be_visible()
+        expect(tab.locator('#project-chip')).to_be_visible()
+        retry.press('Enter')
+        expect(tab.locator('.roster-portrait').first).to_be_visible()
+        expect(toggle).to_be_focused()
+        checks.append('Offline catalogue leaves saved projects and folders accessible; Retry restores Heroes and returns focus to its heading')

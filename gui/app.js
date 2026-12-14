@@ -271,7 +271,7 @@ function cancelRosterOpen() {
 }
 window.atelierCancelRosterOpen = cancelRosterOpen;
 
-async function openRosterSkin(skin, tile) {
+async function openRosterSkin(skin, tile, section = null) {
   const project = _activeProjectName, skinId = skin.path?.split('/').at(-1);
   if (!/^\d{7}$/.test(skinId || '') || document.body.dataset.page !== 'library') return;
   if (rosterOpen?.tile === tile && tile) return;
@@ -281,14 +281,37 @@ async function openRosterSkin(skin, tile) {
   const current = () => rosterOpen === intent && project === _activeProjectName &&
     !_projectOpening && document.body.dataset.page === 'library';
   tile?.setAttribute('aria-busy', 'true');
+  const viewport = document.getElementById('viewport-overlay');
+  let interacted = false;
+  if (section) {
+    const stop = () => { interacted = true; };
+    for (const event of ['pointerdown','keydown','wheel'])
+      viewport.addEventListener(event, stop, {capture:true, signal:controller.signal});
+  }
   try {
-    const meshes = await api('/api/skin_meshes?skin_id=' + encodeURIComponent(skinId),
-      {project, signal: controller.signal});
+    const lobby = section?.form != null;
+    const result = await api((lobby ? '/api/skin_lobby_forms' : '/api/skin_meshes') +
+      '?skin_id=' + encodeURIComponent(skinId), {project, signal:controller.signal});
     if (!current()) return;
+    const meshes = lobby ? result.forms?.find(form => form.shape === section.form)?.meshes : result;
+    if (section && !meshes?.some?.(mesh => mesh.game_rel === section.mesh_game_rel)) {
+      void pushNav({path:skin.path});
+      toast('The previous model is unavailable. Its costume folder is open.', 'info');
+      return;
+    }
     if (!Array.isArray(meshes)) throw Error(meshes?.error || 'The costume models could not be read.');
     if (meshes.length) {
-      await window.AtelierViewport?.open(skinId, skin.name, null, null, null,
-        {discoveredMeshes: meshes, current, sourceTile: tile});
+      const studio = window.AtelierViewport;
+      await studio?.open(skinId, skin.name, section?.mesh_game_rel || null, section?.material_set || null,
+        lobby ? {forms:result.forms, shape:section.form} : null, {discoveredMeshes: meshes, current, sourceTile: tile});
+      // The viewport verifies the primitive and binding after its own material
+      // load. Never select by name or overrule someone already using the model.
+      const canResume = () => current() && !interacted && viewport.classList.contains('active');
+      if (section && canResume() && !await studio.restoreSelection?.(section) && canResume() &&
+          !studio.hasPendingEdits?.() && await studio.close({navigate:false}) && current()) {
+        void pushNav({path:skin.path});
+        toast('The previous section has changed. Choose another in the costume folder.', 'info');
+      }
     } else {
       void pushNav({path: skin.path});
       toast('No meshes were found for this costume. Its folder is open.', 'info');
@@ -298,6 +321,7 @@ async function openRosterSkin(skin, tile) {
     void pushNav({path: skin.path});
     toast("Could not load this costume's meshes: " + error.message, 'warning');
   } finally {
+    controller.abort();
     if (rosterOpen === intent) {
       tile?.removeAttribute('aria-busy');
       rosterOpen = null;
@@ -4576,6 +4600,7 @@ function _projRename(proj) {
         body: JSON.stringify({ old_name: proj.name, new_name: newName }),
       });
       if (!r.ok) throw Error(r.error || 'Could not rename the project.');
+      window.AtelierRoster?.moveBookmark(proj.name, newName);
       await _projRefresh();
       if (customFilename && _activeProjectName===newName) document.getElementById('mod-name-input').value=filename;
     },
@@ -5115,6 +5140,7 @@ document.getElementById("proj-delete-ok").addEventListener("click", async () => 
       else {
         const pending = _selectionSaves.get(name);
         clearTimeout(pending?.timer); _selectionSaves.delete(name);
+        window.AtelierRoster?.moveBookmark(name);
         _projSel.delete(name); deleted.push(name);
       }
     } catch (error) {

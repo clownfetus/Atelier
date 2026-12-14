@@ -269,7 +269,11 @@ illustrated walkthrough from choosing a costume to exporting a mod.
    You can search for emotes, MVPs, sprays, nameplates, accessories and moods
    by their in-game display names or asset paths. Installed hero, form and
    costume names fill gaps in the catalogue.
-   **Continue editing** reopens the project’s latest edit.
+   Each search scope keeps its own words. **Back** and **Forward** restore
+   your search, filters, sort order and place in the grid.
+   **Continue editing** returns to the last saved edit or the exact part you
+   picked in Model Studio on this device. If that part has changed, Atelier
+   opens the costume folder instead. Unsaved changes aren’t restored.
 3. Open a material to change its settings. To repaint a texture, choose
    **Edit this asset**, then right-click the imported texture and select
    **Replace with Image** or open it in your image editor.
