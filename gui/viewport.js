@@ -18,6 +18,7 @@ import { loadStrangeWristRings } from './viewport-strange.js';
 import { loadTorchFlames } from './viewport-torch.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre, fitMagikStandingSword, fitMoonKnightStandingCrescents, fitThorStandingHammer } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
+import { createStudioTaskRail } from './viewport-task-rail.js';
 import { createStudioSelection } from './viewport-session.js';
 import { createViewportRecolour } from './viewport-recolour.js';
 import { bindModelMenu } from './viewport-model-menu.js';
@@ -76,7 +77,10 @@ const selection = createStudioSelection(() => ({
   selected:selectedMaterial, materials:matData, objects, metadata:meshMeta, generation,
   loading:materialTask, pending:modelLoading || hasPendingEdits() || recolour.pending(),
 }), section => { inspection.selectSurface(section); pickMaterial(section.name, false, section); });
+const taskRail = createStudioTaskRail();
 const recolour = createViewportRecolour({
+  taskRail, label:name => materialLabel(name),
+  texturePaths:() => Object.values(matData).map(info => info.texture_roles?.basecolor).filter(Boolean),
   materials:name => matsByName[name] || [], baseline:name => baselineMaps.get(name), loader:texLoader,
   modelScope:() => generation,
   guided:guidedInspector,
@@ -2480,7 +2484,7 @@ function refreshSignalRail() {
   const hasDraft = !!Object.keys(edited[selectedMaterial] || {}).length;
   const textureState = diffuse && (!selected || texture === diffuse) ? recolour.signalStatus(selectedMaterial, diffuse) : '';
   const slots = {
-    texture: source?.custom ? 'Material image' : textureState === 'Saved to mod' && !texture ? 'Unverified' : textureState,
+    texture: source?.custom ? 'Material image' : textureState === 'Applied to project' && !texture ? 'Unverified' : textureState,
     material: hasDraft ? 'Preview only' : '',
     mesh: '',
   };
@@ -2491,7 +2495,7 @@ function refreshSignalRail() {
     const type = row.dataset.assetType, path = paths[type];
     const saved = savedProjectAsset(type, path, assets);
     const label = slots[type] || (!path ? 'Unverified' :
-      saved ? 'Saved to mod' : (assets ? 'No edits' : 'Not checked'));
+      saved ? 'Applied to project' : (assets ? 'No edits' : 'Not checked'));
     const useful = !['No edits', 'Unverified', 'Not checked'].includes(label);
     row.hidden = !useful;
     if (useful) visibleStates++;
@@ -2510,7 +2514,7 @@ function refreshViewportEditStatus(count = pendingColourCount()) {
   const message = count ? `${count} unsaved change${count === 1 ? '' : 's'}`
     : texturePreview ? 'Texture preview' : textureState || 'All changes saved';
   hint.title = texturePreview && !count
-    ? 'Texture recolour is preview-only — click Apply recolour (or press Ctrl+S) to save it to your mod.'
+    ? 'Texture recolour is preview-only — click Apply recolour (or press Ctrl+S) to apply it to the project.'
     : '';
   if (hint.textContent !== message) hint.textContent = message;
   refreshSignalRail();
@@ -2521,6 +2525,8 @@ function refreshFoot() {
   const save = $('viewport-mat-save');
   save.disabled = saving || n === 0 || !!inspection?.capturing();
   save.textContent = saving ? 'Saving…' : 'Save changes';
+  save.toggleAttribute('data-saving', saving);
+  taskRail.sync();
   const reset = $('viewport-mat-reset');
   reset.textContent = 'Revert all unsaved changes'; reset.title = 'Restore saved colours, preserving existing project edits';
   reset.disabled = saving || n === 0;
@@ -2957,6 +2963,16 @@ window.addEventListener('keydown', e => {
   if (e.defaultPrevented || !overlay.classList.contains('active') ||
       (overlay.classList.contains('mounted') && !bodySave && !(e.target instanceof Node && $('viewport-box').contains(e.target))) ||
       document.querySelector('#material-overlay.active, #bulk-overlay.active')) return;
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' &&
+      e.target.closest?.('.vp-recolour, #viewport-recolour-footer, #viewport-task-rail, #viewport-canvas') &&
+      !e.target.matches('textarea, [contenteditable], input:not([type=range]):not([type=color])')) {
+    const undo = $('viewport-recolour-footer').querySelector('.vp-recolour-undo:not(:disabled):not([hidden])');
+    if (undo) {
+      e.preventDefault(); e.stopPropagation();
+      undo.click();
+      return;
+    }
+  }
   if (saveKey) {
     const saveBtn = $('viewport-mat-save');
     const applyBtn = $('viewport-box').querySelector('.vp-recolour-apply:not(:disabled)');

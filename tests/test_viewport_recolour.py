@@ -108,13 +108,13 @@ class ColourRegionsBrowserTest(unittest.TestCase):
         self.draft()
         expect(page.locator('[data-worklight]')).to_have_count(0)
         self.apply.click()
-        expect(page.get_by_role('status').get_by_text('Saved to project', exact=True)).to_be_visible()
+        expect(page.get_by_role('status').get_by_text('Applied to project', exact=True)).to_be_visible()
         expected = [] if reduced or mode == 'off' else [mode]
         if expected:
             page.wait_for_function('fixture.animationStarts.length === 1')
         expect(page.locator('[data-worklight]')).to_have_count(0)
         page.get_by_role('tab', name='Colour regions').click()
-        expect(page.get_by_text('Saved to project', exact=True)).to_be_visible()
+        expect(page.get_by_text('Applied to project', exact=True)).to_be_visible()
         self.assertEqual(page.evaluate('fixture.animationStarts'), expected)
 
     def test_regions_default_and_detection_is_read_only_after_real_diffuse(self):
@@ -234,7 +234,7 @@ class ColourRegionsBrowserTest(unittest.TestCase):
         page.evaluate('fixture.holdSave = true')
         self.apply.click()
         page.wait_for_function('typeof fixture.releaseSave === "function"')
-        expect(page.get_by_text('Saved to project', exact=True)).to_have_count(0)
+        expect(page.get_by_text('Applied to project', exact=True)).to_have_count(0)
         page.evaluate('fixture.releaseSave({ok:false,error:"Write failed"})')
         expect(page.get_by_text('Write failed', exact=True)).to_be_visible()
         expect(self.apply).to_be_enabled()
@@ -242,7 +242,7 @@ class ColourRegionsBrowserTest(unittest.TestCase):
         page.get_by_role('button', name='Cancel preview').click()
         expect(page.get_by_text('Preview only', exact=True)).to_have_count(0)
         expect(page.locator('[data-worklight]')).to_have_count(0)
-        expect(page.get_by_text('Saved to project', exact=True)).to_have_count(0)
+        expect(page.get_by_text('Applied to project', exact=True)).to_have_count(0)
         self.load()
 
     def test_late_save_on_other_texture_does_not_pulse_or_clear_new_draft(self):
@@ -303,7 +303,7 @@ class ColourRegionsBrowserTest(unittest.TestCase):
         page.evaluate('fixture.releaseSave({ok:true})')
         expect(page.get_by_label('Target colour', exact=True)).to_have_value('#112255')
         expect(self.apply).to_be_enabled()
-        expect(page.get_by_text('Saved to project', exact=True)).to_have_count(0)
+        expect(page.get_by_text('Applied to project', exact=True)).to_have_count(0)
         expect(page.locator('[data-worklight]')).to_have_count(0)
 
     def test_early_tab_selection_preserves_saved_regions_and_their_settings(self):
@@ -393,7 +393,7 @@ class ColourRegionsBrowserTest(unittest.TestCase):
         saved = self.page.evaluate('fixture.writes[0]')
         self.assertEqual(saved['strength'], 0)
         self.assertNotIn('regions', saved)
-        expect(self.page.get_by_text('Saved to project', exact=True)).to_be_visible()
+        expect(self.page.get_by_text('Applied to project', exact=True)).to_be_visible()
         self.detect(['#FF5500'])
         self.page.locator('.vp-recolour-target').fill('#118822')
         self.apply.click()

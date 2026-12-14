@@ -143,9 +143,9 @@
   <div id="workspace-stage" hidden></div>
   <section id="workspace-dock" aria-labelledby="workspace-dock-title">
     <header class="workspace-dock-head">
-      <h2 id="workspace-dock-title">Your mod</h2><span class="at-count" id="workspace-dock-count" aria-label="0 edits">0</span>
+      <h2 id="workspace-dock-title">Mod tray</h2><span class="at-count" id="workspace-dock-count" aria-label="0 edits">0</span>
       <p id="workspace-dock-status" role="status"></p>
-      <button class="at-btn at-btn--primary" id="workspace-review" type="button" disabled>Review mod</button>
+      <button class="at-btn" id="workspace-review" type="button" disabled>Review mod</button>
     </header>
     <ul id="workspace-dock-list" aria-labelledby="workspace-dock-title"></ul>
   </section>
@@ -380,7 +380,9 @@
         <button id="viewport-showcase" type="button" aria-pressed="false">Showcase</button>
       </div>
       <span id="viewport-unsaved" role="status"></span>
-      <button id="viewport-mat-save" aria-describedby="viewport-save-feedback" disabled>Save changes</button>
+      <div id="viewport-task-rail" role="group" aria-label="Next action">
+        <button id="viewport-mat-save" aria-describedby="viewport-save-feedback" aria-keyshortcuts="Control+S Meta+S" disabled>Save changes</button>
+      </div>
       <details id="viewport-capture-menu" class="vp-menu"><summary title="Capture an image or turntable" aria-label="Capture"><i data-lucide="camera" size="18"></i><span>Capture</span></summary><div class="vp-popover vp-capture-panel">
         <h3>Capture this view</h3>
         <label>Image name<input id="viewport-capture-name" maxlength="100" placeholder="Edited skin"></label>

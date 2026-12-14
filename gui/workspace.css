@@ -100,8 +100,6 @@ body[data-page=workspace] .topbar-navigation { margin-right:auto; }
 #viewport-overlay #viewport-box.is-guided :is(#viewport-view-actions,#viewport-skin-card,#viewport-mesh-edit,#viewport-blender-send,#viewport-blender-btn,.vp-blender-help,#viewport-wireframe,#viewport-regions) { display:none; }
 #workspace #viewport-playback:has(#viewport-play:disabled) { display:none; }
 #workspace #viewport-status { margin-left:auto; }
-#workspace #viewport-head #viewport-mat-save { background:var(--drop); border-color:var(--drop); color:var(--on-drop); }
-#workspace #viewport-head #viewport-mat-save:hover:not(:disabled) { background:var(--action-hover); }
 #workspace #viewport-save-feedback { display:flex; align-items:flex-start; gap:8px; flex:none; font:var(--type-body); overflow-wrap:anywhere; }
 #workspace #viewport-save-feedback:has(#viewport-save-message:not(:empty)) {
   margin:0 16px 8px; padding:8px 12px; background:var(--surface-sunk);

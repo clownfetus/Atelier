@@ -396,7 +396,7 @@ def run_workspace_checks(context, url, report, checks):
         assert include.evaluate('el => el === document.activeElement')
         assert page.locator('#atelier-confirm').is_hidden()
         assert page.locator('#workspace-review').is_enabled()
-        checks.append('Space toggles the same Your mod checkbox twice without moving focus to Restore')
+        checks.append('Space toggles the same Mod tray checkbox twice without moving focus to Restore')
         for theme in ['light', 'dark']:
             page.evaluate('(theme)=>document.documentElement.dataset.theme=theme', theme)
             page.locator('#workspace-dock').screenshot(path=str(report / f'dock-{theme}.png'), animations='disabled')
@@ -461,7 +461,7 @@ def run_workspace_checks(context, url, report, checks):
         page.wait_for_function('!document.querySelector("#workspace-dock-list .workspace-slot")')
         assert page.locator('#workspace-review').is_disabled()
         assert 'Save a colour change' in page.locator('#workspace-dock-status').inner_text()
-        checks.append('Your mod dock lists saved edits with before and after colours, opens the export review, and Restore reloads the costume')
+        checks.append('Mod tray dock lists saved edits with before and after colours, opens the export review, and Restore reloads the costume')
 
         if not page.locator('.vp-recolour').count():
             chooser.select_option('MI_Body')
@@ -542,10 +542,10 @@ def run_workspace_checks(context, url, report, checks):
         assert recolour_saves[-1] == {'game_rel': texture_rel, 'colour': '#2050FF', 'mode': 'hue', 'strength': .64,
                                       'curve': lighter, 'replace': False}
         assert not page.evaluate('__workspace.recolouring()')
-        expect(footer.get_by_role('status')).to_have_text('Saved to project')
+        expect(footer.get_by_role('status')).to_have_text('Applied to project')
         expect(page.locator('#viewport-unsaved')).to_be_in_viewport(ratio=1)
         expect(page.locator('#viewport-unsaved')).to_have_text('All changes saved')
-        expect(footer.get_by_text('Saved to project', exact=True)).to_be_in_viewport(ratio=1)
+        expect(footer.get_by_text('Applied to project', exact=True)).to_be_in_viewport(ratio=1)
         expect(footer.get_by_role('button')).to_have_count(0)
         expect(apply_recolour).to_be_disabled()
         assert not page.locator('#viewport-head[data-worklight]').count()
@@ -560,7 +560,7 @@ def run_workspace_checks(context, url, report, checks):
         page.wait_for_selector('#atelier-confirm.active')
         page.locator('#atelier-confirm-ok').click()
         page.wait_for_function('!document.querySelector(".workspace-slot")')
-        checks.append('Recolour texture previews a blend and a curve on the model, Cancel puts the map back, and Ctrl+S saves both into Your mod from the footer')
+        checks.append('Recolour texture previews a blend and a curve on the model, Cancel puts the map back, and Ctrl+S saves both into Mod tray from the footer')
 
         page.locator('#viewport-model-menu > summary').click()
         page.locator('#viewport-chroma').select_option('1029002')

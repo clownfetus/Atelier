@@ -738,3 +738,36 @@
 }
 #viewport-proof[data-pinned=true] li > span:last-child { border-inline-start-color:var(--studio-emblem-material); }
 #viewport-proof[data-pinned=true] li > span > span { color:var(--muted); }
+
+/* One commit rail. A disabled control is never the filled call to action. */
+#viewport-task-rail { display:flex; flex:none; align-items:center; }
+#viewport-head #viewport-task-rail > button[hidden] { display:none; }
+#viewport-head #viewport-task-rail > button {
+  min-height:var(--control-height,34px); padding:6px 14px;
+  border-radius:var(--shape-commit,var(--studio-shape-full)); white-space:nowrap;
+  font:var(--type-group,var(--studio-type-label)); box-shadow:none;
+}
+#viewport-head #viewport-task-rail > button:enabled {
+  background:var(--action-rest,var(--drop)); border-color:transparent; color:var(--on-action-rest,var(--on-drop));
+}
+#viewport-head #viewport-task-rail > button:enabled:hover {
+  background:var(--action-hover,var(--studio-primary-hover)); color:var(--on-action-hover,var(--on-drop));
+}
+#viewport-head #viewport-task-rail > button:enabled:active {
+  background:var(--action-pressed,var(--drop)); color:var(--on-action-pressed,var(--on-drop));
+}
+#viewport-head #viewport-task-rail > button:disabled,
+#viewport-box .vp-recolour-actions .vp-recolour-apply {
+  background:transparent; border-color:var(--line); color:var(--muted); opacity:1; box-shadow:none;
+}
+#viewport-box .vp-recolour-actions .vp-recolour-apply:enabled { color:var(--text); }
+#viewport-box .vp-recolour-path { margin:8px 0; min-width:0; }
+#viewport-box .vp-recolour-path summary {
+  cursor:pointer; overflow-wrap:anywhere; font:var(--type-secondary,var(--studio-type-detail));
+  color:var(--muted); padding-block:6px;
+}
+#viewport-box .vp-recolour-path code { font:var(--type-path,var(--studio-type-detail)); }
+#viewport-box .vp-recolour-path summary:hover { color:var(--text); }
+@media (max-width:1050px) {
+  #viewport-head #viewport-task-rail > button { padding-inline:9px; font-size:var(--studio-text-detail); }
+}

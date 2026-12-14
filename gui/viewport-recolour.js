@@ -315,7 +315,7 @@ export function createViewportRecolour(api) {
       : draft ? (preview?.draft === draft ? 'preview' : 'draft')
       : saved?.recipe ? 'saved' : saved?.edited ? 'edited' : saved ? 'original' : '';
     previewLabel.dataset.state = state;
-    const label = {preview:'Preview only', draft:'Unsaved', saved:'Saved to project', failed:'Failed',
+    const label = {preview:'Preview only', draft:'Unsaved', saved:'Applied to project', failed:'Failed',
       saving:'Saving recolour…', edited:'Edited texture', original:'Original texture'}[state] || '';
     if (controls.undo) {
       controls.undo.hidden = !draft;
@@ -379,6 +379,7 @@ export function createViewportRecolour(api) {
     if (switching) { undoSteps.length = 0; gesture = null; session++; stateRequest = null; savePulse = null; saveFailure = null; revealDetected = null; justPicked = null; stopPulse(); }
     if (pickingTarget && pickingTarget.name !== keep) setPicking(null);
     if (panel?.name !== keep) {
+      api.taskRail?.setApply(null);
       panel?.footer?.replaceChildren();
       panel = null;
     }
@@ -569,12 +570,43 @@ export function createViewportRecolour(api) {
     });
   }
 
+  function texturePath(texture) {
+    const details = document.createElement('details'); details.className = 'vp-recolour-path';
+    const summary = document.createElement('summary');
+    const paths = [...new Set(api.texturePaths?.() || [])].filter(path => path !== texture);
+    const parts = texture.split('/');
+    // Show the shortest unambiguous suffix, never just a duplicate filename.
+    let depth = 2;
+    while (depth < parts.length && paths.some(path =>
+      path.split('/').slice(-depth).join('/') === parts.slice(-depth).join('/'))) depth++;
+    summary.textContent = 'File · ' + parts.slice(-depth).join(' / ');
+    summary.title = 'Show full texture path';
+    const path = document.createElement('code'); path.className = 'vp-recolour-file';
+    path.textContent = texture; path.tabIndex = 0;
+    const copy = document.createElement('button'); copy.type = 'button'; copy.textContent = 'Copy path';
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(texture);
+        copy.textContent = 'Copied';
+      } catch {
+        path.focus();
+        const range = document.createRange(); range.selectNodeContents(path);
+        const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+        copy.textContent = 'Selected · press Ctrl+C';
+      }
+    });
+    details.addEventListener('toggle', () => { copy.textContent = 'Copy path'; });
+    details.append(summary, path, copy);
+    return details;
+  }
+
   function section(name, info, footer = null) {
     const supported = eligible(info);
     const texture = textureOf(info), key = stateKey(texture);
     const changedTexture = panel?.name === name && panel.key !== key;
     discard(supported && !changedTexture ? name : null);
     if (!supported) return null;
+    api.taskRail?.setApply(null);
     panel?.footer?.replaceChildren();
     const box = document.createElement('section'); box.className = 'vp-recolour'; box.setAttribute('aria-label','Recolour texture');
     const heading = document.createElement('div'); heading.className = 'vp-recolour-heading';
@@ -585,10 +617,7 @@ export function createViewportRecolour(api) {
     message.append(previewLabel, status);
     heading.append(title);
     box.append(heading, addColourRegionHelp(heading, 'texture'));
-    if (footer) {
-      const path = document.createElement('code'); path.className = 'vp-recolour-file';
-      path.textContent = texture; path.title = texture; box.append(path);
-    }
+
 
     const saved = states.get(key);
     const currentDraft = drafts.get(name);
@@ -603,7 +632,8 @@ export function createViewportRecolour(api) {
 
     const tabs = document.createElement('div'); tabs.className = 'vp-recolour-tabs';
     tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Recolour mode');
-    for (const [id, label] of [['whole', 'Whole texture'], ['regions', 'Colour regions']]) {
+    if (activeTab === 'whole') title.textContent = 'Whole texture';
+    for (const [id, label] of [['regions', 'Colour regions'], ['whole', 'Whole texture']]) {
       const tab = document.createElement('button'); tab.type = 'button'; tab.className = 'vp-recolour-tab';
       tab.dataset.recolourTab = id; tab.setAttribute('role', 'tab');
       tab.setAttribute('aria-selected', String(activeTab === id));
@@ -628,7 +658,8 @@ export function createViewportRecolour(api) {
     box.append(tabs);
     if (activeTab === 'regions' && api.sourceReady?.(name, texture)) title.dataset.colourRegionsTarget = '';
     const source = document.createElement('p'); source.className = 'vp-inspector-hint';
-    source.textContent = activeTab === 'regions' ? 'Detect colour groups from the diffuse texture.' : 'Recolour the whole diffuse texture.';
+    const surface = api.label?.(name) || name;
+    source.textContent = activeTab === 'regions' ? surface + ' · Pick a colour to change.' : surface + ' · Changes the entire texture.';
     box.append(source);
     box.addEventListener('focusout', event => {
       if (box.contains(event.relatedTarget)) return;
@@ -659,7 +690,8 @@ export function createViewportRecolour(api) {
     const applyButton = iconButton('vp-recolour-apply', 'check', 'Apply recolour'); applyButton.disabled = savingKeys.has(key) || !drafts.has(name);
     const undo = document.createElement('button');
     undo.type = 'button'; undo.className = 'vp-recolour-undo'; undo.textContent = 'Undo';
-    undo.title = 'Undo the last unsaved recolour change';
+    undo.title = 'Undo the last unsaved recolour change (Ctrl+Z)';
+    undo.setAttribute('aria-keyshortcuts', 'Control+Z Meta+Z');
     const cancel = iconButton('vp-recolour-cancel', 'x', 'Cancel preview'); cancel.hidden = !drafts.has(name);
     const restore = iconButton('vp-recolour-restore', 'rotate-ccw', 'Restore original texture');
     restore.hidden = !saved?.edited || drafts.has(name);
@@ -673,6 +705,7 @@ export function createViewportRecolour(api) {
       const feedbackHost = footer && (pending || saved.recipe) ? footer : box;
       if (feedback.parentElement !== feedbackHost) feedbackHost.append(feedback);
       if (actions.parentElement !== actionHost) actionHost.append(actions);
+      api.taskRail?.setApply(footer && pending ? applyButton : null, actions);
     };
 
     // Input events stream during a drag. Record one step until change/pointer-up,
@@ -872,7 +905,7 @@ export function createViewportRecolour(api) {
         }
       });
       tools.append(pickBtn, detectBtn);
-      regionBox.append(tools);
+      if (!rows.length) regionBox.append(tools);
 
       if (!rows.length) {
         const empty = document.createElement('p'); empty.className = 'vp-recolour-regions-empty';
@@ -983,7 +1016,9 @@ export function createViewportRecolour(api) {
         });
         if (revealDetected?.name === name) revealDetected = null;
         if (justPicked?.name === name) justPicked = null;
-        regionBox.append(list);
+        // Show the selected surface and its editable swatches before the
+        // optional sampling tools. Do not alter region order in the recipe.
+        regionBox.append(list, tools);
       }
       box.append(regionBox);
     }
@@ -994,6 +1029,7 @@ export function createViewportRecolour(api) {
     const toneHeading = document.createElement('summary'); toneHeading.textContent = 'Tone curve';
     toneHeading.append(icon('chevron-right'));
     tone.append(toneHeading, curveEditor(curve, curveView, points => { curve = points; onCurveChange(); }));
+    if (footer) box.append(texturePath(texture));
     box.append(tone);
     dockActions(drafts.has(name) || savingKeys.has(key));
     panel = controls;
@@ -1025,7 +1061,7 @@ export function createViewportRecolour(api) {
       if (saveFailure?.key === key) return 'Not saved';
       return preview?.draft === drafts.get(name) ? 'Preview only' : 'Unsaved';
     }
-    return states.get(key)?.recipe ? 'Saved to mod' : '';
+    return states.get(key)?.recipe ? 'Applied to project' : '';
   };
   return {section, discard, eligible, signalStatus:(name, texture) => editStatus(name, stateKey(texture)), sourceLoaded, previewing:() => preview?.name || null, picking:() => !!pickingTarget,
     draftStatus:() => panel && (drafts.has(panel.name) || savingKeys.has(panel.key)) ? editStatus(panel.name, panel.key) : '',

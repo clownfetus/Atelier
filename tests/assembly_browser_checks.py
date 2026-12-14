@@ -639,9 +639,20 @@ def check_texture_shelf(tab, report, checks):
     expect(tab.locator('#assembly-textures-collapse svg')).to_be_visible()
     for width, height in [(900, 600), (1024, 768), (1600, 1000)]:
         tab.set_viewport_size({'width':width, 'height':height})
+        reopen = tab.get_by_role('button', name='Geometry & Effects', exact=True)
+        if width == 900:
+            expect(tab.locator('#assembly-geometry')).to_be_hidden()
+            shelf = tab.locator('#assembly-textures-collapse')
+            if shelf.get_attribute('aria-expanded') == 'false':
+                shelf.click()
+            expect(shelf).to_have_attribute('aria-expanded', 'true')
+            reopen.click()
         tab.locator('.assembly-section').filter(has_text='Trim').click()
         expect(tab.locator('#assembly-texture-cards')).to_contain_text('No texture slots')
         sizes = [canvas.bounding_box()['height']]
+        if width == 900:
+            expect(tab.locator('#assembly-geometry')).to_be_hidden()
+            reopen.click()
         tab.locator('.assembly-section').first.click()
         expect(tab.locator('.assembly-texture-card')).to_have_count(4)
         sizes.append(canvas.bounding_box()['height'])
@@ -675,12 +686,16 @@ def assert_brand_presentation(tab):
                 return 'rgb('+[...sample.getImageData(0,0,1,1).data].slice(0,3).join(',')+')'; };
               const contrast = (a,b) => AtelierColourFit.contrast(rgb(a),rgb(b));
               const head=css('#viewport-head').backgroundColor, title=css('#viewport-title');
-              const control=css('#viewport-panels'), box=css('#viewport-box'), save=css('#viewport-mat-save');
+              const control=css('#viewport-panels'), box=css('#viewport-box');
+              // Compare is an active accent; a disabled Save is intentionally neutral.
+              const ink=document.createElement('span'); ink.style.color='var(--acc)';
+              document.getElementById('viewport-box').append(ink);
+              const accent=getComputedStyle(ink).color; ink.remove();
               const path=css('.assembly-path'), divider=css('#viewport-wipe-line','::after');
               return { edge:box.borderTopWidth, teal:box.borderTopColor==='rgb(69, 171, 145)',
                 header:contrast(title.color,head), label:contrast(css('.vp-workspace-label').color,head),
                 control:contrast(control.color,control.backgroundColor), size:control.fontSize, height:control.minHeight,
-                title:title.fontSize, path:path.fontFamily, divider:divider.backgroundColor===save.backgroundColor,
+                title:title.fontSize, path:path.fontFamily, divider:divider.backgroundColor===accent,
                 previewRadius:css('.assembly-texture-preview').borderTopLeftRadius,
                 swatchRadius:css('.assembly-material-swatch').borderTopLeftRadius,
                 handle:contrast(divider.backgroundColor,divider.borderTopColor),
@@ -852,7 +867,7 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     tab.get_by_role('tab', name='Whole texture').click()
     tab.get_by_label('Target hex colour', exact=True).fill('#BB4466')
     tab.get_by_label('Target hex colour', exact=True).press('Tab')
-    expect(footer.get_by_role('button', name='Apply recolour', exact=True)).to_be_in_viewport(ratio=1)
+    expect(tab.locator('#viewport-task-rail').get_by_role('button', name='Apply recolour', exact=True)).to_be_in_viewport(ratio=1)
     expect(footer.get_by_role('button', name='Cancel preview', exact=True)).to_be_in_viewport(ratio=1)
     expect(tab.get_by_role('button', name='Apply recolour', exact=True)).to_have_count(1)
     tab.screenshot(path=str(report / 'assembly-apply-1024.png'), animations='disabled')

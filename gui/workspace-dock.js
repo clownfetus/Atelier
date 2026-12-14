@@ -1,4 +1,4 @@
-// Your mod: the workspace's view of the Mod tray. Every slot is a saved edit in the active project;
+// Workspace Mod tray. Every slot is a saved edit in the active project;
 // the tray in app.js stays the one source of edits, selection, Restore and the export review.
 (() => {
   const $ = id => document.getElementById(id);
@@ -190,9 +190,8 @@
     if (window.AtelierPolish) window.AtelierPolish.count(count, items.length); else count.textContent = String(items.length);
     count.setAttribute('aria-label', `${items.length} edit${items.length === 1 ? '' : 's'}`);
     $('workspace-dock').classList.toggle('empty', !items.length);
-    $('workspace-dock-status').textContent = !items.length ? 'Save a colour change and it collects here.'
-      : included === items.length ? 'Everything here goes into your mod.'
-      : `${included} of ${items.length} go into your mod. Untick edits below to leave them out.`;
+    $('workspace-dock-status').textContent = items.length
+      ? `${included} of ${items.length} included` : 'Save a colour change and it collects here.';
     syncReview(included);
     if (animate) {
       for (const entry of previous.values()) if (entry.rect)
