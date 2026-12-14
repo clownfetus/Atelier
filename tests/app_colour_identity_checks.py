@@ -386,16 +386,20 @@ def synthetic(browser, args, report, results, errors, mode, custom):
         held.clear()
         page.wait_for_timeout(150)
         wait_decoration(page, 'continue', BLUE)
-        recent(page, '1046', project='Fixture project with hero-only edit')
+        # Continue must not expose an edit from an inactive project.
+        wrong_project = page.evaluate('atelierProject()') + ' (inactive fixture)'
+        recent(page, '1046', project=wrong_project)
+        assert page.locator('#continue-ribbon').is_hidden()
+        recent(page, '1046')
         wait_decoration(page, 'continue', PURPLE)
         page.evaluate('AtelierRoster.show(false,()=>{})')
         assert page.locator('#continue-ribbon').is_hidden()
         page.evaluate('AtelierRoster.show(true,()=>{})')
-        recent(page, '1099100', project='Fixture recovery')
+        recent(page, '1099100')
         images['/api/catalogue/icon/1099100'] = png(GREEN)
         page.evaluate("window.dispatchEvent(new CustomEvent('atelier:catalogue-updated'))")
         wait_decoration(page, 'continue', GREEN)
-        results.append(dict(check='Synchronous picker/API payload preserved; grey/unloaded/transparent/blocked sampling is safe; stale A-B-A artwork and old Continue callbacks cannot repaint; hero-only edits and recovered artwork work', picker_contract=contract))
+        results.append(dict(check='Synchronous picker/API payload preserved; grey/unloaded/transparent/blocked sampling is safe; stale A-B-A artwork and old Continue callbacks cannot repaint; inactive project edits remain hidden, and active-project hero-only edits and recovered artwork work', picker_contract=contract))
     except Exception:
         page.screenshot(path=str(report / f'failure-{label}.png'), animations='disabled')
         raise
