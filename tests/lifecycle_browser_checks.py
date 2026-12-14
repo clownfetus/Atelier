@@ -444,9 +444,13 @@ def check_handoffs(context, url, report, checks):
         tab.locator('#viewport-poster').press('Enter')
         expect(status).to_contain_text('Image encoding failed')
         receipts = tab.evaluate('receipts')
-        assert [r['state'] for r in receipts] == ['succeeded', 'cancelled', 'failed'], receipts
-        assert all(r['kind'] == 'capture' and title in r['label'] and
-                   r['project'] == tab.evaluate('atelierProject()') for r in receipts)
+        project = tab.evaluate('atelierProject()')
+        assert [r['kind'] for r in receipts] == ['preview', 'capture', 'capture', 'capture'], receipts
+        preview, *captures = receipts
+        assert (preview['label'], preview['project'], preview['state'], preview['stage']) == (
+            title, project, 'succeeded', 'Geometry ready'), preview
+        assert [r['state'] for r in captures] == ['succeeded', 'cancelled', 'failed'], captures
+        assert all(title in r['label'] and r['project'] == project for r in captures), captures
         assert not writes and not errors, (writes, errors)
         checks.append('Real synthetic PNG capture: exact costume, view output, Escape to opener, cancellation and encoder failure each produce one local Activity receipt and no project edit')
     finally:
