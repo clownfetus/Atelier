@@ -6,6 +6,7 @@ from tray_motion_checks import tray_fixture
 
 def latest_search(context, url, checks):
     with tray_fixture(context, url) as (page, _, writes):
+        page.route('**/api/search?*', lambda route: route.fulfill(status=503, body='Search unavailable'))
         page.evaluate("""() => {
           const original = window.atelierFetch;
           window.queries = [];
@@ -14,6 +15,8 @@ def latest_search(context, url, checks):
             if (!path.startsWith('/api/search?')) return original(path, ...args);
             const q = new URL(path, location.origin).searchParams.get('q');
             queries.push(q);
+            if (q === 'new-error' || (q === 'refresh-error' && queries.filter(v => v === q).length > 1))
+              return original(path, ...args);
             // Deliberately ignore abort: only the latest response may publish.
             if (q === 'obsolete') await new Promise(resolve => window.releaseObsolete = resolve);
             const delay = Number(q.split('-').at(-1));
@@ -25,7 +28,7 @@ def latest_search(context, url, checks):
             const assets = Array.from({length:12}, (_,i) => ({
               name:q + '_' + i, parent:'Fixture', game_rel:'Fixture/' + q + '_' + i, type:'texture',
             }));
-            return Response.json({assets, totals:{assets:assets.length}});
+            return Response.json({assets, totals:{assets:assets.length}, labels_building:q === 'refresh-error'});
           };
         }""")
         field, panel = page.locator('#search-input'), page.locator('#search-results')
@@ -62,6 +65,24 @@ def latest_search(context, url, checks):
         expect(options.first.locator('strong')).to_have_text('current_0')
         page.evaluate('releaseObsolete(); new Promise(resolve=>requestAnimationFrame(resolve))')
         expect(options.first.locator('strong')).to_have_text('current_0')
+        with page.expect_response(lambda r: '/api/search?' in r.url and r.status == 503):
+            field.fill('refresh-error')
+            expect(options.first.locator('strong')).to_have_text('refresh-error_0')
+            field.press('ArrowDown')
+            selected = options.first.get_attribute('id')
+        page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
+        expect(options).to_have_count(12)
+        expect(field).to_have_attribute('aria-activedescendant', selected)
+        expect(options.first).to_have_attribute('aria-selected', 'true')
+        expect(page.locator('#search-status')).to_contain_text('12 results')
+        field.fill('new-error')
+        expect(panel).to_have_text('Search could not be loaded. Try again.')
+        expect(options).to_have_count(0)
+        assert field.get_attribute('aria-activedescendant') is None
+        assert panel.get_attribute('aria-busy') is None and not panel.evaluate('el => el.style.height')
+        expect(page.locator('#search-status')).to_have_text('Search could not be loaded. Try again.')
+        checks.append('A 503 on a label refresh keeps the selected current result; a 503 on a new query '
+                      'clears stale options, their selection and the waiting state')
         field.evaluate("""input => {
           input.value = 'dismiss-before-request';
           input.dispatchEvent(new Event('input', {bubbles:true}));
@@ -301,6 +322,9 @@ def window_projection(context, url, checks):
         }""")
         page.evaluate("pushNav({path:'Test'})")
         grid, field = page.locator('#grid-area'), page.locator('#search-input')
+        order = page.locator('#library-sort')
+        saved = order.input_value()
+        order.select_option('recommended')
         page.locator('#search-scope').click()
         assert page.evaluate("""() => {
           const list = document.querySelector('#sidebar-list');
@@ -336,20 +360,19 @@ def window_projection(context, url, checks):
         first = grid.locator('[data-library-path="Test/T_X_Z_000"]')
         expect(first).to_be_in_viewport()
         page.wait_for_function(ready)
-        order = page.locator('#library-sort')
-        saved = order.input_value()
-        try:
-            order.select_option('name-desc')
+        for direction in ('name-desc', 'name', 'recommended'):
+            order.select_option(direction)
             page.wait_for_function(ready)
-            order.select_option('name')
-            page.wait_for_function(ready)
-        finally:
-            order.select_option(saved)
         field.fill('T_X_Z_009')
         expect(grid.locator('button.card')).to_have_count(1)
         field.fill('T_X_')
         page.wait_for_function(ready)
         expect(first).to_be_visible()
+        page.locator('#page-workspace').click()
+        expect(page.locator('#page-workspace')).to_have_attribute('aria-current', 'page')
+        page.locator('#page-library').click()
+        expect(first).to_be_visible()
+        page.wait_for_function(ready)
         first.focus()
         page.keyboard.press('End')
         last = grid.locator('[data-library-path="Test/T_X_Y_120"]')
@@ -369,10 +392,11 @@ def window_projection(context, url, checks):
         field.fill('')
         expect(grid.locator('button.card')).to_have_count(5)
         page.wait_for_function(ready)
+        order.select_option(saved)
         assert not page.evaluate('replays'), page.evaluate('replays')
         assert not writes
-        checks.append('121/120/121 keeps the live viewport and input focus; warm scroll, sort, filter and '
-                      'resize do not replay image reveals or lose the focused card')
+        checks.append('121/120/121 keeps the live viewport and input focus; warm scroll, sort, filter, '
+                      'Workspace return and resize do not replay image reveals or lose the focused card')
 
 
 def bounded_idle_planning(context, url, checks):
