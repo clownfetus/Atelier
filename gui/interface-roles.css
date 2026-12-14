@@ -77,11 +77,15 @@
 :is(.artwork-card, .hero-portrait, .roster-tile, #viewport-canvas):focus-visible {
   box-shadow: 0 0 0 5px var(--focus-rail);
 }
+/* Selection can reverse the ink entirely. A background transition would
+   briefly display the previous fill under that new ink, in both directions. */
+:is(.cmd-item, .settings-tab, .theme-preset) { transition-property: border-color; }
+.cmd-item.is-active .cmd-item-sub { color: inherit; }
 :is(.cmd-item.is-active, .settings-tab[aria-selected="true"]) {
   background: var(--selection-bg);
   color: var(--selection-ink);
 }
-:is(.cmd-item.is-active .cmd-item-main, .settings-tab[aria-selected="true"]) { font-weight: 600; }
+:is(.cmd-item.is-active .cmd-item-label, .settings-tab[aria-selected="true"]) { font-weight: 600; }
 
 @media (max-width: 940px) and (min-height: 421px), (min-height: 421px) and (max-height: 640px) {
   /* Spend the smaller window on the task, not repeated inset. Never clip

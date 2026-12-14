@@ -248,6 +248,29 @@ def _task_panes(tab):
     expect(tab.locator('#export-review-title')).not_to_be_visible()
 
 
+def _command_caption(tab):
+    # Both lines identify which edited asset will open. Muted ink fitted
+    # for the surrounding panel is not a valid pair for the active row.
+    tab.keyboard.press('Escape')
+    expect(tab.locator('#repatch-overlay')).to_be_hidden()
+    tab.evaluate("""() => {
+        window.savedCommandsTray = sidebarData;
+        sidebarData = {item: {name:'Fixture violet', selected:true, file_type:'material',
+            game_rel:'Characters/Fixture/Materials/MI_Violet'}};
+    }""")
+    try:
+        tab.keyboard.press('Control+k')
+        tab.locator('#cmd-input').fill('Fixture violet')
+        for selector in ('.cmd-item-label', '.cmd-item-sub'):
+            label = tab.locator('.cmd-item.is-active ' + selector)
+            expect(label).to_be_in_viewport(ratio=.9)
+            pair = label.evaluate(CONTROL)
+            assert pair['ratio'] >= 4.5, (selector, pair)
+        tab.keyboard.press('Escape')
+    finally:
+        tab.evaluate('sidebarData=window.savedCommandsTray;delete window.savedCommandsTray;')
+
+
 def _sizing(tab, report):
     tab.emulate_media(reduced_motion='reduce')
     # Preserve a complete matching command at the smallest existing
@@ -362,6 +385,8 @@ def run_interface_role_checks(context, url, report, checks):
         _palette_matrix(tab, report)
         checks.append('Repatch uses legible, distinct live fills at rest, hover and press across seven palettes and Custom in both modes')
         checks.append('Conflicting Custom hues keep saved swatches and fit text, hints, actions and three status inks on four surfaces')
+        _command_caption(tab)
+        checks.append('Selected command and its exact asset path retain readable ink on a Custom highlight')
         assert not failures, failures
     finally:
         if 'saved' in locals() and not tab.is_closed():
