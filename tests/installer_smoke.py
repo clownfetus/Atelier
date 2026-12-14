@@ -521,7 +521,9 @@ ConvertTo-Json -InputObject $items -Compress
                     review_notes(page)
                 page.wait_for_selector('#changelog-overlay.active')
                 assert page.locator('#changelog-version').inner_text() == 'Atelier ' + expected_version
-                assert page.locator('.changelog-release h3').first.inner_text() == expected_version
+                # Newer builds show workflow highlights above a collapsed copy of the bundled notes.
+                page.wait_for_selector('#changelog-highlights li, .changelog-release h3')
+                assert page.locator('.changelog-release h3').first.text_content() == expected_version
                 page.screenshot(path=str(report / 'upgrade-changelog.png'))
                 with page.expect_response('**/api/changelog/acknowledge') as acknowledged:
                     page.locator('#changelog-done').click()

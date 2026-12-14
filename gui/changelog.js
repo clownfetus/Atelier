@@ -21,11 +21,67 @@
     }
   }
 
+  // The installed release supplies the wording. Prefer one change from each
+  // workflow over three changes from the first; older versions stay in details.
+  function excerpt(markdown, limit) {
+    const source = document.createElement('span');
+    inline(source, markdown);
+    const text = source.textContent.trim();
+    const first = text.match(/^.+?[.!?](?=\s|$)/)?.[0] || text;
+    if (first.length <= limit) return first;
+    return first.slice(0, limit - 1).replace(/\s+\S*$/, '') + '…';
+  }
+
+  function highlights(release) {
+    const groups = [], loose = [];
+    let group;
+    for (const block of release.blocks || []) {
+      if (block.type === 'heading') {
+        group = {title: block.text};
+        groups.push(group);
+      } else {
+        const items = block.type === 'list' ? block.items : [block.text];
+        if (group) group.change ||= items[0];
+        else for (const change of items) loose.push({change});
+      }
+    }
+    const rows = groups.length ? groups : loose;
+    if (groups.length && groups.length < 3 && loose.length) rows.unshift(loose[0]);
+    const list = document.getElementById('changelog-highlights');
+    list.replaceChildren();
+    for (const {title, change} of rows.slice(0, 3)) {
+      const row = document.createElement('li');
+      if (title) {
+        const heading = document.createElement('h3');
+        heading.textContent = excerpt(title, 60);
+        row.append(heading);
+      }
+      if (change) {
+        const text = document.createElement('p');
+        text.textContent = excerpt(change, 128);
+        row.append(text);
+      }
+      list.append(row);
+    }
+    if (!list.children.length) {
+      const row = document.createElement('li');
+      row.textContent = 'See the full changelog for this version.';
+      list.append(row);
+    }
+    return list;
+  }
+
   function render(data) {
     document.getElementById('changelog-version').textContent = 'Atelier ' + data.version;
-    document.getElementById('changelog-intro').textContent = data.available
-      ? 'Atelier has been updated. Here’s what’s new.' : 'What’s new in this version of Atelier.';
-    body.replaceChildren();
+    const list = highlights(data.releases[0]);
+    const details = document.getElementById('changelog-details');
+    details.open = false;
+    const blocks = data.releases[0].blocks || [];
+    // The offline fallback may contain only a pointer to the full changelog.
+    details.hidden = data.releases.length === 1 && (!blocks.length ||
+      (blocks.length === 1 && blocks[0].type === 'paragraph' && blocks[0].text === list.textContent));
+    const releases = document.getElementById('changelog-releases');
+    releases.replaceChildren();
     for (const release of data.releases) {
       const section = document.createElement('section');
       section.className = 'changelog-release';
@@ -45,7 +101,7 @@
         } else inline(node, block.text);
         section.append(node);
       }
-      body.append(section);
+      releases.append(section);
     }
     body.scrollTop = 0;
   }
@@ -84,7 +140,8 @@
     event.stopImmediatePropagation();
     if (event.key === 'Escape') { event.preventDefault(); dismiss(); }
     else if (event.key === 'Tab') {
-      const targets = [...panel.querySelectorAll('button, a[href], [tabindex="0"]')];
+      const targets = [...panel.querySelectorAll('button, a[href], summary, [tabindex="0"]')]
+        .filter(node => !node.closest('[hidden]'));
       const index = targets.indexOf(document.activeElement);
       event.preventDefault();
       targets[(index + (event.shiftKey ? -1 : 1) + targets.length) % targets.length].focus();

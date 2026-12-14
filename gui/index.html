@@ -711,7 +711,7 @@
 
 <!-- ── release notes after an upgrade ── -->
 <div class="overlay" id="changelog-overlay">
-  <section class="modal changelog-modal" role="dialog" aria-modal="true" aria-labelledby="changelog-title" aria-describedby="changelog-intro">
+  <section class="modal changelog-modal" role="dialog" aria-modal="true" aria-labelledby="changelog-title" aria-describedby="changelog-version">
     <div class="setup-head">
       <div class="changelog-heading">
         <h2 id="changelog-title"><i data-lucide="sparkles" size="18" style="color:var(--acc)" aria-hidden="true"></i> What’s new</h2>
@@ -719,8 +719,13 @@
       </div>
       <button class="sb-clear" id="changelog-close" type="button" aria-label="Close changelog"><i data-lucide="x" size="16" aria-hidden="true"></i></button>
     </div>
-    <p class="changelog-intro" id="changelog-intro"></p>
-    <div class="changelog-body" id="changelog-body" role="region" aria-label="Release notes" tabindex="0"></div>
+    <div class="changelog-body" id="changelog-body" role="region" aria-label="Release notes" tabindex="0">
+      <ul id="changelog-highlights" aria-label="Changed workflows"></ul>
+      <details id="changelog-details">
+        <summary><span>View release details</span><span>Back to highlights</span></summary>
+        <div id="changelog-releases"></div>
+      </details>
+    </div>
     <div class="setup-foot">
       <div class="modal-row">
         <a class="changelog-link" href="https://github.com/clownfetus/Atelier/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Full changelog ↗</a>
