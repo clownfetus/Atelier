@@ -387,6 +387,7 @@ def main():
                 result['polish']={**polish,'native_dark':dark.value,'caption_supported':caption_supported,'caption_color':caption.value if caption_supported else None,'launch_background':WindowTheme(C.DATA_ROOT)._background()}
                 if args.benchmark_journey:
                     from benchmark_journey_checks import run_benchmark_journey
+                    from interface_roles_checks import run_native_role_checks
                     from playwright.sync_api import sync_playwright
                     with sync_playwright() as pw:
                         browser = pw.chromium.connect_over_cdp(f'http://127.0.0.1:{debug_port}')
@@ -402,6 +403,7 @@ def main():
                         benchmark_checks = []
                         run_benchmark_journey(page, f'http://127.0.0.1:{server.server_port}',
                                               Path(C.DATA_ROOT), benchmark_checks, capture=False)
+                        run_native_role_checks(page, Path(C.DATA_ROOT), benchmark_checks)
                         page.wait_for_function('base => Math.abs(devicePixelRatio / base - 1.25) < .02', arg=dpr)
                         result['benchmark_journey'] = {
                             'checks': benchmark_checks, 'window_hidden': True,

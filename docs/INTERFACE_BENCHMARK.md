@@ -24,22 +24,22 @@ See [the design system](DESIGN_SYSTEM.md) and [development checks](DEVELOPMENT.m
 | F01 | P0 | Make the guide about outcomes, not visual recipes | Every example in the guide names the task, its active action, what persists on return, and its Off fallback. | In progress |
 | F02 | P1 | Keep the mark, give the chrome a different job | Blind test: recognisably Atelier with the wordmark hidden; no asset pixels changed by the UI theme. | In progress |
 | F03 | P1 | Replace radius-by-widget rules with role-based shape | On the same screen, identify which pill is selection and which button commits even in greyscale; callbacks and shortcuts stay the same. | In progress |
-| F04 | P1 | Retire mandatory blur on every floating layer | Compare flat vs glass on busy hero art and compact windows. Contrast holds at every sampled surface and the flat route has no extra paints. | In progress |
+| F04 | P1 | Retire mandatory blur on every floating layer | Compare flat vs glass on busy hero art and compact windows. Contrast holds at every sampled surface and the flat route has no extra paints. | Partial: framework panes and supporting surfaces use opaque task roles; validating every migrated surface and paint cost is still open. |
 | F05 | P1 | Unify type by role, not stylesheet | The same level in Settings, Activity, Repatch, Audio and Export reads consistently at 100%/125%, without making long asset paths dominant. | In progress |
-| F06 | P0 | Fit colour in actual interaction states | Rendered resting and interactive normal-text pairs meet 4.5:1 where required; keyboard focus and warning distinctions survive forced colours. | Partial: rest, hover and press passed in the combined Chromium candidate across all seven built-in palettes plus Custom in both modes; native and forced colours pending. |
+| F06 | P0 | Fit colour in actual interaction states | Rendered resting and interactive normal-text pairs meet 4.5:1 where required; keyboard focus and warning distinctions survive forced colours. | Verified: 16 palette/mode combinations tested at rest and during hover/press in Chromium and native WebView2 at 125 percent; focused outline also checked. |
 | F13 | P1 | Rewrite contradictions, not just components | A fresh profile and the guide agree on default finish, palette, lettering, option count, and the Recolour costume destination. Captures and docs share one component matrix. | In progress |
 
 ## Style guide: rules for space and motion
 
 | ID | Priority | Change | Acceptance | Status |
 | --- | --- | --- | --- | --- |
-| F07 | P1 | Make normal and compact density an explicit system | Check all core actions at 900×600, 1024×768 at 125%, and 1440×900. No nested scroll trap, wrongly clipped label or offscreen active control. | In progress |
+| F07 | P1 | Make normal and compact density an explicit system | Check all core actions at 900×600, 1024×768 at 125%, and 1440×900. No nested scroll trap, wrongly clipped label or offscreen active control. | Partial: common compact controls and palette layout verified including 429px, with full tool migration checks open. |
 | F08 | P1 | Use a four-level surface map | A greyscale glance test differentiates the work surface, a selected asset and a blocking choice; forced colours retain separation. | In progress |
 | F09 | P1 | Rewrite “nothing that pops up fades” as a visibility contract | Rapid keyboard menu/search toggles track intent; no flash or double owner. Off presents the same information without travel, blur or time gate. | In progress |
 | F10 | P0 | Make interruption a first-class motion rule | Interrupt each common transition at 25%, 50%, 75%; no snap back to the start or stale cleanup after reopen; focus/hit-testing are correct immediately. | In progress |
 | F11 | P1 | Retire the poster-flight requirement | A source thumbnail/name remains recognisable under all network gates; no hold for an image, and no cue lingers over usable geometry. | In progress |
 | F12 | P1 | Require a screen audit before adding a new token or effect | A new component passes the component matrix and one real flow; defaults are recorded with a reason. If a patch changes a rule, update the guide and the test together. | In progress |
-| F14 | P1 | Keep focus visible but stop treating it as celebration | Tab through the shell in Full and Off: one clear focus mark, no competing pulses. A deliberate successful operation may still earn one cue. | In progress |
+| F14 | P1 | Keep focus visible but stop treating it as celebration | Tab through the shell in Full and Off: one clear focus mark, no competing pulses. A deliberate successful operation may still earn one cue. | Verified: keyboard focus without decorative halo and explicit outline passed the roles fixture, including Ctrl-F, Ctrl-K and Escape in native WebView2. |
 
 ## Library, navigation and projects
 
@@ -69,8 +69,8 @@ See [the design system](DESIGN_SYSTEM.md) and [development checks](DEVELOPMENT.m
 | T01 | P1 | Carry one identity through loading and ready | Warm, slow, missing and late art never block geometry/orbit. Rapid A→B keeps B identity. Escape still returns to the exact roster tile in all six repro paths. | Verified: controlled art and geometry gates retain the selected title and thumbnail; rapid A to B keeps B and Escape returns to the exact tile. |
 | T02 | P1 | Reserve title/icon space at compact width | 1024 and 900 widths: title origin ≤1px drift on late art; near-identical skins remain distinguishable and full name is accessible. | Verified: Chromium fixture measured zero title movement at 900 and 1024 pixels; six costume suffixes remained accessible. |
 | T03 | P1 | Constrain tall artwork to the actual canvas | 2:3, 9:16, 16:9, transparent and missing art preserve stage bounds, centre point and fallback name in both themes. | Verified: six gated art variants remained in the Studio bounds, including transparent, missing, tall and late art. |
-| T04 | P1 | Make simple and expert editors two views of one session | Switch between guided/Assembly twice: same exact component and unsaved draft; no rebuild solely due to mode, camera/zoom/focus stays coherent. | In progress |
-| T05 | P2 | Give the model an inspector role instead of a permanent UI crowd | At 900×600, users can orbit, select, compare and reach save without chasing two stacked drawers; current wide expert capability is preserved. | In progress |
+| T04 | P1 | Make simple and expert editors two views of one session | Switch between guided/Assembly twice: same exact component and unsaved draft; no rebuild solely due to mode, camera/zoom/focus stays coherent. | Verified: guided and Assembly round trips retain exact scene, camera, section, 67 percent draft, Undo and one decode; no project writes or wrong-project restore. |
+| T05 | P2 | Give the model an inspector role instead of a permanent UI crowd | At 900×600, users can orbit, select, compare and reach save without chasing two stacked drawers; current wide expert capability is preserved. | Partial: a single compact inspector and the retained scene passed the 900px fixture; usability assessment of all narrow tasks remains open. |
 
 ## Recolour, texture work and creative tools
 
@@ -110,7 +110,7 @@ See [the design system](DESIGN_SYSTEM.md) and [development checks](DEVELOPMENT.m
 
 | ID | Priority | Change | Acceptance | Status |
 | --- | --- | --- | --- | --- |
-| P01 | P0 | Stop hidden background requests from owning new work | After one in-flight A request, switch B: no more A work launches, B is next; correct swatches, no new duplicate requests, no claimed server speedup without measurement. | In progress |
+| P01 | P0 | Stop hidden background requests from owning new work | After one in-flight A request, switch B: no more A work launches, B is next; correct swatches, no new duplicate requests, no claimed server speedup without measurement. | Partial: current visible project swatches are prioritised and read lazily; combined stalled-request and odd renderer-path verification in progress. |
 | P02 | P0 | Use local animation for routine navigation | Compare six-sample results with 30+ repeated warm trials before choosing. No navigation-during-animation lockout; no change to keyboard semantics. | Partial: routine movement is local, native and fallback preserve navigation semantics, and repeated Chromium route runs have cleared the candidate path; compact native latency still needs measurement. |
 | P03 | P1 | Stop warm thumbnail arrival replay | Repeated scroll, sort, filter and tab changes replay zero warm wipes; real newly decoded assets still have a distinct bounded cue or static state. | In progress |
 | P04 | P1 | Budget feedback separately from work completion | Target ≤50ms typical, ≤100ms p95 first feedback where practical, warm folder usable ≤150ms p95 after investigation, no ≥50ms handler. These are internal goals, not Google claims. | In progress |
@@ -121,8 +121,8 @@ See [the design system](DESIGN_SYSTEM.md) and [development checks](DEVELOPMENT.m
 
 | ID | Priority | Change | Acceptance | Status |
 | --- | --- | --- | --- | --- |
-| A01 | P0 | Treat keyboard focus as a visible result | Keyboard path across Library → Studio → Review → back at both virtualisation thresholds. Focus intersects viewport/clipping region and has discernible style. | Partial: visible Library focus verified; final combined Edit and Review keyboard return across viewports pending. |
-| A02 | P1 | Make reduced motion a design path, not an override after styling | Full / Calm / Off / OS reduced / forced colours. Same outcomes and normal keyboard access, no lingering audio or decorative redraw after settling. | In progress |
+| A01 | P0 | Treat keyboard focus as a visible result | Keyboard path across Library → Studio → Review → back at both virtualisation thresholds. Focus intersects viewport/clipping region and has discernible style. | Partial: cross-workflow Library and Review focus are visible at 900/1024/1440 and native 125 percent with 394 edits, but full Studio route and assistive-tech walkthroughs are still open. |
+| A02 | P1 | Make reduced motion a design path, not an override after styling | Full / Calm / Off / OS reduced / forced colours. Same outcomes and normal keyboard access, no lingering audio or decorative redraw after settling. | Partial: shared motion override and native reduced-motion focus verified; specialist motion and foley coverage are still in progress. |
 | A03 | P1 | One responsive policy for narrow windows, not hidden controls ad hoc | 900×600 and 1024×768 at 125%: current target, primary action, working status and return always reachable; no accidental destructive action due to reflow. | In progress |
 | A04 | P2 | Audit the important labels and status announcements with assistive tech | Narrator/NVDA trial for search, edit, Repatch and export: brief intelligible status sequence, one overlay title and one next step each. | In progress |
 | A05 | P2 | Make art, user palettes and status roles independent | Snapshot and rendered contrast matrix with native WebView2 and browser fallback. Chrome reference is guidance, not a claim of cross-platform conformance. | In progress |
@@ -131,8 +131,8 @@ See [the design system](DESIGN_SYSTEM.md) and [development checks](DEVELOPMENT.m
 
 | ID | Priority | Change | Acceptance | Status |
 | --- | --- | --- | --- | --- |
-| R01 | P1 | Make project setup feel like part of the working app | A new project can reach Library without a second setup flow; failed optional discovery does not hide projects, and urgent setup errors stay visible. | In progress |
-| R02 | P2 | Keep update UI out of active editing | During active edit, capture and copy, an update notification doesn’t steal focus. Release notes are readable when intentionally opened, and do not replay old entrance motion. | Partial: quiet Menu-based update and notes are integrated; full integrated reload fixture under investigation, packaged installer not tested. |
+| R01 | P1 | Make project setup feel like part of the working app | A new project can reach Library without a second setup flow; failed optional discovery does not hide projects, and urgent setup errors stay visible. | Verified: isolated Chromium and Bottle fixtures pass first-run recovery, optional setup failure handling, and one-project entry to Library without a second wizard. |
+| R02 | P2 | Keep update UI out of active editing | During active edit, capture and copy, an update notification doesn’t steal focus. Release notes are readable when intentionally opened, and do not replay old entrance motion. | Partial: quiet Menu and notes passed source tests including exact reload and no forced restart; packaged installer not executed. |
 | R03 | P2 | Make archive/import and linked-file workflows share one intake story | Test wrong type, slow decode, missing links, inspection-only and successful import. Preview/cancel keeps project data unchanged and prior focus recoverable. | In progress |
 | R04 | P2 | Give technical editors a family resemblance, not fewer capabilities | Test one keyboard operation and one reversible change in each tool after the shell prototype; no capability lost and no accidental auto-commit. | In progress |
 | R05 | P2 | Make Capture, Blender and the game opening feel like handoffs | Test launch failure, unsupported cloth, pending acknowledgement, link to output and return focus, without actually launching the game or modifying installed mods in test fixtures. | In progress |
