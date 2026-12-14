@@ -1,0 +1,199 @@
+"""Regression checks for the live Mod tray, with an isolated imported-asset list."""
+from contextlib import contextmanager
+from playwright.sync_api import expect
+
+
+@contextmanager
+def tray_fixture(context, url):
+    tab = context.new_page()
+    errors, writes = [], []
+    tab.on('pageerror', lambda e: errors.append(str(e)))
+    items = [
+        {'token': 'a', 'game_rel': 'Characters/1029/1029001/MI_Body', 'name': 'MI_Body',
+         'file_type': 'material', 'char_id': '1029', 'char_name': 'Hero A', 'selected': True},
+        {'token': 'b', 'game_rel': 'Characters/1035/1035001/SK_Body', 'name': 'SK_Body',
+         'file_type': 'mesh', 'char_id': '1035', 'char_name': 'Hero B', 'selected': True},
+        {'token': 'c', 'game_rel': 'Characters/1035/1035001/MI_Trim', 'name': 'MI_Trim',
+         'file_type': 'material', 'char_id': '1035', 'char_name': 'Hero B', 'selected': True},
+    ]
+    tab.route('**/api/imported', lambda route: route.fulfill(json=items))
+
+    def save_selection(route):
+        writes.append(route.request.post_data_json)
+        route.fulfill(json={'ok': True})
+
+    tab.route('**/api/project/asset_selection', save_selection)
+    tab.set_viewport_size({'width': 1024, 'height': 768})
+    tab.emulate_media(reduced_motion='no-preference')
+    saved = None
+    try:
+        tab.goto(url)
+        saved = tab.evaluate("""() => Object.fromEntries(['motion', 'density', 'theme', 'appearance']
+            .map(key => ['atelier.' + key, localStorage.getItem('atelier.' + key)]))""")
+        tab.wait_for_function("document.querySelectorAll('#sidebar-list .sb-item').length===3 && !document.querySelector('.overlay.active')")
+        tab.locator('#settings-motion').select_option('full', force=True)
+        yield tab, items, writes
+        assert not errors, errors
+    finally:
+        if saved is not None:
+            tab.evaluate("""saved => {
+              for (const [key, value] of Object.entries(saved)) {
+                if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
+              }
+            }""", saved)
+        tab.close()
+
+
+def run_filter_checks(context, url, report, checks):
+    with tray_fixture(context, url) as (tab, _, writes):
+        search = tab.locator('#search-input')
+        rows = tab.locator('#sidebar-list .sb-item')
+        hidden = tab.locator('#tray-hidden-included')
+        controls = tab.locator('#tray-controls-toggle')
+        tab.locator('#search-scope').click()
+        search.fill('Body')
+        expect(rows).to_have_count(2)
+        tab.locator('.tray-type-pill[data-type=material]').click()
+        expect(rows).to_have_count(1)
+        assert hidden.inner_text().startswith('2 included'), hidden.inner_text()
+        tab.locator('.tray-type-pill[data-type=all]').click()
+        search.fill('')
+        expect(rows).to_have_count(3)
+        tab.get_by_role('button', name='Hero A', exact=True).click()
+        expect(rows).to_have_count(1)
+        assert hidden.inner_text().startswith('2 included'), hidden.inner_text()
+        tab.locator('#tray-search').fill('Trim')
+        expect(rows).to_have_count(0)
+        assert hidden.inner_text().startswith('3 included'), hidden.inner_text()
+        controls.click()
+        assert hidden.evaluate("""el => {
+          const row = el.closest('#tray-visibility');
+          return row.nextElementSibling?.id === 'sidebar-footer' && !row.closest('.mod-tray-body');
+        }""")
+        expect(hidden).to_be_in_viewport(ratio=1)
+        toggle = tab.get_by_role('button', name='Show all tray assets')
+        toggle.focus()
+        tab.keyboard.press('Enter')
+        expect(rows).to_have_count(3)
+        expect(tab.get_by_role('button', name='Return to filtered tray')).to_be_focused()
+        tab.keyboard.press('Enter')
+        expect(rows).to_have_count(0)
+        expect(toggle).to_be_focused()
+        assert not writes and tab.evaluate('Object.values(sidebarData).every(i=>i.selected)')
+        for theme in ('dark', 'light'):
+            tab.locator('#settings-theme').select_option(theme, force=True)
+            expect(hidden).to_be_in_viewport(ratio=1)
+            tab.locator('#sidebar').screenshot(path=str(report / f'tray-filtered-{theme}.png'), animations='disabled')
+        tab.set_viewport_size({'width': 820, 'height': 420})
+        expect(tab.locator('#install-btn')).to_be_in_viewport(ratio=1)
+        expect(toggle).to_be_in_viewport(ratio=1)
+        expect(hidden).to_be_in_viewport(ratio=1)
+        controls.click()
+        expect(controls).to_have_attribute('aria-expanded', 'true')
+        tab.emulate_media(forced_colors='active')
+        expect(toggle).to_be_in_viewport(ratio=1)
+        expect(hidden).to_be_in_viewport(ratio=1)
+        expect(tab.locator('#install-btn')).to_be_in_viewport(ratio=1)
+        checks.append('Library, type, hero and tray filters report every hidden inclusion; keyboard Show all preserves selection and filters when collapsed')
+
+
+def run_composition_checks(context, url, report, checks):
+    with tray_fixture(context, url) as (tab, _, _):
+        result = tab.evaluate("""async () => {
+          const host=document.getElementById('tray-composition');
+          const segment=()=>host.querySelector('.mod-comp-seg[data-piece="material"]');
+          const before=segment(), width=before.getBoundingClientRect().width;
+          document.querySelector('#sidebar-list [data-token="c"] .sb-check').click();
+          const after=segment(), same=after===before, summary=host.getAttribute('aria-label');
+          const totals = document.getElementById('sel-count');
+          const immediate = totals.textContent.trim() === '2 of 3 included' && !totals.querySelector('.rolling-change');
+          const animations=after.getAnimations();
+          const frames=animations.map(anim=>anim.effect.getKeyframes());
+          renderSidebar();
+          const repeated=segment()===after && after.getAnimations()[0]===animations[0];
+          await Promise.allSettled(animations.map(anim=>anim.finished));
+          const settled=segment().getBoundingClientRect().width;
+          renderSidebar();
+          return {same, summary, width, frames, repeated, settled, immediate, idle:host.getAnimations({subtree:true}).length};
+        }""")
+        assert result['immediate'] and result['same'] and result['repeated'] and result['width'] > result['settled'], result
+        assert '1 mesh' in result['summary'] and '1 material' in result['summary'], result
+        assert len(result['frames']) == 1 and result['idle'] == 0, result
+        assert all('transform' in frame and 'flexGrow' not in frame for frame in result['frames'][0]), result
+        for density in ('comfortable', 'compact'):
+            tab.locator('#settings-density').select_option(density, force=True)
+            assert tab.evaluate("""async () => {
+              const anchor = document.querySelector('#tray-search');
+              const top = () => anchor.getBoundingClientRect().top;
+              const start = top();
+              const host = document.getElementById('tray-composition');
+              for (const [token, pieces] of [['b',1], ['a',0], ['b',1], ['a',2]]) {
+                document.querySelector(`#sidebar-list [data-token="${token}"] .sb-check`).click();
+                if (top() !== start || host.querySelectorAll('.mod-comp-seg').length !== pieces) return false;
+              }
+              await Promise.allSettled(host.getAnimations({subtree:true}).map(a => a.finished));
+              return top() === start && !host.getAnimations({subtree:true}).length;
+            }"""), density
+        for mode in ('calm', 'off', 'full'):
+            tab.locator('#settings-motion').select_option(mode, force=True)
+            if mode == 'full':
+                tab.emulate_media(reduced_motion='reduce')
+            assert tab.evaluate("""() => {
+              document.querySelector('#sidebar-list [data-token="c"] .sb-check').click();
+              return !document.getElementById('tray-composition').getAnimations({subtree:true}).length;
+            }"""), mode
+        checks.append('A real inclusion change updates counts and animates keyed segments once; repeated renders and reduced motion stay still')
+
+
+def run_arrival_checks(context, url, report, checks):
+    with tray_fixture(context, url) as (tab, items, _):
+        assert not tab.evaluate("!!document.querySelector('.is-tray-impact, .mod-comp-seg.is-ripple')"), 'Hydration is not an arrival'
+        tab.evaluate("""() => {
+          window.impacts = [];
+          new MutationObserver(records => {
+            for (const {target, oldValue} of records) {
+              const cue = target.id === 'sidebar-footer' ? 'is-tray-impact' : 'is-ripple';
+              if (target.classList.contains(cue) && !oldValue?.includes(cue)) impacts.push(cue);
+            }
+          }).observe(document.getElementById('sidebar'), {
+            subtree:true, attributes:true, attributeFilter:['class'], attributeOldValue:true,
+          });
+          renderSidebar();
+        }""")
+        assert not tab.evaluate("!!document.querySelector('.is-tray-impact,.mod-comp-seg.is-ripple')"), 'Reattaching identical rows replayed the arrival ripple'
+        tab.locator('#tray-search').fill('Trim')
+        expect(tab.locator('#sidebar-list .sb-item')).to_have_count(1)
+        tab.locator('#tray-search').fill('')
+        expect(tab.locator('#sidebar-list .sb-item')).to_have_count(3)
+        tab.evaluate('loadSidebar()')
+        # A fresh server token for the same path, and a changed sort, aren't new edits.
+        items[0]['token'] = 'fresh'
+        items.reverse()
+        tab.evaluate('loadSidebar()')
+        assert tab.evaluate('impacts') == []
+        items.extend([{**items[-1], 'token': t, 'game_rel': f'Characters/1029/1029001/{t}/MI_Body'} for t in ('d', 'e')])
+        tab.evaluate('loadSidebar()')
+        assert tab.evaluate('impacts') == ['is-ripple'], 'One bulk arrival must give one signal'
+        tab.locator('#tray-controls-toggle').click()
+        items.append({**items[-1], 'token': 'f', 'game_rel': 'Characters/1029/1029001/f/MI_Body'})
+        tab.evaluate('loadSidebar()')
+        expected = ['is-ripple', 'is-tray-impact']
+        assert tab.evaluate('impacts') == expected, 'A collapsed tray must fall back to the Review edge'
+        tab.evaluate("_applyActiveProject('Smoke B'); sidebarData = {}; renderSidebar(); loadSidebar()")
+        expect(tab.locator('#sidebar-list .sb-item')).to_have_count(6)
+        assert not tab.evaluate("!!document.querySelector('.is-tray-impact, .mod-comp-seg.is-ripple')")
+        assert tab.evaluate('impacts') == expected
+        for mode in ('calm', 'off'):
+            tab.locator('#settings-motion').select_option(mode, force=True)
+            items.append({**items[-1], 'token': mode, 'game_rel': f'Characters/1029/1029001/{mode}/MI_Body'})
+            tab.evaluate('loadSidebar()')
+        tab.locator('#settings-motion').select_option('full', force=True)
+        tab.evaluate('loadSidebar()')
+        assert tab.evaluate('impacts') == expected, 'Quiet arrivals must not replay on returning to Full'
+        checks.append('Only newly arrived project assets, not reattaching, filtering or project hydration, give one tray cue per batch')
+
+
+def run_tray_motion_checks(context, url, report, checks):
+    run_filter_checks(context, url, report, checks)
+    run_composition_checks(context, url, report, checks)
+    run_arrival_checks(context, url, report, checks)

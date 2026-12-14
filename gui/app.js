@@ -3377,11 +3377,15 @@ function renderSidebar({filterOnly = false} = {}) {
   list.innerHTML = "";
   if (!filterOnly) {
     _refreshGridSubtreePips(all);
+    const trayProject = projectAssetsReady(_activeProjectName) ? _activeProjectName : null;
     const compEl = document.getElementById('tray-composition');
     if (compEl && window.AtelierMotion?.compositionStrip) {
       const included = all.filter(i => i.selected);
-      window.AtelierMotion.compositionStrip(compEl, included, { compact: true });
+      window.AtelierMotion.compositionStrip(compEl, included, {
+        compact: true, showEmpty: all.length > 0, project: trayProject,
+      });
     }
+    window.AtelierAIMotion?.trayItems?.(trayProject, all);
     window.AtelierCatalogueArt?.tray(all);
     window.AtelierSMapsUI?.update(all);
   }
@@ -3534,8 +3538,10 @@ function updateInstallBtn() {
   const sel = items.filter(i => i.selected).length;
   const edited = items.length;
   const count = document.getElementById("sel-count-value");
-  if (window.AtelierPolish) window.AtelierPolish.count(count, sel); else count.textContent = `${sel}`;
-  document.getElementById("sel-count-total").textContent = ` of ${edited} included`;
+  // The composition strip owns the movement. Keep totals immediate and the live region quiet on filters.
+  const total = document.getElementById("sel-count-total"), description = ` of ${edited} included`;
+  if (count.textContent !== String(sel)) count.textContent = String(sel);
+  if (total.textContent !== description) total.textContent = description;
   document.getElementById("sel-count").hidden = edited === 0;
   document.getElementById("tray-selection").hidden = edited === 0;
   document.getElementById("tray-menu-btn").hidden = !_activeProjectName;

@@ -3,6 +3,7 @@ from io import BytesIO
 from PIL import Image, ImageDraw
 from pathlib import Path
 from design_checks import measure_contrast
+from tray_motion_checks import run_tray_motion_checks
 
 
 def check_tray_filter_motion(tab):
@@ -47,6 +48,7 @@ def check_tray_filter_motion(tab):
 
 
 def run_polish_checks(page, context, url, report, checks):
+    run_tray_motion_checks(context, url, report, checks)
     tab = context.new_page()
     errors = []
     tab.on('pageerror', lambda error: errors.append(str(error)))

@@ -232,7 +232,7 @@
     </div>
     <div class="mod-tray-body">
       <div id="tray-controls">
-        <div id="tray-composition" class="mod-comp-strip" hidden aria-label="Mod composition"></div>
+        <div id="tray-composition" class="mod-comp-strip" hidden role="group" aria-label="Mod composition"></div>
         <div class="mod-tray-tools">
           <button class="btn" id="bulk-edit-open" type="button" hidden>Bulk VFX / curves</button>
           <div class="mod-tray-actions">
@@ -251,12 +251,12 @@
           </div>
         </div>
       </div>
-      <div id="tray-visibility" hidden>
-        <span id="tray-hidden-included"></span>
-        <button type="button" id="tray-show-all" class="tray-filter-link" aria-controls="sidebar-list">Show all tray assets</button>
-      </div>
       <div id="tray-progress" aria-label="Asset preparation" aria-live="polite"></div>
       <div id="sidebar-list"></div>
+    </div>
+    <div id="tray-visibility" hidden>
+      <span id="tray-hidden-included" role="status"></span>
+      <button type="button" id="tray-show-all" class="tray-filter-link" aria-controls="sidebar-list" aria-label="Show all tray assets">Show all</button>
     </div>
     <div id="sidebar-footer">
       <div id="tray-filename">
@@ -264,7 +264,7 @@
         <input id="mod-name-input" type="text" placeholder="ModFilename" maxlength="80">
       </div>
       <span id="sel-count" role="status" hidden><span id="sel-count-value">0</span><span id="sel-count-total"> of 0 included</span></span>
-      <button class="btn primary" id="install-btn" title="Review which edits to export and where to put the mod" disabled>
+      <button class="btn primary" id="install-btn" aria-describedby="tray-hidden-included" title="Review which edits to export and where to put the mod" disabled>
         <span class="export-feedback-slot" aria-hidden="true">
           <i data-lucide="hard-drive-download" size="20" class="export-feedback-fallback"></i>
           <span id="install-btn-motion-host"></span>

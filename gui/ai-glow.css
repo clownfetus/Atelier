@@ -382,15 +382,27 @@
   opacity: 0.95;
 }
 
+/* A genuine batch arrival has a single owner. No shadow, blur or gradient changes per frame. */
 #sidebar-footer.is-tray-impact::after {
-  background: linear-gradient(90deg, transparent, var(--tray-impact-colour, var(--energy-sky)), transparent);
-  opacity: 1;
-  box-shadow: 0 0 12px color-mix(in srgb, var(--tray-impact-colour, var(--energy-sky)) 65%, transparent);
+  background: var(--tray-impact-colour, var(--energy-sky));
+  animation: tray-arrival-rim var(--studio-motion-standard) var(--studio-easing);
 }
+@keyframes tray-arrival-rim { from { transform: scaleX(.36); } to { transform: scaleX(1); } }
 
-.mod-comp-seg.is-ripple {
-  filter: brightness(1.38);
-  box-shadow: 0 0 8px color-mix(in srgb, currentColor 55%, transparent);
+.mod-comp-seg.is-ripple { position: relative; }
+.mod-comp-seg.is-ripple::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--text);
+  opacity: 0;
+  pointer-events: none;
+  animation: tray-arrival-ripple var(--studio-motion-standard) var(--studio-easing);
+}
+@keyframes tray-arrival-ripple {
+  from { transform: scaleX(.2); opacity: 0; }
+  35% { opacity: .6; }
+  to { transform: scaleX(1); opacity: 0; }
 }
 
 #prog-box[data-import-state="success"] .at-import-stage::before {

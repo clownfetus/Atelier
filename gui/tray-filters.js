@@ -81,7 +81,7 @@
     if (type !== 'all' && !allItems.some(item => itemType(item) === type)) type = 'all';
     if (hero && !allItems.some(item => window.AtelierCatalogueArt?.heroId(item) === hero)) hero = '';
     const libQ = String(libraryQuery || '').trim();
-    if (libQ !== lastLibraryQuery) showAll = false;
+    if (libQ !== lastLibraryQuery || (!libQ && !hasActiveFilter())) showAll = false;
     if (showAll) return allItems;
     let result = allItems;
     if (libQ) {
@@ -109,13 +109,20 @@
     const visibility = document.getElementById('tray-visibility');
     if (visibility) {
       const toggle = document.getElementById('tray-show-all');
-      const hiddenIncluded = libQ && !showAll ? allItems.filter(item => item.selected &&
-        !window.AtelierLibraryTools?.matches(item, libQ)).length : 0;
-      visibility.hidden = !showAll && !hiddenIncluded;
-      document.getElementById('tray-hidden-included').textContent = showAll
-        ? 'Showing all tray assets' : hiddenIncluded ? `${hiddenIncluded} included hidden by Library search` : '';
+      // Use the final intersection; a row excluded by several filters still counts only once.
+      const countIncluded = items => items.reduce((total, item) => total + (item.selected ? 1 : 0), 0);
+      const hidden = filtered ? countIncluded(allItems) - countIncluded(visibleItems) : 0;
+      visibility.hidden = !showAll && !hidden;
+      const status = document.getElementById('tray-hidden-included');
+      const description = hasActiveFilter()
+        ? `included ${hidden === 1 ? 'edit' : 'edits'} hidden` : 'included hidden by Library search';
+      const message = showAll ? 'Showing all' : hidden ? `${hidden} ${description}` : '';
+      if (status.textContent !== message) status.textContent = message;
       const label = showAll ? 'Return to filtered tray' : 'Show all tray assets';
-      if (toggle.textContent !== label) toggle.textContent = label;
+      if (toggle.getAttribute('aria-label') !== label) {
+        toggle.setAttribute('aria-label', label);
+        toggle.textContent = showAll ? label : 'Show all';
+      }
       if (visibility.hidden && document.activeElement === toggle) {
         document.getElementById('tray-controls-toggle')?.focus();
       }

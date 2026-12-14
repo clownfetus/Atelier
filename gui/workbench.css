@@ -103,9 +103,10 @@
 #sidebar-list .sb-name { font:600 var(--studio-text-detail)/1.45 var(--studio-mono); }
 #sidebar-list .sb-sub { margin-top:2px; }
 #sidebar-list .sb-check { width:26px; }
-#sidebar #tray-composition { padding-block:4px; gap:0; background:none; border:0; }
-#sidebar .mod-comp-bar { height:2px; }
-#sidebar #tray-composition:has(.mod-comp-seg:only-child) { display:none; }
+/* Keep the filter controls in place when the selection drops from two types to one or none. */
+#sidebar #tray-composition { padding-block:4px; gap:2px; background:none; border:0; flex:none; }
+#sidebar .mod-comp-bar { height:4px; }
+#sidebar .mod-comp-legend { line-height:16px; }
 #sidebar #mod-tray-heroes .tray-hero-chip { min-height:30px; background:none; }
 #sidebar #mod-tray-heroes .tray-hero-chip::after { display:none; }
 #sidebar #mod-tray-heroes button.tray-hero-chip[aria-pressed=true] { background:var(--bg3); }

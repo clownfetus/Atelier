@@ -1,7 +1,7 @@
 // Shared visual & motion language enhancements for Atelier (Motion v2).
 // Provides:
 //   - AtelierMotion.microPiece(type, size)        Canonical piece SVG silhouettes (#06)
-//   - AtelierMotion.compositionStrip(items, opts) Live Mod Composition Strip (#06)
+//   - AtelierMotion.compositionStrip(host, items, opts) Live Mod Composition Strip (#06)
 //   - AtelierMotion.detent.attach(...)            Physical FLIP detent plates (#04a)
 //   - AtelierMotion.registerFlash(container)      Tile · Register 4-corner flash (#02)
 //   - AtelierMotion.elasticSwatch(from, to, hex)  Disc · Elastic swatch arc (#02)
@@ -60,33 +60,83 @@
     ['other', 'other', 'other'],
   ];
 
-  function renderCompositionStrip(host, items, { compact = false, showEmpty = false } = {}) {
+  const compositions = new WeakMap();
+  const segmentMotion = new Map();
+  const forced = matchMedia('(forced-colors: active)');
+  const canShift = () => !document.hidden && !forced.matches && motionMode() === 'full' && !reducedMotion();
+  function settleSegments() {
+    if (!canShift()) for (const animation of segmentMotion.values()) animation.cancel();
+  }
+  window.AtelierMotionPolicy?.query?.().addEventListener('change', settleSegments);
+  forced.addEventListener('change', settleSegments);
+  document.addEventListener('visibilitychange', settleSegments);
+
+  // Flex sets the final layout once. Invert only the visible change between those two layouts.
+  // Collect all bounds before starting any of the at most five transform animations.
+  function shiftSegments(bar, before) {
+    const segments = [...bar.children];
+    const boxes = segments.map(seg => seg.getBoundingClientRect());
+    let edge = before.values().next().value?.left ?? boxes[0]?.left;
+    segments.forEach((seg, index) => {
+      const box = boxes[index];
+      if (!box.width) return;
+      const from = before.get(seg) || {left: edge, width: 0};
+      edge = from.left + from.width;
+      const dx = from.left - box.left;
+      if (!dx && from.width === box.width) return;
+      const animation = seg.animate([
+        {transform: `translateX(${dx}px) scaleX(${from.width / box.width})`},
+        {transform: 'translateX(0) scaleX(1)'},
+      ], {duration: AtelierMotion.standardMs, easing: AtelierMotion.ease.standard});
+      segmentMotion.set(seg, animation);
+      const clear = () => { if (segmentMotion.get(seg) === animation) segmentMotion.delete(seg); };
+      animation.finished.then(clear, clear);
+    });
+  }
+
+  function renderCompositionStrip(host, items, { compact = false, showEmpty = false, project = null } = {}) {
     if (!host) return;
     const list = Array.isArray(items) ? items : [];
     const counts = countPieces(list);
     const total = list.length;
+    const previous = compositions.get(host);
+    const signature = Object.values(counts).join(':');
+    const reuse = previous?.bar.parentNode === host && previous.project === project && previous.compact === compact;
+    if (reuse && previous.signature === signature && (total || showEmpty)) return;
+    // Only a live project's tray owns motion. First reads, project switches and receipts are still.
+    const shift = reuse && project && compact && canShift() && typeof host.animate === 'function';
+    const existing = [...(previous?.bar.children || [])];
+    const before = shift ? new Map(existing.map(seg => [seg, seg.getBoundingClientRect()])) : null;
+    for (const seg of existing) segmentMotion.get(seg)?.cancel();
     host.classList.add('mod-comp-strip');
     if (!total && !showEmpty) {
       host.hidden = true;
       host.replaceChildren();
+      compositions.delete(host);
       return;
     }
     host.hidden = false;
-    const bar = document.createElement('div');
+    const bar = reuse ? previous.bar : document.createElement('div');
     bar.className = 'mod-comp-bar';
     bar.setAttribute('aria-hidden', 'true');
+    const byType = new Map(existing.map(seg => [seg.dataset.piece, seg]));
+    for (const [key, seg] of byType) if (!counts[key]) seg.remove();
+    let index = 0;
     const legend = document.createElement('div');
     legend.className = 'mod-comp-legend';
     const summaryParts = [];
     for (const [key, singular, plural] of PIECE_META) {
       const n = counts[key];
       if (!n) continue;
-      const seg = document.createElement('span');
-      seg.className = 'mod-comp-seg';
-      seg.dataset.piece = key;
+      let seg = reuse && byType.get(key);
+      if (!seg) {
+        seg = document.createElement('span');
+        seg.className = 'mod-comp-seg';
+        seg.dataset.piece = key;
+        bar.insertBefore(seg, bar.children[index] || null);
+      }
       seg.style.flexGrow = String(n);
-      seg.style.flexBasis = '0';
-      bar.append(seg);
+      index++;
 
       const chip = document.createElement('span');
       chip.className = 'mod-comp-chip';
@@ -103,7 +153,11 @@
       summaryParts.push(`${n} ${n === 1 ? singular : plural}`);
     }
     host.setAttribute('aria-label', summaryParts.length ? `Mod composition: ${summaryParts.join(', ')}` : 'Mod composition: empty');
-    host.replaceChildren(bar, legend);
+    if (!total) legend.textContent = 'No edits included';
+    if (reuse) previous.legend.replaceWith(legend);
+    else host.replaceChildren(bar, legend);
+    compositions.set(host, {project, compact, signature, bar, legend});
+    if (before) shiftSegments(bar, before);
   }
 
   function motionMode() {
@@ -576,6 +630,7 @@
   else initDetents();
 
   window.AtelierMotion = Object.assign(window.AtelierMotion || {}, {
+    normalisePieceType,
     microPiece,
     countPieces,
     compositionStrip: renderCompositionStrip,

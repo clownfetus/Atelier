@@ -135,7 +135,20 @@ Palette selection, custom drafts and named palettes use version 2 of `atelier.ap
 
 Global select/option/optgroup roles theme filters and editors as well as Settings. Supporting engines progressively opt into [customizable native selects](https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Forms/Customizable_select) using `appearance: base-select` and `::picker(select)`: popup surfaces, checkmarks, selected, hover and keyboard focus states use semantic roles while retaining real HTML select behavior. Older WebView2 falls back to its OS picker, with explicit text/background roles and `color-scheme`; OS-owned hover/highlight and native color-picker chrome cannot be fully styled with page CSS. App context menus, dialogs and delegated title tooltips use the same roles. Tooltips retain accessible descriptions/names, restore title fallbacks on dismissal and support Escape without consuming keyboard navigation.
 
-Use 120ms (`--studio-motion-fast`) for small state changes and 200ms (`--studio-motion-standard`) for entering surfaces; durations and easings come from `tokens.css`, never literals. Large surfaces travelling into place use `--studio-easing-emphasized`. Things that land use a damped spring: `--studio-spring-snappy` (ζ .72, about 4% overshoot, 340ms) for toasts, update reminders and folder flaps, and `--studio-spring-bouncy` (ζ .5, about 16%, 610ms) which nothing uses at present. Springs are sampled `linear()` step responses with overshoot-bezier fallbacks where `linear()` is unsupported; `AtelierMotion.ease` and `AtelierMotion.springMs` expose the same values to WAAPI. Dialogs fade/translate 4px; controls use color and border feedback without shape morphing. Cards and portraits stay still on hover and press. Local folder-flap motion and truthful loading/save/export feedback remain. Avoid delaying input and animating layout in the asset grid. At the user's updated request, the 3D viewer starts a compatible standing idle on repeat; Play, Pause and Rest pose remain available. The camera rotates only during a requested turntable capture. Both `prefers-reduced-motion: reduce` and Settings → Motion → Reduce motion select static interface presentation.
+Keep input, focus and numeric feedback immediate. Use `--studio-motion-fast` (120ms)
+for small responses, `--studio-motion-standard` (200ms) for local changes and
+`--studio-motion-panel` (320ms) for meaningful panel travel. Use the curves in
+`tokens.css` and `AtelierMotion.ease`, not new durations or springs for each control.
+The glyph keeps its own physical timing. Give each action one expressive surface;
+do not replay a success when opening history. Leave search keystrokes, sliders,
+scrubbing and repeated warnings still. Keep targets stable and avoid per-frame layout,
+blur, shadow and gradient changes. Cards and portraits stay still on hover and press.
+
+Settings > Behaviour & motion offers Full, Calm and Off. Calm limits emphasis;
+Off or `prefers-reduced-motion: reduce` cuts interface travel without hiding labels,
+status or keyboard focus. The 3D viewer can still loop a compatible standing idle;
+Play, Pause and Rest pose remain available. The camera rotates only during a requested
+turntable capture.
 
 ## Continuity and presentation preferences
 
@@ -152,13 +165,22 @@ and folds back into it (`--studio-motion-fold`, 190ms): a toast upwards from its
 edge, a menu, tooltip or search panel downwards from its top edge (upwards when it flips
 above its pointer), and a dialog, editor or image preview from its centre line. Only a
 dialog's dimmed backdrop fades, over 120ms. Off and reduced motion cut. Scripts use
-`AtelierMotion.unfold(el, edge)` and `AtelierMotion.fold(el, edge, done)`.
+`AtelierMotion.unfold(el, edge)` and `AtelierMotion.fold(el, edge, done)`. Edges are
+`top`, `bottom`, `left`, `right` or `centre`. A motion cut finishes a pending close
+once. Reopening instead abandons that close, including its fallback timer.
 
 The same language replaces every other fade. Art, portraits, thumbnails and a changed
 texture open out of an edge over what was there; a removed tray row folds into its left
-edge before its slot closes; digits roll inside their count's clip; the assembly link draws
+edge before its slot closes; the assembly link draws
 out and retracts. Large surfaces, the banner art and a newly chosen theme, take
 `--studio-motion-unfold-large` (400ms). Nothing on screen is ever two pictures blended.
+
+In the Mod tray, keep the included totals immediate. In Full, transform the existing
+composition segments only on a changed mix. One batch of new project paths can
+highlight one segment, or the review edge when the strip is unavailable. Hydration,
+filtering, sorting and receipts are not arrivals. Keep the hidden inclusion count
+beside Review even with collapsed controls. Counted progress resets, uncounted
+steps and motion cuts must discard old disc travel, not just hide it.
 
 The home roster reads existing catalogue metadata; it never scans containers,
 imports an asset or refreshes the remote catalogue. Selecting a hero reveals its
