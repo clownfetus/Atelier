@@ -172,6 +172,17 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         }""")
         tab.evaluate("""() => {
           window.__bindingPulses = [];
+          // Pause at insertion, before a slow software-rendered frame can exhaust the whole stitch.
+          window.__holdCue = new MutationObserver(records => {
+            for (const record of records) for (const node of record.addedNodes) {
+              if (node.matches?.('.assembly-worklight')) {
+                node.getAnimations({subtree:true}).forEach(animation => {
+                  animation.pause(); animation.currentTime = 1;
+                });
+              }
+            }
+          });
+          __holdCue.observe(document.body, {subtree:true, childList:true});
           document.addEventListener('animationstart', event => {
             const cue = event.target;
             if (event.animationName !== 'assembly-worklight') return;
@@ -186,7 +197,6 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
               : card?.querySelector('.assembly-material-swatch'))?.getBoundingClientRect();
             const end = route?.getPointAtLength(route.getTotalLength());
             const start = route?.getPointAtLength(0);
-            if (window.__holdWorklight) cue.getAnimations().forEach(animation => animation.pause());
             window.__bindingPulses.push({destination:cue.dataset.destination, piece:cue.dataset.piece, count:getComputedStyle(cue).animationIterationCount,
               routes:cue.querySelectorAll('.assembly-worklight-route').length, cellSize:cue.querySelector('.assembly-worklight-cells circle').r.baseVal.value,
               material:card?.dataset.asset, travel:travel?.animationName, travelDuration:travel?.effect.getTiming().duration,
@@ -194,6 +204,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
               packet:flight && flight.getAttribute('stroke-dasharray').split(' ').map(Number),
               sharesRoute:flight?.getAttribute('d') === route?.getAttribute('d'),
               width:flightStyle && parseFloat(flightStyle.strokeWidth),
+              matchesPiece:flightStyle && flightStyle.stroke === getComputedStyle(cue).color,
               source:start && {x:rect.left + start.x, y:rect.top + start.y},
               targetError:end ? Math.hypot(rect.left + end.x - target.left - 1, rect.top + end.y - target.top - target.height / 2) : null});
           });
@@ -213,18 +224,18 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         }''')
         assert pulse['cellSize'] >= 3 and pulse['targetError'] < 1, pulse
         cells, gaps = pulse['packet'][:-1:2], pulse['packet'][1::2]
-        assert pulse['sharesRoute'] and pulse['duration'] == 680 and 2 <= len(cells) <= 7, pulse
-        assert pulse['rounded'] and 0 < pulse['travelDuration'] < pulse['duration'], pulse
+        assert pulse['sharesRoute'] and pulse['matchesPiece'] and 2 <= len(cells) <= 7, pulse
+        assert pulse['rounded'] and 180 <= pulse['travelDuration'] == pulse['duration'] <= 240, pulse
         assert all(0 < cell < 1 for cell in cells) and pulse['width'] >= 7, pulse
         assert all(gap > pulse['width'] for gap in gaps), pulse
         cue = tab.locator('.assembly-worklight')
-        cue.evaluate("el => el.getAnimations({subtree:true}).forEach(a => {a.pause(); a.currentTime=210;})")
+        cue.evaluate("el => el.getAnimations({subtree:true}).forEach(a => {a.pause(); a.currentTime=80;})")
         tab.screenshot(path=str(report / 'assembly-contact-trace-peak.png'))
         cue.evaluate("el => el.getAnimations({subtree:true}).forEach(a => a.play())")
         cue.wait_for(state='detached')
         assert len(tab.evaluate('__bindingPulses')) == 1
         checks.append('The actual model click draws one SVG path to the verified Colour Regions heading and settles without replay')
-        checks.append('Discrete Contact Trace cells travel on the same verified 680 ms route without joining into a dash')
+        checks.append('A single 200 ms binding stitch carries discrete cells in the destination colour without joining into a dash')
         tab.wait_for_selector('.assembly-texture-card')
         # Open existing controls if this entry reveals them on demand; the following
         # actual click should route to the now-visible verified diffuse region panel.
@@ -232,13 +243,12 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         if toggle_colours.is_visible():
             toggle_colours.click()
         expect(tab.locator('[data-colour-regions-target]')).to_be_visible()
-        tab.evaluate('window.__holdWorklight = true')
         arm = click_surface('Arm fixture 1')
         tab.wait_for_function('__bindingPulses.length === 2')
         assert tab.evaluate('__assembly.state().surface') == 'Arm fixture 1'
         region_pulse = tab.evaluate('__bindingPulses.at(-1)')
         assert region_pulse['destination'] == 'colour-regions' and region_pulse['targetError'] < 1, region_pulse
-        cue.evaluate("el => el.getAnimations({subtree:true}).forEach(a => {a.pause(); a.currentTime=240;})")
+        cue.evaluate("el => el.getAnimations({subtree:true}).forEach(a => {a.pause(); a.currentTime=95;})")
         tab.screenshot(path=str(report / 'assembly-colour-regions-contact-trace.png'))
         source = tab.evaluate('__bindingPulses.at(-1).source')
         assert abs(source['x'] - arm['x']) < 2 and abs(source['y'] - arm['y']) < 2, (source, arm)
@@ -269,6 +279,9 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         pin = tab.get_by_role('button', name='Surface label')
         expect(label).to_be_hidden()
         point = click_surface()
+        marker = tab.locator('[data-binding-current]')
+        expect(marker).to_have_count(1)
+        assert marker.evaluate("el => el.hasAttribute('data-colour-regions-target') && !el.getAnimations().length")
         expect(pin).to_be_visible()
         pin.focus()
         tab.keyboard.press('Space')
@@ -291,7 +304,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         expect(pin).to_be_hidden()
         checks.append('A verified stationary hit offers one optional label, anchored at the picked point; keyboard and motion-off work and a viewpoint change clears it')
         motion.evaluate(set_motion, 'full')
-        tab.evaluate('window.__holdWorklight = false')
+        tab.evaluate('__holdCue.disconnect()')
         assert len(tab.evaluate('__bindingPulses')) == 4 and not tab.locator('.assembly-worklight').count()
         checks.append('Shared material anchors follow the clicked primitive, and cancelling or changing OS motion does not replay the cue')
         checks.append('Calm shows the same one-shot route without travel, and Motion Off removes it immediately')

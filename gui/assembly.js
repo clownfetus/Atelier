@@ -657,7 +657,8 @@ export function createAssemblyView(api) {
 
   function clearLink() {
     cueSurface = null;
-    worklight?.cue.remove(); worklight = null;
+    worklight?.cue?.remove();
+    worklight?.marker?.removeAttribute('data-binding-current'); worklight = null;
   }
 
   function destination(fromModel = false) {
@@ -667,7 +668,7 @@ export function createAssemblyView(api) {
       const editor = $('viewport-material-editor');
       const title = editor?.dataset.material === selected && editor.querySelector('[data-colour-regions-target]');
       const regions = worklightTarget(title || null, 'regions');
-      if (regions) return {bounds:regions, regions:true};
+      if (regions) return {bounds:regions, regions:true, marker:title};
     }
     const card = texture
       ? Array.from($('assembly-texture-cards').children).find(node =>
@@ -675,18 +676,25 @@ export function createAssemblyView(api) {
       : context.querySelector('.assembly-material-card:not(:disabled)');
     if (!texture && assetKey(card?.dataset.asset) !== assetKey(data[selected]?.game_rel)) return null;
     const bounds = worklightTarget(card, texture ? 'texture' : 'material');
-    return bounds ? {bounds, regions:false} : null;
+    return bounds ? {bounds, regions:false, marker:card} : null;
   }
 
   function pulse(hit = null) {
     clearLink();
     const info = selectedInfo(), mode = window.AtelierMotionPolicy?.mode();
     if (!active || document.hidden || panels.getAttribute('aria-expanded') === 'false' || !surface ||
-        !verifiedBinding(info) || stillWorklight.matches || !['calm','full'].includes(mode)) return;
+        !verifiedBinding(info)) return;
     const fromModel = !!hit;
     const destinationPoint = destination(fromModel);
     if (!destinationPoint) return;
-    const {bounds:target, regions} = destinationPoint;
+    const {bounds:target, regions, marker} = destinationPoint;
+    const binding = {target, fromModel, regions, material:assetKey(info.game_rel), texture};
+    if (stillWorklight.matches || !['calm','full'].includes(mode)) {
+      // A selected destination remains explicit without overlaying the canvas or taking focus.
+      marker.setAttribute('data-binding-current', '');
+      worklight = {...binding, marker};
+      return;
+    }
     const geometry = hit?.point && api.worklightGeometry(hit);
     const cue = drawWorklight(body, target, texture ? 'texture' : 'material', mode, geometry,
       geometry && selection.getBoundingClientRect().top);
@@ -694,7 +702,7 @@ export function createAssemblyView(api) {
     const settle = event => { if (event.target === cue && worklight?.cue === cue) clearLink(); };
     cue.addEventListener('animationend', settle);
     cue.addEventListener('animationcancel', settle);
-    worklight = {cue, target, fromModel, regions, material:assetKey(info.game_rel), texture};
+    worklight = {...binding, cue};
   }
 
   function sync() {
@@ -725,6 +733,11 @@ export function createAssemblyView(api) {
       if (!verifiedBinding(info) || worklight.material !== assetKey(info.game_rel) || !next || next.regions !== worklight.regions ||
           worklight.texture?.slot !== texture?.slot || assetKey(worklight.texture?.game_rel) !== assetKey(texture?.game_rel) ||
           ['x','y','width','height'].some(key => Math.abs(next.bounds[key] - worklight.target[key]) > 1)) clearLink();
+      else if (worklight.marker && next.marker !== worklight.marker) {
+        worklight.marker.removeAttribute('data-binding-current');
+        worklight.marker = next.marker;
+        worklight.marker.setAttribute('data-binding-current', '');
+      }
     }
     if (cueSurface) {
       const {hit, material} = cueSurface; cueSurface = null;

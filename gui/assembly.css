@@ -114,6 +114,10 @@
 }
 .assembly-connection-arrow { color:var(--acc); flex:none; opacity:.65; }
 .assembly-worklight { display:none; }
+.is-assembly [data-binding-current]:not(:focus-visible) { outline:2px solid var(--acc); outline-offset:-2px; }
+@media (forced-colors:active) {
+  .is-assembly [data-binding-current]:not(:focus-visible) { outline-color:Highlight; }
+}
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
   :root[data-motion-mode=full] .assembly-worklight[data-mode=full],
   :root[data-motion-mode=calm] .assembly-worklight[data-mode=calm] {
@@ -129,16 +133,19 @@
   .assembly-worklight-source { fill:var(--atelier-mesh); stroke:var(--bg2); stroke-width:1; }
   .assembly-worklight-cells { overflow:hidden; fill:currentColor; }
   .assembly-worklight[data-piece=material] .assembly-worklight-cells { clip-path:inset(1px round var(--studio-shape-xs)); }
-  .assembly-worklight:has(.assembly-worklight-flight) { --worklight-rest-opacity:1; }
+  :root[data-motion-mode=full] .assembly-worklight[data-mode=full]:has(.assembly-worklight-flight) {
+    --worklight-rest-opacity:1;
+    --worklight-duration:var(--studio-motion-standard);
+  }
   .assembly-worklight[data-mode=full] .assembly-worklight-route {
     stroke:var(--ct-route);
     stroke-width:1.5;
     animation:assembly-worklight-trace var(--worklight-duration) linear both;
   }
   .assembly-worklight-flight {
-    stroke:var(--ct-light);
+    stroke:currentColor;
     stroke-width:8;
-    animation:assembly-worklight-travel var(--studio-motion-travel) var(--studio-easing) both,
+    animation:assembly-worklight-travel var(--worklight-duration) var(--studio-easing) both,
       assembly-worklight-pass var(--worklight-duration) linear both;
   }
   .assembly-worklight[data-mode=full] .assembly-worklight-source {
@@ -165,21 +172,21 @@
 }
 @keyframes assembly-worklight-pass {
   0% { stroke-opacity:1; }
-  48% { stroke-opacity:1; animation-timing-function:var(--studio-easing-exit); }
-  72%,100% { stroke-opacity:0; }
+  63% { stroke-opacity:1; animation-timing-function:var(--studio-easing-exit); }
+  88%,100% { stroke-opacity:0; }
 }
 @keyframes assembly-worklight-depart {
   0% { opacity:1; }
   40% { opacity:1; animation-timing-function:var(--studio-easing-exit); }
   64%,100% { opacity:0; }
 }
-/* The standard travel curve reaches 94% at 326ms. Keep the handoff on the same SVG paint. */
+/* One stitch: the first cell reaches the row at 94% of the eased route. */
 @keyframes assembly-worklight-arrive {
   0% { fill-opacity:0; }
-  48% { fill-opacity:0; animation-timing-function:var(--studio-easing); }
-  60% { fill-opacity:1; }
-  68% { fill-opacity:1; animation-timing-function:var(--studio-easing-exit); }
-  91%,100% { fill-opacity:0; }
+  63% { fill-opacity:0; animation-timing-function:var(--studio-easing); }
+  73% { fill-opacity:1; }
+  84% { fill-opacity:1; animation-timing-function:var(--studio-easing-exit); }
+  100% { fill-opacity:0; }
 }
 /* The card rail owns a constant row, including when there are no bindings.
    Actions share the heading with the selected texture instead of resizing WebGL. */
