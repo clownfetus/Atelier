@@ -2645,6 +2645,8 @@ function studioTitle(skinId, title) {
 async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=null, intent=null) {
   if (!intent) window.atelierCancelRosterOpen?.();
   if (!(await canLeave()) || (intent && !intent.current())) return;
+  // Capture the card before Studio obscures the Library. Never retain its DOM node in the loader.
+  const origin = intent?.sourceTile?.isConnected ? intent.sourceTile.getBoundingClientRect() : null;
   init();
   viewportProject = window.atelierProject?.() || '';
   loader.setRequestHeader({ 'X-Atelier-Project': encodeURIComponent(viewportProject) });
@@ -2665,7 +2667,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
   modelLoading=true;modelLoad={id:crypto.randomUUID(),project:viewportProject};
   loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(viewportProject),'X-Atelier-Preview':modelLoad.id});
   inspection.setLoading(true);
-  window.AtelierMotion?.viewportPoster?.begin({skinId:materialSet || skinId, loading:$('viewport-loading')});
+  window.AtelierMotion?.viewportPoster?.begin({skinId:materialSet || skinId, origin, loading:$('viewport-loading')});
   $('viewport-loading-msg').textContent = 'Decoding model…';
   startViewportLoader();
 

@@ -3,12 +3,23 @@
 (() => {
   'use strict';
   const motion = window.AtelierMotion ||= {};
-  const allowsMotion = () => window.AtelierMotionPolicy
-    ? AtelierMotionPolicy.allows(1)
-    : !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
+  const allowsMotion = () => !document.hidden && !still.matches && window.AtelierMotionPolicy?.mode() === 'full';
   let current = null;
 
-  function begin({skinId, loading}) {
+  function revealFrames(origin, poster) {
+    const stage = poster.getBoundingClientRect();
+    if (!origin?.width || !origin.height || !stage.width || !stage.height) {
+      return [{clipPath:'inset(100% 0 0)'}, {clipPath:'inset(0)'}];
+    }
+    const percent = n => Math.round(100 * Math.max(0, Math.min(1, n))) + '%';
+    const x = percent((origin.left + origin.width / 2 - stage.left) / stage.width);
+    const y = percent((origin.top + origin.height / 2 - stage.top) / stage.height);
+    // 150% of the normalised diagonal reaches every corner, even from a side card.
+    return ['0%', '150%'].map(radius => ({clipPath:'circle(' + radius + ' at ' + x + ' ' + y + ')'}));
+  }
+
+  function begin({skinId, loading, origin}) {
     end();
     if (!loading || !/^\d{7}$/.test(skinId || '')) return;
 
@@ -27,11 +38,10 @@
       if (current !== state) return;
       if (!loading.isConnected || loading.style.display === 'none') return end();
       loading.prepend(poster);
-      if (allowsMotion() && !document.hidden) {
-        poster.animate([
-          {clipPath: 'inset(100% 0 0)', translate: '0 6px'},
-          {clipPath: 'inset(0)', translate: '0 0'},
-        ], {duration: motion.unfoldMs || 280, easing: motion.ease?.unfold || 'cubic-bezier(.16,1,.3,1)'});
+      if (allowsMotion() && poster.animate) {
+        state.reveal = poster.animate(revealFrames(origin, poster), {
+          duration:motion.unfoldMs || 280, easing:motion.ease?.unfold || 'cubic-bezier(.16,1,.3,1)',
+        });
       }
     };
     image.onerror = () => { if (current === state) end(); };
@@ -43,9 +53,16 @@
     current = null;
     if (!state) return;
     state.image.onload = state.image.onerror = null;
+    state.reveal?.cancel();
     state.poster.remove();
   }
 
+  function settle() {
+    if (!allowsMotion()) current?.reveal?.cancel();
+  }
+  window.addEventListener('atelier:preferences', settle);
+  still.addEventListener('change', settle);
+  document.addEventListener('visibilitychange', settle);
   window.addEventListener('pagehide', end);
   motion.viewportPoster = Object.freeze({begin, end});
 })();
