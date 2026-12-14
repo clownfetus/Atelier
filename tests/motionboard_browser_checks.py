@@ -9,6 +9,54 @@ from playwright.sync_api import expect
 from motionboard_fixtures import ASSET, details, bindings
 
 
+def check_plot_scrubbing(tab, report, checks):
+    """The plot is a scrub surface, except for its editable handles."""
+    before = tab.evaluate('_vfxSnapshot(vfxEditor)')
+    viewport = tab.viewport_size
+    row = tab.locator('.mb-track[data-track-key="3"]')
+    plot = row.locator('svg')
+    for width, height, zoom in ((1400, 900, 1), (1024, 768, 1.5), (720, 540, 2)):
+        tab.set_viewport_size({'width':width,'height':height})
+        row.locator('.mb-track-select').click()
+        if zoom != 1:
+            tab.get_by_label('Track height', exact=True).select_option(str(zoom))
+        plot.scroll_into_view_if_needed()
+        box = plot.bounding_box()
+        assert abs(box['height'] - 64 * zoom) <= 1
+        assert plot.locator('[data-mb-point="2"]').evaluate("""key => {
+          const {x,y,width,height} = key.getBoundingClientRect();
+          return [-7,0,7].every(dx => document.elementFromPoint(x + width/2 + dx, y + height/2)?.closest('[data-mb-point]') === key);
+        }"""), f'Curve handle lost its hit area at {width}px'
+        y = box['y'] + 10
+        tab.mouse.move(box['x'] + box['width'] * .21, y)
+        tab.mouse.down()
+        try:
+            tab.mouse.move(box['x'] + box['width'] * .745, y, steps=4)
+            position = float(tab.locator('#mb-scrub').input_value())
+            assert abs(position - .75) < .004, (width, position)
+            actual = row.locator('.mb-playhead').bounding_box()['x']
+            assert abs(actual - box['x'] - box['width'] * .745) < 2
+        finally:
+            tab.mouse.up()
+        assert tab.evaluate('_vfxSnapshot(vfxEditor)') == before
+        plot.press('Home')
+        plot.press('ArrowRight')
+        expect(tab.locator('#mb-point')).to_have_value('2')
+        plot.press('Shift+ArrowUp')
+        assert tab.evaluate('_vfxSnapshot(vfxEditor)') != before
+        tab.locator('#mb-reset-point').evaluate('button=>button.click()')
+        assert tab.evaluate('_vfxSnapshot(vfxEditor)') == before
+        plot.press('Space')
+        tab.wait_for_function("Number(document.getElementById('mb-scrub').value)>.76")
+        plot.press('Space')
+        expect(tab.locator('#mb-play')).to_have_attribute('aria-pressed','false')
+        tab.screenshot(path=str(report/f'motionboard-track-{width}.png'),animations='disabled')
+    tab.get_by_label('Track height', exact=True).select_option('1')
+    tab.set_viewport_size(viewport)
+    tab.locator('#mb-scrub').press('Home')
+    checks.append('Plot dragging follows the pointer before release, with keyboard nudge, restore and playback at all three track heights')
+
+
 def run_motionboard_checks(page, context, url, report, checks):
     from atelier import config as C
     from atelier.handlers import vfx as V
@@ -68,6 +116,7 @@ def run_motionboard_checks(page, context, url, report, checks):
                 assert linked['rest'][0] == 'none', linked
             assert tab.evaluate('_vfxSnapshot(vfxEditor)') == before
             checks.append('Keyboard selection moves one matching static edge from the timeline label to its inspector, without editing the asset')
+            check_plot_scrubbing(tab, report, checks)
             row=tab.locator('.mb-track[data-track-key="7"]')
             row.get_by_role('button',name='Move up',exact=False).click()
             row.get_by_role('button',name='Hide graph',exact=False).click()
