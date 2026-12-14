@@ -21,6 +21,7 @@ def check_plot_scrubbing(tab, report, checks):
         if zoom != 1:
             tab.get_by_label('Track height', exact=True).select_option(str(zoom))
         plot.scroll_into_view_if_needed()
+        expect(tab.locator('#mb-play'), f'Zoom at {width}px must not scroll playback out of view').to_be_in_viewport(ratio=1)
         box = plot.bounding_box()
         assert abs(box['height'] - 64 * zoom) <= 1
         assert plot.locator('[data-mb-point="2"]').evaluate("""key => {

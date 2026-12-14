@@ -177,6 +177,12 @@
   .mb-workspace[data-pane="properties"] > :not(.mb-inspector),
   .mb-workspace[data-pane="preview"] > :not(.mb-stage-panel) { display: none; }
   .mb-inspector, .mb-tracks { overflow: visible; }
+  /* Scroll the tracks, not playback, when a zoomed row fits below the controls.
+     Smaller windows still need the whole pane to scroll. */
+  @media (min-width: 620px) and (min-height: 500px) {
+    .mb-timeline-panel { height: 100%; }
+    .mb-tracks { overflow: auto; }
+  }
   .mb-stage-heading, .mb-transport, .mb-track-toolbar { padding: 3px 8px; }
   .mb-stage-heading, .mb-stage-controls, .mb-track-toolbar { flex-wrap: wrap; }
   .mb-stage { flex: none; height: clamp(110px, 38vh, 320px); }
