@@ -39,6 +39,11 @@ def run_empty_assets_motion_checks(page, context, url, report, checks):
         checks.append('A confirmed empty project shows the three pieces at rest, and they stay still through repeat renders')
 
         empty_page.set_viewport_size({'width': 819, 'height': 614})
+        # The packaged smoke gate checks the 130px host. Compact screens
+        # save vertical room by reducing the still artwork inside it.
+        assert glyphs.bounding_box()['width'] == 130
+        assert glyphs.bounding_box()['height'] == 32
+        assert glyphs.locator('svg').first.bounding_box()['width'] == 65
         first_action = empty_page.locator('.sidebar-empty').get_by_role('button', name='Find an asset')
         assert first_action.count() == 1
         assert first_action.evaluate('b=>b.getBoundingClientRect().bottom<=innerHeight')

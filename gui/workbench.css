@@ -134,7 +134,8 @@
 }
 @media (max-height: 700px) {
   #sidebar .sidebar-empty { padding-block: 8px; }
-  #sidebar .sidebar-empty > .empty-state-glyph { width: 65px; height: 32px; }
+  #sidebar .sidebar-empty > .empty-state-glyph { height: 32px; }
+  #sidebar .sidebar-empty > .empty-state-glyph > svg { width: 65px; }
 }
 
 @container library (max-width:560px) {
