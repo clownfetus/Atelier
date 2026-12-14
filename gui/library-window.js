@@ -214,6 +214,9 @@
     function resize() {
       cancelAnimationFrame(resizeFrame);
       resizeFrame = 0;
+      // The Library is hidden in Workspace. A zero-size layout must not
+      // replace its last visible columns or write a new scroll position.
+      if (!area.clientWidth || !area.clientHeight) return;
       const gridStyle = getComputedStyle(grid), areaStyle = getComputedStyle(area);
       const nextWidth = parseFloat(gridStyle.getPropertyValue('--card-w'));
       const nextGap = parseFloat(gridStyle.columnGap) || 0;
