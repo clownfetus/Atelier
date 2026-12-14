@@ -4,8 +4,9 @@ from urllib.parse import parse_qs, urlsplit
 
 
 def run_library_workflow_checks(page, context, url, report, checks):
-    from library_trail_checks import run_history, run_focus, run_hover, run_scopes, run_resume, run_retry
-    for check in (run_history, run_focus, run_hover, run_scopes, run_resume, run_retry):
+    from library_trail_checks import (run_history, run_focus, run_hover, run_scopes,
+                                      run_resume, run_retry, run_keyboard_return)
+    for check in (run_history, run_focus, run_hover, run_scopes, run_resume, run_retry, run_keyboard_return):
         check(context, url, report, checks)
 
     target = context.new_page()

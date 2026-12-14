@@ -82,9 +82,12 @@ def _picture(tab):
     return tab.evaluate("""() => {
         const area = document.getElementById('grid-area'), focus = document.activeElement;
         const card = focus.getBoundingClientRect(), clip = area.getBoundingClientRect();
-        const style = getComputedStyle(focus);
+        const style = getComputedStyle(focus), pane = document.getElementById('explorer').getBoundingClientRect();
         return {path: focus.dataset.libraryPath, offset: area.scrollTop, top: card.top - clip.top,
-                visible: card.top >= Math.max(0,clip.top) - 1 && card.bottom <= Math.min(innerHeight,clip.bottom) + 1,
+                visible: card.width>0 && card.height>0 && card.top >= Math.max(0,pane.top,clip.top) - 1 &&
+                    card.bottom <= Math.min(innerHeight,pane.bottom,clip.bottom) + 1 &&
+                    card.left >= Math.max(0,pane.left,clip.left) - 1 && card.right <= Math.min(innerWidth,pane.right,clip.right) + 1,
+                windowed:!!area.querySelector('.library-window'),
                 ring: parseFloat(style.outlineWidth)>0 && style.outlineStyle!=='none',
                 query: document.getElementById('search-input').value, scope: AtelierSearch.scope(),
                 fields: ['type','status','sort'].map(id => document.getElementById('library-'+id).value),
@@ -243,7 +246,22 @@ def run_hover(context, url, report, checks):
             expect(tab.locator('#roster-hover-card')).to_be_hidden()
             if mode == 'keyboard':
                 expect(tile).to_be_focused()
-        checks.append('Roster tiles expose one rich hover, no plain tooltip, an accessible hero description and Escape without focus loss')
+        emulation = context.new_cdp_session(tab)
+        try:
+            emulation.send('Emulation.setTouchEmulationEnabled', {'enabled':True, 'maxTouchPoints':1})
+            tab.wait_for_function("matchMedia('(hover: none)').matches")
+            assert tile.evaluate("""el => {
+                const label = getComputedStyle(el, '::after');
+                return label.display !== 'none' && label.content.includes('Orchid') &&
+                       getComputedStyle(el.querySelector('span')).whiteSpace === 'normal';
+            }""")
+            tile.dispatch_event('pointerenter', {'pointerType':'touch'})
+            tab.wait_for_timeout(250)
+            expect(tab.locator('#roster-hover-card')).to_be_hidden()
+        finally:
+            emulation.send('Emulation.setTouchEmulationEnabled', {'enabled':False})
+            emulation.detach()
+        checks.append('Roster tiles expose one rich hover, an accessible hero description, inline touch metadata and Escape without focus loss')
 
 
 def run_resume(context, url, report, checks):
@@ -354,3 +372,98 @@ def run_retry(context, url, report, checks):
         expect(tab.locator('.roster-portrait').first).to_be_visible()
         expect(toggle).to_be_focused()
         checks.append('Offline catalogue leaves saved projects and folders accessible; Retry restores Heroes and returns focus to its heading')
+
+
+def run_keyboard_return(context, url, report, checks):
+    """Use the real viewer, palette and review; replace only the game data."""
+    from assembly_browser_checks import HOOK
+    from browser_smoke import ROOT
+
+    def exposed(tab, selector):
+        tab.wait_for_function('selector => !!document.activeElement?.closest(selector)', arg=selector)
+        state = tab.evaluate("""() => {
+          const focus=document.activeElement, rect=focus.getBoundingClientRect(), css=getComputedStyle(focus);
+          let x=0,y=0,right=innerWidth,bottom=innerHeight;
+          for (let p=focus.parentElement; p; p=p.parentElement) {
+            const style=getComputedStyle(p), box=p.getBoundingClientRect();
+            if (style.overflowX !== 'visible') { x=Math.max(x,box.left);right=Math.min(right,box.right); }
+            if (style.overflowY !== 'visible') { y=Math.max(y,box.top);bottom=Math.min(bottom,box.bottom); }
+          }
+          return {id:focus.id || focus.className, outline:css.outline, keyboard:focus.matches(':focus-visible'),
+            visible:rect.width>0 && rect.height>0 && rect.top>=y-1 && rect.left>=x-1 &&
+                    rect.bottom<=bottom+1 && rect.right<=right+1,
+            ring:parseFloat(css.outlineWidth)>0 && css.outlineStyle!=='none'};
+        }""")
+        assert state['visible'] and state['ring'] and state['keyboard'], (selector, state)
+        return state
+
+    with _library(context, url) as (tab, records):
+        tab.set_default_timeout(15000)
+        writes, observations = [], []
+        tab.route('**/static/viewport.js', lambda route: route.fulfill(
+            body=(ROOT/'gui/viewport.js').read_text(encoding='utf-8') + HOOK, content_type='text/javascript'))
+
+        def reject_write(route):
+            writes.append(route.request.url)
+            route.abort()
+
+        for path in ('import_*', 'material_save', 'install_mod*', 'open_export_folder', 'mesh_add', 'project/workspace'):
+            tab.route('**/api/' + path, reject_write)
+        tab.route('**/api/skin_materials', lambda r:r.fulfill(json={'ok':True,'materials':{}}))
+        tab.route('**/api/idle_animations?*', lambda r:r.fulfill(json={'ok':True,'animations':[]}))
+        tab.route('**/api/browse_material_dirs?*', lambda r:r.fulfill(json={'dirs':[]}))
+        tab.route('**/api/assembly_references', lambda r:r.fulfill(json={'ok':True,'effects':[]}))
+        tab.route('**/api/check_mod_conflict?*', lambda r:r.fulfill(json={'ok':True,'conflict':False}))
+        tab.route('**/api/imported', lambda r:r.fulfill(json=[dict(token='focus',name='Test',
+                  game_rel='Fixture/Textures/T_Colour',file_type='texture',selected=True,modified=1)]))
+        folder = 'Characters/1001/1001001/Meshes'
+        key = folder + '/SK_005'
+        tab.route('**/api/skin_meshes?*',lambda r:r.fulfill(json=[dict(game_rel=key,name='Arm fixture',kind='body')]))
+        tab.reload()
+        tab.wait_for_function("window.__assembly && !document.getElementById('install-btn').disabled")
+        tab.set_viewport_size({'width':1024, 'height':768})
+        # 119/120/121 straddle the original limit. The responsive budget can
+        # now window all three, so also exercise a definitively small folder.
+        for count in (8, 119, 120, 121):
+            key = folder + ('/SK_005' if count == 8 else '/SK_077')
+            records[folder] = [dict(name=f'SK_{n:03}',type='asset',file_type='mesh',
+                rel_path=f'{folder}/SK_{n:03}',game_rel=f'{folder}/SK_{n:03}') for n in range(count)]
+            _visit(tab, folder)
+            assert tab.evaluate('allItems.length') == count
+            tab.evaluate("key=>focusLibraryAsset(key)", key)
+            tab.keyboard.press('ArrowRight')
+            tab.keyboard.press('ArrowLeft')
+            start = _picture(tab)
+            _assert_picture(start, key)
+            tab.keyboard.press('p')
+            tab.wait_for_function("window.__assemblyDecodes > 0 && document.querySelector('#viewport-canvas').getAttribute('aria-busy')==='false'")
+            if count == 121:
+                # A delayed canvas tooltip must not steal the first Escape.
+                tab.wait_for_timeout(720)
+                tab.screenshot(path=str(report / 'library-focus-studio.png'))
+            studio = exposed(tab, '#viewport-overlay')
+            assert tab.evaluate('__assembly.meshes()') == [key]
+            tab.keyboard.press('Escape')
+            expect(tab.locator('#viewport-overlay')).to_be_hidden()
+            after_studio = _picture(tab)
+            _assert_picture(after_studio, key)
+            tab.keyboard.press('Control+k')
+            expect(tab.locator('#cmd-input')).to_be_focused()
+            tab.keyboard.type('Review')
+            tab.keyboard.press('Enter')
+            expect(tab.locator('#export-review-overlay')).to_be_visible()
+            tab.keyboard.press('Tab')
+            review = exposed(tab, '#export-review-overlay')
+            if count == 121:
+                tab.screenshot(path=str(report / 'library-focus-review.png'))
+            tab.keyboard.press('Escape')
+            expect(tab.locator('#export-review-overlay')).to_be_hidden()
+            after_review = _picture(tab)
+            _assert_picture(after_review, key)
+            assert abs(after_review['offset'] - start['offset']) < 2, (start, after_review)
+            observations.append(dict(count=count,start=start,studio=studio,after_studio=after_studio,
+                                     review=review,after_review=after_review))
+        assert {item['start']['windowed'] for item in observations} == {True, False}, observations
+        assert not writes, writes
+        (report / 'library-studio-review.json').write_text(json.dumps(observations, indent=2), encoding='utf-8')
+        checks.append('Keyboard preview in real Studio, Escape, review via Ctrl+K and Escape restore an exposed card at 119/120/121 without writes')
