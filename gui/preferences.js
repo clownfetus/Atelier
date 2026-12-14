@@ -3,15 +3,19 @@
   'use strict';
   const system = matchMedia('(prefers-reduced-motion: reduce)');
   const forced = matchMedia('(forced-colors: active)');
+  // Reading .matches can refresh an individual MediaQueryList before
+  // Chromium has delivered its change event. Keep the event sources above
+  // separate from synchronous reads by the renderer and foley.
+  const cut = matchMedia(system.media + ', ' + forced.media);
   const changes = new EventTarget();
   const read = (key, fallback) => { try { return localStorage.getItem('atelier.' + key) || fallback; } catch (_) { return fallback; } };
   const normalizedMotion=value=>value==='reduce'?'off':value==='system'?'full':['full','calm','off'].includes(value)?value:'full';
   let motion = normalizedMotion(read('motion', 'full')), density = read('density', 'comfortable'), adaptive = read('adaptiveAccent', '0') === '1';
   if (!['comfortable','compact'].includes(density)) density='comfortable';
   // A system override is effective immediately; never overwrite the saved dial.
-  const mode = () => system.matches || forced.matches ? 'off' : motion;
+  const mode = () => cut.matches ? 'off' : motion;
   const tier=()=>mode()==='full'?3:mode()==='calm'?1:0;
-  const query = {get matches() { return mode()==='off'; }, media: system.media + ', ' + forced.media,
+  const query = {get matches() { return mode()==='off'; }, media: cut.media,
     addEventListener:(...args) => changes.addEventListener(...args), removeEventListener:(...args) => changes.removeEventListener(...args)};
   function apply() {
     document.documentElement.dataset.motion = query.matches ? 'reduce' : 'full';

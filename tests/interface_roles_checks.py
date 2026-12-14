@@ -165,6 +165,9 @@ def _orientation(tab, report):
     tab.keyboard.press('Control+k')
     for condition in ('reduced_motion', 'forced_colors'):
         tab.emulate_media(**{condition: 'reduce' if condition == 'reduced_motion' else 'active'})
+        # A busy renderer may read the policy before the browser dispatches
+        # the media change. It must see the cut without consuming the event.
+        assert tab.evaluate('AtelierMotionPolicy.query().matches')
         expect(root).to_have_attribute('data-motion-mode', 'off')
         _focused(tab, '#cmd-input')
         assert tab.evaluate("""() => AtelierMotionPolicy.query().matches &&
@@ -173,6 +176,7 @@ def _orientation(tab, report):
         if condition == 'forced_colors':
             tab.screenshot(path=str(report / 'interface-keyboard-forced.png'))
         tab.emulate_media(reduced_motion='no-preference', forced_colors='none')
+        assert tab.evaluate("AtelierMotionPolicy.mode()==='full'")
         expect(root).to_have_attribute('data-motion-mode', 'full')
     tab.keyboard.press('Escape')
     _focused(tab, '#search-input', ring='#searchbar')
