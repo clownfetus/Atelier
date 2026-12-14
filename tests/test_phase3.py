@@ -578,7 +578,8 @@ def t_marking_is_separate_from_the_export_checkbox():
     assert "_sbMarked" in app and "sbDeleteMarked" in app
     assert "if (e.ctrlKey || e.metaKey || (e.shiftKey && _sbLastTok))" in app, "no multi-select gesture"
     # the bulk path must never touch i.selected
-    body = app[app.index("function _sbMarkClick"): app.index("function renderSidebar")]
+    start = app.index("function _sbMarkClick")
+    body = app[start:app.index("const _PROJ_CARD_META_KEY", start)]
     assert ".selected" not in body, body
 
 
