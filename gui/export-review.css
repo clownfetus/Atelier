@@ -263,6 +263,9 @@ body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { dis
 }
 #export-review-overlay.active > .export-review-modal { pointer-events: auto; }
 #export-review-overlay .export-review-modal {
+  /* A dock is already in position. An inherited dialog entrance can shift
+     its content while an in-flight build changes to a receipt. */
+  translate: none;
   width: min(100%, clamp(490px, 45vw, 650px)); height: 100%; max-height: none;
   min-height: 0; overflow: hidden; padding: 18px;
   box-sizing: border-box; gap: 12px; animation: none;
