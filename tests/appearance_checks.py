@@ -251,7 +251,55 @@ def run_workspace_finish_checks(context, url, report, checks):
         tab.close()
 
 
+def check_surface_hierarchy(context, url, report, checks):
+    tab = context.new_page()
+    try:
+        tab.set_viewport_size({'width': 1024, 'height': 768})
+        tab.emulate_media(reduced_motion='reduce')
+        tab.goto(url)
+        tab.wait_for_selector('#grid-area .card')
+        root = tab.locator('html')
+        expect(root).to_have_attribute('data-palette', 'atmospheric')
+        for theme in ('dark', 'light'):
+            tab.locator('#settings-theme').select_option(theme, force=True)
+            expect(root).to_have_attribute('data-theme', theme)
+            shared = []
+            for palette in ('atmospheric', 'studio'):
+                tab.locator(f'[data-theme-preset="{palette}"]').dispatch_event('click')
+                expect(root).to_have_attribute('data-palette', palette)
+                state = tab.evaluate('''() => {
+                    const probe = document.createElement('span');
+                    probe.style.color = 'var(--ct-rule)';
+                    document.body.append(probe);
+                    const separator = getComputedStyle(probe).color;
+                    probe.style.color = 'var(--muted)';
+                    const quietInk = getComputedStyle(probe).color;
+                    probe.remove();
+                    const sectionMarks = ['.vp-workspace-label > svg',
+                        '#vfx-overlay .mat-head h2 > svg:first-child'].map(
+                        selector => getComputedStyle(document.querySelector(selector)).color);
+                    const tone = selector => {
+                        const s = getComputedStyle(document.querySelector(selector));
+                        return {border: s.borderBottomColor, fill: s.backgroundColor};
+                    };
+                    const panels = Object.fromEntries([
+                        '#explorer > .library-header', '#explorer > .library-controls',
+                        '#repatch-overlay .repatch-head', '#sidebar-header',
+                    ].map(selector => [selector, tone(selector)]));
+                    return {separator, panels, quietInk, sectionMarks};
+                }''')
+                assert all(panel['border'] == state['separator'] for panel in state['panels'].values()), (theme, palette, state)
+                assert all(mark == state['quietInk'] for mark in state['sectionMarks']), (theme, palette, state)
+                shared.append(state)
+                tab.screenshot(path=str(report / f'chrome-hierarchy-{palette}-{theme}.png'), animations='disabled')
+            assert shared[0]['panels'] != shared[1]['panels'], 'Structural rules must not replace the user palette'
+        checks.append('Atmospheric and Studio share structural seams and quiet section icons in both themes without losing their palette')
+    finally:
+        tab.close()
+
+
 def run_appearance_checks(page, context, url, report, checks):
+    check_surface_hierarchy(context, url, report, checks)
     run_workspace_finish_checks(context, url, report, checks)
     run_invocation_halo_checks(context, url, checks)
     run_eyedropper_checks(context, url, checks)

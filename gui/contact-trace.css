@@ -50,6 +50,29 @@
   --glyph-halo:var(--ct-surface);
   background:var(--ct-surface);
 }
+/* Structural parity: Atmospheric keeps its own substrates, palette and artwork.
+   Share only the working-surface seams and the tone of section controls. */
+:root[data-palette=atmospheric] :is(#explorer > .library-header, #explorer > .library-controls,
+    #workspace #viewport-head, #viewport-box.is-assembly #viewport-head,
+    #material-overlay .mat-head, #vfx-overlay .mat-head, #audio-studio-dialog .as-head,
+    #texopt-overlay .setup-head, #setup-dialog .settings-tabs,
+    #sidebar-header, #sidebar-footer, #repatch-overlay .repatch-head,
+    #viewport-skin-vfx-panel .skin-vfx-header, .mb-toolbar) {
+  border-block-end-color:var(--ct-rule);
+}
+:root[data-palette=atmospheric] :is(#explorer .library-header .library-location,
+    #workspace #viewport-head, #viewport-box.is-assembly #viewport-head,
+    #export-review-overlay .export-review-header) { box-shadow:inset 0 -1px var(--ct-rule); }
+:root[data-palette=atmospheric] :is(#audio-studio-dialog .as-foot, #setup-dialog .setup-foot,
+    .bulk-modal .bulk-list, #mods-drawer-panel, #job-overlay .job-row) { border-color:var(--ct-rule); }
+
+/* A section symbol is not an asset plate. Let the heading and labels lead.
+   Leave asset categorisation, pressed/disabled controls and artwork colours alone. */
+:is(.as-head-icon, .vp-workspace-label > svg, #vfx-overlay .mat-head h2 > svg:first-child) {
+  color:var(--muted);
+}
+.as-head-icon { background:transparent; border-color:transparent; }
+
 /* Keep longer and less visible workflows legible in the same system. */
 :root[data-palette=studio] #job-overlay .job-row { background:var(--ct-surface); border-color:var(--ct-rule); box-shadow:none; }
 :root[data-palette=studio] .bulk-modal :is(.bulk-list,.bulk-body) { border-color:var(--ct-rule); }

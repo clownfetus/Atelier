@@ -324,6 +324,21 @@ shows the real error in a mono box with Try again, Open settings and Get help.
 Appearance and motion moved to Settings, which keeps its existing dialog, IDs,
 validators and save payloads. See the motion README's **Setup check** section.
 
+### Working surfaces and visual hierarchy
+
+Atmospheric and Studio share structural separators around navigation, working
+headers and action decks. Only Studio applies its full Contact Trace treatment
+to the substrates. Neither changes the selected palette or content colours.
+Match section marks to the surrounding labels; reserve category ink and the
+asset plate for thumbnails and reserved art. Use the control's own ink for
+actions. Text, pressed state and focus outlines must read independently of hue.
+
+Before creating another shell, reuse the owning dialog, drawer or studio
+layout. Keep primary controls fixed through loading, results and errors.
+Verify light and dark, Atmospheric and Studio, a compact window, and keyboard
+and reduced-motion behaviour. Do not use blur/shadow animation for these
+structural seams, and do not move canvas geometry to make room for status text.
+
 ## Symbols and brand assets
 
 [Material Symbols Sharp](https://developers.google.com/fonts/docs/material_symbols) use unfilled geometry for a precise, angular visual language. Compact controls use 24px optical artwork at weight 400; 41 large aliases use 48px optical artwork at weight 300 when requested at 32px or larger. This keeps large previews from becoming heavy, enlarged toolbar symbols. Folder glyph slots occupy 76% of their thumbnail; toolbar glyphs stay compact. The bundle has 103 aliases, preserving all 72 previous aliases, `data-lucide` markers and `lucide.createIcons` calls as a compatibility boundary. The production page loads the local Material adapter, not the old library. Glyph provenance for both sizes is recorded in `gui/vendor/material-symbols/sources.json`, pinned to Google repository commit `49d4db35df873165d6bd6ba09b063c7dafbac2f4`. Keep accessible names on buttons; decorative SVGs are hidden from assistive technology.
