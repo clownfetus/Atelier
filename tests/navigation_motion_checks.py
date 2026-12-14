@@ -172,6 +172,37 @@ def _palette(page):
 
 
 def _continue_slot(page):
+    project = page.evaluate('atelierProject()')
+    key = f'atelier.continue.{project}.v1'
+    prior = page.evaluate('key => localStorage.getItem(key)', key)
+
+    def refresh(saved):
+        page.evaluate("""([key, saved]) => {
+            if (saved === null) localStorage.removeItem(key);
+            else localStorage.setItem(key, JSON.stringify(saved));
+            const item = Object.values(sidebarData)[0];
+            AtelierRoster.update([{...item, modified: Date.now() / 1000}], atelierProject());
+        }""", [key, saved])
+
+    try:
+        # A saved edit from a preceding test need not exist in this mock project.
+        # Verify the recovery state separately from the latest-edit art slot.
+        refresh({'project': project, 'game_rel': 'Characters/Fixture/T_missing_saved_edit',
+                 'file_type': 'texture'})
+        ribbon = page.locator('#continue-ribbon')
+        expect(ribbon.get_by_text('Saved edit unavailable')).to_be_visible()
+        expect(ribbon.get_by_role('button', name='Open folder', exact=True)).to_be_in_viewport(ratio=1)
+        expect(ribbon.get_by_role('button', name='Continue editing', exact=True)).to_have_count(0)
+        refresh(None)
+        _continue_slot_artwork(page)
+    finally:
+        page.evaluate("""([key, prior]) => {
+            if (prior === null) localStorage.removeItem(key);
+            else localStorage.setItem(key, prior);
+        }""", [key, prior])
+
+
+def _continue_slot_artwork(page):
     ribbon = page.locator('#continue-ribbon')
     expect(ribbon.locator('button.primary')).to_have_count(1)
     expect(ribbon.get_by_role('button', name='Continue editing')).to_be_in_viewport(ratio=1)
