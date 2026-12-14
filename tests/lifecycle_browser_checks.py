@@ -188,6 +188,7 @@ def check_task_menu(context, url, report, checks):
         tab.screenshot(path=str(report / 'lifecycle-menu-resume.png'))
         resume.press('Enter')
         assert tab.evaluate('continued') == [rows[-1]['game_rel']]
+        expect(tab.locator('#menu-btn')).to_be_focused()
         tab.locator('#menu-btn').press('Enter')
         rows.clear()
         tab.evaluate('loadSidebar()')

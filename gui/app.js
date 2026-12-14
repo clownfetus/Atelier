@@ -5244,7 +5244,9 @@ function projectStartAction() {
     title: project + ' · ' + label,
     action: () => {
       if (project !== _activeProjectName) return;
-      if (session) return roster.continueSession(session);
+      const opener = document.getElementById('menu-btn');
+      opener.focus({preventScroll:true});
+      if (session) return roster.continueSession(session, opener);
       if (home.isConnected && !home.closest('[hidden]')) return home.click();
       toast('That edit is no longer available. Choose another in My projects.', 'info');
     },
