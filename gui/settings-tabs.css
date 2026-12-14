@@ -61,7 +61,7 @@
   font: var(--type-group, var(--studio-type-body));
   font-weight: 600;
   color: var(--text);
-  letter-spacing: normal;
+  letter-spacing: 0;
   text-transform: none;
 }
 #setup-project-defaults { gap: var(--control-gap, 8px); }
