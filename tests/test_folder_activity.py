@@ -8,6 +8,62 @@ GUI = Path(__file__).resolve().parents[1] / 'gui'
 
 
 class FolderActivityTest(unittest.TestCase):
+    def test_failed_export_review_keeps_a_real_focus_target_with_or_without_edits(self):
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            for included in (False, True):
+                with self.subTest(included=included):
+                    page = browser.new_page(viewport={'width': 1024, 'height': 768})
+                    page.set_content('<div id="topbar"><button id="menu-btn">Menu</button></div>'
+                                     '<button id="install-btn">Review mod</button>')
+                    for sheet in ('tokens.css', 'style.css', 'job-tools.css', 'export-review.css'):
+                        page.add_style_tag(path=GUI / sheet)
+                    page.evaluate("""included => {
+                        window.atelierProject = () => 'Costume';
+                        window.atelierFetch = async () => ({ok:true,json:async()=>({jobs:[{
+                            id:'failed', project:'Costume', kind:'export', label:'Outfit', state:'failed',
+                            stage:'Build failed', error:'Fixture error',
+                        }]})});
+                        const install = document.getElementById('install-btn');
+                        install.disabled = !included;
+                        window.AtelierModTray = {items: () => [{selected:!install.disabled}]};
+                        window.reviewOpens = 0;
+                        install.addEventListener('click', async () => {
+                            reviewOpens++;
+                            await Promise.resolve();
+                            AtelierExportReview.open({
+                                project:'Costume', modName:'Outfit', included:[], excluded:[], profileCount:0,
+                            }, {refresh:()=>{}});
+                        });
+                    }""", included)
+                    for script in ('export-review.js', 'job-tools.js'):
+                        page.add_script_tag(path=GUI / script)
+                    page.evaluate("document.dispatchEvent(new Event('DOMContentLoaded'))")
+                    activity = page.locator('#job-activity')
+                    activity.press('Enter')
+                    review = page.get_by_role('button', name='Review current export')
+                    review.press('Enter')
+                    if not included:
+                        expect(page.locator('#job-overlay')).to_be_visible()
+                        note = page.get_by_text('Include an edit in the Mod tray', exact=False)
+                        expect(note).to_be_focused()
+                        expect(page.locator('.job-row')).to_contain_text('Fixture error')
+                        page.keyboard.press('Enter')
+                        self.assertEqual(page.evaluate('reviewOpens'), 0)
+                        page.keyboard.press('Escape')
+                        expect(activity).to_be_focused()
+                        page.evaluate("document.getElementById('install-btn').disabled = false")
+                        activity.press('Enter')
+                        expect(note).to_be_hidden()
+                        review.press('Enter')
+                    expect(page.locator('#job-overlay')).to_be_hidden()
+                    expect(page.locator('#export-review-overlay')).to_be_visible()
+                    page.keyboard.press('Escape')
+                    expect(activity).to_be_focused()
+                    self.assertEqual(page.evaluate('reviewOpens'), 1)
+                    page.close()
+            browser.close()
+
     def test_unchanged_history_keeps_full_results_and_refreshes_on_project_change(self):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()

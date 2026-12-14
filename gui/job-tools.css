@@ -14,7 +14,7 @@
 .job-body { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 .job-modal > .btn { align-self: flex-end; flex-shrink: 0; }
 .job-stage { overflow-wrap: anywhere; }
-.job-stage:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: var(--studio-shape-xs); }
+.job-stage:focus-visible, .job-review-help:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: var(--studio-shape-xs); }
 .job-body p, .bulk-body p { margin: 4px 0; line-height: 1.5; }
 .job-row { border: 1px solid var(--border); padding: 14px 16px; border-radius: var(--studio-shape-small); background: var(--bg2); box-shadow: var(--studio-elevation-card); transition: border-color var(--studio-motion-fast) var(--studio-easing); }
 .job-row:hover { border-color: var(--border2); }

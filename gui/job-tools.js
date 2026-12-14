@@ -150,8 +150,33 @@
   }
   function hide() {
     overlay.classList.remove('active');
+    body.querySelectorAll('.job-review-help').forEach(note => note.remove());
     shownJobs = null;
     activityButton.focus();
+  }
+  function reviewExport(row, job) {
+    const install = document.getElementById('install-btn');
+    let message;
+    if (job.project !== window.atelierProject()) message = 'Open the original project to review this export.';
+    else if (!install || !window.AtelierExportReview?.open) message = 'Export review is unavailable. Reopen Atelier and try again.';
+    else if (install.disabled || window.AtelierExportReview.isBusy?.()) {
+      message = window.AtelierModTray?.items?.().some(item => item.selected)
+        ? 'Wait for the current export or check to finish, then try again.'
+        : 'Include an edit in the Mod tray, then choose Review mod.';
+    }
+    if (message) {
+      const help = row.querySelector('.job-review-help') || el('p', undefined, 'job-review-help');
+      help.setAttribute('role', 'status');
+      help.tabIndex = -1;
+      help.textContent = message;
+      row.append(help);
+      help.focus();
+      return;
+    }
+    // Review remembers its opener. Hand it the visible Activity button, not
+    // the job action that disappears with this overlay.
+    hide();
+    install.click();
   }
   function linkRepatch(row, job, actions) {
     const open = el('button', 'Open Repatch', 'btn primary');
@@ -586,7 +611,7 @@
         row.append(actions);
       } else if (job.kind === 'export' && (job.state === 'interrupted' || job.state === 'cancelled' || job.state === 'failed')) {
         const review = el('button', 'Review current export', 'btn');
-        review.addEventListener('click', () => { overlay.classList.remove('active'); document.getElementById('install-btn').click(); });
+        review.addEventListener('click', () => reviewExport(row, job));
         row.append(review);
       }
       if ((job.kind === 'repatch' && (result.batch || Array.isArray(result.packages)
