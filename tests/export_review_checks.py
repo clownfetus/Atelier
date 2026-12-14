@@ -668,8 +668,10 @@ def run_export_review_glyph_checks(context, url, report, checks):
         assert not tab.evaluate(settled), 'Working should keep moving'
         tab.evaluate("AtelierExportReview.finish(reviewSnapshot, {ok:true, pak_path:'D:/Fixture/Glyph.pak', applied:[], skipped:[]})")
         done = tab.evaluate(f"({{same: {stage}.querySelector('svg') === reviewSvg, state: {stage}.dataset.glyphState, staging: AtelierExportReview.staging('success')}})")
-        assert done == {'same': False, 'state': 'success', 'staging': True}, done
-        assert tab.locator('.export-review-modal').get_attribute('data-worklight') == 'full'
+        assert done == {'same': True, 'state': 'success', 'staging': True}, done
+        assert not tab.evaluate(settled), 'A fresh success must visibly assemble'
+        assert tab.get_by_role('heading', name='Mod exported', exact=True).is_visible()
+        assert tab.get_by_role('button', name='Show exported files', exact=True).is_enabled()
         # Complete has short holds of its own, so wait until nothing has changed for longer than any of them.
         for _ in range(12):
             if tab.evaluate(settled.replace('250', '800')):
@@ -680,7 +682,7 @@ def run_export_review_glyph_checks(context, url, report, checks):
         probe = tab.evaluate("(c)=>{const d=document.createElement('div');d.style.color=c;document.body.append(d);const v=getComputedStyle(d).color;d.remove();return v}", halo[0])
         assert probe == tab.evaluate("(c)=>{const d=document.createElement('div');d.style.color=c;document.body.append(d);const v=getComputedStyle(d).color;d.remove();return v}", halo[1]), halo
         tab.locator('.export-review-modal').screenshot(path=str(report / 'export-review-glyph-success.png'))
-        checks.append('Export review: busy carries on through checking and building, then the finished glyph sits still while a single Worklight pulse marks a clean result')
+        checks.append('Export review: busy carries on through checking and building, then the same glyph assembles on a clean result while the receipt is usable')
 
         # A reopened result is still.
         tab.keyboard.press('Escape')
@@ -698,6 +700,22 @@ def run_export_review_glyph_checks(context, url, report, checks):
         tab.evaluate("document.getElementById('export-last-result').click()")
         assert tab.evaluate(f"{stage}.dataset.glyphState") == 'success'
         assert tab.evaluate(settled), 'A reopened result should not play again'
+
+        for mode, reduced, colours in (('calm', 'no-preference', 'none'), ('off', 'no-preference', 'none'),
+                                        ('full', 'reduce', 'none'), ('full', 'no-preference', 'active')):
+            tab.emulate_media(reduced_motion=reduced, forced_colors=colours)
+            tab.evaluate("(mode) => window.dispatchEvent(new StorageEvent('storage', {key: 'atelier.motion', newValue: mode}))", mode)
+            tab.evaluate("AtelierExportReview.start(reviewSnapshot); AtelierExportReview.finish(reviewSnapshot, {ok:true, pak_path:'D:/Fixture/Glyph.pak'})")
+            assert tab.evaluate(settled), f'Completion must stay still with {mode=}, {reduced=} and {colours=}'
+        tab.emulate_media(reduced_motion='no-preference', forced_colors='none')
+        tab.evaluate("window.dispatchEvent(new StorageEvent('storage', {key: 'atelier.motion', newValue: 'full'}))")
+        tab.evaluate("AtelierExportReview.start(reviewSnapshot)")
+        tab.keyboard.press('Escape')
+        tab.locator('#export-review-overlay').wait_for(state='hidden')
+        tab.evaluate("AtelierExportReview.finish(reviewSnapshot, {ok:true, pak_path:'D:/Fixture/Glyph.pak'})")
+        assert not tab.locator('#export-review-overlay').is_visible(), 'A hidden export must not reopen itself'
+        tab.locator('#export-last-result').click(force=True)
+        assert tab.evaluate(settled), 'A result finished while hidden must not replay'
 
         # Each outcome maps as SPEC section 7 says.
         for result, want, title in (

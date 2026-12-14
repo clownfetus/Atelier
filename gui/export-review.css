@@ -199,14 +199,13 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 }
 
 
-/* The longest Worklight moment replaces the animated result glyph, not the build progress. */
+/* Calm uses a small header cue instead of assembling the result glyph. */
 .export-review-header { position:relative; isolation:isolate; }
 .export-warning-jump { align-self:flex-start; margin-top:8px; }
 :is(#workspace-dock .workspace-slot,#sidebar-list .sb-item)[tabindex="-1"]:focus {
   outline:2px solid var(--acc); outline-offset:-2px;
 }
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
-  :root[data-motion-mode=full] .export-review-modal[data-worklight=full] .export-review-header::before,
   :root[data-motion-mode=calm] .export-review-modal[data-worklight=calm] .export-review-header::before {
     content:''; position:absolute; inset:0 0 -5px 25%; z-index:-1; pointer-events:none;
     --ct-cue:var(--studio-success);
@@ -214,10 +213,6 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
     background:var(--ct-cell-field);
     mask-image:var(--ct-cell-clip);
     animation:export-worklight 480ms ease-out both;
-  }
-  :root[data-motion-mode=full] .export-review-modal[data-worklight=full] .export-review-header::before {
-    width:min(55%,300px); height:37px;
-    animation-duration:1050ms;
   }
 }
 @keyframes export-worklight { 0%,100% { opacity:0; } 22%,42% { opacity:1; } }

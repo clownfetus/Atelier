@@ -167,7 +167,7 @@
       koProbe.src = koUrl;
     }
   }
-  function reset(heading, state, {stageState = state, result = false, worklight = false} = {}) {
+  function reset(heading, state, {stageState = state, result = false, complete = false} = {}) {
     title.textContent = heading; body.replaceChildren(); actions.replaceChildren();
     count.hidden = true; report.hidden = true; report.replaceChildren();
     panel.classList.toggle('export-review-result', result);
@@ -175,11 +175,11 @@
     panel.dataset.state = state; panel.setAttribute('aria-busy', String(state === 'busy'));
     updateBanner(current?.snapshot, state);
     panel.removeAttribute('data-worklight');
-    showStage(stageState, result);
-    if (worklight && current?.fresh) {
-      const mode = window.AtelierMotionPolicy?.mode();
-      if (['full','calm'].includes(mode) && !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) panel.dataset.worklight = mode;
-    }
+    const mode = complete && current?.fresh && !document.hidden &&
+      !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches
+        ? window.AtelierMotionPolicy?.mode() : 'off';
+    showStage(stageState, result && mode !== 'full');
+    if (mode === 'calm') panel.dataset.worklight = mode;
   }
   // The build runs in the glyph, which then forms its result. Decorative only; the progress bar and
   // status text stay the accessible record of the build.
@@ -188,8 +188,8 @@
       glyph?.destroy(); glyph = null;
       return;
     }
-    // Checking straight into the build keeps its working glyph. Terminal glyphs are
-    // still; the header alone marks a fresh, clean success.
+    // Full motion carries the working glyph into a fresh, clean success.
+    // Calm uses the header cue; warnings and saved receipts use settled glyphs.
     const still = state !== 'busy' && (terminal || !current?.fresh);
     try {
       if (glyph && glyphStill === still && (!still || glyph.state === state)) { if (!still) glyph.set(state); return; }
@@ -713,7 +713,7 @@
       : result.kit_failed ? 'Mod exported, release kit failed'
       : result.installed_dir ? 'Mod installed' + suffix : result.ok ? 'Mod exported' + suffix : 'Export built; copy failed';
     reset(pending ? 'Review install warnings' : built ? builtHeading : result.cancelled ? 'Export cancelled' : 'Export failed',
-      built ? warning ? 'warning' : 'success' : 'error', {result: true, stageState: result.cancelled && !built ? 'info' : undefined, worklight: Boolean(built && !warning && !result.cancelled)});
+      built ? warning ? 'warning' : 'success' : 'error', {result: true, stageState: result.cancelled && !built ? 'info' : undefined, complete: Boolean(built && !warning && !result.cancelled && !result.kit_failed)});
     if (pending) {
       body.append(resultMessage(result.error || 'The built files are in the export folder. Choose whether to copy them to your mods folder.'));
     } else if (built && (!result.ok || buildWarnings)) {
