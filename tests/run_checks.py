@@ -23,6 +23,7 @@ BROWSER_SUITES = {
     "shared_identity_checks.py": "--shared-identity-only",
     "texture_workflow_checks.py": "--texture-workflows-only",
     "browser_smoke.py": None,
+    "benchmark_journey_checks.py": "--benchmark-journey-only",
     "material_bulk_browser_checks.py": "--material-bulk-only",
     "motionboard_browser_checks.py": "--motionboard-only",
     "surfaces_checks.py": "--surfaces-only",

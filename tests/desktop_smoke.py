@@ -137,10 +137,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--fixtures', action='store_true', help='Use synthetic folders in isolated data; no game install required')
     parser.add_argument('--interactions', action='store_true', help='Exercise real WebView2 mouse/keyboard input through CDP and capture screenshots')
+    parser.add_argument('--benchmark-journey', action='store_true',
+                        help='Check benchmark keyboard return and 125%% scaling in a hidden fixture WebView2')
     args = parser.parse_args()
+    if args.benchmark_journey and not args.fixtures:
+        parser.error('--benchmark-journey requires --fixtures')
     if not os.environ.get('ATELIER_DATA_DIR'):
         raise SystemExit('Set ATELIER_DATA_DIR to isolated development data.')
-    if args.interactions:
+    if args.interactions or args.benchmark_journey:
         with socket.socket() as listener:
             listener.bind(('127.0.0.1', 0))
             debug_port = listener.getsockname()[1]
@@ -381,6 +385,28 @@ def main():
                 if caption_supported:
                     assert caption.value==0x1d1917, hex(caption.value)
                 result['polish']={**polish,'native_dark':dark.value,'caption_supported':caption_supported,'caption_color':caption.value if caption_supported else None,'launch_background':WindowTheme(C.DATA_ROOT)._background()}
+                if args.benchmark_journey:
+                    from benchmark_journey_checks import run_benchmark_journey
+                    from playwright.sync_api import sync_playwright
+                    with sync_playwright() as pw:
+                        browser = pw.chromium.connect_over_cdp(f'http://127.0.0.1:{debug_port}')
+                        context = browser.contexts[0]
+                        page = next(p for p in context.pages if p.url.startswith('http://127.0.0.1:'))
+                        context.route('https://**', lambda route: route.fulfill(json={}))
+                        window.resize(1024, 768)
+                        dpr = page.evaluate('devicePixelRatio')
+                        assert page.evaluate('pywebview.api.set_window_scale(125)')
+                        page.wait_for_function('base => Math.abs(devicePixelRatio / base - 1.25) < .02', arg=dpr)
+                        page.emulate_media(reduced_motion='reduce')
+                        benchmark_checks = []
+                        run_benchmark_journey(page, f'http://127.0.0.1:{server.server_port}',
+                                              Path(C.DATA_ROOT), benchmark_checks, capture=False)
+                        result['benchmark_journey'] = {
+                            'checks': benchmark_checks, 'window_hidden': True,
+                            'inner_size': page.evaluate('[innerWidth, innerHeight]'),
+                            'device_pixel_ratio': page.evaluate('devicePixelRatio'),
+                            'native_scale': 125,
+                        }
                 if args.interactions:
                     # WebView2 suspends screenshot frames while its native window
                     # is hidden. Show this isolated fixture window for CDP capture.

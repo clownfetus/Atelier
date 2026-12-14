@@ -1,10 +1,12 @@
 """Guard the public benchmark audit ledger against silently dropping scope."""
+import os
 import re
 import unittest
 from pathlib import Path
 
 
-LEDGER = Path(__file__).resolve().parents[1] / 'docs' / 'INTERFACE_BENCHMARK.md'
+ROOT = Path(os.environ.get('ATELIER_CHECK_SOURCE_ROOT', Path(__file__).resolve().parents[1]))
+LEDGER = ROOT / 'docs' / 'INTERFACE_BENCHMARK.md'
 COUNTS = {'F': 14, 'N': 6, 'S': 5, 'T': 5, 'W': 7,
           'J': 6, 'E': 6, 'P': 6, 'A': 5, 'R': 6}
 EXPECTED = {f'{prefix}{number:02d}' for prefix, count in COUNTS.items()

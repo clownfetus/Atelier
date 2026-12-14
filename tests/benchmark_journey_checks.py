@@ -31,7 +31,7 @@ FOCUS_IN_VIEW = """el => {
 }"""
 
 
-def run_benchmark_journey(page, url, report, checks):
+def run_benchmark_journey(page, url, report, checks, *, capture=True):
     origin = 'Characters/7000/7000001/Textures'
     destination = f'{origin}/Related'
     data = {'count': 121}
@@ -91,7 +91,8 @@ def run_benchmark_journey(page, url, report, checks):
             expect(card).to_be_focused()
             assert card.evaluate(FOCUS_IN_VIEW), f'{count} assets: the restored focus is clipped'
             expect(page.locator('#sidebar-list .sb-item')).to_have_count(394)
-            page.screenshot(path=str(report / f'benchmark-visible-return-{count}.png'), animations='disabled')
+            if capture:
+                page.screenshot(path=str(report / f'benchmark-visible-return-{count}.png'), animations='disabled')
         review.press('Enter')
         expect(page.locator('#export-review-overlay')).to_be_visible()
         page.keyboard.press('Escape')
