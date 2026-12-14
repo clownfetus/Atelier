@@ -121,11 +121,22 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
             review.evaluate("""() => {
               sidebarData.material.export_links = [sidebarData.texture.game_rel];
               sidebarData.texture.selected = false;
+              sidebarData.blueprint.selected = false;  // allow a clean receipt
               return doInstallMod();
             }""")
             for theme in ('dark', 'light'):
                 review.locator('#settings-theme').select_option(theme, force=True)
                 audit = run_scoped_a11y_audit(review, report, checks, 'review-mod', 'links-' + theme)
+                assert not audit['violations'], audit['violations']
+            overlay.get_by_role('button', name='Include linked textures').click()
+            expect(confirm).to_be_enabled()
+            confirm.click()
+            wait_for_request(pending, 'receipt contrast')
+            pending.pop().fulfill(json={'ok': True, 'pak_path': 'D:/Fixture/Review.pak', 'installed_dir': 'D:/Fixture/mods'})
+            expect(overlay.get_by_role('heading', name='Mod installed', exact=True)).to_be_visible()
+            for theme in ('dark', 'light'):
+                review.locator('#settings-theme').select_option(theme, force=True)
+                audit = run_scoped_a11y_audit(review, report, checks, 'review-mod', 'receipt-' + theme)
                 assert not audit['violations'], audit['violations']
             assert not errors, errors
             return

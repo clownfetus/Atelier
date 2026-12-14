@@ -176,6 +176,7 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 }
 .export-review-modal[data-state='success'] {
   --acc:var(--studio-success);
+  --export-success-ink:color-mix(in srgb,var(--studio-success) 84%,var(--text));
   --studio-primary-hover:color-mix(in srgb,var(--studio-success) 92%,var(--text));
   --border:color-mix(in srgb,var(--studio-success) 48%,var(--md-sys-color-outline-variant));
   --bg:color-mix(in srgb,var(--studio-success) 7%,var(--md-sys-color-surface));
@@ -183,9 +184,9 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
   --glyph-halo:color-mix(in srgb,var(--studio-success) 12%,var(--md-sys-color-surface-container));
   border:2px solid var(--studio-success);
 }
-.export-review-modal[data-state='success'] h2 { color:var(--studio-success); }
-.export-review-modal[data-state='success'] .export-review-summary { color:var(--studio-success) !important; font-weight:600; }
-.export-review-modal[data-state='success'] .btn:not(.primary) { color:var(--studio-success); border-color:var(--border); }
+.export-review-modal[data-state='success'] h2 { color:var(--export-success-ink); }
+.export-review-modal[data-state='success'] .export-review-summary { color:var(--export-success-ink) !important; font-weight:600; }
+.export-review-modal[data-state='success'] .btn:not(.primary) { color:var(--export-success-ink); border-color:var(--border); }
 .export-review-modal[data-state='success'] .btn:not(.primary):hover { background:color-mix(in srgb,var(--studio-success) 14%,var(--bg)); }
 @media (max-width: 600px) {
   .export-review-meta { grid-template-columns: 1fr; gap: 4px; }
