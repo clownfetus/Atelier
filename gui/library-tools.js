@@ -118,13 +118,17 @@
     area.addEventListener('focusin', event => {
       const button = event.target;
       if (!button.matches('.card, .library-preview-button')) return;
+      // The virtualiser owns focus while recycling rows. Re-centring its old
+      // offscreen tab stop here would undo a deliberate scroll on resize.
+      if (button.closest('.grid')?._libraryWindow && (!event.relatedTarget || area.contains(event.relatedTarget))) return;
+      const offset = area.scrollTop;
       requestAnimationFrame(() => {
-        if (document.activeElement === button) reveal(button);
+        if (document.activeElement === button && area.scrollTop === offset) reveal(button);
       });
     });
     if (window.ResizeObserver) new ResizeObserver(() => {
       const active = document.activeElement;
-      if (area.contains(active) && active.matches('button.card')) reveal(active);
+      if (area.contains(active) && active.matches('button.card') && !active.closest('.grid')?._libraryWindow) reveal(active);
     }).observe(area);
   }
   function supportsPreview(card) {
@@ -187,7 +191,8 @@
     // This also scrolls the outer pane on short Home layouts. Unlike a raw
     // scrollTop, nearest leaves a still-visible anchor alone after reflow.
     const rect = button.getBoundingClientRect(), pane = document.getElementById('grid-area').getBoundingClientRect();
-    if (rect.top < Math.max(pane.top, 0) || rect.bottom > Math.min(pane.bottom, innerHeight))
+    const explorer = document.getElementById('explorer').getBoundingClientRect();
+    if (rect.top < Math.max(pane.top, explorer.top, 0) || rect.bottom > Math.min(pane.bottom, explorer.bottom, innerHeight))
       button.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
   }
   function restorePosition(area, position, focus) {
