@@ -438,20 +438,17 @@
     result.replaceChildren(line);
     let bar;
     return job => {
-      const total = Number(job.total);
-      const position = Number(job.current);
-      const saving = job.can_cancel === false;
-      const counted = !saving && Number.isFinite(total) && total > 1 && Number.isFinite(position);
-      if (counted) {
+      const count = window.AtelierJobs.repatchProgress(job);
+      if (count) {
+        const {total, position, completed} = count;
         if (!bar) {
           bar = document.createElement("progress");
           bar.setAttribute("aria-label", !batch ? "Assets processed" : action === "copy" ? "Copies saved"
             : action === "fix" ? "Mods processed" : "Mod packages checked");
           spinner.remove();
         }
-        // The worker reports the current item, not a completed count.
         bar.max = total;
-        bar.value = Math.max(0, Math.min(total, position - 1));
+        bar.value = completed;
         if (!bar.isConnected) result.append(bar);
         label.textContent = position < 1 ? job.stage : `${batch ? "Mod" : "Asset"} ${position} of ${total} · ${job.stage}`;
       } else {

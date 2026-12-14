@@ -69,6 +69,15 @@
 /* A long mod list must not borrow height from the controls above it. */
 #mods-drawer-panel > :not(.md-list) { flex-shrink: 0; }
 
+/* Keep the maintenance receipt in its own area, above the installed filter
+   and switches. On very short windows the whole drawer remains scrollable. */
+@media (min-height: 541px) {
+  .md-maintenance {
+    max-height: min(40vh, 316px);
+    overflow-y: auto;
+    scroll-padding-block: 6px;
+  }
+}
 .md-header {
   display: flex;
   align-items: center;
@@ -136,8 +145,8 @@
 .md-notice[hidden] { display: none; }
 
 .md-sandbox {
-  margin: 10px 12px 8px;
-  padding: 10px 12px;
+  margin: 8px 12px 0;
+  padding: 8px 10px;
   border-radius: var(--studio-shape-small);
   border: 1px solid var(--border);
   background: var(--bg);
@@ -181,12 +190,13 @@
 }
 
 .md-search-wrap {
-  padding: 0 12px 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
 }
 .md-search-wrap[hidden] { display: none; }
 .md-search {
   width: 100%;
-  height: 30px;
+  height: 34px;
   padding: 4px 10px;
   border: 1px solid var(--border);
   border-radius: var(--studio-shape-small);
@@ -195,7 +205,8 @@
   font: var(--studio-type-detail);
 }
 .md-search:focus {
-  outline: none;
+  outline: 2px solid var(--acc);
+  outline-offset: 1px;
   border-color: var(--acc);
 }
 
@@ -205,6 +216,7 @@
   overflow-y: auto;
   padding: 4px 12px 12px;
   display: grid;
+  align-content: start;
   gap: 4px;
 }
 @media (max-height: 540px) {
@@ -225,7 +237,7 @@
   background: var(--bg);
   border-color: var(--border);
 }
-.md-row:focus {
+.md-row:focus-within {
   outline: 2px solid var(--acc);
   outline-offset: -2px;
 }
@@ -288,14 +300,19 @@
 
 .md-repair:not([hidden]) {
   padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
   font-size: var(--studio-text-detail);
 }
 .md-repair .md-head-actions { gap: 8px; flex-wrap: wrap; }
 .md-repair summary { margin-top: 6px; cursor: pointer; }
 .md-repair [role="status"]:not(:empty) { margin-top: 6px; }
 .md-repair p { margin: 6px 0; }
-.md-repair ul { margin: 6px 0; padding: 0; max-height: min(240px, 36vh); overflow: auto; overflow-wrap: anywhere; list-style: none; }
+.md-repair ul { margin: 6px 0; padding: 0; overflow-wrap: anywhere; list-style: none; }
+.md-repair .repair-filters {
+  position: sticky;
+  top: 0;
+  background: var(--bg2);
+  padding-block: 4px;
+}
 .md-repair li { padding: 8px 4px; border-top: 1px solid var(--border); line-height: 1.5; }
 .md-repair li .btn {
   display: block;

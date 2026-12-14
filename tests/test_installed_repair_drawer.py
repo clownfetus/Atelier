@@ -67,6 +67,45 @@ class InstalledRepairDrawerTest(unittest.TestCase):
         page.locator('#mods-drawer-btn').click()
         page.get_by_text('Check or replace installed mods').click()
 
+    def test_long_scan_preserves_installed_search_and_focused_row_across_refresh(self):
+        page = self.page
+        for width, height in ((1024, 768), (819, 614)):  # 1024 x 768 at 100% and 125%
+            with self.subTest(width=width):
+                page.set_viewport_size({'width': width, 'height': height})
+                page.evaluate("""() => {
+                    state.mods = Array.from({length:394}, (_, i) => ({
+                        id:'Jacket '+i, name:'Jacket '+i, enabled:true, kind:'IoStore',
+                    }));
+                    state.enabled_count = state.total_count = state.mods.length;
+                    AtelierJobs.run = async () => ({ok:true, checked:394, mods:state.mods.map(mod=>({
+                        name:mod.name+'.utoc', status:'unchanged', reason:'Nothing missing.',
+                    }))});
+                    return AtelierModsDrawer.refresh();
+                }""")
+                scan = page.get_by_role('button', name='Check texture paths')
+                scan.click()
+                expect(scan).to_be_in_viewport(ratio=1)
+                expect(page.locator('#md-repair-status')).to_be_in_viewport(ratio=1)
+                page.get_by_text('Repair details', exact=True).click()
+                expect(page.locator('#md-repair-results li').first).to_be_in_viewport(ratio=1)
+                search = page.locator('#md-search')
+                expect(search).to_be_in_viewport(ratio=1)
+                expect(page.locator('#md-list .md-row').first).to_be_in_viewport(ratio=1)
+                last = page.get_by_role('switch', name='Jacket 393', exact=True)
+                last.scroll_into_view_if_needed()
+                last.focus()
+                offset = page.locator('#md-list').evaluate('el=>el.scrollTop')
+                page.evaluate('AtelierModsDrawer.refresh()')
+                expect(last).to_be_focused()
+                expect(last).to_be_in_viewport(ratio=1)
+                self.assertEqual(page.locator('#md-list').evaluate('el=>el.scrollTop'), offset)
+                expect(search).to_be_in_viewport(ratio=1)
+                search.fill('Jacket 393')
+                expect(last).to_be_in_viewport(ratio=1)
+                expect(last).to_be_checked()
+                search.clear()
+        self.assertEqual(page.evaluate('calls'), [])
+
     def test_find_conflicting_namesake_checks_full_relative_file_and_keeps_mod_enabled(self):
         page = self.page
         page.locator('#md-search').fill('Blue')
@@ -92,6 +131,8 @@ class InstalledRepairDrawerTest(unittest.TestCase):
         expect(page.locator('#md-list .md-row')).to_have_count(1)
         expect(page.locator('#md-list .md-row')).to_be_focused()
         expect(page.get_by_role('switch', name='Outfit in Green')).to_be_checked()
+        page.evaluate('AtelierModsDrawer.refresh()')
+        expect(page.locator('#md-list .md-row')).to_be_focused()
         self.assertEqual(page.evaluate('calls'), [['/api/mod_repair/texture_paths', False]])
         page.keyboard.press('Escape')
         expect(page.locator('#mods-drawer-btn')).to_be_focused()

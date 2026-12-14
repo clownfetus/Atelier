@@ -4,7 +4,8 @@
   const active = new Set(['queued', 'running', 'cancelling']);
   const live = new Map();
   const liveSig = new Map();
-  let timer = 0, polling = false, hidden = false, overlay, body, activityButton, rendered = '', lastActivityKey = '', renderedStructure = '';
+  let timer = 0, polling = false, hidden = false, overlay, body, activityButton, rendered = '', lastActivityKey = '', renderedProject;
+  const rowShapes = new WeakMap();
   let historyRequest = 0, renderedHistory;
   // Row glyphs: a job's glyph animates only when its state changes. Each job keeps its glyph across
   // refreshes, so a progress tick doesn't restart its motion and a result lets the piece in flight land
@@ -87,13 +88,23 @@
     if (update) updateActivity();
     return job;
   }
+  // Repatch workers report the ordinal of the item being processed. The last
+  // package is not complete until the result arrives; verification has no count.
+  function repatchProgress(job) {
+    const total = Number(job.total), position = Number(job.current);
+    if (job.can_cancel === false || !Number.isInteger(total) || total <= 1 ||
+        job.current == null || !Number.isInteger(position) || position < 0 || position > total) return null;
+    return {total, position, completed: Math.max(0, position - 1)};
+  }
   function updateActivity() {
     if (!activityButton) return;
     const project = window.atelierProject();
     const jobs = [...live.values()].filter(job => job.project === project && active.has(job.state));
-    const determinate = jobs.length > 0 && jobs.every(job => Number(job.total) > 0);
+    const counts = jobs.map(job => job.kind === 'repatch' ? repatchProgress(job)
+      : {total: Number(job.total), completed: Math.max(0, Number(job.current) || 0)});
+    const determinate = counts.length > 0 && counts.every(count => count?.total > 0);
     const progress = determinate
-      ? Math.min(100, jobs.reduce((n, j) => n + Math.max(0, Number(j.current) || 0), 0) / jobs.reduce((n, j) => n + Number(j.total), 0) * 100) + '%'
+      ? counts.reduce((n, c) => n + Math.min(c.completed, c.total), 0) / counts.reduce((n, c) => n + c.total, 0) * 100 + '%'
       : '';
     const queued = jobs.filter(job => job.state === 'queued').length;
     const cancelling = jobs.filter(job => job.state === 'cancelling').length;
@@ -142,12 +153,13 @@
     shownJobs = null;
     activityButton.focus();
   }
-  function linkRepatch(row, job) {
-    const open = el('button', 'Open Repatch', 'btn');
+  function linkRepatch(row, job, actions) {
+    const open = el('button', 'Open Repatch', 'btn primary');
+    open.dataset.jobAction = 'open';
     open.type = 'button';
     row.classList.add('job-repatch');
-    row.append(open);
-    row.addEventListener('click', event => {
+    actions.append(open);
+    row.onclick = event => {
       const button = event.target.closest('button');
       if (button && button !== open) return;
       // Progress can change without rebuilding the row. Use its latest snapshot.
@@ -155,14 +167,18 @@
       if (!latest || latest.project !== window.atelierProject() || !active.has(latest.state)) return;
       hide();
       window.openRepatcher({job: latest});
-    });
+    };
   }
   function updateRowProgress(row, job) {
     const stage = row.querySelector('.job-stage'), counts = row.querySelector('.job-count');
     const step = job.stage || '';
     const total = Number(job.total), current = Number(job.current) || 0;
     if (stage.textContent !== step) stage.textContent = step;
-    const countText = total > 0 ? current + ' / ' + total : '';
+    let countText = total > 0 ? current + ' / ' + total : '';
+    if (job.kind === 'repatch' && active.has(job.state)) {
+      const count = repatchProgress(job);
+      countText = count ? count.completed + ' of ' + count.total + ' processed' : '';
+    }
     if (counts.textContent !== countText) counts.textContent = countText;
     if (counts.hidden !== !countText) counts.hidden = !countText;
   }
@@ -460,43 +476,63 @@
     }
   }
   function render(rows) {
-    const signature = JSON.stringify([window.atelierProject(), rows]);
+    const project = window.atelierProject();
+    const signature = JSON.stringify([project, rows]);
     if (signature === rendered) return;
-    const structure = JSON.stringify([window.atelierProject(), rows.map(({stage, current, total, updated, updated_at, ...job})=>job)]);
     rendered = signature;
-    if (structure === renderedStructure) {
-      const byId = new Map(rows.map(job=>[job.id,job]));
-      for (const row of body.querySelectorAll('.job-row')) {
-        const job = byId.get(row.dataset.jobId);
-        if (job) updateRowProgress(row,job);
-      }
-      return;
+    const focused = document.activeElement, focusedRow = focused.closest?.('.job-row');
+    const action = node => node.dataset.jobAction || node.getAttribute('aria-label') || node.textContent;
+    const focusAction = focusedRow && action(focused);
+    const caret = focused.selectionStart;
+    for(const kept of rowGlyphs.values())kept.used=false;
+    if (renderedProject !== project || !body.childElementCount) {
+      renderedProject = project;
+      body.replaceChildren(el('p', 'Project: ' + (project || 'Default project')),
+        el('p', 'Jobs belong to this project. Completed results remain available after reopening Atelier.'));
     }
-    renderedStructure = structure;
-    const focusedRow = document.activeElement.closest?.('.job-row');
-    const focusJob = focusedRow?.dataset.jobId;
-    const controlLabel = node => node.getAttribute('aria-label') || node.textContent;
-    const focusLabel = focusedRow ? controlLabel(document.activeElement) : null;
-    const caret = document.activeElement.selectionStart;
-    const expanded = new Map([...body.querySelectorAll('.job-folder-details[open]')]
-      .map(details => [details.closest('.job-row').dataset.jobId, {
+    body.querySelector('.job-empty')?.remove();
+    if (!rows.length) {
+      const empty = el('div', undefined, 'job-empty');
+      body.append(empty);
+      window.AtelierPolish?.empty(empty, 'No jobs yet.', 'Imports and exports will appear here.');
+    }
+    // A changed Skip token in one job must not rebuild another job's controls,
+    // selection or progress glyph. Keep the article itself across state changes.
+    const existing = new Map([...body.querySelectorAll('.job-row')].map(row => [row.dataset.jobId, row]));
+    let cursor = body.querySelector('.job-row');
+    for (const job of rows) {
+      const row = existing.get(job.id) || el('article', undefined, 'job-row');
+      existing.delete(job.id);
+      if (!row.dataset.jobId) row.dataset.jobId = job.id;
+      if (row !== cursor) body.insertBefore(row, cursor);
+      cursor = row.nextElementSibling;
+      const {stage: step, current, total, updated, updated_at, ...structure} = job;
+      const shape = JSON.stringify(structure);
+      if (rowShapes.get(row) === shape) {
+        updateRowProgress(row, job);
+        const kept = rowGlyphs.get(job.id);
+        if (kept) kept.used = true;
+        continue;
+      }
+      rowShapes.set(row, shape);
+      const details = row.querySelector('.job-folder-details[open]');
+      const expanded = details && {
         open: true, query: details.querySelector('input')?.value || '', category: details.querySelector('select')?.value,
         conflicts: new Set([...details.querySelectorAll('.repair-conflicts[open]')].map(node => node.dataset.mod)),
-      }]));
-    for(const kept of rowGlyphs.values())kept.used=false;
-    body.replaceChildren();
-    body.append(el('p', 'Project: ' + (window.atelierProject() || 'Default project')));
-    body.append(el('p', 'Jobs belong to this project. Completed results remain available after reopening Atelier.'));
-    if (!rows.length) { const empty=el('div'); body.append(empty); window.AtelierPolish?.empty(empty,'No jobs yet.','Imports and exports will appear here.'); }
-    for (const job of rows) {
-      const row = el('article', undefined, 'job-row'); row.dataset.jobId = job.id;
+      };
+      row.replaceChildren();
+      row.classList.remove('job-repatch');
+      row.onclick = null;
       // The label carries the outcome; the glyph beside it only gives it character.
       const warned = jobGlyph(job) === 'warning', state = el('span', warned ? 'Succeeded with warnings' : job.state, 'job-state');
       if (warned) state.dataset.outcome = 'warning';
       row.append(el('strong', job.label), state);
       decorateState(row, job);
       const stage = el('p', undefined,'job-stage'); stage.setAttribute('role', 'status');
-      row.append(stage,el('p',undefined,'job-count'));updateRowProgress(row,job);
+      stage.tabIndex = -1;
+      stage.dataset.jobAction = 'status';
+      row.append(stage, el('p', undefined, 'job-count'));
+      updateRowProgress(row, job);
       if (job.error) row.append(el('p', job.error, 'warning'));
       const result = job.result || {};
       if (job.kind === 's-map-process' && result.ok) {
@@ -507,14 +543,18 @@
       }
       const outputPath = result.replacement?.path || result.pak_path || result.pak;
       if (outputPath) row.append(el('p', outputPath, 'job-path'));
-      if (job.kind === 'repatch' && active.has(job.state) && window.openRepatcher) linkRepatch(row, job);
-      if (job.state === 'running' && job.skip_mod?.token) {
+      const actions = active.has(job.state) ? el('div', undefined, 'job-actions') : null;
+      if (actions && job.kind === 'repatch' && window.openRepatcher) linkRepatch(row, job, actions);
+      if (job.state === 'running' && job.can_cancel !== false && job.skip_mod?.token) {
         const candidate = job.skip_mod;
         const button = el('button', candidate.pending ? 'Skipping this mod…' : 'Skip this mod', 'btn');
         button.type = 'button';
+        button.dataset.jobAction = 'skip';
         button.title = 'Skip ' + candidate.name + ' and continue';
         button.disabled = candidate.pending;
         button.addEventListener('click', async () => {
+          // Disabling the focused button drops keyboard focus to the page body.
+          if (document.activeElement === button) stage.focus({preventScroll: true});
           button.disabled = true;
           try {
             const response = await request('/api/jobs/' + encodeURIComponent(job.id) + '/skip_mod', {
@@ -530,17 +570,20 @@
             if (button.isConnected) button.disabled = candidate.pending;
           }
         });
-        row.append(button);
+        actions.append(button);
       }
-      if (active.has(job.state)) {
+      if (actions) {
         const button = el('button', job.can_cancel ? 'Cancel' : 'Finishing file publication…', 'btn');
+        button.dataset.jobAction = 'cancel';
         button.disabled = !job.can_cancel || job.state === 'cancelling';
         button.addEventListener('click', async () => {
+          if (document.activeElement === button) stage.focus({preventScroll: true});
           button.disabled = true;
           try { await cancel(job); await refresh(); }
           catch (error) { toast(error.message, 'warning'); button.disabled = false; }
         });
-        row.append(button);
+        actions.append(button);
+        row.append(actions);
       } else if (job.kind === 'export' && (job.state === 'interrupted' || job.state === 'cancelled' || job.state === 'failed')) {
         const review = el('button', 'Review current export', 'btn');
         review.addEventListener('click', () => { overlay.classList.remove('active'); document.getElementById('install-btn').click(); });
@@ -549,7 +592,7 @@
       if ((job.kind === 'repatch' && (result.batch || Array.isArray(result.packages)
           || (job.state === 'failed' && result.mapping_version)))
           || job.kind === 'installed-texture-repair') {
-        if (job.state === 'succeeded' && result.ok) folderResults(row, job, expanded.get(job.id));
+        if (job.state === 'succeeded' && result.ok) folderResults(row, job, expanded);
         else if (job.state === 'failed' && result.error) row.append(repairDiagnostics(result));
       } else if (result.ok || result.built) {
         if (job.kind === 'export' || job.kind === 'repatch') {
@@ -561,16 +604,17 @@
       }
       const asset = finishedAsset(job);
       if(asset)row.append(...actionForAsset(job,asset));
-      body.append(row);
     }
+    for (const row of existing.values()) row.remove();
     for (const [id, kept] of rowGlyphs) if (!kept.used) { try { kept.glyph.destroy(); } catch (_) {} rowGlyphs.delete(id); }
-    seatNewRows(window.atelierProject());
+    seatNewRows(project);
     updateActivity();
-    if (focusJob) {
-      const row = [...body.querySelectorAll('.job-row')].find(node => node.dataset.jobId === focusJob);
+    if (focusedRow && document.activeElement !== focused && overlay.classList.contains('active')) {
+      const row = focusedRow.isConnected ? focusedRow : null;
       const controls = [...(row?.querySelectorAll('button:not(:disabled), summary, input, select') || [])];
-      const target = controls.find(node => controlLabel(node) === focusLabel) || controls[0] || body.parentElement;
-      target.focus();
+      // Never transfer a missing action to its neighbour (especially Cancel).
+      const target = controls.find(node => action(node) === focusAction) || row?.querySelector('.job-stage') || body.parentElement;
+      target.focus({preventScroll: true});
       if (target.type === 'search' && Number.isInteger(caret)) target.setSelectionRange(caret, caret);
     }
   }
@@ -612,7 +656,10 @@
     else if (!timer) tick();
   });
   function init() {
-    activityButton = el('button', 'Activity', 'btn job-activity-button'); activityButton.id = 'job-activity';
+    activityButton = el('button', 'Activity', 'menu-btn job-activity-button');
+    activityButton.id = 'job-activity';
+    activityButton.setAttribute('aria-haspopup', 'dialog');
+    activityButton.setAttribute('aria-controls', 'job-overlay');
     document.getElementById('topbar').insertBefore(activityButton, document.getElementById('menu-btn'));
     overlay = el('div', undefined, 'overlay job-overlay'); overlay.id = 'job-overlay';
     const panel = el('section', undefined, 'modal job-modal'); panel.tabIndex = -1;
@@ -660,7 +707,7 @@
     },
   };
   window.AtelierJobs = {
-    repairFilters, repairCategory, repairDiagnostics, appendRepairConflicts,
+    repairFilters, repairCategory, repairDiagnostics, appendRepairConflicts, repatchProgress,
     current,
     async run(path, options = {}) {
       // onUpdate receives each job snapshot, for a page that shows the stage in its own status line.

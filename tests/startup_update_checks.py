@@ -289,7 +289,8 @@ def _check_live_repatch(page, report, checks):
     panel.locator('#repatch-close').click()
     activity.click()
     row.get_by_role('button', name='Skip this mod').click()
-    expect(row.locator('.job-count')).to_have_text('3 / 4')
+    expect(row.locator('.job-count')).to_have_text('2 of 4 processed')
+    assert activity.locator('.activity-ring').evaluate("el=>el.style.getPropertyValue('--job-progress')") == '50%'
     expect(panel).to_be_hidden()
     assert actions == [('folder-check', 'skip_mod', {'token': 'gloves'})]
     page.screenshot(path=str(report / 'repatch-activity.png'), animations='disabled')
@@ -301,7 +302,8 @@ def _check_live_repatch(page, report, checks):
     expect(activity).to_be_focused()
     activity.click()
     job.update(current=4, stage='Checking Outfit.utoc…')
-    expect(row.locator('.job-count')).to_have_text('4 / 4')
+    expect(row.locator('.job-count')).to_have_text('3 of 4 processed')
+    assert activity.locator('.activity-ring').evaluate("el=>el.style.getPropertyValue('--job-progress')") == '75%'
     row.get_by_role('button', name='Open Repatch').press('Enter')
     progress()
     page.screenshot(path=str(report / 'repatch-resumed.png'), animations='disabled')

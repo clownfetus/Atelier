@@ -123,7 +123,8 @@ class ShellTransitionsTest(unittest.TestCase):
         page = self.page
         page.add_style_tag(path=str(ROOT / 'gui' / 'style.css'))
         page.emulate_media(reduced_motion='reduce')
-        page.evaluate('window.AtelierJobs = {run: api}; openRepatcher()')
+        self.load_script('job-tools.js')
+        page.evaluate('window.atelierProject = () => "Fixture"; window.AtelierJobs.run = api; openRepatcher()')
         batch = page.get_by_role('button', name='Check folder')
         result = page.locator('#repatch-result')
         progress = result.get_by_role('progressbar', name='Mod packages checked')
