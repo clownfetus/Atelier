@@ -41,7 +41,7 @@
 #hero-roster .roster-skins.show-fullskin .roster-skin { display:grid; grid-template-rows:84px auto; gap:4px; width:108px; padding:5px; text-align:center; }
 #hero-roster .roster-skins.show-fullskin .roster-skin::before { display:none; }
 #hero-roster .roster-skins.show-fullskin .roster-skin-icon { width:100%; height:84px; object-fit:contain; object-position:center; box-shadow:none; }
-#hero-roster .roster-skins.show-fullskin .roster-skin:not(:has(img)) span { grid-row:2; }
+#hero-roster .roster-skins.show-fullskin .roster-skin > span:only-child { grid-row:2; }
 /* Size (library-tools.js --card-w) scales heroes too: 156 Standard keeps the original 112px column. */
 .roster-strip {
   display:grid;

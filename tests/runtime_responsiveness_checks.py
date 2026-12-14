@@ -278,8 +278,40 @@ def window_projection(context, url, checks):
                       'resize do not replay image reveals or lose the focused card')
 
 
+def bounded_idle_planning(context, url, checks):
+    from glyph_fixture import open_glyph_page
+    tab, errors = open_glyph_page(context, url, init_script="""
+      window.pendingIdle = [];
+      window.requestIdleCallback = callback => pendingIdle.push(callback);
+    """)
+    try:
+        result = tab.evaluate("""() => {
+          const planner = AtelierMotion.assembly.planner;
+          planner.precompute();
+          // Synthetic time tests the yield boundary, not machine performance.
+          // The browser's idle deadline could otherwise grant almost 50 ms.
+          let ticks = 0, checks = 0;
+          performance.now = () => ++ticks;
+          const deadline = {timeRemaining: () => ++checks < 50 ? 49 : 0};
+          pendingIdle.pop()(deadline);
+          const first = checks;
+          __setMotion('off');
+          pendingIdle.pop()(deadline);
+          const stopped = checks === first;
+          const beforeResume = pendingIdle.length;
+          __setMotion('full');
+          return {first, stopped, resumed:pendingIdle.length > beforeResume};
+        }""")
+        assert 0 < result['first'] <= 10 and result['stopped'] and result['resumed'], result
+        assert not errors, errors
+        checks.append('Background glyph route planning yields even with a large idle budget and pauses on Off')
+    finally:
+        tab.close()
+
+
 def run_runtime_responsiveness_checks(context, url, checks):
     route_ownership(context, url, checks)
     latest_search(context, url, checks)
     interrupted_surfaces(context, url, checks)
     window_projection(context, url, checks)
+    bounded_idle_planning(context, url, checks)
