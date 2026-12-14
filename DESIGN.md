@@ -1,5 +1,5 @@
 ---
-version: "2.0"
+version: "2.1"
 name: "Atelier"
 description: "A desktop studio for inspecting game assets, editing a project and reviewing exactly what a mod will change."
 ---
@@ -20,7 +20,10 @@ result. The [motion specification](docs/motion-v2/SPEC.md) governs the pieces.
 
 Keep artwork, swatches and model lighting independent of theme, accent and
 status. A sampled costume colour can identify the edge of its own plate. It
-cannot choose the text, focus, selection or warning colour.
+cannot choose the text, focus, selection or warning colour. Try two costumes
+with the same silhouette and a third with no picture. Keep the exact name,
+path, focus and action when the image disappears. Do not substitute another
+costume or add an effect to fill the space.
 
 ## Who owns the next action?
 
@@ -41,8 +44,12 @@ Selection is not an edit. A preview is not a save. A saved edit is not
 necessarily included. Exporting a file is not installing it. Use these words
 literally and count edits separately from generated files.
 
-- While working, name the operation. Use a real count when known; never infer
-  progress from time.
+- Give each selection one summary. **Included** says what will leave the
+  project. **Visible** says what the filter currently shows. Clearing a
+  search or revealing the included edits must not change the selection.
+- Give each job one status. Carry the same identity, phase, current item and
+  measured count between views. Never infer progress from time. A local
+  **Skip this mod** and a job-wide **Cancel** have different consequences.
 - Distinguish empty, unavailable, failed, cancelled, skipped, partial and
   complete. Put the cause and next useful action beside the affected item.
 - Restore the prior task, query, selection and focus where still valid. Do not
@@ -61,10 +68,11 @@ and unavailable states. Aim for 4.5:1 for ordinary text and 3:1 for essential
 indicators against the adjacent surface. Pair colour with words, shape or a
 mark. Test actual rendered controls, not just a swatch sheet.
 
-Focus is immediate, not a celebration. Full may give one cue to confirmed
-work. Calm reduces emphasis. Off, system reduced motion and forced colours
-must leave the same information without travel, delay or sound. Intent
-changes immediately, even mid-transition. See the
+Focus and selection change immediately. Keep the frame still and give the
+changed content one focal point. Full can acknowledge newly confirmed work
+once, not replay a past result. Calm reduces emphasis. Off, system reduced
+motion and forced colours must leave the same information without travel,
+delay or sound. Intent changes immediately, even mid-transition. See the
 [visibility contract](docs/DESIGN_SYSTEM.md#visibility-and-interruption)
 for the glyph exception and interruption tests.
 
@@ -75,11 +83,13 @@ the task, group label for its parts, body for decisions, secondary for
 context, path for exact filenames, metric for changing counts. Use Inter
 and reserve Fragment Mono for data that benefits from alignment.
 
-Comfortable and Compact change spacing, not capability. A wide window can
-keep the task and support pane side by side. In a narrow one, collapse empty
-space first. Bring support into the current task before reducing target size.
-Keep the subject, status, active action and return route reachable. Do not
-change project data, selection or inclusion to fit the window.
+**Density is a priority decision.** In the smallest working view, can I
+identify the target, see the active task and its status, leave safely, and
+take the next action? Keep those four in view before allocating room to
+secondary tools. Collapse empty space, move related tools into one named
+menu, then let the supporting content scroll. Do not shrink the work itself
+to a sliver. Comfortable and Compact change spacing, not capability, data,
+selection or inclusion.
 
 ## Treatments follow the job
 
@@ -94,6 +104,7 @@ commitments. The [implementation guide](docs/DESIGN_SYSTEM.md) records
 runtime defaults, component owners and the **[single component
 matrix](docs/DESIGN_SYSTEM.md#component-matrix)** used for capture and review.
 Before adding a token or effect, run the relevant row on the actual screen,
-walk through one complete task and its return, and check the still and
-failure paths. Change the guide and its check together. An isolated animation
-or a passing screenshot is not an interaction test.
+walk through [one whole task](docs/DESIGN_SYSTEM.md#whole-task-check)
+including interruption, retry and return. Losing the target, a chosen edit
+or the safe way back fails the journey even if each screen looks right.
+Change the guide and its check together.

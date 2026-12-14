@@ -1,7 +1,7 @@
 # Atelier interface guide
 
 [DESIGN.md](../DESIGN.md) defines the commitments. This guide records **recipe
-revision 2** at this checkout. A recipe is replaceable. A saved project, a
+revision 2.1** at this checkout. A recipe is replaceable. A saved project, a
 legible warning and a reliable way back are not. Keep Atelier’s three separate
 pieces and the result glyph’s [ten invariants](motion-v2/SPEC.md). Neither
 borrowed styling nor a particular animation is the identity.
@@ -16,11 +16,14 @@ including its return. Use a fresh fixture, not an installed mod, for writes.
 | Task and surface | Current action | Preserve or restore | Off: what still tells the truth | Live exercise |
 | --- | --- | --- | --- | --- |
 | Find a costume · Library canvas | Set scope, type, open the exact result | Project, scope, query, list position and surviving focused item | Name and folder path, one visible active row; on no match, the query and a way to clear it | [Search](../tests/find_checks.py), [Library](../tests/library_workflow_checks.py) |
+| Reveal a hidden edit · Mod tray | Read one filtered summary; show included edits, then return to the filter | Both searches, included set and exact Review target | Include and visibility counts share one status; no competing empty state | [Whole task](../tests/applied_design_story.py), [large selection](../tests/benchmark_journey_checks.py) |
 | Inspect a selection · Model Studio workspace | Open the model; orbit when geometry is available | Costume and form, source and return target; discard stale loads | Named loading target, then usable geometry; empty and failed loads retain context and an exit or retry | [Loading, errors and cancellation](../tests/viewport_loading_checks.py) |
 | Edit a material · supporting pane | Pick a section, preview, then save explicitly | Exact project and target, confirmed saved value; keep a retryable edit on failure | Selection and binding labelled, preview distinct from saved, next step visible | [Assembly](../tests/assembly_browser_checks.py), [Recolour costume](../tests/workspace_checks.py) |
 | Compare a clip · Audio Studio workspace | Select Original or Edited, then Save edit | Bank, clip, playhead and selected source during comparison | Pressed state and underline, saved or failed result; empty bank has instructions | [Audio](../tests/audio_studio_checks.py) |
 | Change the interface · Settings pane | Choose a palette, density or motion; close | Appearance persists independently of path edits; return to invoking control | Selected option and effective motion note; a distinct tooltip hint only once | [Appearance](../tests/appearance_checks.py), [role checks](../tests/interface_roles_checks.py) |
 | Check a folder · Repatch decision | **Check folder** is primary first. Inspect checked candidates before **Save copies**. Keep replacement separate. | Checked folder, eligible choices including hidden selections, real progress and result | Copy or replacement mode named, warnings legible, actionable reason if blocked | [Repair and Activity](../tests/startup_update_checks.py), [role pairs](../tests/interface_roles_checks.py) |
+| Return to a running repair · Activity | Reopen Repatch and return to the same worker | Job ID, phase, current package and measured count | One status; Skip addresses this package only, Cancel the job | [Worker and Activity](../tests/test_repair_activity.py) |
+| Read a release · What’s new | Scan changed workflows, open the details or dismiss | Version, full notes where supplied, focus on return | At 540×600 the full changelog link and dismissal stay reachable | [Change notes](../tests/changelog_checks.py) |
 | Confirm a risky write · blocking decision | Read target and effect. Cancel is the safe secondary action, Close is quiet, replacement is danger. | Cancel and Escape make no change and restore focus; no implied consent on resize | Named dialog, immediate focus, distinct border and explicit verb | [Cancel, Tab and Escape](../tests/interface_roles_checks.py) with a no-write confirmation |
 | Review output · Review mod and Activity | Inspect included edits and destination; resolve blockers before export | Scope, destination and real outcome; retry only the intended work | Confirmed, partial, skipped and failed states use text; an export receipt does not imply installation | [Review](../tests/export_review_checks.py), [retry](../tests/review_followup_checks.py) |
 
@@ -71,6 +74,49 @@ delay a wheel, touch or keyboard scroll.
    result and next action. Flag duplicate labels, unannounced changes and
    lost focus. A hidden WebView, accessibility tree or axe report cannot
    establish what a person heard.
+
+### Whole-task check
+
+A row passes only if the next screen and the return preserve what matters.
+Use matching screenshots for layout, an **uncut** recording for continuity
+and a repeatable trace for speed. A missing exit, lost edit, changed target
+or false success fails the journey. Do not average it away with good stills.
+
+For a local artwork pass, use a populated catalogue cache from a trusted
+installation. Run [the story](../tests/applied_design_story.py) from source:
+
+```text
+python tests/applied_design_story.py --art-cache "<data-dir>/_cache" --report-dir "<new-evidence-dir>" --replay
+```
+
+Keep the evidence outside the repository and cache. The runner reads local
+WebPs and uses an isolated project, simulated catalogue responses and one
+included material. It makes no mod, game or catalogue writes. If a required
+image is unavailable, record the missing comparison; do not pass a placeholder
+off as real art. Do not commit or distribute the artwork or recordings.
+
+1. Open **Snow Symbiote** from Library. While the model read is pending,
+   check the exact costume, loading status and exit at 1024×768, 536×281
+   and 429×225. Restore, close and release the late response. It must not
+   reopen Studio or change the next selection.
+2. Compare **Blue Blitz** and **Lavender Limbo** at card size. Open the
+   second and go Back to that card, not its lookalike. A third card,
+   **Blue Breaker**, has no picture. Open it, fail its child preview,
+   retry the same path, then Escape and Back to visible focus.
+3. Filter to **Blitz**, open and return. The included Venom edit is hidden,
+   not excluded. Reveal it and return to the filter. Open **Review mod**:
+   the target is **Snow Symbiote**, not the visible Magik card. Escape
+   returns to Review with the same query, focus and selection. No export.
+4. Compare the ordered steps in `story.json` and the local captures for
+   Full, Calm and Off. The poster reveal belongs to Full only. Sampled
+   alpha overlap checks the fixture silhouettes, not human recognition.
+   The artificial wait and the recording are not performance evidence.
+
+This exercises Chromium against source. It does not render a live mesh,
+test a packaged Windows or Linux build, establish what Narrator or NVDA
+announced, prove presentation at 144 Hz on a physical display or stand in
+for a blind recognition trial. Record those results separately, with the
+host, participant or measurement and the task they actually observed.
 
 ### Optional overlay paint comparison
 
@@ -171,13 +217,21 @@ drag handles, the canvas or an essential hit area to fit a single line.
 Use `--control-height`, `--control-inline` and `--control-gap`. An action
 can grow for a wrapped label. Check the measured hit area and focus outline.
 
-In a wide workspace, keep the subject beside its supporting pane. At narrow
-widths or limited height, spend less on inset, collapse empty information and
-bring support into one reachable task at a time. Keep the target, active
-action, working status and exit in reach. The active body may scroll without
-trapping its footer. A dense list is a user choice, not an automatic change
-of data or selection. Resize must never move a destructive action into the
-position of the routine action.
+Check four things **before opening any overflow**: target identity, current
+task and status, safe exit, next action. A technically focusable control
+outside the clipped view fails. Reduce inset and empty space before moving
+secondary tools into one named group. The active body can scroll; the footer
+must not be trapped. Resize must never change the chosen data or put a
+destructive action where the routine action was.
+
+For example, standalone Model Studio at up to 660px wide, or up to 960px
+wide and 480px high, temporarily collapses its inspectors. Keep the costume
+and Close visible, **Show panels** available and **Save changes** in place.
+Move playback and the Assembly switch to **View & tools**. During a pending
+load, reserve the unavailable tool row for the pose and keep a separate
+progress line below it. A visible canvas with clipped status fails. Enlarging
+the window restores the previous panel choice. Do not apply this dialog
+layout to the mounted editor.
 
 Open a working screen on its task, not a splash or decorative introduction.
 Lead sections with plain sentence-case headings. Prefer the existing group,
@@ -326,14 +380,42 @@ has passed an interruption test.
 Editors own data and request cancellation. A hidden window must not keep a
 decorative loop alive. Stop on settle rather than painting an invisible layer.
 
+### One status per job
+
+Repatch and Activity are views of the same operation, not two progress
+reports. Keep worker, short job ID, phase, current package and measured
+progress consistent on both. Announce the phase once as an atomic polite
+status. Keep item names, worker detail and changing counts available outside
+it; a nested asset scan must not displace the package a user can skip.
+**Skip this mod** is local to that package and requires a current token.
+Do not offer it during a pending request, verification or publication.
+**Cancel** in Activity acts on the whole job. Returning from Repatch restores
+the exact active row, not the newest one.
+
+At a fixed window size, the Repatch heading, folder picker and action strip
+stay put through Check, review and result. Compare their bounds before,
+during and after the update (within 2 CSS px). Selection and focus update
+immediately. Only the changed list may fold; a fresh result can acknowledge
+the outcome locally, never replay on return. The same controls and status
+must work without the effect. **Save copies** is the default. If replacement
+is explicitly chosen, name the consequence and full eligible count:
+**Back up and replace 1 mod** or **Back up and replace 2 mods**, including
+selected rows hidden by filters. Disable a stale or empty selection.
+
 ### Persistent context
+
+A filter changes what is visible, not what is included. When Library hides
+every row, show one summary such as **394 included · 0 visible with this
+search**, not competing totals and an empty state. **Show included edits**
+reveals those edits without clearing either search. **Return to filtered
+tray** restores the previous view. Keep the summary visible when the tray
+controls collapse and available to Review as a description.
 
 In the Mod tray, keep the included totals immediate. In Full, transform the existing
 composition segments only on a changed mix. One batch of new project paths can
 highlight one segment, or the review edge when the strip is unavailable. Hydration,
-filtering, sorting and receipts are not arrivals. Keep the hidden inclusion count
-beside Review even with collapsed controls. Counted progress resets, uncounted
-steps and motion cuts must discard old disc travel, not just hide it.
+filtering, sorting and receipts are not arrivals. Counted progress resets,
+uncounted steps and motion cuts must discard old disc travel, not just hide it.
 
 The home roster reads existing catalogue metadata; it never scans containers,
 imports an asset or refreshes the remote catalogue. Selecting a hero reveals its
@@ -607,6 +689,14 @@ The comparison endpoint is read-only. Existing save/export payloads, project
 headers, project sidecars and mod container formats remain compatible.
 
 ## Character and skin artwork
+
+The art identifies the costume; the caption disambiguates it. At card size
+compare the face, silhouette, name and selected outline of two close variants.
+Use at most one sampled accent per costume plate. Reserve richer lighting
+for an intentional hero view, away from controls and status. Never tint the
+source or imply an original render previews an edit. With art absent, the
+same named action, path and return target must work without a replacement
+effect. A missing or late image must not change which item is selected.
 
 Names and numeric IDs come from [donutman07/MarvelRivalsCharacterIDs](https://github.com/donutman07/MarvelRivalsCharacterIDs); artwork and costume-page IDs come from [RivalSkins](https://rivalskins.com/heroes/). Settings links to both sources. Marvel Rivals artwork belongs to its respective owners; the bundled seed contains metadata and source links, not the remote artwork binaries.
 
