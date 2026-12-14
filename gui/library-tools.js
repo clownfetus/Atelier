@@ -261,6 +261,11 @@
     readout.textContent = `${size} · (${px}, ${py}) ${hex} · A ${a}`;
   }
 
+  function clearPreviewPin() {
+    if (previewState) previewState.pinPending = false;
+    window.AtelierMotion?.choiceDetent?.clear(previewElement('wipe-wrap'));
+  }
+
   function renderPreview() {
     const state = previewState;
     if (!state) return;
@@ -274,6 +279,7 @@
     if (blocked && !frame.hidden) state.pan ??= previewPan();
     frame.hidden = !!blocked;
     retry.hidden = !(imageMissing?.status === 'error' || imageMissing?.status === 'timeout' || pixelsMissing?.pixelError);
+    if (!retry.hidden) clearPreviewPin();
     if (imageMissing) {
       const name = imageMissing === state.original ? 'Original preview' : 'Preview';
       message.textContent = imageMissing.status === 'error' ? `${name} unavailable.`
@@ -295,6 +301,11 @@
       if (state.pan) {
         previewElement('stage').scrollTo(...state.pan);
         state.pan = null;
+      }
+      if (state.pinPending && state.compare === 'wipe') {
+        state.pinPending = false;
+        const wrap = previewElement('wipe-wrap');
+        window.AtelierMotion?.choiceDetent?.mark(wrap, wrap.querySelector('.lp-wipe-line'));
       }
       renderHudMockup(state);
     }
@@ -355,6 +366,7 @@
   }
 
   function clearPreview() {
+    clearPreviewPin();
     if (previewState) {
       const {isTexture, path, project, zoom, wipe, pan} = previewState;
       lastTextureView = isTexture && path ? {project, path, zoom, wipe, pan:pan || previewPan()} : null;
@@ -475,10 +487,12 @@
         if (!btn || !state) return;
         previewReveal?.destroy(); previewReveal = null;
         state.inspected = true;
+        clearPreviewPin();
         if (btn.dataset.channel) state.channel = btn.dataset.channel;
         else if (btn.dataset.zoom) state.zoom = btn.dataset.zoom;
         else if (btn.dataset.compare) {
           if (!state.original) return;
+          state.pinPending = btn.dataset.compare === 'wipe' && state.compare !== 'wipe';
           state.compare = btn.dataset.compare;
           if (state.compare !== 'edited' && !state.original.status) loadPreviewLayer(state, state.original);
         } else if (btn.id === 'library-preview-checker') state.checker = !state.checker;
@@ -490,7 +504,9 @@
         previewState.hudPreset = event.target.value;
         renderHudMockup(previewState);
       });
+      previewElement('wipe').addEventListener('pointerdown', clearPreviewPin);
       previewElement('wipe').addEventListener('input', event => {
+        clearPreviewPin();
         if (!previewState) return;
         previewState.wipe = Number(event.target.value);
         previewElement('frame').style.setProperty('--preview-split', `${previewState.wipe}%`);

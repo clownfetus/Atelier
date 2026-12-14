@@ -162,6 +162,7 @@
 .lp-wipe-wrap[hidden] { display: none; }
 .lp-wipe-line { position: absolute; top: 0; bottom: 0; left: var(--preview-split); width: 2px; background: var(--acc); transform: translateX(-1px); box-shadow: 0 0 8px rgb(0 0 0 / 45%); }
 .lp-wipe-line::after {
+  transform-origin: top left;
   content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: 22px; height: 22px; border-radius: 50%;
   background: var(--bg2); border: 2px solid var(--acc);

@@ -15,6 +15,7 @@
   motion.travelMs = milliseconds('--studio-motion-travel', 520);
   motion.unfoldMs = milliseconds('--studio-motion-unfold', 280);
   motion.foldMs = milliseconds('--studio-motion-fold', 190);
+  motion.fastMs = milliseconds('--studio-motion-fast', 120);
   motion.unfoldLargeMs = milliseconds('--studio-motion-unfold-large', 400);
   motion.springMs = Object.freeze({
     snappy: milliseconds('--studio-spring-snappy-duration', 340),

@@ -619,6 +619,37 @@
     return lines.slice(0, maxLines);
   }
 
+  // A choice gets one replaceable accent on its handle, never on the pixels underneath.
+  const choices = new Map();
+  const stillChoice = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
+  function clearChoice(owner) {
+    choices.get(owner)?.cancel();
+    choices.delete(owner);
+  }
+  function markChoice(owner, target) {
+    clearChoice(owner);
+    if (!target?.isConnected || !target.animate || motionMode() !== 'full' || document.hidden || stillChoice.matches) return;
+    const motion = window.AtelierMotion;
+    const pseudoElement = '::after';
+    let animation;
+    try {
+      animation = target.animate([{scale:'.8'}, {scale:'1'}], {
+        id:'atelier-choice-pin', pseudoElement, duration:motion.fastMs, easing:motion.ease.standard,
+      });
+    } catch { return; }
+    // Older webviews can silently drop pseudoElement. Don't move the control itself.
+    if (animation.effect?.pseudoElement !== pseudoElement) { animation.cancel(); return; }
+    choices.set(owner, animation);
+    animation.onfinish = animation.oncancel = () => {
+      if (choices.get(owner) === animation) choices.delete(owner);
+    };
+  }
+  const clearChoices = () => { for (const owner of choices.keys()) clearChoice(owner); };
+  window.addEventListener('atelier:preferences', clearChoices);
+  document.addEventListener('visibilitychange', clearChoices);
+  stillChoice.addEventListener('change', clearChoices);
+  window.addEventListener('pagehide', clearChoices);
+
   // Auto-attach physical detent plates to top-level segmented controls on ready.
   function initDetents() {
     const appPages = document.getElementById('app-pages');
@@ -638,5 +669,6 @@
     registerFlash,
     elasticSwatch,
     composeSpecSheet,
+    choiceDetent: Object.freeze({ mark: markChoice, clear: clearChoice }),
   });
 })();

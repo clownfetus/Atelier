@@ -77,6 +77,33 @@ def _mpc_history(tab):
     assert value.input_value() == '0.75' and tab.evaluate('_vfxDirty()')
 
 
+def hold_choice_motion(tab):
+    # Hold tiny detents at their midpoint without freezing image loads, camera or app timers.
+    tab.emulate_media(reduced_motion='no-preference')
+    tab.evaluate("""() => {
+      const control = document.getElementById('settings-motion');
+      control.value = 'full'; control.dispatchEvent(new Event('change'));
+      const animate = Element.prototype.animate;
+      window.__choices = [];
+      window.__resumeChoices = () => { Element.prototype.animate = animate; };
+      Element.prototype.animate = function(frames, options) {
+        const animation = animate.call(this, frames, options);
+        if (options?.id?.startsWith('atelier-choice-')) {
+          animation.pause(); animation.currentTime = 60;
+          __choices.push(animation);
+        }
+        return animation;
+      };
+    }""")
+
+
+def assert_choice_motion(tab, selector, pseudo='::after'):
+    actual = tab.evaluate("""selector => __choices.map(a => [a.effect.target.matches(selector),
+      a.effect.pseudoElement, a.effect.getTiming().duration, a.effect.getKeyframes().map(f => f.scale)])""", selector)
+    assert len(actual) == 1 and actual[0][:3] == [True, pseudo, 120], (selector, actual)
+    assert actual[0][3][0] != actual[0][3][-1] == '1', actual
+
+
 def _texture_inspector(tab):
     from atelier import config
 
@@ -91,9 +118,15 @@ def _texture_inspector(tab):
 
     tab.evaluate("asset=>previewLibraryCard({type:'asset',file_type:'texture',imported:true,label:'Texture fixture',game_rel:asset})", asset)
     dialog = tab.locator('#library-preview')
+    hold_choice_motion(tab)
     dialog.get_by_role('button', name='Wipe').click()
     wipe = dialog.get_by_role('slider', name='Original and edited split')
+    wipe.wait_for()
+    assert_choice_motion(tab, '.lp-wipe-line')
+    assert not dialog.locator('#library-preview-frame').evaluate(
+        "el => el.getAnimations({subtree:true}).some(a => a.effect.target.matches('canvas,img'))")
     wipe.evaluate("el=>{el.value=25;el.dispatchEvent(new Event('input',{bubbles:true}));}")
+    assert tab.evaluate("__choices[0].playState === 'idle'"), 'Dragging should cancel the before/after pin'
     width = wipe.bounding_box()['width']
     assert width < 300, f'Wipe width {width} is not aligned with the portrait texture'
     picture = wipe.bounding_box()
@@ -110,12 +143,18 @@ def _texture_inspector(tab):
     dialog.locator('#library-preview-canvas').wait_for()
     assert stage.evaluate('el => [el.scrollLeft,el.scrollTop]') == pan
     assert wipe.input_value() == '25'
+    assert tab.evaluate("__choices.length === 1"), 'Changing channel replayed the pin'
     tab.evaluate('AtelierLibraryTools.closePreview()')
+    tab.evaluate("""() => {
+      const control = document.getElementById('settings-motion');
+      control.value = 'off'; control.dispatchEvent(new Event('change'));
+    }""")
     dialog.wait_for(state='hidden')
     tab.evaluate("asset=>previewLibraryCard({type:'asset',file_type:'texture',imported:true,label:'Texture fixture',game_rel:asset})", asset)
     dialog.get_by_role('button', name='Wipe').click()
     wipe.wait_for()
     assert wipe.bounding_box()['width'] == 1024 and wipe.input_value() == '25'
+    assert tab.evaluate("__choices.length === 1"), 'Off animated the comparison'
     assert stage.evaluate('el => [el.scrollLeft,el.scrollTop]') == pan
     dialog.get_by_role('button', name='Edited', exact=True).click()
     dialog.get_by_role('button', name='Fit', exact=True).click()

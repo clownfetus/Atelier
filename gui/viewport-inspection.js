@@ -549,6 +549,7 @@ export function createViewportInspection(api) {
   function syncComparisonChrome() {
     const visible = comparison === 'wipe' && !showcaseMode;
     $('viewport-comparison').hidden = !visible;
+    if (!visible) clearComparisonPin();
     proof.hidden = !visible;
     const {data, edited} = api.materials();
     const part = api.selectedPart?.();
@@ -625,11 +626,19 @@ export function createViewportInspection(api) {
     syncProofDisclosure();
   }
 
+  function clearComparisonPin() {
+    window.AtelierMotion?.choiceDetent?.clear($('viewport-comparison'));
+  }
+
   function setComparison(mode) {
+    const entered = mode === 'wipe' && comparison !== mode;
     invalidate();
     comparison = mode;
     for (const value of ['edited','original','wipe']) $('viewport-' + value).setAttribute('aria-pressed', String(value === mode));
     syncComparisonChrome();
+    if (entered && !$('viewport-comparison').hidden) {
+      window.AtelierMotion?.choiceDetent?.mark($('viewport-comparison'), $('viewport-wipe-line'));
+    }
     api.comparisonChanged?.();
   }
 
@@ -1027,7 +1036,9 @@ export function createViewportInspection(api) {
   $('viewport-backdrop-color').addEventListener('input',backdrop); applyLighting($('viewport-lighting').value);
   for (const mode of ['edited','original','wipe']) $('viewport-' + mode).addEventListener('click', () => chooseComparison(mode));
   $('viewport-regions').addEventListener('click', toggleRegions);
+  $('viewport-wipe-range').addEventListener('pointerdown', clearComparisonPin);
   $('viewport-wipe-range').addEventListener('input', event => {
+    clearComparisonPin();
     $('viewport-comparison').style.setProperty('--wipe', event.target.value + '%');
     invalidate();
   });
@@ -1038,7 +1049,7 @@ export function createViewportInspection(api) {
     $('viewport-wipe-range').value = String(percent); $('viewport-comparison').style.setProperty('--wipe',percent+'%');
     invalidate();
   };
-  wipeLine.addEventListener('pointerdown',event=>{wipeLine.setPointerCapture(event.pointerId);moveWipe(event);event.preventDefault();});
+  wipeLine.addEventListener('pointerdown',event=>{clearComparisonPin();wipeLine.setPointerCapture(event.pointerId);moveWipe(event);event.preventDefault();});
   wipeLine.addEventListener('pointermove',event=>{if(wipeLine.hasPointerCapture(event.pointerId)) moveWipe(event);});
   wipeLine.addEventListener('pointerup',event=>{if(wipeLine.hasPointerCapture(event.pointerId)) wipeLine.releasePointerCapture(event.pointerId);});
   $('viewport-expand').addEventListener('click', () => {
