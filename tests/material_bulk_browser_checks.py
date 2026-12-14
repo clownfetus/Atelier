@@ -232,7 +232,9 @@ def run_material_bulk_checks(page, context, url, report, checks):
             assert tab.locator("#bulk-list input").count() == 2
             tab.locator("#bulk-close").click()
             hud = tab.get_by_role("button", name="WBP_HUD", exact=True)
-            assert hud.get_attribute("aria-description") == "Widget Blueprint"
+            description = (hud.get_attribute("aria-description") or "").split(". ")
+            assert description[0] == "Widget Blueprint", description
+            assert widgets[0]["game_rel"] in description, description
             hud.click()
             assert tab.locator("#bulk-source").input_value() == "current"
             assert tab.locator("#bulk-list input").count() == 1
