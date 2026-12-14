@@ -2309,6 +2309,9 @@ def _run_repatch(body):
     if folder:
         src = src or get_mods_folder()
         if not src or not os.path.isdir(src):
+            if body.get("folder_action") in ("copy", "fix"):
+                return {"ok": False, "needs_check": True,
+                        "error": "The checked folder is unavailable. Choose a folder and check it again."}
             return {"ok": False, "error": "Set your mods folder in Settings or choose a folder in Repatch."}
         if body.get("stage_as_project") or body.get("replace_original"):
             return {"ok": False, "error": "Use Check folder before saving copies or replacing originals."}

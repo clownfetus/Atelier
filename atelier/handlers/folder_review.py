@@ -141,7 +141,7 @@ def _selection(plan, package_ids, *, replacing=False):
     items = [item for item in plan.items if item[0].id in wanted]
     if (len(wanted) != len(package_ids) or len(items) != len(wanted)
             or {item[0].id for item in items} != wanted):
-        raise ValueError("Select only mods offered by this folder check.")
+        raise NeedsCheck("Select only mods offered by this folder check.")
     if replacing and any(item[1] is None for item in items):
         raise ValueError("Some selected mods can only be saved as separate copies.")
     return items
@@ -213,10 +213,10 @@ def fix(source, token, work, backups, project, *, package_ids, configured=False)
         installed = config.get_mods_folder()
         if installed:
             installed = Path(installed).resolve()
-        if installed and root != installed and root.is_relative_to(installed):
-            raise ValueError("Check the entire installed mods folder before replacing mods inside it.")
         if configured and root != installed:
-            raise ValueError("The configured mods folder changed. Check it again.")
+            raise NeedsCheck("The configured mods folder changed. Check it again.")
+        if installed and root != installed and root.is_relative_to(installed):
+            raise NeedsCheck("Check the entire installed mods folder before replacing mods inside it.")
         if window_game._game_running():
             raise ValueError("Close Marvel Rivals before fixing mods.")
         if mod_sandbox.clean_test_active(root):
