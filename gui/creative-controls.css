@@ -46,3 +46,14 @@
   #audio-studio-dialog #as-status:empty { display:none; }
   #audio-studio-dialog .as-foot-actions .btn { gap:3px; padding-inline:4px; font-size:var(--studio-text-detail); }
 }
+@media (max-height:300px) {
+  /* Keep the transport reachable even while the error lane shows a long path.
+     The asset heading and source keep one line each; the status stays scrollable. */
+  #vfx-overlay.has-motionboard .mat-head h2 { font-size:14px; line-height:1.15; margin:0; }
+  #vfx-overlay.has-motionboard #vfx-sub { line-height:1.15; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #vfx-overlay.has-motionboard #vfx-vision-lens { flex:none; width:120px; white-space:nowrap; }
+  .motionboard .mb-controls { overflow-x:auto; gap:6px; }
+  .motionboard .mb-controls .mb-toolbar { flex:none; }
+  .motionboard .mb-controls :is(.mb-compact-nav, .mb-compare) { gap:2px; }
+  .motionboard .mb-controls button { font-size:var(--studio-text-micro); line-height:1.15; }
+}

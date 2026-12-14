@@ -301,6 +301,11 @@ def run_motionboard_checks(page, context, url, report, checks):
             }""")
             expect(tab.locator('#vfx-save')).to_be_in_viewport(ratio=1)
             expect(tab.locator('#mb-play')).to_be_in_viewport(ratio=1)
+            compare = tab.locator('[data-mb-compare="compare"]')
+            timeline = tab.locator('[data-mb-pane="timeline"]')
+            expect(timeline).to_be_in_viewport(ratio=1)
+            assert compare.bounding_box()['x'] + compare.bounding_box()['width'] <= timeline.bounding_box()['x']
+            tab.screenshot(path=str(report / 'motionboard-short-error.png'))
             tab.set_viewport_size({'width': 1400, 'height': 900})
             assert float(tab.locator('#mb-value').input_value())==.25 and tab.evaluate('_vfxDirty()')
             checks.append('A failed save keeps the full reason and Save control visible in a 375×225 window and retains the draft')
