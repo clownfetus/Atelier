@@ -22,7 +22,7 @@ See [the design system](DESIGN_SYSTEM.md) and [development checks](DEVELOPMENT.m
 | ID | Priority | Change | Acceptance | Status |
 | --- | --- | --- | --- | --- |
 | F01 | P0 | Make the guide about outcomes, not visual recipes | Every example in the guide names the task, its active action, what persists on return, and its Off fallback. | In progress |
-| F02 | P1 | Keep the mark, give the chrome a different job | Blind test: recognisably Atelier with the wordmark hidden; no asset pixels changed by the UI theme. | In progress |
+| F02 | P1 | Keep the mark, give the chrome a different job | Blind test: recognisably Atelier with the wordmark hidden; no asset pixels changed by the UI theme. | Partial: mark and success cue retained, real screenshot pixels match source art in native-style finishes; blind recognition with users remains untested. |
 | F03 | P1 | Replace radius-by-widget rules with role-based shape | On the same screen, identify which pill is selection and which button commits even in greyscale; callbacks and shortcuts stay the same. | In progress |
 | F04 | P1 | Retire mandatory blur on every floating layer | Compare flat vs glass on busy hero art and compact windows. Contrast holds at every sampled surface and the flat route has no extra paints. | Partial: framework panes and supporting surfaces use opaque task roles; validating every migrated surface and paint cost is still open. |
 | F05 | P1 | Unify type by role, not stylesheet | The same level in Settings, Activity, Repatch, Audio and Export reads consistently at 100%/125%, without making long asset paths dominant. | In progress |
@@ -76,13 +76,13 @@ See [the design system](DESIGN_SYSTEM.md) and [development checks](DEVELOPMENT.m
 
 | ID | Priority | Change | Acceptance | Status |
 | --- | --- | --- | --- | --- |
-| W01 | P1 | One next action in a predictable rail | Compare preview → committed → ready to review in greyscale and keyboard. Each state communicates the next action in one location. | In progress |
-| W02 | P1 | Make preview, save and undo speak one language | In a timed five-step task, a person can say what is saved and undo one local step without touching the export artefact. | In progress |
-| W03 | P2 | Hide implementation paths by default, not from experts | At 1024, duplicate filenames remain distinct by section/short route and exact path is one keyboard reachable action away. | In progress |
+| W01 | P1 | One next action in a predictable rail | Compare preview → committed → ready to review in greyscale and keyboard. Each state communicates the next action in one location. | Verified: real Apply, Save and Review advance in one task slot, and Ctrl+S respects the same priority. |
+| W02 | P1 | Make preview, save and undo speak one language | In a timed five-step task, a person can say what is saved and undo one local step without touching the export artefact. | Verified: an eight-move gesture undoes in one step, with only the explicit project write and a separate inclusion state. |
+| W03 | P2 | Hide implementation paths by default, not from experts | At 1024, duplicate filenames remain distinct by section/short route and exact path is one keyboard reachable action away. | Verified: beginner path is disclosed on keyboard and copy remains exact while visible title and section disambiguate the asset. |
 | W04 | P2 | Make Compare a shared pattern | Switch mode and return; compare restores its allowed split and selection. Keystroke makes change immediately; no synthetic contrast/filter on assets. | In progress |
 | W05 | P2 | Align Audio and Motionboard's secondary tooling | Find clip, audition old/new, save; then scrub and edit a VFX track on a small window. Familiar actions are in predictable places without blocking playback. | In progress |
-| W06 | P1 | Call the same edits the same thing everywhere | Edit, exclude, switch routes, reopen review: count and labels agree without asking the person to select the same item again. | In progress |
-| W07 | P2 | Make Recolour region-first when its data supports it | A new user can identify what surface changes before touching a slider; advanced editors remain one accessible action away. | In progress |
+| W06 | P1 | Call the same edits the same thing everywhere | Edit, exclude, switch routes, reopen review: count and labels agree without asking the person to select the same item again. | Verified: both Studio and Library retain Mod tray as the same identity and N-of-M inclusions remain truthful across edits/exclusion. |
+| W07 | P2 | Make Recolour region-first when its data supports it | A new user can identify what surface changes before touching a slider; advanced editors remain one accessible action away. | Verified: initiating Recolour puts selected region and swatches first; Whole texture and keyboard-accessible technical details remain available. |
 
 ## Jobs, installed mods and Repatch
 
@@ -124,8 +124,8 @@ See [the design system](DESIGN_SYSTEM.md) and [development checks](DEVELOPMENT.m
 | A01 | P0 | Treat keyboard focus as a visible result | Keyboard path across Library → Studio → Review → back at both virtualisation thresholds. Focus intersects viewport/clipping region and has discernible style. | Partial: cross-workflow Library and Review focus are visible at 900/1024/1440 and native 125 percent with 394 edits, but full Studio route and assistive-tech walkthroughs are still open. |
 | A02 | P1 | Make reduced motion a design path, not an override after styling | Full / Calm / Off / OS reduced / forced colours. Same outcomes and normal keyboard access, no lingering audio or decorative redraw after settling. | Partial: shared motion override and native reduced-motion focus verified; specialist motion and foley coverage are still in progress. |
 | A03 | P1 | One responsive policy for narrow windows, not hidden controls ad hoc | 900×600 and 1024×768 at 125%: current target, primary action, working status and return always reachable; no accidental destructive action due to reflow. | In progress |
-| A04 | P2 | Audit the important labels and status announcements with assistive tech | Narrator/NVDA trial for search, edit, Repatch and export: brief intelligible status sequence, one overlay title and one next step each. | In progress |
-| A05 | P2 | Make art, user palettes and status roles independent | Snapshot and rendered contrast matrix with native WebView2 and browser fallback. Chrome reference is guidance, not a claim of cross-platform conformance. | In progress |
+| A04 | P2 | Audit the important labels and status announcements with assistive tech | Narrator/NVDA trial for search, edit, Repatch and export: brief intelligible status sequence, one overlay title and one next step each. | Partial: AX accessibility tree verifies one name and distinct tooltip detail, with search status and keyboard audits; actual Narrator/NVDA not run. |
+| A05 | P2 | Make art, user palettes and status roles independent | Snapshot and rendered contrast matrix with native WebView2 and browser fallback. Chrome reference is guidance, not a claim of cross-platform conformance. | Partial: live state contrast, forced-colours and rendered source-art pixels have targeted coverage; full per-tool native palette matrix is not claimed. |
 
 ## Specialised tools and app lifecycle
 
