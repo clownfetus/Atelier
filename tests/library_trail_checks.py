@@ -467,3 +467,72 @@ def run_keyboard_return(context, url, report, checks):
         assert not writes, writes
         (report / 'library-studio-review.json').write_text(json.dumps(observations, indent=2), encoding='utf-8')
         checks.append('Keyboard preview in real Studio, Escape, review via Ctrl+K and Escape restore an exposed card at 119/120/121 without writes')
+        with isolated_home_history(tab):
+            _continue_after_reload(tab, key, report)
+        assert not writes, writes
+        checks.append('Keyboard Continue after reload restores the exact shared-material primitive, stays project-local and falls back when its live binding changes')
+
+
+def _continue_after_reload(tab, mesh, report):
+    # Both arms and the torso share MI_Body. Selecting the first matching
+    # material would look plausible while restoring the wrong surface.
+    changed = False
+
+    def materials(route):
+        result = {}
+        for model in route.request.post_data_json['meshes']:
+            for slot in model['slots']:
+                name = slot['name']
+                result[slot['key']] = dict(
+                    game_rel='Materials/' + ('MI_Changed' if changed else name),
+                    mesh_game_rel=model['game_rel'], slot_name=name,
+                    slot_index=slot['material_index'], mapping_via='imports',
+                    colors=[], scalars=[], textures={}, texture_sources=[], texture_roles={}, tex_ver={})
+        route.fulfill(json={'ok':True, 'materials':result})
+
+    tab.route('**/api/skin_materials', materials)
+    tab.route('**/api/imported', lambda r:r.fulfill(json=[]))
+    tab.route('**/api/material_original?*', lambda r:r.fulfill(json={'ok':True, 'colors':[], 'textures':{}}))
+    tab.reload()
+    tile = tab.locator('.roster-skin').first
+    expect(tile).to_be_visible()
+    tab.wait_for_function('!!window.AtelierViewport?.sessionSelection')
+    tile.press('Enter')
+    tab.wait_for_selector('#viewport-overlay.active #viewport-canvas[aria-busy=false]')
+    point = tab.wait_for_function("""() => {
+        const p=__assembly.point('Arm fixture 1');
+        return document.elementFromPoint(p.x,p.y)?.id === 'viewport-canvas' && p;
+    }""").json_value()
+    tab.mouse.click(point['x'], point['y'])
+    tab.wait_for_function('!!AtelierViewport.sessionSelection()')
+    original = tab.evaluate('AtelierViewport.sessionSelection()')
+    assert original['mesh_game_rel'] == mesh and original['object_name'] == 'Arm fixture 1', original
+    assert original['project'] == 'Smoke A' and original['game_rel'] == 'Materials/MI_Body', original
+    tab.keyboard.press('Escape')
+    expect(tile).to_be_focused()
+
+    tab.reload()
+    tab.wait_for_function('!!window.AtelierViewport?.sessionSelection')
+    button = tab.locator('#continue-ribbon button')
+    expect(tab.locator('#continue-ribbon')).to_contain_text('Arm fixture 1')
+    button.press('Enter')
+    tab.wait_for_function('!!AtelierViewport.sessionSelection()')
+    restored = tab.evaluate('AtelierViewport.sessionSelection()')
+    assert restored == original, (original, restored)
+    tab.screenshot(path=str(report / 'library-continue-real-studio.png'))
+    tab.keyboard.press('Escape')
+    expect(button).to_be_focused()
+
+    tab.evaluate("_applyActiveProject('Smoke B'); AtelierRoster.update([], 'Smoke B')")
+    expect(tab.locator('#continue-ribbon')).to_be_hidden()
+    assert tab.evaluate('AtelierRoster.currentSession()') is None
+    tab.evaluate("_applyActiveProject('Smoke A'); AtelierRoster.update([], 'Smoke A')")
+    changed = True
+    button.press('Enter')
+    costume = mesh.split('/Meshes/')[0]
+    tab.wait_for_function("path => nav.path === path && _gridStatus === 'ready'", arg=costume)
+    expect(tab.locator('#viewport-overlay')).to_be_hidden()
+    expect(tab.locator('#grid-area .card').first).to_be_visible()
+    assert tab.evaluate('AtelierViewport.sessionSelection()') is None
+    (report / 'library-continue-identity.json').write_text(json.dumps(
+        dict(original=original, restored=restored, changedBindingFallback=costume), indent=2), encoding='utf-8')
