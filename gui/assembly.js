@@ -64,6 +64,7 @@ export function createAssemblyView(api) {
     <div id="assembly-texture-cards" role="group" aria-label="Material texture bindings"></div>
     <div id="assembly-texture-actions" role="group" aria-label="Texture actions" hidden></div>`;
   body.append(shelf);
+  window.AtelierIcons?.createIcons({nodes:[shelf]});
   const textureHeading = shelf.querySelector('h3');
 
   const context = make('div'); context.id = 'assembly-material-context';

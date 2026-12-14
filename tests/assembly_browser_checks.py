@@ -623,6 +623,7 @@ def check_target_discovery(tab, report, checks):
 def check_texture_shelf(tab, report, checks):
     """Selection changes content, not the camera's working area."""
     canvas = tab.locator('#viewport-canvas')
+    expect(tab.locator('#assembly-textures-collapse svg')).to_be_visible()
     for width, height in [(900, 600), (1024, 768), (1600, 1000)]:
         tab.set_viewport_size({'width':width, 'height':height})
         tab.locator('.assembly-section').filter(has_text='Trim').click()
