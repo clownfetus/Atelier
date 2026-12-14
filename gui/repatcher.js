@@ -209,7 +209,9 @@
       line.prepend(tab);
       settle(tab, "0 -4px", 140);
     }
-    document.getElementById("repatch-close").focus({preventScroll: true});
+    // On an Activity handoff, focus the return action. Close owns a delayed
+    // tooltip which would otherwise consume Escape after reading the progress.
+    (back.hidden ? document.getElementById("repatch-close") : back).focus({preventScroll: true});
     document.getElementById("repatch-result").scrollIntoView({block: "nearest"});
   }
 

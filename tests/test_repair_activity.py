@@ -306,6 +306,22 @@ class RepairActivityTest(unittest.TestCase):
                 page.keyboard.press('Escape')
         self.assertEqual(page.evaluate('posts'), [])
 
+    def test_keyboard_resume_keeps_the_return_anchor_after_the_tooltip_delay(self):
+        page = self.page
+        page.clock.install()
+        page.add_script_tag(path=GUI / 'tooltips.js')
+        self.activity.press('Enter')
+        resume = self.row.get_by_role('button', name='Open Repatch')
+        resume.press('Enter')
+        # A focused Close icon used to spawn a tooltip after 400 ms, swallowing
+        # the first Escape if the user paused to read the running job.
+        page.clock.run_for(550)
+        self.assertFalse(page.locator('#atelier-tooltip').is_visible())
+        expect(page.get_by_role('button', name='Back to Activity')).to_be_focused()
+        page.keyboard.press('Escape')
+        expect(resume).to_be_focused()
+        self.assertEqual(page.evaluate('posts'), [])
+
     def test_job_bookmark_is_static_in_calm_off_and_when_the_system_limits_motion(self):
         page = self.page
         page.set_viewport_size({'width': 819, 'height': 614})
