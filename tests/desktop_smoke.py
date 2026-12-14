@@ -403,6 +403,9 @@ def main():
                         benchmark_checks = []
                         run_benchmark_journey(page, f'http://127.0.0.1:{server.server_port}',
                                               Path(C.DATA_ROOT), benchmark_checks, capture=False)
+                        # The preceding Review returns to the tray. Ctrl+F there
+                        # intentionally finds edits, not the Library.
+                        page.locator('#page-library').focus()
                         run_native_role_checks(page, Path(C.DATA_ROOT), benchmark_checks)
                         page.wait_for_function('base => Math.abs(devicePixelRatio / base - 1.25) < .02', arg=dpr)
                         result['benchmark_journey'] = {
