@@ -22,7 +22,7 @@
   let initialized=false, settings=true, page='checking', error='';
   let valid={}, validated=false, editing={}, prefill={}, fetched={}, retrieval={}, awaiting={};
   let overlay, modal, hero, pageEl, nextActions, check=null, checkHost=null, moved=[], glyphs={};
-  let nextBlock=0;
+  let nextBlock=0, saving=false, submitError='';
 
   const join=items=>items.length<2?items.join(''):items.slice(0,-1).join(', ')+' and '+items[items.length-1];
   const capital=text=>text.charAt(0).toUpperCase()+text.slice(1);
@@ -40,7 +40,12 @@
       Object.assign(row,{el,block:el.querySelector('.at-setup-block'),glyph:el.querySelector('.at-setup-glyph'),what:el.querySelector('.at-setup-what'),
         where:el.querySelector('.at-setup-where'),field:el.querySelector('.at-setup-field'),change:el.querySelector('.at-setup-change'),
         controls:$(row.input).closest('.setup-row')});
-      row.change.addEventListener('click',()=>{editing[name]=true;render();$(row.input).focus();});
+      row.changeLabel=row.change.getAttribute('aria-label');
+      row.change.addEventListener('click',()=>{
+        editing[name]=true;
+        if(retrieval[name]==='pending')retrieval[name]='manual';
+        render();$(row.input).focus();
+      });
       row.block.dataset.piece=BLOCK[name];
       const jump=document.createElement('button');jump.type='button';jump.className='at-btn at-btn--quiet';
       jump.textContent=ACTION[name];jump.hidden=true; jump.setAttribute('aria-controls',row.input);
@@ -58,7 +63,7 @@
     init();settings=isSettings;
     if(settings) {
       for(const {node,marker} of moved)marker.after(node);
-      overlay.classList.remove('at-identity');modal.classList.remove('at-projects');delete overlay.dataset.setupPage;
+      overlay.classList.remove('at-identity');modal.classList.remove('at-projects');delete overlay.dataset.setupPage;delete overlay.dataset.setupPhase;
       hero.hidden=pageEl.hidden=true;
       destroyCheck();resetBlocks();
     } else {
@@ -103,6 +108,8 @@
     return valid.usmapBad?"the mapping file can't be read":retrieval.map==='failed'?'the mapping download failed':'the mapping file is missing';
   }
   function summary(states) {
+    if(saving)return ['Opening Atelier','Saving your setup.',''];
+    if(submitError)return ['Check your setup','Your entries are still here. Check the details below and try again.',''];
     if(page==='checking')return ['Checking your setup','Looking for Marvel Rivals, its unlock key and its mapping file.',''];
     if(page==='failed')return ["Couldn't check your setup","Atelier's background service couldn't finish the check. Checking changes nothing, so your projects and files are as you left them.",''];
     const missing=NAMES.filter(n=>states[n]==='missing'), pending=NAMES.filter(n=>states[n]==='pending'), later=' Appearance and motion are in Settings.';
@@ -142,7 +149,10 @@
         row.what.append(instruction(name)+' ',help);
       }
       setText(row.where,state==='done'?where(name):'');row.where.title=state==='done'&&name!=='key'?value(name):'';
-      row.field.hidden=!open;row.change.hidden=state!=='done'||open;
+      const pending=state==='pending';
+      row.field.hidden=!open;row.change.hidden=(!pending&&state!=='done')||open;
+      setText(row.change,pending?'Enter now':'Change');
+      row.change.setAttribute('aria-label',pending?ACTION[name]+' now':row.changeLabel);
       row.jump.hidden=state!=='missing';
     }
     const [title,lede,note]=summary(states);
@@ -151,6 +161,11 @@
     setText($('setup-page-title'),title);setText($('setup-page-lede'),lede);setText($('setup-page-note'),note);
     $('setup-rows').hidden=page==='failed';$('setup-failure').hidden=page!=='failed';$('setup-page-foot').hidden=page!=='first-run';
     setText($('setup-page-error'),error);
+    setText($('setup-submit-error'),submitError);
+    $('setup-rows').inert=saving;
+    overlay.dataset.setupPhase=saving?'saving':submitError||page==='failed'?'failed':
+      needsAction||NAMES.some(name=>states[name]==='editing')?'input':
+      NAMES.every(name=>states[name]==='done')?'ready':'checking';
     for(const name of NAMES){ROWS[name].wanted=states[name]==='done';syncBlock(ROWS[name]);}
     syncCheck();
   }
@@ -234,7 +249,8 @@
     check?.destroy();check=null;checkHost?.remove();checkHost=null;
   }
   function checkState() {
-    if(page==='checking')return 'busy';
+    if(saving||page==='checking')return 'busy';
+    if(submitError)return 'error';
     if(page==='failed')return 'error';
     const states=NAMES.map(rowState);
     return states.every(state=>state==='done')?'success':states.includes('missing')?'warning':'busy';
@@ -250,7 +266,7 @@
 
   // ── Requests, as app.js reports them ──
   function checking() {
-    init();page='checking';error='';valid={};validated=false;editing={};prefill={};fetched={};retrieval={};awaiting={};
+    init();page='checking';error='';submitError='';saving=false;valid={};validated=false;editing={};prefill={};fetched={};retrieval={};awaiting={};
     render();
   }
   function found(result) {
@@ -264,7 +280,7 @@
   function typing(field) {
     const name=NAMES.find(n=>ROWS[n].input===field);
     if(settings||!name)return;
-    editing[name]=true;
+    editing[name]=true;submitError='';
     const item=name==='game'?'pak':name==='map'?'usmap':'key';
     if(valid.editingField===field&&!valid[item+'Ok'])return;
     valid={...valid,editingField:field,[item+'Ok']:false,[item+'Bad']:false};
@@ -279,10 +295,20 @@
     if(state==='ready'){fetched[name]=String(fetchedValue||'').trim();awaiting[name]=true;}
     render();
   }
+  function acceptsDiscovery(kind) {
+    return !saving&&!submitError&&!editing[kind==='aes'?'key':'map'];
+  }
+  function submitting(active, message='') {
+    saving=active;submitError=message;render();
+    if(message) {
+      $('setup-submit-error').scrollIntoView({block:'nearest'});
+      $('setup-save').focus({preventScroll:true});
+    }
+  }
   // Release the launch animation as the Library or first project picker opens.
   function handover() {
     init();
     destroyCheck();
   }
-  window.AtelierSetup=Object.freeze({mode,checking,found,failed,typing,validation,retrieval:retrieval_,handover});
+  window.AtelierSetup=Object.freeze({mode,checking,found,failed,typing,validation,retrieval:retrieval_,acceptsDiscovery,submitting,handover});
 })();

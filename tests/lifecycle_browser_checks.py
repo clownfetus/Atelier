@@ -49,3 +49,96 @@ def check_draft_notice(context, url, checks):
         for route in held:
             route.abort()
         tab.close()
+
+
+def check_first_run(context, url, report, checks):
+    from playwright.sync_api import expect
+
+    tab = context.new_page()
+    tab.set_viewport_size({'width': 900, 'height': 600})
+    tab.emulate_media(reduced_motion='reduce')
+    held, prerequisites, writes, projects, errors = [], [], [], [], []
+    tab.on('pageerror', lambda error: errors.append(str(error)))
+    tab.add_init_script("""const nativeFetch = window.fetch;
+      window.fetch = (url, opts) => String(url).startsWith('https://')
+        ? Promise.reject(Error('Offline fixture')) : nativeFetch(url, opts);""")
+    tab.route('**/api/setup_status', lambda route: route.fulfill(json={
+        'configured': False, 'paks_prefill': 'D:/Fixture/MarvelRivals', 'aes_prefill': '0x' + 'b' * 64}))
+    tab.route('**/api/validate_paks?*', lambda route: route.fulfill(json={'status': 'ok'}))
+    tab.route('**/api/validate_usmap?*', lambda route: route.fulfill(json={'status': 'ok'}))
+    tab.route('**/api/download_usmap', lambda route: held.append(route))
+    tab.route('**/api/prereqs', lambda route: prerequisites.append(route))
+    tab.route('**/api/catalogue/library*', lambda route: route.abort())
+    tab.route('**/api/projects', lambda route: route.fulfill(json={'projects': [], 'active': ''}))
+    tab.route('**/api/imported*', lambda route: route.fulfill(json=[]))
+
+    def save(route):
+        writes.append(route.request.post_data_json)
+        route.fulfill(json={'ok': True} if len(writes) > 1 else {'ok': False, 'error': 'The selected mapping changed.'})
+
+    def project(route):
+        projects.append((route.request.url.split('/')[-1], route.request.post_data_json))
+        route.fulfill(json={'ok': True})
+
+    tab.route('**/api/save_paks', save)
+    tab.route('**/api/project/create', project)
+    tab.route('**/api/project/select', project)
+    try:
+        tab.goto(url)
+        page = tab.locator('#setup-overlay.active')
+        expect(page).to_have_attribute('data-setup-phase', 'checking')
+        tab.get_by_role('button', name='Choose mapping file now').press('Enter')
+        mapping = tab.locator('#setup-usmap')
+        expect(mapping).to_be_focused()
+        expect(page).to_have_attribute('data-setup-phase', 'input')
+        mapping.fill('Local.usmap')
+        expect(page).to_have_attribute('data-setup-phase', 'ready')
+        held.pop().fulfill(json={'ok': True, 'path': 'Remote.usmap'})
+        tab.locator('#setup-save').click()
+        error = tab.locator('#setup-submit-error')
+        expect(error).to_be_visible()
+        expect(error).to_contain_text('The selected mapping changed.')
+        expect(error).to_be_in_viewport()
+        expect(page).to_have_attribute('data-setup-phase', 'failed')
+        expect(mapping).to_have_value('Local.usmap')
+        expect(tab.locator('#setup-save')).to_be_enabled()
+        tab.wait_for_timeout(180)  # Allow the reduced-motion glyph to settle for the capture.
+        tab.screenshot(path=str(report / 'lifecycle-first-run-retry.png'))
+        tab.locator('#setup-save').press('Enter')
+        tab.locator('#proj-new-btn').click()
+        tab.locator('#proj-name-input').fill('New fixture')
+        tab.locator('#proj-name-input').press('Enter')
+        expect(tab.locator('#grid-area .folder-card, #grid-area .card').first).to_be_visible()
+        expect(tab.locator('#project-chip-name')).to_have_text('New fixture')
+        assert len(writes) == 2 and writes[0] == writes[1] and writes[0]['usmap_path'] == 'Local.usmap'
+        assert writes[0]['aes_key'] == 'b' * 64
+        assert projects == [('create', {'name': 'New fixture'}), ('select', {'name': 'New fixture'})]
+        assert len(prerequisites) == 1 and not page.count()
+        prerequisites.pop().fulfill(json={'issues': [
+            {'level': 'error', 'message': 'Mapping file missing.'},
+            {'level': 'error', 'message': 'Tool missing.'},
+        ]})
+        issue = tab.locator('#setup-issues')
+        expect(issue).to_contain_text('Mapping file missing.')
+        expect(issue).to_contain_text('Tool missing.')
+        expect(issue).to_be_in_viewport()
+        issue.get_by_role('button', name='Dismiss').click()
+        expect(issue).to_be_hidden()
+        assert not errors, errors
+        checks.append('First-run manual mapping beats slow discovery; a visible retry preserves it and one new project reaches Library before optional checks')
+    finally:
+        for route in held + prerequisites:
+            route.abort()
+        tab.close()
+
+
+def check_optional_discovery(context, url, checks):
+    from unittest.mock import patch
+
+    with patch('atelier.handlers.meshedit.blender_path_suggestion',
+               side_effect=OSError('Optional installation unavailable')) as discover, \
+            patch('atelier.config.paks_suggestion', return_value=''):
+        result = context.request.get(url + '/api/setup_status', headers={'X-Atelier-Setup': 'launch'})
+        assert result.ok and 'configured' in result.json(), result.status
+        discover.assert_not_called()
+    checks.append('Actual Bottle launch status does not scan optional Blender installations')

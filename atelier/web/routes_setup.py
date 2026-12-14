@@ -79,14 +79,19 @@ def register(app, R):
             mr_prefill = _mr_root_to_display(suggestion) if suggestion else ""
         aes_prefill  = ("0x" + aes) if aes else ""
         usmap_prefill = (R._c.USMAP or "").replace("\\", "/")
-        from atelier.handlers.meshedit import blender_path_suggestion
+        # Blender discovery can scan optional installations. Only Settings
+        # displays the suggestion; launch must not wait for it to load projects.
+        blender = cfg.get("blender_path") or ""
+        if R.request.get_header("X-Atelier-Setup") != "launch":
+            from atelier.handlers.meshedit import blender_path_suggestion
+            blender = blender_path_suggestion()
         R.response.content_type = "application/json"
         return json.dumps({"configured": configured,
                            "paks_prefill":  mr_prefill,
                            "aes_prefill":   aes_prefill,
                            "usmap_prefill": usmap_prefill,
                            "mods_prefill":  R.get_mods_folder(),
-                           "blender_prefill": blender_path_suggestion(),
+                           "blender_prefill": blender,
                            **_image_editor_fields()})
 
     def _image_editor_fields():

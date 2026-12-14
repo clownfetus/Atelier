@@ -19,3 +19,56 @@
     outline-color: ButtonText;
   }
 }
+
+/* The guided check reuses Settings fields. Keep the action and its failure
+   together and readable with no motion or transient toast. */
+#setup-page-title { font: var(--type-pane, var(--studio-type-title)); }
+#setup-page .at-setup-name { font: var(--type-group, var(--studio-type-label)); }
+#setup-page :is(.at-setup-lede, .at-setup-what) { font: var(--type-body, var(--studio-type-body)); }
+#setup-page .at-setup-note { font: var(--type-secondary, var(--studio-type-detail)); }
+#setup-page .at-setup-where { font: var(--type-path, var(--type-data)); }
+#setup-page :is(.at-setup-change, .at-setup-actions .at-btn, .setup-row .btn) {
+  border-radius: var(--shape-utility, var(--radius-control));
+  min-height: var(--control-height, 36px);
+}
+#setup-page #setup-save, #setup-page #setup-retry {
+  border-radius: var(--shape-commit, var(--radius-control));
+  background: var(--action-rest, var(--action));
+  color: var(--on-action-rest, var(--on-action));
+}
+#setup-page :is(#setup-save, #setup-retry):hover:not(:disabled) {
+  background: var(--action-hover);
+  color: var(--on-action-hover, var(--on-action));
+}
+#setup-page :is(#setup-save, #setup-retry):active:not(:disabled) {
+  background: var(--action-pressed, var(--action-hover));
+  color: var(--on-action-pressed, var(--on-action));
+}
+#setup-submit-error {
+  margin: 0;
+  max-width: 64ch;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--status-error-text);
+  font: var(--type-body, var(--studio-type-body));
+}
+#setup-submit-error:empty { display: none; }
+@media (max-height: 680px), (max-width: 1024px) {
+  #setup-overlay[data-setup-page] .setup-modal { height: calc(100vh - 24px); }
+  #setup-page { padding-block: 12px; }
+  #setup-page :is(.at-setup-foot, .at-setup-rows, .at-setup-failure) { margin-top: 12px; }
+  #setup-page .at-setup-row { min-height: 60px; }
+  #setup-page .at-setup-foot { gap: var(--control-gap, 8px); }
+}
+@media (min-width: 641px) and (max-width: 1024px) {
+  #setup-page .at-setup-row { grid-template-columns: minmax(0, 1fr) 60px minmax(0, 1fr); }
+  #setup-page .at-setup-detail { padding-left: 36px; }
+}
+
+#setup-issues { --notice-accent: var(--status-error); }
+#setup-issues .notice-copy {
+  max-height: min(16vh, 6rem);
+  overflow-y: auto;
+  color: var(--text);
+}
+#setup-issues-detail { white-space: pre-wrap; }

@@ -93,7 +93,16 @@
   <button class="menu-btn" id="menu-btn"><i data-lucide="menu" size="15"></i> Menu</button>
 </div>
 
-<!-- Notices share the shell layout so both can appear without covering the workspace. -->
+<!-- Notices share the shell layout without covering the workspace. -->
+<div class="notice-banner" id="setup-issues" hidden>
+  <i data-lucide="alert-triangle" size="18" aria-hidden="true"></i>
+  <div class="notice-copy" role="alert" tabindex="0">
+    <strong>Check your setup</strong>
+    <span id="setup-issues-detail"></span>
+  </div>
+  <button class="btn" id="setup-issues-open" type="button">Settings</button>
+  <button class="btn" id="setup-issues-dismiss" type="button">Dismiss</button>
+</div>
 <div class="notice-banner" id="patch-radar-banner" role="status" hidden>
   <i data-lucide="alert-triangle" size="18" aria-hidden="true"></i>
   <div class="notice-copy">
@@ -763,6 +772,7 @@
         </div>
       </div>
       <div class="at-setup-foot" id="setup-page-foot" hidden>
+        <p id="setup-submit-error" role="alert"></p>
         <span class="at-setup-save-slot"></span>
         <span class="at-setup-note" id="setup-page-note"></span>
       </div>

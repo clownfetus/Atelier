@@ -27,11 +27,14 @@ notice. On Linux, choose the x86-64 AppImage and follow the [Linux setup guide](
    Rivals** in Steam and choose **Manage → Browse local files**. Select that
    folder in Atelier.
 2. If Atelier asks for a key or mapping file, enter the current AES key or
-   choose the `.usmap` file.
+   choose the `.usmap` file. If the lookup is still running, **Enter now**
+   lets you use your own value. A late reply won’t overwrite it.
    See [AES key help on Discord](https://discord.com/channels/1419106202511609958/1485413590310584374/1485417747834863616)
    and [USMAP mapping files from SpaceHost](https://spacedepot.github.io/SpaceHost/).
 3. When you see **Ready to open Atelier**, click **Open Atelier**. You can
-   update the key and mapping file later in **Menu → Settings**. Atelier
+   retry a failed save without retyping your entries. Choose or create a
+   project to reach the Library. You can update the key and mapping file
+   later in **Menu → Settings**. Atelier
    checks for a new mapping when it opens after the installed game files
    change, or after three days on an unchanged installation. If the mapping
    is not published yet, reopening Atelier can retry every 30 minutes for

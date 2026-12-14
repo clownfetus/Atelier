@@ -4205,17 +4205,28 @@ async function checkStaleMips() {
 }
 
 // ── prereq check ─────────────────────────────────────────────────────────────
+let _prereqGeneration = 0;
 async function checkPrereqs() {
+  const request = ++_prereqGeneration;
   try {
     const res = await api("/api/prereqs");
-    if (!res.issues || !res.issues.length) return;
-    res.issues.forEach(issue => {
-      const isError = issue.level === "error";
-      const isWarning = isError || issue.level === "warning";
-      toast(issue.message, isWarning ? "warning" : "info", isWarning ? 10000 : 6000);
-    });
-  } catch (e) {}
+    if (request !== _prereqGeneration || !Array.isArray(res.issues)) return;
+    const errors = res.issues.filter(issue => issue.level === 'error').map(issue => issue.message);
+    document.getElementById('setup-issues-detail').textContent = errors.join('\n');
+    document.getElementById('setup-issues').hidden = !errors.length;
+    for (const issue of res.issues) {
+      if (issue.level === 'error') continue;
+      const warning = issue.level === 'warning';
+      toast(issue.message, warning ? 'warning' : 'info', warning ? 10000 : 6000);
+    }
+  } catch (_) { /* Optional discovery never hides a project. */ }
 }
+document.getElementById('setup-issues-open').addEventListener('click', () =>
+  openPaths({field: 'setup-path', onSave: () => void checkPrereqs()}));
+document.getElementById('setup-issues-dismiss').addEventListener('click', () => {
+  document.getElementById('setup-issues').hidden = true;
+  document.getElementById('menu-btn').focus();
+});
 
 // First-run setup, content mounts & native tool settings live in gui/setup-settings.js.
 
@@ -5231,7 +5242,9 @@ async function init() {
       acknowledgeUpdateStartup();
     }
   });
-  await checkPrereqs();
+  // Discovery can include a slow optional install scan. Its results never
+  // gate browsing or access to existing projects.
+  void checkPrereqs();
   await renderGrid();
   await loadSidebar();
   checkUsmapUpdate();

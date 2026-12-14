@@ -1,8 +1,10 @@
 """Startup never waits for the release check or interrupts the current task."""
-from lifecycle_browser_checks import check_draft_notice, review_update
+from lifecycle_browser_checks import check_draft_notice, check_first_run, check_optional_discovery, review_update
 
 
 def run_startup_update_checks(context, url, report, checks):
+    check_optional_discovery(context, url, checks)
+    check_first_run(context, url, report, checks)
     check_draft_notice(context, url, checks)
     tab = context.new_page()
     held, errors = [], []

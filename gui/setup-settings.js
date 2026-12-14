@@ -64,14 +64,14 @@ async function checkSetup() {
     const revision = _setSetupLoading(true);
     let statusRes = null, failure = "";
     try {
-      statusRes = await api("/api/setup_status");
+      statusRes = await api("/api/setup_status", {headers: {"X-Atelier-Setup": "launch"}});
       if (statusRes.error) failure = String(statusRes.error);
     } catch (e) { failure = e?.message || String(e); }
     if (revision !== _setupLoadingRevision) return false;
     if (failure) {
       _setSetupLoading(false, 'error', revision);
-      _setupPresent(setup => setup?.failed(failure));
       overlay.classList.add("active");
+      _setupPresent(setup => setup?.failed(failure));
       await new Promise(resolve => { _setupRetry = resolve; });
       continue;
     }
@@ -88,13 +88,16 @@ async function checkSetup() {
     document.getElementById("setup-aes").value   = prefill.key;
     document.getElementById("setup-usmap").value = prefill.map;
     _setSetupLoading(false, prefill.game ? 'success' : 'warning', revision);
-    _setupPresent(setup => setup?.found({ outcome: prefill.game ? 'success' : 'warning', prefill }));
     overlay.classList.add("active");
+    _setupPresent(setup => setup?.found({ outcome: prefill.game ? 'success' : 'warning', prefill }));
     for (const [kind, fetchValue] of [['aes', _fetchAesKeyValue], ['usmap', _fetchUsmapPath]]) {
       const field = document.getElementById('setup-' + kind), initial = field.value;
       _setupPresent(setup => setup?.retrieval(kind, 'pending'));
       fetchValue().then(value => {
         if (_pathsMode || revision !== _setupLoadingRevision || !overlay.classList.contains('active')) return;
+        // Manual entry owns the row even if the user cleared it back to its
+        // initial value. Late discovery cannot replace an edit or a submitted path.
+        if (window.AtelierSetup?.acceptsDiscovery(kind) === false) return;
         if (value && field.value === initial) field.value = value;
         _setupPresent(setup => setup?.retrieval(kind, value ? 'ready' : 'failed', value));
         validateSetup();
@@ -340,7 +343,7 @@ async function validateSetup() {
     editor ? fetchJson(`/api/validate_image_editor?path=${encodeURIComponent(editor)}`) : Promise.resolve(null),
   ]);
 
-  if (gen !== _validateGen || revision !== _setupLoadingRevision) return;
+  if (gen !== _validateGen || revision !== _setupLoadingRevision || _setupOverlay.dataset.setupPhase === 'saving') return;
 
   let pakStatus = "", pakMsg = "";
   if (pakData) {
@@ -586,6 +589,15 @@ document.getElementById("setup-save").addEventListener("click", async () => {
   btn.innerHTML = "Saving…";
   const revision = _setupLoadingRevision;
   const stopWorking = editorWorking('setup-overlay', () => revision === _setupLoadingRevision);
+  if (!wasPaths) _setupPresent(setup => setup?.submitting(true));
+  const saveFailed = message => {
+    stopWorking('error');
+    if (revision !== _setupLoadingRevision) return;
+    _resetSaveBtn();
+    if (!wasPaths && _setupOverlay.classList.contains('active')) {
+      _setupPresent(setup => setup?.submitting(false, message || 'Could not save setup. Try again.'));
+    } else toast(message || 'Could not save settings.', 'warning');
+  };
   try {
     const res = await api("/api/save_paks", {
       method: "POST",
@@ -605,7 +617,10 @@ document.getElementById("setup-save").addEventListener("click", async () => {
       if (!wasModsSet && _modsFolderSet) _copyToMods = true;
       const current = revision === _setupLoadingRevision;
       const resumedLaunch = current && wasPaths && closePaths();
-      if (current && !wasPaths) _setupOverlay.classList.remove('active');
+      if (current && !wasPaths) {
+        _setupOverlay.classList.remove('active');
+        _setupPresent(setup => setup?.submitting(false));
+      }
       if (current) _resetSaveBtn();
       const closedRevision = _setupLoadingRevision;
       if (wasPaths) {
@@ -618,21 +633,17 @@ document.getElementById("setup-save").addEventListener("click", async () => {
         }
       } else {
         await checkProject();
-        await checkPrereqs();
+        void checkPrereqs();
         await renderGrid();
         await loadSidebar();
         updateInstallBtn();
       }
       window.AtelierChangelog?.ready();
     } else {
-      stopWorking('error');
-      toast(`Error: ${res.error}`, "warning");
-      if (revision === _setupLoadingRevision) _resetSaveBtn();
+      saveFailed(res.error);
     }
   } catch (e) {
-    stopWorking('error');
-    toast(`Error: ${e.message}`, "warning");
-    if (revision === _setupLoadingRevision) _resetSaveBtn();
+    saveFailed(e.message);
   } finally { stopWorking(); }
 });
 
