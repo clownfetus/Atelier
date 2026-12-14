@@ -136,6 +136,8 @@ def main():
     parser.add_argument('--fullskin-only', action='store_true', help='Check exact FullSkin illustrations and fallback in Atelier')
     parser.add_argument('--workspace-only', action='store_true', help='Check Projects, embedded workspace, costume persistence and twenty skin switches')
     parser.add_argument('--navigation-only', action='store_true', help='Check project form recovery, selection focus and interruptible Workspace loading')
+    parser.add_argument('--benchmark-journey-only', action='store_true',
+                        help='Exercise filtered Library Back and nonmutating export review at three compact sizes')
     args = parser.parse_args()
     if args.a11y_only:
         from scoped_a11y_checks import assert_audit_dependency
@@ -217,6 +219,23 @@ def main():
                     from navigation_checks import run_navigation_checks
                     run_navigation_checks(context, url, report, checks)
                     (report / 'results.json').write_text(json.dumps({'checks': checks, 'page_errors': errors}, indent=2), encoding='utf-8')
+                    for check in checks: print('PASS ' + check)
+                    browser.close()
+                    return
+                if args.benchmark_journey_only:
+                    from benchmark_journey_checks import run_benchmark_journey
+                    for width, height, motion in ((900, 600, 'reduce'), (1024, 768, 'no-preference'),
+                                                  (1440, 900, 'no-preference')):
+                        page = context.new_page()
+                        try:
+                            page.set_viewport_size({'width': width, 'height': height})
+                            page.emulate_media(reduced_motion=motion)
+                            output = report / f'{width}x{height}'
+                            output.mkdir(exist_ok=True)
+                            run_benchmark_journey(page, url, output, checks)
+                        finally:
+                            page.close()
+                    (report / 'results.json').write_text(json.dumps({'checks': checks}, indent=2), encoding='utf-8')
                     for check in checks: print('PASS ' + check)
                     browser.close()
                     return
