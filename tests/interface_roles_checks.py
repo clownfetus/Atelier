@@ -231,6 +231,45 @@ def check_title(tab, selector):
     expect(title).to_be_in_viewport(ratio=.9)
 
 
+def _artwork_pixels(tab, report):
+    # On this screen the caption is *outside* the portrait. A theme wash over
+    # its lower edge would alter the asset without protecting any text.
+    from io import BytesIO
+    from PIL import Image
+    from app_colour_identity_checks import nav, png
+
+    tab.set_viewport_size({'width': 1440, 'height': 900})
+    tab.emulate_media(reduced_motion='no-preference')
+    expect(tab.locator('html')).to_have_attribute('data-motion-mode', 'full')
+    tab.route('**/api/browse?*', lambda route: route.fulfill(json=[
+        dict(type='folder', name=name, label=name, rel_path=f'Characters/{sid}', count=2,
+             thumbnail=f'/api/catalogue/thumbnail/{sid}')
+        for name, sid in [('Colour fixture', '1046101'), ('Missing portrait', '1046102')]
+    ]))
+    tab.route('**/api/catalogue/thumbnail/1046101',
+              lambda route: route.fulfill(body=png('#247be0', size=(160, 200), costume=True),
+                                          content_type='image/png'))
+    tab.route('**/api/catalogue/thumbnail/1046102', lambda route: route.fulfill(status=404))
+    nav(tab, 'Characters')
+    card = tab.locator('.artwork-card', has_text='Colour fixture')
+    expect(card.locator('img.hero-portrait.loaded')).to_be_attached()
+    missing = tab.locator('.artwork-card', has_text='Missing portrait')
+    expect(missing.locator('svg')).to_be_visible()
+    expect(missing.locator('.card-name')).to_be_visible()
+    # Sample the same exposed stripe between the two overlay controls.
+    # Read the rendered thumbnail, not its unmodified src.
+    for mode, palette in [('dark', 'atmospheric'), ('light', 'contrast'), ('light', 'custom')]:
+        tab.locator('#settings-theme').select_option(mode, force=True)
+        tab.locator(f'[data-theme-preset="{palette}"]').dispatch_event('click')
+        card.hover()
+        frame = card.locator('.card-thumb').screenshot(animations='disabled',
+            path=str(report / f'interface-art-{mode}-{palette}.png'))
+        image = Image.open(BytesIO(frame)).convert('RGB')
+        samples = [image.getpixel((image.width * 3 // 5, int(image.height * h))) for h in (.1, .55, .85, .94)]
+        assert all(rgb == (36, 123, 224) for rgb in samples), (mode, palette, samples)
+    tab.emulate_media(reduced_motion='reduce')
+
+
 def run_interface_role_checks(context, url, report, checks):
     tab = context.new_page()
     tab.set_default_timeout(7500)
@@ -247,6 +286,8 @@ def run_interface_role_checks(context, url, report, checks):
         checks.append('One accessible name per Settings icon; distinct tooltip details preserve existing descriptions')
         _sizing(tab, report)
         checks.append('Settings and Repatch share 20/28 titles and opaque surfaces; actions fit desktop through 819x614 CSS pixels')
+        _artwork_pixels(tab, report)
+        checks.append('Library portraits preserve fixture pixels on hover across themes; missing art keeps the name and icon')
         _palette_matrix(tab, report)
         checks.append('Repatch uses legible, distinct live fills at rest, hover and press across seven palettes and Custom in both modes')
         assert not failures, failures

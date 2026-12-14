@@ -274,14 +274,12 @@ body {
 :root[data-motion=reduce] .card-portrait:has(img.loaded) { animation: none; }
 /* Mesh folders paint an icon immediately, then replace it with available art in place. */
 .fullskin-folder-card .card-portrait:has(img.loaded) { animation:none; }
-.card.artwork-card.fullskin-folder-card .card-thumb:has(.fullskin-cover:not(.loaded))::after {
-  background:linear-gradient(to top, color-mix(in srgb, var(--bg2) 92%, transparent), transparent);
-}
 .card.artwork-card { padding: 0; gap: 0; overflow: hidden; position: relative; }
+/* Sampled accent stays under the caption. No tinted overlays on portraits. */
 .card.artwork-card::before {
   content: '';
   position: absolute;
-  inset: 0 0 auto;
+  inset: auto 0 0;
   height: 2px;
   z-index: 2;
   background: var(--card-art-colour, transparent);
@@ -292,19 +290,6 @@ body {
 .card.artwork-card.has-art-colour:hover::before,
 .card.artwork-card.has-art-colour:focus-visible::before { opacity: 1; }
 .card.artwork-card .card-thumb { aspect-ratio: 4 / 5; border-radius: 0; box-shadow: none; }
-.card.artwork-card .card-thumb::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  height: 36%;
-  pointer-events: none;
-  background: linear-gradient(to top, color-mix(in srgb, var(--bg2) 92%, transparent) 0%, color-mix(in srgb, var(--bg2) 28%, transparent) 48%, transparent 100%);
-  transition: background var(--studio-motion-fast) var(--studio-easing);
-}
-.card.artwork-card .card-thumb:has(.fullskin-cover.loaded)::after { background:none; }
-.card.artwork-card:hover .card-thumb:not(:has(.fullskin-cover.loaded))::after {
-  background: linear-gradient(to top, color-mix(in srgb, var(--bg3) 92%, transparent) 0%, color-mix(in srgb, var(--bg3) 24%, transparent) 48%, transparent 100%);
-}
 .card.artwork-card .card-name { width: calc(100% - 18px); margin: 4px 8px 8px; }
 .card-context { width: 100%; color: var(--muted); font: var(--studio-type-label); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card.artwork-card .card-context { padding: 8px 8px 0; }
