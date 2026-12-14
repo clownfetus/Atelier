@@ -35,7 +35,10 @@
     };
     header.addEventListener('animationend', clearWorklight);
     header.addEventListener('animationcancel', clearWorklight);
-    window.addEventListener('atelier:preferences', () => panel.removeAttribute('data-worklight'));
+    window.addEventListener('atelier:preferences', () => {
+      panel.removeAttribute('data-worklight');
+      body.querySelector('.export-review-stitch[data-joining]')?.removeAttribute('data-joining');
+    });
     title = el('h2'); title.id = 'export-review-title';
     count = el('span', undefined, 'export-review-count'); count.hidden = true;
     header.append(title, count);
@@ -167,19 +170,20 @@
       koProbe.src = koUrl;
     }
   }
-  function reset(heading, state, {stageState = state, result = false, worklight = false} = {}) {
+  function reset(heading, state, {stageState = state, result = false, complete = false} = {}) {
     title.textContent = heading; body.replaceChildren(); actions.replaceChildren();
     count.hidden = true; report.hidden = true; report.replaceChildren();
     panel.classList.toggle('export-review-result', result);
+    panel.removeAttribute('aria-describedby');
     panel.querySelector('.export-review-content').scrollTop = 0;
     panel.dataset.state = state; panel.setAttribute('aria-busy', String(state === 'busy'));
     updateBanner(current?.snapshot, state);
     panel.removeAttribute('data-worklight');
-    showStage(stageState, result);
-    if (worklight && current?.fresh) {
-      const mode = window.AtelierMotionPolicy?.mode();
-      if (['full','calm'].includes(mode) && !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) panel.dataset.worklight = mode;
-    }
+    const mode = complete && current?.fresh && !document.hidden &&
+      !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches
+        ? window.AtelierMotionPolicy?.mode() : 'off';
+    showStage(stageState, result && mode !== 'full');
+    if (mode === 'calm') panel.dataset.worklight = mode;
   }
   // The build runs in the glyph, which then forms its result. Decorative only; the progress bar and
   // status text stay the accessible record of the build.
@@ -188,8 +192,8 @@
       glyph?.destroy(); glyph = null;
       return;
     }
-    // Checking straight into the build keeps its working glyph. Terminal glyphs are
-    // still; the header alone marks a fresh, clean success.
+    // Full motion carries the working glyph into a fresh, clean success.
+    // Calm uses the header cue; warnings and saved receipts use settled glyphs.
     const still = state !== 'busy' && (terminal || !current?.fresh);
     try {
       if (glyph && glyphStill === still && (!still || glyph.state === state)) { if (!still) glyph.set(state); return; }
@@ -319,12 +323,33 @@
     }
     return name;
   }
-  function assetRow(item) {
+  // Only the explicit Include action carries the originating review. A normal
+  // refresh, a later receipt or a similarly named file must never earn a cue.
+  function confirmedLinks(previous, snapshot) {
+    if (!previous) return;
+    const before = new Map(previous.excluded.map(item => [item.game_rel, item]));
+    const after = new Map(snapshot.included.map(item => [item.game_rel, item]));
+    const missing = new Set(snapshot.missingLinks.map(link => link.target));
+    const confirmed = new Set();
+    for (const {material, target, available} of previous.missingLinks) {
+      if (!available || missing.has(target) || !after.get(material)?.export_links?.includes(target)) continue;
+      const old = before.get(target), row = after.get(target);
+      if (old?.file_type === 'texture' && !old.selected && row?.file_type === 'texture'
+          && row.selected && row.token === old.token) confirmed.add(row);
+    }
+    return confirmed;
+  }
+  function assetRow(item, linked = false) {
     const row = document.createDocumentFragment();
     const heading = el('div', undefined, 'export-review-asset');
     const state = item.reason ? (item.selected ? 'Cannot export' : 'Not selected')
       : item.includedWithModel ? 'Included with model' : 'Included';
-    const label = el('span', state, 'export-review-asset-state');
+    const label = el('span', linked ? 'Texture included' : state, 'export-review-asset-state');
+    if (linked) {
+      const mark = el('span', undefined, 'export-review-stitch');
+      mark.setAttribute('aria-hidden', 'true');
+      label.prepend(mark);
+    }
     if (item.reason && item.selected) label.classList.add('export-review-asset-blocked');
     heading.append(el('strong', assetName(item)), label);
     row.append(heading);
@@ -355,15 +380,9 @@
     if (links.some(link => !link.available)) {
       warning.append(el('p', 'Open the same mod and add the missing textures to the Mod tray. You can also untick the affected material and any model that includes it.'));
     }
-    if (links.some(link => link.available)) {
-      const include = el('button', 'Include linked textures', 'btn');
-      include.type = 'button'; include.id = 'export-review-include-links';
-      include.addEventListener('click', () => current.callbacks.includeLinkedTextures(current.snapshot));
-      warning.append(include);
-    }
     body.append(warning);
   }
-  function packingSlip(snapshot) {
+  function packingSlip(snapshot, linked) {
     const slip = el('section', undefined, 'export-review-packing-slip');
     const heading = el('h3', 'Package contents');
     heading.id = 'export-review-package-contents';
@@ -371,7 +390,7 @@
     slip.append(heading, el('p', snapshot.included.length
       ? 'Check the saved edits and any materials included with models.'
       : 'No saved edits can be exported with this selection.', 'export-review-summary'));
-    list('Included changes', snapshot.included, assetRow, true, slip);
+    list('Included changes', snapshot.included, item => assetRow(item, linked?.has(item)), true, slip);
     list('Excluded changes', snapshot.excluded, assetRow, true, slip);
     body.append(slip);
   }
@@ -520,7 +539,7 @@
     if (current?.snapshot.project === project && window.atelierProject() === project) syncBatchExport(count);
   });
 
-  function renderReview(note) {
+  function renderReview(note, linked) {
     const { snapshot, callbacks } = current; busy = false;
     const offer = callbacks.skinSwapper, swapper = !!offer && current.format === 'skin-swapper';
     reset(swapper ? 'Review Skin Swapper mod' : 'Review mod', 'review'); metadata(snapshot, true);
@@ -536,7 +555,7 @@
       window.AtelierMotion.compositionStrip(comp, snapshot.included);
       body.append(comp);
     }
-    packingSlip(snapshot);
+    packingSlip(snapshot, linked);
     const kitRow = el('label', undefined, 'export-kit-option');
     const kitCheck = document.createElement('input');
     kitCheck.type = 'checkbox'; kitCheck.id = 'export-review-kit'; kitCheck.checked = includeReleaseKit;
@@ -546,19 +565,34 @@
     if (note) {
       const alert = el('p', note, 'export-review-notice'); alert.setAttribute('role', 'alert'); body.append(alert);
     }
-    button('Cancel', hide);
+    const links = snapshot.missingLinks || [];
+    const available = new Set(links.filter(link => link.available).map(link => link.target)).size;
+    if (!links.length || available) button('Cancel', hide);
     button('Refresh review', callbacks.refresh).id = 'export-review-refresh';
     const build = button(exportLabel(snapshot.copyToMods), () => {
       const reviewed = Object.freeze({...current.snapshot, releaseKit: includeReleaseKit});
       current.snapshot = reviewed;
       current.retry = () => callbacks.confirm(reviewed); current.retry();
-    }, true);
+    }, !links.length && !!snapshot.included.length);
     build.id = 'export-review-confirm';
+    build.disabled = !snapshot.included.length || !!links.length;
+    build.hidden = !!links.length;
     const n = snapshot.included.length, omitted = snapshot.excluded.length;
     const scope = el('p', `${n} saved edit${n === 1 ? '' : 's'} to export${omitted ? ` · ${omitted} excluded` : ''}`, 'export-review-action-scope');
-    if (snapshot.missingLinks?.length) scope.textContent = 'Check linked textures before exporting';
+    if (links.length) {
+      // Keep the next usable action in the same footer slot, even with a long package list.
+      scope.id = 'export-review-link-scope';
+      const absent = new Set(links.filter(link => !link.available).map(link => link.target)).size;
+      scope.textContent = absent
+        ? (available ? available + ' to select · ' : '') + absent + ' missing from the Mod tray.'
+        : available + ' linked texture' + (available === 1 ? '' : 's') + ' needed for export.';
+      const next = available
+        ? button('Include linked textures', () => callbacks.includeLinkedTextures(current.snapshot), true)
+        : button('Back to Mod tray', hide, true);
+      if (available) next.id = 'export-review-include-links';
+      next.setAttribute('aria-describedby', scope.id);
+    }
     actions.prepend(scope);
-    build.disabled = !snapshot.included.length || !!snapshot.missingLinks?.length;
     syncBatchExport(window.AtelierTrayFilters?.profileCount(snapshot.project) ?? snapshot.profileCount ?? 0);
   }
 
@@ -576,7 +610,7 @@
       nextStep = (snapshot.copyToMods ? 'The mod was not installed. ' : '') +
         'Check the filename and export folder before trying again.';
     } else if (copyError) {
-      heading = 'Installation failed';
+      heading = 'The mod was exported but not installed.';
       message = copyError;
       nextStep = 'Check the mods folder in Settings, then retry the export and install.';
     } else if (skipped.length) {
@@ -604,11 +638,13 @@
     note.append(el('strong', heading), resultMessage(message), el('p', nextStep));
     const resolve = current.callbacks.locateTexture;
     if (texture?.game_rel && resolve?.(texture)) {
-      const jump = el('button', 'Go to texture', 'btn export-warning-jump'); jump.type = 'button';
+      const jump = el('button', 'Go to texture', 'btn primary export-warning-jump'); jump.type = 'button';
       jump.addEventListener('click', () => {
         const open = resolve(texture);
         if (!open) {
           jump.disabled = true;
+          jump.classList.remove('primary');
+          actions.querySelector('#export-review-refresh')?.classList.add('primary');
           note.append(resultMessage('This texture is no longer in this project. Use the build report for its path.'));
           return;
         }
@@ -713,20 +749,27 @@
       : result.kit_failed ? 'Mod exported, release kit failed'
       : result.installed_dir ? 'Mod installed' + suffix : result.ok ? 'Mod exported' + suffix : 'Export built; copy failed';
     reset(pending ? 'Review install warnings' : built ? builtHeading : result.cancelled ? 'Export cancelled' : 'Export failed',
-      built ? warning ? 'warning' : 'success' : 'error', {result: true, stageState: result.cancelled && !built ? 'info' : undefined, worklight: Boolean(built && !warning && !result.cancelled)});
+      built ? warning ? 'warning' : 'success' : 'error', {result: true, stageState: result.cancelled && !built ? 'info' : undefined, complete: Boolean(built && !warning && !result.cancelled && !result.kit_failed)});
     if (pending) {
-      body.append(resultMessage(result.error || 'The built files are in the export folder. Choose whether to copy them to your mods folder.'));
+      body.append(resultMessage('The mod was exported. Installation is waiting for your decision.'));
+      if (result.error) body.append(el('p', result.error, 'export-review-notice'));
     } else if (built && (!result.ok || buildWarnings)) {
       const copyError = !result.ok ? result.error || (result.kit_failed
         ? 'Check that the export folder is writable.' : 'The mod could not be copied to your mods folder.') : '';
       body.append(warningMessage(snapshot, skipped, copyError, result.kit_failed));
     } else if (!built) {
-      body.append(resultMessage(result.error || (result.need_mods_folder ? 'Set the mods folder in Settings before installing.' :
-        result.cancelled ? 'Export cancelled.' : 'The build could not finish.')));
-      body.append(el('p', result.cancelled ? 'Your project edits are preserved.' :
-        'Your project edits are preserved. Resolve the error, then retry. Retry checks for existing output first.'));
+      if (result.cancelled) {
+        body.append(resultMessage('Your project edits are preserved.'));
+        if (result.error && !/^Export cancelled\.?$/i.test(result.error)) body.append(el('p', result.error));
+      } else {
+        body.append(resultMessage(result.error || (result.need_mods_folder ? 'Set the mods folder in Settings before installing.' :
+          'The build could not finish.')));
+        body.append(el('p', 'Your project edits are preserved. Fix the problem, then retry. Atelier checks for existing files first.'));
+      }
     } else if (result.kept_export) {
-      body.append(resultMessage('The files are saved in the export folder.'));
+      body.append(resultMessage('The files are saved in the export folder. Nothing was installed.'));
+    } else if (!result.batch && !result.galacta_folder) {
+      body.append(resultMessage(result.installed_dir ? 'The mod was exported and installed.' : 'The mod is saved in the export folder.'));
     }
     if (built && included.length && window.AtelierMotion?.compositionStrip) {
       const comp = el('div', undefined, 'export-review-comp');
@@ -779,12 +822,13 @@
     current.fresh = false;
     if (pending) {
       button('Show exported files', callbacks.reveal).id = 'export-review-reveal';
-      button('Keep export only', () => decideInstall(false));
-      button('Install anyway', () => decideInstall(true), true);
+      button('Install anyway', () => decideInstall(true));
+      button('Keep export only', () => decideInstall(false), true);
       return;
     }
     button('Close', hide);
-    if (built) button('Show exported files', callbacks.reveal).id = 'export-review-reveal';
+    const reveal = built && button('Show exported files', callbacks.reveal);
+    if (reveal) reveal.id = 'export-review-reveal';
     if (built && window.AtelierMotion?.composeSpecSheet) {
       const specBtn = button('Save spec sheet', () => {
         const swatches = [...(window.AtelierProjectPalette?.colours?.() || [])];
@@ -813,9 +857,23 @@
       });
       specBtn.id = 'export-review-spec-sheet';
     }
-    if (!result.ok || result.need_mods_folder) button('Settings', () => { hide(); callbacks.settings(); });
-    button('Review current selection', callbacks.refresh).id = 'export-review-refresh';
-    if (!result.ok) button('Retry export', current.retry || (() => callbacks.confirm(snapshot)), true).id = 'export-review-retry';
+    const checkFolder = result.need_mods_folder || (built && !result.ok && !result.kit_failed && !result.batch);
+    const settings = (!result.ok || checkFolder) && button(checkFolder ? 'Check mods folder' : 'Settings', () => {
+      hide();
+      callbacks.settings(checkFolder ? {field: 'setup-mods', onSave: () => {
+        if (snapshot.project === window.atelierProject()) return callbacks.refresh();
+      }} : {});
+    });
+    const refresh = button('Review current selection', callbacks.refresh);
+    refresh.id = 'export-review-refresh';
+    const retry = !result.ok && button('Retry export', current.retry || (() => callbacks.confirm(snapshot)));
+    if (retry) retry.id = 'export-review-retry';
+    // Prioritise recovery, not a blind rebuild. The safe action is also last in tab order.
+    const next = checkFolder ? settings : result.cancelled ? refresh : retry || (buildWarnings ? refresh : reveal);
+    if (next && !body.querySelector('.export-warning-jump')) {
+      next.classList.add('primary');
+      actions.append(next);
+    }
   }
   async function decideInstall(install) {
     if (busy || !current.result?.install_token) return;
@@ -834,16 +892,43 @@
     }
     window.AtelierExportReview.finish(snapshot, next);
   }
+  function showLinkedRow() {
+    // Partial inclusion must not scroll the remaining blocker out of view.
+    const remaining = body.querySelector('#export-review-links');
+    if (remaining) {
+      panel.setAttribute('aria-describedby', 'export-review-link-scope');
+      remaining.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
+      return;
+    }
+    // Give every confirmed row a readable label, but only the first one moves.
+    const mark = body.querySelector('.export-review-stitch');
+    if (!mark) return;
+    const row = mark.closest('li');
+    row.id = 'export-review-linked-row';
+    panel.setAttribute('aria-describedby', row.id);
+    row.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
+    if (document.hidden || window.AtelierMotionPolicy?.mode() !== 'full' ||
+        matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) return;
+    const settle = () => mark.removeAttribute('data-joining');
+    mark.addEventListener('animationend', settle, {once: true});
+    mark.addEventListener('animationcancel', settle, {once: true});
+    mark.dataset.joining = '';
+  }
   window.AtelierExportReview = {
-    open(snapshot, callbacks, note) {
+    open(snapshot, callbacks, note, linkedFrom) {
       ensure(); if (busy) return;
+      if (linkedFrom && (!overlay.classList.contains('active') || panel.dataset.state !== 'review' ||
+          current?.snapshot !== linkedFrom || current.format !== 'standard' || linkedFrom.project !== snapshot.project)) return;
       const offer = callbacks.skinSwapper;
       const previous = current?.callbacks.skinSwapper;
       const sameCostume = offer && previous && previous.hero === offer.hero && previous.skin === offer.skin;
       const refreshing = overlay.classList.contains('active') && panel.dataset.state === 'review'
         && current?.snapshot.project === snapshot.project && sameCostume;
       const format = offer?.status.available && preferredFormat === 'skin-swapper' ? 'skin-swapper' : 'standard';
-      current = { snapshot, callbacks, format, swapper: refreshing ? current.swapper : null }; renderReview(note); show();
+      current = {snapshot, callbacks, format, swapper: refreshing ? current.swapper : null};
+      renderReview(note, confirmedLinks(linkedFrom, snapshot));
+      if (linkedFrom) showLinkedRow();
+      show();
     },
     checking(snapshot) {
       if (current?.snapshot !== snapshot) return;
@@ -910,6 +995,20 @@
     // The toast carries feedback for a hidden job. The stage displays the settled receipt on reopen.
     staging() {
       return !!glyph && stageHost.isConnected && overlay.classList.contains('active');
+    },
+    linksChanged(snapshot) {
+      if (current?.snapshot !== snapshot || !overlay.classList.contains('active')) return;
+      const include = actions.querySelector('#export-review-include-links');
+      if (!include) return;
+      const scope = actions.querySelector('#export-review-link-scope');
+      scope.setAttribute('role', 'alert');
+      scope.textContent = 'Project or selection changed. Refresh the review.';
+      const refresh = actions.querySelector('#export-review-refresh');
+      refresh.classList.add('primary');
+      refresh.setAttribute('aria-describedby', scope.id);
+      actions.append(refresh);
+      if (document.activeElement === include) refresh.focus();
+      include.remove();
     },
     notice(message) {
       if (!current) return;

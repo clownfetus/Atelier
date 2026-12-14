@@ -3730,7 +3730,7 @@ function _exportReviewCurrent(snapshot) {
 
 function _includeLinkedTextures(snapshot) {
   if (!_exportReviewCurrent(snapshot)) {
-    window.AtelierExportReview.notice("The project or selection changed. Refresh the review before including textures.");
+    window.AtelierExportReview.linksChanged(snapshot);
     return;
   }
   const paths = new Set(snapshot.missingLinks.filter(link => link.available).map(link => link.target));
@@ -3739,7 +3739,7 @@ function _includeLinkedTextures(snapshot) {
   }
   renderSidebar();
   saveSelection();
-  return doInstallMod();
+  return doInstallMod({linkedFrom: snapshot});
 }
 
 function _blockExportForDrafts(snapshot = null) {
@@ -3831,6 +3831,7 @@ async function _confirmExportReview(snapshot, extra = null) {
         `A mod named "${snapshot.modName}" already exists in ${locs.join(" and ")}. Replace will overwrite the matching files.`;
       const suggestion = window.AtelierExportReview && conflict.suggested_name;
       document.getElementById("confirm-overwrite-both").hidden = !suggestion;
+      document.getElementById("confirm-overwrite-cancel").classList.toggle("primary", !suggestion);
       document.getElementById("confirm-overwrite-hint").hidden = !suggestion;
       document.getElementById("confirm-overwrite-name").textContent = suggestion || "";
       _pendingOverwriteConfirm = () => proceed(conflict);
@@ -3931,7 +3932,7 @@ function locateExportTexture(project, snapshotItem) {
   };
 }
 
-async function doInstallMod() {
+async function doInstallMod({linkedFrom} = {}) {
   if (_exportRunningCount || _exportReviewChecking) return;
   if (_blockExportForDrafts()) return;
   const snapshot = _captureExportReview();
@@ -3945,6 +3946,10 @@ async function doInstallMod() {
     return;
   }
   const swapper = await _skinSwapperOffer(snapshot);
+  if (linkedFrom && !_exportReviewCurrent(snapshot)) {
+    window.AtelierExportReview.linksChanged(linkedFrom);
+    return;
+  }
   window.AtelierExportReview.open(Object.freeze({...snapshot, profileCount}), {
     confirm: reviewed => _confirmExportReview(reviewed),
     includeLinkedTextures: _includeLinkedTextures,
@@ -3987,7 +3992,7 @@ async function doInstallMod() {
         if (!result.ok) window.AtelierExportReview.notice(result.error || "Could not open the export folder.");
       } catch (error) { window.AtelierExportReview.notice(error.message); }
     },
-  });
+  }, undefined, linkedFrom);
 }
 
 function _cancelOverwriteConfirm() {
