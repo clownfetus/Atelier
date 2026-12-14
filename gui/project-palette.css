@@ -65,6 +65,26 @@
   box-shadow: 0 2px 6px rgb(0 0 0 / 28%), inset 0 0 0 1px color-mix(in srgb, var(--text) 32%, transparent);
 }
 
+.project-palette-chip[aria-pressed=true]::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  border: 2px solid var(--text);
+  box-shadow: 0 0 0 1px var(--bg2), inset 0 0 0 1px var(--bg2);
+  pointer-events: none;
+}
+
+.project-palette-chip:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .project-palette-chip[aria-pressed=true]::before { border-color: Highlight; }
+  .project-palette-chip:focus-visible { outline-color: Highlight; }
+}
+
 .project-palette-chip-wrap {
   position: relative;
   display: inline-flex;

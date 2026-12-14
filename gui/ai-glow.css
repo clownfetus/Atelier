@@ -762,33 +762,6 @@
     0 0 14px color-mix(in srgb, var(--energy-sky) 38%, transparent);
 }
 
-.project-palette-bar {
-  position: relative;
-  overflow: hidden;
-}
-
-.project-palette-bar.is-colour-transfer::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--transfer-hex, var(--acc)), transparent);
-  pointer-events: none;
-  animation: ai-unfold-sweep 420ms var(--studio-easing) 1 both;
-}
-
-.project-palette-chip.is-transfer-pop::after {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  border-radius: inherit;
-  border: 2px solid var(--swatch-hex, var(--acc));
-  pointer-events: none;
-  animation: ai-ring-pop 380ms var(--studio-easing-exit) 1 both;
-}
-
 /* Guided recolour step progress illumination */
 .workspace-steps li {
   position: relative;
@@ -1248,20 +1221,8 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   position: relative;
 }
 
-#material-overlay .mat-colour-card.is-colour-traced::after {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  border: 2px solid var(--mat-card-hex, var(--acc));
-  pointer-events: none;
-  animation: ai-rim-pulse-out 440ms var(--studio-easing) 1 both;
-}
-
 #material-overlay .mat-colour-card.is-palette-target {
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--mat-card-hex, var(--acc)) 55%, transparent),
-    0 0 14px -4px color-mix(in srgb, var(--mat-card-hex, var(--acc)) 35%, transparent);
+  box-shadow: 0 0 0 1px var(--acc);
 }
 
 #material-overlay .mat-color-well.is-split:has(:focus-visible),
@@ -1367,8 +1328,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 :root[data-motion-mode="calm"] .card.texture-drop-target::after,
 :root[data-motion-mode="calm"] #hero-theme-dialog .ht-head.is-look-sweep::after,
 :root[data-motion-mode="calm"] .at-setup-row.is-locked-in::after,
-:root[data-motion-mode="calm"] .project-palette-bar.is-colour-transfer::after,
-:root[data-motion-mode="calm"] .project-palette-chip.is-transfer-pop::after,
 :root[data-motion-mode="calm"] #patch-radar-banner::after,
 :root[data-motion-mode="calm"] #usmap-update-banner::after,
 :root[data-motion-mode="calm"] #changelog-overlay .setup-head::after,
@@ -1385,7 +1344,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 :root[data-motion-mode="calm"] .vp-curve-tracer.is-tracing,
 :root[data-motion-mode="calm"] .vp-uv-coordinate.is-uv-locked::after,
 :root[data-motion-mode="calm"] #viewport-signal li.is-signal-glint::after,
-:root[data-motion-mode="calm"] #material-overlay .mat-colour-card.is-colour-traced::after,
 :root[data-motion-mode="calm"] #material-overlay .mat-restore:hover::after,
 :root[data-motion-mode="calm"] .s-maps-modal::after {
   animation: none !important;
@@ -1456,8 +1414,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .card.texture-drop-target::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #hero-theme-dialog .ht-head::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .at-setup-row::after,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) .project-palette-bar::after,
-:root:is([data-motion-mode="off"], [data-motion="reduce"]) .project-palette-chip::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) .workspace-steps li::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #patch-radar-banner::after,
 :root:is([data-motion-mode="off"], [data-motion="reduce"]) #usmap-update-banner::after,
@@ -1552,8 +1508,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   .card.texture-drop-target::after,
   #hero-theme-dialog .ht-head::after,
   .at-setup-row::after,
-  .project-palette-bar::after,
-  .project-palette-chip::after,
   .workspace-steps li::after,
   #patch-radar-banner::after,
   #usmap-update-banner::after,
@@ -1650,8 +1604,6 @@ body:has(.mods-clean-dot:not([hidden])) #mods-drawer-panel {
   .card.texture-drop-target::after,
   #hero-theme-dialog .ht-head::after,
   .at-setup-row::after,
-  .project-palette-bar::after,
-  .project-palette-chip::after,
   .workspace-steps li::after,
   #patch-radar-banner::after,
   #usmap-update-banner::after,

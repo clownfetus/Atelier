@@ -220,7 +220,7 @@ def _hud_frame_and_external_texture_save(tab):
 def _project_palette(tab):
     tab.route('**/api/project/palette', lambda route: route.fulfill(
         status=500, json={'ok': False, 'error': 'Write failed'}) if route.request.method == 'POST'
-        else route.fulfill(json={'ok': True, 'palette': ['#00aabb']}))
+        else route.fulfill(json={'ok': True, 'palette': ['#00aabb', '#dd5522']}))
     tab.route('**/api/material_params?*', lambda route: route.fulfill(json={
         'ok': True, 'colors': [{'name': 'Tint', 'rgba': [1, 1, 1, 1]}], 'scalars': [],
     }))
@@ -232,6 +232,42 @@ def _project_palette(tab):
         palette.get_by_role('button', name='Save colour', exact=False).click()
     assert palette.get_by_role('button', name='Apply colour #FFFFFF').count() == 0, 'A failed palette write appeared saved'
     assert palette.get_by_role('button', name='Apply colour #00AABB').is_visible()
+    palette.get_by_role('button', name='Save colour', exact=False).wait_for()
+    hold_choice_motion(tab)
+    primary = palette.get_by_role('button', name='Apply colour #00AABB')
+    neighbour = palette.get_by_role('button', name='Apply colour #DD5522')
+    selected = palette.locator('.project-palette-chip[aria-pressed=true]')
+    primary.focus()
+    before = neighbour.bounding_box()
+    tab.keyboard.press('Space')
+    assert tab.locator('#matsw0').input_value() == '#00aabb'
+    assert_choice_motion(tab, '.project-palette-chip', '::before')
+    assert primary.evaluate("""el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'
+        && getComputedStyle(el, '::before').borderStyle === 'solid'"""), 'Keyboard ring was replaced by the swatch cue'
+    assert selected.count() == 1 and primary.get_attribute('aria-pressed') == 'true'
+    assert neighbour.bounding_box() == before
+    assert not tab.locator('.is-colour-transfer,.is-transfer-pop,.is-colour-traced,.swatch-wipe').count()
+    neighbour.click()
+    assert tab.evaluate("__choices.length === 2 && __choices[0].playState === 'idle'")
+    assert selected.count() == 1 and neighbour.get_attribute('aria-pressed') == 'true'
+    tab.evaluate("matInten(0, 1.4, true); matInten(0, 1.5, true); matColor(0,'#ffffff')")
+    assert tab.evaluate("__choices.length === 2 && __choices[1].playState === 'idle'")
+    assert not selected.count(), 'The pin followed an obsolete colour after a direct edit'
+    assert not tab.locator('.is-colour-traced,.swatch-wipe').count()
+    tab.evaluate("""() => {
+      const control = document.getElementById('settings-motion');
+      control.value = 'off'; control.dispatchEvent(new Event('change'));
+    }""")
+    primary.click()
+    assert selected.count() == 1 and primary.get_attribute('aria-pressed') == 'true'
+    palette.get_by_role('button', name='Harmonies', exact=True).click()
+    harmony = palette.locator('.project-palette-harmony-chips button').first
+    harmony.focus()
+    tab.keyboard.press('Enter')
+    assert harmony.evaluate("el => el.matches(':focus-visible') && el.getAttribute('aria-pressed') === 'true'")
+    assert tab.locator('#matsw0').input_value() == harmony.get_attribute('data-hex')
+    assert selected.count() == 1 and tab.evaluate("__choices.length === 2"), 'Off replayed the swatch detent'
+
 
 
 def _tray_keeps_the_saved_texture(tab):
@@ -305,7 +341,7 @@ def run_editor_improvements_checks(context, url, checks):
         (_texture_inspector, 'Texture wipe aligns with the image, samples either side and supports scrollable 200% zoom'),
         (_hud_frame_and_external_texture_save, 'HUD frame presets toggle cleanly and a real external save stays in the correct texture and project'),
         (_tray_keeps_the_saved_texture, 'The Mod tray keeps edited pixels after deselect, reselect and refresh, and scopes them to the active project'),
-        (_project_palette, 'A failed project palette write does not claim to save a colour'),
+        (_project_palette, 'Palette write failure stays honest; one chosen outline follows keyboard picks, not scrubs or Off'),
     ):
         tab = context.new_page()
         errors = []

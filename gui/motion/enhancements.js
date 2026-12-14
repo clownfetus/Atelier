@@ -626,15 +626,16 @@
     choices.get(owner)?.cancel();
     choices.delete(owner);
   }
-  function markChoice(owner, target) {
+  function markChoice(owner, target, kind = 'pin') {
     clearChoice(owner);
     if (!target?.isConnected || !target.animate || motionMode() !== 'full' || document.hidden || stillChoice.matches) return;
     const motion = window.AtelierMotion;
-    const pseudoElement = '::after';
+    const swatch = kind === 'swatch';
+    const pseudoElement = swatch ? '::before' : '::after';
     let animation;
     try {
-      animation = target.animate([{scale:'.8'}, {scale:'1'}], {
-        id:'atelier-choice-pin', pseudoElement, duration:motion.fastMs, easing:motion.ease.standard,
+      animation = target.animate([{scale:swatch ? '1.16' : '.8'}, {scale:'1'}], {
+        id:'atelier-choice-' + kind, pseudoElement, duration:motion.fastMs, easing:motion.ease.standard,
       });
     } catch { return; }
     // Older webviews can silently drop pseudoElement. Don't move the control itself.

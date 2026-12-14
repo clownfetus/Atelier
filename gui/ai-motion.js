@@ -34,13 +34,6 @@
     pulseClass(document.getElementById('topbar'), 'is-logo-ignited', 600);
   }
 
-  function transferColour(barEl, chipEl, hex) {
-    if (!isFull()) return;
-    if (barEl && hex) barEl.style.setProperty('--transfer-hex', hex);
-    pulseClass(barEl, 'is-colour-transfer', 460);
-    pulseClass(chipEl, 'is-transfer-pop', 420);
-  }
-
   function lookSweep(headEl, colours = []) {
     if (!headEl || !isFull()) return;
     const list = colours.filter(Boolean);
@@ -385,7 +378,6 @@
 
   window.AtelierAIMotion = Object.freeze({
     igniteLogo,
-    transferColour,
     lookSweep,
     pinArc,
     sweepViewportHead,

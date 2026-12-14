@@ -2305,9 +2305,9 @@ function renderMatEditor() {
     onPick: hex => {
       if (!matEditor?.colors?.length) return;
       const idx = Math.min(Math.max(0, matActiveColorIndex), matEditor.colors.length - 1);
-      matColor(idx, hex, "");
       const sw = document.getElementById("matsw" + idx);
       if (sw) sw.value = hex;
+      matColor(idx, hex, "");
     },
     getCurrentHex: () => {
       const c = matEditor?.colors?.[Math.min(Math.max(0, matActiveColorIndex), (matEditor?.colors?.length || 1) - 1)];
@@ -2428,7 +2428,7 @@ async function replaceMaterialFromSource() {
 // Writes one colour row's inputs back from state. `except` is the id of the element the user is
 // typing into — rewriting that one under the cursor eats half-typed values ("1." -> "1").
 function _matSyncRow(i, except) {
-  const oldSwatches = window.AtelierPolish?.swatchesBefore();
+  window.AtelierProjectPalette?.syncSelection?.();
   const c = matEditor.colors[i], n = Math.max(c.inten, 1e-6);
   const hex = _rgbHex(c.rgba[0], c.rgba[1], c.rgba[2], c.inten);
   const set = (id, val) => { const el = document.getElementById(id); if (el && id !== except) el.value = val; };
@@ -2437,15 +2437,12 @@ function _matSyncRow(i, except) {
   set("mir" + i, Math.min(c.inten, 10));
   set("min" + i, +c.inten.toFixed(3));
   const row = document.getElementById("matrow" + i);
-  if (row) {
-    row.style.setProperty("--mat-card-hex", hex.toUpperCase());
-    window.AtelierAIMotion?.pulseClass?.(row, "is-colour-traced", 460);
-  }
+  row?.style.setProperty("--mat-card-hex", hex.toUpperCase());
   const t = document.getElementById("mathx" + i); if (t) t.classList.remove("bad");
   _matUpdateWell(i);
   _matRefreshDirty();
   if (matEditor?.changedOnly) applyMatFilter();
-  window.AtelierPolish?.swatchesAfter(oldSwatches, matEditor.colors);
+  window.AtelierPolish?.swatchesAfter(null, matEditor.colors);
 }
 
 function matColor(i, hex, historyKey = "color:" + i) {
