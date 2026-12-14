@@ -403,7 +403,8 @@ def run_appearance_checks(page, context, url, report, checks):
             tab.keyboard.press('Tab')
             help_button.focus()
             tab.wait_for_selector('#atelier-tooltip:visible')
-            assert help_button.get_attribute('aria-describedby') == 'atelier-tooltip'
+            expect(help_button).to_have_accessible_name('Help')
+            expect(help_button).to_have_accessible_description('')
             assert tab.locator('#atelier-tooltip').inner_text() == 'Help'
             assert tab.locator('#atelier-tooltip').evaluate('(el)=>getComputedStyle(el).color') == tab.locator('body').evaluate('(el)=>getComputedStyle(el).color')
             tab.screenshot(path=str(report / f'appearance-tooltip-{mode}.png'), animations='disabled')

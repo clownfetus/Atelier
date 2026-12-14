@@ -318,7 +318,7 @@ loader.loadAsync=async()=>{const root=new THREE.Group(),material=new THREE.MeshS
         tab.evaluate("""() => {
           const grid=document.querySelector('#grid-area .grid');
           const first=grid.querySelector('.card');first.title='First folder';
-          const second=first.cloneNode(true);second.title='Second folder';second.querySelector('.card-name').textContent='Second folder';grid.append(second);
+          const second=first.cloneNode(true);second.title='Second folder details';second.querySelector('.card-name').textContent='Second folder';grid.append(second);
         }""")
         first, second = tab.locator('#grid-area .card').nth(0), tab.locator('#grid-area .card').nth(1)
         tab.mouse.move(1, 1)
@@ -329,13 +329,13 @@ loader.loadAsync=async()=>{const root=new THREE.Group(),material=new THREE.MeshS
         first.focus()
         tab.wait_for_selector('#atelier-tooltip:visible')
         second.hover()
-        tab.wait_for_function("document.querySelector('#atelier-tooltip:not([hidden])')?.textContent==='Second folder'")
+        tab.wait_for_function("document.querySelector('#atelier-tooltip:not([hidden])')?.textContent==='Second folder details'")
         assert second.get_attribute('aria-describedby') == 'atelier-tooltip'
         assert 'atelier-tooltip' not in (first.get_attribute('aria-describedby') or '')
         bounds, popup = second.bounding_box(), tab.locator('#atelier-tooltip').bounding_box()
         assert abs(bounds['x']-popup['x']) < 2, (bounds,popup)
         tab.keyboard.press('Escape')
-        assert second.get_attribute('title') == 'Second folder'
+        assert second.get_attribute('title') == 'Second folder details'
         checks.append('Folder hover popups follow the pointer even while the first card retains keyboard focus; titles and descriptions restore on dismissal')
         checks.append('Polished character library fits dark/light at 1024×768 and 1400×900 without horizontal overflow')
     finally:

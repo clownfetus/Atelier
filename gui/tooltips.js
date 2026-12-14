@@ -28,6 +28,19 @@
     }
     owner = null; addedLabel = false;
   }
+  // A visual label can still help a pointer user. Announce it as a
+  // description only when it adds something to the accessible name or hint.
+  function addsDetail(node, value) {
+    const normal = text => (text || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const references = attr => (node.getAttribute(attr) || '').split(/\s+/)
+      .filter(Boolean).map(key => document.getElementById(key)?.textContent || '');
+    const names = references('aria-labelledby'), descriptions = references('aria-describedby');
+    const labels = Array.from(node.labels || [], label => label.textContent);
+    const known = [node.getAttribute('aria-label'), node.getAttribute('aria-description'),
+      ...names, names.join(' '), ...descriptions, descriptions.join(' '), ...labels];
+    if (!names.length && !node.hasAttribute('aria-label')) known.push(node.textContent);
+    return !known.some(part => normal(part) === normal(value));
+  }
   function show() {
     if (!owner?.isConnected) { hide(); return; }
     tooltip ||= Object.assign(document.createElement('div'), {id, className: 'studio-tooltip'});
@@ -47,7 +60,9 @@
     // Below its owner it opens downwards from its top edge; above, upwards from its bottom edge.
     tooltip.dataset.unfoldEdge = below ? 'top' : 'bottom';
     window.AtelierMotion?.unfold?.(tooltip, tooltip.dataset.unfoldEdge, AtelierMotion.fastMs);
-    owner.setAttribute('aria-describedby', ((owner.getAttribute('aria-describedby') || '') + ' ' + id).trim());
+    if (addsDetail(owner, title)) {
+      owner.setAttribute('aria-describedby', ((owner.getAttribute('aria-describedby') || '') + ' ' + id).trim());
+    }
   }
   function begin(target) {
     if (owner?.contains(target) || tooltip?.contains(target)) return;

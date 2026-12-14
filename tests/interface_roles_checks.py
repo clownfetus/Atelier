@@ -148,6 +148,37 @@ def _orientation(tab, report):
     _focused(tab, '#search-input', ring='#searchbar')
 
 
+def _tooltip_names(tab):
+    # A visual tooltip is not a second spoken label. A different description
+    # still belongs in the accessibility tree, alongside an existing hint.
+    tab.keyboard.press('Tab')
+    tab.locator('#menu-btn').press('Enter')
+    tab.locator('#ctx-menu button', has_text='Settings').press('Enter')
+    close = tab.locator('#setup-close')
+    close.focus()
+    bubble = tab.locator('#atelier-tooltip')
+    expect(bubble).to_be_visible()
+    expect(close).to_have_accessible_name('Close settings')
+    expect(close).to_have_accessible_description('')
+    tab.keyboard.press('Escape')
+    expect(close).to_be_focused()
+    expect(bubble).to_be_hidden()
+    help_link = tab.locator('.setup-help-btn')
+    help_link.evaluate("""el => {
+      el.setAttribute('aria-label','Open the guide');
+      el.setAttribute('aria-describedby','workspace-finish-help');
+    }""")
+    help_link.focus()
+    expect(bubble).to_be_visible()
+    expect(help_link).to_have_attribute('aria-describedby','workspace-finish-help atelier-tooltip')
+    expect(help_link).to_have_accessible_name('Open the guide')
+    tab.keyboard.press('Escape')
+    expect(help_link).to_have_attribute('aria-describedby','workspace-finish-help')
+    help_link.evaluate("el => { el.removeAttribute('aria-label'); el.removeAttribute('aria-describedby') }")
+    tab.keyboard.press('Escape')
+    expect(tab.locator('#setup-dialog')).to_be_hidden()
+
+
 def _sizing(tab, report):
     tab.emulate_media(reduced_motion='reduce')
     # Preserve a complete matching command at the smallest existing
@@ -212,6 +243,8 @@ def run_interface_role_checks(context, url, report, checks):
             .map(key => ['atelier.' + key, localStorage.getItem('atelier.' + key)]))""")
         _orientation(tab, report)
         checks.append('Search, Commands and a safe Cancel path keep one static focus mark through Full, Calm, Off and system overrides')
+        _tooltip_names(tab)
+        checks.append('One accessible name per Settings icon; distinct tooltip details preserve existing descriptions')
         _sizing(tab, report)
         checks.append('Settings and Repatch share 20/28 titles and opaque surfaces; actions fit desktop through 819x614 CSS pixels')
         _palette_matrix(tab, report)
