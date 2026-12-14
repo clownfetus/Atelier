@@ -3375,6 +3375,38 @@ function _refreshGridSubtreePips(editedItems) {
   }
 }
 
+function _trayRowSignature(item) {
+  return JSON.stringify([_activeProjectName, item, _sbMarked.has(item.token)]);
+}
+
+function _renderTrayComposition(all, project) {
+  window.AtelierMotion?.compositionStrip?.(document.getElementById('tray-composition'), all.filter(i => i.selected), {
+    compact: true, showEmpty: all.length > 0, project,
+  });
+}
+
+function _toggleTrayInclusion(token) {
+  const item = sidebarData[token];
+  if (!item) return;
+  const row = document.querySelector(`#sidebar-list .sb-item[data-token="${CSS.escape(token)}"]`);
+  const current = row && row._sidebarSignature === _trayRowSignature(item);
+  item.selected = !item.selected;
+  if (!current) {
+    // The workspace can toggle a filtered-out asset. Recompute the hidden count in that case.
+    renderSidebar();
+  } else {
+    // Filters match metadata, never inclusion: a visible toggle changes no other row or hidden count.
+    // Keep focus, scroll and thumbnails in place, and notify the other project views as usual.
+    row.classList.toggle('selected', item.selected);
+    row.querySelector('.sb-check').setAttribute('aria-checked', String(item.selected));
+    row._sidebarSignature = _trayRowSignature(item);
+    window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project:_activeProjectName}}));
+    _renderTrayComposition(Object.values(sidebarData), projectAssetsReady(_activeProjectName) ? _activeProjectName : null);
+    updateInstallBtn();
+  }
+  saveSelection();
+}
+
 function renderSidebar({filterOnly = false} = {}) {
   // Local filters change the visible rows, not the project, dock or export selection.
   if (!filterOnly) window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project:_activeProjectName}}));
@@ -3398,13 +3430,7 @@ function renderSidebar({filterOnly = false} = {}) {
   if (!filterOnly) {
     _refreshGridSubtreePips(all);
     const trayProject = projectAssetsReady(_activeProjectName) ? _activeProjectName : null;
-    const compEl = document.getElementById('tray-composition');
-    if (compEl && window.AtelierMotion?.compositionStrip) {
-      const included = all.filter(i => i.selected);
-      window.AtelierMotion.compositionStrip(compEl, included, {
-        compact: true, showEmpty: all.length > 0, project: trayProject,
-      });
-    }
+    _renderTrayComposition(all, trayProject);
     window.AtelierAIMotion?.trayItems?.(trayProject, all);
     window.AtelierCatalogueArt?.tray(all);
     window.AtelierSMapsUI?.update(all);
@@ -3436,7 +3462,7 @@ function renderSidebar({filterOnly = false} = {}) {
     list.appendChild(bar);
   }
   items.forEach(item => {
-    const signature=JSON.stringify([_activeProjectName,item,_sbMarked.has(item.token)]);
+    const signature = _trayRowSignature(item);
     const previous=existing.get(item.token);
     if(previous?._sidebarSignature===signature){list.appendChild(previous);return;}
     const el = document.createElement("div");
@@ -3458,7 +3484,8 @@ function renderSidebar({filterOnly = false} = {}) {
         <div class="sb-name"><span class="sb-filename"></span>${_sbOptBadge(item)}</div>
         <div class="sb-sub">${_esc(sbSubLabel(item))}</div>
       </div>
-      <div class="sb-check">${item.selected ? '<i data-lucide="check" size="12"></i>' : ""}</div>
+      <button type="button" class="sb-check" role="checkbox" aria-checked="${!!item.selected}"
+              aria-label="Include ${_esc(item.name || item.game_rel)} in export"><i data-lucide="check" size="12" aria-hidden="true"></i></button>
     `;
     const filename = el.querySelector(".sb-filename");
     if (window.AtelierFileLabel) window.AtelierFileLabel(filename, item.name);
@@ -3482,9 +3509,7 @@ function renderSidebar({filterOnly = false} = {}) {
     }
     el.querySelector(".sb-check").addEventListener("click", e => {
       e.stopPropagation();
-      item.selected = !item.selected;
-      renderSidebar();
-      saveSelection();
+      _toggleTrayInclusion(item.token);
     });
     el.addEventListener("click", e => {
       // ctrl/cmd or shift marks for a bulk action; a plain click still opens the asset, and
@@ -4000,13 +4025,7 @@ document.getElementById("tray-include-all").addEventListener("click", toggleSele
 // with Undo, same export review. It never keeps a list of its own.
 window.AtelierModTray = {
   items: () => Object.values(sidebarData).map(item => ({...item})),
-  toggleSelected: token => {
-    const item = sidebarData[token];
-    if (!item) return;
-    item.selected = !item.selected;
-    renderSidebar();
-    saveSelection();
-  },
+  toggleSelected: _toggleTrayInclusion,
   // Resolves true once the edit has left the project (the user can still cancel the confirm).
   restore: async token => {
     const project = _activeProjectName;

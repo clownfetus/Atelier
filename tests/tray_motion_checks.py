@@ -193,7 +193,59 @@ def run_arrival_checks(context, url, report, checks):
         checks.append('Only newly arrived project assets, not reattaching, filtering or project hydration, give one tray cue per batch')
 
 
+def run_single_toggle_checks(context, url, report, checks):
+    with tray_fixture(context, url) as (tab, items, writes):
+        tab.route('**/api/material_changes?*', lambda route: route.fulfill(json={'ok': True, 'changes': []}))
+        for i in range(3, 394):
+            items.append({**items[i % 2], 'token': str(i), 'name': f'Edit {i}', 'game_rel': f'Fixture/{i}'})
+        tab.evaluate('loadSidebar()')
+        tab.wait_for_function("""!document.querySelector('.mod-comp-seg.is-ripple, .is-tray-impact') &&
+            !document.getElementById('tray-composition').getAnimations({subtree:true}).length""")
+        result = tab.evaluate("""() => {
+          const list = document.getElementById('sidebar-list');
+          const rows = [...list.querySelectorAll('.sb-item')];
+          const checkbox = list.querySelector('[data-token="c"] .sb-check');
+          const host = document.getElementById('tray-composition');
+          const observed = new MutationObserver(() => {});
+          observed.observe(list, {childList:true});
+          let signals = 0;
+          window.addEventListener('atelier:project-assets', () => signals++);
+          checkbox.focus();
+          checkbox.click();
+          const output = {
+            detached:observed.takeRecords().reduce((n, change) => n + change.removedNodes.length, 0),
+            stable:rows.every((row, i) => row === list.children[i]) && document.activeElement === checkbox,
+            checked:checkbox.getAttribute('aria-checked'),
+            dock:document.querySelector('#workspace-dock-list [data-token="c"] .workspace-slot-check').checked,
+            signals, moved:host.querySelector('[data-piece="material"]').getAnimations().length,
+            replay:!!document.querySelector('.mod-comp-seg.is-ripple, .is-tray-impact'),
+          };
+          observed.disconnect();
+          return output;
+        }""")
+        assert result == dict(detached=0, stable=True, checked='false', dock=False, signals=1, moved=1, replay=False), result
+        tab.wait_for_function('_selectionSaves.size === 0')
+        assert writes == [{'deselected': [items[2]['game_rel']]}], writes
+        tab.locator('#tray-search').fill('Trim')
+        expect(tab.locator('#sidebar-list .sb-item')).to_have_count(1)
+        hidden = tab.locator('#tray-hidden-included')
+        expect(hidden).to_have_text('393 included edits hidden')
+        # The workspace can also change inclusion for an asset hidden from the tray.
+        tab.evaluate("AtelierModTray.toggleSelected('b')")
+        expect(hidden).to_have_text('392 included edits hidden')
+        check = tab.get_by_role('checkbox', name='Include MI_Trim in export')
+        check.press('Space')
+        expect(check).to_be_checked()
+        expect(check).to_be_focused()
+        expect(hidden).to_have_text('392 included edits hidden')
+        expect(tab.locator('#sel-count')).to_have_text('393 of 394 included')
+        tab.wait_for_function('_selectionSaves.size === 0')
+        assert writes[-1] == {'deselected': [items[1]['game_rel']]}, writes
+        checks.append('Toggling one of 394 edits keeps every tray row and focus, syncs the dock once and saves the exact excluded paths')
+
+
 def run_tray_motion_checks(context, url, report, checks):
     run_filter_checks(context, url, report, checks)
     run_composition_checks(context, url, report, checks)
     run_arrival_checks(context, url, report, checks)
+    run_single_toggle_checks(context, url, report, checks)

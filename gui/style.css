@@ -566,6 +566,10 @@ svg.card-icon.folder-icon { display: block; }
 .sb-item[data-file-type="curve"] .sb-name { --sb-type-dot: var(--studio-emblem-vfx); }
 .sb-sub  { font-size: var(--studio-text-micro); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 12px; }
 .sb-check {
+  appearance: none;
+  cursor: pointer;
+  background: transparent;
+  padding: 0;
   width: 30px; height: 30px;
   border: none;
   border-radius: var(--studio-shape-small);
@@ -584,6 +588,7 @@ svg.card-icon.folder-icon { display: block; }
   pointer-events: none;
 }
 .sb-check svg { position: relative; z-index: 1; width: 16px; height: 16px; color: var(--md-sys-color-on-primary); }
+.sb-check[aria-checked="false"] svg { visibility: hidden; }
 .sb-item.selected .sb-check::before { background: var(--acc); border-color: var(--acc); }
 .sb-check:hover::before { border-color: var(--acc); }
 #sidebar-footer {
