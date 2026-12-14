@@ -94,6 +94,10 @@
 #repatch-overlay .repatch-head h2 { font: var(--type-pane, 600 20px/28px Inter, sans-serif); }
 #repatch-overlay .repatch-head .sb-clear { margin: 0; }
 .repatch-modes { display: flex; gap: 4px; margin-inline-start: auto; }
+@media (forced-colors: active) {
+  #repatch-overlay, #repatch-overlay .repatch-modal { animation: none; transition: none; }
+  .repatch-modes .btn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -3px; }
+}
 .repatch-modes .btn { border-radius: var(--shape-filter, 16px); padding-inline: 12px; }
 .repatch-modes .btn[aria-pressed="true"] {
   background: var(--selection-bg, var(--md-sys-color-secondary-container));
