@@ -363,7 +363,7 @@ def _check_live_repatch(page, report, checks):
     row.get_by_role('button', name='Open Repatch').click()
     job.update(state='cancelled', can_cancel=False, result={
         'ok': False, 'cancelled': True, 'error': 'Operation cancelled.'})
-    expect(result).to_have_text('Operation cancelled.')
+    expect(result).to_have_text('Operation cancelled. Check Activity before starting again.')
     assert check.is_enabled() and fix.is_disabled()
     assert len(posts) == 2 and actions[1:] == [('other-check', 'cancel', {})]
     assert set(polls) == {'folder-check', 'other-check'}, polls
