@@ -395,16 +395,18 @@ def main():
                         context.route('https://**', lambda route: route.fulfill(json={}))
                         window.resize(1024, 768)
                         dpr = page.evaluate('devicePixelRatio')
+                        page.evaluate("localStorage.setItem('atelier.interfaceScale', '125')")
                         assert page.evaluate('pywebview.api.set_window_scale(125)')
                         page.wait_for_function('base => Math.abs(devicePixelRatio / base - 1.25) < .02', arg=dpr)
                         page.emulate_media(reduced_motion='reduce')
                         benchmark_checks = []
                         run_benchmark_journey(page, f'http://127.0.0.1:{server.server_port}',
                                               Path(C.DATA_ROOT), benchmark_checks, capture=False)
+                        page.wait_for_function('base => Math.abs(devicePixelRatio / base - 1.25) < .02', arg=dpr)
                         result['benchmark_journey'] = {
                             'checks': benchmark_checks, 'window_hidden': True,
                             'inner_size': page.evaluate('[innerWidth, innerHeight]'),
-                            'device_pixel_ratio': page.evaluate('devicePixelRatio'),
+                            'base_device_pixel_ratio': dpr, 'device_pixel_ratio': page.evaluate('devicePixelRatio'),
                             'native_scale': 125,
                         }
                 if args.interactions:
