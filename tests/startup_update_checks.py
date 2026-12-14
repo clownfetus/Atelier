@@ -272,11 +272,17 @@ def _check_live_repatch(page, report, checks):
         assert bar.evaluate('el => [el.value, el.max]') == [job['current'] - 1, 4]
         assert check.is_disabled() and fix.is_disabled() and panel.locator('#repatch-pick-folder').is_disabled()
 
+    page.set_viewport_size({'width': 1024, 'height': 768})
+    page.emulate_media(reduced_motion='reduce')
     open_menu()
     panel.locator('#repatch-pick-folder').click()
     expect(panel.locator('#repatch-file')).to_have_text(folder)
+    chrome = panel.locator('.repatch-head')
+    before = [node.bounding_box()['y'] for node in (chrome, check, fix)]
     check.click()
     progress()
+    scanning = [node.bounding_box()['y'] for node in (chrome, check, fix)]
+    assert all(abs(x - y) <= 1 for x, y in zip(before, scanning)), (before, scanning)
     panel.locator('#repatch-close').click()
     open_menu()
     progress()
@@ -311,6 +317,9 @@ def _check_live_repatch(page, report, checks):
     open_menu()
     expect(panel.locator('#repatch-file')).to_have_text(folder)
     expect(result.locator('label').filter(has_text='Outfit.utoc')).to_contain_text('2 texture links')
+    ready = [node.bounding_box()['y'] for node in (chrome, check, fix)]
+    assert all(abs(x - y) <= 1 for x, y in zip(before, ready)), (before, ready)
+    assert panel.locator('.repatch-body').evaluate('el => el.scrollHeight >= el.clientHeight && el.getBoundingClientRect().bottom <= innerHeight')
     filters = result.get_by_role('combobox', name='Filter repair results')
     filters.select_option('Unchanged')
     unchanged = result.locator('.repatch-mod-list > div > span')

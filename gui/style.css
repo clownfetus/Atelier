@@ -1671,7 +1671,9 @@ progress:not([value]) { display: none; }
 
 /* ── Repatch modal ─────────────────────────────────────────────────────────── */
 /* Repatch: the head and body carry the dialog's edges, so the modal itself has none. */
-.repatch-modal { width: 560px; max-width: 92vw; padding: 0; gap: 0; border-top: 3px solid var(--acc); overflow: hidden; }
+/* Keep the header and folder actions anchored when progress becomes a longer receipt. */
+#repatch-overlay { --repatch-inset: min(7dvh, 52px); align-items: flex-start; padding-block: var(--repatch-inset); }
+.repatch-modal { max-height: calc(100dvh - 2 * var(--repatch-inset)); width: 560px; max-width: 92vw; padding: 0; gap: 0; border-top: 3px solid var(--acc); overflow: hidden; }
 .repatch-head {
   display: flex; align-items: center; gap: 12px;
   padding: 16px 24px; border-bottom: 1px solid var(--border);
@@ -1679,7 +1681,7 @@ progress:not([value]) { display: none; }
 }
 .repatch-head h2 { display: flex; align-items: center; flex-shrink: 0; gap: 8px; font-size: var(--studio-text-body); margin: 0; }
 .repatch-head .sb-clear { margin-left: auto; }
-.repatch-body { padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 12px; max-height: 75dvh; overflow-y: auto; }
+.repatch-body { padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 12px; min-height: 0; max-height: 75dvh; overflow-y: auto; scrollbar-gutter: stable; }
 .repatch-desc { margin: 0; color: var(--muted); font-size: var(--studio-text-detail); line-height: 1.55; }
 .repatch-desc strong { color: var(--text); font-weight: 600; }
 .repatch-pickers { display: flex; flex-wrap: wrap; gap: 8px; }
