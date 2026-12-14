@@ -90,6 +90,29 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 .export-review-packing-slip .export-review-list li { padding-block: 5px; line-height: 1.45; }
 .export-review-asset-state { color: var(--text); font-weight: 600; }
 .export-review-asset-blocked { color: var(--status-warning-text); }
+/* The two ends interlock on the newly included row, not on an export receipt. */
+.export-review-stitch { display:inline-block; position:relative; width:28px; height:8px; margin-inline:8px 10px; }
+.export-review-stitch::before, .export-review-stitch::after {
+  content:''; position:absolute; inset-block:0; width:16px; background:currentColor;
+}
+.export-review-stitch::before {
+  left:0; --stitch-offset:-6px; color:var(--acc);
+  clip-path:polygon(0 37%, 75% 37%, 75% 0, 100% 50%, 75% 100%, 75% 63%, 0 63%);
+}
+.export-review-stitch::after {
+  right:0; --stitch-offset:6px;
+  clip-path:polygon(0 0, 30% 0, 30% 37%, 100% 37%, 100% 63%, 30% 63%, 30% 100%, 0 100%, 25% 50%);
+}
+@media (forced-colors:active) {
+  .export-review-stitch::before, .export-review-stitch::after { forced-color-adjust:none; color:CanvasText; }
+}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  :root[data-motion-mode=full] .export-review-stitch[data-joining]::before,
+  :root[data-motion-mode=full] .export-review-stitch[data-joining]::after {
+    animation:export-link-stitch 180ms var(--studio-easing);
+  }
+}
+@keyframes export-link-stitch { from { transform:translateX(var(--stitch-offset)); } to { transform:translateX(0); } }
 .export-review-asset-path, .export-review-asset-reason { display: block; }
 .export-review-asset-path { font-family: var(--studio-mono); }
 .export-review-path { overflow-wrap: anywhere; font-family: var(--studio-font-mono, monospace); font-size: var(--studio-text-detail) !important; }

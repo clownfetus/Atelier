@@ -35,7 +35,10 @@
     };
     header.addEventListener('animationend', clearWorklight);
     header.addEventListener('animationcancel', clearWorklight);
-    window.addEventListener('atelier:preferences', () => panel.removeAttribute('data-worklight'));
+    window.addEventListener('atelier:preferences', () => {
+      panel.removeAttribute('data-worklight');
+      body.querySelector('.export-review-stitch[data-joining]')?.removeAttribute('data-joining');
+    });
     title = el('h2'); title.id = 'export-review-title';
     count = el('span', undefined, 'export-review-count'); count.hidden = true;
     header.append(title, count);
@@ -171,6 +174,7 @@
     title.textContent = heading; body.replaceChildren(); actions.replaceChildren();
     count.hidden = true; report.hidden = true; report.replaceChildren();
     panel.classList.toggle('export-review-result', result);
+    panel.removeAttribute('aria-describedby');
     panel.querySelector('.export-review-content').scrollTop = 0;
     panel.dataset.state = state; panel.setAttribute('aria-busy', String(state === 'busy'));
     updateBanner(current?.snapshot, state);
@@ -319,12 +323,33 @@
     }
     return name;
   }
-  function assetRow(item) {
+  // Only the explicit Include action carries the originating review. A normal
+  // refresh, a later receipt or a similarly named file must never earn a cue.
+  function confirmedLinks(previous, snapshot) {
+    if (!previous) return;
+    const before = new Map(previous.excluded.map(item => [item.game_rel, item]));
+    const after = new Map(snapshot.included.map(item => [item.game_rel, item]));
+    const missing = new Set(snapshot.missingLinks.map(link => link.target));
+    const confirmed = new Set();
+    for (const {material, target, available} of previous.missingLinks) {
+      if (!available || missing.has(target) || !after.get(material)?.export_links?.includes(target)) continue;
+      const old = before.get(target), row = after.get(target);
+      if (old?.file_type === 'texture' && !old.selected && row?.file_type === 'texture'
+          && row.selected && row.token === old.token) confirmed.add(row);
+    }
+    return confirmed;
+  }
+  function assetRow(item, linked = false) {
     const row = document.createDocumentFragment();
     const heading = el('div', undefined, 'export-review-asset');
     const state = item.reason ? (item.selected ? 'Cannot export' : 'Not selected')
       : item.includedWithModel ? 'Included with model' : 'Included';
-    const label = el('span', state, 'export-review-asset-state');
+    const label = el('span', linked ? 'Texture included' : state, 'export-review-asset-state');
+    if (linked) {
+      const mark = el('span', undefined, 'export-review-stitch');
+      mark.setAttribute('aria-hidden', 'true');
+      label.prepend(mark);
+    }
     if (item.reason && item.selected) label.classList.add('export-review-asset-blocked');
     heading.append(el('strong', assetName(item)), label);
     row.append(heading);
@@ -357,7 +382,7 @@
     }
     body.append(warning);
   }
-  function packingSlip(snapshot) {
+  function packingSlip(snapshot, linked) {
     const slip = el('section', undefined, 'export-review-packing-slip');
     const heading = el('h3', 'Package contents');
     heading.id = 'export-review-package-contents';
@@ -365,7 +390,7 @@
     slip.append(heading, el('p', snapshot.included.length
       ? 'Check the saved edits and any materials included with models.'
       : 'No saved edits can be exported with this selection.', 'export-review-summary'));
-    list('Included changes', snapshot.included, assetRow, true, slip);
+    list('Included changes', snapshot.included, item => assetRow(item, linked?.has(item)), true, slip);
     list('Excluded changes', snapshot.excluded, assetRow, true, slip);
     body.append(slip);
   }
@@ -514,7 +539,7 @@
     if (current?.snapshot.project === project && window.atelierProject() === project) syncBatchExport(count);
   });
 
-  function renderReview(note) {
+  function renderReview(note, linked) {
     const { snapshot, callbacks } = current; busy = false;
     const offer = callbacks.skinSwapper, swapper = !!offer && current.format === 'skin-swapper';
     reset(swapper ? 'Review Skin Swapper mod' : 'Review mod', 'review'); metadata(snapshot, true);
@@ -530,7 +555,7 @@
       window.AtelierMotion.compositionStrip(comp, snapshot.included);
       body.append(comp);
     }
-    packingSlip(snapshot);
+    packingSlip(snapshot, linked);
     const kitRow = el('label', undefined, 'export-kit-option');
     const kitCheck = document.createElement('input');
     kitCheck.type = 'checkbox'; kitCheck.id = 'export-review-kit'; kitCheck.checked = includeReleaseKit;
@@ -867,16 +892,43 @@
     }
     window.AtelierExportReview.finish(snapshot, next);
   }
+  function showLinkedRow() {
+    // Partial inclusion must not scroll the remaining blocker out of view.
+    const remaining = body.querySelector('#export-review-links');
+    if (remaining) {
+      panel.setAttribute('aria-describedby', 'export-review-link-scope');
+      remaining.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
+      return;
+    }
+    // Give every confirmed row a readable label, but only the first one moves.
+    const mark = body.querySelector('.export-review-stitch');
+    if (!mark) return;
+    const row = mark.closest('li');
+    row.id = 'export-review-linked-row';
+    panel.setAttribute('aria-describedby', row.id);
+    row.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
+    if (document.hidden || window.AtelierMotionPolicy?.mode() !== 'full' ||
+        matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) return;
+    const settle = () => mark.removeAttribute('data-joining');
+    mark.addEventListener('animationend', settle, {once: true});
+    mark.addEventListener('animationcancel', settle, {once: true});
+    mark.dataset.joining = '';
+  }
   window.AtelierExportReview = {
-    open(snapshot, callbacks, note) {
+    open(snapshot, callbacks, note, linkedFrom) {
       ensure(); if (busy) return;
+      if (linkedFrom && (!overlay.classList.contains('active') || panel.dataset.state !== 'review' ||
+          current?.snapshot !== linkedFrom || current.format !== 'standard' || linkedFrom.project !== snapshot.project)) return;
       const offer = callbacks.skinSwapper;
       const previous = current?.callbacks.skinSwapper;
       const sameCostume = offer && previous && previous.hero === offer.hero && previous.skin === offer.skin;
       const refreshing = overlay.classList.contains('active') && panel.dataset.state === 'review'
         && current?.snapshot.project === snapshot.project && sameCostume;
       const format = offer?.status.available && preferredFormat === 'skin-swapper' ? 'skin-swapper' : 'standard';
-      current = { snapshot, callbacks, format, swapper: refreshing ? current.swapper : null }; renderReview(note); show();
+      current = {snapshot, callbacks, format, swapper: refreshing ? current.swapper : null};
+      renderReview(note, confirmedLinks(linkedFrom, snapshot));
+      if (linkedFrom) showLinkedRow();
+      show();
     },
     checking(snapshot) {
       if (current?.snapshot !== snapshot) return;
@@ -943,6 +995,20 @@
     // The toast carries feedback for a hidden job. The stage displays the settled receipt on reopen.
     staging() {
       return !!glyph && stageHost.isConnected && overlay.classList.contains('active');
+    },
+    linksChanged(snapshot) {
+      if (current?.snapshot !== snapshot || !overlay.classList.contains('active')) return;
+      const include = actions.querySelector('#export-review-include-links');
+      if (!include) return;
+      const scope = actions.querySelector('#export-review-link-scope');
+      scope.setAttribute('role', 'alert');
+      scope.textContent = 'Project or selection changed. Refresh the review.';
+      const refresh = actions.querySelector('#export-review-refresh');
+      refresh.classList.add('primary');
+      refresh.setAttribute('aria-describedby', scope.id);
+      actions.append(refresh);
+      if (document.activeElement === include) refresh.focus();
+      include.remove();
     },
     notice(message) {
       if (!current) return;

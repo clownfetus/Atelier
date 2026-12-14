@@ -515,7 +515,10 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         review.evaluate("_activeProjectName = 'Other project'")
         include.click()
         assert not review.evaluate('sidebarData.texture.selected')
+        expect(primary).to_have_text('Refresh review')
+        expect(primary).to_be_focused()
         review.evaluate("_activeProjectName = 'Review Ω'")
+        primary.press('Enter')
         include.press('Enter')
         expect(warning).to_have_count(0)
         expect(primary).to_have_text('Export mod')
@@ -524,6 +527,12 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
         expect(confirm).to_be_focused()
         expect(filename).to_have_value('Linked fixture')
         expect(overlay.get_by_text('3 of 4 included', exact=True)).to_be_visible()
+        linked_row = slip.get_by_role('listitem').filter(has_text='Texture included')
+        expect(linked_row).to_have_count(1)
+        expect(linked_row.locator('code')).to_have_text('Characters/Fixture/T_Body')
+        expect(linked_row.locator('.export-review-stitch')).to_have_attribute('aria-hidden', 'true')
+        expect(overlay.locator('.export-review-stage svg')).to_have_count(0)
+        overlay.locator('.export-review-modal').screenshot(path=str(report / 'linked-texture-included.png'), animations='disabled')
         assert review.evaluate('Object.values(sidebarData).map(i => i.selected)') == [True, False, True, False]
         conflict_response.update(default=False, mods=False)
         confirm.click()
@@ -616,8 +625,117 @@ def run_export_review_checks(page, context, url, report, checks, *, audit_only=F
             except Exception:
                 pass
         review.close()
+    run_linked_texture_feedback_checks(context, url, report, checks)
     run_export_review_glyph_checks(context, url, report, checks)
     run_import_dialog_glyph_checks(context, url, report, checks)
+
+
+def run_linked_texture_feedback_checks(context, url, report, checks):
+    tab = context.new_page()
+    errors, held = [], []
+    tab.on('pageerror', lambda error: errors.append(str(error)))
+    tab.route('**/api/skin_swapper/status*', lambda route: held.append(route))
+    try:
+        tab.set_viewport_size({'width': 1024, 'height': 540})
+        tab.goto(url)
+        tab.wait_for_function('window.AtelierExportReview && window.atelierProject?.()')
+        tab.wait_for_selector('#grid-area .card')
+        tab.evaluate("""() => {
+          window.recheckLinks = (hold = false) => {
+            sidebarData = {
+              material: {token:'m', name:'M', game_rel:'Fixture/M', file_type:'material',
+                selected:true, export_links:['Fixture/T', 'Fixture/T', 'Fixture/Other']},
+              ...Object.fromEntries(Array.from({length:10}, (_, i) => [i, {
+                token:String(i), name:'Edit ' + i, game_rel:'Fixture/' + i, file_type:'texture', selected:true
+              }])),
+              first: {token:'t', name:'T', game_rel:'Fixture/T', file_type:'texture', selected:false},
+              second: {token:'u', name:'Other', game_rel:'Fixture/Other', file_type:'texture', selected:false},
+            };
+            if (hold) sidebarData.mesh = {token:'mesh', file_type:'mesh', name:'Mesh',
+              game_rel:'Characters/1015/1015101/Mesh', selected:true};
+            renderSidebar(); return doInstallMod();
+          };
+          window.joins = [];
+          document.addEventListener('animationstart', e => {
+            if (e.animationName !== 'export-link-stitch') return;
+            joins.push([e.target.closest('li').querySelector('code').textContent, e.pseudoElement,
+              getComputedStyle(e.target, e.pseudoElement).animationDuration]);
+          });
+        }""")
+        panel = tab.locator('.export-review-modal')
+        include = panel.locator('#export-review-include-links')
+        labels = panel.get_by_text('Texture included', exact=True)
+        for mode, reduced, forced in (('full', False, False), ('calm', False, False), ('off', False, False),
+                                      ('full', True, False), ('full', False, True)):
+            tab.emulate_media(reduced_motion='reduce' if reduced else 'no-preference',
+                              forced_colors='active' if forced else 'none')
+            tab.locator('#settings-motion').select_option(mode, force=True)
+            tab.evaluate('joins.length = 0; recheckLinks()')
+            expect(include).to_have_accessible_description('2 linked textures needed for export.')
+            include.click()
+            expect(labels).to_have_count(2)
+            expect(labels.first).to_be_in_viewport()
+            expect(panel.locator('#export-review-confirm')).to_be_enabled()
+            expect(panel).to_have_accessible_description('T Texture included Fixture/T')
+            # Wait through the entire one-shot, including in modes where nothing should move.
+            tab.wait_for_function("!document.querySelector('.export-review-stitch[data-joining]')")
+            expected = [['Fixture/T', side, '0.18s'] for side in ('::after', '::before')]
+            assert sorted(tab.evaluate('joins')) == (expected if mode == 'full' and not reduced and not forced else [])
+            panel.screenshot(path=str(report / ('linked-row-' + ('forced' if forced else 'reduced' if reduced else mode) + '.png')))
+            panel.locator('#export-review-refresh').click()
+            expect(labels).to_have_count(0)
+            tab.keyboard.press('Escape')
+            tab.evaluate('doInstallMod()')
+            expect(labels).to_have_count(0)
+            expect(panel).not_to_have_attribute('aria-describedby', 'export-review-linked-row')
+
+        tab.emulate_media(reduced_motion='no-preference', forced_colors='none')
+        # Missing files still take priority over feedback on the rows that were fixed.
+        tab.evaluate("""async () => {
+          await recheckLinks();
+          sidebarData.material.export_links.push('Fixture/Missing');
+          return doInstallMod();
+        }""")
+        include.click()
+        expect(labels).to_have_count(2)
+        expect(panel.locator('#export-review-links')).to_be_in_viewport()
+        expect(panel.locator('button.primary:visible')).to_have_text('Back to Mod tray')
+        expect(panel.locator('#export-review-confirm')).to_be_disabled()
+        expect(panel.locator('[data-joining]')).to_have_count(0)
+        assert not tab.evaluate('joins')
+        # Real refresh, held at its asynchronous skin availability check. No receipt or
+        # export action until it returns; a changed selection cannot earn a cue.
+        def release_status():
+            for _ in range(80):
+                if held:
+                    break
+                tab.wait_for_timeout(25)
+            assert len(held) == 1
+            held.pop().fulfill(json={'available': False, 'reasons':['Fixture']})
+
+        tab.evaluate('joins.length = 0; void recheckLinks(true)')
+        release_status()
+        include.click()
+        expect(labels).to_have_count(0)
+        expect(panel.locator('#export-review-confirm')).to_be_disabled()
+        tab.evaluate('sidebarData.first.selected = false')
+        release_status()
+        expect(panel.get_by_role('alert')).to_contain_text('Refresh the review')
+        expect(panel.get_by_role('alert')).to_be_in_viewport()
+        expect(panel.locator('button.primary:visible')).to_have_text('Refresh review')
+        expect(labels).to_have_count(0)
+        panel.locator('#export-review-refresh').click()
+        release_status()
+        include.click()
+        tab.keyboard.press('Escape')
+        release_status()
+        tab.wait_for_timeout(200)
+        expect(panel).to_be_hidden()
+        assert not tab.evaluate('joins')
+        assert not errors, errors
+        checks.append('A verified link joins once on the exact row in Full only; no replay, stale feedback or reopen after dismissal')
+    finally:
+        tab.close()
 
 
 def run_import_dialog_glyph_checks(context, url, report, checks):
