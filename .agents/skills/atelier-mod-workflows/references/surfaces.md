@@ -10,7 +10,7 @@ In a large Library folder, thumbnail work follows the visible range. A queued or
 
 For **Repatch a mod**, choose **Installed mods** for a folder check or **One package** for a specific input. A completed check is not an applied repair. Use **Save copies** for isolated proof. Selecting a different mode must not carry over consent to replace originals.
 
-For an export, distinguish **Activity → View this result** (the exact retained job, read-only) from **Review current export** (present edits). An unavailable job is not evidence of the most recent build. **This session** entries describe local work, not durable exported files. **Settings → Export & tools → Project defaults** can start reviews with **Export only**; do not infer the destination from a previous run.
+For an export, distinguish **Activity → View this result** (the exact retained job, read-only) from **Review current export** (present edits). An unavailable job is not evidence of the most recent build. **This session** entries describe local work, not durable exported files. **Settings → Export & tools → Project defaults** can start reviews with **Export only**; do not infer the destination from a previous run. In the current export pane, resolve overwrite inline with **Cancel**, **Keep both** if offered, or the explicit replace action. A finished build with a failed copy is not installed; recover from the receipt without losing the exported file. In the folder repair, the reviewed list can remain visible while saving; frozen rows are not editable and do not establish a successful outcome.
 
 | Task | Desktop entry → preview → save | Export or evidence |
 | --- | --- | --- |

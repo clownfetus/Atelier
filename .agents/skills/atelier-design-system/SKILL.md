@@ -24,6 +24,8 @@ Read this Markdown and its references in any agent that can access them. Client-
 
 5. For changed UI, apply the [combined interface, motion and accessibility review](references/design.md#combined-review) before treating the design as ready. Test the same task on base and candidate where possible: source review establishes intent, runtime checks establish behaviour, and neither substitutes for the other. Send release-gate evidence to Release Verification.
 
+6. For brand or state motion, compare against the [executable North Star and its acceptance criteria](../../../docs/north-star/README.md). Run `python tests/browser_smoke.py --north-star-only --report-dir <folder>`. The header's deliberate replay and a fresh, clean export can use the original assembly; reopened receipts, failures, and reduced motion must settle without replay. Existing dock geometry and safe recovery actions outrank decoration.
+
 ## Hard rules
 
 - Never treat a single desktop-width or dark-only screenshot as proof of 1024×768 layout, light+dark themes, Calm/Off modes, or OS reduced-motion compliance.

@@ -136,6 +136,7 @@ def _check(context, url, report, checks):
                     return {toolbarGap:tools.getBoundingClientRect().top+parseFloat(getComputedStyle(tools).paddingTop)-header.getBoundingClientRect().bottom>=12,
                       buttons:buttons.every(fits),height:Math.abs(buttons[0].offsetHeight-buttons[1].offsetHeight)<1,
                       ribbonGap:r.top-before.bottom>=12,children:[...ribbon.children].filter(el=>el.getClientRects().length).every(fits),
+                      artOwner:[...ribbon.children].filter(el=>el.getClientRects().length && el.matches('img,.continue-fallback')).length===1,
                       oneArt:[...ribbon.querySelectorAll(':scope > img, :scope > .continue-fallback')]
                         .filter(el=>el.getClientRects().length).length === 1,
                       tray:tray.scrollWidth<=tray.clientWidth+1};

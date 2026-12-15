@@ -1098,6 +1098,8 @@
         const home = node.parentNode;
         const placeholder = document.createComment('overwrite confirmation location');
         reset('Replace existing mod?', 'warning', {stageState:'none'});
+        overlay.dataset.decision = '';
+        panel.setAttribute('aria-modal', 'true');
         node.before(placeholder);
         inlineOverwrite = {node, group, home, placeholder};
         node.classList.add('north-inline-overwrite');

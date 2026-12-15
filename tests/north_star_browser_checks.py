@@ -24,7 +24,7 @@ def run(page):
     def start():
         page.evaluate("""() => {
           const asset={name:'Body material', game_rel:'Characters/Fixture/MI_Body', file_type:'material'};
-          window.northFixture={project:'North Star fixture', name:'North Star fixture',
+          window.northFixture={project:window.atelierProject(), modName:'North Star fixture',
             included:[asset], items:[asset], excluded:[], groups:[], profiles:[], skipped:0, copyToMods:false};
           AtelierExportReview.open(northFixture,{});
           AtelierExportReview.start(northFixture);
@@ -44,7 +44,7 @@ def run(page):
     expect(stage.locator("canvas.north-star-stage")).to_be_visible()
     expect(stage.locator("canvas.north-star-stage")).to_have_count(0, timeout=4000)
     assert page.locator('.export-review-modal[data-worklight]').count() == 0
-    page.get_by_role('button', name='Close', exact=True).click()
+    page.locator('.export-review-modal').get_by_role('button', name='Close', exact=True).click()
     page.locator("#export-last-result").evaluate("button=>button.click()")
     expect(stage.locator("canvas.north-star-stage")).to_have_count(0)
     start()
@@ -61,7 +61,7 @@ def run(page):
     start()
     finish(ok)
     expect(stage.locator("canvas.north-star-stage")).to_have_count(0)
-    page.get_by_role('button', name='Close', exact=True).click()
+    page.locator('.export-review-modal').get_by_role('button', name='Close', exact=True).click()
     page.emulate_media(reduced_motion="no-preference")
     page.evaluate("""() => {
       document.querySelector('#material-overlay').classList.add('active');

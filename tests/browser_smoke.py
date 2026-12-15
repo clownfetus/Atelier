@@ -139,6 +139,7 @@ def main():
     parser.add_argument('--navigation-only', action='store_true', help='Check project form recovery, selection focus and interruptible Workspace loading')
     parser.add_argument('--benchmark-journey-only', action='store_true',
                         help='Exercise filtered Library Back and nonmutating export review at three compact sizes')
+    parser.add_argument('--north-star-only', action='store_true', help='Check the canonical mark and its production handoffs')
     args = parser.parse_args()
     if args.a11y_only:
         from scoped_a11y_checks import assert_audit_dependency
@@ -193,6 +194,25 @@ def main():
                                               device_scale_factor=args.device_scale_factor)
                 context.route('**/api/**', fixtures)
                 context.route('https://**', lambda route: route.fulfill(json={}))
+                def north_star():
+                    from north_star_browser_checks import run as run_north_star_checks, run_shader as run_north_star_shader
+                    north_page = context.new_page()
+                    try:
+                        north_page.goto(url)
+                        run_north_star_checks(north_page)
+                        if run_north_star_shader(north_page):
+                            checks.append('North Star texture sweep compiles on WebGL and settles to the exact original preview pixels')
+                        checks.append('North Star: keyboard replay, one-shot export, quiet failure/reopen/reduced motion and inline confirmation')
+                    finally:
+                        north_page.close()
+
+                if args.north_star_only:
+                    north_star()
+                    assert not errors, errors
+                    (report / 'results.json').write_text(json.dumps({'checks': checks, 'page_errors': errors}, indent=2))
+                    for check in checks: print('PASS ' + check)
+                    browser.close(); return
+
                 if args.a11y_only:
                     from assembly_browser_checks import run_assembly_checks
                     from export_review_checks import run_export_review_checks
@@ -439,16 +459,7 @@ def main():
                     run_material_save_motion_checks(page, context, url, report, checks)
                     run_export_motion_checks(page, context, url, report, checks)
                     run_export_review_checks(page, context, url, report, checks)
-                    from north_star_browser_checks import run as run_north_star_checks, run_shader as run_north_star_shader
-                    north_page = context.new_page()
-                    try:
-                        north_page.goto(url)
-                        run_north_star_checks(north_page)
-                        if run_north_star_shader(north_page):
-                            checks.append('North Star texture sweep compiles on WebGL and settles to the exact original preview pixels')
-                        checks.append('North Star: keyboard replay, one-shot export, quiet failure/reopen/reduced motion and inline confirmation')
-                    finally:
-                        north_page.close()
+                    north_star()
                     run_viewport_loading_checks(page, context, url, report, checks)
                     run_viewport_motion_checks(page, context, url, report, checks)
                     assert not errors, errors
@@ -739,6 +750,7 @@ def main():
                 run_material_replacement_checks(page, context, url, report, checks)
                 from export_review_checks import run_export_review_checks
                 run_export_review_checks(page, context, url, report, checks)
+                north_star()
                 from fullskin_browser_checks import run_fullskin_checks
                 run_fullskin_checks(context, url, report, checks)
                 from skin_swapper_review_checks import run_skin_swapper_review_checks
