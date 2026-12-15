@@ -1009,9 +1009,22 @@
     row.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
     if (document.hidden || window.AtelierMotionPolicy?.mode() !== 'full' ||
         matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) return;
-    const settle = () => mark.removeAttribute('data-joining');
-    mark.addEventListener('animationend', settle, {once: true});
-    mark.addEventListener('animationcancel', settle, {once: true});
+    const halves = new Set(['::before', '::after']);
+    const finish = () => {
+      clearTimeout(deadline);
+      mark.removeEventListener('animationend', settle);
+      mark.removeEventListener('animationcancel', settle);
+      mark.removeAttribute('data-joining');
+    };
+    const settle = event => {
+      if (event.animationName !== 'export-link-stitch' || !halves.delete(event.pseudoElement)) return;
+      if (!halves.size) finish();
+    };
+    // Both pieces own their 180 ms animation. One end event (including
+    // after a slow frame) must not reset its peer's computed animation.
+    const deadline = setTimeout(finish, 600);
+    mark.addEventListener('animationend', settle);
+    mark.addEventListener('animationcancel', settle);
     mark.dataset.joining = '';
   }
   window.AtelierExportReview = {

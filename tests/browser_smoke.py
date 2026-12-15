@@ -749,6 +749,7 @@ def main():
                 from material_replacement_checks import run_material_replacement_checks
                 run_material_replacement_checks(page, context, url, report, checks)
                 from export_review_checks import run_export_review_checks
+                print("Browser stage: Export review", flush=True)
                 run_export_review_checks(page, context, url, report, checks)
                 north_star()
                 from fullskin_browser_checks import run_fullskin_checks
@@ -762,6 +763,7 @@ def main():
                 from empty_assets_motion_checks import run_empty_assets_motion_checks
                 run_empty_assets_motion_checks(page, context, url, report, checks)
                 from logo_motion_checks import run_logo_motion_checks
+                print("Browser stage: Logo replay", flush=True)
                 run_logo_motion_checks(page, context, url, report, checks)
                 from glyph_surfaces_checks import run_glyph_surfaces_checks
                 run_glyph_surfaces_checks(page, context, url, report, checks)
@@ -770,6 +772,7 @@ def main():
                 run_release_interface_checks(page, context, browser, url, report, checks)
 
                 from navigation_checks import run_navigation_checks
+                print("Browser stage: Navigation", flush=True)
                 run_navigation_checks(context, url, report, checks)
 
                 # Real backend CRUD, with encoded project header rather than a mock bridge.
@@ -855,8 +858,10 @@ def main():
                     assert stats[-1]['textures'] <= stats[0]['textures'], stats
                     checks.append('Real decoded GLB renders; three reopen/close cycles stop animation and release geometry')
                 from assembly_browser_checks import run_assembly_checks
+                print("Browser stage: Assembly", flush=True)
                 run_assembly_checks(context, url, report, checks)
                 from skin_vfx_browser_checks import run_skin_vfx_checks
+                print("Browser stage: Skin VFX", flush=True)
                 run_skin_vfx_checks(context, url, report, checks)
                 assert not errors, errors
 

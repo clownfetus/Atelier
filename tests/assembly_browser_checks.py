@@ -794,11 +794,16 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     view = tab.locator('#viewport-overlay')
     review = tab.locator('#export-review-overlay')
 
+    def after_two_frames(event=None):
+        tab.evaluate('''event => new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('Assembly did not paint two frames')), 6000);
+          if (event) window.dispatchEvent(new Event(event));
+          requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
+        })''', event)
+
     def model_point():
-        return tab.evaluate('''async () => {
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-          return __assembly.point();
-        }''')
+        after_two_frames()
+        return tab.evaluate('__assembly.point()')
 
     def pick_visual_diffuse():
         point = model_point()
@@ -849,7 +854,7 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     tab.emulate_media(reduced_motion='no-preference')
     show.press('Enter')
     expect(reveal_material).to_be_focused()
-    tab.evaluate("() => new Promise(resolve => {window.dispatchEvent(new Event('atelier:project-assets')); requestAnimationFrame(() => requestAnimationFrame(resolve));})")
+    after_two_frames('atelier:project-assets')
     expect(reveal_material).to_be_focused()
     expect(tab.locator('#assembly-material-context')).to_contain_text(material)
     returned = tab.locator('[data-library-returned]')
@@ -903,7 +908,7 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     show.press('Enter')
     expect(view).to_be_visible()
     expect(reveal).to_be_focused()
-    tab.evaluate("() => new Promise(resolve => {window.dispatchEvent(new Event('atelier:project-assets')); requestAnimationFrame(() => requestAnimationFrame(resolve));})")
+    after_two_frames('atelier:project-assets')
     expect(reveal).to_be_focused()
     after = tab.evaluate('__assembly.state()')
     assert all(before[key] == after[key] for key in ('surface','instance','mesh','form','selected','project','decodes'))

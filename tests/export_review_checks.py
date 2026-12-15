@@ -664,10 +664,23 @@ def run_linked_texture_feedback_checks(context, url, report, checks):
               window.dispatchEvent(new Event('atelier:preferences'));
             }
           }).observe(document.body, {subtree:true, attributes:true, attributeFilter:['data-joining']});
+          window.ends = []; window.firstEndKeptCue = null;
           document.addEventListener('animationstart', e => {
             if (e.animationName !== 'export-link-stitch') return;
-            joins.push([e.target.closest('li').querySelector('code').textContent, e.pseudoElement,
-              getComputedStyle(e.target, e.pseudoElement).animationDuration]);
+            joins.push([e.target.closest('li').querySelector('code').textContent, e.pseudoElement]);
+            if (joins.length === 1) {
+              // One pseudo-element may finish before the browser delivers
+              // all events for its peer. It must not cancel both halves.
+              e.target.dispatchEvent(new AnimationEvent('animationend', {
+                animationName: e.animationName, pseudoElement: e.pseudoElement, elapsedTime: .18,
+              }));
+              firstEndKeptCue = e.target.hasAttribute('data-joining');
+            }
+          });
+          document.addEventListener('animationend', e => {
+            if (e.animationName === 'export-link-stitch' && e.isTrusted) {
+              ends.push([e.pseudoElement, Math.round(e.elapsedTime * 1000)]);
+            }
           });
         }""")
         panel = tab.locator('.export-review-modal')
@@ -678,7 +691,7 @@ def run_linked_texture_feedback_checks(context, url, report, checks):
             tab.emulate_media(reduced_motion='reduce' if reduced else 'no-preference',
                               forced_colors='active' if forced else 'none')
             tab.locator('#settings-motion').select_option(mode, force=True)
-            tab.evaluate('joins.length = 0; recheckLinks()')
+            tab.evaluate('joins.length = 0; ends.length = 0; firstEndKeptCue = null; recheckLinks()')
             expect(include).to_have_accessible_description('2 linked textures needed for export.')
             include.click()
             expect(labels).to_have_count(2)
@@ -687,9 +700,12 @@ def run_linked_texture_feedback_checks(context, url, report, checks):
             expect(panel).to_have_accessible_description('T Texture included Fixture/T')
             # Wait through the entire one-shot, including in modes where nothing should move.
             tab.wait_for_function("!document.querySelector('.export-review-stitch[data-joining]')")
-            expected = [['Fixture/T', side, '0.18s'] for side in ('::after', '::before')]
-            actual = sorted(tab.evaluate('joins'))
-            assert actual == (expected if mode == 'full' and not reduced and not forced else []), (mode, reduced, forced, actual)
+            animated = mode == 'full' and not reduced and not forced
+            expected = [['Fixture/T', side] for side in ('::after', '::before')]
+            actual, ended, early = tab.evaluate('[joins, ends, firstEndKeptCue]')
+            assert sorted(actual) == (expected if animated else []), (mode, reduced, forced, actual)
+            assert early is (True if animated else None), (mode, reduced, forced, early)
+            assert sorted(ended) == ([['::after', 180], ['::before', 180]] if animated else []), ended
             panel.screenshot(path=str(report / ('linked-row-' + ('forced' if forced else 'reduced' if reduced else mode) + '.png')))
             panel.locator('#export-review-refresh').click()
             expect(labels).to_have_count(0)

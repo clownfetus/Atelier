@@ -27,11 +27,22 @@ def run_suite(suite):
     folder.mkdir(parents=True, exist_ok=True)
     # An interrupted/retried run must never consume an older passing receipt.
     (folder / 'results.json').unlink(missing_ok=True)
-    process = subprocess.run([sys.executable, str(ROOT / 'tests/browser_smoke.py'), '--report-dir', str(folder), *flags],
-                             cwd=ROOT, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=1200)
-    (folder / 'run.log').write_text(process.stdout + process.stderr, encoding='utf-8')
+    log = folder / 'run.log'
+    # The consolidated full journey is larger than the older browser suite.
+    # Keep focused budgets unchanged and persist progress even on timeout.
+    timeout = 2100 if name == 'full' else 1200
+    try:
+        with log.open('w', encoding='utf-8') as stream:
+            process = subprocess.run(
+                [sys.executable, '-u', str(ROOT / 'tests/browser_smoke.py'), '--report-dir', str(folder), *flags],
+                cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, text=True,
+                encoding='utf-8', errors='replace', timeout=timeout,
+            )
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(f'Browser gate timed out: {name} after {timeout}s\n' +
+                           log.read_text(encoding='utf-8', errors='replace')[-8000:]) from error
     if process.returncode:
-        raise RuntimeError(f'Browser gate failed: {name}\n' + process.stdout[-4000:] + process.stderr[-4000:])
+        raise RuntimeError(f'Browser gate failed: {name}\n' + log.read_text(encoding='utf-8', errors='replace')[-8000:])
     result = json.loads((folder / 'results.json').read_bytes())
     if not result.get('checks') or result.get('page_errors'):
         raise ValueError('Browser gate failed: ' + name)
