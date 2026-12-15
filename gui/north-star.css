@@ -1,0 +1,87 @@
+/* North Star effects live on the surface whose state actually changed. */
+#topbar .studio-brand[role=button]:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 3px;
+  border-radius: var(--studio-shape-small);
+}
+.north-star-stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.export-review-stage[data-north-star=playing] > svg { visibility: hidden; }
+@media (min-height: 540px) {
+  .export-review-overlay[data-north-anchored] {
+    align-items: flex-start;
+    padding-block-start: clamp(12px, var(--export-handoff-top), calc(100dvh - 400px));
+  }
+  .export-review-overlay[data-north-anchored] .export-review-modal {
+    max-height: calc(100dvh - clamp(12px, var(--export-handoff-top), calc(100dvh - 400px)) - 12px);
+  }
+}
+.north-question {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--studio-shape-small);
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+.north-question h2 { margin: 0; }
+.north-question .modal-row { flex-wrap: wrap; }
+#material-overlay[data-north-open] > .mat-modal { animation: none; }
+#repatch-overlay .repatch-head, #repatch-overlay .repatch-batch { flex-shrink: 0; }
+#repatch-overlay .repatch-body { overflow-anchor: none; overscroll-behavior: contain; }
+#repatch-result { position: relative; isolation: isolate; }
+#repatch-result > .north-repair-hold { pointer-events: none; opacity: .72; }
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  :root[data-motion-mode=full] #repatch-result.north-repair-complete::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background: radial-gradient(ellipse 120px 38px at 7% 6%, #ffc65c78, #ff783026 58%, transparent);
+    animation: north-repair-contact 420ms ease-out both;
+  }
+  @keyframes north-repair-contact { from {opacity:.82} to {opacity:0} }
+}
+#material-overlay[data-north-answer] .mat-modal > :is(.mat-body,.mat-foot,.shared-banner) { display:none; }
+#material-overlay[data-north-answer] #mat-close { visibility:hidden; }
+#viewport-materials:has(> .north-question) > :not(.north-question) { display:none; }
+#viewport-overlay.active #viewport-stage[data-north-textures] #viewport-texture-backlight:not([hidden])::before {
+  display: none;
+}
+#confirm-overwrite-overlay.north-inline-overwrite {
+  position: static;
+  background: transparent;
+  backdrop-filter: none;
+  animation: none;
+}
+#confirm-overwrite-overlay.north-inline-overwrite > .modal {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+  animation: none;
+}
+#confirm-overwrite-overlay.north-inline-overwrite h2 { display: none; }
+@media (min-height: 540px) {
+  #repatch-overlay[data-north-anchored] {
+    align-items: flex-start;
+    padding-block-start: clamp(12px, var(--repatch-handoff-top), calc(100dvh - 510px));
+  }
+  #repatch-overlay[data-north-anchored] .repatch-modal {
+    max-height: calc(100dvh - clamp(12px, var(--repatch-handoff-top), calc(100dvh - 510px)) - 12px);
+  }
+  #repatch-overlay[data-north-anchored] .repatch-body { min-height:0; }
+}

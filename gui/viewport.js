@@ -10,7 +10,7 @@ import './viewport-skinning.js';
 import { createPreviewGltfLoader } from './viewport-preview-gltf.js';
 import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
-import { createViewportFloor } from './viewport-effects.js';
+import { createViewportFloor, paintNorthScan } from './viewport-effects.js';
 import { galleryShade } from './viewport-gallery.js';
 import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, addLunaEyeAtlasUV, repairCollapsedPreviewNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, usesTorchHeat, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { loadWarlockStar } from './viewport-warlock.js';
@@ -52,7 +52,16 @@ let animation, skinVfx, lastFrame = 0;
 let materialTask = null;
 let materialLoad = null;
 const textureBacklightBatches = new Set();
+let textureScan = null;
+function stopTextureScan() {
+  if (!textureScan) return;
+  textureScan = null;
+  paintNorthScan(0);
+  delete $('viewport-stage').dataset.northTextures;
+  invalidateFrame();
+}
 function clearTextureBacklight() {
+  stopTextureScan();
   textureBacklightBatches.clear();
   $('viewport-texture-backlight').hidden = true;
 }
@@ -294,7 +303,8 @@ async function canLeave() {
     modelMenu.open = false;
     if (restore) modelMenu.querySelector('summary').focus({preventScroll:true});
   }
-  return await window.AtelierDialog.confirm({title:'Discard preview recolours?', body:'Discard unsaved preview recolours?', tone:'danger', confirmLabel:'Discard'})
+  return await window.AtelierDialog.confirm({title:'Discard preview recolours?', body:'Discard unsaved preview recolours?', tone:'danger', confirmLabel:'Discard',
+    owner:$('viewport-materials')})
     && gen === generation && project === viewportProject && !saving;
 }
 
@@ -441,6 +451,7 @@ function init() {
   buildEnvironment();
   window.addEventListener('pagehide', () => environment?.dispose(), {once:true});
   canvas.addEventListener('webglcontextlost', event => {
+    stopTextureScan();
     event.preventDefault();
     contextLost = true;
     stopFrames();
@@ -678,13 +689,23 @@ function animate(now) {
     if(object.paired?.root.visible)updateWeapon(object.paired,object.paired.binding);
   }
   controls.update();
+  let scanning = false;
+  if (textureScan) {
+    const t = (now - textureScan.start) / 1120;
+    if (t >= 1 || window.AtelierNorthContinuity?.mode() !== 'full') stopTextureScan();
+    else {
+      const gain = Math.min(1, t*12, (1-t)*7);
+      paintNorthScan(Math.max(0,gain), t*1.38-.17, renderer.getPixelRatio());
+      scanning = true;
+    }
+  }
   const moving = inspection.render();
   skinVfx.drawGuide(camera, $('viewport-showcase').getAttribute('aria-pressed') !== 'true');
-  if (moving || animation.playing()) invalidateFrame();
+  if (moving || scanning || animation.playing()) invalidateFrame();
   if (!raf) lastFrame = 0;
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopFrames();
+  if (document.hidden) { stopTextureScan(); stopFrames(); }
   else invalidateFrame();
 });
 
@@ -1955,8 +1976,15 @@ async function loadMaterialSet(skinId, load, additions=null) {
   textureBacklightBatches.add(backlightBatch);
   const backlight = $('viewport-texture-backlight');
   backlight.hidden = false;
+  if (!textureScan && canRender() && modelRoot?.children.length &&
+      textureBacklightBatches.size === 1 && window.AtelierNorthContinuity?.mode() === 'full') {
+    textureScan = {start:performance.now(), token:backlightBatch};
+    $('viewport-stage').dataset.northTextures = '';
+    invalidateFrame();
+  }
   const results = await Promise.allSettled(texJobs.map(p => p.finally(() => { done++; tick(); }))).finally(() => {
     textureBacklightBatches.delete(backlightBatch);
+    if (textureScan?.token === backlightBatch) stopTextureScan();
     backlight.hidden = !textureBacklightBatches.size;
   });
   if (spinner) spinner.remove();
@@ -3022,3 +3050,9 @@ function workspaceSkinId() {
 }
 
 window.AtelierViewport = { open, openMesh, close, mount, canShowOnModel, showLibraryAsset, hasPendingEdits, focusPendingEdits,captureModPoster, reloadMaterials, hotReloadTexture, workspaceSkinId, label:materialLabel };
+
+// Pointer or keyboard interaction takes precedence over the load reveal.
+$('viewport-box').addEventListener('pointerdown', stopTextureScan, true);
+$('viewport-box').addEventListener('keydown', stopTextureScan, true);
+window.addEventListener('atelier:preferences', stopTextureScan);
+window.addEventListener('pagehide', stopTextureScan);

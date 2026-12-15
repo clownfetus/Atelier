@@ -669,7 +669,9 @@ def run_export_review_glyph_checks(context, url, report, checks):
         tab.evaluate("AtelierExportReview.finish(reviewSnapshot, {ok:true, pak_path:'D:/Fixture/Glyph.pak', applied:[], skipped:[]})")
         done = tab.evaluate(f"({{same: {stage}.querySelector('svg') === reviewSvg, state: {stage}.dataset.glyphState, staging: AtelierExportReview.staging('success')}})")
         assert done == {'same': False, 'state': 'success', 'staging': True}, done
-        assert tab.locator('.export-review-modal').get_attribute('data-worklight') == 'full'
+        assert tab.locator('.export-review-stage canvas.north-star-stage').is_visible()
+        assert tab.locator('.export-review-modal').get_attribute('data-worklight') is None
+        tab.locator('.export-review-stage canvas.north-star-stage').wait_for(state='detached', timeout=4000)
         # Complete has short holds of its own, so wait until nothing has changed for longer than any of them.
         for _ in range(12):
             if tab.evaluate(settled.replace('250', '800')):
@@ -680,7 +682,7 @@ def run_export_review_glyph_checks(context, url, report, checks):
         probe = tab.evaluate("(c)=>{const d=document.createElement('div');d.style.color=c;document.body.append(d);const v=getComputedStyle(d).color;d.remove();return v}", halo[0])
         assert probe == tab.evaluate("(c)=>{const d=document.createElement('div');d.style.color=c;document.body.append(d);const v=getComputedStyle(d).color;d.remove();return v}", halo[1]), halo
         tab.locator('.export-review-modal').screenshot(path=str(report / 'export-review-glyph-success.png'))
-        checks.append('Export review: busy carries on through checking and building, then the finished glyph sits still while a single Worklight pulse marks a clean result')
+        checks.append('Export review: busy carries on through checking and building, then a single North Star assembly hands off to the still finished glyph')
 
         # A reopened result is still.
         tab.keyboard.press('Escape')

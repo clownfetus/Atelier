@@ -3,7 +3,19 @@
   'use strict';
   let overlay, panel, banner, koStamp, body, title, count, report, actions, opener, stageHost, glyph = null;
   let current = null, busy = false, lastResult = null, preferredFormat = 'standard', includeReleaseKit = false, bannerToken = 0;
-  let hiddenByUser = false, glyphStill = false;
+  let hiddenByUser = false, glyphStill = false, endNorthStar = null;
+  let bannerOwner = null, bannerSource = '', inlineOverwrite = null;
+  function restoreOverwrite() {
+    if (!inlineOverwrite) return;
+    const {node, home, group, placeholder} = inlineOverwrite;
+    node.classList.remove('active', 'north-inline-overwrite');
+    group.setAttribute('role','alertdialog');
+    group.setAttribute('aria-modal','true');
+    if (placeholder.parentNode === home) placeholder.replaceWith(node);
+    else home.append(node);
+    inlineOverwrite = null;
+  }
+  function settleNorthStar() { endNorthStar?.(); endNorthStar = null; }
   const receiptButtons = [];
 
   function el(tag, text, className) {
@@ -37,6 +49,7 @@
     header.addEventListener('animationcancel', clearWorklight);
     window.addEventListener('atelier:preferences', () => panel.removeAttribute('data-worklight'));
     title = el('h2'); title.id = 'export-review-title';
+    title.setAttribute('aria-live', 'polite');
     count = el('span', undefined, 'export-review-count'); count.hidden = true;
     header.append(title, count);
     const content = el('div', undefined, 'export-review-content');
@@ -109,7 +122,10 @@
   }
   function closeDialog() {
     if (!overlay.classList.contains('active')) return;
+    settleNorthStar();
     overlay.classList.remove('active');
+    delete overlay.dataset.northAnchored;
+    overlay.style.removeProperty('--export-handoff-top');
     panel.removeAttribute('data-worklight');
     announce();
     if (opener?.getClientRects().length && !opener.disabled) opener.focus();
@@ -118,7 +134,12 @@
   }
   function updateBanner(snapshot, state) {
     const token = ++bannerToken;
-    banner.hidden = true; banner.style.removeProperty('--export-banner');
+    if (snapshot !== bannerOwner) {
+      bannerOwner = snapshot;
+      bannerSource = '';
+      banner.hidden = true;
+      banner.style.removeProperty('--export-banner');
+    }
     koStamp.hidden = true; koStamp.style.removeProperty('--export-ko');
     const items = snapshot?.included || [];
     const heroes = new Set(), skins = new Set();
@@ -149,12 +170,13 @@
       if (token !== bannerToken) return;
       const loaded = probe.getAttribute('src');
       if (loaded) {
+        bannerSource = loaded;
         banner.style.setProperty('--export-banner', `url("${loaded}")`);
         banner.hidden = false;
       }
     };
     probe.onerror = next;
-    next();
+    if (!bannerSource) next();
     if (singleHero && (state === 'success' || state === 'warning')) {
       const koUrl = '/api/catalogue/hero/' + hero + '/kill';
       const koProbe = new Image(); koProbe.decoding = 'async';
@@ -168,6 +190,9 @@
     }
   }
   function reset(heading, state, {stageState = state, result = false, worklight = false} = {}) {
+    settleNorthStar();
+    restoreOverwrite();
+    if (state === 'review') { delete overlay.dataset.northAnchored; overlay.style.removeProperty('--export-handoff-top'); }
     title.textContent = heading; body.replaceChildren(); actions.replaceChildren();
     count.hidden = true; report.hidden = true; report.replaceChildren();
     panel.classList.toggle('export-review-result', result);
@@ -175,8 +200,12 @@
     panel.dataset.state = state; panel.setAttribute('aria-busy', String(state === 'busy'));
     updateBanner(current?.snapshot, state);
     panel.removeAttribute('data-worklight');
+    const working = glyph?.state === 'busy';
     showStage(stageState, result);
-    if (worklight && current?.fresh) {
+    if (worklight && working && current?.fresh && overlay.classList.contains('active')) {
+      endNorthStar = window.AtelierNorthStar?.playStage(stageHost);
+    }
+    if (worklight && current?.fresh && !endNorthStar) {
       const mode = window.AtelierMotionPolicy?.mode();
       if (['full','calm'].includes(mode) && !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) panel.dataset.worklight = mode;
     }
@@ -854,7 +883,22 @@
     },
     confirmOverwrite(snapshot, prompt) {
       if (current?.snapshot !== snapshot) return false;
-      const openPrompt = () => { closeDialog(); prompt(); };
+      const openPrompt = () => {
+        const node = document.getElementById('confirm-overwrite-overlay');
+        const group = node?.firstElementChild;
+        if (!group || !overlay.classList.contains('active')) { closeDialog(); prompt(); return; }
+        const home = node.parentNode;
+        const placeholder = document.createComment('overwrite confirmation location');
+        reset('Replace existing mod?', 'warning', {stageState:'none'});
+        node.before(placeholder);
+        inlineOverwrite = {node, group, home, placeholder};
+        node.classList.add('north-inline-overwrite');
+        group.setAttribute('role','group');
+        group.removeAttribute('aria-modal');
+        body.append(node);
+        prompt();
+        window.AtelierNorthContinuity?.acknowledge(group);
+      };
       if (hiddenByUser) {
         current.resume = openPrompt;
         updateReceipt('Review overwrite');
@@ -901,10 +945,16 @@
     finish(snapshot, result) {
       if (current?.snapshot !== snapshot) return;
       const visible = overlay.classList.contains('active');
+      const oldTop = visible ? panel.getBoundingClientRect().top : null;
       busy = false; current.resume = null; current.result = result; current.fresh = visible; lastResult = current;
+      if (oldTop !== null) { overlay.dataset.northAnchored = ''; overlay.style.setProperty('--export-handoff-top', oldTop + 'px'); }
       updateReceipt(resultLabel(result));
       renderResult();
-      if (visible) show();
+      current.fresh = false;
+      if (visible) {
+        show();
+        window.AtelierNorthContinuity?.acknowledge(body);
+      }
     },
     isBusy: () => busy,
     // The toast carries feedback for a hidden job. The stage displays the settled receipt on reopen.

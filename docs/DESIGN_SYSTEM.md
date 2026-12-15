@@ -139,6 +139,9 @@ Use 120ms (`--studio-motion-fast`) for small state changes and 200ms (`--studio-
 
 ## Continuity and presentation preferences
 
+Use the [executable North Star and its interaction acceptance criteria](north-star/README.md) for every UI change. Keep the owning surface in place and make the existing state readable without motion.
+
+
 `continuity.js` opens the replaced grid container out of the side you're travelling
 from, 6px over 280ms, mirrored for Back/parent navigation; the old grid goes at once.
 Feature-detected View Transitions connect

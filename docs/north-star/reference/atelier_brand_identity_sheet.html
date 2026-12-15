@@ -1,0 +1,2044 @@
+<!doctype html>
+<html lang="en-GB" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Atelier — Brand Identity Sheet (AI-Era Edition)</title>
+<style>
+/* ==========================================================================
+   Atelier Brand Identity Sheet — Google AI-Era + Ben-Day Halftone System
+   ========================================================================== */
+@property --ai-glow-angle {
+  syntax: "<angle>";
+  initial-value: 135deg;
+  inherits: false;
+}
+
+:root {
+  color-scheme: dark;
+  --font-display: "Google Sans Flex", "Google Sans", "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --font-body: "Google Sans Text", "Google Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, monospace;
+
+  --tracking-display: -0.03em;
+  --tracking-heading: -0.02em;
+  --tracking-ui: -0.01em;
+
+  /* Stark Neutral Canvas & Frosted Surfaces (Dark Mode) */
+  --surface-canvas: #000000;
+  --surface-stage: #03060E;
+  --surface-card: rgba(18, 20, 27, 0.78);
+  --surface-card-solid: #0E1118;
+  --surface-pill: rgba(24, 27, 36, 0.80);
+  --surface-pill-hover: rgba(36, 41, 54, 0.94);
+
+  --text-primary: #F5F7FB;
+  --text-secondary: rgba(235, 240, 250, 0.70);
+  --text-muted: rgba(235, 240, 250, 0.48);
+
+  --border-hairline: rgba(255, 255, 255, 0.11);
+  --border-specular: rgba(255, 255, 255, 0.24);
+
+  --accent-cobalt: #2B7FFF;
+  --accent-cyan: #69C9FF;
+  --accent-emerald: #00C868;
+  --accent-amber: #FF8A00;
+  --complete: #5CFFE0;
+  --danger: #FF5D8F;
+
+  --on-primary: #060911;
+  --primary-bg: #F5F7FB;
+
+  --uplight-cobalt: radial-gradient(95% 68% at 50% 106%, rgba(43, 127, 255, 0.40) 0%, rgba(28, 66, 178, 0.14) 54%, transparent 84%);
+  --uplight-emerald: radial-gradient(95% 68% at 50% 106%, rgba(0, 200, 104, 0.32) 0%, rgba(56, 226, 232, 0.10) 54%, transparent 84%);
+  --uplight-amber: radial-gradient(95% 68% at 50% 106%, rgba(255, 138, 0, 0.34) 0%, rgba(255, 93, 143, 0.12) 54%, transparent 84%);
+  --rim-cobalt: linear-gradient(90deg, transparent, rgba(110, 175, 255, 0.75), transparent);
+
+  /* Transient Prismatic Four-Colour Spectrum (Invocation / Hover Only) */
+  --grad-spectrum-conic: conic-gradient(
+    from var(--ai-glow-angle),
+    #2b7fff 0deg,
+    #69c9ff 55deg,
+    #00b853 115deg,
+    #ffc700 185deg,
+    #ff453a 255deg,
+    #ff5d8f 305deg,
+    #2b7fff 360deg
+  );
+
+  --radius-pill: 9999px;
+  --radius-card: 28px;
+  --radius-inner: 20px;
+
+  --ease-expressive: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-calm: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-fast: 180ms;
+  --dur-medium: 360ms;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --surface-canvas: #FFFFFF;
+  --surface-stage: #F6F8FC;
+  --surface-card: rgba(247, 249, 255, 0.88);
+  --surface-card-solid: #F4F7FC;
+  --surface-pill: rgba(255, 255, 255, 0.90);
+  --surface-pill-hover: rgba(238, 243, 255, 0.98);
+
+  --text-primary: #111318;
+  --text-secondary: rgba(17, 19, 24, 0.68);
+  --text-muted: rgba(17, 19, 24, 0.50);
+
+  --border-hairline: rgba(17, 19, 24, 0.09);
+  --border-specular: rgba(17, 19, 24, 0.20);
+
+  --accent-cobalt: #2B7FFF;
+  --accent-cyan: #0088CC;
+  --accent-emerald: #00995E;
+  --accent-amber: #D44800;
+  --complete: #00995E;
+  --danger: #D92B6B;
+
+  --on-primary: #FFFFFF;
+  --primary-bg: #111318;
+
+  --uplight-cobalt: radial-gradient(95% 68% at 50% 108%, rgba(132, 152, 255, 0.30) 0%, rgba(188, 206, 255, 0.12) 55%, transparent 84%);
+  --uplight-emerald: radial-gradient(95% 68% at 50% 108%, rgba(56, 226, 232, 0.26) 0%, rgba(0, 184, 83, 0.10) 55%, transparent 84%);
+  --uplight-amber: radial-gradient(95% 68% at 50% 108%, rgba(255, 178, 102, 0.32) 0%, rgba(255, 194, 226, 0.14) 55%, transparent 84%);
+  --rim-cobalt: linear-gradient(90deg, transparent, rgba(43, 127, 255, 0.55), transparent);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  overflow-x: clip;
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+  font: 14px/1.58 var(--font-body);
+  letter-spacing: var(--tracking-ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+.sheet {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 36px 24px 72px;
+  display: grid;
+  gap: 32px;
+}
+
+/* ==========================================================================
+   Top Masthead & Toolbar
+   ========================================================================== */
+.masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.brand-lockup canvas {
+  width: 52px;
+  height: 36px;
+  border-radius: 10px;
+  flex: none;
+}
+
+.brand-wordmark {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.brand-wordmark h1 {
+  font-family: var(--font-display);
+  font-size: clamp(28px, 3.6vw, 40px);
+  font-weight: 600;
+  letter-spacing: var(--tracking-display);
+  line-height: 1.05;
+  margin: 0;
+}
+
+.version-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-pill);
+  border: 1px solid var(--border-hairline);
+}
+
+.masthead-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Prismatic Invocation Pill Wrapper */
+@keyframes ai-spin-spectrum {
+  to { --ai-glow-angle: 495deg; }
+}
+
+.prism-shell {
+  position: relative;
+  display: inline-flex;
+  padding: 1.5px;
+  border-radius: var(--radius-pill);
+  background: var(--border-hairline);
+  isolation: isolate;
+}
+
+.prism-shell::before,
+.prism-shell::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: var(--grad-spectrum-conic);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-medium) var(--ease-calm);
+}
+
+.prism-shell::before { z-index: 0; }
+.prism-shell::after {
+  inset: -7px;
+  z-index: -1;
+  filter: blur(16px);
+}
+
+.prism-shell:hover::before,
+.prism-shell:focus-within::before,
+.prism-shell.is-active::before {
+  opacity: 0.95;
+  animation: ai-spin-spectrum 4s linear infinite;
+}
+
+.prism-shell:hover::after,
+.prism-shell:focus-within::after,
+.prism-shell.is-active::after {
+  opacity: 0.45;
+  animation: ai-spin-spectrum 4s linear infinite;
+}
+
+button, select.pill-select {
+  appearance: none;
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 18px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-pill);
+  background: var(--surface-pill);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  color: var(--text-primary);
+  font: 500 13px var(--font-body);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-calm),
+              border-color var(--dur-fast) var(--ease-calm),
+              transform var(--dur-fast) var(--ease-expressive);
+}
+
+select.pill-select {
+  padding-right: 34px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-secondary) 50%),
+                    linear-gradient(135deg, var(--text-secondary) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+button.primary {
+  background: var(--primary-bg);
+  color: var(--on-primary);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  button:not(.primary):hover,
+  select.pill-select:hover {
+    background-color: var(--surface-pill-hover);
+    border-color: var(--border-specular);
+  }
+}
+
+button:active { transform: scale(0.96); }
+
+button:focus-visible,
+select.pill-select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 3px;
+}
+
+/* ==========================================================================
+   Section Headers & Layout Primitives
+   ========================================================================== */
+.section-block {
+  display: grid;
+  gap: 16px;
+}
+
+.section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.section-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.section-num {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-cyan);
+}
+
+.section-header h2 {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: var(--tracking-heading);
+  margin: 0;
+}
+
+.section-desc {
+  font-size: 13px;
+  color: var(--text-secondary);
+  max-width: 64ch;
+  margin: 0;
+}
+
+/* Squircle Cards with Ambient Uplighting (Zero Heavy Drop Shadows) */
+.card {
+  position: relative;
+  background: var(--surface-card);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-card);
+  padding: 24px;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.card.uplight-cobalt::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--uplight-cobalt);
+  pointer-events: none;
+}
+
+.card.uplight-cobalt::after {
+  content: "";
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  bottom: 0;
+  height: 1.5px;
+  background: var(--rim-cobalt);
+  pointer-events: none;
+}
+
+.card h3 {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin: 0 0 6px;
+}
+
+.card p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* ==========================================================================
+   01. Hero Signature Mark Showcase
+   ========================================================================== */
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  background: var(--surface-stage);
+}
+
+.hero-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: var(--surface-stage);
+  min-height: 360px;
+  cursor: pointer;
+}
+
+.hero-stage canvas {
+  width: 100%;
+  max-width: 680px;
+  display: block;
+  aspect-ratio: 680 / 410;
+}
+
+.stage-badge {
+  position: absolute;
+  top: 18px;
+  left: 20px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--complete);
+  padding: 5px 13px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-pill);
+  border: 1px solid var(--border-hairline);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  pointer-events: none;
+}
+
+.stage-hint {
+  position: absolute;
+  bottom: 16px;
+  right: 20px;
+  font-size: 12px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.hero-meta {
+  position: relative;
+  padding: 28px;
+  background: var(--surface-card);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-left: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+  isolation: isolate;
+}
+
+.hero-meta::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--uplight-cobalt);
+  pointer-events: none;
+}
+
+.hero-meta h3 {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin: 0 0 8px;
+}
+
+.hero-meta p {
+  color: var(--text-secondary);
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.anatomy-list {
+  display: grid;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.anatomy-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.dot-pip {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-top: 5px;
+  flex: none;
+}
+
+.anatomy-item strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.anatomy-item span {
+  color: var(--text-secondary);
+  display: block;
+  font-size: 12.5px;
+}
+
+/* ==========================================================================
+   02. Logo Architecture, Construction Grid & Lockups
+   ========================================================================== */
+.arch-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 18px;
+}
+
+.blueprint-box {
+  background: var(--surface-stage);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-inner);
+  padding: 18px;
+  display: grid;
+  place-items: center;
+  margin-top: 14px;
+}
+
+.blueprint-box svg {
+  width: 100%;
+  max-width: 460px;
+  height: auto;
+  display: block;
+}
+
+.spec-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.spec-pill {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-pill);
+  border: 1px solid var(--border-hairline);
+}
+
+.lockup-stack {
+  display: grid;
+  gap: 14px;
+}
+
+.lockup-row {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+  padding: 16px 18px;
+  border-radius: var(--radius-inner);
+  background: var(--surface-stage);
+  border: 1px solid var(--border-hairline);
+}
+
+.lockup-preview {
+  height: 74px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-hairline);
+}
+
+.lockup-preview.dark-tile { background: #03060E; }
+.lockup-preview.light-tile { background: #FFFFFF; border-color: rgba(17,19,24,0.12); }
+
+.lockup-info strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+
+.lockup-info span {
+  display: block;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+/* ==========================================================================
+   03. Hue-Shifted Colour System & Jewel-Tone Halftone Swatches
+   ========================================================================== */
+.color-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.swatch-family {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.halftone-chip {
+  height: 82px;
+  border-radius: var(--radius-inner);
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: flex-end;
+  padding: 10px 14px;
+}
+
+.halftone-chip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, var(--chip-dot, rgba(255,255,255,0.6)) 1.5px, transparent 1.7px);
+  background-size: 8px 8px;
+  transform: rotate(26deg) scale(1.35);
+  mask-image: linear-gradient(135deg, transparent 15%, rgba(0,0,0,0.9) 95%);
+  -webkit-mask-image: linear-gradient(135deg, transparent 15%, rgba(0,0,0,0.9) 95%);
+  pointer-events: none;
+}
+
+.halftone-chip span {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  color: #FFFFFF;
+  text-shadow: 0 1px 6px rgba(0,0,0,0.55);
+}
+
+.swatch-list {
+  display: grid;
+  gap: 7px;
+}
+
+.swatch-btn {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  justify-content: space-between;
+  background: var(--surface-stage);
+  border: 1px solid var(--border-hairline);
+  font-size: 12px;
+}
+
+.swatch-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.swatch-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid rgba(255,255,255,0.22);
+  flex: none;
+}
+
+.swatch-name {
+  color: var(--text-primary);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swatch-hex {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  flex: none;
+}
+
+/* ==========================================================================
+   04 & 05. Halftone Optics & Perceptual Energy States
+   ========================================================================== */
+.energy-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.energy-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.energy-tag {
+  display: inline-flex;
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-pill);
+  color: var(--text-secondary);
+}
+
+.energy-card.state-mono::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--uplight-cobalt);
+  pointer-events: none;
+}
+
+.energy-card.state-complete::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--uplight-emerald);
+  pointer-events: none;
+}
+
+.halftone-spec-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.metric-tile {
+  padding: 16px 18px;
+  border-radius: var(--radius-inner);
+  background: var(--surface-stage);
+  border: 1px solid var(--border-hairline);
+}
+
+.metric-val {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  margin-bottom: 2px;
+}
+
+.metric-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* ==========================================================================
+   06. Typography, Shape Language & Live UI Specimens
+   ========================================================================== */
+.ui-showcase-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 18px;
+}
+
+.type-rows {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.type-row {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.type-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.type-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.type-sample-display {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: var(--tracking-display);
+  line-height: 1.15;
+}
+
+.type-sample-body {
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.type-sample-mono {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--accent-cyan);
+}
+
+/* Live Interactive UI Specimens */
+.specimen-stack {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+/* Specimen A: Prismatic Ask Pill */
+.ask-pill-wrap {
+  width: 100%;
+}
+
+.ask-pill {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 8px 6px 18px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-card-solid);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ask-pill input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: 14px var(--font-body);
+  outline: none;
+}
+
+.ask-pill input::placeholder {
+  color: var(--text-muted);
+}
+
+.ask-send {
+  min-height: 38px;
+  padding: 0 16px;
+  font-size: 12.5px;
+}
+
+/* Specimen B: Active Reasoning Task Card with Morphing Pill-to-Dot Loader */
+.task-specimen {
+  position: relative;
+  padding: 18px 20px;
+  border-radius: 24px;
+  background: var(--surface-card-solid);
+  border: 1px solid var(--border-hairline);
+  overflow: hidden;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.task-specimen::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--uplight-cobalt);
+  pointer-events: none;
+}
+
+.morph-loader {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+@keyframes pill-morph {
+  0%, 100% { width: 22px; background: #2B7FFF; }
+  50% { width: 8px; background: #69C9FF; }
+}
+
+@keyframes dot-pulse {
+  0%, 100% { transform: scale(0.85); opacity: 0.55; }
+  50% { transform: scale(1.15); opacity: 1; }
+}
+
+.morph-bar {
+  height: 8px;
+  width: 22px;
+  border-radius: var(--radius-pill);
+  background: #2B7FFF;
+  animation: pill-morph 1.8s var(--ease-expressive) infinite;
+}
+
+.morph-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #69C9FF;
+  animation: dot-pulse 1.8s var(--ease-expressive) infinite 0.3s;
+}
+
+/* Specimen C: App Icon & Compact Status Badge */
+.icon-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.app-icon-tile {
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  background: #03060E;
+  border: 1px solid rgba(255,255,255,0.16);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.status-chip-demo {
+  flex: 1;
+  min-width: 190px;
+  padding: 10px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-card-solid);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* ==========================================================================
+   07. Do / Don't Guardrails
+   ========================================================================== */
+.guardrail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.guardrail-list {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+  display: grid;
+  gap: 10px;
+}
+
+.guardrail-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.badge-do, .badge-dont {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  margin-top: 2px;
+  flex: none;
+}
+
+.badge-do {
+  background: rgba(92, 255, 224, 0.14);
+  color: var(--complete);
+  border: 1px solid rgba(92, 255, 224, 0.30);
+}
+
+.badge-dont {
+  background: rgba(255, 93, 143, 0.14);
+  color: var(--danger);
+  border: 1px solid rgba(255, 93, 143, 0.30);
+}
+
+/* Toast Notification */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%) translateY(16px);
+  padding: 10px 20px;
+  border-radius: var(--radius-pill);
+  background: var(--primary-bg);
+  color: var(--on-primary);
+  font: 600 13px var(--font-body);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease, transform 240ms var(--ease-expressive);
+  z-index: 50;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Responsive & Print */
+@media (max-width: 920px) {
+  .hero-grid,
+  .arch-grid,
+  .ui-showcase-grid,
+  .guardrail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hero-meta {
+    border-left: 0;
+    border-top: 1px solid var(--border-hairline);
+  }
+  .color-grid,
+  .energy-grid,
+  .halftone-spec-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 540px) {
+  .color-grid,
+  .energy-grid,
+  .halftone-spec-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lockup-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media print {
+  body { background: #FFFFFF !important; color: #111318 !important; }
+  .masthead-actions, .stage-hint, .toast { display: none !important; }
+  .sheet { max-width: 100%; padding: 0; gap: 20px; }
+  .card, .hero-grid { break-inside: avoid; border-color: #D0D7E2; }
+}
+</style>
+</head>
+<body>
+<div class="sheet">
+
+  <!-- ======================================================================
+       MASTHEAD & SHEET CONTROLS
+       ====================================================================== -->
+  <header class="masthead">
+    <div class="brand-lockup">
+      <canvas id="navMark" width="104" height="72" aria-hidden="true"></canvas>
+      <div>
+        <div class="brand-wordmark">
+          <h1>Atelier</h1>
+          <span class="version-pill">Brand Identity Sheet · v2.4</span>
+        </div>
+        <p>Google AI-era visual language · Exact 3-piece mark · Masked Ben-Day comic halftone</p>
+      </div>
+    </div>
+
+    <div class="masthead-actions">
+      <label class="sr" for="themeSelect">Appearance</label>
+      <select id="themeSelect" class="pill-select" aria-label="Appearance">
+        <option value="dark">Dark (#000000)</option>
+        <option value="light">Light (#FFFFFF)</option>
+      </select>
+
+      <button id="toggleHalftone" type="button">State: Live Halftone</button>
+      <button id="copySvgBtn" type="button">Copy Vector SVG</button>
+
+      <span class="prism-shell">
+        <button id="printBtn" class="primary" type="button">Print / Save PDF</button>
+      </span>
+    </div>
+  </header>
+
+  <!-- ======================================================================
+       01. SIGNATURE BRAND MARK & CONTACT LIGHT SYSTEM
+       ====================================================================== -->
+  <section class="section-block" aria-labelledby="sec01">
+    <div class="section-header">
+      <div class="section-title-group">
+        <span class="section-num">01</span>
+        <h2 id="sec01">Signature Mark &amp; Contact Light</h2>
+      </div>
+      <p class="section-desc">Exact original 3-piece silhouette infused with jewel-tone depth and masked halftone energy.</p>
+    </div>
+
+    <div class="hero-grid">
+      <div class="hero-stage" id="heroStage" role="button" tabindex="0" aria-label="Interactive Atelier logo stage. Click or press Enter to replay spring assembly and contact light pulse.">
+        <span class="stage-badge" id="heroBadge">Live halftone · 26° Ben-Day</span>
+        <canvas id="heroCanvas" width="680" height="410"></canvas>
+        <span class="stage-hint">Click mark to replay assembly</span>
+      </div>
+
+      <div class="hero-meta">
+        <div>
+          <h3>Precision geometry meets tactile AI energy</h3>
+          <p>The updated Atelier identity preserves 100% of the original geometric silhouette while introducing a dual-state surface system: luminous halftone energy for hero presence and AI reasoning, decaying cleanly to flat colour for compact utility.</p>
+        </div>
+
+        <div class="anatomy-list">
+          <div class="anatomy-item">
+            <span class="dot-pip" style="background:#69C9FF"></span>
+            <div>
+              <strong>Left Stepped Block — Craft &amp; Structure</strong>
+              <span>Crisp 44×44 top-left notch; deep royal cobalt core with sky-cyan to violet-magenta halftone.</span>
+            </div>
+          </div>
+          <div class="anatomy-item">
+            <span class="dot-pip" style="background:#FFD014"></span>
+            <div>
+              <strong>Centre Core Orb — Cognitive Catalyst</strong>
+              <span>Balanced r=50 sphere nested in a 14 px seam; burnt-orange jewel core with gold &amp; blush highlights.</span>
+            </div>
+          </div>
+          <div class="anatomy-item">
+            <span class="dot-pip" style="background:#38E2E8"></span>
+            <div>
+              <strong>Right Slanted Pillar — Momentum &amp; Synthesis</strong>
+              <span>Steep ~21° forward slant; forest emerald core with electric aqua to neon yellow-lime dots.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       02. LOGO ARCHITECTURE, CLEARSPACE & LOCKUPS
+       ====================================================================== -->
+  <section class="section-block" aria-labelledby="sec02">
+    <div class="section-header">
+      <div class="section-title-group">
+        <span class="section-num">02</span>
+        <h2 id="sec02">Logo Architecture &amp; Lockups</h2>
+      </div>
+      <p class="section-desc">Coordinate construction, minimum clearspace, and scale-responsive lockup rules.</p>
+    </div>
+
+    <div class="arch-grid">
+      <div class="card">
+        <h3>Construction Grid &amp; Clearspace</h3>
+        <p>Built on a 395 × 260 unit coordinate matrix with a 25 unit (0.5 × orb radius) protected clearspace margin on all sides.</p>
+
+        <div class="blueprint-box">
+          <svg viewBox="-35 -35 465 330" role="img" aria-label="Atelier logo construction grid showing 395 by 260 bounds, 25 unit clearspace, 14 unit seam channel, and r=50 centre orb">
+            <!-- Outer Clearspace Frame -->
+            <rect x="-25" y="-25" width="445" height="310" rx="16" fill="none" stroke="rgba(105,201,255,0.45)" stroke-width="1" stroke-dasharray="4 4"/>
+            <!-- Mark Bounding Box -->
+            <rect x="0" y="0" width="395" height="260" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+            <!-- Centre Axis & Seam Circle Guide -->
+            <line x1="202" y1="-25" x2="202" y2="285" stroke="rgba(255,208,20,0.32)" stroke-width="1" stroke-dasharray="3 3"/>
+            <line x1="-25" y1="146" x2="420" y2="146" stroke="rgba(255,208,20,0.32)" stroke-width="1" stroke-dasharray="3 3"/>
+            <circle cx="202" cy="146" r="64" fill="none" stroke="rgba(56,226,232,0.45)" stroke-width="1" stroke-dasharray="3 3"/>
+            <!-- Notch Guide -->
+            <rect x="0" y="0" width="44" height="44" fill="rgba(105,201,255,0.12)" stroke="#69C9FF" stroke-width="1"/>
+            <!-- Exact Mark Outlines -->
+            <path fill="rgba(79,128,204,0.28)" stroke="#69C9FF" stroke-width="1.5" d="M57.5 0L180.66 0.06L185.41 0.79L188.23 2.03L190.24 3.91L191.68 7.26L192.04 10.8L191.75 15.16L184.41 74.28L183.3 78.63L181.16 82.57L178.1 85.86L168.05 91.74L162.2 95.88L156.22 101.27L150.97 107.38L146.52 114.1L142.95 121.32L140.08 129.8L138.54 137.71L138.01 144.85L138.37 152.9L139.54 159.97L141.49 166.86L144.59 174.29L149.1 182.03L154.05 188.39L161.54 196.09L164.09 200.12L165.4 203.45L166.27 208.13L166.11 212.9L165.11 217.55L162.87 224.31L159.8 230.73L155.24 237.68L150.56 243.05L144.31 248.52L138.37 252.44L130.88 256.04L124.1 258.23L117.11 259.56L111.19 259.99L49.5 260L39.67 259.55L31 258.19L25.86 256.76L20.49 254.54L16.41 252.16L12.26 248.81L8.73 244.84L6.21 240.92L4.12 236.52L2.24 230.76L0.67 222.36L0.02 212.79L0 57.5L0.46 51.99L1.58 48.75L2.93 46.93L4.75 45.58L7.99 44.46L12.26 44.02L35.76 43.98L39.66 43.34L41.68 42.2L43.34 39.66L43.9 36.87L44.02 12.26L44.93 6.25L46.43 3.48L48.75 1.58L51.99 0.46L57.5 0Z"/>
+            <path fill="rgba(69,171,145,0.28)" stroke="#38E2E8" stroke-width="1.5" d="M221.29 0L266.22 0.04L274.24 0.51L281.22 1.57L288.11 3.6L294.68 7.11L299.7 11.45L304.15 17.09L308.21 24.14L312.1 32.75L392.7 234.35L394.82 241.91L395.13 248.07L393.59 252.9L390.16 256.43L384 258.94L375.36 259.97L296.22 259.99L290.66 259.41L287.21 258.21L284.37 256.16L281.88 253.11L254.37 199.3L252.61 193.68L252.46 190.14L253.35 185.5L261.24 170.22L263.81 162.61L265.27 155.62L265.98 147.62L265.76 140.48L264.75 133.41L262.96 126.5L259.26 117.41L254.76 109.55L209.25 19.6L206.45 12.4L206.01 9.44L206.22 6.9L207.08 4.76L208.6 3.03L210.77 1.7L213.61 0.75L221.29 0Z"/>
+            <circle cx="202" cy="146" r="50" fill="rgba(235,154,114,0.32)" stroke="#FFD014" stroke-width="1.5"/>
+            <!-- Callout Labels -->
+            <text x="-20" y="-10" fill="#69C9FF" font-family="monospace" font-size="11">Clearspace: 25u (0.5r)</text>
+            <text x="50" y="26" fill="#69C9FF" font-family="monospace" font-size="11">Notch 44×44</text>
+            <text x="202" y="150" text-anchor="middle" fill="#FFD014" font-family="monospace" font-size="11">r=50</text>
+            <text x="272" y="142" fill="#38E2E8" font-family="monospace" font-size="11">14u Seam</text>
+          </svg>
+        </div>
+
+        <div class="spec-pills">
+          <span class="spec-pill">ViewBox: 395 × 260</span>
+          <span class="spec-pill">Clearspace: 25u</span>
+          <span class="spec-pill">Halftone Min: 64px</span>
+          <span class="spec-pill">Flat Min: 24px</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Signature Lockup Variants</h3>
+        <p>Select the mark treatment by scale and perceptual energy state.</p>
+
+        <div class="lockup-stack" style="margin-top:14px">
+          <div class="lockup-row">
+            <div class="lockup-preview dark-tile">
+              <canvas id="lockupHalftone" width="160" height="104" style="width:80px;height:52px" aria-hidden="true"></canvas>
+            </div>
+            <div class="lockup-info">
+              <strong>01 · Primary AI Halftone Mark</strong>
+              <span>Use at ≥ 64 px for hero surfaces, splash screens, active AI reasoning, and motion invocation.</span>
+            </div>
+          </div>
+
+          <div class="lockup-row">
+            <div class="lockup-preview dark-tile">
+              <svg viewBox="-10 -10 415 280" width="76" aria-hidden="true">
+                <path fill="#4F80CC" d="M57.5 0L180.66 0.06L185.41 0.79L188.23 2.03L190.24 3.91L191.68 7.26L192.04 10.8L191.75 15.16L184.41 74.28L183.3 78.63L181.16 82.57L178.1 85.86L168.05 91.74L162.2 95.88L156.22 101.27L150.97 107.38L146.52 114.1L142.95 121.32L140.08 129.8L138.54 137.71L138.01 144.85L138.37 152.9L139.54 159.97L141.49 166.86L144.59 174.29L149.1 182.03L154.05 188.39L161.54 196.09L164.09 200.12L165.4 203.45L166.27 208.13L166.11 212.9L165.11 217.55L162.87 224.31L159.8 230.73L155.24 237.68L150.56 243.05L144.31 248.52L138.37 252.44L130.88 256.04L124.1 258.23L117.11 259.56L111.19 259.99L49.5 260L39.67 259.55L31 258.19L25.86 256.76L20.49 254.54L16.41 252.16L12.26 248.81L8.73 244.84L6.21 240.92L4.12 236.52L2.24 230.76L0.67 222.36L0.02 212.79L0 57.5L0.46 51.99L1.58 48.75L2.93 46.93L4.75 45.58L7.99 44.46L12.26 44.02L35.76 43.98L39.66 43.34L41.68 42.2L43.34 39.66L43.9 36.87L44.02 12.26L44.93 6.25L46.43 3.48L48.75 1.58L51.99 0.46L57.5 0Z"/>
+                <path fill="#45AB91" d="M221.29 0L266.22 0.04L274.24 0.51L281.22 1.57L288.11 3.6L294.68 7.11L299.7 11.45L304.15 17.09L308.21 24.14L312.1 32.75L392.7 234.35L394.82 241.91L395.13 248.07L393.59 252.9L390.16 256.43L384 258.94L375.36 259.97L296.22 259.99L290.66 259.41L287.21 258.21L284.37 256.16L281.88 253.11L254.37 199.3L252.61 193.68L252.46 190.14L253.35 185.5L261.24 170.22L263.81 162.61L265.27 155.62L265.98 147.62L265.76 140.48L264.75 133.41L262.96 126.5L259.26 117.41L254.76 109.55L209.25 19.6L206.45 12.4L206.01 9.44L206.22 6.9L207.08 4.76L208.6 3.03L210.77 1.7L213.61 0.75L221.29 0Z"/>
+                <circle cx="202" cy="146" r="50" fill="#EB9A72"/>
+              </svg>
+            </div>
+            <div class="lockup-info">
+              <strong>02 · Restrained Flat Brand Mark</strong>
+              <span>Mandatory below 64 px (favicons, compact badges, status pills) and in static productivity states.</span>
+            </div>
+          </div>
+
+          <div class="lockup-row">
+            <div class="lockup-preview light-tile">
+              <svg viewBox="-10 -10 415 280" width="76" aria-hidden="true">
+                <path fill="#111318" d="M57.5 0L180.66 0.06L185.41 0.79L188.23 2.03L190.24 3.91L191.68 7.26L192.04 10.8L191.75 15.16L184.41 74.28L183.3 78.63L181.16 82.57L178.1 85.86L168.05 91.74L162.2 95.88L156.22 101.27L150.97 107.38L146.52 114.1L142.95 121.32L140.08 129.8L138.54 137.71L138.01 144.85L138.37 152.9L139.54 159.97L141.49 166.86L144.59 174.29L149.1 182.03L154.05 188.39L161.54 196.09L164.09 200.12L165.4 203.45L166.27 208.13L166.11 212.9L165.11 217.55L162.87 224.31L159.8 230.73L155.24 237.68L150.56 243.05L144.31 248.52L138.37 252.44L130.88 256.04L124.1 258.23L117.11 259.56L111.19 259.99L49.5 260L39.67 259.55L31 258.19L25.86 256.76L20.49 254.54L16.41 252.16L12.26 248.81L8.73 244.84L6.21 240.92L4.12 236.52L2.24 230.76L0.67 222.36L0.02 212.79L0 57.5L0.46 51.99L1.58 48.75L2.93 46.93L4.75 45.58L7.99 44.46L12.26 44.02L35.76 43.98L39.66 43.34L41.68 42.2L43.34 39.66L43.9 36.87L44.02 12.26L44.93 6.25L46.43 3.48L48.75 1.58L51.99 0.46L57.5 0Z"/>
+                <path fill="#111318" d="M221.29 0L266.22 0.04L274.24 0.51L281.22 1.57L288.11 3.6L294.68 7.11L299.7 11.45L304.15 17.09L308.21 24.14L312.1 32.75L392.7 234.35L394.82 241.91L395.13 248.07L393.59 252.9L390.16 256.43L384 258.94L375.36 259.97L296.22 259.99L290.66 259.41L287.21 258.21L284.37 256.16L281.88 253.11L254.37 199.3L252.61 193.68L252.46 190.14L253.35 185.5L261.24 170.22L263.81 162.61L265.27 155.62L265.98 147.62L265.76 140.48L264.75 133.41L262.96 126.5L259.26 117.41L254.76 109.55L209.25 19.6L206.45 12.4L206.01 9.44L206.22 6.9L207.08 4.76L208.6 3.03L210.77 1.7L213.61 0.75L221.29 0Z"/>
+                <circle cx="202" cy="146" r="50" fill="#111318"/>
+              </svg>
+            </div>
+            <div class="lockup-info">
+              <strong>03 · Monochrome High-Contrast Mark</strong>
+              <span>Pure #F5F7FB on dark or #111318 on light for single-ink print, embossing, and forced-colors mode.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       03. HUE-SHIFTED COLOUR SYSTEM & JEWEL-TONE HALFTONE PAIRS
+       ====================================================================== -->
+  <section class="section-block" aria-labelledby="sec03">
+    <div class="section-header">
+      <div class="section-title-group">
+        <span class="section-num">03</span>
+        <h2 id="sec03">Hue-Shifted Colour &amp; Jewel Halftone Pairs</h2>
+      </div>
+      <p class="section-desc">Deep jewel cores paired with high-luminance hue-shifted neighbours—click any token to copy its hex.</p>
+    </div>
+
+    <div class="color-grid">
+      <!-- Family 1: Cobalt Craft -->
+      <div class="card swatch-family">
+        <div class="halftone-chip" style="background:linear-gradient(135deg,#1D56D8,#0D2B8A 48%,#6B22B8);--chip-dot:#69C9FF">
+          <span>Cobalt · Left Piece</span>
+        </div>
+        <div class="swatch-list">
+          <button type="button" class="swatch-btn" data-hex="#0D2B8A">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#0D2B8A"></span><span class="swatch-name">Jewel Core</span></span>
+            <span class="swatch-hex">#0D2B8A</span>
+          </button>
+          <button type="button" class="swatch-btn" data-hex="#69C9FF">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#69C9FF"></span><span class="swatch-name">Sky-Cyan Dot</span></span>
+            <span class="swatch-hex">#69C9FF</span>
+          </button>
+          <button type="button" class="swatch-btn" data-hex="#D85BFF">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#D85BFF"></span><span class="swatch-name">Violet-Magenta</span></span>
+            <span class="swatch-hex">#D85BFF</span>
+          </button>
+          <button type="button" class="swatch-btn" data-hex="#4F80CC">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#4F80CC"></span><span class="swatch-name">Flat Brand</span></span>
+            <span class="swatch-hex">#4F80CC</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Family 2: Emerald Synthesis -->
+      <div class="card swatch-family">
+        <div class="halftone-chip" style="background:linear-gradient(135deg,#098B78,#044732 48%,#3D8F22);--chip-dot:#38E2E8">
+          <span>Emerald · Right Piece</span>
+        </div>
+        <div class="swatch-list">
+          <button type="button" class="swatch-btn" data-hex="#044732">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#044732"></span><span class="swatch-name">Jewel Core</span></span>
+            <span class="swatch-hex">#044732</span>
+          </button>
+          <button type="button" class="swatch-btn" data-hex="#38E2E8">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#38E2E8"></span><span class="swatch-name">Electric Aqua</span></span>
+            <span class="swatch-hex">#38E2E8</span>
+          </button>
+          <button type="button" class="swatch-btn" data-hex="#E2FF54">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#E2FF54"></span><span class="swatch-name">Yellow-Lime</span></span>
+            <span class="swatch-hex">#E2FF54</span>
+          </button>
+          <button type="button" class="swatch-btn" data-hex="#45AB91">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#45AB91"></span><span class="swatch-name">Flat Brand</span></span>
+            <span class="swatch-hex">#45AB91</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Family 3: Amber Catalyst -->
+      <div class="card swatch-family">
+        <div class="halftone-chip" style="background:radial-gradient(circle at 30% 25%,#F58216,#C93B00 55%,#9E2600);--chip-dot:#FFD014">
+          <span>Amber · Core Orb</span>
+        </div>
+        <div class="swatch-list">
+          <button type="button" class="swatch-btn" data-hex="#C93B00">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#C93B00"></span><span class="swatch-name">Jewel Core</span></span>
+            <span class="swatch-hex">#C93B00</span>
+          </button>
+          <button type="button" class="swatch-btn" data-hex="#FFD014">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#FFD014"></span><span class="swatch-name">Gold-Yellow Dot</span></span>
+            <span class="swatch-hex">#FFD014</span>
+          </button>
+          <button type="button" class="swatch-btn" data-hex="#FFC2E2">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#FFC2E2"></span><span class="swatch-name">Blush Pastel</span></span>
+            <span class="swatch-hex">#FFC2E2</span>
+          </button>
+          <button type="button" class="swatch-btn" data-hex="#EB9A72">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#EB9A72"></span><span class="swatch-name">Flat Brand</span></span>
+            <span class="swatch-hex">#EB9A72</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Family 4: Stark Canvases & Uplight -->
+      <div class="card swatch-family">
+        <div class="halftone-chip" style="background:radial-gradient(90% 80% at 50% 105%,#2B7FFF 0%,#03060E 65%,#000000);--chip-dot:#9DEAFF">
+          <span>Canvases &amp; Uplight</span>
+        </div>
+        <div class="swatch-list">
+          <button type="button" class="swatch-btn" data-hex="#000000">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#000000"></span><span class="swatch-name">True Black</span></span>
+            <span class="swatch-hex">#000000</span>
+          </button>
+          <button type="button" class="swatch-btn" data-hex="#03060E">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#03060E"></span><span class="swatch-name">Dark Stage</span></span>
+            <span class="swatch-hex">#03060E</span>
+          </button>
+          <button type="button" class="swatch-btn" data-hex="#FFFFFF">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#FFFFFF;border-color:rgba(17,19,24,0.25)"></span><span class="swatch-name">Pure White</span></span>
+            <span class="swatch-hex">#FFFFFF</span>
+          </button>
+          <button type="button" class="swatch-btn" data-hex="#2B7FFF">
+            <span class="swatch-left"><span class="swatch-dot" style="background:#2B7FFF"></span><span class="swatch-name">Cobalt Uplight</span></span>
+            <span class="swatch-hex">#2B7FFF</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       04. COMIC HALFTONE & LIGHT OPTICS SPECIFICATION
+       ====================================================================== -->
+  <section class="section-block" aria-labelledby="sec04">
+    <div class="section-header">
+      <div class="section-title-group">
+        <span class="section-num">04</span>
+        <h2 id="sec04">Ben-Day Halftone &amp; Light Physics</h2>
+      </div>
+      <p class="section-desc">Mathematical screen rules ensuring crisp comic texture and zero outer particle bleed.</p>
+    </div>
+
+    <div class="halftone-spec-bar">
+      <div class="metric-tile">
+        <div class="metric-val">26° / 7.5 px</div>
+        <div class="metric-label">Rotated comic screen angle &amp; grid pitch; strictly clipped inside <code>Path2D</code> contours.</div>
+      </div>
+      <div class="metric-tile">
+        <div class="metric-val">0.35 → 2.70 px</div>
+        <div class="metric-label">Core pinpricks tapering toward bevels &amp; seams, capped at <code>3.35 px</code> on wave crests.</div>
+      </div>
+      <div class="metric-tile">
+        <div class="metric-val">2.2 + 6.5 px</div>
+        <div class="metric-label">Double-stroke specular rim + soft bloom pass replacing heavy Gaussian drop shadows.</div>
+      </div>
+      <div class="metric-tile">
+        <div class="metric-val">570 ms Click</div>
+        <div class="metric-label">Spring convergence triggering a seam-originated radial pulse &amp; warm contact-bridge glow.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       05. PERCEPTUAL ENERGY STATES (GOOGLE AI-ERA DISCIPLINE)
+       ====================================================================== -->
+  <section class="section-block" aria-labelledby="sec05">
+    <div class="section-header">
+      <div class="section-title-group">
+        <span class="section-num">05</span>
+        <h2 id="sec05">Perceptual Energy States</h2>
+      </div>
+      <p class="section-desc">Chromatic energy appears only when computation is active—never statically across every surface.</p>
+    </div>
+
+    <div class="energy-grid">
+      <div class="card energy-card">
+        <div>
+          <span class="energy-tag" style="color:#69C9FF;border-color:rgba(105,201,255,0.3)">01 · Invocation</span>
+          <h3 style="margin-top:12px">Transient Prismatic</h3>
+          <p>Four-colour directional rim sweep and spring impact flash reserved strictly for wake, hover, and prompt entry.</p>
+        </div>
+        <span class="spec-pill">Conic rim · 4.0s sweep</span>
+      </div>
+
+      <div class="card energy-card state-mono">
+        <div>
+          <span class="energy-tag" style="color:#69C9FF;border-color:rgba(43,127,255,0.35)">02 · Reasoning</span>
+          <h3 style="margin-top:12px">Calm Contextual Mono</h3>
+          <p>Once synthesis begins, the spectrum collapses into a single cobalt or aqua ambient uplight with a steady halftone wave.</p>
+        </div>
+        <span class="spec-pill">Single-hue uplight</span>
+      </div>
+
+      <div class="card energy-card state-complete">
+        <div>
+          <span class="energy-tag" style="color:var(--complete);border-color:rgba(92,255,224,0.35)">03 · Verification</span>
+          <h3 style="margin-top:12px">Contact, Then Rest</h3>
+          <p>Seam-originated halftone bloom and warm amber-rose bridge glow confirm assembly, then decay smoothly to rest.</p>
+        </div>
+        <span class="spec-pill">480ms pulse → rest</span>
+      </div>
+
+      <div class="card energy-card">
+        <div>
+          <span class="energy-tag">04 · Productivity</span>
+          <h3 style="margin-top:12px">Restrained Flat</h3>
+          <p>Settings, lists, and forms strip all pulsing halos—relying on stark surfaces, 1 px hairlines, and flat brand marks.</p>
+        </div>
+        <span class="spec-pill">Zero ambient spill</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       06. TYPOGRAPHY, SHAPE GRAMMAR & LIVE UI SPECIMENS
+       ====================================================================== -->
+  <section class="section-block" aria-labelledby="sec06">
+    <div class="section-header">
+      <div class="section-title-group">
+        <span class="section-num">06</span>
+        <h2 id="sec06">Typography &amp; In-Context UI Specimens</h2>
+      </div>
+      <p class="section-desc">Geometric sans-serif hierarchy, pill/squircle silhouettes, and live interactive product primitives.</p>
+    </div>
+
+    <div class="ui-showcase-grid">
+      <div class="card">
+        <h3>Type Scale &amp; Shape Grammar</h3>
+        <p>Tight display tracking paired with <code>9999 px</code> interactive pills and <code>28 px</code> container squircles.</p>
+
+        <div class="type-rows">
+          <div class="type-row">
+            <div class="type-meta">Display · Google Sans Flex / Plus Jakarta Sans · 600 · -0.03em</div>
+            <div class="type-sample-display">Craft with luminous clarity</div>
+          </div>
+          <div class="type-row">
+            <div class="type-meta">Body UI · Google Sans Text / Inter · 400–500 · -0.01em</div>
+            <div class="type-sample-body">Perceptual energy makes computation legible without visual noise or muddy midpoints.</div>
+          </div>
+          <div class="type-row">
+            <div class="type-meta">System Token · Monospace · 12.5px</div>
+            <div class="type-sample-mono">--ai-halftone-angle: 26deg; --ai-step: 7.5px;</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card uplight-cobalt">
+        <h3>Interactive Product Specimens</h3>
+        <p>Hover or focus the prompt pill to trigger the transient 4-colour rim sweep.</p>
+
+        <div class="specimen-stack">
+          <!-- Specimen A: Prismatic Invocation Pill -->
+          <div class="prism-shell ask-pill-wrap">
+            <form class="ask-pill" id="askForm">
+              <input type="text" id="askInput" placeholder="Ask Atelier anything..." aria-label="Ask Atelier anything">
+              <button type="submit" class="primary ask-send">Invoke</button>
+            </form>
+          </div>
+
+          <!-- Specimen B: Active Reasoning Card + Morphing Pill-to-Dot Loader -->
+          <div class="task-specimen">
+            <div>
+              <strong style="display:block;font-family:var(--font-display);font-size:14px">Synthesizing workspace</strong>
+              <span style="font-size:12px;color:var(--text-secondary)">Calm mono cobalt uplight · Active reasoning state</span>
+            </div>
+            <div class="morph-loader" aria-label="Active reasoning indicator">
+              <span class="morph-bar"></span>
+              <span class="morph-dot"></span>
+            </div>
+          </div>
+
+          <!-- Specimen C: App Icon & Compact Status Badge -->
+          <div class="icon-badge-row">
+            <div class="app-icon-tile" title="60×60 App Icon (Jewel Halftone)">
+              <canvas id="appIconCanvas" width="120" height="120" style="width:46px;height:46px" aria-hidden="true"></canvas>
+            </div>
+            <div class="status-chip-demo">
+              <svg viewBox="-10 -10 415 280" width="38" aria-hidden="true">
+                <path fill="#4F80CC" d="M57.5 0L180.66 0.06L185.41 0.79L188.23 2.03L190.24 3.91L191.68 7.26L192.04 10.8L191.75 15.16L184.41 74.28L183.3 78.63L181.16 82.57L178.1 85.86L168.05 91.74L162.2 95.88L156.22 101.27L150.97 107.38L146.52 114.1L142.95 121.32L140.08 129.8L138.54 137.71L138.01 144.85L138.37 152.9L139.54 159.97L141.49 166.86L144.59 174.29L149.1 182.03L154.05 188.39L161.54 196.09L164.09 200.12L165.4 203.45L166.27 208.13L166.11 212.9L165.11 217.55L162.87 224.31L159.8 230.73L155.24 237.68L150.56 243.05L144.31 248.52L138.37 252.44L130.88 256.04L124.1 258.23L117.11 259.56L111.19 259.99L49.5 260L39.67 259.55L31 258.19L25.86 256.76L20.49 254.54L16.41 252.16L12.26 248.81L8.73 244.84L6.21 240.92L4.12 236.52L2.24 230.76L0.67 222.36L0.02 212.79L0 57.5L0.46 51.99L1.58 48.75L2.93 46.93L4.75 45.58L7.99 44.46L12.26 44.02L35.76 43.98L39.66 43.34L41.68 42.2L43.34 39.66L43.9 36.87L44.02 12.26L44.93 6.25L46.43 3.48L48.75 1.58L51.99 0.46L57.5 0Z"/>
+                <path fill="#45AB91" d="M221.29 0L266.22 0.04L274.24 0.51L281.22 1.57L288.11 3.6L294.68 7.11L299.7 11.45L304.15 17.09L308.21 24.14L312.1 32.75L392.7 234.35L394.82 241.91L395.13 248.07L393.59 252.9L390.16 256.43L384 258.94L375.36 259.97L296.22 259.99L290.66 259.41L287.21 258.21L284.37 256.16L281.88 253.11L254.37 199.3L252.61 193.68L252.46 190.14L253.35 185.5L261.24 170.22L263.81 162.61L265.27 155.62L265.98 147.62L265.76 140.48L264.75 133.41L262.96 126.5L259.26 117.41L254.76 109.55L209.25 19.6L206.45 12.4L206.01 9.44L206.22 6.9L207.08 4.76L208.6 3.03L210.77 1.7L213.61 0.75L221.29 0Z"/>
+                <circle cx="202" cy="146" r="50" fill="#EB9A72"/>
+              </svg>
+              <div>
+                <strong style="display:block;font-size:13px;color:var(--complete)">Mod verified</strong>
+                <span style="font-size:11.5px;color:var(--text-muted)">Flat mark at ≤ 56 px</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       07. BRAND GUARDRAILS (DO / DON'T)
+       ====================================================================== -->
+  <section class="section-block" aria-labelledby="sec07">
+    <div class="section-header">
+      <div class="section-title-group">
+        <span class="section-num">07</span>
+        <h2 id="sec07">Brand Craft Guardrails</h2>
+      </div>
+      <p class="section-desc">Non-negotiable rules protecting geometric integrity and visual restraint.</p>
+    </div>
+
+    <div class="guardrail-grid">
+      <div class="card">
+        <h3 style="color:var(--complete)">Do — Expressive Precision</h3>
+        <ul class="guardrail-list">
+          <li><span class="badge-do">DO</span><span>Preserve the exact 3-piece Path2D contours, including the crisp 44×44 top-left notch, r=50 orb, and slanted right pillar.</span></li>
+          <li><span class="badge-do">DO</span><span>Strictly clip all 26° Ben-Day halftone dots inside each piece silhouette with zero outer floating particles.</span></li>
+          <li><span class="badge-do">DO</span><span>Use deep jewel-toned cores behind luminous hue-shifted halftone dots so comic contrast stays sharp.</span></li>
+          <li><span class="badge-do">DO</span><span>Switch automatically to the flat 3-colour mark below 64 px and in static productivity views.</span></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3 style="color:var(--danger)">Don't — Visual Drift</h3>
+        <ul class="guardrail-list">
+          <li><span class="badge-dont">DON'T</span><span>Over-round corners into soft blobs or enlarge the centre orb into the negative-space seam.</span></li>
+          <li><span class="badge-dont">DON'T</span><span>Allow halftone dots to bleed outside the logo path or exceed 3.35 px radius on wave peaks.</span></li>
+          <li><span class="badge-dont">DON'T</span><span>Apply permanent 4-colour rainbow borders across static cards or idle navigation chrome.</span></li>
+          <li><span class="badge-dont">DON'T</span><span>Substitute heavy dark drop shadows for feathered bottom-edge ambient uplighting.</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ========================================================================
+     1. EXACT 3-PIECE PATH2D LOGO GEOMETRY
+     ======================================================================== */
+  const SVG_PATHS = [
+    'M57.5 0L180.66 0.06L185.41 0.79L188.23 2.03L190.24 3.91L191.68 7.26L192.04 10.8L191.75 15.16L184.41 74.28L183.3 78.63L181.16 82.57L178.1 85.86L168.05 91.74L162.2 95.88L156.22 101.27L150.97 107.38L146.52 114.1L142.95 121.32L140.08 129.8L138.54 137.71L138.01 144.85L138.37 152.9L139.54 159.97L141.49 166.86L144.59 174.29L149.1 182.03L154.05 188.39L161.54 196.09L164.09 200.12L165.4 203.45L166.27 208.13L166.11 212.9L165.11 217.55L162.87 224.31L159.8 230.73L155.24 237.68L150.56 243.05L144.31 248.52L138.37 252.44L130.88 256.04L124.1 258.23L117.11 259.56L111.19 259.99L49.5 260L39.67 259.55L31 258.19L25.86 256.76L20.49 254.54L16.41 252.16L12.26 248.81L8.73 244.84L6.21 240.92L4.12 236.52L2.24 230.76L0.67 222.36L0.02 212.79L0 57.5L0.46 51.99L1.58 48.75L2.93 46.93L4.75 45.58L7.99 44.46L12.26 44.02L35.76 43.98L39.66 43.34L41.68 42.2L43.34 39.66L43.9 36.87L44.02 12.26L44.93 6.25L46.43 3.48L48.75 1.58L51.99 0.46L57.5 0Z',
+    'M221.29 0L266.22 0.04L274.24 0.51L281.22 1.57L288.11 3.6L294.68 7.11L299.7 11.45L304.15 17.09L308.21 24.14L312.1 32.75L392.7 234.35L394.82 241.91L395.13 248.07L393.59 252.9L390.16 256.43L384 258.94L375.36 259.97L296.22 259.99L290.66 259.41L287.21 258.21L284.37 256.16L281.88 253.11L254.37 199.3L252.61 193.68L252.46 190.14L253.35 185.5L261.24 170.22L263.81 162.61L265.27 155.62L265.98 147.62L265.76 140.48L264.75 133.41L262.96 126.5L259.26 117.41L254.76 109.55L209.25 19.6L206.45 12.4L206.01 9.44L206.22 6.9L207.08 4.76L208.6 3.03L210.77 1.7L213.61 0.75L221.29 0Z'
+  ];
+
+  const P = [new Path2D(SVG_PATHS[0]), new Path2D(SVG_PATHS[1]), new Path2D()];
+  P[2].arc(202, 146, 50, 0, Math.PI * 2);
+
+  /* ========================================================================
+     2. CANVAS CONTEXTS & HIDPI SETUP
+     ======================================================================== */
+  const $ = id => document.getElementById(id);
+  const heroCanvas = $('heroCanvas');
+  const hCtx = heroCanvas.getContext('2d', { alpha: false });
+  const navCanvas = $('navMark');
+  const nCtx = navCanvas.getContext('2d', { alpha: false });
+  const lockupCanvas = $('lockupHalftone');
+  const lCtx = lockupCanvas.getContext('2d', { alpha: false });
+  const appIconCanvas = $('appIconCanvas');
+  const aCtx = appIconCanvas.getContext('2d', { alpha: false });
+
+  let DPR = Math.min(window.devicePixelRatio || 1, 2);
+  function syncDPR() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    heroCanvas.width = Math.round(680 * DPR);
+    heroCanvas.height = Math.round(410 * DPR);
+    navCanvas.width = Math.round(52 * DPR);
+    navCanvas.height = Math.round(36 * DPR);
+    lockupCanvas.width = Math.round(80 * DPR);
+    lockupCanvas.height = Math.round(52 * DPR);
+    appIconCanvas.width = Math.round(46 * DPR);
+    appIconCanvas.height = Math.round(46 * DPR);
+  }
+  syncDPR();
+
+  /* ========================================================================
+     3. MATH, COLOUR & PRECOMPUTED 26-DEGREE HALFTONE GRID
+     ======================================================================== */
+  const IMPACT = 570;
+  const T = 1800;
+  const SEAM_X = 202;
+  const SEAM_Y = 146;
+  const BASE_RGB = [[79, 128, 204], [69, 171, 145], [235, 154, 114]];
+
+  const clamp = x => Math.max(0, Math.min(1, x));
+  const smooth = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+  const easeOut = x => 1 - (1 - clamp(x)) ** 3;
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const mixRgb = (a, b, t) => [
+    Math.round(lerp(a[0], b[0], t)),
+    Math.round(lerp(a[1], b[1], t)),
+    Math.round(lerp(a[2], b[2], t))
+  ];
+  const rgbCss = (c, a = 1) =>
+    a >= 0.999 ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
+
+  const pieceDots = [[], [], []];
+  (function buildHalftone() {
+    const angle = 26 * Math.PI / 180;
+    const cosA = Math.cos(angle), sinA = Math.sin(angle);
+    const step = 7.5;
+
+    hCtx.save();
+    hCtx.setTransform(1, 0, 0, 1, 0, 0);
+
+    for (let u = -80; u <= 500; u += step) {
+      for (let v = -210; v <= 350; v += step) {
+        const x = u * cosA - v * sinA;
+        const y = u * sinA + v * cosA;
+        if (x < -10 || x > 406 || y < -10 || y > 270) continue;
+
+        const dist = Math.hypot(x - SEAM_X, y - SEAM_Y);
+        const diag = (x * 0.65 + y * 0.76) / 280;
+
+        let target = -1;
+        for (let i = 0; i < 3; i++) {
+          if (
+            hCtx.isPointInPath(P[i], x, y) ||
+            hCtx.isPointInPath(P[i], x + 3.5, y) ||
+            hCtx.isPointInPath(P[i], x - 3.5, y) ||
+            hCtx.isPointInPath(P[i], x, y + 3.5) ||
+            hCtx.isPointInPath(P[i], x, y - 3.5)
+          ) {
+            target = i;
+            break;
+          }
+        }
+
+        if (target === 0) {
+          const edgeBias = Math.max(
+            clamp(1 - Math.hypot(x - 165, y - 48) / 112) * 0.96,
+            clamp(1 - Math.hypot(x - 28, y - 218) / 122) * 0.88,
+            clamp(1 - Math.hypot(x - 118, y - 235) / 116) * 0.95,
+            clamp(1 - Math.hypot(x - 150, y - 146) / 72) * 0.72
+          );
+          const baseR = 0.35 + (edgeBias ** 1.25) * 2.35;
+          const magMix = smooth((y - 120) / 130) * smooth((x - 12) / 108);
+          pieceDots[0].push({ x, y, baseR, dist, diag, col: mixRgb([105, 201, 255], [216, 91, 255], magMix) });
+        } else if (target === 1) {
+          const edgeBias = Math.max(
+            clamp(1 - Math.hypot(x - 265, y - 34) / 108) * 0.92,
+            clamp(1 - Math.hypot(x - 355, y - 224) / 126) * 0.98,
+            clamp(1 - Math.hypot(x - 252, y - 146) / 70) * 0.68
+          );
+          const baseR = 0.35 + (edgeBias ** 1.25) * 2.35;
+          const limeMix = smooth((y - 115) / 135) * smooth((x - 245) / 122);
+          pieceDots[1].push({ x, y, baseR, dist, diag, col: mixRgb([56, 226, 232], [226, 255, 84], limeMix) });
+        } else if (target === 2) {
+          const edgeBias = Math.max(
+            clamp(1 - Math.hypot(x - 184, y - 122) / 74) * 0.96,
+            clamp((dist - 24) / 26) * 0.50
+          );
+          const baseR = 0.35 + (edgeBias ** 1.2) * 2.20;
+          const blushMix = smooth((y - 155) / 45) * 0.55;
+          pieceDots[2].push({ x, y, baseR, dist, diag, col: mixRgb([255, 208, 20], [255, 194, 226], blushMix) });
+        }
+      }
+    }
+    hCtx.restore();
+  })();
+
+  /* ========================================================================
+     4. SPRING ASSEMBLY POSE & RENDERER
+     ======================================================================== */
+  function pose(t) {
+    const a = smooth(t / 380);
+    const b = easeOut((t - 380) / 110);
+    const snap = easeOut((t - 490) / 80);
+    const rec = smooth((t - 570) / 110);
+    const rest = smooth((t - 680) / 130);
+
+    const x0 = lerp(-72, 0, a), y0 = lerp(27, 0, a), r0 = lerp(-0.08, 0, a);
+    const x1 = t < 380 ? lerp(95, 46, a) : t < 490 ? lerp(46, 16, b) : t < 570 ? lerp(16, -3, snap) : t < 680 ? lerp(-3, 1, rec) : lerp(1, 0, rest);
+    const y1 = t < 380 ? lerp(-95, -60, a) : t < 490 ? lerp(-60, 0, b) : 0;
+    const r1 = t < 490 ? lerp(0.09, 0.015, a) : lerp(0.015, 0, snap);
+    const x2 = t < 380 ? lerp(43, 8, a) : t < 490 ? 8 : t < 570 ? lerp(8, 0, snap) : t < 680 ? lerp(0, 0.5, rec) : lerp(0.5, 0, rest);
+    const y2 = lerp(80, 0, a);
+
+    return [
+      { x: x0, y: y0, rot: r0, px: 96, py: 130 },
+      { x: x1, y: y1, rot: r1, px: 300, py: 130 },
+      { x: x2, y: y2, rot: 0, px: SEAM_X, py: SEAM_Y }
+    ];
+  }
+
+  function createPieceGradient(c, i, light) {
+    if (i === 0) {
+      const g = c.createLinearGradient(15, 0, 175, 260);
+      if (light) {
+        g.addColorStop(0.00, '#2464E0'); g.addColorStop(0.36, '#1849C6');
+        g.addColorStop(0.72, '#2B35A8'); g.addColorStop(1.00, '#7A2CC7');
+      } else {
+        g.addColorStop(0.00, '#1D56D8'); g.addColorStop(0.34, '#0D2B8A');
+        g.addColorStop(0.70, '#1C228E'); g.addColorStop(1.00, '#6B22B8');
+      }
+      return g;
+    }
+    if (i === 1) {
+      const g = c.createLinearGradient(225, 0, 385, 260);
+      if (light) {
+        g.addColorStop(0.00, '#0D9A80'); g.addColorStop(0.38, '#066946');
+        g.addColorStop(0.74, '#0A7A4A'); g.addColorStop(1.00, '#3C9E2C');
+      } else {
+        g.addColorStop(0.00, '#098B78'); g.addColorStop(0.36, '#044732');
+        g.addColorStop(0.72, '#076140'); g.addColorStop(1.00, '#3D8F22');
+      }
+      return g;
+    }
+    const g = c.createRadialGradient(184, 124, 6, 202, 146, 56);
+    if (light) {
+      g.addColorStop(0.00, '#FF8C1A'); g.addColorStop(0.40, '#D44800');
+      g.addColorStop(0.82, '#B53500'); g.addColorStop(1.00, '#CC4200');
+    } else {
+      g.addColorStop(0.00, '#F58216'); g.addColorStop(0.38, '#C93B00');
+      g.addColorStop(0.82, '#9E2600'); g.addColorStop(1.00, '#BD3500');
+    }
+    return g;
+  }
+
+  function createRimGradient(c, i) {
+    if (i === 0) {
+      const g = c.createLinearGradient(0, 0, 180, 260);
+      g.addColorStop(0, '#69C9FF'); g.addColorStop(0.5, '#2B7FFF'); g.addColorStop(1, '#D85BFF');
+      return g;
+    }
+    if (i === 1) {
+      const g = c.createLinearGradient(210, 0, 395, 260);
+      g.addColorStop(0, '#38E2E8'); g.addColorStop(0.55, '#00C868'); g.addColorStop(1, '#E2FF54');
+      return g;
+    }
+    const g = c.createLinearGradient(160, 100, 245, 195);
+    g.addColorStop(0, '#FFC2E2'); g.addColorStop(0.5, '#FFD014'); g.addColorStop(1, '#FF6A00');
+    return g;
+  }
+
+  function drawAuras(c, gain, light, waveTime, age) {
+    if (gain <= 0.004) return;
+    const breathe = 1 + 0.05 * Math.sin(waveTime * 2.1);
+    c.save();
+    c.globalCompositeOperation = light ? 'source-over' : 'lighter';
+    const alphaScale = light ? 0.30 : 0.72;
+
+    const auras = [
+      { x: 92,  y: 70,  r: 175 * breathe, stops: [[0, [43, 127, 255], 0.55], [0.55, [43, 127, 255], 0.16], [1, [43, 127, 255], 0]] },
+      { x: 95,  y: 235, r: 165 * breathe, stops: [[0, [215, 62, 232], 0.58], [0.52, [158, 75, 255], 0.20], [1, [158, 75, 255], 0]] },
+      { x: 202, y: 185, r: 135 * breathe, stops: [[0, [255, 138, 0], 0.58], [0.5, [255, 93, 143], 0.18], [1, [255, 138, 0], 0]] },
+      { x: 292, y: 78,  r: 168 * breathe, stops: [[0, [0, 212, 138], 0.52], [0.55, [56, 226, 232], 0.15], [1, [0, 212, 138], 0]] },
+      { x: 348, y: 232, r: 150 * breathe, stops: [[0, [217, 255, 77], 0.52], [0.55, [0, 212, 138], 0.16], [1, [217, 255, 77], 0]] }
+    ];
+
+    for (const a of auras) {
+      const g = c.createRadialGradient(a.x, a.y, 4, a.x, a.y, a.r);
+      for (const [stop, rgb, op] of a.stops) {
+        g.addColorStop(stop, rgbCss(rgb, op * alphaScale * gain));
+      }
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(a.x, a.y, a.r, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    if (age >= 0 && age < 720) {
+      const bridgeFlash = smooth(age / 75) * (1 - smooth((age - 140) / 560));
+      if (bridgeFlash > 0.004) {
+        c.save();
+        c.translate(202, 222);
+        c.scale(1.55, 0.55);
+        const bgGrad = c.createRadialGradient(0, 0, 2, 0, 0, 72);
+        const op = bridgeFlash * (light ? 0.38 : 0.80) * gain;
+        bgGrad.addColorStop(0.00, rgbCss([255, 198, 92], op));
+        bgGrad.addColorStop(0.42, rgbCss([255, 120, 48], op * 0.68));
+        bgGrad.addColorStop(0.75, rgbCss([255, 93, 143], op * 0.30));
+        bgGrad.addColorStop(1.00, rgbCss([255, 93, 143], 0));
+        c.fillStyle = bgGrad;
+        c.beginPath();
+        c.arc(0, 0, 72, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      }
+    }
+    c.restore();
+  }
+
+  function renderMark(c, w, h, t, liveSec, scale, bgColor, useHalftone, showAuras) {
+    c.save();
+    c.setTransform(DPR, 0, 0, DPR, 0, 0);
+    c.fillStyle = bgColor;
+    c.fillRect(0, 0, w, h);
+
+    const age = t - IMPACT;
+    const pos = pose(t);
+    const light = theme === 'light';
+    const aiGain = useHalftone && age >= 0 ? smooth(age / 140) : 0;
+
+    const punch = age < 0 ? 0
+                : age < 70 ? 0.042 * easeOut(age / 70)
+                : 0.042 * (1 - smooth((age - 70) / 260));
+
+    c.translate(w / 2, h / 2);
+    c.scale(scale * (1 + punch), scale * (1 + punch));
+    c.translate(-197.615, -130);
+
+    const waveTime = (Math.max(0, age) / 1000) + liveSec;
+
+    if (showAuras && aiGain > 0.005) {
+      drawAuras(c, aiGain, light, waveTime, age);
+    }
+
+    for (let i = 0; i < 3; i++) {
+      const tf = pos[i];
+      c.save();
+      c.translate(tf.x, tf.y);
+      if (tf.rot !== 0) {
+        c.translate(tf.px, tf.py);
+        c.rotate(tf.rot);
+        c.translate(-tf.px, -tf.py);
+      }
+      if (i === 2 && age >= 0 && age < 300) {
+        const q = (1 - clamp(age / 300)) ** 2;
+        c.translate(SEAM_X, SEAM_Y);
+        c.scale(1 - 0.12 * q, 1 + 0.12 * q);
+        c.translate(-SEAM_X, -SEAM_Y);
+      }
+
+      // Base flat fill
+      c.fillStyle = rgbCss(BASE_RGB[i]);
+      c.fill(P[i]);
+
+      if (aiGain > 0.005) {
+        c.save();
+        c.clip(P[i]);
+
+        c.globalAlpha = aiGain;
+        c.fillStyle = createPieceGradient(c, i, light);
+        c.fill(P[i]);
+
+        // Masked 26-degree halftone dots
+        const dots = pieceDots[i];
+        const seamFront = age * 0.68;
+        c.save();
+        c.globalCompositeOperation = light ? 'source-over' : 'lighter';
+        for (let k = 0; k < dots.length; k++) {
+          const d = dots[k];
+          const seamReveal = smooth((seamFront - (d.dist - 36)) / 62);
+          if (seamReveal <= 0.004) continue;
+          const phase = d.dist * 0.052 - waveTime * 4.4 + d.diag * 1.15;
+          const pulse = 0.5 + 0.5 * Math.sin(phase);
+          let impactBoost = 0;
+          if (age >= 0 && age < 680) {
+            const delta = Math.abs(d.dist - seamFront);
+            impactBoost = Math.max(0, 1 - delta / 68) * (1 - age / 680) * 0.45;
+          }
+          const r = Math.min(3.35, d.baseR * (0.64 + 0.42 * pulse + impactBoost) * seamReveal);
+          if (r < 0.28) continue;
+          const dotCol = light ? mixRgb(d.col, [255, 255, 255], 0.26) : d.col;
+          const alpha = (light ? 0.92 : 0.94) * (0.58 + 0.42 * pulse + impactBoost * 0.35) * seamReveal * aiGain;
+          c.fillStyle = rgbCss(dotCol, clamp(alpha));
+          c.beginPath();
+          c.arc(d.x, d.y, r, 0, Math.PI * 2);
+          c.fill();
+        }
+        c.restore();
+
+        c.globalAlpha = 0.22 * aiGain;
+        c.strokeStyle = '#FFFFFF';
+        c.lineWidth = 3.0;
+        c.stroke(P[i]);
+        c.restore();
+
+        // Double-stroke specular rim
+        c.save();
+        c.strokeStyle = createRimGradient(c, i);
+        c.lineJoin = 'round';
+        c.globalAlpha = (light ? 0.18 : 0.26) * aiGain;
+        c.lineWidth = 6.5;
+        c.stroke(P[i]);
+        c.globalAlpha = aiGain;
+        c.lineWidth = 2.2;
+        c.stroke(P[i]);
+        c.restore();
+      }
+
+      c.restore();
+    }
+
+    c.restore();
+  }
+
+  /* ========================================================================
+     5. INTERACTIVE STATE, CLIPBOARD & THEME CONTROLS
+     ======================================================================== */
+  let theme = 'dark';
+  let halftoneMode = true;
+  let position = 0;
+  let start = 0;
+  let liveSec = 0;
+  let lastNow = 0;
+  let raf = 0;
+
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+
+  function showToast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  function renderAll(now) {
+    const dt = lastNow ? Math.min(0.05, (now - lastNow) / 1000) : 0;
+    lastNow = now;
+
+    if (!motion.matches) {
+      if (position < T) {
+        position = Math.min(T, now - start);
+      } else if (halftoneMode) {
+        liveSec += dt;
+      }
+    } else {
+      position = T;
+    }
+
+    const light = theme === 'light';
+    const stageBg = light ? '#F6F8FC' : '#03060E';
+    const navBg = light ? '#FFFFFF' : '#000000';
+
+    // Hero canvas (full interactive assembly + live halftone)
+    renderMark(hCtx, 680, 410, position, liveSec, 0.94, stageBg, halftoneMode, true);
+
+    // Static showcase lockups & app icon
+    renderMark(nCtx, 52, 36, T, 0, 0.125, navBg, false, false);
+    renderMark(lCtx, 80, 52, T, 0.6, 0.18, '#03060E', true, false);
+    renderMark(aCtx, 46, 46, T, 0.4, 0.11, '#03060E', true, false);
+
+    if (!motion.matches && (position < T || halftoneMode)) {
+      raf = requestAnimationFrame(renderAll);
+    } else {
+      raf = 0;
+    }
+  }
+
+  function replayHero() {
+    cancelAnimationFrame(raf);
+    position = 0;
+    liveSec = 0;
+    start = performance.now();
+    lastNow = start;
+    raf = requestAnimationFrame(renderAll);
+  }
+
+  $('heroStage').addEventListener('click', replayHero);
+  $('heroStage').addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      replayHero();
+    }
+  });
+
+  $('themeSelect').addEventListener('change', e => {
+    theme = e.target.value;
+    document.documentElement.dataset.theme = theme;
+    if (!raf) raf = requestAnimationFrame(renderAll);
+  });
+
+  $('toggleHalftone').addEventListener('click', () => {
+    halftoneMode = !halftoneMode;
+    $('toggleHalftone').textContent = halftoneMode ? 'State: Live Halftone' : 'State: Restrained Flat';
+    $('heroBadge').textContent = halftoneMode ? 'Live halftone · 26° Ben-Day' : 'Restrained flat · Productivity';
+    if (!raf) {
+      lastNow = performance.now();
+      raf = requestAnimationFrame(renderAll);
+    }
+  });
+
+  $('copySvgBtn').addEventListener('click', async () => {
+    const svgCode = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-25 -25 445 310" width="445" height="310" role="img" aria-label="Atelier mark"><path fill="#4F80CC" d="${SVG_PATHS[0]}"/><path fill="#45AB91" d="${SVG_PATHS[1]}"/><circle cx="202" cy="146" r="50" fill="#EB9A72"/></svg>`;
+    try {
+      await navigator.clipboard.writeText(svgCode);
+      showToast('Copied exact 3-piece SVG mark to clipboard');
+    } catch (_) {
+      showToast('SVG ready in document source');
+    }
+  });
+
+  $('printBtn').addEventListener('click', () => window.print());
+
+  document.querySelectorAll('.swatch-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const hex = btn.dataset.hex;
+      try {
+        await navigator.clipboard.writeText(hex);
+        showToast(`Copied ${hex} to clipboard`);
+      } catch (_) {
+        showToast(`Token: ${hex}`);
+      }
+    });
+  });
+
+  $('askForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const val = $('askInput').value.trim();
+    replayHero();
+    showToast(val ? `Invoked Atelier: "${val}"` : 'Invoked Atelier contact light pulse');
+    $('askInput').value = '';
+  });
+
+  window.addEventListener('resize', () => {
+    syncDPR();
+    if (!raf) raf = requestAnimationFrame(renderAll);
+  });
+
+  // Start initial assembly
+  replayHero();
+})();
+</script>
+</body>
+</html>

@@ -4,6 +4,34 @@ import { createGalleryShading } from './viewport-gallery.js';
 import { createTranslucentShading } from './viewport-translucency.js';
 
 // Display effects own their GPU resources and never modify project assets.
+// A load-only treatment on the rendered preview. These uniforms are never
+// copied to authored materials, texture maps or export payloads.
+const northScan = {gain:{value:0}, phase:{value:0}, pixelRatio:{value:1}};
+export function paintNorthScan(gain, phase = 0, pixelRatio = 1) {
+  northScan.gain.value = gain;
+  northScan.phase.value = phase;
+  northScan.pixelRatio.value = pixelRatio;
+}
+
+function compileNorthScan(shader) {
+  Object.assign(shader.uniforms, {northScanGain:northScan.gain, northScanPhase:northScan.phase, northScanPixelRatio:northScan.pixelRatio});
+  shader.fragmentShader = 'uniform float northScanGain, northScanPhase, northScanPixelRatio;\n' +
+    shader.fragmentShader.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>
+      if (northScanGain > .001) {
+        vec2 p = gl_FragCoord.xy / northScanPixelRatio;
+        vec2 cell = mat2(.898794,-.438371,.438371,.898794) * p / 7.5;
+        float surface = vAtelierWipe + .035 * sin(p.x * .013);
+        float edge = abs(surface - northScanPhase);
+        float crest = 1.0 - smoothstep(.02,.23,edge);
+        float dots = 1.0 - smoothstep(.13 * crest,.13 * crest + .075,length(fract(cell)-.5));
+        vec3 cool = mix(vec3(.41,.79,1.),vec3(.85,.36,1.),smoothstep(.18,.82,fract(p.x*.0018)));
+        vec3 ink = mix(cool,vec3(.22,.89,.84),smoothstep(.42,.87,surface));
+        vec3 seam = mix(vec3(1.,.78,.36),vec3(1.,.37,.56),smoothstep(.0,.13,edge));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb,ink,northScanGain*crest*(.13+.45*dots));
+        gl_FragColor.rgb += northScanGain*.16*seam*(1.0-smoothstep(.003,.025,edge));
+      }`);
+}
+
 export function createViewportFloor() {
   const floor = new THREE.Group();
   const vertexShader = `varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
@@ -199,7 +227,7 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
     if(state.uniforms.atelierMapMix.value===1)state.uniforms.atelierPreviousMap.value=source.map;
     if(!configured.has(display)) {
       configured.add(display);
-      display.customProgramCacheKey=()=> ['atelier-color-wipe-v2', hairShadowShaderKey(display), gallery.flags(display),
+      display.customProgramCacheKey=()=> ['atelier-color-wipe-v3', hairShadowShaderKey(display), gallery.flags(display),
         cosmicUVs.has(display), translucent.flags(display), eyeShadows.has(display)].join(':');
       display.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,state.uniforms);
@@ -222,6 +250,7 @@ export function createViewportEffects({renderer,scene,camera,modelRoot,grid,redu
           '#include <project_vertex>\nvAtelierWipe = clamp(1.0 - (gl_Position.y / max(gl_Position.w, 0.0001) * 0.5 + 0.5), 0.0, 1.0);',
         );
         shader.fragmentShader='uniform sampler2D atelierPreviousMap;\nuniform float atelierMapMix;\nvarying float vAtelierWipe;\n'+shader.fragmentShader;
+        compileNorthScan(shader);
         shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',THREE.ShaderChunk.map_fragment.replace(
           'diffuseColor *= sampledDiffuseColor;',
           'vec4 atelierPrev = texture2D(atelierPreviousMap, vMapUv);\n' +

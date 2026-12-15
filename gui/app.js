@@ -129,10 +129,10 @@ function editorWorking(overlayId, current, kind = 'saving', asset) {
   };
 }
 
-async function _confirmAction(body, title = 'Discard edits?', confirmLabel = 'Continue', tone = 'danger') {
+async function _confirmAction(body, title = 'Discard edits?', confirmLabel = 'Continue', tone = 'danger', owner = null) {
   const project = _activeProjectName;
   const editors = [matEditor, curveEditor, vfxEditor];
-  const accepted = await AtelierDialog.confirm({title, body, confirmLabel, tone});
+  const accepted = await AtelierDialog.confirm({title, body, confirmLabel, tone, owner});
   return accepted && project === _activeProjectName &&
     editors.every((editor, i) => editor === [matEditor, curveEditor, vfxEditor][i]);
 }
@@ -2528,7 +2528,8 @@ async function resetMaterial() {
 }
 
 async function closeMaterialEditor(force = false) {
-  if (force !== true && materialDirtyCount() && !(await _confirmAction("Discard unsaved material parameters?"))) return false;
+  if (force !== true && materialDirtyCount() && !(await _confirmAction("Discard unsaved material parameters?", 'Discard edits?', 'Continue', 'danger',
+    document.querySelector('#material-overlay .mat-modal')))) return false;
   ++_materialOpenRevision; ++_dyePreviewRevision; clearTimeout(_dyeTimer);
   const img = document.getElementById("dye-prev");
   if (img?.dataset.url) URL.revokeObjectURL(img.dataset.url);

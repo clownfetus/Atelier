@@ -9,6 +9,10 @@
   const fixFolder = document.getElementById("repatch-fix-folder");
   const replaceFolder = document.getElementById("repatch-replace-folder");
 
+  document.getElementById('repatch-result').addEventListener('animationend', event => {
+    if (event.animationName === 'north-repair-contact') event.currentTarget.classList.remove('north-repair-complete');
+  });
+
   function updateBatch() {
     batchButton.disabled = review.busy;
     replaceFolder.disabled = review.busy || review.copiesOnly;
@@ -182,6 +186,9 @@
   }
 
   function closeRepatcher() {
+    delete _repatchOverlay.dataset.northAnchored;
+    _repatchOverlay.style.removeProperty('--repatch-handoff-top');
+    document.getElementById('repatch-result').classList.remove('north-repair-complete');
     _repatchOverlay.classList.remove("active");
     if (review?.fromActivity) document.getElementById("job-activity")?.focus();
     if (review?.update) review.hidden = true;
@@ -452,7 +459,7 @@
         // The worker reports the current item, not a completed count.
         bar.max = total;
         bar.value = Math.max(0, Math.min(total, position - 1));
-        if (!bar.isConnected) result.append(bar);
+        if (!bar.isConnected) result.insertBefore(bar, result.querySelector('.north-repair-hold'));
         label.textContent = position < 1 ? job.stage : `${batch ? "Mod" : "Asset"} ${position} of ${total} · ${job.stage}`;
       } else {
         // A single package or the final verification/save has no useful partial count.
@@ -485,6 +492,14 @@
     const replaceOriginal = replacementAvailable && replace.checked;
     const replacementToken = chosenPackage()?.replace_token;
     const result = document.getElementById("repatch-result");
+    if (batch && !existing && _repatchOverlay.classList.contains('active')) {
+      const panel = _repatchOverlay.querySelector('.repatch-modal');
+      const top = panel.getBoundingClientRect().top;
+      if (!_repatchOverlay.hasAttribute('data-north-anchored')) {
+        _repatchOverlay.dataset.northAnchored = '';
+        _repatchOverlay.style.setProperty('--repatch-handoff-top',top+'px');
+      }
+    }
     (batch ? batchButton.parentElement : btn).after(result);
     result.style.display = "block";
     let cooked;
@@ -501,11 +516,20 @@
     }
     btn.disabled = batchButton.disabled = fixFolder.disabled = pick.disabled = pickFolder.disabled = packageSelect.disabled =
       options.disabled = replace.disabled = replaceFolder.disabled = selected.busy = true;
+    const previousHeight = result.offsetHeight;
+    result.classList.remove('north-repair-complete');
     result.dataset.state = "busy";
     // A blocked replacement (e.g. the game is running) keeps the review and its selection.
     const reviewed = fixing ? result.querySelector(".repatch-reviewed") : null;
     const progress = repatchProgress(result, batch, action);
-    if (batch) document.querySelector(".repatch-body").scrollTop = 0;
+    if (reviewed) {
+      // Keep the reviewed packages legible while saving. Use the live nodes but
+      // freeze their controls until the worker returns; never duplicate their IDs.
+      reviewed.inert = true;
+      reviewed.classList.add('north-repair-hold');
+      result.append(reviewed);
+    }
+    window.AtelierNorthContinuity?.resize(result, previousHeight);
     const stage = !batch && document.getElementById("repatch-stage").checked;
     selected.jobId = null;
     const onUpdate = job => {
@@ -534,6 +558,13 @@
       }
       if (r.ok && stage && project === window.atelierProject?.()) renderGrid();
       if (review !== selected) return;
+      const workingHeight = result.offsetHeight;
+      if (reviewed) {
+        reviewed.inert = false;
+        reviewed.classList.remove('north-repair-hold');
+        reviewed.remove();
+      }
+      result.replaceChildren();
       if (!r.ok) {
         if (r.needs_check || (batch && (r.cancelled || r.interrupted))) resetFolderChoice();
         result.dataset.state = r.cancelled ? "warning" : "error";
@@ -574,6 +605,12 @@
         folderRows(details, r, project);
         result.append(details);
         if (window.AtelierJobs?.repairDiagnostics) result.append(window.AtelierJobs.repairDiagnostics(r));
+        const clean = fixing && !existing && !selected.hidden && result.dataset.state === 'success' &&
+          (r.batch?.saved > 0 || r.fixed > 0) &&
+          !r.batch?.review && !r.batch?.user_skipped && !r.batch?.vfx_skipped && !r.batch?.not_selected &&
+          !r.packages?.some(pkg => pkg.skipped || pkg.fixed === false || pkg.issues?.length);
+        if (clean && window.AtelierNorthContinuity?.mode() === 'full') result.classList.add('north-repair-complete');
+        window.AtelierNorthContinuity?.resize(result, workingHeight);
         return;
       }
       const jobId = selected.jobId;
