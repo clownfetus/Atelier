@@ -53,7 +53,11 @@
     header.addEventListener('animationcancel', clearWorklight);
     window.addEventListener('atelier:preferences', () => {
       panel.removeAttribute('data-worklight');
-      body.querySelector('.export-review-stitch[data-joining]')?.removeAttribute('data-joining');
+      // A density/theme refresh is not a motion cut. Let the exact-row
+      // acknowledgement keep playing unless Full has actually been disabled.
+      if (window.AtelierMotionPolicy?.mode() !== 'full') {
+        body.querySelector('.export-review-stitch[data-joining]')?.removeAttribute('data-joining');
+      }
     });
     title = el('h2'); title.id = 'export-review-title';
     title.setAttribute('aria-live', 'polite');

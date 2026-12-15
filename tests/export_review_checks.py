@@ -657,6 +657,13 @@ def run_linked_texture_feedback_checks(context, url, report, checks):
             renderSidebar(); return doInstallMod();
           };
           window.joins = [];
+          // Preferences can refresh while the row appears (e.g. density changes).
+          // An unchanged effective Full policy must not consume the new cue.
+          new MutationObserver(records => {
+            if (records.some(record => record.target.matches('.export-review-stitch[data-joining]'))) {
+              window.dispatchEvent(new Event('atelier:preferences'));
+            }
+          }).observe(document.body, {subtree:true, attributes:true, attributeFilter:['data-joining']});
           document.addEventListener('animationstart', e => {
             if (e.animationName !== 'export-link-stitch') return;
             joins.push([e.target.closest('li').querySelector('code').textContent, e.pseudoElement,
@@ -681,7 +688,8 @@ def run_linked_texture_feedback_checks(context, url, report, checks):
             # Wait through the entire one-shot, including in modes where nothing should move.
             tab.wait_for_function("!document.querySelector('.export-review-stitch[data-joining]')")
             expected = [['Fixture/T', side, '0.18s'] for side in ('::after', '::before')]
-            assert sorted(tab.evaluate('joins')) == (expected if mode == 'full' and not reduced and not forced else [])
+            actual = sorted(tab.evaluate('joins'))
+            assert actual == (expected if mode == 'full' and not reduced and not forced else []), (mode, reduced, forced, actual)
             panel.screenshot(path=str(report / ('linked-row-' + ('forced' if forced else 'reduced' if reduced else mode) + '.png')))
             panel.locator('#export-review-refresh').click()
             expect(labels).to_have_count(0)
