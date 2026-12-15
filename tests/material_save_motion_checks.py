@@ -276,7 +276,9 @@ def run_material_save_motion_checks(page, context, url, report, checks):
         for theme in ('light', 'dark'):
             material_page.locator('#settings-theme').evaluate('(el,value)=>{el.value=value;el.dispatchEvent(new Event("change"));}', theme)
             box = state_toasts('success').bounding_box()
-            assert box['width'] == 59 and box['height'] == 40, box
+            # At fractional DPI, Chrome's rendered box can differ by a
+            # layout unit even though the CSS slot is still 59 × 40.
+            assert abs(box['width'] - 59) <= 1 / 64 and abs(box['height'] - 40) <= 1 / 64, box
             material_page.screenshot(path=str(report / f'material-save-success-{theme}.png'), animations='disabled')
         assert material_page.locator('#material-overlay .material-save-badge').count() == 0
         checks.append('Save toasts clean up on removal/click/timeout and use 40px results beside the 44px material loader in both themes')
