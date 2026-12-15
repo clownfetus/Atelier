@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.24 — 2026-12-15
+
 - **Click the Atelier logo to replay the original animation.** It also plays once when an export completes cleanly in Full motion. A failed install still tells you where the exported file went.
 - **Return to the same place in Library.** Back restores your search and selection. Filtering the Mod tray doesn't change which edits are included.
 - **Review, build and recover in one export pane.** Overwrite decisions stay in the review. Open the exact export or repair job from Activity to see its result.
