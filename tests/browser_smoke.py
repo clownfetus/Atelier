@@ -439,6 +439,16 @@ def main():
                     run_material_save_motion_checks(page, context, url, report, checks)
                     run_export_motion_checks(page, context, url, report, checks)
                     run_export_review_checks(page, context, url, report, checks)
+                    from north_star_browser_checks import run as run_north_star_checks, run_shader as run_north_star_shader
+                    north_page = context.new_page()
+                    try:
+                        north_page.goto(url)
+                        run_north_star_checks(north_page)
+                        if run_north_star_shader(north_page):
+                            checks.append('North Star texture sweep compiles on WebGL and settles to the exact original preview pixels')
+                        checks.append('North Star: keyboard replay, one-shot export, quiet failure/reopen/reduced motion and inline confirmation')
+                    finally:
+                        north_page.close()
                     run_viewport_loading_checks(page, context, url, report, checks)
                     run_viewport_motion_checks(page, context, url, report, checks)
                     assert not errors, errors

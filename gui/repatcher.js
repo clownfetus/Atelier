@@ -77,6 +77,10 @@
     details.addEventListener("focusin", stop, {once: true});
   }
 
+  document.getElementById('repatch-result').addEventListener('animationend', event => {
+    if (event.animationName === 'north-repair-contact') event.currentTarget.classList.remove('north-repair-complete');
+  });
+
   function updateBatch() {
     const count = review.packageIds.length;
     const replacing = replaceFolder.checked;
@@ -293,6 +297,7 @@
     const restore = returnToJob === true && review?.returnToActivity;
     stopCues();
     _repatchOverlay.querySelector(".repatch-bookmark")?.remove();
+    document.getElementById('repatch-result').classList.remove('north-repair-complete');
     _repatchOverlay.classList.remove("active");
     if (review?.fromActivity) document.getElementById("job-activity")?.focus();
     if (review?.update) review.hidden = true;
@@ -628,11 +633,18 @@
     btn.disabled = batchButton.disabled = fixFolder.disabled = pick.disabled = pickFolder.disabled = packageSelect.disabled =
       options.disabled = replace.disabled = replaceFolder.disabled = selected.busy = true;
     updateBatch();
+    result.classList.remove('north-repair-complete');
     result.dataset.state = "busy";
     // A blocked replacement (e.g. the game is running) keeps the review and its selection.
     const reviewed = fixing ? result.querySelector(".repatch-reviewed") : null;
     const progress = repatchProgress(result, batch, action);
-    if (batch) document.querySelector(".repatch-body").scrollTop = 0;
+    if (reviewed) {
+      // Keep the reviewed packages legible while saving. Use the live nodes but
+      // freeze their controls until the worker returns; never duplicate their IDs.
+      reviewed.inert = true;
+      reviewed.classList.add('north-repair-hold');
+      result.append(reviewed);
+    }
     const stage = !batch && document.getElementById("repatch-stage").checked;
     selected.jobId = null;
     const onUpdate = job => {
@@ -661,6 +673,12 @@
       }
       if (r.ok && stage && project === window.atelierProject?.()) renderGrid();
       if (review !== selected) return;
+      if (reviewed) {
+        reviewed.inert = false;
+        reviewed.classList.remove('north-repair-hold');
+        reviewed.remove();
+      }
+      result.replaceChildren();
       if (!r.ok) {
         if (r.needs_check || (batch && (r.cancelled || r.interrupted))) {
           resetFolderChoice({reason: r.needs_check ? "Review out of date. Check the folder again."
@@ -726,6 +744,11 @@
         if (!r.batch && r.fixed === undefined && !selected.hidden && project === window.atelierProject?.()) {
           revealReceipt(details);
         }
+        const clean = fixing && !existing && !selected.hidden && result.dataset.state === 'success' &&
+          (r.batch?.saved > 0 || r.fixed > 0) &&
+          !r.batch?.review && !r.batch?.user_skipped && !r.batch?.vfx_skipped && !r.batch?.not_selected &&
+          !r.packages?.some(pkg => pkg.skipped || pkg.fixed === false || pkg.issues?.length);
+        if (clean && window.AtelierNorthContinuity?.mode() === 'full') result.classList.add('north-repair-complete');
         return;
       }
       const jobId = selected.jobId;

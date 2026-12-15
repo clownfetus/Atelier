@@ -196,10 +196,15 @@
   function openEditor(overlay, path) {
     origins.set(overlay, {path});
     overlay.classList.add('active');
+    if (overlay.id === 'material-overlay') window.AtelierNorthContinuity?.fromCard(overlay, cardFor(path));
     return Promise.resolve();
   }
   function closeEditor(overlay) {
     const card = cardFor(origins.get(overlay)?.path);
+    if (overlay.id === 'material-overlay') {
+      window.AtelierNorthContinuity?.stop(overlay.querySelector('.mat-modal'));
+      delete overlay.dataset.northOpen;
+    }
     overlay.classList.remove('active');
     if (visible(card)) card.focus({preventScroll:true});
   }

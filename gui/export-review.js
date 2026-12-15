@@ -3,7 +3,19 @@
   'use strict';
   let overlay, panel, banner, koStamp, body, title, count, report, actions, opener, stageHost, glyph = null;
   let current = null, busy = false, lastResult = null, preferredFormat = 'standard', includeReleaseKit = false, bannerToken = 0;
-  let hiddenByUser = false, glyphStill = false;
+  let hiddenByUser = false, glyphStill = false, endNorthStar = null;
+  let bannerOwner = null, bannerSource = '', inlineOverwrite = null;
+  function restoreOverwrite() {
+    if (!inlineOverwrite) return;
+    const {node, home, group, placeholder} = inlineOverwrite;
+    node.classList.remove('active', 'north-inline-overwrite');
+    group.setAttribute('role','alertdialog');
+    group.setAttribute('aria-modal','true');
+    if (placeholder.parentNode === home) placeholder.replaceWith(node);
+    else home.append(node);
+    inlineOverwrite = null;
+  }
+  function settleNorthStar() { endNorthStar?.(); endNorthStar = null; }
   const receiptButtons = [];
   const recent = new Map();
   const keyOf = job => JSON.stringify([job.project, job.id]);
@@ -44,6 +56,7 @@
       body.querySelector('.export-review-stitch[data-joining]')?.removeAttribute('data-joining');
     });
     title = el('h2'); title.id = 'export-review-title';
+    title.setAttribute('aria-live', 'polite');
     count = el('span', undefined, 'export-review-count'); count.hidden = true;
     header.append(title, count);
     context = el('div', undefined, 'export-review-context');
@@ -137,6 +150,7 @@
   }
   function closeDialog(restoreFocus = true) {
     if (!overlay.classList.contains('active')) return;
+    settleNorthStar();
     overlay.classList.remove('active');
     panel.removeAttribute('data-worklight');
     announce();
@@ -147,7 +161,12 @@
   }
   function updateBanner(snapshot, state) {
     const token = ++bannerToken;
-    banner.hidden = true; banner.style.removeProperty('--export-banner');
+    if (snapshot !== bannerOwner) {
+      bannerOwner = snapshot;
+      bannerSource = '';
+      banner.hidden = true;
+      banner.style.removeProperty('--export-banner');
+    }
     koStamp.hidden = true; koStamp.style.removeProperty('--export-ko');
     const items = snapshot?.included || [];
     const heroes = new Set(), skins = new Set();
@@ -178,12 +197,13 @@
       if (token !== bannerToken) return;
       const loaded = probe.getAttribute('src');
       if (loaded) {
+        bannerSource = loaded;
         banner.style.setProperty('--export-banner', `url("${loaded}")`);
         banner.hidden = false;
       }
     };
     probe.onerror = next;
-    next();
+    if (!bannerSource) next();
     if (singleHero && (state === 'success' || state === 'warning')) {
       const koUrl = '/api/catalogue/hero/' + hero + '/kill';
       const koProbe = new Image(); koProbe.decoding = 'async';
@@ -212,6 +232,8 @@
     body.append(details);
   }
   function reset(heading, state, {stageState = state, result = false, complete = false} = {}) {
+    settleNorthStar();
+    restoreOverwrite();
     title.textContent = heading; body.replaceChildren(); actions.replaceChildren();
     count.hidden = true; report.hidden = true; report.replaceChildren();
     panel.classList.toggle('export-review-result', result);
@@ -228,10 +250,13 @@
     if (current.bannerState !== state) updateBanner(current.snapshot, state);
     current.bannerState = state;
     panel.removeAttribute('data-worklight');
-    const mode = complete && current?.fresh && !document.hidden &&
-      !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches
+    const mode = complete && current?.fresh && overlay.classList.contains('active') &&
+      !document.hidden && !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches
         ? window.AtelierMotionPolicy?.mode() : 'off';
-    showStage(stageState, result && mode !== 'full');
+    const freshWorking = mode === 'full' && glyph?.state === 'busy';
+    showStage(stageState, result);
+    if (freshWorking) endNorthStar = window.AtelierNorthStar?.playStage(stageHost);
+    if (complete && current?.fresh && mode === 'full' && !endNorthStar) panel.dataset.worklight = mode;
     if (mode === 'calm') panel.dataset.worklight = mode;
   }
   // The build runs in the glyph, which then forms its result. Decorative only; the progress bar and
@@ -1066,7 +1091,22 @@
     },
     confirmOverwrite(snapshot, prompt) {
       if (current?.snapshot !== snapshot) return false;
-      const openPrompt = () => { closeDialog(); prompt(); };
+      const openPrompt = () => {
+        const node = document.getElementById('confirm-overwrite-overlay');
+        const group = node?.firstElementChild;
+        if (!group || !overlay.classList.contains('active')) { closeDialog(); prompt(); return; }
+        const home = node.parentNode;
+        const placeholder = document.createComment('overwrite confirmation location');
+        reset('Replace existing mod?', 'warning', {stageState:'none'});
+        node.before(placeholder);
+        inlineOverwrite = {node, group, home, placeholder};
+        node.classList.add('north-inline-overwrite');
+        group.setAttribute('role','group');
+        group.removeAttribute('aria-modal');
+        body.append(node);
+        prompt();
+        window.AtelierNorthContinuity?.acknowledge(group);
+      };
       if (hiddenByUser) {
         current.resume = openPrompt;
         updateReceipt('Review overwrite');
@@ -1143,7 +1183,11 @@
       }
       updateReceipt(snapshot.project === window.atelierProject() ? resultLabel(result) : '');
       renderResult();
-      if (visible) show();
+      current.fresh = false;
+      if (visible) {
+        show();
+        window.AtelierNorthContinuity?.acknowledge(body);
+      }
     },
     isBusy: () => busy,
     presenting: snapshot => current?.snapshot === snapshot && !!overlay?.classList.contains('active'),

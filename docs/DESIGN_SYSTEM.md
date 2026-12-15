@@ -352,6 +352,8 @@ The contract applies to a screen change, not to a particular duration. It is
 a review requirement for each owner, not a claim that every legacy animation
 has passed an interruption test.
 
+Use the [executable North Star and its interaction acceptance criteria](north-star/README.md) for every UI change. Keep the owning surface in place and make the existing state readable without motion.
+
 1. Update input, selection, accessible state and hit-testing immediately.
    On close remove the old owner from interaction and restore focus now, not
    on `animationend`. A closing visual cannot intercept the next click,

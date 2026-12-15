@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   let active = null;
-  function show({title='Continue?', body='', confirmLabel='Continue', cancelLabel='Cancel', tone='default', review=null} = {}) {
+  function show({title='Continue?', body='', confirmLabel='Continue', cancelLabel='Cancel', tone='default', review=null, owner=null} = {}) {
     if (active) return Promise.resolve(false);
     const opener = document.activeElement;
     const overlay = document.createElement('div'); overlay.id='atelier-confirm'; overlay.className='overlay active';
@@ -21,18 +21,49 @@
     const accept=document.createElement('button'); accept.id='atelier-confirm-ok'; accept.className='btn primary'+(tone==='danger'?' danger':''); accept.textContent=confirmLabel;
     cancel.dataset.purpose = 'close';
     accept.dataset.purpose = tone === 'danger' ? 'risk' : 'commit';
-    actions.append(cancel,accept); panel.append(heading,text,actions); overlay.append(panel); document.body.append(overlay);
     if (review) {
       accept.disabled = true;
       actions.before(review.element);
+    }
+    actions.append(cancel,accept); panel.append(heading,text,actions);
+    const ownerOverlay = owner?.closest('.overlay.active');
+    const inline = ownerOverlay && owner.getClientRects().length && !owner.hidden;
+    const held = [];
+    const ownerScroll = owner?.scrollTop;
+    if (inline) {
+      panel.className = 'north-question';
+      panel.removeAttribute('aria-modal');
+      panel.setAttribute('role','group');
+      ownerOverlay.dataset.northAnswer = '';
+      owner.append(panel);
+      // Keep this question's own focus trap. Freeze all other controls inside
+      // the existing active overlay without destroying the live form or edits.
+      for (let child = panel; child !== ownerOverlay; child = child.parentElement) {
+        for (const node of child.parentElement.children) {
+          if (node === child || node.inert) continue;
+          node.inert = true;
+          held.push(node);
+        }
+      }
+      window.AtelierNorthContinuity?.acknowledge(panel);
+      panel.scrollIntoView({block:'nearest'});
+    } else {
+      overlay.append(panel);
+      document.body.append(overlay);
     }
     return new Promise(resolve => {
       const finish = answer => {
         if (active?.overlay !== overlay) return;
         document.removeEventListener('keydown', keys, true); document.removeEventListener('focusin', focus, true);
         review?.dispose();
-        overlay.remove(); active=null;
-        if (opener?.isConnected) opener.focus();
+        if (inline) {
+          panel.remove();
+          delete ownerOverlay.dataset.northAnswer;
+          for (const node of held) node.inert = false;
+          owner.scrollTop = ownerScroll;
+        } else overlay.remove();
+        active=null;
+        if (opener?.isConnected) opener.focus({preventScroll:true});
         resolve(answer);
       };
       const focus = event => { if (!panel.contains(event.target)) cancel.focus(); };
