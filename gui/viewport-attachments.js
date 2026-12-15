@@ -10,7 +10,10 @@ export function attachmentRig(gltf) {
   const root=gltf.scene, nodes=new Map(), reference=new Map(), physical=new Map();
   root.updateMatrixWorld(true);
   const inverseRoot=root.matrixWorld.clone().invert();
-  const reflected=/SharpGLTF/i.test(gltf.parser?.json?.asset?.generator || '');
+  const asset=gltf.parser?.json?.asset;
+  // Rebuilt project previews use the same binds, but carry Atelier's own generator name.
+  const reflected=/SharpGLTF/i.test(asset?.generator || '') ||
+    (asset?.generator === 'Atelier mesh.py' && asset.extras?.animationSpace === 'atelier-gltf-local');
   root.traverse(node=>{
     if (!node.isBone) return;
     const local=new THREE.Matrix4().compose(node.position,reflected?node.quaternion.clone().invert():node.quaternion,node.scale);
