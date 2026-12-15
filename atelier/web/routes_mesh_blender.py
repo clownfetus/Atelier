@@ -51,9 +51,17 @@ def register(app, R):
     def api_model_blender_open():
         from atelier.handlers.meshport import destination
         from atelier.handlers.meshedit import find_blender
-        target=destination((request.json or {}).get('game_rel',''))
-        if not target.is_file():raise ValueError('Export this model to Blender first')
-        subprocess.Popen([find_blender(),str(target)],creationflags=R.CNW)
+        body = request.json or {}
+        if not isinstance(body.get('reveal', False), bool):
+            raise ValueError('reveal must be true or false')
+        target = destination(body.get('game_rel', ''))
+        if not target.is_file():
+            raise ValueError('Export this model to Blender first')
+        # Resolve from the validated project and mesh, never a client path.
+        if body.get('reveal') is True:
+            R.hostos.reveal(str(target), select=True)
+        else:
+            subprocess.Popen([find_blender(), str(target)], creationflags=R.CNW)
         return {'ok':True}
 
 

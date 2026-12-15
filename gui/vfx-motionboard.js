@@ -68,7 +68,12 @@
             <label>Preview <input id="mb-duration" type="number" min="0.1" max="60" step="0.1" value="2"> s</label>
             <output id="mb-clock"></output>
           </div>
-          <div class="mb-track-toolbar"><input id="mb-track-search" type="search" placeholder="Find a track or export" aria-label="Find a Motionboard track"><select id="mb-track-filter" aria-label="Track category"><option value="all">All tracks</option><option value="color">Colour</option><option value="emission">Emission</option><option value="opacity">Opacity</option><option value="scalar">Scalar</option><option value="vector">Vectors</option></select><button id="mb-show-all" type="button">Show all</button></div>
+          <div class="mb-track-toolbar">
+            <input id="mb-track-search" type="search" placeholder="Find a track or export" aria-label="Find a Motionboard track">
+            <select id="mb-track-filter" aria-label="Track category"><option value="all">All tracks</option><option value="color">Colour</option><option value="emission">Emission</option><option value="opacity">Opacity</option><option value="scalar">Scalar</option><option value="vector">Vectors</option></select>
+            <select id="mb-zoom" aria-label="Track height" title="Zoom vertically for finer edits"><option value="1">Height 1×</option><option value="1.5">Height 1.5×</option><option value="2">Height 2×</option></select>
+            <button id="mb-show-all" type="button">Show all</button>
+          </div>
           <div class="mb-ruler"><label for="mb-scrub">Normalized LUT input</label><div class="mb-ruler-scale"><input id="mb-scrub" type="range" min="0" max="1" step="0.0001" value="0" aria-label="Normalized LUT playhead"><div aria-hidden="true"><span>0</span><span>0.25</span><span>0.50</span><span>0.75</span><span>1</span></div></div></div>
           <div id="mb-tracks" class="mb-tracks" role="group" aria-label="Editable curve tracks"></div>
           <p class="mb-timeline-note">Drag points vertically to edit. ← → selects points; ↑ ↓ adjusts values (Shift for fine steps). Visibility, order and preview settings never change export data.</p>
@@ -85,6 +90,16 @@
       workspace.scrollTop = 0;
     });
     const compareDetent = window.AtelierMotion?.detent?.attach?.(root.querySelector('.mb-compare'), 'button');
+    // Do not replay disclosures when the editor hydrates or a slider updates.
+    for (const details of root.querySelectorAll('.mb-details')) {
+      on(details.querySelector('summary'), 'click', () => {
+        if (details.open || !window.AtelierMotionPolicy?.allows(3)) return;
+        requestAnimationFrame(() => {
+          if (!disposed && details.open) window.AtelierPolish?.play(details.querySelector('div'),
+            [{translate:'0 -4px'}, {translate:'0 0'}], 145);
+        });
+      });
+    }
     const get = id => root.querySelector('#' + id);
     const canvas = get('mb-canvas'), context = canvas.getContext('2d');
     const overlay = host.closest('.overlay');
@@ -114,7 +129,13 @@
       get('mb-play').textContent = value ? 'Pause' : 'Play';
       get('mb-play').setAttribute('aria-pressed', String(value)); last = 0; schedule();
     }
-    function seek(value) { setPlaying(false); state.time = D.clamp(value); updateTime(true); schedule(); }
+    function seek(value, continuous = false) {
+      if (state.playing) setPlaying(false);
+      state.time = D.clamp(value);
+      // Keep the cursor under the pointer. Only the per-track numbers are throttled.
+      updateTime(!continuous);
+      schedule();
+    }
     function updateTime(force = false) {
       root.style.setProperty('--mb-playhead', (state.time * 100) + '%');
       get('mb-scrub').value = String(state.time);
@@ -172,7 +193,7 @@
       const count = groups.filter(D.modified).length;
       const dirty = get('mb-dirty'), hasDraft = callbacks.isDirty();
       dirty.dataset.state = hasDraft ? 'draft' : count ? 'saved' : 'original';
-      dirty.textContent = hasDraft ? 'Unsaved changes' : count ? count + (count === 1 ? ' saved track' : ' saved tracks') : 'Game original';
+      dirty.textContent = hasDraft ? 'Preview · Unsaved' : count ? 'Applied to project · ' + count + (count === 1 ? ' track' : ' tracks') : 'Game original';
       get('mb-view-source').textContent = {original:'Original', edited:'Edited', compare:'Original / Edited'}[state.compare];
       for (const node of legacy.querySelectorAll('[data-vfx-group]')) node.hidden = !get('mb-all-controls').checked && Number(node.dataset.vfxGroup) !== i;
       if (rebuild) {
@@ -215,7 +236,7 @@
     function plot(key) {
       const row = rows.get(key), group = byKey.get(key).g;
       if (!row || row.element.hidden || state.hidden.has(key)) return;
-      const reference = D.original(group), bounds = drag?.key === key ? drag.bounds : D.extent([...group.stops, ...(reference || [])]); row.bounds = bounds;
+      const reference = D.original(group), bounds = drag?.key === key && drag.bounds ? drag.bounds : D.extent([...group.stops, ...(reference || [])]); row.bounds = bounds;
       const selectedChannel = key === state.selected ? state.channel : 0;
       let svg = '<line class="mb-zero" x1="10" x2="990" y1="' + (66 - (0 - bounds.min) / (bounds.max - bounds.min) * 48) + '" y2="' + (66 - (0 - bounds.min) / (bounds.max - bounds.min) * 48) + '"/>';
       const idx = byKey.get(key).i;
@@ -260,7 +281,11 @@
         group.stops.forEach((stop, index) => {
           if (index % every && !(key === state.selected && index === state.point)) return;
           const time = group.stops.length === 1 ? 0 : index / (group.stops.length - 1);
-          svg += '<circle class="mb-key' + (key === state.selected && index === state.point ? ' mb-key-selected' : '') + '" data-mb-point="' + index + '" data-mb-channel="' + selectedChannel + '" cx="' + (10 + time * 980) + '" cy="' + (66 - (stop[selectedChannel] - bounds.min) / (bounds.max - bounds.min) * 48) + '" r="4"/>';
+          const selected = key === state.selected && index === state.point;
+          const x = 10 + time * 980, y = 66 - (stop[selectedChannel] - bounds.min) / (bounds.max - bounds.min) * 48;
+          // Round, non-scaling line caps keep each handle circular at any plot aspect ratio.
+          svg += '<g class="mb-key' + (selected ? ' mb-key-selected' : '') + '" data-mb-point="' + index + '" data-mb-channel="' + selectedChannel + '" transform="translate(' + x + ' ' + y + ')">' +
+            '<path class="mb-key-hit" d="M0 0h0"/><path class="mb-key-ring" d="M0 0h0"/><path class="mb-key-core" d="M0 0h0"/></g>';
         });
       }
       row.svg.innerHTML = svg;
@@ -283,6 +308,7 @@
       updateTime(true);
     }
     function renderRows() {
+      if (drag && !drag.scrub) callbacks.endPoint?.();
       rowAbort.abort(); rowAbort=new AbortController(); drag=null;
       const rowOn=(node,name,fn)=>on(node,name,fn,{signal:rowAbort.signal});
       const container = get('mb-tracks'); container.replaceChildren(); rows.clear();
@@ -306,26 +332,46 @@
         const playhead = make('span', null, 'mb-playhead'), range = make('span', null, 'mb-plot-range'), readout = make('span', null, 'mb-track-value');
         playhead.setAttribute('aria-hidden', 'true'); area.append(svg, playhead, range, readout); element.append(heading, area); container.append(element);
         rows.set(key, {element, svg, hide, solo, range, readout, bounds: null});
+        const scrub = event => {
+          const bounds = svg.getBoundingClientRect();
+          if (bounds.width) seek(((event.clientX - bounds.left) / bounds.width * 1000 - 10) / 980, true);
+        };
         rowOn(svg, 'pointerdown', event => {
-          if (event.button !== 0) return;
+          if (event.button !== 0 || !event.isPrimary || drag) return;
+          event.preventDefault();
+          svg.focus({preventScroll:true});
           const point = event.target.closest('[data-mb-point]');
           if (point && state.compare !== 'original') {
-            event.preventDefault(); choose(key, Number(point.dataset.mbPoint), Number(point.dataset.mbChannel));
-            const row = rows.get(key); drag = {key, bounds: {...row.bounds}, top: svg.getBoundingClientRect().top, height: svg.getBoundingClientRect().height};
-            svg.setPointerCapture(event.pointerId); svg.focus();
+            choose(key, Number(point.dataset.mbPoint), Number(point.dataset.mbChannel));
+            callbacks.beginPoint?.(activeGroup().i, state.point, state.channel);
+            const rect = svg.getBoundingClientRect();
+            drag = {key, id:event.pointerId, bounds: {...rows.get(key).bounds}, top:rect.top, height:rect.height};
           } else {
-            choose(key); const bounds = svg.getBoundingClientRect(); seek(D.clamp(((event.clientX - bounds.left) / bounds.width * 1000 - 10) / 980));
+            if (key !== state.selected) choose(key);
+            drag = {key, id:event.pointerId, scrub:true};
+            scrub(event);
           }
+          svg.setPointerCapture(event.pointerId);
         });
         rowOn(svg, 'pointermove', event => {
-          if (!drag || drag.key !== key) return;
+          if (drag?.id !== event.pointerId || drag.key !== key) return;
+          if (drag.scrub) return scrub(event);
+          if (state.selected !== key || state.compare === 'original' || !drag.height) return;
           const y = (event.clientY - drag.top) / drag.height * 76;
           let value = drag.bounds.min + (66 - y) / 48 * (drag.bounds.max - drag.bounds.min);
           if (event.shiftKey) value = Math.round(value * 1000) / 1000;
           setValue(Number(value.toPrecision(9)));
         });
-        const release = event => { drag = null; if (svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId); plot(key); schedule(); };
-        rowOn(svg, 'pointerup', release); rowOn(svg, 'pointercancel', release);
+        const release = event => {
+          if (drag?.id !== event.pointerId || drag.key !== key) return;
+          const scrubbing = drag.scrub;
+          drag = null;
+          if (svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
+          if (scrubbing) updateTime(true);
+          else { callbacks.endPoint?.(); plot(key); }
+          schedule();
+        };
+        rowOn(svg, 'pointerup', release); rowOn(svg, 'pointercancel', release); rowOn(svg, 'lostpointercapture', release);
         rowOn(svg, 'keydown', event => {
           if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
           event.preventDefault(); choose(key, key === state.selected ? state.point : 0);
@@ -561,7 +607,12 @@
       get('mb-reticle').setAttribute('aria-pressed', String(state.reticle));
       schedule();
     });
-    on(get('mb-scrub'), 'input', event => seek(Number(event.target.value)));
+    on(get('mb-scrub'), 'input', event => seek(Number(event.target.value), true));
+    on(get('mb-scrub'), 'change', () => updateTime(true));
+    on(get('mb-zoom'), 'change', event => {
+      root.style.setProperty('--mb-track-height', 64 * Number(event.target.value) + 'px');
+      rows.get(state.selected)?.element.scrollIntoView({block:'nearest', behavior:'instant'});
+    });
     on(get('mb-point'), 'input', event => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1) choose(state.selected, value - 1); });
     on(get('mb-channel'), 'change', event => choose(state.selected, state.point, Number(event.target.value)));
     on(get('mb-value'), 'input', event => { if (event.target.value.trim()) setValue(Number(event.target.value)); });
@@ -593,6 +644,9 @@
     on(document, 'visibilitychange', visibilityChanged);
     get('mb-speed').value = state.speed; get('mb-duration').value = state.duration; get('mb-loop').checked = state.loop; get('mb-arrangement').value = state.arrangement;
     get('mb-reticle').setAttribute('aria-pressed', String(state.reticle));
+    window.AtelierCompare?.bind({original:root.querySelector('[data-mb-compare="original"]'),
+      edited:root.querySelector('[data-mb-compare="edited"]'), compare:root.querySelector('[data-mb-compare="compare"]'),
+      surfaces:[canvas, get('mb-scrub')]});
     const originalsAvailable = groups.every(g => D.original(g));
     if (!originalsAvailable) root.querySelectorAll('[data-mb-compare]:not([data-mb-compare="edited"])').forEach(button => { button.disabled = true; button.title = 'Original LUT samples are unavailable'; });
     get('mb-unsupported').textContent = (editor.unsupportedExports?.length || 0) + ' exports have no supported LUT. ' + (editor.unmatchedEdits || 0) + ' saved edit groups are unavailable and are preserved; restore the entire effect to clear them.';
@@ -603,7 +657,11 @@
         if (index == null) for (const key of rows.keys()) plot(key); else if (groups[index]) plot(D.key(groups[index]));
         refreshInspector(false, forceValue); updateTime(true); schedule();
       },
-      destroy() { disposed = true; remember(); cancelAnimationFrame(raf); compareDetent?.destroy?.(); abort.abort(); rowAbort.abort(); resize.disconnect(); visibility.disconnect(); theme.disconnect(); rows.clear(); root.remove(); },
+      destroy() {
+        if (drag && !drag.scrub) callbacks.endPoint?.();
+        disposed = true; remember(); cancelAnimationFrame(raf); compareDetent?.destroy?.();
+        abort.abort(); rowAbort.abort(); resize.disconnect(); visibility.disconnect(); theme.disconnect(); rows.clear(); root.remove();
+      },
     };
     return current;
   }

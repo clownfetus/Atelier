@@ -60,10 +60,15 @@
 <link rel="stylesheet" href="/static/patch-radar.css">
 <link rel="stylesheet" href="/static/hero-themes.css">
 <link rel="stylesheet" href="/static/audio-studio.css">
+<link rel="stylesheet" href="/static/creative-controls.css">
 <link rel="stylesheet" href="/static/workbench.css">
+<link rel="stylesheet" href="/static/viewport-compact.css">
 <link rel="stylesheet" href="/static/contact-trace.css">
 <link rel="stylesheet" href="/static/ai-glow.css">
 <link rel="stylesheet" href="/static/atmospheric.css">
+<link rel="stylesheet" href="/static/interface-roles.css">
+<link rel="stylesheet" href="/static/library-shell.css">
+<link rel="stylesheet" href="/static/lifecycle.css">
 </head>
 <body data-page="library">
 
@@ -73,7 +78,7 @@
 <!-- ── top bar ── -->
 <div id="topbar">
   <div class="topbar-navigation">
-    <div class="studio-brand" role="img" aria-label="Atelier"><img src="/static/brand/atelier-mark.svg" alt="" width="49" height="32"><svg class="studio-wordmark" role="img" aria-label="Atelier" focusable="false"><use href="#atelier-wordmark"/></svg></div>
+    <div class="studio-brand" role="img" aria-label="Atelier"><img src="/static/brand/atelier-mark.svg" alt="" width="49" height="32"><svg class="studio-wordmark" aria-hidden="true" focusable="false"><use href="#atelier-wordmark"/></svg></div>
     <button class="project-chip" id="project-chip" type="button" title="Switch project" hidden><i data-lucide="folder-open" size="15"></i><span id="project-chip-name"></span><span id="project-chip-count" class="project-chip-count"></span></button>
     <nav id="app-pages" aria-label="Main navigation"><button id="page-library" type="button" aria-current="page">Library</button><button id="page-workspace" type="button" title="Guided costume and colour editing">Recolour costume</button></nav>
   </div>
@@ -91,7 +96,16 @@
   <button class="menu-btn" id="menu-btn"><i data-lucide="menu" size="15"></i> Menu</button>
 </div>
 
-<!-- Notices share the shell layout so both can appear without covering the workspace. -->
+<!-- Notices share the shell layout without covering the workspace. -->
+<div class="notice-banner" id="setup-issues" hidden>
+  <i data-lucide="alert-triangle" size="18" aria-hidden="true"></i>
+  <div class="notice-copy" role="alert" tabindex="0">
+    <strong>Check your setup</strong>
+    <span id="setup-issues-detail"></span>
+  </div>
+  <button class="btn" id="setup-issues-open" type="button">Settings</button>
+  <button class="btn" id="setup-issues-dismiss" type="button">Dismiss</button>
+</div>
 <div class="notice-banner" id="patch-radar-banner" role="status" hidden>
   <i data-lucide="alert-triangle" size="18" aria-hidden="true"></i>
   <div class="notice-copy">
@@ -123,7 +137,7 @@
     <button class="at-btn" id="workspace-retry" type="button" hidden>Try again</button>
   </section>
   <section id="workspace-choice" aria-labelledby="workspace-choice-title" hidden>
-    <div class="workspace-choice-heading"><h2 id="workspace-choice-title">Choose a costume</h2><input class="at-field" id="workspace-search" type="search" placeholder="Find a hero or costume…" aria-label="Find a hero or costume"></div>
+    <div class="workspace-choice-heading"><h2 id="workspace-choice-title">Choose a costume</h2><input class="at-field" id="workspace-search" type="search" placeholder="Search heroes or costumes…" aria-label="Search heroes and costumes in the costume picker" aria-controls="workspace-heroes workspace-costumes"></div>
     <p id="workspace-choice-status" role="status"></p>
     <div id="workspace-heroes" aria-label="Heroes"></div>
     <button id="workspace-fullskin" class="at-btn" type="button" aria-pressed="false" aria-controls="workspace-costumes" hidden>Full body</button>
@@ -132,9 +146,9 @@
   <div id="workspace-stage" hidden></div>
   <section id="workspace-dock" aria-labelledby="workspace-dock-title">
     <header class="workspace-dock-head">
-      <h2 id="workspace-dock-title">Your mod</h2><span class="at-count" id="workspace-dock-count" aria-label="0 edits">0</span>
+      <h2 id="workspace-dock-title">Mod tray</h2><span class="at-count" id="workspace-dock-count" aria-label="0 edits">0</span>
       <p id="workspace-dock-status" role="status"></p>
-      <button class="at-btn at-btn--primary" id="workspace-review" type="button" disabled>Review mod</button>
+      <button class="at-btn" id="workspace-review" type="button" disabled>Review mod</button>
     </header>
     <ul id="workspace-dock-list" aria-labelledby="workspace-dock-title"></ul>
   </section>
@@ -151,10 +165,11 @@
       </div>
       <div id="searchbar">
         <i data-lucide="search" size="15"></i>
-        <input id="search-input" type="search" aria-label="Search heroes, skins, assets and IDs" placeholder="Search heroes, skins, assets or IDs" aria-keyshortcuts="Control+f Meta+f">
+        <input id="search-input" type="search" aria-label="Search everywhere for heroes, costumes, assets or IDs" placeholder="Search heroes, costumes, assets or IDs" aria-keyshortcuts="Control+f Meta+f">
         <button id="search-scope" class="search-scope" type="button" aria-label="Search scope: Everywhere">Everywhere</button>
         <kbd>Ctrl+F</kbd>
-        <div id="search-results" role="listbox" aria-label="Search results" hidden></div>
+        <div id="search-results" role="listbox" aria-label="Everywhere search results" hidden></div>
+        <span id="search-status" role="status" aria-atomic="true"></span>
       </div>
 
       <div class="library-location">
@@ -171,8 +186,8 @@
     <section id="continue-ribbon" aria-label="Continue editing" hidden></section>
     <div class="library-controls" role="group" aria-label="Library view controls">
       <div class="library-filter-group" role="group" aria-label="Filter assets">
-      <label>Type <select id="library-type" aria-label="Asset type"><option value="all">All types</option><option value="folder">Folders</option><option value="texture">Textures</option><option value="material">Materials</option><option value="mesh">Meshes</option><option value="vfx">VFX</option><option value="curve">Curves</option><option value="widget">Widget Blueprints</option><option value="animation">Animations</option><option value="text">Text</option><option value="world">Worlds</option><option value="other">Other assets</option></select></label>
-      <label>Status <select id="library-status" aria-label="Edited status"><option value="all">All assets</option><option value="edited">Edited</option><option value="unedited">Not edited</option></select></label>
+      <label><select id="library-type" aria-label="Asset type"><option value="all">All types</option><option value="folder">Folders</option><option value="texture">Textures</option><option value="material">Materials</option><option value="mesh">Meshes</option><option value="vfx">VFX</option><option value="curve">Curves</option><option value="widget">Widget Blueprints</option><option value="animation">Animations</option><option value="text">Text</option><option value="world">Worlds</option><option value="other">Other assets</option></select></label>
+      <label><select id="library-status" aria-label="Edited status"><option value="all">All assets</option><option value="edited">Edited</option><option value="unedited">Not edited</option></select></label>
       <div class="library-filter-actions">
         <button class="btn" id="library-clear" type="button" hidden>Clear filters</button>
         <button class="btn" id="bulk-material-open" type="button" hidden>Bulk edit materials</button>
@@ -232,7 +247,7 @@
     </div>
     <div class="mod-tray-body">
       <div id="tray-controls">
-        <div id="tray-composition" class="mod-comp-strip" hidden aria-label="Mod composition"></div>
+        <div id="tray-composition" class="mod-comp-strip" hidden role="group" aria-label="Mod composition"></div>
         <div class="mod-tray-tools">
           <button class="btn" id="bulk-edit-open" type="button" hidden>Bulk VFX / curves</button>
           <div class="mod-tray-actions">
@@ -244,19 +259,19 @@
           <div id="mod-tray-heroes" role="group" aria-label="Filter Mod tray by hero" hidden></div>
           <div id="tray-filter-bar" hidden>
             <div class="tray-search-row">
-              <input id="tray-search" type="search" placeholder="Filter Mod tray…" aria-label="Filter Mod tray assets">
+              <input id="tray-search" type="search" placeholder="Search Mod tray…" aria-label="Search Mod tray assets" aria-controls="sidebar-list">
             </div>
             <div class="tray-type-pills" role="group" aria-label="Filter Mod tray by type"></div>
             <div class="tray-filter-summary" hidden></div>
           </div>
         </div>
       </div>
-      <div id="tray-visibility" hidden>
-        <span id="tray-hidden-included"></span>
-        <button type="button" id="tray-show-all" class="tray-filter-link" aria-controls="sidebar-list">Show all tray assets</button>
-      </div>
       <div id="tray-progress" aria-label="Asset preparation" aria-live="polite"></div>
       <div id="sidebar-list"></div>
+    </div>
+    <div id="tray-visibility" hidden>
+      <span id="tray-hidden-included" role="status"></span>
+      <button type="button" id="tray-show-all" class="tray-filter-link" aria-controls="sidebar-list">Show all tray assets</button>
     </div>
     <div id="sidebar-footer">
       <div id="tray-filename">
@@ -264,7 +279,7 @@
         <input id="mod-name-input" type="text" placeholder="ModFilename" maxlength="80">
       </div>
       <span id="sel-count" role="status" hidden><span id="sel-count-value">0</span><span id="sel-count-total"> of 0 included</span></span>
-      <button class="btn primary" id="install-btn" title="Review which edits to export and where to put the mod" disabled>
+      <button class="btn primary" id="install-btn" aria-describedby="tray-hidden-included" title="Review which edits to export and where to put the mod" disabled>
         <span class="export-feedback-slot" aria-hidden="true">
           <i data-lucide="hard-drive-download" size="20" class="export-feedback-fallback"></i>
           <span id="install-btn-motion-host"></span>
@@ -301,9 +316,9 @@
     <p id="confirm-overwrite-msg">A mod with this name already exists and will be replaced.</p>
     <p id="confirm-overwrite-hint" hidden>Choose Keep both to review the new name <strong id="confirm-overwrite-name"></strong>. Mods with different filenames can still change the same assets.</p>
     <div class="modal-row">
-      <button class="btn" id="confirm-overwrite-cancel">Cancel</button>
-      <button class="btn" id="confirm-overwrite-both" hidden>Keep both</button>
-      <button class="btn primary" id="confirm-overwrite-ok">
+      <button class="btn" id="confirm-overwrite-cancel" data-purpose="close">Cancel</button>
+      <button class="btn primary" id="confirm-overwrite-both" data-purpose="commit" hidden>Keep both</button>
+      <button class="btn" id="confirm-overwrite-ok" data-purpose="risk">
         <i data-lucide="hard-drive-download" size="14"></i>
         Replace
       </button>
@@ -336,21 +351,21 @@
 
 <!-- ── material parameter editor ── -->
 <div class="overlay" id="material-overlay">
-  <div class="modal mat-modal" role="dialog" aria-modal="true" aria-labelledby="mat-title">
+  <div class="modal mat-modal technical-editor" role="dialog" aria-modal="true" aria-labelledby="mat-title">
     <div class="mat-head">
       <div class="mat-head-titles">
         <div class="mat-tool-label">Material editor</div>
         <h2><i data-lucide="circle-star" size="18"></i> <span id="mat-title">Material</span></h2>
         <div id="mat-sub" class="mat-subpath"></div>
       </div>
-      <button class="sb-clear" id="mat-close" title="Close"><i data-lucide="x" size="16"></i></button>
+      <button class="sb-clear" id="mat-close" aria-label="Close material editor" title="Close material editor"><i data-lucide="x" size="16"></i></button>
     </div>
     <div id="mat-shared-banner" class="shared-banner" role="status" hidden></div>
     <div id="mat-body" class="mat-body"></div>
-    <div class="mat-foot">
-      <span id="mat-status" class="mat-status"></span>
-      <button class="btn" id="mat-undo" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
-      <button class="btn" id="mat-redo" type="button" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
+    <div class="mat-foot" role="group" aria-label="Edit actions">
+      <span id="mat-status" class="mat-status" role="status"></span>
+      <button class="btn" id="mat-undo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled title="Undo (Ctrl+Z)">Undo</button>
+      <button class="btn" id="mat-redo" type="button" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
       <button class="btn" id="mat-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
       <button class="btn primary" id="mat-save"><i data-lucide="save" size="13"></i> Save</button>
     </div>
@@ -361,18 +376,22 @@
 <div class="overlay" id="viewport-overlay">
   <div id="viewport-box" role="dialog" aria-modal="true" aria-labelledby="viewport-title">
     <div id="viewport-head">
-      <div class="vp-workspace-identity"><span class="vp-workspace-label"><i data-lucide="box" size="15"></i><span id="viewport-workspace-label">Model Studio</span></span><h2><img id="viewport-hero-logo" class="hero-emblem" alt="" hidden><span id="viewport-title">3D Preview</span></h2></div>
+      <div class="vp-workspace-identity"><span class="vp-workspace-label"><i data-lucide="box" size="15"></i><span id="viewport-workspace-label">Model Studio</span></span><h2><span class="vp-costume-art" aria-hidden="true"><img id="viewport-skin-icon" alt="" hidden><img id="viewport-hero-logo" class="hero-emblem" alt="" hidden></span><span id="viewport-title">3D Preview</span></h2></div>
+      <button id="viewport-inspector-mode" type="button" aria-controls="viewport-body" aria-pressed="true" title="Switch between guided recolour and Assembly tools without reloading the model">Assembly</button>
       <div id="viewport-view-actions" role="group" aria-label="View options">
         <button id="viewport-panels" type="button" aria-expanded="true" aria-controls="assembly-geometry viewport-materials assembly-textures">Hide panels</button>
-        <button id="viewport-showcase" type="button" aria-pressed="false">Showcase</button>
+        <button id="viewport-showcase" type="button" aria-pressed="false" aria-label="Showcase"><i data-lucide="eye" size="16" aria-hidden="true"></i><span>Showcase</span></button>
       </div>
       <span id="viewport-unsaved" role="status"></span>
-      <button id="viewport-mat-save" aria-describedby="viewport-save-feedback" disabled>Save changes</button>
-      <details id="viewport-capture-menu" class="vp-menu"><summary title="Capture an image or turntable"><i data-lucide="camera" size="18"></i><span>Capture</span></summary><div class="vp-popover vp-capture-panel">
+      <div id="viewport-task-rail" role="group" aria-label="Next action">
+        <button id="viewport-mat-save" aria-describedby="viewport-save-feedback" aria-keyshortcuts="Control+S Meta+S" disabled>Save changes</button>
+      </div>
+      <details id="viewport-capture-menu" class="vp-menu"><summary title="Capture an image or turntable" aria-label="Capture"><i data-lucide="camera" size="18"></i><span>Capture</span></summary><div class="vp-popover vp-capture-panel">
         <h3>Capture this view</h3>
         <label>Image name<input id="viewport-capture-name" maxlength="100" placeholder="Edited skin"></label>
         <button id="viewport-poster">Save poster PNG</button><button id="viewport-share-card" type="button" title="Use a static halftone trim in the footer only">Save share card PNG</button><button id="viewport-spec-sheet">Save spec sheet PNG</button><button id="viewport-turnaround">Save turnaround sheet PNG</button><button id="viewport-turntable">Save turntable WebP</button><button id="viewport-turntable-webm">Save turntable WebM</button>
         <button id="viewport-galacta-portrait" type="button" title="Download a 684 × 684 PNG without labels or swatches">Save Galacta portrait PNG</button>
+        <button id="capture-last-output" type="button" hidden>View last output</button>
         <p>Includes the current palette. Save a single view, four angles on one sheet, or a full 360° turntable.</p>
       </div></details>
       <button class="sb-clear" id="viewport-expand" title="Expand workspace" aria-label="Expand workspace" aria-pressed="false"><i data-lucide="square" size="16"></i></button>
@@ -383,6 +402,7 @@
       <i class="vp-status-icon" data-outcome="error" data-lucide="x" size="16" aria-hidden="true"></i>
       <span id="viewport-save-message"></span>
     </div>
+    <div id="viewport-compact-bar" hidden></div>
     <div id="viewport-body">
       <div id="viewport-stage">
         <div id="viewport-inspect-tools">
@@ -421,6 +441,7 @@
             <button id="viewport-blender-btn" disabled title="Export a standalone .blend with packed materials and textures"><i data-lucide="box" size="16"></i> Export portable .blend</button>
           </div></details>
           <details id="viewport-settings-menu" class="vp-menu"><summary><span>View settings</span><i data-lucide="chevron-down" size="14"></i></summary><div class="vp-popover">
+            <div id="viewport-compact-tools" hidden><h3>Studio tools</h3></div>
             <h3>View settings</h3>
             <label class="vp-setting">Camera
         <select id="viewport-view" aria-label="Camera view">
@@ -598,19 +619,20 @@
 
 <!-- ── curve editor (CurveLinearColor R/G/B/A keys) ── -->
 <div class="overlay" id="curve-overlay">
-  <div class="modal mat-modal" role="dialog" aria-modal="true" aria-labelledby="curve-title">
+  <div class="modal mat-modal technical-editor" role="dialog" aria-modal="true" aria-labelledby="curve-title">
     <div class="mat-head">
       <div class="mat-head-titles">
+        <div class="mat-tool-label"><span id="curve-tool">Colour curve</span><span class="technical-state" id="curve-draft" role="status"></span></div>
         <h2><i data-lucide="spline" size="18"></i> <span id="curve-title">Curve</span></h2>
         <div id="curve-sub" class="mat-subpath"></div>
       </div>
-      <button class="sb-clear" id="curve-close" title="Close"><i data-lucide="x" size="16"></i></button>
+      <button class="sb-clear" id="curve-close" aria-label="Close curve editor" title="Close curve editor"><i data-lucide="x" size="16"></i></button>
     </div>
     <div id="curve-body" class="mat-body"></div>
-    <div class="mat-foot">
-      <span id="curve-status" class="mat-status"></span>
-      <button class="btn" id="curve-undo" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
-      <button class="btn" id="curve-redo" type="button" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
+    <div class="mat-foot" role="group" aria-label="Edit actions">
+      <span id="curve-status" class="mat-status" role="status"></span>
+      <button class="btn" id="curve-undo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled title="Undo (Ctrl+Z)">Undo</button>
+      <button class="btn" id="curve-redo" type="button" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
       <button class="btn" id="curve-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
       <button class="btn primary" id="curve-save"><i data-lucide="save" size="13"></i> Save</button>
     </div>
@@ -619,21 +641,22 @@
 
 <!-- ── Niagara VFX editor (color-curve group recolor) ── -->
 <div class="overlay" id="vfx-overlay">
-  <div class="modal mat-modal" role="dialog" aria-modal="true" aria-labelledby="vfx-title">
+  <div class="modal mat-modal technical-editor" role="dialog" aria-modal="true" aria-labelledby="vfx-title">
     <div class="mat-head">
       <div class="mat-head-titles">
+        <div class="mat-tool-label"><span id="vfx-tool">VFX editor</span><span class="technical-state" id="vfx-draft" role="status"></span></div>
         <h2><i data-lucide="sparkles" size="18"></i> <span id="vfx-title">VFX</span></h2>
         <div id="vfx-sub" class="mat-subpath"></div>
       </div>
       <select id="vfx-vision-lens" class="vfx-vision-select" aria-label="VFX colourblind and contrast lens" title="Preview-only colourblind and readability check"></select>
-      <button class="sb-clear" id="vfx-close" title="Close"><i data-lucide="x" size="16"></i></button>
+      <button class="sb-clear" id="vfx-close" aria-label="Close VFX editor" title="Close VFX editor"><i data-lucide="x" size="16"></i></button>
     </div>
     <div id="vfx-body" class="mat-body"></div>
-    <div class="mat-foot">
+    <div class="mat-foot" role="group" aria-label="Edit actions">
       <span id="vfx-status" class="mat-status" role="status"></span>
       <div class="vfx-actions">
-        <button class="btn" id="vfx-undo" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
-        <button class="btn" id="vfx-redo" type="button" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
+        <button class="btn" id="vfx-undo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled title="Undo (Ctrl+Z)">Undo</button>
+        <button class="btn" id="vfx-redo" type="button" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
         <button class="btn" id="vfx-reset"><i data-lucide="rotate-ccw" size="13"></i> Reset</button>
         <button class="btn primary" id="vfx-save"><i data-lucide="save" size="13"></i> Save</button>
       </div>
@@ -658,7 +681,7 @@
         </button>
       </div>
     </div>
-    <div id="update-downloading" style="display:none;flex-direction:column;gap:16px">
+    <div id="update-downloading" role="status" tabindex="-1" style="display:none;flex-direction:column;gap:16px">
       <h2>
         <div class="spinner" style="flex-shrink:0"></div>
         Downloading update&hellip;
@@ -688,7 +711,7 @@
 
 <!-- ── release notes after an upgrade ── -->
 <div class="overlay" id="changelog-overlay">
-  <section class="modal changelog-modal" role="dialog" aria-modal="true" aria-labelledby="changelog-title" aria-describedby="changelog-intro">
+  <section class="modal changelog-modal" role="dialog" aria-modal="true" aria-labelledby="changelog-title" aria-describedby="changelog-version">
     <div class="setup-head">
       <div class="changelog-heading">
         <h2 id="changelog-title"><i data-lucide="sparkles" size="18" style="color:var(--acc)" aria-hidden="true"></i> What’s new</h2>
@@ -696,8 +719,13 @@
       </div>
       <button class="sb-clear" id="changelog-close" type="button" aria-label="Close changelog"><i data-lucide="x" size="16" aria-hidden="true"></i></button>
     </div>
-    <p class="changelog-intro" id="changelog-intro"></p>
-    <div class="changelog-body" id="changelog-body" role="region" aria-label="Release notes" tabindex="0"></div>
+    <div class="changelog-body" id="changelog-body" role="region" aria-label="Release notes" tabindex="0">
+      <ul id="changelog-highlights" aria-label="Changed workflows"></ul>
+      <details id="changelog-details">
+        <summary><span>View release details</span><span>Back to highlights</span></summary>
+        <div id="changelog-releases"></div>
+      </details>
+    </div>
     <div class="setup-foot">
       <div class="modal-row">
         <a class="changelog-link" href="https://github.com/clownfetus/Atelier/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Full changelog ↗</a>
@@ -761,13 +789,14 @@
         </div>
       </div>
       <div class="at-setup-foot" id="setup-page-foot" hidden>
+        <p id="setup-submit-error" role="alert"></p>
         <span class="at-setup-save-slot"></span>
         <span class="at-setup-note" id="setup-page-note"></span>
       </div>
     </section>
     <div class="setup-head">
       <h2><i data-lucide="settings" size="18" style="color:var(--acc)"></i> <span id="setup-title">Initial configuration</span><a href="https://github.com/clownfetus/Atelier#help" target="_blank" rel="noopener" class="setup-help-btn" title="Help"><i data-lucide="circle-help" size="15"></i></a></h2>
-      <button class="sb-clear" id="setup-close" title="Close"><i data-lucide="x" size="16"></i></button>
+      <button class="sb-clear" id="setup-close" aria-label="Close settings" title="Close settings"><i data-lucide="x" size="16"></i></button>
     </div>
     <div id="settings-tabs" class="settings-tabs" role="tablist" aria-label="Settings sections"></div>
     <div class="setup-body">
@@ -831,7 +860,7 @@
       <div class="setup-section" data-settings-group="paths"><span>Paths</span><span class="setup-section-badge">Requires Save</span></div>
       <div class="setup-field" data-settings-group="paths">
         <div class="setup-label">
-          <span>Path to your MarvelRivals install</span>
+          <label id="setup-path-settings-label">Marvel Rivals game folder</label>
           <a href="https://github.com/clownfetus/Atelier#get-marvelrivals-path" target="_blank" rel="noopener" class="setup-label-link">Where do I find this?</a>
         </div>
         <div class="setup-row">
@@ -841,32 +870,34 @@
       </div>
       <div class="setup-field" data-settings-group="paths">
         <div class="setup-label">
-          <span>USMAP mapping file</span>
+          <label id="setup-usmap-settings-label">USMAP mapping file</label>
           <a href="https://spacedepot.github.io/SpaceHost/" target="_blank" rel="noopener" class="setup-label-link">Where do I find this?</a>
         </div>
         <div class="setup-row">
           <input id="setup-usmap" type="text" class="setup-input" placeholder="…/Mappings/xxx.usmap" spellcheck="false">
           <button class="btn" id="setup-usmap-browse"><i data-lucide="folder" size="14"></i> Browse…</button>
         </div>
+        <p class="setup-note" role="status" id="settings-usmap-restart" hidden></p>
       </div>
       <div class="setup-field" id="setup-blender-row" style="display:none" data-settings-group="paths">
-        <div class="setup-label"><span>Path to blender.exe — used for "Edit in Blender" / "Open in Blender"</span></div>
+        <label class="setup-label" for="setup-blender">Blender application (optional)</label>
         <div class="setup-row">
           <input id="setup-blender" type="text" class="setup-input" placeholder="…/Blender Foundation/Blender 4.x/blender.exe" spellcheck="false">
           <button class="btn" id="setup-blender-browse"><i data-lucide="folder" size="14"></i> Browse…</button>
         </div>
       </div>
       <div class="setup-field" id="setup-image-editor-row" style="display:none" data-settings-group="paths">
-        <div class="setup-label"><span>Image editor — textures open here from the right-click menu. Leave blank to use your default image app</span></div>
+        <label class="setup-label" for="setup-image-editor">Image editor for textures (optional)</label>
         <div class="setup-row">
-          <input id="setup-image-editor" type="text" class="setup-input" placeholder="…/Adobe Photoshop/Photoshop.exe" spellcheck="false">
+          <input id="setup-image-editor" type="text" class="setup-input" placeholder="…/Adobe Photoshop/Photoshop.exe" spellcheck="false" aria-describedby="setup-image-editor-help">
           <button class="btn" id="setup-image-editor-browse"><i data-lucide="folder" size="14"></i> Browse…</button>
         </div>
+        <p class="setup-note" id="setup-image-editor-help">Leave blank to open textures in your default app.</p>
       </div>
       <div class="setup-section" data-settings-group="paths"><span>AES Keys</span><span class="setup-section-badge">Requires Save</span></div>
       <div class="setup-field" data-settings-group="paths">
         <div class="setup-label">
-          <span>Main AES key</span>
+          <label id="setup-aes-settings-label">Main AES key</label>
           <a href="https://discord.com/channels/1419106202511609958/1485413590310584374/1485417747834863616" target="_blank" rel="noopener" class="setup-label-link">Where do I find this?</a>
         </div>
         <div class="setup-row">
@@ -882,6 +913,17 @@
           <button class="btn" id="setup-mods-browse"><i data-lucide="folder" size="14"></i> Browse…</button>
         </div>
       </div>
+      <section class="setup-field" id="setup-project-defaults" data-settings-group="export" aria-labelledby="setup-project-defaults-title" hidden>
+        <div class="setup-section">
+          <span id="setup-project-defaults-title">Project defaults</span><span class="setup-section-badge">Applies immediately</span>
+        </div>
+        <label class="toggle-row">
+          <span class="switch"><input type="checkbox" id="settings-project-export-only" aria-describedby="settings-project-default-help"><span class="switch-track"></span></span>
+          Start reviews with Export only
+        </label>
+        <p class="setup-note" id="settings-project-default-help">For <strong id="settings-project-name"></strong> on this device. You can still choose to install during review.</p>
+        <p class="setup-note" id="settings-project-default-status" role="status" hidden></p>
+      </section>
       <section class="setup-field" id="setup-agent-row" style="display:none" data-settings-group="export" aria-labelledby="setup-agent-title">
         <h3 class="setup-label" id="setup-agent-title">Agent connection (MCP)</h3>
         <p class="opt-help">Optional. Connect an agent to selected textures or read original material values.</p>
@@ -977,9 +1019,9 @@
     </div>
     <div class="setup-foot">
       <div class="modal-row">
-        <div id="setup-status"></div>
-        <button class="btn" id="setup-cancel" style="display:none">Cancel</button>
-        <button class="btn primary" id="setup-save" disabled>
+        <div id="setup-status" role="status"></div>
+        <button class="btn" data-purpose="close" id="setup-cancel" style="display:none">Cancel</button>
+        <button class="btn primary" data-purpose="commit" id="setup-save" disabled>
           <i data-lucide="check" size="14"></i>
           <span id="setup-save-label">Save &amp; continue</span>
         </button>
@@ -998,7 +1040,7 @@
     <div class="setup-head">
       <h2 id="texopt-heading"><i data-lucide="sliders-horizontal" size="18"></i>
           Export options<span id="texopt-title" class="muted" style="font-weight:400;font-size:13px"></span></h2>
-      <button class="sb-clear" id="texopt-close" title="Close"><i data-lucide="x" size="16"></i></button>
+      <button class="sb-clear" id="texopt-close" aria-label="Close texture options" title="Close texture options"><i data-lucide="x" size="16"></i></button>
     </div>
     <div class="setup-body" id="texopt-body"></div>
     <div class="setup-foot">
@@ -1113,28 +1155,42 @@
   <div class="modal repatch-modal" role="dialog" aria-modal="true" aria-labelledby="repatch-title">
     <div class="repatch-head">
       <h2 id="repatch-title"><i data-lucide="wrench" size="18" style="color:var(--acc)"></i> Repatch a mod</h2>
-      <span class="muted">Update mods for the current game patch</span>
-      <button class="sb-clear" id="repatch-close" title="Close"><i data-lucide="x" size="16"></i></button>
+      <div class="repatch-modes" role="group" aria-label="Repair scope">
+        <button class="btn" type="button" id="repatch-mode-folder" aria-pressed="true" aria-controls="repatch-folder">Installed mods</button>
+        <button class="btn" type="button" id="repatch-mode-package" aria-pressed="false" aria-controls="repatch-single">One package</button>
+      </div>
+      <button class="sb-clear" id="repatch-close" title="Close" aria-label="Close Repatch"><i data-lucide="x" size="16"></i></button>
     </div>
     <div class="repatch-body">
-      <div class="repatch-batch">
+      <div class="repatch-pickers">
+        <button class="btn" id="repatch-pick" hidden><i data-lucide="folder-open" size="14"></i> Choose mod…</button>
+        <button class="btn" id="repatch-pick-folder"><i data-lucide="folder-open" size="14"></i> Choose folder…</button>
+        <div id="repatch-file" class="repatch-file-pill"></div>
+      </div>
+      <div class="repatch-batch" id="repatch-folder">
         <p class="repatch-desc" id="repatch-batch-hint">Check the installed mods folder for moved textures.</p>
         <button class="btn primary" id="repatch-batch" aria-describedby="repatch-batch-hint">Check folder</button>
-        <button class="btn" id="repatch-fix-folder" type="button" aria-describedby="repatch-folder-destination" disabled>Save copies</button>
         <label class="repatch-option">
           <input type="checkbox" id="repatch-replace-folder" aria-labelledby="repatch-folder-label" aria-describedby="repatch-folder-destination">
           <span><strong id="repatch-folder-label">Replace original mods after fixing</strong><small id="repatch-folder-destination">Save repaired copies separately and leave the originals unchanged.</small></span>
+          <svg class="repatch-carbon" width="64" height="36" viewBox="0 0 64 36" aria-hidden="true" focusable="false"
+               stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+            <g class="repatch-sheet">
+              <path d="M7 6h12l6 6v18H7zM19 6v6h6M12 17h8M12 21h6"/>
+            </g>
+            <g class="repatch-sheet">
+              <path d="M39 6h12l6 6v18H39zM51 6v6h6M44 17h8M44 21h6"/>
+            </g>
+            <path class="repatch-pocket" d="M3 18h9l2 3h5l2-3h8l-2 14H5z"/>
+          </svg>
         </label>
+        <button class="btn" id="repatch-fix-folder" type="button" aria-describedby="repatch-folder-destination" disabled>Save copies</button>
       </div>
+      <section id="repatch-single" aria-label="Package options" hidden>
       <p class="repatch-desc">
         <strong>Repatch one package</strong> to rebuild materials and textures, reconnect moved textures
         and repair supported physics, visibility and PAK file names.
       </p>
-      <div class="repatch-pickers">
-        <button class="btn" id="repatch-pick"><i data-lucide="folder-open" size="14"></i> Choose mod…</button>
-        <button class="btn" id="repatch-pick-folder"><i data-lucide="folder-open" size="14"></i> Choose folder…</button>
-      </div>
-      <div id="repatch-file" class="repatch-file-pill"></div>
       <div id="repatch-package-row" hidden>
         <label for="repatch-package">Mod package</label>
         <select id="repatch-package" class="setup-input repatch-field"></select>
@@ -1187,7 +1243,8 @@
       <button class="btn" id="repatch-check" disabled>Check for repairable issues</button>
       <div id="repatch-repair-results" class="repatch-repair-results" aria-live="polite"></div>
       <button class="btn primary" id="repatch-run" disabled><i data-lucide="wrench" size="14"></i> <span id="repatch-run-label">Repatch</span></button>
-      <div id="repatch-result" class="repatch-result-card" role="status" style="display:none"></div>
+      </section>
+      <div id="repatch-result" class="repatch-result-card" style="display:none"></div>
     </div>
   </div>
 </div>
@@ -1197,6 +1254,7 @@
   <div class="modal at-modopen" role="dialog" aria-modal="true" aria-labelledby="mod-open-title">
     <header class="at-modopen-head">
       <div>
+        <span id="mod-open-intake"></span>
         <h1 id="mod-open-title" tabindex="-1">Open a mod</h1>
         <p class="at-modopen-lede" id="mod-open-lede" role="status" aria-live="polite">Choose a cooked mod. Atelier shows what each asset is, where it lives in the game and what it uses, and adds what you can edit to your Mod tray.</p>
       </div>
@@ -1239,6 +1297,10 @@
           </div>
         </li>
       </ul>
+      <details id="mod-archive-list" hidden>
+        <summary>Inspect archive contents</summary>
+        <ul></ul>
+      </details>
       <div id="mod-open-groups"></div>
     </div>
     <footer class="at-modopen-foot" id="mod-open-foot" hidden>
@@ -1276,6 +1338,7 @@
 <script src="/static/folder-emblems.js"></script>
 <script src="/static/library-pins.js"></script>
 <script src="/static/thumbnails.js"></script>
+<script src="/static/creative-compare.js"></script>
 <script src="/static/library-tools.js"></script>
 <script src="/static/vendor/tanstack-virtual/virtual-core.js"></script>
 <script src="/static/library-window.js"></script>
@@ -1287,6 +1350,7 @@
 <script src="/static/bulk-edit.js"></script>
 <link rel="stylesheet" href="/static/mesh-edit.css">
 <script src="/static/mesh-slot-review.js"></script>
+<script src="/static/file-intake.js"></script>
 <script src="/static/mesh-edit.js"></script>
 <script src="/static/s-maps.js"></script>
 <script src="/static/add-asset.js"></script>

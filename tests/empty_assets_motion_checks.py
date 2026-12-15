@@ -38,14 +38,33 @@ def run_empty_assets_motion_checks(page, context, url, report, checks):
         assert empty_page.evaluate(STILL, GLYPH)
         checks.append('A confirmed empty project shows the three pieces at rest, and they stay still through repeat renders')
 
+        empty_page.set_viewport_size({'width': 819, 'height': 614})
+        # The packaged smoke gate checks the 130px host. Compact screens
+        # save vertical room by reducing the still artwork inside it.
+        assert glyphs.bounding_box()['width'] == 130
+        assert glyphs.bounding_box()['height'] == 32
+        assert glyphs.locator('svg').first.bounding_box()['width'] == 65
+        first_action = empty_page.locator('.sidebar-empty').get_by_role('button', name='Find an asset')
+        assert first_action.count() == 1
+        assert first_action.evaluate('b=>b.getBoundingClientRect().bottom<=innerHeight')
+        empty_page.screenshot(path=str(report / 'empty-assets-compact.png'), animations='disabled')
+        first_action.press('Enter')
+        assert empty_page.locator('#search-input').evaluate('el=>el===document.activeElement')
+        assert empty_page.evaluate('Object.keys(sidebarData).length') == 0
+        empty_page.set_viewport_size({'width': 1400, 'height': 900})
+        checks.append('One keyboard action starts an asset search from the empty tray without adding an edit')
+
         fixture['data'] = [{'token': 'empty-fixture', 'name': 'MI_Fixture', 'game_rel': 'Fixture/MI_Fixture',
                             'file_type': 'material', 'selected': True}]
         empty_page.evaluate('loadSidebar()')
         assert empty_page.locator('#sidebar-list .sb-item').count() == 1
+        assert first_action.count() == 0
         assert glyphs.count() == 0
         empty_page.locator('#search-scope').click()
         empty_page.locator('#search-input').fill('unmatched-asset')
-        assert 'No Mod tray assets match the filter.' in empty_page.locator('#sidebar-list').inner_text()
+        assert empty_page.locator('#tray-hidden-included').inner_text() == '1 included · 0 visible with this search'
+        assert empty_page.get_by_role('button', name='Show included edits').is_visible()
+        assert not empty_page.locator('#sidebar-list').inner_text().strip()
         assert not empty_page.get_by_role('button', name='Include shown', exact=True).is_visible()
         assert not empty_page.get_by_role('button', name='Exclude shown', exact=True).is_visible()
         assert empty_page.locator('#sidebar-list .empty-state-glyph').count() == 0
@@ -60,10 +79,15 @@ def run_empty_assets_motion_checks(page, context, url, report, checks):
         fixture['fail'] = True
         empty_page.evaluate('async()=>{try{await loadSidebar();}catch{} renderSidebar();}')
         assert glyphs.count() == 0
+        assert first_action.count() == 0, 'A failed read is not confirmation of an empty tray'
+        retry = empty_page.get_by_role('button', name='Retry Mod tray')
+        assert retry.is_visible()
         fixture['fail'] = False
-        empty_page.evaluate('loadSidebar()')
+        retry.press('Enter')
+        empty_page.wait_for_selector(GLYPH)
+        assert first_action.evaluate('el=>el===document.activeElement')
         assert glyphs.count() == 1
-        checks.append('Only a genuinely empty project gets the glyph: filtered results, pending switches and failed reads do not')
+        checks.append('Only a genuinely empty project gets the glyph; a failed read offers a focused retry, not an empty result')
 
         empty_page.set_viewport_size({'width': 1400, 'height': 900})
         for theme in ('dark', 'light'):

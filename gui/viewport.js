@@ -18,6 +18,9 @@ import { loadStrangeWristRings } from './viewport-strange.js';
 import { loadTorchFlames } from './viewport-torch.js';
 import { attachmentRig, bindWeapon, updateWeapon, pairedWeapon, embeddedWeaponMaterials, weaponSide, showDaredevilShortClub, fitLokiStandingSceptre, fitMagikStandingSword, fitMoonKnightStandingCrescents, fitThorStandingHammer } from './viewport-attachments.js';
 import { createAssemblyView } from './assembly.js';
+import { createStudioTaskRail } from './viewport-task-rail.js';
+import { createCompactStudio } from './viewport-compact.js';
+import { createStudioSelection } from './viewport-session.js';
 import { createViewportRecolour } from './viewport-recolour.js';
 import { bindModelMenu } from './viewport-model-menu.js';
 import { createAreaRecolourProof } from './viewport-area-recolour.js';
@@ -64,15 +67,30 @@ let heroId = '';
 let selectedMaterial = null;
 let assembly, connectedEditorPending = false, assemblyRefreshTimer = 0;
 let libraryHandoff = null;
+const guidedInspector = () => $('viewport-box').classList.contains('is-guided');
+// Do not turn a name match into a confirmed texture link by switching views.
+// Older guided responses without a slot table remain usable in their original host.
+const editableLink = info => verifiedBinding(info) || (!!info && !info.mapping_via && !info.mapping_error &&
+  !info.material_set_override && guidedInspector() && $('viewport-overlay').classList.contains('mounted'));
+const selection = createStudioSelection(() => ({
+  project:viewportProject, skin:meshSkin, chroma:chromaSkin, form:lobbyShape,
+  active:$('viewport-overlay').classList.contains('active') && viewportProject === window.atelierProject?.(),
+  selected:selectedMaterial, materials:matData, objects, metadata:meshMeta, generation,
+  loading:materialTask, pending:modelLoading || hasPendingEdits() || recolour.pending(),
+}), section => { inspection.selectSurface(section); pickMaterial(section.name, false, section); });
+const taskRail = createStudioTaskRail();
+let compactStudio;
 const recolour = createViewportRecolour({
+  taskRail, label:name => materialLabel(name),
+  texturePaths:() => Object.values(matData).map(info => info.texture_roles?.basecolor).filter(Boolean),
   materials:name => matsByName[name] || [], baseline:name => baselineMaps.get(name), loader:texLoader,
   modelScope:() => generation,
-  guided:() => $('viewport-overlay').classList.contains('mounted'),
+  guided:guidedInspector,
   sourceReady:(name, texture) => {
     const info = matData[name];
     return !!info?.game_rel && !info.preview_hidden && !info.preview_game_rel && !info.hidden
       && recolour.eligible(info) && info.texture_roles.basecolor === texture && !!baselineMaps.get(name)
-      && (!assembly?.active() || verifiedBinding(info));
+      && editableLink(info);
   },
   fetch:(url, options) => projectFetch(url, options), retint:name => retint(name),
   pulseTarget:() => $('viewport-head'),
@@ -101,7 +119,7 @@ const nativeRegions = createNativeRegions({
   scope:() => generation + ':' + materialGeneration,
   sourceReady:(name, info) => matData[name] === info && !!baselineMaps.get(name)
     && !info.hidden && !info.preview_hidden && !info.preview_game_rel
-    && (!assembly?.active() || verifiedBinding(info)),
+    && editableLink(info),
   fetch:(url, options) => projectFetch(url, options), rebuild:() => buildPanel(),
   selected:name => selectedMaterial === name,
 });
@@ -568,6 +586,7 @@ function init() {
     replaceMesh:editAssemblyMesh,
     effect:effect=>openConnectedEditor('vfx-overlay',()=>window.openVfxEditor?.(effect), false),
   });
+  compactStudio = createCompactStudio(assembly);
   controls.addEventListener('change', assembly.clearWorklight);
   controls.addEventListener('change', assembly.clearSurfaceLabel);
   $('viewport-showcase').addEventListener('click', () => {
@@ -749,7 +768,33 @@ function startViewportLoader() {
   }
 }
 
+// One local Activity per explicit geometry load. Appearance, animation,
+// section selection and subsequent redraws are not separate jobs.
+function beginModelPreview() {
+  modelLoading = true;
+  modelLoad = {id:crypto.randomUUID(), project:viewportProject};
+  loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(viewportProject),'X-Atelier-Preview':modelLoad.id});
+  inspection.setLoading(true);
+  try {
+    const label = $('viewport-title').title || 'Model';
+    modelLoad.job = window.AtelierJobs?.beginLocal?.('preview', label, viewportProject);
+    modelLoad.job?.update('Decoding geometry');
+  } catch (error) { console.warn('Preview activity unavailable', error); }
+}
+
+function finishModelPreview(load, state, message) {
+  const job = load?.job;
+  if (!job) return;
+  load.job = null;
+  try {
+    job.finish(state, message, {ok:state === 'succeeded', error:state === 'failed' ? message : ''});
+  } catch (error) { console.warn('Preview activity could not update', error); }
+}
+
 function setViewportLoaderState(state) {
+  if (state === 'ready') finishModelPreview(modelLoad, 'succeeded', 'Geometry ready');
+  else if (state === 'empty') finishModelPreview(modelLoad, 'failed', 'No model found for this costume');
+  else if (state === 'error') finishModelPreview(modelLoad, 'failed', 'Could not load model geometry');
   window.AtelierMotion?.viewportPoster?.end();
   setViewportLoaderFallback(state);
   // The loader carries the wait and nothing else: a model that arrives is its own result, so it never forms the A.
@@ -762,6 +807,7 @@ function setViewportLoaderState(state) {
 
 function clearModel() {
   areaProof?.unmount();
+  selection.clear();
   window.AtelierMotion?.viewportPoster?.end();
   libraryHandoff = null;
   skinVfx?.setModel(null);
@@ -769,6 +815,7 @@ function clearModel() {
   modelLoading=false;
   if (modelLoad) {
     const load=modelLoad;modelLoad=null;
+    finishModelPreview(load, 'cancelled', 'Preview closed or replaced');
     cancelPreviewRequest(load);
   }
   cancelMaterialLoad();
@@ -792,7 +839,7 @@ function clearModel() {
   $('viewport-material-editor').replaceChildren(); $('viewport-material-editor').hidden = true;
   $('viewport-guided-shaders').replaceChildren(); $('viewport-guided-shaders').hidden = true;
   refreshGuidedChooser([], 'Loading the costume.');
-  $('viewport-material-empty').hidden = $('viewport-overlay').classList.contains('mounted');
+  $('viewport-material-empty').hidden = guidedInspector();
   $('viewport-mat-count').textContent = '';
   $('viewport-model-choice').replaceChildren(); $('viewport-model-label').textContent = 'Model';
   $('viewport-peni-forms').hidden = true;
@@ -806,7 +853,7 @@ function clearModel() {
   inspection?.reset();
   refreshFoot();
   assembly?.reset();
-  const guided = $('viewport-overlay').classList.contains('mounted');
+  const guided = guidedInspector();
   assembly?.setActive(!guided);
   refreshSignalRail();
   $('viewport-workspace-label').textContent = guided ? 'Model Studio' : 'Assembly View';
@@ -816,6 +863,10 @@ function clearModel() {
 // Blender scene. The mesh card's editing route keeps its per-mesh round trip.
 
 let blenderExportPending = false;
+function blenderCount(value, noun) {
+  const plural = noun === 'mesh' ? 'meshes' : noun + 's';
+  return value + ' ' + (value === 1 ? noun : plural);
+}
 function refreshBlenderBtn() {
   for (const id of ['viewport-blender-btn','viewport-blender-send']) {
     const btn = $(id);
@@ -843,7 +894,8 @@ async function sendToBlenderLive() {
   const {target,weapons,gen,project,lobbyShape}=selection;
   const current=()=>gen===generation && project===viewportProject;
   blenderExportPending=true;refreshBlenderBtn();
-  note('Sending model to the running Blender session…','info');
+  const identity = $('viewport-title').textContent;
+  note('Sending ' + identity + ' · Waiting for Blender…','info');
   try {
     const result=await window.AtelierJobs.run('/api/model_blender_send',{
       method:'POST',project,headers:{'Content-Type':'application/json'},
@@ -851,10 +903,10 @@ async function sendToBlenderLive() {
     });
     if(!result.ok)throw Error(result.error || 'Blender live import failed');
     if(!current())return;
-    note('Sent '+result.meshes+' mesh(es) into Blender. Save the Blender project to keep the edits.'+
-      (result.warnings?.length ? ' '+result.warnings.length+' warning(s); see Activity.' : ''),
+    note(identity + ' · Sent ' + blenderCount(result.meshes, 'mesh') + ' to Blender. Save the Blender project to keep the edits.' +
+      (result.warnings?.length ? ' ' + blenderCount(result.warnings.length, 'warning') + '; see Activity.' : ''),
       result.warnings?.length?'warning':'success');
-  } catch(error) {if(current())note(error.message,'warning');}
+  } catch(error) {if(current())note(identity + ' · ' + error.message,'warning');}
   finally {blenderExportPending=false;refreshBlenderBtn();}
 }
 async function editInBlender() {
@@ -864,14 +916,15 @@ async function editInBlender() {
   const {target,weapons,gen,project,lobbyShape}=selection;
   const current=()=>gen===generation && project===viewportProject;
   blenderExportPending=true;refreshBlenderBtn();
-  note('Preparing model, materials and textures for a portable Blender scene…','info');
-  async function openSaved() {
+  const identity = $('viewport-title').textContent;
+  note('Preparing model, materials and textures · ' + identity,'info');
+  async function openSaved(reveal = false) {
     const response=await projectFetch('/api/model_blender_open',{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({game_rel:target.game_rel})
+      body:JSON.stringify({game_rel:target.game_rel, ...(reveal ? {reveal:true} : {})})
     },project);
     const payload=await response.json();
-    if(!response.ok || !payload.ok)throw Error(payload.error || 'Blender could not be opened');
+    if(!response.ok || !payload.ok)throw Error(payload.error || (reveal ? 'Folder unavailable' : 'Blender could not be opened'));
   }
   try {
     const result=await window.AtelierJobs.run('/api/model_blender_export',{
@@ -879,19 +932,43 @@ async function editInBlender() {
       body:JSON.stringify({game_rel:target.game_rel,weapons,...(lobbyShape===null ? {} : {lobby_shape:lobbyShape})})
     });
     if(!result.ok)throw Error(result.error||'Export failed; existing edits remain intact');
-    let launchError=null;
-    try {await openSaved();}catch(error){launchError=error;}
     if(!current())return;
-    note(launchError ? 'Scene saved, but Blender did not open: '+launchError.message :
-      `Blender launched · ${result.meshes} meshes · ${result.materials} materials · ${result.textures} packed textures`,
-      launchError||result.warnings?.length?'warning':'success');
-    const label=document.createElement('span');label.textContent=' Saved at: '+result.blend;
-    const button=document.createElement('button');button.type='button';
-    button.textContent='Open in Blender';
-    button.addEventListener('click',async()=>{
-      try {await openSaved();}catch(error){if(current())note(error.message,'warning');}
-    });
-    $('viewport-status').append(label,' ',button);
+    const status = $('viewport-status');
+    const counts = [blenderCount(result.meshes, 'mesh'), blenderCount(result.materials, 'material'),
+      blenderCount(result.textures, 'packed texture')].join(' · ');
+    note('', 'info');
+    const label = document.createElement('span');
+    label.className = 'handoff-summary';
+    const open = document.createElement('button'), reveal = document.createElement('button');
+    open.type = reveal.type = 'button';
+    open.textContent = 'Open in Blender';
+    reveal.textContent = 'View output';
+    status.append(label, reveal, open);
+    function outcome(message, problem = false) {
+      status.dataset.kind = problem || result.warnings?.length ? 'warning' : 'info';
+      label.textContent = identity + ' · Scene saved · ' + message + ' · ' + counts +
+        (result.blend ? ' · ' + result.blend : '');
+    }
+    let pending = false;
+    async function handoff(showFile) {
+      if (pending || !current() || !label.isConnected) return;
+      pending = true;
+      // Keep focus on the invoked action while the desktop bridge replies.
+      for (const action of [reveal, open]) action.setAttribute('aria-disabled', 'true');
+      outcome(showFile ? 'Locating file…' : 'Opening in Blender…');
+      try {
+        await openSaved(showFile);
+        if (current() && label.isConnected)
+          outcome(showFile ? 'File location requested' : 'Open requested in Blender');
+      } catch (error) {
+        if (current() && label.isConnected) outcome(error.message, true);
+      } finally {
+        pending = false;
+        for (const action of [reveal, open]) action.removeAttribute('aria-disabled');
+      }
+    }
+    reveal.addEventListener('click', () => handoff(true));
+    open.addEventListener('click', () => handoff(false));
     if(result.material_issues?.length){
       const details=document.createElement('details');
       const heading=document.createElement('summary');
@@ -900,7 +977,8 @@ async function editInBlender() {
       body.textContent=result.material_issues.join('\n');
       details.append(heading,body);$('viewport-status').append(details);
     }
-  }catch(error){if(current())note(error.message,'warning');}
+    await handoff(false);
+  }catch(error){if(current())note(identity + ' · ' + error.message,'warning');}
   finally{blenderExportPending=false;refreshBlenderBtn();}
 }
 
@@ -1414,6 +1492,7 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
     buildPanel();note('This part has no editable material parameters.', 'warning');return;
   }
   selectedMaterial = name;
+  selection.selected(surface);
   $('viewport-material-search').value = '';
   buildPanel();
   if (surface && $('viewport-material-editor').dataset.colourRegionsLead === 'true') $('viewport-mat-section').scrollTop = 0;
@@ -1439,16 +1518,21 @@ function pickMaterial(name, openEditor = true, surface = null, textureSlot = nul
     || window.openMaterialEditor(item));
 }
 
-function pausePreview() {
-  assembly?.clearWorklight(); assembly?.clearSurfaceLabel();
-  const playing = animation.pause();
+function preserveOrbit() {
   // Discard residual orbit inertia at the exact pose handed to the editor.
   // Otherwise the first resumed frames continue a drag made before the handoff.
   const position = camera.position.clone(), target = controls.target.clone(), damping = controls.enableDamping;
   controls.enableDamping = false; controls.update();
   camera.position.copy(position); controls.target.copy(target); controls.update();
   controls.enableDamping = damping;
-  inspection.preserveFraming(); cancelMaterialLoad();
+  inspection.preserveFraming();
+}
+
+function pausePreview() {
+  assembly?.clearWorklight(); assembly?.clearSurfaceLabel();
+  const playing = animation.pause();
+  preserveOrbit();
+  cancelMaterialLoad();
   $('viewport-overlay').classList.remove('active');
   stopFrames();
   return playing;
@@ -1473,6 +1557,12 @@ async function revealAssemblyAsset(target) {
   recolour.cancelPick();
   const handoff = {target, generation, form:lobbyShape, project:viewportProject, playing:pausePreview(), busy:true};
   libraryHandoff = handoff;
+  // Revealing a file from embedded Assembly needs the Library route without
+  // closing the parked scene or writing any preview to the project.
+  if ($('viewport-overlay').classList.contains('mounted')) {
+    await window.AtelierWorkspace.library({closed:true});
+    if (!currentLibraryHandoff(handoff)) return;
+  }
   let result;
   try { result = await window.AtelierAssetEditors.revealLibraryAsset(target, handoff.project); }
   catch { result = 'unavailable'; }
@@ -1747,6 +1837,7 @@ async function buildChromaPicker(skinId, meshGameRel) {
   sel.onchange = async () => {
     if (!(await canLeave())) { sel.value = chromaSkin || skinId; return; }
     chromaSkin = sel.value;
+    showStudioIdentity(chromaSkin, sel.selectedOptions[0]?.textContent);
     $('viewport-status').textContent = `Materials: ${sel.selectedOptions[0]?.textContent || chromaSkin}`;
     loadMaterials(chromaSkin);
     rememberWorkspace();
@@ -1850,7 +1941,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
   // for the user or scan every file on a multi-material model.
   const regionTargets = Object.values(matched).filter(info => info.game_rel
     && !info.preview_game_rel && !info.preview_hidden && !info.hidden
-    && (!assembly?.active() || verifiedBinding(info)));
+    && editableLink(info));
   const editableDiffuse = new Set(regionTargets.filter(recolour.eligible).map(info => info.texture_roles.basecolor));
   const editableNative = new Set(regionTargets.filter(nativeRegions.owns).map(info => info.game_rel));
   const warm = !additions && editableDiffuse.size + editableNative.size === 1;
@@ -2106,9 +2197,9 @@ function filterMaterials() {
 }
 
 function refreshGuidedChooser(names, pending = '') {
-  if (!$('viewport-overlay').classList.contains('mounted')) return;
+  if (!guidedInspector()) return;
   const picker = $('viewport-recolour-part');
-  const available = names.filter(name => !matData[name].hidden
+  const available = names.filter(name => editableLink(matData[name]) && !matData[name].hidden
     && (recolour.eligible(matData[name]) || nativeRegions.owns(matData[name])));
   const guide = $('viewport-recolour-guide');
   const existing = [...picker.options].slice(1).map(option => option.value);
@@ -2130,7 +2221,7 @@ function refreshGuidedChooser(names, pending = '') {
 
 function buildMaterialInspector(names = Object.keys(matData)) {
   const editor = $('viewport-material-editor'), info = matData[selectedMaterial];
-  const guided = $('viewport-overlay').classList.contains('mounted');
+  const guided = guidedInspector();
   const contextual = guided || assembly?.active();
   const advancedHost = guided ? $('viewport-guided-shaders') : editor;
   const advancedOpen = advancedHost.querySelector('.vp-advanced')?.open && editor.dataset.material === selectedMaterial;
@@ -2187,7 +2278,7 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   }
   const dismiss = document.createElement('button'); dismiss.type = 'button'; dismiss.className = 'vp-editor-dismiss';
   dismiss.setAttribute('aria-label','Deselect material'); dismiss.title = 'Deselect material'; dismiss.innerHTML = '<i data-lucide="x" size="17"></i>';
-  dismiss.addEventListener('click',()=>{selectedMaterial=null;buildPanel();$('viewport-mat-section').scrollTop=0;$('viewport-canvas').focus();});
+  dismiss.addEventListener('click',()=>{selection.clear();selectedMaterial=null;buildPanel();$('viewport-mat-section').scrollTop=0;$('viewport-canvas').focus();});
   heading.append(dismiss); editor.append(heading);
   if (info.surface?.preview_omitted) {
     const hint=document.createElement('p');hint.className='vp-inspector-hint';
@@ -2203,11 +2294,22 @@ function buildMaterialInspector(names = Object.keys(matData)) {
     select.replaceChildren(...siblings.map(other=>new Option(materialLabel(other),other)));select.value=name;
     select.addEventListener('change',()=>pickMaterial(select.value,false));field.append(select);(guided ? advancedHost : editor).append(field);
   }
+  if (guided && !editableLink(info)) {
+    const warning = document.createElement('p');
+    warning.className = 'vp-inspector-hint';
+    warning.textContent = 'Unverified material link. Use Assembly to inspect this match before editing it.';
+    editor.append(warning);
+    advancedHost.hidden = true;
+    setLead(false);
+    recolour.discard(); nativeRegions.clear();
+    window.AtelierIcons?.createIcons({nodes:[editor]});
+    return;
+  }
   const colors = info.colors || [];
   const recolourFooter = contextual ? $('viewport-recolour-footer') : null;
   // An unverified Assembly match can explicitly edit the named material,
   // but must not be presented as a verified texture link.
-  const textureTarget = assembly?.active() && !verifiedBinding(info) ? null : info;
+  const textureTarget = editableLink(info) ? info : null;
   const idRegions = nativeRegions.section(name, textureTarget, (colour, label) => colorField(name, colour, label, true));
   nativeRegions.sourceLoaded(name, textureTarget);
   const recolourSection = recolour.section(name, textureTarget, recolourFooter);
@@ -2429,10 +2531,7 @@ function refreshSignalRail() {
   const editingView = $('viewport-original').getAttribute('aria-pressed') !== 'true';
   rail.hidden = !selectedMaterial || !box.classList.contains('is-assembly') ||
     $('viewport-stage').classList.contains('vp-showcase') || !editingView;
-  if (rail.hidden) {
-    box.classList.remove('signal-owns-preview-label');
-    return;
-  }
+  if (rail.hidden) return;
   const verified = verifiedBinding(info) && !info.preview_game_rel;
   const assets = readProjectAssets();
   const diffuse = info?.texture_roles?.basecolor || '';
@@ -2446,7 +2545,7 @@ function refreshSignalRail() {
   const hasDraft = !!Object.keys(edited[selectedMaterial] || {}).length;
   const textureState = diffuse && (!selected || texture === diffuse) ? recolour.signalStatus(selectedMaterial, diffuse) : '';
   const slots = {
-    texture: source?.custom ? 'Material image' : textureState === 'Saved to mod' && !texture ? 'Unverified' : textureState,
+    texture: source?.custom ? 'Material image' : textureState === 'Applied to project' && !texture ? 'Unverified' : textureState,
     material: hasDraft ? 'Preview only' : '',
     mesh: '',
   };
@@ -2457,7 +2556,7 @@ function refreshSignalRail() {
     const type = row.dataset.assetType, path = paths[type];
     const saved = savedProjectAsset(type, path, assets);
     const label = slots[type] || (!path ? 'Unverified' :
-      saved ? 'Saved to mod' : (assets ? 'No edits' : 'Not checked'));
+      saved ? 'Applied to project' : (assets ? 'No edits' : 'Not checked'));
     const useful = !['No edits', 'Unverified', 'Not checked'].includes(label);
     row.hidden = !useful;
     if (useful) visibleStates++;
@@ -2467,17 +2566,16 @@ function refreshSignalRail() {
     if (row.title !== title) row.title = title;
   }
   rail.hidden = visibleStates === 0;
-  // Do not hide the global count: it can include other parts, unlike this rail.
-  box.classList.toggle('signal-owns-preview-label', !rail.hidden && !pendingColourCount() && textureState === 'Preview only');
 }
 function refreshViewportEditStatus(count = pendingColourCount()) {
   const hint = $('viewport-unsaved');
-  const texturePreview = selectedMaterial && recolour.previewing() === selectedMaterial;
-  hint.classList.toggle('is-dirty', count > 0 || !!texturePreview);
+  const textureState = selectedMaterial && recolour.draftStatus();
+  const texturePreview = textureState === 'Preview only';
+  hint.classList.toggle('is-dirty', count > 0 || !!textureState);
   const message = count ? `${count} unsaved change${count === 1 ? '' : 's'}`
-    : texturePreview ? 'Texture preview' : 'All changes saved';
+    : texturePreview ? 'Texture preview' : textureState || 'All changes saved';
   hint.title = texturePreview && !count
-    ? 'Texture recolour is preview-only — click Apply recolour (or press Ctrl+S) to save it to your mod.'
+    ? 'Texture recolour is preview-only — click Apply recolour (or press Ctrl+S) to apply it to the project.'
     : '';
   if (hint.textContent !== message) hint.textContent = message;
   refreshSignalRail();
@@ -2488,6 +2586,8 @@ function refreshFoot() {
   const save = $('viewport-mat-save');
   save.disabled = saving || n === 0 || !!inspection?.capturing();
   save.textContent = saving ? 'Saving…' : 'Save changes';
+  save.toggleAttribute('data-saving', saving);
+  taskRail.sync();
   const reset = $('viewport-mat-reset');
   reset.textContent = 'Revert all unsaved changes'; reset.title = 'Restore saved colours, preserving existing project edits';
   reset.disabled = saving || n === 0;
@@ -2646,16 +2746,32 @@ function studioTitle(skinId, title) {
   return title && !/^3D Preview\b/i.test(title) ? title : skinId ? `Skin ${skinId}` : 'Mesh preview';
 }
 
-async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=null) {
-  if (!(await canLeave())) return;
+function showStudioIdentity(skinId, title, sourceTile) {
+  const full = studioTitle(skinId, title), heading = $('viewport-title');
+  // Keep textContent intact for saved Workspace titles and capture filenames.
+  // Compact chrome drops only the redundant hero qualifier, never the variant.
+  const owner = window.AtelierRoster?.describe(`Characters/${heroId}/${skinId}`)?.hero?.name;
+  const prefix = owner && full.startsWith(owner + ' / ') ? owner + ' / ' : '';
+  const qualifier = document.createElement('span'), costume = document.createElement('span');
+  qualifier.className = 'vp-title-owner'; qualifier.textContent = prefix;
+  window.AtelierFileLabel(costume, full.slice(prefix.length));
+  heading.title = full; heading.setAttribute('aria-label', full);
+  heading.replaceChildren(qualifier, costume);
+  window.AtelierViewportIdentity?.show(skinId, heroId, sourceTile);
+}
+
+async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=null, intent=null) {
+  if (!intent) window.atelierCancelRosterOpen?.();
+  if (!(await canLeave()) || (intent && !intent.current())) return;
+  // Capture the card before Studio obscures the Library. Never retain its DOM node in the loader.
+  const origin = intent?.sourceTile?.isConnected ? intent.sourceTile.getBoundingClientRect() : null;
   init();
   viewportProject = window.atelierProject?.() || '';
   loader.setRequestHeader({ 'X-Atelier-Project': encodeURIComponent(viewportProject) });
   meshSkin = skinId; chromaSkin = materialSet;
   updateHeroLogo(/^\d{4}/.exec(skinId)?.[0] || '');
   const _cr = $('viewport-chroma-row'); if (_cr) _cr.style.display = 'none';
-  $('viewport-title').textContent = studioTitle(skinId,title);
-  window.AtelierViewportIdentity?.show(skinId);
+  showStudioIdentity(materialSet || skinId, title, intent?.sourceTile);
   note('');
   inspection.show();
   $('viewport-loading').style.display = 'flex';
@@ -2665,17 +2781,15 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
   lobbyForms = lobby?.forms ?? [];
   lobbyShape = lobby?.shape ?? null;
   const gen = generation;
-  modelLoading=true;modelLoad={id:crypto.randomUUID(),project:viewportProject};
-  loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(viewportProject),'X-Atelier-Preview':modelLoad.id});
-  inspection.setLoading(true);
-  window.AtelierMotion?.viewportPoster?.begin({skinId:materialSet || skinId, loading:$('viewport-loading')});
+  beginModelPreview();
+  window.AtelierMotion?.viewportPoster?.begin({skinId:materialSet || skinId, origin, loading:$('viewport-loading')});
   $('viewport-loading-msg').textContent = 'Decoding model…';
   startViewportLoader();
 
   try {
     const lobbyForm = lobbyShape === null ? null : lobbyForms.find(form => form.shape === lobbyShape);
     if (lobbyShape !== null && !lobbyForm) throw Error('The chosen lobby form is unavailable');
-    const meshes = lobbyForm ? [...lobbyForm.meshes] :
+    const meshes = lobbyForm ? [...lobbyForm.meshes] : intent?.discoveredMeshes ? [...intent.discoveredMeshes] :
       await projectFetch(`/api/skin_meshes?skin_id=${encodeURIComponent(skinId)}`).then(r => r.json());
     if (gen !== generation) return;
     if (!Array.isArray(meshes)) throw Error(meshes?.error || 'Could not read this costume’s model.');
@@ -2719,8 +2833,9 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
     modelLoading=false;
     buildObjectPanel();
     refreshBlenderBtn();
-    frameCamera();
-    inspection?.weightedSettle?.(2.6);
+    // The body became interactive before its accessories arrived. Respect an
+    // orbit or zoom made in that interval; don't launch a second camera cue.
+    if (objects.length > 1) inspection.frameIfFit();
     setViewportLoaderState('ready');
     destroyViewportLoader();
     $('viewport-loading').style.display = 'none';
@@ -2745,6 +2860,7 @@ async function openMesh(gameRel, name, skinId) {
   const summon = /^Characters\/1029\/(1029\d{3})\/Weapons\/Demon\/Meshes\/SK_WP_\1_Demon$/i
     .test(gameRel.replaceAll('\\', '/'));
   if (skin && !summon) return open(skin,name,gameRel);
+  window.atelierCancelRosterOpen?.();
   if (!(await canLeave())) return;
   init();
   viewportProject = window.atelierProject?.() || '';
@@ -2753,8 +2869,7 @@ async function openMesh(gameRel, name, skinId) {
   meshSkin = _sk; chromaSkin = null;                         // reset the material-set choice
   updateHeroLogo(/characters\/(\d{4})\//i.exec(gameRel)?.[1] || '');
   const _cr = $('viewport-chroma-row'); if (_cr) _cr.style.display = 'none';
-  $('viewport-title').textContent = studioTitle(_sk,name);
-  window.AtelierViewportIdentity?.show(_sk, /characters\/(\d{4})\//i.exec(gameRel)?.[1]);
+  showStudioIdentity(_sk, name);
   note('');
   inspection.show();
   $('viewport-loading').style.display = 'flex';
@@ -2763,9 +2878,7 @@ async function openMesh(gameRel, name, skinId) {
   invalidateFrame();
   clearModel();
   const gen = generation;
-  modelLoading=true;modelLoad={id:crypto.randomUUID(),project:viewportProject};
-  loader.setRequestHeader({'X-Atelier-Project':encodeURIComponent(viewportProject),'X-Atelier-Preview':modelLoad.id});
-  inspection.setLoading(true);
+  beginModelPreview();
   window.AtelierMotion?.viewportPoster?.begin({skinId:_sk, loading:$('viewport-loading')});
   startViewportLoader();
   try {
@@ -2806,22 +2919,55 @@ function mount(host) {
   overlay.classList.toggle('mounted',!!host); overlay.classList.toggle('overlay',!host);
   box.setAttribute('role',host?'region':'dialog');
   if(host)box.removeAttribute('aria-modal');else box.setAttribute('aria-modal','true');
-  if(host && $('viewport-uv-toggle').getAttribute('aria-expanded')==='true')$('viewport-uv-toggle').click();
+  configureInspector(!!host);
+  compactStudio?.sync();
+  requestAnimationFrame(()=>{if(inited)onResize();});
+}
+
+// Mounting is route ownership (dialog vs embedded workspace). Inspector mode
+// changes only the controls; the project, mesh, material map and orbit stay live.
+function configureInspector(guided) {
+  $('viewport-box').classList.toggle('is-guided', guided);
+  $('viewport-workspace-label').textContent = guided ? 'Model Studio' : 'Assembly View';
+  $('viewport-inspector-mode').setAttribute('aria-pressed', String(!guided));
+  if (guided) {
+    for (const id of ['viewport-uv-toggle','viewport-skin-vfx-toggle','viewport-showcase']) {
+      const control = $(id);
+      if (control.matches('[aria-expanded=true],[aria-pressed=true]')) control.click();
+    }
+  }
   const beginner = $('viewport-recolour-start'), advanced = $('viewport-guided-advanced');
   const materialBrowser = [$('viewport-mat-head'), $('viewport-material-search').closest('label'), $('viewport-mat-list')];
-  beginner.hidden = advanced.hidden = !host;
-  if (host) $('viewport-guided-shaders').before(...materialBrowser);
+  beginner.hidden = advanced.hidden = !guided;
+  if (guided) $('viewport-guided-shaders').before(...materialBrowser);
   else {
     beginner.after(materialBrowser[0]);
     $('assembly-material-browse').after(...materialBrowser.slice(1));
   }
   $('viewport-mat-head').querySelector('h3').textContent='Materials';
-  $('viewport-material-search').placeholder=host?'Find a part':'Find a material';
-  $('viewport-material-search').setAttribute('aria-label',host?'Find a part':'Find a material');
-  $('viewport-mat-list').setAttribute('aria-label',host?'Choose a part':'Choose a material');
-  $('viewport-material-empty').querySelector('p').textContent=host?'Click a part on the model or choose one above to see its colours.':'Click the model or choose a material above. Its controls will appear here.';
-  requestAnimationFrame(()=>{if(inited)onResize();});
+  $('viewport-material-search').placeholder=guided?'Find a part':'Find a material';
+  $('viewport-material-search').setAttribute('aria-label',guided?'Find a part':'Find a material');
+  $('viewport-mat-list').setAttribute('aria-label',guided?'Choose a part':'Choose a material');
+  $('viewport-material-empty').querySelector('p').textContent=guided?'Click a part on the model or choose one above to see its colours.':'Click the model or choose a material above. Its controls will appear here.';
 }
+
+$('viewport-inspector-mode').addEventListener('click', event => {
+  if (!assembly || inspection.capturing() || connectedEditorPending) return;
+  const guided = !guidedInspector();
+  // Legacy/unverified texture previews cannot become verified Assembly links.
+  // Never discard an existing preview in order to change the UI.
+  if (!guided && recolour.pending() && !verifiedBinding(matData[selectedMaterial])) {
+    note('Apply or cancel this preview first. Assembly cannot verify its texture link.', 'warning');
+    return;
+  }
+  preserveOrbit();
+  configureInspector(guided);
+  assembly.setActive(!guided);
+  buildPanel();
+  $('viewport-mat-section').scrollTop = 0;
+  event.currentTarget.focus({preventScroll:true});
+  requestAnimationFrame(onResize);
+});
 
 function rememberWorkspace() {
   if(!meshSkin)return;
@@ -2838,6 +2984,7 @@ async function close({navigate=true}={}) {
   stopFrames();
   inspection?.closed();
   window.AtelierViewportIdentity?.clear();
+  if (!$('viewport-overlay').classList.contains('mounted') && guidedInspector()) configureInspector(false);
   if(navigate && $('viewport-overlay').classList.contains('mounted'))window.AtelierWorkspace?.library({closed:true});
   return true;
 }
@@ -2874,6 +3021,16 @@ window.addEventListener('keydown', e => {
   if (e.defaultPrevented || !overlay.classList.contains('active') ||
       (overlay.classList.contains('mounted') && !bodySave && !(e.target instanceof Node && $('viewport-box').contains(e.target))) ||
       document.querySelector('#material-overlay.active, #bulk-overlay.active')) return;
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' &&
+      e.target.closest?.('.vp-recolour, #viewport-recolour-footer, #viewport-task-rail, #viewport-canvas') &&
+      !e.target.matches('textarea, [contenteditable], input:not([type=range]):not([type=color])')) {
+    const undo = $('viewport-recolour-footer').querySelector('.vp-recolour-undo:not(:disabled):not([hidden])');
+    if (undo) {
+      e.preventDefault(); e.stopPropagation();
+      undo.click();
+      return;
+    }
+  }
   if (saveKey) {
     const saveBtn = $('viewport-mat-save');
     const applyBtn = $('viewport-box').querySelector('.vp-recolour-apply:not(:disabled)');
@@ -2895,6 +3052,7 @@ window.addEventListener('keydown', e => {
     const menu = document.querySelector('#viewport-box .vp-menu[open]');
     if (menu) {menu.open=false;menu.querySelector('summary').focus();return;}
     if (skinVfx?.dismiss()) return;
+    if (compactStudio?.dismissPanels()) return;
     close();
   }
   else inspection?.keydown(e);
@@ -3021,4 +3179,5 @@ function workspaceSkinId() {
   return meshSkin || '';
 }
 
-window.AtelierViewport = { open, openMesh, close, mount, canShowOnModel, showLibraryAsset, hasPendingEdits, focusPendingEdits,captureModPoster, reloadMaterials, hotReloadTexture, workspaceSkinId, label:materialLabel };
+window.AtelierViewport = { open, openMesh, close, mount,
+  sessionSelection:selection.sessionSelection, restoreSelection:selection.restoreSelection, canShowOnModel, showLibraryAsset, hasPendingEdits, focusPendingEdits,captureModPoster, reloadMaterials, hotReloadTexture, workspaceSkinId, label:materialLabel };

@@ -87,6 +87,8 @@ window.__trustViewport={seed(){generation++;viewportProject=atelierProject();edi
         for path in files:path.unlink(missing_ok=True)
         shutil.rmtree(root/'.atelier-trash',ignore_errors=True)
     _setup(context,url,report,checks)
+    from job_settings_checks import run_job_settings_checks
+    run_job_settings_checks(context,url,report,checks)
     _launch_check(context,url,report,checks)
 
 

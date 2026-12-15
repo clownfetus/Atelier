@@ -186,11 +186,40 @@
     save(state.colours.filter(c => c !== hex), project, state);
   }
 
-  function findActiveSwatchTarget(host) {
-    const scope = host.closest('.modal, #viewport-materials, #mat-overlay, #body') || document;
-    const focused = document.activeElement;
-    if (focused && scope.contains(focused) && focused.matches?.('input[type="color"], .vp-hex')) return focused;
-    return scope.querySelector('.mat-row.is-active input[type="color"], .vp-color-field.is-active input[type="color"], input[type="color"]') || null;
+  // Direct colour edits update the material immediately, without replaying a palette pick.
+  function syncSelection() {
+    for (const entry of mounts) {
+      if (!entry.picked) continue;
+      window.AtelierMotion?.choiceDetent?.clear(entry.host);
+      if (entry.picked.dataset.hex !== normalizeHex(entry.getCurrentHex?.())) {
+        entry.picked.setAttribute('aria-pressed', 'false');
+        entry.picked = null;
+      }
+    }
+  }
+
+  function bindChip(entry, chip, hex, harmony = false) {
+    chip.dataset.hex = hex;
+    chip.style.setProperty('--swatch-hex', hex);
+    if (entry.onPick) chip.setAttribute('aria-pressed', 'false');
+    chip.addEventListener('click', async event => {
+      if (harmony && event.shiftKey) { add(hex); return; }
+      if (!entry.onPick) {
+        if (!navigator.clipboard?.writeText) return;
+        try {
+          await navigator.clipboard.writeText(hex.toUpperCase());
+          window.toast?.('Copied ' + hex.toUpperCase(), 'info', 2000);
+        } catch { window.toast?.('Could not copy the colour.', 'warning'); }
+        return;
+      }
+      entry.onPick(hex);
+      if (!chip.isConnected || normalizeHex(entry.getCurrentHex?.()) !== hex || entry.picked === chip) return;
+      entry.picked?.setAttribute('aria-pressed', 'false');
+      entry.picked = chip;
+      chip.setAttribute('aria-pressed', 'true');
+      // Keep the harmony set (and keyboard focus) stable until the explicit Update action.
+      window.AtelierMotion?.choiceDetent?.mark(entry.host, chip, 'swatch');
+    });
   }
 
   function renderMount(entry) {
@@ -198,7 +227,9 @@
       mounts.delete(entry);
       return;
     }
-    const { host, onPick, getCurrentHex, getArtworkPath, getTargetLabel } = entry;
+    const { host, getCurrentHex, getArtworkPath, getTargetLabel } = entry;
+    window.AtelierMotion?.choiceDetent?.clear(host);
+    entry.picked = null;
     const project = activeProject(), state = projects.get(project);
     const colours = state?.colours || [];
     host.className = 'project-palette-bar';
@@ -235,21 +266,9 @@
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'project-palette-chip';
-        chip.style.setProperty('--swatch-hex', hex);
+        bindChip(entry, chip, hex);
         chip.title = `Apply ${hex.toUpperCase()}`;
         chip.setAttribute('aria-label', `Apply colour ${hex.toUpperCase()}`);
-        chip.addEventListener('click', () => {
-          const target = findActiveSwatchTarget(host);
-          if (typeof onPick === 'function') {
-            if (target) window.AtelierMotion?.elasticSwatch?.(chip, target, hex);
-            window.AtelierAIMotion?.transferColour?.(host, chip, hex);
-            onPick(hex);
-          } else if (navigator.clipboard?.writeText) {
-            navigator.clipboard.writeText(hex.toUpperCase()).catch(() => {});
-            window.AtelierAIMotion?.transferColour?.(host, chip, hex);
-            window.toast?.(`Copied ${hex.toUpperCase()}`, 'info', 2000);
-          }
-        });
         const del = document.createElement('button');
         del.type = 'button';
         del.className = 'project-palette-del';
@@ -353,23 +372,9 @@
             const chip = document.createElement('button');
             chip.type = 'button';
             chip.className = 'project-palette-chip';
-            chip.style.setProperty('--swatch-hex', hex);
+            bindChip(entry, chip, hex, true);
             chip.title = `${group.name}: ${hex.toUpperCase()} (click to apply, Shift+click to save)`;
             chip.setAttribute('aria-label', `${group.name} colour ${hex.toUpperCase()}`);
-            chip.addEventListener('click', event => {
-              if (event.shiftKey) { add(hex); return; }
-              if (typeof onPick === 'function') {
-                const target = findActiveSwatchTarget(host);
-                if (target) window.AtelierMotion?.elasticSwatch?.(chip, target, hex);
-                window.AtelierAIMotion?.transferColour?.(host, chip, hex);
-                onPick(hex);
-                renderMount(entry);
-              } else if (navigator.clipboard?.writeText) {
-                navigator.clipboard.writeText(hex.toUpperCase()).catch(() => {});
-                window.AtelierAIMotion?.transferColour?.(host, chip, hex);
-                window.toast?.(`Copied ${hex.toUpperCase()}`, 'info', 2000);
-              }
-            });
             chips.append(chip);
           }
           block.append(groupLabel, chips);
@@ -384,6 +389,11 @@
         panel.append(head);
       }
       host.append(panel);
+    }
+    const current = normalizeHex(getCurrentHex?.());
+    if (current) {
+      entry.picked = host.querySelector('.project-palette-chip[data-hex="' + current + '"]');
+      entry.picked?.setAttribute('aria-pressed', 'true');
     }
   }
 
@@ -412,5 +422,5 @@
     if (mounts.size) load(project);
   });
 
-  window.AtelierProjectPalette = Object.freeze({ load, add, remove, mount, refresh: renderAll, colours: () => [...(projects.get(activeProject())?.colours || [])] });
+  window.AtelierProjectPalette = Object.freeze({ load, add, remove, mount, syncSelection, refresh: renderAll, colours: () => [...(projects.get(activeProject())?.colours || [])] });
 })();

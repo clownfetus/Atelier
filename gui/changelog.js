@@ -1,11 +1,11 @@
-// Bundled release notes: once after an upgrade, with no dependency on the release check.
+// Bundled release notes: a quiet Menu notice, independent of the release check.
 (() => {
   'use strict';
   const overlay = document.getElementById('changelog-overlay');
   const panel = overlay.querySelector('.changelog-modal');
   const body = document.getElementById('changelog-body');
   const done = document.getElementById('changelog-done');
-  let request, info, ready = false, pending = false, opened = false, opener, closed, resolveClosed;
+  let request, info, ready = false, opened = false, opener;
 
   function inline(parent, value) {
     // Keep the small subset used by CHANGELOG.md. Markdown links become their labels;
@@ -21,11 +21,67 @@
     }
   }
 
+  // The installed release supplies the wording. Prefer one change from each
+  // workflow over three changes from the first; older versions stay in details.
+  function excerpt(markdown, limit) {
+    const source = document.createElement('span');
+    inline(source, markdown);
+    const text = source.textContent.trim();
+    const first = text.match(/^.+?[.!?](?=\s|$)/)?.[0] || text;
+    if (first.length <= limit) return first;
+    return first.slice(0, limit - 1).replace(/\s+\S*$/, '') + '…';
+  }
+
+  function highlights(release) {
+    const groups = [], loose = [];
+    let group;
+    for (const block of release.blocks || []) {
+      if (block.type === 'heading') {
+        group = {title: block.text};
+        groups.push(group);
+      } else {
+        const items = block.type === 'list' ? block.items : [block.text];
+        if (group) group.change ||= items[0];
+        else for (const change of items) loose.push({change});
+      }
+    }
+    const rows = groups.length ? groups : loose;
+    if (groups.length && groups.length < 3 && loose.length) rows.unshift(loose[0]);
+    const list = document.getElementById('changelog-highlights');
+    list.replaceChildren();
+    for (const {title, change} of rows.slice(0, 3)) {
+      const row = document.createElement('li');
+      if (title) {
+        const heading = document.createElement('h3');
+        heading.textContent = excerpt(title, 60);
+        row.append(heading);
+      }
+      if (change) {
+        const text = document.createElement('p');
+        text.textContent = excerpt(change, 128);
+        row.append(text);
+      }
+      list.append(row);
+    }
+    if (!list.children.length) {
+      const row = document.createElement('li');
+      row.textContent = 'See the full changelog for this version.';
+      list.append(row);
+    }
+    return list;
+  }
+
   function render(data) {
     document.getElementById('changelog-version').textContent = 'Atelier ' + data.version;
-    document.getElementById('changelog-intro').textContent = data.available
-      ? 'Atelier has been updated. Here’s what’s new.' : 'What’s new in this version of Atelier.';
-    body.replaceChildren();
+    const list = highlights(data.releases[0]);
+    const details = document.getElementById('changelog-details');
+    details.open = false;
+    const blocks = data.releases[0].blocks || [];
+    // The offline fallback may contain only a pointer to the full changelog.
+    details.hidden = data.releases.length === 1 && (!blocks.length ||
+      (blocks.length === 1 && blocks[0].type === 'paragraph' && blocks[0].text === list.textContent));
+    const releases = document.getElementById('changelog-releases');
+    releases.replaceChildren();
     for (const release of data.releases) {
       const section = document.createElement('section');
       section.className = 'changelog-release';
@@ -45,18 +101,16 @@
         } else inline(node, block.text);
         section.append(node);
       }
-      body.append(section);
+      releases.append(section);
     }
     body.scrollTop = 0;
   }
 
   function show(data) {
     if (opened || !data?.releases?.length) return;
-    pending = false; opened = true; info = data;
-    observer.disconnect();
+    opened = true; info = data;
     opener = document.activeElement;
     render(data);
-    closed = new Promise(resolve => { resolveClosed = resolve; });
     overlay.classList.add('active');
     body.scrollTop = 0;
     document.addEventListener('keydown', keys, true);
@@ -71,8 +125,8 @@
     document.removeEventListener('keydown', keys, true);
     document.removeEventListener('focusin', focus, true);
     (opener?.isConnected ? opener : document.getElementById('menu-btn'))?.focus();
-    resolveClosed?.();
     info.available = false;
+    updateMenuNotice();
     fetch('/api/changelog/acknowledge', {method: 'POST', keepalive: true,
       headers: {'Content-Type': 'application/json'}, body: JSON.stringify({version: info.version})})
       .catch(() => {});
@@ -86,41 +140,43 @@
     event.stopImmediatePropagation();
     if (event.key === 'Escape') { event.preventDefault(); dismiss(); }
     else if (event.key === 'Tab') {
-      const targets = [...panel.querySelectorAll('button, a[href], [tabindex="0"]')];
+      const targets = [...panel.querySelectorAll('button, a[href], summary, [tabindex="0"]')]
+        .filter(node => !node.closest('[hidden]'));
       const index = targets.indexOf(document.activeElement);
       event.preventDefault();
       targets[(index + (event.shiftKey ? -1 : 1) + targets.length) % targets.length].focus();
     }
   }
 
-  function offer() {
-    if (ready && pending && !document.hidden && !document.querySelector('.overlay.active, dialog[open], #ctx-menu.active')) show(info);
-  }
-
   function start() {
     if (!request) request = fetch('/api/changelog').then(response => response.ok ? response.json() : null)
       .then(data => {
         info = data;
-        pending = !!data?.available;
-        if (!pending) observer.disconnect();
-        else offer();
+        if (!data) request = null;
+        if (ready) updateMenuNotice();
         return data;
       })
-      .catch(() => { observer.disconnect(); return null; });
+      .catch(() => { request = null; return null; });
     return request;
   }
 
-  const observer = new MutationObserver(offer);
-  observer.observe(document.body, {subtree: true, attributes: true, attributeFilter: ['class', 'open']});
-  document.addEventListener('visibilitychange', offer);
   done.addEventListener('click', dismiss);
   document.getElementById('changelog-close').addEventListener('click', dismiss);
   overlay.addEventListener('click', event => { if (event.target === overlay) dismiss(); });
-  window.addEventListener('pagehide', () => observer.disconnect());
   window.AtelierChangelog = Object.freeze({
     start,
-    ready() { ready = true; offer(); },
-    async show() { const data = await start(); show(data); },
-    whenClosed() { return opened ? closed : undefined; },
+    ready() { ready = true; updateMenuNotice(); },
+    unread() { return ready && info?.available && info.releases?.length ? info.version : ''; },
+    async show() {
+      const trigger = document.activeElement;
+      const data = await start();
+      if (document.activeElement !== trigger || document.hidden ||
+          document.querySelector('.overlay.active:not(.mounted), dialog[open]')) return;
+      if (!data?.releases?.length) {
+        toast('Release notes are unavailable. Try again from Menu.', 'warning');
+        return;
+      }
+      show(data);
+    },
   });
 })();

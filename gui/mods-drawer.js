@@ -50,29 +50,31 @@
           '<button type="button" class="md-icon-btn" id="md-open-folder" title="Open mods folder" aria-label="Open mods folder"><i data-lucide="folder-open" size="14"></i></button>' +
         '</div>' +
       '</div>' +
-      '<div class="md-notice" id="md-notice" role="status" hidden></div>' +
-      '<div class="md-notice" id="md-error" role="alert" hidden></div>' +
-      '<div class="md-sandbox" id="md-sandbox" hidden></div>' +
-      '<div class="md-repair" id="md-repair" hidden>' +
-        '<div class="md-head-actions">' +
-          '<button type="button" class="btn" id="md-repair-copies">Repair mods folder</button>' +
-          '<span class="muted">Saves copies by default</span>' +
-        '</div>' +
-        '<details>' +
-          '<summary>Check or replace installed mods</summary>' +
-          '<p class="muted">Check active mods for conflicting assets and known 11.5 texture moves. Fix and replace backs up each original first.</p>' +
+      '<div class="md-maintenance" role="group" aria-label="Mod maintenance">' +
+        '<div class="md-notice" id="md-notice" role="status" hidden></div>' +
+        '<div class="md-notice" id="md-error" role="alert" hidden></div>' +
+        '<div class="md-sandbox" id="md-sandbox" hidden></div>' +
+        '<div class="md-repair" id="md-repair" hidden>' +
           '<div class="md-head-actions">' +
-            '<button type="button" class="btn" id="md-repair-scan">Check texture paths</button>' +
-            '<button type="button" class="btn" id="md-repair-run">Fix and replace</button>' +
+            '<button type="button" class="btn" id="md-repair-copies">Repair mods folder</button>' +
+            '<span class="muted">Saves copies by default</span>' +
           '</div>' +
-          '<div id="md-repair-status" role="status"></div>' +
-          '<div id="md-repair-results"></div>' +
-        '</details>' +
+          '<details>' +
+            '<summary>Check or replace installed mods</summary>' +
+            '<p class="muted">Check active mods for conflicting assets and known 11.5 texture moves. Fix and replace backs up each original first.</p>' +
+            '<div class="md-head-actions">' +
+              '<button type="button" class="btn" id="md-repair-scan">Check texture paths</button>' +
+              '<button type="button" class="btn" id="md-repair-run">Fix and replace</button>' +
+            '</div>' +
+            '<div id="md-repair-status" role="status"></div>' +
+            '<div id="md-repair-results"></div>' +
+          '</details>' +
+        '</div>' +
       '</div>' +
       '<div class="md-search-wrap" id="md-search-wrap" hidden>' +
         '<input type="search" class="md-search" id="md-search" placeholder="Filter installed mods…" aria-label="Filter installed mods">' +
       '</div>' +
-      '<div class="md-list" id="md-list"></div>';
+      '<div class="md-list" id="md-list" role="group" aria-label="Installed mod switches"></div>';
     // Keep viewport positioning and the menu layer independent of toolbar effects.
     document.body.append(panel);
     window.lucide?.createIcons({ nodes: [panel] });
@@ -97,12 +99,26 @@
       window.openRepatcher({ repairFolder: true });
     });
     panel.querySelector('#md-repair-scan').addEventListener('click', () => repairTextures(false));
+    panel.querySelector('#md-repair').addEventListener('toggle', event => {
+      // At short heights, open each task at its heading so the check status
+      // and then the first repair match are visible above the installed filter.
+      const section = event.target;
+      if (section.matches('#md-repair > details, #md-repair-results > details')) showTask(section);
+    }, true);
     panel.querySelector('#md-repair-run').addEventListener('click', () => repairTextures(true));
     panel.querySelector('#md-search').addEventListener('input', event => {
       filterText = event.target.value.trim().toLowerCase();
       render();
     });
     return panel;
+  }
+
+  function showTask(section) {
+    if (!open || !section.open || !section.isConnected) return;
+    const area = panel.querySelector('.md-maintenance');
+    if (area.scrollHeight > area.clientHeight) {
+      area.scrollTop += section.getBoundingClientRect().top - area.getBoundingClientRect().top - 8;
+    }
   }
 
   function showError(message) {
@@ -172,6 +188,15 @@
     }
   }
 
+  // Find may land on a row whose switch is locked. Keep that non-toggle
+  // destination through a refresh, even if its position in the list changes.
+  function modAnchor(row, id) {
+    row.tabIndex = -1;
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', id);
+    return row;
+  }
+
   function findInstalledMod(name, folder) {
     // A bundle can own several files. Match the exact relative file from this scan.
     const mod = state?.mods_folder === folder && state?.mods?.find(candidate =>
@@ -188,10 +213,7 @@
     render();
     const input = [...panel.querySelectorAll('#md-list input')].find(node => node.dataset.modId === mod.id);
     // Focus the row without toggling the mod, including when the game locks its switch.
-    const row = input.closest('.md-row');
-    row.tabIndex = -1;
-    row.setAttribute('role', 'group');
-    row.setAttribute('aria-label', mod.id);
+    const row = modAnchor(input.closest('.md-row'), mod.id);
     row.focus({preventScroll: true});
     row.scrollIntoView({block: 'center'});
   }
@@ -260,12 +282,17 @@
     const button = panel.querySelector(replace ? '#md-repair-run' : '#md-repair-scan');
     const restore = document.activeElement === button;
     const keepFocus = () => {
-      if (restore && open && document.activeElement === document.body && !button.disabled) button.focus();
+      if (!restore || !open) return;
+      if (document.activeElement === document.body && !button.disabled) button.focus({preventScroll: true});
+      // A result can be the first thing that overflows the maintenance area.
+      // Do not pull someone back if they moved on to search or the list.
+      if (document.activeElement === button) showTask(button.closest('details'));
     };
     showError('');
     status.textContent = replace ? 'Checking mods before replacing any files.' : 'Checking installed mods.';
     rows.replaceChildren();
     render();
+    if (restore) showTask(button.closest('details'));
     try {
       const result = await window.AtelierJobs.run('/api/mod_repair/texture_paths', {
         project, method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({replace}),
@@ -312,7 +339,8 @@
         details.append(empty, ul);
         rows.append(details);
       }
-      if (window.AtelierJobs.repairDiagnostics) rows.append(window.AtelierJobs.repairDiagnostics(result));
+      // Keep diagnostics reachable without scrolling through hundreds of files.
+      if (window.AtelierJobs.repairDiagnostics) rows.prepend(window.AtelierJobs.repairDiagnostics(result));
     } catch (_) {
       status.textContent = 'Could not check texture paths.';
     } finally {
@@ -337,11 +365,16 @@
     const list = panel.querySelector('#md-list');
     const focused = document.activeElement;
     const actionFocused = sandbox.contains(focused);
-    const modFocused = list.contains(focused) ? focused.dataset.modId : null;
+    const focusedRow = list.contains(focused) && focused.closest('.md-row');
+    const modFocused = focusedRow && focusedRow.querySelector('input').dataset.modId;
+    const offset = list.dataset.filter === filterText ? list.scrollTop : 0;
+    list.dataset.filter = filterText;
     let focusTarget = null;
     const restoreFocus = () => {
+      list.scrollTop = offset;
       if (open && focused !== document.activeElement && (actionFocused || modFocused)) {
-        (focusTarget && !focusTarget.disabled ? focusTarget : panel).focus({ preventScroll: true });
+        (focusTarget && !focusTarget.disabled ? focusTarget : panel).focus({preventScroll: true});
+        if (modFocused) focusTarget?.closest('.md-row')?.scrollIntoView({block: 'nearest'});
       }
     };
 
@@ -469,7 +502,9 @@
       input.setAttribute('aria-disabled', String(busy || input.disabled));
       input.addEventListener('click', event => { if (busy) event.preventDefault(); });
       input.addEventListener('change', () => updateMods('/api/mods/toggle', { id: mod.id, enabled: input.checked }, 'Could not switch that mod.'));
-      if (modFocused === mod.id) focusTarget = input;
+      if (modFocused === mod.id) {
+        focusTarget = focused === focusedRow || input.disabled ? modAnchor(row, mod.id) : input;
+      }
       const track = document.createElement('span');
       track.className = 'switch-track';
       sw.append(input, track);

@@ -114,6 +114,10 @@
 }
 .assembly-connection-arrow { color:var(--acc); flex:none; opacity:.65; }
 .assembly-worklight { display:none; }
+.is-assembly [data-binding-current]:not(:focus-visible) { outline:2px solid var(--acc); outline-offset:-2px; }
+@media (forced-colors:active) {
+  .is-assembly [data-binding-current]:not(:focus-visible) { outline-color:Highlight; }
+}
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
   :root[data-motion-mode=full] .assembly-worklight[data-mode=full],
   :root[data-motion-mode=calm] .assembly-worklight[data-mode=calm] {
@@ -129,16 +133,19 @@
   .assembly-worklight-source { fill:var(--atelier-mesh); stroke:var(--bg2); stroke-width:1; }
   .assembly-worklight-cells { overflow:hidden; fill:currentColor; }
   .assembly-worklight[data-piece=material] .assembly-worklight-cells { clip-path:inset(1px round var(--studio-shape-xs)); }
-  .assembly-worklight:has(.assembly-worklight-flight) { --worklight-rest-opacity:1; }
+  :root[data-motion-mode=full] .assembly-worklight[data-mode=full]:has(.assembly-worklight-flight) {
+    --worklight-rest-opacity:1;
+    --worklight-duration:var(--studio-motion-standard);
+  }
   .assembly-worklight[data-mode=full] .assembly-worklight-route {
     stroke:var(--ct-route);
     stroke-width:1.5;
     animation:assembly-worklight-trace var(--worklight-duration) linear both;
   }
   .assembly-worklight-flight {
-    stroke:var(--ct-light);
+    stroke:currentColor;
     stroke-width:8;
-    animation:assembly-worklight-travel var(--studio-motion-travel) var(--studio-easing) both,
+    animation:assembly-worklight-travel var(--worklight-duration) var(--studio-easing) both,
       assembly-worklight-pass var(--worklight-duration) linear both;
   }
   .assembly-worklight[data-mode=full] .assembly-worklight-source {
@@ -165,29 +172,40 @@
 }
 @keyframes assembly-worklight-pass {
   0% { stroke-opacity:1; }
-  48% { stroke-opacity:1; animation-timing-function:var(--studio-easing-exit); }
-  72%,100% { stroke-opacity:0; }
+  63% { stroke-opacity:1; animation-timing-function:var(--studio-easing-exit); }
+  88%,100% { stroke-opacity:0; }
 }
 @keyframes assembly-worklight-depart {
   0% { opacity:1; }
   40% { opacity:1; animation-timing-function:var(--studio-easing-exit); }
   64%,100% { opacity:0; }
 }
-/* The standard travel curve reaches 94% at 326ms. Keep the handoff on the same SVG paint. */
+/* One stitch: the first cell reaches the row at 94% of the eased route. */
 @keyframes assembly-worklight-arrive {
   0% { fill-opacity:0; }
-  48% { fill-opacity:0; animation-timing-function:var(--studio-easing); }
-  60% { fill-opacity:1; }
-  68% { fill-opacity:1; animation-timing-function:var(--studio-easing-exit); }
-  91%,100% { fill-opacity:0; }
+  63% { fill-opacity:0; animation-timing-function:var(--studio-easing); }
+  73% { fill-opacity:1; }
+  84% { fill-opacity:1; animation-timing-function:var(--studio-easing-exit); }
+  100% { fill-opacity:0; }
 }
-.assembly-textures { grid-column:2; grid-row:2; background:var(--bg2); min-width:0; }
+/* The card rail owns a constant row, including when there are no bindings.
+   Actions share the heading with the selected texture instead of resizing WebGL. */
+.assembly-textures {
+  grid-column:2; grid-row:2; background:var(--bg2); min-width:0;
+  display:grid; grid-template-columns:auto auto minmax(0,1fr) auto;
+  grid-template-rows:48px auto; align-items:center; column-gap:var(--studio-space-2);
+  container:texture-shelf / inline-size;
+}
+.assembly-textures .assembly-panel-head { display:contents; }
+.assembly-textures .assembly-panel-head h3 { grid-area:1 / 1; margin-left:var(--studio-space-4); }
+#assembly-texture-count { grid-area:1 / 2; }
+#assembly-textures-collapse { grid-area:1 / 4; margin-right:var(--studio-space-3); }
+.is-assembly:not(.assembly-textures-collapsed) .assembly-textures:has(#assembly-texture-actions:not([hidden])) #assembly-texture-context { display:none; }
 .assembly-count { color:var(--muted); font-size:var(--studio-text-micro); }
-#assembly-texture-context { color:var(--muted); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-#assembly-texture-cards { display:flex; gap:8px; overflow-x:auto; padding:0 24px 12px 16px; min-height:135px; scrollbar-width:thin; mask-image:linear-gradient(90deg,#000 0,#000 calc(100% - 20px),transparent 100%); }
-#assembly-texture-cards > .assembly-empty { align-self:center; max-width:330px; margin:12px 0; }
-.assembly-textures.is-empty #assembly-texture-cards { min-height:0; padding:0 16px 10px; mask-image:none; }
-.assembly-textures.is-empty #assembly-texture-cards > .assembly-empty { margin:0; max-width:none; font-size:var(--studio-text-detail); }
+#assembly-texture-context { grid-area:1 / 3; color:var(--muted); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#assembly-texture-cards { grid-area:2 / 1 / 3 / -1; display:flex; gap:8px; overflow-x:auto; padding:4px 24px 12px 16px; height:180px; scrollbar-width:thin; mask-image:linear-gradient(90deg,#000 0,#000 calc(100% - 20px),transparent 100%); }
+#assembly-texture-cards > .assembly-empty { align-self:center; margin:auto; font-size:var(--studio-text-detail); }
+.assembly-textures.is-empty #assembly-texture-cards { mask-image:none; }
 #viewport-box .assembly-texture-card { flex:0 0 118px; display:flex; flex-direction:column; gap:var(--studio-space-1); align-items:stretch; justify-content:flex-start; padding:var(--studio-space-2); background:var(--bg2); border:1px solid var(--border); border-radius:var(--studio-shape-small); box-shadow:var(--studio-elevation-card); min-width:0; text-align:left; }
 #viewport-box .assembly-texture-card[aria-pressed=true] { border-color:var(--acc); background:var(--vp-selected); color:var(--text); }
 .assembly-texture-preview { height:65px; min-height:65px; display:flex; align-items:center; justify-content:center; border-radius:var(--studio-shape-small); overflow:hidden; background:var(--md-sys-color-surface-container-highest); }
@@ -199,12 +217,31 @@
 .assembly-texture-name { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .assembly-texture-card .assembly-badge { align-self:flex-start; font-size:var(--studio-text-micro); padding:2px 0; margin-top:2px; border-color:transparent; background:transparent; }
 .assembly-texture-card .assembly-badge.is-project { padding:2px 6px; border-color:color-mix(in srgb,var(--acc) 55%,var(--border)); background:color-mix(in srgb,var(--acc) 10%,var(--bg2)); }
-#assembly-texture-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; padding:8px 16px; border-top:1px solid var(--border); }
-#viewport-box #assembly-texture-actions button { padding-inline:var(--studio-space-2); }
-.assembly-texture-usage { color:var(--muted); font:var(--studio-type-detail); flex:1; min-width:90px; }
+#assembly-texture-actions { grid-area:1 / 3; min-width:0; display:flex; gap:var(--studio-space-1); align-items:center; justify-content:flex-end; }
+#viewport-box #assembly-texture-actions button { flex:none; min-width:var(--studio-control-height); padding-inline:var(--studio-space-2); white-space:nowrap; }
+#assembly-texture-actions button svg { display:none; }
+.assembly-texture-usage, #assembly-texture-actions .assembly-empty { color:var(--muted); font:var(--studio-type-detail); min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin:0; }
+.assembly-texture-usage { flex:1; }
+@container texture-shelf (max-width:870px) {
+  .assembly-texture-usage { display:none; }
+  #assembly-texture-actions button svg { display:block; }
+  #assembly-texture-actions button span { display:none; }
+}
+@container texture-shelf (min-width:480px) and (max-width:870px) {
+  #assembly-texture-actions button:nth-of-type(2) span { display:inline; }
+}
+@container texture-shelf (min-width:590px) and (max-width:870px) {
+  #assembly-texture-actions .assembly-library-reveal span { display:inline; }
+}
+@container texture-shelf (max-width:380px) {
+  .assembly-panel-head h3 { font-size:0; gap:0; }
+  #assembly-texture-count { display:none; }
+  #assembly-texture-actions { overflow-x:auto; justify-content:safe flex-end; }
+}
 .assembly-texture-path { display:none; font-size:var(--studio-text-micro); color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .is-assembly #viewport-materials { position:relative; grid-column:3; grid-row:1 / 3; width:auto; min-width:0; border:0; background:var(--bg2); }
 .is-assembly #viewport-materials > .vp-uv-toggle { padding:10px 16px; }
+.is-assembly #viewport-signal:not([hidden]) { grid-auto-flow:row; grid-template-columns:minmax(0,1fr); }
 #viewport-box.is-assembly #viewport-uv-toggle { min-height:var(--studio-control-height); width:100%; font:var(--studio-type-label); }
 .is-assembly #viewport-mat-section { display:flex; flex:1; min-height:0; flex-direction:column; overflow:auto; }
 .is-assembly #viewport-mat-section > :is(#viewport-mat-head,#viewport-material-empty),
@@ -273,7 +310,7 @@
 .assembly-resize:hover::after, .assembly-resize:focus-visible::after { opacity:1; background:var(--acc); }
 .assembly-resize:focus-visible { outline:2px solid var(--acc); outline-offset:-2px; }
 #viewport-box .assembly-geometry-reopen { display:none; position:absolute; top:55px; left:12px; z-index:3; padding-inline:var(--studio-space-2); }
-@media (width > 850px) {
+@media (width > 960px) {
   .is-assembly.assembly-geometry-collapsed #viewport-body { grid-template-columns:0 minmax(0,1fr) minmax(260px,var(--assembly-material-width)); }
   .assembly-geometry-collapsed .assembly-geometry { visibility:hidden; }
   #viewport-box.is-assembly.assembly-geometry-collapsed .assembly-geometry-reopen { display:block; }
@@ -301,14 +338,15 @@
   .assembly-sidebar-content { padding-inline:8px; }
   .assembly-stage-selection { gap:8px; font-size:var(--studio-text-micro); left:10px; right:10px; }
 }
-@media (max-width:850px) {
+@media (max-width:960px) {
   #viewport-head .vp-workspace-identity { display:block; }
   #viewport-head .vp-workspace-label { font-size:var(--studio-text-micro); margin-bottom:2px; }
   #viewport-head .vp-workspace-label svg { display:none; }
-  #viewport-head #viewport-capture-menu { display:none; }
   .is-assembly #viewport-body { position:relative; grid-template-columns:minmax(0,1fr) 270px; }
   .is-assembly .assembly-geometry { display:none; }
-  .is-assembly.assembly-sidebar-open .assembly-geometry { display:flex; position:absolute; inset:0 auto 0 0; width:min(240px,100%); z-index:8; border-right:1px solid var(--border2); box-shadow:var(--studio-elevation-menu); }
+  /* One context column. Never layer a focusable geometry drawer over the canvas. */
+  .is-assembly.assembly-sidebar-open .assembly-geometry { display:flex; grid-column:2; grid-row:1 / 3; }
+  .is-assembly.assembly-sidebar-open #viewport-materials { visibility:hidden; }
   .is-assembly .assembly-geometry-resize { display:none; }
   #viewport-box.is-assembly:not(.assembly-sidebar-open) .assembly-geometry-reopen { display:block; }
   .is-assembly #viewport-stage,.is-assembly .assembly-textures { grid-column:1; }
@@ -319,13 +357,23 @@
 }
 @media (max-width:720px) {
   .is-assembly #viewport-body { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(160px,1fr) auto minmax(120px,38%); }
-  .is-assembly #viewport-materials { grid-column:1; grid-row:3; height:auto; }
+  .is-assembly #viewport-materials,.is-assembly.assembly-sidebar-open .assembly-geometry { grid-column:1; grid-row:3; height:auto; }
   .is-assembly .assembly-material-resize { display:none; }
   .is-assembly .vp-status-line { flex-basis:100%; max-width:100%; }
 }
+@media (max-height:800px) {
+  /* Short windows keep the binding trail below, not over, the model. */
+  .is-assembly:not(.assembly-panels-hidden) #viewport-canvas { height:calc(100% - 58px - 44px); }
+  .assembly-stage-selection { bottom:0; left:0; right:0; height:44px; padding-block:2px; border:0; border-radius:0; box-shadow:none; background:var(--bg2); }
+  #assembly-texture-cards { height:110px; }
+  #viewport-box .assembly-texture-card {
+    flex-basis:178px; display:grid; grid-template-columns:52px minmax(0,1fr);
+    align-items:center; align-content:center; column-gap:var(--studio-space-2);
+  }
+  .assembly-texture-preview { grid-row:1 / 4; height:52px; min-height:52px; }
+  .assembly-texture-card strong, .assembly-texture-card .assembly-badge { margin:0; justify-self:start; max-width:100%; }
+}
 @media (max-height:760px) {
-  .assembly-texture-preview { height:48px; min-height:48px; }
-  #assembly-texture-cards { min-height:112px; }
   .is-assembly #viewport-foot { min-height:46px; }
 }
 #viewport-box.is-assembly.assembly-panels-hidden #viewport-body { display:flex; }

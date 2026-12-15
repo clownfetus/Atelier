@@ -513,9 +513,17 @@ ConvertTo-Json -InputObject $items -Compress
             has_changelog = (upgraded_runtime / 'gui/changelog.js').is_file()
             if has_changelog:
                 expected_version = (upgraded_runtime / 'version').read_text().strip()
+                # Historical releases opened the notes on their own. Verify the
+                # actual upgrade UI on both sides of the quiet-notice transition.
+                page.wait_for_selector('#changelog-overlay.active, #menu-btn[data-notes]')
+                if page.locator('#menu-btn[data-notes]').count():
+                    from lifecycle_browser_checks import review_notes
+                    review_notes(page)
                 page.wait_for_selector('#changelog-overlay.active')
                 assert page.locator('#changelog-version').inner_text() == 'Atelier ' + expected_version
-                assert page.locator('.changelog-release h3').first.inner_text() == expected_version
+                # Newer builds show workflow highlights above a collapsed copy of the bundled notes.
+                page.wait_for_selector('#changelog-highlights li, .changelog-release h3')
+                assert page.locator('.changelog-release h3').first.text_content() == expected_version
                 page.screenshot(path=str(report / 'upgrade-changelog.png'))
                 with page.expect_response('**/api/changelog/acknowledge') as acknowledged:
                     page.locator('#changelog-done').click()

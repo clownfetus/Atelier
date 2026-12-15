@@ -262,32 +262,86 @@ function skinIdFromPath(path) {
 }
 
 // ── navigation ────────────────────────────────────────────────────────────────
-async function openRosterSkin(skin) {
-  const project=_activeProjectName, skinId=skin.path?.split('/').at(-1);
-  if(!/^\d{7}$/.test(skinId||''))return;
+let rosterOpen = null;
+function cancelRosterOpen() {
+  if (!rosterOpen) return;
+  rosterOpen.controller.abort();
+  rosterOpen.tile?.removeAttribute('aria-busy');
+  rosterOpen = null;
+}
+window.atelierCancelRosterOpen = cancelRosterOpen;
+
+async function openRosterSkin(skin, tile, section = null) {
+  const project = _activeProjectName, skinId = skin.path?.split('/').at(-1);
+  if (!/^\d{7}$/.test(skinId || '') || document.body.dataset.page !== 'library') return;
+  if (rosterOpen?.tile === tile && tile) return;
+  cancelRosterOpen();
+  const controller = new AbortController();
+  const intent = rosterOpen = {controller, tile};
+  const current = () => rosterOpen === intent && project === _activeProjectName &&
+    !_projectOpening && document.body.dataset.page === 'library';
+  tile?.setAttribute('aria-busy', 'true');
+  const viewport = document.getElementById('viewport-overlay');
+  let interacted = false;
+  if (section) {
+    const stop = () => { interacted = true; };
+    for (const event of ['pointerdown','keydown','wheel'])
+      viewport.addEventListener(event, stop, {capture:true, signal:controller.signal});
+  }
   try {
-    const meshes=await api('/api/skin_meshes?skin_id='+encodeURIComponent(skinId),{project});
-    if(project!==_activeProjectName)return;
-    if(!Array.isArray(meshes))throw Error(meshes?.error || 'The costume models could not be read.');
-    if(meshes.length)await window.AtelierViewport?.open(skinId,skin.name);
-    else {await pushNav({path:skin.path});toast('No meshes were found for this costume. Its folder is open.','info');}
-  } catch(error) {if(project===_activeProjectName){await pushNav({path:skin.path});toast('Could not load this costume’s meshes: '+error.message,'warning');}}
+    const lobby = section?.form != null;
+    const result = await api((lobby ? '/api/skin_lobby_forms' : '/api/skin_meshes') +
+      '?skin_id=' + encodeURIComponent(skinId), {project, signal:controller.signal});
+    if (!current()) return;
+    const meshes = lobby ? result.forms?.find(form => form.shape === section.form)?.meshes : result;
+    if (section && !meshes?.some?.(mesh => mesh.game_rel === section.mesh_game_rel)) {
+      void pushNav({path:skin.path});
+      toast('The previous model is unavailable. Its costume folder is open.', 'info');
+      return;
+    }
+    if (!Array.isArray(meshes)) throw Error(meshes?.error || 'The costume models could not be read.');
+    if (meshes.length) {
+      const studio = window.AtelierViewport;
+      await studio?.open(skinId, skin.name, section?.mesh_game_rel || null, section?.material_set || null,
+        lobby ? {forms:result.forms, shape:section.form} : null, {discoveredMeshes: meshes, current, sourceTile: tile});
+      // The viewport verifies the primitive and binding after its own material
+      // load. Never select by name or overrule someone already using the model.
+      const canResume = () => current() && !interacted && viewport.classList.contains('active');
+      if (section && canResume() && !await studio.restoreSelection?.(section) && canResume() &&
+          !studio.hasPendingEdits?.() && await studio.close({navigate:false}) && current()) {
+        void pushNav({path:skin.path});
+        toast('The previous section has changed. Choose another in the costume folder.', 'info');
+      }
+    } else {
+      void pushNav({path: skin.path});
+      toast('No meshes were found for this costume. Its folder is open.', 'info');
+    }
+  } catch (error) {
+    if (!current()) return;
+    void pushNav({path: skin.path});
+    toast("Could not load this costume's meshes: " + error.message, 'warning');
+  } finally {
+    controller.abort();
+    if (rosterOpen === intent) {
+      tile?.removeAttribute('aria-busy');
+      rosterOpen = null;
+    }
+  }
 }
 
 function pushNav(newNav, {focusPath = '__first__'} = {}) {
+  cancelRosterOpen();
   const direction = nav.path && (!newNav.path || nav.path.startsWith(newNav.path + '/')) ? 'back' : 'forward';
   rememberLibraryPosition();
   AtelierLibraryTools.closePreview();
+  window.AtelierSearch?.restore({scope:window.AtelierSearch.scope()});
   AtelierLibraryTools.resetFilters(false);
   history = history.slice(0, histIdx + 1);
   history.push({ ...newNav });
   histIdx = history.length - 1;
   nav = { ...newNav };
   updateNavBtns();
-  document.getElementById("search-input").value = "";
-  const rendered = renderGrid(focusPath, direction);
-  renderSidebar();
-  return rendered;
+  return renderGrid(focusPath, direction);
 }
 
 function focusLibraryAsset(cardPath) {
@@ -341,32 +395,21 @@ function updateNavBtns() {
   document.getElementById("btn-forward").disabled = histIdx >= history.length - 1;
 }
 
-document.getElementById("btn-back").addEventListener("click", () => {
-  if (histIdx <= 0) return;
+function travelLibrary(step) {
+  const entry = history[histIdx + step];
+  if (!entry || (entry.project && entry.project !== _activeProjectName)) return;
+  cancelRosterOpen();
   rememberLibraryPosition();
   AtelierLibraryTools.closePreview();
-  AtelierLibraryTools.resetFilters(false);
-  histIdx--;
-  nav = { ...history[histIdx] };
-  document.getElementById("search-input").value = "";
+  histIdx += step;
+  nav = {path:entry.path};
+  window.AtelierSearch?.restore(entry.search);
+  AtelierLibraryTools.restore(entry.filters);
   updateNavBtns();
-  const position = history[histIdx].position;
-  renderGrid(position?.focusPath || '__first__', 'back', position);
-  renderSidebar();
-});
-document.getElementById("btn-forward").addEventListener("click", () => {
-  if (histIdx >= history.length - 1) return;
-  rememberLibraryPosition();
-  AtelierLibraryTools.closePreview();
-  AtelierLibraryTools.resetFilters(false);
-  histIdx++;
-  nav = { ...history[histIdx] };
-  document.getElementById("search-input").value = "";
-  updateNavBtns();
-  const position = history[histIdx].position;
-  renderGrid(position?.focusPath || '__first__', 'forward', position);
-  renderSidebar();
-});
+  return renderGrid(entry.position?.focusPath || '__first__', step < 0 ? 'back' : 'forward', entry.position);
+}
+document.getElementById('btn-back').addEventListener('click', () => travelLibrary(-1));
+document.getElementById('btn-forward').addEventListener('click', () => travelLibrary(1));
 
 // ── breadcrumbs ───────────────────────────────────────────────────────────────
 function renderBreadcrumbs() {
@@ -464,6 +507,7 @@ function _makeCard(item) {
     imported:  item.imported,
     thumbnail: item.imported ? null : item.thumbnail,
     token:     item.token,
+    previewRevision: item.preview_version ?? item.mtime,
     swatches:  item.swatches,
     game_rel:  item.game_rel,
     rel_path:  item.rel_path,
@@ -477,6 +521,7 @@ function _makeCard(item) {
 let _gridRequest = 0;
 let _gridThumbs = null;
 let _gridWindow = null;
+let _refineGrid = null;
 let _gridStatus = 'ready';
 let _gridRenderedPath = '';
 let librarySpecimen = null;
@@ -485,6 +530,28 @@ const libraryKindLabel = card => ({
   texture:'Texture', mesh:'Mesh', material:'Material', audio:'Audio', animation:'Animation',
   curve:'Curve', vfx:'VFX', widget:'Widget Blueprint', world:'World', text:'Text',
 }[card.file_type] || 'Asset');
+function libraryAssetCaption(card) {
+  const badge = document.createElement('span'); badge.className = 'card-type-badge'; badge.setAttribute('aria-hidden','true');
+  const glyph = makeIcon(card); glyph.classList.remove('card-icon'); glyph.classList.add('card-type-glyph');
+  if (card.file_type === 'audio' || card.file_type === 'animation') glyph.setAttribute('size', '16');
+  badge.style.color = `var(--studio-icon-${['texture','material','mesh'].includes(card.file_type) ? card.file_type : 'neutral'})`;
+  badge.appendChild(glyph);
+  const meta = document.createElement('span'); meta.className = 'card-specimen-meta';
+  const kind = libraryKindLabel(card);
+  const kindLabel = document.createElement('span'); kindLabel.className = 'card-specimen-kind';
+  kindLabel.textContent = kind;
+  meta.append(badge, kindLabel);
+  if (card.imported) {
+    const editing = document.createElement('span');
+    editing.className = 'card-editing-badge'; editing.textContent = 'Edited';
+    meta.append(editing);
+  }
+  return meta;
+}
+function libraryAssetDescription(card) {
+  return [libraryKindLabel(card), card.imported ? 'Edited' : '', card.contextLabel, card.asset_path || card.game_rel]
+    .filter(Boolean).join('. ');
+}
 function showLibrarySpecimen(card) {
   const shelf = document.getElementById('library-specimen');
   const path = card?.type === 'asset' && (card.asset_path || card.game_rel);
@@ -551,11 +618,15 @@ function showLibraryLoading(area) {
   if (!area.querySelector('.library-loading')) area.replaceChildren(libraryLoading.cloneNode(true));
 }
 function rememberLibraryPosition() {
-  if (_gridStatus === 'ready' && _gridRenderedPath === nav.path) {
-    history[histIdx].position = _gridWindow?.capture();
-  }
+  const entry = history[histIdx];
+  entry.project = _activeProjectName;
+  entry.search = window.AtelierSearch?.snapshot();
+  entry.filters = AtelierLibraryTools.snapshot();
+  if (_gridStatus === 'ready' && _gridRenderedPath === nav.path)
+    entry.position = AtelierLibraryTools.capture(document.getElementById('grid-area'));
 }
 function releaseGrid({preserveRows = false} = {}) {
+  _refineGrid = null;
   _gridWindow?.destroy({preserveRows});
   _gridWindow = null;
   _gridThumbs?.destroy();
@@ -563,7 +634,9 @@ function releaseGrid({preserveRows = false} = {}) {
 }
 async function renderGrid(focusPath = null, direction = 'forward', savedPosition = null) {
   window.AtelierSearch?.reset();
+  syncLibraryTrayFilter();
   const requestId = ++_gridRequest, project = _activeProjectName, path = nav.path || '';
+  const opener = document.activeElement;
   _gridStatus = 'loading';
   allItems = [];
   if (_gridRenderedPath !== path) {
@@ -576,7 +649,7 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
   renderHomePins();
   const area = document.getElementById("grid-area");
   const current = () => requestId === _gridRequest && project === _activeProjectName;
-  // Retain the old grid until the response can be committed in one transition.
+  // Report the wait immediately; keep the current grid available until the latest reply wins.
   area.setAttribute('aria-busy', 'true');
   if (!area.querySelector('.grid')) showLibraryLoading(area);
   document.getElementById("library-count").textContent = "Loading…";
@@ -601,10 +674,13 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
     AtelierLibraryPins.updateLabels(_pathLabels);
 
     // Restore navigation focus unless the user started interacting elsewhere while loading.
-    const focusElsewhere = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]') ||
-      document.querySelector('.overlay.active, dialog[open]');
     const commit = () => {
       if (requestId !== _gridRequest || project !== _activeProjectName) return;
+      const active = document.activeElement;
+      const focusElsewhere = document.body.dataset.page !== 'library' ||
+        active?.matches('input, textarea, select, [contenteditable="true"]') ||
+        (active !== opener && active !== document.body && !area.contains(active)) ||
+        document.querySelector('.overlay.active, dialog[open]');
       const bannerReady = renderLibraryBanner(path);
       const category = path.split('/').reverse().map(part=>folderIconCls(part)).find(cls=>cls!=='folder-icon') || 'folder-icon';
       document.getElementById('library-category-line').className = 'card-icon ' + category;
@@ -612,7 +688,9 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
         openSkin: openRosterSkin,
         continue:(item,kind)=>kind==='studio'&&item.skin_id?window.AtelierViewport?.open(item.skin_id,item.skin_name):handleImportedFileAction({...item,file_type:kind==='studio'?item.file_type:kind}),
       });
-      buildGrid(data.map(_makeCard), false, focusElsewhere ? null : focusPath, position);
+      const destination = focusElsewhere ? null : focusPath;
+      buildGrid(data.map(_makeCard), false, destination, position);
+      AtelierLibraryTools.restorePosition(area, position, destination);
       _gridStatus = 'ready';
       renderBreadcrumbs();
       _gridRenderedPath = path;
@@ -624,8 +702,7 @@ async function renderGrid(focusPath = null, direction = 'forward', savedPosition
       await window.AtelierContinuity.library(_gridRenderedPath, path, direction, commit);
     } else commit();
 
-    document.getElementById("import-all-btn").disabled = _shownTextures().length === 0;
-
+    // buildGrid already set Edit all from this exact projection.
   } catch (e) {
     if (requestId !== _gridRequest || project !== _activeProjectName) return;
     _gridStatus = 'error';
@@ -647,15 +724,15 @@ function renderHomePins() {
   });
 }
 
-function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosition = null) {
+function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosition = null, refine = false) {
   const position = savedPosition ?? _gridWindow?.capture();
-  releaseGrid();
   renderHomePins();
   const area = document.getElementById("grid-area");
   area.classList.toggle('home-categories',!nav.path);
   const q = _libraryQuery().toLowerCase();
-  const focusPath = navigationFocus || (area.contains(document.activeElement) ? document.activeElement.closest('.card')?.dataset.libraryPath : null);
   const filtered = AtelierLibraryTools.sort(AtelierLibraryTools.filter(cards, q), {home: !nav.path});
+  const focusPath = navigationFocus ? AtelierLibraryTools.resolvePath(filtered, navigationFocus, position)
+    : (area.contains(document.activeElement) ? document.activeElement.closest('.card')?.dataset.libraryPath : null);
   showLibrarySpecimen(filtered.find(card => card.type === 'asset' &&
     (focusPath ? [card.rel_path, card.game_rel].includes(focusPath) : (card.game_rel || card.rel_path) === librarySpecimen?.key)));
   document.getElementById('bulk-material-open').hidden = !filtered.some(card => card.file_type === 'material' && card.game_rel);
@@ -666,6 +743,15 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
   else document.getElementById('library-count').textContent = countLabel;
 
   document.getElementById("import-all-btn").disabled = !filtered.some(c => c.type === 'asset' && c.file_type === 'texture');
+
+  // Only presentation changes may reuse cards. A real edit, new browse result,
+  // thumbnail retry or project change always gets a fresh set of handlers.
+  if (refine && _refineGrid && filtered.length) {
+    _refineGrid(filtered, position, focusPath);
+    return;
+  }
+  const windowed = nav.path && window.AtelierLibraryWindow?.shouldWindow(area, cards.length, !!_gridWindow);
+  releaseGrid();
 
   if (!filtered.length) {
     area.innerHTML = `<div id="empty-state">
@@ -793,7 +879,10 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
 
     const name = document.createElement("div");
     name.className = "card-name";
-    name.textContent = card.displayName || card.label;
+    if (card.type === 'asset' && !card.displayName && card.label?.length > 18 && window.AtelierFileLabel) {
+      window.AtelierFileLabel(name, card.label, {twoLines:true});
+      name.removeAttribute('title'); // The card's tooltip also includes the path.
+    } else name.textContent = card.displayName || card.label;
 
     el.appendChild(thumb);
     if (card.contextLabel) {
@@ -803,27 +892,13 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     el.appendChild(name);
     if (card.type === 'folder') _applySubtreePips(card, thumb, Object.values(sidebarData));
     if (card.type === 'asset') {
-      const badge = document.createElement('span'); badge.className = 'card-type-badge'; badge.setAttribute('aria-hidden','true');
-      const glyph = makeIcon(card); glyph.classList.remove('card-icon'); glyph.classList.add('card-type-glyph');
-      if (card.file_type === 'audio' || card.file_type === 'animation') glyph.setAttribute('size', '16');
-      badge.style.color = `var(--studio-icon-${['texture','material','mesh'].includes(card.file_type) ? card.file_type : 'neutral'})`;
-      badge.appendChild(glyph);
-      const meta = document.createElement('span'); meta.className = 'card-specimen-meta';
-      const kind = libraryKindLabel(card);
-      const kindLabel = document.createElement('span'); kindLabel.className = 'card-specimen-kind';
-      kindLabel.textContent = kind;
-      meta.append(badge, kindLabel);
+      const meta = libraryAssetCaption(card);
       el.setAttribute('aria-label', name.textContent);
-      el.setAttribute('aria-description', [kind, card.imported ? 'Edited' : '', card.contextLabel].filter(Boolean).join('. '));
-      if (card.imported) {
-        const editing = document.createElement('span');
-        editing.className = 'card-editing-badge'; editing.textContent = 'Edited';
-        meta.append(editing);
-        el.title += '\nIn your edit list';
-      }
+      el.setAttribute('aria-description', libraryAssetDescription(card));
+      if (card.imported) el.title += '\nIn your edit list';
       el.insertBefore(meta, name);
       el.addEventListener('focus', () => showLibrarySpecimen(card));
-      el.addEventListener('pointerdown', () => showLibrarySpecimen(card));
+      el.addEventListener('pointerdown', event => { if (!isHistoryButton(event)) showLibrarySpecimen(card); });
       el.addEventListener('contextmenu', () => showLibrarySpecimen(card));
     }
     if (card.type === "asset" && card.file_type === "mesh") {
@@ -839,30 +914,51 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     const decorated = AtelierLibraryTools.decorate(card, el, wrapper);
     if (card.type === 'asset' && decorated !== el) {
       decorated.addEventListener('focusin', () => showLibrarySpecimen(card));
-      decorated.addEventListener('pointerdown', () => showLibrarySpecimen(card));
+      decorated.addEventListener('pointerdown', event => { if (!isHistoryButton(event)) showLibrarySpecimen(card); });
     }
     return decorated;
   }
 
-  if (nav.path && filtered.length > 120 && window.AtelierLibraryWindow) {
+  function forgetCard(root) {
+    for (const img of root.querySelectorAll('img')) {
+      thumbnails?.detach(img);
+      img.onload = img.onerror = null;
+      img.removeAttribute('src');
+    }
+  }
+
+  if (windowed) {
     area.replaceChildren(grid);
     _gridWindow = AtelierLibraryWindow.mount({area, grid, cards: filtered, drawCard, position, focusPath,
-      forgetCard(root) {
-        for (const img of root.querySelectorAll('img')) {
-          thumbnails?.detach(img);
-          img.onload = img.onerror = null;
-          img.removeAttribute('src');
-        }
-      },
+      forgetCard,
       onVisible: visible => thumbnails?.start(retryThumbs, visible.map(card => card.game_rel)),
     });
+    _refineGrid = _gridWindow.refine;
   } else {
-    for (const card of filtered) grid.append(drawCard(card));
-    area.replaceChildren(grid);
-    lucide.createIcons({nodes: [grid]});
-    AtelierLibraryTools.ready(grid, focusPath);
-    if (position) area.scrollTop = position.offset;
-    thumbnails?.start(retryThumbs);
+    _refineGrid = (next, snapshot, focus) => {
+      const roots = new Map();
+      for (const button of grid.querySelectorAll('button.card')) {
+        let root = button;
+        while (root.parentElement !== grid) root = root.parentElement;
+        roots.set(button.dataset.libraryPath, root);
+        if (button.tabIndex === 0) button.tabIndex = -1;
+      }
+      const added = [];
+      next.forEach((card, index) => {
+        const key = card.rel_path || card.game_rel || card.label;
+        let root = roots.get(key);
+        if (root) roots.delete(key);
+        else { root = drawCard(card); added.push(root); }
+        if (grid.children[index] !== root) grid.insertBefore(root, grid.children[index] || null);
+      });
+      for (const root of roots.values()) { forgetCard(root); root.remove(); }
+      if (!grid.isConnected) area.replaceChildren(grid);
+      if (added.length) lucide.createIcons({nodes: added});
+      AtelierLibraryTools.ready(grid, focus);
+      if (snapshot) area.scrollTop = snapshot.offset;
+      thumbnails?.start(retryThumbs);
+    };
+    _refineGrid(filtered, position, focusPath);
   }
 }
 
@@ -900,6 +996,7 @@ function updateImportedCard(gameRel, record) {
     Object.assign(button._libraryCard, {imported:true, token:record.token});
     delete button._libraryCard.thumbnail;
     button.classList.add('imported');
+    button.setAttribute('aria-description', libraryAssetDescription(button._libraryCard));
     if (!button.querySelector('.card-editing-badge')) {
       const badge=document.createElement('span');badge.className='card-editing-badge';badge.textContent='Edited';
       button.querySelector('.card-specimen-meta').append(badge);button.title+='\nIn your edit list';
@@ -960,11 +1057,23 @@ function previewLibraryCard(card, opener) {
   const src = card.thumbnail || (imported ? `/api/preview?${query}` : isTexture ? gameTexture : `/api/thumb?${query}`);
   const originalSrc = isTexture && imported ? gameTexture : '';
   const actions = [];
+  const staticFallback = isTexture && card.nameplateRole === 'static_fallback';
+  if (staticFallback && card.hasAnimatedAtlas) {
+    const project = _activeProjectName, request = _gridRequest;
+    actions.push({label:'Find animated texture', action:() => {
+      if (project !== _activeProjectName || request !== _gridRequest || document.body.dataset.page !== 'library') {
+        toast('The selection changed. Choose the nameplate again.', 'info');
+        return;
+      }
+      if (librarySpecimen?.key !== card.game_rel) showLibrarySpecimen(card);
+      void findAnimatedNameplateTexture(card.game_rel);
+    }});
+  }
   const showOnModel = window.AtelierAssetEditors?.showOnModelAction?.(card);
   if (showOnModel) actions.push(showOnModel);
   if (isTexture) {
     if (imported) {
-      actions.push({ label: 'Replace image…', action: () => window.AtelierAssetEditors?.replaceTexture(card.game_rel) });
+      actions.push({ label: 'Replace image…', action: () => window.AtelierAssetEditors?.replaceTexture(card.game_rel, card.nameplateRole) });
       const openItem = textureEditorMenuItem(card);
       actions.push({ label: openItem.label, action: openItem.action });
     } else {
@@ -977,6 +1086,7 @@ function previewLibraryCard(card, opener) {
     src,
     originalSrc,
     isTexture,
+    staticFallback,
     actions,
     caption: isTexture ? imported ? 'Edited texture · project image' : 'Original game texture' : 'Character artwork',
   }, opener);
@@ -986,12 +1096,12 @@ function libraryParent() {
 }
 function applyLibraryView() {
   window.AtelierSearch?.reset();
-  if (_gridStatus === 'ready') buildGrid(allItems.map(_makeCard));
+  if (_gridStatus === 'ready') buildGrid(allItems.map(_makeCard), false, null, null, true);
   else if (_gridStatus === 'loading') {
     const area=document.getElementById('grid-area');
     showLibraryLoading(area);
   }
-  renderSidebar();
+  syncLibraryTrayFilter();
 }
 AtelierLibraryTools.init({
   change: applyLibraryView,
@@ -1002,19 +1112,37 @@ AtelierLibraryTools.init({
     _ctxShow({preventDefault() {}, stopPropagation() {}, currentTarget: button, clientX: bounds.left + 12, clientY: bounds.top + 12}, _ctxItemsCard(card));
   },
 });
-window.AtelierSearch?.init({changed:applyLibraryView, open:async (group,item)=>{
-  if(group==='assets') {
-    await pushNav({path:item.parent},{focusPath:item.game_rel});
-    focusLibraryAsset(item.game_rel);
-  } else await pushNav({path:item.path});
-}});
+window.AtelierSearch?.init({
+  changed: applyLibraryView,
+  editedPaths: () => new Set(Object.values(sidebarData).map(item => item.game_rel)),
+  caption(file_type, imported) {
+    const card = {file_type, imported, iconCls:assetIconCls(file_type)};
+    return {meta:libraryAssetCaption(card), description:libraryAssetDescription(card)};
+  },
+  open: async (group, item) => {
+    if (group !== 'assets') return pushNav({path:item.path});
+    const request = pushNav({path:item.parent}, {focusPath:item.game_rel});
+    const ticket = _gridRequest, project = _activeProjectName;
+    await request;
+    if (ticket === _gridRequest && project === _activeProjectName && _gridStatus === 'ready' &&
+        !allItems.some(row => row.game_rel === item.game_rel))
+      toast('This result is no longer available. Its folder is open.', 'info');
+  },
+});
 document.getElementById("search-input").addEventListener("input", () => {
   if(!window.AtelierSearch || AtelierSearch.scope()==='folder')applyLibraryView();
 });
 
 // Side buttons belong to the app, not the embedded browser's page history.
+function isHistoryButton(event) { return event.button === 3 || event.button === 4; }
+// Do not let a side-button press focus whichever card happens to sit under
+// the pointer. The subsequent release must bookmark the user's actual focus.
+document.addEventListener('mousedown', e => {
+  if (isHistoryButton(e) && document.body.dataset.page === 'library' &&
+      !document.querySelector('.overlay.active, dialog[open]')) e.preventDefault();
+}, {capture:true});
 document.addEventListener('mouseup', e => {
-  if (e.button !== 3 && e.button !== 4) return;
+  if (!isHistoryButton(e)) return;
   e.preventDefault();
   if (document.body.dataset.page !== 'library' || document.querySelector('.overlay.active, dialog[open]')) return;
   document.getElementById(e.button === 3 ? 'btn-back' : 'btn-forward').click();
@@ -1029,7 +1157,8 @@ document.addEventListener("keydown", e => {
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && !document.querySelector('.overlay.active, dialog[open]')) {
     e.preventDefault();
-    const si = document.getElementById(document.body.dataset.page==='workspace'
+    const tray = e.target.closest('#sidebar') && document.getElementById('tray-search');
+    const si = tray?.getClientRects?.().length ? tray : document.getElementById(document.body.dataset.page==='workspace'
       ? document.getElementById('workspace-choice').hidden ? 'viewport-material-search' : 'workspace-search'
       : 'search-input');
     const advanced = si.closest('details#viewport-guided-advanced');
@@ -1085,54 +1214,78 @@ async function _checkBlenderReady() {
   }
 }
 
+function blendInspectionReason(error) {
+  // The survey lists blockers first (-), warnings (!) and per-LOD statistics
+  // afterwards. Morphs and bone weights are not the reason a cloth mesh failed.
+  const details = String(error || '').trim();
+  const reasons = Array.from(details.matchAll(/^\s*-\s+([\w-]+):\s*(.+)$/gm), ([, key, reason]) =>
+    key === 'cloth' ? 'Cloth is tied to the original vertices. Rebuilding this mesh would break that mapping.' : reason);
+  return reasons.join('\n') || details || 'Atelier could not verify that this mesh can be rebuilt.';
+}
+
 async function meshBlendExtract(game_rel, name, force = false) {
-  if (!(await _checkBlenderReady())) return;
+  const project = _activeProjectName;
+  if (!(await _checkBlenderReady()) || project !== _activeProjectName) return;
   const projectTextures = _store.get('atelier.blenderProjectTextures') !== '0';
-  if (projectTextures && !force && !(await _confirmAction(`Extracting "${name}" will add its textures to this project for painting in Blender. You can turn this off in Settings → Behaviour & motion.\n\nContinue?`, 'Edit in Blender?', 'Extract', 'default')))
+  if (projectTextures && !force && !(await _confirmAction('Extracting "' + name + '" will add its textures to this project for painting in Blender. You can turn this off in Settings → Behaviour & motion.\n\nContinue?', 'Edit in Blender?', 'Extract', 'default')))
     return;
-  const t = toastSpinner(`Preparing ${name} for Blender…`);
-  setStatus(`Preparing ${name} for Blender…`);
+
+  const progress = toastSpinner('Preparing ' + name + ' for Blender…');
+  const stage = message => { progress.lastElementChild.textContent = message; };
+  const prepare = inspect => api('/api/mesh_blend_extract', {
+    project, method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({game_rel, force:inspect ? 1 : 0, project_textures:projectTextures}),
+  });
+  let prepared = false;
   try {
-    const res = await api("/api/mesh_blend_extract", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_rel, force: force ? 1 : 0, project_textures: projectTextures }),
-    });
-    setStatus("");
-    if (!res.ok) {
-      if (res.can_force) {
-        // The preflight refuses formats the rebuilder can't pack. Extracting anyway is useful for
-        // INSPECTING such a mesh, so offer it -- but say plainly that a build will not work.
-        t.resolve(res.error || 'Extraction needs confirmation', 'warning', 8000);
-        if (await _confirmAction(`${res.error}\n\nExtract it anyway for inspection? A build will fail.`, 'Extract for inspection?', 'Extract'))
-          return meshBlendExtract(game_rel, name, true);
+    let res = await prepare(force);
+    if (!res.ok && res.can_force && !force && project === _activeProjectName) {
+      stage(name + ' can only be inspected.');
+      const body = blendInspectionReason(res.error) + '\n\nYou can view this mesh in Blender, but Atelier cannot build the edited mesh for the game.';
+      if (!(await _confirmAction(body, 'Extract for inspection?', 'Inspect in Blender', 'default'))) {
+        progress.remove();
         return;
       }
-      t.resolve(res.error || "extract failed", "error", 8000);
+      force = true;
+      stage('Preparing ' + name + ' for inspection…');
+      res = await prepare(true);
+    }
+    if (!res.ok) {
+      progress.resolve(res.error || 'Could not prepare the mesh.', 'error', 8000);
       return;
     }
-    const n = (res.textures || []).length, m = (res.materials || []).length;
-    t.resolve(`${name} ready in Blender — ${m} material${m === 1 ? "" : "s"}, ${n} texture${n === 1 ? "" : "s"}`, "success", 6000);
-    // Blender keeps painted pixels only in memory for LINKED images: saving the .blend does not
-    // save them, and reopening silently restores the original. Say so once, up front, because
-    // the failure is invisible until the user has already lost the work.
-    toast(projectTextures ? "Painted textures must be saved in Blender (Image ▸ Save) — saving the .blend alone isn't enough" :
-      'Textures are packed in the Blender file. Only the model was added to your project.', "info", 12000);
-    (res.warnings || []).slice(0, 4).forEach(w => toast(w, "warning", 9000));
+    prepared = true;
+    if (project !== _activeProjectName) {
+      progress.resolve(name + ' was prepared in ' + project + '. Reopen that project to launch Blender.', 'warning', 8000);
+      return;
+    }
     refreshSidebarEntry(game_rel, name, skinIdFromPath(nav.path));
     renderGrid();
-    openBlend(game_rel);   // This action explicitly opens the model in Blender.
-  } catch (e) {
-    setStatus("");
-    t.resolve(`Error: ${e.message}`, "error");
+    stage('Opening ' + name + ' in Blender…');
+    await requestBlendOpen(game_rel, project);
+    const n = (res.textures || []).length, m = (res.materials || []).length;
+    // The server confirms a launch request, not that Blender has loaded or applied the mesh.
+    progress.resolve(force ? name + ' sent for inspection only. This mesh cannot be rebuilt.'
+      : name + ' · Blender open requested · ' + m + ' material' + (m === 1 ? '' : 's') + ', ' + n + ' texture' + (n === 1 ? '' : 's'),
+      force ? 'warning' : 'info', 6000);
+    toast(projectTextures ? "Save painted textures in Blender with Image → Save. Saving the .blend alone isn't enough."
+      : 'Textures are packed in the Blender file. Only the model was added to your project.', 'info', 12000);
+    (res.warnings || []).slice(0, 4).forEach(w => toast(w, 'warning', 9000));
+  } catch (error) {
+    progress.resolve((prepared ? name + ' was prepared but could not open. ' : 'Could not prepare ' + name + '. ') + error.message, 'error', 8000);
   }
 }
 
+async function requestBlendOpen(game_rel, project) {
+  const result = await api('/api/open_blend?game_rel=' + encodeURIComponent(game_rel), {project});
+  if (!result?.ok) throw Error(result?.error || 'Could not open the .blend file.');
+}
+
 async function openBlend(game_rel) {
-  if (!(await _checkBlenderReady())) return;
-  api(`/api/open_blend?game_rel=${encodeURIComponent(game_rel)}`).then(r => {
-    if (r && !r.ok) toast(r.error || "could not open the .blend", "warning");
-  });
+  const project = _activeProjectName;
+  if (!(await _checkBlenderReady()) || project !== _activeProjectName) return;
+  try { await requestBlendOpen(game_rel, project); }
+  catch (error) { toast(error.message, 'warning'); }
 }
 
 function handleAssetClick(item) {
@@ -1227,7 +1380,45 @@ const _matHistory = window.AtelierHistory?.create();
 const _curveHistory = window.AtelierHistory?.create();
 const _vfxHistory = window.AtelierHistory?.create();
 
+// An earlier editor's controls must not remain active while reading a new
+// target, or after a failed read. The tool enables them from its own data.
+function _beginEditorRead(prefix) {
+  for (const action of ['undo', 'redo', 'reset', 'save']) {
+    const button = document.getElementById(prefix + '-' + action);
+    button.disabled = true;
+    delete button.dataset.steps;
+  }
+  const state = document.getElementById(prefix + '-draft');
+  if (state) state.textContent = '';
+  document.getElementById(prefix + '-status').textContent = '';
+}
+
+// History rerenders number fields. Keep keyboard undo/redo in the exact
+// control, not on <body> or in a replacement editor.
+function _historyFocus(prefix) {
+  const field = document.activeElement, body = document.getElementById(prefix + '-body');
+  if (!body?.contains(field)) return;
+  const key = field.closest('.curve-key'), name = field.dataset.curveField;
+  const id = field.id;
+  return () => {
+    if (field.isConnected || document.activeElement !== document.body) return;
+    let next = id && document.getElementById(id);
+    if (!next && key && name) {
+      const row = body.querySelector('.curve-key[data-ch="' + key.dataset.ch + '"][data-index="' + key.dataset.index + '"]');
+      next = row && [...row.querySelectorAll('[data-curve-field]')].find(input => input.dataset.curveField === name);
+    }
+    if (next && body.contains(next)) next.focus({preventScroll: true});
+  };
+}
+
 function _syncHistoryButtons(prefix, stack, busy = false) {
+  const draft = document.getElementById(prefix + '-draft');
+  if (draft) {
+    const dirty = prefix === 'curve' ? _curveDirty() : _vfxDirty();
+    const text = busy ? 'Working…' : dirty ? 'Unsaved' : 'No unsaved edits';
+    if (draft.textContent !== text) draft.textContent = text;
+    draft.dataset.dirty = String(dirty);
+  }
   const u = document.getElementById(prefix + "-undo");
   const r = document.getElementById(prefix + "-redo");
   const uCount = stack?.undoCount?.() || 0;
@@ -1257,11 +1448,13 @@ function _matHistoryApply(dir) {
   if (_materialSaving.has(matEditor)) return true;
   const snap = dir === "undo" ? _matHistory.undo() : _matHistory.redo();
   if (!snap) return true;
+  const restoreFocus = _historyFocus("mat");
   matEditor.colors = snap.colors;
   matEditor.scalars = snap.scalars;
   renderMatEditor();
   dyeRefresh(0);
   _syncHistoryButtons("mat", _matHistory);
+  restoreFocus?.();
   return true;
 }
 
@@ -1275,12 +1468,14 @@ function _curveHistoryApply(dir) {
   if (_curveSaving.has(curveEditor)) return true;
   const channels = dir === "undo" ? _curveHistory.undo() : _curveHistory.redo();
   if (!channels) return true;
+  const restoreFocus = _historyFocus("curve");
   curveEditor.channels = channels;
   curveEditor.stops = _resampleStops(channels);
   const status = document.getElementById("curve-status");
   if (!_curveDirty() && status.textContent.startsWith("Submitted edits saved")) status.textContent = "Saved changes restored.";
   renderCurveEditor();
   _syncHistoryButtons("curve", _curveHistory);
+  restoreFocus?.();
   return true;
 }
 
@@ -1306,6 +1501,7 @@ function _vfxHistoryApply(dir) {
   if (_vfxSaving.has(vfxEditor)) return true;
   const snap = dir === "undo" ? _vfxHistory.undo() : _vfxHistory.redo();
   if (!snap) return true;
+  const restoreFocus = _historyFocus("vfx");
   (vfxEditor.groups || []).forEach((g, idx) => {
     const s = snap.groups?.[idx];
     if (!s) return;
@@ -1322,6 +1518,7 @@ function _vfxHistoryApply(dir) {
     window.AtelierMotionboard?.sync(undefined, { forceValue: true });
   }
   _syncHistoryButtons("vfx", _vfxHistory);
+  restoreFocus?.();
   return true;
 }
 
@@ -1588,7 +1785,7 @@ async function openMaterialEditor(item) {
   document.getElementById("mat-body").inert = false;
   document.getElementById("mat-title").textContent = item.partLabel || item.name;
   document.getElementById("mat-sub").textContent = item.game_rel || "";
-  document.getElementById("mat-status").textContent = "";
+  _beginEditorRead("mat");
   _decorateMaterialHead(item.game_rel);
   document.getElementById("mat-body").innerHTML = '<div class="spinner" style="margin:48px auto"></div>';
   if (window.AtelierContinuity) await window.AtelierContinuity.openEditor(ov, item.game_rel);
@@ -2146,7 +2343,7 @@ function renderMatEditor() {
   const filterValue = _matEscape(m.paramFilter || "");
   const changedOnly = !!m.changedOnly;
   let h = `<div class="mat-workflow-toolbar">
-    <span id="mat-dirty" class="mat-dirty" role="status" aria-live="polite"></span>
+    <span id="mat-dirty" class="mat-dirty technical-state" role="status" aria-live="polite"></span>
     <div class="mat-compare-controls"><span>Compare</span>
       <button type="button" class="seg-btn ${m.compareMode === "saved" ? "on" : ""}" aria-pressed="${m.compareMode === "saved"}" onclick="matCompare('saved')">Saved values</button>
       <button type="button" class="seg-btn ${m.compareMode === "original" ? "on" : ""}" aria-pressed="${m.compareMode === "original"}" onclick="matCompare('original')">Game original</button>
@@ -2227,9 +2424,9 @@ function renderMatEditor() {
     onPick: hex => {
       if (!matEditor?.colors?.length) return;
       const idx = Math.min(Math.max(0, matActiveColorIndex), matEditor.colors.length - 1);
-      matColor(idx, hex, "");
       const sw = document.getElementById("matsw" + idx);
       if (sw) sw.value = hex;
+      matColor(idx, hex, "");
     },
     getCurrentHex: () => {
       const c = matEditor?.colors?.[Math.min(Math.max(0, matActiveColorIndex), (matEditor?.colors?.length || 1) - 1)];
@@ -2350,7 +2547,7 @@ async function replaceMaterialFromSource() {
 // Writes one colour row's inputs back from state. `except` is the id of the element the user is
 // typing into — rewriting that one under the cursor eats half-typed values ("1." -> "1").
 function _matSyncRow(i, except) {
-  const oldSwatches = window.AtelierPolish?.swatchesBefore();
+  window.AtelierProjectPalette?.syncSelection?.();
   const c = matEditor.colors[i], n = Math.max(c.inten, 1e-6);
   const hex = _rgbHex(c.rgba[0], c.rgba[1], c.rgba[2], c.inten);
   const set = (id, val) => { const el = document.getElementById(id); if (el && id !== except) el.value = val; };
@@ -2359,15 +2556,12 @@ function _matSyncRow(i, except) {
   set("mir" + i, Math.min(c.inten, 10));
   set("min" + i, +c.inten.toFixed(3));
   const row = document.getElementById("matrow" + i);
-  if (row) {
-    row.style.setProperty("--mat-card-hex", hex.toUpperCase());
-    window.AtelierAIMotion?.pulseClass?.(row, "is-colour-traced", 460);
-  }
+  row?.style.setProperty("--mat-card-hex", hex.toUpperCase());
   const t = document.getElementById("mathx" + i); if (t) t.classList.remove("bad");
   _matUpdateWell(i);
   _matRefreshDirty();
   if (matEditor?.changedOnly) applyMatFilter();
-  window.AtelierPolish?.swatchesAfter(oldSwatches, matEditor.colors);
+  window.AtelierPolish?.swatchesAfter(null, matEditor.colors);
 }
 
 function matColor(i, hex, historyKey = "color:" + i) {
@@ -2639,6 +2833,12 @@ document.getElementById("confirm-all-ok").addEventListener("click", async () => 
 
   const res = await (window.AtelierJobs?.run || api)("/api/import_all", {
     project: run.project,
+    onUpdate(job) {
+      if (importing !== run || job.project !== run.project || job.kind !== 'import') return;
+      if (run.jobId && run.jobId !== job.id) return;
+      run.jobId = job.id;
+      window.AtelierImportDialog?.identify?.(job);
+    },
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ items, import_id: run.id }),
@@ -2674,7 +2874,7 @@ document.getElementById('import-hide').addEventListener('click', () => {
 });
 document.getElementById('import-cancel').addEventListener('click', async () => {
   try {
-    const result = await window.AtelierJobs.cancelCurrent('import', importing?.project);
+    const result = await window.AtelierJobs.cancelCurrent('import', importing?.project, importing?.jobId || null);
     if (!result.ok) toast(result.error, 'warning');
   } catch (error) { toast(error.message, 'warning'); }
 });
@@ -2843,6 +3043,12 @@ function handleSSE(d) {
     // A notice, not a dialog: the mapping applies at next launch, so nothing here may block open work.
     const banner = document.getElementById("usmap-update-banner");
     document.getElementById("usmap-update-name").textContent = d.name ? `(${d.name})` : "";
+    const pending = document.getElementById('settings-usmap-restart');
+    if (pending) {
+      pending.textContent = 'Restart Atelier to use ' + (d.name || 'the new mapping') +
+        '. Saving a different mapping will replace this update.';
+      pending.hidden = false;
+    }
     banner.hidden = false;
     window.AtelierSurfaces?.updateDrop('usmap',()=>{banner.scrollIntoView({block:'nearest'});document.getElementById('usmap-update-dismiss')?.focus();});
     lucide.createIcons({ nodes: [banner] });
@@ -2911,7 +3117,7 @@ document.getElementById("usmap-update-dismiss").addEventListener("click", () => 
 });
 
 // ── sidebar / export ──────────────────────────────────────────────────────────
-let _sidebarRequest = 0, _sidebarReadProject = null;
+let _sidebarRequest = 0, _sidebarReadProject = null, _sidebarUnavailable = null;
 function projectAssetsReady(project) {
   return project === _activeProjectName && project === _sidebarReadProject;
 }
@@ -2927,9 +3133,11 @@ async function loadSidebar() {
   const data = await _readSidebarItems(project);
   if (requestId !== _sidebarRequest || project !== _activeProjectName) return;
   _sidebarReadProject = data ? project : null;
+  _sidebarUnavailable = data ? null : project;
   if (!data) {
     window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project}}));
-    toast("Could not refresh the Mod tray.", "warning");
+    if (Object.keys(sidebarData).length) toast("Could not refresh the Mod tray.", "warning");
+    else renderSidebar({filterOnly:true});
     return;
   }
   data.forEach(item => {
@@ -3297,15 +3505,77 @@ function _refreshGridSubtreePips(editedItems) {
   }
 }
 
-function renderSidebar() {
-  window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project:_activeProjectName}}));
-  const sidebarItems = Object.values(sidebarData);
-  _rememberProjectCardMeta(_activeProjectName, sidebarItems);
-  window.AtelierRoster?.update(sidebarItems,_activeProjectName);
+function _trayRowSignature(item) {
+  return JSON.stringify([_activeProjectName, item, _sbMarked.has(item.token)]);
+}
+
+function _renderTrayComposition(all, project) {
+  window.AtelierMotion?.compositionStrip?.(document.getElementById('tray-composition'), all.filter(i => i.selected), {
+    compact: true, showEmpty: all.length > 0, project,
+  });
+}
+
+function _toggleTrayInclusion(token) {
+  const item = sidebarData[token];
+  if (!item) return;
+  const row = document.querySelector(`#sidebar-list .sb-item[data-token="${CSS.escape(token)}"]`);
+  const current = row && row._sidebarSignature === _trayRowSignature(item);
+  item.selected = !item.selected;
+  if (!current || window.AtelierTrayFilters?.showingIncluded()) {
+    // A hidden edit may change in the workspace. In the included-only view
+    // the unchecked row leaves the list; keep keyboard focus on its neighbour.
+    const moveFocus = current && row.contains(document.activeElement);
+    const neighbour = moveFocus && (row.nextElementSibling || row.previousElementSibling)?.querySelector('.sb-check');
+    renderSidebar();
+    if (moveFocus) queueMicrotask(() => {
+      if (document.activeElement === document.body) {
+        (neighbour?.isConnected ? neighbour : document.getElementById('tray-show-all')).focus();
+      }
+    });
+  } else {
+    // Ordinary filters match metadata. A visible toggle changes no other row or hidden count.
+    // Keep focus, scroll and thumbnails in place, and notify the other project views as usual.
+    row.classList.toggle('selected', item.selected);
+    row.querySelector('.sb-check').setAttribute('aria-checked', String(item.selected));
+    row._sidebarSignature = _trayRowSignature(item);
+    window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project:_activeProjectName}}));
+    _renderTrayComposition(Object.values(sidebarData), projectAssetsReady(_activeProjectName) ? _activeProjectName : null);
+    updateInstallBtn();
+  }
+  saveSelection();
+}
+
+// A route, sort or Library filter isn't an edit. Only This folder's text filter
+// can change the tray projection, and even that must not publish a project update.
+let trayLibraryQuery = '';
+function syncLibraryTrayFilter() {
+  if (_libraryQuery().toLowerCase() !== trayLibraryQuery) renderSidebar({filterOnly:true});
+}
+
+function renderSidebar({filterOnly = false} = {}) {
+  // Local filters change the visible rows, not the project, dock or export selection.
+  if (!filterOnly) window.dispatchEvent(new CustomEvent('atelier:project-assets', {detail:{project:_activeProjectName}}));
+  const all = Object.values(sidebarData);
+  if (!filterOnly) {
+    _rememberProjectCardMeta(_activeProjectName, all);
+    window.AtelierRoster?.update(all, _activeProjectName);
+  }
   const list = document.getElementById("sidebar-list");
-  const existing = new Map([...list.querySelectorAll('.sb-item')].map(row=>[row.dataset.token,row]));
+  const q = trayLibraryQuery = _libraryQuery().toLowerCase();
+  const items = window.AtelierTrayFilters ? window.AtelierTrayFilters.filter(all, q)
+    : (q ? all.filter(i => AtelierLibraryTools.matches(i, q)) : all);
+  const rows = [...list.querySelectorAll('.sb-item')];
+  // Query text can change without changing this projection. Keep connected
+  // rows (and the empty-state glyph) in that case; update only the controls.
+  if (filterOnly && (items.length
+    ? rows.length === items.length && items.every((item, i) => rows[i].dataset.token === item.token)
+    : all.length ? !list.firstElementChild : list.querySelector('.sidebar-empty'))) {
+    window.AtelierTrayFilters?.updateControls(all, items, q);
+    return;
+  }
+  const existing = new Map(rows.map(row=>[row.dataset.token,row]));
   const scroll=list.scrollTop, focused=list.contains(document.activeElement)?document.activeElement:null;
-  const previousRows = window.AtelierPolish?.sidebarBefore(list);
+  const previousRows = window.AtelierPolish?.sidebarBefore(list, existing, sidebarData, _activeProjectName);
   // Observe this synchronous render's final state, including empty/search branches.
   Promise.resolve().then(() => {
     list.scrollTop=scroll;
@@ -3314,29 +3584,46 @@ function renderSidebar() {
   });
   window.AtelierEmptyAssetsUI?.dispose();
   list.innerHTML = "";
-  const all = Object.values(sidebarData);
-  _refreshGridSubtreePips(all);
-  const compEl = document.getElementById('tray-composition');
-  if (compEl && window.AtelierMotion?.compositionStrip) {
-    const included = all.filter(i => i.selected);
-    window.AtelierMotion.compositionStrip(compEl, included, { compact: true });
+  if (!filterOnly) {
+    _refreshGridSubtreePips(all);
+    const trayProject = projectAssetsReady(_activeProjectName) ? _activeProjectName : null;
+    _renderTrayComposition(all, trayProject);
+    window.AtelierAIMotion?.trayItems?.(trayProject, all);
+    window.AtelierCatalogueArt?.tray(all);
+    window.AtelierSMapsUI?.update(all);
   }
-  window.AtelierCatalogueArt?.tray(all);
-  window.AtelierSMapsUI?.update(all);
-  const q     = _libraryQuery().toLowerCase();
-  const items = window.AtelierTrayFilters ? window.AtelierTrayFilters.filter(all, q)
-    : (q ? all.filter(i => AtelierLibraryTools.matches(i, q)) : all);
   window.AtelierTrayFilters?.updateControls(all, items, q);
   if (!all.length) {
-    list.innerHTML = '<div class="sidebar-empty"><i data-lucide="package" size="36"></i><strong>Your Mod tray is empty</strong><span>Choose an asset in the library to start editing. Your changes will appear here.</span></div>';
+    if (_sidebarUnavailable === _activeProjectName) {
+      list.innerHTML = '<div class="sidebar-empty"><strong role="status">Could not load the Mod tray.</strong><span>You can still browse the Library.</span><button type="button" class="btn tray-retry">Retry Mod tray</button></div>';
+      const retry = list.querySelector('.tray-retry');
+      retry.addEventListener('click', async () => {
+        if (retry.hasAttribute('aria-busy')) return;
+        const project = _activeProjectName;
+        retry.setAttribute('aria-busy','true');
+        retry.textContent = 'Checking…';
+        await loadSidebar();
+        if (project === _activeProjectName && document.activeElement === document.body) {
+          (list.querySelector('.tray-retry, .tray-find-asset') || document.getElementById('tray-controls-toggle'))?.focus();
+        }
+      });
+      updateInstallBtn();
+      return;
+    }
+    list.innerHTML = '<div class="sidebar-empty"><i data-lucide="package" size="36"></i><strong>Your Mod tray is empty</strong><span>Edits you save in the library appear here.</span><button type="button" class="btn tray-find-asset">Find an asset</button></div>';
+    list.querySelector('.tray-find-asset').addEventListener('click', async () => {
+      if (document.body.dataset.page === 'workspace' && await window.AtelierWorkspace.library() === false) return;
+      const input = document.getElementById('search-input');
+      input.focus();
+      input.select();
+    });
     lucide.createIcons({ nodes: [list] });
     window.AtelierEmptyAssetsUI?.mount(_activeProjectName, list.querySelector('.sidebar-empty'));
     updateInstallBtn();
     return;
   }
   if (!items.length) {
-    list.innerHTML = '<div class="tray-empty-filtered"><span>No Mod tray assets match the filter.</span><button type="button" class="btn tray-empty-clear">Clear filter</button></div>';
-    list.querySelector('.tray-empty-clear')?.addEventListener('click', () => window.AtelierTrayFilters?.clear?.());
+    // The pinned tray summary owns both zero matches and the local recovery action.
     updateInstallBtn();
     return;
   }
@@ -3350,7 +3637,7 @@ function renderSidebar() {
     list.appendChild(bar);
   }
   items.forEach(item => {
-    const signature=JSON.stringify([_activeProjectName,item,_sbMarked.has(item.token)]);
+    const signature = _trayRowSignature(item);
     const previous=existing.get(item.token);
     if(previous?._sidebarSignature===signature){list.appendChild(previous);return;}
     const el = document.createElement("div");
@@ -3372,7 +3659,8 @@ function renderSidebar() {
         <div class="sb-name"><span class="sb-filename"></span>${_sbOptBadge(item)}</div>
         <div class="sb-sub">${_esc(sbSubLabel(item))}</div>
       </div>
-      <div class="sb-check">${item.selected ? '<i data-lucide="check" size="12"></i>' : ""}</div>
+      <button type="button" class="sb-check" role="checkbox" aria-checked="${!!item.selected}"
+              aria-label="Include ${_esc(item.name || item.game_rel)} in export"><i data-lucide="check" size="12" aria-hidden="true"></i></button>
     `;
     const filename = el.querySelector(".sb-filename");
     if (window.AtelierFileLabel) window.AtelierFileLabel(filename, item.name);
@@ -3396,9 +3684,7 @@ function renderSidebar() {
     }
     el.querySelector(".sb-check").addEventListener("click", e => {
       e.stopPropagation();
-      item.selected = !item.selected;
-      renderSidebar();
-      saveSelection();
+      _toggleTrayInclusion(item.token);
     });
     el.addEventListener("click", e => {
       // ctrl/cmd or shift marks for a bulk action; a plain click still opens the asset, and
@@ -3472,9 +3758,12 @@ function updateInstallBtn() {
   const sel = items.filter(i => i.selected).length;
   const edited = items.length;
   const count = document.getElementById("sel-count-value");
-  if (window.AtelierPolish) window.AtelierPolish.count(count, sel); else count.textContent = `${sel}`;
-  document.getElementById("sel-count-total").textContent = ` of ${edited} included`;
+  // The composition strip owns the movement. Keep totals immediate and the live region quiet on filters.
+  const total = document.getElementById("sel-count-total"), description = ` of ${edited} included`;
+  if (count.textContent !== String(sel)) count.textContent = String(sel);
+  if (total.textContent !== description) total.textContent = description;
   document.getElementById("sel-count").hidden = edited === 0;
+  window.AtelierTrayFilters?.updateSelection(sel);
   document.getElementById("tray-selection").hidden = edited === 0;
   document.getElementById("tray-menu-btn").hidden = !_activeProjectName;
   document.getElementById("tray-include-all").textContent = sel === edited ? "Exclude all" : "Include all";
@@ -3497,6 +3786,10 @@ async function _runInstall(modName, exportable, skipped, copyToMods, project = _
   const t = toastExportFeedback(`Exporting ${modName}…`, "", 0, "busy", {quiet});
   // The busy toast resolves in place, so its charge hands over to the result instead of a new toast.
   const settle = (message, outcome, duration) => {
+    if (outcome === 'success' && review && window.AtelierExportReview?.presenting?.(review)) {
+      t?.remove();
+      return;
+    }
     if (t?.resolve && t.isConnected) { t.resolve(message, outcome, duration); return; }
     t?.remove();
     toastExportFeedback(message, outcome, duration, outcome, {quiet});
@@ -3504,6 +3797,7 @@ async function _runInstall(modName, exportable, skipped, copyToMods, project = _
   try {
     const res = await (window.AtelierJobs?.run || api)(extra?.endpoint || "/api/install_mod", {
       project,
+      onUpdate: job => window.AtelierExportReview?.attachJob?.(review, job),
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         mod_name: modName,
@@ -3578,7 +3872,7 @@ function _captureExportReview() {
   const items = Object.values(sidebarData).map(item => ({...item}));
   const modName = _exportModName(document.getElementById("mod-name-input").value, _activeProjectName);
   const modsPath = _modsFolderSet ? _modsFolderPath : "";
-  const copyToMods = _copyToMods && !!modsPath;
+  const copyToMods = _copyToMods && !!modsPath && !window.AtelierSettingsTabs?.startsExportOnly?.(_activeProjectName);
   const included = [], excluded = [];
   // build_mod always stages a model's bundled material, even when its own
   // checkbox is off. Keep the user's actual selection intact for profiles.
@@ -3620,7 +3914,7 @@ function _exportReviewCurrent(snapshot) {
 
 function _includeLinkedTextures(snapshot) {
   if (!_exportReviewCurrent(snapshot)) {
-    window.AtelierExportReview.notice("The project or selection changed. Refresh the review before including textures.");
+    window.AtelierExportReview.linksChanged(snapshot);
     return;
   }
   const paths = new Set(snapshot.missingLinks.filter(link => link.available).map(link => link.target));
@@ -3629,7 +3923,7 @@ function _includeLinkedTextures(snapshot) {
   }
   renderSidebar();
   saveSelection();
-  return doInstallMod();
+  return doInstallMod({linkedFrom: snapshot});
 }
 
 function _blockExportForDrafts(snapshot = null) {
@@ -3721,6 +4015,7 @@ async function _confirmExportReview(snapshot, extra = null) {
         `A mod named "${snapshot.modName}" already exists in ${locs.join(" and ")}. Replace will overwrite the matching files.`;
       const suggestion = window.AtelierExportReview && conflict.suggested_name;
       document.getElementById("confirm-overwrite-both").hidden = !suggestion;
+      document.getElementById("confirm-overwrite-cancel").classList.toggle("primary", !suggestion);
       document.getElementById("confirm-overwrite-hint").hidden = !suggestion;
       document.getElementById("confirm-overwrite-name").textContent = suggestion || "";
       _pendingOverwriteConfirm = () => proceed(conflict);
@@ -3821,7 +4116,7 @@ function locateExportTexture(project, snapshotItem) {
   };
 }
 
-async function doInstallMod() {
+async function doInstallMod({linkedFrom, returnToActivity} = {}) {
   if (_exportRunningCount || _exportReviewChecking) return;
   if (_blockExportForDrafts()) return;
   const snapshot = _captureExportReview();
@@ -3835,7 +4130,12 @@ async function doInstallMod() {
     return;
   }
   const swapper = await _skinSwapperOffer(snapshot);
+  if (linkedFrom && !_exportReviewCurrent(snapshot)) {
+    window.AtelierExportReview.linksChanged(linkedFrom);
+    return;
+  }
   window.AtelierExportReview.open(Object.freeze({...snapshot, profileCount}), {
+    returnToActivity,
     confirm: reviewed => _confirmExportReview(reviewed),
     includeLinkedTextures: _includeLinkedTextures,
     batchExport: reviewed => _runBatchProfileExport(reviewed),
@@ -3877,7 +4177,7 @@ async function doInstallMod() {
         if (!result.ok) window.AtelierExportReview.notice(result.error || "Could not open the export folder.");
       } catch (error) { window.AtelierExportReview.notice(error.message); }
     },
-  });
+  }, undefined, linkedFrom);
 }
 
 function _cancelOverwriteConfirm() {
@@ -3912,13 +4212,7 @@ document.getElementById("tray-include-all").addEventListener("click", toggleSele
 // with Undo, same export review. It never keeps a list of its own.
 window.AtelierModTray = {
   items: () => Object.values(sidebarData).map(item => ({...item})),
-  toggleSelected: token => {
-    const item = sidebarData[token];
-    if (!item) return;
-    item.selected = !item.selected;
-    renderSidebar();
-    saveSelection();
-  },
+  toggleSelected: _toggleTrayInclusion,
   // Resolves true once the edit has left the project (the user can still cancel the confirm).
   restore: async token => {
     const project = _activeProjectName;
@@ -4090,17 +4384,28 @@ async function checkStaleMips() {
 }
 
 // ── prereq check ─────────────────────────────────────────────────────────────
+let _prereqGeneration = 0;
 async function checkPrereqs() {
+  const request = ++_prereqGeneration;
   try {
     const res = await api("/api/prereqs");
-    if (!res.issues || !res.issues.length) return;
-    res.issues.forEach(issue => {
-      const isError = issue.level === "error";
-      const isWarning = isError || issue.level === "warning";
-      toast(issue.message, isWarning ? "warning" : "info", isWarning ? 10000 : 6000);
-    });
-  } catch (e) {}
+    if (request !== _prereqGeneration || !Array.isArray(res.issues)) return;
+    const errors = res.issues.filter(issue => issue.level === 'error').map(issue => issue.message);
+    document.getElementById('setup-issues-detail').textContent = errors.join('\n');
+    document.getElementById('setup-issues').hidden = !errors.length;
+    for (const issue of res.issues) {
+      if (issue.level === 'error') continue;
+      const warning = issue.level === 'warning';
+      toast(issue.message, warning ? 'warning' : 'info', warning ? 10000 : 6000);
+    }
+  } catch (_) { /* Optional discovery never hides a project. */ }
 }
+document.getElementById('setup-issues-open').addEventListener('click', () =>
+  openPaths({field: 'setup-path', onSave: () => void checkPrereqs()}));
+document.getElementById('setup-issues-dismiss').addEventListener('click', () => {
+  document.getElementById('setup-issues').hidden = true;
+  document.getElementById('menu-btn').focus();
+});
 
 // First-run setup, content mounts & native tool settings live in gui/setup-settings.js.
 
@@ -4165,16 +4470,26 @@ function _showUpdatePanel(id) {
   });
 }
 
-// Launch dialogs take turns: first-run setup keeps the screen until it closes.
-function _whenSetupClosed() {
-  const setup = document.getElementById("setup-overlay");
-  if (!setup.classList.contains("active")) return Promise.resolve();
-  return new Promise(resolve => {
-    const observer = new MutationObserver(() => {
-      if (!setup.classList.contains("active")) { observer.disconnect(); resolve(); }
-    });
-    observer.observe(setup, { attributes: true, attributeFilter: ["class"] });
-  });
+// Background discoveries never take focus, open a modal or insert a moving
+// target into the toolbar. Recalculate both notices without replacing Menu.
+let _availableAppUpdate = null;
+function updateMenuNotice() {
+  const menu = document.getElementById('menu-btn');
+  const notes = window.AtelierChangelog?.unread();
+  if (notes) menu.dataset.notes = notes; else delete menu.dataset.notes;
+  if (_availableAppUpdate) menu.dataset.update = _availableAppUpdate.tag;
+  else delete menu.dataset.update;
+  const description = [
+    _availableAppUpdate && 'Update available: ' + _availableAppUpdate.tag,
+    notes && 'New release notes: ' + notes,
+  ].filter(Boolean).join('. ');
+  if (description) {
+    menu.title = description;
+    menu.setAttribute('aria-description', description);
+  } else {
+    menu.removeAttribute('title');
+    menu.removeAttribute('aria-description');
+  }
 }
 
 let _appUpdateRequest = null;
@@ -4188,10 +4503,10 @@ function requestAppUpdate() {
 }
 
 let _manualAppUpdate = false;
-async function openAppUpdate() {
+async function openAppUpdate(offer) {
   if (_manualAppUpdate || document.getElementById("update-overlay").classList.contains("active")) return;
   _manualAppUpdate = true;
-  try { await checkUpdate(requestAppUpdate(), true); }
+  try { await checkUpdate(offer || requestAppUpdate(), true); }
   finally { _manualAppUpdate = false; }
 }
 
@@ -4199,21 +4514,23 @@ async function openAppUpdate() {
 // skipping a version or changing the separately updated modding tools.
 async function checkUpdate(pending, userRequested = false) {
   const overlay = document.getElementById("update-overlay");
+  const opener = document.activeElement;
   const info = await pending;
   if (typeof info?.available !== "boolean" || info.check_failed) {
     if (userRequested) toast("Could not check for Atelier updates. Try again.", "error");
     return false;
   }
+  _availableAppUpdate = info.available ? info : null;
+  updateMenuNotice();
+  if (!userRequested) return false;
   if (!info.available) {
-    window.AtelierSurfaces?.clearUpdateDrop?.('app');
-    if (userRequested) toast("Atelier is up to date.", "success");
+    toast("Atelier is up to date.", "success");
     return false;
   }
-  await _whenSetupClosed();
-  await window.AtelierChangelog?.whenClosed();
-  // The manual action may share startup's request. Leave an open offer alone.
-  if (overlay.classList.contains("active")) return false;
-  window.AtelierSurfaces?.clearUpdateDrop?.('app');
+  // A delayed manual check may finish after the person resumed another task.
+  // Keep the offer, but never queue a surprise dialog behind that task.
+  if (document.activeElement !== opener || document.hidden ||
+      document.querySelector('.overlay.active:not(.mounted), dialog[open]')) return false;
   overlay.classList.add("active");
 
   const tag = document.getElementById("update-tag");
@@ -4226,20 +4543,28 @@ async function checkUpdate(pending, userRequested = false) {
   tag.nextSibling.textContent = info.manual ? " is available to download." : " is ready to install.";
   _showUpdatePanel(info.ready ? "update-ready" : "update-confirm");
   lucide.createIcons();
-  if (userRequested) document.getElementById(info.ready ? "update-restart-later" : "update-later").focus();
+  document.getElementById(info.ready ? "update-restart-later" : "update-later").focus();
 
   return new Promise(resolve => {
-    const dismiss = (remind = false) => {
+    const dismiss = () => {
+      overlay.removeEventListener("keydown", escape);
       overlay.classList.remove("active");
-      if (remind) window.AtelierSurfaces?.updateDrop('app', () => overlay.classList.add('active'));
-      if (userRequested) document.getElementById("menu-btn")?.focus();
+      document.getElementById("menu-btn")?.focus();
       resolve(false);
     };
+    const escape = event => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault(); event.stopPropagation();
+      if (document.getElementById('update-downloading').style.display === 'none' &&
+          !document.getElementById('update-restart').disabled) dismiss();
+    };
+    overlay.addEventListener("keydown", escape);
     const failed = message => {
       document.getElementById("update-error-message").textContent = message || "Could not download the update. Check your connection and try again.";
       _showUpdatePanel("update-error");
+      document.getElementById("update-error-ok").focus();
     };
-    document.getElementById("update-restart-later").onclick = () => dismiss(true);
+    document.getElementById("update-restart-later").onclick = dismiss;
     document.getElementById("update-restart").onclick = async () => {
       const button = document.getElementById("update-restart");
       button.disabled = true;
@@ -4248,7 +4573,7 @@ async function checkUpdate(pending, userRequested = false) {
         if (!result?.ok) throw new Error(result?.error || "Could not restart Atelier.");
       } catch (error) { failed(error.message); button.disabled = false; }
     };
-    document.getElementById("update-later").onclick = ()=>dismiss(true);
+    document.getElementById("update-later").onclick = dismiss;
     if (info.manual) {
       document.getElementById("update-now").onclick = async () => {
         try { await api("/api/update_open_release", { method: "POST" }); } catch {}
@@ -4258,8 +4583,11 @@ async function checkUpdate(pending, userRequested = false) {
     }
     document.getElementById("update-now").onclick = async () => {
       _showUpdatePanel("update-downloading");
+      document.getElementById("update-downloading").focus();
       const fill  = document.getElementById("update-dl-fill");
       const label = document.getElementById("update-dl-label");
+      fill.style.width = "0%";
+      label.textContent = "Starting…";
       try {
         const result = await api("/api/update_download", { method: "POST" });
         if (!result?.ok) throw new Error(result?.error || "Could not start the download.");
@@ -4288,14 +4616,16 @@ async function checkUpdate(pending, userRequested = false) {
           return;
         }
         if (s.state === "ready") {
+          _availableAppUpdate = {...info, ready: true};
           _showUpdatePanel("update-ready");
+          document.getElementById("update-restart-later").focus();
           return;
         }
         setTimeout(poll, 300);
       };
       setTimeout(poll, 300);
     };
-    document.getElementById("update-error-ok").onclick = () => dismiss(true);
+    document.getElementById("update-error-ok").onclick = dismiss;
   });
 }
 
@@ -4425,6 +4755,7 @@ function _projRename(proj) {
         body: JSON.stringify({ old_name: proj.name, new_name: newName }),
       });
       if (!r.ok) throw Error(r.error || 'Could not rename the project.');
+      window.AtelierRoster?.moveBookmark(proj.name, newName);
       await _projRefresh();
       if (customFilename && _activeProjectName===newName) document.getElementById('mod-name-input').value=filename;
     },
@@ -4752,13 +5083,27 @@ async function _projExportRun(names) {
   }
 }
 
+function resetLibraryTrail() {
+  history = [{ ...NAV_ROOT }];
+  histIdx = 0;
+  nav = { ...NAV_ROOT };
+  updateNavBtns();
+  window.AtelierSearch?.restore();
+  AtelierLibraryTools.resetFilters(false, true);
+}
+
 function _applyActiveProject(name) {
   window.AtelierEmptyAssetsUI?.begin();
   if (name !== _activeProjectName) {
+    _sidebarUnavailable = null;
+    cancelRosterOpen();
+    resetLibraryTrail();
     window.AtelierTrash?.close();
     window.AtelierTrayFilters?.closeProfiles();
   }
   _activeProjectName = name;
+  window.AtelierJobs?.projectChanged?.();
+  window.AtelierExportReview?.projectChanged?.(name);
   renderTrayProgress();
   const modInput = document.getElementById("mod-name-input");
   modInput.value       = name;
@@ -4795,6 +5140,7 @@ document.getElementById('project-overlay').addEventListener('click', event => {
 let _projectOpening=false;
 async function _selectProject(name, workspace=null) {
   if(_projectOpening)return;
+  cancelRosterOpen();
   _projectOpening=true;
   try {
   const previousProject = _activeProjectName;
@@ -4805,7 +5151,6 @@ async function _selectProject(name, workspace=null) {
     return;
   }
   AtelierLibraryTools.closePreview();
-  AtelierLibraryTools.resetFilters(false);
   const r = await api("/api/project/select", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
@@ -4827,11 +5172,7 @@ async function _selectProject(name, workspace=null) {
     resolve();
   } else {
     sidebarData = {};
-    nav = { ...NAV_ROOT };
-    history = [{ ...NAV_ROOT }];
-    histIdx = 0;
-    updateNavBtns();
-    document.getElementById("search-input").value = "";
+    if (previousProject === name) resetLibraryTrail();
     renderBreadcrumbs();
     await renderGrid();
     await loadSidebar();
@@ -4957,6 +5298,7 @@ document.getElementById("proj-delete-ok").addEventListener("click", async () => 
       else {
         const pending = _selectionSaves.get(name);
         clearTimeout(pending?.timer); _selectionSaves.delete(name);
+        window.AtelierRoster?.moveBookmark(name);
         _projSel.delete(name); deleted.push(name);
       }
     } catch (error) {
@@ -4995,15 +5337,46 @@ document.getElementById("proj-export-ok").addEventListener("click", async () => 
   await _projExportRun(names);
 });
 
+// Menu is also available away from Home. Capture one session when the menu
+// opens; never substitute another edit if the project or selection changes.
+function projectStartAction() {
+  if (document.body.dataset.page !== 'library' || !_activeProjectName) return null;
+  const roster = window.AtelierRoster, project = _activeProjectName;
+  const session = roster?.currentSession?.();
+  // A Home-only host can still hand off through its own verified Continue action.
+  const home = !roster?.currentSession && document.querySelector('#continue-ribbon:not([hidden]) button');
+  const label = session?.project === project ? session.label :
+    home && document.querySelector('#continue-ribbon .continue-asset')?.textContent;
+  if (label) return {
+    resume: true, icon: 'rotate-ccw', label: 'Continue editing · ' + (label.length > 38 ? label.slice(0, 35) + '…' : label),
+    title: project + ' · ' + label,
+    action: () => {
+      if (project !== _activeProjectName) return;
+      const opener = document.getElementById('menu-btn');
+      opener.focus({preventScroll:true});
+      if (session) return roster.continueSession(session, opener);
+      if (home.isConnected && !home.closest('[hidden]')) return home.click();
+      toast('That edit is no longer available. Choose another in My projects.', 'info');
+    },
+  };
+  const characters = allItems.find(item => item.type === 'folder' && item.rel_path === 'Characters');
+  if (!characters || nav.path) return null;
+  return {icon: 'folder-open', label: 'Browse characters',
+    action: () => { if (project === _activeProjectName) void pushNav({path: characters.rel_path}); }};
+}
+
 document.getElementById("menu-btn").addEventListener("click", e => {
+  const next = projectStartAction();
   const rect = e.currentTarget.getBoundingClientRect();
   _ctxShow(
     { preventDefault: () => {}, stopPropagation: () => e.stopPropagation(), clientX: rect.left, clientY: rect.bottom + 4 },
     [
       { heading: "Project" },
+      ...(next?.resume ? [next] : []),
       { icon: "folder-open", label: "My projects", action: openProjectPicker },
       { icon: "rotate-ccw", label: "Recently deleted…", action: () => window.AtelierTrash?.open() },
       { icon: "refresh-cw", label: "Refresh view", action: () => renderGrid().then(() => toast("Refreshed view", "success")) },
+      ...(next && !next.resume ? [next] : []),
       { icon: "folder-search", label: "Show in Explorer", action: () => { projectFetch("/api/open_projects_folder"); toast("Explorer opened", "success"); } },
       { icon: "package-open", label: "Open export folder", action: async () => {
         try {
@@ -5013,19 +5386,26 @@ document.getElementById("menu-btn").addEventListener("click", e => {
         } catch (_) { toast("Could not open the export folder.", "warning"); }
       } },
       "sep",
-      { heading: "Mod tools" },
+      { heading: "Setup and help" },
+      { icon: "folder-search", label: "Game setup…", action: () => openPaths({field: 'setup-path'}) },
+      { icon: "compass", label: "First recolour guide", title: "Opens the tutorial in your browser",
+        action: () => window.open("https://github.com/clownfetus/Atelier/blob/main/docs/tutorials/first-recolour.md", "_blank", "noopener") },
+      { icon: "sliders-horizontal", label: "Settings…", action: () => openPaths() },
+      { icon: "circle-help", label: "Help and info", action: () => window.open("https://github.com/clownfetus/Atelier#usage", "_blank", "noopener") },
+      "sep",
+      { heading: "Mod tools and repair" },
       { icon: "scan-box", label: "Open a mod…", title: "Inspect a .pak mod or import it into an Atelier project", action: () => window.AtelierModOpen?.open() },
       { icon: "wrench", label: "Repatch a mod…", title: "Port an older or broken mod to the current game patch", action: () => openRepatcher() },
       { icon: "shield-alert", label: "Game patch radar…", action: () => window.AtelierPatchRadar?.open() },
       { icon: "audio-waveform", label: "Audio & Voice Studio…", action: () => window.AtelierAudioStudio?.open() },
       "sep",
       { heading: "Atelier" },
-      { icon: "sliders-horizontal", label: "Settings…", action: () => openPaths() },
       { icon: "search", label: "Command palette…", shortcut: "Ctrl+K", action: () => window.AtelierCommands?.openPalette() },
       { icon: "list", label: "Keyboard shortcuts…", shortcut: "?", action: () => window.AtelierCommands?.openShortcuts() },
+      ...(_availableAppUpdate ? [{ icon: "arrow-down-to-line", label: "Review update " + _availableAppUpdate.tag,
+        action: () => void openAppUpdate(_availableAppUpdate) }] : []),
       { icon: "arrow-down-to-line", label: "Check for Atelier updates", action: () => void openAppUpdate() },
-      { icon: "sparkles", label: "What’s new…", action: () => window.AtelierChangelog?.show() },
-      { icon: "circle-help", label: "Help and info", action: () => { window.open("https://github.com/clownfetus/Atelier#usage", "_blank"); toast("Browser tab opened", "info"); } },
+      { icon: "sparkles", label: "What’s new…", shortcut: window.AtelierChangelog?.unread() ? "New" : "", action: () => window.AtelierChangelog?.show() },
       "sep",
       { icon: "trash-2", label: "Reset data…", danger: true, action: () => document.getElementById("reset-overlay").classList.add("active") },
     ]
@@ -5067,7 +5447,7 @@ async function init() {
   window.AtelierChangelog?.start();
   void window.AtelierModRepair?.checkInstalled();
   // The release check runs alongside startup instead of before it, so a slow or offline GitHub
-  // never delays setup or the library. Its dialog appears once one of them is on screen.
+  // never delays setup or the library. Only a deliberate choice in Menu opens the offer.
   const update = requestAppUpdate();
   if (await checkSetup()) {
     window.AtelierPolish?.startupDone(); console.log("[init] halted for setup");
@@ -5082,7 +5462,9 @@ async function init() {
       acknowledgeUpdateStartup();
     }
   });
-  await checkPrereqs();
+  // Discovery can include a slow optional install scan. Its results never
+  // gate browsing or access to existing projects.
+  void checkPrereqs();
   await renderGrid();
   await loadSidebar();
   checkUsmapUpdate();

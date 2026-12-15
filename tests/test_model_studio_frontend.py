@@ -1166,10 +1166,12 @@ vm.runInContext(source.slice(start, end) + '; this.loadCatalogue = loadCatalogue
         script = r'''
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 const source = fs.readFileSync(process.argv[1], 'utf8');
-const start = source.indexOf('async function lookup(');
+const start = source.indexOf('async function requestResults(');
 const end = source.indexOf('function init(options)', start);
 assert.ok(start >= 0 && end > start);
-let attrs = {'aria-activedescendant': 'search-result-1-assets-1'};
+const attrs = {'aria-activedescendant': 'search-result-1-assets-1'};
+const panelAttrs = {};
+let announcement = '2 results shown for emote.';
 const input = {
   value: 'emote',
   setAttribute: (k, v) => { attrs[k] = v; },
@@ -1179,29 +1181,38 @@ const panel = {
   textContent: 'Existing results',
   childNodes: [{}],
   replaceChildren() {},
-  setAttribute() {},
-  removeAttribute() {},
+  style: {height:'', removeProperty(key) { delete this[key]; }},
+  setAttribute: (k, v) => { panelAttrs[k] = v; },
+  removeAttribute: k => { delete panelAttrs[k]; },
 };
-let failFetch = true, optionCount = 2;
+let optionCount = 2;
 const env = {
   $: id => id === 'search-input' ? input : panel,
-  scope: 'everywhere', generation: 1, timer: null, controller: null, active: 0,
-  cancel: () => {}, reset: () => {}, reveal: () => {}, rows: () => new Array(optionCount),
-  AbortController, setTimeout: () => 1,
+  timer: null, notice: null, controller: null, active: 0,
+  announce: text => { announcement = text; },
+  reveal: () => {}, rows: () => new Array(optionCount),
+  AbortController, clearTimeout,
   window: {
-    atelierProject: () => 'proj',
-    atelierFetch: async () => failFetch ? {ok: false} : {ok: true, json: async () => ({})},
+    atelierFetch: async () => ({ok: false}),
   },
 };
 vm.createContext(env);
-vm.runInContext(source.slice(start, end) + '; this.lookup = lookup; this.getActive = () => active;', env);
+vm.runInContext(source.slice(start, end) + '; this.getActive = () => active;', env);
 (async () => {
-  await env.lookup(true);
+  const intent = {gen: 1, q: input.value, project: 'proj', current: () => true};
+  await env.requestResults(intent, true);
   assert.equal(panel.textContent, 'Existing results', 'Background refresh failure must keep rendered results');
   assert.equal(env.getActive(), 0);
+  assert.equal(attrs['aria-activedescendant'], 'search-result-1-assets-1');
+  assert.equal(announcement, '2 results shown for emote.');
   optionCount = 0;
-  await env.lookup(false);
+  panel.setAttribute('aria-busy', 'true');
+  panel.style.height = '520px';
+  await env.requestResults(intent);
   assert.equal(panel.textContent, 'Search could not be loaded. Try again.');
+  assert.equal(announcement, panel.textContent);
+  assert.equal(panelAttrs['aria-busy'], undefined);
+  assert.equal(panel.style.height, undefined);
   assert.equal(env.getActive(), -1);
   assert.equal(attrs['aria-activedescendant'], undefined);
 })().catch(error => { console.error(error); process.exitCode = 1; });

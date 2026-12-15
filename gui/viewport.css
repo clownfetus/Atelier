@@ -1,5 +1,5 @@
 /* Model Studio is a self-contained editing environment, with local surface tokens. */
-#viewport-overlay { background:rgb(15 23 42 / 68%); backdrop-filter:blur(12px); padding:0; z-index:var(--studio-layer-workspace); }
+#viewport-overlay { background:var(--studio-scrim); padding:0; z-index:var(--studio-layer-workspace); }
 #viewport-box {
   --vp-selected:var(--md-sys-color-primary-container); --vp-hover:var(--md-sys-color-surface-container-high);
   --vp-stage-top:#e3eaf3; --vp-stage-bottom:#c9d5e3; --vp-success:var(--status-complete-text);
@@ -44,8 +44,8 @@
 #viewport-stage { flex:1; min-width:0; position:relative; overflow:visible; --viewport-gradient-top:var(--vp-stage-top); --viewport-gradient-bottom:var(--vp-stage-bottom); }
 /* Appearance loading: the texture loader, Inline, in the stage's lower-left corner; the model stays in view. */
 #viewport-appearance { position:absolute; left:20px; bottom:18px; z-index:3; display:flex; align-items:center; gap:8px; padding:8px 16px 8px 8px;
-  border:1px solid var(--studio-glass-border); border-radius:var(--studio-shape-full); background:var(--studio-glass-surface); backdrop-filter:blur(16px) saturate(135%); -webkit-backdrop-filter:blur(16px) saturate(135%); color:var(--text);
-  font-size:var(--studio-text-detail); white-space:nowrap; pointer-events:none; box-shadow:var(--studio-glass-specular), var(--studio-elevation-card); --glyph-halo:var(--bg2); }
+  border:1px solid var(--border2); border-radius:var(--studio-shape-full); background:var(--surface-workspace); color:var(--text);
+  font-size:var(--studio-text-detail); white-space:nowrap; pointer-events:none; box-shadow:var(--studio-elevation-card); --glyph-halo:var(--bg2); }
 #viewport-appearance[hidden] { display:none; }
 .viewport-appearance-glyph { display:block; width:73px; height:36px; flex:none; }
 #viewport-stage:is([data-backdrop=gradient],[data-backdrop=game]) { background:radial-gradient(ellipse 72% 58% at 50% 34%,var(--vp-stage-top) 0%,color-mix(in srgb,var(--vp-stage-top) 38%,var(--vp-stage-bottom)) 54%,var(--vp-stage-bottom) 100%); }
@@ -83,12 +83,12 @@
 #viewport-inspect-tools { left:22px; }
 #viewport-inspect-tools {max-width:330px;flex-wrap:wrap;gap:8px;pointer-events:none;}
 #viewport-inspect-tools > * {pointer-events:auto;}
-#viewport-inspect-tools .vp-segment {background:var(--studio-glass-surface);border-color:var(--studio-glass-border);backdrop-filter:blur(16px) saturate(135%);-webkit-backdrop-filter:blur(16px) saturate(135%);box-shadow:var(--studio-glass-specular), 0 4px 14px rgb(0 0 0 / 16%);border-radius:var(--studio-shape-full);}
-#viewport-inspect-tools > button, #viewport-tools > .vp-menu > summary {background:var(--studio-glass-surface);border-color:var(--studio-glass-border);backdrop-filter:blur(16px) saturate(135%);-webkit-backdrop-filter:blur(16px) saturate(135%);box-shadow:var(--studio-glass-specular), 0 4px 14px rgb(0 0 0 / 16%);border-radius:var(--studio-shape-full);}
-#viewport-stage.vp-showcase #viewport-inspect-tools > button {background:var(--studio-glass-surface);}
+#viewport-inspect-tools .vp-segment {background:var(--surface-workspace);border-color:var(--border2);box-shadow:0 4px 14px rgb(0 0 0 / 16%);border-radius:var(--studio-shape-full);}
+#viewport-inspect-tools > button, #viewport-tools > .vp-menu > summary {background:var(--surface-workspace);border-color:var(--border2);box-shadow:0 4px 14px rgb(0 0 0 / 16%);border-radius:var(--studio-shape-full);}
+#viewport-stage.vp-showcase #viewport-inspect-tools > button {background:var(--surface-workspace);}
 #viewport-tools { right:22px; }
 #viewport-peni-forms { position:absolute;z-index:5;top:70px;left:22px;
-  background:var(--studio-glass-surface);border-color:var(--studio-glass-border);backdrop-filter:blur(16px) saturate(135%);-webkit-backdrop-filter:blur(16px) saturate(135%);box-shadow:var(--studio-glass-specular), 0 4px 14px rgb(0 0 0 / 16%);border-radius:var(--studio-shape-full); }
+  background:var(--surface-workspace);border-color:var(--border2);box-shadow:0 4px 14px rgb(0 0 0 / 16%);border-radius:var(--studio-shape-full); }
 #viewport-box #viewport-peni-forms button { min-width:0;min-height:32px;padding:5px 12px; }
 #viewport-peni-forms button:focus-visible { outline-offset:-3px; }
 .vp-segment { display:flex; border:1px solid var(--border2); border-radius:var(--studio-shape-full); background:var(--bg2); overflow:hidden; }
@@ -97,7 +97,7 @@
 .vp-menu { position:relative; }
 #viewport-box .vp-menu > summary { display:flex; align-items:center; justify-content:center; gap:8px; list-style:none; user-select:none; white-space:nowrap; border-radius:var(--studio-shape-full); }
 #viewport-box summary::-webkit-details-marker { display:none; }
-.vp-popover { position:absolute; z-index:12; top:calc(100% + 10px); right:0; width:292px; padding:24px; border:1px solid var(--studio-glass-border); border-radius:var(--studio-shape-dialog); background:var(--studio-glass-surface-strong); backdrop-filter:blur(var(--studio-glass-blur)) saturate(135%); -webkit-backdrop-filter:blur(var(--studio-glass-blur)) saturate(135%); box-shadow:var(--studio-glass-specular), 0 12px 40px #0003; max-height:min(66vh,650px,var(--vp-popover-room,650px)); overflow:auto; }
+.vp-popover { position:absolute; z-index:12; top:calc(100% + 10px); right:0; width:292px; padding:24px; border:1px solid var(--border2); border-radius:var(--studio-shape-dialog); background:var(--surface-workspace); box-shadow:0 12px 40px #0003; max-height:min(66vh,650px,var(--vp-popover-room,650px)); overflow:auto; }
 /* Model Studio's menus unfold downwards from under their buttons and fold back up into them (P4b.7).
    The details content stays painted while the panel folds; Off and reduced motion cut. */
 @keyframes vp-popover-unfold { from { clip-path:inset(0 -56px 100% -56px); translate:0 -6px; } to { clip-path:inset(-56px); translate:0 0; } }
@@ -189,6 +189,11 @@
 .vp-uv-identity { margin:0; font-size:var(--studio-text-micro); }
 .vp-uv-identity dt { color:var(--muted); margin-bottom:4px; }
 .vp-uv-identity dd { margin:0 0 8px; white-space:pre-line; overflow-wrap:anywhere; user-select:text; }
+#viewport-uv-source-path { padding:4px 7px; border:1px solid transparent; border-radius:var(--studio-shape-xs); }
+#viewport-uv-source-path[data-current-slot] { border-color:var(--acc); color:var(--text); }
+@media (forced-colors:active) {
+  #viewport-uv-source-path[data-current-slot] { border-color:Highlight; }
+}
 .vp-uv-field { display:flex; flex-direction:column; gap:4px; min-width:0; color:var(--muted); font-size:var(--studio-text-micro); }
 #viewport-box .vp-uv-field select { width:100%; min-width:0; min-height:34px; padding:4px 8px; font-size:var(--studio-text-detail); }
 .vp-uv-controls { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
@@ -426,9 +431,9 @@
 .vp-recolour-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
 #viewport-box .vp-recolour-apply { background:var(--acc); border-color:var(--acc); color:var(--bg2); font-weight:600; }
 #viewport-box .vp-recolour-apply:disabled { opacity:.5; }
-#viewport-box :is(.vp-recolour-cancel,.vp-recolour-restore) { background:transparent; border:0; color:var(--acc); padding:7px 4px; }
+#viewport-box :is(.vp-recolour-undo,.vp-recolour-cancel,.vp-recolour-restore) { background:transparent; border:0; color:var(--acc); padding:7px 4px; }
 .vp-recolour-actions [hidden] { display:none; }
-#viewport-box :is(.vp-recolour-apply,.vp-recolour-cancel,.vp-recolour-restore,.vp-curve-reset) { display:inline-flex; align-items:center; gap:8px; }
+#viewport-box :is(.vp-recolour-apply,.vp-recolour-undo,.vp-recolour-cancel,.vp-recolour-restore,.vp-curve-reset) { display:inline-flex; align-items:center; gap:8px; }
 .vp-recolour-curve { margin:7px 0 9px; border-bottom:1px solid var(--border); }
 #viewport-box .vp-recolour-curve > summary { display:flex; align-items:center; justify-content:space-between; min-height:32px; padding:2px 0; color:var(--muted); font:var(--studio-type-detail); cursor:pointer; }
 .vp-recolour-curve[open] > summary svg { transform:rotate(90deg); }
@@ -513,8 +518,8 @@
 .viewport-loader-fallback svg { width:112px; height:112px; }
 #viewport-loading-motion-host.atelier-glyph { width:100%; height:100%; }
 /* Exact costume art sits above the loader background and below its controls. */
-.vp-poster { position:absolute; inset:0; display:grid; place-items:center; margin:0; pointer-events:none;
-  opacity:.5; }
+.vp-poster { position:absolute; inset:0; display:grid; grid-template:minmax(0,1fr) / minmax(0,1fr);
+  place-items:center; margin:0; pointer-events:none; overflow:hidden; opacity:.5; }
 .vp-poster img { display:block; width:84%; height:84%; max-width:640px; max-height:640px; object-fit:contain; }
 #viewport-loading > .vp-poster { z-index:0; }
 #viewport-loading > :is(.viewport-loader-slot,#viewport-loading-msg) { position:relative; z-index:1; }
@@ -601,6 +606,18 @@
 }
 /* Skin identity (viewport-identity.js). The skin colour is decoration only: it rings the costume
    icon, draws a line under the header and lights the card. Every control keeps the theme's inks. */
+.vp-costume-art { flex:0 0 34px; height:34px; display:grid; place-items:center; background:var(--bg3); border-radius:var(--studio-shape-medium); }
+.vp-costume-art > img { grid-area:1 / 1; }
+#viewport-skin-icon:not([hidden]) + #viewport-hero-logo { display:none; }
+#viewport-head #viewport-title { display:flex; min-width:0; }
+.vp-title-owner { white-space:pre; }
+#viewport-title .file-label { font:inherit; }
+@media (max-width:1220px) {
+  #viewport-head :is(.vp-workspace-label,.vp-title-owner) { display:none; }
+  #viewport-head h2 { font-size:16px; }
+  #viewport-head .vp-workspace-identity { flex:1; }
+  #viewport-head #viewport-capture-menu > summary span { display:none; }
+}
 #viewport-skin-icon { width:34px; height:34px; flex:none; border-radius:var(--studio-shape-medium); object-fit:cover; object-position:center 20%;
   background:var(--bg3); box-shadow:0 0 0 2px var(--vp-skin-colour,var(--border2)); transition:box-shadow 300ms var(--studio-easing); }
 #viewport-box.has-skin-colour #viewport-head::after { content:''; position:absolute; left:0; right:0; bottom:-1px; height:2px; background:var(--vp-skin-colour); pointer-events:none; }
@@ -655,7 +672,7 @@
 .vp-blender-help a { color: var(--acc); text-decoration: underline; }
 
 /* Atelier's accent is neutral, so where its colour was the only cue, these get another one (D3). */
-:root[data-palette=studio] #viewport-box :is(.vp-text-button,.vp-recolour-cancel,.vp-recolour-restore,.vp-curve-reset,.vp-revert-material),
+:root[data-palette=studio] #viewport-box :is(.vp-text-button,.vp-recolour-undo,.vp-recolour-cancel,.vp-recolour-restore,.vp-curve-reset,.vp-revert-material),
 :root[data-palette=studio] .vp-curve-custom > summary { text-decoration:underline; text-underline-offset:2px; }
 :root[data-palette=studio] #viewport-unsaved.is-dirty,
 :root[data-palette=studio] .vp-material-select .vp-draft-marker,
@@ -701,7 +718,12 @@
 #viewport-signal [data-asset-type=texture] { --signal-piece:var(--studio-emblem-texture); }
 #viewport-signal [data-asset-type=mesh] { --signal-piece:var(--studio-emblem-mesh); }
 #viewport-signal [data-asset-type=material] { --signal-piece:var(--studio-emblem-material); }
-.signal-owns-preview-label #viewport-unsaved { display:none; }
+/* Keep Save's status beside its action even when the separate signal rail is visible. */
+@media (min-width:720px) {
+  #viewport-head #viewport-unsaved {
+    display:block; width:auto; min-width:0; flex:0 1 auto; text-overflow:ellipsis; overflow:hidden;
+  }
+}
 
 /* Proof Bench, inside Compare. The viewport remains an original/current wipe. */
 #viewport-proof .viewport-proof-scope { flex:1 1 220px; }
@@ -716,3 +738,57 @@
 }
 #viewport-proof[data-pinned=true] li > span:last-child { border-inline-start-color:var(--studio-emblem-material); }
 #viewport-proof[data-pinned=true] li > span > span { color:var(--muted); }
+
+/* One commit rail. A disabled control is never the filled call to action. */
+#viewport-task-rail { display:flex; flex:none; align-items:center; }
+#viewport-head #viewport-task-rail > button[hidden] { display:none; }
+#viewport-head #viewport-task-rail > button {
+  min-height:var(--control-height,34px); padding:6px 14px;
+  border-radius:var(--shape-commit,var(--studio-shape-full)); white-space:nowrap;
+  font:var(--type-group,var(--studio-type-label)); box-shadow:none;
+}
+#viewport-head #viewport-task-rail > button:enabled {
+  background:var(--action-rest,var(--drop)); border-color:transparent; color:var(--on-action-rest,var(--on-drop));
+}
+#viewport-head #viewport-task-rail > button:enabled:hover {
+  background:var(--action-hover,var(--studio-primary-hover)); color:var(--on-action-hover,var(--on-drop));
+}
+#viewport-head #viewport-task-rail > button:enabled:active {
+  background:var(--action-pressed,var(--drop)); color:var(--on-action-pressed,var(--on-drop));
+}
+#viewport-head #viewport-task-rail > button:disabled,
+#viewport-box .vp-recolour-actions .vp-recolour-apply {
+  background:transparent; border-color:var(--line); color:var(--muted); opacity:1; box-shadow:none;
+}
+#viewport-box .vp-recolour-actions .vp-recolour-apply:enabled { color:var(--text); }
+#viewport-box .vp-recolour-path { margin:8px 0; min-width:0; }
+#viewport-box .vp-recolour-path summary {
+  cursor:pointer; overflow-wrap:anywhere; font:var(--type-secondary,var(--studio-type-detail));
+  color:var(--muted); padding-block:6px;
+}
+#viewport-box .vp-recolour-path code { font:var(--type-path,var(--studio-type-detail)); }
+#viewport-box .vp-recolour-path summary:hover { color:var(--text); }
+@media (max-width:1050px) {
+  #viewport-head #viewport-task-rail > button { padding-inline:9px; font-size:var(--studio-text-detail); }
+}
+
+/* Compare layers always share the source's UV frame and pan. The split clips
+   both sides so a transparent pixel never reveals the other version. */
+#viewport-uv-comparison { margin-block:8px; }
+#viewport-uv-comparison .vp-segment { width:100%; }
+#viewport-uv-comparison .vp-segment button { flex:1; padding-inline:6px; }
+#viewport-uv-comparison-note:empty { display:none; }
+#viewport-uv-split-labels:not([hidden]) { display:flex; justify-content:space-between; margin-top:8px; font:var(--type-secondary,var(--studio-type-detail)); }
+#viewport-uv-split { width:100%; margin:0; }
+#viewport-uv-sheet[data-compare=compare] { isolation:isolate; contain:paint; }
+#viewport-uv-baseline { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+#viewport-uv-sheet[data-compare=original] #viewport-uv-image { visibility:hidden; }
+#viewport-uv-sheet[data-compare=compare] #viewport-uv-image { clip-path:inset(0 0 0 var(--uv-split)); }
+#viewport-uv-sheet[data-compare=compare] #viewport-uv-baseline { clip-path:inset(0 calc(100% - var(--uv-split)) 0 0); }
+#viewport-uv-sheet[data-compare=compare]::after {
+  content:''; position:absolute; left:var(--uv-split); inset-block:0;
+  border-left:1px solid #111; border-right:1px solid white; pointer-events:none;
+}
+#viewport-wipe-range, #viewport-wipe-line, #viewport-uv-split,
+#viewport-scrub, #viewport-box .vp-recolour :is(input[type=range], output),
+#viewport-uv-sheet :is(img,canvas), #viewport-uv-opacity { transition:none; }

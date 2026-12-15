@@ -170,7 +170,7 @@
   }
   // A removed slot leaves the live controls immediately; its inert copy completes the tray's fold.
   // Callers keep the disposer so a project switch, filter or Undo can clear an old departure.
-  function foldAway(row, rect, view) {
+  function foldAway(row, rect, view, bounds = null) {
     if (!row || !rect?.width || !rect.height || reduced() || document.hidden || typeof row.animate !== 'function') return () => {};
     const foldMs = AtelierMotion.foldMs || 190, copy = row.cloneNode(true);
     copy.classList.add('polish-ghost'); copy.inert = true; copy.setAttribute('aria-hidden', 'true');
@@ -182,8 +182,11 @@
     Object.assign(copy.style, {left: rect.x+'px', top: rect.y+'px', width: rect.width+'px', height: rect.height+'px',
       margin: '0', overflow: 'hidden', clipPath: 'inset(0 100% 0 0)'});
     document.body.append(copy);
-    const animation = play(copy, [{clipPath: 'inset(0 0 0 0)', translate: '0 0'},
-      {clipPath: 'inset(0 100% 0 0)', translate: '-6px 0'}], foldMs, AtelierMotion.ease.exit);
+    // Fixed-position copies no longer inherit the tray's scroll clip.
+    const top = bounds ? Math.max(0, bounds.top - rect.top) : 0;
+    const bottom = bounds ? Math.max(0, rect.bottom - bounds.bottom) : 0;
+    const animation = play(copy, [{clipPath: `inset(${top}px 0 ${bottom}px 0)`, translate: '0 0'},
+      {clipPath: `inset(${top}px 100% ${bottom}px 0)`, translate: '-6px 0'}], foldMs, AtelierMotion.ease.exit);
     const watch = view && new MutationObserver(() => { if (view.hidden) dispose(); });
     const dispose = () => { clearTimeout(timer); watch?.disconnect(); animation?.destroy(); copy.remove(); drains.delete(dispose); };
     const timer = setTimeout(dispose, foldMs+20); drains.add(dispose);
@@ -223,37 +226,49 @@
     image.addEventListener('error', done, {once:true});
     image.src = src;
   }
-  function sidebarBefore(list) {
-    return [...list.querySelectorAll('.sb-item')].map(row=>({token:row.dataset.token,rect:row.getBoundingClientRect(),row}));
+  let trayProject, trayRevision = 0;
+  const trayDepartures = [];
+  function sidebarBefore(list, existing, assets, project) {
+    // A filter, project switch or Undo also retires the previous render's exit cues.
+    for (const dispose of trayDepartures.splice(0)) dispose();
+    const revision = ++trayRevision, sameProject = trayProject === project;
+    trayProject = project;
+    freshRows = new Set(Object.keys(assets).filter(token => !existing.has(token)));
+    // A hidden match is still an edit. Do not measure or animate a filtered result set.
+    const removed = token => !Object.hasOwn(assets, token);
+    if (!sameProject || reduced() || document.hidden || ![...existing.keys()].some(removed)) return null;
+    const bounds = list.getBoundingClientRect(), rows = [];
+    if (!bounds.height) return null;
+    for (const [token, row] of existing) {
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom > bounds.top && rect.top < bounds.bottom)
+        rows.push({token, row, rect, removed: removed(token)});
+    }
+    return rows.some(entry => entry.removed) ? {revision, bounds, rows} : null;
   }
   function sidebarAfter(previous, list) {
-    const known = new Set((previous || []).map(entry => entry.token));
+    if (!previous || previous.revision !== trayRevision || reduced() || document.hidden || !list.getClientRects().length) return;
     const currentByToken = new Map();
     for (const row of list.querySelectorAll('.sb-item')) currentByToken.set(row.dataset.token, row);
-    freshRows = new Set([...currentByToken.keys()].filter(token => !known.has(token)));
-    if (reduced() || document.hidden || !list.getClientRects().length) return;
     // A removed row folds back into its left edge, the side rows arrive from (P4b.7). Only then does its
     // slot close: the rows below hold where they were for the fold, then move up on the glyph's move curve.
-    const folding = window.AtelierMotionPolicy?.allows(1) !== false
-      && (previous || []).some(entry => !currentByToken.has(entry.token));
     const foldMs = AtelierMotion.foldMs || 190;
     const moves = [];
-    const removals = [];
-    for (const entry of previous || []) {
+    for (const entry of previous.rows) {
       const next = currentByToken.get(entry.token);
       if (next) {
         const dy = entry.rect.y - next.getBoundingClientRect().y;
         if (dy) moves.push([next, dy]);
-      } else if (window.AtelierMotionPolicy?.allows(1) !== false) {
-        removals.push(entry);
       }
     }
-    const host = removals.length ? list.closest('#body') : null;
+    const host = list.closest('#body');
     for (const [next, dy] of moves) {
-      if (folding) play(next, [{transform:`translateY(${dy}px)`},{transform:`translateY(${dy}px)`,offset:.5,easing:AtelierMotion.assembly?.curves?.move||'cubic-bezier(.65,0,.35,1)'},{transform:'none'}], foldMs * 2, 'linear');
-      else play(next, [{transform:`translateY(${dy}px)`},{transform:'none'}], 120);
+      const motion = play(next, [{transform:`translateY(${dy}px)`},{transform:`translateY(${dy}px)`,offset:.5,easing:AtelierMotion.assembly?.curves?.move||'cubic-bezier(.65,0,.35,1)'},{transform:'none'}], foldMs * 2, 'linear');
+      trayDepartures.push(motion.destroy);
     }
-    for (const entry of removals) foldAway(entry.row, entry.rect, host);
+    for (const entry of previous.rows) {
+      if (entry.removed) trayDepartures.push(foldAway(entry.row, entry.rect, host, previous.bounds));
+    }
   }
   // A dismissed toast leaves its slot at once, so the live region, collation and the stack stay truthful,
   // while the same element folds back down into its bottom edge (150 ms, no fade) in an inert layer. Off removes it outright.

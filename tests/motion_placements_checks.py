@@ -543,7 +543,7 @@ def run_editor_motion_placements_checks(context, url, report, checks):
             shown = tab.locator('#motion-recolour .vp-recolour-feedback .material-save-badge')
             assert shown.get_attribute('data-glyph-state') == 'busy' and shown.get_attribute('data-glyph-asset') == 'texture'
             assert shown.get_attribute('data-glyph-tier') == 'inline'
-            assert tab.locator('#motion-recolour .vp-recolour-status').inner_text() == 'Saving recolour…'
+            assert tab.locator('#motion-recolour .vp-recolour-preview[data-state=saving]').inner_text() == 'Saving recolour…'
             if mode == 'full':
                 tab.locator('#motion-recolour').screenshot(path=str(report / 'motion-recolour-save.png'))
             tab.evaluate("__recolour.posts.shift()({ok:false,error:'Fixture recolour failed.'})")

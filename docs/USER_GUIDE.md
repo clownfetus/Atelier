@@ -27,11 +27,14 @@ notice. On Linux, choose the x86-64 AppImage and follow the [Linux setup guide](
    Rivals** in Steam and choose **Manage → Browse local files**. Select that
    folder in Atelier.
 2. If Atelier asks for a key or mapping file, enter the current AES key or
-   choose the `.usmap` file.
+   choose the `.usmap` file. If the lookup is still running, **Enter now**
+   lets you use your own value. A late reply won’t overwrite it.
    See [AES key help on Discord](https://discord.com/channels/1419106202511609958/1485413590310584374/1485417747834863616)
    and [USMAP mapping files from SpaceHost](https://spacedepot.github.io/SpaceHost/).
 3. When you see **Ready to open Atelier**, click **Open Atelier**. You can
-   update the key and mapping file later in **Menu → Settings**. Atelier
+   retry a failed save without retyping your entries. Choose or create a
+   project to reach the Library. You can update the key and mapping file
+   later in **Menu → Settings**. Atelier
    checks for a new mapping when it opens after the installed game files
    change, or after three days on an unchanged installation. If the mapping
    is not published yet, reopening Atelier can retry every 30 minutes for
@@ -41,6 +44,11 @@ notice. On Linux, choose the x86-64 AppImage and follow the [Linux setup guide](
 4. Set your mods folder in **Menu → Settings** to enable **Export and install**.
    Under **Paths**, you can also choose your preferred image editor and set the
    Blender executable for portable export and per-mesh editing.
+
+From Library Home, **Menu → Browse characters** works even when hero artwork
+is unavailable. With an edit to resume, **Continue editing** names it instead.
+**Game setup** takes you straight back to the game folder in Settings. The
+**First recolour guide** and the mod repair tools are in the same menu.
 
 <details>
 <summary>See where Steam shows the game folder</summary>
@@ -59,6 +67,12 @@ or **Ctrl+Minus** to adjust it from anywhere, or **Ctrl+0** to return to 100%.
 Use the arrow in the **Mod tray** header to show or hide its tools, filters and
 filename field. Short windows start with these controls collapsed, with
 **Review mod** visible at the bottom of the tray.
+
+Searching **This folder** also filters the Mod tray. It doesn’t change which edits
+are included. If nothing matches, **Show included edits** lets you check the
+selection without changing either search. **Return to filtered tray** brings
+both filters back.
+
 In short windows, Audio & Voice Studio switches between **Browse sounds** and
 **Clip editor** with playback and **Save edit** at the bottom. VFX Motionboard
 lets you switch between **Timeline**, **Track properties** and **Preview** while
@@ -87,6 +101,10 @@ with a selected model, even when their own boxes are unticked.
 Some mods change the material itself. If the mod uses a different parent material or
 different texture slots, Atelier keeps that setup when it can resolve the references.
 If files are missing, check the note beside the material before exporting.
+
+An Atelier project ZIP without a cooked mod opens in **Inspection only**.
+You can check the first 100 file names without extracting them or changing
+your project. Choose a cooked mod to add editable assets instead.
 
 7z and RAR require the system archive reader. If your Windows build or Linux distribution cannot
 open the archive, extract it locally and choose the resulting folder. Extract archives that need an
@@ -133,9 +151,10 @@ does not verify its appearance in game. Keep backups until you have tested the r
 
 ### Repair moved textures across a folder
 
-Open **Mods → Repair mods folder**, then choose **Check folder** to check the
-installed mods folder and its subfolders. For a different collection open
-**Menu → Repatch a mod**, choose a folder, then choose **Check folder**.
+Open **Mods → Repair mods folder**, then choose **Check folder** under
+**Installed mods** to check the installed mods folder and its subfolders.
+For a different collection open **Menu → Repatch a mod**, select
+**Installed mods → Choose folder…**, then choose **Check folder**.
 Atelier prepares verified repairs privately without changing the original mods.
 **Ready to fix** shows how many texture links each repair restores.
 Filter by **Unchanged** to see mods where the check found no moved texture links.
@@ -152,14 +171,18 @@ out. **Select all** toggles the whole list. When you search by filename or filte
 by result, **Select all shown** affects only visible mods. The count includes
 any selected mods hidden by the filter. Check the count before saving.
 
-Choose how to save the selected repairs.
+The check does not apply repairs. **Check again** starts a fresh scan. When
+eligible repairs are selected, **Save copies** is the suggested next step.
+Review flagged rows and choose how to save the selected repairs.
 
 - **Save copies** is the default. It leaves the originals unchanged. Click
   **Show report and copies** to find the report and the **Repaired** folder.
 - To replace files in place, close Marvel Rivals and leave Clean Test. Tick
-  **Replace original mods after fixing**, then click **Replace originals**.
-  Atelier backs up each original before replacing it. The checkbox resets
-  after use and when you choose a different folder.
+  **Replace original mods after fixing**. The button shows the exact count,
+  for example **Back up and replace 2 mods**. It includes selected mods hidden
+  by filters, but never copy-only archives. Click only if that count matches
+  what you want. Atelier backs up each original before replacing it. The
+  checkbox resets after use and when you choose a different folder.
 
 Open **Activity** to revisit individual results, reveal the saved copies or
 choose **Show backup** for a replaced mod. Conflicts and unverified results
@@ -173,7 +196,8 @@ and outcomes. Local paths and detailed tool output are omitted. Review the
 filenames before sharing the report.
 
 You can close Repatch while it runs. Reopen it from the menu or select the
-running job in **Activity** to see the same progress. If the check finishes
+running job in **Activity** to see the same progress. **Back to Activity**
+returns to that job, including any filter you set. If the check finishes
 while the window is closed, reopen Repatch to see the results.
 During the check, **Skip this mod** in **Activity** leaves the current original
 alone and continues with the next mod. **Cancel** discards the unfinished check.
@@ -203,7 +227,7 @@ an old mapping file to use this feature.
 
 ### Repatch one package
 
-Choose **Repatch a mod** from the menu and select a loose package, an archive or a folder.
+Choose **Menu → Repatch a mod → One package**. Choose a loose package, an archive or a folder.
 If the source contains several packages, select the one to repair. **Repatch** rebuilds
 supported material and texture overrides, repairs eligible cooked physics and mesh visibility,
 and restores PAK file names it can recover from the local game catalogue. The result shows
@@ -230,7 +254,14 @@ comma-separated mask per LOD for a single mesh. Bit zero corresponds to material
 
 ## Updates
 
-Atelier checks for the latest published release on every launch. **Later** only dismisses the current offer. To check again, use **Menu → Check for Atelier updates**. **Check for tool updates** in Settings only updates the modding tools.
+Atelier checks for an update on launch without interrupting your work. A dot on
+**Menu** means there’s an update or unread release notes. Choose **Review update**
+to see the available version or **What’s new** to read the installed version’s notes
+offline. **Later** keeps the offer in Menu. A download never restarts Atelier on its
+own. Save your edits before choosing **Restart and Update**.
+
+**Menu → Check for Atelier updates** asks for the latest version again.
+**Check for tool updates** in Settings only updates the modding tools.
 
 Choose **Download Update**, then **Restart and Update** when you’re ready. **Restart Later** lets
 you finish your work first. Compatible Windows updates download only changed
@@ -254,13 +285,24 @@ illustrated walkthrough from choosing a costume to exporting a mod.
    You can search for emotes, MVPs, sprays, nameplates, accessories and moods
    by their in-game display names or asset paths. Installed hero, form and
    costume names fill gaps in the catalogue.
-   **Continue editing** reopens the project’s latest edit.
+   Each search scope keeps its own words. **Back** and **Forward** restore
+   your search, filters, sort order and place in the grid.
+   **Continue editing** returns to the last saved edit or the exact part you
+   picked in Model Studio on this device. If that part has changed, Atelier
+   opens the costume folder instead. Unsaved changes aren’t restored.
 3. Open a material to change its settings. To repaint a texture, choose
    **Edit this asset**, then right-click the imported texture and select
    **Replace with Image** or open it in your image editor.
 4. Select the edits you want under **Mod tray** and enter a mod filename.
-5. Click **Review mod** and check the included assets. Under **Destination**,
-   choose **Export only** or **Export and install**, then confirm.
+   If the tray is empty, **Find an asset** takes you to the Library search.
+5. Click **Review mod**. Check the project, filename and included assets in
+   the side pane. Under **Destination**, choose **Export only** or
+   **Export and install**, then confirm. Opening the review does not build a mod.
+
+To start every review of this project with **Export only**, turn on
+**Menu → Settings → Export & tools → Project defaults → Start reviews with
+Export only**. This setting applies immediately on this device. You can
+still choose to install during review. Paths and keys require **Save**.
 
 If the filename already exists, **Keep both** returns you to **Review mod**
 with an available name such as `MyRecolour_2`. You can edit it before confirming.
@@ -269,7 +311,13 @@ Two mods with different filenames can still change the same game assets.
 
 Open **Activity** to see progress, results and warnings, or cancel work before
 files are written to their final destination. Interrupted jobs are recorded
-when you reopen the app.
+when you reopen the app. Entries marked **This session** are temporary.
+
+For an earlier export, choose **View this result** on its Activity row.
+It shows the recorded outcome, not your current selection. It does not
+repeat the build or install. If that job is no longer available, Atelier
+does not substitute the latest export. Choose **Review current export** to
+check the edits you have selected now.
 
 Deleted edits and their export options go to the project’s trash. Choose
 **Undo** within 10 seconds to restore the batch. Hover over the toast to pause
@@ -301,14 +349,21 @@ from the installed game. Choose a lobby rig in **Costume form**, or choose
 Spider-Oni's mask eyes, follow that form into Blender.
 
 Use **Showcase** for cel lighting and a styled backdrop. **Capture** can save a
-poster, spec sheet, turnaround sheet or turntable. Turning off **Showcase**
-restores the editable view.
+poster, spec sheet, turnaround sheet or turntable. **View output** previews the
+rendered file and lets you download it again. **Capture → View last output**
+keeps it available until you change models or close the view. A download
+request doesn't confirm where your browser saved the file. Turning off
+**Showcase** restores the editable view.
 
 - **Send to Blender (live)** imports the visible body and held weapons into an
-  open Blender scene with the bundled Atelier Live Bridge enabled.
+  open Blender scene with the bundled Atelier Live Bridge enabled. **Sent**
+  means the bridge acknowledged the import.
 - **Export portable .blend** saves a standalone scene with connected materials,
   packed images and deformation bones. Game physics and animation controls
-  are outside the scene export.
+  are outside the scene export. **Open requested** means Atelier asked
+  Blender to open the file, not that Blender loaded it. If Blender doesn't
+  open, choose **View output** to locate the saved file or **Open in Blender**
+  to retry without exporting again.
 - **Edit in Blender** opens a project mesh for changes you can bring back into
   the mod. To pack its newly decoded textures into the scene instead of adding
   project edits, turn off **Menu → Settings → Behaviour & motion → Add model textures to
@@ -487,7 +542,10 @@ skipped paths. Original S inputs and a batch record are kept in
 
 ## Animated nameplates
 An animated nameplate's **static fallback** can be edited as an image, but changing
-it does not replace the animated card. In Library, select the fallback and use
+it does not replace the animated card. **Quick preview → HUD frame** shows
+the banner mask without saving or changing the texture. The static fallback
+warning stays visible when the preset changes and before replacing an image.
+In Library or the preview, select the fallback and use
 **Find animated texture** to open its atlas page when Atelier verifies a single
 texture from the installed Spine atlas. Keep the atlas dimensions, transparency
 and sprite positions intact; a flat banner PNG is not a replacement for it.

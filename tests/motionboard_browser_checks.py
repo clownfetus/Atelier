@@ -9,6 +9,55 @@ from playwright.sync_api import expect
 from motionboard_fixtures import ASSET, details, bindings
 
 
+def check_plot_scrubbing(tab, report, checks):
+    """The plot is a scrub surface, except for its editable handles."""
+    before = tab.evaluate('_vfxSnapshot(vfxEditor)')
+    viewport = tab.viewport_size
+    row = tab.locator('.mb-track[data-track-key="3"]')
+    plot = row.locator('svg')
+    for width, height, zoom in ((1400, 900, 1), (1024, 768, 1.5), (720, 540, 2)):
+        tab.set_viewport_size({'width':width,'height':height})
+        row.locator('.mb-track-select').click()
+        if zoom != 1:
+            tab.get_by_label('Track height', exact=True).select_option(str(zoom))
+        plot.scroll_into_view_if_needed()
+        expect(tab.locator('#mb-play'), f'Zoom at {width}px must not scroll playback out of view').to_be_in_viewport(ratio=1)
+        box = plot.bounding_box()
+        assert abs(box['height'] - 64 * zoom) <= 1
+        assert plot.locator('[data-mb-point="2"]').evaluate("""key => {
+          const {x,y,width,height} = key.getBoundingClientRect();
+          return [-7,0,7].every(dx => document.elementFromPoint(x + width/2 + dx, y + height/2)?.closest('[data-mb-point]') === key);
+        }"""), f'Curve handle lost its hit area at {width}px'
+        y = box['y'] + 10
+        tab.mouse.move(box['x'] + box['width'] * .21, y)
+        tab.mouse.down()
+        try:
+            tab.mouse.move(box['x'] + box['width'] * .745, y, steps=4)
+            position = float(tab.locator('#mb-scrub').input_value())
+            assert abs(position - .75) < .004, (width, position)
+            actual = row.locator('.mb-playhead').bounding_box()['x']
+            assert abs(actual - box['x'] - box['width'] * .745) < 2
+        finally:
+            tab.mouse.up()
+        assert tab.evaluate('_vfxSnapshot(vfxEditor)') == before
+        plot.press('Home')
+        plot.press('ArrowRight')
+        expect(tab.locator('#mb-point')).to_have_value('2')
+        plot.press('Shift+ArrowUp')
+        assert tab.evaluate('_vfxSnapshot(vfxEditor)') != before
+        tab.locator('#mb-reset-point').evaluate('button=>button.click()')
+        assert tab.evaluate('_vfxSnapshot(vfxEditor)') == before
+        plot.press('Space')
+        tab.wait_for_function("Number(document.getElementById('mb-scrub').value)>.76")
+        plot.press('Space')
+        expect(tab.locator('#mb-play')).to_have_attribute('aria-pressed','false')
+        tab.screenshot(path=str(report/f'motionboard-track-{width}.png'),animations='disabled')
+    tab.get_by_label('Track height', exact=True).select_option('1')
+    tab.set_viewport_size(viewport)
+    tab.locator('#mb-scrub').press('Home')
+    checks.append('Plot dragging follows the pointer before release, with keyboard nudge, restore and playback at all three track heights')
+
+
 def run_motionboard_checks(page, context, url, report, checks):
     from atelier import config as C
     from atelier.handlers import vfx as V
@@ -68,6 +117,16 @@ def run_motionboard_checks(page, context, url, report, checks):
                 assert linked['rest'][0] == 'none', linked
             assert tab.evaluate('_vfxSnapshot(vfxEditor)') == before
             checks.append('Keyboard selection moves one matching static edge from the timeline label to its inspector, without editing the asset')
+            check_plot_scrubbing(tab, report, checks)
+            from studio_drag_probe import drag_probe
+            playhead = tab.locator('#mb-scrub')
+            drag_probe(tab, playhead, 'motionboard-ruler')
+            drag_probe(tab, playhead, 'motionboard-plot', handle=tab.locator('.mb-track[data-track-key="3"] svg'), y_ratio=.07)
+            playhead.press('Home')
+            playhead.press('c')
+            expect(tab.locator('[data-mb-compare="compare"]')).to_have_attribute('aria-pressed','true')
+            playhead.press('c')
+            expect(tab.locator('[data-mb-compare="edited"]')).to_have_attribute('aria-pressed','true')
             row=tab.locator('.mb-track[data-track-key="7"]')
             row.get_by_role('button',name='Move up',exact=False).click()
             row.get_by_role('button',name='Hide graph',exact=False).click()
@@ -97,10 +156,33 @@ def run_motionboard_checks(page, context, url, report, checks):
 
             select_opacity()
             svg=tab.locator('.mb-track[data-track-key="3"] svg')
-            point=svg.locator('[data-mb-point="2"]');bounds=point.bounding_box()
+            point=svg.locator('[data-mb-point="2"]')
+            point.scroll_into_view_if_needed()
+            point_steps = drag_probe(tab, tab.locator('#mb-value'), 'motionboard-point', handle=svg, point=point)
+            if point_steps:
+                for _ in range(point_steps):
+                    tab.locator('#vfx-undo').click()
+                assert tab.evaluate('vfxEditor.groups[1].stops[2][0]') == .5
+                point.scroll_into_view_if_needed()
+            bounds=point.bounding_box()
+            assert point.evaluate('el => { const r=el.getBoundingClientRect(); return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("[data-mb-point]")===el; }')
             tab.mouse.move(bounds['x']+bounds['width']/2,bounds['y']+bounds['height']/2)
-            tab.mouse.down();tab.mouse.move(bounds['x']+bounds['width']/2,bounds['y']-10,steps=3);tab.mouse.up()
-            assert tab.evaluate('vfxEditor.groups[1].stops[2][0]')!=.5
+            tab.mouse.down()
+            tab.mouse.move(bounds['x']+bounds['width']/2,bounds['y']-3)
+            # A held handle is still one edit after the keyboard coalescing window.
+            tab.evaluate('window.__realNow=Date.now; Date.now=()=>window.__realNow()+800')
+            try:
+                tab.mouse.move(bounds['x']+bounds['width']/2,bounds['y']-10,steps=3)
+            finally:
+                tab.mouse.up()
+                tab.evaluate('Date.now=window.__realNow; delete window.__realNow')
+            adjusted = tab.evaluate('vfxEditor.groups[1].stops[2][0]')
+            assert adjusted != .5
+            tab.locator('#vfx-undo').click()
+            assert tab.evaluate('vfxEditor.groups[1].stops[2][0]') == .5
+            tab.locator('#vfx-redo').click()
+            assert tab.evaluate('vfxEditor.groups[1].stops[2][0]') == adjusted
+            checks.append('A point drag spanning the keyboard coalescing window remains one undoable gesture')
             tab.locator('#mb-value').fill('.375')
             tab.locator('summary').filter(has_text='Gradient & numeric controls').click()
             legacy=tab.locator('[data-vfx-group="1"] input[data-vfx-stop="2"]')
@@ -219,6 +301,11 @@ def run_motionboard_checks(page, context, url, report, checks):
             }""")
             expect(tab.locator('#vfx-save')).to_be_in_viewport(ratio=1)
             expect(tab.locator('#mb-play')).to_be_in_viewport(ratio=1)
+            compare = tab.locator('[data-mb-compare="compare"]')
+            timeline = tab.locator('[data-mb-pane="timeline"]')
+            expect(timeline).to_be_in_viewport(ratio=1)
+            assert compare.bounding_box()['x'] + compare.bounding_box()['width'] <= timeline.bounding_box()['x']
+            tab.screenshot(path=str(report / 'motionboard-short-error.png'))
             tab.set_viewport_size({'width': 1400, 'height': 900})
             assert float(tab.locator('#mb-value').input_value())==.25 and tab.evaluate('_vfxDirty()')
             checks.append('A failed save keeps the full reason and Save control visible in a 375×225 window and retains the draft')

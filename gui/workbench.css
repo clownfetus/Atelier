@@ -89,6 +89,10 @@
 #tray-menu-btn,#tray-controls-toggle,#tray-include-all { background:transparent; }
 #sidebar-list { padding-inline:12px; }
 #sidebar-list .sb-item {
+  /* Keep every edit in the tab order and export model, but let the browser
+     skip offscreen thumbnails. The 36px thumb sets the row's content height. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 36px;
   padding-inline:4px;
   border:0;
   border-radius:0;
@@ -103,9 +107,10 @@
 #sidebar-list .sb-name { font:600 var(--studio-text-detail)/1.45 var(--studio-mono); }
 #sidebar-list .sb-sub { margin-top:2px; }
 #sidebar-list .sb-check { width:26px; }
-#sidebar #tray-composition { padding-block:4px; gap:0; background:none; border:0; }
-#sidebar .mod-comp-bar { height:2px; }
-#sidebar #tray-composition:has(.mod-comp-seg:only-child) { display:none; }
+/* Keep the filter controls in place when the selection drops from two types to one or none. */
+#sidebar #tray-composition { padding-block:4px; gap:2px; background:none; border:0; flex:none; }
+#sidebar .mod-comp-bar { height:4px; }
+#sidebar .mod-comp-legend { line-height:16px; }
 #sidebar #mod-tray-heroes .tray-hero-chip { min-height:30px; background:none; }
 #sidebar #mod-tray-heroes .tray-hero-chip::after { display:none; }
 #sidebar #mod-tray-heroes button.tray-hero-chip[aria-pressed=true] { background:var(--bg3); }
@@ -122,6 +127,15 @@
   padding:18px 8px;
   text-align:start;
   align-items:flex-start;
+}
+#sidebar .tray-find-asset {
+  min-height: var(--control-height, 36px);
+  border-radius: var(--shape-utility, 8px);
+}
+@media (max-height: 700px) {
+  #sidebar .sidebar-empty { padding-block: 8px; }
+  #sidebar .sidebar-empty > .empty-state-glyph { height: 32px; }
+  #sidebar .sidebar-empty > .empty-state-glyph > svg { width: 65px; }
 }
 
 @container library (max-width:560px) {
@@ -143,7 +157,7 @@
 #workspace.is-editing {
   display:grid;
   grid-template-columns:minmax(0,1fr) auto;
-  grid-template-rows:auto minmax(500px,1fr) auto;
+  grid-template-rows:auto minmax(314px,1fr) auto;
   align-items:center;
   padding:10px 12px 12px;
   gap:8px 16px;
@@ -170,7 +184,10 @@
 }
 #workspace.is-editing .workspace-steps li { flex:0 1 auto; white-space:nowrap; }
 #workspace.is-editing .workspace-steps li > span { width:20px; height:20px; }
-#workspace.is-editing #workspace-stage { grid-area:2 / 1 / 3 / -1; align-self:stretch; }
+#workspace.is-editing #workspace-stage { grid-area:2 / 1 / 3 / -1; align-self:stretch; min-height:0; min-width:0; }
+#workspace.is-editing #viewport-box { min-height:0; }
+#workspace.is-editing #viewport-box.is-assembly #viewport-materials { width:auto; }
+#workspace.is-editing #workspace-dock { min-width:0; }
 #workspace.is-editing #workspace-dock { grid-area:3 / 1 / 4 / -1; padding:8px 14px; }
 #workspace #viewport-box { --bg2:var(--md-sys-color-surface-container-low); }
 #workspace #viewport-head { min-height:54px; padding:6px 14px; }
@@ -267,11 +284,18 @@
 #workspace #viewport-foot #viewport-status { text-align:start; }
 #workspace #viewport-stage :is(#viewport-tools,#viewport-inspect-tools) { top:12px; }
 #workspace #viewport-stage :is(#viewport-tools,#viewport-inspect-tools) :is(button,summary) { box-shadow:none; }
-@media (max-width:900px) {
-  #workspace.is-editing { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(500px,1fr) auto; }
-  #workspace.is-editing .workspace-heading { grid-area:2 / 1; }
-  #workspace.is-editing #workspace-stage { grid-area:3 / 1; }
-  #workspace.is-editing #workspace-dock { grid-area:4 / 1; }
+@media (max-width:1070px), (max-height:700px) {
+  #workspace.is-editing { padding:4px 8px 8px; gap:4px 8px; }
+  #workspace.is-editing .workspace-steps { display:none; }
+  #workspace.is-editing .workspace-heading { grid-area:1 / 1 / 2 / -1; justify-content:end; }
+  #workspace.is-editing #workspace-dock { padding:4px 10px; gap:4px; }
+  #workspace.is-editing #viewport-head, #workspace.is-editing #viewport-foot { min-height:46px; padding:4px 10px; gap:6px; }
+  #workspace.is-editing #viewport-fit { padding-right:6px; }
+  #workspace.is-editing .workspace-slot { padding:4px 8px; min-height:46px; }
+  #workspace.is-editing #workspace-review { min-height:var(--control-height,34px); }
+  #workspace.is-editing #workspace-dock-status { flex-basis:0; }
+  #workspace.is-editing .workspace-dock-head { flex-wrap:nowrap; }
+  #viewport-head #viewport-inspector-mode { padding-inline:8px; }
 }
 @media (max-width:780px) {
   #workspace #viewport-materials { width:100%; }

@@ -3,9 +3,52 @@ from io import BytesIO
 from PIL import Image, ImageDraw
 from pathlib import Path
 from design_checks import measure_contrast
+from tray_motion_checks import run_tray_motion_checks
+
+
+def check_tray_filter_motion(tab):
+    # Inspect the first update, not the settled frame after an unwanted fold has gone.
+    result = tab.evaluate("""async () => {
+      const list = document.getElementById('sidebar-list'), search = document.getElementById('tray-search');
+      const ghosts = () => document.querySelectorAll('.polish-ghost.sb-item').length;
+      const slides = () => [...list.querySelectorAll('.sb-item')].filter(row => row.dataset.polishState).length;
+      const before = sidebarData;
+      sidebarData = Object.fromEntries(Array.from({length: 80}, (_, i) => ['row'+i, {
+        token:'row'+i, name:'material'+i, game_rel:'Fixture/material'+i, file_type:'material', selected:true
+      }]));
+      renderSidebar(); await Promise.resolve();
+      list.scrollTop = 600;
+      search.focus();
+      let broadcasts = 0;
+      const changed = () => broadcasts++;
+      window.addEventListener('atelier:project-assets', changed);
+      const rendered = new Promise((resolve, reject) => {
+        const observer = new MutationObserver(() => { clearTimeout(timer); observer.disconnect(); resolve(); });
+        const timer = setTimeout(() => { observer.disconnect(); reject(Error('Tray filter did not render')); }, 3000);
+        observer.observe(list, {childList:true});
+      });
+      search.value = 'material79'; search.dispatchEvent(new Event('input', {bubbles:true}));
+      await rendered;
+      const filtered = [list.querySelectorAll('.sb-item').length, ghosts(), slides(), document.activeElement === search];
+      AtelierTrayFilters.clear(); await Promise.resolve();
+      window.removeEventListener('atelier:project-assets', changed);
+      list.scrollTop = 0;
+      delete sidebarData.row79; renderSidebar(); await Promise.resolve();
+      const offscreen = ghosts();
+      const saved = sidebarData.row0;
+      delete sidebarData.row0; renderSidebar(); await Promise.resolve();
+      const removed = ghosts();
+      sidebarData = {row0:saved, ...sidebarData}; renderSidebar(); await Promise.resolve();
+      const restored = [ghosts(), slides()];
+      sidebarData = before; renderSidebar(); await Promise.resolve();
+      return {filtered, broadcasts, offscreen, removed, restored};
+    }""")
+    assert result == {'filtered': [1, 0, 0, True], 'broadcasts': 0, 'offscreen': 0, 'removed': 1, 'restored': [0, 0]}, result
+    tab.wait_for_function("!document.querySelector('.polish-ghost.sb-item')")
 
 
 def run_polish_checks(page, context, url, report, checks):
+    run_tray_motion_checks(context, url, report, checks)
     tab = context.new_page()
     errors = []
     tab.on('pageerror', lambda error: errors.append(str(error)))
@@ -75,12 +118,12 @@ loader.loadAsync=async()=>{const root=new THREE.Group(),material=new THREE.MeshS
         }""")
         tab.locator('#grid-area .card').click(); tab.wait_for_selector('#library-hero.has-art')
         assert 'Fixture hero' in tab.locator('#library-hero h2').inner_text()
-        assert tab.locator('html').get_attribute('data-library-direction') == 'forward'
+        assert tab.locator('#grid-area').get_attribute('data-library-direction') == 'forward'
         transition_names_cleared = "() => [...document.querySelectorAll('[style]')].every(node => !node.style.viewTransitionName)"
         tab.wait_for_function(transition_names_cleared, timeout=3000)
         tab.locator('#btn-back').click(); tab.wait_for_selector('.hero-portrait.loaded')
         tab.wait_for_function("document.getElementById('grid-area').getAttribute('aria-busy')==='false' && nav.path==='Characters'")
-        assert tab.locator('html').get_attribute('data-library-direction') == 'back'
+        assert tab.locator('#grid-area').get_attribute('data-library-direction') == 'back'
         tab.wait_for_function(transition_names_cleared, timeout=3000)
         tab.evaluate("pushNav({path:'Characters/1029/1029001'})"); tab.wait_for_selector('#grid-area .card.imported')
         tab.wait_for_selector('#library-hero.has-art')
@@ -154,6 +197,9 @@ loader.loadAsync=async()=>{const root=new THREE.Group(),material=new THREE.MeshS
         tab.locator('#search-input').fill('')
         tab.locator('#search-scope').click()
         checks.append('A dismissed toast leaves its slot at once and folds away from an inert layer, with no fade; typing that keeps a folder empty does not replay its empty-state entrance')
+
+        check_tray_filter_motion(tab)
+        checks.append('Mod tray filtering preserves focus without sliding rows or copying filtered edits; only visible deletions fold and Undo clears them')
 
         tab.evaluate("""() => {
           sidebarData={m:{token:'m',game_rel:'Fixture/MI_Fixture',name:'Material fixture',file_type:'material',selected:true,ui_preview:{colors:[[.8,.1,.2,1],[.2,.4,.7,1]]}},
@@ -272,7 +318,7 @@ loader.loadAsync=async()=>{const root=new THREE.Group(),material=new THREE.MeshS
         tab.evaluate("""() => {
           const grid=document.querySelector('#grid-area .grid');
           const first=grid.querySelector('.card');first.title='First folder';
-          const second=first.cloneNode(true);second.title='Second folder';second.querySelector('.card-name').textContent='Second folder';grid.append(second);
+          const second=first.cloneNode(true);second.title='Second folder details';second.querySelector('.card-name').textContent='Second folder';grid.append(second);
         }""")
         first, second = tab.locator('#grid-area .card').nth(0), tab.locator('#grid-area .card').nth(1)
         tab.mouse.move(1, 1)
@@ -283,13 +329,13 @@ loader.loadAsync=async()=>{const root=new THREE.Group(),material=new THREE.MeshS
         first.focus()
         tab.wait_for_selector('#atelier-tooltip:visible')
         second.hover()
-        tab.wait_for_function("document.querySelector('#atelier-tooltip:not([hidden])')?.textContent==='Second folder'")
+        tab.wait_for_function("document.querySelector('#atelier-tooltip:not([hidden])')?.textContent==='Second folder details'")
         assert second.get_attribute('aria-describedby') == 'atelier-tooltip'
         assert 'atelier-tooltip' not in (first.get_attribute('aria-describedby') or '')
         bounds, popup = second.bounding_box(), tab.locator('#atelier-tooltip').bounding_box()
         assert abs(bounds['x']-popup['x']) < 2, (bounds,popup)
         tab.keyboard.press('Escape')
-        assert second.get_attribute('title') == 'Second folder'
+        assert second.get_attribute('title') == 'Second folder details'
         checks.append('Folder hover popups follow the pointer even while the first card retains keyboard focus; titles and descriptions restore on dismissal')
         checks.append('Polished character library fits dark/light at 1024×768 and 1400×900 without horizontal overflow')
     finally:

@@ -10,6 +10,7 @@
     if (sizes.has(saved?.size)) prefs.size = saved.size;
     if (sorts.has(saved?.sort)) prefs.sort = saved.sort;
   } catch (_) {}
+  let orderBy = prefs.sort;
   let type = 'all', status = 'all', callbacks = {}, previewDialog, previewOpener, previewReveal, previewReturn;
   let hudModulePromise = null;
   const UI_TEXTURE_RE = /(?:^|\/)(?:ui|nameplates?|sprays?|crosshairs?|reticles?)(?:\/|$)|(?:nameplateframe|playerheadframe|herohead|herogallery|killicon|item_kill|item_herohead|lordicon|abilityicon|skillicon|crosshair|reticle)/i;
@@ -34,7 +35,7 @@
   }
   const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
   function sort(cards, {home = false} = {}) {
-    const recommended = prefs.sort === 'recommended';
+    const recommended = orderBy === 'recommended';
     const roles = window.AtelierFolderEmblems?.roles;
     const coloured = [], featured = [], rest = [];
     for (const card of cards) {
@@ -51,20 +52,27 @@
       b.type === 'asset' ? b.displayName || b.label : b.label);
     const folders = (a, b) => Number(b.type === 'folder') - Number(a.type === 'folder');
     const compare = (a, b) => folders(a, b) ||
-      (prefs.sort === 'type' ? collator.compare(a.file_type || '', b.file_type || '') :
-        prefs.sort === 'edited' ? Number(!!b.imported) - Number(!!a.imported) : 0) ||
-      (prefs.sort === 'name-desc' ? -name(a, b) : name(a, b));
+      (orderBy === 'type' ? collator.compare(a.file_type || '', b.file_type || '') :
+        orderBy === 'edited' ? Number(!!b.imported) - Number(!!a.imported) : 0) ||
+      (orderBy === 'name-desc' ? -name(a, b) : name(a, b));
     return coloured.sort(compare).concat(rest.sort(compare));
   }
   function persist() {
     try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch (_) {}
   }
-  function resetFilters(notify = true) {
-    type = status = 'all';
-    for (const id of ['library-type', 'library-status']) {
-      const control = document.getElementById(id); if (control) control.value = 'all';
-    }
-    syncFilterControls('');
+  function snapshot() {
+    return {type, status, sort:orderBy};
+  }
+  function restore(state = {}) {
+    const field = id => document.getElementById('library-' + id);
+    field('type').value = type = state.type || 'all';
+    field('status').value = status = state.status || 'all';
+    // History isn't a preference change: don't persist an old sort on Back.
+    if (sorts.has(state.sort)) field('sort').value = orderBy = state.sort;
+    syncFilterControls(window.AtelierSearch?.query());
+  }
+  function resetFilters(notify = true, projectChanged = false) {
+    restore(projectChanged ? {sort:prefs.sort} : {});
     if (notify) callbacks.change?.();
   }
   function hasFilters() { return type !== 'all' || status !== 'all'; }
@@ -92,17 +100,36 @@
     });
     order.addEventListener('change', () => {
       if (!sorts.has(order.value)) return;
-      prefs.sort = order.value; persist(); callbacks.change?.();
+      orderBy = prefs.sort = order.value; persist(); callbacks.change?.();
     });
     document.getElementById('library-type').addEventListener('change', e => { type = e.target.value; callbacks.change?.(); });
     document.getElementById('library-status').addEventListener('change', e => { status = e.target.value; callbacks.change?.(); });
     document.getElementById('library-clear').addEventListener('click', () => {
       const restoreFocus = document.activeElement === document.getElementById('library-clear');
       const destination = type !== 'all' ? 'library-type' : status !== 'all' ? 'library-status' : 'search-input';
-      document.getElementById('search-input').value = ''; resetFilters();
+      if (window.AtelierSearch?.scope() !== 'everywhere') document.getElementById('search-input').value = '';
+      resetFilters();
       if (restoreFocus) document.getElementById(destination).focus();
     });
-    document.getElementById('grid-area').addEventListener('keydown', onKey);
+    const area = document.getElementById('grid-area');
+    area.addEventListener('keydown', onKey);
+    // A dialog may hand back a connected but scrolled-away opener. Wait for
+    // the normal grid positioning pass before correcting a clipped focus ring.
+    area.addEventListener('focusin', event => {
+      const button = event.target;
+      if (!button.matches('.card, .library-preview-button')) return;
+      // The virtualiser owns focus while recycling rows. Re-centring its old
+      // offscreen tab stop here would undo a deliberate scroll on resize.
+      if (button.closest('.grid')?._libraryWindow && (!event.relatedTarget || area.contains(event.relatedTarget))) return;
+      const offset = area.scrollTop;
+      requestAnimationFrame(() => {
+        if (document.activeElement === button && area.scrollTop === offset) reveal(button);
+      });
+    });
+    if (window.ResizeObserver) new ResizeObserver(() => {
+      const active = document.activeElement;
+      if (area.contains(active) && active.matches('button.card') && !active.closest('.grid')?._libraryWindow) reveal(active);
+    }).observe(area);
   }
   function supportsPreview(card) {
     return !!(card.thumbnail || card.type === 'asset' && ['texture', 'mesh'].includes(card.file_type) ||
@@ -132,6 +159,62 @@
     preview.addEventListener('click', () => callbacks.preview?.(card, preview));
     wrapper.append(preview);
     return wrapper;
+  }
+  // Capture the same coordinates on either side of the virtual window budget.
+  // A scrolled-away roving tab stop is not a useful destination on return.
+  function capture(area) {
+    const pane = area.getBoundingClientRect();
+    const cards = [...area.querySelectorAll('button.card[data-library-path]')];
+    const visible = cards.map((button, index) => ({
+      button, rect:button.getBoundingClientRect(),
+      index:Number(button.closest('[data-library-index]')?.dataset.libraryIndex ?? index),
+    })).filter(({rect}) => rect.bottom > pane.top && rect.top < pane.bottom);
+    const anchor = visible[0];
+    if (!anchor) return null;
+    const target = visible.find(({button}) => button.tabIndex === 0)
+      || visible.find(({rect}) => rect.top >= pane.top && rect.bottom <= pane.bottom) || anchor;
+    return {
+      offset:area.scrollTop, path:anchor.button.dataset.libraryPath, delta:pane.top - anchor.rect.top,
+      focusPath:target.button.dataset.libraryPath, focusIndex:target.index,
+      explorerOffset:document.getElementById('explorer').scrollTop,
+    };
+  }
+  function resolvePath(cards, path, position) {
+    if (!path || path === '__first__') return path;
+    const exact = cards.find(card => card.game_rel === path || card.rel_path === path);
+    // An expired result may expose its closest neighbour but must never open it.
+    const target = exact || cards[Math.min(position?.focusIndex ?? 0, cards.length - 1)];
+    return target?.rel_path || target?.game_rel || path;
+  }
+  function reveal(button) {
+    if (!button?.isConnected || !button.getClientRects().length) return;
+    // This also scrolls the outer pane on short Home layouts. Unlike a raw
+    // scrollTop, nearest leaves a still-visible anchor alone after reflow.
+    const rect = button.getBoundingClientRect(), pane = document.getElementById('grid-area').getBoundingClientRect();
+    const explorer = document.getElementById('explorer').getBoundingClientRect();
+    if (rect.top < Math.max(pane.top, explorer.top, 0) || rect.bottom > Math.min(pane.bottom, explorer.bottom, innerHeight))
+      button.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
+  }
+  function restorePosition(area, position, focus) {
+    const grid = area.querySelector('.grid');
+    if (position && grid && !grid._libraryWindow) {
+      const anchor = [...grid.querySelectorAll('button.card')].find(card => card.dataset.libraryPath === position.path);
+      if (anchor) area.scrollTop += anchor.getBoundingClientRect().top - area.getBoundingClientRect().top + position.delta;
+    }
+    if (!focus) return;
+    if (position) document.getElementById('explorer').scrollTop = position.explorerOffset || 0;
+    if (!grid) {
+      const clear = document.getElementById('library-clear');
+      (clear.hidden ? document.getElementById('search-input') : clear).focus();
+      return;
+    }
+    const button = grid.querySelector('button.card[tabindex="0"]');
+    if (!button) return;
+    if (position) {
+      button.dataset.libraryReturn = '';
+      button.addEventListener('blur', () => delete button.dataset.libraryReturn, {once:true});
+    }
+    reveal(button);
   }
   function ready(grid, focusPath) {
     const buttons = [...grid.querySelectorAll('button.card')];
@@ -170,6 +253,12 @@
   }
   function closePreview() { if (previewDialog?.open) previewDialog.close(); }
   let previewState = null;
+  // One in-memory view bookmark. Never bring pixels or a comparison across projects.
+  let lastTextureView = null;
+  function previewPan() {
+    const stage = previewElement('stage');
+    return [stage.scrollLeft, stage.scrollTop];
+  }
   const previewElement = id => document.getElementById('library-preview-' + id);
 
   function previewLayers(state) {
@@ -255,6 +344,11 @@
     readout.textContent = `${size} · (${px}, ${py}) ${hex} · A ${a}`;
   }
 
+  function clearPreviewPin() {
+    if (previewState) previewState.pinPending = false;
+    window.AtelierMotion?.choiceDetent?.clear(previewElement('wipe-wrap'));
+  }
+
   function renderPreview() {
     const state = previewState;
     if (!state) return;
@@ -264,8 +358,16 @@
     if (!imageMissing && state.channel !== 'rgb') layers.forEach(layer => requestPreviewPixels(state, layer));
     const pixelsMissing = !imageMissing && state.channel !== 'rgb' && layers.find(layer => !layer.pixels);
     const blocked = imageMissing || pixelsMissing;
+    // Hiding the frame to decode channels collapses its scroll area.
+    if (blocked && !frame.hidden) state.pan ??= previewPan();
     frame.hidden = !!blocked;
-    retry.hidden = !(imageMissing?.status === 'error' || imageMissing?.status === 'timeout' || pixelsMissing?.pixelError);
+    const hideRetry = !(imageMissing?.status === 'error' || imageMissing?.status === 'timeout' || pixelsMissing?.pixelError);
+    // Hand off focus before hiding Retry. A late response must not move it again.
+    if (hideRetry && previewDialog.open && document.activeElement === retry) {
+      previewElement('close').focus({preventScroll:true});
+    }
+    retry.hidden = hideRetry;
+    if (!retry.hidden) clearPreviewPin();
     if (imageMissing) {
       const name = imageMissing === state.original ? 'Original preview' : 'Preview';
       message.textContent = imageMissing.status === 'error' ? `${name} unavailable.`
@@ -284,9 +386,26 @@
       previewElement('wipe-wrap').hidden = state.compare !== 'wipe';
       frame.classList.toggle('is-wipe', state.compare === 'wipe');
       resizePreviewFrame();
+      if (state.pan) {
+        previewElement('stage').scrollTo(...state.pan);
+        state.pan = null;
+      }
+      if (state.pinPending && state.compare === 'wipe') {
+        state.pinPending = false;
+        const wrap = previewElement('wipe-wrap');
+        window.AtelierMotion?.choiceDetent?.mark(wrap, wrap.querySelector('.lp-wipe-line'));
+      }
       renderHudMockup(state);
     }
     updatePixelReadout();
+  }
+
+  function previewCaption(state, hint = '') {
+    if (state !== previewState) return;
+    const scope = state.staticFallback ? 'Static fallback. The animation uses a separate atlas. ' : '';
+    const text = scope + (hint ? 'Preview only · ' + hint : state.baseCaption);
+    const caption = previewDialog.querySelector('.library-preview-footer > span');
+    if (caption.textContent !== text) caption.textContent = text;
   }
 
   async function renderHudMockup(state) {
@@ -309,10 +428,11 @@
       const img = state.edited?.image;
       const info = mod.renderHudOverlay(overlay, state.hudPreset, img?.naturalWidth || 0, img?.naturalHeight || 0);
       overlay.hidden = false;
-      const captionEl = previewDialog?.querySelector('.library-preview-footer span');
-      if (captionEl && info?.caption) captionEl.textContent = info.caption;
+      previewCaption(state, info?.caption);
     } catch (_) {
+      if (state !== previewState || !state.hudOn) return;
       overlay.hidden = true;
+      previewCaption(state, 'HUD frame unavailable. The source image is unchanged.');
     }
   }
 
@@ -325,7 +445,7 @@
       clearTimeout(layer.timer);
       layer.status = 'loaded';
       renderPreview();
-      if (layer === state.edited && !image.hidden) {
+      if (layer === state.edited && !image.hidden && !state.inspected) {
         previewReveal?.destroy();
         previewReveal = window.AtelierPolish?.play(image, [{clipPath: 'inset(0 0 100% 0)'}, {clipPath: 'inset(0)'}],
           window.AtelierMotion.unfoldMs, window.AtelierMotion.ease.unfold);
@@ -343,6 +463,12 @@
   }
 
   function clearPreview() {
+    clearPreviewPin();
+    if (previewState) {
+      const {isTexture, path, project, zoom, wipe, pan} = previewState;
+      lastTextureView = isTexture && path ? {project, path, zoom, wipe, pan:pan || previewPan()} : null;
+      previewElement('frame').hidden = true;
+    }
     previewState?.abort.abort();
     for (const layer of [previewState?.edited, previewState?.original].filter(Boolean)) {
       clearTimeout(layer.timer);
@@ -382,10 +508,7 @@
       hudBtn.setAttribute('aria-pressed', String(!!previewState.hudOn));
     }
     if (hudPreset) hudPreset.hidden = !(previewState.isUi && previewState.hudOn);
-    if (!previewState.hudOn && previewState.baseCaption) {
-      const captionEl = previewDialog?.querySelector('.library-preview-footer span');
-      if (captionEl) captionEl.textContent = previewState.baseCaption;
-    }
+    if (!previewState.hudOn) previewCaption(previewState);
     previewElement('stage').classList.toggle('is-checker', previewState.checker);
     renderPreview();
   }
@@ -402,10 +525,12 @@
       if (replacement) replacement.focus({preventScroll: true});
       else if (!grid?._libraryWindow?.focusPath(key)) document.getElementById('search-input')?.focus({preventScroll: true});
     }
+    const active = document.activeElement;
+    if (active?.closest('#grid-area')) reveal(active);
     previewOpener = previewReturn = null;
   }
 
-  function previewImage({label, path, src, caption, isTexture = false, originalSrc = '', actions = []}, opener) {
+  function previewImage({label, path, src, caption, isTexture = false, staticFallback = false, originalSrc = '', actions = []}, opener) {
     if (!previewDialog) {
       previewDialog = document.createElement('dialog'); previewDialog.id = 'library-preview';
       previewDialog.setAttribute('aria-labelledby', 'library-preview-title');
@@ -422,7 +547,7 @@
           '<div class="lp-group" id="library-preview-compare-group" role="group" aria-label="Compare original and edited" hidden>' +
             '<button type="button" class="lp-btn" data-compare="edited" aria-pressed="true">Edited</button>' +
             '<button type="button" class="lp-btn" data-compare="original" aria-pressed="false">Original</button>' +
-            '<button type="button" class="lp-btn" data-compare="wipe" aria-pressed="false">Wipe</button>' +
+            '<button type="button" class="lp-btn" data-compare="wipe" aria-pressed="false">Compare</button>' +
           '</div>' +
           '<div class="lp-group" role="group" aria-label="Zoom">' +
             '<button type="button" class="lp-btn" data-zoom="fit" aria-pressed="true">Fit</button>' +
@@ -448,7 +573,7 @@
           '</div>' +
           '<p class="library-preview-message" id="library-preview-message" role="status"></p>' +
         '</div>' +
-        '<div class="library-preview-footer"><span></span><div class="lp-footer-actions"><div id="library-preview-actions"></div><button type="button" class="btn" id="library-preview-retry">Retry preview</button></div></div>';
+        '<div class="library-preview-footer"><span role="status"></span><div class="lp-footer-actions" role="group" aria-label="Texture actions"><div id="library-preview-actions"></div><button type="button" class="btn" id="library-preview-retry">Retry preview</button></div></div>';
       document.body.append(previewDialog);
       previewElement('close').addEventListener('click', closePreview);
       previewDialog.addEventListener('click', e => { if (e.target === previewDialog) closePreview(); });
@@ -456,10 +581,14 @@
         const btn = event.target.closest('button');
         const state = previewState;
         if (!btn || !state) return;
+        previewReveal?.destroy(); previewReveal = null;
+        state.inspected = true;
+        clearPreviewPin();
         if (btn.dataset.channel) state.channel = btn.dataset.channel;
         else if (btn.dataset.zoom) state.zoom = btn.dataset.zoom;
         else if (btn.dataset.compare) {
           if (!state.original) return;
+          state.pinPending = btn.dataset.compare === 'wipe' && state.compare !== 'wipe';
           state.compare = btn.dataset.compare;
           if (state.compare !== 'edited' && !state.original.status) loadPreviewLayer(state, state.original);
         } else if (btn.id === 'library-preview-checker') state.checker = !state.checker;
@@ -471,7 +600,12 @@
         previewState.hudPreset = event.target.value;
         renderHudMockup(previewState);
       });
+      const sourceButton = key => previewElement('compare-group').querySelector('[data-compare="' + key + '"]');
+      window.AtelierCompare?.bind({edited:sourceButton('edited'), original:sourceButton('original'),
+        compare:sourceButton('wipe'), range:previewElement('wipe')});
+      previewElement('wipe').addEventListener('pointerdown', clearPreviewPin);
       previewElement('wipe').addEventListener('input', event => {
+        clearPreviewPin();
         if (!previewState) return;
         previewState.wipe = Number(event.target.value);
         previewElement('frame').style.setProperty('--preview-split', `${previewState.wipe}%`);
@@ -505,7 +639,14 @@
         clearPreview();
         restorePreviewFocus();
       });
-      previewDialog.addEventListener('keydown', e => { if (e.key === 'Escape') e.stopPropagation(); });
+      previewDialog.addEventListener('keydown', e => {
+        if (e.key === 'Escape') e.stopPropagation();
+        // Native Tab can leave the window when artwork has only one stop.
+        if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey &&
+            e.target === previewElement('close') && window.AtelierModal?.focusables(previewDialog).length === 1) {
+          e.preventDefault();
+        }
+      });
     }
     clearPreview();
     previewReturn?.button.removeAttribute('data-preview-active');
@@ -517,8 +658,11 @@
 
     const img = previewElement('edited').querySelector('img');
     img.alt = label;
+    const project = window.atelierProject?.();
+    const view = isTexture && path && lastTextureView?.project === project && lastTextureView?.path === path ? lastTextureView : null;
     previewState = {
-      isTexture,
+      project, pan:view?.pan, inspected:!!view,
+      isTexture, staticFallback,
       isUi: isTexture && isUiTexture(path),
       hudOn: false,
       hudPreset: '',
@@ -529,13 +673,13 @@
         canvas: previewElement('original-canvas') } : null,
       channel: 'rgb',
       compare: 'edited',
-      zoom: 'fit',
-      wipe: 50,
+      zoom: view?.zoom || 'fit',
+      wipe: view?.wipe ?? 50,
       checker: false,
       abort: new AbortController(),
     };
-    previewElement('wipe').value = '50';
-    previewElement('frame').style.setProperty('--preview-split', '50%');
+    previewElement('wipe').value = String(previewState.wipe);
+    previewElement('frame').style.setProperty('--preview-split', previewState.wipe + '%');
     const actionHost = previewElement('actions');
     actionHost.replaceChildren();
     for (const act of actions) {
@@ -551,7 +695,7 @@
     }
     previewElement('title').textContent = label;
     previewElement('path').textContent = path;
-    previewDialog.querySelector('.library-preview-footer span').textContent = caption;
+    previewCaption(previewState);
     syncPreviewToolbar();
     if (!previewDialog.open) previewDialog.showModal();
     previewElement('stage').scrollTo(0, 0);
@@ -598,5 +742,6 @@
   });
 
   window.AtelierLibraryTools = Object.freeze({init, matches, filter, sort, resetFilters, hasFilters,
+    snapshot, restore, capture, resolvePath, restorePosition,
     decorate, ready, supportsPreview, previewImage, closePreview, reloadPreviewTexture});
 })();

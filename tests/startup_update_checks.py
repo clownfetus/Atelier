@@ -1,7 +1,13 @@
-"""Startup never waits for the GitHub release check, and its offer still appears once answered."""
+"""Startup never waits for the release check or interrupts the current task."""
+from lifecycle_browser_checks import (check_draft_notice, check_first_run, check_optional_discovery,
+                                      check_task_menu, review_update)
 
 
 def run_startup_update_checks(context, url, report, checks):
+    check_optional_discovery(context, url, checks)
+    check_first_run(context, url, report, checks)
+    check_draft_notice(context, url, checks)
+    check_task_menu(context, url, report, checks)
     tab = context.new_page()
     held, errors = [], []
     tab.on('pageerror', lambda error: errors.append(str(error)))
@@ -12,15 +18,18 @@ def run_startup_update_checks(context, url, report, checks):
         tab.wait_for_selector('#grid-area .folder-card, #grid-area .card')
         assert held, 'the release check was never requested'
         assert tab.locator('#update-overlay.active').count() == 0
+        tab.locator('#menu-btn').focus()
         held[0].fulfill(json={'available': True, 'tag': '9.9.9', 'manual': True})
-        tab.wait_for_selector('#update-overlay.active')
+        tab.wait_for_selector('#menu-btn[data-update]', timeout=5000)
+        assert tab.locator('#menu-btn').evaluate("el => el === document.activeElement")
+        review_update(tab)
         assert '9.9.9' in tab.locator('#update-tag').inner_text()
         assert tab.evaluate("getComputedStyle(document.getElementById('update-overlay')).zIndex") == '250'
         tab.screenshot(path=str(report / 'startup-update-offer.png'))
         tab.locator('#update-later').click()
         tab.wait_for_function("!document.getElementById('update-overlay').classList.contains('active')")
         assert not errors, errors
-        checks.append('Startup shows the library while the release check is pending; the update offer appears once it answers')
+        checks.append('Startup shows the library while the release check is pending; a quiet menu offer preserves focus until opened')
     finally:
         tab.close()
 
@@ -31,10 +40,10 @@ def run_startup_update_checks(context, url, report, checks):
     try:
         picker.goto(url)
         picker.wait_for_selector('#project-overlay.active')
-        picker.wait_for_selector('#update-overlay.active')
-        picker.locator('#update-later').click()
+        picker.wait_for_selector('#menu-btn[data-update]', state='attached')
+        assert not picker.locator('#update-overlay.active').count()
         assert picker.locator('#project-overlay.active').count() == 1
-        checks.append('Update offer appears above an empty project picker without requiring project creation')
+        checks.append('A pending update leaves the first project picker in charge')
     finally:
         picker.close()
 
@@ -194,7 +203,7 @@ def run_mod_repair_checks(context, url, report, checks):
         replace.uncheck()
         assert result.get_by_role('checkbox', name='Hat.7z').is_checked()
         replace.check()
-        assert fix.inner_text() == 'Replace originals'
+        assert fix.inner_text() == 'Back up and replace 1 mod'
         assert body.evaluate('node => node.scrollWidth <= node.clientWidth')
         page.screenshot(path=str(report / 'repatch-replace-originals.png'), animations='disabled')
         fix.click()
@@ -272,18 +281,25 @@ def _check_live_repatch(page, report, checks):
         assert bar.evaluate('el => [el.value, el.max]') == [job['current'] - 1, 4]
         assert check.is_disabled() and fix.is_disabled() and panel.locator('#repatch-pick-folder').is_disabled()
 
+    page.set_viewport_size({'width': 1024, 'height': 768})
+    page.emulate_media(reduced_motion='reduce')
     open_menu()
     panel.locator('#repatch-pick-folder').click()
     expect(panel.locator('#repatch-file')).to_have_text(folder)
+    chrome = panel.locator('.repatch-head')
+    before = [node.bounding_box()['y'] for node in (chrome, check, fix)]
     check.click()
     progress()
+    scanning = [node.bounding_box()['y'] for node in (chrome, check, fix)]
+    assert all(abs(x - y) <= 1 for x, y in zip(before, scanning)), (before, scanning)
     panel.locator('#repatch-close').click()
     open_menu()
     progress()
     panel.locator('#repatch-close').click()
     activity.click()
     row.get_by_role('button', name='Skip this mod').click()
-    expect(row.locator('.job-count')).to_have_text('3 / 4')
+    expect(row.locator('.job-count')).to_have_text('2 of 4 processed')
+    assert activity.locator('.activity-ring').evaluate("el=>el.style.getPropertyValue('--job-progress')") == '50%'
     expect(panel).to_be_hidden()
     assert actions == [('folder-check', 'skip_mod', {'token': 'gloves'})]
     page.screenshot(path=str(report / 'repatch-activity.png'), animations='disabled')
@@ -292,10 +308,10 @@ def _check_live_repatch(page, report, checks):
     job.update(stage='Scanning material imports (32/64).')
     progress()
     page.keyboard.press('Escape')
-    expect(activity).to_be_focused()
-    activity.click()
+    expect(row.get_by_role('button', name='Open Repatch')).to_be_focused()
     job.update(current=4, stage='Checking Outfit.utoc…')
-    expect(row.locator('.job-count')).to_have_text('4 / 4')
+    expect(row.locator('.job-count')).to_have_text('3 of 4 processed')
+    assert activity.locator('.activity-ring').evaluate("el=>el.style.getPropertyValue('--job-progress')") == '75%'
     row.get_by_role('button', name='Open Repatch').press('Enter')
     progress()
     page.screenshot(path=str(report / 'repatch-resumed.png'), animations='disabled')
@@ -311,6 +327,9 @@ def _check_live_repatch(page, report, checks):
     open_menu()
     expect(panel.locator('#repatch-file')).to_have_text(folder)
     expect(result.locator('label').filter(has_text='Outfit.utoc')).to_contain_text('2 texture links')
+    ready = [node.bounding_box()['y'] for node in (chrome, check, fix)]
+    assert all(abs(x - y) <= 1 for x, y in zip(before, ready)), (before, ready)
+    assert panel.locator('.repatch-body').evaluate('el => el.scrollHeight >= el.clientHeight && el.getBoundingClientRect().bottom <= innerHeight')
     filters = result.get_by_role('combobox', name='Filter repair results')
     filters.select_option('Unchanged')
     unchanged = result.locator('.repatch-mod-list > div > span')
@@ -319,7 +338,7 @@ def _check_live_repatch(page, report, checks):
     filters.select_option('All')
     expect(fix).to_have_text('Save copies')
     panel.locator('#repatch-replace-folder').check()
-    expect(fix).to_have_text('Replace originals')
+    expect(fix).to_have_text('Back up and replace 1 mod')
     expect(fix).to_be_enabled()
     fix.click()
     result.get_by_text('1 mod replaced').wait_for()
@@ -344,7 +363,7 @@ def _check_live_repatch(page, report, checks):
     row.get_by_role('button', name='Open Repatch').click()
     job.update(state='cancelled', can_cancel=False, result={
         'ok': False, 'cancelled': True, 'error': 'Operation cancelled.'})
-    expect(result).to_have_text('Operation cancelled.')
+    expect(result).to_have_text('Operation cancelled. Check Activity before starting again.')
     assert check.is_enabled() and fix.is_disabled()
     assert len(posts) == 2 and actions[1:] == [('other-check', 'cancel', {})]
     assert set(polls) == {'folder-check', 'other-check'}, polls

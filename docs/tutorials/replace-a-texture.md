@@ -24,7 +24,9 @@ A replacement is saved as your project’s image, not as a reversible Colour reg
 ## Replace the image and check it on the model
 
 1. Right-click the same texture card again and choose **Replace with Image**.
-   Open `teal-copper-stripes.png`. Atelier saves the replacement in your project.
+   Open `teal-copper-stripes.png`. Check the image and the destination in the
+   preview, then choose **Replace** to save it to your project. **Cancel**
+   keeps the current edit.
 2. Search for `Magik` and choose her entry under **Heroes**. Hover over the
    first **Magik** costume and click **Preview 001 — Magik**.
 3. Wait for **Materials ready** in Model Studio. In **Assembly View**, select

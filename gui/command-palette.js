@@ -90,7 +90,7 @@
           if (!result.ok) window.toast?.(result.error || 'Could not open the export folder.', 'warning');
         } catch (_) { window.toast?.('Could not open the export folder.', 'warning'); }
       } },
-      { group: 'Tools', icon: 'book-open', label: 'What’s new…', keywords: 'changelog release notes', action: () => window.AtelierChangelog?.show() },
+      { group: 'Tools', icon: 'sparkles', label: 'What’s new…', keywords: 'changelog release notes', action: () => window.AtelierChangelog?.show() },
       { group: 'Tools', icon: 'keyboard', label: 'Keyboard shortcuts…', shortcut: '?', keywords: 'keys hotkeys help', action: () => openShortcuts() },
     ];
     const assets = window.AtelierAssetEditors?.projectAssets?.() || [];
@@ -175,19 +175,17 @@
   }
 
   function updatePreview(cmd) {
-    const modal = cmdOverlay?.querySelector('.cmd-modal');
     const pane = cmdOverlay?.querySelector('#cmd-preview');
-    if (!modal || !pane) return;
+    if (!pane) return;
     const asset = cmd?.asset;
     if (!asset) {
+      window.AtelierMotion?.unfoldStop?.(pane);
       pane.hidden = true;
       pane.replaceChildren();
-      modal.classList.remove('has-preview');
       return;
     }
     const wasHidden = pane.hidden;
     pane.hidden = false;
-    modal.classList.add('has-preview');
     pane.replaceChildren();
 
     const typeRow = document.createElement('div');
@@ -239,9 +237,8 @@
     path.textContent = asset.game_rel || '';
 
     pane.append(typeRow, stage, title, meta, path);
-    if (wasHidden && window.AtelierMotion?.unfold && window.AtelierMotionPolicy?.allows(1) !== false) {
-      try { window.AtelierMotion.unfold(pane, 'left'); } catch (_) {}
-    }
+    // The preview opens from the list divider once, not again on each arrow key.
+    if (wasHidden && pane.getClientRects().length) window.AtelierMotion?.unfold?.(pane, 'left');
   }
 
   function syncActive() {
@@ -266,6 +263,8 @@
     const q = rawQuery.trim().toLowerCase();
     const terms = q ? q.split(/\s+/).filter(Boolean) : [];
     const all = staticCommands();
+    // Size for this project, not the current match. Typing should not resize a dialog.
+    cmdOverlay.querySelector('.cmd-modal').classList.toggle('can-preview', all.some(cmd => cmd.asset));
     filtered = terms.length
       ? all.filter(cmd => {
           const hay = `${cmd.group} ${cmd.label} ${cmd.sub || ''} ${cmd.keywords || ''}`.toLowerCase();
@@ -360,7 +359,11 @@
       btn.addEventListener('mouseenter', () => {
         if (!list.contains(document.activeElement)) selectOption();
       });
-      btn.addEventListener('click', () => { closePalette(); cmd.action?.(); });
+      btn.addEventListener('click', () => {
+        if (!cmdOverlay.classList.contains('active') || !list.contains(btn)) return;
+        closePalette();
+        cmd.action?.();
+      });
       list.append(btn);
     });
     if (window.lucide) window.lucide.createIcons({ nodes: [list] });
@@ -379,6 +382,7 @@
 
   function closePalette() {
     if (!cmdOverlay) return;
+    window.AtelierMotion?.unfoldStop?.(cmdOverlay.querySelector('#cmd-preview'));
     cmdOverlay.classList.remove('active');
     if (cmdOpener?.isConnected) cmdOpener.focus();
     cmdOpener = null;

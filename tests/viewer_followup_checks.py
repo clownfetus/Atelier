@@ -187,7 +187,20 @@ def run_viewer_followup_checks(page,context,url,report,checks,*,reuse_page=False
             tab.wait_for_function("theme=>document.documentElement.dataset.theme===theme && getComputedStyle(document.querySelector('.export-review-modal .btn')).color===getComputedStyle(document.querySelector('.export-review-modal h2')).color",arg=theme)
             assert tab.locator('.export-review-modal').get_attribute('data-state')=='success'
             assert has_border_of_at_least(tab.locator('.export-review-modal'),2)
-            assert tab.locator('.export-review-modal').evaluate("el=>getComputedStyle(el).borderTopColor===getComputedStyle(el.querySelector('h2')).color")
+            # Preserve the status edge, but allow a separate readable ink colour
+            # for the heading and secondary actions on the tinted surface.
+            assert tab.locator('.export-review-modal').evaluate("""el => {
+                const probe = document.createElement('span');
+                el.append(probe);
+                try {
+                    probe.style.color = 'var(--studio-success)';
+                    const edge = getComputedStyle(probe).color;
+                    probe.style.color = 'var(--export-success-ink, var(--studio-success))';
+                    const ink = getComputedStyle(probe).color;
+                    return getComputedStyle(el).borderTopColor === edge &&
+                        getComputedStyle(el.querySelector('h2')).color === ink;
+                } finally { probe.remove(); }
+            }""")
             tab.screenshot(path=str(report/f'completed-build-green-{theme}.png'))
         tab.keyboard.press('Escape')
         checks.append('Completed builds use a green surface, strong status border, heading and controls in both themes')

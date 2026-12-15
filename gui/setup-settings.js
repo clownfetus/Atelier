@@ -64,14 +64,14 @@ async function checkSetup() {
     const revision = _setSetupLoading(true);
     let statusRes = null, failure = "";
     try {
-      statusRes = await api("/api/setup_status");
+      statusRes = await api("/api/setup_status", {headers: {"X-Atelier-Setup": "launch"}});
       if (statusRes.error) failure = String(statusRes.error);
     } catch (e) { failure = e?.message || String(e); }
     if (revision !== _setupLoadingRevision) return false;
     if (failure) {
       _setSetupLoading(false, 'error', revision);
-      _setupPresent(setup => setup?.failed(failure));
       overlay.classList.add("active");
+      _setupPresent(setup => setup?.failed(failure));
       await new Promise(resolve => { _setupRetry = resolve; });
       continue;
     }
@@ -88,13 +88,16 @@ async function checkSetup() {
     document.getElementById("setup-aes").value   = prefill.key;
     document.getElementById("setup-usmap").value = prefill.map;
     _setSetupLoading(false, prefill.game ? 'success' : 'warning', revision);
-    _setupPresent(setup => setup?.found({ outcome: prefill.game ? 'success' : 'warning', prefill }));
     overlay.classList.add("active");
+    _setupPresent(setup => setup?.found({ outcome: prefill.game ? 'success' : 'warning', prefill }));
     for (const [kind, fetchValue] of [['aes', _fetchAesKeyValue], ['usmap', _fetchUsmapPath]]) {
       const field = document.getElementById('setup-' + kind), initial = field.value;
       _setupPresent(setup => setup?.retrieval(kind, 'pending'));
       fetchValue().then(value => {
         if (_pathsMode || revision !== _setupLoadingRevision || !overlay.classList.contains('active')) return;
+        // Manual entry owns the row even if the user cleared it back to its
+        // initial value. Late discovery cannot replace an edit or a submitted path.
+        if (window.AtelierSetup?.acceptsDiscovery(kind) === false) return;
         if (value && field.value === initial) field.value = value;
         _setupPresent(setup => setup?.retrieval(kind, value ? 'ready' : 'failed', value));
         validateSetup();
@@ -130,6 +133,15 @@ function _applySetupMode() {
     for (const attribute of ['role', 'aria-modal', 'aria-labelledby']) _setupDialog.removeAttribute(attribute);
   }
   document.getElementById("setup-title").textContent = paths ? "Settings" : "Initial configuration";
+  // The same controls move between first run and Settings. Only the visible
+  // label should contribute to their accessible names.
+  for (const id of ['setup-path', 'setup-usmap', 'setup-aes']) {
+    const label = document.getElementById(id + '-settings-label');
+    if (!label) continue;
+    label.htmlFor = paths ? id : '';
+    if (paths) document.getElementById(id).setAttribute('aria-labelledby', label.id);
+    else document.getElementById(id).removeAttribute('aria-labelledby');
+  }
   document.getElementById("setup-mods-row").style.display     = paths ? "" : "none";
   document.getElementById("setup-export-section").style.display = paths ? "" : "none";
   document.getElementById("setup-blender-row").style.display     = paths ? "" : "none";
@@ -165,37 +177,71 @@ function _setupPathsDirty() {
 async function openPaths({field, onSave, opener = document.activeElement} = {}) {
   _pathsMode = true;
   _setupInitialPaths = null;
-  _pathsSession = {opener, onSave};
+  const session = _pathsSession = {opener, onSave, touched:new Set(), saving:false};
+  _setupEditingField = '';
+  _validateAbort?.abort();
+  clearTimeout(_validateTimer);
+  _lockPathInputs(true);
+  for (const id of _setupValidatedFields) {
+    const input = document.getElementById(id);
+    input.value = '';
+    input.classList.remove('setup-valid', 'setup-invalid');
+    input.removeAttribute('aria-invalid');
+    input.removeAttribute('aria-errormessage');
+  }
+  const status = document.getElementById('setup-status');
+  status.className = '';
+  status.replaceChildren();
+  document.getElementById('setup-cancel').textContent = 'Close';
+  window.AtelierSettingsTabs?.setTabError('paths', false);
+  window.AtelierSettingsTabs?.setTabError('export', false);
+  window.AtelierSettingsTabs?.projectDefaults?.(window.atelierProject?.());
   _resetSaveBtn();
   document.getElementById('setup-save').disabled = true;
   _applySetupMode();
   const revision = _setSetupLoading(true);
   _setupDialog.querySelector('.setup-body').scrollTop = 0;
   _setupDialog.focus({preventScroll: true});
-  let outcome = 'error';
+  let outcome = 'error', failure;
   try {
-    const [statusRes, aes, usmapPath] = await Promise.all([
-      api("/api/setup_status"), _fetchAesKeyValue(), _fetchUsmapPath(),
-    ]);
+    const statusRes = await api("/api/setup_status");
     if (revision !== _setupLoadingRevision || !document.getElementById('setup-overlay').classList.contains('active')) return;
-    outcome = statusRes.error ? 'error' : statusRes.paks_prefill ? 'success' : 'warning';
+    if (statusRes.error) throw new Error(statusRes.error);
+    outcome = statusRes.paks_prefill ? 'success' : 'warning';
     _modsFolderSet      = !!(statusRes.mods_prefill);
     _modsFolderPath     = statusRes.mods_prefill || "";
     document.getElementById("setup-path").value     = statusRes.paks_prefill  || "";
-    document.getElementById("setup-aes").value      = aes  || statusRes.aes_prefill  || "";
-    document.getElementById("setup-usmap").value    = usmapPath || statusRes.usmap_prefill || "";
+    document.getElementById("setup-aes").value      = statusRes.aes_prefill  || "";
+    document.getElementById("setup-usmap").value    = statusRes.usmap_prefill || "";
     document.getElementById("setup-mods").value     = statusRes.mods_prefill || "";
     document.getElementById("setup-blender").value  = statusRes.blender_prefill || "";
     document.getElementById("setup-image-editor").value = statusRes.image_editor || "";
     _imageEditorName = statusRes.image_editor_name || "";
     _setupInitialPaths = _readSetupPathsSnapshot();
-  } catch (e) {}
+  } catch (error) { failure = error?.message || 'Could not read the settings.'; }
   _setSetupLoading(false, outcome, revision);
   if (revision !== _setupLoadingRevision || !_setupOverlay.classList.contains('active')) return;
+  _lockPathInputs(!!failure);
   window.AtelierSettingsTabs?.revealField(field);
   if (field && document.activeElement === _setupDialog) document.getElementById(field)?.focus();
   loadContentMounts();      // fire-and-forget: informational, never blocks the panel
   loadToolStatus(true);     // likewise: a slow or offline channel must not hold the panel up
+  if (failure) {
+    status.className = 'error';
+    status.textContent = failure + ' Close and reopen Settings to retry.';
+    return;
+  }
+  // Never replace an existing setting. An empty field can be filled while the
+  // rest of Settings is usable; typing (even clearing it) takes precedence.
+  for (const [id, discover] of [['setup-aes', _fetchAesKeyValue], ['setup-usmap', _fetchUsmapPath]]) {
+    const input = document.getElementById(id);
+    if (input.value) continue;
+    discover().then(value => {
+      if (!value || _pathsSession !== session || session.saving || session.touched.has(id) || input.value) return;
+      input.value = value;
+      validateSetup();
+    });
+  }
   await validateSetup();
   updateInstallBtn();
 }
@@ -264,6 +310,7 @@ document.getElementById("tools-repair").addEventListener("click", () => _toolAct
 function closePaths() {
   if (!_pathsMode) return false;
   const opener = _pathsSession?.opener;
+  _setPathSubmission(false);
   _pathsSession = null;
   _setupEditingField = '';
   clearTimeout(_validateTimer);
@@ -294,19 +341,28 @@ const _setupValidatedFields = ['setup-path', 'setup-usmap', 'setup-aes', 'setup-
 
 function scheduleValidateSetup(event) {
   const field = event.currentTarget;
+  if (_pathsMode && (!_setupInitialPaths || _pathsSession?.saving)) return;
   _setupEditingField = field.id;
+  _pathsSession?.touched.add(field.id);
   ++_validateGen;
   _validateAbort?.abort();
   field.classList.remove('setup-valid', 'setup-invalid');
+  field.removeAttribute('aria-invalid');
+  field.removeAttribute('aria-errormessage');
   document.getElementById('setup-save').disabled = true;
   const status = document.getElementById('setup-status');
   status.className = '';
   status.replaceChildren();
+  if (_pathsMode) {
+    status.textContent = 'Checking changes…';
+    document.getElementById('setup-cancel').textContent = 'Cancel';
+  }
   _setupPresent(setup => setup?.typing(field.id));
   clearTimeout(_validateTimer);
   _validateTimer = setTimeout(() => { _validateTimer = 0; validateSetup(); }, 200);
 }
 async function validateSetup() {
+  if (_pathsMode && (!_setupInitialPaths || _pathsSession?.saving)) return;
   clearTimeout(_validateTimer);
   _validateTimer = 0;
   _validateAbort?.abort();
@@ -319,6 +375,7 @@ async function validateSetup() {
   const key     = document.getElementById("setup-aes").value.trim();
   const el      = document.getElementById("setup-status");
   const saveBtn = document.getElementById("setup-save");
+  if (_pathsMode) saveBtn.disabled = true;
   const mods    = _pathsMode ? document.getElementById("setup-mods").value.trim() : "";
   const blender = _pathsMode ? document.getElementById("setup-blender").value.trim() : "";
   const editor  = _pathsMode ? document.getElementById("setup-image-editor").value.trim() : "";
@@ -340,7 +397,7 @@ async function validateSetup() {
     editor ? fetchJson(`/api/validate_image_editor?path=${encodeURIComponent(editor)}`) : Promise.resolve(null),
   ]);
 
-  if (gen !== _validateGen || revision !== _setupLoadingRevision) return;
+  if (gen !== _validateGen || revision !== _setupLoadingRevision || _setupOverlay.dataset.setupPhase === 'saving') return;
 
   let pakStatus = "", pakMsg = "";
   if (pakData) {
@@ -369,7 +426,7 @@ async function validateSetup() {
   const keyBad   = !editing('setup-aes') && keyStatus === "invalid";
   const keyMissing = !editing('setup-aes') && pakOk && usmapOk && !key;
   const modsOk   = modsStatus === "ok";
-  const modsBad  = !editing('setup-mods') && modsStatus === "invalid";
+  const modsBad  = !editing('setup-mods') && (modsStatus === "invalid" || modsStatus === "missing");
   const blenderOk  = blenderStatus === "ok";
   const blenderBad = !editing('setup-blender') && (blenderStatus === "invalid" || blenderStatus === "missing");
   const editorBad  = !editing('setup-image-editor') && (editorStatus === "invalid" || editorStatus === "missing");
@@ -386,11 +443,12 @@ async function validateSetup() {
   window.AtelierSettingsTabs?.setTabError('paths', pakBad || usmapBad || keyBad || keyMissing || blenderBad || editorBad);
   window.AtelierSettingsTabs?.setTabError('export', modsBad);
 
-  if (pakOk && usmapOk && keyOk && !modsBad && editedValueChecked) {
+  const optionalValid = (!mods || modsOk) && (!blender || blenderOk) && (!editor || editorStatus === 'ok');
+  if (pakOk && usmapOk && keyOk && optionalValid && editedValueChecked) {
     el.className = "ok";
     const okMsg = !_pathsMode ? "All valid"
       : pathsDirty ? "All valid · Unsaved path changes"
-      : "All valid · Display preferences apply immediately";
+      : "Paths checked · No pending changes";
     el.innerHTML = `<i data-lucide="check-circle" size="13"></i> ${okMsg}`;
     saveBtn.disabled = false;
   } else {
@@ -408,10 +466,20 @@ async function validateSetup() {
       el.innerHTML = '<i data-lucide="x-circle" size="13"></i> Invalid AES key format';
     } else if (modsBad) {
       el.className = "error";
-      el.innerHTML = '<i data-lucide="x-circle" size="13"></i> Mods folder path is not a folder';
+      el.textContent = modsStatus === 'missing' ? 'Choose an existing parent for the mods folder.' : 'Mods folder path is not a folder';
+    } else if (blenderBad || editorBad) {
+      el.className = 'error';
+      el.textContent = blenderBad ? 'Choose a valid Blender application or clear its path.'
+        : 'Choose an image editor application or clear its path.';
     } else if (keyMissing) {
       el.className = "error";
       el.innerHTML = '<i data-lucide="x-circle" size="13"></i> Key missing';
+    } else if (_pathsMode && !_setupEditingField && (!path || !usmap)) {
+      el.className = 'error';
+      el.textContent = !path ? 'Choose your game folder in Paths & keys.' : 'Choose a USMAP file in Paths & keys.';
+    } else if (_pathsMode && !_setupEditingField) {
+      el.className = 'error';
+      el.textContent = 'Could not check these paths. Check the connection and try again.';
     } else {
       el.className = ""; el.innerHTML = "";
     }
@@ -437,6 +505,12 @@ async function validateSetup() {
     const editorEl = document.getElementById("setup-image-editor");
     editorEl.classList.toggle("setup-valid",   editorStatus === "ok");
     editorEl.classList.toggle("setup-invalid", editorBad);
+    for (const field of [pathEl, usmapEl, aesEl, modsEl, blenderEl, editorEl]) {
+      const invalid = field.classList.contains('setup-invalid');
+      field.setAttribute('aria-invalid', String(invalid));
+      if (invalid) field.setAttribute('aria-errormessage', 'setup-status');
+      else field.removeAttribute('aria-errormessage');
+    }
   }
   _setupPresent(setup => setup?.validation({pakOk, usmapOk, keyOk, pakBad, usmapBad, keyBad, editingField: _setupEditingField}));
 }
@@ -456,113 +530,83 @@ for (const id of _setupValidatedFields) {
     commit();
   });
 }
-document.getElementById("setup-paste-key").addEventListener("click", async () => {
-  try {
-    const text = await navigator.clipboard.readText();
-    if (text) {
-      document.getElementById("setup-aes").value = text.trim();
+// Native pickers and the clipboard can return after Escape. Do not populate a
+// different visit, overwrite typing, or change a submitted value.
+function _pickSetupField(buttonId, inputId, choose) {
+  const button = document.getElementById(buttonId);
+  const input = document.getElementById(inputId);
+  button.addEventListener('click', async () => {
+    const revision = _setupLoadingRevision;
+    const initial = input.value;
+    button.disabled = true;
+    try {
+      const value = await choose(initial.trim());
+      if (revision !== _setupLoadingRevision || !_setupOverlay.classList.contains('active') ||
+          !value || input.readOnly || input.value !== initial) return;
+      _pathsSession?.touched.add(inputId);
+      input.value = value;
+      _setupEditingField = '';
       validateSetup();
+    } catch (_) { /* Manual entry remains available if the picker is unavailable. */ }
+    finally {
+      if (revision === _setupLoadingRevision) button.disabled = input.readOnly;
     }
-  } catch {}
-});
+  });
+}
 
-document.getElementById("setup-browse").addEventListener("click", async () => {
-  const initial = document.getElementById("setup-path").value.trim();
-  const btn = document.getElementById("setup-browse");
-  btn.disabled = true;
-  try {
-    const res = await api("/api/pick_folder", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ initial }),
-    });
-    if (res.ok && res.path) {
-      document.getElementById("setup-path").value = res.path;
-      validateSetup();
-    }
-  } catch (e) {}
-  btn.disabled = false;
-});
-
-document.getElementById("setup-usmap-browse").addEventListener("click", async () => {
-  const initial = document.getElementById("setup-usmap").value.trim();
-  const btn = document.getElementById("setup-usmap-browse");
-  btn.disabled = true;
-  try {
-    const res = await api("/api/pick_usmap_file", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ initial }),
-    });
-    if (res.ok && res.path) {
-      document.getElementById("setup-usmap").value = res.path;
-      validateSetup();
-    }
-  } catch (e) {}
-  btn.disabled = false;
-});
-
-document.getElementById("setup-mods-browse").addEventListener("click", async () => {
-  const initial = document.getElementById("setup-mods").value.trim();
-  const btn = document.getElementById("setup-mods-browse");
-  btn.disabled = true;
-  try {
-    const res = await api("/api/pick_folder", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ initial, raw: true, desc: "Select your mods folder (e.g. …/Paks/~mods):" }),
-    });
-    if (res.ok && res.path) {
-      document.getElementById("setup-mods").value = res.path;
-      validateSetup();
-    }
-  } catch (e) {}
-  btn.disabled = false;
-});
-
-document.getElementById("setup-blender-browse").addEventListener("click", async () => {
-  const initial = document.getElementById("setup-blender").value.trim();
-  const btn = document.getElementById("setup-blender-browse");
-  btn.disabled = true;
-  try {
-    const res = await api("/api/pick_blender_file", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ initial }),
-    });
-    if (res.ok && res.path) {
-      document.getElementById("setup-blender").value = res.path;
-      validateSetup();
-    }
-  } catch (e) {}
-  btn.disabled = false;
-});
-
-document.getElementById("setup-image-editor-browse").addEventListener("click", async () => {
-  const initial = document.getElementById("setup-image-editor").value.trim();
-  const btn = document.getElementById("setup-image-editor-browse");
-  btn.disabled = true;
-  try {
-    const res = await api("/api/pick_image_editor", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ initial }),
-    });
-    if (res.ok && res.path) {
-      document.getElementById("setup-image-editor").value = res.path;
-      validateSetup();
-    }
-  } catch (e) {}
-  btn.disabled = false;
-});
+const _pickSetupPath = (route, options = {}) => async initial => {
+  const result = await api(route, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({initial, ...options}),
+  });
+  return result.ok && result.path;
+};
+_pickSetupField('setup-paste-key','setup-aes', async () => (await navigator.clipboard.readText()).trim());
+_pickSetupField('setup-browse','setup-path', _pickSetupPath('/api/pick_folder'));
+_pickSetupField('setup-usmap-browse','setup-usmap', _pickSetupPath('/api/pick_usmap_file'));
+_pickSetupField('setup-mods-browse','setup-mods', _pickSetupPath('/api/pick_folder', {
+  raw:true, desc:'Select your mods folder (e.g. …/Paks/~mods):',
+}));
+_pickSetupField('setup-blender-browse','setup-blender', _pickSetupPath('/api/pick_blender_file'));
+_pickSetupField('setup-image-editor-browse','setup-image-editor', _pickSetupPath('/api/pick_image_editor'));
 
 
 function _resetSaveBtn() {
+  if (_pathsSession?.saving) {
+    _setPathSubmission(false);
+    document.getElementById('setup-cancel').textContent = _setupPathsDirty() ? 'Cancel' : 'Close';
+    const status = document.getElementById('setup-status');
+    status.className = 'error';
+    status.textContent = 'Changes not saved. Check your paths and try again.';
+  }
   const btn = document.getElementById("setup-save");
   const label = _pathsMode ? "Save" : "Open Atelier";
   btn.disabled = false;
   btn.innerHTML = `<i data-lucide="check" size="14"></i> <span id="setup-save-label">${label}</span>`;
   lucide.createIcons({ nodes: [btn] });
+}
+
+function _lockPathInputs(locked) {
+  for (const id of _setupValidatedFields) {
+    const input = document.getElementById(id);
+    input.readOnly = locked;
+    const browse = input.closest('.setup-row')?.querySelector('button');
+    if (browse) browse.disabled = locked;
+  }
+}
+function _setPathSubmission(saving) {
+  if (!_pathsSession) return;
+  _pathsSession.saving = saving;
+  _lockPathInputs(saving);
+  if (saving) {
+    ++_validateGen;
+    _validateAbort?.abort();
+    clearTimeout(_validateTimer);
+    document.getElementById('setup-cancel').textContent = 'Close';
+    const status = document.getElementById('setup-status');
+    status.className = '';
+    status.textContent = 'Saving paths…';
+  }
 }
 
 document.getElementById("setup-save").addEventListener("click", async () => {
@@ -576,6 +620,15 @@ document.getElementById("setup-save").addEventListener("click", async () => {
   const payload = { path, aes_key, usmap_path: usmapPath };
   const wasPaths = _pathsMode, pathsSession = _pathsSession;
   if (wasPaths) {
+    if (!_setupInitialPaths || pathsSession?.saving) return;
+    // The background updater has already pinned the next mapping. setup_status
+    // still reports the active one. Omit it rather than undoing that update.
+    const pending = document.getElementById('settings-usmap-restart');
+    if (pending && !pending.hidden) {
+      if (usmapPath === _setupInitialPaths.usmap) delete payload.usmap_path;
+      else pathsSession.replacingMapping = pending.textContent;
+    }
+    _setPathSubmission(true);
     payload.mods_folder     = document.getElementById("setup-mods").value.trim();
     payload.blender_path    = document.getElementById("setup-blender").value.trim();
     payload.image_editor    = document.getElementById("setup-image-editor").value.trim();
@@ -586,6 +639,15 @@ document.getElementById("setup-save").addEventListener("click", async () => {
   btn.innerHTML = "Saving…";
   const revision = _setupLoadingRevision;
   const stopWorking = editorWorking('setup-overlay', () => revision === _setupLoadingRevision);
+  if (!wasPaths) _setupPresent(setup => setup?.submitting(true));
+  const saveFailed = message => {
+    stopWorking('error');
+    if (revision !== _setupLoadingRevision) return;
+    _resetSaveBtn();
+    if (!wasPaths && _setupOverlay.classList.contains('active')) {
+      _setupPresent(setup => setup?.submitting(false, message || 'Could not save setup. Try again.'));
+    } else toast(message || 'Could not save settings.', 'warning');
+  };
   try {
     const res = await api("/api/save_paks", {
       method: "POST",
@@ -594,6 +656,13 @@ document.getElementById("setup-save").addEventListener("click", async () => {
     });
     if (res.ok) {
       const wasModsSet = _modsFolderSet;
+      if (wasPaths && pathsSession.replacingMapping && revision === _setupLoadingRevision) {
+        const pending = document.getElementById('settings-usmap-restart');
+        if (pending?.textContent === pathsSession.replacingMapping) {
+          pending.hidden = true;
+          document.getElementById('usmap-update-banner').hidden = true;
+        }
+      }
       _modsFolderPath      = res.mods_folder || "";
       _modsFolderSet       = !!res.mods_folder;
       _imageEditorName     = res.image_editor_name || "";
@@ -605,7 +674,10 @@ document.getElementById("setup-save").addEventListener("click", async () => {
       if (!wasModsSet && _modsFolderSet) _copyToMods = true;
       const current = revision === _setupLoadingRevision;
       const resumedLaunch = current && wasPaths && closePaths();
-      if (current && !wasPaths) _setupOverlay.classList.remove('active');
+      if (current && !wasPaths) {
+        _setupOverlay.classList.remove('active');
+        _setupPresent(setup => setup?.submitting(false));
+      }
       if (current) _resetSaveBtn();
       const closedRevision = _setupLoadingRevision;
       if (wasPaths) {
@@ -618,21 +690,17 @@ document.getElementById("setup-save").addEventListener("click", async () => {
         }
       } else {
         await checkProject();
-        await checkPrereqs();
+        void checkPrereqs();
         await renderGrid();
         await loadSidebar();
         updateInstallBtn();
       }
       window.AtelierChangelog?.ready();
     } else {
-      stopWorking('error');
-      toast(`Error: ${res.error}`, "warning");
-      if (revision === _setupLoadingRevision) _resetSaveBtn();
+      saveFailed(res.error);
     }
   } catch (e) {
-    stopWorking('error');
-    toast(`Error: ${e.message}`, "warning");
-    if (revision === _setupLoadingRevision) _resetSaveBtn();
+    saveFailed(e.message);
   } finally { stopWorking(); }
 });
 

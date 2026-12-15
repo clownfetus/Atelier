@@ -116,14 +116,24 @@
 .mb-track-actions { display: flex; gap: 4px; }
 .motionboard .mb-track-actions button { min-height: 22px; width: 26px; padding: 0; font-size: var(--studio-text-micro); }
 .mb-plot-area { min-width: 0; position: relative; background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), var(--border) calc(25% - 1px) 25%); }
-.mb-plot-area svg { display: block; width: 100%; height: 64px; overflow: visible; touch-action: none; cursor: crosshair; }
+.mb-plot-area svg { display: block; width: 100%; height: var(--mb-track-height, 64px); overflow: visible; touch-action: none; cursor: crosshair; }
+.mb-plot-area svg:focus-visible { outline-offset: -2px; }
 .mb-value-line, .mb-reference-line { fill: none; stroke-width: 1.75; vector-effect: non-scaling-stroke; pointer-events: none; }
 .mb-area-fill { pointer-events: none; }
 .mb-reference-line { stroke-dasharray: 4 4; opacity: .6; }
 .mb-zero { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.mb-key { fill: var(--bg2); stroke: var(--acc); stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: ns-resize; }
-.mb-key-selected { fill: var(--acc); stroke: var(--text); stroke-width: 2; }
-.mb-playhead { pointer-events: none; position: absolute; top: 0; bottom: 0; left: calc(1% + var(--mb-playhead) * .98); width: 1px; background: var(--acc); }
+.mb-key path { fill: none; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.mb-key-hit { stroke: transparent; stroke-width: 16; cursor: ns-resize; }
+.mb-key-ring { stroke: var(--acc); stroke-width: 8; pointer-events: none; }
+.mb-key-core { stroke: var(--bg2); stroke-width: 4; pointer-events: none; }
+.mb-key:is(:hover,.mb-key-selected) .mb-key-ring { stroke: var(--text); stroke-width: 11; }
+.mb-key:is(:hover,.mb-key-selected) .mb-key-core { stroke: var(--acc); stroke-width: 7; }
+.mb-playhead { pointer-events: none; position: absolute; top: 0; bottom: 0; left: calc(1% + var(--mb-playhead) * .98); width: 1px; background: var(--acc); transition: none; }
+.mb-selected .mb-playhead { width: 2px; }
+@media (forced-colors: active) {
+  .mb-key { forced-color-adjust: none; --acc: CanvasText; --text: Highlight; --bg2: Canvas; }
+  .mb-playhead { background: Highlight; forced-color-adjust: none; }
+}
 .mb-playhead::before { content: ''; position: absolute; top: 0; left: -3px; border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 5px solid var(--acc); }
 .mb-plot-range { position: absolute; right: 7px; top: 12px; padding: 1px 4px; border-radius: var(--studio-shape-xs); font: 400 var(--studio-text-micro)/1.2 var(--studio-mono); color: var(--muted); pointer-events: none; background: color-mix(in srgb, var(--bg2) 86%, transparent); }
 .mb-track-value { position: absolute; right: 7px; bottom: 3px; padding: 1px 4px; border-radius: var(--studio-shape-xs); font: 400 var(--studio-text-micro)/1.2 var(--studio-mono); color: var(--muted); pointer-events: none; background: color-mix(in srgb, var(--bg2) 86%, transparent); }
@@ -167,6 +177,12 @@
   .mb-workspace[data-pane="properties"] > :not(.mb-inspector),
   .mb-workspace[data-pane="preview"] > :not(.mb-stage-panel) { display: none; }
   .mb-inspector, .mb-tracks { overflow: visible; }
+  /* Scroll the tracks, not playback, when a zoomed row fits below the controls.
+     Smaller windows still need the whole pane to scroll. */
+  @media (min-width: 620px) and (min-height: 500px) {
+    .mb-timeline-panel { height: 100%; }
+    .mb-tracks { overflow: auto; }
+  }
   .mb-stage-heading, .mb-transport, .mb-track-toolbar { padding: 3px 8px; }
   .mb-stage-heading, .mb-stage-controls, .mb-track-toolbar { flex-wrap: wrap; }
   .mb-stage { flex: none; height: clamp(110px, 38vh, 320px); }

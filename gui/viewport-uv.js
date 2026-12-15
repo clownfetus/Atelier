@@ -117,10 +117,90 @@ export function hairUVSource(source, info) {
   return hair && exact(source.slot) === 'anisotropybrightness' ? 'Hair shine placement' : '';
 }
 
+// UV comparison is an optional, read-only source layer. Never composite
+// the original into the edited canvas, UV wireframe or exported PNG.
+function createSourceComparison(api) {
+  const controls = $('viewport-uv-comparison'), split = $('viewport-uv-split');
+  const sheet = $('viewport-uv-sheet'), baseline = $('viewport-uv-baseline');
+  const feedback = $('viewport-uv-comparison-note');
+  const buttons = {edited:$('viewport-uv-edited'), original:$('viewport-uv-original'), compare:$('viewport-uv-compare')};
+  let key, source, signal, request = null, activeURL = null, wanted = 'edited';
+
+  function setMode(mode) {
+    sheet.dataset.compare = mode;
+    for (const [name, button] of Object.entries(buttons)) button.setAttribute('aria-pressed', String(mode === name));
+    split.hidden = $('viewport-uv-split-labels').hidden = mode !== 'compare';
+    baseline.hidden = mode === 'edited';
+  }
+  function updateSplit() {
+    sheet.style.setProperty('--uv-split', split.value + '%');
+    split.setAttribute('aria-valuetext', split.value + '% original, ' + (100 - Number(split.value)) + '% edited');
+  }
+  function clear() {
+    controls.hidden = true;
+    request = source = signal = null;
+    wanted = 'edited';
+    setMode(wanted);
+    baseline.removeAttribute('src');
+    if (activeURL) URL.revokeObjectURL(activeURL);
+    activeURL = null;
+    feedback.textContent = '';
+  }
+  function attach(next, info, nextSignal) {
+    if (!next.game_rel || next.embedded || next.custom || next.inferred ||
+        !verifiedBinding(info) || info.preview_game_rel || info.preview_hidden) return;
+    source = next; signal = nextSignal;
+    const nextKey = JSON.stringify([window.atelierProject?.(), source.game_rel, source.slot]);
+    if (key !== nextKey) split.value = '50';
+    key = nextKey;
+    updateSplit();
+    controls.hidden = false;
+  }
+  async function choose(mode) {
+    if (!source || signal.aborted) return;
+    wanted = mode;
+    if (mode === 'edited' || activeURL) {
+      feedback.textContent = '';
+      setMode(mode);
+      return;
+    }
+    feedback.textContent = 'Loading original…';
+    if (request) return;
+    const pending = request = signal;
+    let url;
+    try {
+      const response = await api.fetch('/api/texture_png?game_rel=' + encodeURIComponent(source.game_rel) +
+        '&original=1&max_dim=1536', {signal:pending});
+      if (!response.ok) throw Error('Original unavailable');
+      const blob = await response.blob();
+      if (pending.aborted || request !== pending) return;
+      url = URL.createObjectURL(blob);
+      baseline.src = url;
+      await baseline.decode();
+      if (pending.aborted || request !== pending) return;
+      activeURL = url; url = null;
+      feedback.textContent = '';
+      setMode(wanted);
+    } catch {
+      if (!pending.aborted && request === pending && wanted !== 'edited') {
+        feedback.textContent = 'Original unavailable. Showing the project texture. Select Compare to retry.';
+        setMode('edited');
+      }
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+      if (request === pending) request = null;
+    }
+  }
+  for (const [mode, button] of Object.entries(buttons)) button.addEventListener('click', () => choose(mode));
+  split.addEventListener('input', updateSplit);
+  window.AtelierCompare?.bind({...buttons, range:split, surfaces:[$('viewport-uv-scroll')]});
+  return {clear, attach};
+}
+
 export function createUVInspector(api) {
   const host = api.host;
   host.innerHTML = `
-    <div class="vp-uv-heading"><h3>UV X-Ray <small>v1 · Read-only</small></h3></div>
+    <div class="vp-uv-heading"><h3>UV X-Ray <small>Read-only · Layout preview</small></h3></div>
     <p id="viewport-uv-empty">Click a mesh surface to inspect its material section, source texture and UV coordinates.</p>
     <div id="viewport-uv-content" hidden>
       <dl class="vp-uv-identity"><dt>Mesh / section</dt><dd id="viewport-uv-mesh"></dd><dt>Material</dt><dd id="viewport-uv-material"></dd></dl>
@@ -129,21 +209,51 @@ export function createUVInspector(api) {
       <div class="vp-uv-controls"><label class="vp-uv-field">UV channel<select id="viewport-uv-channel"></select></label>
         <label class="vp-uv-field">Zoom<select id="viewport-uv-zoom"><option value="1">Fit</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label></div>
       <label class="vp-uv-opacity">Overlay opacity <output id="viewport-uv-opacity-value">80%</output><input id="viewport-uv-opacity" type="range" min="0" max="100" value="80" title="Preview opacity; exported UV lines are opaque"></label>
+      <div id="viewport-uv-comparison" hidden>
+        <div class="vp-segment" role="group" aria-label="Compare UV source textures">
+          <button type="button" id="viewport-uv-edited" aria-pressed="true" title="Current project texture, unchanged if not edited">Edited</button>
+          <button type="button" id="viewport-uv-original" aria-pressed="false">Original</button>
+          <button type="button" id="viewport-uv-compare" aria-pressed="false">Compare</button>
+        </div>
+        <div id="viewport-uv-split-labels" aria-hidden="true" hidden><span>Original</span><span>Edited</span></div>
+        <input type="range" id="viewport-uv-split" min="0" max="100" value="50" aria-label="Original and edited split" hidden>
+        <p role="status" id="viewport-uv-comparison-note"></p>
+      </div>
       <p id="viewport-uv-point" class="vp-uv-coordinate"></p>
       <p id="viewport-uv-hover" class="vp-uv-coordinate" hidden></p>
       <p id="viewport-uv-status" role="status" aria-live="polite"></p>
-      <div id="viewport-uv-scroll" tabindex="0" aria-label="Texture with mesh UV wireframe. Scroll to pan when zoomed."><div id="viewport-uv-sheet" hidden><canvas id="viewport-uv-image" aria-label="Source texture"></canvas><canvas id="viewport-uv-wire" aria-label="Mesh UV wireframe"></canvas></div></div>
+      <div id="viewport-uv-scroll" tabindex="0" aria-label="Texture with mesh UV wireframe. Scroll to pan when zoomed."><div id="viewport-uv-sheet" hidden><canvas id="viewport-uv-image" aria-label="Source texture"></canvas><img id="viewport-uv-baseline" alt="Original texture" hidden><canvas id="viewport-uv-wire" aria-label="Mesh UV wireframe"></canvas></div></div>
       <p id="viewport-uv-resolution"></p>
-      <button id="viewport-uv-export" disabled>Export UV layout PNG</button>
+      <div class="vp-uv-actions" role="group" aria-label="View and export">
+        <button id="viewport-uv-reset-view" type="button" title="Fit the preview and restore 80% opacity. Keeps the texture and UV channel.">Reset view</button>
+        <button id="viewport-uv-export" type="button" disabled>Export UV layout PNG</button>
+      </div>
       <p class="vp-uv-note">Exports white UV lines on transparency at the source image’s exact resolution. The texture and click marker are excluded.</p>
       <p id="viewport-uv-mapping-note" class="vp-uv-note"></p>
     </div>`;
   let surface = null, info = null, sources = [], image = null, objectURL = null, layout = null, hoverPoint = null;
   let revision = 0, controller = null, exporting = false, previewFrame = 0;
+  const comparison = createSourceComparison(api);
   const imageCanvas = $('viewport-uv-image'), wireCanvas = $('viewport-uv-wire');
   const sourceSelect = $('viewport-uv-source'), channelSelect = $('viewport-uv-channel');
   const dimensions = () => ({width:image?.naturalWidth || image?.width || 0, height:image?.naturalHeight || image?.height || 0});
   const selectedSource = () => sources[Number(sourceSelect.value)];
+  const scroll = $('viewport-uv-scroll'), path = $('viewport-uv-source-path');
+  let pendingPan = null;
+  function viewPosition() {
+    if (!image || $('viewport-uv-sheet').hidden) return pendingPan;
+    return {x:scroll.scrollLeft / Math.max(1,scroll.scrollWidth-scroll.clientWidth),
+      y:scroll.scrollTop / Math.max(1,scroll.scrollHeight-scroll.clientHeight)};
+  }
+  function resetLoupe() {
+    hoverPoint = null;
+    $('viewport-uv-hover').textContent = '';
+    $('viewport-uv-hover').hidden = true;
+    scroll.classList.remove('has-uv-reticle');
+    $('viewport-uv-point').classList.remove('is-uv-locked');
+    $('viewport-uv-hover').classList.remove('is-uv-locked');
+    api.onUvHover?.(null);
+  }
   function exportSizeSupported() {
     const {width,height} = dimensions();
     return width > 0 && height > 0 && width <= 16384 && height <= 16384 && width*height <= 67108864;
@@ -165,19 +275,18 @@ export function createUVInspector(api) {
     $('viewport-uv-status').textContent = text; $('viewport-uv-status').dataset.kind = error ? 'warning' : 'info';
   }
   function releaseImage() {
-    image = null;
+    comparison.clear();
+    image = null; path.removeAttribute('data-current-slot');
     if (objectURL) URL.revokeObjectURL(objectURL);
     objectURL = null; imageCanvas.width = imageCanvas.height = wireCanvas.width = wireCanvas.height = 1;
     $('viewport-uv-sheet').hidden = true;
   }
   function clear() {
     revision++; controller?.abort(); controller = null; surface = info = layout = hoverPoint = null; sources = [];
-    api.onUvHover?.(null);
+    resetLoupe(); pendingPan = null;
     cancelAnimationFrame(previewFrame); releaseImage();
     sourceSelect.replaceChildren(); channelSelect.replaceChildren();
     for (const id of ['viewport-uv-source-path','viewport-uv-point','viewport-uv-hover','viewport-uv-resolution','viewport-uv-status','viewport-uv-mapping-note']) $(id).textContent = '';
-    $('viewport-uv-scroll')?.classList.remove('has-uv-reticle');
-    $('viewport-uv-hover').hidden = true;
     $('viewport-uv-empty').hidden = false; $('viewport-uv-content').hidden = true; $('viewport-uv-export').disabled = true;
   }
   function render() {
@@ -194,6 +303,11 @@ export function createUVInspector(api) {
       if (canvas.height !== targetH) canvas.height = targetH;
     }
     sheet.style.width = `${cssWidth}px`; sheet.style.height = `${cssHeight}px`; sheet.hidden = false;
+    if (pendingPan) {
+      scroll.scrollTo(pendingPan.x * (scroll.scrollWidth-scroll.clientWidth),
+        pendingPan.y * (scroll.scrollHeight-scroll.clientHeight));
+      pendingPan = null;
+    }
     const context = imageCanvas.getContext('2d');
     if (context) {
       context.clearRect(0, 0, imageCanvas.width, imageCanvas.height);
@@ -234,9 +348,9 @@ export function createUVInspector(api) {
     const channel = Number(channelSelect.value), point = uvPoint(surface,channel);
     const pointEl = $('viewport-uv-point');
     pointEl.textContent = point ? `Clicked UV${channel}: U ${point.u.toFixed(6)} · V ${point.v.toFixed(6)}` : 'Clicked coordinates unavailable for this channel.';
-    if (point) window.AtelierAIMotion?.pulseClass?.(pointEl, 'is-uv-locked', 480);
   }
   function updateLayout() {
+    path.removeAttribute('data-current-slot');
     layout = null; $('viewport-uv-export').disabled = true; $('viewport-uv-resolution').textContent = '';
     updatePoint();
     if (!surface || !image) return;
@@ -251,6 +365,14 @@ export function createUVInspector(api) {
     if (issue) status(issue,true);
     else {
       status(hair && channel !== 1 ? 'Inspection only. Select UV1 to export the matching hair layout.' : `${layout.triangles.toLocaleString()} triangle${layout.triangles === 1 ? '' : 's'} · Mesh UV layout. Cooked shader mapping unavailable.`);
+      // Identify the selected file, not a guessed shader mapping or an unverified island.
+      if (source.game_rel && !info.mapping_error && !source.embedded &&
+          (hair ? channel === 1 : !texture || channel === texture.channel)) {
+        path.setAttribute('data-current-slot', source.slot);
+        if (layout.point && window.AtelierMotionPolicy?.mode() === 'full') {
+          window.AtelierAIMotion?.pulseClass?.($('viewport-uv-point'), 'is-uv-locked', 480);
+        }
+      }
       refreshExport();
       if (!exportSizeSupported()) status('This source exceeds the v1 export limit (16,384 px per side / 64 megapixels). Its resolution will not be reduced.',true);
     }
@@ -261,7 +383,11 @@ export function createUVInspector(api) {
   }
   async function loadSource() {
     const stamp = ++revision; controller?.abort(); controller = new AbortController();
+    pendingPan = viewPosition();
+    resetLoupe();
     releaseImage(); layout = null; $('viewport-uv-export').disabled = true;
+    $('viewport-uv-mapping-note').textContent = '';
+    path.textContent = '';
     $('viewport-uv-point').textContent = ''; $('viewport-uv-resolution').textContent = '';
     const source = selectedSource();
     if (!surface) return;
@@ -294,12 +420,16 @@ export function createUVInspector(api) {
         if (stamp !== revision) return;
         image = decoded; objectURL = pendingURL; pendingURL = null;
       }
+      comparison.attach(source, info, controller.signal);
       updateLayout();
     } catch (error) { if (stamp === revision && error.name !== 'AbortError') status(error.message,true); }
     finally { if (pendingURL) URL.revokeObjectURL(pendingURL); }
   }
   function select(hit) {
-    clear(); surface = hit;
+    const keepView = !!surface && !!hit;
+    const previousPan = keepView ? viewPosition() : null;
+    const previousSource = selectedSource();
+    clear(); surface = hit; pendingPan = previousPan;
     if (!surface) return;
     info = api.materials().data[hit.name] || {};
     $('viewport-uv-empty').hidden = true; $('viewport-uv-content').hidden = false;
@@ -313,8 +443,10 @@ export function createUVInspector(api) {
       return new Option(`${source.slot}${source.custom ? ' · Custom' : ''}${hair ? ' · UV1' : ''}`,String(index));
     }));
     sourceSelect.disabled = sources.length < 2;
-    sourceSelect.value = String(Math.max(0,sources.findIndex(source => source.role === 'basecolor')));
-    $('viewport-uv-zoom').value = '1'; $('viewport-uv-scroll').scrollTo(0,0);
+    const sameSlot = previousSource?.game_rel ? sources.findIndex(source =>
+      source.game_rel === previousSource.game_rel && source.slot === previousSource.slot) : -1;
+    sourceSelect.value = String(sameSlot >= 0 ? sameSlot : Math.max(0,sources.findIndex(source => source.role === 'basecolor')));
+    if (!keepView) { $('viewport-uv-zoom').value = '1'; scroll.scrollTo(0,0); }
     loadSource();
   }
   async function exportLayout() {
@@ -394,12 +526,24 @@ export function createUVInspector(api) {
     api.onUvHover?.(null);
   });
   sourceSelect.addEventListener('change',loadSource);
-  channelSelect.addEventListener('change',() => { if (image) revision++; updateLayout(); });
+  channelSelect.addEventListener('change',() => { resetLoupe(); if (image) revision++; updateLayout(); });
   $('viewport-uv-zoom').addEventListener('change',render);
   $('viewport-uv-opacity').addEventListener('input',event => {
     wireCanvas.style.opacity = String(Number(event.target.value)/100); $('viewport-uv-opacity-value').value = `${event.target.value}%`;
   });
   wireCanvas.style.opacity = '.8';
+  $('viewport-uv-reset-view').addEventListener('click', () => {
+    // Only reset the inspection camera. Never switch the source, alter its UV
+    // mapping, or substitute a different channel for an unsupported export.
+    resetLoupe();
+    pendingPan = null;
+    $('viewport-uv-zoom').value = '1';
+    $('viewport-uv-opacity').value = '80';
+    $('viewport-uv-opacity-value').value = '80%';
+    wireCanvas.style.opacity = '.8';
+    scroll.scrollTo(0, 0);
+    render();
+  });
   $('viewport-uv-export').addEventListener('click',exportLayout);
   new ResizeObserver(scheduleRender).observe($('viewport-uv-scroll'));
   return {select,clear,hover};

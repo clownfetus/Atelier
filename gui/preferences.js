@@ -1,14 +1,21 @@
 // Local presentation preferences. Projects and exported assets never contain these values.
 (() => {
   'use strict';
-  const system = matchMedia('(prefers-reduced-motion: reduce)'), changes = new EventTarget();
+  const system = matchMedia('(prefers-reduced-motion: reduce)');
+  const forced = matchMedia('(forced-colors: active)');
+  // Reading .matches can refresh an individual MediaQueryList before
+  // Chromium has delivered its change event. Keep the event sources above
+  // separate from synchronous reads by the renderer and foley.
+  const cut = matchMedia(system.media + ', ' + forced.media);
+  const changes = new EventTarget();
   const read = (key, fallback) => { try { return localStorage.getItem('atelier.' + key) || fallback; } catch (_) { return fallback; } };
   const normalizedMotion=value=>value==='reduce'?'off':value==='system'?'full':['full','calm','off'].includes(value)?value:'full';
   let motion = normalizedMotion(read('motion', 'full')), density = read('density', 'comfortable'), adaptive = read('adaptiveAccent', '0') === '1';
   if (!['comfortable','compact'].includes(density)) density='comfortable';
-  const mode=()=>system.matches?'off':motion;
+  // A system override is effective immediately; never overwrite the saved dial.
+  const mode = () => cut.matches ? 'off' : motion;
   const tier=()=>mode()==='full'?3:mode()==='calm'?1:0;
-  const query = {get matches() { return mode()==='off'; }, media: system.media,
+  const query = {get matches() { return mode()==='off'; }, media: cut.media,
     addEventListener:(...args) => changes.addEventListener(...args), removeEventListener:(...args) => changes.removeEventListener(...args)};
   function apply() {
     document.documentElement.dataset.motion = query.matches ? 'reduce' : 'full';
@@ -17,9 +24,14 @@
     const event = new Event('change'); Object.defineProperty(event, 'matches', {value:query.matches}); changes.dispatchEvent(event);
     window.dispatchEvent(new Event('atelier:preferences'));
     for(const id of ['settings-motion','setup-motion-dial']){const control=document.getElementById(id);if(control)control.value=motion;}
-    for(const note of document.querySelectorAll('[data-motion-note]'))note.textContent=system.matches?'System reduced motion is on; Off is active.':motion==='calm'?'Calm keeps small responses and still formations.':motion==='off'?'Stills only.':'Full motion follows real work.';
+    const explanation = system.matches ? 'System reduced motion is on; Off is active.'
+      : forced.matches ? 'System contrast colours are on; Off is active.'
+      : motion === 'calm' ? 'Calm keeps small responses and still formations.'
+      : motion === 'off' ? 'Stills only.' : 'Full motion follows real work.';
+    for (const note of document.querySelectorAll('[data-motion-note]')) note.textContent = explanation;
   }
   system.addEventListener('change', apply);
+  forced.addEventListener('change', apply);
   window.addEventListener('storage', event => {
     if (event.key==='atelier.motion') motion=normalizedMotion(event.newValue);
     else if (event.key==='atelier.density') density=event.newValue==='compact'?'compact':'comfortable';
@@ -80,8 +92,14 @@
       const control = document.getElementById(id); if (!control) continue;
       control.value = get(); control.addEventListener('change', () => { set(control.value); write(key, control.value); apply(); });
     }
-    const motionNote=document.createElement('p');motionNote.className='setup-note';motionNote.dataset.motionNote='';
-    document.getElementById('settings-motion')?.after(motionNote);apply();
+    const motionNote = document.createElement('p');
+    motionNote.id = 'settings-motion-note';
+    motionNote.className = 'setup-note';
+    motionNote.dataset.motionNote = '';
+    const dial = document.getElementById('settings-motion');
+    dial?.after(motionNote);
+    dial?.setAttribute('aria-describedby', motionNote.id);
+    apply();
     const accent = document.getElementById('settings-adaptive-accent');
     if (accent) { accent.checked = adaptive; accent.addEventListener('change', () => { adaptive = accent.checked; write('adaptiveAccent', adaptive ? '1' : '0'); apply(); }); }
   });

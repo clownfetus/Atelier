@@ -9,11 +9,13 @@
     return Number.isFinite(amount) && amount > 0 ? amount : fallback;
   }
   motion.beatMs = milliseconds('--motion-beat', 1040);
+  motion.standardMs = milliseconds('--studio-motion-standard', 200);
   motion.exitMs = milliseconds('--studio-motion-exit', 120);
   motion.panelMs = milliseconds('--studio-motion-panel', 320);
   motion.travelMs = milliseconds('--studio-motion-travel', 520);
   motion.unfoldMs = milliseconds('--studio-motion-unfold', 280);
   motion.foldMs = milliseconds('--studio-motion-fold', 190);
+  motion.fastMs = milliseconds('--studio-motion-fast', 120);
   motion.unfoldLargeMs = milliseconds('--studio-motion-unfold-large', 400);
   motion.springMs = Object.freeze({
     snappy: milliseconds('--studio-spring-snappy-duration', 340),
@@ -30,35 +32,61 @@
   // The glyph's curves (move, out, snap, recoil and the rest) live in assembly/pieces.js, as assembly.curves.
 
   // Pop-ups (P4b.7): a menu, tooltip or caption opens out of the edge it belongs to and folds back into it.
-  // `edge` names that edge: 'top' opens downwards (a menu under its button), 'bottom' opens upwards (a toast,
-  // a menu flipped above its pointer), 'centre' opens both ways. The clip's spare 40px leaves room for the
-  // menu shadow. Nothing fades. Off and reduced motion cut: unfold does nothing and fold calls done at once.
-  const CLOSED = {top: 'inset(0 -40px 100% -40px)', bottom: 'inset(100% -40px 0 -40px)', centre: 'inset(50% -40px 50% -40px)'};
-  const NUDGE = {top: '0 -6px', bottom: '0 6px', centre: '0 6px'};
+  // The edge anchors the pop-up; spare clip space lets its shadow travel with it.
+  const CLOSED = {
+    top: 'inset(0 -40px 100% -40px)', bottom: 'inset(100% -40px 0 -40px)',
+    left: 'inset(-40px 100% -40px 0)', right: 'inset(-40px 0 -40px 100%)',
+    centre: 'inset(50% -40px 50% -40px)',
+  };
+  const NUDGE = {top: '0 -6px', bottom: '0 6px', left: '-6px 0', right: '6px 0', centre: '0 6px'};
   const OPEN = 'inset(-40px)';
-  const playing = new WeakMap();
-  const still = () => window.AtelierMotionPolicy ? !window.AtelierMotionPolicy.allows(1) : matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function run(el, frames, duration, easing) {
-    playing.get(el)?.cancel();
-    if (!el?.isConnected || typeof el.animate !== 'function' || still() || document.hidden) { playing.delete(el); return null; }
-    const animation = el.animate(frames, {duration, easing});
-    playing.set(el, animation);
-    animation.finished.then(() => { if (playing.get(el) === animation) playing.delete(el); }, () => {});
+  const playing = new Map();
+  const reduced = window.AtelierMotionPolicy?.query?.() || matchMedia('(prefers-reduced-motion: reduce)');
+
+  // Reopening abandons the previous close, including its callback and safety timer.
+  function stop(el) {
+    const current = playing.get(el);
+    if (!current) return;
+    playing.delete(el);
+    clearTimeout(current.timer);
+    current.animation.cancel();
+  }
+  function run(el, frames, duration, easing, done) {
+    if (!el?.isConnected || typeof el.animate !== 'function' || reduced.matches || document.hidden) {
+      stop(el);
+      done?.();
+      return null;
+    }
+    // Retarget the currently painted pose, not an assumed fully-open or closed
+    // endpoint. Copy the computed values before cancelling the previous owner.
+    if (playing.has(el)) {
+      const {clipPath, translate} = getComputedStyle(el);
+      if (clipPath !== 'none') frames[0] = {clipPath, translate};
+      stop(el);
+    }
+    let animation;
+    try { animation = el.animate(frames, {duration, easing, fill: done ? 'forwards' : 'none'}); }
+    catch (_) { done?.(); return null; }
+    const finish = () => {
+      if (playing.get(el)?.animation !== animation) return;
+      stop(el);
+      done?.();
+    };
+    playing.set(el, {animation, finish, timer: setTimeout(finish, duration + 80)});
+    animation.finished.then(finish, finish);
     return animation;
   }
+  // A policy cut is different from a reopen: commit each surface's intended end state now.
+  function settle() {
+    for (const handle of [...playing.values()]) handle.finish();
+  }
+  reduced.addEventListener('change', () => { if (reduced.matches) settle(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) settle(); });
+  window.addEventListener('pagehide', settle);
+
   motion.unfold = (el, edge = 'top', duration = motion.unfoldMs) => run(el,
     [{clipPath: CLOSED[edge] || CLOSED.top, translate: NUDGE[edge] || NUDGE.top}, {clipPath: OPEN, translate: '0 0'}], duration, motion.ease.unfold);
-  // Folds the pop-up away and then calls done, which hides or removes it. A fold already under way is replaced.
-  motion.fold = (el, edge = 'top', done = () => {}, duration = motion.foldMs) => {
-    let called = false; const finish = () => { if (!called) { called = true; done(); } };
-    const animation = run(el, [{clipPath: OPEN, translate: '0 0'}, {clipPath: CLOSED[edge] || CLOSED.top, translate: NUDGE[edge] || NUDGE.top}],
-      duration, motion.ease.exit);
-    if (!animation) { finish(); return null; }
-    animation.effect.updateTiming({fill: 'forwards'});
-    animation.finished.then(() => { finish(); animation.cancel(); }, () => {});
-    setTimeout(() => { if (playing.get(el) === animation) finish(); }, duration + 80);
-    return animation;
-  };
-  // Stops a fold without finishing it, when the pop-up is asked back before it has gone.
-  motion.unfoldStop = el => { playing.get(el)?.cancel(); playing.delete(el); };
+  motion.fold = (el, edge = 'top', done = () => {}, duration = motion.foldMs) => run(el,
+    [{clipPath: OPEN, translate: '0 0'}, {clipPath: CLOSED[edge] || CLOSED.top, translate: NUDGE[edge] || NUDGE.top}], duration, motion.ease.exit, done);
+  motion.unfoldStop = stop;
 })();

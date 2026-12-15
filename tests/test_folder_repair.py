@@ -80,6 +80,32 @@ class FolderRepairTests(unittest.TestCase):
         return {"folder_token": review["folder_token"],
                 "package_ids": [row["id"] for row in review["packages"] if row.get("id")]}
 
+    def test_lost_folder_or_unknown_selection_requires_a_new_review_without_writing(self):
+        self.add("outfit")
+        checked = self.selection(self.run_folder(folder_action="check"))
+        missing = str(self.root / "unavailable")
+        for action in ("fix", "copy"):
+            with self.subTest(action=action), patch.object(routes, "get_mods_folder", return_value=missing):
+                for source in ({}, {"path": missing}):
+                    result = self.run_folder(folder_action=action, **source, **checked)
+                    self.assertFalse(result["ok"])
+                    self.assertTrue(result.get("needs_check"), result)
+                    self.assertIn("folder is unavailable", result["error"])
+            with self.subTest(action=action, reason="selection"):
+                result = self.run_folder(folder_action=action, folder_token=checked["folder_token"],
+                                         package_ids=["from-another-check"])
+                self.assertFalse(result["ok"])
+                self.assertTrue(result.get("needs_check"), result)
+                self.assertIn("only mods offered", result["error"])
+        with patch.object(config, "get_mods_folder", return_value=missing):
+            result = self.run_folder(folder_action="fix", **checked)
+            self.assertFalse(result["ok"])
+            self.assertTrue(result.get("needs_check"), result)
+            self.assertIn("configured mods folder changed", result["error"])
+        self.assertFalse(self.out.exists())
+        self.assertFalse((self.root / "assets/repatch-backups").exists())
+        self.assertEqual((self.mods / "outfit.ucas").read_bytes(), b"original")
+
     def test_checked_selection_is_explicit_and_distinguishes_identical_filenames(self):
         self.add("first/cape")
         self.add("second/cape")

@@ -1,0 +1,237 @@
+/* Library uses one working surface. Keep the atmospheric light in the
+   gutters and leave actual assets, swatches and identity colours untouched. */
+body[data-page=library] {
+  --library-plane: var(--surface-workspace, var(--bg2));
+  --library-panel: var(--surface-pane, var(--md-sys-color-surface-container));
+  --library-fill: var(--md-sys-color-surface-container-high);
+  --library-selection: var(--selection-bg, var(--md-sys-color-primary-container));
+  --library-on-selection: var(--selection-ink, var(--md-sys-color-on-primary-container));
+}
+@media (forced-colors: none) {
+  :root[data-finish]:not([data-palette=contrast]) body[data-page=library] :is(#topbar, #explorer, #sidebar) {
+    border-color: transparent;
+    box-shadow: none;
+  }
+  :root[data-finish]:not([data-palette=contrast]) body[data-page=library] #topbar {
+    background: var(--surface-canvas, var(--bg));
+  }
+  :root[data-finish]:not([data-palette=contrast]) body[data-page=library] :is(#explorer, #sidebar) {
+    background-color: var(--library-plane);
+  }
+  :root[data-finish]:not([data-palette=contrast]) body[data-page=library] #explorer > :is(.library-header, .library-controls),
+  :root[data-finish]:not([data-palette=contrast]) body[data-page=library] #sidebar-header {
+    background: transparent;
+    border-block-end-width: 0;
+  }
+  :root[data-finish]:not([data-palette=contrast]) body[data-page=library] #explorer .library-header .library-location:has(#breadcrumbs) {
+    box-shadow: none;
+  }
+}
+
+/* Only the current destination gets a solid plate. Honour detent motion:
+   in Full mode its own moving element paints the same selection colour. */
+body[data-page=library] #app-pages {
+  background: transparent;
+  border-color: transparent;
+  padding: 0;
+  gap: var(--control-gap, 8px);
+}
+body[data-page=library] #app-pages button {
+  min-height: var(--control-height, var(--studio-control-height));
+  border-radius: var(--shape-destination, var(--studio-shape-full));
+  font-weight: 500;
+}
+body[data-page=library] #app-pages button[aria-current=page],
+body[data-page=library] #app-pages.at-detent-host.is-detent-active .at-detent-plate {
+  background: var(--library-selection);
+  border-color: transparent;
+  border-radius: var(--shape-destination, var(--studio-shape-full));
+  box-shadow: none;
+  color: var(--library-on-selection);
+  font-weight: 650;
+}
+body[data-page=library] #project-chip {
+  border-radius: var(--shape-utility, var(--studio-shape-small));
+  padding-inline: 10px;
+}
+body[data-page=library] #project-chip:not(:hover) {
+  border-color: transparent;
+  background: var(--library-panel);
+}
+body[data-page=library] #project-chip-count { border: 0; padding: 0; }
+body[data-page=library] #project-chip::after,
+body[data-page=library] #search-scope::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+body[data-page=library] #topbar :is(#menu-btn, #job-activity, #mods-drawer-btn):not(:hover, :active, [aria-expanded=true]),
+body[data-page=library] #sidebar-header button:not(:hover, :active, [aria-expanded=true]) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+body[data-page=library] #sidebar-header #tray-controls-toggle:not(:hover, :active) { border-color: transparent; }
+
+/* Keep long folder paths on their own line. Home only needs three controls. */
+body[data-page=library] .library-header { padding-block: 12px 4px; }
+body[data-page=library] .library-header .library-heading { padding-block: 4px; }
+body[data-page=library] .library-header h1 {
+  font: var(--type-pane, 600 clamp(20px, 2vw, 24px)/1.2 var(--studio-font));
+  font-weight: 600;
+}
+body[data-page=library] .library-header:has(.crumb-home.active) #library-category-line { display: none; }
+@container library (min-width: 670px) {
+  body[data-page=library] .library-header:has(.crumb-home.active) {
+    grid-template-columns: minmax(0, max-content) minmax(130px, 1fr) minmax(280px, 49%);
+    column-gap: 12px;
+  }
+  body[data-page=library] .library-header:has(.crumb-home.active) .library-location {
+    grid-area: 1 / 2;
+    padding-inline-start: 8px;
+    border-inline-start: 1px solid var(--border);
+  }
+}
+@container library (min-width: 380px) and (max-width: 669px) {
+  body[data-page=library] .library-header:has(.crumb-home.active) {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    gap: 8px;
+  }
+  body[data-page=library] .library-header:has(.crumb-home.active) .library-location { grid-area: 1 / 2; }
+  body[data-page=library] .library-header:has(.crumb-home.active) #searchbar { grid-column: 1 / -1; }
+}
+body[data-page=library] #searchbar {
+  height: calc(var(--control-height, var(--studio-control-height)) + 4px);
+  background: var(--library-fill);
+  border-color: transparent;
+}
+body[data-page=library] #search-scope {
+  gap: 8px;
+  height: calc(var(--control-height, var(--studio-control-height)) - 8px);
+  border: 0;
+  background: var(--library-selection);
+  color: var(--library-on-selection);
+}
+body[data-page=library] #search-scope:hover { text-decoration: underline; }
+body[data-page=library] #searchbar kbd {
+  background: transparent;
+  border: 0;
+  padding-inline: 0 4px;
+  font-family: var(--studio-font);
+}
+@container library (max-width: 690px) {
+  body[data-page=library] #searchbar kbd { display: none; }
+}
+@container library (max-width: 320px) {
+  body[data-page=library] #search-scope::after { display: none; }
+}
+
+/* Continue is a return route, not the primary commit. Keep the project name
+   in the button description; show the selected section when there is one. */
+body[data-page=library] #continue-ribbon {
+  padding: 10px 14px;
+  margin-block: 12px 8px;
+  background: var(--library-panel);
+  border-color: transparent;
+}
+@container library (min-width: 440px) and (max-width: 540px) {
+  body[data-page=library] #continue-ribbon { flex-wrap: nowrap; }
+  body[data-page=library] #continue-ribbon > .continue-copy { flex-basis: 0; }
+  body[data-page=library] #continue-ribbon > .btn { width: auto; }
+}
+body[data-page=library] .continue-caption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body[data-page=library] #continue-ribbon > .btn:not(:hover, :active) {
+  background: var(--library-selection);
+  color: var(--library-on-selection);
+  border-color: transparent;
+  font-weight: 600;
+  box-shadow: none;
+}
+body[data-page=library] #continue-ribbon > .btn {
+  border-radius: var(--shape-destination, var(--studio-shape-full));
+}
+
+/* Filters describe membership. Sort and size only change presentation. */
+body[data-page=library] .library-controls {
+  gap: var(--control-gap, 8px) 16px;
+}
+body[data-page=library] .library-controls select {
+  border-radius: var(--shape-filter, var(--studio-shape-small));
+}
+body[data-page=library] .library-controls select:not(:hover, [data-active=true]) {
+  background: var(--library-fill);
+}
+body[data-page=library] .library-controls select[data-active=true] {
+  background: var(--library-selection);
+  color: var(--library-on-selection);
+}
+@container library (min-width: 580px) {
+  body[data-page=library] .library-controls {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+  body[data-page=library] .library-filter-group { grid-column: 1; }
+  body[data-page=library] .library-view-group { justify-self: end; }
+}
+@container library (max-width: 579px) {
+  body[data-page=library] .library-view-group { grid-column: 1 / -1; }
+}
+
+/* One line of roster controls. The disclosure still owns every collapsed
+   child; compact wheel browsing and offline recovery retain their own layout. */
+body[data-page=library] .roster-offline-note { align-items: center; }
+#explorer:has(#hero-roster:not([hidden])) #grid-area.home-categories { padding-block-start: 8px; }
+body[data-page=library] .roster-filters { border-color: transparent; background: var(--library-panel); }
+body[data-page=library] .roster-filters [aria-pressed=true] {
+  background: var(--library-selection);
+  color: var(--library-on-selection);
+  font-weight: 600;
+}
+@container library (min-width: 510px) {
+  #hero-roster:not([hidden], .roster-collapsed, .roster-compact, .roster-offline) {
+    min-height: calc(var(--card-w,156px) * .64 + 198px);
+    margin-block-end: 4px;
+  }
+  #hero-roster:not(.roster-compact):has(.roster-skins.show-fullskin):not(.roster-collapsed) {
+    min-height: calc(var(--card-w,156px) * .64 + 320px);
+  }
+  #hero-roster:not(.roster-compact) .roster-section:has(.roster-filters) {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--control-gap, 8px);
+  }
+  #hero-roster:not(.roster-compact) .roster-content:has(.roster-filters):not([hidden]) { display: contents; }
+  .roster-section:has(.roster-filters) .roster-heading { margin: 0; }
+  .roster-section:has(.roster-filters) .roster-toggle { gap: 8px; padding-inline: 4px; }
+  #hero-roster .roster-section:has(.roster-filters) .roster-fullskin { margin: 0; grid-area: 1 / 3; }
+  #hero-roster:not(.roster-compact) .roster-strip { grid-area: 2 / 1 / 3 / -1; align-self: stretch; }
+  #hero-roster:not(.roster-compact) .roster-carousel { grid-area: 3 / 1 / 4 / -1; padding-top: 4px; border-color: transparent; }
+}
+
+/* Keep the tray readable and fixed in place. The summary explains a lone
+   number instead of making the person infer the type from its tiny glyph. */
+body[data-page=library] #tray-composition .mod-comp-legend {
+  font: var(--type-secondary, var(--studio-type-detail));
+  font-variant-numeric: tabular-nums;
+}
+body[data-page=library] #tray-composition .mod-comp-bar:has(:only-child) { opacity: .3; }
+body[data-page=library] #sidebar .mod-tray-actions .btn:not(:hover) { text-decoration: none; }
+body[data-page=library] #sidebar-footer {
+  background: var(--library-panel);
+  border-block-start-color: transparent;
+}
+@media (forced-colors: active) {
+  body[data-page=library] #app-pages button[aria-current=page],
+  body[data-page=library] .roster-filters [aria-pressed=true] { text-decoration: underline 2px; }
+  body[data-page=library] #searchbar,
+  body[data-page=library] #continue-ribbon { border-color: CanvasText; }
+}

@@ -44,7 +44,7 @@ async function openCurveEditor(item) {
   const ov = document.getElementById("curve-overlay");
   document.getElementById("curve-title").textContent = item.name;
   document.getElementById("curve-sub").textContent = item.game_rel || "";
-  document.getElementById("curve-status").textContent = "";
+  _beginEditorRead("curve");
   _decorateMaterialHead(item.game_rel, 'curve-overlay');
   document.getElementById("curve-body").inert = false;
   document.getElementById("curve-body").innerHTML = '<div class="spinner" style="margin:48px auto"></div>';
@@ -88,7 +88,7 @@ function _selectCurveStop(time) {
   if (!body) return;
   let firstMatch = null;
   body.querySelectorAll(".curve-key").forEach(row => {
-    const tInput = row.querySelector('input[title="time"]');
+    const tInput = row.querySelector('input[data-curve-field="time"]');
     const rowTime = parseFloat(tInput?.value);
     const match = Number.isFinite(rowTime) && Math.abs(rowTime - time) < 1e-4;
     row.classList.toggle("is-stop-selected", match);
@@ -161,7 +161,7 @@ function _renderCurveStops() {
         const body = document.getElementById("curve-body");
         for (const { ch, i } of members) {
           if (c.channels[ch]?.[i]) c.channels[ch][i].time = nextTime;
-          const row = body?.querySelector(`.curve-key[data-ch="${ch}"][data-index="${i}"] input[title="time"]`);
+          const row = body?.querySelector(`.curve-key[data-ch="${ch}"][data-index="${i}"] input[data-curve-field="time"]`);
           if (row) row.value = String(nextTime);
         }
         c.stops = _resampleStops(c.channels);
@@ -221,15 +221,15 @@ function renderCurveEditor() {
     keys.forEach((k, i) => {
       const cubic = (k.interp || "RCIM_Linear") === "RCIM_Cubic";
       h += `<div class="curve-key" data-ch="${ch}" data-index="${i}">
-        <input class="editor-field" type="number" step="any" title="time" style="width:72px" value="${k.time}" oninput="curveKeyField('${ch}',${i},'time',this.value)">
-        <input class="editor-field" type="number" step="any" title="value" style="width:88px" value="${k.value}" oninput="curveKeyField('${ch}',${i},'value',this.value)">
-        <select title="interpolation" onchange="curveKeyField('${ch}',${i},'interp',this.value)">
+        <input class="editor-field" type="number" step="any" title="time" data-curve-field="time" aria-label="${ch} key ${i+1} time" style="width:72px" value="${k.time}" oninput="curveKeyField('${ch}',${i},'time',this.value)">
+        <input class="editor-field" type="number" step="any" title="value" data-curve-field="value" aria-label="${ch} key ${i+1} value" style="width:88px" value="${k.value}" oninput="curveKeyField('${ch}',${i},'value',this.value)">
+        <select title="interpolation" data-curve-field="interpolation" aria-label="${ch} key ${i+1} interpolation" onchange="curveKeyField('${ch}',${i},'interp',this.value)">
           ${CURVE_INTERP.map(m => `<option value="${m}" ${m === (k.interp || "RCIM_Linear") ? "selected" : ""}>${m.slice(5)}</option>`).join("")}
         </select>
-        ${cubic ? `<input class="editor-field" type="number" step="any" title="arrive tangent" style="width:72px" value="${k.arriveTangent || 0}" oninput="curveKeyField('${ch}',${i},'arriveTangent',this.value)">
-        <input class="editor-field" type="number" step="any" title="arrive tangent weight" style="width:64px" value="${k.arriveTangentWeight || 0}" oninput="curveKeyField('${ch}',${i},'arriveTangentWeight',this.value)">
-        <input class="editor-field" type="number" step="any" title="leave tangent" style="width:72px" value="${k.leaveTangent || 0}" oninput="curveKeyField('${ch}',${i},'leaveTangent',this.value)">
-        <input class="editor-field" type="number" step="any" title="leave tangent weight" style="width:64px" value="${k.leaveTangentWeight || 0}" oninput="curveKeyField('${ch}',${i},'leaveTangentWeight',this.value)">` : ""}
+        ${cubic ? `<input class="editor-field" type="number" step="any" title="arrive tangent" data-curve-field="arrive tangent" aria-label="${ch} key ${i+1} arrive tangent" style="width:72px" value="${k.arriveTangent || 0}" oninput="curveKeyField('${ch}',${i},'arriveTangent',this.value)">
+        <input class="editor-field" type="number" step="any" title="arrive tangent weight" data-curve-field="arrive tangent weight" aria-label="${ch} key ${i+1} arrive tangent weight" style="width:64px" value="${k.arriveTangentWeight || 0}" oninput="curveKeyField('${ch}',${i},'arriveTangentWeight',this.value)">
+        <input class="editor-field" type="number" step="any" title="leave tangent" data-curve-field="leave tangent" aria-label="${ch} key ${i+1} leave tangent" style="width:72px" value="${k.leaveTangent || 0}" oninput="curveKeyField('${ch}',${i},'leaveTangent',this.value)">
+        <input class="editor-field" type="number" step="any" title="leave tangent weight" data-curve-field="leave tangent weight" aria-label="${ch} key ${i+1} leave tangent weight" style="width:64px" value="${k.leaveTangentWeight || 0}" oninput="curveKeyField('${ch}',${i},'leaveTangentWeight',this.value)">` : ""}
         <button class="sb-clear" title="remove key" onclick="curveRemoveKey('${ch}',${i})"><i data-lucide="x" size="13"></i></button>
       </div>`;
     });
@@ -403,7 +403,8 @@ async function openVfxEditor(item) {
   ov.classList.remove('has-motionboard');
   document.getElementById("vfx-title").textContent = item.name;
   document.getElementById("vfx-sub").textContent = item.game_rel || "";
-  document.getElementById("vfx-status").textContent = "";
+  _beginEditorRead("vfx");
+  document.getElementById("vfx-tool").textContent = "VFX editor";
   document.getElementById("vfx-body").innerHTML = '<div class="spinner" style="margin:48px auto"></div>';
   if (window.AtelierContinuity) await window.AtelierContinuity.openEditor(ov, item.game_rel);
   else ov.classList.add("active");
@@ -419,6 +420,8 @@ async function openVfxEditor(item) {
                 vectors: (res.vectors || []).map(x => ({ ...x, inten: _pickInten(x.rgba, res.inten, x.name) })),
                 groups: (res.groups || []).map(g => ({ ...g, stops:g.stops.map(s=>s.slice()), inten: _vfxInten(g, res.inten) })),
                 unsupportedExports: res.unsupported_exports || [], unmatchedEdits: res.unmatched_edits || 0 };
+  document.getElementById("vfx-tool").textContent = vfxEditor.kind === "mpc" ? "Parameter collection" : "VFX curves";
+  document.getElementById("vfx-save").disabled = document.getElementById("vfx-reset").disabled = false;
   _rememberVfxSaved(vfxEditor);
   _vfxHistory?.reset(_vfxHistoryState());
   _syncHistoryButtons("vfx", _vfxHistory);
@@ -580,6 +583,8 @@ function renderVfxEditor() {
   controls.innerHTML = h; body.replaceChildren();
   if (window.AtelierMotionboard) AtelierMotionboard.mount(body, v, {
     setValue:vfxVal, restore:restoreVfxTrack, savedGroup:i=>v.savedGroups[i], isDirty:()=>_vfxDirty(),
+    beginPoint:(group, stop, channel) => _vfxHistory?.beginGesture('vfx:' + group + ':' + stop + ':' + channel),
+    endPoint:() => _vfxHistory?.endStep(),
   }, controls); else body.append(controls);
   v.groups.forEach((g, gi) => {
     if (g.channels === 4) { const el = document.getElementById("vgrad" + gi); if (el) el.style.background = _vfxGradCss(g); }

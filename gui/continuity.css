@@ -76,47 +76,42 @@
   .library-hero-heading h2, .library-hero-copy p { color: CanvasText; }
 }
 
-/* Only the grid container moves. Shared elements have their own named snapshots. */
+/* Explicit theme changes may snapshot the document. Folder navigation never does. */
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 ::view-transition { pointer-events:none; }
 ::view-transition-group(*) { animation-duration: 200ms; animation-timing-function: cubic-bezier(.2,0,0,1); }
-/* Opening a folder (P4b.7): the old grid goes at once and the new one opens out of the side you're
-   travelling from, with a 6px travel. Forward it opens leftwards out of its right edge; Back mirrors it. */
-::view-transition-old(atelier-grid) { animation: none; visibility: hidden; }
-/* The folder name travels from its card into the breadcrumb as the new label alone; the browser's default
-   cross-fade between the two labels is a fade, so it's off. */
-::view-transition-old(atelier-folder-name) { animation: none; visibility: hidden; }
-::view-transition-new(atelier-folder-name) { animation: none; }
-::view-transition-new(atelier-grid) { animation: library-grid-in var(--studio-motion-unfold) var(--studio-easing-unfold) both; }
-:root[data-library-direction="back"] { --library-entry: -6px; --library-entry-clip: inset(0 100% 0 0); }
-:root[data-library-direction="forward"] { --library-entry: 6px; --library-entry-clip: inset(0 0 0 100%); }
-/* Entering a hero the banner opens downwards from its top edge; leaving to the roster it folds back up
-   into it. Between a hero and its skins it is in both states and simply stays put. Nothing fades. */
-::view-transition-new(atelier-banner):only-child { animation: library-banner-in var(--studio-motion-unfold) var(--studio-easing-unfold) both; }
-::view-transition-old(atelier-banner):only-child { animation: library-banner-out var(--studio-motion-fold) var(--studio-easing-exit) both; }
-@keyframes library-banner-in { from { clip-path: inset(0 0 100% 0); translate: 0 -6px; } to { clip-path: inset(0); translate: 0 0; } }
-@keyframes library-banner-out { from { clip-path: inset(0); translate: 0 0; } to { clip-path: inset(0 0 100% 0); translate: 0 -6px; } }
-@keyframes library-grid-in { from { clip-path: var(--library-entry-clip, inset(0 0 0 100%)); translate: var(--library-entry, 6px) 0; } to { clip-path: inset(0); translate: 0 0; } }
-
-/* Dialogs and studios unfold (P4b.7). The dialog opens out of its centre line with a 6px rise and folds
-   back the same way; it never fades. Only the dimmed backdrop behind it fades, over 120ms. The clip's
-   side insets leave room for the dialog's shadow. A studio docked in the workspace is a page, not a
-   pop-up, so it simply appears. A discrete display transition keeps a closing overlay painted while it
-   folds; engines without one close at once. */
-@keyframes dialog-unfold { from { clip-path: inset(50% -96px 50% -96px); translate: 0 6px; } to { clip-path: inset(-96px); translate: 0 0; } }
-@keyframes dialog-fold { from { clip-path: inset(-96px); translate: 0 0; } to { clip-path: inset(50% -96px 50% -96px); translate: 0 6px; } }
-@keyframes scrim-in { from { background-color: transparent; backdrop-filter: none; } }
-@keyframes scrim-out { to { background-color: transparent; backdrop-filter: none; } }
-.overlay.active:not(.mounted) { animation: scrim-in var(--studio-motion-exit) var(--studio-easing); }
-.overlay.active:not(.mounted) > :first-child { animation: dialog-unfold var(--studio-motion-unfold) var(--studio-easing-unfold); }
-@supports (transition-behavior: allow-discrete) {
-  .overlay { transition: display var(--studio-motion-fold) allow-discrete; }
-  .overlay:not(.active) { pointer-events: none; }
-  .overlay:not(.active):not(.mounted) { animation: scrim-out var(--studio-motion-exit) var(--studio-easing-exit) forwards; }
-  .overlay:not(.active):not(.mounted) > :first-child { animation: dialog-fold var(--studio-motion-fold) var(--studio-easing-exit) forwards; }
+/* Dialog visibility follows the owner's state immediately. CSS transitions,
+   unlike paired entry/exit keyframes, reverse from the displayed position.
+   No clip hides a control that can already receive focus or a pointer. A
+   docked studio is a page, not a pop-up. Unsupported hosts switch instantly. */
+@supports (transition-behavior: allow-discrete) and (interactivity: inert) {
+  .overlay:not(.mounted) {
+    transition: display var(--studio-motion-exit) allow-discrete,
+      background-color var(--studio-motion-exit) var(--studio-easing);
+  }
+  .overlay:not(.active):not(.mounted) {
+    pointer-events: none; interactivity: inert; background-color: transparent;
+  }
+  .overlay:not(.mounted) > :first-child {
+    transition: translate var(--studio-motion-fast) var(--studio-easing);
+  }
+  .overlay:not(.active):not(.mounted) > :first-child { translate: 0 6px; }
+  @starting-style {
+    .overlay.active:not(.mounted) { background-color: transparent; }
+    .overlay.active:not(.mounted) > :first-child { translate: 0 6px; }
+  }
+  dialog:is(#library-preview, #asset-refs-dialog, #audio-studio-dialog, #hero-theme-dialog, #patch-radar-dialog) {
+    transition: translate var(--studio-motion-fast) var(--studio-easing),
+      display var(--studio-motion-exit) allow-discrete, overlay var(--studio-motion-exit) allow-discrete;
+  }
+  dialog:not([open]) {
+    pointer-events: none; interactivity: inert; translate: 0 6px;
+  }
+  dialog:not([open])::backdrop { pointer-events: none; }
+  @starting-style { dialog[open] { translate: 0 6px; } }
 }
 @media (prefers-reduced-motion: reduce) {
-  .overlay, .library-hero-art, #library-hero::before { transition: none !important; }
+  .overlay, .overlay > :first-child, dialog, .library-hero-art, #library-hero::before { transition: none !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 :root[data-motion=reduce] .library-hero-art, :root[data-motion=reduce] #library-hero::before { transition: none; }

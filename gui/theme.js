@@ -112,13 +112,29 @@
     }
     return end;
   }
+  // Keep a single ink through pointer travel. Mixing *towards* the label
+  // unconditionally took twelve light/dark preset pairs below 4.5:1 on hover.
+  // Test the deeper press first; use the same direction for both states.
+  function actionFills(primary, ink) {
+    const dark = luminance(ink) < luminance(primary);
+    const toward = dark ? '#000000' : '#ffffff';
+    const away = dark ? '#ffffff' : '#000000';
+    const end = contrast(ink, mix(primary, toward, .14)) >= 4.5 ? toward : away;
+    return {hover: mix(primary, end, .07), pressed: mix(primary, end, .14)};
+  }
+  // Two contrasting hues can both support black labels while their
+  // intermediate sRGB mixture does not. The pane is also a reading surface.
+  const layers = (bg, surface) => [bg, mix(bg, surface, .35), mix(bg, surface, .65), surface];
+  const readableOn = (fg, surfaces) => surfaces.every(bg => contrast(fg, bg) >= 4.5);
   function roles(p, mode) {
     const bg = p.background, fg = readable(p.foreground, [bg]);
-    let surface = p.surface;
-    // A black background with a white surface cannot share one text color.
-    // Bring the surface toward the chosen background until both remain readable.
-    for (let step = 0; contrast(fg, surface) < 4.5 && step <= 100; step++) surface = mix(p.surface, bg, step / 100);
-    const low = mix(bg, surface, .35), backgrounds = [bg, low, surface];
+    let backgrounds = layers(bg, p.surface);
+    // Move only the rendered surface. The final step is the known-safe
+    // background; never change the stored swatch or the user's canvas.
+    for (let step = 1; step <= 100 && !readableOn(fg, backgrounds); step++) {
+      backgrounds = layers(bg, mix(p.surface, bg, step / 100));
+    }
+    const [, low, pane, surface] = backgrounds;
     const primary = readable(p.accent, backgrounds);
     const primaryContainer = mix(surface, primary, .18);
     const secondaryContainer = mix(surface, primary, .08);
@@ -128,12 +144,13 @@
       'surface': bg,
       'surface-container-lowest': bg,
       'surface-container-low': low,
-      'surface-container': mix(bg, surface, .65),
+      'surface-container': pane,
       'surface-container-high': surface,
       'surface-container-highest': surface,
       'on-surface': fg,
       'on-surface-variant': readable(mix(fg, bg, .22), backgrounds),
-      'primary': primary, 'on-primary': readable(fg, [primary]),
+      'primary': primary,
+      'on-primary': contrast(primary, '#ffffff') > contrast(primary, '#000000') ? '#ffffff' : '#000000',
       'primary-container': primaryContainer, 'on-primary-container': readable(fg, [primaryContainer]),
       'secondary-container': secondaryContainer, 'on-secondary-container': readable(fg, [secondaryContainer]),
       'outline': readable(mix(fg, bg, .45), backgrounds, 3),
@@ -156,7 +173,11 @@
     if (appearance.preset !== 'studio') {
       const derived = roles(p, mode);
       for (const [key, value] of Object.entries(derived)) set('--md-sys-color-' + key, value);
-      const backgrounds = [derived.surface, derived['surface-container-low'], derived['surface-container-high']];
+      const fills = actionFills(derived.primary, derived['on-primary']);
+      set('--action-hover', fills.hover);
+      set('--action-pressed', fills.pressed);
+      const backgrounds = [derived.surface, derived['surface-container-low'],
+        derived['surface-container'], derived['surface-container-high']];
       const fit = (color, target) => AtelierColourFit.fit(color, backgrounds, target);
       const values = fixed[mode];
       for (const role of Object.keys(values.status)) {
@@ -201,8 +222,8 @@
     });
     const warning = document.getElementById('theme-contrast');
     if (warning) {
-      warning.hidden = Math.min(contrast(p.foreground, p.background), contrast(p.foreground, p.surface)) >= 4.5;
-      warning.textContent = warning.hidden ? '' : 'Text and surface shades have been adjusted for readable contrast. Your chosen colors are kept in the palette.';
+      warning.hidden = readableOn(p.foreground, layers(p.background, p.surface));
+      warning.textContent = warning.hidden ? '' : 'Text and surface shades have been adjusted for readable contrast. Your chosen colours are kept in the palette.';
     }
     const remove = document.getElementById('theme-palette-delete');
     if (remove) remove.hidden = !appearance.saved.some(p => p.id === appearance.preset);

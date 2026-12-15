@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def run_model_studio_export_browser_checks(page, context, url, report, checks):
+    from lifecycle_browser_checks import check_handoffs
+    check_handoffs(context, url, report, checks)
     from atelier import jobs as J
     from atelier.handlers import meshport
 
@@ -96,8 +98,9 @@ def run_model_studio_export_browser_checks(page, context, url, report, checks):
                 tab.screenshot(path=str(report / ('model-blender-preparing-' + theme + '.png')))
             release.set()
             tab.wait_for_selector('#viewport-status button')
+            tab.wait_for_function("!document.getElementById('viewport-blender-btn').disabled")
             assert button.is_enabled()
-            assert '1 meshes · 3 materials · 4 packed textures' in tab.locator('#viewport-status').inner_text()
+            assert '1 mesh · 3 materials · 4 packed textures' in tab.locator('#viewport-status').inner_text()
             for theme in ('light', 'dark'):
                 tab.locator('#settings-theme').select_option(theme, force=True)
                 for width, height in ((1024, 768), (1400, 900)):
@@ -118,6 +121,7 @@ def run_model_studio_export_browser_checks(page, context, url, report, checks):
             models()
             button.click()
             tab.wait_for_selector('#viewport-status button')
+            tab.wait_for_function("!document.getElementById('viewport-blender-btn').disabled")
             assert button.is_enabled() and len(calls) == 3
         assert headers == ['Smoke A'] * 3, headers
         # The resident receiver is a separate job path; a missing extension must
@@ -132,7 +136,7 @@ def run_model_studio_export_browser_checks(page, context, url, report, checks):
         assert 'Install from Disk' in tab.locator('.vp-blender-help').text_content()
         with patch.object(meshport, 'send_to_blender', side_effect=live_worker):
             tab.locator('#viewport-blender-send').click()
-            tab.wait_for_function("document.getElementById('viewport-status').textContent.includes('Sent 1 mesh(es)')")
+            tab.wait_for_function("document.getElementById('viewport-status').textContent.includes('Sent 1 mesh to Blender')")
             assert live_calls == [('Characters/1029/1029001/Meshes/Body', [])]
         models()
         with patch.object(meshport, 'send_to_blender', side_effect=RuntimeError('Blender live-send add-on is not running')):
@@ -154,7 +158,7 @@ def run_model_studio_export_browser_checks(page, context, url, report, checks):
             lobby_export.assert_called_once_with(lobby_body, [], lobby_shape='1')
         with patch.object(meshport, 'send_to_blender', return_value=packed) as lobby_send:
             models(); tab.locator('#viewport-blender-send').click()
-            tab.wait_for_function("document.getElementById('viewport-status').textContent.includes('Sent 1 mesh(es)')")
+            tab.wait_for_function("document.getElementById('viewport-status').textContent.includes('Sent 1 mesh to Blender')")
             lobby_send.assert_called_once_with(lobby_body, [], lobby_shape='1')
         models()
         tab.locator('#viewport-lobby-form').select_option('')
@@ -164,8 +168,17 @@ def run_model_studio_export_browser_checks(page, context, url, report, checks):
         tab.evaluate('AtelierViewport.close()')
         tab.locator('#job-activity').click()
         from playwright.sync_api import expect
-        expect(tab.locator('.job-row').filter(has_text='Export model to Blender')).to_have_count(4)
-        assert 'Fixture texture could not be packed' in tab.locator('#job-overlay').inner_text()
+        overlay = tab.locator('#job-overlay')
+        expect(overlay).to_be_visible()
+        rows = overlay.locator('.job-row').filter(has_text='Export model to Blender')
+        expect(rows).to_have_count(4)
+        # The Activity row shows recovery first and keeps the worker's exact
+        # error in a disclosure. Exercise that control rather than reading
+        # hidden text or expecting the raw error in the collapsed summary.
+        details = rows.locator('.job-error')
+        expect(details).to_have_count(1)
+        details.get_by_text('Error details', exact=True).press('Enter')
+        expect(details.get_by_text('Fixture texture could not be packed', exact=True)).to_be_visible()
         tab.screenshot(path=str(report / 'model-blender-activity.png'))
         assert not errors, errors
         checks.append('Model Studio exports the selected body through project-scoped jobs, blocks hidden/multiple bodies and duplicate clicks, reports packed counts, keeps Open in Blender clickable in both themes and desktop sizes, and recovers from worker failure; Activity retains the outcomes')

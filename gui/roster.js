@@ -8,10 +8,119 @@
   const storageKey=()=> 'atelier.roster.'+project+'.v1';
   const read=()=>{try{return JSON.parse(localStorage.getItem(storageKey()))||{};}catch(_){return {};}};
   const write=value=>{try{localStorage.setItem(storageKey(),JSON.stringify(value));}catch(_){}};
+  // A bookmark is an address, never an editor snapshot. Whitelist the exact
+  // binding fields checked by Studio and re-resolve saved edits from the live tray.
+  const continueKey = name => 'atelier.continue.' + name + '.v1';
+  const validPath = path => typeof path === 'string' && path.length <= 1024 &&
+    !/[\\:\x00-\x1f]/.test(path) && path.split('/').every(part => part && part !== '.' && part !== '..');
+  function sectionAddress(source) {
+    if (!source || typeof source.skin_id !== 'string' || !/^\d{7}$/.test(source.skin_id) ||
+        !validPath(source.mesh_game_rel) || !validPath(source.game_rel) ||
+        typeof source.material_set !== 'string' || !/^[\w-]{0,80}$/.test(source.material_set) ||
+        !(source.form === null || (typeof source.form === 'string' && /^\d+$/.test(source.form))) ||
+        ![source.slot_index,source.group_index,source.object_index,source.start,source.end]
+          .every(n => Number.isSafeInteger(n) && n >= 0) || source.end <= source.start ||
+        ![source.slot_name,source.object_name].every(name => typeof name === 'string' && name.length <= 512)) return null;
+    const {project,skin_id,material_set,form,mesh_game_rel,game_rel,slot_index,slot_name,
+      group_index,object_index,object_name,start,end} = source;
+    return {project,skin_id,material_set,form,mesh_game_rel,game_rel,slot_index,slot_name,
+      group_index,object_index,object_name,start,end};
+  }
+  function bookmark(name) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(continueKey(name)));
+      if (!name || saved?.project !== name) return null;
+      if (saved.section) {
+        const section = sectionAddress(saved.section);
+        return section?.project === name ? {project:name, section} : null;
+      }
+      if (validPath(saved.game_rel) && typeof saved.file_type === 'string')
+        return {project:name, game_rel:saved.game_rel, file_type:saved.file_type};
+    } catch (_) {}
+    return null;
+  }
+  function storeBookmark(value) {
+    try {
+      const address = JSON.stringify(value), key = continueKey(value.project);
+      if (localStorage.getItem(key) === address) return;
+      localStorage.setItem(key, address);
+    } catch (_) { return; }
+    if (requested && project === value.project) renderContinue();
+  }
+  function moveBookmark(name, destination) {
+    if (!name || name === destination) return;
+    try {
+      const value = bookmark(name);
+      if (value && destination) {
+        value.project = destination;
+        if (value.section) value.section.project = destination;
+        localStorage.setItem(continueKey(destination), JSON.stringify(value));
+      }
+      localStorage.removeItem(continueKey(name));
+    } catch (_) {}
+  }
+  document.addEventListener('atelier:studio-selection', ({detail}) => {
+    if (!detail?.project || detail.project !== window.atelierProject?.()) return;
+    const section = sectionAddress(detail);
+    if (section) storeBookmark({project:detail.project, section});
+  });
   function rememberEditor(gameRel,kind,inProject=project) {
     try {const key='atelier.editors.'+inProject+'.v1',saved=JSON.parse(localStorage.getItem(key)||'{}');saved[gameRel]=kind;localStorage.setItem(key,JSON.stringify(saved));}catch(_){}
+    // Studio saves can include multiple materials. Their write order does not
+    // identify the part the person picked.
+    if (kind === 'studio' || !inProject || inProject !== window.atelierProject?.() || !validPath(gameRel)) return;
+    const item = edits.find(entry => entry.game_rel === gameRel && entry.file_type === kind);
+    if (item && project === inProject) storeBookmark({project, game_rel:gameRel, file_type:kind});
   }
-  function editorFor(item) {try{return JSON.parse(localStorage.getItem('atelier.editors.'+project+'.v1')||'{}')[item.game_rel]||item.file_type;}catch(_){return item.file_type;}}
+  function editorFor(item) {
+    try {
+      const kind = JSON.parse(localStorage.getItem('atelier.editors.'+project+'.v1')||'{}')[item.game_rel];
+      if (kind === 'studio' && item.skin_id) return kind;
+    } catch (_) {}
+    return item.file_type;
+  }
+  function continueTarget() {
+    if (!project || project !== window.atelierProject?.()) return null;
+    const saved = bookmark(project);
+    if (saved?.section) {
+      const section = saved.section;
+      const {skin_id,game_rel} = section;
+      const costume = 'Characters/' + skin_id.slice(0,4) + '/' + skin_id;
+      const identity = describe(costume);
+      const edit = edits.find(item => item.game_rel === game_rel && item.file_type === 'material');
+      return {section, costume, item:{
+        ...edit, game_rel, skin_id, file_type:'material',
+        name:edit?.name || section.slot_name || game_rel.split('/').at(-1),
+        char_name:identity?.hero?.name || skin_id.slice(0,4), skin_name:identity?.skin?.name || skin_id,
+      }};
+    }
+    if (!edits.length) return null;
+    if (saved) {
+      const matches = edits.filter(item => item.game_rel === saved.game_rel && item.file_type === saved.file_type);
+      if (matches.length === 1) return {item:matches[0]};
+      // Never silently replace an expired address with a newer, unrelated edit.
+      return {missing:true, item:saved};
+    }
+    const modified = item => Number(item.modified || item.mtime || 0);
+    return {item:edits.reduce((a,b) => modified(a) >= modified(b) ? a : b)};
+  }
+  function sessionInfo(target) {
+    if (!target) return null;
+    const {item,section,missing} = target;
+    const key = JSON.stringify([project, item.game_rel, item.file_type, section, !!missing]);
+    return {project, key, game_rel:item.game_rel, skin_id:item.skin_id || '',
+      label:item.name || item.game_rel.split('/').at(-1)};
+  }
+  function currentSession() { return sessionInfo(continueTarget()); }
+  function continueSession(snapshot, opener = document.activeElement) {
+    const target = continueTarget();
+    if (!target || snapshot?.project !== project || snapshot.key !== sessionInfo(target).key ||
+        document.body.dataset.page !== 'library' || document.querySelector('.overlay.active, dialog[open]')) return false;
+    const {item,section,costume,missing} = target;
+    if (missing) return navigate?.(item.game_rel.split('/').slice(0,-1).join('/'));
+    if (section) return options.openSkin?.({path:costume, name:item.skin_name}, opener, section);
+    return options.continue?.(item, editorFor(item));
+  }
   const colourCache = new Map();
   const hoverPaletteCache = new Map();
   const logoCache = new Map();
@@ -166,11 +275,15 @@
 
   function attachHoverCard(el, getInfo) {
     if (!el) return;
+    // The text and description survive a missing image and are available on touch.
+    // Do not give the delegated title tooltip a second claim on the same tile.
+    const info = typeof getInfo === 'function' ? getInfo() : getInfo;
+    if (info?.subtitle) el.setAttribute('aria-description', info.subtitle);
     const schedule = (delay) => {
-      clearTimeout(hoverCardTimer);
+      hideHoverCard();
       hoverCardTimer = setTimeout(() => {
         if (!el.isConnected) return;
-        showHoverCard(el, typeof getInfo === 'function' ? getInfo() : getInfo);
+        showHoverCard(el, info);
       }, delay);
     };
     el.addEventListener('pointerenter', event => {
@@ -192,7 +305,15 @@
   }
 
   window.addEventListener('scroll', hideHoverCard, { capture: true, passive: true });
-  window.addEventListener('keydown', event => { if (event.key === 'Escape') hideHoverCard(); });
+  window.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    const visible = hoverCardAnchor?.isConnected && !hoverCardEl?.hidden;
+    hideHoverCard();
+    if (visible) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
   window.addEventListener('blur', hideHoverCard);
   window.addEventListener('pagehide', hideHoverCard);
   const homeHeroesKey='atelier.homeHeroesOpen';
@@ -348,13 +469,34 @@
       notice.setAttribute('role', 'status');
       const title = document.createElement('strong');
       title.textContent = 'Catalogue unavailable';
-      notice.append(title, 'Browse assets in the folders below.');
+      notice.append(title, 'Saved projects and folders are still available.');
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn';
+      retry.textContent = 'Retry catalogue';
+      retry.addEventListener('click', () => {
+        if (retry.getAttribute('aria-disabled') === 'true') return;
+        retry.setAttribute('aria-disabled','true');
+        retry.textContent = 'Checking catalogue…';
+        loadCatalogue({rebuild:true, retry});
+      });
+      notice.append(retry);
       content.append(notice);
       return;
     }
     const filters=document.createElement('div');filters.className='roster-filters';filters.setAttribute('role','group');filters.setAttribute('aria-label','Filter heroes');
     for(const [value,label] of [['all','All'],['edited','Edited'],['recent','Recently opened']]) {
-      const button=document.createElement('button');button.className='btn';button.textContent=label;button.setAttribute('aria-pressed',String(value===filter));button.addEventListener('click',()=>{filter=value;render();});filters.append(button);
+      const button = document.createElement('button');
+      button.className = 'btn';
+      button.textContent = label;
+      button.setAttribute('aria-pressed', String(value === filter));
+      button.addEventListener('click', () => {
+        if (value === filter) return;
+        filter = value;
+        render();
+        root.querySelector('.roster-filters [aria-pressed=true]')?.focus({preventScroll:true});
+      });
+      filters.append(button);
     }
     const heroes=document.createElement('div'); heroes.className='roster-strip'; heroes.setAttribute('role','group'); heroes.setAttribute('aria-label','Heroes');
     const skins=document.createElement('div'); skins.className='roster-skins'; skins.setAttribute('role','group'); skins.setAttribute('aria-label','Selected hero costumes');
@@ -366,6 +508,7 @@
     const cutout=skin=>window.AtelierCatalogueArt?.costumeCutout(skin);
     function choose(hero, button,record=false) {
       const changed = selected !== hero.path;
+      if (record && changed) window.atelierCancelRosterOpen?.();
       selected = hero.path;
       if(record){recent=[hero.path,...recent.filter(path=>path!==hero.path)].slice(0,30);write({recent});}
       heroes.querySelectorAll('button').forEach(node=>node.setAttribute('aria-pressed',String(node===button)));
@@ -380,12 +523,12 @@
       };
       const open=document.createElement('button'); open.className='roster-open'; open.textContent='Open '+hero.name; open.addEventListener('click',()=>navigate?.(hero.path)); skins.append(open);
       for (const skin of hero.skins || []) {
-        const tile=document.createElement('button'); tile.className='roster-skin'; tile.title=skin.name; tile.setAttribute('aria-label',skin.name);
+        const tile=document.createElement('button'); tile.className='roster-skin'; tile.setAttribute('aria-label',skin.name);
         const full=showFullSkin && cutout(skin);
         if(full||skin.icon||skin.badge){const icon=document.createElement('img');icon.className='roster-skin-icon';icon.alt='';icon.loading='lazy';icon.decoding='async';
           window.AtelierCatalogueArt.load(icon,[full,skin.icon,skin.badge]);tile.append(icon);}
         const label=document.createElement('span'); label.textContent=skin.name; tile.append(label);
-        tile.addEventListener('click',()=>{hideHoverCard();options.openSkin?options.openSkin(skin):navigate?.(skin.path);}); skins.append(tile);
+        tile.addEventListener('click',()=>{hideHoverCard();options.openSkin?options.openSkin(skin,tile):navigate?.(skin.path);}); skins.append(tile);
         tintSkin(tile,skin,hero);
         const skinMatch=/^Characters\/(\d{4})(?:\/(\d{7}))?/i.exec(skin.path||'');
         attachHoverCard(tile,()=>({
@@ -436,6 +579,7 @@
         editLabel.textContent = `${count} edit${count === 1 ? '' : 's'}`;
         counts.append(editLabel);
       }
+      button.setAttribute('aria-description', [...counts.children].map(el=>el.textContent).join(', '));
       button.append(label, counts);
       button.addEventListener('click',()=>choose(hero,button,true));
       button.addEventListener('dblclick',()=>navigate?.(hero.path));
@@ -454,7 +598,7 @@
     else {const empty=document.createElement('p');empty.className='roster-filter-empty';empty.textContent=filter==='edited'?'No heroes have edits in this project.':'Open a hero to see it here.';heroes.append(empty);}
     renderContinue();
   }
-  function loadCatalogue({identityOnly = false, rebuild = false} = {}) {
+  function loadCatalogue({identityOnly = false, rebuild = false, retry = null} = {}) {
     if (rebuild) clearTimeout(inventoryTimer);
     if (pending) {
       if (rebuild) rebuildQueued = true;
@@ -476,10 +620,16 @@
       }
       data = result;
       window.AtelierCatalogueArt?.setIdentities(data);
+      const restoreFocus = retry && retry === document.activeElement;
       if (rebuild) host()?.replaceChildren();
       render();
+      if (restoreFocus && requested) host()?.querySelector('.roster-toggle')?.focus();
     }).catch(() => {
       if (!data) { data = {heroes: []}; render(); }
+      if (retry?.isConnected) {
+        retry.removeAttribute('aria-disabled');
+        retry.textContent = 'Retry catalogue';
+      }
     }).finally(() => {
       pending = null;
       if (rebuildQueued) {
@@ -513,12 +663,18 @@
   function update(items,inProject) {
     const next=JSON.stringify([inProject,items.map(item=>[item.game_rel,item.modified||item.mtime,item.file_type])]);
     if(next===signature)return;signature=next;edits=items;
-    if(project!==inProject){project=inProject;filter='all';const stored=read();recent=Array.isArray(stored.recent)?stored.recent.filter(path=>typeof path==='string'):[];}
+    if(project!==inProject){project=inProject;selected='';filter='all';const stored=read();recent=Array.isArray(stored.recent)?stored.recent.filter(path=>typeof path==='string'):[];}
     render();
   }
   function renderContinue() {
     const root=document.getElementById('continue-ribbon');if(!root)return;
-    const item=[...edits].sort((a,b)=>(b.modified||b.mtime||0)-(a.modified||a.mtime||0))[0];root.replaceChildren();root.hidden=!requested||!item;
+    const target = requested && continueTarget();
+    const item = target?.item, snapshot = sessionInfo(target);
+    // The same button is Studio's keyboard return address while the person
+    // picks a different part, and during a background edit-list refresh.
+    const prior = root.querySelector('button');
+    const restoreFocus = prior === document.activeElement;
+    root.replaceChildren();root.hidden=!item;
     root.classList.remove('has-skin-colour');root.style.removeProperty('--continue-colour');
     if(!requested||!item)return;
     const inProject=project;
@@ -526,15 +682,25 @@
       const sources=item.file_type==='texture'?[`/api/preview?game_rel=${encodeURIComponent(item.game_rel)}&_project=${encodeURIComponent(project)}`]:
         ['/api/catalogue/badge/'+item.skin_id,'/api/catalogue/icon/'+item.skin_id,'/api/catalogue/thumbnail/'+item.skin_id];
       window.AtelierCatalogueArt.load(img,sources);root.append(img);}
+    // The artwork loader removes a failed image. Keep its footprint even for
+    // edits with no portrait so neither the filename nor the action moves.
+    const fallback = document.createElement('span');
+    fallback.className = 'continue-fallback';
+    fallback.setAttribute('aria-hidden', 'true');
+    if (window.AtelierMotion?.microPiece) fallback.append(window.AtelierMotion.microPiece(item.file_type, 24));
+    root.append(fallback);
     const copy = document.createElement('div');
     copy.className = 'continue-copy';
     const caption = document.createElement('p');
     caption.className = 'continue-caption';
-    caption.textContent = 'Pick up where you left off';
+    caption.textContent = target.missing ? 'Saved edit unavailable' : target.section
+      ? [project, target.section.object_name, 'Section ' + (target.section.group_index + 1)].filter(Boolean).join(' · ')
+      : project;
     const asset = document.createElement('strong');
     asset.className = 'continue-asset';
-    asset.textContent = item.name || item.game_rel.split('/').at(-1);
+    asset.textContent = snapshot.label;
     asset.title = asset.textContent;
+    caption.hidden = !target.missing && !target.section;
     copy.append(caption, asset);
 
     const detail = document.createElement('p');
@@ -560,9 +726,17 @@
       time.textContent = 'Edited ' + ago;
       detail.append(time);
     }
-    if (detail.childElementCount) copy.append(detail);
+    copy.append(detail);
     root.append(copy);
-    const button=document.createElement('button');button.className='btn primary';button.textContent='Continue editing';button.addEventListener('click',()=>options.continue?.(item,editorFor(item)));root.append(button);
+    const button = prior?.dataset.project === project ? prior : document.createElement('button');
+    button.dataset.project = project;
+    button.type = 'button';
+    button.className = 'btn primary';
+    button.textContent = target.missing ? 'Open folder' : 'Continue editing';
+    button.setAttribute('aria-description', [caption.textContent, asset.textContent, identityText, item.game_rel].filter(Boolean).join('. '));
+    button.onclick = () => continueSession(snapshot, button);
+    root.append(button);
+    if (restoreFocus) button.focus({preventScroll:true});
     // Match the library/roster identity art; an asset path also works when sidebar IDs are absent.
     const path=/^Characters\//i.test(item.game_rel) ? item.game_rel : ['Characters',item.char_id||item.skin_id?.slice(0,4),item.skin_id].filter(Boolean).join('/');
     const context=describe(path);
@@ -578,5 +752,6 @@
     const parts=path.split('/'), hero=data?.heroes?.find(item=>item.path==='Characters/'+parts[1]);
     return hero ? {hero,skin:hero.skins?.find(item=>item.path==='Characters/'+parts[1]+'/'+parts[2])} : null;
   }
-  window.AtelierRoster=Object.freeze({show,describe,update,rememberEditor,attachHoverCard,hideHoverCard});
+  window.AtelierRoster=Object.freeze({show,describe,update,rememberEditor,attachHoverCard,hideHoverCard,
+    currentSession,continueSession,moveBookmark});
 })();

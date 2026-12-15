@@ -1,5 +1,11 @@
 .mesh-edit-overlay { z-index:calc(var(--studio-layer-workspace) + 100); }
 .mesh-edit-modal { width:min(620px,94vw);padding:24px;display:flex;flex-direction:column;gap:16px;border-top:3px solid var(--atelier-mesh); }
+/* Keep the action row anchored as targets arrive. Only the middle pane scrolls;
+   the review screen still sizes itself to its own comparison and warnings. */
+.mesh-edit-modal:has(> .mesh-edit-content:not([hidden])) { height:min(664px,calc(100dvh - 40px)); }
+.mesh-edit-modal > .mesh-edit-content { flex:1;scrollbar-gutter:stable; }
+.mesh-edit-content > .mesh-edit-targets { flex:1 0 auto; }
+.mesh-edit-targets > section { min-width:0; }
 .mesh-edit-modal p { font-size:var(--studio-text-label);line-height:1.6;color:var(--muted);overflow-wrap:anywhere; }
 .mesh-edit-modal #mesh-edit-status { color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;scrollbar-gutter:stable; }
 .mesh-edit-modal #mesh-edit-status p { margin:0;color:inherit; }

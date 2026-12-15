@@ -1,0 +1,209 @@
+/* Quiet availability marker. It never displaces an action or takes focus.
+   Menu names the exact update; its description also announces unread notes. */
+#menu-btn:is([data-update], [data-notes]) { position: relative; }
+#menu-btn:is([data-update], [data-notes])::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-end: 3px;
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: var(--focus-ink, var(--acc));
+  outline: 1px solid var(--surface-workspace, var(--bg));
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  #menu-btn:is([data-update], [data-notes])::after {
+    background: ButtonText;
+    outline-color: ButtonText;
+  }
+}
+
+/* The guided check reuses Settings fields. Keep the action and its failure
+   together and readable with no motion or transient toast. */
+#setup-page-title { font: var(--type-pane, var(--studio-type-title)); }
+#setup-page .at-setup-name { font: var(--type-group, var(--studio-type-label)); }
+#setup-page :is(.at-setup-lede, .at-setup-what) { font: var(--type-body, var(--studio-type-body)); }
+#setup-page .at-setup-note { font: var(--type-secondary, var(--studio-type-detail)); }
+#setup-page .at-setup-where { font: var(--type-path, var(--type-data)); }
+#setup-page :is(.at-setup-change, .at-setup-actions .at-btn, .setup-row .btn) {
+  border-radius: var(--shape-utility, var(--radius-control));
+  min-height: var(--control-height, 36px);
+}
+#setup-page #setup-save, #setup-page #setup-retry {
+  border-radius: var(--shape-commit, var(--radius-control));
+  background: var(--action-rest, var(--action));
+  color: var(--on-action-rest, var(--on-action));
+}
+#setup-page :is(#setup-save, #setup-retry):hover:not(:disabled) {
+  background: var(--action-hover);
+  color: var(--on-action-hover, var(--on-action));
+}
+#setup-page :is(#setup-save, #setup-retry):active:not(:disabled) {
+  background: var(--action-pressed, var(--action-hover));
+  color: var(--on-action-pressed, var(--on-action));
+}
+#setup-submit-error {
+  margin: 0;
+  max-width: 64ch;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--status-error-text);
+  font: var(--type-body, var(--studio-type-body));
+}
+#setup-submit-error:empty { display: none; }
+@media (max-height: 680px), (max-width: 1024px) {
+  #setup-overlay[data-setup-page] .setup-modal { height: calc(100vh - 24px); }
+  #setup-page { padding-block: 12px; }
+  #setup-page :is(.at-setup-foot, .at-setup-rows, .at-setup-failure) { margin-top: 12px; }
+  #setup-page .at-setup-row { min-height: 60px; }
+  #setup-page .at-setup-foot { gap: var(--control-gap, 8px); }
+}
+@media (min-width: 641px) and (max-width: 1024px) {
+  #setup-page .at-setup-row { grid-template-columns: minmax(0, 1fr) 60px minmax(0, 1fr); }
+  #setup-page .at-setup-detail { padding-left: 36px; }
+}
+
+#setup-issues { --notice-accent: var(--status-error); }
+#setup-issues .notice-copy {
+  max-height: min(16vh, 6rem);
+  overflow-y: auto;
+  color: var(--text);
+}
+#setup-issues-detail { white-space: pre-wrap; }
+
+/* File intake. Keep each editor’s original validation and action labels. */
+.intake-state {
+  display: inline-block;
+  font: var(--type-group, var(--studio-type-label));
+  color: var(--text);
+  flex: none;
+}
+.intake-state:is([data-phase="unsupported"], [data-phase="failed"]) { color: var(--status-error-text); }
+.intake-state[data-phase="inspection"] { color: var(--status-warning-text); }
+#mod-archive-list {
+  margin-block: 12px;
+  font: var(--type-body, var(--studio-type-body));
+  color: var(--text);
+}
+#mod-archive-list summary { padding: 8px 0; cursor: pointer; }
+#mod-archive-list li { overflow-wrap: anywhere; font: var(--type-path, var(--studio-type-detail)); }
+.intake-image-review {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+  font: var(--type-body, var(--studio-type-body));
+  color: var(--text);
+}
+.intake-image-review img { grid-row: 1 / span 2; width: 76px; height: 76px; object-fit: contain; }
+.intake-image-review:has(img[hidden]) { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 560px) {
+  .mesh-edit-feedback, .add-asset-feedback { flex-wrap: wrap; }
+  .mesh-edit-feedback .intake-state, .add-asset-feedback .intake-state { flex-basis: 100%; }
+}
+
+/* External actions report what the receiver has actually confirmed. */
+#launch-game[data-state="failed"] { color: var(--status-error-text); }
+#viewport-status .handoff-summary { min-width: 0; overflow-wrap: anywhere; }
+#viewport-status > button[aria-disabled=true] { cursor: wait; }
+#capture-last-output[hidden] { display: none; }
+#capture-output {
+  box-sizing: border-box;
+  width: min(92vw, 920px);
+  margin: auto;
+  max-height: 92vh;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--shape-destination, 16px);
+  background: var(--surface-decision, var(--bg2));
+  color: var(--text);
+  overscroll-behavior: contain;
+}
+#capture-output::backdrop { background: var(--scrim, rgb(0 0 0 / 50%)); }
+#capture-output h2 { font: var(--type-pane, var(--studio-type-title)); margin: 0 0 12px; overflow-wrap: anywhere; }
+#capture-output :is(img,video) {
+  display: block;
+  margin: auto;
+  object-fit: contain;
+  max-width: 100%;
+  max-height: 62vh;
+}
+#capture-output footer {
+  display: flex;
+  align-items: center;
+  gap: var(--control-gap, 8px);
+  margin-top: 12px;
+  font: var(--type-body, var(--studio-type-body));
+}
+#capture-output footer span { flex: 1; overflow-wrap: anywhere; font: var(--type-path, var(--studio-type-detail)); }
+#capture-output a { color: var(--acc); padding: 6px; }
+#capture-output :is(a,button) { border-radius: var(--shape-utility, 8px); }
+
+/* Read-only editors keep view controls distinct from project edits. */
+.vp-uv-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--control-gap, 8px); }
+#viewport-box #viewport-uv-reset-view {
+  font: var(--type-secondary, var(--studio-type-detail));
+  border-radius: var(--shape-utility, var(--studio-shape-small));
+}
+#viewport-box .vp-uv-actions #viewport-uv-export { flex: 1 1 auto; }
+
+/* Same reading order, status and action roles. Curves keep their graph, audio
+   its transport, and inspection-only tools never acquire a Save shortcut. */
+.technical-editor .mat-head .mat-tool-label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--control-gap, 8px);
+  font: var(--type-secondary, var(--studio-type-detail));
+  color: var(--muted);
+}
+.technical-editor .mat-head .technical-state:not(:empty) {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: var(--control-gap, 8px);
+}
+.technical-editor .mat-head .technical-state[data-dirty=true] { color: var(--status-warning-text); }
+.technical-editor .mat-foot {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--control-gap, 8px);
+}
+.technical-editor .mat-foot .mat-status, .library-preview-footer > span, .as-foot .as-status {
+  font: var(--type-secondary, var(--studio-type-detail));
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.technical-editor .mat-foot .mat-status:not(:empty) { flex-basis: 12rem; }
+.library-preview-footer .lp-footer-actions, .library-preview-footer #library-preview-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-inline-start: auto;
+}
+.technical-editor .mat-foot :is([id$="-undo"], [id$="-redo"]),
+.as-foot-actions :is([id*="undo"], [id*="redo"]) {
+  border-radius: var(--shape-utility, var(--studio-shape-small));
+}
+.technical-editor .mat-foot .primary, .as-foot-actions #as-save-btn {
+  border-radius: var(--shape-commit, var(--studio-shape-full));
+}
+@media (min-width: 900px) and (min-height: 640px) {
+  .technical-editor .mat-head h2, #library-preview-title, .as-head #as-title, .vp-uv-heading h3 {
+    font: var(--type-pane, var(--studio-type-title));
+  }
+}
+@media (max-height: 540px) {
+  .technical-editor .mat-head .mat-tool-label { line-height: 1.1; }
+}
+
+@media (max-height: 350px) {
+  /* Keep transport, errors and actions usable together in a shallow pane.
+     The editor context and draft state remain available to assistive tech. */
+  #vfx-overlay.has-motionboard .mat-head .mat-tool-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+}

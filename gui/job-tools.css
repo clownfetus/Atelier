@@ -1,4 +1,4 @@
-.job-activity-button { flex: 0 0 auto; min-height: 36px; margin-left: 12px; }
+.job-activity-button .activity-pip { border-radius: var(--studio-shape-full); text-align: center; }
 .modal.job-modal, .modal.bulk-modal { width: min(800px, calc(100vw - 40px)); max-width: min(800px, calc(100vw - 40px)); max-height: calc(100vh - 48px); overflow: auto; padding: 24px; }
 .modal.bulk-modal { gap: 12px; overflow: hidden; }
 .bulk-modal > h2, .bulk-footer { flex-shrink: 0; }
@@ -11,13 +11,84 @@
 #job-overlay .job-modal { overflow: hidden; }
 .job-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-shrink: 0; }
 .job-body, .bulk-body { display: grid; gap: 12px; margin: 16px 0; }
-.job-body { min-height: 0; overflow-y: auto; }
+.job-body { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.job-modal > .btn { align-self: flex-end; flex-shrink: 0; }
+.job-stage { overflow-wrap: anywhere; }
+.job-stage:focus-visible, .job-review-help:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: var(--studio-shape-xs); }
 .job-body p, .bulk-body p { margin: 4px 0; line-height: 1.5; }
 .job-row { border: 1px solid var(--border); padding: 14px 16px; border-radius: var(--studio-shape-small); background: var(--bg2); box-shadow: var(--studio-elevation-card); transition: border-color var(--studio-motion-fast) var(--studio-easing); }
 .job-row:hover { border-color: var(--border2); }
+.job-identity { margin-inline-start: 8px; color: var(--muted); font: var(--type-secondary, var(--studio-type-detail)); }
+.job-error summary { cursor: pointer; font: var(--type-secondary, var(--studio-type-detail)); }
+.job-error .job-path { white-space: pre-wrap; }
+#job-title:focus-visible { outline: 2px solid var(--focus-ink, var(--acc)); outline-offset: 2px; }
+.job-body .job-recovery { color: var(--status-warning-text, var(--text)); }
 .job-row.job-repatch { cursor: pointer; }
 .job-state { float: right; font-size: var(--studio-text-detail); color: var(--muted); text-transform: capitalize; }
 .job-row .btn { margin: 8px 8px 0 0; }
+.job-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.job-actions .btn { margin: 0; }
+/* A disappearing Skip button must not slide Cancel under the same pointer. */
+.job-actions [data-job-action="cancel"] { margin-inline-start: auto; }
+/* The same worker keeps the same reading order in Activity and Repatch.
+   The relative box also anchors the counted progress disc to its own bar. */
+.job-progress {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr);
+  gap: var(--control-gap, 8px); min-width: 0;
+  font: var(--type-body, var(--studio-type-body)); font-variant-numeric: tabular-nums;
+}
+.job-progress-line, .job-current {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; overflow-wrap: anywhere;
+}
+.job-progress .job-name { font: var(--type-group, var(--studio-type-detail)); }
+.job-progress .repatch-bookmark ~ .job-name, .job-progress .job-actions:empty { display: none; }
+.job-progress .job-identity { margin: 0; font: var(--type-path, var(--studio-type-detail)); }
+.job-progress .job-state {
+  margin-inline-start: auto; text-transform: none; color: var(--text); font: var(--type-group, var(--studio-type-detail));
+}
+.job-phase:focus-visible { outline: 2px solid var(--focus-ink, var(--acc)); outline-offset: 2px; }
+.job-detail { min-width: 0; flex: 1 1 220px; }
+.job-position { font: var(--type-metric, var(--studio-type-detail)); }
+.job-file:not(:empty) { display: block; font: var(--type-path, var(--studio-type-detail)); }
+.job-progress .job-count { font: var(--type-secondary, var(--studio-type-detail)); color: var(--muted); }
+.job-progress .job-actions { margin: 0; }
+.job-progress > progress {
+  display: block; width: 100%; height: 6px; margin: 2px 0; appearance: none;
+  border: 0; border-radius: 2px; background: var(--border);
+}
+.job-progress > progress::-webkit-progress-bar { background: transparent; }
+.job-progress > progress::-webkit-progress-value { background: var(--text); }
+.job-progress > progress::-moz-progress-bar { background: var(--text); }
+@media (forced-colors:active) {
+  .job-progress > progress { forced-color-adjust: none; background: Canvas; border: 1px solid CanvasText; }
+  .job-progress > progress::-webkit-progress-value { background: CanvasText; }
+  .job-progress > progress::-moz-progress-bar { background: CanvasText; }
+  .job-progress .progress-disc-fill { fill: CanvasText; }
+}
+@media (max-height: 540px) {
+  #job-overlay .job-modal { max-height: calc(100dvh - 16px); padding: 12px; gap: 8px; }
+  .job-body { margin: 0; gap: 6px; scroll-padding-block: 4px; }
+  .job-body > p { margin: 0; font: var(--type-secondary, var(--studio-type-detail)); }
+  .job-row { padding: 8px 10px; }
+}
+@media (max-height: 480px) {
+  .job-progress { gap: 4px; }
+  .job-progress .job-current { font: var(--type-secondary, var(--studio-type-detail)); }
+  .job-progress .job-current, .job-progress .job-progress-line { row-gap: 2px; }
+  .job-progress .job-position { font-size: inherit; }
+  .job-progress .job-file:not(:empty) { line-height: 16px; }
+  #repatch-overlay .repatch-result-card[data-state="busy"] { padding-block: 6px; }
+  /* Resume at the live package, with a single scroll owner. A fresh check
+     still starts at the folder controls and never scrolls on a package tick. */
+  #repatch-overlay[data-scope="folder"] .repatch-result-card[data-state="busy"]:has(.repatch-bookmark) {
+    flex: none; min-height: max-content; overflow: visible;
+  }
+}
+@media (max-height: 345px) {
+  #repatch-overlay[data-scope="folder"] .repatch-result-card[data-state="busy"] {
+    flex: none; min-height: max-content; overflow: visible;
+  }
+}
 .job-path, .bulk-path { font: 400 var(--studio-text-micro)/1.45 var(--studio-mono); overflow-wrap: anywhere; color: var(--muted); }
 .job-folder-details { margin-top: 8px; font-size: var(--studio-text-label); line-height: 1.5; }
 .job-folder-details summary { width: fit-content; padding: 4px 0; cursor: pointer; }
@@ -78,3 +149,119 @@
 .job-state { display: inline-flex; align-items: center; gap: 8px; }
 .job-state[data-outcome='warning'] { text-transform: none; }
 .job-state-glyph { display: inline-flex; width: 25px; height: 16px; flex: 0 0 25px; }
+
+/* Keep the scope and destination in one place. Only the checked rows scroll;
+   single-package settings have a separate reading surface. */
+#repatch-overlay { --repatch-inset: clamp(8px, 4dvh, 40px); }
+#repatch-overlay .repatch-modal { width: min(680px, 96vw); max-width: 96vw; }
+/* A fast check can finish during the shared dialog entrance. Keep the
+   working edge still from first layout; only the report unfolds. */
+#repatch-overlay[data-scope="folder"] .repatch-modal { align-self: flex-start; translate: none; }
+#repatch-overlay .repatch-head { flex: none; flex-wrap: wrap; padding: 12px 18px; }
+#repatch-overlay .repatch-head h2 { font: var(--type-pane, 600 20px/28px Inter, sans-serif); }
+#repatch-overlay .repatch-head .sb-clear { margin: 0; }
+.repatch-modes { display: flex; gap: 4px; margin-inline-start: auto; }
+@media (forced-colors: active) {
+  #repatch-overlay, #repatch-overlay .repatch-modal { animation: none; transition: none; }
+  .repatch-modes .btn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -3px; }
+}
+.repatch-modes .btn { border-radius: var(--shape-filter, 16px); padding-inline: 12px; }
+.repatch-modes .btn[aria-pressed="true"] {
+  background: var(--selection-bg, var(--md-sys-color-secondary-container));
+  color: var(--selection-ink, var(--md-sys-color-on-secondary-container));
+  text-decoration: underline; text-underline-offset: 4px;
+}
+#repatch-overlay .repatch-body { padding: 12px 18px; max-height: none; gap: 10px; scroll-padding: 8px; }
+#repatch-overlay .repatch-body > :not(.repatch-result-card) { flex: none; }
+#repatch-overlay .repatch-pickers { align-items: center; }
+#repatch-overlay .repatch-file-pill { flex: 1 1 120px; min-width: 0; max-height: 4em; overflow: auto; }
+#repatch-overlay .repatch-batch {
+  display: grid; grid-template-columns: minmax(0, 1fr) min(245px, 46%);
+  gap: 8px; padding: 0; border: 0;
+}
+#repatch-overlay .repatch-batch .repatch-option { padding: 8px; min-width: 0; }
+#repatch-folder-destination { min-block-size: 2lh; }
+#repatch-overlay .repatch-batch .btn {
+  min-inline-size: 0; white-space: normal; padding-inline: 8px; font-variant-numeric: tabular-nums;
+  transition-property: border-color;
+}
+#repatch-overlay [hidden] { display: none !important; }
+#repatch-single:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#repatch-overlay[data-scope="folder"] .repatch-result-card {
+  min-height: 0; overflow: auto; overscroll-behavior: contain; scroll-padding: 4px;
+}
+#repatch-overlay[data-scope="folder"] .repatch-result-card:has(.repatch-reviewed) {
+  flex-direction: column; flex: 1 1 auto;
+  border: 0; padding: 0; background: transparent; overflow-wrap: anywhere;
+}
+#repatch-overlay .repatch-reviewed { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+#repatch-overlay .repatch-mod-list {
+  max-height: min(38dvh, 345px); min-height: 48px; flex: 1 1 auto;
+  scrollbar-gutter: stable; scroll-padding: 6px; padding-inline: 4px;
+}
+#repatch-overlay .repatch-mod-list:empty { min-height: 0; }
+#repatch-overlay .repair-filters, #repatch-overlay .repair-diagnostics,
+#repatch-overlay .repatch-selection { flex: none; margin-block: 4px; padding: 0; }
+#repatch-overlay .repatch-row-warning .muted, .repatch-warning-symbol { color: var(--status-warning-text, var(--text)); }
+.repatch-warning-symbol {
+  display: inline-grid; place-items: center; inline-size: 18px; block-size: 18px;
+  border-radius: 50%; border: 1px solid currentColor; flex: none; font: 700 13px/1 Inter, sans-serif;
+}
+@media (max-height: 660px) {
+  #repatch-overlay .repatch-head { padding-block: 6px; }
+  #repatch-overlay .repatch-body { gap: 6px; padding-block: 8px; }
+  #repatch-overlay .repatch-batch .repatch-option { padding-block: 4px; }
+}
+@media (max-height: 565px), (max-width: 565px) {
+  /* In short windows the report scrolls, never the decision above it. */
+  #repatch-overlay .repatch-reviewed { flex: none; }
+}
+@media (max-width: 565px) {
+  #repatch-overlay { --repatch-inset: 8px; }
+  #repatch-overlay .repatch-head { gap: 6px; padding-inline: 10px; }
+  #repatch-overlay .repatch-body { padding-inline: 10px; }
+  #repatch-overlay .repatch-modes .btn { padding-inline: 6px; }
+  #repatch-overlay .repatch-head .sb-clear { margin-inline-start: auto; }
+  /* Give the lower report real space. Pair each choice with its action and
+     let the hint or exact folder path use the full line, even at 429px. */
+  #repatch-overlay[data-scope="folder"] .repatch-body {
+    display: grid; grid-template-columns: 18px minmax(0, 1fr) 46%;
+    grid-template-rows: repeat(4, auto) 1fr; align-items: center; gap: 4px 6px;
+    grid-template-areas:
+      "picker picker check"
+      "hint hint hint"
+      "switch label commit"
+      "destination destination destination"
+      "report report report";
+  }
+  #repatch-overlay[data-scope="folder"] :is(.repatch-pickers, .repatch-batch, .repatch-option, .repatch-option > span) {
+    display: contents;
+  }
+  #repatch-pick-folder { grid-area: picker; }
+  #repatch-batch { grid-area: check; }
+  #repatch-overlay .repatch-pickers:has(#repatch-file:not([hidden]):not(:empty)) + #repatch-folder #repatch-batch-hint {
+    display: none;
+  }
+  #repatch-overlay[data-scope="folder"] #repatch-file { padding: 2px 6px; max-height: 2.5em; }
+  #repatch-file, #repatch-batch-hint { grid-area: hint; }
+  #repatch-replace-folder { grid-area: switch; margin: 0; }
+  #repatch-folder-label { grid-area: label; }
+  #repatch-fix-folder { grid-area: commit; }
+  #repatch-folder-label, #repatch-fix-folder { text-wrap: balance; }
+  #repatch-folder-destination { grid-area: destination; min-height: auto; line-height: 1.35; }
+  #repatch-overlay[data-scope="folder"] #repatch-result { grid-area: report; align-self: stretch; }
+  #repatch-overlay .repatch-batch .repatch-carbon { display: none; }
+  #repatch-overlay .repatch-batch .btn {
+    min-block-size: calc(2lh + 10px); padding-block: 4px; line-height: 1.25;
+  }
+}
+@media (max-width: 475px) {
+  #repatch-overlay .repatch-modes { order: 1; flex: 1 0 100%; }
+}
+@media (max-height: 345px) {
+  /* When even one report row would collapse, keep the title and Close in
+     view and let keyboard focus scroll the body to the requested row. */
+  #repatch-overlay[data-scope="folder"] .repatch-result-card:not([data-state="busy"]) {
+    flex: none; min-height: max-content; overflow: visible;
+  }
+}

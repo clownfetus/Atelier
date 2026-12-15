@@ -109,7 +109,7 @@ def run_taste_workbench_checks(context, url, report, checks):
         rail = tab.locator('#viewport-signal')
         expect(rail.locator('[data-asset-type=texture]')).to_be_hidden()
         expect(rail.locator('[data-asset-type=mesh]')).to_be_hidden()
-        expect(rail.locator('[data-asset-type=material] span')).to_have_text('Saved to mod')
+        expect(rail.locator('[data-asset-type=material] span')).to_have_text('Applied to project')
         tab.evaluate("__taste.materialDraft('#ce713a')")
         expect(rail.locator('[data-asset-type=material] span')).to_have_text('Preview only')
         tab.wait_for_function('!__assembly.state().raf')
@@ -156,7 +156,7 @@ def run_taste_workbench_checks(context, url, report, checks):
         apply.click()
         expect(texture_state).to_have_text('Not saved')
         apply.click()
-        expect(texture_state).to_have_text('Saved to mod')
+        expect(texture_state).to_have_text('Applied to project')
         assert edits == ['/api/texture_recolour', '/api/texture_recolour'], edits
         checks.append('Signal Rail keeps a failed texture preview distinct from a successful retry and confirmed save')
         assert not errors, errors

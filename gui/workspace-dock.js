@@ -1,10 +1,11 @@
-// Your mod: the workspace's view of the Mod tray. Every slot is a saved edit in the active project;
+// Workspace Mod tray. Every slot is a saved edit in the active project;
 // the tray in app.js stays the one source of edits, selection, Restore and the export review.
 (() => {
   const $ = id => document.getElementById(id);
-  const changes = new Map();          // project|game_rel|mtime -> Promise of colour changes
+  const changes = new Map();          // Completed swatches only, by project, mounted path and revision
+  const visible = new Set(), comparisons = new WeakMap();
   const restored = new Set();         // edits Restore removed, so their Undo can refresh the stage
-  let queue = Promise.resolve(), project = '', rendered = false;
+  let reading = false, project = '', rendered = false;
   let departures = [], nextCheckId = 0;
 
   const tray = () => window.AtelierModTray;
@@ -15,21 +16,52 @@
   const costume = item => [item.char_name, item.skin_name].filter(Boolean).join(' / ');
   const label = item => item.file_type === 'material' ? window.AtelierViewport?.label?.(item.name) || item.name : item.name;
   const kind = {texture:'Texture', material:'Colours', mesh:'Model', vfx:'Effect', curve:'Curve'};
-  const version = item => JSON.stringify([item.mtime, item.selected, item.file_type, item.name, item.char_name, item.skin_name]);
+  const version = item => JSON.stringify([item.game_rel, item.mtime, item.preview_version, item.selected, item.file_type, item.name, item.char_name, item.skin_name]);
 
-  // Original reads go through the game reader one at a time, and each saved version is read once.
-  function colourChanges(item) {
-    const origin = project;
-    const key = [origin, item.game_rel, item.mtime].join('|');
-    if (!changes.has(key)) {
-      const url = '/api/material_changes?game_rel=' + encodeURIComponent(item.game_rel);
-      const request = queue.then(() => window.atelierFetch(url, {}, origin).then(r => r.json()))
-        .then(data => data.ok ? data.changes : null, () => null);
-      queue = request.then(() => {});
-      changes.set(key, request);
+  // The native reader is serial. Only *visible* live slots compete for the next
+  // read; a hidden dock or a replaced row never leaves work in a promise chain.
+  const shown = () => !document.hidden && !$('workspace').hidden && !$('workspace-stage')?.hidden;
+  const visibility = new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+      if (isIntersecting && comparisons.has(target)) visible.add(target);
+      else visible.delete(target);
     }
-    return changes.get(key);
+    readVisible();
+  });
+  function forgetComparison(row) {
+    if (!comparisons.has(row)) return;
+    visibility.unobserve(row);
+    visible.delete(row);
+    comparisons.delete(row);
   }
+  async function readVisible() {
+    if (reading || !shown()) return;
+    reading = true;
+    try {
+      for (const row of visible) {
+        if (!shown() || project !== window.atelierProject?.()) break;
+        const job = comparisons.get(row);
+        if (!row.isConnected || !job || job.origin !== project) { forgetComparison(row); continue; }
+        const {origin, path, key, draw} = job;
+        let colours = changes.get(key);
+        if (!colours) {
+          try {
+            const response = await window.atelierFetch('/api/material_changes?game_rel=' + encodeURIComponent(path), {}, origin);
+            const data = await response.json();
+            if (data.ok && Array.isArray(data.changes)) {
+              colours = data.changes;
+              changes.set(key, colours);
+              if (changes.size > 1024) changes.delete(changes.keys().next().value);
+            }
+          } catch (_) { /* An unavailable comparison leaves the saved edit and its controls intact. */ }
+        }
+        if (row.isConnected && comparisons.get(row) === job && project === origin &&
+            origin === window.atelierProject?.()) draw(colours);
+        forgetComparison(row);
+      }
+    } finally { reading = false; }
+  }
+  document.addEventListener('visibilitychange', readVisible);
 
   function swatch(colour, title) {
     const chip = document.createElement('span');
@@ -39,12 +71,12 @@
     return chip;
   }
 
-  function visual(item) {
+  function visual(item, row) {
     const frame = document.createElement('span'), host = document.createElement('span');
     frame.className = 'workspace-slot-visual'; frame.setAttribute('aria-hidden', 'true');
     host.className = 'workspace-slot-art'; frame.append(host);
     if (item.file_type === 'material') {
-      colourChanges(item).then(list => {
+      const draw = list => {
         if (!list?.length) { host.textContent = list ? 'Settings' : ''; return; }
         const [first] = list;
         const arrow = document.createElement('span'); arrow.className = 'workspace-swatch-arrow'; arrow.textContent = '→';
@@ -55,7 +87,10 @@
           host.append(more);
         }
         host.closest('li')?.setAttribute('data-changes', String(list.length));
-      });
+      };
+      const key = JSON.stringify([project, item.game_rel, item.mtime, item.preview_version]);
+      comparisons.set(row, {origin:project, path:item.game_rel, key, draw});
+      visibility.observe(row);
       return frame;
     }
     const url = tray()?.preview(item);
@@ -92,7 +127,7 @@
     restore.className = 'at-btn at-btn--quiet workspace-restore'; restore.type = 'button'; restore.textContent = 'Restore';
     restore.setAttribute('aria-label', `Restore ${label(item)} to the original`);
     restore.onclick = () => restoreSlot(item);
-    li.append(check, visual(item), text, restore);
+    li.append(check, visual(item, li), text, restore);
     return li;
   }
 
@@ -111,7 +146,8 @@
 
   function render() {
     const active = window.atelierProject?.() || '';
-    const animate = rendered && active === project;
+    const sameProject = rendered && active === project;
+    const animate = sameProject && shown();
     rendered = true;
     departures.forEach(dispose => dispose()); departures = [];
     if (active !== project) { project = active; restored.clear(); }
@@ -124,15 +160,29 @@
     const focused = document.activeElement;
     const token = focused?.closest('.workspace-slot')?.dataset.token;
     const control = ['workspace-slot-check', 'workspace-restore'].find(name => focused?.classList.contains(name));
-    const previous = new Map([...list.children].map(row => [row.dataset.token, {row, rect: row.getBoundingClientRect()}]));
+    const tokens = new Set(items.map(item => item.token));
+    const previous = new Map([...list.children].map(row => [row.dataset.token, {
+      row, rect:animate && !tokens.has(row.dataset.token) ? row.getBoundingClientRect() : null,
+    }]));
     const added = [];
-    list.replaceChildren(...items.map(item => {
-      const before = animate ? previous.get(item.token) : undefined;
+    const slots = items.map(item => {
+      const before = sameProject ? previous.get(item.token) : undefined;
       if (before?.row.dataset.slotVersion === version(item)) return before.row;
       const next = slot(item);
       if (animate && (!before || before.row.dataset.savedVersion !== next.dataset.savedVersion)) added.push({row: next, fresh: !before});
       return next;
-    }));
+    });
+    const kept = new Set(slots);
+    for (const {row} of previous.values()) {
+      if (kept.has(row)) continue;
+      forgetComparison(row);
+      row.remove();
+    }
+    let cursor = list.firstElementChild;
+    for (const row of slots) {
+      if (row !== cursor) list.insertBefore(row, cursor);
+      cursor = row.nextElementSibling;
+    }
     if (animate && token && control && document.activeElement !== focused)
       list.querySelector(`[data-token="${CSS.escape(token)}"] .${control}`)?.focus({preventScroll: true});
 
@@ -140,12 +190,11 @@
     if (window.AtelierPolish) window.AtelierPolish.count(count, items.length); else count.textContent = String(items.length);
     count.setAttribute('aria-label', `${items.length} edit${items.length === 1 ? '' : 's'}`);
     $('workspace-dock').classList.toggle('empty', !items.length);
-    $('workspace-dock-status').textContent = !items.length ? 'Save a colour change and it collects here.'
-      : included === items.length ? 'Everything here goes into your mod.'
-      : `${included} of ${items.length} go into your mod. Untick edits below to leave them out.`;
+    $('workspace-dock-status').textContent = items.length
+      ? `${included} of ${items.length} included` : 'Save a colour change and it collects here.';
     syncReview(included);
     if (animate) {
-      for (const [token, entry] of previous) if (!items.some(item => item.token === token))
+      for (const entry of previous.values()) if (entry.rect)
         departures.push(window.AtelierPolish?.foldAway(entry.row, entry.rect, $('workspace')) || (() => {}));
       for (const {row, fresh} of added) window.AtelierPolish?.seat(row, fresh, {
         thumb: row.querySelector('.workspace-slot-visual'), parts: row.querySelectorAll('.workspace-slot-check, .workspace-slot-text, .workspace-restore'), horizontal: true,

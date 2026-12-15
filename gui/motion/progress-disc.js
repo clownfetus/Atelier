@@ -73,7 +73,10 @@
     };
     return {
       add(bar) { busy.add(bar); if (!handle) { last = performance.now(); handle = requestAnimationFrame(frame); } },
-      remove(bar) { busy.delete(bar); },
+      remove(bar) {
+        busy.delete(bar);
+        if (!busy.size && handle) { cancelAnimationFrame(handle); handle = 0; }
+      },
     };
   })();
 
@@ -81,6 +84,7 @@
     constructor(el) {
       this.el = el;
       this.tweens = [];
+      this.revision = 0;
       this.p = 0;        // where the disc is, 0 to 1
       this.target = 0;
       this.moving = false;
@@ -109,18 +113,35 @@
       this.draw();
       return this.tweens.length > 0;
     }
+    stop() {
+      ++this.revision;
+      clock.remove(this);
+      for (const tween of this.tweens.splice(0)) tween.done();
+      this.moving = false;
+      this.sx = this.sy = 1;
+    }
+    settle(v = valueOf(this.el)) {
+      this.stop();
+      this.shown = v !== null;
+      this.p = this.target = v ?? 0;
+      this.draw();
+    }
     update() {
       const v = valueOf(this.el);
-      this.shown = v !== null;
-      if (v === null) { this.draw(); return; }
-      // A new count starting again goes straight back: the disc never rolls backwards.
-      if (v < this.p - 1e-4 && !this.moving) { this.p = v; this.target = v; this.draw(); return; }
+      // Compare to the requested count, not the rendered frame: a reset may arrive before the disc
+      // has even reached the new value. Neither old travel nor a landing squash may survive it.
+      if (v === null || v === 0 || v < this.target || mode() === 'off' || document.hidden || !this.ready()) {
+        this.settle(v);
+        return;
+      }
+      this.shown = true;
       this.target = v;
       if (!this.moving) this.roll();
     }
     // Each roll goes to the latest count and lands (640 ms at most) before the next one starts.
     async roll() {
-      while (this.target > this.p + 1e-4 && this.el.isConnected) {
+      const revision = this.revision;
+      while (this.target > this.p && this.el.isConnected) {
         const from = this.p, to = this.target, px = this.span(to - from), how = mode();
         // Off, a tiny step, or a bar not laid out yet (a closed dialog): it takes the count at once.
         if (how === 'off' || !this.ready() || !(Math.abs(px) >= .3)) { this.p = to; this.draw(); continue; }
@@ -131,15 +152,16 @@
           this.sx = 1 + .16 * k * slope(r) / PEAK;
           this.sy = 1 / this.sx;
         });
+        if (revision !== this.revision) return;
         this.p = to; this.sx = this.sy = 1;
         // The squash runs on after the landing; the next roll doesn't wait for it.
         if (k) this.animate(300, PUNCH_BACK, e => { this.sx = 1 - .12 * k * (1 - e); this.sy = 1 + .12 * k * (1 - e); });
       }
       this.moving = false;
-      if (this.target < this.p - 1e-4) this.update();
     }
     destroy() {
-      clock.remove(this);
+      this.stop();
+      if (this.button && carried.get(this.button) === this) carried.delete(this.button);
       this.watch.disconnect();
       this.resize?.disconnect();
       this.button?.removeEventListener('pointerenter', this.refresh);
@@ -181,7 +203,7 @@
       this.W = W; this.h = h;
       this.offLeft = this.native ? this.el.offsetLeft : 0;
       this.offTop = this.native ? this.el.offsetTop : 0;
-      if (!W || !h) { this.draw(); return; }
+      if (!W || !h) { this.settle(); return; }
       const r = this.r = Math.max(3.6, h * .8), g = this.g = Math.max(1.4, h * .28), H = this.H = 2 * (r + g);
       const svg = this.svg, rx = Math.min(2, h / 2);
       svg.setAttribute('viewBox', `0 0 ${f(W)} ${f(H)}`);
@@ -222,10 +244,14 @@
       this.disc = mk('circle', {r: this.r, class: 'progress-disc-piece', 'stroke-width': 1.8}, svg);
       el.append(svg);
       const before = this.button && carried.get(this.button);
-      this.p = this.target = before && !before.el.isConnected ? before.p : 0;
+      if (before && !before.el.isConnected) {
+        this.p = before.p;
+        this.target = before.target;
+      }
       if (this.button) carried.set(this.button, this);
       this.shown = true;
       this.halo = surfaceOf(el);
+      this.draw(); // A refreshed ring at the same count has no travel to draw its first frame.
       this.update();
     }
     ready() { return true; }
@@ -261,6 +287,19 @@
     for (const record of records) for (const node of record.addedNodes) scan(node);
     for (const [el, roller] of live) if (!el.isConnected) { live.delete(el); roller.destroy(); }
   }).observe(document.documentElement, {childList: true, subtree: true});
+  // Settle only live movement. Preference events also cover density and accent changes.
+  let previousMode = mode();
+  function settleActive() {
+    for (const roller of live.values()) if (roller.moving || roller.tweens.length) roller.settle();
+  }
+  const policy = window.AtelierMotionPolicy?.query?.() || matchMedia('(prefers-reduced-motion: reduce)');
+  policy.addEventListener('change', () => {
+    const next = mode();
+    if (next !== previousMode && next !== 'full') settleActive();
+    previousMode = next;
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) settleActive(); });
+  window.addEventListener('pagehide', settleActive);
   // A theme change repaints the halo in the new surface colour.
   new MutationObserver(() => { for (const roller of live.values()) roller.refresh(); })
     .observe(document.documentElement, {attributes: true, attributeFilter: ['class', 'data-theme', 'style']});

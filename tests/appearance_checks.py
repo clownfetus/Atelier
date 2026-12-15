@@ -2,6 +2,7 @@
 from playwright.sync_api import expect
 
 from design_checks import assert_theme_tokens, measure_contrast
+from interface_roles_checks import run_interface_role_checks
 
 
 def assert_brand_follows_theme(tab):
@@ -121,59 +122,6 @@ def run_eyedropper_checks(context, url, checks):
         tab.close()
 
 
-def run_invocation_halo_checks(context, url, checks):
-    tab = context.new_page()
-    try:
-        tab.emulate_media(reduced_motion='no-preference', forced_colors='none')
-        tab.goto(url)
-        tab.wait_for_selector('#grid-area .card')
-        tab.evaluate("document.documentElement.dataset.motionMode = 'full'")
-        def one_pulse(target, pseudo):
-            assert target.evaluate("""(el, pseudo) => {
-                const css = getComputedStyle(el, pseudo)
-                return [css.animationName, css.animationDuration, css.animationIterationCount]
-            }""", pseudo) == ['ai-invocation-pulse', '0.64s', '1']
-            tab.wait_for_function("([selector,pseudo]) => Number(getComputedStyle(document.querySelector(selector),pseudo).opacity) > .04", arg=['#'+target.get_attribute('id'), pseudo])
-            tab.wait_for_function("""([selector, pseudo]) => {
-                const style = getComputedStyle(document.querySelector(selector), pseudo)
-                return Number(style.opacity) === 0
-            }""", arg=['#'+target.get_attribute('id'), pseudo])
-        search = tab.locator('#searchbar')
-        tab.locator('#search-input').focus()
-        one_pulse(search, '::before')
-        assert search.evaluate("(el) => el.matches(':focus-within') && getComputedStyle(el).outlineStyle === 'solid'")
-        tab.evaluate("AtelierCommands.openPalette()")
-        palette = tab.locator('.cmd-search-bar')
-        palette.evaluate("el => el.id = 'fixture-palette-search'")
-        one_pulse(palette, '::after')
-        tab.evaluate("AtelierCommands.closePalette()")
-        # Exercise the app stylesheet's commit selector on a fixture; never trigger an export.
-        tab.evaluate("""() => {
-            document.getElementById('install-btn').id = 'fixture-original-install'
-            const b = Object.assign(document.createElement('button'), {id:'install-btn',textContent:'Fixture'})
-            b.style.cssText = 'position:fixed;top:100px;left:40px;z-index:999999'
-            document.body.append(b)
-        }""")
-        button = tab.locator('#install-btn')
-        button.hover()
-        one_pulse(button, '::after')
-        assert button.evaluate("(el) => el.matches(':hover')")
-        button.evaluate("el => el.disabled = true")
-        assert button.evaluate("(el) => getComputedStyle(el, '::after').animationName") == 'none'
-        for mode in ('calm', 'off'):
-            tab.evaluate("mode => document.documentElement.dataset.motionMode = mode", mode)
-            tab.locator('#search-input').blur()
-            tab.locator('#search-input').focus()
-            assert search.evaluate("(el) => getComputedStyle(el, '::before').animationName") == 'none'
-        for state in ({'reduced_motion':'reduce'}, {'reduced_motion':'no-preference','forced_colors':'active'}):
-            tab.emulate_media(**state)
-            tab.evaluate("document.documentElement.dataset.motionMode = 'full'")
-            assert search.evaluate("(el) => getComputedStyle(el, '::before').animationName") == 'none'
-        checks.append('Search, Command Palette and commit halos run one short pulse; focus stays visible and quiet modes skip it')
-    finally:
-        tab.close()
-
-
 def run_workspace_finish_checks(context, url, report, checks):
     tab = context.new_page()
     try:
@@ -251,9 +199,59 @@ def run_workspace_finish_checks(context, url, report, checks):
         tab.close()
 
 
+def check_surface_hierarchy(context, url, report, checks):
+    tab = context.new_page()
+    try:
+        tab.set_viewport_size({'width': 1024, 'height': 768})
+        tab.emulate_media(reduced_motion='reduce')
+        tab.goto(url)
+        tab.wait_for_selector('#grid-area .card')
+        # Earlier suites may have changed the shared context's palette. Each
+        # comparison below selects its own palette; fresh-profile defaults are
+        # covered separately by run_workspace_finish_checks.
+        root = tab.locator('html')
+        for theme in ('dark', 'light'):
+            tab.locator('#settings-theme').select_option(theme, force=True)
+            expect(root).to_have_attribute('data-theme', theme)
+            shared = []
+            for palette in ('atmospheric', 'studio'):
+                tab.locator(f'[data-theme-preset="{palette}"]').dispatch_event('click')
+                expect(root).to_have_attribute('data-palette', palette)
+                state = tab.evaluate('''() => {
+                    const probe = document.createElement('span');
+                    probe.style.color = 'var(--ct-rule)';
+                    document.body.append(probe);
+                    const separator = getComputedStyle(probe).color;
+                    probe.style.color = 'var(--muted)';
+                    const quietInk = getComputedStyle(probe).color;
+                    probe.remove();
+                    const sectionMarks = ['.vp-workspace-label > svg',
+                        '#vfx-overlay .mat-head h2 > svg:first-child'].map(
+                        selector => getComputedStyle(document.querySelector(selector)).color);
+                    const tone = selector => {
+                        const s = getComputedStyle(document.querySelector(selector));
+                        return {border: s.borderBottomColor, fill: s.backgroundColor};
+                    };
+                    const panels = Object.fromEntries([
+                        '#explorer > .library-header', '#explorer > .library-controls',
+                        '#repatch-overlay .repatch-head', '#sidebar-header',
+                    ].map(selector => [selector, tone(selector)]));
+                    return {separator, panels, quietInk, sectionMarks};
+                }''')
+                assert all(panel['border'] == state['separator'] for panel in state['panels'].values()), (theme, palette, state)
+                assert all(mark == state['quietInk'] for mark in state['sectionMarks']), (theme, palette, state)
+                shared.append(state)
+                tab.screenshot(path=str(report / f'chrome-hierarchy-{palette}-{theme}.png'), animations='disabled')
+            assert shared[0]['panels'] != shared[1]['panels'], 'Structural rules must not replace the user palette'
+        checks.append('Atmospheric and Studio share structural seams and quiet section icons in both themes without losing their palette')
+    finally:
+        tab.close()
+
+
 def run_appearance_checks(page, context, url, report, checks):
+    check_surface_hierarchy(context, url, report, checks)
     run_workspace_finish_checks(context, url, report, checks)
-    run_invocation_halo_checks(context, url, checks)
+    run_interface_role_checks(context, url, report, checks)
     run_eyedropper_checks(context, url, checks)
     tab = context.new_page()
     failures = []
@@ -405,7 +403,8 @@ def run_appearance_checks(page, context, url, report, checks):
             tab.keyboard.press('Tab')
             help_button.focus()
             tab.wait_for_selector('#atelier-tooltip:visible')
-            assert help_button.get_attribute('aria-describedby') == 'atelier-tooltip'
+            expect(help_button).to_have_accessible_name('Help')
+            expect(help_button).to_have_accessible_description('')
             assert tab.locator('#atelier-tooltip').inner_text() == 'Help'
             assert tab.locator('#atelier-tooltip').evaluate('(el)=>getComputedStyle(el).color') == tab.locator('body').evaluate('(el)=>getComputedStyle(el).color')
             tab.screenshot(path=str(report / f'appearance-tooltip-{mode}.png'), animations='disabled')

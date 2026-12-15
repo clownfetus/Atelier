@@ -415,12 +415,18 @@
   }
   let idle = null;
   const later = fn => (window.requestIdleCallback ? window.requestIdleCallback(fn) : setTimeout(() => fn({timeRemaining: () => 8}), 200));
-  // After start-up, in idle time only. It stops as soon as the page has something better to do.
+  const paused = () => document.hidden || window.AtelierMotionPolicy?.mode() === 'off';
+  // Idle deadlines can grant nearly 50 ms. Return to the browser regularly
+  // even then, so a newly arrived click or key doesn't have to wait it out.
   function precompute() {
-    if (idle || window.AtelierMotionPolicy?.mode() === 'off') return;
-    idle = {routes: commonRoutes(), walk: null, key: null};
+    if (idle?.pending || idle?.done || paused()) return;
+    idle ||= {routes: commonRoutes(), walk: null, key: null};
+    idle.pending = true;
     const run = deadline => {
-      while (deadline.timeRemaining() > 1) {
+      idle.pending = false;
+      if (paused()) return;
+      const until = performance.now() + 6;
+      while (deadline.timeRemaining() > 1 && performance.now() < until) {
         if (!idle.walk) {
           const next = idle.routes.next();
           if (next.done) { idle.done = true; return; }
@@ -432,12 +438,15 @@
         const step = idle.walk.next();
         if (step.done) { remember(idle.key, step.value.steps); stats.planned++; idle.walk = null; }
       }
-      later(run);
+      precompute();
     };
     later(run);
   }
   if (document.readyState === 'complete') later(precompute);
   else window.addEventListener('load', () => later(precompute), {once: true});
+  const resume = () => { if (document.readyState === 'complete') precompute(); };
+  document.addEventListener('visibilitychange', resume);
+  window.addEventListener('atelier:preferences', resume);
 
   assembly.planner = Object.freeze({
     outline, polyOf, gap, bentGap, holdsClear, lerpPose, curvePt, pieceAt, pathLen, planSteps, planSequence, simulClear, spreadFor, slotsFor, seated,

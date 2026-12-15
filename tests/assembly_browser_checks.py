@@ -117,6 +117,8 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
     try:
         tab.goto(url); tab.wait_for_function('window.__assembly && window.atelierProject?.()')
         tab.wait_for_selector('#grid-area .card')
+        if not audit_only:
+            check_target_discovery(tab, report, checks)
         tab.evaluate("localStorage.setItem('atelier.assembly','0')")
         open_mesh = "mesh=>AtelierViewport.openMesh(mesh,'Assembly verification · synthetic mannequin')"
         tab.evaluate(open_mesh, 'Meshes/SK_StandaloneFixture')
@@ -170,6 +172,17 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         }""")
         tab.evaluate("""() => {
           window.__bindingPulses = [];
+          // Pause at insertion, before a slow software-rendered frame can exhaust the whole stitch.
+          window.__holdCue = new MutationObserver(records => {
+            for (const record of records) for (const node of record.addedNodes) {
+              if (node.matches?.('.assembly-worklight')) {
+                node.getAnimations({subtree:true}).forEach(animation => {
+                  animation.pause(); animation.currentTime = 1;
+                });
+              }
+            }
+          });
+          __holdCue.observe(document.body, {subtree:true, childList:true});
           document.addEventListener('animationstart', event => {
             const cue = event.target;
             if (event.animationName !== 'assembly-worklight') return;
@@ -184,7 +197,6 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
               : card?.querySelector('.assembly-material-swatch'))?.getBoundingClientRect();
             const end = route?.getPointAtLength(route.getTotalLength());
             const start = route?.getPointAtLength(0);
-            if (window.__holdWorklight) cue.getAnimations().forEach(animation => animation.pause());
             window.__bindingPulses.push({destination:cue.dataset.destination, piece:cue.dataset.piece, count:getComputedStyle(cue).animationIterationCount,
               routes:cue.querySelectorAll('.assembly-worklight-route').length, cellSize:cue.querySelector('.assembly-worklight-cells circle').r.baseVal.value,
               material:card?.dataset.asset, travel:travel?.animationName, travelDuration:travel?.effect.getTiming().duration,
@@ -192,6 +204,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
               packet:flight && flight.getAttribute('stroke-dasharray').split(' ').map(Number),
               sharesRoute:flight?.getAttribute('d') === route?.getAttribute('d'),
               width:flightStyle && parseFloat(flightStyle.strokeWidth),
+              matchesPiece:flightStyle && flightStyle.stroke === getComputedStyle(cue).color,
               source:start && {x:rect.left + start.x, y:rect.top + start.y},
               targetError:end ? Math.hypot(rect.left + end.x - target.left - 1, rect.top + end.y - target.top - target.height / 2) : null});
           });
@@ -211,18 +224,18 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         }''')
         assert pulse['cellSize'] >= 3 and pulse['targetError'] < 1, pulse
         cells, gaps = pulse['packet'][:-1:2], pulse['packet'][1::2]
-        assert pulse['sharesRoute'] and pulse['duration'] == 680 and 2 <= len(cells) <= 7, pulse
-        assert pulse['rounded'] and 0 < pulse['travelDuration'] < pulse['duration'], pulse
+        assert pulse['sharesRoute'] and pulse['matchesPiece'] and 2 <= len(cells) <= 7, pulse
+        assert pulse['rounded'] and 180 <= pulse['travelDuration'] == pulse['duration'] <= 240, pulse
         assert all(0 < cell < 1 for cell in cells) and pulse['width'] >= 7, pulse
         assert all(gap > pulse['width'] for gap in gaps), pulse
         cue = tab.locator('.assembly-worklight')
-        cue.evaluate("el => el.getAnimations({subtree:true}).forEach(a => {a.pause(); a.currentTime=210;})")
+        cue.evaluate("el => el.getAnimations({subtree:true}).forEach(a => {a.pause(); a.currentTime=80;})")
         tab.screenshot(path=str(report / 'assembly-contact-trace-peak.png'))
         cue.evaluate("el => el.getAnimations({subtree:true}).forEach(a => a.play())")
         cue.wait_for(state='detached')
         assert len(tab.evaluate('__bindingPulses')) == 1
         checks.append('The actual model click draws one SVG path to the verified Colour Regions heading and settles without replay')
-        checks.append('Discrete Contact Trace cells travel on the same verified 680 ms route without joining into a dash')
+        checks.append('A single 200 ms binding stitch carries discrete cells in the destination colour without joining into a dash')
         tab.wait_for_selector('.assembly-texture-card')
         # Open existing controls if this entry reveals them on demand; the following
         # actual click should route to the now-visible verified diffuse region panel.
@@ -230,13 +243,12 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         if toggle_colours.is_visible():
             toggle_colours.click()
         expect(tab.locator('[data-colour-regions-target]')).to_be_visible()
-        tab.evaluate('window.__holdWorklight = true')
         arm = click_surface('Arm fixture 1')
         tab.wait_for_function('__bindingPulses.length === 2')
         assert tab.evaluate('__assembly.state().surface') == 'Arm fixture 1'
         region_pulse = tab.evaluate('__bindingPulses.at(-1)')
         assert region_pulse['destination'] == 'colour-regions' and region_pulse['targetError'] < 1, region_pulse
-        cue.evaluate("el => el.getAnimations({subtree:true}).forEach(a => {a.pause(); a.currentTime=240;})")
+        cue.evaluate("el => el.getAnimations({subtree:true}).forEach(a => {a.pause(); a.currentTime=95;})")
         tab.screenshot(path=str(report / 'assembly-colour-regions-contact-trace.png'))
         source = tab.evaluate('__bindingPulses.at(-1).source')
         assert abs(source['x'] - arm['x']) < 2 and abs(source['y'] - arm['y']) < 2, (source, arm)
@@ -267,6 +279,9 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         pin = tab.get_by_role('button', name='Surface label')
         expect(label).to_be_hidden()
         point = click_surface()
+        marker = tab.locator('[data-binding-current]')
+        expect(marker).to_have_count(1)
+        assert marker.evaluate("el => el.hasAttribute('data-colour-regions-target') && !el.getAnimations().length")
         expect(pin).to_be_visible()
         pin.focus()
         tab.keyboard.press('Space')
@@ -289,7 +304,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         expect(pin).to_be_hidden()
         checks.append('A verified stationary hit offers one optional label, anchored at the picked point; keyboard and motion-off work and a viewpoint change clears it')
         motion.evaluate(set_motion, 'full')
-        tab.evaluate('window.__holdWorklight = false')
+        tab.evaluate('__holdCue.disconnect()')
         assert len(tab.evaluate('__bindingPulses')) == 4 and not tab.locator('.assembly-worklight').count()
         checks.append('Shared material anchors follow the clicked primitive, and cancelling or changing OS motion does not replay the cue')
         checks.append('Calm shows the same one-shot route without travel, and Motion Off removes it immediately')
@@ -464,6 +479,7 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
             tab.locator('.assembly-section').first.click(); tab.wait_for_selector('.assembly-texture-card')
             tab.screenshot(path=str(report/f'assembly-{theme}-1600.png'))
         assert_brand_presentation(tab)
+        check_texture_shelf(tab, report, checks)
         checks.append('Assembly uses the approved mesh band, typography and contrast across all seven presets in light and dark')
         tab.set_viewport_size({'width':1024,'height':768})
         tab.mouse.move(0, 0)
@@ -579,6 +595,81 @@ def run_assembly_checks(context, url, report, checks, *, audit_only=False):
         tab.close()
 
 
+def check_target_discovery(tab, report, checks):
+    """An outstanding discovery must not remove a focused target or shift the footer."""
+    pending = []
+    body = {'name': 'SK_AssemblyFixture', 'game_rel': MESH}
+    extra = [{'name': f'SK_AssemblyFixture_{i}_Companion',
+              'game_rel': f'Characters/1029/1029001/Weapons/Fixture_{i}'} for i in range(3)]
+    pattern = '**/api/skin_meshes?*'
+    def defer(route):
+        pending.append(route)
+
+    tab.route(pattern, defer)
+    try:
+        for width, height in [(900, 600), (1024, 768), (1600, 1000)]:
+            tab.set_viewport_size({'width':width, 'height':height})
+            tab.locator('#project-chip').focus()
+            with tab.expect_request(pattern):
+                tab.evaluate('item=>AtelierMeshEdit.open(item)', body)
+            target = tab.locator('.mesh-edit-target[aria-pressed=true]')
+            target.focus()
+            choose = tab.locator('#mesh-replace-choose')
+            tab.screenshot(path=str(report / f'assembly-replace-pending-{width}.png'), animations='disabled')
+            before = choose.bounding_box()
+            pending.pop().fulfill(json=[body, *extra, extra[0]])
+            expect(tab.locator('#mesh-edit-weapons button')).to_have_count(3)
+            after = choose.bounding_box()
+            assert abs(after['y'] - before['y']) <= 1, (width, before, after)
+            expect(target).to_be_focused()
+            expect(choose).to_be_in_viewport(ratio=1)
+            tab.screenshot(path=str(report / f'assembly-replace-ready-{width}.png'), animations='disabled')
+            # Move off the asset path tooltip before testing the dialog's Escape handler.
+            choose.press('Escape')
+            expect(tab.locator('#mesh-edit-overlay')).to_be_hidden()
+            expect(tab.locator('#project-chip')).to_be_focused()
+    finally:
+        tab.unroute(pattern, defer)
+    checks.append('Replace model keeps the focused target and footer in place during delayed discovery at three sizes')
+
+
+def check_texture_shelf(tab, report, checks):
+    """Selection changes content, not the camera's working area."""
+    canvas = tab.locator('#viewport-canvas')
+    expect(tab.locator('#assembly-textures-collapse svg')).to_be_visible()
+    for width, height in [(900, 600), (1024, 768), (1600, 1000)]:
+        tab.set_viewport_size({'width':width, 'height':height})
+        reopen = tab.get_by_role('button', name='Geometry & Effects', exact=True)
+        if width == 900:
+            expect(tab.locator('#assembly-geometry')).to_be_hidden()
+            shelf = tab.locator('#assembly-textures-collapse')
+            if shelf.get_attribute('aria-expanded') == 'false':
+                shelf.click()
+            expect(shelf).to_have_attribute('aria-expanded', 'true')
+            reopen.click()
+        tab.locator('.assembly-section').filter(has_text='Trim').click()
+        expect(tab.locator('#assembly-texture-cards')).to_contain_text('No texture slots')
+        sizes = [canvas.bounding_box()['height']]
+        if width == 900:
+            expect(tab.locator('#assembly-geometry')).to_be_hidden()
+            reopen.click()
+        tab.locator('.assembly-section').first.click()
+        expect(tab.locator('.assembly-texture-card')).to_have_count(4)
+        sizes.append(canvas.bounding_box()['height'])
+        for slot in ('BaseColor', 'Normal'):
+            card = tab.locator(f'.assembly-texture-card[data-slot="{slot}"]')
+            card.press('Enter')
+            expect(card).to_have_attribute('aria-pressed','true')
+            expect(card).to_be_focused()
+            sizes.append(canvas.bounding_box()['height'])
+            tab.screenshot(path=str(report / f'assembly-{slot}-{width}.png'), animations='disabled')
+            assert tab.locator('#assembly-texture-actions').evaluate(
+                'el=>el.scrollWidth<=el.clientWidth+1 && el.scrollHeight<=el.clientHeight+1')
+        assert max(sizes)-min(sizes) <= 1 and min(sizes) >= 200, (width, sizes)
+    tab.locator('.assembly-section').first.click()
+    checks.append('Empty, linked and custom texture selections preserve the Assembly canvas from 900 to 1600px')
+
+
 def assert_brand_presentation(tab):
     for preset in ('darcula','repak','contrast','blueprint','comic','atmospheric','studio'):
         for mode in ('dark','light'):
@@ -595,12 +686,16 @@ def assert_brand_presentation(tab):
                 return 'rgb('+[...sample.getImageData(0,0,1,1).data].slice(0,3).join(',')+')'; };
               const contrast = (a,b) => AtelierColourFit.contrast(rgb(a),rgb(b));
               const head=css('#viewport-head').backgroundColor, title=css('#viewport-title');
-              const control=css('#viewport-panels'), box=css('#viewport-box'), save=css('#viewport-mat-save');
+              const control=css('#viewport-panels'), box=css('#viewport-box');
+              // Compare is an active accent; a disabled Save is intentionally neutral.
+              const ink=document.createElement('span'); ink.style.color='var(--acc)';
+              document.getElementById('viewport-box').append(ink);
+              const accent=getComputedStyle(ink).color; ink.remove();
               const path=css('.assembly-path'), divider=css('#viewport-wipe-line','::after');
               return { edge:box.borderTopWidth, teal:box.borderTopColor==='rgb(69, 171, 145)',
                 header:contrast(title.color,head), label:contrast(css('.vp-workspace-label').color,head),
                 control:contrast(control.color,control.backgroundColor), size:control.fontSize, height:control.minHeight,
-                title:title.fontSize, path:path.fontFamily, divider:divider.backgroundColor===save.backgroundColor,
+                title:title.fontSize, path:path.fontFamily, divider:divider.backgroundColor===accent,
                 previewRadius:css('.assembly-texture-preview').borderTopLeftRadius,
                 swatchRadius:css('.assembly-material-swatch').borderTopLeftRadius,
                 handle:contrast(divider.backgroundColor,divider.borderTopColor),
@@ -725,6 +820,9 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
             with tab.expect_file_chooser() as chooser:
                 action()
             chooser.value.set_files({'name':'authored-diffuse.png','mimeType':'image/png','buffer':authored_pixels})
+            expect(tab.locator('#texture-intake')).to_have_attribute('data-phase', 'ready')
+            expect(tab.locator('#atelier-confirm-body')).to_contain_text(texture)
+            tab.locator('#atelier-confirm-ok').click()
         result = response.value.json()
         assert result['ok'] and result['game_rel'] == texture
         assert response.value.request.headers['x-atelier-project'] == quote(project, safe='')
@@ -772,7 +870,7 @@ def run_library_roundtrip_checks(tab, report, checks, texture, binding, reply_ma
     tab.get_by_role('tab', name='Whole texture').click()
     tab.get_by_label('Target hex colour', exact=True).fill('#BB4466')
     tab.get_by_label('Target hex colour', exact=True).press('Tab')
-    expect(footer.get_by_role('button', name='Apply recolour', exact=True)).to_be_in_viewport(ratio=1)
+    expect(tab.locator('#viewport-task-rail').get_by_role('button', name='Apply recolour', exact=True)).to_be_in_viewport(ratio=1)
     expect(footer.get_by_role('button', name='Cancel preview', exact=True)).to_be_in_viewport(ratio=1)
     expect(tab.get_by_role('button', name='Apply recolour', exact=True)).to_have_count(1)
     tab.screenshot(path=str(report / 'assembly-apply-1024.png'), animations='disabled')

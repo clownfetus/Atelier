@@ -19,7 +19,6 @@
 #patch-radar-dialog[open] {
   display: flex;
   flex-direction: column;
-  animation: dialog-unfold var(--studio-motion-unfold) var(--studio-easing-unfold);
 }
 .pr-head {
   display: flex;

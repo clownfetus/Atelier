@@ -377,7 +377,8 @@
 .mod-comp-seg {
   min-width: 6px;
   height: 100%;
-  transition: flex-grow var(--studio-motion-normal, 220ms) var(--studio-easing-register, cubic-bezier(0.22, 1, 0.36, 1));
+  flex-basis: 0;
+  transform-origin: left center;
 }
 .mod-comp-seg[data-piece="texture"]  { background: var(--atelier-texture); }
 .mod-comp-seg[data-piece="mesh"]     { background: var(--atelier-mesh); }
@@ -447,8 +448,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .at-detent-plate,
-  .mod-comp-seg {
+  .at-detent-plate {
     transition: none !important;
   }
 }

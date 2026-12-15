@@ -8,33 +8,123 @@
   const batchButton = document.getElementById("repatch-batch");
   const fixFolder = document.getElementById("repatch-fix-folder");
   const replaceFolder = document.getElementById("repatch-replace-folder");
+  const folderMode = document.getElementById("repatch-mode-folder");
+  const packageMode = document.getElementById("repatch-mode-package");
+  const back = document.createElement("button");
+  back.type = "button";
+  back.className = "btn";
+  back.textContent = "Back to Activity";
+  back.hidden = true;
+  document.getElementById("repatch-close").before(back);
+  back.addEventListener("click", () => closeRepatcher(true));
+
+  function showMode(batch) {
+    if (!review || review.busy) return;
+    if (review.batch !== batch) {
+      // A passive return must never re-arm an in-place replacement.
+      replaceFolder.checked = false;
+      resetReplacement();
+      review.updateSelection?.();
+    }
+    review.batch = batch;
+    _repatchOverlay.dataset.scope = batch ? "folder" : "package";
+    folderMode.setAttribute("aria-pressed", String(batch));
+    packageMode.setAttribute("aria-pressed", String(!batch));
+    document.getElementById("repatch-folder").hidden = !batch;
+    document.getElementById("repatch-single").hidden = batch;
+    document.getElementById("repatch-pick").hidden = batch;
+    document.getElementById("repatch-file").hidden = batch && !review.folder;
+    const result = document.getElementById("repatch-result");
+    result.hidden = result.dataset.scope !== _repatchOverlay.dataset.scope;
+    _repatchOverlay.querySelector(".repatch-body").scrollTop = 0;
+    updateBatch();
+  }
+  folderMode.addEventListener("click", () => showMode(true));
+  packageMode.addEventListener("click", () => showMode(false));
+
+  const forcedColours = matchMedia("(forced-colors: active)");
+  function canMove() {
+    return !document.hidden && !forcedColours.matches && _repatchOverlay.classList.contains("active") &&
+      window.AtelierMotionPolicy?.mode?.() === "full";
+  }
+
+  // Cues decorate the actual setting/job. No animation owns a state change.
+  function settle(piece, from, duration) {
+    if (!canMove() || !piece?.animate) return;
+    try {
+      for (const cue of piece.getAnimations()) cue.cancel();
+      piece.animate([{translate: from}, {translate: "0 0"}], {
+        duration, easing: window.AtelierMotion?.ease?.standard || "ease-out",
+      });
+    } catch (_) { /* The final pose and label are already in place. */ }
+  }
+
+  function stopCues() {
+    for (const piece of _repatchOverlay.querySelectorAll(".repatch-sheet, .repatch-bookmark, .repatch-reviewed")) {
+      if (piece.classList.contains("repatch-reviewed")) window.AtelierMotion?.unfoldStop?.(piece);
+      else for (const cue of piece.getAnimations()) cue.cancel();
+    }
+  }
+
+  function revealReceipt(details) {
+    if (!canMove() || !details.querySelector(".repatch-mod-list > *") ||
+        _repatchOverlay.querySelector("button:hover") || details.matches(":hover")) return;
+    try {
+      if (!window.AtelierMotion?.unfold?.(details, "top")) return;
+    } catch (_) { return; } // A display failure cannot invalidate a checked folder.
+    const stop = () => window.AtelierMotion.unfoldStop?.(details);
+    details.addEventListener("pointerenter", stop, {once: true});
+    details.addEventListener("focusin", stop, {once: true});
+  }
 
   function updateBatch() {
-    batchButton.disabled = review.busy;
-    replaceFolder.disabled = review.busy || review.copiesOnly;
-    fixFolder.disabled = review.busy || !review.folderToken || !review.packageIds.length;
-    fixFolder.textContent = replaceFolder.checked ? "Replace originals" : "Save copies";
-    document.getElementById("repatch-folder-destination").textContent = review.copiesOnly
-      ? "These repairs can only be saved as separate copies."
-      : replaceFolder.checked
-        ? "Back up and replace each selected mod. Close Marvel Rivals first."
-        : "Save repaired copies separately and leave the originals unchanged.";
+    const count = review.packageIds.length;
+    const replacing = replaceFolder.checked;
+    const changedProject = review.project !== window.atelierProject?.();
+    folderMode.disabled = packageMode.disabled = review.busy;
+    batchButton.disabled = review.busy || changedProject;
+    replaceFolder.disabled = review.busy || review.copiesOnly || changedProject;
+    fixFolder.disabled = review.busy || changedProject || !review.folderToken || !count ||
+      (replacing && !review.verifiedSelection);
+    const safeNext = !fixFolder.disabled && !replacing && review.verifiedSelection;
+    fixFolder.classList.toggle("primary", safeNext);
+    fixFolder.classList.toggle("danger", replacing && !fixFolder.disabled);
+    batchButton.classList.toggle("primary", !batchButton.disabled && !safeNext && fixFolder.disabled);
+    batchButton.textContent = review.folderToken ? "Check again" : "Check folder";
+    fixFolder.textContent = replacing ? `Back up and replace ${count} ${count === 1 ? "mod" : "mods"}` : "Save copies";
+    const destination = document.getElementById("repatch-folder-destination");
+    if (changedProject) destination.textContent = "Project changed. Reopen Repatch in the current project.";
+    else if (review.folderReason) destination.textContent = review.folderReason;
+    else if (review.folderToken && !count) destination.textContent = replacing
+      ? "Select a mod marked Ready to fix. Archives marked Copies only cannot be replaced."
+      : "Select at least one checked mod to save a separate copy.";
+    else if (review.copiesOnly) destination.textContent = "These repairs can only be saved as separate copies.";
+    else if (replacing) destination.textContent = review.folderToken
+      ? "Back up and replace the selected mods. Close Marvel Rivals first."
+      : "Check the folder first to find mods that can be replaced.";
+    else destination.textContent = "Save repaired copies separately and leave the originals unchanged.";
     document.getElementById("repatch-batch-hint").textContent = review.folder
       ? "Check this folder and its subfolders for moved textures."
       : "Check the installed mods folder for moved textures.";
   }
 
-  function resetFolderChoice({keepMode = false} = {}) {
+  function resetFolderChoice({keepMode = false, reason = ""} = {}) {
     review.folderToken = null;
+    review.folderReason = reason;
     review.copiesOnly = false;
     review.packageIds = [];
+    review.verifiedSelection = false;
     review.updateSelection = null;
     if (!keepMode) replaceFolder.checked = false;
   }
 
-  replaceFolder.addEventListener("change", () => {
+  replaceFolder.addEventListener("change", event => {
     if (review.updateSelection) review.updateSelection();
     else updateBatch();
+    if (!event.isTrusted || !canMove()) return;
+    const [original, copy] = _repatchOverlay.querySelectorAll(".repatch-sheet");
+    settle(original, replaceFolder.checked ? "0 4px" : "0 -4px", 160);
+    settle(copy, replaceFolder.checked ? "4px 0" : "-4px 0", 160);
   });
 
   function updateRunLabel() {
@@ -108,26 +198,43 @@
     result.append(document.createElement("br"), add);
   }
 
-  function showProgress() {
+  function showProgress(source) {
     _repatchOverlay.classList.add("active");
-    document.getElementById("repatch-close").focus({preventScroll: true});
+    const line = _repatchOverlay.querySelector(".repatch-progress-line");
+    line?.querySelector(".repatch-bookmark")?.remove();
+    if (line && source && review.update && review.jobId === source.id && review.project === source.project) {
+      const tab = document.createElement("span");
+      tab.className = "repatch-bookmark";
+      tab.textContent = source.label;
+      line.prepend(tab);
+      settle(tab, "0 -4px", 140);
+    }
+    // On an Activity handoff, focus the return action. Close owns a delayed
+    // tooltip which would otherwise consume Escape after reading the progress.
+    (back.hidden ? document.getElementById("repatch-close") : back).focus({preventScroll: true});
     document.getElementById("repatch-result").scrollIntoView({block: "nearest"});
   }
 
   function openRepatcher(options) {
     const project = window.atelierProject?.();
-    const job = options?.job || window.AtelierJobs?.current?.("repatch", project);
+    const source = options?.job;
+    // Recheck the exact Activity run, never another active job or a stale snapshot.
+    const job = window.AtelierJobs?.current?.("repatch", project, source?.id);
+    if (source && (!job || source.id !== job.id || source.project !== project || source.kind !== job.kind)) return;
+    back.hidden = !options?.returnToActivity;
     // Hiding the window leaves the existing polling loop, controls and review intact.
     // A folder check may even finish while hidden, with the review ready to reopen.
     if (review?.project === project && (review?.update || review?.hidden) &&
         (!job || !review.jobId || review.jobId === job.id)) {
       review.hidden = false;
       review.fromActivity = !!options?.job;
+      review.returnToActivity = options?.returnToActivity;
       if (job) review.update?.(job);
-      showProgress();
+      showProgress(source && job);
       return;
     }
-    review = {path: "", busy: false, packages: [], project, fromActivity: !!options?.job};
+    review = {path: "", busy: false, packages: [], project, fromActivity: !!options?.job,
+      returnToActivity: options?.returnToActivity};
     resetFolderChoice();
     updateBatch();
     document.getElementById("repatch-pick").disabled = false;
@@ -154,15 +261,16 @@
     updateCookedOptions();
     document.getElementById("repatch-run").disabled = true;
     const res = document.getElementById("repatch-result"); res.style.display = "none"; res.innerHTML = ""; delete res.dataset.state;
+    showMode(job ? job.label !== "Repatch mod" : !options?.onePackage);
     document.getElementById("repatch-overlay").classList.add("active");
     document.querySelector(".repatch-body").scrollTop = 0;
     if (window.lucide) lucide.createIcons();
     if (job) {
       // A page reload can leave a live job without a local form. Follow its ID only.
       runRepatch(job.label !== "Repatch mod", ["Fix checked mods", "Save repaired copies"].includes(job.label), job);
-      showProgress();
-    } else if (options?.repairFolder === true) {
-      batchButton.focus();
+      showProgress(source && job);
+    } else {
+      (review.batch ? batchButton : document.getElementById("repatch-pick")).focus();
     }
   }
 
@@ -181,11 +289,15 @@
     container.append(details);
   }
 
-  function closeRepatcher() {
+  function closeRepatcher(returnToJob = false) {
+    const restore = returnToJob === true && review?.returnToActivity;
+    stopCues();
+    _repatchOverlay.querySelector(".repatch-bookmark")?.remove();
     _repatchOverlay.classList.remove("active");
     if (review?.fromActivity) document.getElementById("job-activity")?.focus();
     if (review?.update) review.hidden = true;
     else review = null;
+    if (restore) restore();
   }
 
   function updateCookedOptions() {
@@ -237,6 +349,9 @@
 
   document.getElementById("repatch-close")?.addEventListener("click", closeRepatcher);
   const _repatchOverlay = document.getElementById("repatch-overlay");
+  window.addEventListener("atelier:preferences", stopCues);
+  document.addEventListener("visibilitychange", stopCues);
+  forcedColours.addEventListener("change", stopCues);
   _repatchOverlay?.addEventListener("click", event => {
     if (event.target === _repatchOverlay) closeRepatcher();
   });
@@ -245,7 +360,7 @@
     if (CSS.supports("selector(select:open)") && _repatchOverlay.querySelector("select:open")) return;
     event.preventDefault();
     event.stopPropagation();
-    closeRepatcher();
+    closeRepatcher(true);
   });
 
   async function chooseRepatchSource(folder) {
@@ -256,6 +371,7 @@
     const run = document.getElementById("repatch-run");
     pick.disabled = pickFolder.disabled = run.disabled = batchButton.disabled = fixFolder.disabled =
       replaceFolder.disabled = selected.busy = true;
+    updateBatch();
     try {
       const r = await api("/api/pick_mod_file", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folder }),
@@ -268,12 +384,13 @@
       if (!r.path) return;
       selected.path = r.path;
       selected.folder = folder;
-      resetFolderChoice();
+      resetFolderChoice({reason: folder && selected.folderToken ? "Folder changed. Check the folder again." : ""});
       if (r.unreadable_archives?.length) {
         toast("Some archives couldn’t be opened. Check folder lists them for review.", "warning");
       }
       clearLinks();
       document.getElementById("repatch-file").textContent = r.path;
+      document.getElementById("repatch-file").hidden = false;
       const packages = selected.packages = r.packages || [];
       const quickCheck = !folder && packages.length <= 1 && /\.(zip|pak|utoc|ucas)$/i.test(r.path);
       window.AtelierModRepair?.select(quickCheck ? r.path : "");
@@ -309,11 +426,16 @@
 
   function folderRows(result, response, project) {
     const {packages = []} = response;
-    const isChoice = row => review.folderToken && row.id && (row.ready || row.copy_only);
+    const owner = review;
+    const token = owner.folderToken;
+    const isChoice = row => token && eligibleRepair(row);
     const choices = packages.filter(isChoice);
     const selected = new Set(choices.map(row => row.id));
     const list = document.createElement("div");
     list.className = "repatch-mod-list";
+    list.tabIndex = 0;
+    list.setAttribute("role", "region");
+    list.setAttribute("aria-label", "Checked mods");
     const all = document.createElement("input");
     all.type = "checkbox";
     const allLabel = document.createElement("label");
@@ -325,10 +447,12 @@
     selection.className = "repatch-selection";
     selection.append(allLabel, count);
     const inputs = new Map();
-    const eligible = row => row.ready || !replaceFolder.checked;
+    const eligible = row => !replaceFolder.checked || (row.ready === true && !row.copy_only);
     function updateSelection() {
+      if (review !== owner || review.folderToken !== token) return;
       const available = choices.filter(eligible);
       review.packageIds = available.filter(row => selected.has(row.id)).map(row => row.id);
+      review.verifiedSelection = available.some(row => row.ready === true && !row.copy_only && selected.has(row.id));
       let visible = 0, checked = 0;
       for (const [row, input] of inputs) {
         input.disabled = !eligible(row);
@@ -373,7 +497,17 @@
         info.textContent = row.name;
         const note = document.createElement("span");
         note.className = "muted";
-        note.textContent = [window.AtelierJobs?.repairCategory?.(row) || (row.already_fixed ? "Already fixed" : ""),
+        const category = window.AtelierJobs?.repairCategory?.(row) ||
+          (row.issues?.length || row.issue ? "Needs review" : row.already_fixed ? "Already fixed" : "");
+        if (category === "Needs review") {
+          item.classList.add("repatch-row-warning");
+          const icon = document.createElement("span");
+          icon.className = "repatch-warning-symbol";
+          icon.setAttribute("aria-hidden", "true");
+          icon.textContent = "!";
+          item.append(icon);
+        }
+        note.textContent = [category,
           row.link_count ? (row.link_count === 1 ? "1 texture link" : `${row.link_count} texture links`) : "",
           row.skipped, row.issue, ...(row.issues || []), !row.files?.length && row.copy_only].filter(Boolean).join(" · ");
         info.append(note);
@@ -392,15 +526,24 @@
     draw(packages);
   }
 
+  function eligibleRepair(row) {
+    return typeof row.id === "string" && row.id && (row.ready === true || row.copy_only) &&
+      !row.skipped && !row.already_fixed && !row.issue && !row.issues?.length && row.status !== "review";
+  }
+
   function showFolderCheck(result, response) {
     const {checked, fixable, packages} = response;
-    result.dataset.state = packages.some(row => row.issues?.length || row.skipped) ? "warning" : "success";
+    const needsReview = packages.some(row => row.issues?.length || row.issue || row.status === "review");
+    const skipped = packages.some(row => row.skipped);
+    result.dataset.state = needsReview || skipped ? "warning" : "success";
     const title = document.createElement("strong");
     title.textContent = `${checked} checked · ${fixable} ready to fix`;
     if (response.already_fixed) title.textContent += ` · ${response.already_fixed} already fixed`;
     const copyOnly = packages.filter(row => row.copy_only);
     if (copyOnly.length) title.textContent += ` · ${copyOnly.length} for separate copies only`;
-    result.replaceChildren(title, document.createElement("br"), "No mods were replaced.");
+    const recovery = needsReview ? " Review the flagged mods before repairing them."
+      : !fixable && !copyOnly.length ? skipped ? " Check the skipped items." : " No repairs needed." : "";
+    result.replaceChildren(title, document.createElement("br"), "No mods were replaced." + recovery);
   }
 
   function showFolderCopies(result, response, project) {
@@ -426,49 +569,28 @@
   document.getElementById("repatch-run")?.addEventListener("click", () => runRepatch(false));
 
   function repatchProgress(result, batch, action) {
-    const line = document.createElement("div");
-    line.className = "repatch-progress-line";
-    const spinner = document.createElement("span");
-    spinner.className = "spinner";
-    spinner.setAttribute("aria-hidden", "true");
-    const label = document.createElement("span");
-    label.textContent = !batch ? "Repatching…" : action === "copy" ? "Saving repaired copies…"
+    const stage = !batch ? "Repatching…" : action === "copy" ? "Saving repaired copies…"
       : action === "fix" ? "Replacing checked mods…" : "Checking mods for moved textures…";
-    line.append(spinner, label);
-    result.replaceChildren(line);
-    let bar;
-    return job => {
-      const total = Number(job.total);
-      const position = Number(job.current);
-      const saving = job.can_cancel === false;
-      const counted = !saving && Number.isFinite(total) && total > 1 && Number.isFinite(position);
-      if (counted) {
-        if (!bar) {
-          bar = document.createElement("progress");
-          bar.setAttribute("aria-label", !batch ? "Assets processed" : action === "copy" ? "Copies saved"
-            : action === "fix" ? "Mods processed" : "Mod packages checked");
-          spinner.remove();
-        }
-        // The worker reports the current item, not a completed count.
-        bar.max = total;
-        bar.value = Math.max(0, Math.min(total, position - 1));
-        if (!bar.isConnected) result.append(bar);
-        label.textContent = position < 1 ? job.stage : `${batch ? "Mod" : "Asset"} ${position} of ${total} · ${job.stage}`;
-      } else {
-        // A single package or the final verification/save has no useful partial count.
-        bar?.remove();
-        bar = null;
-        if (!spinner.isConnected) line.prepend(spinner);
-        if (job.stage) label.textContent = job.stage;
-      }
-    };
+    if (!window.AtelierJobs?.repatchHeader) {
+      result.textContent = stage;
+      return () => {};
+    }
+    const label = !batch ? "Repatch mod" : action === "copy" ? "Save repaired copies"
+      : action === "fix" ? "Fix checked mods" : "Check mods folder";
+    return window.AtelierJobs.repatchHeader(result, {label, stage, state:"starting"});
   }
 
   async function runRepatch(batch, fixing = false, existing = null) {
     const selected = review;
-    if (!selected || selected.busy) return;
+    if (!selected || selected.busy || selected.batch !== batch) return;
+    if (!existing && batch && selected.project !== window.atelierProject?.()) {
+      resetFolderChoice({reason: "Project changed. Reopen Repatch in the current project."});
+      updateBatch();
+      return;
+    }
     if (!existing && ((!batch && !selected.path) ||
-        (fixing && (!selected.folderToken || !selected.packageIds.length)))) return;
+        (fixing && (!selected.folderToken || !selected.packageIds.length ||
+          (replaceFolder.checked && !selected.verifiedSelection))))) return;
     if (batch && !fixing) resetFolderChoice({keepMode: true});
     const replacing = existing ? existing.label === "Fix checked mods" : replaceFolder.checked;
     const action = !fixing ? "check" : replacing ? "fix" : "copy";
@@ -485,7 +607,10 @@
     const replaceOriginal = replacementAvailable && replace.checked;
     const replacementToken = chosenPackage()?.replace_token;
     const result = document.getElementById("repatch-result");
-    (batch ? batchButton.parentElement : btn).after(result);
+    result.dataset.scope = batch ? "folder" : "package";
+    // Announce the summary, not every control in a long folder report.
+    result.removeAttribute("role");
+    result.hidden = false;
     result.style.display = "block";
     let cooked;
     try {
@@ -496,11 +621,13 @@
       }
     } catch (error) {
       result.dataset.state = "error";
+      result.setAttribute("role", "status");
       result.textContent = error.message;
       return;
     }
     btn.disabled = batchButton.disabled = fixFolder.disabled = pick.disabled = pickFolder.disabled = packageSelect.disabled =
       options.disabled = replace.disabled = replaceFolder.disabled = selected.busy = true;
+    updateBatch();
     result.dataset.state = "busy";
     // A blocked replacement (e.g. the game is running) keeps the review and its selection.
     const reviewed = fixing ? result.querySelector(".repatch-reviewed") : null;
@@ -535,14 +662,22 @@
       if (r.ok && stage && project === window.atelierProject?.()) renderGrid();
       if (review !== selected) return;
       if (!r.ok) {
-        if (r.needs_check || (batch && (r.cancelled || r.interrupted))) resetFolderChoice();
+        if (r.needs_check || (batch && (r.cancelled || r.interrupted))) {
+          resetFolderChoice({reason: r.needs_check ? "Review out of date. Check the folder again."
+            : "Review interrupted. Check the folder again before saving."});
+        }
         result.dataset.state = r.cancelled ? "warning" : "error";
         result.textContent = r.error || (batch ? "Couldn’t check this folder." : "Couldn’t repatch this mod.");
+        if (r.cancelled || r.interrupted) result.append(" Check Activity before starting again.");
+        else if (r.needs_check) result.append(" Check the folder again before saving.");
+        if (!(reviewed && selected.folderToken)) result.setAttribute("role", "status");
         if (reviewed && selected.folderToken) {
           const blocked = document.createElement("div");
           blocked.className = "repatch-blocked";
+          blocked.setAttribute("role", "status");
           blocked.textContent = result.textContent;
           result.replaceChildren(blocked, reviewed);
+          result.style.display = "flex";
         }
         if (batch && !r.cancelled && window.AtelierJobs?.repairDiagnostics) result.append(window.AtelierJobs.repairDiagnostics(r));
         if (r.locked) {
@@ -561,7 +696,15 @@
         } else {
           // A job followed after a reload has no original folder or selection.
           const hasRepairs = (r.copyable ?? r.fixable) > 0;
-          selected.folderToken = !existing && hasRepairs ? r.folder_token : null;
+          const offered = r.packages.filter(eligibleRepair);
+          const unique = new Set(offered.map(row => row.id));
+          const complete = unique.size === offered.length && offered.length === (r.copyable ?? offered.length) &&
+            offered.filter(row => row.ready === true && !row.copy_only).length === r.fixable;
+          selected.folderToken = !existing && hasRepairs && complete ? r.folder_token : null;
+          if (!selected.folderToken) {
+            resetFolderChoice({reason: existing ? "Check the original folder again before saving."
+              : hasRepairs ? "Selection unavailable. Check the folder again." : "No verified repairs to save."});
+          }
           selected.copiesOnly = !!selected.folderToken && !r.fixable;
           if (!r.fixable) replaceFolder.checked = false;
           showFolderCheck(result, r);
@@ -569,17 +712,27 @@
             result.append(document.createElement("br"), "Check the original folder again before saving these repairs.");
           }
         }
+        const summary = document.createElement("div");
+        result.style.display = "flex";
+        summary.className = "repatch-summary";
+        summary.setAttribute("role", "status");
+        summary.append(...result.childNodes);
+        result.append(summary);
         const details = document.createElement("div");
         details.className = "repatch-reviewed";
         folderRows(details, r, project);
         result.append(details);
         if (window.AtelierJobs?.repairDiagnostics) result.append(window.AtelierJobs.repairDiagnostics(r));
+        if (!r.batch && r.fixed === undefined && !selected.hidden && project === window.atelierProject?.()) {
+          revealReceipt(details);
+        }
         return;
       }
       const jobId = selected.jobId;
       const m = r.manifest || {};
       const links = m.texture_links || [];
       result.dataset.state = m.skipped ? "warning" : "success";
+      result.setAttribute("role", "status");
       const title = document.createElement("strong");
       title.textContent = (r.replacement ? "Replaced " : "Repatched ") + r.mod;
       const counts = document.createElement("span");
@@ -620,13 +773,20 @@
         `${link.material} · ${link.slot}\n${link.before} → ${link.after}`));
       showChanges(result, "Review skipped changes", r.skipped || []);
       offerMissingLinks(result, m.unlinked_textures);
-      if (!selected.hidden) toast(title.textContent, m.skipped ? "warning" : "success", 5000);
-    } catch (_) {
+    } catch (error) {
       if (review === selected) {
-        if (fixing) resetFolderChoice();
+        if (fixing) resetFolderChoice({reason: "Result unknown. Check Activity, then check the folder again."});
         result.dataset.state = "error";
+        result.setAttribute("role", "status");
         result.textContent = fixing ? "Couldn’t confirm the result. Check Activity before trying again."
           : batch ? "Couldn’t check this folder." : "Couldn’t repatch this mod.";
+        if (error?.message) {
+          const details = document.createElement("details");
+          const summary = document.createElement("summary");
+          summary.textContent = "Error details";
+          details.append(summary, error.message);
+          result.append(details);
+        }
       }
     } finally {
       if (review === selected) {
@@ -637,7 +797,7 @@
         replace.disabled = !chosenPackage()?.can_replace;
         if (!batch && !selected.hidden) result.scrollIntoView({block: "nearest"});
         else if (!selected.hidden && hadFocus && (document.activeElement === document.body || document.activeElement === folderAction)) {
-          (fixFolder.disabled ? batchButton : fixFolder).focus({preventScroll: true});
+          (fixFolder.classList.contains("primary") ? fixFolder : batchButton).focus({preventScroll: true});
         }
       }
     }

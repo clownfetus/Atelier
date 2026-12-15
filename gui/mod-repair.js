@@ -112,7 +112,7 @@
       review.type = dismiss.type = 'button';
       review.addEventListener('click', () => {
         notice.remove();
-        window.openRepatcher();
+        window.openRepatcher({onePackage:true});
         for (const row of mods) show(row, true);
         output.querySelector('button')?.focus();
       });

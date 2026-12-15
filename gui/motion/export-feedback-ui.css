@@ -20,7 +20,7 @@
 /* The Build button is the app's accent, which is dark on the light theme and light on the dark one,
    so the glyph takes its halo from the button and its status colours from the opposite theme. */
 #install-btn {
-  --glyph-halo: var(--acc);
+  --glyph-halo: var(--button-fill, var(--acc));
   --status-complete: #B6EBA8;
   --status-warning: #E6C35C;
   --status-error: #EC6A86;
@@ -30,7 +30,6 @@
   --status-warning: #9E7C18;
   --status-error: #E74165;
 }
-#install-btn:hover { --glyph-halo: var(--studio-primary-hover); }
 /* The glyph's pieces are opaque, so the button doesn't dim while it holds one. It can't be clicked either way. */
 #install-btn:disabled:has(.atelier-glyph) { opacity: 1; }
 #install-btn .export-feedback-slot { width: 28px; height: 28px; }

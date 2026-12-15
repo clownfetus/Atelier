@@ -17,7 +17,6 @@
 #audio-studio-dialog[open] {
   display: flex;
   flex-direction: column;
-  animation: dialog-unfold var(--studio-motion-unfold) var(--studio-easing-unfold);
 }
 
 /* ── Header ─────────────────────────────────────────────────────────────────── */
@@ -368,6 +367,7 @@
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: clamp(12px, 1.4vw, 20px);
   display: flex;
   flex-direction: column;
@@ -417,29 +417,33 @@
 /* Clip header */
 .as-clip-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
+  min-height: var(--studio-control-height, 36px);
 }
-.as-clip-head > div:first-child {
-  min-width: 0;
-  flex: 1 1 260px;
-  overflow-wrap: anywhere;
+.as-clip-details {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 8px;
 }
 .as-clip-crumb {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
   font-size: var(--studio-text-micro);
   color: var(--muted);
   margin-bottom: 3px;
 }
-.as-clip-heading {
+.as-clip-heading, .as-pending-name {
+  min-width: 0;
   margin: 0;
   font: var(--studio-type-title);
   font-size: clamp(16px, 1.4vw, 20px);
   line-height: 1.35;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .as-specs {
   margin-top: 4px;
@@ -629,6 +633,8 @@
 
 /* Waveform stage & transport */
 .as-wave-card {
+  --as-wave-height: 108px;
+  position: relative;
   border-radius: var(--studio-shape-small);
   border: 1px solid var(--border);
   background: var(--bg);
@@ -636,9 +642,21 @@
 }
 .as-wave-canvas-wrap {
   position: relative;
-  height: 108px;
+  height: var(--as-wave-height);
   cursor: pointer;
   touch-action: none;
+}
+.as-wave-loading:not([hidden]) {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--as-wave-height);
+  display: flex;
+  gap: var(--studio-space-2);
+  align-items: center;
+  justify-content: center;
+  font: var(--studio-type-detail);
+  color: var(--muted);
+  pointer-events: none;
 }
 .as-wave-canvas-wrap[aria-disabled="true"] { cursor: default; }
 .as-wave-canvas-wrap:focus-visible {
@@ -678,6 +696,7 @@
 }
 .as-play-btn {
   display: inline-flex;
+  min-width: 88px;
   align-items: center;
   justify-content: center;
   gap: 6px;

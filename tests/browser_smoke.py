@@ -96,6 +96,7 @@ def main():
     parser.add_argument('--jobs-bulk-only', action='store_true', help='Run only tracked job and bulk editing workflows')
     parser.add_argument('--material-bulk-only', action='store_true', help='Run material-folder selection and reviewed batch saves')
     parser.add_argument('--motionboard-only', action='store_true', help='Run the VFX Motionboard timeline, proxy and persistence checks')
+    parser.add_argument('--interface-roles-only', action='store_true', help='Check desktop role pairs, focus, density and fallback states')
     parser.add_argument('--appearance-only', action='store_true', help='Run only interface appearance and dropdown workflows')
     parser.add_argument('--category-icons-only', action='store_true', help='Check category artwork and file-icon plates in both themes')
     parser.add_argument('--glyph-only', action='store_true', help='Run only the assembly glyph checks: planner, clearance, states and Preview motion')
@@ -136,6 +137,8 @@ def main():
     parser.add_argument('--fullskin-only', action='store_true', help='Check exact FullSkin illustrations and fallback in Atelier')
     parser.add_argument('--workspace-only', action='store_true', help='Check Projects, embedded workspace, costume persistence and twenty skin switches')
     parser.add_argument('--navigation-only', action='store_true', help='Check project form recovery, selection focus and interruptible Workspace loading')
+    parser.add_argument('--benchmark-journey-only', action='store_true',
+                        help='Exercise filtered Library Back and nonmutating export review at three compact sizes')
     args = parser.parse_args()
     if args.a11y_only:
         from scoped_a11y_checks import assert_audit_dependency
@@ -220,6 +223,23 @@ def main():
                     for check in checks: print('PASS ' + check)
                     browser.close()
                     return
+                if args.benchmark_journey_only:
+                    from benchmark_journey_checks import run_benchmark_journey
+                    for width, height, motion in ((900, 600, 'reduce'), (1024, 768, 'no-preference'),
+                                                  (1440, 900, 'no-preference')):
+                        page = context.new_page()
+                        try:
+                            page.set_viewport_size({'width': width, 'height': height})
+                            page.emulate_media(reduced_motion=motion)
+                            output = report / f'{width}x{height}'
+                            output.mkdir(exist_ok=True)
+                            run_benchmark_journey(page, url, output, checks)
+                        finally:
+                            page.close()
+                    (report / 'results.json').write_text(json.dumps({'checks': checks}, indent=2), encoding='utf-8')
+                    for check in checks: print('PASS ' + check)
+                    browser.close()
+                    return
                 if args.workspace_only:
                     from workspace_checks import run_workspace_checks
                     run_workspace_checks(context, url, report, checks)
@@ -243,6 +263,13 @@ def main():
                     return
                 from browser_startup import enter_library_on_startup
                 enter_library_on_startup(context)
+                if args.interface_roles_only:
+                    from interface_roles_checks import run_interface_role_checks
+                    run_interface_role_checks(context, url, report, checks)
+                    (report / 'results.json').write_text(json.dumps({'checks': checks}, indent=2), encoding='utf-8')
+                    for check in checks: print('PASS ' + check)
+                    browser.close()
+                    return
                 if args.editor_improvements_only:
                     from editor_improvements_browser_checks import run_editor_improvements_checks
                     run_editor_improvements_checks(context, url, checks)

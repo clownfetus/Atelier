@@ -3,6 +3,9 @@
 body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toast-area {
   z-index: calc(var(--studio-layer-overlay) - 1);
 }
+/* Feedback belongs to the foreground task. Only a hidden build needs the
+   background copy of its status. Leave unrelated notifications alone. */
+body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { display: none; }
 .export-review-modal { max-width: 720px !important; gap: 16px; --glyph-halo: var(--md-sys-color-surface-container); }
 .export-review-banner {
   position: relative;
@@ -90,13 +93,40 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 .export-review-packing-slip .export-review-list li { padding-block: 5px; line-height: 1.45; }
 .export-review-asset-state { color: var(--text); font-weight: 600; }
 .export-review-asset-blocked { color: var(--status-warning-text); }
+/* The two ends interlock on the newly included row, not on an export receipt. */
+.export-review-stitch { display:inline-block; position:relative; width:28px; height:8px; margin-inline:8px 10px; }
+.export-review-stitch::before, .export-review-stitch::after {
+  content:''; position:absolute; inset-block:0; width:16px; background:currentColor;
+}
+.export-review-stitch::before {
+  left:0; --stitch-offset:-6px; color:var(--acc);
+  clip-path:polygon(0 37%, 75% 37%, 75% 0, 100% 50%, 75% 100%, 75% 63%, 0 63%);
+}
+.export-review-stitch::after {
+  right:0; --stitch-offset:6px;
+  clip-path:polygon(0 0, 30% 0, 30% 37%, 100% 37%, 100% 63%, 30% 63%, 30% 100%, 0 100%, 25% 50%);
+}
+@media (forced-colors:active) {
+  .export-review-stitch::before, .export-review-stitch::after { forced-color-adjust:none; color:CanvasText; }
+}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  :root[data-motion-mode=full] .export-review-stitch[data-joining]::before,
+  :root[data-motion-mode=full] .export-review-stitch[data-joining]::after {
+    animation:export-link-stitch 180ms var(--studio-easing);
+  }
+}
+@keyframes export-link-stitch { from { transform:translateX(var(--stitch-offset)); } to { transform:translateX(0); } }
 .export-review-asset-path, .export-review-asset-reason { display: block; }
 .export-review-asset-path { font-family: var(--studio-mono); }
 .export-review-path { overflow-wrap: anywhere; font-family: var(--studio-font-mono, monospace); font-size: var(--studio-text-detail) !important; }
 .export-review-notice { color: var(--yellow) !important; padding: 12px 12px; border-left: 3px solid var(--yellow); background: var(--bg); }
 .export-review-actions { flex-wrap: wrap; flex-shrink: 0; align-items:center; }
-/* Keep secondary labels legible over the light review panel, including its gradient. */
-:root[data-theme=light] .export-review-modal[data-state='review'] .export-review-actions .btn:not(.primary) {
+/* Move the hover fill away from the button text, not towards it. */
+.export-review-modal, #confirm-overwrite-overlay {
+  --studio-primary-hover: color-mix(in srgb, var(--acc) 92%, var(--text));
+}
+/* The receipt and repair actions share the review's light gradient. */
+:root[data-theme=light] .export-review-modal:not([data-state='success']) .btn:not(.primary) {
   color: color-mix(in srgb, var(--acc) 75%, var(--text));
 }
 .export-review-actions .export-review-action-scope { margin:0 auto 0 0; color:var(--text); font:var(--studio-type-detail); }
@@ -130,7 +160,7 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 .export-review-warning p { color: var(--text); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
 #export-review-links { grid-template-columns: minmax(0, 1fr); }
 #export-review-links code { font-family: var(--studio-mono); }
-#export-review-include-links { justify-self: start; margin-top: 4px; }
+#export-review-confirm[hidden] { display: none; }
 .export-review-output { display: grid; gap: 4px; }
 .export-review-output p { color: var(--text); font: var(--studio-type-label); font-weight: 600; }
 .export-review-output code { color: var(--muted); }
@@ -176,16 +206,17 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 }
 .export-review-modal[data-state='success'] {
   --acc:var(--studio-success);
+  --export-success-ink:color-mix(in srgb,var(--studio-success) 84%,var(--text));
   --border:color-mix(in srgb,var(--studio-success) 48%,var(--md-sys-color-outline-variant));
   --bg:color-mix(in srgb,var(--studio-success) 7%,var(--md-sys-color-surface));
   background:color-mix(in srgb,var(--studio-success) 12%,var(--md-sys-color-surface-container));
   --glyph-halo:color-mix(in srgb,var(--studio-success) 12%,var(--md-sys-color-surface-container));
   border:2px solid var(--studio-success);
 }
-.export-review-modal[data-state='success'] h2 { color:var(--studio-success); }
-.export-review-modal[data-state='success'] .export-review-summary { color:var(--studio-success) !important; font-weight:600; }
-.export-review-modal[data-state='success'] .btn { color:var(--studio-success); border-color:var(--border); }
-.export-review-modal[data-state='success'] .btn:hover { background:color-mix(in srgb,var(--studio-success) 14%,var(--bg)); }
+.export-review-modal[data-state='success'] h2 { color:var(--export-success-ink); }
+.export-review-modal[data-state='success'] .export-review-summary { color:var(--export-success-ink) !important; font-weight:600; }
+.export-review-modal[data-state='success'] .btn:not(.primary) { color:var(--export-success-ink); border-color:var(--border); }
+.export-review-modal[data-state='success'] .btn:not(.primary):hover { background:color-mix(in srgb,var(--studio-success) 14%,var(--bg)); }
 @media (max-width: 600px) {
   .export-review-meta { grid-template-columns: 1fr; gap: 4px; }
   .export-review-meta dd { margin-bottom: 8px; }
@@ -199,14 +230,13 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
 }
 
 
-/* The longest Worklight moment replaces the animated result glyph, not the build progress. */
+/* Calm uses a small header cue instead of assembling the result glyph. */
 .export-review-header { position:relative; isolation:isolate; }
-.export-warning-jump { align-self:flex-start; margin-top:8px; }
+.export-warning-jump { justify-self:start; margin-top:8px; }
 :is(#workspace-dock .workspace-slot,#sidebar-list .sb-item)[tabindex="-1"]:focus {
   outline:2px solid var(--acc); outline-offset:-2px;
 }
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
-  :root[data-motion-mode=full] .export-review-modal[data-worklight=full] .export-review-header::before,
   :root[data-motion-mode=calm] .export-review-modal[data-worklight=calm] .export-review-header::before {
     content:''; position:absolute; inset:0 0 -5px 25%; z-index:-1; pointer-events:none;
     --ct-cue:var(--studio-success);
@@ -215,13 +245,90 @@ body:has(.export-review-overlay.active, #confirm-overwrite-overlay.active) #toas
     mask-image:var(--ct-cell-clip);
     animation:export-worklight 480ms ease-out both;
   }
-  :root[data-motion-mode=full] .export-review-modal[data-worklight=full] .export-review-header::before {
-    width:min(55%,300px); height:37px;
-    animation-duration:1050ms;
-  }
 }
 @keyframes export-worklight { 0%,100% { opacity:0; } 22%,42% { opacity:1; } }
 #confirm-overwrite-overlay .modal-row { flex-wrap: wrap; }
 #confirm-overwrite-overlay .btn:not(.primary) { color: color-mix(in srgb, var(--acc) 75%, var(--text)); }
 #confirm-overwrite-overlay p { overflow-wrap: anywhere; }
 #confirm-overwrite-hint[hidden], #confirm-overwrite-both[hidden] { display: none; }
+
+/* One right-hand reading pane, from package review to receipt. Keep the
+   workspace visible and operable until an install decision actually blocks. */
+#export-review-overlay {
+  justify-content: flex-end; align-items: stretch; padding: 12px;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+#export-review-overlay:not([data-decision]) {
+  background: transparent; pointer-events: none; animation: none;
+}
+#export-review-overlay.active > .export-review-modal { pointer-events: auto; }
+#export-review-overlay .export-review-modal {
+  /* A dock is already in position. An inherited dialog entrance can shift
+     its content while an in-flight build changes to a receipt. */
+  translate: none;
+  width: min(100%, clamp(490px, 45vw, 650px)); height: 100%; max-height: none;
+  min-height: 0; overflow: hidden; padding: 18px;
+  box-sizing: border-box; gap: 12px; animation: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  border-radius: var(--studio-shape-medium);
+}
+#export-review-overlay .export-review-modal:not([data-state="success"]) {
+  background: var(--surface-pane, var(--md-sys-color-surface-container));
+}
+#export-review-overlay .export-review-modal[data-still]::after { animation: none; content: none; }
+#export-review-title { font: var(--type-pane, 600 20px/28px Inter,sans-serif); }
+.export-review-context {
+  color: var(--muted); flex: none; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font: var(--type-secondary, var(--studio-type-detail));
+}
+#export-review-overlay .export-review-content { flex: 1 1 auto; min-height: 0; align-content: start; }
+#export-review-overlay .export-review-body { gap: 12px; padding: 3px; min-width: 0; scroll-padding: 6px; }
+#export-review-overlay .export-review-result .export-review-body { min-height: auto; }
+#export-review-overlay .export-review-meta { grid-template-columns: 106px minmax(0,1fr); gap: 8px; }
+#export-review-overlay .export-review-list ul { max-height: none; overflow: visible; }
+.export-reviewed-selection > summary {
+  cursor: pointer; color: var(--text); font: var(--type-group, 600 13px/20px Inter, sans-serif);
+  padding: 6px 0;
+}
+.export-review-actions {
+  margin: 0; padding-block-start: 10px; border-block-start: 1px solid var(--border);
+  gap: var(--control-gap, 8px);
+}
+.export-review-actions .export-review-action-scope { flex: 1 0 100%; }
+.export-review-actions .btn { justify-content: center; padding-inline: 12px; }
+.export-review-actions .btn[data-purpose="close"] { margin-inline-end: auto; }
+:is(#confirm-overwrite-overlay, #atelier-confirm, #export-review-overlay) .btn[data-purpose="risk"] {
+  margin-inline-start: auto; border-color: var(--status-error, var(--red));
+  border-radius: var(--shape-danger, var(--studio-shape-small));
+}
+#export-review-overlay[data-decision] .btn[data-purpose="risk"] { margin-inline: 0 auto; }
+@media (max-width: 1050px), (max-height: 800px) {
+  #export-review-overlay .export-review-body { gap: 8px; }
+  #export-review-overlay .export-review-meta { row-gap: 6px; }
+}
+@media (max-width: 1050px) {
+  #export-review-overlay { padding: 8px; }
+  #export-review-overlay .export-review-modal { padding: 14px; gap: 8px; }
+  #export-review-overlay .export-review-result .export-review-content:has(.export-review-stage:not(:empty)) {
+    grid-template-columns: minmax(0, 1fr) 112px; column-gap: 10px;
+  }
+  #export-review-overlay .export-review-result .export-review-stage { width: 112px !important; height: 94px !important; }
+}
+@media (max-height: 520px), (max-width: 600px) {
+  #export-review-overlay { padding: 0; }
+  #export-review-overlay .export-review-modal { padding: 10px; border-radius: 0; gap: 6px; }
+  #export-review-overlay .export-review-actions { gap: 6px; padding-block-start: 6px; }
+  #export-review-overlay .export-review-actions .btn { white-space: normal; padding-inline: 8px; }
+}
+@media (max-height: 420px) {
+  #export-review-overlay .export-review-context { display: none; }
+  #export-review-overlay .export-review-actions { max-height: 44dvh; overflow-y: auto; }
+}
+@media (max-width: 440px) {
+  #export-review-overlay .export-review-result .export-review-content:has(.export-review-stage:not(:empty)),
+  #export-review-overlay .export-review-meta { grid-template-columns: minmax(0, 1fr); }
+}
+@media (forced-colors: active) {
+  #export-review-overlay .export-review-modal { border: 2px solid CanvasText; }
+  :is(#confirm-overwrite-overlay, #atelier-confirm, #export-review-overlay) .btn[data-purpose="risk"] { border: 3px double ButtonText; }
+}

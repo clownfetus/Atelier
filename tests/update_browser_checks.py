@@ -1,5 +1,5 @@
 """Exercise the actual update UI using explicit network/process fixtures."""
-
+from lifecycle_browser_checks import review_update
 
 
 def run_manual_update_checks(context, url, checks):
@@ -18,11 +18,11 @@ def run_manual_update_checks(context, url, checks):
     tab.route('**/api/update_download', lambda route: (downloads.append(True), route.fulfill(json={'ok': True})))
     try:
         tab.goto(url)
-        tab.wait_for_selector('#update-overlay.active')
+        review_update(tab)
         tab.locator('#update-later').click()
         tab.wait_for_selector('#update-overlay', state='hidden')
         tab.reload()
-        tab.wait_for_selector('#update-overlay.active')
+        review_update(tab)
         assert tab.locator('#update-tag').inner_text() == '9.9.9'
         tab.locator('#update-later').click()
         tab.wait_for_selector('#update-overlay', state='hidden')
@@ -39,7 +39,7 @@ def run_manual_update_checks(context, url, checks):
         assert not downloads
         tab.locator('#update-later').click()
         assert tab.locator('#menu-btn').evaluate('el => document.activeElement === el')
-        checks.append('Later only dismisses the current session; a reload reopens the offer, and Menu checks once without downloading')
+        checks.append('Later and reload retain a quiet menu offer; a manual check runs once without downloading')
 
         tab.unroute('**/api/update_check')
         tab.route('**/api/update_check', serve)
@@ -69,7 +69,7 @@ def run_update_browser_checks(context, url, report, checks):
     tab.route('**/api/update_apply', lambda route: (restarts.append(True), route.fulfill(json={'ok': False, 'error': 'The update could not restart. Try again.'})))
     try:
         tab.goto(url)
-        tab.wait_for_selector('#update-overlay.active')
+        review_update(tab)
         tab.locator('#update-now').click()
         tab.wait_for_selector('#update-ready', state='visible')
         assert downloads == [True] and not restarts, 'Downloading must not restart the application.'
@@ -77,7 +77,7 @@ def run_update_browser_checks(context, url, report, checks):
         tab.locator('#update-restart-later').click()
         tab.wait_for_function("!document.getElementById('update-overlay').classList.contains('active')")
         checks.append('Downloaded update waits for explicit restart; Restart Later keeps the workspace open')
-        tab.evaluate("document.getElementById('update-overlay').classList.add('active')")
+        review_update(tab)
         tab.locator('#update-restart').click()
         tab.wait_for_selector('#update-error', state='visible')
         assert restarts == [True]
@@ -93,6 +93,7 @@ def run_update_browser_checks(context, url, report, checks):
     saved.route('**/api/update_download', lambda route: (_ for _ in ()).throw(AssertionError('A ready update must not download again.')))
     try:
         saved.goto(url)
+        review_update(saved)
         saved.wait_for_selector('#update-ready', state='visible')
         saved.locator('#update-restart-later').click()
         checks.append('A previously verified download is offered for restart without downloading again')
@@ -104,7 +105,7 @@ def run_update_browser_checks(context, url, report, checks):
     failed.route('**/api/update_download', lambda route: route.fulfill(json={'ok': False, 'error': 'Could not verify this download.'}))
     try:
         failed.goto(url)
-        failed.wait_for_selector('#update-overlay.active')
+        review_update(failed)
         failed.locator('#update-now').click()
         failed.wait_for_selector('#update-error', state='visible')
         assert failed.locator('#update-error-message').inner_text() == 'Could not verify this download.'
@@ -129,7 +130,7 @@ def run_update_browser_checks(context, url, report, checks):
     slow.route('**/api/update_progress', lambda route: progress_requests.append(route))
     try:
         slow.goto(url)
-        slow.wait_for_selector('#update-overlay.active')
+        review_update(slow)
         slow.clock.install()
         with slow.expect_response('**/api/update_status'):
             slow.locator('#update-now').click()

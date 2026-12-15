@@ -229,6 +229,8 @@ def run_audio_studio_checks(context, url, checks):
         for width, height in ((536, 281), (715, 375), (429, 225)):
             tab.set_viewport_size({'width': width, 'height': height})
             expect(play).to_be_in_viewport(ratio=1)
+            for selector in ('#as-undo', '#as-redo', '#as-audio-mod-tools'):
+                expect(studio.locator(selector)).to_be_in_viewport(ratio=1)
             expect(studio.get_by_role('button', name='Save edit')).to_be_in_viewport(ratio=1)
             expect(studio.get_by_role('button', name='Close Audio Studio')).to_be_in_viewport(ratio=1)
             studio.get_by_role('button', name='Browse sounds').click()
@@ -254,6 +256,13 @@ def run_audio_studio_checks(context, url, checks):
         english_row = studio.locator(f'[data-audio-clip="{english_clip}"]')
         japanese_row = studio.locator(f'[data-audio-clip="{japanese_clip}"]')
 
+        studio.locator('#as-stage').evaluate('el=>el.scrollTop=0')
+        canvas = studio.locator('#as-wave-canvas').element_handle()
+        transport = studio.locator('.as-transport').element_handle()
+        def positions():
+            return [target.bounding_box()['y'] for target in (canvas, transport)]
+        start = positions()
+        clips['bank-ja']['subtitle'] = 'A long project note that wraps across several lines. ' * 4
         tab.evaluate("""path => {
             const fetch = window.atelierFetch;
             window.atelierFetch = (url, ...opts) => {
@@ -270,9 +279,22 @@ def run_audio_studio_checks(context, url, checks):
         }""", english_clip)
         english_row.click()
         tab.wait_for_function('!!window.resumeAudioClip')
+        assert canvas.evaluate('el=>el.isConnected') and transport.evaluate('el=>el.isConnected')
+        expect(studio.locator('.as-wave-card')).to_have_attribute('aria-busy', 'true')
+        expect(studio.locator('#as-play-btn')).to_be_disabled()
+        expect(english_row).to_be_focused()
+        assert positions() == start, (positions(), start)
         japanese_row.click()
         studio.get_by_role('heading', name='Japanese voices clip').wait_for()
+        expect(japanese_row).to_be_focused()
+        expect(studio.locator('#as-play-btn')).to_be_enabled()
+        expect(studio.locator('.as-wave-card')).to_have_attribute('aria-busy', 'false')
+        baseline = canvas.evaluate('async el=>{await new Promise(requestAnimationFrame);return el.toDataURL()}')
         tab.evaluate('window.resumeAudioClip()')
+        assert canvas.evaluate('async el=>{await new Promise(requestAnimationFrame);return el.toDataURL()}') == baseline
+        assert positions() == start, (positions(), start)
+        del clips['bank-ja']['subtitle']
+        checks.append('Delayed clip and a long subtitle keep the same waveform, transport and row focus; stale results never repaint the active clip')
         assert studio.locator('.as-clip-heading').count() == 1
         latest_clip_wins = studio.locator('.as-clip-heading').inner_text() == 'Japanese voices clip'
 
@@ -328,7 +350,7 @@ def run_audio_studio_checks(context, url, checks):
         english_row.click()
         expect(studio.get_by_text('SoundBank: Voices', exact=False)).to_be_visible()
         edit_state = studio.locator('.as-edit-state')
-        expect(edit_state).to_have_text('Saved to Mod tray')
+        expect(edit_state).to_have_text('Applied to project')
         test_wav = io.BytesIO()
         with wave.open(test_wav, 'wb') as wav:
             wav.setparams((1, 2, 48000, 48000, 'NONE', 'not compressed'))
@@ -342,7 +364,13 @@ def run_audio_studio_checks(context, url, checks):
         assert waveform.evaluate("el => el === document.getElementById('as-wave-canvas')")
         expect(studio.locator('#as-ver-orig')).to_have_attribute('aria-pressed', 'true')
         expect(studio.locator('#as-ver-edit')).to_have_attribute('aria-pressed', 'false')
+        from studio_drag_probe import drag_probe
         wrap = studio.locator('#as-wave-wrap')
+        studio.locator('#as-ver-orig').press('c')
+        expect(studio.locator('#as-ver-edit')).to_have_attribute('aria-pressed', 'true')
+        studio.locator('#as-ver-edit').press('c')
+        expect(studio.locator('#as-ver-orig')).to_have_attribute('aria-pressed', 'true')
+        drag_probe(tab, wrap, 'audio-waveform')
         wrap.scroll_into_view_if_needed()
         bounds = wrap.bounding_box()
         wrap.click(position={'x': bounds['width'] / 2, 'y': bounds['height'] / 2})
@@ -401,19 +429,35 @@ def run_audio_studio_checks(context, url, checks):
         }""", timeout=3000)
         checks.append('Switching preview sources keeps focus, waveform and playback position with a single selection indicator')
         studio.get_by_text('Fine-tune gain, trim & fades').click()
-        studio.locator('#as-gain').fill('2')
+        gain = studio.locator('#as-gain')
+        drag_probe(tab, gain, 'audio-gain')
+        gain.fill('0')
+        gain.fill('2')
         expect(edit_state).to_have_text('Unsaved mix changes')
+        expect(studio.locator('#as-undo')).to_be_enabled()
+        expect(studio.locator('#as-status')).to_contain_text('Preview only')
+        gain.press('Control+z')
+        expect(gain).to_have_value('0')
+        expect(gain).to_be_focused()
+        expect(studio.locator('#as-redo')).to_be_enabled()
+        gain.press('Control+Shift+z')
+        expect(gain).to_have_value('2')
+        assert waveform.evaluate("el => el === document.getElementById('as-wave-canvas')")
+        expect(studio.locator('.as-advanced')).to_have_attribute('open', '')
+        checks.append('Mix undo and redo preserve the open gain panel, keyboard focus and exact waveform element')
         studio.locator('#as-gain').fill('0')
-        expect(edit_state).to_have_text('Saved to Mod tray')
+        expect(edit_state).to_have_text('Applied to project')
         studio.locator('#as-gain').fill('3')
         studio.locator('#as-clear-file-btn').click()
-        expect(edit_state).to_have_text('Saved to Mod tray')
+        expect(edit_state).to_have_text('Applied to project')
         expect(studio.locator('#as-gain')).to_have_value('0')
+        expect(studio.locator('#as-undo')).to_be_disabled()
+        expect(studio.locator('#as-redo')).to_be_disabled()
         studio.locator('#as-file-input').set_input_files(
             {'name': 'audit.wav', 'mimeType': 'audio/wav', 'buffer': test_wav.getvalue()})
         expect(edit_state).to_have_text('Unsaved replacement')
         studio.locator('#as-clear-file-btn').click()
-        expect(edit_state).to_have_text('Saved to Mod tray')
+        expect(edit_state).to_have_text('Applied to project')
         tab.unroute('**/api/audio/wav?*')
         checks.append('Audio Studio identifies the active bank and save state, preserves A/B position and keyboard focus, and labels unsaved mix/replacement edits')
         _check_audio_draft(tab, studio, english_row, japanese_row, test_wav.getvalue(), checks)
@@ -633,7 +677,7 @@ def _check_save_cue(tab, studio, clip, checks):
                 status=200 if ok else 500, json={'ok':ok, 'clip':clip, 'error':'Fixture save failed'}))
             save.click()
             expect(studio.locator('#as-status')).to_contain_text(
-                'Saved to Mod tray' if ok else 'Save error: Fixture save failed')
+                'Applied to project' if ok else 'Save error: Fixture save failed')
             expect(save).to_be_enabled()
             tab.evaluate('new Promise(requestAnimationFrame)')
             assert tab.evaluate('window.__savePulses') == [['0.64s','1']] * count
@@ -670,11 +714,12 @@ def _check_audio_draft(tab, studio, english_row, japanese_row, wav_bytes, checks
         with tab.expect_request(url) as save:
             studio.locator('#as-save-btn').click()
         assert 'multipart/form-data' in save.value.headers['content-type']
-        expect(studio.locator('.as-edit-state')).to_have_text('Saved to Mod tray')
+        expect(studio.locator('.as-edit-state')).to_have_text('Applied to project')
         expect(studio.locator('#as-time')).to_contain_text('/ 0:00.60')
         expect(studio.locator('#as-reset-btn')).to_be_enabled()
         expect(studio.locator('#as-ver-edit')).to_have_attribute('aria-pressed', 'true')
         expect(studio.locator('#as-drafts')).to_be_hidden()
+        expect(studio.locator('#as-undo')).to_be_disabled()
         checks.append('Drafts stay with their source and a sidecar-only save immediately enables edited playback and reset')
     finally:
         tab.unroute(url)
@@ -684,7 +729,7 @@ def _check_clip_writes(tab, studio, english_row, japanese_row, english_clip, wav
     actual = {}
     project = tab.evaluate('window.atelierProject()')
     cases = [
-        ('save', 'Save edit', {'clip': {**english_clip, 'label': 'Saved English clip'}}, 'Audio edit saved to Mod tray'),
+        ('save', 'Save edit', {'clip': {**english_clip, 'label': 'Saved English clip'}}, 'Audio edit applied to project'),
         ('reset', 'Reset to original', {}, 'Audio clip restored to original'),
         ('subtitle', 'Save note', {}, 'Subtitle saved for this clip'),
     ]

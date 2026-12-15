@@ -23,7 +23,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const name = showVoiceName(clip)
       ? [clip.group_label, readableCategory(clip)].filter(Boolean).join(' · ') : '';
     heading.textContent = name || clip.label || `Clip #${clip.media_id}`;
-    heading.title = labelContext(clip);
+    heading.title = [heading.textContent, labelContext(clip)].filter(Boolean).join('\n');
   }
 
   // ── Browser Studio UI ──────────────────────────────────────────────────────
@@ -54,6 +54,27 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
   let clipRevision = 0;
   let dropRevision = 0;
   let subtitleSearchRevision = 0;
+  // DSP snapshots only. Never duplicate the replacement bytes or treat a
+  // project write, Restore original, a bank selection or a seek as a mix edit.
+  let mixHistory = null, paintMix = null;
+  function startMixHistory(initial, parked) {
+    mixHistory = parked || window.AtelierHistory?.create();
+    if (!parked) mixHistory?.reset(initial);
+  }
+
+  function stepMixHistory(direction) {
+    if (!mixHistory || !paintMix || !state.clip || state.loadingClip || state.saving || state.decoding) return false;
+    const next = mixHistory[direction]();
+    if (!next) return false;
+    const focused = document.activeElement;
+    state.dsp = next;
+    paintMix();
+    queueMix(0);
+    if (focused?.id === 'as-' + direction && focused.disabled) {
+      dlg.querySelector(direction === 'undo' ? '#as-redo' : '#as-undo').focus({preventScroll:true});
+    }
+    return true;
+  }
 
   const state = {
     project: null,
@@ -157,10 +178,12 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     if (!state.clip || !(state.pendingWavBytes || dirtyMix())) return;
     state.drafts.set(state.clip.game_rel, {
       bytes: state.pendingWavBytes, name: state.pendingFileName, dsp: {...state.dsp}, row: state.clip,
+      history:mixHistory,
     });
   }
 
   function clearReplacement() {
+    mixHistory = paintMix = null;
     ++dropRevision;
     state.decoding = false;
     cancelMix();
@@ -448,14 +471,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const mid = (ch - 16) / 2;
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, cw, ch);
-
-    // Subtle centre acoustic baseline
-    ctx.strokeStyle = border;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, mid + 0.5);
-    ctx.lineTo(cw, mid + 0.5);
-    ctx.stroke();
+    if (state.loadingClip) return;
 
     const wave = activeWave();
     const peaks = wave?.peaks || [];
@@ -472,10 +488,18 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
           ? state.mixBusy ? 'Rendering mix…' : 'Edited waveform unavailable'
           : 'Waveform preview unavailable for this compressed Wwise clip',
         cw / 2,
-        mid,
+        ch / 2,
       );
       return;
     }
+
+    // Show the centre line only behind real samples, never through a status label.
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, mid + 0.5);
+    ctx.lineTo(cw, mid + 0.5);
+    ctx.stroke();
 
     const padX = WAVE_INSET;
     const usableW = Math.max(1, cw - padX * 2);
@@ -592,6 +616,10 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
   function queueMix(delay = 180) {
     if (!state.clip || (!state.pendingWavBytes && !state.clip.edited)) return;
     if (state.version === 'edited') stopPlayback({keepPosition: true});
+    if (!state.loadingClip && !state.saving && !state.decoding) {
+      setStatus(state.pendingWavBytes || dirtyMix() ? 'Preview only. Save edit applies this mix to the project.'
+        : 'Applied to project. Review your mod to export it.');
+    }
     cancelMix();
     if (!state.pendingWavBytes && !dirtyMix()) {
       syncAudition();
@@ -655,7 +683,8 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       if (!file) state.dsp = {...DEFAULT_DSP, match_lufs: false, fade_out_ms: 0, mute};
       if (!context.clip.original_wave) state.dsp.match_lufs = false;
       state.version = 'edited';
-      setStatus('Listen to the mix, then save it to your Mod tray.');
+      startMixHistory(state.dsp);
+      setStatus('Preview only. Save edit applies this mix to the project.');
       renderStage();
       queueMix(0);
     } catch (err) {
@@ -783,7 +812,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       if (button.dataset.audioClip === gameRel) button.setAttribute('aria-current', 'true');
       else button.removeAttribute('aria-current');
     }
-    renderStage();
+    renderStage(row);
     try {
       const res = await fetchApi(`/api/audio/clip?game_rel=${encodeURIComponent(gameRel)}`, {}, project);
       const data = await res.json();
@@ -806,17 +835,18 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       state.selectedGameRel = data.game_rel || gameRel;
       state.dsp = { ...DEFAULT_DSP, ...(data.dsp || {}) };
       state.version = data.edited ? 'edited' : 'original';
+      startMixHistory(state.dsp, draft?.history);
       if (draft) {
         state.drafts.delete(data.game_rel);
         state.pendingWavBytes = draft.bytes;
         state.pendingFileName = draft.name;
         state.dsp = draft.dsp;
         state.version = 'edited';
-        setStatus('Unsaved changes restored. Save the edit to include it in your mod.');
+        setStatus('Preview restored. Save the edit to apply it to this project.');
         queueMix(0);
       } else setStatus(
         data.edited
-          ? 'Saved in your Mod tray — tweak mix or drop a new file anytime.'
+          ? 'Applied to project. Review Mod tray inclusion before export.'
           : 'Use the arrow keys to browse clips and Space to play or pause.',
       );
       return data;
@@ -857,7 +887,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const submittedDsp = { ...state.dsp };
     const submittedWav = state.pendingWavBytes;
     renderFooterButtons();
-    setStatus('Saving the mix to your Mod tray…');
+    setStatus('Applying mix to project…');
     try {
       const payload = {
         game_rel: clip.game_rel,
@@ -885,16 +915,21 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
         }
         state.clip = data.clip || {...state.clip, edited: true, edited_error: '',
           edited_wave: data.edited_wave, dsp: data.meta?.dsp || submittedDsp};
-        if (!newerMix && !newerReplacement) state.dsp = {...DEFAULT_DSP, ...state.clip.dsp};
+        if (!newerReplacement) {
+          const baseline = {...DEFAULT_DSP, ...(state.clip.dsp || submittedDsp)};
+          startMixHistory(baseline);
+          if (newerMix) mixHistory?.record(state.dsp);
+          else state.dsp = baseline;
+        }
         state.version = 'edited';
         setStatus(newerReplacement || newerMix
           ? 'Submitted audio saved. Newer changes are still in the editor.'
-          : 'Saved to Mod tray. Review your mod to export it.');
+          : 'Applied to project. Review your mod to export it.');
         renderStage();
         if (!newerReplacement && newerMix) queueMix();
         if (!newerReplacement && !newerMix) pulseSavedClip();
       }
-      if (sameProject()) notify('Audio edit saved to Mod tray', 'success');
+      if (sameProject()) notify('Audio edit applied to project', 'success');
       await refreshClipSources(context);
     } catch (err) {
       if (current()) setStatus(`Save error: ${err.message}`);
@@ -1136,7 +1171,8 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const target = dlg.querySelector(compactLayout.matches ? '.as-compact-transport' : '.as-wave-card');
     if (!target || !transport || transport.parentElement === target) return;
     const focused = transport.contains(document.activeElement) ? document.activeElement : null;
-    target.append(transport);
+    if (compactLayout.matches) target.append(transport);
+    else target.querySelector('.as-wave-notice').before(transport);
     focused?.focus({preventScroll: true});
   }
 
@@ -1151,10 +1187,11 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
           <span class="as-head-icon" aria-hidden="true"><i data-lucide="folder-audio" size="18"></i></span>
           <div>
             <h2 id="as-title">Audio &amp; Voice Studio</h2>
-            <p class="as-head-sub">Browse game audio, compare recordings and save edits to your Mod tray.</p>
+            <p class="as-head-sub">Browse banks, compare recordings and adjust the mix.</p>
           </div>
         </div>
         <div class="as-head-actions">
+          <button type="button" class="btn as-subtle-btn" id="as-audio-mod-tools" aria-label="Audio mod tools" title="Audio mod tools"><i data-lucide="wrench" size="14"></i><span>Audio mod tools</span></button>
           <span class="as-tool-pill" id="as-tool-pill"><span class="as-tool-dot" aria-hidden="true"></span><span id="as-tool-label">Checking audio tools…</span></span>
           <button type="button" class="sb-clear" id="as-refresh-btn" title="Refresh audio catalogue and sheet labels" aria-label="Refresh audio catalogue and sheet labels"><i data-lucide="refresh-cw" size="15"></i></button>
           <button type="button" class="sb-clear" id="as-close-btn" title="Close" aria-label="Close Audio Studio"><i data-lucide="x" size="16"></i></button>
@@ -1205,8 +1242,9 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       <div class="as-compact-transport"></div>
       <footer class="as-foot">
         <span class="as-status" id="as-status" role="status"></span>
-        <div class="as-foot-actions">
-          <button type="button" class="btn as-subtle-btn" id="as-audio-mod-tools">Audio mod tools</button>
+        <div class="as-foot-actions" role="group" aria-label="Clip actions">
+          <button type="button" class="btn" id="as-undo" disabled aria-label="Undo" title="Undo mix change (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z">Undo</button>
+          <button type="button" class="btn" id="as-redo" disabled aria-label="Redo" title="Redo mix change (Ctrl+Shift+Z)" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z">Redo</button>
           <button type="button" class="btn" id="as-reset-btn" hidden><i data-lucide="rotate-ccw" size="13"></i> Reset to original</button>
           <button type="button" class="btn" id="as-review" hidden>Review mod</button>
           <button type="button" class="btn primary" id="as-save-btn" disabled><i data-lucide="save" size="13"></i> Save edit</button>
@@ -1296,7 +1334,16 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     dlg.addEventListener('click', e => {
       if (e.target === dlg) close();
     });
+    dlg.querySelector('#as-undo').addEventListener('click', () => stepMixHistory('undo'));
+    dlg.querySelector('#as-redo').addEventListener('click', () => stepMixHistory('redo'));
     dlg.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.defaultPrevented &&
+          !e.target.closest('textarea, input:not([type=range]):not([type=checkbox]), [contenteditable], .as-browser')) {
+        const key = e.key.toLowerCase();
+        if ((key === 'z' || key === 'y') && stepMixHistory(key === 'y' || e.shiftKey ? 'redo' : 'undo')) {
+          e.preventDefault(); e.stopPropagation(); return;
+        }
+      }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
         const saveBtn = dlg.querySelector('#as-save-btn');
         if (saveBtn && !saveBtn.disabled) {
@@ -1903,6 +1950,9 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const drafts = dlg.querySelector('#as-drafts');
     drafts.hidden = !state.drafts.size;
     drafts.textContent = `Drafts (${state.drafts.size})`;
+    const busy = !state.clip || state.loadingClip || state.saving || state.decoding;
+    dlg.querySelector('#as-undo').disabled = busy || !mixHistory?.canUndo();
+    dlg.querySelector('#as-redo').disabled = busy || !mixHistory?.canRedo();
     const canSave = !!(state.clip && !state.saving && (state.pendingWavBytes || state.clip.edited));
     if (saveBtn) saveBtn.disabled = !canSave || state.decoding || !!state.mixError;
     const review = dlg.querySelector('#as-review');
@@ -1994,101 +2044,8 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     } finally { button.disabled = false; }
   }
 
-  function renderStage() {
-    if (!dlg) return;
-    const stage = dlg.querySelector('#as-stage');
-    dlg.querySelector('.as-compact-transport').replaceChildren();
-    auditionDetent?.destroy();
-    auditionDetent = null;
-    stage.replaceChildren();
-    renderFooterButtons();
-
-    if (state.loadingClip) {
-      const box = document.createElement('div');
-      box.className = 'as-empty-stage';
-      box.innerHTML = '<span class="spinner" aria-hidden="true"></span><p>Loading clip waveform and subtitle…</p>';
-      stage.append(box);
-      return;
-    }
-
-    if (!state.clip) {
-      const box = document.createElement('div');
-      box.className = 'as-empty-stage';
-      box.dataset.emptyArt = 'audio';
-      box.innerHTML = `
-        <i data-lucide="folder-audio" size="40"></i>
-        <h3>Choose a voice line or sound clip</h3>
-        <p>Open a SoundBank or search by hero, subtitle or media ID. Select a clip to listen, extract it or edit the recording.</p>
-        <div class="as-shortcuts" role="group" aria-label="Keyboard shortcuts">
-          <kbd>↑</kbd><kbd>↓</kbd> Browse <kbd>Space</kbd> Play or pause <kbd>Ctrl S</kbd> Save edit
-        </div>
-      `;
-      stage.append(box);
-      if (window.lucide) window.lucide.createIcons({ nodes: [box] });
-      return;
-    }
-
-    const clip = state.clip;
-    const hasEdited = !!(clip.edited || state.pendingWavBytes);
-    const wem = clip.wem || {};
-
-    // 1. Clip Header + Original/Edited A/B Toggle
-    const head = document.createElement('div');
-    head.className = 'as-clip-head';
-    head.innerHTML = `
-      <div>
-        <div class="as-clip-crumb"></div>
-        <h3 class="as-clip-heading"></h3>
-        <div class="as-specs"></div>
-        <div class="as-edit-state" role="status"></div>
-      </div>
-      <div class="as-ab-segment" role="group" aria-label="Audio preview source">
-        <button type="button" id="as-ver-orig" aria-pressed="${state.version === 'original'}">Original</button>
-        <button type="button" id="as-ver-edit" aria-pressed="${state.version === 'edited'}" ${hasEdited ? '' : 'disabled'}>Edited</button>
-      </div>
-    `;
-    head.querySelector('.as-clip-crumb').textContent =
-      [clip.kind === 'bank' ? 'SoundBank: ' + (clip.bank_stem || clip.group_label || 'Unknown') : 'Streamed audio',
-        showVoiceName(clip) ? clip.event :
-          clip.group_label === clip.bank_stem ? null : clip.group_label,
-        clip.locale || clip.source_folder, `#${clip.media_id}`]
-        .filter(Boolean).join(' · ');
-    displayClipHeading(head.querySelector('.as-clip-heading'), clip);
-    const specs = head.querySelector('.as-specs');
-    const specList = [
-      wem.codec || 'WEM',
-      wem.sample_rate ? `${wem.sample_rate / 1000} kHz` : '',
-      clip.kind === 'stream' ? 'Streamed' : '',
-      wem.channels === 1 ? 'Mono' : wem.channels ? `${wem.channels} ch` : '',
-      wem.duration ? `${Number(wem.duration).toFixed(2)}s` : '',
-      showVoiceName(clip) ? '' : readableCategory(clip),
-    ].filter(Boolean);
-    for (const text of specList) {
-      const chip = document.createElement('span');
-      chip.className = 'as-spec-chip';
-      chip.textContent = text;
-      specs.append(chip);
-    }
-    head.querySelector('#as-ver-orig').addEventListener('click', () => chooseAudition('original', 'as-ver-orig'));
-    head.querySelector('#as-ver-edit').addEventListener('click', () => {
-      if (hasEdited) chooseAudition('edited', 'as-ver-edit');
-    });
-    const editState = head.querySelector('.as-edit-state');
-    const updateEditState = () => {
-      const unsaved = dirtyMix();
-      const mode = state.pendingFileName || unsaved ? 'draft' : clip.edited ? 'saved' : 'original';
-      const label = state.pendingFileName === 'Original recording' ? 'Unsaved mix changes' : state.pendingFileName ? 'Unsaved replacement'
-        : unsaved ? 'Unsaved mix changes' : clip.edited ? 'Saved to Mod tray' : 'No replacement';
-      const clear = stage.querySelector('#as-clear-file-btn');
-      if (clear) clear.hidden = !state.pendingFileName && !unsaved;
-      editState.dataset.state = mode;
-      if (editState.textContent !== label) editState.textContent = label;
-    };
-    updateEditState();
-    stage.append(head);
-    auditionDetent = window.AtelierMotion?.detent?.attach?.(head.querySelector('.as-ab-segment'));
-
-    // 2. Waveform Stage & Transport (immediately playable at the top)
+  // The player owns its listeners once. Clip, mix and note refreshes only replace its siblings.
+  function createWaveCard() {
     const waveCard = document.createElement('section');
     waveCard.className = 'as-wave-card';
     waveCard.setAttribute('aria-label', 'Audio waveform preview');
@@ -2098,7 +2055,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
            title="Click, drag or use the arrow keys to seek">
         <canvas id="as-wave-canvas" aria-hidden="true"></canvas>
       </div>
-      <div class="as-wave-notice" hidden></div>
+      <span class="as-wave-loading" role="status" hidden><span class="spinner" aria-hidden="true"></span>Loading waveform and subtitle…</span>
       <div class="as-transport">
         <div class="as-transport-left">
           <button type="button" class="as-play-btn" id="as-play-btn" title="Play or pause (Space)">${PLAY_SVG}<span>Play</span></button>
@@ -2107,6 +2064,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
         </div>
         <span class="as-lufs-readout" id="as-lufs-readout"></span>
       </div>
+      <div class="as-wave-notice" hidden></div>
     `;
 
     waveCard.querySelector('#as-play-btn').addEventListener('click', togglePlay);
@@ -2130,6 +2088,13 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     });
     wrap.addEventListener('keydown', e => {
       if (e.altKey || e.ctrlKey || e.metaKey || wrap.dataset.seekAvailable !== 'true') return;
+      if (e.key.toLowerCase() === 'c' && !e.repeat && !e.shiftKey) {
+        const target = dlg.querySelector(state.version === 'original' ? '#as-ver-edit' : '#as-ver-orig');
+        if (target && !target.disabled) {
+          e.preventDefault(); target.click(); wrap.focus({preventScroll:true});
+        }
+        return;
+      }
       const dur = auditionDuration();
       if (!dur) return;
       const current = auditionPosition() / dur;
@@ -2142,7 +2107,119 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       e.preventDefault();
       seekToFraction(target);
     });
-    stage.append(waveCard);
+    return waveCard;
+  }
+
+  function renderStage(pendingRow = null) {
+    if (!dlg) return;
+    const stage = dlg.querySelector('#as-stage');
+    auditionDetent?.destroy();
+    auditionDetent = null;
+    renderFooterButtons();
+
+    if (!state.loadingClip && !state.clip) {
+      dlg.querySelector('.as-compact-transport').replaceChildren();
+      stage.replaceChildren();
+      const box = document.createElement('div');
+      box.className = 'as-empty-stage';
+      box.dataset.emptyArt = 'audio';
+      box.innerHTML = `
+        <i data-lucide="folder-audio" size="40"></i>
+        <h3>Choose a voice line or sound clip</h3>
+        <p>Open a SoundBank or search by hero, subtitle or media ID. Select a clip to listen, extract it or edit the recording.</p>
+        <div class="as-shortcuts" role="group" aria-label="Keyboard shortcuts">
+          <kbd>↑</kbd><kbd>↓</kbd> Browse <kbd>Space</kbd> Play or pause <kbd>C</kbd> Compare <kbd>Ctrl Z</kbd> Undo mix <kbd>Ctrl S</kbd> Save edit
+        </div>
+      `;
+      stage.append(box);
+      if (window.lucide) window.lucide.createIcons({ nodes: [box] });
+      return;
+    }
+
+    const waveCard = stage.querySelector('.as-wave-card') || createWaveCard();
+    for (const child of [...stage.children]) if (child !== waveCard) child.remove();
+    if (!waveCard.isConnected) stage.append(waveCard);
+    const wasLoading = waveCard.getAttribute('aria-busy') === 'true';
+    waveCard.setAttribute('aria-busy', String(state.loadingClip));
+    waveCard.querySelector('.as-wave-loading').hidden = !state.loadingClip;
+    if (state.loadingClip) {
+      const heading = document.createElement('div');
+      heading.className = 'as-clip-head';
+      const label = document.createElement('span');
+      label.className = 'as-pending-name';
+      if (pendingRow) displayClipHeading(label, pendingRow);
+      else label.textContent = 'Loading clip…';
+      heading.append(label);
+      stage.prepend(heading);
+      stage.scrollTop = 0;
+      waveCard.querySelector('.as-wave-notice').hidden = true;
+      dlg.querySelector('#as-lufs-readout').textContent = '';
+      window.AtelierIcons?.createIcons({nodes:[waveCard]});
+      placeTransport();
+      updateTransportReadout();
+      drawWaveform();
+      return;
+    }
+    const clip = state.clip;
+    const hasEdited = !!(clip.edited || state.pendingWavBytes);
+    const wem = clip.wem || {};
+
+    // 1. Clip Header + Original/Edited A/B Toggle
+    const head = document.createElement('div');
+    head.className = 'as-clip-head';
+    head.innerHTML = `
+      <h3 class="as-clip-heading"></h3>
+      <div class="as-ab-segment" role="group" aria-label="Audio preview source" title="Compare recordings (C)">
+        <button type="button" id="as-ver-orig" aria-pressed="${state.version === 'original'}">Original</button>
+        <button type="button" id="as-ver-edit" aria-pressed="${state.version === 'edited'}" ${hasEdited ? '' : 'disabled'}>Edited</button>
+      </div>
+    `;
+    const details = document.createElement('div');
+    details.className = 'as-clip-details';
+    details.innerHTML = '<div class="as-clip-crumb"></div><div class="as-specs"></div><div class="as-edit-state" role="status"></div>';
+    details.querySelector('.as-clip-crumb').textContent =
+      [clip.kind === 'bank' ? 'SoundBank: ' + (clip.bank_stem || clip.group_label || 'Unknown') : 'Streamed audio',
+        showVoiceName(clip) ? clip.event :
+          clip.group_label === clip.bank_stem ? null : clip.group_label,
+        clip.locale || clip.source_folder, `#${clip.media_id}`]
+        .filter(Boolean).join(' · ');
+    displayClipHeading(head.querySelector('.as-clip-heading'), clip);
+    const specs = details.querySelector('.as-specs');
+    const specList = [
+      wem.codec || 'WEM',
+      wem.sample_rate ? `${wem.sample_rate / 1000} kHz` : '',
+      clip.kind === 'stream' ? 'Streamed' : '',
+      wem.channels === 1 ? 'Mono' : wem.channels ? `${wem.channels} ch` : '',
+      wem.duration ? `${Number(wem.duration).toFixed(2)}s` : '',
+      showVoiceName(clip) ? '' : readableCategory(clip),
+    ].filter(Boolean);
+    for (const text of specList) {
+      const chip = document.createElement('span');
+      chip.className = 'as-spec-chip';
+      chip.textContent = text;
+      specs.append(chip);
+    }
+    window.AtelierCompare?.bind({original:head.querySelector('#as-ver-orig'), edited:head.querySelector('#as-ver-edit')});
+    head.querySelector('#as-ver-orig').addEventListener('click', () => chooseAudition('original', 'as-ver-orig'));
+    head.querySelector('#as-ver-edit').addEventListener('click', () => {
+      if (hasEdited) chooseAudition('edited', 'as-ver-edit');
+    });
+    const editState = details.querySelector('.as-edit-state');
+    const updateEditState = () => {
+      const unsaved = dirtyMix();
+      const mode = state.pendingFileName || unsaved ? 'draft' : clip.edited ? 'saved' : 'original';
+      const label = state.pendingFileName === 'Original recording' ? 'Unsaved mix changes' : state.pendingFileName ? 'Unsaved replacement'
+        : unsaved ? 'Unsaved mix changes' : clip.edited ? 'Applied to project' : 'No replacement';
+      const clear = stage.querySelector('#as-clear-file-btn');
+      if (clear) clear.hidden = !state.pendingFileName && !unsaved;
+      editState.dataset.state = mode;
+      if (editState.textContent !== label) editState.textContent = label;
+    };
+    updateEditState();
+    stage.prepend(head);
+    stage.append(details);
+    auditionDetent = window.AtelierMotion?.detent?.attach?.(head.querySelector('.as-ab-segment'));
+
     const sources = document.createElement('div');
     sources.className = 'as-source-actions';
     sources.innerHTML = `
@@ -2163,6 +2240,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     mute.addEventListener('click', () => {
       if (!hasEdited) return handleDroppedFile(null, {mute: true});
       state.dsp.mute = !state.dsp.mute;
+      mixHistory?.record(state.dsp);
       mute.setAttribute('aria-pressed', String(state.dsp.mute));
       mute.textContent = state.dsp.mute ? 'Unmute' : 'Mute';
       updateEditState();
@@ -2198,6 +2276,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       clearReplacement();
       state.version = clip.edited ? 'edited' : 'original';
       state.dsp = {...DEFAULT_DSP, ...clip.dsp};
+      startMixHistory(state.dsp);
       setStatus('Unsaved audio changes cleared.');
       renderStage();
     });
@@ -2255,31 +2334,47 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     const fadeIn = mix.querySelector('#as-fade-in');
     const fadeOut = mix.querySelector('#as-fade-out');
 
-    lufsChk.checked = !!state.dsp.match_lufs && !!clip.original_wave;
     lufsChk.disabled = !clip.original_wave || !hasEdited;
     if (!hasEdited) {
       for (const input of mix.querySelectorAll('.as-advanced input')) input.disabled = true;
       mix.querySelector('.as-switch-copy span').textContent = 'Choose Edit original or add a recording to adjust the mix.';
     }
-    gainInput.value = String(state.dsp.gain_db ?? 0);
-    gainOut.textContent = `${Number(state.dsp.gain_db || 0) >= 0 ? '+' : ''}${Number(state.dsp.gain_db || 0).toFixed(1)} dB`;
-    trimStart.value = String(state.dsp.trim_start ?? 0);
-    trimEnd.value = String(state.dsp.trim_end ?? 0);
-    fadeIn.value = String(state.dsp.fade_in_ms ?? 0);
-    fadeOut.value = String(state.dsp.fade_out_ms ?? 15);
+    paintMix = () => {
+      lufsChk.checked = !!state.dsp.match_lufs && !!clip.original_wave;
+      gainInput.value = String(state.dsp.gain_db ?? 0);
+      gainOut.textContent = `${Number(state.dsp.gain_db || 0) >= 0 ? '+' : ''}${Number(state.dsp.gain_db || 0).toFixed(1)} dB`;
+      trimStart.value = String(state.dsp.trim_start ?? 0);
+      trimEnd.value = String(state.dsp.trim_end ?? 0);
+      fadeIn.value = String(state.dsp.fade_in_ms ?? 0);
+      fadeOut.value = String(state.dsp.fade_out_ms ?? 15);
+      mute.setAttribute('aria-pressed', String(!!state.dsp.mute));
+      mute.textContent = state.dsp.mute ? 'Unmute' : 'Mute';
+      updateEditState();
+    };
+    paintMix();
+    gainInput.addEventListener('pointerdown', () => mixHistory?.beginGesture('as-gain'));
+    for (const event of ['pointerup', 'pointercancel', 'blur', 'change']) {
+      gainInput.addEventListener(event, () => mixHistory?.endStep());
+    }
 
-    lufsChk.addEventListener('change', () => { state.dsp.match_lufs = lufsChk.checked; updateEditState(); queueMix(); });
+    lufsChk.addEventListener('change', () => {
+      state.dsp.match_lufs = lufsChk.checked;
+      mixHistory?.record(state.dsp);
+      updateEditState(); queueMix();
+    });
     gainInput.addEventListener('input', () => {
       state.dsp.gain_db = parseFloat(gainInput.value) || 0;
+      mixHistory?.record(state.dsp, gainInput.id);
       updateEditState();
       queueMix();
       gainOut.textContent = `${state.dsp.gain_db >= 0 ? '+' : ''}${state.dsp.gain_db.toFixed(1)} dB`;
     });
-    const syncOverlay = () => {
+    const syncOverlay = event => {
       state.dsp.trim_start = Math.max(0, parseFloat(trimStart.value) || 0);
       state.dsp.trim_end = Math.max(0, parseFloat(trimEnd.value) || 0);
       state.dsp.fade_in_ms = Math.max(0, parseFloat(fadeIn.value) || 0);
       state.dsp.fade_out_ms = Math.max(0, parseFloat(fadeOut.value) || 0);
+      mixHistory?.record(state.dsp, event.target.id);
       updateEditState();
       queueMix();
     };
@@ -2377,7 +2472,7 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
       subCard.append(drawer);
     }
     secondary.append(subCard);
-    if (clip.subtitle) stage.insertBefore(subCard, waveCard);
+    if (clip.subtitle) details.after(subCard);
     if (clip.kind === 'bank' && bankKey(clip)) secondary.append(renderTestTools(clip));
     stage.append(secondary);
 
@@ -2385,6 +2480,11 @@ if (typeof window !== 'undefined') window.AtelierAudioStudio.register(({
     placeTransport();
     if (state.subSearchOpen) renderSubtitleSearchResults();
     syncAudition();
+    if (wasLoading && activeWave()?.peaks?.length && window.AtelierMotionPolicy?.allows(3)) {
+      window.AtelierPolish?.play(waveCard.querySelector('canvas'), [
+        {clipPath:'inset(45% 0)'}, {clipPath:'inset(0)'},
+      ], 130);
+    }
   }
 
   // ── Public lifecycle ───────────────────────────────────────────────────────

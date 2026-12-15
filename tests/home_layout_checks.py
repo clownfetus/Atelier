@@ -6,6 +6,12 @@ from playwright.sync_api import expect
 
 
 def run_home_layout_checks(page, context, url, report, checks):
+    from library_trail_checks import isolated_home_history
+    with isolated_home_history(page):
+        _check(context, url, report, checks)
+
+
+def _check(context, url, report, checks):
     tab = context.new_page()
     errors = []
     tab.on('pageerror', lambda error: errors.append(error.stack or str(error)))
@@ -38,6 +44,36 @@ def run_home_layout_checks(page, context, url, report, checks):
         roster_toggle = tab.locator('.roster-toggle')
         if roster_toggle.get_attribute('aria-expanded') != 'true':
             roster_toggle.click()
+        # At the standard card size, recover a row of controls for the gallery
+        # without moving the tray away or reducing the 100 px portrait plate.
+        tab.locator('#library-size').select_option('156')
+        for theme in ('light', 'dark'):
+            tab.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
+            for width, height in ((1400, 900), (1024, 768)):
+                tab.set_viewport_size({'width':width, 'height':height})
+                tab.evaluate("document.getElementById('explorer').scrollTop=0")
+                tab.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+                shell = tab.evaluate(r"""() => {
+                  const rect=s=>document.querySelector(s).getBoundingClientRect();
+                  const sameRow=(a,b)=>Math.abs((rect(a).top+rect(a).bottom-rect(b).top-rect(b).bottom)/2)<8;
+                  return {
+                    singleHeader:sameRow('.library-heading','#searchbar') && sameRow('#searchbar','#breadcrumbs'),
+                    singleRoster:sameRow('.roster-toggle','.roster-filters'),
+                    queryWidth:rect('#search-input').width,
+                    groups:rect('#library-sort').left-rect('#library-status').right,
+                    art:rect('.roster-art').height, artTop:rect('.roster-art').top,
+                    tray:rect('#sidebar').width,
+                    categories:Math.round(rect('#grid-area').top),
+                    caption:document.querySelector('#tray-composition').innerText.replace(/\s+/g,' ').trim(),
+                  };
+                }""")
+                tab.screenshot(path=str(report / f'library-shell-{theme}-{width}.png'), animations='disabled')
+                assert shell['singleHeader'] and shell['singleRoster'], (theme, width, shell)
+                assert shell['queryWidth'] >= (250 if width == 1400 else 160), shell
+                assert shell['groups'] > 100 and shell['art'] >= 99 and shell['tray'] >= 240, shell
+                assert shell['artTop'] <= 350 and shell['categories'] <= (665 if width == 1400 else 620), shell
+                assert shell['caption'] == '1 texture included', shell
+        checks.append('Library Home gives both themes a single header and hero toolbar, separated filters and an explicit tray count at 1400 and 1024')
         # Later sessions keep their card size; the biggest setting needs the most room.
         tab.locator('#library-size').select_option('236')
         tab.reload()
@@ -99,7 +135,9 @@ def run_home_layout_checks(page, context, url, report, checks):
                     const r=ribbon.getBoundingClientRect(),before=ribbon.previousElementSibling.previousElementSibling.getBoundingClientRect();
                     return {toolbarGap:tools.getBoundingClientRect().top+parseFloat(getComputedStyle(tools).paddingTop)-header.getBoundingClientRect().bottom>=12,
                       buttons:buttons.every(fits),height:Math.abs(buttons[0].offsetHeight-buttons[1].offsetHeight)<1,
-                      ribbonGap:r.top-before.bottom>=12,children:[...ribbon.children].every(fits),
+                      ribbonGap:r.top-before.bottom>=12,children:[...ribbon.children].filter(el=>el.getClientRects().length).every(fits),
+                      oneArt:[...ribbon.querySelectorAll(':scope > img, :scope > .continue-fallback')]
+                        .filter(el=>el.getClientRects().length).length === 1,
                       tray:tray.scrollWidth<=tray.clientWidth+1};
                 }""")
                 assert all(result.values()), (theme, width, result)

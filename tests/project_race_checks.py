@@ -16,7 +16,7 @@ def _dock_project_switch(context, url, checks):
     items = {
         name: [dict(token=f'{name}-{i}', name=f'MI_Part{i}', game_rel=f'Fixture/Materials/MI_Part{i}',
                     file_type='material', selected=True, mtime=1) for i in numbers]
-        for name, numbers in [('Smoke A', (1, 2)), ('Smoke B', (3,))]
+        for name, numbers in [('Smoke A', range(1, 51)), ('Smoke B', (3,))]
     }
     page.route('**/api/imported', lambda route: route.fulfill(json=items.get(
         unquote(route.request.headers.get('x-atelier-project', '')), [])))
@@ -39,9 +39,14 @@ def _dock_project_switch(context, url, checks):
         if original != 'Smoke A':
             page.evaluate("_selectProject('Smoke A')")
         page.wait_for_selector('.workspace-slot[data-token="Smoke A-2"]', state='attached')
-        page.wait_for_function('document.querySelectorAll(".sb-item").length===2')
-        # The dock shares the same saved edits while Library is open; reveal its existing
-        # Restore control without loading a game model for this race regression.
+        page.wait_for_function('document.querySelectorAll(".sb-item").length===50')
+        page.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+        assert not reads, 'A hidden Workspace must not ask the game reader for swatches'
+        # The actual stage reveals the dock. A model is unnecessary for this read/Restore race.
+        with page.expect_request('**/api/material_changes?*'):
+            page.evaluate('AtelierWorkspace.present()')
+        page.locator('#workspace-dock').wait_for()
+        assert len(reads) == 1 and reads[0][0] == 'Smoke A', reads
         page.evaluate("AtelierViewport.reloadMaterials=()=>{(window.__raceReloads||=[]).push(atelierProject());};window.__raceReloads=[]")
         page.locator('.workspace-slot[data-token="Smoke A-2"] .workspace-restore').evaluate('button=>button.click()')
         page.locator('#atelier-confirm-ok').click()
@@ -49,17 +54,21 @@ def _dock_project_switch(context, url, checks):
         page.locator('#proj-grid [data-name="Smoke B"]').click()
         page.wait_for_function('atelierProject()==="Smoke B" && !_projectOpening')
         assert len(held_read) == len(held_delete) == 1
+        page.evaluate('AtelierWorkspace.present()')
+        page.locator('.workspace-slot[data-token="Smoke B-3"]').wait_for()
         held_read.pop().fulfill(json={'ok': True, 'changes': [{'name': 'Tint', 'before': '#000000', 'after': '#ff0000'}]})
         with page.expect_response('**/api/delete_imported'):
             held_delete.pop().fulfill(json={'ok': True, 'deleted': 1})
         page.wait_for_selector('.workspace-slot[data-token="Smoke B-3"][data-changes="1"]', state='attached')
-        assert ('Smoke A', 'Fixture/Materials/MI_Part2') in reads, reads
-        assert ('Smoke B', 'Fixture/Materials/MI_Part3') in reads, reads
+        assert page.locator('.workspace-swatch').last.get_attribute('title') == 'Tint: #ffffff'
+        page.evaluate('renderSidebar()')
         page.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+        assert len(reads) == 2 and reads[1] == ('Smoke B', 'Fixture/Materials/MI_Part3'), reads
         assert not page.evaluate('__raceReloads'), page.evaluate('__raceReloads')
         page.evaluate('name=>_selectProject(name)', original)
         assert not errors, errors
-        checks.append('Queued dock comparisons keep their originating project; a Restore finishing after a project switch cannot reload the new project')
+        checks.append('A hidden dock starts no reads. B follows the one running A comparison, without 49 stale reads, '
+                      'duplicate swatches or an old Restore reloading B')
     finally:
         page.close()
 

@@ -654,6 +654,8 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
         tab.keyboard.press('Shift+ArrowRight')
         tab.wait_for_function('start => JSON.stringify(__inspection.state().position) !== JSON.stringify(start)',arg=start_position)
         tab.evaluate("__inspection.pick('MI_Body',false)")
+        from editor_improvements_browser_checks import hold_choice_motion, assert_choice_motion
+        hold_choice_motion(tab)
         for mode in ('original','wipe','edited'):
             tab.locator('#viewport-'+mode).click()
             tab.wait_for_function('(mode)=>document.getElementById("viewport-"+mode).getAttribute("aria-pressed")==="true"',arg=mode)
@@ -666,7 +668,10 @@ def run_viewport_inspection_checks(page, context, url, report, checks, real_mesh
                 more = proof.get_by_role('button', name='Show 1 more changed value', exact=True)
                 expect(more).to_have_attribute('aria-expanded', 'false')
                 expect(extra).to_be_hidden()
+                assert_choice_motion(tab, '#viewport-wipe-line')
                 tab.locator('#viewport-wipe-range').fill('25')
+                assert tab.evaluate("__choices[0].playState === 'idle'")
+                tab.evaluate('__resumeChoices()')
                 more.focus()
                 tab.keyboard.press('Enter')
                 fewer = proof.get_by_role('button', name='Show fewer changed values')

@@ -1,22 +1,155 @@
-# Material 3 foundation
+# Atelier interface guide
 
-Atelier remains a desktop creative application built with vanilla JavaScript, Bottle, Three.js and pywebview. This phase establishes shared visual rules and improves browsing without changing the asset pipeline, project format, native tool commands or mod container formats.
+[DESIGN.md](../DESIGN.md) defines the commitments. This guide records **recipe
+revision 2.1** at this checkout. A recipe is replaceable. A saved project, a
+legible warning and a reliable way back are not. Keep Atelier’s three separate
+pieces and the result glyph’s [ten invariants](motion-v2/SPEC.md). Neither
+borrowed styling nor a particular animation is the identity.
 
-## Direction and sources
+## Component matrix
 
-The default Atelier palette is Charcoal and Paper: a blue-black canvas with Paper text in dark, the reverse in light, and a neutral accent. Colour belongs to the mark's three pieces, to status and to the small category icons. Darcula adds warm orange accents, and Repak X uses near-black, dark grey and red. Errors and destructive actions keep dedicated semantic roles even when the chosen accent is red. The model stage offers a theme gradient, plain colour or transparent checker; interface styling never filters or recolours artwork.
+This is the capture list and review contract, **not a table of passed tests**.
+Each row uses the application, not an isolated component page. Start with the
+quality under review and name the task owner. Exercise one complete row,
+including its return. Use a fresh fixture, not an installed mod, for writes.
 
-This is a desktop adaptation of [Material 3 color roles](https://m3.material.io/styles/color/roles), [typography](https://m3.material.io/styles/typography/applying-type), [buttons](https://m3.material.io/components/buttons/overview), [motion](https://m3.material.io/styles/motion/overview/how-it-works) and Google's [Material 3 Expressive research](https://design.google/library/expressive-material-design-google-research). It adopts their hierarchy, containment, shape and purposeful motion principles while keeping desktop density. It is not a claim of full Material component or accessibility conformance.
+| Task and surface | Current action | Preserve or restore | Off: what still tells the truth | Live exercise |
+| --- | --- | --- | --- | --- |
+| Find a costume · Library canvas | Set scope, type, open the exact result | Project, scope, query, list position and surviving focused item | Name and folder path, one visible active row; on no match, the query and a way to clear it | [Search](../tests/find_checks.py), [Library](../tests/library_workflow_checks.py) |
+| Reveal a hidden edit · Mod tray | Read one filtered summary; show included edits, then return to the filter | Both searches, included set and exact Review target | Include and visibility counts share one status; no competing empty state | [Whole task](../tests/applied_design_story.py), [large selection](../tests/benchmark_journey_checks.py) |
+| Inspect a selection · Model Studio workspace | Open the model; orbit when geometry is available | Costume and form, source and return target; discard stale loads | Named loading target, then usable geometry; empty and failed loads retain context and an exit or retry | [Loading, errors and cancellation](../tests/viewport_loading_checks.py) |
+| Edit a material · supporting pane | Pick a section, preview, then save explicitly | Exact project and target, confirmed saved value; keep a retryable edit on failure | Selection and binding labelled, preview distinct from saved, next step visible | [Assembly](../tests/assembly_browser_checks.py), [Recolour costume](../tests/workspace_checks.py) |
+| Compare a clip · Audio Studio workspace | Select Original or Edited, then Save edit | Bank, clip, playhead and selected source during comparison | Pressed state and underline, saved or failed result; empty bank has instructions | [Audio](../tests/audio_studio_checks.py) |
+| Change the interface · Settings pane | Choose a palette, density or motion; close | Appearance persists independently of path edits; return to invoking control | Selected option and effective motion note; a distinct tooltip hint only once | [Appearance](../tests/appearance_checks.py), [role checks](../tests/interface_roles_checks.py) |
+| Check a folder · Repatch decision | **Check folder** is primary first. Inspect checked candidates before **Save copies**. Keep replacement separate. | Checked folder, eligible choices including hidden selections, real progress and result | Copy or replacement mode named, warnings legible, actionable reason if blocked | [Repair and Activity](../tests/startup_update_checks.py), [role pairs](../tests/interface_roles_checks.py) |
+| Return to a running repair · Activity | Reopen Repatch and return to the same worker | Job ID, phase, current package and measured count | One status; Skip addresses this package only, Cancel the job | [Worker and Activity](../tests/test_repair_activity.py) |
+| Read a release · What’s new | Scan changed workflows, open the details or dismiss | Version, full notes where supplied, focus on return | At 540×600 the full changelog link and dismissal stay reachable | [Change notes](../tests/changelog_checks.py) |
+| Confirm a risky write · blocking decision | Read target and effect. Cancel is the safe secondary action, Close is quiet, replacement is danger. | Cancel and Escape make no change and restore focus; no implied consent on resize | Named dialog, immediate focus, distinct border and explicit verb | [Cancel, Tab and Escape](../tests/interface_roles_checks.py) with a no-write confirmation |
+| Review output · Review mod and Activity | Inspect included edits and destination; resolve blockers before export | Scope, destination and real outcome; retry only the intended work | Confirmed, partial, skipped and failed states use text; an export receipt does not imply installation | [Review](../tests/export_review_checks.py), [retry](../tests/review_followup_checks.py) |
+
+### Evidence to collect
+
+Before adding a role or effect, capture what fails on the owning screen and
+why an existing role cannot solve it. Change the recipe and its regression
+together. Record base and candidate commit, runner, fixture, window and scale,
+theme, density and motion. Mark the **result** of each applicable check as
+passed, failed or not verified. Do not promote an idea, screenshot or previous
+release to a current pass.
+
+For the visual pass, compare the first usable screen and a scrolled task
+state at the same sizes. Check that the selected asset, action and status still
+read in that order after rows load, text wraps or optional art disappears.
+Keep List, Library and inspector scrolling native; an animation must not
+delay a wheel, touch or keyboard scroll.
+
+1. Follow [development setup](DEVELOPMENT.md). Run
+   `python tests/browser_smoke.py --interface-roles-only --report-dir <fresh-dir>`.
+   Compare `interface-pairs.json`, `interface-custom.json`, `interface-art-*.png`,
+   `interface-repatch-*.png` and
+   `interface-keyboard-forced.png`. Use `--appearance-only` for defaults,
+   palette persistence and native-select fallback. Run the linked task’s
+   focused flag from `--help` in a separate directory, then the full browser
+   suite for shared changes. Use `--a11y-only` as a supplement, not sign-off.
+2. At 1440×900, 900×600 and 1024×768 (100% and 125%), walk the task with
+   keyboard and pointer. Check real focus inside every clipping ancestor,
+   scroll reach, long paths, missing imagery and compact controls. A browser
+   viewport of 819×614 approximates the available CSS pixels at 125%; it
+   cannot prove native scaling or system picker behaviour.
+3. Compare light and dark, High contrast, a difficult Custom palette and
+   forced colours. Test rest, hover, pressed, selected, unavailable and
+   focus against the actual surfaces. Compare a busy portrait and a missing
+   one. In greyscale, can someone point out the current selection, the
+   commit and the blocking choice? Hide the wordmark and ask someone who
+   has not seen the change to identify the application. Record their answer,
+   not a prediction based on the mark’s geometry.
+4. Exercise Full, Calm, Off, OS reduced motion and forced colours. Interrupt
+   the changed transition in both directions. Check idle work, not just the
+   final frame. A flat-vs-glass performance comparison needs matched traces
+   over the same busy scene in the target host; removing a filter alone is
+   not evidence of fewer paints.
+5. Repeat the task in [desktop WebView2](../tests/desktop_smoke.py). For
+   assisted use, run Narrator or NVDA in a **visible** Windows window:
+   search → editor → save or cancel → Repatch check → Review → return.
+   Record the announced target, one overlay title, meaningful status changes,
+   result and next action. Flag duplicate labels, unannounced changes and
+   lost focus. A hidden WebView, accessibility tree or axe report cannot
+   establish what a person heard.
+
+### Whole-task check
+
+A row passes only if the next screen and the return preserve what matters.
+Use matching screenshots for layout, an **uncut** recording for continuity
+and a repeatable trace for speed. A missing exit, lost edit, changed target
+or false success fails the journey. Do not average it away with good stills.
+
+For a local artwork pass, use a populated catalogue cache from a trusted
+installation. Run [the story](../tests/applied_design_story.py) from source:
+
+```text
+python tests/applied_design_story.py --art-cache "<data-dir>/_cache" --report-dir "<new-evidence-dir>" --replay
+```
+
+Keep the evidence outside the repository and cache. The runner reads local
+WebPs and uses an isolated project, simulated catalogue responses and one
+included material. It makes no mod, game or catalogue writes. If a required
+image is unavailable, record the missing comparison; do not pass a placeholder
+off as real art. Do not commit or distribute the artwork or recordings.
+
+1. Open **Snow Symbiote** from Library. While the model read is pending,
+   check the exact costume, loading status and exit at 1024×768, 536×281
+   and 429×225. Restore, close and release the late response. It must not
+   reopen Studio or change the next selection.
+2. Compare **Blue Blitz** and **Lavender Limbo** at card size. Open the
+   second and go Back to that card, not its lookalike. A third card,
+   **Blue Breaker**, has no picture. Open it, fail its child preview,
+   retry the same path and check that focus moves to Close before Retry
+   disappears. Tab stays on Close if it is the only control. A delayed
+   texture response must respect a later focus move. Escape and Back
+   restore visible focus.
+3. Filter to **Blitz**, open and return. The included Venom edit is hidden,
+   not excluded. Reveal it and return to the filter. Open **Review mod**:
+   the target is **Snow Symbiote**, not the visible Magik card. Escape
+   returns to Review with the same query, focus and selection. No export.
+4. Compare the ordered steps in `story.json` and the local captures for
+   Full, Calm and Off. The poster reveal belongs to Full only. Sampled
+   alpha overlap checks the fixture silhouettes, not human recognition.
+   The artificial wait and the recording are not performance evidence.
+
+This exercises Chromium against source. It does not render a live mesh,
+test a packaged Windows or Linux build, establish what Narrator or NVDA
+announced, prove presentation at 144 Hz on a physical display or stand in
+for a blind recognition trial. Record those results separately, with the
+host, participant or measurement and the task they actually observed.
+
+### Optional overlay paint comparison
+
+In a fresh shell set `ATELIER_TRACE_INTERFACE=1` only for the
+`--interface-roles-only` invocation above. The [CDP probe](../tests/interface_surface_probe.py)
+runs after the role checks, on a fresh page in the fixture browser. It keeps
+the same synthetic portrait grid, dark Atmospheric palette, reduced motion
+and keyboard sequence (ten arrows down, ten up). At both 900×600 and 819×614
+it compares the previous glass CSS against the opaque panel, in
+glass/flat/flat/glass order. No product preference changes to glass.
+
+Review `roles-*-flat.png` and `roles-*-glass.png` beside
+`interface-surfaces.json`. Compare `Paint` counts and median animation-frame
+intervals in matched pairs. A flat sample should not add paints. Treat noisy
+counts as a reason to inspect the timeline and repeat, not a performance
+budget from a single machine. The computed solid-background ink checks
+apply to the opaque panel; they cannot predict the filtered pixels under
+glass. The intervals are **not** physical display or input latency.
 
 ## Implementation map
 
 | File | Responsibility |
 | --- | --- |
-| `gui/tokens.css` | Semantic color pairs, local font, type, spacing, shape and motion tokens |
-| `gui/theme.js` | System/light/dark preference, palettes, custom color roles, OS changes and safe localStorage persistence |
+| `gui/tokens.css` | Semantic colour pairs, local font, type, spacing, shape and motion tokens |
+| `gui/theme.js` | System/light/dark preference, palettes, custom colour roles, OS changes and safe localStorage persistence |
 | `gui/colour-fit.js` | Moves a colour's lightness until it reads on the surfaces given, holding its hue and saturation |
 | `gui/tooltips.js` | Delegated theme-aware title tooltips, including dynamically generated controls |
 | `gui/style.css` | Layout and component styling, including existing editors |
+| `gui/interface-roles.css` | Shared action states, title roles, focus, density and forced-colour distinctions; scoped Library rules in `gui/library-shell.css` follow it |
+| `gui/preferences.js` | Effective motion, system overrides, density and preference changes across windows |
 | `gui/icons.js` | Local Material Symbols SVG adapter; compatibility with existing icon calls |
 | `gui/folder-icons.js` | Shared folder categories and symbols for cards and home shortcuts |
 | `gui/library-tools.js` / `.css` | Folder-local filtering, view preferences, keyboard movement and read-only previews |
@@ -24,7 +157,7 @@ This is a desktop adaptation of [Material 3 color roles](https://m3.material.io/
 | `gui/viewport-animation.js` | Real standing-idle playback, pause and rest pose |
 | `gui/assembly.js` / `assembly.css` / `assembly-data.js` | Connected Assembly workspace, exact section selection and reference relationships |
 | `gui/library-pins.js` / `.css` | Persistent home shortcuts and contextual nested-folder labels |
-| `gui/export-review.js` / `.css` | Export review, progress and latest session result; app.js owns requests |
+| `gui/export-review.js` / `.css` | Proposed output, blockers and outcome receipt; `app.js` owns requests |
 | `gui/motion/` | The assembly glyph, the surfaces that use it, the measured charge colour and shared timing |
 | `gui/vendor/material-symbols/` | Vendored glyph paths, source URLs/hashes and Apache 2.0 license |
 | `gui/brand/atelier-mark.svg` / `-small.svg` / `.png` | The three-piece mark, generated by `scripts/brand_mark.py`; it keeps its colours everywhere |
@@ -32,83 +165,140 @@ This is a desktop adaptation of [Material 3 color roles](https://m3.material.io/
 | `atelier/catalogue.py` | Optional character/skin metadata refresh and image cache |
 | `gui/catalogue.js` | Non-blocking launch check and Settings status |
 
-Other shared tokens:
+## Shared roles
 
-- **Elevation:** `--studio-elevation-card`, `-menu` (menus, popups, toasts; `--studio-shadow` is its alias) and `-dialog`, redefined for dark surfaces where light-theme shadows would vanish.
-- **Shape:** `--studio-shape-xs` (4px: badges, chips, swatches), `--studio-shape-small` (8px: fields, thumbnails, secondary buttons), `--studio-shape-medium` & `--studio-shape-large` (12px: panes, cards, toasts, ribbons), `--studio-shape-dialog` (18px: dialogs, Command Palette, Model Studio), and `--studio-shape-full` (999px: `#searchbar`, `#app-pages`, `.project-chip`, filter pills and primary commit CTAs). Only 2px hairlines stay literal.
-- **Text size:** `--studio-text-micro` (11px, the floor), `-detail` (12px), `-label` (13px) and `-body` (14px); display sizes stay with their components.
-- **Layers:** `--studio-layer-float`, `-overlay`, `-toast`, `-menu`, `-workspace` (Model Studio) and `-top` (tooltips). Neighbours are offsets from a band; local stacking keeps small numbers.
+### Accessibility and state
 
-Use semantic foreground/background pairs instead of adding hexadecimal colors to individual components. Existing `--bg`, `--text`, `--acc` and related aliases keep dynamically generated editors compatible. Add a role to the token file when a new state needs one; do not use the primary color to mean an error.
+Make the still screen usable before adding emphasis. One visible control
+owns keyboard focus. Use the host outline or its composite owner, not both.
+The focus rail separates the indicator from image content. At fractional
+device scales allow for rounding down; a nominal 2px can become 1.6 CSS px.
+Never replace focus with an animated glow. A selection is a persistent state,
+not a second focus ring.
 
-| Role | Light | Dark |
+- Use semantic controls, contextual accessible names and a labelled dialog.
+  Keep the name when an icon fails. A tooltip may explain a shortcut or show
+  the rest of a path; do not append the same name again as a description.
+  Announce a new operation, a meaningful change and the outcome, not every
+  progress tick. Preserve the old description when an additional hint closes.
+- Escape dismisses the innermost active owner, then restores visible focus
+  to its invoker or the nearest surviving logical control. A menu or dialog
+  must not leave a hidden input live, or swallow the next unrelated Escape.
+- For an enabled commit pair `--action-rest`, `--action-hover` and
+  `--action-pressed` with the corresponding `--on-action-*` ink. Keep the
+  label legible while disabling via `--action-disabled` /
+  `--on-action-disabled`, rather than reducing opacity. Pair
+  `--selection-bg` / `--selection-ink` for reversible choices. Use
+  `--focus-ink` against the adjacent surface, with `--focus-rail` over art.
+  Change text and fill together. A colour transition can fail even when both
+  endpoints pass.
+- Normal text target: 4.5:1. Essential boundaries, focus and symbols: 3:1.
+  Use `--status-complete`, `--status-warning` and `--status-error` for marks,
+  and their `-text` partners for sentences. Keep outline ink for boundaries.
+  Do not imply danger with a red user accent. Forced colours use system ink
+  and visible edges, underlines, explicit labels and state attributes.
+
+### Reading order and density
+
+Inter is bundled under the SIL Open Font License. Fragment Mono is for paths
+and identifiers, not a louder heading. The `--studio-text-micro` floor is 11px, not the body or supporting size.
+Font shorthand tokens:
+
+| Role | Current recipe | Job |
 | --- | --- | --- |
-| Canvas (`--bg`) | `#F4F6F8` | `#0D151F` |
-| Card (`--bg2`) | `#FFFFFF` | `#172331` |
-| Raised (`--bg3`) | `#E6EAEF` | `#212E3B` |
-| Rules (`--border`) | `#DDE3EA` | `#24323F` |
-| Primary and accent | `#0D151F` | `#F4F6F8` |
-| Main text | `#0D151F` | `#F4F6F8` |
-| Supporting text | `#4E5F73` | `#B4C0CE` |
-| Outlines, separators and quiet icons (`--md-sys-color-outline`) | `#6A7C90` | `#778BA3` |
-| Error sentences | `#C5193E` | `#EC6A86` |
+| `--type-display` | 600, 36px / 1.1 | Identity or a single introductory heading |
+| `--type-pane` | 600, 20px / 28px | Settings, Activity, Repatch, Audio Studio and Review mod titles |
+| `--type-group` | 600, 13px / 18px | Label a related set of choices |
+| `--type-body` | 400, 14px / 21px | Explain a decision or consequence |
+| `--type-secondary` | 400, 12px / 18px | Context and supporting text |
+| `--type-path` | 400, 12px / 18px mono | Identify the exact file without outranking its name |
+| `--type-metric` | 600, 13px / 18px | Count or progress value with tabular numbers |
 
-Captions, hints and the Working status line use Supporting text. The outline colour reaches 3:1 for borders, separators and icons but not 4.5:1 on every surface, so it never colours text; `tests/design_checks.py` keeps it on icons.
+Comfortable uses 36px controls, 28px inline targets and 8px gaps. Compact
+uses 32px, 26px and 6px. These are shared targets, not permission to shrink
+drag handles, the canvas or an essential hit area to fit a single line.
+Use `--control-height`, `--control-inline` and `--control-gap`. An action
+can grow for a wrapped label. Check the measured hit area and focus outline.
 
-The piece colours, `--atelier-texture` `#4F80CC`, `--atelier-mesh` `#45AB91` and `--atelier-material` `#EB9A72`, never change with the theme. `--glyph-halo` is the surface behind the glyph: Canvas by default, and a host on another surface sets it to that surface.
+Check four things **before opening any overflow**: target identity, current
+task and status, safe exit, next action. A technically focusable control
+outside the clipped view fails. Reduce inset and empty space before moving
+secondary tools into one named group. The active body can scroll; the footer
+must not be trapped. Resize must never change the chosen data or put a
+destructive action where the routine action was.
 
-Each studio wears its piece: texture Export options in blue, Model Studio in teal and the material editor in copper. The colour sits on the frame's 3px top edge, the header band and the header's icon or label, never on buttons, links, fields, the stage or swatches. The band keeps the theme's surface lightness and takes only the piece's OKLCH hue, so header text keeps the contrast the theme gives it in every preset. Model Studio wears teal only as its own overlay; mounted in Workspace it stays neutral.
+For example, standalone Model Studio at up to 660px wide, or up to 960px
+wide and 480px high, temporarily collapses its inspectors. Keep the costume
+and Close visible, **Show panels** available and **Save changes** in place.
+Move playback and the Assembly switch to **View & tools**. During a pending
+load, reserve the unavailable tool row for the pose and keep a separate
+progress line below it. A visible canvas with clipped status fails. Enlarging
+the window restores the previous panel choice. Do not apply this dialog
+layout to the mounted editor.
 
-Status colours are in two roles. `--status-complete`, `--status-warning` and `--status-error` are for icons and shapes and reach 3:1, and the matching `-text` roles are for sentences and reach 4.5:1. Other presets fit both, and the `--studio-icon-*` roles, to their own surfaces with `AtelierColourFit`: lightness moves and hue doesn't.
+Open a working screen on its task, not a splash or decorative introduction.
+Lead sections with plain sentence-case headings. Prefer the existing group,
+body and secondary sizes for ordinary copy; paths, live counts and the
+workspace title retain their dedicated roles. Put explanatory paragraphs and
+lists at the same reading size. Keep compact technical labels when they
+improve scanning without obscuring the action.
 
-Because Atelier's accent is neutral, accent colour can't be the only cue. Under `data-palette="studio"`, text buttons in Model Studio and the material overlay are underlined, and edited markers are heavier. Progress bars use the text colour, with the material disc rolling the fill forward (motion spec §4.10), and Model Studio's chrome follows the theme; only its stage keeps local colours.
+### Shape and surface
 
-Type is Inter, bundled under the SIL Open Font License from `gui/vendor/inter/`, with no font CDN request. Its optical size axis follows the text, so large sizes get Inter Display from the same file. `--studio-font` and `--studio-display` are both Inter, and `--studio-mono` is Fragment Mono for asset names and paths. Only uppercase labels are tracked, through `--studio-label-tracking`; nothing else sets letter-spacing, and no text is condensed. Body is 14px, controls and asset names 13px, supporting labels 12px and titles 20px, with 600 for titles and hero card names. Controls
-remain 36px tall (compact numeric fields 30px). The workspace keeps its 56px
-toolbar, 12px inset, 156px tiles with 134px previews and resizable 240–520px tray.
-Tested windows start at 1024×768.
+| Role | Token and current recipe | Meaning |
+| --- | --- | --- |
+| Destination | `--shape-destination`, 10px | Current location, including the main switcher |
+| Filter | `--shape-filter`, pill | Reversible scope, not a file write |
+| Utility | `--shape-utility`, 8px | Search, project selection, secondary and quiet controls |
+| Commit | `--shape-commit`, 12px | Filled, currently eligible primary action |
+| Danger | `--shape-danger`, 4px | Explicit destructive confirmation, separated from the safe return |
+
+`--surface-canvas` is the background. `--surface-workspace` supports the
+subject. `--surface-pane` groups related tools and information.
+`--surface-decision` supports a blocking choice above a quiet scrim.
+Use spacing before more outlines on a reading pane; keep control edges and
+warning boundaries. Search, commands, menus, tooltips, dialogs, drawers and
+readable HUD controls need opaque plates over busy content. No mandatory
+blur. Require measured orientation benefit and matched paint evidence before
+introducing a backdrop filter. Keep `--studio-layer-*` bands for stacking;
+visual elevation does not change keyboard ownership.
+
+A chip needs a job: a choice you can operate, or a status that changes what
+you can do. Use unframed text for passive metadata; do not add a status
+badge, numbered heading or extra outline for decoration. Compare the compact
+screen with and without any new container before keeping it.
+
+Texture blue `#4F80CC`, mesh teal `#45AB91` and material copper `#EB9A72`
+belong to the brand. Legacy `--bg`, `--bg2`, `--bg3`, `--text` and `--acc`
+remain aliases for older components, not a second default theme. A studio
+may identify its category on the frame. It does not choose the ink of body
+copy, controls, warnings or selection. The glyph host’s `--glyph-halo` is
+a matched backing, not a glow.
+
+### Cards and captions
 
 Resting asset cards enclose the preview and label in a low-container surface with
 a visible border, quiet hover fill and distinct imported-state outline.
 Left-aligned names occupy two lines so long explanatory
 folder labels do not stretch an entire row; full names remain in the card title
 and accessible name, and search still uses the complete text. Keep artwork apart
-from the asset type and name, which form a single caption. In one-line asset and
+from the asset type and name, which form a single caption. Library tiles and
+Everywhere results share a type glyph, type and Edited marker. Long filenames
+can use both tile lines, with the map or variant on the second line. Keyboard
+focus exposes the mounted path without needing a tooltip. In one-line asset and
 mod lists, shorten filenames in the middle so map suffixes, variants and file
 extensions stay visible. Keep the exact text available for hover and assistive
 tech; do not shorten IDs or alter search and export data. A visible label for a
 checkbox or switch activates that control, not a different row action. Setup
 can confirm a valid entry while typing, but waits for blur or Enter before
-showing an error for an edited field. Shape roles follow
-a unified Google AI-era contour scale: 999px pills for search, navigation switcher,
-project chip, filter pills and primary commit actions; 8px for fields and preview
-plates; 12px for workspace panes and cards; and 18px for floating overlays,
-Command Palette and dialogs. Floating layers (Command Palette, search results,
-context menus, Model Studio popovers and HUD, Mods drawer, modals and tooltips)
-use frosted translucent glass (`backdrop-filter: blur(20px)`) with a 1px specular
-hairline, while resting reading panes and all artwork/swatch surfaces remain
-solid and colour-accurate. Dark workspace gutters use the lowest surface between
-panels. Switches retain their rounded tracks. Hero portraits and category artwork
-keep their existing dimensions.
+showing an error for an edited field.
 
-Earned Google AI-era glows (`gui/ai-glow.css`) stay invisible at rest (`opacity: 0`)
-and appear strictly during active intent or computation: transient prismatic
-halos pulse once on search/Command Palette focus or entry into hover or keyboard
-focus on an enabled primary commit action. The 640 ms opacity pulse ends even if
-the interaction continues; the normal keyboard outline remains. Other cues include soft ambient bottom uplighting and `1.5px`
-luminous rims on `#sidebar-footer`, stage wells, `#library-hero` and
-`#continue-ribbon`; and subtle energy shimmer on active indeterminate progress.
-Glows never appear on asset cards, swatches, texture previews or the 3D canvas,
-and are suppressed in `Calm`, `Off`, `prefers-reduced-motion` and `forced-colors`.
-
-Audio Studio uses a flat bank list and confines Atmospheric glass to the header.
-A confirmed save of the current clip can briefly light the Save edit control in
-Full motion, without replaying on stale saves or covering the waveform. VFX
-Motionboard uses matching static edges on the selected track and its inspector,
-not on the curve plot or particle preview. Both editors retain text and keyboard
-feedback without decoration.
-
-Native buttons, selects and inputs provide keyboard behavior. Asset cards and breadcrumb ancestors are keyboard-operable buttons. Context menus support arrows, Home/End, Escape and focus return. Focus rings remain visible. Image previews use a native modal dialog; export review contains keyboard focus. Full legacy-modal focus containment, screen-reader workflow auditing, high-contrast mode and smaller windows remain follow-up work.
+Keep the name on a solid plate outside a Library portrait. A sampled accent
+may sit below the caption, not across a strip of the picture. Reserve
+decorative cues for actual work. A current, confirmed Audio Studio save can
+briefly light Save edit in Full. A stale save cannot. VFX Motionboard may
+link the selected track and inspector with a static edge. Neither treatment
+changes the waveform, curve or particle preview.
 
 ### Empty views and installation
 
@@ -125,40 +315,110 @@ the three release numbers, ignoring the fourth component used for runtime slots.
 
 ## Theme and motion
 
-Appearance lives in Menu → Settings; first-run setup only points there. The toolbar ends with Activity and Menu; it has no dedicated theme selector. The header logo and wordmark are black in Light and white in Dark, including the optional logo animation and its fallback.
+### Fresh profile and ownership
 
-Light, Dark and System are saved under the existing `atelier.theme` key. Atelier (stored as `studio` for compatibility), Darcula and Repak X display four adjacent color circles for background, surface, foreground and accent. Each preset has light/dark variants. The final + Custom button restores a custom draft or starts from the selected palette. Four native HTML color pickers edit its colors. Name and save up to 24 reusable custom palettes; each contains both light/dark variants and can be selected or deleted independently. Names render as literal text. Editing a saved palette starts a custom draft without overwriting it.
+| Decision | Owner and current default | Why |
+| --- | --- | --- |
+| Window colour mode | `gui/theme.js`, `atelier.theme`: System | Follow the desktop until the person chooses Light or Dark |
+| Palette | `gui/theme.js`, `atelier.appearance`: Atmospheric | Start with the existing tonal family, not a migration of a previous choice |
+| Workspace finish | `gui/theme.js`, `atelier.workspaceFinish`: Atmospheric | Independent switch to Flat without changing any swatches. High contrast and forced colours use a flat presentation |
+| Spacing | `gui/preferences.js`, `atelier.density`: Comfortable | Leave room for persistent labels; Compact is opt-in |
+| Interface motion | `gui/preferences.js`, `atelier.motion`: Full | Honour the saved dial but always apply system cuts. Never make timing part of success |
+| Header | `gui/index.html`: Library and Recolour costume | Name the task. `page-workspace` is an implementation ID, not the second tab’s label |
 
-Background keeps the chosen value. Semantic text, supporting text, button foregrounds and accent shades are derived for at least 4.5:1 contrast against their surfaces. If requested text/surface colors conflict, text and surface shades adapt and Settings explains the adjustment; the original choices remain in the saved palette. Presets use the same semantic roles as custom themes. These are curated Material 3 role palettes; the four-color editor does not implement Android wallpaper extraction or HCT tonal palette generation.
+Menu → Settings → Appearance is the owner of palette, colour mode and
+finish. `gui/index.html` presents seven built-ins: **Atelier** (the neutral
+Charcoal/Paper palette, stored as `studio`), **Darcula**, **Repak X**,
+**High contrast**, **Blueprint**, **Comic ink** and **Atmospheric**, plus
+**Custom**. Each has light and dark variants. The coloured mark, current-ink
+wordmark and copper disc are independent of those choices. The monochrome
+Library hero signature is separate game artwork.
+
+Custom restores a draft or starts from the current palette. The four native
+pickers store background, surface, foreground and accent. Save up to 24 named
+palettes without overwriting one just by editing. Names render as text.
+Preserve requested swatches. Fit conflicting text, surface and action colours
+for display and explain the adjustment. Check intermediate mixes too: two
+readable endpoint swatches can produce an unreadable pane. Treat the
+computed states, not the saved hex codes, as the contrast evidence.
 
 Palette selection, custom drafts and named palettes use version 2 of `atelier.appearance` browser/WebView storage. The reader accepts version 1 and validates stored colors, names and IDs. Appearance applies immediately, independently of the Settings path Save/Cancel buttons. It never writes Python configuration or project metadata. The preference is applied before CSS to avoid an opposite-theme flash, follows OS changes in System and synchronizes other windows through storage events. Malformed or unavailable storage falls back safely. Browser mode and the desktop profile have separate preferences.
 
 Global select/option/optgroup roles theme filters and editors as well as Settings. Supporting engines progressively opt into [customizable native selects](https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Forms/Customizable_select) using `appearance: base-select` and `::picker(select)`: popup surfaces, checkmarks, selected, hover and keyboard focus states use semantic roles while retaining real HTML select behavior. Older WebView2 falls back to its OS picker, with explicit text/background roles and `color-scheme`; OS-owned hover/highlight and native color-picker chrome cannot be fully styled with page CSS. App context menus, dialogs and delegated title tooltips use the same roles. Tooltips retain accessible descriptions/names, restore title fallbacks on dismissal and support Escape without consuming keyboard navigation.
 
-Use 120ms (`--studio-motion-fast`) for small state changes and 200ms (`--studio-motion-standard`) for entering surfaces; durations and easings come from `tokens.css`, never literals. Large surfaces travelling into place use `--studio-easing-emphasized`. Things that land use a damped spring: `--studio-spring-snappy` (ζ .72, about 4% overshoot, 340ms) for toasts, update reminders and folder flaps, and `--studio-spring-bouncy` (ζ .5, about 16%, 610ms) which nothing uses at present. Springs are sampled `linear()` step responses with overshoot-bezier fallbacks where `linear()` is unsupported; `AtelierMotion.ease` and `AtelierMotion.springMs` expose the same values to WAAPI. Dialogs fade/translate 4px; controls use color and border feedback without shape morphing. Cards and portraits stay still on hover and press. Local folder-flap motion and truthful loading/save/export feedback remain. Avoid delaying input and animating layout in the asset grid. At the user's updated request, the 3D viewer starts a compatible standing idle on repeat; Play, Pause and Rest pose remain available. The camera rotates only during a requested turntable capture. Both `prefers-reduced-motion: reduce` and Settings → Motion → Reduce motion select static interface presentation.
+### Visibility and interruption
 
-## Continuity and presentation preferences
+The contract applies to a screen change, not to a particular duration. It is
+a review requirement for each owner, not a claim that every legacy animation
+has passed an interruption test.
 
-`continuity.js` opens the replaced grid container out of the side you're travelling
-from, 6px over 280ms, mirrored for Back/parent navigation; the old grid goes at once.
-Feature-detected View Transitions connect
-folder names to breadcrumbs and portraits to the contextual hero banner. Logical
-close and requests do not wait for an animation to finish. Unsupported engines use
-short CSS/WAAPI transitions; no card layout or asset geometry is animated.
+1. Update input, selection, accessible state and hit-testing immediately.
+   On close remove the old owner from interaction and restore focus now, not
+   on `animationend`. A closing visual cannot intercept the next click,
+   keystroke, announcement or request.
+2. Use an immediate change for repeated input. A small, non-brand hint can
+   appear instantly or use restrained opacity if that reduces a jump.
+   Larger linked surfaces can reveal from their origin when this helps
+   orientation. Shared timings in `tokens.css` and `AtelierMotion` are
+   recipes, not a minimum dwell. Do not blend different asset previews.
+3. Reversal starts from the **currently displayed pose** of the same owner,
+   not a fully open or fully closed keyframe. Supersede the old animation,
+   callback and timeout together. Exactly one terminal state belongs to the
+   latest intent. Closing then reopening may not let stale cleanup hide or
+   defocus the reopened element.
+4. Full permits one deliberate cue for meaningful work. Calm limits emphasis.
+   Off, OS reduced motion and forced colours settle the latest state without
+   travel, backdrop animation, foley or a timing gate. Keep the stored dial.
+   The assembly glyph has its own accessibility exception below. A person’s
+   requested audio playback, orbit, scrubbing and turntable are not UI foley
+   or decoration.
+5. Test a quick toggle and reversal at **25%, 50% and 75%** in both directions,
+   including a settings change in flight. Check rendered pose, next-frame
+   continuity, active element, accessible owner, hit target and final cleanup
+   after the previous timer’s deadline. Repeat without View Transitions.
+   Do not require a transition where the direct path already works.
 
-Nothing that pops up fades. Each pop-up unfolds out of the edge it belongs to with a
-6px travel and no overshoot (`--studio-motion-unfold`, 280ms, `--studio-easing-unfold`)
-and folds back into it (`--studio-motion-fold`, 190ms): a toast upwards from its bottom
-edge, a menu, tooltip or search panel downwards from its top edge (upwards when it flips
-above its pointer), and a dialog, editor or image preview from its centre line. Only a
-dialog's dimmed backdrop fades, over 120ms. Off and reduced motion cut. Scripts use
-`AtelierMotion.unfold(el, edge)` and `AtelierMotion.fold(el, edge, done)`.
+`gui/motion/timing.js` and `gui/continuity.js` own shared presentation.
+`AtelierMotionPolicy` owns the effective mode, including live system changes.
+Editors own data and request cancellation. A hidden window must not keep a
+decorative loop alive. Stop on settle rather than painting an invisible layer.
 
-The same language replaces every other fade. Art, portraits, thumbnails and a changed
-texture open out of an edge over what was there; a removed tray row folds into its left
-edge before its slot closes; digits roll inside their count's clip; the assembly link draws
-out and retracts. Large surfaces, the banner art and a newly chosen theme, take
-`--studio-motion-unfold-large` (400ms). Nothing on screen is ever two pictures blended.
+### One status per job
+
+Repatch and Activity are views of the same operation, not two progress
+reports. Keep worker, short job ID, phase, current package and measured
+progress consistent on both. Announce the phase once as an atomic polite
+status. Keep item names, worker detail and changing counts available outside
+it; a nested asset scan must not displace the package a user can skip.
+**Skip this mod** is local to that package and requires a current token.
+Do not offer it during a pending request, verification or publication.
+**Cancel** in Activity acts on the whole job. Returning from Repatch restores
+the exact active row, not the newest one.
+
+At a fixed window size, the Repatch heading, folder picker and action strip
+stay put through Check, review and result. Compare their bounds before,
+during and after the update (within 2 CSS px). Selection and focus update
+immediately. Only the changed list may fold; a fresh result can acknowledge
+the outcome locally, never replay on return. The same controls and status
+must work without the effect. **Save copies** is the default. If replacement
+is explicitly chosen, name the consequence and full eligible count:
+**Back up and replace 1 mod** or **Back up and replace 2 mods**, including
+selected rows hidden by filters. Disable a stale or empty selection.
+
+### Persistent context
+
+A filter changes what is visible, not what is included. When Library hides
+every row, show one summary such as **394 included · 0 visible with this
+search**, not competing totals and an empty state. **Show included edits**
+reveals those edits without clearing either search. **Return to filtered
+tray** restores the previous view. Keep the summary visible when the tray
+controls collapse and available to Review as a description.
+
+In the Mod tray, keep the included totals immediate. In Full, transform the existing
+composition segments only on a changed mix. One batch of new project paths can
+highlight one segment, or the review edge when the strip is unavailable. Hydration,
+filtering, sorting and receipts are not arrivals. Counted progress resets,
+uncounted steps and motion cuts must discard old disc travel, not just hide it.
 
 The home roster reads existing catalogue metadata; it never scans containers,
 imports an asset or refreshes the remote catalogue. Selecting a hero reveals its
@@ -177,19 +437,9 @@ Names and counts keep theme text on a plain panel. Missing artwork retains the
 normal surface. The Hood uses the
 published 0011 avatar because its default 0010 asset is a blank silhouette.
 
-Atmospheric is the first-run palette. An existing palette choice, named palette or
-custom swatches are not migrated or rewritten. The independent Atmospheric workspace
-finish is on by default and takes its colours from the selected palette. **Settings →
-Appearance → Workspace finish** switches to Flat without changing colours. High
-contrast and OS forced colours keep a flat workspace. Texture previews, swatches
-and the model viewport are outside this treatment. Comfortable keeps
-the existing density; Compact reduces control and row padding. Preferences use
-`atelier.motion` and `atelier.density`, remain local to the browser profile and
-synchronize across its windows. **Hero and skin colours are decoration only.**
-Never use them for buttons, toggles, focus outlines, selection states or body
-text. The chosen theme owns those roles, the measured charge and the result
-colours, and result colours keep their meaning.
-Legacy `atelier.adaptiveAccent` values no longer recolour theme roles.
+Density and motion are local to the browser profile and synchronise across
+its windows. Hero and skin colours never control buttons, selection, focus or
+status. Legacy `atelier.adaptiveAccent` values no longer recolour theme roles.
 
 Native launch colors are mirrored into `_webview/window-theme.json`, independently
 of project/config data. The cache validates colors and resolves System against
@@ -253,16 +503,11 @@ Texture cards lazily request 160px previews with two readers and a 48-image cach
 VFX inspection is explicit and limited to outgoing package references; no reverse
 dependency discovery or filename-based effect association is claimed.
 
-`polish.js` exposes disposable `mount`, `setState` and `destroy` handles through
-`AtelierMotion.polish`. Toasts resolve on the same operation mount; repeated
-ordinary notices merge with a counter and reset their hover-paused timer line.
-Import segments and Activity rings reflect actual server outcomes/progress, and
-the launch splash polls completed container reads rather than estimating time.
-Save/import fly effects, sidebar row exits and export packing use inert snapshots
-and never postpone the underlying action. The first successful export can show a
-single brief burst sampled from the mod's selected previews; reduced motion uses
-static color chips. Clicking the A mark explicitly replays its entrance. The
-viewport loader samples the current artwork and lightens its accent for contrast.
+Follow the active operation rather than inventing a separate celebration
+per surface. Import segments and Activity rings reflect server outcomes and
+counts. Ordinary repeated notices may coalesce. No first-export burst, replay
+from history or decorative timer can declare a job successful. The elected
+owner keeps readable status through rerenders.
 
 ### Motion: the assembly glyph
 
@@ -275,11 +520,15 @@ beside the glyph always says what happened. The rules and their ten invariants a
 [motion README](../gui/motion/README.md).
 
 - The tier comes from the host's height: Stage from 96 px, Inline from 32 px, Micro below.
-- The pieces always stack tile, mesh, disc, and never fade or dissolve. Off and OS reduced
-  motion use a cross-fade in place of movement.
-- Success forms only from a real `succeeded` result, never from a timer. Text and controls
-  update at once; the glyph lets a piece in flight land (640 ms at most) before it moves on.
-  Only busy loops; results form once and hold still.
+- Pieces stack tile, mesh, disc. They stay opaque during physical motion.
+  The glyph alone follows [SPEC, Motion dial](motion-v2/SPEC.md) for the accessibility
+  cross-fade between whole still poses (150 ms out and 150 ms in).
+- A true `succeeded` result with **nothing skipped** earns the A. A timer,
+  partial result, stale response or cancelled task cannot. Text and controls
+  update immediately while an in-flight piece finishes landing (640 ms
+  maximum). Only busy loops. A result plays once and holds. Contact Light
+  belongs only to confirmed success in Full at Stage size.
+
 - Keep edited artwork trustworthy: the glyph never covers a colour swatch, a dye preview or the
   material-inspection viewport.
 - Toolbar, menu and form controls use Material Sharp by default. The Mod tray,
@@ -294,16 +543,18 @@ verifies the generated artwork in Paper and Charcoal.
 
 ### Identity roles
 
-`.at-identity` surfaces (the Edit All import dialog, project dialogs, the mod-open dialog and first-run setup) read role tokens: `--surface`, `--text`, `--action`, `--drop`, `--done`, `--caution`, `--fault` and so on. `gui/identity.css` holds them, along with the drop spacing scale (`--space-1`…`--space-8`, ×1.6), flat-footed radii, a 2px halo and the motion beat and curves. The roles read the themed tokens, so these surfaces follow every preset and custom palette. Components: `.at-label`, and `.at-btn` with `--primary`, `--quiet` and `--danger`.
+`.at-identity` surfaces use the same pane, body, control and action recipes
+as the main shell. `gui/identity.css` maps local drop spacing and status
+roles for Edit All, project dialogs, mod-open and first-run setup. Its 2px
+separation is a construction gap, not a focus or hover effect.
 
-Atelier opens in Library with the active project. Workspace remains a separate tab
-for guided costume and colour editing. Library Home only lists folders with browsable
-content; empty synthetic sections stay hidden, and project-added folders remain visible.
-Projects (`#project-overlay`) is a compact
-modal available from the project chip or menu, with thumbnail cards, search,
-grid/list views and project actions. Creating or selecting a project opens Library;
-Workspace restores that project's saved costume when selected. The picker can be
-closed while an active project exists; first-time users create or choose one.
+With an active project, Atelier opens in Library. **Recolour costume** is
+the separate guided editor. Home lists browsable folders and retains
+project-added folders. The project chip or menu opens Projects
+(`#project-overlay`), with search, grid/list views and project actions.
+Creating or selecting a project opens Library; selecting Recolour costume
+restores that project’s saved costume where available. A person with no
+active project must first create or choose one.
 
 The Edit All import dialog (`#prog-box`) keeps its IDs, job wiring and Activity
 behaviour, and holds its result until Done. See the motion README's **Import ink** section.
@@ -324,11 +575,27 @@ shows the real error in a mono box with Try again, Open settings and Get help.
 Appearance and motion moved to Settings, which keeps its existing dialog, IDs,
 validators and save payloads. See the motion README's **Setup check** section.
 
+### Working surfaces and visual hierarchy
+
+Atmospheric and the neutral Atelier palette share separators around
+navigation, working headers and action decks. Keep Contact Trace on chrome,
+not on the contents it frames.
+
+Match section marks to the surrounding labels; reserve category ink and the
+asset plate for thumbnails and reserved art. Use the control's own ink for
+actions. Text, pressed state and focus outlines must read independently of hue.
+
+Before creating another shell, reuse the owning dialog, drawer or studio
+layout. Keep primary controls fixed through loading, results and errors.
+Verify light and dark, Atmospheric and Atelier, a compact window, and keyboard
+and reduced-motion behaviour. Do not use blur/shadow animation for these
+structural seams, and do not move canvas geometry to make room for status text.
+
 ## Symbols and brand assets
 
 [Material Symbols Sharp](https://developers.google.com/fonts/docs/material_symbols) use unfilled geometry for a precise, angular visual language. Compact controls use 24px optical artwork at weight 400; 41 large aliases use 48px optical artwork at weight 300 when requested at 32px or larger. This keeps large previews from becoming heavy, enlarged toolbar symbols. Folder glyph slots occupy 76% of their thumbnail; toolbar glyphs stay compact. The bundle has 103 aliases, preserving all 72 previous aliases, `data-lucide` markers and `lucide.createIcons` calls as a compatibility boundary. The production page loads the local Material adapter, not the old library. Glyph provenance for both sizes is recorded in `gui/vendor/material-symbols/sources.json`, pinned to Google repository commit `49d4db35df873165d6bd6ba09b063c7dafbac2f4`. Keep accessible names on buttons; decorative SVGs are hidden from assistive technology.
 
-The mark is three pieces: a blue texture tile, a teal mesh block and a copper material disc, in that fixed order, which together read as an A. Pieces are solid, with no outlines, gradients or holes, and they keep their colours on every surface and in every theme. Only the canvas and the wordmark's letters change. On light themes the pieces reach 2.1–3.7:1 against the canvas, which is accepted because the name sits beside them.
+The mark is three pieces: a blue texture tile, a teal mesh block and a copper material disc, in that fixed order, which together read as an A. Pieces are solid, with no outlines, gradients or holes, and they keep their colours on every surface and in every theme. Only the canvas and the wordmark's letters change. Keep an accessible name even when the wordmark is hidden. The mark itself is not an essential status indicator.
 
 `scripts/brand_mark.py` draws the mark from lines, tangent arcs and eased corners, with the tile's face leaning until it sits exactly one halo from the mesh, and writes `gui/brand/atelier-mark.svg` (the master, for a mark drawn 32px tall and up), `gui/brand/atelier-mark-small.svg` (a smaller disc and wider gap, for anything smaller), `gui/brand/atelier-mark.png` (a square interface raster), `icon.ico` (16–256px) and `icon.png` (1024px, Linux desktop entry). The icons sit on a Charcoal rounded square and switch by frame size instead: the small mark in the 16, 24 and 32px frames and the master from 48px, because the mark inside a frame is drawn well under the frame's size. Run the script after any change; `--check` fails when a file is stale, and runs with the logo browser checks. The wordmarks are outlines of Inter Display SemiBold with a crossbarless Λ and a copper disc, so checking them needs no font; `--wordmark` redraws them. See `docs/motion-v2/SPEC.md` section 3.1 for the construction.
 
@@ -344,17 +611,18 @@ its established Home grouping for the remaining folders.
 
 ## Library shortcuts and preview feedback
 
-Search is explicitly scoped to the current folder. It matches combined name,
-hero/skin labels, IDs and full paths without case or accent sensitivity. Type
-and edited/not-edited filters share the visible texture set used by Edit All.
-The filter bar separates Type/Status from Sort/Size, with quiet native selects
-and a visible fill for active filters. Clear filters appears only for an active
-type/status filter or a This folder query. Clearing restores keyboard focus to
-the relevant control and keeps the remembered sort and tile size.
-Navigation clears transient search/filters. Recommended ordering, natural name
-sorting, type sorting and edited-first sorting retain folders first; four card
-widths (128, 156, 196 and 236px) resize previews with their cards. Sort and size
-persist under `atelier.libraryView.v1`; storage failure keeps session behavior.
+Everywhere and This folder keep separate query drafts. This folder matches
+combined names, hero and costume labels, IDs and full paths without case or
+accent sensitivity. Type and edit-status filters share the visible texture
+set used by Edit All. Clearing a folder filter restores focus while preserving
+sort and tile size.
+
+Opening another folder starts a clean listing in the same scope. Back and
+Forward restore the entry’s two query drafts, active scope, type, status,
+sort and visible grid asset with its local offset. If it vanished, choose
+a nearby survivor. Do not reopen an Everywhere popup or replay a toast.
+A confirmed project change clears that trail. Sort and size persist under
+`atelier.libraryView.v1`; storage failure keeps session behaviour.
 
 The grid supports arrows, Home/End, Enter, Backspace to the parent, and
 Shift+F10 for its context menu. Alt+Left/Right traverses history; Alt+Up opens the
@@ -408,15 +676,30 @@ overwrite and retry revalidate the captured project, selection and settings.
 Unsaved material/viewport drafts and in-flight saves return focus to the relevant
 editor without discarding changes. The build remains indeterminate because the
 existing endpoint reports completion rather than a measured progress percentage.
-Its window can be hidden and reopened. The latest result stays available for the
-session, with full applied/skipped details, output paths, reveal, Settings and
-manual retry. A built mod whose copy failed is distinct from a failed build.
-Retry checks existing output again; there is no automatic build retry.
+The live window can be hidden. A build whose copy failed is distinct
+from a failed build. A recoverable retry rechecks the original project,
+selection and destination; there is no automatic retry.
+
+The tray shortcut refers to this session’s latest applicable result for the
+active project. **Activity → View this result** must resolve the exact retained
+job and project. A historical receipt is read-only: no retry, install, replay
+or other write. If that job is gone, do not open another. A bounded session
+cache can enrich a receipt with the reviewed rows and later install decision;
+after restart or eviction, show only recorded output. **Review current
+selection** begins a separate, live review.
 
 The comparison endpoint is read-only. Existing save/export payloads, project
 headers, project sidecars and mod container formats remain compatible.
 
 ## Character and skin artwork
+
+The art identifies the costume; the caption disambiguates it. At card size
+compare the face, silhouette, name and selected outline of two close variants.
+Use at most one sampled accent per costume plate. Reserve richer lighting
+for an intentional hero view, away from controls and status. Never tint the
+source or imply an original render previews an edit. With art absent, the
+same named action, path and return target must work without a replacement
+effect. A missing or late image must not change which item is selected.
 
 Names and numeric IDs come from [donutman07/MarvelRivalsCharacterIDs](https://github.com/donutman07/MarvelRivalsCharacterIDs); artwork and costume-page IDs come from [RivalSkins](https://rivalskins.com/heroes/). Settings links to both sources. Marvel Rivals artwork belongs to its respective owners; the bundled seed contains metadata and source links, not the remote artwork binaries.
 
@@ -475,31 +758,35 @@ Network requests have time/size limits, an explicit HTTPS source allowlist, redi
 
 `/api/browse` keeps existing names, paths and type identifiers and adds optional `thumbnail`/`hero_fallback` fields plus display labels. The two new GET endpoints have no project writes. New previews do not enter imported assets, sidecars, built containers or mods folders.
 
-## Verification and next steps
+## Loading, outcomes and return
 
-Export feedback uses a compact SVG tray/download animation at 20px in the button
-and 24px in notifications, with a check, warning triangle or cross based on the
-real result. Button icons inherit the primary foreground; notification icons use
-semantic success/warning/error colors. Reduced motion renders static states.
-The tray and arrow use square corners, with crisp outcome strokes and restrained
-tonal fills to match the Sharp category family.
-See [motion integration](../gui/motion/README.md) for ownership, provenance and checks.
+The workspace-first, readable copy and below-the-fold review checks were
+cross-checked against [Gemini's frontend design guide](https://github.com/google-gemini/demolab/blob/dbb8bb45b23a2bd19c61223559b1e2ba84c18089/skills/gemini-frontend-design/SKILL.md).
+Its marketing hero layouts and fixed web type counts are not Atelier defaults.
 
-The 3D loading overlay uses a 112px SVG formation: a short assembly followed
-by a charging ring around a boiling mass of bubbles. The fixed preview surface
-keeps the energy and punched holes readable in both interface themes. Empty/error poses settle;
-geometry readiness hides the overlay immediately, independently of texture loading.
+For export, show what was requested and what actually happened. Preserve
+skipped items, failures and recovery actions. Tie any result glyph to the
+real outcome and the current operation. For placement and ownership, see
+[motion integration](../gui/motion/README.md).
 
-Opening a costume from visible artwork (a costume card, roster costume or search row) lands that
-artwork on the stage as a poster (`motion/viewport-poster.js`). In Full a disposable copy flies
-from the card's own crop to the poster over 520ms (`--studio-motion-travel`) on the emphasized
-easing, bowing upwards on a gentle arc rather than a straight line, above the fading
-studio; in Calm the poster rises out of the stage floor; Off shows it still. While the model decodes, the poster sits
-above the loader, which moves below it. When geometry arrives the poster drops behind the canvas
-at 38% so the orbitable model reads over it, and the 420ms reveal sweep wipes it away in step
-with its crest. Without a sweep it folds back down into the stage floor once appearance loading ends. Errors, empty results,
-closing and a newer open remove it at once; loading never waits for it, and it claims no moment
-of its own because it belongs to the studio's `viewport-load` moment.
+### Optional model-loading artwork
+
+[Viewport poster](../gui/motion/viewport-poster.js) requests independent,
+exact full-body art for a valid seven-digit costume ID. It neither clones
+the source thumbnail nor holds the model for an entrance. The source name
+and an honest thumbnail or fallback identify the selection. The optional,
+decorative poster cannot be the only identity or status.
+
+- **Warm model:** geometry may win. Make the model usable immediately and
+  discard late artwork. Do not replay the load to show a poster.
+- **Slow model, art first:** show the matching art only inside the live
+  loading view. Full may reveal it with a mask centred on the source, or
+  from the bottom when the origin is unknown. Calm, Off and a reduced
+  system use the still. A policy change settles an in-flight mask.
+- **Missing, stale or failed:** no substitute costume and no broken image.
+  Keep the label and a truthful state. On geometry, cancellation, empty
+  result, error, close or replacement, remove the poster and invalidate its
+  callbacks. Continue texture work without blocking orbit or the next action.
 
 After geometry is visible, slow texture batches may show a rotating, hue-cycling
 comic-dot backlight behind the transparent canvas. It is Full-motion only and
@@ -507,30 +794,15 @@ respects system reduced motion and high contrast. It does not light the mesh,
 appear in exports or override a rendered 3D lobby backdrop. The brief entrance
 delay is visual only; settlement, cancellation and close remove it immediately.
 
-Generic folder tiles crossfade between official Sharp closed/open folder outlines
-on hover or keyboard focus (180ms open, 150ms close), with a 1px open-pose lift.
-The artwork fills about 90px within the existing
-102px icon slot; category symbols and hero/skin portraits retain their rendering.
-Failed portrait requests receive the same folder fallback. Coarse pointers avoid
-hover motion, and reduced motion switches instantly between static poses.
+If a portrait fails, keep a stable folder icon and accessible name. A
+filtered-out list is not an empty project. Confirm that the project has no
+edits before displaying its empty state. A decoration must neither delay
+startup nor repeat merely because a list rerendered.
 
-Material-save notifications use a 24px SVG with a 240ms check reveal after confirmed
-persistence. Missing intensity metadata, partial failures and newer unsaved edits
-receive warning feedback; failed dialog saves show an error. The dialog may close
-immediately while its notification settles. Newer edits stay open, and no animation
-is placed inside the viewport Save button whose label/count is updated dynamically.
-Its clipped-corner cartridge, square shutter and pointed warning match the studio
-icon direction while circular progress/success/error rings retain their meaning.
-
-The remaining two sets complete the six-set motion inventory: a one-time 320ms
-logo entrance in the existing 32px brand slot, and a 112px technical tray for a
-confirmed empty Edited Assets sidebar. The logo reuses the unchanged PNG and
-keeps its static fallback until image readiness; neither startup nor APIs wait
-for it. The tray enters briefly on first confirmed emptiness or a genuine
-nonempty-to-empty transition, then stays still. Search returning no matches is
-not an empty project. Hidden/reduced-motion states settle immediately; ordinary
-rerenders must not replay either entrance. See the motion README for the guarded
-integration contracts and required checks.
+A confirmed material save may show a result beside the task. A partial
+write, missing information or newer draft needs an explicit explanation;
+never let an old success erase newer work. See the
+[motion README](../gui/motion/README.md) for individual placements and tests.
 
 See `DEVELOPMENT.md` for reproducible commands. Automated coverage includes color contrast, theme persistence, OS preference changes, blocked storage, local fonts/logo, icon coverage, keyboard menus, four desktop sizes, reduced motion and preserving a live material draft while changing themes. Catalogue tests use offline fixtures for parsing, ID boundaries, ambiguity, source validation, failed refreshes and cached images.
 
@@ -580,16 +852,19 @@ top of the categories or keyboard focus returning to a hero unfolds it; pointer 
 avatar only select it. The Heroes toggle keeps its disclosure meaning, and returning to Home
 always starts unfolded, without motion.
 
-The header scope explicitly distinguishes Everywhere from This folder. Global
-results group heroes, costumes, folders and assets, use one active keyboard row,
-and never alter the tray or current-folder selection while typing. Stale requests
-are aborted and cannot replace a newer result. Continue uses server file mtimes;
-editor preferences are local and never change exported content.
+The header scope distinguishes Everywhere from This folder. Global results
+group heroes, costumes, folders and assets and expose one active keyboard
+row. Typing must not alter tray inclusion or current-folder selection.
+Discard stale results. Continue should prefer a validated project, costume,
+form and exact section identity or the last saved editor asset to a recent
+file timestamp. Fall back to the latest saved edit when no valid bookmark
+survives. A local return target is not a camera snapshot or an unsaved
+draft, and is never exported.
 
 Hero artwork never changes controls, selection or ownership markers, or result colours. The old
 adaptive-accent setting and its SHIFTED/CLASH display are retired.
 
-The Motion dial is Full, Calm or Off, and OS reduced motion forces Off. Calm keeps each result's
+The Motion dial is Full, Calm or Off, and OS reduced motion or forced colours select effective Off. Calm keeps each result's
 shape and colour without the flourish; Off shows stills. Actions never wait for motion, and the
 Build glyph starts only with a dispatched job.
 

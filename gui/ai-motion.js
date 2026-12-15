@@ -34,13 +34,6 @@
     pulseClass(document.getElementById('topbar'), 'is-logo-ignited', 600);
   }
 
-  function transferColour(barEl, chipEl, hex) {
-    if (!isFull()) return;
-    if (barEl && hex) barEl.style.setProperty('--transfer-hex', hex);
-    pulseClass(barEl, 'is-colour-transfer', 460);
-    pulseClass(chipEl, 'is-transfer-pop', 420);
-  }
-
   function lookSweep(headEl, colours = []) {
     if (!headEl || !isFull()) return;
     const list = colours.filter(Boolean);
@@ -114,14 +107,49 @@
     });
   }
 
-  function pieceColourFromElement(itemEl) {
-    const icon = itemEl?.querySelector('.sb-item-badge, [data-piece], .sb-icon');
-    const type = itemEl?.dataset?.fileType || itemEl?.dataset?.type || icon?.dataset?.piece || '';
+  function pieceColour(type) {
     if (type === 'texture') return 'var(--atelier-texture)';
     if (type === 'mesh') return 'var(--atelier-mesh)';
     if (type === 'material') return 'var(--atelier-material)';
     if (type === 'vfx' || type === 'curve') return 'var(--studio-emblem-vfx)';
     return 'var(--energy-sky)';
+  }
+
+  // A render can detach and re-append every row. Compare saved project paths, never rendered rows,
+  // display names, or a server token that may be refreshed for the same asset.
+  let traySnapshot = null, arrival = null;
+  function stopArrival() {
+    if (!arrival) return;
+    clearTimeout(arrival.timer);
+    arrival.owner.classList.remove(arrival.cue);
+    arrival.owner.style.removeProperty('--tray-impact-colour');
+    arrival = null;
+  }
+  function trayItems(project, items) {
+    const before = project && traySnapshot?.project === project ? traySnapshot.paths : null;
+    if (!before || !items.length) stopArrival();
+    if (!project) { traySnapshot = null; return; }
+    const paths = new Set();
+    let added;
+    for (const item of items) {
+      const path = item.game_rel || item.token;
+      if (!path) continue;
+      paths.add(path);
+      if (before && !before.has(path) && (!added || (!added.selected && item.selected))) added = item;
+    }
+    traySnapshot = {project, paths};
+    if (!added || !isFull()) return;
+    // One signal per batch: the strip when available, otherwise the review edge. Never both.
+    const type = window.AtelierMotion?.normalisePieceType?.(added.file_type) || 'other';
+    const segment = added.selected && !document.getElementById('tray-controls')?.hidden &&
+      document.querySelector(`#tray-composition .mod-comp-seg[data-piece="${type}"]`);
+    const owner = segment || document.getElementById('sidebar-footer');
+    if (!owner) return;
+    stopArrival();
+    const cue = segment ? 'is-ripple' : 'is-tray-impact';
+    if (!segment) owner.style.setProperty('--tray-impact-colour', pieceColour(type));
+    owner.classList.add(cue);
+    arrival = {owner, cue, timer: setTimeout(stopArrival, window.AtelierMotion.standardMs + 80)};
   }
 
   function init() {
@@ -213,26 +241,10 @@
       }).observe(setupRows, { attributes: true, subtree: true, attributeFilter: ['data-state'], attributeOldValue: true });
     }
 
-    // Mod tray item arrival ripple
-    const trayList = document.getElementById('sidebar-list');
-    const trayFooter = document.getElementById('sidebar-footer');
-    if (trayList && trayFooter) {
-      let trayReady = false;
-      requestAnimationFrame(() => { trayReady = true; });
-      new MutationObserver(records => {
-        if (!trayReady || !isFull()) return;
-        const addedItem = records.flatMap(r => [...r.addedNodes]).find(n => n.nodeType === 1 && n.classList?.contains('sb-item'));
-        if (!addedItem) return;
-        const colour = pieceColourFromElement(addedItem);
-        trayFooter.style.setProperty('--tray-impact-colour', colour);
-        pulseClass(trayFooter, 'is-tray-impact', 460);
-        const type = addedItem.dataset?.fileType || addedItem.dataset?.type;
-        if (type) {
-          const seg = document.querySelector(`#tray-composition .mod-comp-seg[data-piece="${CSS.escape(type)}"]`);
-          pulseClass(seg, 'is-ripple', 460);
-        }
-      }).observe(trayList, { childList: true });
-    }
+    const cutArrival = () => { if (!isFull()) stopArrival(); };
+    window.AtelierMotionPolicy?.query?.().addEventListener('change', cutArrival);
+    matchMedia('(forced-colors: active)').addEventListener('change', cutArrival);
+    document.addEventListener('visibilitychange', cutArrival);
 
     // VFX Motionboard channel tint sync on toolbar rim
     document.getElementById('vfx-overlay')?.addEventListener('click', event => {
@@ -366,10 +378,10 @@
 
   window.AtelierAIMotion = Object.freeze({
     igniteLogo,
-    transferColour,
     lookSweep,
     pinArc,
     sweepViewportHead,
+    trayItems,
     pulseClass,
   });
 })();

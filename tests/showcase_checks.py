@@ -50,13 +50,13 @@ window.__showcase={
     output=BytesIO();Image.new('RGB',(128,180),'#cb4e86').save(output,'PNG');art=output.getvalue()
     tab.route('**/api/catalogue/thumbnail/*',lambda route:route.fulfill(body=art,content_type='image/png'))
     tab.add_init_script("""(() => {
-      window.__audio={created:0,started:0,suspended:0};
+      window.__audio={created:0,started:0,stopped:0,suspended:0};
       class Audio {
         constructor(){__audio.created++;this.state='running';this.currentTime=0;this.sampleRate=8000;this.destination={};}
         resume(){this.state='running';return Promise.resolve();}suspend(){this.state='suspended';__audio.suspended++;return Promise.resolve();}close(){this.state='closed';return Promise.resolve();}
         createGain(){return {gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(n){return n;},disconnect(){}};}
         createBiquadFilter(){return {frequency:{},Q:{},connect(n){return n;},disconnect(){}};}
-        createOscillator(){return {frequency:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(n){return n;},disconnect(){},start(){__audio.started++;},stop(){this.onended?.();}};}
+        createOscillator(){return {frequency:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(n){return n;},disconnect(){},start(){__audio.started++;},stop(){if (this.onended) { __audio.stopped++; this.onended(); }}};}
         createBuffer(){return {getChannelData:()=>new Float32Array(1120)};}createBufferSource(){return this.createOscillator();}
       }window.AudioContext=Audio;
     })()""")
@@ -182,14 +182,28 @@ window.__showcase={
           glyph.destroy(); host.remove(); return out;
         }""")
         assert sound['started'] == 4, (sound, tab.evaluate('__audio'))
+        # Cut voices which are already scheduled, not just the next click.
+        # Use a different voice each time so its cooldown cannot mask a bug.
+        # Wait for the applied preference, not the media query turning true
+        # before the corresponding change listener has run.
+        tab.emulate_media(forced_colors='active')
+        tab.wait_for_function("document.documentElement.dataset.motionMode==='off' && __audio.suspended>0", polling=50, timeout=5000)
+        assert tab.evaluate('__audio.stopped') == 4, tab.evaluate('__audio')
+        assert tab.evaluate('AtelierFoley.texture()') is False
+        tab.emulate_media(forced_colors='none')
+        tab.wait_for_function("document.documentElement.dataset.motionMode==='full'", polling=50, timeout=5000)
+        assert tab.evaluate('AtelierFoley.seat()') is True
+        tab.emulate_media(reduced_motion='reduce')
+        tab.wait_for_function("document.documentElement.dataset.motionMode==='off' && __audio.stopped===6", polling=50, timeout=5000)
+        assert tab.evaluate("AtelierFoley.mesh()") is False
+        tab.emulate_media(reduced_motion='no-preference')
         for value in ['calm','off']:
-            motion(value);assert tab.evaluate("AtelierFoley.click()") is False
-        motion('full');tab.emulate_media(reduced_motion='reduce');assert tab.evaluate("AtelierFoley.click()") is False
-        tab.emulate_media(reduced_motion='no-preference');motion('full')
+            motion(value);assert tab.evaluate("AtelierFoley.material()") is False
+        motion('full')
         tab.evaluate("Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'))")
-        assert tab.evaluate("AtelierFoley.click()") is False
+        assert tab.evaluate("AtelierFoley.material()") is False
         tab.evaluate("delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));document.getElementById('settings-foley').checked=false;document.getElementById('settings-foley').dispatchEvent(new Event('change'))")
-        checks.append('Sound is off by default; opted in, a success plays its click once and stays silent in Calm, Off, OS reduced motion and hidden documents')
+        checks.append('Opt-in sound plays once; forced colours and reduced motion stop existing voices; Calm, Off and hidden documents stay silent')
         tab.evaluate("AtelierViewport.open('1029001','Synthetic Showcase fixture')");tab.wait_for_function("document.getElementById('viewport-loading').style.display==='none'")
         assert not tab.evaluate('__inspection.presentation().showcase')
         assert tab.locator('#viewport-box.is-assembly').is_visible()

@@ -12,7 +12,7 @@ def _curve_history(tab):
     tab.route('**/api/curve_save', lambda route: saves.append(route))
     tab.route('**/api/curve_reset', lambda route: route.fulfill(json={'ok': True, 'channels': original}))
     tab.evaluate("openCurveEditor({name:'Curve fixture',game_rel:'Fixture/Curve'})")
-    value = tab.locator('#curve-body input[title="value"]').first
+    value = tab.locator('#curve-body input[data-curve-field="value"]').first
     value.fill('2')
     tab.locator('#curve-save').click()
     tab.wait_for_function("document.getElementById('curve-status').textContent==='Saving…'")
@@ -41,7 +41,7 @@ def _curve_history(tab):
     add_key.click()
     add_key.click()
     tab.locator('#curve-undo').click()
-    assert tab.locator('#curve-body input[title="value"]').count() == 2, 'Separate add-key clicks coalesced'
+    assert tab.locator('#curve-body input[data-curve-field="value"]').count() == 2, 'Separate add-key clicks coalesced'
 
 
 def _material_history(tab):
@@ -77,6 +77,33 @@ def _mpc_history(tab):
     assert value.input_value() == '0.75' and tab.evaluate('_vfxDirty()')
 
 
+def hold_choice_motion(tab):
+    # Hold tiny detents at their midpoint without freezing image loads, camera or app timers.
+    tab.emulate_media(reduced_motion='no-preference')
+    tab.evaluate("""() => {
+      const control = document.getElementById('settings-motion');
+      control.value = 'full'; control.dispatchEvent(new Event('change'));
+      const animate = Element.prototype.animate;
+      window.__choices = [];
+      window.__resumeChoices = () => { Element.prototype.animate = animate; };
+      Element.prototype.animate = function(frames, options) {
+        const animation = animate.call(this, frames, options);
+        if (options?.id?.startsWith('atelier-choice-')) {
+          animation.pause(); animation.currentTime = 60;
+          __choices.push(animation);
+        }
+        return animation;
+      };
+    }""")
+
+
+def assert_choice_motion(tab, selector, pseudo='::after'):
+    actual = tab.evaluate("""selector => __choices.map(a => [a.effect.target.matches(selector),
+      a.effect.pseudoElement, a.effect.getTiming().duration, a.effect.getKeyframes().map(f => f.scale)])""", selector)
+    assert len(actual) == 1 and actual[0][:3] == [True, pseudo, 120], (selector, actual)
+    assert actual[0][3][0] != actual[0][3][-1] == '1', actual
+
+
 def _texture_inspector(tab):
     from atelier import config
 
@@ -91,9 +118,15 @@ def _texture_inspector(tab):
 
     tab.evaluate("asset=>previewLibraryCard({type:'asset',file_type:'texture',imported:true,label:'Texture fixture',game_rel:asset})", asset)
     dialog = tab.locator('#library-preview')
-    dialog.get_by_role('button', name='Wipe').click()
+    hold_choice_motion(tab)
+    dialog.get_by_role('button', name='Compare', exact=True).click()
     wipe = dialog.get_by_role('slider', name='Original and edited split')
+    wipe.wait_for()
+    assert_choice_motion(tab, '.lp-wipe-line')
+    assert not dialog.locator('#library-preview-frame').evaluate(
+        "el => el.getAnimations({subtree:true}).some(a => a.effect.target.matches('canvas,img'))")
     wipe.evaluate("el=>{el.value=25;el.dispatchEvent(new Event('input',{bubbles:true}));}")
+    assert tab.evaluate("__choices[0].playState === 'idle'"), 'Dragging should cancel the before/after pin'
     width = wipe.bounding_box()['width']
     assert width < 300, f'Wipe width {width} is not aligned with the portrait texture'
     picture = wipe.bounding_box()
@@ -105,6 +138,34 @@ def _texture_inspector(tab):
     assert wipe.bounding_box()['width'] == 1024
     stage = dialog.locator('.library-preview-stage')
     assert stage.evaluate('el => {el.scrollLeft=100;el.scrollTop=100;return el.scrollLeft>0 && el.scrollTop>0;}')
+    pan = stage.evaluate('el => [el.scrollLeft,el.scrollTop]')
+    dialog.get_by_role('button', name='R', exact=True).click()
+    dialog.locator('#library-preview-canvas').wait_for()
+    assert stage.evaluate('el => [el.scrollLeft,el.scrollTop]') == pan
+    assert wipe.input_value() == '25'
+    assert tab.evaluate("__choices.length === 1"), 'Changing channel replayed the pin'
+    tab.evaluate('AtelierLibraryTools.closePreview()')
+    tab.evaluate("""() => {
+      const control = document.getElementById('settings-motion');
+      control.value = 'off'; control.dispatchEvent(new Event('change'));
+    }""")
+    dialog.wait_for(state='hidden')
+    tab.evaluate("asset=>previewLibraryCard({type:'asset',file_type:'texture',imported:true,label:'Texture fixture',game_rel:asset})", asset)
+    dialog.get_by_role('button', name='Compare', exact=True).click()
+    wipe.wait_for()
+    assert wipe.bounding_box()['width'] == 1024 and wipe.input_value() == '25'
+    assert tab.evaluate("__choices.length === 1"), 'Off animated the comparison'
+    from studio_drag_probe import drag_probe
+    wipe.press('0')
+    assert wipe.input_value() == '50'
+    wipe.press('c')
+    assert not wipe.is_visible()
+    dialog.get_by_role('button', name='Edited', exact=True).press('c')
+    wipe.wait_for()
+    assert wipe.input_value() == '50'
+    assert stage.evaluate('el => [el.scrollLeft,el.scrollTop]') == pan
+    dialog.get_by_role('button', name='Fit', exact=True).click()
+    drag_probe(tab, wipe, 'library-split')
     dialog.get_by_role('button', name='Edited', exact=True).click()
     dialog.get_by_role('button', name='Fit', exact=True).click()
     dialog.get_by_role('button', name='R', exact=True).click()
@@ -169,7 +230,7 @@ def _hud_frame_and_external_texture_save(tab):
 def _project_palette(tab):
     tab.route('**/api/project/palette', lambda route: route.fulfill(
         status=500, json={'ok': False, 'error': 'Write failed'}) if route.request.method == 'POST'
-        else route.fulfill(json={'ok': True, 'palette': ['#00aabb']}))
+        else route.fulfill(json={'ok': True, 'palette': ['#00aabb', '#dd5522']}))
     tab.route('**/api/material_params?*', lambda route: route.fulfill(json={
         'ok': True, 'colors': [{'name': 'Tint', 'rgba': [1, 1, 1, 1]}], 'scalars': [],
     }))
@@ -181,6 +242,45 @@ def _project_palette(tab):
         palette.get_by_role('button', name='Save colour', exact=False).click()
     assert palette.get_by_role('button', name='Apply colour #FFFFFF').count() == 0, 'A failed palette write appeared saved'
     assert palette.get_by_role('button', name='Apply colour #00AABB').is_visible()
+    palette.get_by_role('button', name='Save colour', exact=False).wait_for()
+    hold_choice_motion(tab)
+    primary = palette.get_by_role('button', name='Apply colour #00AABB')
+    neighbour = palette.get_by_role('button', name='Apply colour #DD5522')
+    selected = palette.locator('.project-palette-chip[aria-pressed=true]')
+    primary.focus()
+    # Finish the editor entrance before isolating the swatch gesture itself.
+    neighbour.element_handle().wait_for_element_state('stable')
+    before = neighbour.bounding_box()
+    tab.keyboard.press('Space')
+    assert tab.locator('#matsw0').input_value() == '#00aabb'
+    assert_choice_motion(tab, '.project-palette-chip', '::before')
+    assert primary.evaluate("""el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'
+        && getComputedStyle(el, '::before').borderStyle === 'solid'"""), 'Keyboard ring was replaced by the swatch cue'
+    assert selected.count() == 1 and primary.get_attribute('aria-pressed') == 'true'
+    after = neighbour.bounding_box()
+    assert after == before, f'Applying a colour moved the adjacent palette chip: {before} → {after}'
+    assert not tab.locator('.is-colour-transfer,.is-transfer-pop,.is-colour-traced,.swatch-wipe').count()
+    neighbour.click()
+    assert tab.evaluate("__choices.length === 2 && __choices[0].playState === 'idle'")
+    assert selected.count() == 1 and neighbour.get_attribute('aria-pressed') == 'true'
+    tab.evaluate("matInten(0, 1.4, true); matInten(0, 1.5, true); matColor(0,'#ffffff')")
+    assert tab.evaluate("__choices.length === 2 && __choices[1].playState === 'idle'")
+    assert not selected.count(), 'The pin followed an obsolete colour after a direct edit'
+    assert not tab.locator('.is-colour-traced,.swatch-wipe').count()
+    tab.evaluate("""() => {
+      const control = document.getElementById('settings-motion');
+      control.value = 'off'; control.dispatchEvent(new Event('change'));
+    }""")
+    primary.click()
+    assert selected.count() == 1 and primary.get_attribute('aria-pressed') == 'true'
+    palette.get_by_role('button', name='Harmonies', exact=True).click()
+    harmony = palette.locator('.project-palette-harmony-chips button').first
+    harmony.focus()
+    tab.keyboard.press('Enter')
+    assert harmony.evaluate("el => el.matches(':focus-visible') && el.getAttribute('aria-pressed') === 'true'")
+    assert tab.locator('#matsw0').input_value() == harmony.get_attribute('data-hex')
+    assert selected.count() == 1 and tab.evaluate("__choices.length === 2"), 'Off replayed the swatch detent'
+
 
 
 def _tray_keeps_the_saved_texture(tab):
@@ -246,6 +346,8 @@ def _tray_keeps_the_saved_texture(tab):
 
 
 def run_editor_improvements_checks(context, url, checks):
+    from lifecycle_browser_checks import check_technical_editors
+    check_technical_editors(context, url, checks)
     failures = []
     for scenario, description in (
         (_curve_history, 'Curve history tracks the latest save, protects in-flight saves and clears on reset'),
@@ -254,7 +356,7 @@ def run_editor_improvements_checks(context, url, checks):
         (_texture_inspector, 'Texture wipe aligns with the image, samples either side and supports scrollable 200% zoom'),
         (_hud_frame_and_external_texture_save, 'HUD frame presets toggle cleanly and a real external save stays in the correct texture and project'),
         (_tray_keeps_the_saved_texture, 'The Mod tray keeps edited pixels after deselect, reselect and refresh, and scopes them to the active project'),
-        (_project_palette, 'A failed project palette write does not claim to save a colour'),
+        (_project_palette, 'Palette write failure stays honest; one chosen outline follows keyboard picks, not scrubs or Off'),
     ):
         tab = context.new_page()
         errors = []

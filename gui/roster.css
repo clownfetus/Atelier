@@ -32,6 +32,7 @@
 #hero-roster .roster-skin[data-artwork-colour] .roster-skin-icon { box-shadow:0 0 0 2px var(--roster-skin-accent); }
 #hero-roster .roster-skin:not(:has(.roster-skin-icon))::before { content:'';width:3px;align-self:stretch;flex-shrink:0;margin-right:8px;border-radius:2px;background:var(--roster-skin-accent,transparent); }
 .roster-skin:hover { border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc); }
+.roster-skin[aria-busy="true"] { border-color:var(--acc);box-shadow:inset 0 -2px var(--acc);cursor:progress; }
 .roster-skin span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .roster-skin:has(.roster-skin-icon) { padding-left:4px; gap:8px; }
 .roster-skin-icon { width:26px; height:26px; flex:0 0 26px; border-radius:var(--studio-shape-full); object-fit:cover; object-position:center 20%; background:var(--bg3); }
@@ -40,7 +41,7 @@
 #hero-roster .roster-skins.show-fullskin .roster-skin { display:grid; grid-template-rows:84px auto; gap:4px; width:108px; padding:5px; text-align:center; }
 #hero-roster .roster-skins.show-fullskin .roster-skin::before { display:none; }
 #hero-roster .roster-skins.show-fullskin .roster-skin-icon { width:100%; height:84px; object-fit:contain; object-position:center; box-shadow:none; }
-#hero-roster .roster-skins.show-fullskin .roster-skin:not(:has(img)) span { grid-row:2; }
+#hero-roster .roster-skins.show-fullskin .roster-skin > span:only-child { grid-row:2; }
 /* Size (library-tools.js --card-w) scales heroes too: 156 Standard keeps the original 112px column. */
 .roster-strip {
   display:grid;
@@ -125,7 +126,9 @@
   box-shadow:inset 3px 0 0 var(--continue-colour);
   background:linear-gradient(90deg, color-mix(in srgb,var(--continue-colour) 12%,var(--bg2)) 0%, var(--bg2) 55%);
 }
-#continue-ribbon > img { width:48px; height:48px; flex:0 0 48px; object-fit:contain; background:var(--bg2); border:1px solid var(--border); border-radius:var(--studio-shape-small); }
+#continue-ribbon > :is(img, .continue-fallback) { width:48px; height:48px; flex:0 0 48px; object-fit:contain; background:var(--bg2); border:1px solid var(--border); border-radius:var(--studio-shape-small); }
+#continue-ribbon > .continue-fallback { display:grid; place-items:center; color:var(--muted); }
+#continue-ribbon > img + .continue-fallback { display:none; }
 #continue-ribbon > .btn { flex:0 0 auto; justify-content:center; }
 .hero-chip-art { width:32px; height:32px; flex:none; object-fit:contain; vertical-align:middle; }
 .crumb .hero-chip-art { margin-right:8px; }
@@ -180,7 +183,7 @@
 .continue-copy { flex:1; min-width:0; display:grid; gap:2px; }
 .continue-caption { color:var(--muted); font:var(--studio-type-detail); font-weight:500; }
 .continue-asset { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:var(--studio-type-body); font-weight:600; }
-.continue-meta { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; color:var(--muted); font:var(--studio-type-detail); }
+.continue-meta { display:flex; min-height:20px; align-items:center; flex-wrap:wrap; gap:4px 12px; color:var(--muted); font:var(--studio-type-detail); }
 .continue-identity { display:inline-flex; align-items:center; gap:8px; min-width:0; max-width:100%; }
 .continue-identity > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .continue-identity .hero-chip-art { width:20px; height:20px; }
@@ -294,4 +297,14 @@
   height:11px;
   border-radius:50%;
   border:1px solid color-mix(in srgb, var(--text) 24%, transparent);
+}
+
+/* Touch has no hover: keep the full costume label and its owner on the tile. */
+@media (hover:none) {
+  .roster-skin span { white-space:normal; overflow-wrap:anywhere; }
+  .roster-skin[aria-description], .workspace-hero[aria-description] { flex-wrap:wrap; }
+  .roster-skin[aria-description]::after, .workspace-hero[aria-description]::after {
+    content:attr(aria-description); display:block; flex-basis:100%;
+    font:var(--studio-type-detail); color:var(--muted); overflow-wrap:anywhere;
+  }
 }

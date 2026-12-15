@@ -23,7 +23,7 @@ import shutil
 import subprocess
 import tempfile
 
-from atelier import config, hostos, jobs, mod_inputs
+from atelier import config, hostos, jobs, mod_archive, mod_inputs
 from atelier.storage import atomic_json
 from atelier.tools import retoc_key_invocation, retoc_unpack_failures, uat
 
@@ -287,6 +287,26 @@ def _editability(kind, cls, game_rel, in_game):
     return True, 'add', None
 
 
+def _project_zip_inventory(source):
+    """Inspect names only. Never unpack, parse or trust a project received as a ZIP."""
+    if not source.lower().endswith('.zip') or not os.path.isfile(source):
+        return None
+    projects, sample, count = 0, [], 0
+    # Apply the same archive limits and regular-file checks as cooked mods.
+    for name, _size, regular, _blocks in mod_archive.entries(source):
+        if not regular:
+            continue
+        parts = name.replace('\\', '/').split('/')
+        if any(part in ('', '.', '..') or ':' in part or any(ord(c) < 32 for c in part) for part in parts):
+            continue
+        if len(parts) in (2, 3) and parts[-2:] == ['.atelier', 'project.json']:
+            projects += 1
+        count += 1
+        if len(sample) < 100:
+            sample.append('/'.join(parts)[:512])
+    return {'projects': projects, 'files': count, 'sample': sample} if projects else None
+
+
 def read_mod(source, unlock=None, selection=None):
     """Read one package, or return the available choices for a mixed input."""
     from atelier.inflight import key_lock
@@ -315,6 +335,9 @@ def read_mod(source, unlock=None, selection=None):
             jobs.progress('Finding mod packages…')
             packages = mod_inputs.catalog(source, children)
             if not packages:
+                inventory = _project_zip_inventory(source) if selection is None else None
+                if inventory:
+                    return {'ok': True, 'project_archive': inventory}
                 return {'ok': False, 'error': 'There is no .pak, .ucas or .utoc in this selection.'}
             if len(packages) > 1 and selection is None:
                 return {'ok': True, 'choices': [{'id': p.id, 'name': p.name} for p in packages]}

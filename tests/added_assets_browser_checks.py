@@ -8,6 +8,8 @@ from added_asset_fixtures import AssetTool, decode_png, image_bytes, package, me
 
 
 def run_added_asset_checks(page, context, url, report, checks):
+    from lifecycle_browser_checks import check_intakes
+    check_intakes(context, url, report, checks)
     from atelier import added_assets as A, config as C
     from atelier.handlers import custom_texture as CT, material as M, texture as T
     from atelier.web import browse as B

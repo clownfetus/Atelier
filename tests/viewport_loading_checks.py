@@ -8,15 +8,20 @@ ROOT = Path(__file__).resolve().parents[1]
 def run_viewport_loading_checks(page, context, url, report, checks):
     tab = context.new_page()
     errors, cancelled, requests, texture_requests = [], [], [], []
-    held = []
+    held, mesh_requests = [], []
     mode = ['materials']
     tab.on('pageerror',lambda error:errors.append(str(error)))
     def observed(request):
+        if '/api/skin_meshes?' in request.url:
+            mesh_requests.append(request.url)
         if request.url.endswith('/api/viewport_cancel'):
             cancelled.append(request.post_data_json['id'])
     tab.on('request',observed)
     tab.route('**/static/viewport.js',lambda route:route.fulfill(
         body=(ROOT/'gui/viewport.js').read_text(encoding='utf-8')+HOOK,content_type='text/javascript'))
+    tab.route('**/api/catalogue/library',lambda route:route.fulfill(json={'heroes':[{
+        'name':'Fixture Magik','path':'Characters/1029',
+        'skins':[{'name':'Fixture costume','path':'Characters/1029/1029001'}]}]}))
     tab.route('**/api/skin_meshes?*',lambda route:route.fulfill(json=[{
         'name':'Body','game_rel':'Characters/1029/1029001/Meshes/Body'}]))
     tab.route('**/api/idle_animations?*',lambda route:route.fulfill(json={'ok':True,'animations':[]}))
@@ -46,7 +51,10 @@ def run_viewport_loading_checks(page, context, url, report, checks):
             return tab.locator('#viewport-status .vp-load-status').count()
         backlight = tab.locator('#viewport-texture-backlight')
         effects = "(el) => { const s=getComputedStyle(el,'::before'); return [s.display,s.animationName,s.transform,s.filter]; }"
-        open_viewer()
+        tab.get_by_role('button',name='Fixture costume',exact=True).click()
+        tab.wait_for_function("/Loading materials|Loading textures/.test(document.getElementById('viewport-status').textContent)")
+        assert len(mesh_requests) == 1, mesh_requests
+        checks.append('A real roster click opens the viewer using one mesh discovery request')
         assert backlight.get_attribute('hidden') is not None
         first = requests[-1]
         tab.locator('#viewport-close').click()

@@ -82,7 +82,7 @@ Open **Mods** next to **Launch game** and click **Repair mods folder**. Choose *
 
 Click **Show report and copies** when it’s done. Try the copies in **Repaired** with the originals switched off. If two mods change the same material, look under **Needs review**.
 
-To fix the original files in place, tick **Replace original mods after fixing** and choose **Replace originals**. Atelier backs up each mod first. You can find the backups again in **Activity**.
+To fix the original files in place, tick **Replace original mods after fixing**. Check the count on **Back up and replace 2 mods** before clicking. It includes selected mods hidden by filters. Find the backups in **Activity**.
 
 - To check a download or another folder, go to **Menu → Repatch a mod**. You can also [link a missing texture yourself](docs/USER_GUIDE.md#repatch-one-package).
 - Want to edit it? [**Open a mod**](docs/USER_GUIDE.md#open-a-cooked-mod) works with the original and the repaired copy. Open the copy and tick the material and its textures together to keep the fix.

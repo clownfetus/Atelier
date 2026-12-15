@@ -123,7 +123,8 @@ class ShellTransitionsTest(unittest.TestCase):
         page = self.page
         page.add_style_tag(path=str(ROOT / 'gui' / 'style.css'))
         page.emulate_media(reduced_motion='reduce')
-        page.evaluate('window.AtelierJobs = {run: api}; openRepatcher()')
+        self.load_script('job-tools.js')
+        page.evaluate('window.atelierProject = () => "Fixture"; window.AtelierJobs.run = api; openRepatcher()')
         batch = page.get_by_role('button', name='Check folder')
         result = page.locator('#repatch-result')
         progress = result.get_by_role('progressbar', name='Mod packages checked')
@@ -311,6 +312,7 @@ class ShellTransitionsTest(unittest.TestCase):
         self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
         page = self.page
         page.evaluate('openRepatcher()')
+        page.get_by_role('button', name='One package').click()
         pick = page.locator('#repatch-pick')
         run = page.locator('#repatch-run')
         result = page.locator('#repatch-result')
@@ -319,6 +321,7 @@ class ShellTransitionsTest(unittest.TestCase):
         run.click()
         page.locator('#repatch-close').click()
         page.evaluate('openRepatcher()')
+        page.get_by_role('button', name='One package').click()
         pick.click()
         page.evaluate("reply(2, {ok:true, path:'current.pak'})")
         run.click()
@@ -332,6 +335,7 @@ class ShellTransitionsTest(unittest.TestCase):
         self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
         page = self.page
         page.evaluate('openRepatcher()')
+        page.get_by_role('button', name='One package').click()
         page.get_by_role('button', name='Choose folder…').click()
         self.assertEqual(page.evaluate('JSON.parse(pending[0].options.body)'), {'folder': True})
         page.evaluate("""reply(0, {ok: true, path: 'Mixed', packages: [
@@ -394,7 +398,7 @@ class ShellTransitionsTest(unittest.TestCase):
           packages:[{id:'outfit',name:'outfit.utoc',ready:true,issues:[]}]})""")
         replace.focus()
         page.keyboard.press('Space')
-        expect(page.get_by_role('button', name='Replace originals')).to_be_enabled()
+        expect(page.get_by_role('button', name='Back up and replace 1 mod', exact=True)).to_be_enabled()
         page.keyboard.press('Space')
         save.click()
         self.assertEqual(page.evaluate('JSON.parse(pending[1].options.body)'),
@@ -423,7 +427,7 @@ class ShellTransitionsTest(unittest.TestCase):
         page.locator('#repatch-replace-folder').check()
         first = page.get_by_role('checkbox', name='A/Cape.utoc')
         first.uncheck()
-        fix = page.get_by_role('button', name='Replace originals')
+        fix = page.get_by_role('button', name='Back up and replace 1 mod', exact=True)
         fix.click()
         page.evaluate("""reply(1, {ok:false,error:'Close Marvel Rivals before fixing mods.'})""")
         expect(page.locator('#repatch-result')).to_contain_text('Close Marvel Rivals')
@@ -477,9 +481,13 @@ class ShellTransitionsTest(unittest.TestCase):
         page.locator('#repatch-pick-folder').click()
         page.evaluate("""reply(1, {ok:true,path:'Chosen',packages:[{id:'first',name:'Test',can_replace:true}]})""")
         expect(fix).to_be_disabled()
+        expect(fix).to_have_accessible_description('Folder changed. Check the folder again.')
         expect(replace).not_to_be_checked()
+        page.get_by_role('button', name='One package').click()
         page.locator('#repatch-replace').check()
         page.locator('#repatch-stage').check()
+        page.get_by_role('button', name='Installed mods').click()
+        expect(page.locator('#repatch-replace')).not_to_be_checked()
         check.click()
         self.assertEqual(page.evaluate('JSON.parse(pending[2].options.body)'),
                          {'folder_repair': True, 'folder_action': 'check', 'path': 'Chosen'})
@@ -487,7 +495,7 @@ class ShellTransitionsTest(unittest.TestCase):
           packages:[{id:'fixed',name:'fixed.utoc',ready:true,issues:[]}]})""")
         expect(fix).to_have_text('Save copies')
         replace.check()
-        expect(fix).to_have_text('Replace originals')
+        expect(fix).to_have_text('Back up and replace 1 mod')
         fix.click()
         self.assertEqual(page.evaluate('JSON.parse(pending[3].options.body)'),
                          {'folder_repair': True, 'folder_action': 'fix', 'path': 'Chosen',
@@ -509,6 +517,7 @@ class ShellTransitionsTest(unittest.TestCase):
         replace = page.locator('#repatch-replace-folder')
         replace.check()
         expect(page.locator('#repatch-fix-folder')).to_be_enabled()
+        page.get_by_role('button', name='One package').click()
         page.locator('.repatch-repair-options summary').click()
         page.locator('#repatch-kawaii-json').fill('invalid')
         page.locator('#repatch-run').click()
@@ -521,6 +530,7 @@ class ShellTransitionsTest(unittest.TestCase):
         self.load_panel('repatch', 'repatcher.js', 'Open a mod: a page on the identity ground')
         page = self.page
         page.evaluate('openRepatcher()')
+        page.get_by_role('button', name='One package').click()
         page.locator('#repatch-pick').click()
         page.evaluate("""reply(0, {ok:true, path:'Mod.zip', packages:[
             {id:'first', name:'Outfit'}, {id:'other', name:'Cape'}]})""")
@@ -546,6 +556,7 @@ class ShellTransitionsTest(unittest.TestCase):
         page = self.page
         page.set_viewport_size({'width': 1024, 'height': 768})
         page.evaluate('openRepatcher()')
+        page.get_by_role('button', name='One package').click()
         page.get_by_role('button', name='Choose folder…').click()
         page.evaluate("""reply(0, {ok: true, path: 'Mixed', packages: [
             {id: 'first', name: 'outfit.utoc', can_replace: true, replace_token: 'original-outfit'},

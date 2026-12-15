@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createCaptureHandoff } from './viewport-capture-handoff.js';
 import { createViewportPicking } from './viewport-picking.js';
 import { createViewportEffects } from './viewport-effects.js';
 import { createGalleryStage } from './viewport-gallery-stage.js';
@@ -13,6 +14,7 @@ const directions = {perspective:[.32,.10,1], front:[0,0,1], back:[0,0,-1], left:
 // Presentation owns disposable variants, never the model's editable materials or project files.
 export function createViewportInspection(api) {
   const {renderer, scene, camera, controls, grid, modelRoot, lights, invalidate} = api;
+  const handoffs = createCaptureHandoff(api);
   let view = 'perspective', fitOnResize = true, wireframe = false, showGrid = true;
   let gameGrid = false;
   const gameStage = createGalleryStage($('viewport-stage'), refresh, () => reducedMotion.matches, api.beginGalleryLoad);
@@ -549,6 +551,7 @@ export function createViewportInspection(api) {
   function syncComparisonChrome() {
     const visible = comparison === 'wipe' && !showcaseMode;
     $('viewport-comparison').hidden = !visible;
+    if (!visible) clearComparisonPin();
     proof.hidden = !visible;
     const {data, edited} = api.materials();
     const part = api.selectedPart?.();
@@ -625,11 +628,19 @@ export function createViewportInspection(api) {
     syncProofDisclosure();
   }
 
+  function clearComparisonPin() {
+    window.AtelierMotion?.choiceDetent?.clear($('viewport-comparison'));
+  }
+
   function setComparison(mode) {
+    const entered = mode === 'wipe' && comparison !== mode;
     invalidate();
     comparison = mode;
     for (const value of ['edited','original','wipe']) $('viewport-' + value).setAttribute('aria-pressed', String(value === mode));
     syncComparisonChrome();
+    if (entered && !$('viewport-comparison').hidden) {
+      window.AtelierMotion?.choiceDetent?.mark($('viewport-comparison'), $('viewport-wipe-line'));
+    }
     api.comparisonChanged?.();
   }
 
@@ -748,7 +759,7 @@ export function createViewportInspection(api) {
     try {
       await loadOriginals();
       if (request !== requestedMode || stamp !== revision) return;
-      setComparison(mode); $('viewport-status').textContent = mode === 'wipe' ? 'Original ← drag divider → Edited' : 'Original game textures and materials';
+      setComparison(mode); $('viewport-status').textContent = mode === 'wipe' ? 'Original ← drag → Edited · 0 centres the split' : 'Original game textures and materials';
     } catch (error) {
       if (stamp === revision && request === requestedMode) api.notify(`Comparison unavailable: ${error.message}`, 'warning');
     }
@@ -1027,18 +1038,22 @@ export function createViewportInspection(api) {
   $('viewport-backdrop-color').addEventListener('input',backdrop); applyLighting($('viewport-lighting').value);
   for (const mode of ['edited','original','wipe']) $('viewport-' + mode).addEventListener('click', () => chooseComparison(mode));
   $('viewport-regions').addEventListener('click', toggleRegions);
+  $('viewport-wipe-range').addEventListener('pointerdown', clearComparisonPin);
   $('viewport-wipe-range').addEventListener('input', event => {
+    clearComparisonPin();
     $('viewport-comparison').style.setProperty('--wipe', event.target.value + '%');
     invalidate();
   });
   const wipeLine = $('viewport-wipe-line');
+  window.AtelierCompare?.bind({original:$('viewport-original'), edited:$('viewport-edited'),
+    compare:$('viewport-wipe'), range:$('viewport-wipe-range'), handle:wipeLine, surfaces:[$('viewport-canvas')]});
   const moveWipe = event => {
     const rect = $('viewport-stage').getBoundingClientRect();
     const percent = Math.round(Math.max(0,Math.min(100,(event.clientX-rect.left)/rect.width*100)));
     $('viewport-wipe-range').value = String(percent); $('viewport-comparison').style.setProperty('--wipe',percent+'%');
     invalidate();
   };
-  wipeLine.addEventListener('pointerdown',event=>{wipeLine.setPointerCapture(event.pointerId);moveWipe(event);event.preventDefault();});
+  wipeLine.addEventListener('pointerdown',event=>{clearComparisonPin();wipeLine.setPointerCapture(event.pointerId);moveWipe(event);event.preventDefault();});
   wipeLine.addEventListener('pointermove',event=>{if(wipeLine.hasPointerCapture(event.pointerId)) moveWipe(event);});
   wipeLine.addEventListener('pointerup',event=>{if(wipeLine.hasPointerCapture(event.pointerId)) wipeLine.releasePointerCapture(event.pointerId);});
   $('viewport-expand').addEventListener('click', () => {
@@ -1108,10 +1123,25 @@ export function createViewportInspection(api) {
     camera.updateProjectionMatrix();
   }
 
+  // Final status can add or remove the View output row. Measure that final
+  // layout without auto-fitting over the orbit we just restored; a later
+  // window resize must still honour the user's ordinary fit setting.
+  function finishCapture(handoff) {
+    const fit = fitOnResize;
+    fitOnResize = false;
+    try {
+      handoff.finish();
+      api.resize();
+    } finally {
+      fitOnResize = fit;
+    }
+  }
+
   async function captureTurnaroundSheet() {
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
     const controller = new AbortController(); capture = controller;
+    const handoff = handoffs.begin('Turnaround sheet', controller);
     $('viewport-capture-menu').open = false; $('viewport-capture-cancel').hidden = false;
     $('viewport-tools').inert = true; $('viewport-inspect-tools').inert = true;
     $('viewport-materials').inert = true;
@@ -1128,8 +1158,7 @@ export function createViewportInspection(api) {
       near:camera.near, far:camera.far, fitOnResize, enabled:controls.enabled, min:controls.minDistance, max:controls.maxDistance};
     const animationState = api.pauseAnimation?.();
     controls.enabled = false; clearHover();
-    let completed = false;
-    api.notify('Capturing turnaround sheet…');
+    handoff.progress('Capturing turnaround sheet…');
     try {
       const tile = 720, pad = 24, gap = 16, footer = 108;
       const sheetW = pad * 2 + tile * 2 + gap;
@@ -1211,10 +1240,9 @@ export function createViewportInspection(api) {
       }
 
       const blob = await toBlob(sheet, 'image/png');
-      if (!controller.signal.aborted) download(blob, '-turnaround.png');
-      completed = !controller.signal.aborted;
+      handoff.deliver(blob, '-turnaround.png');
     } catch (error) {
-      if (error.name !== 'AbortError') api.notify(`Turnaround sheet could not be created. ${error.message}`, 'error');
+      handoff.fail(error);
     }
     finally {
       const damping = controls.enableDamping; controls.enableDamping = false; controls.update();
@@ -1231,9 +1259,8 @@ export function createViewportInspection(api) {
       $('viewport-blender-btn').disabled = blenderDisabled;
       if ($('viewport-blender-send')) $('viewport-blender-send').disabled = liveDisabled;
       $('viewport-expand').disabled = false;
-      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh(); api.resize();
-      if (controller.signal.aborted) api.notify('Capture cancelled');
-      else if (completed) api.notify('Turnaround sheet ready', 'success');
+      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh();
+      finishCapture(handoff);
     }
   }
 
@@ -1247,30 +1274,29 @@ export function createViewportInspection(api) {
     try{renderer.setPixelRatio(1);renderer.setSize(size,size,false);camera.aspect=1;camera.updateProjectionMatrix();frame(true);render(true,true,true);return posterCanvas(size,0,true,true);}
     finally{controls.enableDamping=false;camera.position.copy(saved.position);camera.up.copy(saved.up);controls.target.copy(saved.target);camera.aspect=saved.aspect;camera.near=saved.near;camera.far=saved.far;controls.minDistance=saved.min;controls.maxDistance=saved.max;controls.update();controls.enableDamping=saved.damping;fitOnResize=saved.fit;camera.updateProjectionMatrix();renderer.setPixelRatio(ratio);renderer.setSize(dimensions.x,dimensions.y,false);api.resumeAnimation?.(animationState);api.resize();}
   }
-  function download(blob, extension) {
-    const url = URL.createObjectURL(blob), anchor = document.createElement('a');
-    anchor.href = url; anchor.download = ($('viewport-capture-name').value.trim() || $('viewport-title').textContent).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,100) + extension;
-    anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
-  }
-
   async function captureGalactaPortrait() {
     const button = $('viewport-galacta-portrait');
-    if (button.disabled || button.dataset.saving) return;
+    if (capture || button.disabled || button.dataset.saving || !api.ready() || bounds().isEmpty()) return;
     const duo = showcaseDuo?.state();
     if (duo?.active || duo?.loading) {
       api.notify('Switch to Single model before capturing a skin portrait.', 'warning');
       return;
     }
     button.dataset.saving = 'true';
+    const controller = new AbortController();
+    const handoff = handoffs.begin('Galacta portrait', controller);
     try {
       const portrait = cardPoster(684);
-      if (!portrait) return;
+      if (!portrait) { controller.abort(); return; }
+      capture = controller;
       const blob = await toBlob(portrait, 'image/png');
-      download(blob, '-galacta-portrait.png');
+      handoff.deliver(blob, '-galacta-portrait.png');
     } catch (error) {
-      api.notify(error.message || 'Could not capture the Galacta portrait.', 'error');
+      handoff.fail(error);
     } finally {
+      capture = null;
       delete button.dataset.saving;
+      finishCapture(handoff);
     }
   }
 
@@ -1278,6 +1304,7 @@ export function createViewportInspection(api) {
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
     const controller = new AbortController(); capture = controller;
+    const handoff = handoffs.begin(turntable ? 'Turntable' : shareCard ? 'Share card' : 'Poster', controller);
     $('viewport-capture-menu').open = false; $('viewport-capture-cancel').hidden = false;
     $('viewport-tools').inert = true; $('viewport-inspect-tools').inert = true;
     $('viewport-materials').inert = true;
@@ -1294,9 +1321,7 @@ export function createViewportInspection(api) {
       near:camera.near, far:camera.far, fitOnResize, enabled:controls.enabled, min:controls.minDistance, max:controls.maxDistance};
     const animationState = api.pauseAnimation?.();
     controls.enabled = false; clearHover();
-    const captureType = turntable ? 'Turntable' : shareCard ? 'Share card' : 'Poster';
-    let completed = false;
-    api.notify(`Capturing ${captureType.toLowerCase()}…`);
+    handoff.progress(`Capturing ${turntable ? 'turntable' : shareCard ? 'share card' : 'poster'}…`);
     try {
       const width = turntable ? 720 : 1400;
       renderer.setPixelRatio(1); renderer.setSize(width,width,false); camera.aspect = 1; camera.updateProjectionMatrix(); frame(true);
@@ -1315,20 +1340,19 @@ export function createViewportInspection(api) {
         if (turntable) {
           const length = new Uint8Array(4); new DataView(length.buffer).setUint32(0,blob.size,true);
           frames.push(length,blob);
-          api.notify(`Capturing ${i+1} of 48 turntable frames…`);
-        } else if (!controller.signal.aborted) download(blob, shareCard ? '-share-card.png' : '.png');
+          handoff.progress(`Capturing ${i+1} of 48 turntable frames…`);
+        } else handoff.deliver(blob, shareCard ? '-share-card.png' : '.png');
         await new Promise(requestAnimationFrame);
       }
       if (turntable) {
-        api.notify('Encoding turntable…');
+        handoff.progress('Encoding turntable…');
         const result = await api.fetch('/api/showcase_webp', {method:'POST', headers:{'Content-Type':'application/octet-stream'}, body:new Blob(frames), signal:controller.signal});
         if (!result.ok) throw Error((await result.json()).error || 'Turntable encoding failed');
         const blob = await result.blob();
-        if (!controller.signal.aborted) download(blob, '.webp');
+        handoff.deliver(blob, '.webp');
       }
-      completed = !controller.signal.aborted;
     } catch (error) {
-      if (error.name !== 'AbortError') api.notify(`${captureType} could not be created. ${error.message}`, 'error');
+      handoff.fail(error);
     }
     finally {
       const damping = controls.enableDamping; controls.enableDamping = false; controls.update();
@@ -1345,15 +1369,15 @@ export function createViewportInspection(api) {
       $('viewport-blender-btn').disabled = blenderDisabled;
       if ($('viewport-blender-send')) $('viewport-blender-send').disabled = liveDisabled;
       $('viewport-expand').disabled = false;
-      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh(); api.resize();
-      if (controller.signal.aborted) api.notify('Capture cancelled');
-      else if (completed) api.notify(`${captureType} ready`, 'success');
+      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh();
+      finishCapture(handoff);
     }
   }
   async function captureTurntableWebm() {
     if (capture || bounds().isEmpty() || !api.ready()) return;
     finishCamera();
     const controller = new AbortController(); capture = controller;
+    const handoff = handoffs.begin('WebM turntable', controller);
     $('viewport-capture-menu').open = false; $('viewport-capture-cancel').hidden = false;
     $('viewport-tools').inert = true; $('viewport-inspect-tools').inert = true;
     $('viewport-materials').inert = true;
@@ -1370,8 +1394,7 @@ export function createViewportInspection(api) {
       near:camera.near, far:camera.far, fitOnResize, enabled:controls.enabled, min:controls.minDistance, max:controls.maxDistance};
     const animationState = api.pauseAnimation?.();
     controls.enabled = false; clearHover();
-    let completed = false;
-    api.notify('Recording WebM turntable…');
+    handoff.progress('Recording WebM turntable…');
     try {
       const mod = await import('./viewport-showcase-compare.js');
       const width = 720;
@@ -1391,13 +1414,12 @@ export function createViewportInspection(api) {
           const frameCanvas = posterCanvas(width, 80);
           ctx.clearRect(0, 0, width, width);
           ctx.drawImage(frameCanvas, 0, 0, width, width);
-          if (i % 6 === 0) api.notify(`Recording ${i + 1} of ${total} video frames…`);
+          if (i % 6 === 0) handoff.progress(`Recording ${i + 1} of ${total} video frames…`);
         },
       });
-      if (!controller.signal.aborted) download(blob, '-turntable.webm');
-      completed = !controller.signal.aborted;
+      handoff.deliver(blob, '-turntable.webm');
     } catch (error) {
-      if (error.name !== 'AbortError') api.notify(`WebM turntable could not be created. ${error.message}`, 'error');
+      handoff.fail(error);
     } finally {
       const damping = controls.enableDamping; controls.enableDamping = false; controls.update();
       camera.position.copy(saved.position); camera.up.copy(saved.up); controls.target.copy(saved.target);
@@ -1413,9 +1435,8 @@ export function createViewportInspection(api) {
       $('viewport-blender-btn').disabled = blenderDisabled;
       if ($('viewport-blender-send')) $('viewport-blender-send').disabled = liveDisabled;
       $('viewport-expand').disabled = false;
-      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh(); api.resize();
-      if (controller.signal.aborted) api.notify('Capture cancelled');
-      else if (completed) api.notify('WebM turntable ready', 'success');
+      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh();
+      finishCapture(handoff);
     }
   }
 
@@ -1423,14 +1444,14 @@ export function createViewportInspection(api) {
     if (capture || bounds().isEmpty() || !api.ready() || !window.AtelierMotion?.composeSpecSheet) return;
     finishCamera();
     const controller = new AbortController(); capture = controller;
+    const handoff = handoffs.begin('Spec sheet', controller);
     $('viewport-capture-menu').open = false; $('viewport-capture-cancel').hidden = false;
     const size = renderer.getSize(new THREE.Vector2()), ratio = renderer.getPixelRatio();
     const saved = {position:camera.position.clone(), up:camera.up.clone(), target:controls.target.clone(), aspect:camera.aspect,
       near:camera.near, far:camera.far, fitOnResize, enabled:controls.enabled, min:controls.minDistance, max:controls.maxDistance};
     const animationState = api.pauseAnimation?.();
     controls.enabled = false; clearHover();
-    let completed = false;
-    api.notify('Composing spec sheet…');
+    handoff.progress('Composing spec sheet…');
     try {
       const rw = 1000, rh = 810;
       renderer.setPixelRatio(1); renderer.setSize(rw, rh, false);
@@ -1449,10 +1470,9 @@ export function createViewportInspection(api) {
         counts,
       });
       const blob = await toBlob(sheet, 'image/png');
-      if (!controller.signal.aborted) download(blob, '-spec-sheet.png');
-      completed = !controller.signal.aborted;
+      handoff.deliver(blob, '-spec-sheet.png');
     } catch (error) {
-      if (error.name !== 'AbortError') api.notify(`Spec sheet could not be created. ${error.message}`, 'error');
+      handoff.fail(error);
     } finally {
       const damping = controls.enableDamping; controls.enableDamping = false; controls.update();
       camera.position.copy(saved.position); camera.up.copy(saved.up); controls.target.copy(saved.target);
@@ -1461,9 +1481,8 @@ export function createViewportInspection(api) {
       camera.updateProjectionMatrix(); controls.enabled = saved.enabled; fitOnResize = saved.fitOnResize;
       renderer.setPixelRatio(ratio); renderer.setSize(size.x, size.y, false);
       capture = null; api.resumeAnimation?.(animationState);
-      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh(); api.resize();
-      if (controller.signal.aborted) api.notify('Capture cancelled');
-      else if (completed) api.notify('Spec sheet ready', 'success');
+      $('viewport-capture-cancel').hidden = true; api.refreshEdits?.(); refresh();
+      finishCapture(handoff);
     }
   }
   $('viewport-poster').addEventListener('click', () => captureShowcase(false));
@@ -1500,7 +1519,7 @@ export function createViewportInspection(api) {
     if (uvOpen) openUV();
     setShowcase(false);
     setLoading(false);
-    capture?.abort(); clearMaterials(); view = 'perspective'; $('viewport-view').value = view;
+    capture?.abort(); handoffs.reset(); clearMaterials(); view = 'perspective'; $('viewport-view').value = view;
     fitOnResize = true; $('viewport-capture-name').value = $('mod-name-input')?.value.trim() || $('viewport-title').textContent;
     $('viewport-capture-menu').open = false; refresh();
   }
@@ -1509,7 +1528,7 @@ export function createViewportInspection(api) {
     $('viewport-overlay').classList.add('active');
     requestAnimationFrame(() => { if ($('viewport-overlay').classList.contains('active')) renderer.domElement.focus({preventScroll:true}); });
   }
-  function closed() { pinnedProof = null; syncComparisonChrome(); gameStage.use(''); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
+  function closed() { pinnedProof = null; syncComparisonChrome(); gameStage.use(''); clearUV(); meshQa?.clearAll(); showcaseDuo?.clear(); capture?.abort(); handoffs.reset(); finishCamera(false); if (opener?.isConnected) opener.focus({preventScroll:true}); }
   function keydown(event) {
     if (event.defaultPrevented || document.querySelector('#material-overlay.active')) return;
     if (event.key === 'Tab') {
