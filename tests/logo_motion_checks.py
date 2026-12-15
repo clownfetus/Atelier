@@ -1,4 +1,4 @@
-"""The header logo's entrance in the real app: once on launch, then the still mark. Never writes project data."""
+"""A single startup entrance and deliberate North Star replay in the real app."""
 from pathlib import Path
 
 from scripts import brand_mark
@@ -10,7 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
   window.logoEntrances = 0;
   new MutationObserver(records => {
     for (const record of records) for (const node of record.addedNodes)
-      if (node.nodeType === 1 && node.parentElement?.matches('.studio-brand')) logoEntrances++;
+      if (node.nodeType === 1 && node.matches('[data-glyph-entrance]')) logoEntrances++;
   }).observe(document.querySelector('.studio-brand'), {childList: true});
   window.logoLabel = () => document.querySelector('.studio-wordmark').getBoundingClientRect().x;
   window.logoLabelBefore = logoLabel();
@@ -53,18 +53,29 @@ def run_logo_motion_checks(page, context, url, report, checks):
         tab.wait_for_function(f"!document.querySelector('{ENTRANCE}')", timeout=4000)
         assert tab.evaluate(STILL), 'The still mark did not come back'
         assert abs(tab.evaluate('logoLabel() - logoLabelBefore')) < .5, 'The wordmark moved'
-        assert tab.locator('.studio-brand').get_attribute('role') == 'img'
-        assert tab.locator('.studio-brand').get_attribute('aria-label') == 'Atelier'
-        tab.locator('.studio-brand').click(force=True)
+        brand = tab.get_by_role('button', name='Atelier. Replay logo assembly', exact=True)
+        replay = brand.locator('canvas.north-star-replay')
+        assert brand.get_attribute('tabindex') == '0'
+        brand.click(force=True)
+        replay.wait_for(state='visible')
+        replay.wait_for(state='hidden', timeout=4000)
+        assert tab.evaluate(STILL)
+        brand.focus()
+        brand.press('Enter')
+        replay.wait_for(state='visible')
+        brand.press('Escape')
+        replay.wait_for(state='hidden')
+        assert brand.evaluate('el => document.activeElement === el')
+        assert abs(tab.evaluate('logoLabel() - logoLabelBefore')) < .5, 'Replay moved the wordmark'
         tab.evaluate("AtelierLogoEntranceUI.start(); document.dispatchEvent(new Event('atelier:navigation')); document.dispatchEvent(new Event('atelier:project-changed'))")
         tab.wait_for_timeout(100)
-        assert tab.evaluate('logoEntrances') == 1, 'Clicking or navigating replayed the entrance'
+        assert tab.evaluate('logoEntrances') == 1, 'Replay or navigation restarted the startup entrance'
         tab.screenshot(path=str(report / 'logo-startup-light.png'))
         tab.evaluate("document.documentElement.dataset.theme='dark'")
         tab.wait_for_timeout(250)
         tab.screenshot(path=str(report / 'logo-startup-dark.png'))
         assert not errors, errors
-        checks.append('Logo entrance runs once without waiting on configuration, holds the mark size and wordmark position, hands over to the still mark, and clicking no longer replays it')
+        checks.append('Logo entrance runs once without waiting on configuration, holds the mark size and wordmark position, hands over to the still mark, and click or Enter replays the separate North Star without moving the wordmark')
     finally:
         for route in pending_config:
             try:
@@ -149,6 +160,10 @@ def run_logo_motion_checks(page, context, url, report, checks):
                 if mode == 'hidden':
                     quiet.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); AtelierLogoEntranceUI.start()")
                     assert quiet.evaluate('logoEntrances') == 0
+            if mode == 'reduced':
+                quiet.wait_for_function("document.querySelector('.studio-brand').getAttribute('role') === 'img'")
+                quiet.locator('.studio-brand').click(force=True)
+                assert not quiet.locator('canvas.north-star-replay').is_visible()
             if mode != 'mark-error':
                 quiet.wait_for_function(STILL, timeout=4000)
             else:
