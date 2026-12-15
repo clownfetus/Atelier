@@ -21,11 +21,11 @@
     const accept=document.createElement('button'); accept.id='atelier-confirm-ok'; accept.className='btn primary'+(tone==='danger'?' danger':''); accept.textContent=confirmLabel;
     cancel.dataset.purpose = 'close';
     accept.dataset.purpose = tone === 'danger' ? 'risk' : 'commit';
+    actions.append(cancel,accept); panel.append(heading,text,actions);
     if (review) {
       accept.disabled = true;
       actions.before(review.element);
     }
-    actions.append(cancel,accept); panel.append(heading,text,actions);
     const ownerOverlay = owner?.closest('.overlay.active');
     const inline = ownerOverlay && owner.getClientRects().length && !owner.hidden;
     const held = [];
