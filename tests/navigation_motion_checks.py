@@ -89,7 +89,11 @@ def _settings_tabs(page):
     body = page.locator('#settings-panel')
     expect(page.locator('#setup-loading')).to_have_attribute('aria-busy', 'false')
     body.wait_for()
-    page.locator('#setup-dialog').evaluate("el => Promise.allSettled(el.getAnimations().map(a => a.finished))")
+    # Wait only for finite entrance effects. Some skins put a continuous
+    # decorative pseudo-element on this surface; it has no finished promise.
+    page.wait_for_function("""() => !document.getElementById('setup-dialog').getAnimations()
+      .some(a => Number.isFinite(a.effect.getComputedTiming().endTime) && a.playState !== 'finished')
+    """, timeout=3000)
     tabs = page.locator('#settings-tabs')
     about = page.locator('#settings-tab-about')
     initial = tabs.bounding_box()['y']
@@ -108,7 +112,9 @@ def _settings_tabs(page):
     assert page.evaluate("tabFrames.length === 1 && parseFloat(tabFrames[0]) > 0"), page.evaluate("tabFrames")
     # Steady-state direction only. Interruptions resume the current pose
     # instead of snapping to a fresh left edge (runtime_responsiveness_checks).
-    body.evaluate("el => Promise.allSettled(el.getAnimations().map(a => a.finished))")
+    page.wait_for_function("""() => !document.getElementById('settings-panel').getAnimations()
+      .some(a => a.effect.getKeyframes()[0]?.translate && a.playState !== 'finished')
+    """, timeout=3000)
     page.locator('#settings-tab-all').click()
     assert body.evaluate('el => el.scrollTop') == saved
     assert page.evaluate("tabFrames.length === 2 && parseFloat(tabFrames[1]) < 0")
