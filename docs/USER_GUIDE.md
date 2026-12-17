@@ -618,15 +618,26 @@ the texture in the **Mod tray** and choose **Review mod**.
 
 ### Material parameters
 
-In **Textures**, select a **Colour ID** card to open its linked material.
-If several materials share the mask, choose the one you want each time.
-Check the full path to distinguish gameplay and Lobby materials with the same
-name. You can also find the matching thumbnail in **Materials**. Opening either
-card leaves the Mod tray unchanged. Saving adds only the material.
+Open **Materials** to see up to six colours on each thumbnail. They load in
+the background without adding anything to the Mod tray. A Colour ID mask
+appears above the colours. These are the material’s own values, so lighting
+and textures can change how they look on the model.
 
-Edit grouped surface colours, dye regions and scalar values. Compare against
-the project’s saved values or **Game original**, restore individual values and
-save when ready.
+In **Textures**, select a **Colour ID** card to open its linked material.
+If several materials share the mask, choose the one you want. Hover over the
+little chain to see whether a texture is shared, opens a linked material or
+is needed by a material in the Mod tray.
+
+1. Open the Gameplay material and edit its colours, dye regions or sliders.
+   Compare with **Game original** or restore individual values if needed.
+2. When Atelier finds the same material in this skin’s **Lobby** folder,
+   **Also save to Lobby** is ticked. Untick it for a Gameplay-only edit.
+3. **Save changes** copies just the changed values that match in Lobby.
+   Check both paths in the Mod tray and tick both to export them together.
+
+Editing the Lobby file directly leaves Gameplay alone. Restoring game defaults,
+replacing a material, assigning a texture and changing the dye switch apply
+only to the material you have open.
 
 To paint the whole texture, switch on **Paint the texture directly**.
 **Texture slots** opens below the switch. Choose **Use my own image…** next

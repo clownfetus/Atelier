@@ -31,8 +31,11 @@ def _edited_colors(game_rel):
 
 def _edited_swatches(game_rel, limit=6):
     """An edited material's colours for its card. Distinct colours only, in parameter order."""
+    return material_swatches(_edited_colors(game_rel), limit)
+
+def material_swatches(colours, limit=6):
     out = []
-    for color in _edited_colors(game_rel) or []:
+    for color in colours or []:
         value = _swatch_hex(color['rgba'])
         if value not in out:
             out.append(value)

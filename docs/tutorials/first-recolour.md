@@ -81,6 +81,10 @@ startup. Check the loader installation if you missed it.
 
 ## Where to go next
 
+If you’re editing a material, open the skin’s **Materials** folder and use
+the thumbnail colours to find the part. Leave **Also save to Lobby** ticked
+to copy matching changes when you save. [Check both materials before exporting](../USER_GUIDE.md#material-parameters).
+
 To keep matching colours together, open **Mod tray actions (…) → Linked
 colours** and name a swatch. Tick two saved regions, choose **Review changes**
 and check the paths before saving. [Change or unlink the swatch](../USER_GUIDE.md#linked-colours).

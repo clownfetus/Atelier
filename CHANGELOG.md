@@ -14,6 +14,8 @@ The app, installers and update checker identify each release by its full number,
 
 ### Textures and materials
 
+- **You only have to edit the material once.** If the same skin has a matching material in the Lobby folder, saving your Gameplay colours and sliders updates that one too. Untick **Also save to Lobby** if you want them to look different.
+- You can see the colours on the thumbnails as soon as you open **Materials**. They load in the background. Look for the little chain next to linked textures.
 - **Click a Colour ID texture to open the material that uses it.** If there’s more than one, you can pick the one you want. **Paint the texture directly** lets you use your own image and keeps your dye colours for when you switch back. Other materials using the same mask can look undyed too.
 - **Change a shared texture on just one costume.** Select the texture slot in Assembly and choose **Make private**. Include the new texture and its material when you export. If you’ve edited the original as well, untick it in the Mod tray.
 - **Link colours across your mod.** Open **Mod tray actions → Linked colours** and tick the saved texture regions, material colours and effect points you want to change together. You can unlink them later and keep the colour.

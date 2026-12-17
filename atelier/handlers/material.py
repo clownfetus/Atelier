@@ -903,8 +903,85 @@ def first_edit_document(game_rel):
     return _original_document(game_rel)
 
 
-def save_material(game_rel, colors, scalars):
+def lobby_material(game_rel):
+    """Resolve only the installed sibling in the same costume's Materials tree."""
+    from atelier.index import index_lookup
+    parts = game_rel.lower().split("/")
+    if (len(parts) < 5 or parts[0] != "characters" or len(parts[1]) != 4 or not parts[1].isdigit()
+            or len(parts[2]) != 7 or not parts[2].isdigit() or not parts[2].startswith(parts[1])
+            or not parts[-1].startswith("mi_") or "lobby" in parts
+            or not {"materials", "material"}.intersection(parts[3:-1])):
+        return None
+    lookup = index_lookup()
+    source = lookup.get(game_rel.lower() + ".uasset")
+    if not source or source[2].rstrip("/") != "Marvel/Content/Marvel":
+        return None
+    # Preserve subfolders, including character forms and weapon folders.
+    matches = []
+    for n in range(4, len(parts)):
+        if parts[n - 1] in ("materials", "material") or n == len(parts) - 1:
+            key = "/".join(parts[:n] + ["lobby"] + parts[n:]) + ".uasset"
+            entry = lookup.get(key)
+            if entry and entry[2] == source[2]:
+                matches.append(entry[0][:-7])
+    return matches[0] if len(matches) == 1 else None
+
+
+def _material_change(game_rel):
+    """Snapshot the actual file used for editing, including older flat projects."""
+    root = get_import_root()
+    path = next((Path(base + ".json") for base in (project_base(game_rel), project_base_legacy(game_rel))
+                 if os.path.isfile(base + ".json")), None)
+    if path is None:
+        return {"path": game_rel + ".json", "before": None, "data": _original_document(game_rel)}
+    raw = path.read_bytes()
+    document = json.loads(raw)
+    if _holds_nothing(document):
+        document = _original_document(game_rel)
+    return {"path": os.path.relpath(path, root).replace("\\", "/"),
+            "before": hashlib.sha256(raw).hexdigest(), "data": _require_decoded(document, game_rel)}
+
+
+def _save_with_lobby(game_rel, colors, scalars):
+    from atelier.handlers.material_rebuild import parameter_values, transfer_parameters
+    lobby = lobby_material(game_rel)
+    if not lobby:
+        raise ValueError("The matching Lobby material is unavailable. Untick Also save to Lobby to save Gameplay alone.")
+    gameplay = _material_change(game_rel)
+    document = gameplay["data"]
+    # The editor submits every field at display precision. Ignore unchanged values
+    # so the Lobby material keeps its own lighting, alpha and other overrides.
+    old_colours, old_scalars = _mat_params(document)
+    colours = {c["name"]: colors[c["name"]] for c in old_colours
+               if c["name"] in colors and list(colors[c["name"]]) != c["rgba"]}
+    numbers = {s["name"]: scalars[s["name"]] for s in old_scalars
+               if s["name"] in scalars and scalars[s["name"]] != s["value"]}
+    _apply_mat_edits(document, colours, numbers)
+    cols, scals = _mat_params(document)
+    result = {"colors": cols, "scalars": scals}
+    changes = [gameplay]
+    if colours or numbers:
+        target = _material_change(lobby)
+        if target["path"].casefold() == gameplay["path"].casefold():
+            raise ValueError("Both materials use the same legacy file. Save Gameplay separately.")
+        current = target["data"]["Exports"][0]
+        other = parameter_values(current)
+        edits = {key: value for key, value in parameter_values(document["Exports"][0]).items()
+                 if key in other and key[1] in (colours if key[0] == "vector" else numbers)}
+        if edits:
+            transfer_parameters(current, edits)
+            changes.append(target)
+            result.update(lobby_saved=lobby, lobby_colours=[k[1] for k in edits if k[0] == "vector"],
+                          lobby_swatches=_mat_params(target["data"])[0])
+        result["lobby_skipped"] = len(colours) + len(numbers) - len({k[:2] for k in edits})
+    publish_project_json(get_import_root(), changes)
+    return result
+
+
+def save_material(game_rel, colors, scalars, *, sync_lobby=False):
     """Apply color/scalar edits and PERSIST them into the material's on-disk JSON."""
+    if sync_lobby:
+        return _save_with_lobby(game_rel, colors or {}, scalars or {})
     d = first_edit_document(game_rel)
     if d is None:
         jp = mat_json(game_rel)

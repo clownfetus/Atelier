@@ -180,6 +180,7 @@ def register(app, R):
             return json.dumps({"ok": False, "error": "missing game_rel"})
         try:
             from atelier.handlers.dye import MASK_SLOT
+            from atelier.handlers.material import lobby_material
             mask = request.query.get("colour_id", "")
             preview = bool(mask) or request.query.get("preview_dye") == "1"
             if preview:
@@ -193,7 +194,7 @@ def register(app, R):
             response.content_type = "application/json"
             opts = R._project_meta.get_asset_opts(R.get_import_root(), gr) if (p.get("textures") or {}).get(MASK_SLOT) else {}
             return json.dumps({"ok": True, "game_rel": gr, "token": R.token(gr), "dye_off": bool(opts.get("dye_off")),
-                               "preview_dye": preview,
+                               "preview_dye": preview, "lobby_material": lobby_material(gr),
                                "inten": _get_inten(gr), "custom_textures": R._custom_tex.public(gr), **p})
         except Exception as e:
             response.content_type = "application/json"
@@ -237,8 +238,18 @@ def register(app, R):
             response.content_type = "application/json"
             return json.dumps({"ok": False, "error": "missing game_rel"})
         try:
-            p = R.save_material(gr, body.get("colors", {}), body.get("scalars", {}))
+            sync = {"sync_lobby": True} if body.get("sync_lobby") is True else {}
+            p = R.save_material(gr, body.get("colors", {}), body.get("scalars", {}), **sync)
             inten = _put_inten(gr, body.get("inten"))
+            if p.get("lobby_colours"):
+                target = p["lobby_saved"]
+                splits = _get_inten(target).copy()
+                for name in p.pop("lobby_colours"):
+                    if name in inten:
+                        splits[name] = inten[name]
+                    else:
+                        splits.pop(name, None)
+                p["lobby_inten_saved"] = _put_inten(target, splits) == splits
             response.content_type = "application/json"
             return json.dumps({"ok": True, "game_rel": gr, "token": R.token(gr),
                                "inten": inten, "inten_saved": inten == _clean_inten(body.get("inten")),

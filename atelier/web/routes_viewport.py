@@ -330,27 +330,47 @@ def register(app, R):
         gr = request.query.get('game_rel', '')
         R._c.validate_game_rel(gr)
         slot = request.query.getunicode('slot') or ''
-        if request.query.get('colour_id') == '1':
-            from atelier.handlers.dye import dye_off_target, MASK_SLOT
+        palette = []
+        material = request.query.get('colour_id') == '1'
+        if material:
+            from atelier.handlers.dye import MASK_SLOT
+            from atelier.web.browse import material_swatches
             try:
-                mask = dye_off_target(gr) if R.is_material(gr) else None
+                # Use the same project-aware, preview-only read for both colours and mask.
+                params = R.read_material(gr, cache_only=True) if R.is_material(gr) else {}
+                if request.query.get('palette') == '1':
+                    palette = material_swatches(params.get('colors'))
+                mask = (params.get('textures') or {}).get(MASK_SLOT)
                 path = mask and (R._custom_tex.image_path(gr, MASK_SLOT) or R._thumb_source(mask)
                                  or R._texture_png(mask))
             except (OSError, ValueError, RuntimeError, IndexError, KeyError):
                 path = None
-            if not path:
-                response.status = 204  # Keep the existing material icon or saved colour swatches.
-                return ''
         else:
             path = R._custom_tex.image_path(gr, slot) if slot else R._texture_png(gr)
-        if not path or not os.path.isfile(path):
-            response.status = 404
+        image = None
+        if path and os.path.isfile(path):
+            with Image.open(path) as source:
+                source.thumbnail((160, 160), Image.Resampling.LANCZOS)
+                image = source.convert('RGBA')
+        if palette:
+            # Keep the complete Colour ID map visible above its material colours.
+            width = image.width if image else 160
+            height = max(1, width // 4) if image else width
+            bands = Image.new('RGB', (width, height))
+            for i, colour in enumerate(palette):
+                bands.paste(colour, (i * width // len(palette), 0, (i + 1) * width // len(palette), height))
+            if image:
+                combined = Image.new('RGBA', (width, image.height + height))
+                combined.paste(image)
+                combined.paste(bands, (0, image.height))
+                image = combined
+            else:
+                image = bands
+        if image is None:
+            response.status = 204 if material else 404
             return ''
-        with Image.open(path) as source:
-            source.thumbnail((160, 160), Image.Resampling.LANCZOS)
-            image = source.convert('RGBA')
-            output = BytesIO()
-            image.save(output, 'PNG')
+        output = BytesIO()
+        image.save(output, 'PNG')
         response.content_type = 'image/png'
         response.set_header('Cache-Control', 'no-store')
         return output.getvalue()

@@ -220,6 +220,7 @@ def _check_colour_id_links(context, url, report, checks):
         target = query['game_rel'][0]
         assert query.get('colour_id') == [mask] or query.get('preview_dye') == ['1']
         route.fulfill(json={'ok': True, 'preview_dye': True, 'dye_off': saved.get(target, False),
+            'lobby_material': lobby if target == game else None,
             'textures': {'DyeingTexture': mask, 'BaseColor': 'Textures/T_Shared_D'},
             'colors': [colour, {'name': 'BaseTint', 'rgba': [.2, .2, .2, 1]}],
             'scalars': [{'name': 'UseDyeingGBChannel', 'value': 1}, {'name': 'Roughness', 'value': .5}]})
@@ -249,7 +250,10 @@ def _check_colour_id_links(context, url, report, checks):
         tab.route('**/api/browse?*', lambda r: r.fulfill(json=[texture, material]))
         tab.evaluate("path=>pushNav({path})", root + 'Textures')
         card = tab.locator('#grid-area .card[data-library-kind=texture]')
-        expect(tab.locator('.card-thumb img[src*="colour_id=1"]')).to_be_visible()
+        preview = tab.locator('.card-thumb img[src*="colour_id=1"][src*="palette=1"]')
+        expect(preview).to_be_visible()
+        expect(preview).to_have_attribute('fetchpriority', 'low')
+        expect(card.locator('.texture-link-icon svg')).to_be_visible()
         card.click()
         choices = tab.locator('#colour-id-dialog .btn')
         expect(choices).to_have_count(2)
@@ -260,6 +264,8 @@ def _check_colour_id_links(context, url, report, checks):
         card.press('Enter')
         choices.last.click()
         expect(tab.locator('#mat-sub')).to_have_text(lobby)
+        sync = tab.get_by_role('checkbox', name='Also save to Lobby')
+        expect(tab.locator('#mat-sync-lobby')).to_be_hidden()
         expect(tab.locator('.dye-legend')).to_be_visible()
         assert not writes and not imports and tab.locator('#mat-save').is_disabled()
         tab.locator('#mat-close').click()
@@ -309,6 +315,27 @@ def _check_colour_id_links(context, url, report, checks):
         expect(tab.locator('#mat-sub')).to_have_text(game)
         expect(tab.locator('.dye-legend')).to_be_visible()
         assert len(writes) == 3 and tab.locator('#mat-save').is_disabled()
+        expect(sync).to_be_checked()
+        sync.press('Space')
+        assert not tab.evaluate('materialSaveSnapshot(matEditor).sync_lobby')
+        sync.press('Space')
+        tab.set_viewport_size({'width': 1024, 'height': 768})
+        tab.evaluate("matColor(0, '#aaccee')")
+        expect(sync).to_be_checked()
+        expect(tab.locator('#mat-save')).to_be_in_viewport()
+        tab.screenshot(path=str(report / 'material-lobby.png'))
+        saves = []
+        def save_pair(route):
+            saves.append(route.request.post_data_json)
+            route.fulfill(json={'ok': True, 'inten_saved': True, 'lobby_saved': lobby, 'lobby_swatches': [colour]})
+        tab.route('**/api/material_save', save_pair)
+        tab.locator('#mat-save').click()
+        expect(tab.locator('#material-overlay')).to_be_hidden()
+        assert len(saves) == 1 and saves[0]['sync_lobby'] and saves[0]['game_rel'] == game
+        assert list(saves[0]['colors']) == [colour['name']] and saves[0]['scalars'] == {}
+        labels = tab.evaluate('paths => paths.map(game_rel => sbSubLabel({file_type:"material",game_rel}))', [game, lobby])
+        assert labels[0].startswith('Gameplay') and labels[1].startswith('Lobby'), labels
+        checks.append('Material cards load previews at low priority. The gameplay save can opt out of Lobby and Lobby has no reverse switch')
         assert not imports and not errors, errors
         checks.append('Colour ID cards choose exact material paths without importing masks. Direct painting opens slots, preserves drafts and restores controls on failure or re-enable')
     finally:

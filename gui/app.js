@@ -533,6 +533,14 @@ const libraryKindLabel = card => isColourId(card) ? "Colour ID" : ({
   texture:'Texture', mesh:'Mesh', material:'Material', audio:'Audio', animation:'Animation',
   curve:'Curve', vfx:'VFX', widget:'Widget Blueprint', world:'World', text:'Text',
 }[card.file_type] || 'Asset');
+let linkedTexturePaths = new Set();
+function textureLinkLabel(item) {
+  if (item.file_type !== 'texture' || !item.game_rel) return '';
+  if (linkedTexturePaths.has(item.game_rel)) return 'Linked to a material in the Mod tray';
+  if (isColourId(item)) return 'Open linked material';
+  if (window.AtelierCostumeTextures?.isShared(item.game_rel)) return 'Shared game texture';
+  return '';
+}
 function libraryAssetCaption(card) {
   const badge = document.createElement('span'); badge.className = 'card-type-badge'; badge.setAttribute('aria-hidden','true');
   const glyph = makeIcon(card); glyph.classList.remove('card-icon'); glyph.classList.add('card-type-glyph');
@@ -549,10 +557,12 @@ function libraryAssetCaption(card) {
     editing.className = 'card-editing-badge'; editing.textContent = 'Edited';
     meta.append(editing);
   }
+  const link = textureLinkLabel(card);
+  if (link) meta.append(AtelierCostumeTextures.linkIcon(link));
   return meta;
 }
 function libraryAssetDescription(card) {
-  return [libraryKindLabel(card), card.imported ? 'Edited' : '', isColourId(card) ? 'Open linked material' : '',
+  return [libraryKindLabel(card), card.imported ? 'Edited' : '', textureLinkLabel(card),
     card.contextLabel, card.asset_path || card.game_rel]
     .filter(Boolean).join('. ');
 }
@@ -795,7 +805,7 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
     el.className = "card" + (card.imported ? " imported" : "");
     el.type = "button";
     el.title = `${card.displayName || card.label}\n${card.game_rel || card.rel_path || ''}`;
-    if (isColourId(card)) el.title += '\nOpen linked material';
+    if (textureLinkLabel(card)) el.title += '\n' + textureLinkLabel(card);
     if (card.readOnly) el.title += '\nClick to copy the asset path';
 
     const thumb = document.createElement("div");
@@ -885,7 +895,7 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
       thumb.appendChild(renderCardIcon(card, el));
     }
 
-    if (card.file_type === "material") materialMaskIcon(thumb, card.game_rel, project);
+    if (card.file_type === "material") materialThumbnail(thumb, card.game_rel, project);
     const name = document.createElement("div");
     name.className = "card-name";
     if (card.type === 'asset' && !card.displayName && card.label?.length > 18 && window.AtelierFileLabel) {
@@ -971,20 +981,22 @@ function buildGrid(cards, retryThumbs = false, navigationFocus = null, savedPosi
   }
 }
 
-// Keep the material's own identity and fallback until its exact mask has loaded.
-function materialMaskIcon(thumb, path, project = _activeProjectName) {
+// Load colours and any Colour ID mask together, after the folder has rendered.
+function materialThumbnail(thumb, path, project = _activeProjectName) {
   if (!path) return;
   const img = document.createElement("img");
   img.className = "material-mask-icon";
   img.alt = "";
-  img.loading = "lazy";
+  img.loading = thumb.classList.contains("card-thumb") ? "eager" : "lazy";
+  img.fetchPriority = "low";
+  img.decoding = "async";
   img.onload = () => {
     if (project !== _activeProjectName || img.parentNode !== thumb) return;
     thumb.replaceChildren(img);
     img.classList.remove("material-mask-icon");
   };
   img.onerror = () => img.remove();
-  img.src = "/api/assembly_thumbnail?" + new URLSearchParams({game_rel:path, colour_id:"1", _project:project});
+  img.src = "/api/assembly_thumbnail?" + new URLSearchParams({game_rel:path, colour_id:"1", palette:"1", _project:project});
   thumb.append(img);
 }
 
@@ -1005,8 +1017,9 @@ function _refreshEditedSwatches(gameRel, colors) {
   const card = [...document.querySelectorAll('#grid-area .card')].find(node => node._libraryCard?.game_rel === gameRel);
   if (!card || !swatches.length) return;
   card._libraryCard.swatches = swatches;
-  const thumb = card.querySelector('.card-thumb'), current = thumb.querySelector('.card-edited-bands, .card-icon');
-  if (current) current.replaceWith(_editedBands(swatches));
+  const thumb = card.querySelector(".card-thumb");
+  thumb.replaceChildren(_editedBands(swatches));
+  materialThumbnail(thumb, gameRel);
 }
 
 function updateImportedCard(gameRel, record) {
@@ -1612,6 +1625,7 @@ function _matRefreshDirty() {
   save.disabled = busy || (matEditor.previewDye && !n);
   save.textContent = busy ? "Saving…" : n ? `Save changes (${n})` : "Save";
   document.getElementById("mat-reset").disabled = busy;
+  document.getElementById("mat-sync-lobby").disabled = busy;
   bodyMaterialBusy(busy);
   const revert = document.getElementById("mat-revert");
   if (revert) revert.disabled = busy || !n;
@@ -1818,6 +1832,8 @@ async function openMaterialEditor(item, prepared = null) {
   document.getElementById("mat-body").inert = false;
   document.getElementById("mat-title").textContent = item.partLabel || item.name;
   document.getElementById("mat-sub").textContent = item.game_rel || "";
+  const lobby = document.getElementById("mat-sync-lobby");
+  lobby.parentElement.hidden = true;
   _beginEditorRead("mat");
   _decorateMaterialHead(item.game_rel);
   document.getElementById("mat-body").innerHTML = '<div class="spinner" style="margin:48px auto"></div>';
@@ -1836,6 +1852,12 @@ async function openMaterialEditor(item, prepared = null) {
                 textures: res.textures || {}, textureClasses: res.texture_classes || {},
                 custom: res.custom_textures || {}, materialSource: res.material_source || "",
                 materialParent: res.material_parent || "" };
+  if (res.lobby_material) {
+    matEditor.lobbyMaterial = res.lobby_material;
+    lobby.checked = true;
+    lobby.parentElement.title = "Save changed colours and scalars to " + res.lobby_material;
+    lobby.parentElement.hidden = false;
+  }
   _matRemember(matEditor, res.original);
   renderMatEditor();
   dyeRefresh(0);
@@ -2014,14 +2036,15 @@ function _dyeOffHtml(m) {
 }
 
 let _matDyeOffSeq = 0;
-async function refreshSavedMaterial(editor) {
+async function refreshSavedMaterial(editor, lobby) {
   const project = _activeProjectName;
   await loadSidebar();
-  if (project !== _activeProjectName || !editor.previewDye) return;
-  const item = allItems.find(row => row.game_rel === editor.game_rel);
-  if (item && !item.imported) {
-    const record = Object.values(sidebarData).find(row => row.game_rel === editor.game_rel);
-    updateImportedCard(editor.game_rel, record);
+  if (project !== _activeProjectName) return;
+  for (const path of [editor.game_rel, lobby].filter(Boolean)) {
+    const item = allItems.find(row => row.game_rel === path);
+    if (item && !item.imported) {
+      updateImportedCard(path, Object.values(sidebarData).find(row => row.game_rel === path));
+    }
   }
 }
 
@@ -2612,7 +2635,10 @@ async function replaceMaterialFromSource() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ game_rel: editor.game_rel, source_game_rel: source }) });
     if (!res.ok) throw new Error(res.error || "Replacement failed");
-    if (project === _activeProjectName) refreshSavedMaterial(editor);
+    if (project === _activeProjectName) {
+      refreshSavedMaterial(editor);
+      _refreshEditedSwatches(editor.game_rel, (res.colors || []).map(c => c.rgba));
+    }
     if (!current()) { toast(`${project}: Replaced ${editor.name}`, "success"); return; }
     const revision = ++_materialOpenRevision;
     editor.colors = _seedColors(res.colors, res.inten); editor.scalars = _seedScalars(res.scalars);
@@ -2708,7 +2734,9 @@ function materialSaveSnapshot(editor) {
   editor.colors.forEach(c => { colors[c.name] = [c.rgba[0], c.rgba[1], c.rgba[2], c.rgba[3]]; });
   editor.scalars.forEach(s => { scalars[s.name] = s.value; });
   const inten = _intenMap(editor.colors, c => c.name, c => _derivedInten(c.rgba));
-  return { game_rel: editor.game_rel, colors, scalars, inten };
+  const snapshot = { game_rel: editor.game_rel, colors, scalars, inten };
+  if (editor.lobbyMaterial) snapshot.sync_lobby = document.getElementById("mat-sync-lobby").checked;
+  return snapshot;
 }
 
 async function saveMaterial() {
@@ -2718,6 +2746,13 @@ async function saveMaterial() {
   const submitted = materialSaveSnapshot(editor);
   _matHistory?.endStep();
   const body = JSON.stringify(submitted);
+  // The native preview and the editable JSON can differ in float precision.
+  // Send only the user's edits for a paired save, never reapply a whole preview.
+  const changed = (kind, fields) => Object.fromEntries(editor[kind].flatMap(({name}, index) =>
+    _matIsChanged(kind, index) ? [[name, fields[name]]] : []));
+  const payload = submitted.sync_lobby ? JSON.stringify({...submitted,
+    colors: changed("colors", submitted.colors), scalars: changed("scalars", submitted.scalars),
+  }) : body;
   const isCurrent = () => matEditor === editor && project === _activeProjectName;
   const notify = (msg, state, duration) => toastMaterialSave(
     project === _activeProjectName ? msg : `${project}: ${msg}`, state, duration);
@@ -2730,7 +2765,7 @@ async function saveMaterial() {
     res = await api("/api/material_save", {
       project,
       method: "POST", headers: { "Content-Type": "application/json" },
-      body,
+      body: payload,
     });
   } catch (e) { res = { ok: false, error: e.message }; }
   try {
@@ -2741,10 +2776,18 @@ async function saveMaterial() {
       stopWorking();
       const status = "Submitted changes saved; newer edits remain unsaved.";
       let message = newerEdits ? `${name}: ${status}` : `Saved: ${name}`;
+      if (res.lobby_saved) message += "\nAlso saved to Lobby.";
+      if (res.lobby_skipped) message += "\nLobby has no match for " + res.lobby_skipped + (res.lobby_skipped === 1 ? " change." : " changes.");
+      if (res.lobby_inten_saved === false) message += "\nLobby colours saved, but their intensity settings could not be stored.";
       if (intenLost) message += `\nColour intensities could not be saved for this project — ${n} colour${n === 1 ? "" : "s"} ` +
         `will reopen with the intensity folded in (same colour in game, different numbers).`;
-      notify(message, intenLost || newerEdits ? "warning" : "success", intenLost || newerEdits ? 8000 : 3200);
-      if (project === _activeProjectName) { refreshSavedMaterial(editor); _refreshEditedSwatches(submitted.game_rel, Object.values(submitted.colors)); }
+      const warning = intenLost || newerEdits || res.lobby_skipped || res.lobby_inten_saved === false;
+      notify(message, warning ? "warning" : "success", warning ? 8000 : 3200);
+      if (project === _activeProjectName) {
+        refreshSavedMaterial(editor, res.lobby_saved);
+        _refreshEditedSwatches(submitted.game_rel, Object.values(submitted.colors));
+        if (res.lobby_swatches?.length) _refreshEditedSwatches(res.lobby_saved, res.lobby_swatches.map(c => c.rgba));
+      }
       if (isCurrent()) {
         const refs = _materialReferences.get(editor);
         if (refs) refs.saved = {
@@ -2798,6 +2841,7 @@ async function resetMaterial() {
       if (res.textures) { editor.textures = res.textures; editor.textureClasses = res.texture_classes || {}; }
       renderMatEditor();
       dyeRefresh(0); refreshSavedMaterial(editor);
+      _refreshEditedSwatches(editor.game_rel, (res.colors || []).map(c => c.rgba));
       document.getElementById("mat-status").textContent = newer ? "Game defaults restored; newer edits remain unsaved." : "Restored original game values.";
       toast(`Reset: ${matEditor.name}`, "info");
       const revision = ++_materialOpenRevision;
@@ -3285,7 +3329,14 @@ function refreshSidebarEntry(game_rel, name, skin_id, imported) {
   return _sidebarRefresh;
 }
 
+function materialFormLabel(item) {
+  if (item.file_type !== "material" || !/^Characters\/\d{4}\/\d{7}\/(?:.+\/)?Materials?\//i.test(item.game_rel)) return "";
+  return /\/Lobby\//i.test(item.game_rel) ? "Lobby" : "Gameplay";
+}
+
 function sbSubLabel(item) {
+  const form = materialFormLabel(item);
+  const prefix = form ? form + ' · ' : '';
   if (item.file_type === "audio") {
     const bits = [];
     if (item.char_name) bits.push(item.char_name);
@@ -3296,10 +3347,10 @@ function sbSubLabel(item) {
     if (bits.length) return bits.join(" · ");
   }
   if (item.char_name || item.skin_id) {
-    return `${item.char_name || item.skin_id} / ${item.skin_name || ""}`;
+    return prefix + `${item.char_name || item.skin_id} / ${item.skin_name || ""}`;
   }
   const parts = (item.game_rel || "").split("/").filter(Boolean);
-  if (parts.length >= 2) return `…/${parts[parts.length - 2]}/${parts[parts.length - 1]}`;
+  if (parts.length >= 2) return prefix + `…/${parts[parts.length - 2]}/${parts[parts.length - 1]}`;
   return parts.join("/") || item.game_rel || "";
 }
 
@@ -3607,7 +3658,7 @@ function _refreshGridSubtreePips(editedItems) {
 }
 
 function _trayRowSignature(item) {
-  return JSON.stringify([_activeProjectName, item, _sbMarked.has(item.token)]);
+  return JSON.stringify([_activeProjectName, item, _sbMarked.has(item.token), textureLinkLabel(item)]);
 }
 
 function _renderTrayComposition(all, project) {
@@ -3686,6 +3737,18 @@ function renderSidebar({filterOnly = false} = {}) {
   window.AtelierEmptyAssetsUI?.dispose();
   list.innerHTML = "";
   if (!filterOnly) {
+    const next = new Set(all.filter(item => item.file_type === 'material').flatMap(item => item.export_links || []));
+    const previous = linkedTexturePaths;
+    linkedTexturePaths = next;
+    for (const card of document.querySelectorAll('#grid-area .card[data-library-kind="texture"]')) {
+      const item = card._libraryCard;
+      if (!item || next.has(item.game_rel) === previous.has(item.game_rel)) continue;
+      const meta = card.querySelector('.card-specimen-meta');
+      if (!meta) continue;
+      meta.replaceWith(libraryAssetCaption(item));
+      card.setAttribute('aria-description', libraryAssetDescription(item));
+      lucide.createIcons({nodes:[card]});
+    }
     _refreshGridSubtreePips(all);
     const trayProject = projectAssetsReady(_activeProjectName) ? _activeProjectName : null;
     _renderTrayComposition(all, trayProject);
@@ -3738,6 +3801,7 @@ function renderSidebar({filterOnly = false} = {}) {
     list.appendChild(bar);
   }
   items.forEach(item => {
+    const link = textureLinkLabel(item);
     const signature = _trayRowSignature(item);
     const previous=existing.get(item.token);
     if(previous?._sidebarSignature===signature){list.appendChild(previous);return;}
@@ -3763,6 +3827,8 @@ function renderSidebar({filterOnly = false} = {}) {
       <button type="button" class="sb-check" role="checkbox" aria-checked="${!!item.selected}"
               aria-label="Include ${_esc(item.name || item.game_rel)} in export"><i data-lucide="check" size="12" aria-hidden="true"></i></button>
     `;
+    if (link) el.querySelector(".sb-name").append(AtelierCostumeTextures.linkIcon(link));
+    if (materialFormLabel(item)) el.querySelector(".sb-check").setAttribute("aria-description", sbSubLabel(item));
     const filename = el.querySelector(".sb-filename");
     if (window.AtelierFileLabel) window.AtelierFileLabel(filename, item.name);
     else filename.textContent = item.name;
@@ -3783,7 +3849,7 @@ function renderSidebar({filterOnly = false} = {}) {
       const svg = document.createElementNS('http://www.w3.org/2000/svg','svg'); svg.classList.add('sb-sparkline'); svg.setAttribute('viewBox','0 0 40 28'); svg.setAttribute('aria-hidden','true');
       const line = document.createElementNS(svg.namespaceURI,'polyline'); line.setAttribute('points',preview.points.map(p=>p.join(',')).join(' ')); line.setAttribute('fill','none'); line.setAttribute('stroke','currentColor'); line.setAttribute('stroke-width','1.5'); svg.append(line); el.querySelector('.sb-thumb').replaceChildren(svg);
     }
-    if (item.file_type === "material") materialMaskIcon(el.querySelector(".sb-thumb"), item.game_rel);
+    if (item.file_type === "material") materialThumbnail(el.querySelector(".sb-thumb"), item.game_rel);
     el.querySelector(".sb-check").addEventListener("click", e => {
       e.stopPropagation();
       _toggleTrayInclusion(item.token);

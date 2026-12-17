@@ -279,6 +279,13 @@
 #library-moved-textures strong { flex: none; }
 .ct-moved-links { display: flex; gap: 6px; min-width: 0; overflow-x: auto; padding: 4px; }
 .ct-moved-links .btn { flex: none; white-space: nowrap; }
+.texture-link-icon {
+  display: inline-flex; align-items: center; flex: none; vertical-align: middle;
+  color: var(--text);
+}
+.texture-link-icon svg { width: 14px; height: 14px; }
+.card-specimen-meta .texture-link-icon { margin-inline-start: auto; }
+.ct-moved-links .texture-link-icon { color: inherit; }
 #costume-textures-dialog {
   width: min(580px, calc(100vw - 32px));
   max-height: min(78vh, 660px);

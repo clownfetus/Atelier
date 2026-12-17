@@ -452,6 +452,36 @@ class CustomTextureTests(unittest.TestCase):
             result.close()
         return int(statuses[0].split()[0]), data, dict(headers)
 
+    def test_material_thumbnails_show_stock_then_saved_colours_without_importing(self):
+        target = self.project / (MI + ".json")
+        target.unlink()
+        query = {"game_rel": MI, "colour_id": "1", "palette": "1"}
+        original = {"colors": [{"name": "Tint", "rgba": [0, 2, 1, 1]}], "textures": {}}
+        with patch.object(M, "_import_parameters", return_value=original):
+            status, data, headers = self.call("GET", "/api/assembly_thumbnail", query)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            with Image.open(io.BytesIO(data)) as image:
+                self.assertEqual(image.convert("RGB").getpixel((20, 20)), (0, 255, 128))
+        self.assertFalse(target.exists())
+        target.write_text(json.dumps(material_json(1)))
+        status, data, _ = self.call("GET", "/api/assembly_thumbnail", query)
+        self.assertEqual(status, 200)
+        with Image.open(io.BytesIO(data)) as image:
+            self.assertEqual(image.convert("RGB").getpixel((20, 20)), (255, 0, 0))
+        target.unlink()
+        with patch.object(M, "_import_parameters", return_value={"colors": []}):
+            self.assertEqual(self.call("GET", "/api/assembly_thumbnail", query)[0], 204)
+        with patch.object(M, "_import_parameters", return_value={**original, "textures": {"DyeingTexture": BASE_TEX}}):
+            mask = self.cache / "mask.png"
+            mask.write_bytes(png((128, 128)))
+            with patch.object(R, "_thumb_source", return_value=str(mask)):
+                status, data, _ = self.call("GET", "/api/assembly_thumbnail", query)
+            self.assertEqual(status, 200)
+            with Image.open(io.BytesIO(data)) as image:
+                self.assertEqual(image.convert("RGB").getpixel((60, 45)), (255, 0, 0))
+                self.assertEqual(image.convert("RGB").getpixel((60, image.height - 3)), (0, 255, 128))
+
     def test_colour_id_link_only_adds_material_on_first_edit(self):
         mask = NORMAL_TEX + "_ColorID"
         doc = json.loads(json.dumps(material_json()).replace("T_Body_N", "T_Body_N_ColorID").replace('"Normal"', '"DyeingTexture"'))

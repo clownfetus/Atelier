@@ -7,6 +7,15 @@
     if (className) element.className = className;
     return element;
   };
+  const isShared = path => /\/(?:common|commondedup|shared|\d{4}commonmaterial)\//i.test(path);
+  function linkIcon(description) {
+    const mark = node('span', '', 'texture-link-icon');
+    mark.title = description;
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', description);
+    mark.innerHTML = '<i data-lucide="link-2" size="14" aria-hidden="true"></i>';
+    return mark;
+  }
   const at = id => dialog.querySelector('#ct-' + id);
 
   function setup() {
@@ -217,7 +226,6 @@
       if (!active() || !data.ok || !data.textures?.length) return;
       const links = node('div', '', 'ct-moved-links');
       const names = new Set(), ambiguous = new Set();
-      const isShared = path => /\/(?:common|commondedup|shared|\d{4}commonmaterial)\//i.test(path);
       for (const {previous} of data.textures) {
         const name = previous.split('/').pop();
         if (names.has(name)) ambiguous.add(name);
@@ -228,6 +236,9 @@
         const label = ambiguous.has(name) ? name + ' → ' + path : name;
         const button = node('button', label, 'btn');
         button.type = 'button';
+        const icon = linkIcon('Show current texture in Library');
+        icon.setAttribute('aria-hidden', 'true');
+        button.prepend(icon);
         button.title = previous + '\nShow current texture in Library\n' + path;
         button.addEventListener('click', async () => {
           if (!active()) return;
@@ -246,6 +257,7 @@
       }
       const shared = data.textures.every(item => isShared(item.path));
       row.replaceChildren(node('strong', shared ? 'Now shared' : 'Moved textures'), links);
+      lucide.createIcons({nodes:[links]});
       row.hidden = false;
       row.scrollLeft = 0;
     } catch (_) {
@@ -253,5 +265,5 @@
     }
   }
 
-  window.AtelierCostumeTextures = Object.freeze({open, clearMoved, showMoved});
+  window.AtelierCostumeTextures = Object.freeze({open, clearMoved, showMoved, linkIcon, isShared});
 })();
