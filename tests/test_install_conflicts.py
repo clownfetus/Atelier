@@ -293,8 +293,8 @@ class Install(unittest.TestCase):
         self.assertEqual(set(receipt), {'ok', 'comparison_id'})
         compare.assert_called_once()
         left, right, key = compare.call_args.args
-        self.assertEqual(Path(left.files['.pak']), self.mods/'Other.pak')
-        self.assertEqual(Path(right.files['.utoc']), self.files[1])
+        self.assertEqual(Path(left.files['.pak']), (self.mods/'Other.pak').resolve())
+        self.assertEqual(Path(right.files['.utoc']), self.files[1].resolve())
         self.assertEqual(key, ('package','game/marvel/mi_chest'))
         response = lambda: request('/api/install_mod/comparison', {**receipt, **body})[1]
         self.assertEqual(response()['installed'], 'image')

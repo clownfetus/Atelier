@@ -209,9 +209,10 @@ class CustomTextureTests(unittest.TestCase):
         (self.project/(other+'.json')).write_text(json.dumps(material_json()))
         CT.assign(other, 'BaseColor', 'other.png', png(color=(0, 255, 0, 255)), BASE_TEX)
         self.assertTrue(original.is_file())
+        project = self.project.resolve()
         with zipfile.ZipFile(R._build_project_zip(['A'])) as archive:
-            self.assertNotIn(original.relative_to(self.project).as_posix(), archive.namelist())
-            self.assertIn(Path(CT.image_path(other, 'BaseColor')).relative_to(self.project).as_posix(),
+            self.assertNotIn(original.relative_to(project).as_posix(), archive.namelist())
+            self.assertIn(Path(CT.image_path(other, 'BaseColor')).relative_to(project).as_posix(),
                           archive.namelist())
         self.assertTrue(project_trash.restore(self.project, entry)['ok'])
         self.assertEqual(M.stage_material(str(self.stage), MI, {}, {}), 'MI_Body (+1 custom texture)')

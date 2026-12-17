@@ -56,15 +56,17 @@ def selection(review, body, stamp):
     installed = _package(review['destination'], item['mod'])
     if {path: stamp(path) for path in installed.files.values()} != review['installed_versions'].get(item['mod']):
         raise ValueError(_CHANGED)
-    sources = {os.path.normcase(os.path.abspath(path)): v for path, v in review['sources'].items()}
-    if any(stamp(path) != version for path, version in sources.items()):
+    # Check the original directory entries before resolving aliases. The package
+    # reader expands short Windows paths when it lists siblings.
+    if any(stamp(path) != version for path, version in review['sources'].items()):
         raise ValueError(_CHANGED)
+    sources = {Path(path).resolve(): version for path, version in review['sources'].items()}
     matches = []
-    for (folder, _), group in install_conflicts._groups(map(Path, sources)).items():
+    for (folder, _), group in install_conflicts._groups(sources).items():
         if key not in install_conflicts._read_bundle(group, folder, [], source='export'):
             continue
         bundle = _package(folder, next(iter(group.values())).name)
-        if any(os.path.normcase(path) not in sources for path in bundle.files.values()):
+        if any(sources.get(Path(path)) != stamp(path) for path in bundle.files.values()):
             raise ValueError(_CHANGED)
         matches.append(bundle)
     if len(matches) != 1:

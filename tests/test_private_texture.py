@@ -145,7 +145,7 @@ class Private(unittest.TestCase):
             private.create(review)
         self.assertEqual(self.owner.read_bytes(), before)
         self.assertFalse(added_assets.added_items())
-        self.assertFalse([p for p in self.project.rglob('*') if p.is_file() and p != self.owner])
+        self.assertEqual([p for p in self.project.resolve().rglob('*') if p.is_file()], [self.owner])
 
     def test_unverified_binding_or_readback_never_publishes(self):
         self.slot['mapping_via'] = 'guess'
