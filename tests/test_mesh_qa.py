@@ -9,6 +9,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class MeshQaTests(unittest.TestCase):
+    def test_bundled_loader_preserves_weight_warnings_and_stress_waits_for_the_clip(self):
+        subprocess.run(['node', 'tests/mesh_qa_loader.mjs'], cwd=ROOT, check=True, timeout=20)
+
     def test_analyse_mesh_objects_detects_healthy_and_unweighted_vertices(self):
         script = """
             import { analyseMeshObjects } from './gui/viewport-mesh-qa.js';

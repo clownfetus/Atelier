@@ -1,4 +1,5 @@
 import { BufferAttribute, Matrix4, ShaderChunk, SkinnedMesh, Vector4 } from 'three';
+import { recordUnweighted, unweightedCount } from './viewport-weights.js';
 
 const normalizePrimary = SkinnedMesh.prototype.normalizeSkinWeights;
 const applyPrimary = SkinnedMesh.prototype.applyBoneTransform;
@@ -10,16 +11,21 @@ const secondary = new Vector4();
 SkinnedMesh.prototype.normalizeSkinWeights = function () {
   const geometry = this.geometry;
   const { skinWeight, joints_1: joints, weights_1: weights } = geometry.attributes;
-  if (!joints || !weights) return normalizePrimary.call(this);
+  if (!joints || !weights) {
+    recordUnweighted(skinWeight, unweightedCount(geometry.attributes));
+    return normalizePrimary.call(this);
+  }
   if (geometry.hasAttribute('atelierSkinIndex1')) return;
 
   const first = new BufferAttribute(new Float32Array(skinWeight.count * 4), 4);
   const second = new BufferAttribute(new Float32Array(skinWeight.count * 4), 4);
   const indices = new BufferAttribute(new Float32Array(skinWeight.count * 4), 4);
+  let unweighted = 0;
   for (let i = 0; i < skinWeight.count; i++) {
     primary.fromBufferAttribute(skinWeight, i);
     secondary.fromBufferAttribute(weights, i);
     const sum = primary.manhattanLength() + secondary.manhattanLength();
+    if (!(sum >= 0.01)) unweighted++;
     if (sum > 0) {
       primary.divideScalar(sum);
       secondary.divideScalar(sum);
@@ -33,6 +39,7 @@ SkinnedMesh.prototype.normalizeSkinWeights = function () {
     // so the shader can distinguish the optional set on a shared material.
     indices.setXYZW(i, joints.getX(i) + 1, joints.getY(i), joints.getZ(i), joints.getW(i));
   }
+  recordUnweighted(first, unweighted);
   geometry.setAttribute('skinWeight', first);
   geometry.setAttribute('weights_1', second);
   geometry.setAttribute('atelierSkinIndex1', indices);
