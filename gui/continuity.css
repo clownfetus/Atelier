@@ -26,25 +26,33 @@
     color-mix(in srgb, var(--library-banner-left, var(--library-hero-surface)) 30%, var(--library-hero-surface)),
     var(--library-banner-right, var(--library-hero-surface)));
 }
-.library-hero-art { position: absolute; inset: 0 0 0 auto; width: 76%; height: 100%; object-fit: contain; object-position: right center; mask-image:linear-gradient(90deg,transparent,#000 18%);
+.library-hero-scene {
+  position:absolute; inset:0; container-type:size; overflow:hidden; pointer-events:none;
+  --art-span:76%; --art-width:calc(100cqh * var(--art-ratio, 1));
+}
+.has-nameplate .library-hero-scene { --art-span:84%; }
+.library-hero-scene canvas {
+  position:absolute; inset:0 auto 0 0; height:100%;
+  width:max(0px, 100% - var(--art-width) * .88);
+}
+.library-hero-art { position: absolute; inset: 0 0 0 auto; width:max(var(--art-span), var(--art-width)); height: 100%; object-fit: contain; object-position: right center;
   clip-path: inset(0 0 0 100%); translate: 6px 0;
   transition: clip-path var(--studio-motion-unfold-large) var(--studio-easing-unfold), translate var(--studio-motion-unfold-large) var(--studio-easing-unfold); }
 /* Art that arrives after the banner settles opens leftwards out of the banner's right edge, with a 6px
    travel and no fade (P4b.7); cached art is simply there. */
 .has-art .library-hero-art { clip-path: inset(0); translate: 0 0; }
-#library-hero::after {
-  content: ''; position: absolute; inset: 0; z-index: 1;
-  background: linear-gradient(90deg, var(--library-hero-surface) 34%, transparent 58%);
-}
 .library-hero-copy {
   position: relative; z-index: 2; display: flex; align-items: center;
   gap: var(--studio-space-3); max-width: min(64%, 34rem); padding: var(--studio-space-4);
 }
-/* Large art can extend underneath the copy. Fade a theme-aware backing only
-   after the copy ends, so the lettering never depends on those image pixels. */
+/* Keep a readable area around the controls while the artwork runs underneath. */
 .library-hero-copy::before {
-  content: ''; position: absolute; z-index: -1; inset: -140px -32px -140px 0; pointer-events: none;
-  background: linear-gradient(to right, var(--library-hero-surface) calc(100% - 32px), transparent);
+  --reach: clamp(90px, 20cqi, 240px);
+  content: ''; position: absolute; z-index: -1; inset: -140px calc(-1 * var(--reach)) -140px 0; pointer-events: none;
+  background: var(--library-hero-surface);
+  mask-image: linear-gradient(90deg, rgb(0 0 0 / .89), rgb(0 0 0 / .84) calc(100% - var(--reach) - 42px),
+    rgb(0 0 0 / .72) calc(100% - var(--reach)), rgb(0 0 0 / .39) calc(100% - var(--reach) * .58),
+    rgb(0 0 0 / .08) calc(100% - var(--reach) * .2), transparent);
 }
 .library-hero-copy > .hero-emblem { width: 64px; height: 64px; flex-shrink: 0; }
 .library-hero-identity { display: grid; gap: var(--studio-space-2); min-width: 0; }
@@ -63,16 +71,16 @@
 .library-hero-detail { display: flex; align-items: center; flex-wrap: wrap; gap: var(--studio-space-2) var(--studio-space-3); }
 #library-inspect-costume { background: var(--bg2); border-radius: var(--studio-shape-full); padding-inline: 16px; white-space: nowrap; }
 #library-inspect-costume:hover { background: var(--bg3); }
-/* Give wide nameplates more room while keeping them aligned to the right edge. */
-.library-hero-art.nameplate { width: 84%; }
 @container library (max-width: 660px) {
-  #library-hero::after { background: linear-gradient(90deg, var(--library-hero-surface) 50%, transparent 78%); }
-  .library-hero-copy { max-width: 86%; }
+  .library-hero-copy { max-width: 67%; gap: var(--studio-space-2); padding: var(--studio-space-3); }
+  .library-hero-detail { gap: var(--studio-space-1) var(--studio-space-2); }
+  .library-hero-signature { max-width: 64px; }
   .library-hero-copy > .hero-emblem { width: 56px; height: 56px; }
 }
 
 @media (forced-colors: active) {
-  .library-hero-copy::before { background: Canvas; }
+  .library-hero-scene { display:none; }
+  .library-hero-copy::before { background: Canvas; mask:none; }
   .library-hero-heading h2, .library-hero-copy p { color: CanvasText; }
 }
 
