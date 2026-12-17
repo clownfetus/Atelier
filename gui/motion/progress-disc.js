@@ -128,6 +128,9 @@
     }
     update() {
       const v = valueOf(this.el);
+      // An uncounted <progress> has display:none. Measure it as soon as its
+      // value returns, before the next frame can draw a zero-width disc.
+      if (this.native && !this.shown && v !== null) this.layout();
       // Compare to the requested count, not the rendered frame: a reset may arrive before the disc
       // has even reached the new value. Neither old travel nor a landing squash may survive it.
       if (v === null || v === 0 || v < this.target || mode() === 'off' || document.hidden || !this.ready()) {

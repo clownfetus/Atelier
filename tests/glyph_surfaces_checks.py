@@ -201,9 +201,12 @@ def run_glyph_surfaces_checks(page, context, url, report, checks):
           setMode('off'); await frame();
           out.motionCut = snapshot();
           setMode('full'); p.value = 100; await frame();
-          p.removeAttribute('value'); await frame();
+          // Let the hidden progress element reach its actual zero-size layout.
+          p.removeAttribute('value'); await frame(); await frame();
           out.uncounted = [native.moving, native.tweens.length, getComputedStyle(ps).display];
-          p.value = 0; await frame();
+          p.value = 0; await Promise.resolve();
+          out.countedAgain = [p.offsetWidth, native.W, getComputedStyle(ps).display];
+          await frame();
           out.zero = [native.p, getComputedStyle(ps).display !== 'none'];
           p.value = 7; await frame(); setMode('off');
           await wait(700); // Past the previous roll, which must not overwrite the new count.
@@ -243,6 +246,7 @@ def run_glyph_surfaces_checks(page, context, url, report, checks):
         assert disc['started'] and disc['reset'] == [.04, False, 1, 1, 0], disc
         assert disc['motionCut'] == [.85, False, 1, 1, 0] and disc['afterReset'] == [.07, False, 1, 1, 0], disc
         assert disc['uncounted'] == [False, 0, 'none'], disc
+        assert disc['countedAgain'] == [180, 180, 'block'], disc
         assert disc['zero'] == [0, True], disc
         assert disc['ring']['first'] == .5 and disc['ring']['carried'] >= .5 - 1e-6 and disc['ring']['carried'] < .75 and disc['ring']['end'] == .75, disc
         assert disc['ring']['track'] == 'none' and disc['ring']['still'] and disc['ring']['reset'], disc
