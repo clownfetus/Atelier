@@ -664,6 +664,10 @@
       body.append(comp);
     }
     packingSlip(snapshot, linked);
+    if (callbacks.coverage && [...snapshot.included, ...snapshot.excluded].some(
+        row => ['texture','material'].includes(row.file_type))) {
+      body.append(window.AtelierReviewTables.coverage(current, hide));
+    }
     const kitRow = el('label', undefined, 'export-kit-option');
     const kitCheck = document.createElement('input');
     kitCheck.type = 'checkbox'; kitCheck.id = 'export-review-kit'; kitCheck.checked = includeReleaseKit;

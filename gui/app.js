@@ -4158,6 +4158,11 @@ async function doInstallMod({linkedFrom, returnToActivity} = {}) {
     includeLinkedTextures: _includeLinkedTextures,
     batchExport: reviewed => _runBatchProfileExport(reviewed),
     compareProfiles: _compareProfiles,
+    coverage: (skin, onUpdate) => window.AtelierJobs.run('/api/project/coverage', {
+      method:'POST', project:snapshot.project, headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({skin_id:skin}), onUpdate,
+    }),
+    reviewCurrent: _exportReviewCurrent,
     refresh: doInstallMod, settings: openPaths,
     locateTexture: item => locateExportTexture(snapshot.project, item),
     editFilename: (input, changed) => {

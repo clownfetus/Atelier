@@ -2944,6 +2944,7 @@ async function open(skinId, title, preferredMesh=null, materialSet=null, lobby=n
     syncPreviewAnimation();
     // offer other material sets (chromas) for this mesh — keyed off the mesh's real path
     buildChromaPicker(skinId, meshMeta[objects.indexOf(body)].game_rel);
+    return gen;
   } catch (e) {
     if (gen !== generation) return;
     setViewportLoaderState('error');
@@ -3273,13 +3274,59 @@ window.addEventListener('atelier:asset-updated', event => {
   if (detail.game_rel) hotReloadTexture(detail.game_rel, detail.ver, detail.project);
 });
 
+async function openReviewedSlot(project, skin, target, guided = false, title = skin) {
+  const current = () => window.atelierProject?.() === project;
+  if (!current() || !/^\d{7}$/.test(skin)) return false;
+  if (hasPendingEdits() || recolour?.pending() || skinVfx?.dirty() || connectedEditorPending || inspection?.capturing()) {
+    window.toast?.('Finish the current model edit before opening a different slot.', 'warning');
+    return false;
+  }
+  try {
+    let lobby = null;
+    if (target.view === 'lobby') {
+      const res = await window.atelierFetch('/api/skin_lobby_forms?skin_id='+skin, {}, project);
+      const {forms} = await res.json();
+      if (!current()) return false;
+      if (!forms?.some(f => f.shape === target.shape && f.meshes.some(m => m.game_rel === target.mesh))) {
+        throw Error('This Lobby form has changed. Refresh the review.');
+      }
+      lobby = {forms, shape:target.shape};
+    }
+    const inScene = () => current() && viewportProject === project && !modelLoading &&
+      (chromaSkin || meshSkin) === skin && lobbyShape === (lobby?.shape ?? null) &&
+      $('viewport-overlay').classList.contains('active');
+    let gen = generation;
+    if (!inScene() || !meshMeta.some((m,i) => m.game_rel === target.mesh && objects[i]?.root.visible)) {
+      gen = await open(skin, title, target.mesh, null, lobby, {current});
+    }
+    if (!inScene() || gen !== generation) return false;
+    if (materialTask) await materialTask;
+    if (!inScene() || gen !== generation || hasPendingEdits()) return false;
+    const binding = assembly.resolveReviewedSlot(target);
+    if (!binding) throw Error('This exact slot is no longer visible or its binding changed. Refresh the review.');
+    configureInspector(guided);
+    assembly.setActive(!guided);
+    buildPanel();
+    if (guided) {
+      inspection.selectSurface(binding.section);
+      pickMaterial(binding.section.name, false);
+      $('viewport-mat-list').querySelector('[aria-selected=true], .active')?.focus({preventScroll:true});
+    } else assembly.restoreLibraryBinding(binding)().focus({preventScroll:true});
+    requestAnimationFrame(onResize);
+    return true;
+  } catch (error) {
+    if (current()) window.toast?.(error.message, 'warning');
+    return false;
+  }
+}
+
 function workspaceSkinId() {
   const overlay = $('viewport-overlay');
   if (!overlay.matches('.mounted.active') || viewportProject !== (window.atelierProject?.() || '')) return '';
   return meshSkin || '';
 }
 
-window.AtelierViewport = { open, openMesh, close, mount,
+window.AtelierViewport = { open, openMesh, openReviewedSlot, close, mount,
   sessionSelection:selection.sessionSelection, restoreSelection:selection.restoreSelection, canShowOnModel, showLibraryAsset, hasPendingEdits, focusPendingEdits,captureModPoster, reloadMaterials, hotReloadTexture, workspaceSkinId, label:materialLabel };
 
 // Pointer or keyboard interaction takes precedence over the load reveal.

@@ -204,6 +204,16 @@ body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { dis
 .review-table thead th:first-child { z-index: 2; }
 .review-table small { display: block; margin-top: 3px; font-weight: 400; font-size: var(--studio-text-detail); }
 .review-table-new { display: block; margin-top: 3px; text-decoration: underline; text-underline-offset: 2px; }
+.review-coverage-tools, .review-coverage-tools label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.review-coverage-tools input { width: 9em; max-width: 100%; font-variant-numeric: tabular-nums; }
+.review-coverage-link {
+  display: block; background: none; color: inherit; border: 0; text-align: left; font: inherit;
+  font-weight: 600; text-decoration: underline; text-underline-offset: 3px;
+  padding: 4px 0; cursor: pointer; overflow-wrap: anywhere;
+}
+.review-coverage-link:hover { color: var(--accent); }
+.review-coverage-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+#export-review-coverage small { overflow-wrap: anywhere; }
 @media (max-width: 440px) { .review-table th:first-child { left: auto; } }
 .skin-swapper-field { display: grid; gap: 8px; font-size: var(--studio-text-detail); color: var(--muted); }
 .skin-swapper-meshes { display: grid; gap: 8px; }

@@ -489,6 +489,20 @@ export function createAssemblyView(api) {
     return sameLibraryBinding(actual, target) ? {section, source} : null;
   }
 
+  function resolveReviewedSlot(target) {
+    const {objects, metadata, data} = api.state();
+    for (const section of modelSections(objects, metadata)) {
+      if (section.mesh_game_rel !== target.mesh) continue;
+      const info = data[section.name];
+      if (info?.slot_name !== target.slot || info.slot_index !== target.slotIndex) continue;
+      const match = resolveLibraryBinding({sectionId:section.id, mesh:target.mesh, slot:target.slot,
+        slotIndex:target.slotIndex, material:target.material, textureSlot:target.textureSlot,
+        gameRel:target.gameRel, fileType:target.fileType});
+      if (match) return match;
+    }
+    return null;
+  }
+
   function sameLibraryBinding(actual, target) {
     return actual && Object.keys(target).every(key => target[key] === actual[key]);
   }
@@ -873,7 +887,7 @@ export function createAssemblyView(api) {
   window.addEventListener('atelier:project-assets', schedule);
   window.addEventListener('pagehide', () => { reset(); cancelAnimationFrame(syncFrame); });
   setActive(false);
-  return {setActive, setPanelsVisible, sync:schedule, reset, canEditCandidate, resolveLibraryBinding, restoreLibraryBinding, clearWorklight:clearLink, clearSurfaceLabel, surfacePicked(hit) {
+  return {setActive, setPanelsVisible, sync:schedule, reset, canEditCandidate, resolveLibraryBinding, resolveReviewedSlot, restoreLibraryBinding, clearWorklight:clearLink, clearSurfaceLabel, surfacePicked(hit) {
     clearLink(); clearSurfaceLabel();
     if (hit.point) labelHit = hit;
     surface = hit; texture = null; materialFocus = false; lastMaterial = hit.name;

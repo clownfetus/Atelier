@@ -125,6 +125,19 @@ effects. A **Shared** map is in a shared game folder. Its row shows the material
 that use it on this costume; replacing it may affect other costumes.
 Opening or copying a link does not import or edit the texture.
 
+### Check both forms before export
+
+In **Review mod**, expand **Gameplay and Lobby coverage**. Choose a costume ID
+if several costumes share a file. The table checks the current project’s texture
+and material links. **Shared** counts the same path once. **Separate** means the
+other form has its own file. Choose an **Untouched** or **Excluded** link to open
+that form and inspect the exact slot in Assembly. This does not add it to the tray.
+
+**No binding** means the other form has no matching slot in the surfaces checked.
+**Unknown** means a reference was unavailable or there were several possible
+matches. Check those forms directly. Effects, runtime changes and separate mods
+can still change what appears in game.
+
 ### Make a texture private to one costume
 
 1. In **Model Studio → Assembly**, select a surface and its texture slot.
