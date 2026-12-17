@@ -23,9 +23,10 @@
    "./$appimage"
    ```
 
-4. Follow **Find the game → Unlock the paks → Make it yours**. Choose the game
-   installation, then follow the [first-run setup guide](USER_GUIDE.md#first-run-setup)
-   for paths, mods and the manual key and mapping steps.
+4. Atelier checks for the game, key and mapping file. Supply any missing items
+   using the [first-run setup guide](USER_GUIDE.md#first-run-setup). When the
+   wizard shows **Ready to open Atelier**, finish setup and let the Library index
+   the game files.
 
 To update a build with the in-app updater, choose **Download Update**, then
 **Restart and Update** when ready. Atelier replaces the writable AppImage and

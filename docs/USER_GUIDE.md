@@ -261,7 +261,7 @@ offline. **Later** keeps the offer in Menu. A download never restarts Atelier on
 own. Save your edits before choosing **Restart and Update**.
 
 **Menu → Check for Atelier updates** asks for the latest version again.
-**Check for tool updates** in Settings only updates the modding tools.
+For modding tools, use **Menu → Settings → Export & tools → Tools → Check for tool updates**.
 
 Choose **Download Update**, then **Restart and Update** when you’re ready. **Restart Later** lets
 you finish your work first. Compatible Windows updates download only changed
@@ -294,6 +294,8 @@ illustrated walkthrough from choosing a costume to exporting a mod.
    **Edit this asset**, then right-click the imported texture and select
    **Replace with Image** or open it in your image editor.
 4. Select the edits you want under **Mod tray** and enter a mod filename.
+   If **Mod filename** is hidden, select **Expand tray controls**. In a
+   900 × 500 window the tray starts collapsed so there’s room to work.
    If the tray is empty, **Find an asset** takes you to the Library search.
 5. Click **Review mod**. Check the project, filename and included assets in
    the side pane. Under **Destination**, choose **Export only** or
@@ -324,6 +326,60 @@ Deleted edits and their export options go to the project’s trash. Choose
 the timer. Shift-click Delete skips the prompt and still offers Undo. Trash
 keeps up to 20 batches for seven days and is excluded from mods and project
 archives. Deleting an entire project is permanent and asks for confirmation.
+
+### Build two variants
+
+Suppose you’ve saved a body texture and a mask texture. You want a body-only
+version and a full suit. A profile remembers the unticked paths and the mod
+filename. It uses the latest saved contents of each included file.
+
+1. In the **Mod tray**, tick the body and untick the mask. Set **Mod filename**
+   to `Solar_Body`. Open **Mod tray actions** (…), choose **Selection profiles**,
+   enter `Body` and click **Save current**.
+2. Close the panel, tick both textures and change the filename to `Solar_Full`.
+   Save a second profile called `Full`.
+3. Now edit a third texture, such as the boots. Neither profile excluded that path,
+   so both builds include it. Open **Selection profiles** and choose **Apply** on
+   each in turn to check the resulting ticks. To remove the boots from one
+   variant, untick them and save that profile again under the same name.
+
+   Before changing either profile, expect these selections for the two ZIPs.
+
+   | Profile | Body | Mask | Boots added later |
+   | --- | --- | --- | --- |
+   | Body | Yes | No | Yes |
+   | Full | Yes | Yes | Yes |
+
+4. Open **Review mod**, tick **Write release kit** and choose **Build all
+   profiles (2)**. This action appears for standard mods with at least two
+   saved profiles. Each variant goes into the export folder. Batch builds
+   never install mods, even if a single build would use **Export and install**.
+5. Open the kit folder. Read `README.md` for filenames and any skipped
+   variants. Open each ZIP and check that the matching `.pak`, `.utoc` and
+   `.ucas` files are together for this texture example. The ZIP contains
+   packaged game files. To check a texture path, open the package in
+   [Open a mod](#open-a-cooked-mod).
+
+For a single variant, **Apply** its profile, review the ticks and choose
+**Export only** or **Export and install**. Keep only one variant active when
+they replace the same texture.
+
+### Check a game patch
+
+Choose **Menu → Game patch radar**. Before the first patch, use **Record
+baseline now** to record the current game files for your project. Each export
+also updates the baseline for the paths that actually made it into the mod.
+Skipped and unticked edits keep their previous comparison where one exists.
+
+After a game update, choose **Inspect changes** on the banner or reopen the
+radar from **Menu**. Open changed entries and check the game original before
+reapplying a change. A missing target may have moved. **Show untracked edits**
+lists paths without a comparison. Newly added packages with no game original
+can stay untracked. A clean result only covers tracked files.
+
+Choose **Mark current patch reviewed** once you’ve checked the affected
+assets. This replaces the project baseline with current readings. It doesn’t
+repair the package or confirm how it looks in the game.
 
 ## Model Studio and Showcase
 

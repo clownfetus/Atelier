@@ -52,7 +52,7 @@
 2. <a id="get-marvelrivals-path"></a><a id="help"></a>**Set up your game folder.** Launch Atelier and follow the setup wizard. When you see **Ready to open Atelier**, click **Open Atelier**.
 3. **Make and export an edit.** Create a project, edit a costume, sound or effect, then tick your edits in the **Mod tray** and click **Review mod** (**Export only** or **Export and install**).
    - Start with Spider-Man’s default suit. The [**first recolour tutorial**](docs/tutorials/first-recolour.md) takes you from picking colours on the model to exporting the three mod files.
-   - Already installed? Use **Menu → Check for Atelier updates**. The separate check in **Settings → Tools** updates the modding tools, not the app.
+   - Already installed? Use **Menu → Check for Atelier updates**. For the modding tools, choose **Menu → Settings → Export & tools → Tools → Check for tool updates**.
 
 <p align="center">
   <a href="docs/tutorials/first-recolour.md">
@@ -108,7 +108,7 @@ To fix the original files in place, tick **Replace original mods after fixing**.
     <td width="50%" align="center" valign="top">
       <img src="images/readme-library.png" alt="Atelier’s Asset Library browsing Marvel Rivals costumes alongside the Mod tray showing included project edits and Review mod">
       <br>
-      <sub><strong>Hero &amp; Costume Library</strong> — browse skins visually, search everywhere (<code>Ctrl+F</code> / <code>Ctrl+K</code>) and stage edits in the Mod tray.</sub>
+      <sub><strong>Hero &amp; Costume Library</strong> — choose <strong>Everywhere</strong> and press <code>Ctrl+F</code> to focus search. Use <code>Ctrl+K</code> for commands and project assets.</sub>
     </td>
   </tr>
   <tr>
@@ -129,13 +129,13 @@ To fix the original files in place, tick **Replace original mods after fixing**.
 
 | Workspace | What you can do |
 | --- | --- |
-| **Library & Search** | Browse heroes, costumes and folders with catalogue artwork and full-body renders on **Meshes** folders where available; search emotes, MVPs, sprays, nameplates, accessories and moods with `Ctrl+F`, or open any tool via `Ctrl+K`. |
+| **Library & Search** | Browse heroes, costumes and folders with catalogue artwork and full-body renders on **Meshes** folders where available. Select **Everywhere** to search across folders. `Ctrl+F` focuses the active search and `Ctrl+K` opens commands and project assets. |
 | **Model Studio & Showcase** | Inspect gameplay and Hero Gallery lobby forms in 3D with idle/emote animations, PBR surface detail, **Compare** wipe, UV X-Ray, pre-flight mesh QA, Vision lens, and **Showcase** posters, turnaround sheets and turntables. |
 | **Textures & Materials** | Start in **Colour regions**. Pick colours on the model, use detected colours on eligible diffuse textures, or edit existing regions on supported Colour ID costumes. Open **Advanced** for material controls in the guided workspace. You can also replace textures, swap materials without losing edited diffuse maps, process S maps and import HDR cubemaps. |
 | **Blender & Meshes** | Send visible bodies and held weapons straight into Blender with **Atelier Live Bridge**, export portable `.blend` scenes, or import replacement BLEND, FBX, GLB, PSK and cooked Unreal meshes. For a hair swap, match the hair slots and preview the material from the other costume before you save. |
 | **VFX & Batch Editing** | Edit Niagara colour timelines in **VFX Motionboard**, author Project Galacta **Skin VFX** bone attachments, and bulk-edit up to 1,000 materials, curves or Widget Blueprints at once. |
 | **Audio & Voice Studio** | Browse SoundBanks by hero and language with linked subtitles, trim/fade/normalise replacements to match original LUFS loudness, build numbered in-game test packs, and merge or update audio mods after patches. |
-| **Review & Mod Manager** | Stage edits in the **Mod tray**, build single mods or multi-profile release kits via **Review mod** (**Export only** or **Export and install**), export gameplay meshes for Project Galacta’s **Skin Swapper**, isolate mods with **Clean Test**, and track changes with **Game Patch Radar**. |
+| **Review & Mod Manager** | Choose **Export only** or **Export and install** for one mod. [Build all profiles](docs/USER_GUIDE.md#build-two-variants) exports separate variants to the export folder. You can also export gameplay meshes for **Skin Swapper**, isolate mods with **Clean Test** and review changes with [Game patch radar](docs/USER_GUIDE.md#check-a-game-patch). |
 
 <br>
 
@@ -159,9 +159,11 @@ To fix the original files in place, tick **Replace original mods after fixing**.
 | [**Complete User Guide**](docs/USER_GUIDE.md) | Full reference covering setup, appearance, undo/trash and every studio. |
 | [**First-run setup**](docs/USER_GUIDE.md#first-run-setup) · [**Linux setup**](docs/LINUX.md#install-and-update) | Game folder detection, AES/USMAP fallbacks, Windows & Linux installation and interface scaling. |
 | [**Replace a texture**](docs/tutorials/replace-a-texture.md) · [**Parameters**](docs/USER_GUIDE.md#material-parameters) · [**Replace a material**](docs/USER_GUIDE.md#replace-a-material) | Put a stripe pattern on Magik’s Soulsword, adjust material colours or swap a material. |
+| [**Hair textures**](docs/tutorials/hair-textures.md) | Identify the second UV layout for hair colour, shadow and shine. |
+| [**Profiles and patch checks**](docs/USER_GUIDE.md#build-two-variants) | Save two variants, check what each ZIP contains and review game updates. |
 | [**Model Studio & Showcase**](docs/USER_GUIDE.md#model-studio-and-showcase) | 3D inspection, lobby forms, Compare wipe, Showcase captures and replacing models. |
 | [**Blender setup**](docs/BLENDER.md#send-to-blender-or-export-a-portable-scene) · [**Edit a mesh**](docs/tutorials/edit-a-mesh-in-blender.md) | Set up Blender, move Magik’s Soulsword and export the edited mesh from Atelier. |
-| [**Custom asset paths**](docs/USER_GUIDE.md#add-an-asset-at-a-custom-path) · [**HDR cubemaps**](docs/USER_GUIDE.md#hdr-cubemaps) · [**Process S maps**](docs/USER_GUIDE.md#process-s-maps) | Adding assets at custom `/Game/Marvel/…` paths, importing `.hdr`/`.dds` cubemaps and batch-blending `_S` maps. |
+| [**Custom asset paths**](docs/USER_GUIDE.md#add-an-asset-at-a-custom-path) · [**HDR cubemaps**](docs/USER_GUIDE.md#hdr-cubemaps) · [**Process S maps**](docs/USER_GUIDE.md#process-s-maps) | Adding assets at custom `/Game/Marvel/…` paths, importing HDR, linear EXR and DDS cubemaps and batch-blending `_S` maps. |
 | [**Audio & Voice Studio**](docs/USER_GUIDE.md#game-audio) | Searching subtitled SoundBanks, loudness-matched replacements, in-game test packs, and merging or updating audio mods. |
 | [**Change an effect’s colour**](docs/tutorials/change-an-effects-colour.md) · [**VFX Motionboard & batch edits**](docs/USER_GUIDE.md#batch-edits-and-effects) | Turn a track in Luna Snow’s buff effect amber, or edit colours across several assets at once. |
 | [**Skin Swapper**](docs/USER_GUIDE.md#skin-swapper-mods) · [**Skin VFX attachments**](docs/USER_GUIDE.md#skin-vfx-attachments) | Exporting edited character meshes for Project Galacta’s Skin Swapper and authoring bone-attached Niagara setups. |

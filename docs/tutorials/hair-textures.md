@@ -2,7 +2,19 @@
 
 [Addicted’s Marvel Rivals hair tutorial](https://www.youtube.com/watch?v=wJC80kfEbkc) shows why a hairstyle can look right until you combine cards from two skins: the base textures still line up, but cards can overlap in the second UV used to paint colour and place highlights. The tutorial authors those maps in Blender and Substance Painter. Atelier can identify and export the matching UV layout and preview the maps once replaced. You do not need the tutorial’s third-party Blender rig to use Atelier’s inspection step.
 
+If you started in **Recolour costume**, choose **Assembly** first. Open **Model Studio** from a costume’s preview in the Library if you are starting from scratch.
+
 1. **Find the two maps.** In Model Studio open **UV X-Ray** and click the exact hair section. On a supported material, **ShadowColor(UV1)** is the colour/shadow input; **AnisotropyBrightness** controls where the strand highlight appears. Select each exact texture slot to inspect its UV1 layout and export a transparent PNG at the source resolution. Keep the base UV, ID and opacity textures untouched unless you intend to change them. Not every costume supplies both maps. If the hair section has no usable UV1, do not reuse UV0 as a painting template.
+
+   Compare the same **Hair 01** section below. On the left, the UV0 cards
+   overlap in two narrow groups. On the right, UV1 spreads them across the
+   colour map. Check **UV channel** as well as the slot name. If you see
+   **Inspection only**, switch to **UV1** before choosing **Export UV layout PNG**.
+
+   | UV0 · Inspection only | UV1 · Export the colour layout |
+   | --- | --- |
+   | ![UV0 overlaps in two groups and the layout export button is disabled](../../images/tutorials/hair-uv0.png) | ![UV1 covers the hair colour map with separate cards and enables layout export](../../images/tutorials/hair-uv1.png) |
+
 2. **Prepare a bake copy if you change the geometry.** In Blender keep a working version of the hairstyle for the mod. When combined cards overlap, repack the intended hair-paint UV on that version, not the base UV. Duplicate just the selected hair surfaces onto a temporary bake copy, use the newly packed coordinates as its active UV, and export the copy to your painting tool with automatic unwrapping off. Do not import this temporary export over the actual game mesh; its extra UVs, material slots and rig may differ.
 3. **Paint colour and shine separately.** Build the overall colour, a tip or root gradient and targeted streaks on the colour map. Put shine placement on a separate greyscale map; bake world-space normals if using the tutorial’s directional mask, then paint any exceptions. Check the material from different angles. Avoid assuming the colour map and highlight map are interchangeable.
 4. **Put the edits back.** Apply the intended repacked mesh and paint maps to the exact costume in the same scratch project. If using a shared original texture, check its usage before replacing it, or assign your custom copy to the chosen material slot rather than overwriting the donor. Read the exact paths in **Assembly View** and select the changed mesh, textures and any changed material in **Review mod**. Studio’s preview is not an in-game result.

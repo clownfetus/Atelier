@@ -607,7 +607,7 @@ class Mesh:
     def _locate_index_buffer(self, lod):
         """The index buffer sits immediately before the position buffer, so its payload
         start is derivable rather than searched for. Index width is per-LOD: a decimated
-        LOD that fits under 65536 vertices is cooked with 16-bit indices, so the stride
+        LOD with at most 65536 vertices is cooked with 16-bit indices, so the stride
         must be probed, not assumed. Both candidates are confirmed against the buffer's
         own 11-byte header (`01 00 <size>`, u32 ElementSize, u32 Count)."""
         blob = self._blob(lod)
@@ -1181,7 +1181,7 @@ def rebuild_lod_buffers(sections_in, tail_prefix=b"", tail_suffix=b"", idx_strid
     existing section records (see Mesh.rebuild_lod). Vertex ADD/REMOVE/MOVE is fully
     supported under this constraint -- only reweighting onto a genuinely new bone is not.
 
-    idx_stride: force 4 or 2; None picks 2 when the rebuilt vertex count fits (<65536), else 4.
+    idx_stride: force 4 or 2; None picks 2 when the rebuilt vertex count fits (<=65536), else 4.
     bone_index_16: retain the source's 16-bit bone indices even for a small palette.
     Palettes larger than 256 entries automatically use 16-bit indices for the entire
     LOD. Bone weights remain 8-bit, with eight influences per vertex.

@@ -35,6 +35,7 @@ Finish [first-run setup](../USER_GUIDE.md#first-run-setup) before you start.
 
 1. In the **Mod tray**, include `NS_103101_Buff_01` and enter
    `Luna_Amber_Buff` in **Mod filename**.
+   If **Mod filename** is hidden, select **Expand tray controls**.
 2. Click **Review mod** and check that it includes one VFX asset. Set
    **Destination** to **Export only**, then click **Export mod**.
 3. When **Mod exported** appears, click **Show exported files**. Keep the
