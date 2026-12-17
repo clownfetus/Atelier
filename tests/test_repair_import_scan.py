@@ -53,6 +53,25 @@ class RepairImportScanTests(unittest.TestCase):
         self.current = ("Characters/T_Current", b"texture")
         self.material = ("Characters/MI_Known", zen("/Game/Marvel/Characters/T_Current"))
 
+    def test_packed_tables_decode_on_demand_after_directory_release(self):
+        with TemporaryDirectory() as work:
+            path = package(Path(work), [self.current, self.material])
+            with patch.object(scan.io_lib, '_block', wraps=scan.io_lib._block) as decode:
+                toc = scan.io_lib.parse_toc(path)
+                self.assertEqual(len(scan.io_lib.parse_dir_index(toc)), 2)
+                decode.assert_not_called()
+                toc.buf = None
+                self.assertEqual(toc.chunk_ids.index(struct.pack('<Q3xB', 1, 1)), 1)
+                self.assertEqual(toc.offlen[1], (65536, len(self.material[1])))
+                self.assertEqual(toc.meta[-1], bytes(33))
+                self.assertEqual(toc.blocks[:1], [[0, 7, 7, 0]])
+                decode.assert_called_once()
+                self.assertEqual(scan.io_lib.read_chunk(toc, str(path.with_suffix('.ucas')), 1), self.material[1])
+                with self.assertRaises(IndexError):
+                    _ = toc.blocks[-4]
+                with self.assertRaises(ValueError):
+                    toc.chunk_ids.index(b'absent')
+
     def check_folder_package(self, *assets):
         """Exercise the actual folder fast path and stop at the first native call on fallback."""
         with (TemporaryDirectory() as work, patch.object(scan.index, "index_lookup", return_value=self.stock),
