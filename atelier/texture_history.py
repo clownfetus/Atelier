@@ -27,10 +27,15 @@ def stock_bindings():
 
 
 @lru_cache(maxsize=1)
-def _moves():
+def verified_moves():
     """Slot-verified Mods No Worky data. Keep the mod's spelling for cooked paths."""
     with gzip.open(MOVES_FILE, "rt", encoding="utf-8") as stream:
-        return {path.lower(): links for path, links in json.load(stream).items()}
+        return json.load(stream)
+
+
+@lru_cache(maxsize=1)
+def _moves():
+    return {path.lower(): links for path, links in verified_moves().items()}
 
 
 def moves_for(path):

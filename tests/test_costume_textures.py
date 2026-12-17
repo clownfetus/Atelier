@@ -99,6 +99,52 @@ class CostumeTextureTests(unittest.TestCase):
 
 
 class MovedTextureTests(unittest.TestCase):
+    def test_renamed_effects_follow_the_same_slot_and_removed_masks_stay_unlinked(self):
+        folder = 'VFX/Textures/Characters/1024/1024304'
+        old, new = folder + '/T_Fire_FP_M', folder + '/T_Fire_FlowBase_M'
+        owner = 'Characters/1024/1024304/Materials/MI_Equip_05'
+        lookup = {(p + '.uasset').lower(): (p + '.uasset', 'game', guide.MOUNT) for p in (new, owner)}
+        with (patch('atelier.index.index_lookup', return_value=lookup),
+              patch('atelier.texture_history.stock_bindings', return_value={
+                  old: [(owner, 'SequencesTex')], old + '_MRO': [(owner, 'MROMap')]}),
+              patch('atelier.import_server.material', return_value={'textures': {'SequencesTex': new}})):
+            self.assertEqual(guide.moved_textures(folder), [{'previous': old, 'path': new}])
+
+    def test_nested_and_retired_paths_roll_up_only_when_their_folder_is_gone(self):
+        parent = 'Characters/1031/1031308/Weapons/Chair'
+        missing = parent + '/MergeTexture/T_Old'
+        present = parent + '/Texturex/1031/T_Other'
+        current = 'Characters/Common/Textures/CommonDedup/T_Chair'
+        owner = 'Characters/1031/1031311/Materials/MI_Chair'
+        lookup = {(p + '.uasset').lower(): (p + '.uasset', 'game', guide.MOUNT)
+                  for p in (owner, current)}
+        visible = {parent.lower(), present.rpartition('/')[0].lower()}
+        with (patch('atelier.index.index_lookup', return_value=lookup),
+              patch('atelier.texture_history.stock_bindings', return_value={}),
+              patch('atelier.texture_history.verified_moves', return_value={}),
+              patch('atelier.texture_history.retired', return_value={
+                  missing: [(owner, 'BaseColor')], present: [(owner, 'BaseColor')]}),
+              patch('atelier.import_server.material', return_value={'textures': {'BaseColor': current}})):
+            self.assertEqual(guide.moved_textures(parent, visible), [{'previous': missing, 'path': current}])
+            self.assertEqual(guide.moved_textures(present.rpartition('/')[0], visible),
+                             [{'previous': present, 'path': current}])
+
+    def test_move_table_checks_the_exact_current_slot_even_when_the_old_path_remains(self):
+        folder = 'Characters/Common/Transformation/1040/Skins/1040100/Forms/10401/MergeTexture'
+        old = folder + '/T_Old'
+        owner = 'Characters/1040/1040100/Materials/MI_Lobby'
+        current = 'Characters/Common/Textures/T_New'
+        wrong = 'Characters/Common/Textures/T_Wrong'
+        lookup = {(p + '.uasset').lower(): (p + '.uasset', 'game', guide.MOUNT)
+                  for p in (old, owner, current, wrong)}
+        with (patch('atelier.index.index_lookup', return_value=lookup),
+              patch('atelier.texture_history.stock_bindings', return_value={}),
+              patch('atelier.texture_history.verified_moves', return_value={old: [(owner, 'A', current)]}),
+              patch('atelier.import_server.material', return_value={'textures': {'A': current}}) as read):
+            self.assertEqual(guide.moved_textures(folder), [{'previous': old, 'path': current}])
+            read.return_value = {'textures': {'B': current, 'A': wrong}}
+            self.assertEqual(guide.moved_textures(folder), [])
+
     def test_former_names_follow_the_installed_slot_only(self):
         folder = 'Characters/1031/1031311/Texture'
         old = folder + '/T_1031311_Equip_02_D'
@@ -114,6 +160,7 @@ class MovedTextureTests(unittest.TestCase):
                   for p in (owner, lobby, current, stale, old + '_StillHere')}
         with (patch('atelier.index.index_lookup', return_value=lookup),
               patch('atelier.texture_history.stock_bindings', return_value=stock),
+              patch('atelier.texture_history.verified_moves', return_value={}),
               patch('atelier.import_server.material', return_value={'textures': {'BaseColor': current.lower()}}) as read):
             self.assertEqual(guide.moved_textures(folder), [{'previous': old, 'path': current}])
             self.assertEqual({c.args[0] for c in read.call_args_list}, {owner, lobby})
@@ -124,7 +171,7 @@ class MovedTextureTests(unittest.TestCase):
             read.side_effect = None
             read.return_value = {'textures': {'BaseColor': 'Characters/Common/Textures/T_NotInstalled'}}
             self.assertEqual(guide.moved_textures(folder), [])
-            for invalid in ('', 'Characters/Common/Textures', 'Characters/1028/1031311/Texture', folder + '/../Textures'):
+            for invalid in ('', 'Other/Textures', 'Characters/1028/1031311/Texture', folder + '/../Textures'):
                 with self.assertRaises(ValueError):
                     guide.moved_textures(invalid)
 

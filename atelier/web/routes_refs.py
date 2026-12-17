@@ -46,10 +46,13 @@ def register(app):
     @app.get('/api/moved_textures')
     def api_moved_textures():
         from atelier.handlers.costume_textures import moved_textures
+        from atelier.handlers.asset_labels import get_labels
+        from atelier.web.browse import _home_content
 
         response.set_header("Cache-Control", "no-store")
         try:
-            return {'ok': True, 'textures': moved_textures(request.query.get('folder', ''))}
+            visible, _ = _home_content(get_labels(wait=False))
+            return {'ok': True, 'textures': moved_textures(request.query.get('folder', ''), visible)}
         except ValueError as error:
             response.status = 400
             return {'ok': False, 'error': str(error)}

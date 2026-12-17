@@ -90,46 +90,71 @@ def colour_id_materials(mask, project_materials):
     return sorted(matches, key=lambda p: ("/lobby/" in p.casefold(), p.casefold()))
 
 
-def moved_textures(folder):
-    """Find missing costume files whose original slots now use a mounted shared map."""
-    from atelier import import_server, index, texture_history
+def _folder_bindings(folder, visible, lookup):
+    """Only roll a former path up as far as the nearest surviving Library folder."""
+    from atelier import texture_history
+
+    prefix = folder.casefold() + "/"
+    for records in (texture_history.stock_bindings(), texture_history.verified_moves(),
+                    texture_history.RELOCATIONS, texture_history.retired()):
+        for previous, bindings in records.items():
+            key = previous.casefold()
+            if not key.startswith(prefix):
+                continue
+            parent = key.rpartition("/")[0]
+            if visible is not None:
+                while len(parent) >= len(prefix) and parent not in visible:
+                    parent = parent.rpartition("/")[0]
+            if parent != prefix[:-1]:
+                continue
+            mounted = _installed(previous, lookup)
+            for owner, slot, *destination in bindings:
+                # A still-mounted file may have *some* consumers redirected. Never
+                # infer that from a changed slot alone. Require an explicit move.
+                if mounted and not destination:
+                    continue
+                if exact := _installed(owner, lookup):
+                    yield exact, previous, slot, destination[0] if destination else None
+
+
+def moved_textures(folder, visible=None):
+    """Resolve former texture names against current, mounted material slots."""
+    from atelier import import_server, index
     from atelier.web.browse import stock_texture_has_library_card
 
-    if not isinstance(folder, str) or not re.fullmatch(
-            r"Characters/([0-9]{4})/\1[0-9]{3}/(?:[^/]+/)*Textures?", folder, re.I):
+    parts = config.validate_game_rel(folder)
+    if (len(parts) < 3 or parts[0].lower() not in ('characters', 'vfx') or '\\' in folder
+            or (parts[1].isdigit() and len(parts[2]) == 7 and parts[2].isdigit()
+                and not parts[2].startswith(parts[1]))):
         raise ValueError("Choose a costume texture folder.")
-    config.validate_game_rel(folder)
     lookup = index.index_lookup()
     if not lookup:
         return []
-    prefix = folder.casefold() + "/"
-    costume = "/".join(prefix.split("/")[:3]) + "/"
     candidates = {}
-    for previous, bindings in texture_history.stock_bindings().items():
-        if not previous.casefold().startswith(prefix) or "/" in previous[len(prefix):]:
-            continue
-        if _installed(previous, lookup):
-            continue
-        for owner, slot in bindings:
-            if owner.casefold().startswith(costume) and (exact := _installed(owner, lookup)):
-                candidates.setdefault(exact, []).append((previous, slot))
+    for owner, previous, slot, destination in _folder_bindings(folder, visible, lookup):
+        candidates.setdefault(owner, set()).add((previous, slot, destination))
 
-    # Only consult the installed reader. Never follow a project override or run an
-    # external extractor in the background just because someone opened a folder.
-    found = set()
+    # The native reader only sees game data. Opening a folder must never apply
+    # project overrides or launch the fallback extraction pipeline.
+    found = {}
     for owner, slots in candidates.items():
         jobs.checkpoint()
         try:
-            textures = (import_server.material(owner) or {}).get("textures") or {}
+            material = import_server.material(owner) or {}
         except jobs.Cancelled:
             raise
         except _ERRORS:
             continue
-        for previous, slot in slots:
-            path = _installed(textures.get(slot), lookup)
-            if path and _shared(path) and stock_texture_has_library_card(path):
-                found.add((previous, path))
-    return [{"previous": previous, "path": path} for previous, path in sorted(found)]
+        for previous, slot, destination in slots:
+            if (material.get("texture_classes") or {}).get(slot, "Texture2D") != "Texture2D":
+                continue
+            path = _installed((material.get("textures") or {}).get(slot), lookup)
+            if not path or path.casefold() == previous.casefold() or not stock_texture_has_library_card(path):
+                continue
+            if destination and destination.casefold() != path.casefold():
+                continue
+            found[previous.casefold(), path.casefold()] = {"previous": previous, "path": path}
+    return [found[key] for key in sorted(found)]
 
 
 def _shared(path):

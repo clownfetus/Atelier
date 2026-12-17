@@ -206,7 +206,7 @@
 
   async function showMoved(folder, current, reveal) {
     const row = document.getElementById('library-moved-textures');
-    if (!row || !/^Characters\/([0-9]{4})\/\1[0-9]{3}\/(?:[^/]+\/)*Textures?$/i.test(folder)) return;
+    if (!row || !/^(?:Characters|VFX)\/[^/]+\/[^/]+/i.test(folder)) return;
     const request = new AbortController();
     folderRequest = request;
     const active = () => !request.signal.aborted && current();
@@ -217,32 +217,35 @@
       if (!active() || !data.ok || !data.textures?.length) return;
       const links = node('div', '', 'ct-moved-links');
       const names = new Set(), ambiguous = new Set();
+      const isShared = path => /\/(?:common|commondedup|shared|\d{4}commonmaterial)\//i.test(path);
       for (const {previous} of data.textures) {
-        if (names.has(previous)) ambiguous.add(previous);
-        names.add(previous);
+        const name = previous.split('/').pop();
+        if (names.has(name)) ambiguous.add(name);
+        names.add(name);
       }
       for (const {previous, path} of data.textures) {
         const name = previous.split('/').pop();
-        const label = ambiguous.has(previous) ? name + ' → ' + path : name;
+        const label = ambiguous.has(name) ? name + ' → ' + path : name;
         const button = node('button', label, 'btn');
         button.type = 'button';
-        button.title = 'Show shared texture in Library\n' + path;
+        button.title = previous + '\nShow current texture in Library\n' + path;
         button.addEventListener('click', async () => {
           if (!active()) return;
           try {
             const result = await reveal(path);
-            if (result === 'found') {
-              window.toast?.('Shared texture. Editing it can affect other costumes. Use Make private in Assembly for just this costume.', 'warning', 7000);
+            if (result === 'found' && isShared(path)) {
+              window.toast?.('Editing a shared texture can affect other costumes. Use Make private in Assembly for just this costume.', 'warning', 7000);
             } else if (result === 'unavailable') {
-              window.toast?.('The shared texture is no longer available in Library.', 'warning');
+              window.toast?.('The current texture is no longer available in Library.', 'warning');
             }
           } catch (_) {
-            window.toast?.('Could not open the shared texture in Library.', 'warning');
+            window.toast?.('Could not open the current texture in Library.', 'warning');
           }
         });
         links.append(button);
       }
-      row.replaceChildren(node('strong', 'Now shared'), links);
+      const shared = data.textures.every(item => isShared(item.path));
+      row.replaceChildren(node('strong', shared ? 'Now shared' : 'Moved textures'), links);
       row.hidden = false;
       row.scrollLeft = 0;
     } catch (_) {
