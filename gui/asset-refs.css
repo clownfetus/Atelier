@@ -34,7 +34,7 @@
   font-size: var(--studio-text-micro);
 }
 
-#asset-refs-dialog {
+#asset-refs-dialog, #private-texture-dialog {
   width: min(560px, calc(100vw - 32px));
   max-height: min(82vh, 660px);
   margin: auto;
@@ -46,8 +46,12 @@
   box-shadow: var(--studio-elevation-dialog);
   overflow: hidden;
 }
-#asset-refs-dialog::backdrop { background: var(--studio-scrim); }
-#asset-refs-dialog[open] {
+#asset-refs-dialog::backdrop, #private-texture-dialog::backdrop { background: var(--studio-scrim); }
+#private-texture-dialog dl { margin:0; display:grid; gap:6px 16px; grid-template-columns:auto minmax(0,1fr); }
+#private-texture-dialog dt { font:var(--studio-type-label); }
+#private-texture-dialog dd { margin:0; font:var(--studio-type-detail); overflow-wrap:anywhere; }
+#private-texture-dialog dd:last-child { font-weight:600; }
+#asset-refs-dialog[open], #private-texture-dialog[open] {
   display: flex;
   flex-direction: column;
 }

@@ -125,6 +125,22 @@ effects. A **Shared** map is in a shared game folder. Its row shows the material
 that use it on this costume; replacing it may affect other costumes.
 Opening or copying a link does not import or edit the texture.
 
+### Make a texture private to one costume
+
+1. In **Model Studio → Assembly**, select a surface and its texture slot.
+2. Choose **Make private**. Check the mesh, material, slot and proposed texture path.
+   The review uses your saved PNG if you have one, or the installed texture otherwise.
+3. Choose **Create and link**. Edit the new texture under `Atelier/Private` and
+   include both the texture and the material in the Mod tray when you export.
+
+The original texture stays where it is. If you have already edited that original,
+exclude it from your export to keep other costumes using their original colours.
+The shortcut needs a 2D texture and a directly linked material whose owner Atelier
+can verify. A borrowed mesh, a shared material, a custom slot or an unresolved
+reference can stop the operation. A later custom assignment takes priority.
+Atelier checks ownership and reads the material link back during export.
+Check each form in game, especially when other mods change the same materials.
+
 ## Fix installed texture paths
 
 For separate copies, use [Repair mods folder](#repair-moved-textures-across-a-folder).

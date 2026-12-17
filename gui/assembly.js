@@ -444,6 +444,15 @@ export function createAssemblyView(api) {
       replace.title = replace.disabled ? 'Add this texture to the edit list before replacing it.' : 'Replace this project texture with an image';
       if (replace.disabled) host.append(textureAction('Add to edit list', 'plus', () => api.editTexture(source)));
       host.append(replace);
+      const link = libraryBinding(hitSection(sections, surface), info, source);
+      if (link && !info.hair_swap && !source.game_rel.startsWith('Atelier/Private/')) {
+        const create = textureAction('Make private', 'copy', () => {
+          const current = libraryBinding(hitSection(sections, surface), selectedInfo(), texture);
+          if (sameLibraryBinding(current, link)) api.privateTexture?.(link);
+        });
+        create.title = 'Check ownership and copy this texture for the selected costume';
+        host.append(create);
+      }
     }
     if (info?.game_rel) host.append(textureAction('Edit material slot', 'pencil', () => api.editMaterial(selected, texture.slot)));
     appendLibraryAction(host, info, texture);

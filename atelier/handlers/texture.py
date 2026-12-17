@@ -1315,12 +1315,12 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
     # texture edit didn't apply".
     applied_paths = []
 
-    def stage_one(gr, kind, encode, *args, failure=''):
+    def stage_one(gr, kind, encode, *args, failure='', **kwargs):
         # A converter can write a package, sidecars and LQ copies before failing
         # validation. Nothing in this directory is visible to the packer yet.
         with tempfile.TemporaryDirectory(prefix='item-', dir=os.path.dirname(stage)) as private:
             try:
-                label = encode(private, gr, *args)
+                label = encode(private, gr, *args, **kwargs)
                 files = [(path, Path(stage)/path.relative_to(private)) for path in Path(private).rglob('*')
                          if path.is_file() and path.suffix.lower() in _WORK_EXTS]
                 if not any(path.suffix.lower() == '.uasset' and path.stat().st_size for path, _ in files):
@@ -1357,7 +1357,10 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
     for m in mat_items:
         gr = m["game_rel"]
         jobs.progress("Building material " + os.path.basename(gr))
-        if not stage_one(gr, 'mat', stage_material, m.get("colors", {}), m.get("scalars", {})):
+        # Validate texture links against the successfully promoted packages.
+        # All new material files stay isolated until their own readback passes.
+        if not stage_one(gr, 'mat', stage_material, m.get("colors", {}), m.get("scalars", {}),
+                         dependency_stage=stage):
             continue
         if (asset_opts.get(gr) or {}).get("dye_off"):
             from atelier.handlers.dye import stage_dye_off

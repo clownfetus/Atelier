@@ -593,6 +593,7 @@ function init() {
       window.AtelierAssetEditors?.textureMenu(event,source.game_rel);
     },
     replaceTexture:source=>replaceAssemblyTexture(source),
+    privateTexture:makePrivateTexture,
     revealAsset:revealAssemblyAsset,
     restoreSurface:surface=>{inspection.selectSurface(surface);pickMaterial(surface.name,false);},
     blender:gameRel=>{if(!hasPendingEdits())window.meshBlendExtract?.(gameRel,gameRel.split('/').pop());else focusPendingEdits();},
@@ -1763,6 +1764,28 @@ async function editAssemblyTexture(source) {
 function replaceAssemblyTexture(source) {
   if (hasPendingEdits()) { focusPendingEdits();return; }
   window.AtelierAssetEditors?.replaceTexture(source.game_rel);
+}
+
+async function makePrivateTexture(link) {
+  if (hasPendingEdits()) { focusPendingEdits(); return; }
+  if (!link.mesh.startsWith('Characters/'+(chromaSkin || meshSkin)?.slice(0,4)+'/'+(chromaSkin || meshSkin)+'/')) {
+    note('This costume is using a borrowed mesh. Choose a directly linked material.','warning');
+    return;
+  }
+  const gen = generation, project = viewportProject, part = selectedMaterial;
+  const valid = () => gen === generation && part === selectedMaterial && project === viewportProject &&
+    project === window.atelierProject?.() && assembly?.active() && !hasPendingEdits();
+  const playing = animation.pause();
+  try {
+    const result = await window.AtelierAssetRefs.privateCopy(link, project, valid);
+    if (!valid() || !result?.ok) return;
+    await window.loadSidebar?.();
+    if (!valid()) return;
+    assembly?.invalidateReferences();
+    await loadMaterials(chromaSkin || meshSkin);
+    if (valid()) note('Private texture and material added to the mod tray.','success');
+  } catch(error) { if(valid()) note(error.message,'warning'); }
+  finally { if(gen===generation) animation.resume(playing); }
 }
 
 window.addEventListener('atelier:asset-updated', event => {
