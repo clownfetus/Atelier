@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from atelier.handlers import folder_repair, repair_import_scan as scan, repatch
-from atelier.handlers.container_merge import serialize_dir_index
+from fake_paks import serialize_dir_index
 
 
 def zen(*paths, package_index=0):

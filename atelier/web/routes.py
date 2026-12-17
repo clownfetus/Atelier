@@ -24,7 +24,7 @@ from urllib.parse import unquote, urlencode
 import atelier.config as _c   # module handle: several routes rewrite config globals in place
 from atelier.config import (ROOT, ASSETS, IMPORT_ROOT, PROJECTS_ROOT, WORK_IMPORT_ROOT, ASSETS_MODS, PAKS,
                             CNW,
-                            GUI_DIR, VERSION_FILE, _CACHE, CACHE_3DVIEW, get_prereq_status, CONFIG_HAS_PAKS, paks_suggestion,
+                            GUI_DIR, VERSION_FILE, _CACHE, CACHE_3DVIEW, get_prereq_status, paks_suggestion,
                             save_paks_config, save_setup_config, save_usmap_config,
                             get_usmap_checked_at, save_usmap_checked_at,
                             get_import_root, get_active_project, set_active_project,
@@ -65,10 +65,8 @@ from atelier.handlers.texture import (decode_batch, decode_flat, decode_png, sta
                                       decode_thumb, extract_info, find_extracted,
                                       ensure_work_base, extract_many)
 import atelier.asset_cache as _asset_cache
-import atelier.handlers.pak_thumb as _pak_thumb_mod
+import atelier.handlers.mesh_toc as _mesh_toc
 import io_lib as _io_lib_mod
-if CONFIG_HAS_PAKS and _io_lib_mod.AES_KEY:
-    _pak_thumb_mod.start_warmup()
 from atelier.handlers.material import mat_json, is_material, read_material, read_material_original, save_material, reset_material
 import atelier.handlers.material as _material_mod
 import atelier.handlers.custom_texture as _custom_tex
@@ -1735,11 +1733,7 @@ def api_reset_data():
         from atelier.handlers import asset_labels as _asset_labels_mod
         _asset_labels_mod.reset()
     except Exception: pass
-    try:
-        with _pak_thumb_mod._toc_lock:   _pak_thumb_mod._toc_cache.clear()
-        with _pak_thumb_mod._gr_map_lock: _pak_thumb_mod._gr_to_cont.clear()
-        _pak_thumb_mod._gr_map_ready = False
-    except Exception: pass
+    _mesh_toc.clear_toc_cache()
     # Recreate projects root so the watchdog observer doesn't error
     try: os.makedirs(PROJECTS_ROOT, exist_ok=True)
     except Exception: pass
@@ -2551,11 +2545,6 @@ def api_open_export_folder():
 
 # ── delete imported ───────────────────────────────────────────────────────────
 
-# Every on-disk form a project edit can take. A mesh's edit is a .blend (plus Blender's .blend1
-# backup and the texture manifest beside it), so deleting one has to clear those too -- otherwise
-# the asset returns on the next sidebar refresh and "Delete" looks like it did nothing.
-_EDIT_EXTS = project_trash.EDIT_EXTS
-
 def _delete_imported(grs):
     """Move edits to the project trash. A move that fails rolls back and is reported, not raised."""
     try:
@@ -2568,10 +2557,6 @@ def _delete_imported(grs):
         hint = " Close any program using it and try again." if isinstance(error, PermissionError) else ""
         return {"ok": False, "error": f"{name} could not be moved to the project trash "
                                       f"({error.strerror or error}).{hint}"}
-
-def _delete_one_imported(gr):
-    """Compatibility entry point; a batch request uses one shared trash entry instead."""
-    return _delete_imported([gr])
 
 @app.post("/api/delete_imported")
 def api_delete_imported():
@@ -2866,7 +2851,7 @@ def shutdown(timeout=15):
         return False
     # Let queued batches observe cancellation and release their cache reservations too.
     _thumb_executor.shutdown(wait=True)
-    _pak_thumb_mod.close_toc_cache()
+    _mesh_toc.close_toc_cache()
     import_server.shutdown()
     _observer.stop()
     _observer.join(timeout=5)

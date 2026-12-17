@@ -126,9 +126,9 @@ for n, f in [("clean build is cached", t_clean_build_caches),
 
 
 # ══ #7 — the thumbnail path survives a bad container ═════════════════════════
-section("#7  pak_thumb guard")
+section("#7  mesh_toc guard")
 
-import atelier.handlers.pak_thumb as PT
+import atelier.handlers.mesh_toc as PT
 
 
 def t_get_toc_returns_none():
@@ -140,7 +140,7 @@ def t_get_toc_returns_none():
 
 
 def t_get_toc_does_not_kill_thread():
-    """The actual bug: an unhandled exception killed the warmup thread silently."""
+    """A bad container must not kill a lookup worker."""
     tmp = tempfile.mkdtemp(); fake_paks.make_dir(tmp, clean=0, overflow=1)
     PT.PAKS = tmp
     with PT._toc_lock: PT._toc_cache.clear()

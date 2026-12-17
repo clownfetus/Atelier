@@ -76,7 +76,7 @@ class Thumbnails(unittest.TestCase):
         self.events = []
         self.executor = ThreadPoolExecutor(max_workers=2)
         self.stack = ExitStack()
-        self.stack.enter_context(patch.multiple(R._pak_thumb_mod,
+        self.stack.enter_context(patch.multiple(R._mesh_toc,
             _toc_cache={}, _toc_closed=False))
         self.stack.enter_context(patch.multiple(C, PROJECTS_ROOT=str(self.projects),
             IMPORT_ROOT=str(self.root / "imported"), _active_project="A"))
@@ -135,12 +135,12 @@ class Thumbnails(unittest.TestCase):
             self.assertTrue(R.shutdown(1))
 
     def test_toc_cache_outlives_busy_jobs_but_cannot_be_refilled_after_shutdown(self):
-        thumb = R._pak_thumb_mod
+        thumb = R._mesh_toc
         thumb._toc_cache["cached.utoc"] = object()
         with patch.object(R.jobs, "shutdown", return_value=False):
             self.assertFalse(R.shutdown(0))
         self.assertIn("cached.utoc", thumb._toc_cache)
-        # A daemon warm-up can finish parsing after the thumbnail pool has drained.
+        # A mesh lookup can finish parsing after the thumbnail pool has drained.
         def finish_during_parse(path):
             self.shutdown_thumbnails()
             return Mock(entry_count=0)
@@ -154,6 +154,20 @@ class Thumbnails(unittest.TestCase):
             parse.assert_called_once()
         self.shutdown_thumbnails()
         self.assertEqual(thumb._toc_cache, {})
+
+    def test_setup_change_drops_an_old_mesh_directory_even_if_it_finishes_late(self):
+        cache = R._mesh_toc
+        (self.root / 'old.utoc').touch()
+        (self.root / 'unrelated.utoc').touch()
+        def parse(_path):
+            cache.clear_toc_cache()
+            return Mock()
+        with patch.object(cache, 'PAKS', str(self.root)), \
+                patch.object(cache.io_lib, 'parse_toc', side_effect=parse) as load, \
+                patch.object(cache.io_lib, 'parse_dir_index', return_value=[]):
+            self.assertIsNone(cache._get_toc('old.utoc'))
+            self.assertEqual(cache._toc_cache, {})
+            load.assert_called_once_with(str(self.root / 'old.utoc'))
 
     def test_legacy_generated_thumb_does_not_block_regeneration(self):
         gr = "Textures/Rectangular"

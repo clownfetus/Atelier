@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 data = tempfile.TemporaryDirectory(prefix='atelier-install-conflicts-')
 os.environ['ATELIER_DATA_DIR'] = data.name
 from atelier import config, legacy_pak
-from atelier.handlers.container_merge import serialize_dir_index
+from fake_paks import serialize_dir_index
 from atelier.web import routes
 from fake_paks import write as write_toc
 

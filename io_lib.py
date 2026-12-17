@@ -9,8 +9,8 @@ per platform, chosen once at first use:
           Linux:   a real liboo2corelinux64.so if one is present (ATELIER_OODLE or Tools/),
                    else Tools/libooz.so — powzix/ooz, an open-source decoder for the
                    Kraken/Mermaid/Selkie/Leviathan codecs UE5 containers use. Decode-only,
-                   which is all this module does; container_merge writes uncompressed blocks.
-                   Build it with linux/build_ooz.sh.
+                   which is all this module needs.
+                   Build it with packaging/linux/build_ooz.sh.
   AES     Windows: CNG (bcrypt).
           Linux:   the `cryptography` package.
 

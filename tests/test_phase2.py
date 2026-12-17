@@ -260,16 +260,14 @@ def t_setup_save_fixes_a_poisoned_index():
     and only a reinstall cured it. This drives /api/save_paks exactly as the frontend does.
     """
     import atelier.web.routes as R
-    import atelier.handlers.pak_thumb as PT
-    fake_paks.settle_background_index()   # the import starts a real-index warmup thread
+    import atelier.handlers.mesh_toc as PT
     with sandbox() as sb:
         root = os.path.join(sb.root, "MarvelRivals")
         paks = os.path.join(root, "MarvelGame", "Marvel", "Content", "Paks"); os.makedirs(paks)
         fake_paks.write_encrypted(os.path.join(paks, "pakchunkEnc-Windows.utoc"), GOOD_KEY)
 
-        saved_req, saved_resp, saved_warm = R.request, R.response, PT.start_warmup
+        saved_req, saved_resp = R.request, R.response
         saved_paks = (R.PAKS, PT.PAKS)
-        PT.start_warmup = lambda *a, **k: None
 
         def save(key):
             R.request  = type("R", (), {"json": {"path": root, "aes_key": key}})()
@@ -282,6 +280,7 @@ def t_setup_save_fixes_a_poisoned_index():
 
             out = save(GOOD_KEY)
             assert out["ok"] is True, out
+            assert not PT._toc_cache, "Setup eagerly loaded mesh containers"
             entries = IDX.ensure_index()
             assert [e[0] for e in entries] == ["Characters/T_Test.uasset"], \
                 "entering the correct key in Setup must repopulate the tree, with no reinstall"
@@ -289,7 +288,7 @@ def t_setup_save_fixes_a_poisoned_index():
             bad = save("not-a-key")
             assert bad["ok"] is False and "hexadecimal" in bad["error"], bad
         finally:
-            R.request, R.response, PT.start_warmup = saved_req, saved_resp, saved_warm
+            R.request, R.response = saved_req, saved_resp
             R.PAKS, PT.PAKS = saved_paks
 
 

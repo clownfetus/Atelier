@@ -112,21 +112,56 @@ def make_dir(tmp, clean=1, overflow=0, utf16=0):
     return tmp
 
 
-# ── test isolation ──────────────────────────────────────────────────────────────────────────────
-def settle_background_index():
-    """Wait out the warmup thread `import atelier.web.routes` starts, before sandboxing the index.
+def _wstr(s):
+    if s == "":
+        return struct.pack("<i", 0)
+    b = s.encode("latin1")
+    return struct.pack("<i", len(b) + 1) + b + b"\x00"
 
-    routes.py calls pak_thumb.start_warmup() AT IMPORT when the config has paks and a key, and that
-    thread calls ensure_index() against the REAL install. Stubbing start_warmup inside the test is
-    too late — the import already launched it. If it then finishes after a sandbox has set
-    IDX._INDEX = None, the module global is quietly repopulated with the real 546k-entry index and
-    the next assertion sees a full tree where the test built an empty one.
-
-    It only bites once the real index is cached (a cold build takes minutes and always loses the
-    race, a warm one wins it sometimes), which is why this reads as flakiness on a developer machine
-    and never in a fresh checkout. Joining the thread makes the order deterministic either way.
-    """
-    import threading
-    for th in threading.enumerate():
-        if th.name == "pak_thumb_warmup":
-            th.join(timeout=180)
+def serialize_dir_index(rel_entries, mount="../../../"):
+    """Inverse of io_lib.parse_dir_index. rel_entries: [(relpath, userdata)], relpath mount-relative
+    and '/'-separated (e.g. 'Engine/EngineSky/T_Sky_Stars.uasset'). Reproduces create_mod_iostore's
+    collapsed layout: root dir + one sibling dir per unique directory path (the whole dir path is one
+    string). Path text is cosmetic for loading (chunk id drives resolution); structure must be valid."""
+    strings = []; sidx = {}
+    def sid(s):
+        if s not in sidx:
+            sidx[s] = len(strings); strings.append(s)
+        return sidx[s]
+    groups = {}                       # dirpath -> [(filename, userdata)]
+    for path, ud in rel_entries:
+        d, _, f = path.rpartition("/")
+        groups.setdefault(d, []).append((f, ud))
+    dirs = []; files = []
+    def add_files(file_list):
+        if not file_list:
+            return INV
+        first = len(files)
+        for i, (fn, ud) in enumerate(file_list):
+            nxt = len(files) + 1 if i < len(file_list) - 1 else INV
+            files.append((sid(fn), nxt, ud))
+        return first
+    dirs.append(None)                            # root placeholder at index 0
+    child_paths = [d for d in groups if d != ""]
+    child_indices = []
+    for dp in child_paths:
+        child_indices.append(len(dirs))
+        ff = add_files(groups[dp])
+        dirs.append([sid(dp), INV, INV, ff])     # [name, firstchild, nextsib, firstfile]
+    for i, idx in enumerate(child_indices):
+        dirs[idx][2] = child_indices[i + 1] if i < len(child_indices) - 1 else INV
+    root_firstchild = child_indices[0] if child_indices else INV
+    root_firstfile = add_files(groups.get("", []))
+    dirs[0] = [INV, root_firstchild, INV, root_firstfile]
+    out = bytearray()
+    out += _wstr(mount)
+    out += struct.pack("<I", len(dirs))
+    for name, fc, ns, ff in dirs:
+        out += struct.pack("<IIII", name, fc, ns, ff)
+    out += struct.pack("<I", len(files))
+    for name, nx, ud in files:
+        out += struct.pack("<III", name, nx, ud)
+    out += struct.pack("<I", len(strings))
+    for s in strings:
+        out += _wstr(s)
+    return bytes(out)

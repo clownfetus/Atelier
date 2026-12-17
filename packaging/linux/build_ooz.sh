@@ -5,7 +5,7 @@
 # for the .exe tools: a Linux Python process cannot load a Windows DLL. Oodle has no
 # redistributable Linux build we can ship, so we use powzix/ooz, an open-source decoder for
 # the Kraken/Mermaid/Selkie/Leviathan codecs that UE5 IoStore containers actually use.
-# Decode-only, which is all io_lib needs — container_merge writes uncompressed blocks.
+# Decode-only, which is all the IoStore reader needs.
 #
 # Usage: scripts/toolchain.py build --only libooz   (pins the ooz commit from toolchain/tools.lock.json)
 #        OOZ_SRC=<checkout> OOZ_OUT=<file> packaging/linux/build_ooz.sh   (needs g++)

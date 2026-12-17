@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 _app_data = tempfile.TemporaryDirectory(prefix="atelier-reliability-")
 os.environ["ATELIER_DATA_DIR"] = _app_data.name
 from atelier import config as C, jobs as J, operations as O, storage as S
-from atelier.handlers import texture as T, material as M, container_merge as CM
+from atelier.handlers import texture as T, material as M
 from atelier.web import routes as R
 
 

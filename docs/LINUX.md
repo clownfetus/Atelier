@@ -102,8 +102,7 @@ readback does not establish Linux game rendering.
 `io_lib` decodes pak chunks **in-process** via `ctypes`, and a Linux Python process cannot load a
 Windows DLL. Oodle has no redistributable Linux build, so the toolchain builds
 [powzix/ooz](https://github.com/powzix/ooz), an open-source decoder for the
-Kraken/Mermaid/Selkie/Leviathan codecs UE5 containers use. It is decode-only, which is all that is
-needed: `container_merge` writes uncompressed blocks. A real `liboo2corelinux64.so.9` in `Tools/`
+Kraken/Mermaid/Selkie/Leviathan codecs UE5 containers use. Atelier uses it to decode IoStore data. A real `liboo2corelinux64.so.9` in `Tools/`
 (or `ATELIER_OODLE`) takes precedence.
 
 ## Run from source

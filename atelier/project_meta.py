@@ -4,9 +4,6 @@ and the Atelier version that authored the project.
 Stored at <project_dir>/.atelier/project.json — nested inside the project folder so it travels
 for free with the os.rename / shutil.copytree / shutil.rmtree project operations in
 atelier/web/routes.py (a duplicated project correctly inherits the source's selection).
-(.atelier/ is the subdir atelier/manifest.py reserved for the same purpose; that module is
-currently unreferenced, so project.json is in practice the only file there.)
-
 TWO DELIBERATE CHOICES HERE:
 
 1. Selection is stored as the DESELECTED set, not the selected one. Everything in a project
