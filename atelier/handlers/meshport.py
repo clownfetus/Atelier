@@ -95,6 +95,9 @@ def _selection(game_rel, weapons, *, unique, lobby_shape=None):
 
 def _edited_source(game_rel, original, work, index):
     """Rebuild a saved edit in private staging, with its graft metadata."""
+    from atelier.handlers import hair_swap
+    if hair_swap.saved(game_rel):
+        return meshedit.stage_mesh(game_rel, str(work / f'edited-{index}'))['uasset'][:-7]
     edited = Path(config.project_base(game_rel) + '.blend')
     if not edited.is_file() or meshreplace.is_original(game_rel):
         return original

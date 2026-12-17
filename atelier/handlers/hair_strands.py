@@ -1,0 +1,173 @@
+"""Keep the face and separate the fine strands that share a material with it.
+
+A material name alone cannot identify a brow, a loose hair or an eyelash.
+Connected pieces are classified against every actual non-zero weight. If the
+new strands need another shader we append a section with a copy of the existing
+hair palette. Never give the face the donor's UVs, shader or rig.
+"""
+import re
+import struct
+
+import numpy as np
+
+from atelier.handlers import mesh
+
+HAIR_BONE = re.compile(r'(?:^|_)(?:hair|bangs?|braids?|ponytail|fringe)(?:_|\d|$)', re.I)
+_FIELDS = ('positions', 'uv', 'color', 'normal', 'tangent', 'tan_w', 'morph_ids',
+           'morph_lods', 'morph_rest', 'global_idx', 'weight', 'skin_source')
+
+
+def strand_mask(part, bones):
+    """Select entire disconnected islands. A head-only island is ambiguous and stays."""
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import connected_components
+    tris = part['triangles']
+    n = len(part['positions'])
+    if not tris.size or np.any(tris >= n) or np.any(tris < 0):
+        raise ValueError('Invalid triangles in the fine hair section.')
+    edges = tris.ravel(), np.roll(tris, 1, axis=1).ravel()
+    graph = csr_matrix((np.ones(tris.size, dtype='u1'), edges), shape=(n, n))
+    count, labels = connected_components(graph, directed=False)
+    groups = np.array([1 if HAIR_BONE.search(bone['name']) else
+                       2 if bone['name'].casefold() == 'head' else 4 for bone in bones], dtype='u1')
+    flags = np.bitwise_or.reduce(np.where(part['weight'] > 0, groups[part['global_idx']], 0), axis=1)
+    if not flags.all():
+        raise ValueError('The fine hair has unweighted vertices.')
+    islands = np.zeros(count, dtype='u1')
+    np.bitwise_or.at(islands, labels, flags)
+    if np.any((islands & 5) == 5):
+        raise ValueError('Strands share geometry with the face or another attachment. Fit this style in Blender.')
+    return (islands[labels] & 1) != 0
+
+
+def portion(part, mask):
+    """Keep vertex order and every attribute, including the original morph identity."""
+    triangles = part['triangles']
+    keep = mask[triangles]
+    if np.any(keep.any(axis=1) != keep.all(axis=1)):
+        raise ValueError('Hair selection crosses a triangle.')
+    remap = (np.cumsum(mask) - 1).astype('<u4')
+    result = dict(part, triangles=remap[triangles[keep.all(axis=1)]])
+    for field in _FIELDS:
+        if part.get(field) is not None:
+            result[field] = part[field][mask]
+    result['skin_source'] = result['morph_ids']
+    result['seams'] = trim_seams(part['seams'], mask)
+    if not len(result['triangles']):
+        raise ValueError('The fine hair could not be separated safely from the face at every detail level.')
+    return result
+
+
+def extra_material(model, template):
+    """Use a distinct FName number and never duplicate the source's gameplay tags."""
+    existing = set(mesh.material_fnames(model.materials))
+    if len(model.materials) >= 63:
+        raise ValueError('This body has no spare material capacity for loose strands.')
+    base = model.materials[template]
+    for number in range(1, 65):
+        if mesh.fname(base['slot_name'], number) not in existing:
+            return dict(base, slot_name_number=number, tag_names=[], gameplay_tags=[])
+    raise ValueError('Could not assign a unique slot to the hair strands.')
+
+
+def seams(model, section):
+    """Read the section-local duplicate map and its length/offset pair per vertex."""
+    count, n = section['n_dup'], section['n_dup_idx']
+    offset = section['after'] - 12 - n * 8 - count * 4
+    data = model.uexp
+    if (offset <= section['num_verts_off'] or n not in (0, section['num_verts'])
+            or struct.unpack_from('<I', data, offset)[0] != count
+            or struct.unpack_from('<I', data, offset + 4 + count * 4)[0] != n):
+        raise ValueError('The hair seam table is not aligned with its vertices.')
+    return bytes(data[offset:section['after']-4])
+
+
+def trim_seams(raw, mask):
+    """Remap duplicate indices when an island moves into a different section."""
+    count, = struct.unpack_from('<I', raw)
+    size, = struct.unpack_from('<I', raw, 4 + 4*count)
+    if not size and not count:
+        return raw
+    if len(mask) != size:
+        raise ValueError('Invalid hair seam vertex count.')
+    values = np.frombuffer(raw, '<u4', count, 4)
+    rows = np.frombuffer(raw, '<u4', size*2, 8 + 4*count).reshape(-1, 2)
+    lengths, offsets = rows.T
+    if (np.any(lengths.astype('i8') + offsets > count) or np.any(values >= size)
+            or lengths.sum() > count or not np.all((lengths == 0) | (offsets == np.cumsum(lengths) - lengths))):
+        raise ValueError('Invalid duplicate references in the hair section.')
+    owners = np.repeat(np.arange(size), lengths)
+    refs = values[:len(owners)]
+    take = mask[owners] & mask[refs]
+    indices = (np.cumsum(mask) - 1).astype('<u4')
+    links = indices[refs[take]]
+    totals = np.bincount(owners[take], minlength=size)[mask]
+    pairs = np.stack([totals, np.cumsum(totals)-totals], axis=1).astype('<u4')
+    if not len(links) and count:
+        links = np.zeros(1, dtype='<u4')
+    return (struct.pack('<I', len(links)) + links.tobytes() +
+            struct.pack('<I', len(pairs)) + pairs.tobytes())
+
+
+def finish_tables(model, extra, splits, seam_tables):
+    """Update seam maps and append the optional fine strand slot in one pass.
+
+    Only the final skeletal export grows here. Splice in descending file order,
+    checking every table boundary and count first. The usual mesh reader then
+    verifies the complete package, including the original sections and weights.
+    """
+    if (len(seam_tables) != len(model.lods) or len(model.lods) != len(model._layout)
+            or (extra and len(model.lods) != len(splits))):
+        raise ValueError('Missing a section table for a detail level.')
+    changes = []
+    for lod, tables in zip(model.lods, seam_tables, strict=True):
+        for idx, payload in tables.items():
+            original = lod['sections'][idx]
+            end = original['after'] - 4
+            start = end - (8 + 4 * original['n_dup'] + 8 * original['n_dup_idx'])
+            changes.append((start, end, payload))
+    if extra:
+        changes.extend(_extra_records(model, extra, splits))
+    delta = 0
+    for start, end, payload in sorted(changes, reverse=True):
+        model.uexp[start:end] = payload
+        delta += len(payload) - (end-start)
+    for offset in (model._export_ss_off, model._bulk_start_off):
+        size, = struct.unpack_from('<q', model.uasset, offset)
+        struct.pack_into('<q', model.uasset, offset, size + delta)
+
+
+def _extra_records(model, extra, splits):
+    blob = model.uexp
+    table = mesh.find_extras(bytes(blob))
+    count = len(model.materials)
+    start = table['materials'][0]['pkg_off'] - 4
+    if len(table['materials']) != count or struct.unpack_from('<I', blob, start)[0] != count:
+        raise ValueError('The original material table changed.')
+    # FSkeletalMaterial's fixed fields precede the optional gameplay-tag array.
+    material = bytearray(blob[extra['pkg_off']:extra['pkg_off'] + 40]) + bytearray(4)
+    struct.pack_into('<i', material, 8, extra['slot_name_number'])
+    struct.pack_into('<ii', material, 12, extra['slot_name_idx'], extra['slot_name_number'])
+    additions = [(table['bones_off'] - 4, table['bones_off'] - 4, material)]
+    counts = [(start, count)]
+    for lod, split in zip(model.lods, splits, strict=True):
+        sections = lod['sections']
+        source = sections[split['source']]
+        pos = sections[0]['off'] - 4
+        if (not lod.get('layout') or struct.unpack_from('<I', blob, pos)[0] != len(sections)
+                or split['mat'] != count or source.get('unified_bonemap')
+                or source.get('cloth_lods') or source.get('disabled')
+                or model.section_bonemap(source) != split['bonemap']):
+            raise ValueError('Cannot safely separate strands in this section layout.')
+        record = blob[source['off']:source['after']]
+        struct.pack_into('<HII', record, 2, count, split['base_index'], split['num_tris'])
+        struct.pack_into('<I', record, 25, split['base_vertex'])
+        struct.pack_into('<II', record, source['num_verts_off'] - source['off'],
+                         split['num_verts'], split['max_infl'])
+        seam_start = len(record) - 12 - source['n_dup']*4 - source['n_dup_idx']*8
+        record[seam_start:-4] = split['seams']
+        additions.append((sections[-1]['after'], sections[-1]['after'], record))
+        counts.append((pos, len(sections)))
+    for offset, n in counts:
+        struct.pack_into('<I', blob, offset, n + 1)
+    return additions

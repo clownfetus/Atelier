@@ -113,7 +113,7 @@ def transfer_weights_from_vanilla(mesh, lod, sec, positions):
     return src_gi[j], src_w[j], dist, src_pos
 
 
-def original_sections(mesh, lod_index, slots, *, material_map=None):
+def original_sections(mesh, lod_index, slots, *, material_map=None, all_influences=False):
     """Section arrays from this LOD's original buffers for a partial replacement."""
     if not slots:
         return {}
@@ -128,7 +128,8 @@ def original_sections(mesh, lod_index, slots, *, material_map=None):
     chosen=[(i,section) for i,section in enumerate(lod['sections']) if section_slots[i] in slots]
     if not chosen:return {}
     position=mesh.positions(lod);normal,tangent,tan_w=mesh.normals_tangents(lod)
-    uv=mesh.uvs(lod);color=mesh.colors(lod);indices,weights=mesh.skin_weights(lod)
+    uv=mesh.uvs(lod);color=mesh.colors(lod)
+    indices,weights=mesh.skin_weights(lod, all_influences=True) if all_influences else mesh.skin_weights(lod)
     result={}
     for index,section in chosen:
         lo=section['base_vertex'];hi=lo+section['num_verts'];mapping=np.asarray(mesh.section_bonemap(section),np.uint16)

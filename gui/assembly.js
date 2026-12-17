@@ -187,6 +187,8 @@ export function createAssemblyView(api) {
     const modelActions = make('details', null, 'assembly-model-actions'); modelActions.open = !!actionsOpen;
     const edits = make('div', null, 'assembly-model-edits'); edits.append(blender, replace);
     modelActions.append(make('summary', 'Model actions'), edits);
+    if (api.canSwapHair?.(info) && info.mesh_game_rel === picked.mesh_game_rel)
+      edits.prepend(button('Swap hair', () => api.replaceMesh(picked.mesh_game_rel, true)));
     actions.append(uv, modelActions); detail.append(actions);
 
     // The selected-surface controls take room from the list. Reveal the chosen row after they have been laid out.

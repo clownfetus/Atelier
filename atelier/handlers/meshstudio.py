@@ -823,7 +823,8 @@ def preview_bindings(game_rel, requested):
                         'visibility_warning': 'These parts share one preview material. Separate part visibility is unavailable.'})
             continue
         if len(candidates) != 1:
-            out.append({"key": item['key'], "slot_name": name, "mapping_error": 'This section could not be matched uniquely to a cooked mesh slot.'})
+            out.append({"key": item['key'], "slot_name": name, "mesh_game_rel":game_rel,
+                        "mapping_error": 'This section could not be matched uniquely to a cooked mesh slot.'})
             continue
         slot = candidates[0]
         out.append({"key": item['key'], "mesh_game_rel": game_rel, "slot_index": slot['index'],

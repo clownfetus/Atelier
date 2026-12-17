@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from threading import RLock, Timer
 
 from atelier import config, jobs
-from atelier.storage import publish_project_files
+from atelier.storage import project_transaction, publish_project_files
 
 _TTL = 1800
 _LIMIT = 4
@@ -24,7 +24,7 @@ class Proof:
     folder: TemporaryDirectory
     changes: list
     preview: str
-    blend: str
+    blend: str | None
     validation: dict
     timer: Timer | None = None
 
@@ -54,7 +54,7 @@ def remember(root, game_rel, preview, blend, changes, validation):
             shutil.copyfile(source, dest)
             kept.append(dict(change, source=dest))
             saved[source] = dest
-        proof = Proof(os.path.realpath(root), game_rel, folder, kept, saved[preview], saved[blend], validation)
+        proof = Proof(os.path.realpath(root), game_rel, folder, kept, saved[preview], saved.get(blend), validation)
         token = secrets.token_hex(24)
         timer = Timer(_TTL, _remove, args=(token,))
         timer.daemon = True
@@ -87,9 +87,16 @@ def discard(token):
 def accept(token):
     with use(token) as proof:
         jobs.checkpoint()
-        jobs.begin_publication('Adding the reviewed replacement to the mod tray.')
-        publish_project_files(proof.root, proof.changes)
-        result = {'ok': True, 'game_rel': proof.game_rel, 'state': 'replacement',
+        hair = proof.validation.get('hair_swap') is True
+        if hair:
+            from atelier.handlers.hair_swap import check_proof, _check_project
+            check_proof(proof)
+        with project_transaction():
+            if hair:
+                _check_project(proof.game_rel)
+            jobs.begin_publication('Adding the reviewed replacement to the mod tray.')
+            publish_project_files(proof.root, proof.changes)
+        result = {'ok': True, 'game_rel': proof.game_rel, 'state': 'hair-swap' if hair else 'replacement',
                   'validation': proof.validation}
         _remove(token)
         return result
@@ -97,6 +104,8 @@ def accept(token):
 
 def blender_copy(token):
     with use(token) as proof:
+        if not proof.blend:
+            raise ValueError('Save the hair swap, then export the model to Blender from Assembly.')
         path = Path(proof.folder.name, 'Review fit in Blender.blend')
         # Save As is required to keep edits. Never pass the proof itself to Blender.
         if not path.is_file():

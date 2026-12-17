@@ -1,5 +1,30 @@
 # Paint hair colour and shine on a separate UV
 
+## Swap hair from another costume
+
+1. Open the costume in Model Studio and choose **Gameplay** or **Lobby**.
+   Click the hair on the model, then choose **Swap hair** in the selected part’s
+   controls. You can also open **Replace model → Swap hair from another costume**.
+2. Choose **Find a fit** to try installed costumes for this hero, body and form.
+   To try a particular style, select its costume and choose **Preview hair**.
+   The first search can take time while Atelier reads the meshes. Cancel to stop.
+3. Turn both views together and zoom in on the hairline, collar and shoulders.
+   Scrub the pose if an idle is available. Teal marks unchanged parts. Where
+   loose strands share a section with brows or lashes, Atelier separates the
+   strands and gives them their own material. The preview approximates shading.
+4. Choose **Try another style** to discard the preview or tick the fit check and
+   choose **Use hair swap**. This saves the body to the mod tray. Repeat for
+   the other form if needed. **Restore original** on the model removes the swap.
+
+The list shows installed candidates. A preview can fail if the face and hair
+are inseparable, the rig or detail levels differ, a hair section is hidden, or
+the new hair extends too far from its supporting bones. A body already edited
+in Blender needs a separate project for this shortcut. Export checks the
+original meshes and all rebuilt detail levels again. Test clipping, accessories
+and physics in the game before sharing.
+
+## Paint the colour and shine maps
+
 [Addicted’s Marvel Rivals hair tutorial](https://www.youtube.com/watch?v=wJC80kfEbkc) shows why a hairstyle can look right until you combine cards from two skins: the base textures still line up, but cards can overlap in the second UV used to paint colour and place highlights. The tutorial authors those maps in Blender and Substance Painter. Atelier can identify and export the matching UV layout and preview the maps once replaced. You do not need the tutorial’s third-party Blender rig to use Atelier’s inspection step.
 
 If you started in **Recolour costume**, choose **Assembly** first. Open **Model Studio** from a costume’s preview in the Library if you are starting from scratch.

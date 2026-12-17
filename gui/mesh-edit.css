@@ -5,6 +5,27 @@
 .mesh-edit-modal:has(> .mesh-edit-content:not([hidden])) { height:min(664px,calc(100dvh - 40px)); }
 .mesh-edit-modal > .mesh-edit-content { flex:1;scrollbar-gutter:stable; }
 .mesh-edit-content > .mesh-edit-targets { flex:1 0 auto; }
+.vp-swap-hair { width:100%; margin-bottom:12px; }
+.mesh-edit-modal.mesh-hair-only:has(> .mesh-edit-content:not([hidden])) { height:auto; }
+.mesh-hair-only .mesh-edit-content > :not(#mesh-hair-swap), .mesh-hair-only #mesh-hair-swap > summary { display:none; }
+.mesh-hair-only #mesh-hair-swap { border:0; padding:0; }
+#mesh-hair-swap label { display:block; margin:12px 0 6px; font-size:var(--studio-text-label); font-weight:600; }
+.mesh-hair-pick { display:flex; align-items:stretch; gap:8px; flex-wrap:wrap; }
+.mesh-hair-pick select { flex:1 1 180px; min-width:0; }
+.mesh-hair-pick button { margin-left:auto; }
+#mesh-hair-status { margin:0; color:var(--text); }
+.mesh-edit-overlay .mesh-edit-modal.mesh-hair-review { gap:10px; }
+.mesh-hair-review .mesh-fit-canvas { height:clamp(170px,33dvh,330px); }
+.mesh-hair-review .mesh-fit-proof p { font-size:var(--studio-text-detail); }
+.mesh-hair-review .mesh-fit-labels span { min-width:0; overflow-wrap:anywhere; }
+.mesh-hair-review .mesh-edit-notes { margin-top:4px; }
+.mesh-hair-review .mesh-edit-footer { gap:8px; }
+.mesh-hair-review .mesh-slot-review:empty { display:none; }
+@media(max-height:600px){
+  .mesh-edit-overlay .mesh-edit-modal.mesh-hair-review { padding:14px; gap:6px; }
+  .mesh-hair-review .mesh-edit-footer #mesh-edit-status { max-height:9vh; }
+  .mesh-hair-review .mesh-edit-path { display:none; }
+}
 .mesh-edit-targets > section { min-width:0; }
 .mesh-edit-modal p { font-size:var(--studio-text-label);line-height:1.6;color:var(--muted);overflow-wrap:anywhere; }
 .mesh-edit-modal #mesh-edit-status { color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;scrollbar-gutter:stable; }

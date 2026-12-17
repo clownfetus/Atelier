@@ -12,7 +12,7 @@ import { createViewportInspection } from './viewport-inspection.js';
 import { createViewportAnimation } from './viewport-animation.js';
 import { createViewportFloor, paintNorthScan } from './viewport-effects.js';
 import { galleryShade } from './viewport-gallery.js';
-import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, addLunaEyeAtlasUV, repairCollapsedPreviewNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, hasShadowUV, preparePreviewTexture, applySurface, usesTorchHeat, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
+import { textureRoles, cosmicSurface, capeLiningSlot, characterSurfaceDetails, applyPreviewOrm, discardParallelTangents, addLunaEyeAtlasUV, repairCollapsedPreviewNormals, addArcanaForearmWeights, applyYggrootGemColours, loadYggrootRuneAtlas, paintedCrystalDiffuse, previewPaintTint, previewOpacityMap, translucentPreview, previewEffects, translucentTextureSlot, applyEyeOverlay, hairShadowSources, isHairSlot, hasShadowUV, preparePreviewTexture, applySurface, usesTorchHeat, emissiveColorIndex as pickEmissiveIdx, applyEmissive } from './viewport-materials.js';
 import { loadWarlockStar } from './viewport-warlock.js';
 import { loadStrangeWristRings } from './viewport-strange.js';
 import { loadTorchFlames } from './viewport-torch.js';
@@ -596,7 +596,7 @@ function init() {
     revealAsset:revealAssemblyAsset,
     restoreSurface:surface=>{inspection.selectSurface(surface);pickMaterial(surface.name,false);},
     blender:gameRel=>{if(!hasPendingEdits())window.meshBlendExtract?.(gameRel,gameRel.split('/').pop());else focusPendingEdits();},
-    replaceMesh:editAssemblyMesh,
+    replaceMesh:editAssemblyMesh, canSwapHair,
     effect:effect=>openConnectedEditor('vfx-overlay',()=>window.openVfxEditor?.(effect), false),
   });
   compactStudio = createCompactStudio(assembly);
@@ -1691,10 +1691,15 @@ async function openConnectedEditor(overlayId, openEditor, refresh = true) {
   finally { opened = true; resume(); }
 }
 
-function editAssemblyMesh(gameRel) {
+function canSwapHair(info) {
+  return !!(info && isHairSlot(info) && verifiedBinding(info) &&
+    /^Characters\/\d{4}\/\d{7}\/Meshes\/(?:\d+\/)?SK_\d+_\d+(?:_Lobby)?$/.test(info.mesh_game_rel));
+}
+
+function editAssemblyMesh(gameRel, hairSwap = false) {
   const changed = new Set();
   return openConnectedEditor('mesh-edit-overlay',()=>window.AtelierMeshEdit?.open(
-    {game_rel:gameRel,name:gameRel.split('/').pop()}, {preserveViewport:true,onChanged:path=>changed.add(path)}),
+    {game_rel:gameRel,name:gameRel.split('/').pop()}, {preserveViewport:true,hairSwap,onChanged:path=>changed.add(path)}),
     ()=>changed.size ? refreshAssemblyMeshes(changed) : undefined);
 }
 
@@ -2209,6 +2214,7 @@ async function toggleSection(name) {
 }
 
 function materialLabel(name) {
+  if (matData[name]?.hair_strands) return 'Hair strands';
   if (capeLiningSlot(matData[name])) return 'Cape exterior';
   name=matData[name]?.slot_name || matsByName[name]?.[0]?.userData?.slotName || name;
   const words = String(name).replace(/^(?:MI|M|Mat)[_-]/i,'').split(/[_-]+/).filter(word=>word && !/^\d{4,}$/.test(word));
@@ -2320,6 +2326,14 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   dismiss.setAttribute('aria-label','Deselect material'); dismiss.title = 'Deselect material'; dismiss.innerHTML = '<i data-lucide="x" size="17"></i>';
   dismiss.addEventListener('click',()=>{selection.clear();selectedMaterial=null;buildPanel();$('viewport-mat-section').scrollTop=0;$('viewport-canvas').focus();});
   heading.append(dismiss); editor.append(heading);
+  if (canSwapHair(info)) {
+    const swap = document.createElement('button');
+    swap.type = 'button'; swap.className = 'btn vp-swap-hair';
+    swap.innerHTML = '<i data-lucide="refresh-cw" size="16"></i>Swap hair';
+    swap.title = 'Preview scalp hair from another costume on this body';
+    swap.addEventListener('click', () => editAssemblyMesh(info.mesh_game_rel, true));
+    editor.append(swap);
+  }
   if (info.surface?.preview_omitted) {
     const hint=document.createElement('p');hint.className='vp-inspector-hint';
     hint.textContent=info.surface.preview_omitted==='Animated game effect'

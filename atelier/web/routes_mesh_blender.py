@@ -65,6 +65,26 @@ def register(app, R):
         return {'ok':True}
 
 
+    @app.get('/api/hair_swap/choices')
+    def api_hair_choices():
+        from atelier.handlers.hair_swap import choices
+        try:
+            return choices(request.query.get('game_rel', ''))
+        except (ValueError, RuntimeError, OSError) as error:
+            return {'ok': False, 'error': str(error)}
+
+
+    @app.post('/api/hair_swap/preview')
+    def api_hair_preview():
+        from atelier.handlers.hair_swap import prepare, find_fit
+        body = request.json or {}
+        if body.get('find_fit') is True:
+            return R._submit_job('mesh-replace', 'Find a hair match',
+                                 lambda job: find_fit(body.get('game_rel', '')))
+        return R._submit_job('mesh-replace', 'Preview hair swap',
+                             lambda job: prepare(body.get('game_rel', ''), body.get('donor', '')))
+
+
     @app.post('/api/mesh_replace')
     def api_mesh_replace():
         from atelier.handlers.meshreplace import prepare,import_options,MODEL_EXTENSIONS,COMPANIONS
