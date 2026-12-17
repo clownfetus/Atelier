@@ -1,58 +1,81 @@
 name: Propose tool updates
-# Daily: when an updatable tool (toolchain/tools.lock.json "updatable": true) has a newer upstream
-# release, re-pin it (hashes recomputed from the downloaded release), regenerate the in-app update
-# channel, prove the new build still offers every command Atelier calls, and open a pull request.
-# Nothing reaches users until a maintainer merges it: the app reads toolchain/channel.json from main.
+# Only a reviewed merge to main changes the update channel. Native probes run
+# on separate read-only runners, before the job allowed to push a branch.
 on:
   schedule:
     - cron: '17 6 * * *'
   workflow_dispatch:
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+concurrency:
+  group: tool-updates
+  cancel-in-progress: false
 env:
   PYTHON_VERSION: '3.15'
+  PYTHONUTF8: '1'
 jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.bump.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - id: bump
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/propose_tool_update.py plan
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.bump.outputs.changed == 'true'
+        with:
+          name: tool-proposal
+          path: ${{ runner.temp }}/tool-proposal/tools.lock.json
+          if-no-files-found: error
+          overwrite: true
+  verify:
+    needs: plan
+    if: needs.plan.outputs.changed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tool-proposal
+          path: ${{ runner.temp }}/tool-proposal
+      - run: python scripts/propose_tool_update.py verify
   propose:
-    runs-on: windows-2022
-    timeout-minutes: 20
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GITHUB_TOKEN: ${{ github.token }}
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      - name: Re-pin outdated tools and verify them
-        id: bump
-        shell: bash
-        run: |
-          python scripts/toolchain.py outdated | tee outdated.txt
-          changes=$(grep -- ' -> ' outdated.txt || true)
-          if [ -z "$changes" ]; then echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
-          updated=()
-          while read -r name have arrow latest; do
-            tool="${name%:}"
-            python scripts/toolchain.py bump -- "$tool" "$latest"
-            updated+=("$tool")
-          done <<< "$changes"
-          python scripts/toolchain.py channel
-          python scripts/toolchain.py fetch --dest "$RUNNER_TEMP/tools"
-          python scripts/toolchain.py verify --dest "$RUNNER_TEMP/tools" --only "${updated[@]}"
-          # Share upstream release text as data, not as a workflow output or shell source.
-          printf '%s\n' "$changes" > "$RUNNER_TEMP/atelier-tool-update-summary.txt"
-          echo "changed=true" >> "$GITHUB_OUTPUT"
-      - name: Open a pull request
-        if: steps.bump.outputs.changed == 'true'
-        shell: bash
-        run: |
-          summary=$(cat "$RUNNER_TEMP/atelier-tool-update-summary.txt")
-          branch="tool-updates/$(date +%Y%m%d)"
-          git config user.name "atelier-bot"
-          git config user.email "atelier-bot@users.noreply.github.com"
-          git checkout -B "$branch"
-          git add toolchain/tools.lock.json toolchain/channel.json
-          git commit -m "Update pinned tools" -m "$summary"
-          git push --force origin "$branch"
-          gh pr create --head "$branch" --title "Update pinned tools" --body "$(printf 'Upstream released newer builds of updatable tools:\n\n```\n%s\n```\n\nHashes were recomputed from the release downloads and each new build passed its command probe on Windows. Before merging, run the native suites (tests/native_*.py) against a real game install: merging publishes this to every Atelier through Settings > Tools.' "$summary")" || echo "A pull request for $branch already exists"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tool-proposal
+          path: ${{ runner.temp }}/tool-proposal
+      - name: Open a pull request or link the matching open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/propose_tool_update.py publish

@@ -11,7 +11,7 @@ step) and in CI.
 | **AtelierAudioTools** (Audio Studio Vorbis and audio mod builds) | built for Windows and Linux from [the companion](../native/AtelierAudioTools) and the pinned XzoundWave engine | with app releases |
 | **AtelierAssetRepair** (KawaiiPhysics repair and per-LOD hidden materials) | built for Windows and Linux from [the companion](../native/AtelierAssetRepair) and pinned [UAssetAPI-Kawaii](https://github.com/natimerry/UAssetAPI-Kawaii) with [cooked layout fixes](patches/UAssetAPI-Kawaii) | with app releases |
 | **UAssetTool** | built from [UAssetToolRivals](https://github.com/X-zant/UAssetToolRivals) at a pinned commit + [`patches/UAssetToolRivals`](patches/UAssetToolRivals) | with app releases |
-| **retoc** (container unpack/pack) | upstream [repak-rivals](https://github.com/natimerry/repak-rivals) release, hash-pinned | **yes**: Settings > Tools |
+| **retoc** (container unpack/pack) | upstream [repak-rivals](https://github.com/natimerry/repak-rivals) release, hash-pinned | **yes**: Settings → Export & tools → Tools |
 | **retoc-shaders** (shader dump/extract/patch, Windows) | built from [`native/AtelierShader`](../native/AtelierShader) on pinned upstream retoc-rivals with a pinned Rust (see below) | with app releases |
 | **dxc**, **texconv**, **UAssetGUI** | official releases, hash-pinned (Windows) | with app releases |
 | **vgmstream** (Wwise audio preview) | official [vgmstream r2168](https://github.com/vgmstream/vgmstream/releases/tag/r2168) command-line builds, hash-pinned (Windows and Linux) | with app releases |
@@ -92,17 +92,24 @@ check the commit out, edit, commit, and re-export with `git format-patch -1 --ze
 ## In-app tool updates
 
 `channel.json` is generated from the lock (`toolchain.py channel`) and lists only `updatable`
-tools. Atelier reads it from this repository's `main` branch (Settings > Tools). An update downloads
+tools. Atelier reads it from this repository's `main` branch (Settings → Export & tools → Tools). An update downloads
 the release, checks every hash, runs the probe on the staged files, keeps the replaced files for
 rollback, and records the result in `Tools/tools.json`. "Latest upstream" is never trusted on its
 own: the daily [tool-updates workflow](../.github/workflows/tool-updates.yml) proposes a pull
 request, and only a merged channel reaches users. Run the native suites (`tests/native_*.py`)
 against a real game install before merging one.
 
+The workflow prepares a single lock and probes it on Windows and Linux with
+read-only permissions. An identical proposal reuses its existing branch. The
+write job checks for an open PR to `main` at that branch's exact commit and
+never force-pushes. If GitHub denies PR creation, the job fails. A maintainer
+can follow **Open a maintainer PR** in the run summary, inspect the two JSON
+files, and create the PR against `main`. Check the native results before merging.
+
 Windows IoStore extraction always uses the separately built and locked `retoc-shaders` helper.
-A newer upstream CLI installed through Settings > Tools does not replace it, including for
-mod review and repair. If the Windows helper is missing, repair the toolset rather than
-substituting the release CLI. On Windows, `Tools/retoc/retoc-rivals-cli.exe` from Settings > Tools
+A newer upstream CLI installed through Settings → Export & tools → Tools does not replace it, including for
+mod review and repair. If the Windows helper is missing, repair the toolset.
+On Windows, `Tools/retoc/retoc-rivals-cli.exe` from Settings → Export & tools → Tools
 is used only for legacy `.pak` review and optional IoStore manifest inventory; `retoc-shaders`
 is bundled with Atelier releases. Linux continues to use the upstream native CLI.
 
