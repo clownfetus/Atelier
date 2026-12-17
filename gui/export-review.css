@@ -195,7 +195,11 @@ body:has(.export-review-overlay.active) #toast-area [data-review-feedback] { dis
 .skin-swapper-problems { margin: 0; padding: 12px 12px 12px 24px; display: grid; gap: 4px; font-size: var(--studio-text-detail); color: var(--yellow); border-left: 3px solid var(--yellow); background: var(--bg); }
 .skin-swapper-problems[hidden] { display: none; }
 .export-last-result { grid-column: 1 / -1; width: 100%; justify-content: center; font-size: var(--studio-text-detail); }
-#workspace-export-result { min-height: 40px; }
+#workspace-dock #workspace-export-result {
+  min-height:34px; padding-inline:8px; color:var(--acc); background:transparent;
+  border-color:transparent; box-shadow:none; font:var(--studio-type-detail); white-space:nowrap;
+}
+#workspace-dock #workspace-export-result:hover { text-decoration:underline; text-underline-offset:3px; }
 .export-last-result[hidden], #workspace-export-result[hidden] { display: none; }
 @media (max-height: 500px) {
   #sidebar-footer .export-last-result { width: auto; min-width: 0; padding: 2px 8px; white-space: normal; }

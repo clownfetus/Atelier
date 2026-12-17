@@ -4875,8 +4875,11 @@ function _renderProjectPicker(projects, keepQuery) {
     const thumbUrl  = `/api/project/thumb?project=${encodeURIComponent(proj.name)}&_t=${proj.mtime}`;
     const check = `<div class="proj-check" title="Select"><input type="checkbox" aria-label="Select ${_esc(proj.name)}" ${sel ? "checked" : ""}></div>`;
     const activeBadge = active ? '<span class="proj-active-badge">Active</span>' : '';
+    const recent = String(proj.recent_costume || proj.recent_edit?.split('/').pop() || '');
+    const fallback = recent || (proj.asset_count ? 'Project edits' : 'No edits yet');
     const thumb = `<div class="proj-thumb">
       <i data-lucide="folder" size="${_projView === 'list' ? 18 : 40}" class="proj-thumb-icon folder-icon"></i>
+      ${_projView === "list" ? "" : `<span class="proj-recent" title="${_esc(recent)}">${_esc(fallback)}</span>`}
       ${_projView === "list" ? "" : activeBadge}
     </div>`;
     const actions = `
@@ -4898,11 +4901,15 @@ function _renderProjectPicker(projects, keepQuery) {
       : `${check}${thumb}
          <div class="proj-body">
            ${name}
-           <div class="proj-meta">${assetTxt} &middot; ${_relTime(proj.mtime)}</div>
+           <div class="proj-meta">${proj.asset_count === 1 ? "1 edit" : `${proj.asset_count} edits`} &middot; ${_relTime(proj.mtime)}</div>
          </div>
          ${actions}`;
     const thumbHost = card.querySelector('.proj-thumb');
     const folderIcon = thumbHost?.querySelector('.proj-thumb-icon');
+    const showArt = () => {
+      thumbHost.classList.add('has-art');
+      if (folderIcon) folderIcon.style.display = 'none';
+    };
     const attachCoverArt = () => {
       if (!thumbHost || !cardMeta?.targets?.length) return;
       const targets = cardMeta.targets;
@@ -4911,7 +4918,7 @@ function _renderProjectPicker(projects, keepQuery) {
         const cover = document.createElement('img');
         cover.className = 'proj-cover-single'; cover.alt = ''; cover.loading = 'lazy'; cover.decoding = 'async';
         const urls = [first.skin && `/api/catalogue/icon/${encodeURIComponent(first.skin)}`, `/api/catalogue/hero/${encodeURIComponent(first.hero)}/avatar`, `/api/catalogue/thumbnail/${encodeURIComponent(first.skin || first.hero)}`].filter(Boolean);
-        cover.onload = () => { if (folderIcon) folderIcon.style.display = 'none'; };
+        cover.onload = showArt;
         cover.onerror = () => { if (urls.length) cover.src = urls.shift(); else cover.remove(); };
         cover.src = urls.shift();
         thumbHost.prepend(cover);
@@ -4929,7 +4936,7 @@ function _renderProjectPicker(projects, keepQuery) {
           `/api/catalogue/thumbnail/${encodeURIComponent(target.hero)}`,
           `/api/catalogue/hero/${encodeURIComponent(target.hero)}/avatar`,
         ].filter(Boolean);
-        img.onload = () => { loadedCount++; if (folderIcon) folderIcon.style.display = 'none'; };
+        img.onload = () => { loadedCount++; showArt(); };
         img.onerror = () => { if (urls.length) img.src = urls.shift(); else { img.remove(); if (!coverWrap.childElementCount) coverWrap.remove(); } };
         img.src = urls.shift();
         coverWrap.append(img);
@@ -4939,7 +4946,7 @@ function _renderProjectPicker(projects, keepQuery) {
     if (proj.asset_count && thumbHost) {
       const texImg = document.createElement('img');
       texImg.className = 'proj-tex-thumb'; texImg.alt = ''; texImg.loading = 'lazy';
-      texImg.onload = () => { if (folderIcon) folderIcon.style.display = 'none'; };
+      texImg.onload = showArt;
       texImg.onerror = () => { texImg.remove(); attachCoverArt(); };
       texImg.src = thumbUrl;
       thumbHost.prepend(texImg);

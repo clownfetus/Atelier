@@ -1293,24 +1293,29 @@ def _list_projects():
             continue
         mtime       = 0
         asset_count = 0
+        recent_edit = ''
         try:
             # Project files are subfolder-mirrored by game_rel, so walk (not just listdir).
             for dirpath, _dirs, files in os.walk(path):
                 _dirs[:] = [d for d in _dirs if d not in ('.atelier', project_trash.DIRECTORY)]
-                asset_count += sum(1 for _ in _browse_mod.project_edits_in_folder(path, dirpath, files))
-                for fname in files:
+                for gr, _, filename, _ in _browse_mod.project_edits_in_folder(path, dirpath, files):
                     try:
-                        mtime = max(mtime, os.path.getmtime(os.path.join(dirpath, fname)))
+                        modified = os.path.getmtime(filename)
                     except OSError:
                         continue
+                    asset_count += 1
+                    if modified > mtime:
+                        mtime, recent_edit = modified, gr
         except OSError:
             pass
         if not mtime:
             try: mtime = os.path.getmtime(path)
             except Exception: pass
-        row = {"name": name, "mtime": int(mtime), "asset_count": asset_count}
+        row = {"name": name, "mtime": int(mtime), "asset_count": asset_count, "recent_edit": recent_edit}
         try:
-            row["last_opened_at"] = _project_meta.load(path)["last_opened_at"]
+            metadata = _project_meta.load(path)
+            row["last_opened_at"] = metadata["last_opened_at"]
+            row["recent_costume"] = metadata["workspace"].get("title") or ""
         except _project_meta.ProjectMetadataError as error:
             # Keep healthy projects usable and list this one for backup or recovery.
             row.update(last_opened_at=0, metadata_error=str(error))

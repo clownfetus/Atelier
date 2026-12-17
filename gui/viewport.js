@@ -2049,7 +2049,7 @@ async function loadMaterialSet(skinId, load, additions=null) {
         ? `${chromaSkin}: no materials match this mesh's slot names`
         : 'no materials matched';
     } else if (gen === generation && matGen === materialGeneration) {
-      $('viewport-status').textContent = 'Materials ready'; $('viewport-status').dataset.kind = 'success';
+      showMaterialReadiness();
     }
     return;
   }
@@ -2081,11 +2081,21 @@ async function loadMaterialSet(skinId, load, additions=null) {
   if (spinner) spinner.remove();
   if (gen === generation && matGen === materialGeneration) {
     const failed=results.filter(result=>result.status==='rejected'||result.value===false).length;
-    $('viewport-status').textContent = failed ? `${failed} texture${failed===1?'':'s'} could not load. Reopen the preview to retry.` : 'Materials ready';
-    $('viewport-status').dataset.kind = failed ? 'warning' : 'success';
+    if (failed) {
+      $('viewport-status').textContent = `${failed} texture${failed===1?'':'s'} could not load. Reopen the preview to retry.`;
+      $('viewport-status').dataset.kind = 'warning';
+    } else showMaterialReadiness();
     if (pbrDetailOn) applyPbrDetail(true);
     return !failed;
   }
+}
+
+function showMaterialReadiness() {
+  const ready = document.createElement('span');
+  ready.className = 'vp-material-ready';
+  ready.textContent = 'Materials ready';
+  $('viewport-status').replaceChildren(ready);
+  $('viewport-status').dataset.kind = 'success';
 }
 
 function materialChipColor(name, data) {
@@ -2341,6 +2351,10 @@ function buildMaterialInspector(names = Object.keys(matData)) {
   const idRegions = nativeRegions.section(name, textureTarget, (colour, label) => colorField(name, colour, label, true));
   nativeRegions.sourceLoaded(name, textureTarget);
   const recolourSection = recolour.section(name, textureTarget, recolourFooter);
+  if (guided && recolourSection && !idRegions) {
+    const path = recolourSection.querySelector('.vp-recolour-path');
+    if (path) heading.querySelector('.vp-selection-identity').replaceChildren(path);
+  }
   setLead(!!assembly?.active() && !!(idRegions || recolourSection));
   if (idRegions) editor.append(idRegions.node);
   else if (recolourSection) editor.append(recolourSection);
@@ -2601,11 +2615,14 @@ function refreshViewportEditStatus(count = pendingColourCount()) {
   const texturePreview = textureState === 'Preview only';
   hint.classList.toggle('is-dirty', count > 0 || !!textureState);
   const message = count ? `${count} unsaved change${count === 1 ? '' : 's'}`
-    : texturePreview ? 'Texture preview' : textureState || 'All changes saved';
+    : texturePreview && !guidedInspector() ? 'Texture preview' : textureState || 'All changes saved';
   hint.title = texturePreview && !count
     ? 'Texture recolour is preview-only — click Apply recolour (or press Ctrl+S) to apply it to the project.'
     : '';
   if (hint.textContent !== message) hint.textContent = message;
+  const error = $('viewport-recolour-error');
+  const cause = selectedMaterial && guidedInspector() ? recolour.failure() : '';
+  if (error.textContent !== cause) error.textContent = cause;
   refreshSignalRail();
 }
 

@@ -71,6 +71,25 @@ HOOK = r"""
 """
 
 
+def _workspace_theme(page, theme):
+    # Theme application writes inline role tokens as well as data-theme.
+    page.locator('#settings-theme').evaluate(
+        '(field, value) => { field.value = value; field.dispatchEvent(new Event("change")); }', theme)
+    page.wait_for_function("""theme => {
+      const root = document.documentElement, style = getComputedStyle(root);
+      const brightness = key => {
+        const sample = document.createElement('span');
+        sample.style.color = style.getPropertyValue('--md-sys-color-' + key);
+        root.append(sample);
+        const [r,g,b] = getComputedStyle(sample).color.match(/[0-9.]+/g).map(Number);
+        sample.remove();
+        return .2126*r + .7152*g + .0722*b;
+      };
+      const surface = brightness('surface'), ink = brightness('on-surface');
+      return root.dataset.theme === theme && (theme === 'dark' ? ink - surface : surface - ink) > 90;
+    }""", arg=theme)
+
+
 def run_workspace_checks(context, url, report, checks):
     page = context.new_page()
     errors, texture_reads = [], []
@@ -166,7 +185,8 @@ def run_workspace_checks(context, url, report, checks):
         assert page.locator('.proj-modal').get_attribute('aria-modal') == 'true'
         real_projects = page.evaluate('_projAll')
         folder_projects = real_projects + [
-            {'name': name, 'asset_count': i * 3, 'mtime': 1762041600 + i, 'last_opened_at': 0}
+            {'name': name, 'asset_count': i * 3, 'mtime': 1762041600 + i, 'last_opened_at': 0,
+             'recent_edit': f'Fixture/T_Clothing_{i}', 'recent_costume': 'Magik / Original costume' if i == 1 else ''}
             for i, name in enumerate([
                 'Magik — Midnight blue', 'Luna Snow — Soft lilac', 'Scarlet Witch — Crimson',
                 'A very long project name that should wrap without covering the folder or its actions',
@@ -176,7 +196,7 @@ def run_workspace_checks(context, url, report, checks):
         for width, height in [(1400, 900), (900, 600)]:
             page.set_viewport_size({'width': width, 'height': height})
             for theme in ['light', 'dark']:
-                page.evaluate('(theme)=>document.documentElement.dataset.theme=theme', theme)
+                _workspace_theme(page, theme)
                 page.locator('#proj-grid').evaluate('el=>el.scrollTop=0')
                 page.screenshot(path=str(report / f'project-picker-{theme}-{width}.png'), animations='disabled')
                 bounds = page.locator('.proj-modal').bounding_box()
@@ -198,7 +218,7 @@ def run_workspace_checks(context, url, report, checks):
         page.locator('#proj-view-grid').click()
         page.evaluate('projects=>_renderProjectPicker(projects)', real_projects)
         page.set_viewport_size({'width': 1400, 'height': 900})
-        page.evaluate('document.documentElement.dataset.theme="light"')
+        _workspace_theme(page, 'light')
         page.keyboard.press('Escape')
         page.locator('#project-overlay').wait_for(state='hidden')
         assert page.locator('#project-chip').evaluate('el=>el===document.activeElement')
@@ -236,7 +256,9 @@ def run_workspace_checks(context, url, report, checks):
         expect(chooser).to_be_enabled()
         expect(chooser.locator('option[value="MI_Body"]')).to_have_count(1)
         chooser.select_option('MI_Body')
-        assert page.locator('#viewport-material-editor').get_by_role('heading', name='Body', exact=True).is_visible()
+        expect(chooser.locator('option:checked')).to_have_text('Body')
+        expect(page.locator('#viewport-material-editor .vp-recolour-file')).to_have_text(texture_rel)
+        expect(page.locator('#viewport-material-editor').get_by_role('heading', name='Body', exact=True)).to_have_count(0)
         help_control = page.get_by_role('button', name='How colour regions work')
         help_text = page.locator('#viewport-colour-help')
         expect(help_control).to_have_attribute('aria-expanded', 'false')
@@ -295,7 +317,8 @@ def run_workspace_checks(context, url, report, checks):
         expect(apply_recolour).to_be_enabled()
         expect(apply_recolour).to_be_in_viewport(ratio=1)
         expect(cancel_preview).to_be_in_viewport(ratio=1)
-        expect(page.locator('#viewport-recolour-footer').get_by_role('status')).to_have_text('Preview only')
+        expect(page.locator('#viewport-unsaved')).to_have_text('Preview only')
+        expect(page.get_by_text('Preview only', exact=True)).to_have_count(1)
         page.locator('#viewport-materials').evaluate('el => el.scrollTop = el.scrollHeight')
         expect(page.get_by_text('Preview only', exact=True)).to_be_in_viewport(ratio=1)
         page.screenshot(path=str(report / 'recolour-draft-1024.png'), animations='disabled')
@@ -306,7 +329,7 @@ def run_workspace_checks(context, url, report, checks):
         for width, height in [(1400, 900), (1280, 720), (1024, 768), (900, 600)]:
             page.set_viewport_size({'width': width, 'height': height})
             for theme in ['light', 'dark']:
-                page.evaluate('(theme)=>document.documentElement.dataset.theme=theme', theme)
+                _workspace_theme(page, theme)
                 page.screenshot(path=str(report / f'workspace-{theme}-{width}.png'), animations='disabled')
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 assert page.locator('#viewport-mat-save').is_visible()
@@ -331,7 +354,8 @@ def run_workspace_checks(context, url, report, checks):
                 page.locator('.vp-editor-dismiss').click()
                 page.locator('.vp-section-select').last.click()
                 assert page.get_by_label('Material part', exact=True).input_value() == 'MI_Equip_08'
-                assert page.locator('#viewport-material-editor').get_by_role('heading', name='Equip 08', exact=True).is_visible()
+                expect(chooser.locator('option:checked')).to_have_text('Equip 08')
+                expect(page.locator('#viewport-material-editor')).to_have_attribute('data-material', chooser.input_value())
                 page.locator('.vp-editor-dismiss').click()
                 page.locator('.vp-material-select').first.click()
         checks.append('Nine-material inspector keeps full-sized controls, reachable advanced settings and selectable last sections at 900x600 through 1400x900 in both themes')
@@ -398,9 +422,9 @@ def run_workspace_checks(context, url, report, checks):
         assert page.locator('#workspace-review').is_enabled()
         checks.append('Space toggles the same Mod tray checkbox twice without moving focus to Restore')
         for theme in ['light', 'dark']:
-            page.evaluate('(theme)=>document.documentElement.dataset.theme=theme', theme)
+            _workspace_theme(page, theme)
             page.locator('#workspace-dock').screenshot(path=str(report / f'dock-{theme}.png'), animations='disabled')
-        page.evaluate('document.documentElement.dataset.theme="light"')
+        _workspace_theme(page, 'light')
         page.screenshot(path=str(report / 'workspace-with-dock-1400.png'), animations='disabled')
 
         page.set_viewport_size({'width': 1024, 'height': 768})
@@ -414,10 +438,12 @@ def run_workspace_checks(context, url, report, checks):
         expect(filename).to_have_value('Magik Midnight')
         expect(page.get_by_role('button', name='Export mod', exact=True)).to_be_in_viewport(ratio=1)
         footer_scope = page.locator('.export-review-action-scope')
-        expect(footer_scope).to_have_text('1 saved edit to export')
+        expect(footer_scope).to_have_text('Export folder only · Installed mods stay unchanged')
         page.locator('.export-review-content').evaluate('el => el.scrollTop = el.scrollHeight')
         expect(footer_scope).to_be_in_viewport(ratio=1)
         expect(page.get_by_role('button', name='Export mod', exact=True)).to_be_in_viewport(ratio=1)
+        expect(page.locator('.export-review-packing-slip summary')).to_have_count(0)
+        expect(page.locator('.export-review-packing-slip li')).to_have_count(1)
         page.screenshot(path=str(report / 'workspace-export-review-1024.png'), animations='disabled')
         assert page.get_by_role('combobox', name='Destination').input_value() == 'export'
         assert 'MI_Body' in page.locator('#export-review-overlay').inner_text()
@@ -441,7 +467,7 @@ def run_workspace_checks(context, url, report, checks):
         include.focus()
         assert len(pending_exports) == 1
         pending_exports[0].fulfill(json={'ok': True, 'pak_path': 'D:/Fixture/Body.pak', 'applied': ['mat MI_Body']})
-        page.wait_for_function("document.getElementById('workspace-export-result').textContent === 'View export result'")
+        page.wait_for_function("document.getElementById('workspace-export-result').textContent === 'Previous export'")
         assert overlay.is_hidden()
         assert include.evaluate('el => el === document.activeElement')
         assert page.locator('#workspace-review').is_enabled()
@@ -473,7 +499,7 @@ def run_workspace_checks(context, url, report, checks):
         page.wait_for_function('__workspace.recolouring()')
         page.get_by_text('Preview only', exact=True).wait_for()
         assert not section.locator("[data-worklight]").count()
-        assert page.locator('#viewport-unsaved').inner_text() == 'Texture preview'
+        assert page.locator('#viewport-unsaved').inner_text() == 'Preview only'
         assert page.locator('#viewport-mat-save').is_disabled()
         cancel_preview.click()
         page.wait_for_function('!__workspace.recolouring()')
@@ -516,23 +542,28 @@ def run_workspace_checks(context, url, report, checks):
         # A tall window so the whole section fits in the inspector for review.
         page.set_viewport_size({'width': 1400, 'height': 1900})
         for theme in ['light', 'dark']:
-            page.evaluate('(theme)=>document.documentElement.dataset.theme=theme', theme)
+            _workspace_theme(page, theme)
             for state, open_ in (('', False), ('-curve', True)):
                 section.locator('.vp-curve-custom').evaluate('(e,o)=>{e.open=o}', open_)
                 section.screenshot(path=str(report / f'recolour-panel{state}-{theme}.png'), animations='disabled')
         page.set_viewport_size({'width': 1024, 'height': 768})
-        page.evaluate('document.documentElement.dataset.theme="light"')
+        _workspace_theme(page, 'light')
         page.emulate_media(reduced_motion='reduce')
         reject_recolour = True
         apply_recolour.focus()
         page.keyboard.press('Enter')
         footer = page.locator('#viewport-recolour-footer')
-        expect(footer.get_by_text('Failed', exact=True)).to_be_in_viewport(ratio=1)
         expect(page.locator('#viewport-unsaved')).to_be_in_viewport(ratio=1)
         expect(page.locator('#viewport-unsaved')).to_have_text('Not saved')
         expect(footer.get_by_role('button', name='Undo', exact=True)).to_be_in_viewport(ratio=1)
-        expect(footer.get_by_text('The fixture could not save the recolour.', exact=True)).to_be_visible()
+        cause = page.locator('#viewport-recolour-error')
+        expect(cause).to_have_text('The fixture could not save the recolour.')
+        expect(cause).to_be_in_viewport(ratio=1)
+        expect(apply_recolour).to_have_accessible_description('The fixture could not save the recolour.')
+        assert abs(cause.bounding_box()['y'] - apply_recolour.bounding_box()['y']) < 70
         assert apply_recolour.is_enabled()
+        assert result_button.evaluate("button => !!button.closest('#workspace-dock')")
+        assert page.locator('#viewport-task-rail button:enabled:visible').count() == 1
         assert not recolour_saves
         assert not page.locator('#viewport-head[data-worklight]').count()
         page.screenshot(path=str(report / 'recolour-failed-1024.png'), animations='disabled')
@@ -543,6 +574,7 @@ def run_workspace_checks(context, url, report, checks):
                                       'curve': lighter, 'replace': False}
         assert not page.evaluate('__workspace.recolouring()')
         expect(footer.get_by_role('status')).to_have_text('Applied to project')
+        expect(cause).to_be_empty()
         expect(page.locator('#viewport-unsaved')).to_be_in_viewport(ratio=1)
         expect(page.locator('#viewport-unsaved')).to_have_text('All changes saved')
         expect(footer.get_by_text('Applied to project', exact=True)).to_be_in_viewport(ratio=1)
