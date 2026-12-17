@@ -12,7 +12,7 @@ from atelier.paths import pak_game_path
 
 _decode_lock = threading.Lock()
 _STANDING = re.compile(r"^(?:(?:lobby_)?(?:stand(?:ing)?_?idle|idle_?stand(?:ing)?)|idle_n)$", re.I)
-_COSTUME_IDLE = re.compile(r"^(?:hover_?idle|idle_?hover)$", re.I)
+_COSTUME_IDLE = re.compile(r"^(?:hover_?[il]dle|idle_?hover)$", re.I)
 _SQUIRREL_IDLE = 'Characters/1032/1032001/Weapons/Animations/HeroDetails/WP_Lobby_Stand_Idle_Squirrel'
 _SQUIRREL_DETAIL = re.compile(
     r'/(?:Weapons/(?:Animations/)?HeroDetails|Animations/Weapons/Squirrel)/WP_(?P<pose>[^/]+)_Squirrel$', re.I)
@@ -36,6 +36,9 @@ _PREFERRED_PREVIEW_IDLES = {
        for skin in ('1033300', '1033501')},
     **{f'characters/1053/1053304/meshes/sk_1053_1053304{suffix}':
        'characters/1053/1053304/animations/herodetails/hoverldle' for suffix in ('', '_lobby')},
+    # Cherry Delight and its recolours use the same Hero Details skeleton.
+    **{f'characters/1031/1031308/meshes/sk_1031_1031308{suffix}':
+       'characters/1031/1031308/animations/herodetails/hoveridle' for suffix in ('', '_lobby')},
     **{f'characters/1031/{skin}/meshes/sk_lunasnow_{skin}{suffix}':
        'characters/1031/1031308/animations/herodetails/hoveridle'
        for skin in ('1031310', '1031311') for suffix in ('', '_lobby')},
@@ -104,6 +107,7 @@ def _paired_animations(mesh_rel, include_all, idle_path, patterns):
             'label': f'{pose} · {game_rel.split("/")[2]}',
             'category': 'idle' if idle else _classify_animation(pose, game_rel),
             'paired_pose': pose.casefold(), 'is_idle': idle,
+            'is_lobby_idle': idle and 'lobby' in pose.casefold(),
         })
     return sorted(result, key=lambda entry: (
         not entry['is_idle'], entry['game_rel'].split('/')[2] != skin, entry['game_rel'].casefold()))
@@ -146,9 +150,8 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
     # Older Hulk meshes use the original form IDs. Their shared idles now live
     # under the five-digit IDs for Banner, Hero Hulk and Monster Hulk.
     rig_alias = _HULK_RIG_ALIASES.get(rig) if hero == '1011' else None
-    # Deadpool's Hero Details standing clip keeps the embedded katanas on his back.
-    prefer_lobby_idle = hero == '1057' or bool(re.search(r'_lobby(?:_|$)', mesh_path.rsplit('/', 1)[-1], re.I))
     preferred_idle = _PREFERRED_PREVIEW_IDLES.get(mesh_rel.casefold())
+    preferred_lobby = _PREFERRED_PREVIEW_IDLES.get(mesh_rel.casefold() + '_lobby')
     if hero == '1021' and re.fullmatch(r'SK_1021_1021\d{3}(?:_Lobby)?', mesh_path.rsplit('/', 1)[-1], re.I):
         # The normal gameplay idle parks the built-in bow beside the feet.
         preferred_idle = 'characters/1021/1021001/animations/herodetails/lobby_stand_idle'
@@ -166,6 +169,7 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
         # Beach Dad's defensive actor uses the square mesh stored under 10402.
         transformed_rig = '10403' if (skin, rig) == ('1040303', '10402') else rig
         if transformed_rig in ('10401', '10403'):
+            rig = transformed_rig
             preferred_idle = f'characters/1040/1040001/animations/{transformed_rig}/idle_c'
     from atelier.index import prefix_entries
     candidates = []
@@ -182,7 +186,7 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
             continue
         game_rel = path[:-7]
         key = game_rel.casefold()
-        is_preferred = key == preferred_idle
+        is_preferred = key in (preferred_idle, preferred_lobby)
         same_skin = path.lower().startswith(f"characters/{hero}/{skin}/")
         # A costume's Hero Details idle can use a rig distinct from the
         # hero's normal gameplay and lobby idles.
@@ -199,10 +203,12 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
         seen.add(key)
         clip_rig = relative[1].casefold() if len(relative) > 2 else ''
         rig_rank = 0 if clip_rig == rig else 1 if clip_rig == rig_alias else 2
-        # The game body and the lobby body can use different skeletons for the
-        # same costume. Idle_N is the normal gameplay idle; a lobby mesh keeps
-        # preferring its full-body lobby clip. Native hierarchy checks still apply.
-        gameplay_idle = name.lower() == 'idle_n'
+        # Both forms prefer a full-body Lobby stance. A different numbered
+        # rig's pose must not displace a transformation's own idle. The native
+        # decoder still checks compatibility before a clip can play.
+        lobby_clip = name.lower().startswith('lobby_') or relative[-2].lower() == 'herodetails'
+        matching_form = rig_rank < 2 or (not clip_rig.isdigit() and rig != '10601')
+        lobby_idle = is_idle and lobby_clip and matching_form
         category = "idle" if is_idle else _classify_animation(name, path)
         entry = {
             "name": name,
@@ -210,12 +216,13 @@ def _discover_animations(mesh_rel: str, *, include_all: bool = False, limit: int
             "label": f"{name} · {path.split('/')[2]}",
             "category": category,
             "is_idle": is_idle,
+            "is_lobby_idle": lobby_idle,
             "_rank": (
                 CATEGORY_ORDER.get(category, 9),
+                not lobby_idle,
                 not is_preferred,
-                costume_idle,
                 rig_rank,
-                gameplay_idle == prefer_lobby_idle if is_idle else False,
+                costume_idle,
                 not same_skin,
                 path.lower(),
             ),

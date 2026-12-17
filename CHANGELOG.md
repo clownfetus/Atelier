@@ -7,6 +7,7 @@ The app, installers and update checker identify each release by its full number,
 
 ### Model Studio
 
+- The 3D models now use the Lobby idle by default, even on the Gameplay model. If it doesn’t work with that model, Atelier tries another idle.
 - **Swap hair between costumes.** Click the hair on the model and choose **Swap hair**. Pick a costume or try **Find a fit for me**. If the little strands and outlines are separate, you can tick the bits you want to bring over. Untick **Main hair** if you just want the details. Check the fit from the side and back before saving. Gameplay and Lobby need doing separately.
 - **Put a logo or pattern on part of a costume.** Click the material, choose **Place artwork…** and drop in a transparent PNG. Move it around on the model or the UV map. You can go back and adjust it later, or remove the layer to get your previous texture back.
 - **Save a look before you change it.** Under **Capture → Save or compare looks…**, you can slide between two versions, see which material values changed and get back to the same camera angle and pose. Restoring the view leaves your edits alone.

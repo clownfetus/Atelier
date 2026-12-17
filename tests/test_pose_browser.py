@@ -90,7 +90,7 @@ class PoseBrowserTests(unittest.TestCase):
                 A.decode_animation(self.mesh, "Characters/1029/1029001/Animations/10291/Emote_Dance_01")
             run.assert_not_called()
 
-    def test_amethyst_abyss_gameplay_bodies_use_their_authored_idles(self):
+    def test_amethyst_abyss_uses_the_correct_lobby_clip_per_rig_with_gameplay_fallback(self):
         base = 'Characters/1029/1029001/Animations/'
         costume = 'Characters/1029/1029002/'
         magik_lobby = base + '10290/HeroDetails/Lobby_Stand_Idle'
@@ -102,7 +102,7 @@ class PoseBrowserTests(unittest.TestCase):
         clips = (magik_lobby, darkchylde_lobby, magik_idle, darkchylde_idle, hover, reveal)
         entries = [(clip + '.uasset', 'pak', 'Marvel/Content/Marvel/') for clip in clips]
         with patch('atelier.index.prefix_entries', return_value=entries):
-            for rig, gameplay, lobby in (('10290', hover, magik_lobby), ('10291', darkchylde_idle, darkchylde_lobby)):
+            for rig, gameplay, lobby in (('10290', hover, magik_lobby), ('10291', darkchylde_lobby, darkchylde_lobby)):
                 mesh = f'{costume}Meshes/{rig}/SK_{rig}_1029002'
                 for body, idle in ((mesh, gameplay), (mesh + '_Lobby', lobby)):
                     with self.subTest(body=body):
@@ -113,10 +113,10 @@ class PoseBrowserTests(unittest.TestCase):
                         self.assertFalse(next(pose for pose in poses if pose['game_rel'] == reveal)['is_idle'])
             other_magik = 'Characters/1029/1029301/Meshes/10290/SK_10290_1029301'
             other_darkchylde = 'Characters/1029/1029301/Meshes/10291/SK_10291_1029301'
-            self.assertEqual(A.idle_candidates(other_magik)[0]['game_rel'], magik_idle)
+            self.assertEqual(A.idle_candidates(other_magik)[0]['game_rel'], magik_lobby)
             self.assertEqual(A.idle_candidates(other_darkchylde)[0]['game_rel'], darkchylde_lobby)
 
-    def test_widow_baton_costumes_use_the_compatible_baton_idle_in_gameplay(self):
+    def test_widow_baton_costumes_keep_the_baton_idle_if_lobby_is_incompatible(self):
         baton = "Characters/1033/1033001/Animations/Idle_Baton"
         lobby = "Characters/1033/1033001/Animations/HeroDetails/Lobby_Stand_Idle"
         entries = [(p + ".uasset", "pak", "Marvel/Content/Marvel/") for p in (lobby, baton)]
@@ -124,14 +124,14 @@ class PoseBrowserTests(unittest.TestCase):
             for skin in ('1033300', '1033501'):
                 with self.subTest(skin=skin):
                     body = f"Characters/1033/{skin}/Meshes/SK_1033_{skin}"
-                    self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body)], [baton, lobby])
+                    self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body)], [lobby, baton])
                     self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(body + "_Lobby")], [lobby])
             stock = "Characters/1033/1033001/Meshes/SK_1033_1033001"
             self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(stock)], [lobby])
             white_suit = "Characters/1033/1033800/Meshes/SK_1033_1033800"
             self.assertEqual([entry["game_rel"] for entry in A.idle_candidates(white_suit)], [lobby])
 
-    def test_lady_loki_costumes_prefer_the_shared_lady_loki_gameplay_idle(self):
+    def test_lady_loki_prefers_her_own_lobby_idle_over_the_shared_gameplay_clip(self):
         loki = 'Characters/1016/1016001/Animations/Idle_N'
         lady_loki = 'Characters/1016/1016502/Animations/Idle_N'
         lobby = 'Characters/1016/1016001/Animations/HeroDetails/Lobby_Stand_Idle'
@@ -143,10 +143,10 @@ class PoseBrowserTests(unittest.TestCase):
             for skin in ('1016002', '1016502', '1016504'):
                 with self.subTest(skin=skin):
                     body = f'Characters/1016/{skin}/Meshes/SK_1016_{skin}'
-                    self.assertEqual(A.idle_candidates(body)[0]['game_rel'], lady_loki)
+                    self.assertEqual(A.idle_candidates(body)[0]['game_rel'], female_lobby[skin])
                     self.assertEqual(A.idle_candidates(body + '_Lobby')[0]['game_rel'], female_lobby[skin])
             stock = 'Characters/1016/1016001/Meshes/SK_1016_1016001'
-            self.assertEqual(A.idle_candidates(stock)[0]['game_rel'], loki)
+            self.assertEqual(A.idle_candidates(stock)[0]['game_rel'], lobby)
 
     def test_lady_loki_sources_keep_their_gameplay_and_costume_lobby_clips(self):
         hero = 'Characters/1016/'
@@ -164,7 +164,8 @@ class PoseBrowserTests(unittest.TestCase):
                     ('1016500', stock, stock_lobby)):
                 with self.subTest(costume=costume):
                     body = f'{hero}{costume}/Meshes/SK_1016_{costume}'
-                    self.assertEqual(A.idle_candidates(body)[0]['game_rel'], gameplay)
+                    self.assertEqual(A.idle_candidates(body)[0]['game_rel'], lobby)
+                    self.assertIn(gameplay, [clip['game_rel'] for clip in A.idle_candidates(body)])
                     self.assertEqual(A.idle_candidates(body + '_Lobby')[0]['game_rel'], lobby)
 
     def test_gala_glam_prefers_its_own_hover_idle_in_both_forms(self):
@@ -197,6 +198,7 @@ class PoseBrowserTests(unittest.TestCase):
         entries = [(p + ".uasset", "pak", "Marvel/Content/Marvel/") for p in (standing, cherry, disco)]
         with patch("atelier.index.prefix_entries", return_value=entries):
             for mesh, idle in (
+                ("1031308/Meshes/SK_1031_1031308", cherry),
                 ("1031309/Meshs/SK_1031_1031309", disco),
                 ("1031310/Meshes/SK_LunaSnow_1031310", cherry),
                 ("1031311/Meshes/SK_LunaSnow_1031311", cherry),
@@ -229,7 +231,7 @@ class PoseBrowserTests(unittest.TestCase):
             self.assertEqual([row['game_rel'] for row in A.idle_candidates(
                 base + '1042_Girl/Meshes/SK_1042_Girl_1042001_Lobby')], [pilot])
             self.assertEqual([row['game_rel'] for row in A.idle_candidates(
-                base + 'Meshes/SK_1042_1042001')], [mech, show])
+                base + 'Meshes/SK_1042_1042001')], [show, mech])
 
     def test_phoenix_force_uses_its_dedicated_idle_group(self):
         base = 'Characters/1054/1054001/'
@@ -270,6 +272,18 @@ class PoseBrowserTests(unittest.TestCase):
         with patch('atelier.index.prefix_entries', return_value=[*entries, (legacy_idle + '.uasset', 'pak', '')]):
             self.assertEqual(A.idle_candidates(legacy_body)[0]['game_rel'], legacy_idle)
             self.assertEqual(A.idle_candidates(stock_body)[0]['game_rel'], poses['10112'])
+
+    def test_typo_in_costume_hover_idle_and_no_lobby_fallback(self):
+        mesh = 'Characters/1053/1053300/Meshes/SK_1053_1053300'
+        game = 'Characters/1053/1053001/Animations/Idle_N'
+        hover = 'Characters/1053/1053300/Animations/HeroDetails/Hoverldle'
+        partial = 'Characters/1053/1053300/Animations/HeroDetails/Lobby_Half_Idle'
+        entries = [(path + '.uasset', 'pak', '') for path in (game, partial, hover)]
+        with patch("atelier.index.prefix_entries", return_value=entries):
+            self.assertEqual([row['game_rel'] for row in A.idle_candidates(mesh)], [hover, game])
+            self.assertEqual(A.animation_candidates(mesh, labels={})[0]['game_rel'], hover)
+        with patch("atelier.index.prefix_entries", return_value=entries[:2]):
+            self.assertEqual([row['game_rel'] for row in A.idle_candidates(mesh)], [game])
 
     def test_blade_defaults_to_the_standing_idle_that_clears_his_head(self):
         base = "Characters/1044/1044001/Animations/"

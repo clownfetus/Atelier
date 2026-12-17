@@ -320,7 +320,7 @@ class IdleDiscovery(unittest.TestCase):
         self.assertEqual([row['game_rel'] for row in body], [normal])
         self.assertEqual(transformed[0]['game_rel'], fox)
 
-    def test_game_and_lobby_meshes_prefer_their_own_full_body_idle(self):
+    def test_both_meshes_prefer_the_full_body_lobby_idle_and_keep_gameplay_available(self):
         entries=[(p,'pak','Marvel/Content/Marvel/') for p in [
             'Characters/1024/1024001/Animations/HeroDetails/Lobby_Stand_Idle.uasset',
             'Characters/1024/1024001/Animations/Idle_N.uasset',
@@ -331,8 +331,9 @@ class IdleDiscovery(unittest.TestCase):
             body=A.idle_candidates('Characters/1024/1024503/Meshes/SK_1024_1024503')
             lobby=A.idle_candidates('Characters/1024/1024503/Meshes/SK_1024_1024503_Lobby')
         self.assertEqual(len(body),2)
-        self.assertEqual(body[0]['name'],'Idle_N')
-        self.assertEqual(lobby[0]['name'],'Lobby_Stand_Idle')
+        for choices in (body, lobby):
+            self.assertEqual([row['name'] for row in choices], ['Lobby_Stand_Idle', 'Idle_N'])
+            self.assertEqual([row['is_lobby_idle'] for row in choices], [True, False])
 
 
 if __name__=='__main__': unittest.main()

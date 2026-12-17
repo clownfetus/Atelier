@@ -478,6 +478,11 @@ Open a recolour from its own costume tile. When the game assigns it a shared
 body, Studio loads that body with the selected costume’s materials. Costumes
 can use their own diffuse textures, colours applied through a ColorID mask, or both.
 
+Both Gameplay and Lobby models start with the Lobby idle when the skeleton
+supports it. If it doesn’t fit, Atelier tries another idle. You can pause it,
+choose **Rest pose** or pick a different animation. Opening the model again
+starts with the default pose. This only changes the preview.
+
 The pose picker shows the in-game titles of emotes linked to skeletal clips,
 alongside the original clip name and costume ID. Search **Everywhere** for MVP
 sequence titles to find and copy their asset paths.

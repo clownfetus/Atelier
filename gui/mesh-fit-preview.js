@@ -129,8 +129,8 @@ export async function showMeshFit({ host, scrub, readout, motion, rest, project,
     const bound=await fetchJson('/api/idle_animations?game_rel='+encodeURIComponent(path))
       .then(async list=>{
         if(!list.ok)return false;
-        const ordered=[...(list.animations||[])].sort((a,b)=>Number(/lobby_stand_idle/i.test(b.game_rel))-Number(/lobby_stand_idle/i.test(a.game_rel)));
-        for(const entry of ordered.slice(0,4)){
+        // Use the same rig-aware Lobby order as the main viewer.
+        for(const entry of (list.animations || []).slice(0,4)){
           const data=await fetchJson('/api/idle_animation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game_rel:path,animation_rel:entry.game_rel})});
           if(disposed)return false;
           if(!data.ok || !(data.duration>0))continue;
