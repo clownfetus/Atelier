@@ -5,6 +5,8 @@ The app, installers and update checker identify each release by its full number,
 
 ## Unreleased
 
+## 1.2.25 — 2026-12-17
+
 ### Model Studio
 
 - The 3D models now use the Lobby idle by default, even on the Gameplay model. If it doesn’t work with that model, Atelier tries another idle.
