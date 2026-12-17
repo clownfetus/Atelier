@@ -346,9 +346,22 @@ export function createViewportInspection(api) {
     ],img=>redeem('art',img));
     loadOptionalArt(['/api/catalogue/hero/'+enc(hero)+'/signature'],img=>redeem('signature',img));
   }
+  const studioImages=new Map();
+  function studioBackdrop(mode){
+    if(!studioImages.has(mode)){
+      const entry={image:null};
+      studioImages.set(mode,entry);
+      entry.loaded=new Promise(resolve=>loadOptionalArt(['/static/brand/backdrops/'+mode+'.webp'],image=>{
+        entry.image=image;
+        resolve(image);
+        if(image && showcaseMode && $('viewport-backdrop').value===mode) drawShowcase();
+      }));
+    }
+    return studioImages.get(mode);
+  }
   function showcaseDrawOptions(){
     const mode=$('viewport-backdrop').value;
-    if(STUDIO_SHOWCASE_MODES.includes(mode))return {mode,onReady:()=>{if(showcaseMode)drawShowcase();}};
+    if(STUDIO_SHOWCASE_MODES.includes(mode))return {mode,studioImage:studioBackdrop(mode).image};
     if(mode!=='emblem'&&mode!=='story')return undefined;
     ensureShowcaseAssets();
     return {mode,emblem:showcaseAssets.emblem,art:showcaseAssets.art,signature:showcaseAssets.signature};
@@ -1386,6 +1399,12 @@ export function createViewportInspection(api) {
     controls.enabled = false; clearHover();
     handoff.progress(`Capturing ${turntable ? 'turntable' : shareCard ? 'share card' : 'poster'}…`);
     try {
+      const backdropMode = $('viewport-backdrop').value;
+      if (showcaseMode && STUDIO_SHOWCASE_MODES.includes(backdropMode)) {
+        const image = await studioBackdrop(backdropMode).loaded;
+        controller.signal.throwIfAborted();
+        if (!image) throw new Error('The selected backdrop could not load. Choose another backdrop and try again.');
+      }
       const width = turntable ? 720 : 1400;
       renderer.setPixelRatio(1); renderer.setSize(width,width,false); camera.aspect = 1; camera.updateProjectionMatrix(); frame(true);
       const offset = camera.position.clone().sub(controls.target);

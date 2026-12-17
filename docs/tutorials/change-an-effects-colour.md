@@ -27,7 +27,9 @@ Finish [first-run setup](../USER_GUIDE.md#first-run-setup) before you start.
    If that button is hidden, expand **Preview inputs** and choose the selected
    track under **Colour**.
 4. Click **Compare** and move the playhead to see the original blue and the
-   edited amber together. Click **Save** to add the edit to the **Mod tray**.
+   edited amber together. Try **Sprite → Energy spark**, then **Smoke wisp**.
+   The shape only changes the preview.
+5. Click **Save** to add the colour edit to the **Mod tray**.
 
 ![VFX Motionboard comparing the original blue and edited amber particle colours with the edited track selected](../../images/tutorials/effects/compare-colour.png)
 

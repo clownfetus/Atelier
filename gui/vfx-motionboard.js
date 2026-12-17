@@ -22,33 +22,29 @@
         entry.listeners.clear();
         for (const cb of cbs) cb();
       };
-      img.onerror = () => { entry.listeners.clear(); };
+      img.onerror = () => { entry.listeners = null; };
       img.src = `/static/brand/particles/${name}.png`;
       spriteCache.set(name, entry);
     }
     if (entry.ready && entry.img.naturalWidth) return entry.img;
-    if (typeof scheduleFn === 'function') entry.listeners.add(scheduleFn);
+    if (typeof scheduleFn === 'function') entry.listeners?.add(scheduleFn);
     return null;
   }
   function drawTintedParticle(ctx, img, radius, pigment) {
-    const size = Math.max(12, Math.min(256, Math.ceil(radius * 2.8)));
+    const size = Math.max(1, Math.min(256, Math.ceil(radius * 2.8)));
     if (!tintedSpriteCanvas) {
       tintedSpriteCanvas = document.createElement('canvas');
+      tintedSpriteCanvas.width = tintedSpriteCanvas.height = 256;
       tintedSpriteCtx = tintedSpriteCanvas.getContext('2d');
     }
     if (!tintedSpriteCtx) return false;
-    if (tintedSpriteCanvas.width !== size || tintedSpriteCanvas.height !== size) {
-      tintedSpriteCanvas.width = size;
-      tintedSpriteCanvas.height = size;
-    } else {
-      tintedSpriteCtx.clearRect(0, 0, size, size);
-    }
+    tintedSpriteCtx.clearRect(0, 0, size, size);
     tintedSpriteCtx.globalCompositeOperation = 'source-over';
     tintedSpriteCtx.drawImage(img, 0, 0, size, size);
     tintedSpriteCtx.globalCompositeOperation = 'source-in';
     tintedSpriteCtx.fillStyle = pigment;
     tintedSpriteCtx.fillRect(0, 0, size, size);
-    ctx.drawImage(tintedSpriteCanvas, -size * 0.5, -size * 0.5, size, size);
+    ctx.drawImage(tintedSpriteCanvas, 0, 0, size, size, -size * 0.5, -size * 0.5, size, size);
     return true;
   }
   const views = new Map();
@@ -501,6 +497,8 @@
       const maxRate = rate ? Math.max(1e-12, ...rangeSamples(rate.group).map(stop => Math.max(0, stop[0]))) : 1;
       const scaleMax = global.scale ? Math.max(1e-12, ...rangeSamples(global.scale.group).flatMap(stop => stop.map(v => Math.max(0, v)))) : 1;
       const scale = Math.min(width / 650, height / 330, 1.3);
+      const activeSpriteKey = state.sprite === 'auto' ? SPRITE_AUTO[state.arrangement] : state.sprite;
+      const spriteImg = getParticleSprite(activeSpriteKey, schedule);
       if (state.arrangement === 'ribbon') {
         // Onion-skin lifetime ribbon: 10 discrete lifetime samples (t = 0 → 1) along an arc simultaneously.
         const samples = 10, activeIdx = Math.round(D.clamp(state.time) * (samples - 1));
@@ -532,7 +530,9 @@
           context.globalAlpha = Math.max(.14, alpha * Math.min(1, energy));
           if (intensity) { context.shadowColor = pigment; context.shadowBlur = Math.min(18, energy * 4) * scale; }
           context.fillStyle = pigment;
-          context.beginPath(); context.arc(0, 0, radius, 0, Math.PI * 2); context.fill();
+          if (!spriteImg || !drawTintedParticle(context, spriteImg, radius, pigment)) {
+            context.beginPath(); context.arc(0, 0, radius, 0, Math.PI * 2); context.fill();
+          }
           context.restore();
           if (k === activeIdx) {
             context.save();
@@ -548,8 +548,6 @@
         context.restore();
         return;
       }
-      const activeSpriteKey = state.sprite === 'auto' ? SPRITE_AUTO[state.arrangement] : state.sprite;
-      const spriteImg = getParticleSprite(activeSpriteKey, schedule);
       const count = rate ? Math.round(76 * D.clamp(rate.sample[0] / maxRate)) : 56;
       for (let i = 0; i < count; i++) {
         const seed = Math.sin((i + 1) * 127.1) * 43758.5453, rand = seed - Math.floor(seed);
@@ -715,6 +713,7 @@
       },
       destroy() {
         if (drag && !drag.scrub) callbacks.endPoint?.();
+        for (const entry of spriteCache.values()) entry.listeners?.delete(schedule);
         disposed = true; remember(); cancelAnimationFrame(raf); compareDetent?.destroy?.(); channelDetent?.destroy();
         abort.abort(); rowAbort.abort(); resize.disconnect(); visibility.disconnect(); theme.disconnect(); rows.clear(); root.remove();
       },

@@ -33,6 +33,10 @@ For Model Studio, confirm the proposed change is visible before the save action 
 
 Start on the candidate checkout with [the source dependencies and Playwright Chromium](../../../../docs/DEVELOPMENT.md#recreate-the-environment). Match the project, asset and settings when comparing two renders. Check `python tests/browser_smoke.py --help` and start with the focused flag(s) covering your change (for example `--interface-roles-only`, `--appearance-only`, `--glyph-only`, `--assembly-only`, `--glyph-surfaces-only`, `--working-panels-only`, `--inks-dial-only`, `--motion-placements-only`, `--polish-only`, `--review-followups-only`, or `--retired-only`), then run the full suite for broad UI changes. If a browser fixture fails to load, check whether the browser dependency, asset fixture or owning API is responsible, then rerun the same focused check. Record any missing comparison. For operating-system controls, WebView focus or GPU behaviour, use the relevant [desktop runner](../../../../docs/ATELIER_AGENT_WORKFLOW.md#runner-and-link-register) and record the host and platform.
 
+## Showcase and effect previews
+
+Check that an image backdrop reaches the Showcase canvas before capture. Switching back to Assembly hides the studio backgrounds. In VFX Motionboard, try **Ribbon** with **Auto** and **Dots**, and change the selected component after switching tracks. The sprite and active component are preview choices. Neither should add a project edit.
+
 ## Combined review
 
 Use the [whole-task check](../../../../docs/DESIGN_SYSTEM.md#whole-task-check) and its [offline real-art story](../../../../tests/applied_design_story.py) for changes spanning screens. Preserve the exact subject, chosen data, visible focus and next safe action through interruption, failure, retry and return. At 536×281 and 429×225, check target, status, safe exit and next action **before** opening secondary tools. Include a busy pose, two lookalike costumes and a missing image. In Full, Calm and Off, compare one ordered journey, not just its best frames. Keep cached images and evidence local.

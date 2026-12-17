@@ -471,7 +471,9 @@ from the installed game. Choose a lobby rig in **Costume form**, or choose
 **Gameplay** to return to the usual model. Supported attached parts, such as
 Spider-Oni's mask eyes, follow that form into Blender.
 
-Use **Showcase** for cel lighting and a styled backdrop. **Capture** can save a
+Turn on **Showcase** and open **Backdrop** to try the six studio backgrounds.
+Choose **Technical blueprint** to check the silhouette against a grid, or
+**Paper studio** for a light background. **Capture** can save a
 poster, spec sheet, turnaround sheet or turntable. **View output** previews the
 rendered file and lets you download it again. **Capture → View last output**
 keeps it available until you change models or close the view. A download
@@ -788,7 +790,11 @@ Global material parameter collections are labelled because changes can affect
 every material that uses them. Save the reviewed batch, then export it.
 
 **VFX Motionboard** shows the colour tracks for supported Niagara effects on a
-timeline with playback and comparison. Use **Bulk edit materials** to change
+timeline with playback and comparison. Under **Sprite**, try **Energy spark**
+or **Smoke wisp** to see how the colour reads on different shapes. **Auto**
+picks a shape for each arrangement. The sprite only changes the preview.
+
+Use **Bulk edit materials** to change
 the same parameters across up to 1,000 materials at once.
 
 Filter the Library by **Widget Blueprints**. Open a widget or choose **Bulk edit
