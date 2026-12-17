@@ -494,7 +494,9 @@ request doesn't confirm where your browser saved the file. Turning off
 
 To [swap a hairstyle](tutorials/hair-textures.md#swap-hair-from-another-costume),
 click the hair in the viewer and choose **Swap hair**. Pick a costume or choose
-**Find a fit**. Check the original and proposed style side by side. **Use hair
+**Find a fit for me**. If the style has separate layers, tick the parts you
+want and choose **Update preview**. Untick **Main hair** to keep the original
+cut. Check the original and proposed style side by side. **Use hair
 swap** saves only the selected body and form to the mod tray. Check the other
 form separately. Check the fine strands near the eyebrows and any accessories
 that move with the hair. The preview cannot confirm in-game physics or clipping.

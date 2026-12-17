@@ -76,13 +76,13 @@ def register(app, R):
 
     @app.post('/api/hair_swap/preview')
     def api_hair_preview():
-        from atelier.handlers.hair_swap import prepare, find_fit
+        from atelier.handlers.hair_swap import preview_selection, find_fit
         body = request.json or {}
         if body.get('find_fit') is True:
             return R._submit_job('mesh-replace', 'Find a hair match',
                                  lambda job: find_fit(body.get('game_rel', '')))
         return R._submit_job('mesh-replace', 'Preview hair swap',
-                             lambda job: prepare(body.get('game_rel', ''), body.get('donor', '')))
+                             lambda job: preview_selection(body.get('game_rel', ''), body.get('donor', ''), body.get('parts')))
 
 
     @app.post('/api/mesh_replace')

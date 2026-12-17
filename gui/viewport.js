@@ -1701,7 +1701,9 @@ async function openConnectedEditor(overlayId, openEditor, refresh = true) {
 }
 
 function canSwapHair(info) {
-  return !!(info && isHairSlot(info) && verifiedBinding(info) &&
+  const hair = info && (isHairSlot(info) ||
+    (/^MI_\d+_Highpoly$/i.test(info.slot_name) && isHairSlot({game_rel:info.game_rel})));
+  return !!(hair && verifiedBinding(info) &&
     /^Characters\/\d{4}\/\d{7}\/Meshes\/(?:\d+\/)?SK_\d+_\d+(?:_Lobby)?$/.test(info.mesh_game_rel));
 }
 

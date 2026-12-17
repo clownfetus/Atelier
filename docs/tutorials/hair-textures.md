@@ -5,15 +5,21 @@
 1. Open the costume in Model Studio and choose **Gameplay** or **Lobby**.
    Click the hair on the model, then choose **Swap hair** in the selected part’s
    controls. You can also open **Replace model → Swap hair from another costume**.
-2. Choose **Find a fit** to try installed costumes for this hero, body and form.
-   To try a particular style, select its costume and choose **Preview hair**.
-   The first search can take time while Atelier reads the meshes. Cancel to stop.
-3. Turn both views together and zoom in on the hairline, collar and shoulders.
+2. Pick a costume and choose **Preview hair**. Atelier checks the two meshes
+   you chose. **Find a fit for me** can try up to three suggestions for the
+   same hero, body and form. You can cancel while it reads the meshes.
+3. When the style has separate parts, **Take from this style** starts with
+   them all ticked. Untick **Main hair** to keep the original cut and take
+   just the details. With the cut ticked, leaving out fine strands or the
+   outline removes those old lines from the new cut. Lines painted into a
+   hair texture travel with it. Choose **Update preview** after a change.
+   If one part fails the fit check, try unticking it.
+4. Turn both views together and zoom in on the hairline, collar and shoulders.
    Scrub the pose if an idle is available. Teal marks unchanged parts. Where
    loose strands share a section with brows or lashes, Atelier separates the
    strands and gives them their own material. Check the fine lines along
    the fringe and the little pieces near the ears. The preview approximates shading.
-4. Choose **Try another style** to discard the preview or tick the fit check and
+5. Choose **Try another style** to discard the preview or tick the fit check and
    choose **Use hair swap**. This saves the body to the mod tray. Repeat for
    the other form if needed. **Restore original** on the model removes the swap.
 

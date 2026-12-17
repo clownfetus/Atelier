@@ -48,6 +48,7 @@ import shutil
 import struct
 import sys
 import tempfile
+from pathlib import Path
 
 from atelier.config import USMAP
 from atelier.tools import uat
@@ -197,9 +198,9 @@ def repoint(base, repoints, usmap=None, verbose=True, *, unique_names=False):
         if not os.path.exists(p):
             raise RuntimeError(f"missing {p} -- repoint runs on a staged mesh")
 
-    blob = bytearray(open(uexp, "rb").read())
+    blob = bytearray(Path(uexp).read_bytes())
     extras = _mesh.find_extras(bytes(blob))
-    names = _mesh.find_name_table(open(uasset, "rb").read())[1]
+    names = _mesh.find_name_table(Path(uasset).read_bytes())[1]
     materials = _mesh.resolve_materials(extras["materials"], names)
 
     tmp = tempfile.mkdtemp(prefix="atelier_graft_")
@@ -255,7 +256,7 @@ def repoint(base, repoints, usmap=None, verbose=True, *, unique_names=False):
         # the geometry that ships should be the geometry this pipeline built, not a
         # round-trip of it. Verify the assumption rather than trusting it.
         out_uexp = os.path.join(out_dir, os.path.basename(uexp))
-        if not os.path.isfile(out_uexp) or open(out_uexp, "rb").read() != bytes(blob):
+        if not os.path.isfile(out_uexp) or Path(out_uexp).read_bytes() != bytes(blob):
             raise RuntimeError("The writer did not preserve the mesh data. The material swap was cancelled.")
         shutil.copyfile(out_uasset, uasset)
 
@@ -270,7 +271,6 @@ def repoint(base, repoints, usmap=None, verbose=True, *, unique_names=False):
 
 def verify_repoints(uasset, repoints, usmap=None):
     """Read the rebuilt package, not the index fallback, for every requested binding."""
-    from pathlib import Path
     from atelier.handlers import mesh
     from atelier.unreal_refs import imported_package
     path = Path(uasset)

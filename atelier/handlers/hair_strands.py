@@ -92,10 +92,10 @@ def portion(part, mask):
     return result
 
 
-def extra_material(model, template):
+def extra_material(model, template, additions=()):
     """Use a distinct FName number and never duplicate the source's gameplay tags."""
-    existing = set(mesh.material_fnames(model.materials))
-    if len(model.materials) >= 63:
+    existing = set(mesh.material_fnames([*model.materials, *additions]))
+    if len(model.materials) + len(additions) >= 63:
         raise ValueError('This body has no spare material capacity for loose strands.')
     base = model.materials[template]
     for number in range(1, 65):
@@ -143,15 +143,15 @@ def trim_seams(raw, mask):
             struct.pack('<I', len(pairs)) + pairs.tobytes())
 
 
-def finish_tables(model, extra, splits, seam_tables):
-    """Update seam maps and append the optional fine strand slot in one pass.
+def finish_tables(model, extras, splits, seam_tables):
+    """Update seam maps and append the selected fine hair slots in one pass.
 
     Only the final skeletal export grows here. Splice in descending file order,
     checking every table boundary and count first. The usual mesh reader then
     verifies the complete package, including the original sections and weights.
     """
     if (len(seam_tables) != len(model.lods) or len(model.lods) != len(model._layout)
-            or (extra and len(model.lods) != len(splits))):
+            or len(model.lods) != len(splits)):
         raise ValueError('Missing a section table for a detail level.')
     changes = []
     for lod, tables in zip(model.lods, seam_tables, strict=True):
@@ -160,8 +160,10 @@ def finish_tables(model, extra, splits, seam_tables):
             end = original['after'] - 4
             start = end - (8 + 4 * original['n_dup'] + 8 * original['n_dup_idx'])
             changes.append((start, end, payload))
-    if extra:
-        changes.extend(_extra_records(model, extra, splits))
+    if extras:
+        changes.extend(_extra_records(model, extras, splits))
+    elif any(splits):
+        raise ValueError('A separated detail has no material slot.')
     delta = 0
     for start, end, payload in sorted(changes, reverse=True):
         model.uexp[start:end] = payload
@@ -171,39 +173,49 @@ def finish_tables(model, extra, splits, seam_tables):
         struct.pack_into('<q', model.uasset, offset, size + delta)
 
 
-def _extra_records(model, extra, splits):
+def _extra_records(model, extras, splits):
     blob = model.uexp
     table = mesh.find_extras(bytes(blob))
     count = len(model.materials)
     start = table['materials'][0]['pkg_off'] - 4
-    if len(table['materials']) != count or struct.unpack_from('<I', blob, start)[0] != count:
+    if (len(table['materials']) != count or struct.unpack_from('<I', blob, start)[0] != count
+            or count + len(extras) > 63):
         raise ValueError('The original material table changed.')
-    # FSkeletalMaterial's fixed fields precede the optional gameplay-tag array.
-    material = bytearray(blob[extra['pkg_off']:extra['pkg_off'] + 40]) + bytearray(4)
-    struct.pack_into('<i', material, 8, extra['slot_name_number'])
-    struct.pack_into('<ii', material, 12, extra['slot_name_idx'], extra['slot_name_number'])
+    material = bytearray()
+    for extra in extras:
+        # FSkeletalMaterial's fixed fields precede the optional gameplay-tag array.
+        entry = bytearray(blob[extra['pkg_off']:extra['pkg_off'] + 40]) + bytearray(4)
+        struct.pack_into('<i', entry, 8, extra['slot_name_number'])
+        struct.pack_into('<ii', entry, 12, extra['slot_name_idx'], extra['slot_name_number'])
+        material.extend(entry)
     additions = [(table['bones_off'] - 4, table['bones_off'] - 4, material)]
-    counts = [(start, count)]
-    for lod, split in zip(model.lods, splits, strict=True):
-        if split is None:
-            continue  # The source drops its line layer at this detail level.
+    counts = [(start, count + len(extras))]
+    for lod, level in zip(model.lods, splits, strict=True):
+        if not level:
+            continue  # The source may drop a detail layer at distance.
         sections = lod['sections']
-        source = sections[split['source']]
         pos = sections[0]['off'] - 4
-        if (not lod.get('layout') or struct.unpack_from('<I', blob, pos)[0] != len(sections)
-                or split['mat'] != count or source.get('unified_bonemap')
-                or source.get('cloth_lods') or source.get('disabled')
-                or model.section_bonemap(source) != split['bonemap']):
-            raise ValueError('Cannot safely separate strands in this section layout.')
-        record = blob[source['off']:source['after']]
-        struct.pack_into('<HII', record, 2, count, split['base_index'], split['num_tris'])
-        struct.pack_into('<I', record, 25, split['base_vertex'])
-        struct.pack_into('<II', record, source['num_verts_off'] - source['off'],
-                         split['num_verts'], split['max_infl'])
-        seam_start = len(record) - 12 - source['n_dup']*4 - source['n_dup_idx']*8
-        record[seam_start:-4] = split['seams']
-        additions.append((sections[-1]['after'], sections[-1]['after'], record))
-        counts.append((pos, len(sections)))
+        if not lod.get('layout') or struct.unpack_from('<I', blob, pos)[0] != len(sections):
+            raise ValueError('Cannot verify the original sections for this detail level.')
+        payload = bytearray()
+        seen = set()
+        for split in level:
+            source = sections[split['source']]
+            if (not count <= split['mat'] < count + len(extras) or split['mat'] in seen
+                    or source.get('unified_bonemap') or source.get('cloth_lods') or source.get('disabled')
+                    or model.section_bonemap(source) != split['bonemap']):
+                raise ValueError('Cannot safely separate strands in this section layout.')
+            seen.add(split['mat'])
+            record = blob[source['off']:source['after']]
+            struct.pack_into('<HII', record, 2, split['mat'], split['base_index'], split['num_tris'])
+            struct.pack_into('<I', record, 25, split['base_vertex'])
+            struct.pack_into('<II', record, source['num_verts_off'] - source['off'],
+                             split['num_verts'], split['max_infl'])
+            seam_start = len(record) - 12 - source['n_dup']*4 - source['n_dup_idx']*8
+            record[seam_start:-4] = split['seams']
+            payload.extend(record)
+        additions.append((sections[-1]['after'], sections[-1]['after'], payload))
+        counts.append((pos, len(sections)+len(level)))
     for offset, n in counts:
-        struct.pack_into('<I', blob, offset, n + 1)
+        struct.pack_into('<I', blob, offset, n)
     return additions

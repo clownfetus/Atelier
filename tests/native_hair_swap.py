@@ -16,6 +16,7 @@ def main():
     parser.add_argument('--report-dir', type=Path, required=True)
     parser.add_argument('--mesh', default='Characters/1015/1015502/Meshes/SK_1015_1015502')
     parser.add_argument('--donor', default='Characters/1015/1015800/Meshes/SK_1015_1015800')
+    parser.add_argument('--parts', nargs='+', help='Preview only these verified hair part IDs')
     args = parser.parse_args()
     if not os.environ.get('ATELIER_DATA_DIR'):
         parser.error('Set ATELIER_DATA_DIR to configured disposable data.')
@@ -46,7 +47,10 @@ def main():
             assert args.donor in {r['game_rel'] for r in hair.choices(args.mesh)['candidates']}
             original = hair._load(args.mesh)
             donor = hair._load(args.donor)
-            fit = hair.prepare(args.mesh, args.donor)
+            fit = hair.prepare(args.mesh, args.donor, args.parts)
+            selected = {row['id'] for row in fit['validation']['parts'] if row['selected']}
+            if args.parts:
+                assert selected == set(args.parts)
             assert fit['ok'] and not routes.all_imported()
             with meshfit_preview.use(fit['fit_token']) as trial:
                 assert mesh.is_current_preview(trial.preview) and trial.blend is None
@@ -56,7 +60,7 @@ def main():
             assert [row['game_rel'] for row in routes.all_imported()] == [args.mesh]
             assert mesh.is_current_preview(routes._model_glb(args.mesh))
             record = hair.saved(args.mesh)
-            assert record['donor'] == args.donor
+            assert record['donor'] == args.donor and set(record['parts']) == selected
             passed('Accept stores a validated recipe and preview on the exact target mesh')
             built = texture.build_mod('AtelierHairTest', [], [], str(report/'exported'), mesh_items=[args.mesh])
             assert built['ok'] and not built['skipped'] and built['applied_paths'] == [args.mesh], built
@@ -73,48 +77,58 @@ def main():
             verify_repoints(str(uasset), fit['validation']['material_donors'])
             for i, lod in enumerate(cooked.lods):
                 replacements = {original.levels[i].index(index): donor.levels[i].index(donor.roles[key][0])
-                                for key, (index, _) in original.roles.items()}
+                                for key, (index, _) in original.roles.items() if f'hair-{key}' in selected}
                 target_parts, donor_parts = hair._sections(original.model, i), hair._sections(donor.model, i)
                 parts = hair._sections(cooked, i)
                 extra = {}
-                old_idx = original.detail_index(i)
-                new_idx = donor.detail_index(i)
-                detail = None
-                if new_idx is not None:
-                    whole = donor_parts[new_idx]
-                    if donor.standalone:
-                        detail = whole
-                    elif donor.masks[i].any():
-                        detail = hair_strands.portion(whole, donor.masks[i])
-                        assert len(detail['triangles']) == int(donor.masks[i][whole['triangles'][:, 0]].sum())
-                added = bool(detail and not original.standalone)
-                assert len(parts) == len(target_parts) + int(added)
-                if old_idx is not None and (not original.standalone or not detail):
-                    face = target_parts[old_idx]
-                    if original.standalone or original.masks[i].all():
-                        extra[old_idx] = dict(face, triangles=np.zeros_like(face['triangles']))
-                    else:
-                        extra[old_idx] = hair_strands.portion(face, ~original.masks[i])
-                        assert not hair_strands.strand_mask(parts[old_idx], cooked.bones).any()
-                    assert cooked.materials[original.strands[0]]['pkg_idx'] == original.model.materials[original.strands[0]]['pkg_idx']
-                if detail:
-                    index = len(parts)-1 if added else old_idx
-                    extra[index] = detail
-                    assert len(parts[index]['triangles']) == fit['validation']['strand_triangles'][i]
-                    if not added:
-                        replacements[index] = new_idx
+                next_section = len(target_parts)
+                for key, outline, field in [('strands', False, 'strand'), ('outline', True, 'rim')]:
+                    if not any(part.startswith('hair-') for part in selected) and key not in selected:
+                        continue
+                    old_idx = original.detail_index(i, outline=outline)
+                    new_idx = donor.detail_index(i, outline=outline)
+                    detail = None
+                    if key in selected and new_idx is not None:
+                        whole = donor_parts[new_idx]
+                        if not outline and donor.standalone:
+                            detail = whole
+                        else:
+                            mask = (donor.rim_masks if outline else donor.masks)[i]
+                            if mask.any():
+                                detail = hair_strands.portion(whole, mask)
+                                assert len(detail['triangles']) == int(mask[whole['triangles'][:, 0]].sum())
+                    added = bool(detail and record.get(field + '_slot'))
+                    if old_idx is not None and (added or not detail):
+                        face = target_parts[old_idx]
+                        mask = original.rim_masks[i] if outline else None if original.standalone else original.masks[i]
+                        if mask is None or mask.all():
+                            extra[old_idx] = dict(face, triangles=np.zeros_like(face['triangles']))
+                        elif mask.any():
+                            extra[old_idx] = hair_strands.portion(face, ~mask)
+                        mat = (original.rim if outline else original.strands)[0]
+                        assert cooked.materials[mat]['pkg_idx'] == original.model.materials[mat]['pkg_idx']
+                    if detail:
+                        index = next_section if added else old_idx
+                        extra[index] = detail
+                        count_key = 'outline_triangles' if outline else 'strand_triangles'
+                        assert len(parts[index]['triangles']) == fit['validation'][count_key][i]
+                        if added:
+                            next_section += 1
+                        else:
+                            replacements[index] = new_idx
+                assert len(parts) == next_section
                 for j, part in enumerate(parts):
                     source = extra.get(j) or (donor_parts[replacements[j]] if j in replacements else target_parts[j])
                     for field in ('positions', 'triangles', 'uv', 'normal', 'tangent', 'color'):
                         np.testing.assert_array_equal(part[field], source[field])
                     assert part['seams'] == source['seams']
-                    if j == len(target_parts):
+                    if j >= len(target_parts):
                         continue
                     assert part['bonemap'] == target_parts[j]['bonemap']
                     if j not in replacements:
                         np.testing.assert_array_equal(part['weight'], source['weight'])
                         np.testing.assert_array_equal(part['global_idx'], source['global_idx'])
-            if donor.strands:
+            if 'strands' in selected:
                 passed('Loose strands have the donor material. Facial geometry, weights, UVs and original material survive at every detail level.')
             passed('Reopened package has the donor hair, original non-hair geometry, verified materials and target skeleton at every detail level')
             assert meshreplace.revert(args.mesh)['state'] == 'original'

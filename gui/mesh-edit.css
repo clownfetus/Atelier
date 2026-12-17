@@ -9,7 +9,8 @@
 .mesh-edit-modal.mesh-hair-only:has(> .mesh-edit-content:not([hidden])) { height:auto; }
 .mesh-hair-only .mesh-edit-content > :not(#mesh-hair-swap), .mesh-hair-only #mesh-hair-swap > summary { display:none; }
 .mesh-hair-only #mesh-hair-swap { border:0; padding:0; }
-#mesh-hair-swap label { display:block; margin:12px 0 6px; font-size:var(--studio-text-label); font-weight:600; }
+#mesh-hair-swap > label { display:block; margin:12px 0 6px; font-size:var(--studio-text-label); font-weight:600; }
+.mesh-hair-retry:not(:empty) { margin-top:12px; }
 .mesh-hair-pick { display:flex; align-items:stretch; gap:8px; flex-wrap:wrap; }
 .mesh-hair-pick select { flex:1 1 180px; min-width:0; }
 .mesh-hair-pick button { margin-left:auto; }
@@ -71,4 +72,11 @@
   border-radius:var(--studio-shape-small);
 }
 .mesh-slot-review input[type=search]::placeholder { color:var(--muted); }
+.mesh-hair-parts fieldset { margin:0; padding:4px 10px 8px; border:1px solid var(--border); border-radius:var(--studio-shape-small); min-width:0; }
+.mesh-hair-parts legend { font:var(--studio-type-label); padding:0 5px; }
+.mesh-hair-options { display:flex; align-items:center; gap:4px 12px; flex-wrap:wrap; }
+.mesh-hair-options label { display:inline-flex; align-items:center; gap:6px; min-height:32px; cursor:pointer; font:var(--studio-type-label); }
+.mesh-hair-options input[type=checkbox] { width:16px; height:16px; margin:0; cursor:pointer; }
+.mesh-hair-options button { margin-left:auto; min-height:30px; padding:3px 10px; }
+.mesh-hair-parts small { display:block; color:var(--muted); font:var(--studio-type-detail); margin-top:3px; }
 .mesh-slot-review .mesh-slot-actions:has(>button:first-child) { grid-template-columns:auto auto;justify-content:start; }

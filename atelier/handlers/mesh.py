@@ -814,7 +814,7 @@ class Mesh:
 
     # ── general rebuild (vertex add/remove/move, any section, fixed BoneMaps) ──────
 
-    def rebuild_lod(self, lod_index, sections_in, *, keep_morphs=True, copy_skin=False, split_palette=None):
+    def rebuild_lod(self, lod_index, sections_in, *, keep_morphs=True, copy_skin=False, split_palettes=()):
         """Replace one LOD's geometry entirely. `sections_in` is the FULL per-section-
         local data for EVERY section in this LOD, edited or not, in original section
         order -- see rebuild_lod_buffers for the per-section dict shape and the fixed-
@@ -825,19 +825,21 @@ class Mesh:
         sizes/offsets cascade to later entries) or in-place in .uexp for an inline LOD
         (export SerialSize + package BulkDataStartOffset shift; only valid because
         SkeletalMesh is confirmed the LAST export, so nothing else needs to move).
-        For a verified strand split, one extra buffer uses the named source
-        section's original palette. The caller must append its section header
-        and material table entry after all detail levels have been rebuilt."""
+        For verified hair layers, each extra section uses a specified original
+        palette. The caller must append the matching section and material
+        records after every detail level has been rebuilt."""
         lod = self.lods[lod_index]
         if lod.get('bone_weight_16'):
             raise NotImplementedError('16-bit bone weights can be previewed but cannot yet be rebuilt safely')
         orig_sections = lod["sections"]
         source = lod
-        if split_palette is not None:
-            if (not copy_skin or not 0 <= split_palette < len(orig_sections)
-                    or sections_in[-1]['mat'] != len(self.materials)):
-                raise ValueError('A split section needs a valid source palette and a dedicated material.')
-            source = dict(lod, sections=[*orig_sections, orig_sections[split_palette]])
+        if split_palettes:
+            slots = [s['mat'] for s in sections_in[len(orig_sections):]]
+            if (not copy_skin or len(slots) != len(split_palettes)
+                    or slots != sorted(set(slots)) or slots[0] < len(self.materials)
+                    or any(not 0 <= index < len(orig_sections) for index in split_palettes)):
+                raise ValueError('Each split section needs a valid source palette and a dedicated material.')
+            source = dict(lod, sections=[*orig_sections, *(orig_sections[i] for i in split_palettes)])
         if len(sections_in) != len(source['sections']):
             raise ValueError("section count must match the original (BoneMaps/section "
                             "table are never resized -- see rebuild_lod_buffers)")
@@ -922,10 +924,11 @@ class Mesh:
         lod["num_verts"], lod["n_indices"], lod["idx_stride"] = total_nv, n_idx, idx_stride
         if lod.get('layout'):lod['layout'].update(num_verts=total_nv,n_indices=n_idx,idx_stride=idx_stride)
         extension = {}
-        if split_palette is not None:
-            lod['split_tris'] = new_secs[-1]['num_tris']
-            extension['split'] = dict(new_secs[-1], source=split_palette,
-                                      max_infl=orig_sections[split_palette]['max_infl'])
+        if split_palettes:
+            appended = new_secs[len(orig_sections):]
+            lod['split_tris'] = sum(row['num_tris'] for row in appended)
+            extension['splits'] = [dict(row, source=i, max_infl=orig_sections[i]['max_infl'])
+                                   for i, row in zip(split_palettes, appended, strict=True)]
         self._reindex_after_resize()
         return {**extension, "total_nv": total_nv, "idx_stride": idx_stride, "n_idx": n_idx,
                 'morph_targets':morph_count,'morph_vertices':morph_vertices,'morph_mode':mode,

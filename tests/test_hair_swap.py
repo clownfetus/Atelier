@@ -6,6 +6,7 @@ from pathlib import Path
 import struct
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -57,6 +58,29 @@ class Hair(unittest.TestCase):
                 patch('atelier.index.index_lookup', return_value={DONOR.lower()+'.uasset':(DONOR+'.uasset',)}):
             self.assertEqual([r['game_rel'] for r in hair.choices(TARGET)['candidates']], [DONOR])
             self.assertFalse(hair.choices(TARGET+'_Lobby')['candidates'])
+
+    def test_part_selection_cannot_target_other_slots_or_save_a_failed_fit(self):
+        model = SimpleNamespace(materials=[dict(slot_name=name, slot_name_number=0)
+                                          for name in ('Hair', 'Brows', 'Rim')])
+        target = hair.Body(model, [[0,1,2]], {1:(0,'cut')}, [], (1,'face'), rim=(2,'body'))
+        donor = hair.Body(model, [[0,1,2]], {1:(0,'cut2')}, [], (1,'ink'), rim=(2,'edge'))
+        options, roles, slots, touched, layers, extras = hair._layer_plan(target, donor, None)
+        self.assertTrue(all(option['selected'] for option in options))
+        self.assertEqual(slots, {0:'cut2', 3:'ink', 4:'edge'})
+        self.assertEqual(len(extras), 2)
+        _, roles, slots, touched, layers, extras = hair._layer_plan(target, donor, ['hair-1'])
+        self.assertEqual((roles, slots, touched, extras), ([1], {0:'cut2'}, {0,1,2}, []))
+        self.assertEqual([layer[2] for layer in layers], [None,None])
+        _, roles, slots, touched, layers, extras = hair._layer_plan(target, donor, ['outline'])
+        self.assertEqual((roles, slots, touched), ([], {3:'edge'}, {2,3}))
+        for invalid in ([], 'strands', ['strands']*2, ['face'], [1], [None], [['outline']]):
+            with self.subTest(parts=invalid), self.assertRaises(ValueError):
+                hair._layer_plan(target, donor, invalid)
+        with patch.object(hair, 'prepare', side_effect=hair.PartMismatch('Too far.', options, 'hair-1')):
+            result = hair.preview_selection(TARGET, DONOR)
+            self.assertFalse(result['ok'])
+            self.assertNotIn('fit_token', result)
+            self.assertEqual(result['retry_parts'], options)
 
     def test_graft_preserves_complex_exports_and_only_changes_the_material_address(self):
         import base64
