@@ -210,7 +210,13 @@ class Reliability(unittest.TestCase):
             with manager.lock:
                 worker = next(iter(manager.live.values()), None)
             if worker:
-                worker.thread.join(2)
+                # Several durable progress and result writes can outlast a short
+                # join on a busy disk. Keep the fixtures in place through cleanup.
+                worker.thread.join(30)
+                if worker.thread.is_alive():
+                    manager.shutdown()
+                    self.fail('Bulk import did not settle within 30 seconds')
+            self.assertFalse(manager.live)
         self.assertEqual(manager.list('A')[0]['state'], 'failed')
         self.assertFalse(R._job["running"])
         self.assertIn("decode failed", R._job["error"])
