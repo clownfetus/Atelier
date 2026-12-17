@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 210" role="img" aria-labelledby="setup-trio-title">
+  <title id="setup-trio-title">How the three setup files work together in Atelier</title>
+  <style>
+    .dg-bg { fill: var(--bg2, #172331); stroke: var(--border, #24323F); stroke-width: 1.5; }
+    .dg-chip { fill: var(--bg3, #212E3B); }
+    .dg-ink { fill: var(--text, #F4F6F8); font-family: var(--studio-font, Inter, sans-serif); }
+    .dg-sub { fill: var(--muted, #B4C0CE); font-family: var(--studio-font, Inter, sans-serif); }
+    .dg-mono { fill: var(--muted, #B4C0CE); font-family: var(--studio-mono, monospace); }
+    .dg-wire { stroke: var(--border, #24323F); stroke-width: 2; stroke-dasharray: 5 4; fill: none; }
+    .dg-blue { fill: var(--atelier-texture, #4F80CC); }
+    .dg-teal { fill: var(--atelier-mesh, #45AB91); }
+    .dg-copper { fill: var(--atelier-material, #EB9A72); }
+  </style>
+
+  <!-- Step 1: AES Unlock Key -->
+  <rect class="dg-bg" x="12" y="18" width="166" height="174" rx="10"/>
+  <rect class="dg-blue" x="28" y="34" width="34" height="34" rx="6"/>
+  <path d="M40 50a5 5 0 1 1 8.4 3.6L52 57h-3v3h-3v-4.2A5 5 0 0 1 40 50z" fill="#fff"/>
+  <text class="dg-ink" x="28" y="92" font-size="14" font-weight="600">1. AES unlock key</text>
+  <text class="dg-sub" x="28" y="114" font-size="12">Decrypts encrypted</text>
+  <text class="dg-sub" x="28" y="131" font-size="12">game containers.</text>
+  <rect class="dg-chip" x="28" y="148" width="134" height="26" rx="5"/>
+  <text class="dg-mono" x="37" y="165" font-size="11">0x… (64 hex chars)</text>
+
+  <path class="dg-wire" d="M180 105 H208"/>
+
+  <!-- Step 2: USMAP Mapping -->
+  <rect class="dg-bg" x="210" y="18" width="166" height="174" rx="10"/>
+  <rect class="dg-teal" x="226" y="34" width="34" height="34" rx="6"/>
+  <path d="M235 45h16M235 51h12M235 57h16" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
+  <text class="dg-ink" x="226" y="92" font-size="14" font-weight="600">2. USMAP mapping</text>
+  <text class="dg-sub" x="226" y="114" font-size="12">Translates Unreal</text>
+  <text class="dg-sub" x="226" y="131" font-size="12">properties &amp; shaders.</text>
+  <rect class="dg-chip" x="226" y="148" width="134" height="26" rx="5"/>
+  <text class="dg-mono" x="235" y="165" font-size="11">Mappings/*.usmap</text>
+
+  <path class="dg-wire" d="M378 105 H406"/>
+
+  <!-- Step 3: Game Folder -->
+  <rect class="dg-bg" x="408" y="18" width="166" height="174" rx="10"/>
+  <rect class="dg-copper" x="424" y="34" width="34" height="34" rx="6"/>
+  <path d="M432 45h7l2.5 3H450v11h-18V45z" fill="#fff"/>
+  <text class="dg-ink" x="424" y="92" font-size="14" font-weight="600">3. Game folder</text>
+  <text class="dg-sub" x="424" y="114" font-size="12">Steam → Manage →</text>
+  <text class="dg-sub" x="424" y="131" font-size="12">Browse local files.</text>
+  <rect class="dg-chip" x="424" y="148" width="134" height="26" rx="5"/>
+  <text class="dg-mono" x="433" y="165" font-size="11">…/MarvelRivals</text>
+
+  <path class="dg-wire" d="M576 105 H602"/>
+
+  <!-- Outcome: Ready Atelier -->
+  <rect class="dg-bg" x="604" y="36" width="104" height="138" rx="10"/>
+  <!-- Mini three-piece assembly -->
+  <rect class="dg-blue" x="626" y="58" width="22" height="36" rx="4"/>
+  <polygon class="dg-teal" points="658,58 672,58 686,94 670,94"/>
+  <circle class="dg-copper" cx="655" cy="79" r="9"/>
+  <text class="dg-ink" x="656" y="122" font-size="13" font-weight="600" text-anchor="middle">Atelier</text>
+  <text class="dg-sub" x="656" y="141" font-size="11" text-anchor="middle">Browse, preview</text>
+  <text class="dg-sub" x="656" y="156" font-size="11" text-anchor="middle">&amp; export mods</text>
+</svg>

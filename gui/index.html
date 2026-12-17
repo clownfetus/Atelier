@@ -184,6 +184,7 @@
     <div id="startup-splash" role="status"><img src="/static/brand/atelier-mark.svg" alt=""><span id="startup-label">Opening your library…</span><progress id="startup-progress" aria-label="Container indexing"></progress></div>
 
     <section id="library-hero" aria-label="Current character" hidden></section>
+    <section id="library-category-banner" aria-hidden="true" hidden></section>
     <section id="continue-ribbon" aria-label="Continue editing" hidden></section>
     <div class="library-controls" role="group" aria-label="Library view controls">
       <div class="library-filter-group" role="group" aria-label="Filter assets">
@@ -463,7 +464,7 @@
           </optgroup>
         </select>
       </label>
-      <label class="vp-setting">Backdrop <select id="viewport-backdrop" aria-label="Preview backdrop"><option value="gradient">Studio</option><option value="game">Game stage</option><option value="emblem" hidden>Hero emblem</option><option value="story" hidden>Hero artwork</option><option value="solid">Plain colour</option><option value="checker">Transparent</option></select></label>
+      <label class="vp-setting">Backdrop <select id="viewport-backdrop" aria-label="Preview backdrop"><option value="gradient">Studio</option><option value="game">Game stage</option><option value="emblem" hidden>Hero emblem</option><option value="story" hidden>Hero artwork</option><option value="cyclorama" hidden>Studio cyclorama</option><option value="atelier-dark" hidden>Atelier obsidian</option><option value="blueprint" hidden>Technical blueprint</option><option value="halftone" hidden>Comic halftone</option><option value="gallery-plinth" hidden>Gallery plinth</option><option value="paper-studio" hidden>Paper studio</option><option value="solid">Plain colour</option><option value="checker">Transparent</option></select></label>
       <label class="vp-setting">Vision lens <select id="viewport-vision-lens" aria-label="Colourblind and contrast simulation lens" title="Preview-only colourblind and contrast check; never alters exports"></select></label>
       <label class="vp-setting">Studio plinth <select id="viewport-floor-style" aria-label="Studio plinth style"><option value="grid">Standard grid</option><option value="polar">Polar drafting plinth</option><option value="cyc">Cyclorama cove</option></select></label>
       <input id="viewport-backdrop-color" type="color" value="#14161b" hidden aria-label="Backdrop colour">
@@ -585,7 +586,7 @@
           <button id="assembly-material-browse" type="button" aria-expanded="false" aria-controls="viewport-material-search viewport-mat-list" hidden>Browse materials <i data-lucide="chevron-down" size="16" aria-hidden="true"></i></button>
           <label class="vp-material-search"><i data-lucide="search" size="16"></i><input id="viewport-material-search" type="search" placeholder="Find a material" aria-label="Find a material"></label>
           <div id="viewport-mat-list" role="group" aria-label="Choose a material"></div>
-          <div id="viewport-material-empty"><i data-lucide="mouse-pointer-2" size="25"></i><h3>Select a part to edit</h3><p>Click the model or choose a material above. Its controls will appear here.</p></div>
+          <div id="viewport-material-empty" data-empty-art="select-part"><i data-lucide="mouse-pointer-2" size="25"></i><h3>Select a part to edit</h3><p>Click the model or choose a material above. Its controls will appear here.</p></div>
           <div id="viewport-material-editor" hidden></div>
           <details id="viewport-guided-advanced" hidden>
             <summary>Advanced <span>Materials and shader controls</span></summary>
@@ -781,6 +782,7 @@
           <button type="button" class="at-btn at-btn--quiet at-setup-change" aria-label="Change the game folder" hidden>Change</button>
         </li>
       </ul>
+      <details class="at-diagram-disclosure" data-diagram="setup-trio"><summary>What the three setup pieces do</summary><div class="at-diagram-host"></div></details>
       <div class="at-setup-failure" id="setup-failure" hidden>
         <pre class="at-setup-error" id="setup-page-error"></pre>
         <div class="at-setup-actions">
@@ -1351,6 +1353,7 @@
 <script src="/static/job-tools.js"></script>
 <script src="/static/mod-repair.js"></script>
 <script src="/static/bulk-edit.js"></script>
+<link rel="stylesheet" href="/static/visual-assets.css">
 <link rel="stylesheet" href="/static/mesh-edit.css">
 <script src="/static/mesh-slot-review.js"></script>
 <script src="/static/file-intake.js"></script>
@@ -1390,6 +1393,7 @@
 <script src="/static/motion/motion-preview.js"></script>
 <script src="/static/vfx-motionboard-data.js"></script>
 <script src="/static/vfx-motionboard.js"></script>
+<script src="/static/category-banners.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/curve-vfx-editors.js"></script>
 <script src="/static/setup-settings.js"></script>

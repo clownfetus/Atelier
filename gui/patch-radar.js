@@ -176,7 +176,8 @@
     const allFlagged = [...(data.removed || []), ...(data.changed || [])];
     if (!allFlagged.length) {
       const ok = document.createElement('div');
-      ok.className = 'pr-card';
+      ok.className = 'pr-card pr-card-clear';
+      ok.dataset.emptyArt = 'radar-clear';
       ok.textContent = data.has_baseline
         ? 'No vanilla targets for this project changed since your last baseline. Your edits are up to date with the current game patch.'
         : 'Once you export a mod (or click Record baseline now), Atelier tracks lightweight pak fingerprints for your edited targets so future game updates flag only what actually changed.';

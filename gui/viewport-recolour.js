@@ -1031,6 +1031,8 @@ export function createViewportRecolour(api) {
     tone.append(toneHeading, curveEditor(curve, curveView, points => { curve = points; onCurveChange(); }));
     if (footer) box.append(texturePath(texture));
     box.append(tone);
+    const recolourDiagram = window.AtelierVisualAssets?.createDiagramDisclosure?.('recolour-modes', 'How recolour modes work');
+    if (recolourDiagram) box.append(recolourDiagram);
     dockActions(drafts.has(name) || savingKeys.has(key));
     panel = controls;
     sourceLoaded(name, texture);
