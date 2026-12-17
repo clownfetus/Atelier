@@ -6,6 +6,17 @@ Turn the red panels on Spider-Man’s default suit solar orange and the blue pan
 
 ## 1. Open Spider-Man’s default costume
 
+You can follow these written steps on their own. To keep a checklist, open
+your project and choose **Menu → First recolour checklist**. In Model Studio
+you can reopen it from **Model**. Choose **Continue with Body** to start or
+choose a surface in the table to revisit it. Atelier opens the exact diffuse
+slot in the guided inspector.
+
+**Saved** means the current file matches a recolour you applied. **Included**
+means that edit is ticked in the Mod tray. **Exported** means a successful
+build included the current saved version. Previewing a colour leaves all three
+unchanged. **Stop tracking** removes the checklist history and keeps the edits.
+
 1. Open the project switcher beside the Atelier logo. Choose **New project**, name it `First recolour`, then click **Create**.
 2. In the **Library**, set search to **Everywhere**. Search for `Spider-Man` and choose **Spider-Man** under **Heroes**.
 3. Hover over the first costume card and click its magnifying glass, **Preview 001 — Spider-Man**. Wait for **Materials ready** in Model Studio.

@@ -2120,15 +2120,23 @@ def api_check_mod_conflict():
     response.content_type = "application/json"
     return json.dumps(result)
 
+@app.post("/api/project/first_recolour")
+def api_first_recolour():
+    from atelier.first_recolour import checklist
+    enable = (request.json or {}).get('enable') is not False
+    return _submit_job('bulk-preview', 'First recolour checklist', lambda job: checklist(enable))
+
+
 @app.post("/api/install_mod")
 def api_install_mod():
     """Build the selected edits, and check for package overlaps before an optional install."""
+    from atelier.first_recolour import with_receipt
     body = request.json or {}
     if body.get("background"):
         return _submit_job("export", "Export " + _mod_stem(body.get("mod_name")),
-                           lambda job: _install_mod_payload(body))
+                           lambda job: with_receipt(_install_mod_payload, body))
     response.content_type = "application/json"
-    return json.dumps(_install_mod_payload(body))
+    return json.dumps(with_receipt(_install_mod_payload, body))
 
 
 def _install_mod_payload(body):
@@ -2727,10 +2735,11 @@ def _build_profile_batch(body, root, base_name, items, plan, out_dir):
 
 
 def _handle_batch_export(body):
+    from atelier.first_recolour import with_receipt
     if body.get("background"):
         return _submit_job("export", "Batch export " + _mod_stem(body.get("mod_name")),
-                           lambda job: _batch_export_payload(body))
-    return _batch_export_payload(body)
+                           lambda job: with_receipt(_batch_export_payload, body))
+    return with_receipt(_batch_export_payload, body)
 
 
 from atelier.web import routes_project_extras as _routes_project_extras

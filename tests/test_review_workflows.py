@@ -1,6 +1,7 @@
 """Review mod end-to-end checks in a disposable project with the real frontend and APIs."""
 import os
 from pathlib import Path
+import re
 import unittest
 from unittest.mock import patch
 
@@ -123,6 +124,54 @@ class ReviewWorkflows(unittest.TestCase):
         project_meta.save_profile(self.root, 'Body only', [], paths_at_save=paths)
         page.locator('#export-review-batch').click()
         expect(page.locator('.export-review-modal')).to_contain_text('profiles or edits changed', timeout=15000)
+
+    def test_tutorial_resumes_and_opens_next_exact_surface(self):
+        from test_first_recolour import BODY, HEAD, MESH, installed
+        from assembly_browser_checks import HOOK
+        from atelier import project_meta, first_recolour
+        from atelier.handlers import texture_recolour
+        file = self.root/(BODY+'.png')
+        file.parent.mkdir(exist_ok=True, parents=True)
+        file.write_bytes(png())
+        project_meta.set_recolour(self.root, BODY, {'stamp':texture_recolour.stamp(file)})
+        self.addCleanup(project_meta.set_recolour, self.root, BODY, None)
+        self.addCleanup(file.unlink, missing_ok=True)
+        hook = HOOK.replace("'MI_Body','MI_Trim','MI_Same','MI_Unknown'",
+                            "'MI_1036001_Body','MI_1036001_Head','MI_1036001_Equip_02','MI_1036001_Equip'")
+        page = self.open_page(hook)
+        page.route('**/api/skin_meshes?*', lambda r: r.fulfill(json=[dict(name='Suit',game_rel=MESH,kind='body')]))
+        slots = installed()['slots']
+        def materials(route):
+            result = {}
+            for item in route.request.post_data_json['meshes'][0]['slots']:
+                slot = slots[item['material_index']]
+                tex = slot['textures']['BaseColor']
+                result[item['key']] = dict(game_rel=slot['material'], slot_name=slot['slot'],
+                    slot_index=slot['slotIndex'], mesh_game_rel=MESH, mapping_via='imports',
+                    colors=[], scalars=[], surface={'parent':'M_Character'},
+                    texture_sources=[dict(slot='BaseColor',game_rel=tex,role='basecolor',
+                                          url='/api/texture_png?game_rel='+tex,texture_class='Texture2D')],
+                    textures={'BaseColor':tex},texture_roles={'basecolor':tex},tex_ver={tex:'0'})
+            route.fulfill(json={'ok':True,'materials':result})
+        page.route('**/api/skin_materials', materials)
+        page.route('**/api/texture_png?*', lambda r: r.fulfill(body=png(),content_type='image/png'))
+        page.route('**/api/assembly_thumbnail?*', lambda r: r.fulfill(body=png(),content_type='image/png'))
+        with patch.object(first_recolour.costume_textures,'find',return_value={'slots':slots}):
+            page.evaluate('AtelierFirstRecolour.open()')
+            guide = page.locator('#first-recolour')
+            expect(guide).to_contain_text('1 of 4 saved')
+            self.save_proof(page,'first-step')
+            guide.get_by_role('button',name='Continue with Head').click()
+            page.wait_for_function('key => __assembly.state().selected === key',arg=MESH+'::1')
+            expect(page.locator('#viewport-box')).to_have_class(re.compile('is-guided'))
+            self.assertFalse((self.root/(HEAD+'.png')).exists())
+            self.save_proof(page,'first-jump')
+            page.evaluate('AtelierFirstRecolour.open()')
+            expect(guide).to_contain_text('1 of 4 saved')
+            guide.get_by_role('button',name='Stop tracking').click()
+            expect(guide).not_to_be_visible()
+            self.assertNotIn(first_recolour.KEY,project_meta.load(self.root))
+            self.assertTrue(file.exists())
 
 
 if __name__ == '__main__':
