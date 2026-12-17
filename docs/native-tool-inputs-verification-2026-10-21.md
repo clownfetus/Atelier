@@ -13,7 +13,7 @@ import-cache race.
 
 ## Inputs and source availability
 
-- The [native input lock](../tools-src/native-tools.lock.json) identifies the
+- The [native input lock](https://github.com/clownfetus/Atelier/blob/7052437075efe73e88d170d428a1808204286445/tools-src/native-tools.lock.json) identifies the
   historical Windows tools seed by SHA-256, pins the mesh/native/DXC files, and
   records 32 exact managed dependency DLLs extracted from AtelierMesh. Its
   CUE4Parse assemblies identify upstream revision
@@ -41,7 +41,7 @@ import-cache race.
   revision, Cargo.lock, linker and build flags remain unavailable; corresponding
   lock fields remain null. `--require-shader-source` correctly fails.
 
-The [build instructions](../tools-src/README.md) include a fresh-directory seed
+The [build instructions](https://github.com/clownfetus/Atelier/blob/7052437075efe73e88d170d428a1808204286445/tools-src/README.md) include a fresh-directory seed
 fetcher that excludes keys, mappings and other runtime data. The Windows release
 workflow now verifies inputs, rebuilds AtelierAnimation and AtelierImport, and
 archives both build-input manifests.
