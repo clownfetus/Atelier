@@ -1913,6 +1913,16 @@ def _replacement_check(destination, stamps):
     return sha256(identity.encode()).hexdigest() if stamps else None
 
 
+def _record_built_paths(root, response):
+    """Keep the export receipt intact even if a local baseline cannot be saved."""
+    if response.get('ok') and response.get('applied_paths'):
+        try:
+            from atelier import patch_radar
+            patch_radar.record_baseline(root, response['applied_paths'], merge=True)
+        except Exception as error:
+            response['radar_warning'] = f'Could not update Game Patch Radar. {error}'
+
+
 def _install_result(result, mod_name, out_dir, artifacts, destination, reviewed):
     ok, error, folder = _install_to_mods(mod_name, out_dir, artifacts, destination=destination, reviewed=reviewed)
     if not ok:
@@ -2153,15 +2163,12 @@ def _install_mod_payload(body):
                 return {"ok": False, "error": result.get("error", "build failed")}
             pak = result.get("pak")
             # Keep per-item build warnings alongside the resulting files.
+            from atelier.release_kit import applied_paths
             resp = {"ok": bool(pak), "pak_path": pak.replace("\\", "/") if pak else None,
+                    "applied_paths": applied_paths(result, items),
                     "applied": result.get("applied") or [], "skipped": result.get("skipped") or [],
                     "artifacts": result.get("artifacts") or []}
-            if resp["ok"]:
-                try:
-                    from atelier import patch_radar as _patch_radar
-                    _patch_radar.record_baseline(get_import_root(), items)
-                except Exception:
-                    pass
+            _record_built_paths(get_import_root(), resp)
             if body.get("release_kit") and resp["ok"]:
                 project_name = os.path.basename(get_import_root().rstrip("/\\")) or "Project"
                 try:
@@ -2171,6 +2178,7 @@ def _install_mod_payload(body):
                             "profile": mod_name,
                             "mod_stem": mod_name,
                             "items": items,
+                            "applied_paths": resp["applied_paths"],
                             "ok": True,
                             "artifacts": resp["artifacts"],
                             "skipped": resp["skipped"],
@@ -2621,11 +2629,7 @@ def _batch_export_payload(body):
         jobs.begin_publication("Publishing profile variants…")
         os.rename(staged, out_dir)
 
-    try:
-        from atelier import patch_radar as _patch_radar
-        _patch_radar.record_baseline(root, items)
-    except Exception:
-        pass
+    _record_built_paths(root, result)
     return result
 
 
@@ -2671,6 +2675,7 @@ def _build_profile_batch(body, root, base_name, items, plan, out_dir):
                 "pak_path": pak.replace("\\", "/") if pak else None,
                 "artifacts": res.get("artifacts") or [],
                 "applied": v_applied,
+                "applied_paths": release_kit.applied_paths(res, spec["items"]) if ok else [],
                 "skipped": v_skipped,
                 "error": None if ok else res.get("error", "build failed"),
             })
@@ -2684,6 +2689,7 @@ def _build_profile_batch(body, root, base_name, items, plan, out_dir):
         "built_count": len(succeeded),
         "total_count": len(built_variants),
         "applied": all_applied,
+        "applied_paths": list(dict.fromkeys(gr for v in succeeded for gr in v["applied_paths"])),
         "skipped": all_skipped,
     }
     if body.get("release_kit") and resp["ok"]:

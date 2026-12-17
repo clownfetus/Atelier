@@ -152,7 +152,7 @@
 
     const affected = (data.changed?.length || 0) + (data.removed?.length || 0);
     sub.textContent = data.has_baseline
-      ? `Baseline recorded ${formatStamp(data.recorded_at)} · ${data.summary}`
+      ? `Last updated ${formatStamp(data.recorded_at)} · ${data.summary}`
       : data.summary;
     baselineBtn.textContent = data.has_baseline ? 'Mark current patch reviewed' : 'Record baseline now';
 
@@ -168,17 +168,33 @@
       addStat(`${data.changed?.length || 0} changed`, (data.changed?.length || 0) ? 'is-warn' : 'is-ok');
       if (data.removed?.length) addStat(`${data.removed.length} missing`, 'is-warn');
       addStat(`${data.unchanged_count || 0} unchanged`, 'is-ok');
+      if (data.untracked_count) addStat(`${data.untracked_count} untracked`, 'is-warn');
     } else {
       addStat(`${data.unchanged_count || 0} project edits ready to track`);
     }
     body.append(stats);
+    if (data.has_baseline && data.untracked?.length) {
+      const detail = document.createElement('details');
+      detail.className = 'pr-card';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Show untracked edits';
+      detail.append(summary);
+      for (const path of data.untracked) {
+        const line = document.createElement('div');
+        line.textContent = path;
+        detail.append(line);
+      }
+      body.append(detail);
+    }
 
     const allFlagged = [...(data.removed || []), ...(data.changed || [])];
     if (!allFlagged.length) {
       const ok = document.createElement('div');
       ok.className = 'pr-card';
       ok.textContent = data.has_baseline
-        ? 'No vanilla targets for this project changed since your last baseline. Your edits are up to date with the current game patch.'
+        ? data.untracked_count
+          ? 'Export these edits or record a baseline to track their game files. Added packages without a game original stay untracked.'
+          : 'All tracked game files match their recorded versions. Check the result in game after a patch.'
         : 'Once you export a mod (or click Record baseline now), Atelier tracks lightweight pak fingerprints for your edited targets so future game updates flag only what actually changed.';
       body.append(ok);
       return;

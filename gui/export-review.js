@@ -752,6 +752,7 @@
     const sections = [
       ['Skin Swapper checks that failed', result.problems || []],
       ['Applied operations', applied],
+      ['Game Patch Radar', result.radar_warning ? [result.radar_warning] : []],
       ['Skipped or warnings', skipped],
       ['Excluded before export', snapshot.excluded.map(excludedText)],
       ...installSections,
@@ -826,7 +827,7 @@
     const installWarning = result.install_warning;
     const skipped = result.skipped || [];
     const buildWarnings = snapshot.skipped || skipped.length;
-    const warning = built && (!result.ok || result.kit_failed || buildWarnings || pending || current.awaitedDecision ||
+    const warning = built && (!result.ok || result.kit_failed || result.radar_warning || buildWarnings || pending || current.awaitedDecision ||
       Object.values(installWarning || {}).some(items => items.length));
     const suffix = warning && result.ok ? ' with warnings' : '';
     const builtHeading = result.batch
@@ -839,6 +840,7 @@
       count.textContent = 'Recorded result';
       count.hidden = false;
     }
+    if (result.radar_warning) body.append(el('p', result.radar_warning, 'export-review-notice'));
     if (current.awaitedDecision) {
       body.append(resultMessage('This build paused for an install decision. The build record does not confirm a later installation.'));
     } else if (pending) {

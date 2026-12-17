@@ -4,6 +4,7 @@ import hashlib
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 from atelier import release_kit
@@ -98,7 +99,35 @@ class ReleaseKitTests(unittest.TestCase):
             self.assertIn("`Mod_Base.zip`", readme)
             self.assertIn("`Mod_Alt.zip`", readme)
             self.assertIn("1060501", readme)
-            self.assertIn("1 warning(s)", readme)
+            self.assertIn("1 warning", readme)
+
+    def test_audio_and_partial_build_notes_follow_published_members_and_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pak = Path(tmp)/'Actual_9999999_P.pak'
+            pak.write_bytes(b'audio')
+            sound = 'Audio/Streams/42'
+            excluded = 'Characters/1111/1111001/Textures/T_Excluded'
+            variants = [
+                dict(profile='Voice', mod_stem='Sound', items=[sound, excluded], artifacts=[str(pak)],
+                     ok=True, applied_paths=[sound], skipped=['Could not stage the texture']),
+                dict(profile='Empty', mod_stem='Unused', ok=False, items=[]),
+                dict(profile='Failed', mod_stem='Missing', ok=False, items=[excluded], error='private path'),
+            ]
+            kit = release_kit.write_release_kit(tmp, 'Test', 'Demo', variants, [sound, excluded], tmp)
+            readme = Path(kit['readme_path']).read_text(encoding='utf-8')
+            self.assertIn('| Voice | `Sound.zip` | `Actual_9999999_P.pak` | 1 | 1 warning |', readme)
+            self.assertIn('**Audio** · 1', readme)
+            self.assertIn('Empty — No edits selected', readme)
+            for absent in ['1111001', '.utoc', '.ucas', 'Unused.pak', 'Missing.pak', 'private path', 'Textures']:
+                self.assertNotIn(absent, readme)
+
+    def test_target_names_come_from_the_costume_catalogue(self):
+        with patch('atelier.handlers.skinnames.char_name', return_value='Hero') as hero, \
+                patch('atelier.handlers.skinnames.skin_name', return_value='Costume') as skin:
+            labels = release_kit.detect_targets(['Characters/1015/1015502/Textures/T_Body']*2)
+        self.assertEqual(labels, ['Hero — Costume (1015502)'])
+        hero.assert_called_once_with('1015')
+        skin.assert_called_once_with('1015502')
 
 
 if __name__ == "__main__":
