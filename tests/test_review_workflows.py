@@ -154,6 +154,11 @@ class ReviewWorkflows(unittest.TestCase):
             self.addCleanup(project_meta.delete_profile, self.root, name)
         page = self.open_page()
         page.wait_for_function('AtelierTrayFilters.profileCount("Smoke A") === 2 && _captureExportReview().included.length === 3')
+        page.evaluate("""async () => {
+          const snapshot = _captureExportReview();
+          await loadSidebar();
+          if (!_exportReviewCurrent(snapshot)) throw Error('An identical tray refresh invalidated the review');
+        }""")
         page.evaluate('doInstallMod()')
         page.locator('#export-review-kit').check()
         summary = page.locator('#export-review-profiles summary')

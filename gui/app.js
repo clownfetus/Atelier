@@ -3119,6 +3119,7 @@ document.getElementById("usmap-update-dismiss").addEventListener("click", () => 
 
 // ── sidebar / export ──────────────────────────────────────────────────────────
 let _sidebarRequest = 0, _sidebarReadProject = null, _sidebarUnavailable = null;
+let _sidebarSettled = 0;
 function projectAssetsReady(project) {
   return project === _activeProjectName && project === _sidebarReadProject;
 }
@@ -3154,6 +3155,7 @@ async function loadSidebar() {
   const live = new Set(data.map(d => d.token));
   Object.keys(sidebarData).forEach(t => { if (!live.has(t)) delete sidebarData[t]; });
   window.AtelierEmptyAssetsUI?.confirmed(project, Object.keys(sidebarData).length);
+  _sidebarSettled = requestId;
   renderSidebar();
 }
 
@@ -3163,6 +3165,7 @@ function refreshSidebarEntry(game_rel, name, skin_id, imported) {
   if (imported?.token && imported.game_rel === game_rel) {
     const previous = sidebarData[imported.token];
     sidebarData[imported.token] = {...imported, selected: previous?.selected ?? imported.selected};
+    _sidebarSettled = requestId;
     window.AtelierEmptyAssetsUI?.confirmed(project, Object.keys(sidebarData).length);
     renderSidebar();
     window.AtelierPolish?.fly(game_rel);
@@ -3171,6 +3174,7 @@ function refreshSidebarEntry(game_rel, name, skin_id, imported) {
   return _readSidebarItems(project).then(data => {
     if (!data || project !== _activeProjectName) return;
     if (requestId !== _sidebarRequest) return data.find(item=>item.game_rel===game_rel);
+    _sidebarSettled = requestId;
     data.forEach(item => {
       if (!sidebarData[item.token]) sidebarData[item.token] = { ...item };
       else {
@@ -3902,7 +3906,9 @@ function _captureExportReview() {
   // Compare the editable filename separately so a rename cannot refresh stale edits or settings.
   const fingerprint = JSON.stringify({
     project: _activeProjectName, modsPath,
-    revision: _sidebarRequest,
+    // A file watcher refresh can return the same verified edits. Its request
+    // number alone must not invalidate an otherwise identical selection.
+    pending: _sidebarRequest !== _sidebarSettled,
     items: items.sort((a,b) => String(a.game_rel).localeCompare(String(b.game_rel))),
   });
   return Object.freeze({project: _activeProjectName, modName, included: Object.freeze(included),
@@ -3912,7 +3918,8 @@ function _captureExportReview() {
 
 function _exportReviewCurrent(snapshot) {
   const current = _captureExportReview();
-  return snapshot.fingerprint === current.fingerprint && snapshot.modName === current.modName;
+  return _sidebarRequest === _sidebarSettled &&
+    snapshot.fingerprint === current.fingerprint && snapshot.modName === current.modName;
 }
 
 function _includeLinkedTextures(snapshot) {
