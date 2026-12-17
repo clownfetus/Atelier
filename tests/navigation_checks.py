@@ -49,9 +49,9 @@ def _check_damaged_project_startup(context, url, checks):
         try:
             page.goto(url)
             cards = page.locator('#project-overlay.active #proj-grid [data-name]')
-            expect(cards.filter(has=page.get_by_title(folder.name, exact=True))).to_be_visible()
+            expect(cards.filter(has=page.get_by_text(folder.name, exact=True))).to_be_visible()
             expect(page.locator('#proj-status')).to_contain_text('Atelier will not replace it with defaults.')
-            cards.filter(has=page.get_by_title(healthy, exact=True)).click()
+            cards.filter(has=page.get_by_text(healthy, exact=True)).click()
             page.wait_for_function('name => atelierProject() === name && !_projectOpening', arg=healthy)
             expect(page.locator('#project-overlay')).to_be_hidden()
             assert metadata.read_bytes() == original
@@ -88,11 +88,13 @@ def run_navigation_checks(context, url, report, checks):
         page.wait_for_selector('#project-overlay.active .proj-card')
 
     def card(name):
-        return page.locator('#proj-grid [data-name]').filter(has=page.get_by_title(name, exact=True))
+        # The themed tooltip temporarily removes title on hover. The visible
+        # project name stays in the card while we move to its action buttons.
+        return page.locator('#proj-grid [data-name]').filter(has=page.get_by_text(name, exact=True))
 
     def action(name, action):
         target = card(name)
-        target.hover()
+        target.locator('.proj-name').hover()
         target.locator(f'[data-action={action}]').click()
         page.wait_for_selector('#proj-name-overlay.active')
 
