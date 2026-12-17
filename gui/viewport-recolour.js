@@ -500,7 +500,10 @@ export function createViewportRecolour(api) {
         panel.apply.disabled = !drafts.has(name);
         refreshPreviewLabel();
       }
-      if (completed && current()) savePulse = {key, name, at:performance.now()};
+      if (completed && current() && !drafts.has(name) && stateKey(textureOf(info)) === key) {
+        savePulse = {key, name, at:performance.now()};
+        api.confirmed?.(name, textureOf(info));
+      }
       if (saved && panel?.key === key) api.rebuild();
     }
   }
@@ -1066,12 +1069,12 @@ export function createViewportRecolour(api) {
   }
 
   const editStatus = (name, key) => {
-    if (savingKeys.has(key) && (!drafts.has(name) || savingKeys.get(key) === drafts.get(name))) return 'Saving…';
+    if (savingKeys.has(key) && (!drafts.has(name) || savingKeys.get(key) === drafts.get(name))) return 'saving';
     if (drafts.has(name) && panel?.key === key) {
-      if (saveFailure?.key === key) return 'Not saved';
-      return preview?.draft === drafts.get(name) ? 'Preview only' : 'Unsaved';
+      if (saveFailure?.key === key) return 'failed';
+      return preview?.draft === drafts.get(name) ? 'preview' : 'draft';
     }
-    return states.get(key)?.recipe ? 'Applied to project' : '';
+    return states.get(key)?.recipe ? 'saved' : '';
   };
   return {section, discard, eligible, signalStatus:(name, texture) => editStatus(name, stateKey(texture)), sourceLoaded, previewing:() => preview?.name || null, picking:() => !!pickingTarget,
     draftStatus:() => panel && (drafts.has(panel.name) || savingKeys.has(panel.key)) ? editStatus(panel.name, panel.key) : '',

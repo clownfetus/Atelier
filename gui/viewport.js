@@ -103,6 +103,9 @@ const recolour = createViewportRecolour({
   },
   fetch:(url, options) => projectFetch(url, options), retint:name => retint(name),
   pulseTarget:() => $('viewport-head'),
+  confirmed:(name, texture) => {
+    if (name === selectedMaterial) refreshSignalRail(texture);
+  },
   project:() => viewportProject, retireTexture:tex => inspection?.retireTexture ? inspection.retireTexture(tex) : tex?.dispose?.(),
   rebuild:() => buildPanel(), reload:() => reloadMaterials(),
   previewChanged:() => { refreshViewportEditStatus(); invalidateFrame(); },
@@ -2566,7 +2569,12 @@ function savedProjectAsset(type, path, assets = readProjectAssets()) {
   const key = assetKey(path);
   return key && assets?.find(item => item.file_type === type && assetKey(item.game_rel) === key);
 }
-function refreshSignalRail() {
+const editLabels = {
+  saving:'Saving…', failed:'Not saved', preview:'Preview only', draft:'Unsaved',
+  saved:'Applied to project', custom:'Material image', unverified:'Unverified',
+  unchanged:'No edits', unchecked:'Not checked',
+};
+function refreshSignalRail(confirmedTexture = '') {
   const rail = $('viewport-signal');
   const info = matData[selectedMaterial];
   const box = $('viewport-box');
@@ -2587,8 +2595,8 @@ function refreshSignalRail() {
   const hasDraft = !!Object.keys(edited[selectedMaterial] || {}).length;
   const textureState = diffuse && (!selected || texture === diffuse) ? recolour.signalStatus(selectedMaterial, diffuse) : '';
   const slots = {
-    texture: source?.custom ? 'Material image' : textureState === 'Applied to project' && !texture ? 'Unverified' : textureState,
-    material: hasDraft ? 'Preview only' : '',
+    texture: source?.custom ? 'custom' : textureState === 'saved' && !texture ? 'unverified' : textureState,
+    material: hasDraft ? 'preview' : '',
     mesh: '',
   };
   const paths = {texture, mesh:info?.mesh_game_rel, material:verified ? info.game_rel : ''};
@@ -2597,25 +2605,36 @@ function refreshSignalRail() {
   for (const row of rail.children) {
     const type = row.dataset.assetType, path = paths[type];
     const saved = savedProjectAsset(type, path, assets);
-    const label = slots[type] || (!path ? 'Unverified' :
-      saved ? 'Applied to project' : (assets ? 'No edits' : 'Not checked'));
-    const useful = !['No edits', 'Unverified', 'Not checked'].includes(label);
+    const state = slots[type] || (!path ? 'unverified' :
+      saved ? 'saved' : (assets ? 'unchanged' : 'unchecked'));
+    const useful = !['unchanged', 'unverified', 'unchecked'].includes(state);
+    const label = editLabels[state];
+    const changed = row.dataset.editState !== state;
+    if (changed) row.dataset.editState = state;
     row.hidden = !useful;
     if (useful) visibleStates++;
     const field = row.querySelector('span');
     if (field.textContent !== label) field.textContent = label;
     const title = path ? `${path} · ${label}` : label;
     if (row.title !== title) row.title = title;
+    // A saved recipe also appears on reopen, undo and selection changes. Only
+    // a completed write to this exact texture can earn the confirmation cue.
+    if (type === 'texture') {
+      const confirmed = state === 'saved' && verified && path && path === confirmedTexture;
+      if (confirmed || (changed && (state === 'preview' || state === 'custom'))) {
+        window.AtelierAIMotion?.pulseClass?.(row, 'is-signal-glint', 520);
+      } else if (changed) row.classList.remove('is-signal-glint');
+    }
   }
   rail.hidden = visibleStates === 0;
 }
 function refreshViewportEditStatus(count = pendingColourCount()) {
   const hint = $('viewport-unsaved');
   const textureState = selectedMaterial && recolour.draftStatus();
-  const texturePreview = textureState === 'Preview only';
+  const texturePreview = textureState === 'preview';
   hint.classList.toggle('is-dirty', count > 0 || !!textureState);
   const message = count ? `${count} unsaved change${count === 1 ? '' : 's'}`
-    : texturePreview && !guidedInspector() ? 'Texture preview' : textureState || 'All changes saved';
+    : texturePreview && !guidedInspector() ? 'Texture preview' : editLabels[textureState] || 'All changes saved';
   hint.title = texturePreview && !count
     ? 'Texture recolour is preview-only — click Apply recolour (or press Ctrl+S) to apply it to the project.'
     : '';
