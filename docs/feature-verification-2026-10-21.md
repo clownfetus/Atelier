@@ -78,7 +78,7 @@ artwork or cooked assets to this repository.
 
 Run `tests/run_checks.py` for isolated backend suites and select
 `--suite browser_smoke.py` for the complete browser pass. The development guide's
-[native model instructions](../DEVELOPMENT.md#native-model-feature-checks-21-october-2026)
+[native model instructions](DEVELOPMENT.md#native-model-feature-checks-21-october-2026)
 cover `native_viewer_smoke.py --source` and `native_model_workflows.py`.
 All native reports must use fresh directories. The source viewer requires
 completed setup settings, an active disposable project and its own `test-mods`

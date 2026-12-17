@@ -27,6 +27,10 @@ For the three repository skill icons, use the approved SVG pair in each skill. O
 
 ## Verify the changed interaction
 
+Check the [Library](../../../../docs/USER_GUIDE.md) header with opaque art, transparent corners and a missing artwork response. The scene in `gui/continuity.js` reads each edge independently. Preserve the artwork's aspect ratio, legible controls, the sharp subject and the theme fallback. Allow for a wrapped costume name and keep narrow-window actions reachable.
+
+For Model Studio, confirm the proposed change is visible before the save action becomes available. Changing a hair layer or artwork placement invalidates the previous review. Keep the keyboard path to cancel and return to the same selection. Use the status text and the resulting project files to verify success.
+
 Start on the candidate checkout with [the source dependencies and Playwright Chromium](../../../../docs/DEVELOPMENT.md#recreate-the-environment). Match the project, asset and settings when comparing two renders. Check `python tests/browser_smoke.py --help` and start with the focused flag(s) covering your change (for example `--interface-roles-only`, `--appearance-only`, `--glyph-only`, `--assembly-only`, `--glyph-surfaces-only`, `--working-panels-only`, `--inks-dial-only`, `--motion-placements-only`, `--polish-only`, `--review-followups-only`, or `--retired-only`), then run the full suite for broad UI changes. If a browser fixture fails to load, check whether the browser dependency, asset fixture or owning API is responsible, then rerun the same focused check. Record any missing comparison. For operating-system controls, WebView focus or GPU behaviour, use the relevant [desktop runner](../../../../docs/ATELIER_AGENT_WORKFLOW.md#runner-and-link-register) and record the host and platform.
 
 ## Combined review

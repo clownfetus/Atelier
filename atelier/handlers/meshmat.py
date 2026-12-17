@@ -22,9 +22,11 @@ import json
 import os
 import shutil
 import sys
+import tempfile
+from pathlib import Path
 from atelier import jobs
 
-from atelier.config import CACHE_3DVIEW, USMAP, get_import_root, project_base, project_base_legacy
+from atelier.config import CACHE_3DVIEW, USMAP, WORK_IMPORT_ROOT, get_import_root, project_base, project_base_legacy
 from atelier.tools import uat
 
 # Texture parameter name -> the PBR role the Blender wiring understands. Matched case-insensitively
@@ -109,6 +111,15 @@ def _mesh_json(mesh_game_rel, work_base):
     The SkeletalMesh export is large and UAssetTool keeps its render data as one opaque blob, so
     this JSON is big and slow -- it exists only as the exact fallback when name resolution is
     ambiguous, and is cached so it happens at most once per mesh."""
+    # A portable export can contain a staged mesh with different material
+    # imports. Its table must never replace the cached game original.
+    if not Path(work_base).resolve().is_relative_to(Path(WORK_IMPORT_ROOT).resolve()):
+        with tempfile.TemporaryDirectory(prefix='atelier-mesh-imports-') as folder:
+            response = uat(["to_json", os.path.abspath(work_base + ".uasset"), USMAP, folder])
+            document = Path(folder, os.path.basename(work_base) + '.json')
+            if response.returncode or not document.is_file():
+                raise ValueError('Could not read material imports from the staged mesh.')
+            return json.loads(document.read_text(encoding='utf-8-sig'))
     jp = project_base(mesh_game_rel, CACHE_3DVIEW) + ".json"
     if not os.path.exists(jp) or os.path.getmtime(jp) < os.path.getmtime(work_base + '.uasset'):
         sub = os.path.dirname(jp)

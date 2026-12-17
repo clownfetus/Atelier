@@ -24,7 +24,7 @@ from urllib.parse import unquote, urlencode
 import atelier.config as _c   # module handle: several routes rewrite config globals in place
 from atelier.config import (ROOT, ASSETS, IMPORT_ROOT, PROJECTS_ROOT, WORK_IMPORT_ROOT, ASSETS_MODS, PAKS,
                             CNW,
-                            GUI_DIR, VERSION_FILE, _CACHE, CACHE_3DVIEW, get_prereq_status, CONFIG_HAS_PAKS, paks_suggestion,
+                            GUI_DIR, VERSION_FILE, _CACHE, CACHE_3DVIEW, get_prereq_status, paks_suggestion,
                             save_paks_config, save_setup_config, save_usmap_config,
                             get_usmap_checked_at, save_usmap_checked_at,
                             get_import_root, get_active_project, set_active_project,
@@ -65,10 +65,8 @@ from atelier.handlers.texture import (decode_batch, decode_flat, decode_png, sta
                                       decode_thumb, extract_info, find_extracted,
                                       ensure_work_base, extract_many)
 import atelier.asset_cache as _asset_cache
-import atelier.handlers.pak_thumb as _pak_thumb_mod
+import atelier.handlers.mesh_toc as _mesh_toc
 import io_lib as _io_lib_mod
-if CONFIG_HAS_PAKS and _io_lib_mod.AES_KEY:
-    _pak_thumb_mod.start_warmup()
 from atelier.handlers.material import mat_json, is_material, read_material, read_material_original, save_material, reset_material
 import atelier.handlers.material as _material_mod
 import atelier.handlers.custom_texture as _custom_tex
@@ -78,6 +76,7 @@ from atelier.paths import game_rel_for_skin, pak_game_path
 from atelier.web.browse import (browse_dispatch, token, game_rel_from_token, all_imported)
 import atelier.project_meta as _project_meta
 from atelier import project_trash
+from atelier.mod_inputs import publish_mod, replacement_names
 import atelier.web.browse as _browse_mod
 
 
@@ -242,6 +241,37 @@ def api_job_skip_mod(job_id):
 def _submit_job(kind, label, work, on_finish=None):
     job = jobs.manager().submit(kind, label, get_import_root(), get_active_project_for_request(), work, on_finish)
     return {"ok": True, "job_id": job["id"], "job": job}
+
+
+@app.post('/api/project/artwork/<action:re:open|preview|apply>')
+def api_artwork(action):
+    from atelier import artwork
+    body = request.json or {}
+    if action == 'apply':
+        return _submit_job('bulk-save', 'Save artwork', lambda job: artwork.review(body, apply=True))
+    # Only the final save belongs in activity history. Previews include private PNGs.
+    response.set_header('Cache-Control', 'no-store')
+    try:
+        return artwork.open_surface(body) if action == 'open' else artwork.review(body)
+    except (ValueError, RuntimeError, OSError) as error:
+        return {'ok': False, 'error': str(error)}
+
+
+@app.get('/api/project/linked_colours')
+def api_linked_colours():
+    from atelier import linked_colours
+    response.set_header('Cache-Control', 'no-store')
+    return linked_colours.catalogue()
+
+
+@app.post('/api/project/linked_colours/<action:re:preview|apply>')
+def api_linked_colours_edit(action):
+    from atelier import linked_colours
+    body = request.json or {}
+    apply = action == 'apply'
+    return _submit_job('bulk-save' if apply else 'bulk-preview',
+                       'Save linked colours' if apply else 'Review linked colours',
+                       lambda job: linked_colours.review(body, apply=apply))
 
 
 @app.post("/api/bulk/preview")
@@ -1292,25 +1322,29 @@ def _list_projects():
             continue
         mtime       = 0
         asset_count = 0
+        recent_edit = ''
         try:
             # Project files are subfolder-mirrored by game_rel, so walk (not just listdir).
             for dirpath, _dirs, files in os.walk(path):
                 _dirs[:] = [d for d in _dirs if d not in ('.atelier', project_trash.DIRECTORY)]
-                for fname in files:
-                    fp = os.path.join(dirpath, fname)
-                    mt = os.path.getmtime(fp)
-                    if mt > mtime:
-                        mtime = mt
-                    if fname.endswith(".png") or fname.endswith(".json"):
-                        asset_count += 1
-        except Exception:
+                for gr, _, filename, _ in _browse_mod.project_edits_in_folder(path, dirpath, files):
+                    try:
+                        modified = os.path.getmtime(filename)
+                    except OSError:
+                        continue
+                    asset_count += 1
+                    if modified > mtime:
+                        mtime, recent_edit = modified, gr
+        except OSError:
             pass
         if not mtime:
             try: mtime = os.path.getmtime(path)
             except Exception: pass
-        row = {"name": name, "mtime": int(mtime), "asset_count": asset_count}
+        row = {"name": name, "mtime": int(mtime), "asset_count": asset_count, "recent_edit": recent_edit}
         try:
-            row["last_opened_at"] = _project_meta.load(path)["last_opened_at"]
+            metadata = _project_meta.load(path)
+            row["last_opened_at"] = metadata["last_opened_at"]
+            row["recent_costume"] = metadata["workspace"].get("title") or ""
         except _project_meta.ProjectMetadataError as error:
             # Keep healthy projects usable and list this one for backup or recovery.
             row.update(last_opened_at=0, metadata_error=str(error))
@@ -1496,6 +1530,7 @@ def _build_project_zip_reserved(names):
     whole. Nothing on disk is touched — export is a copy, not a move. Raises ValueError naming the
     offender when a name is not a project sitting in PROJECTS_ROOT."""
     import zipfile
+    from atelier import artwork, view_references
     dirs = []
     for name in names:
         d = _safe_project_dir(name)
@@ -1524,8 +1559,18 @@ def _build_project_zip_reserved(names):
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         for name, d in dirs:
             prefix = "" if len(dirs) == 1 else name + "/"
+            image_store = _custom_tex.store_dir(d)
             for root, _subdirs, files in os.walk(d):
                 _subdirs[:] = [part for part in _subdirs if part != project_trash.DIRECTORY]
+                if root == os.path.join(d, '.atelier'):
+                    _subdirs[:] = [part for part in _subdirs if part != view_references.FOLDER]
+                if os.path.dirname(root) == os.path.join(d, '.atelier', 'artwork'):
+                    _subdirs.clear()
+                    files = artwork.archive_files(d, root)
+                if root == image_store:
+                    # The private store also holds images kept solely for local Undo.
+                    live = _custom_tex.stored_images(_project_meta.get_asset_opts(d).values())
+                    files = [name for name in files if name in live]
                 rel_root = os.path.relpath(root, d)
                 if not files and rel_root != ".":
                     z.writestr(prefix + rel_root.replace(os.sep, "/") + "/", b"")
@@ -1725,11 +1770,7 @@ def api_reset_data():
         from atelier.handlers import asset_labels as _asset_labels_mod
         _asset_labels_mod.reset()
     except Exception: pass
-    try:
-        with _pak_thumb_mod._toc_lock:   _pak_thumb_mod._toc_cache.clear()
-        with _pak_thumb_mod._gr_map_lock: _pak_thumb_mod._gr_to_cont.clear()
-        _pak_thumb_mod._gr_map_ready = False
-    except Exception: pass
+    _mesh_toc.clear_toc_cache()
     # Recreate projects root so the watchdog observer doesn't error
     try: os.makedirs(PROJECTS_ROOT, exist_ok=True)
     except Exception: pass
@@ -1864,7 +1905,7 @@ def _install_to_mods(mod_name, export_dir, artifacts=None, *, destination=None, 
         def verify_install():
             if reviewed is not None and _replacement_stamps(mods, map(os.path.basename, sources)) != reviewed:
                 raise ValueError("The files in your mods folder changed. Review the installation again.")
-        publish_files(sources, mods, recover_mod_only=True, before_replace=verify_install)
+        publish_mod(sources, mods, install=True, before_replace=verify_install if reviewed is not None else None)
         return True, None, mods
     except Exception as e:
         return False, f"Could not install mod: {e}", None
@@ -1894,7 +1935,7 @@ def _file_stamp(path):
 
 def _replacement_stamps(destination, names):
     stamps = {}
-    for name in names:
+    for name in replacement_names(destination, names):
         try:
             stamps[name] = _file_stamp(os.path.join(destination, name))
         except FileNotFoundError:
@@ -1907,6 +1948,16 @@ def _replacement_check(destination, stamps):
     return sha256(identity.encode()).hexdigest() if stamps else None
 
 
+def _record_built_paths(root, response):
+    """Keep the export receipt intact even if a local baseline cannot be saved."""
+    if response.get('ok') and response.get('applied_paths'):
+        try:
+            from atelier import patch_radar
+            patch_radar.record_baseline(root, response['applied_paths'], merge=True)
+        except Exception as error:
+            response['radar_warning'] = f'Could not update Game Patch Radar. {error}'
+
+
 def _install_result(result, mod_name, out_dir, artifacts, destination, reviewed):
     ok, error, folder = _install_to_mods(mod_name, out_dir, artifacts, destination=destination, reviewed=reviewed)
     if not ok:
@@ -1915,7 +1966,10 @@ def _install_result(result, mod_name, out_dir, artifacts, destination, reviewed)
 
 
 def _wait_for_install(review):
+    from atelier import conflict_compare
     review['token'] = uuid.uuid4().hex
+    review['installed_versions'] = conflict_compare.installed_versions(review, _file_stamp)
+    review.pop('comparison', None)
     return {**review['result'], 'install_token': review['token'], 'install_warning': review['warning']}
 
 
@@ -1928,7 +1982,7 @@ def _review_built_install(result, mod_name, out_dir, destination, replacement_ch
             jobs.progress("Checking installed mods for overlapping packages…")
             stamps = {path: _file_stamp(path) for path in sources}
             replacements = _replacement_stamps(destination, map(os.path.basename, sources))
-            expected = set(_export_names(_mod_stem(mod_name), mixed_audio=True))
+            expected = set(replacement_names(destination, _export_names(_mod_stem(mod_name), mixed_audio=True)))
             checked = {name: stamp for name, stamp in replacements.items() if name in expected}
             approved = checked and replacement_check == _replacement_check(destination, checked)
             warning = install_conflicts.scan(sources, destination)
@@ -1944,6 +1998,51 @@ def _review_built_install(result, mod_name, out_dir, destination, replacement_ch
             return _install_result(result, mod_name, out_dir, sources, destination, replacements)
     except (OSError, ValueError, RuntimeError) as error:
         return {**result, 'ok': False, 'built': True, 'error': str(error)}
+
+
+def _comparison_review(body):
+    review = _pending_installs.get(_install_path_key(get_import_root()))
+    if not review or body.get('token') != review['token']:
+        raise ValueError('This install review is no longer available.')
+    destination = get_mods_folder()
+    if not destination or _install_path_key(destination) != review['destination']:
+        raise ValueError('The mods folder changed. Review the export settings again.')
+    return review
+
+
+def _compare_install(body):
+    from atelier import conflict_compare
+    with key_lock('export-review-install'):
+        review = _comparison_review(body)
+        selection = conflict_compare.selection(review, body, _file_stamp)
+    images = conflict_compare.compare(*selection)
+    with key_lock('export-review-install'):
+        review = _comparison_review(body)
+        conflict_compare.selection(review, body, _file_stamp)
+        jobs.checkpoint()
+        comparison_id = uuid.uuid4().hex
+        # Never persist image data to Activity. Only the last pair lives until consumed.
+        review['comparison'] = (comparison_id, images)
+        return {'ok': True, 'comparison_id': comparison_id}
+
+
+@app.post('/api/install_mod/compare')
+def api_compare_install():
+    body = request.json or {}
+    return _submit_job('bulk-preview', 'Compare conflicting textures', lambda job: _compare_install(body))
+
+
+@app.post('/api/install_mod/comparison')
+def api_install_comparison():
+    body = request.json or {}
+    with key_lock('export-review-install'):
+        review = _comparison_review(body)
+        pair = review.get('comparison')
+        if not pair or pair[0] != body.get('comparison_id'):
+            raise ValueError('Open this texture comparison again.')
+        review.pop('comparison')
+        response.set_header('Cache-Control', 'no-store')
+        return {'ok': True, **pair[1]}
 
 
 @app.post('/api/install_mod/confirm')
@@ -1976,7 +2075,9 @@ def api_confirm_mod_install():
                     raise ValueError('The exported files changed. Export the mod again before installing.')
                 changed = {name for name, stamp in replacements.items() if stamp != review['replacements'].get(name)}
                 warning['replacements'] = sorted(changed | (replacements.keys() & set(review['warning']['replacements'])))
-                if any(warning.values()) and (changed or warning != review['warning']):
+                from atelier import conflict_compare
+                changed_mods = conflict_compare.installed_versions(review, _file_stamp) != review['installed_versions']
+                if any(warning.values()) and (changed or changed_mods or warning != review['warning']):
                     review.update(warning=warning, replacements=replacements)
                     return _wait_for_install(review)
                 result['install_warning'] = warning
@@ -2033,7 +2134,7 @@ def _write_export_kit(out_dir, mod_name, reviewed, **details):
 def _export_names(mod_name, *, mixed_audio=False, release_kit=False):
     names = [f"{mod_name}_9999999_P{ext}" for ext in _MOD_EXTENSIONS]
     if mixed_audio:
-        names.append(f"{mod_name}_Audio_9999999_P.pak")
+        names.extend(f"{mod_name}_Audio_9999999_P{ext}" for ext in _MOD_EXTENSIONS)
     if release_kit:
         names.extend(_kit_names(mod_name))
     return names
@@ -2048,7 +2149,7 @@ def _available_mod_name(mod_name, mods, *, skin_swapper, mixed_audio, release_ki
         try:
             for name in os.listdir(folder):
                 # An orphaned numbered IoStore companion still belongs to this stem.
-                occupied.add(re.sub(r"_s\d+\.ucas$", ".ucas", name.casefold()))
+                occupied.add(re.sub(r"(?:_s\d+\.ucas|\.sig)$", ".ucas", name.casefold()))
         except FileNotFoundError:
             pass
     suffix = re.search(r"_([1-9][0-9]{0,6})$", mod_name)
@@ -2099,20 +2200,30 @@ def api_check_mod_conflict():
               "export_check": _replacement_check(ASSETS_MODS, exported) or "new",
               "replacement_check": _replacement_check(mods, replacements) if replacements else None}
     if exported or replacements:
+        result["companions"] = sorted(name for name in set(exported) | set(replacements)
+                                      if name.lower().endswith(('.utoc', '.ucas', '.sig')))
         result["suggested_name"] = _available_mod_name(mod_name, mods, skin_swapper=skin_swapper,
                                                        mixed_audio=mixed_audio, release_kit=release_kit)
     response.content_type = "application/json"
     return json.dumps(result)
 
+@app.post("/api/project/first_recolour")
+def api_first_recolour():
+    from atelier.first_recolour import checklist
+    enable = (request.json or {}).get('enable') is not False
+    return _submit_job('bulk-preview', 'First recolour checklist', lambda job: checklist(enable))
+
+
 @app.post("/api/install_mod")
 def api_install_mod():
     """Build the selected edits, and check for package overlaps before an optional install."""
+    from atelier.first_recolour import with_receipt
     body = request.json or {}
     if body.get("background"):
         return _submit_job("export", "Export " + _mod_stem(body.get("mod_name")),
-                           lambda job: _install_mod_payload(body))
+                           lambda job: with_receipt(_install_mod_payload, body))
     response.content_type = "application/json"
-    return json.dumps(_install_mod_payload(body))
+    return json.dumps(with_receipt(_install_mod_payload, body))
 
 
 def _install_mod_payload(body):
@@ -2145,15 +2256,12 @@ def _install_mod_payload(body):
                 return {"ok": False, "error": result.get("error", "build failed")}
             pak = result.get("pak")
             # Keep per-item build warnings alongside the resulting files.
+            from atelier.release_kit import applied_paths
             resp = {"ok": bool(pak), "pak_path": pak.replace("\\", "/") if pak else None,
+                    "applied_paths": applied_paths(result, items),
                     "applied": result.get("applied") or [], "skipped": result.get("skipped") or [],
                     "artifacts": result.get("artifacts") or []}
-            if resp["ok"]:
-                try:
-                    from atelier import patch_radar as _patch_radar
-                    _patch_radar.record_baseline(get_import_root(), items)
-                except Exception:
-                    pass
+            _record_built_paths(get_import_root(), resp)
             if body.get("release_kit") and resp["ok"]:
                 project_name = os.path.basename(get_import_root().rstrip("/\\")) or "Project"
                 try:
@@ -2163,6 +2271,7 @@ def _install_mod_payload(body):
                             "profile": mod_name,
                             "mod_stem": mod_name,
                             "items": items,
+                            "applied_paths": resp["applied_paths"],
                             "ok": True,
                             "artifacts": resp["artifacts"],
                             "skipped": resp["skipped"],
@@ -2531,11 +2640,6 @@ def api_open_export_folder():
 
 # ── delete imported ───────────────────────────────────────────────────────────
 
-# Every on-disk form a project edit can take. A mesh's edit is a .blend (plus Blender's .blend1
-# backup and the texture manifest beside it), so deleting one has to clear those too -- otherwise
-# the asset returns on the next sidebar refresh and "Delete" looks like it did nothing.
-_EDIT_EXTS = project_trash.EDIT_EXTS
-
 def _delete_imported(grs):
     """Move edits to the project trash. A move that fails rolls back and is reported, not raised."""
     try:
@@ -2548,10 +2652,6 @@ def _delete_imported(grs):
         hint = " Close any program using it and try again." if isinstance(error, PermissionError) else ""
         return {"ok": False, "error": f"{name} could not be moved to the project trash "
                                       f"({error.strerror or error}).{hint}"}
-
-def _delete_one_imported(gr):
-    """Compatibility entry point; a batch request uses one shared trash entry instead."""
-    return _delete_imported([gr])
 
 @app.post("/api/delete_imported")
 def api_delete_imported():
@@ -2572,6 +2672,25 @@ def api_delete_all_imported():
     return json.dumps(_delete_imported([item['game_rel'] for item in items]))
 
 
+def _profile_comparison(body, profiles):
+    from atelier import release_kit
+    result = release_kit.compare_profiles(profiles, _imported_items(), _mod_stem(body.get('mod_name')),
+                                          body.get('profiles'))
+    if set(body.get('items') or []) != set(result['paths']):
+        raise ValueError('Project edits changed. Refresh the review before comparing profiles.')
+    return result
+
+
+@app.post('/api/project/profiles/compare')
+def api_compare_profiles():
+    response.content_type = 'application/json'
+    try:
+        return json.dumps({'ok': True, **_profile_comparison(request.json or {},
+                                                            _project_meta.get_profiles(get_import_root()))})
+    except ValueError as error:
+        return json.dumps({'ok': False, 'error': str(error)})
+
+
 def _batch_export_payload(body):
     from atelier import release_kit
     base_name = _mod_stem(body.get("mod_name"))
@@ -2580,6 +2699,13 @@ def _batch_export_payload(body):
         return {"ok": False, "error": "No exportable assets in this project."}
     root = get_import_root()
     profiles = _project_meta.get_profiles(root)
+    if body.get("profile_revision"):
+        try:
+            current = _profile_comparison(body, profiles)
+        except ValueError as error:
+            return {"ok": False, "error": str(error)}
+        if current['revision'] != body["profile_revision"]:
+            return {"ok": False, "error": "The profiles or edits changed. Refresh the review and compare them again."}
     if len(profiles) < 1:
         return {"ok": False, "error": "Save at least one selection profile before batch exporting."}
     plan = release_kit.plan_profile_variants(profiles, items, base_name, body.get("profiles"))
@@ -2613,11 +2739,7 @@ def _batch_export_payload(body):
         jobs.begin_publication("Publishing profile variants…")
         os.rename(staged, out_dir)
 
-    try:
-        from atelier import patch_radar as _patch_radar
-        _patch_radar.record_baseline(root, items)
-    except Exception:
-        pass
+    _record_built_paths(root, result)
     return result
 
 
@@ -2663,6 +2785,7 @@ def _build_profile_batch(body, root, base_name, items, plan, out_dir):
                 "pak_path": pak.replace("\\", "/") if pak else None,
                 "artifacts": res.get("artifacts") or [],
                 "applied": v_applied,
+                "applied_paths": release_kit.applied_paths(res, spec["items"]) if ok else [],
                 "skipped": v_skipped,
                 "error": None if ok else res.get("error", "build failed"),
             })
@@ -2676,6 +2799,7 @@ def _build_profile_batch(body, root, base_name, items, plan, out_dir):
         "built_count": len(succeeded),
         "total_count": len(built_variants),
         "applied": all_applied,
+        "applied_paths": list(dict.fromkeys(gr for v in succeeded for gr in v["applied_paths"])),
         "skipped": all_skipped,
     }
     if body.get("release_kit") and resp["ok"]:
@@ -2698,10 +2822,11 @@ def _build_profile_batch(body, root, base_name, items, plan, out_dir):
 
 
 def _handle_batch_export(body):
+    from atelier.first_recolour import with_receipt
     if body.get("background"):
         return _submit_job("export", "Batch export " + _mod_stem(body.get("mod_name")),
-                           lambda job: _batch_export_payload(body))
-    return _batch_export_payload(body)
+                           lambda job: with_receipt(_batch_export_payload, body))
+    return with_receipt(_batch_export_payload, body)
 
 
 from atelier.web import routes_project_extras as _routes_project_extras
@@ -2848,7 +2973,7 @@ def shutdown(timeout=15):
         return False
     # Let queued batches observe cancellation and release their cache reservations too.
     _thumb_executor.shutdown(wait=True)
-    _pak_thumb_mod.close_toc_cache()
+    _mesh_toc.close_toc_cache()
     import_server.shutdown()
     _observer.stop()
     _observer.join(timeout=5)

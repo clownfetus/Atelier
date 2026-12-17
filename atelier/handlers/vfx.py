@@ -170,9 +170,6 @@ def _vfx_labels(game_rel, base, *, metadata=False):
         pass
     return result(labels)
 
-def _sig(stops):
-    return tuple(round(v, 4) for s in stops for v in s)
-
 def _at(s, c):
     return s[c] if c < len(s) else 0.0
 

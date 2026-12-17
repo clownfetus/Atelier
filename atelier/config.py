@@ -500,8 +500,19 @@ def project_base(game_rel, root=None):
     return path
 
 def project_base_legacy(game_rel, root=None):
-    """The old flat layout: <import_root>/<basename>. Kept only so pre-existing projects still load."""
-    return project_base(validate_game_rel(game_rel)[-1], root)
+    """Return a usable flat fallback, or the exact stem if the flat name has another owner.
+
+    Added packages can live at the root in their own right. Their source marker
+    takes precedence over the disposable extraction cache, as in tray discovery.
+    """
+    parts = validate_game_rel(game_rel)
+    flat = project_base(parts[-1], root)
+    if len(parts) > 1:
+        from atelier import asset_cache
+        owner = asset_cache.by_name(parts[-1])
+        if (owner and owner.casefold() != '/'.join(parts).casefold()) or os.path.isfile(flat + '.asset.json'):
+            return project_base(game_rel, root)
+    return flat
 
 def project_game_rel(path, root=None):
     """Reverse of project_base: a project file path -> its game_rel (relative subfolder path, no ext)."""

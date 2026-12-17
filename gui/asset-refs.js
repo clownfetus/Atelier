@@ -204,5 +204,71 @@
     } catch (_) { /* Non-blocking advisory check. */ }
   }
 
-  window.AtelierAssetRefs = Object.freeze({ openUsage, checkMaterial, clearMaterialBanner });
+  function privateCopy(target, project, valid) {
+    const view = document.createElement('dialog');
+    view.id = 'private-texture-dialog';
+    view.setAttribute('aria-labelledby','private-texture-title');
+    view.innerHTML = '<div class="ar-head"><h2 id="private-texture-title">Private texture for this costume</h2></div>' +
+      '<div class="ar-body"><dl></dl><div class="ar-summary" role="status"></div></div>' +
+      '<div class="ar-foot"><button class="btn" type="button">Cancel</button>' +
+      '<button class="btn primary" type="button" disabled>Create and link</button></div>';
+    const rows=view.querySelector('dl'), status=view.querySelector('[role=status]');
+    const [back,save]=view.querySelectorAll('button');
+    function show(label,value) {
+      const dt=document.createElement('dt'), dd=document.createElement('dd');
+      dt.textContent=label;dd.textContent=value;rows.append(dt,dd);
+    }
+    show('Mesh',target.mesh);
+    show('Material',target.material);
+    show('Texture slot',target.textureSlot);
+    show('Current texture',target.gameRel);
+    let version, busy=false, job, saved;
+    const request = async action => {
+      if (!valid()) {view.close();return;}
+      busy=true;save.disabled=true;job=null;
+      back.disabled=false;back.textContent='Cancel';
+      status.textContent=version?'Preparing the copy and material…':'Checking installed references…';
+      try {
+        const result=await window.AtelierJobs.run('/api/private_texture/'+action,{
+          project, method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({...target,version}),
+          onUpdate:snapshot=>{
+            if (!view.open || !valid()) return;
+            job=snapshot;back.disabled=!snapshot.can_cancel;
+            status.textContent=snapshot.stage;
+          }
+        });
+        if (!view.open || !valid()) {view.close();return;}
+        if (!result.ok) throw Error(result.error || 'Check the slot again.');
+        if (action==='review') {
+          version=result.review.version;
+          show('Private copy',result.review.target);
+          status.textContent=result.review.copy_source+' · This creates a separate texture and links this slot to it. Include both changes in your export.';
+          save.disabled=false;
+        } else {
+          saved=result;view.close();
+        }
+      } catch(error) {
+        status.textContent=error.message;
+        status.classList.add('is-shared');
+        back.textContent='Close';
+      } finally {busy=false;back.disabled=false;}
+    };
+    const cancel=()=>{
+      if (!busy) {view.close();return;}
+      if (job?.can_cancel) {
+        back.disabled=true;void window.AtelierJobs.cancelCurrent(job.kind,project,job.id);
+      } else if (!version) view.close();
+    };
+    view.addEventListener('cancel', event=>{event.preventDefault();cancel();});
+    back.addEventListener('click', cancel);
+    save.addEventListener('click',()=>{if (!busy && version) void request('create');});
+    return new Promise(resolve=>{
+      view.addEventListener('close',()=>{view.remove();resolve(saved);},{once:true});
+      document.body.append(view);view.showModal();
+      void request('review');
+    });
+  }
+
+  window.AtelierAssetRefs = Object.freeze({ openUsage, checkMaterial, clearMaterialBanner, privateCopy });
 })();

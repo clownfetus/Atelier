@@ -405,8 +405,12 @@ def publish_project_json(root, changes):
 
 
 def publish_project_files(root, changes):
-    """Recoverably publish staged project files, checking previous hashes before any write."""
+    """Publish staged files or explicit removals after checking every previous hash."""
     def write(target, change):
+        if change.get('remove') is True:
+            if change['before'] is not None:
+                os.remove(target)
+            return
         with open(change["source"], "rb") as stream:
             _atomic_bytes(target, stream.read())
     return _publish_project_changes(root, changes, write)

@@ -6,6 +6,17 @@ Turn the red panels on Spider-Man’s default suit solar orange and the blue pan
 
 ## 1. Open Spider-Man’s default costume
 
+You can follow these written steps on their own. To keep a checklist, open
+your project and choose **Menu → First recolour checklist**. In Model Studio
+you can reopen it from **Model**. Choose **Continue with Body** to start or
+choose a surface in the table to revisit it. Atelier opens the exact diffuse
+slot in the guided inspector.
+
+**Saved** means the current file matches a recolour you applied. **Included**
+means that edit is ticked in the Mod tray. **Exported** means a successful
+build included the current saved version. Previewing a colour leaves all three
+unchanged. **Stop tracking** removes the checklist history and keeps the edits.
+
 1. Open the project switcher beside the Atelier logo. Choose **New project**, name it `First recolour`, then click **Create**.
 2. In the **Library**, set search to **Everywhere**. Search for `Spider-Man` and choose **Spider-Man** under **Heroes**.
 3. Hover over the first costume card and click its magnifying glass, **Preview 001 — Spider-Man**. Wait for **Materials ready** in Model Studio.
@@ -20,7 +31,7 @@ The white glove on his right arm is **Punches**, the mesh used for his melee att
 1. Select **Body** in **Geometry**, or click the torso. **Colour regions** is the starting point in the right-hand inspector. Wait for Atelier to detect the main colours.
 2. Keep the red and blue rows and remove any you do not need. If detection misses one, click **Pick from model** and select that colour on the suit or the **Diffuse** card. Use **Detect colours** to scan again.
 3. Set the red row’s target to `#FF6A00` (solar orange) and the blue row’s target to `#18D858` (emerald green). Use **Hue** and start with **Tolerance** at **35%**. Raise it if red or blue still shows at the edges. Lower it if the colour spreads too far.
-4. Click **Apply recolour**. When **This recolour is in your mod** appears, the **Diffuse** card should also say **In project**.
+4. Click **Apply recolour**. Wait for **Applied to project**, then check the texture is ticked in the **Mod tray**. A saved texture can still be left out of a build.
 5. Repeat the edit on the remaining surfaces. Click **Apply recolour** on each one before selecting the next.
 
 | Surface | Colours to change |
@@ -37,11 +48,17 @@ Click **Compare** and drag the divider across the suit. Check the mask, webbing 
 
 ## 3. Export your mod
 
-1. In the **Mod tray**, tick the four edited textures and enter `SpiderMan_Solar_Emerald` in **Mod filename**. If you want matching specular maps for the highlights, use **Process S maps** before opening the review.
+1. In the **Mod tray**, tick all four edited textures (**Body**, **Head**, **Equip** and **Equip 02**). Enter `SpiderMan_Solar_Emerald` in **Mod filename**. If you want matching specular maps for the highlights, use **Process S maps** before opening the review.
+   If **Mod filename** is hidden, select **Expand tray controls**.
 2. Click **Review mod** and check the filename and included edits. Choose your **Destination**.
    - **Export only** saves the files in Atelier’s export folder. Click **Export mod** and wait for **Mod exported**.
    - **Export and install** also copies the files to the mods folder you set in **Menu → Settings**. Click **Export and install** and wait for **Mod installed**.
 3. Click **Show exported files** to see the `.pak`, `.utoc` and `.ucas`. Keep all three together.
+
+If an installed mod also changes one of the four textures, choose **Compare
+texture** in the install warning. Check **Outgoing** against **Installed**.
+Choose **Keep export only** if you want to resolve the conflict before
+installing. Disable the other suit recolour before testing this one.
 
 ![Review mod showing the SpiderMan_Solar_Emerald filename, included edits and Export only destination](../../images/readme/first-recolour-review.png)
 
@@ -49,9 +66,24 @@ Click **Compare** and drag the divider across the suit. Check the mask, webbing 
 
 If you chose **Export only**, copy all three files together into the mods folder your mod loader uses. Launch Marvel Rivals and select Spider-Man’s default costume.
 
-If you still see the original suit, check Atelier’s header for a missing mod loader warning. To check for conflicts with other mods, close the game, open **Mods** beside the search bar and refresh the list. Under **Test this mod on its own**, click **Pause other mods**, then relaunch. When you’ve finished testing, close the game and choose **Restore setup** in the same panel.
+If you still see the original suit, close the game. Open **Mods**, refresh
+the list and look for `SpiderMan_Solar_Emerald`. Check that it’s enabled in
+the folder your loader uses. A missing-loader warning appears briefly at
+startup. Check the loader installation if you missed it.
+
+- If **Test this mod on its own** names your export and another mod is enabled,
+  choose **Pause other mods**. Test the suit, close the game, then select
+  **Restore setup** in the same panel.
+- If you see **Pause mods**, Atelier hasn’t matched your current mod. This
+  pauses the entire enabled set, including your test mod if it’s in the list.
+  Use it only for a clean comparison, then close the game and **Restore setup**.
+- If there’s nothing else to pause, the panel can be hidden.
 
 ## Where to go next
+
+To keep matching colours together, open **Mod tray actions (…) → Linked
+colours** and name a swatch. Tick two saved regions, choose **Review changes**
+and check the paths before saving. [Change or unlink the swatch](../USER_GUIDE.md#linked-colours).
 
 | What you want to change | Guide |
 | --- | --- |

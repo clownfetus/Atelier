@@ -743,5 +743,5 @@
 
   window.AtelierLibraryTools = Object.freeze({init, matches, filter, sort, resetFilters, hasFilters,
     snapshot, restore, capture, resolvePath, restorePosition,
-    decorate, ready, supportsPreview, previewImage, closePreview, reloadPreviewTexture});
+    decorate, ready, supportsPreview, isUiTexture, previewImage, closePreview, reloadPreviewTexture});
 })();

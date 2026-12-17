@@ -8,6 +8,72 @@
   const cardFor = path => [...document.querySelectorAll('#grid-area .card')]
     .find(card => card.dataset.libraryPath === path);
   const visible = el => el?.isConnected && el.getClientRects().length;
+  // Continue the first strip of a right-aligned illustration into the space
+  // left by object-fit. The sampled colours lose detail with distance
+  // from the join. Trim only transparent notches in the source frame.
+  function extendBanner(scene, image, extension) {
+    const w = image.naturalWidth, h = image.naturalHeight;
+    if (!w || !h) return;
+    scene.style.setProperty('--art-ratio', w / h);
+    const ctx = extension.getContext('2d');
+    if (!ctx) return;
+    scene.classList.remove('has-extension');
+    extension.hidden = true;
+    const {width, height} = extension;
+    // Nameplates can have a diagonal transparent cut. Read from the first
+    // painted pixel of each row, skipping artwork with no reliable edge.
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(image, 0, 0, width, height);
+    let pixels;
+    try { pixels = ctx.getImageData(0, 0, width, height); }
+    catch { return; }
+    const {data} = pixels;
+    // Measure both sides independently. Use a straight join just beyond
+    // the deepest notch, including a pixel for the anti-aliased rim.
+    const inset = right => {
+      const cuts = [];
+      for (let y = 0; y < height; y++) {
+        let x = 0;
+        while (x <= width * .12 && data[4 * (y * width + (right ? width - x - 1 : x)) + 3] < 240) x++;
+        if (x <= width * .12) cuts.push(x);
+      }
+      if (cuts.length < height * .9) return 0;
+      const depth = Math.max(...cuts);
+      return depth ? depth + 1 : 0;
+    };
+    const left = inset(false), right = inset(true);
+    scene.style.setProperty('--cut-left', left / width);
+    scene.style.setProperty('--cut-right', right / width);
+    const column = new Float32Array(height * 4);
+    let count = 0;
+    for (let y = 0; y < height; y++) {
+      const start = (y * width + left + 3) * 4;
+      for (let i = start; i < start + width * .48; i += 4) {
+        if (data[i + 3] < 210) continue;
+        column.set(data.subarray(i + 4, i + 8), y * 4);
+        count++;
+        break;
+      }
+    }
+    if (count < height * .7) return;
+    // Continue each colour band outwards. Mix neighbouring rows progressively
+    // so fine lines become soft shapes by the time they reach the lettering.
+    const previous = column.slice();
+    for (let x = width - 1; x >= 0; x--) {
+      previous.set(column);
+      for (let y = 0; y < height; y++) {
+        const i = 4 * y;
+        const above = Math.max(0, i - 4), below = Math.min(i + 4, column.length - 4);
+        for (let c = 0; c < 4; c++) {
+          column[i+c] = previous[above+c] * .25 + previous[i+c] * .5 + previous[below+c] * .25;
+          data[i * width + x * 4 + c] = column[i+c];
+        }
+      }
+    }
+    ctx.putImageData(pixels, 0, 0);
+    scene.classList.add('has-extension');
+    extension.hidden = false;
+  }
   // Read just the outer strips of the displayed artwork, ignoring transparent padding.
   function bannerEdgeColours(image) {
     try {
@@ -99,19 +165,26 @@
     const label = key => (labels[key] || (key===heroPath ? context?.hero?.name : context?.skin?.name) || key.split('/').at(-1)).replace(/^\d+\s*[—–-]\s*/, '');
     const image = document.createElement('img');
     image.alt = ''; image.className = 'library-hero-art';
+    const scene = document.createElement('div');
+    scene.className = 'library-hero-scene'; scene.setAttribute('aria-hidden', 'true');
+    const extension = document.createElement('canvas');
+    extension.width = 128; extension.height = 48; extension.hidden = true;
+    scene.append(extension, image);
     const showNameplate = on => { image.classList.toggle('nameplate', on); host.classList.toggle('has-nameplate', on); };
     let sourceIndex = 0;
     const nextSource = () => { showNameplate(sourceIndex < plates.length); image.src = bannerSources[sourceIndex++]; };
     image.onload = () => { if(current()&&image.isConnected){
       host.classList.add('has-art');
       setBannerEdges(bannerEdgeColours(image));
+      extendBanner(scene, image, extension);
       if (!identityColoured) window.AtelierPolish?.artwork(image);
     } };
     image.onerror = () => {
       if(!current()||!image.isConnected)return;
       setBannerEdges();
+      extension.hidden = true;
       if (sourceIndex < bannerSources.length) { nextSource(); return; }
-      host.classList.remove('has-art'); image.remove();
+      host.classList.remove('has-art'); scene.remove();
     };
     host.classList.remove('has-art');
     if (preloaded) host.classList.add('has-art');
@@ -130,7 +203,7 @@
     heading.append(title, signature);
     identityCopy.append(heading);
     text.append(logo, identityCopy);
-    host.append(image, text);
+    host.append(scene, text);
 
     const detail = document.createElement('p');
     detail.textContent = [skinPath && label(skinPath), path.slice((identity?.skin_path || identity?.hero_path || skinPath || heroPath).length + 1).split('/').join(' / '),

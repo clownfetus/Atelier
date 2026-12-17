@@ -1,5 +1,6 @@
 """Forward texture references from installed costume materials, not folder-name guesses."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from contextvars import copy_context
 from functools import lru_cache
 import re
@@ -82,12 +83,12 @@ def _meshes(skin_id, view):
     return authored
 
 
-def find(skin_id, view):
+def find(skin_id, view, *, project_slots=False, body_only=False):
     if not isinstance(skin_id, str) or not re.fullmatch(r"[0-9]{7}", skin_id):
         raise ValueError("Choose a costume first.")
     if view not in ("gameplay", "lobby"):
         raise ValueError("Choose Gameplay or Lobby.")
-    from atelier.handlers.material import read_material_original
+    from atelier.handlers.material import read_material_original, read_material
     from atelier.handlers.material_preview import preview_inputs
     from atelier.handlers.meshstudio import material_bindings
     from atelier.index import index_lookup
@@ -97,6 +98,8 @@ def find(skin_id, view):
         raise RuntimeError("The installed game index is unavailable.")
     records = {}
     for row in _meshes(skin_id, view):
+        if body_only and row.get('kind') != 'body':
+            continue
         if row.get("kind") not in ("body", "weapon", "deployable", "ability_equipment"):
             continue
         if (path := _installed(row.get("game_rel"), index)):
@@ -107,18 +110,31 @@ def find(skin_id, view):
     partial = len(records) > 32
     selected = list(records.values())[:32]
     targets = set()
-    with tempfile.TemporaryDirectory(prefix="atelier-costume-refs-") as scratch, config.project_context(scratch):
+    slots = []
+    with tempfile.TemporaryDirectory(prefix="atelier-costume-refs-") as scratch, (
+            nullcontext() if project_slots else config.project_context(scratch)):
         for row in selected:
             jobs.checkpoint()
             # Resolve differently authored forms separately so an ambiguous assignment in
             # one view does not silently turn a different texture into a Library link.
             try:
                 bindings = list(material_bindings(skin_id, [row], stock_slots=True))
+                if project_slots:
+                    from atelier.handlers.hair_swap import preview_bindings
+                    preview_bindings(bindings)
+            except jobs.Cancelled:
+                raise
             except _ERRORS:
                 partial = True
                 continue
             for binding in bindings:
                 if binding.get("hidden") or binding.get("preview_ability_weapon"):
+                    continue
+                if project_slots and (binding.get("mapping_via") not in ("imports", "component")
+                        or binding.get("preview_game_rel") or binding.get("preview_hidden")
+                        or binding.get("shared_slots") or binding.get("material_set_override")
+                        or not binding.get("slot_name") or not isinstance(binding.get("slot_index"), int)):
+                    partial |= binding.get("mapping_via") != "empty"
                     continue
                 if binding.get("mapping_error") or binding.get("mapping_via") == "ambiguous":
                     partial = True
@@ -129,10 +145,16 @@ def find(skin_id, view):
                     continue
                 if (path := _installed(binding.get("game_rel"), index)) and path.rsplit("/", 1)[-1].lower().startswith("mi_"):
                     targets.add((group(row["kind"], path), path))
+                    if project_slots:
+                        slots.append(dict(mesh=row["game_rel"], slot=binding["slot_name"],
+                                          slotIndex=binding["slot_index"], material=path,
+                                          shape=row.get("lobby_shape"), kind=row["kind"]))
+                elif project_slots:
+                    partial = True
 
         @lru_cache(maxsize=192)
         def read(path):
-            return read_material_original(path)
+            return read_material(path, cache_only=True) if project_slots else read_material_original(path)
 
         def read_parent(parent):
             exact = _installed(parent, index)
@@ -145,6 +167,8 @@ def find(skin_id, view):
             try:
                 # Inherited inputs are accepted only through an exact installed parent path.
                 return preview_inputs(read(path), read_parent, lambda _: ())
+            except jobs.Cancelled:
+                raise
             except _ERRORS:
                 return None
 
@@ -154,5 +178,22 @@ def find(skin_id, view):
             pending = {path: pool.submit(copy_context().run, inspect, path) for path in paths[:128]}
             resolved = {path: future.result() for path, future in pending.items()}
         partial |= any(not params for params in resolved.values())
+        if project_slots:
+            from atelier.handlers.custom_texture import assignments
+            from atelier.added_assets import recorded_file_type
+            for slot in slots:
+                params = resolved.get(slot["material"]) or {}
+                custom = assignments(slot["material"])
+                slot["textures"] = {}
+                for key, path in (params.get("textures") or {}).items():
+                    if key in custom or not isinstance(path, str) or not path:
+                        partial = True
+                        continue
+                    exact = _installed(path, index) or (path if recorded_file_type(path) == "texture" else None)
+                    if exact:
+                        slot["textures"][key] = exact
+                    else:
+                        partial = True
+            return {"slots":slots, "partial":partial or not selected or not slots}
         materials = [(part, path, resolved[path]) for part, path in sorted(targets) if resolved.get(path)]
         return {"ok": True, "view": view, "textures": collect(materials, index), "partial": partial}

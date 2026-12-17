@@ -1,5 +1,7 @@
 """Batch profile variant planning and local Release Kit packaging (ZIPs + README)."""
 from datetime import datetime, timezone
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -54,55 +56,68 @@ def plan_profile_variants(profiles: dict, exportable_items: list[str], base_mod_
     return plan
 
 
+def compare_profiles(profiles: dict, inventory: list[dict], base_name: str, selected_names=None):
+    """Preview exact batch selections, including materials bundled with a model."""
+    assets = {row['game_rel']: row for row in inventory if row.get('game_rel')}
+    paths = sorted(assets)
+    variants = plan_profile_variants(profiles, paths, base_name, selected_names)
+    for variant in variants:
+        selected = set(variant['items'])
+        bundled = {target for rel in selected if assets[rel]['file_type'] == 'mesh'
+                   for target in assets[rel].get('export_links', [])
+                   if assets.get(target, {}).get('file_type') == 'material'}
+        effective = selected | bundled
+        history = profiles[variant['profile']].get('paths_at_save')
+        known = isinstance(history, list) and all(isinstance(path, str) for path in history)
+        variant.update(
+            items=sorted(effective),
+            bundled=sorted(bundled - selected),
+            excluded_count=len(paths) - len(effective),
+            added=sorted(assets.keys() - set(history)) if known else None,
+            missing=sorted({target for rel in effective if assets[rel]['file_type'] == 'material'
+                            for target in assets[rel].get('export_links', []) if target not in effective}),
+        )
+    # Prevent a batch using a different selection after the comparison was opened.
+    stamps = [(path, assets[path].get('edit_version'), assets[path].get('opts')) for path in paths]
+    digest = hashlib.sha256(json.dumps([variants, stamps], sort_keys=True).encode()).hexdigest()
+    return {'paths': paths, 'variants': variants, 'revision': digest}
+
+
+def applied_paths(receipt: dict, requested: list[str]) -> list[str]:
+    """Prefer the builder's exact identities. Older partial receipts cannot prove a path."""
+    if not receipt.get('ok'):
+        return []
+    paths = receipt.get('applied_paths')
+    if paths is None:
+        paths = [] if receipt.get('skipped') else requested
+    return list(dict.fromkeys(paths))
+
+
 def _classify_asset_path(game_rel: str) -> str:
-    low = (game_rel or "").replace("\\", "/").lower()
-    base = low.rsplit("/", 1)[-1]
-    if "/meshes/" in low or base.startswith(("sk_", "sm_")):
-        return "Meshes"
-    if "/materials/" in low or base.startswith(("mi_", "m_", "mat_")):
-        return "Materials"
-    if "/vfx/" in low or base.startswith(("ns_", "ne_", "fx_")):
-        return "VFX"
-    if base.startswith(("c_", "curve_")):
-        return "Curves"
-    if "/stringtable/" in low or base.endswith("_st"):
-        return "Text"
-    if "/maps/" in low or low.endswith(".umap"):
-        return "Worlds"
-    return "Textures"
+    from atelier.added_assets import recorded_file_type
+    from atelier.asset_refs import infer_file_type
+    if game_rel.casefold().startswith('audio/'):
+        return 'Audio'
+    kind = recorded_file_type(game_rel) or infer_file_type(game_rel)
+    return {'mesh': 'Meshes', 'material': 'Materials', 'texture': 'Textures', 'vfx': 'VFX',
+            'curve': 'Curves', 'text': 'Text', 'world': 'Worlds'}.get(kind, 'Other')
 
 
 def detect_targets(items: list[str]) -> list[str]:
     """Identify hero/costume targets referenced by the exported paths."""
+    from atelier.handlers import skinnames
     found: dict[tuple[str, str], str] = {}
-    lookup = None
-    try:
-        from atelier.handlers import skinnames
-        lookup = getattr(skinnames, "lookup", None)
-    except Exception:
-        lookup = None
-
     for rel in items:
-        m = _SKIN_RE.search((rel or "").replace("\\", "/"))
-        if not m:
+        match = _SKIN_RE.search(rel.replace("\\", "/"))
+        if not match or match.groups() in found:
             continue
-        hero_id, skin_id = m.group(1), m.group(2)
-        key = (hero_id, skin_id)
-        if key in found:
-            continue
-        label = f"Hero {hero_id} · Skin {skin_id}"
-        if callable(lookup):
-            try:
-                info = lookup(skin_id) or {}
-                hero_name = info.get("char_name")
-                skin_name = info.get("skin")
-                if hero_name and skin_name:
-                    label = f"{hero_name} — {skin_name} ({skin_id})"
-                elif hero_name:
-                    label = f"{hero_name} ({skin_id})"
-            except Exception:
-                pass
-        found[key] = label
+        hero_id, skin_id = match.groups()
+        try:
+            hero = skinnames.char_name(hero_id) or f'Hero {hero_id}'
+            skin = skinnames.skin_name(skin_id)
+        except (OSError, ValueError, KeyError):
+            hero, skin = f'Hero {hero_id}', None
+        found[match.groups()] = f'{hero} — {skin} ({skin_id})' if skin else f'{hero} · Skin {skin_id}'
     return list(found.values())
 
 
@@ -161,9 +176,11 @@ def render_release_readme(
 ) -> str:
     """Render a clean British English release README ready for Nexus or GameBanana."""
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    targets = detect_targets(all_items)
+    ready = [v for v in built_variants if v.get('ok') and v.get('zip_path')]
+    edits = {gr for v in ready for gr in applied_paths(v, v.get('items') or [])}
+    targets = detect_targets(sorted(edits))
     counts: dict[str, int] = {}
-    for rel in all_items:
+    for rel in edits:
         cat = _classify_asset_path(rel)
         counts[cat] = counts.get(cat, 0) + 1
 
@@ -180,34 +197,43 @@ def render_release_readme(
             lines.append(f"- {target}")
         lines.append("")
 
-    if built_variants:
-        lines.append("## Included variants")
+    def cell(value):
+        return ' '.join(str(value).splitlines()).replace('|', '\\|')
+
+    if ready:
+        lines.extend(["## Included variants", "",
+                      "| Variant | Archive | Files inside | Included edits | Notes |",
+                      "| --- | --- | --- | ---: | --- |"])
+        for var in ready:
+            archive = Path(var["zip_path"]).name
+            members = '<br>'.join(f'`{cell(name)}`' for name in var.get('members', []))
+            count = len(applied_paths(var, var.get("items") or []))
+            warnings = len(var.get('skipped') or [])
+            note = f"{warnings} warning{'s' if warnings != 1 else ''}" if warnings else 'Built cleanly'
+            lines.append(f"| {cell(var.get('profile') or mod_name)} | `{cell(archive)}` | {members} | {count} | {note} |")
         lines.append("")
-        lines.append("| Variant | Archive | Included edits | Notes |")
-        lines.append("| --- | --- | ---: | --- |")
-        for var in built_variants:
-            archive = Path(var["zip_path"]).name if var.get("zip_path") else f"{var['mod_stem']}.pak"
-            note = "Built cleanly" if var.get("ok") else (var.get("error") or var.get("skipped_reason") or "Skipped")
-            if var.get("ok") and var.get("skipped"):
-                note = f"{len(var['skipped'])} warning(s)"
-            lines.append(f"| {var.get('profile') or mod_name} | `{archive}` | {len(var.get('items') or [])} | {note} |")
+
+    excluded = [v for v in built_variants if not v.get('ok') or not v.get('zip_path')]
+    if excluded:
+        lines.extend(["## Unavailable variants", ""])
+        for var in excluded:
+            reason = 'No edits selected' if not var.get('items') else 'Build incomplete'
+            lines.append(f"- {cell(var.get('profile') or mod_name)} — {reason}")
         lines.append("")
 
     if counts:
-        lines.append("## Edited asset breakdown")
-        lines.append("")
-        for cat in sorted(counts):
-            lines.append(f"- **{cat}:** {counts[cat]}")
+        lines.extend(["## Unique edits across the included variants", ""])
+        lines.extend(f"- **{cat}** · {counts[cat]}" for cat in sorted(counts))
         lines.append("")
 
-    lines.extend([
-        "## Installation",
-        "",
-        "1. Extract the `.pak`, `.utoc` and `.ucas` files for **one** variant into your Marvel Rivals `~mods` folder (`MarvelRivals/MarvelGame/Marvel/Content/Paks/~mods`).",
-        "2. Do not install multiple variants of the same mod at the same time.",
-        "3. Launch Marvel Rivals.",
-        "",
-    ])
+    if ready:
+        lines.extend([
+            "## Installation", "",
+            "1. Choose one archive from the table above.",
+            "2. Extract all the files listed for that archive into your Marvel Rivals `~mods` folder "
+            "(`MarvelRivals/MarvelGame/Marvel/Content/Paks/~mods`).",
+            "3. Launch Marvel Rivals.", "",
+        ])
     return "\n".join(lines)
 
 
@@ -230,6 +256,8 @@ def write_release_kit(
             zip_path = package_variant_zip(out_dir, entry["mod_stem"], entry.get("artifacts") or [], kit_dir)
             if zip_path:
                 entry["zip_path"] = zip_path
+                with zipfile.ZipFile(zip_path) as archive:
+                    entry["members"] = archive.namelist()
                 zips.append(zip_path)
         enriched.append(entry)
 

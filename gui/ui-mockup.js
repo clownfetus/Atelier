@@ -3,8 +3,6 @@
  * Only imported when the user activates "HUD frame" on a UI texture.
  */
 
-const UI_PATH_RE = /(?:^|\/)(?:ui|nameplates?|sprays?|crosshairs?|reticles?)(?:\/|$)|(?:nameplateframe|playerheadframe|herohead|herogallery|killicon|item_kill|item_herohead|lordicon|abilityicon|skillicon|crosshair|reticle)/i;
-
 export const HUD_PRESETS = Object.freeze([
   {
     id: 'portrait',
@@ -122,10 +120,6 @@ export const HUD_PRESETS = Object.freeze([
       </svg>`,
   },
 ]);
-
-export function isUiTexturePath(path) {
-  return UI_PATH_RE.test(String(path || '').replace(/\\/g, '/'));
-}
 
 export function defaultPresetForPath(path) {
   const norm = String(path || '').replace(/\\/g, '/').toLowerCase();

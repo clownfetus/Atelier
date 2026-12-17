@@ -684,7 +684,7 @@ def _recover_streamed_bulk(game_rel, base, report):
     existing IoStore reader. Validate resource sizes and every LOD before publishing
     an independent cache file. The game containers are read-only.
     """
-    from atelier.handlers import pak_thumb
+    from atelier.handlers import mesh_toc
     from atelier.handlers.mesh import find_data_resource_map
     from atelier.handlers.meshsurvey import probe
     from atelier.index import index_lookup, _index_utocs
@@ -692,7 +692,7 @@ def _recover_streamed_bulk(game_rel, base, report):
     hit = index_lookup().get(game_rel.lower() + '.uasset')
     if not hit:
         return
-    entry = pak_thumb._get_toc(hit[1])
+    entry = mesh_toc._get_toc(hit[1])
     if not entry:
         return
     toc, _ = entry
@@ -823,7 +823,8 @@ def preview_bindings(game_rel, requested):
                         'visibility_warning': 'These parts share one preview material. Separate part visibility is unavailable.'})
             continue
         if len(candidates) != 1:
-            out.append({"key": item['key'], "slot_name": name, "mapping_error": 'This section could not be matched uniquely to a cooked mesh slot.'})
+            out.append({"key": item['key'], "slot_name": name, "mesh_game_rel":game_rel,
+                        "mapping_error": 'This section could not be matched uniquely to a cooked mesh slot.'})
             continue
         slot = candidates[0]
         out.append({"key": item['key'], "mesh_game_rel": game_rel, "slot_index": slot['index'],

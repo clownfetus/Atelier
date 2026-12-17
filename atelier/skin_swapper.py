@@ -623,8 +623,8 @@ def _relocate(src, target, package, scratch):
     # Complex skeletal/physics exports do not all survive the native typed JSON
     # writer. As with a texture rename, preserve every validated export as opaque
     # bytes: moving a package requires no property or geometry reserialization.
-    from atelier.handlers.custom_texture import _preserve_export_bytes
-    _preserve_export_bytes(doc, src + '.uasset')
+    from atelier.unreal_exports import preserve_export_bytes
+    preserve_export_bytes(doc, src + '.uasset')
     doc["FolderName"] = package
     add_names(doc, package)
     _from_json(doc, json_path, target + ".uasset")

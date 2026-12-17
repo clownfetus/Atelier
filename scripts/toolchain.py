@@ -421,6 +421,19 @@ def probe(entry: dict, dest: Path, platform: str) -> str | None:
         result = subprocess.run([str(exe), *spec["args"]], capture_output=True, text=True, timeout=60)
     except Exception as error:
         return f"{entry['name']}: could not run ({error})"
+    if entry["name"] == "retoc":
+        if result.returncode:
+            return f"retoc: command list exited with {result.returncode}"
+        # "pack" is a substring of "unpack". Probe the actual commands and
+        # options used by review, the Linux reader and the repair pipeline.
+        for command, flags in (("manifest", ("--output",)), ("pack", ("--game-paks-dir", "--output")),
+                               ("unpack", ("--game-paks-dir", "--full-iostore-check", "--filter", "--output"))):
+            try:
+                help_text = subprocess.check_output([str(exe), command, "--help"], text=True, timeout=60)
+            except (OSError, subprocess.SubprocessError) as error:
+                return f"retoc {command}: could not run ({error})"
+            if missing := [flag for flag in flags if flag not in help_text]:
+                return f"retoc {command}: missing {missing}"
     output = (result.stdout or "") + (result.stderr or "")
     missing = [token for token in spec["expect"] if token not in output]
     return f"{entry['name']}: probe output lacks {missing}" if missing else None
@@ -483,7 +496,8 @@ def cmd_bump(lock: dict, name: str, version: str, path: Path = LOCK) -> None:
         match = next((a for a in release["assets"] if a["name"] == wanted), None)
         if not match:
             raise ToolchainError(f"{tag} has no {wanted}")
-        archive = download(match["browser_download_url"], None)
+        digest = match.get("digest") or ""
+        archive = download(match["browser_download_url"], digest[7:] if digest.startswith("sha256:") else None)
         asset["url"], asset["sha256"] = match["browser_download_url"], sha256_file(archive)
         for member, spec in asset.get("extract", {}).items():
             spec["sha256"] = sha256_bytes(read_member(archive, asset["url"], member))

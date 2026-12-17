@@ -5,7 +5,6 @@ import ast
 import json
 from pathlib import Path
 import re
-from urllib.parse import unquote
 import xml.etree.ElementTree as ET
 
 
@@ -20,20 +19,6 @@ MCP_TOOLS = {
     "find_texture", "preview_texture_recolour", "save_texture_recolour", "export_texture_mod",
     "inspect_material",
 }
-
-
-def link_targets(path):
-    for link in re.findall(r"\]\(([^\s)]+)\)", path.read_text(encoding="utf-8")):
-        if re.match(r"\w+://", link):
-            continue
-        name, _, fragment = unquote(link).partition("#")
-        target = (path.parent / name).resolve() if name else path
-        assert target.is_relative_to(ROOT) and target.exists(), (path, link)
-        if target.suffix == ".md" and fragment:
-            headings = re.findall(r"^#{1,6}\s+(.+)", target.read_text(encoding="utf-8"), re.M)
-            anchors = {re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-")
-                       for heading in headings}
-            assert fragment in anchors, (path, link)
 
 
 def brand_icons(skill, active):
@@ -71,8 +56,8 @@ def verify(*, markdown_only=False):
             value = re.search(rf"^  {key}: (.+)$", metadata, re.M).group(1)
             assert json.loads(value) == f"./assets/{filename}"
         brand_icons(skill, active)
-    for path in [ROOT / "AGENTS.md", workflow, setup, *SKILLS.rglob("*.md")]:
-        link_targets(path)
+    from document_links import verify_links
+    verify_links(ROOT, [ROOT / "AGENTS.md", workflow, setup, *SKILLS.rglob("*.md")])
     workflow_text = workflow.read_text(encoding="utf-8")
     setup_text = setup.read_text(encoding="utf-8")
     assert "reference-only" in workflow_text and "## Connect a local MCP client" in setup_text

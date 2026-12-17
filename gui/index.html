@@ -389,6 +389,7 @@
       </div>
       <details id="viewport-capture-menu" class="vp-menu"><summary title="Capture an image or turntable" aria-label="Capture"><i data-lucide="camera" size="18"></i><span>Capture</span></summary><div class="vp-popover vp-capture-panel">
         <h3>Capture this view</h3>
+        <button id="viewport-saved-looks" type="button">Save or compare looks…</button>
         <label>Image name<input id="viewport-capture-name" maxlength="100" placeholder="Edited skin"></label>
         <button id="viewport-poster">Save poster PNG</button><button id="viewport-share-card" type="button" title="Use a static halftone trim in the footer only">Save share card PNG</button><button id="viewport-spec-sheet">Save spec sheet PNG</button><button id="viewport-turnaround">Save turnaround sheet PNG</button><button id="viewport-turntable">Save turntable WebP</button><button id="viewport-turntable-webm">Save turntable WebM</button>
         <button id="viewport-galacta-portrait" type="button" title="Download a 684 × 684 PNG without labels or swatches">Save Galacta portrait PNG</button>
@@ -403,6 +404,7 @@
       <i class="vp-status-icon" data-outcome="error" data-lucide="x" size="16" aria-hidden="true"></i>
       <span id="viewport-save-message"></span>
     </div>
+    <div id="viewport-recolour-error" role="status"></div>
     <div id="viewport-compact-bar" hidden></div>
     <div id="viewport-body">
       <div id="viewport-stage">
@@ -435,6 +437,7 @@
             <button id="viewport-ability-weapons" type="button" class="vp-text-button" aria-pressed="false" hidden title="Show or hide integrated ability weapons in the preview">Ability weapons</button>
             <div id="viewport-chroma-row" style="display:none"><label for="viewport-chroma">Material set</label><select id="viewport-chroma"></select></div>
             <button type="button" class="vp-text-button" id="viewport-used-textures">Textures used by this costume</button>
+            <button type="button" class="vp-text-button" id="viewport-first-recolour">First recolour checklist</button>
             <div class="vp-popover-group vp-popover-group--sep">Blender &amp; export</div>
             <button id="viewport-mesh-edit" title="Add this model to the edit list and choose a replacement"><i data-lucide="plus" size="16"></i> Add to edit list</button>
             <button id="viewport-blender-send" disabled title="Send the visible body and held weapons into a running Blender session with Atelier Live Bridge enabled"><i data-lucide="arrow-right" size="16"></i> Send to Blender (live)</button>
@@ -1347,6 +1350,8 @@
 <script src="/static/library-window.js"></script>
 <script src="/static/file-label.js"></script>
 <script src="/static/search.js"></script>
+<script src="/static/review-tables.js"></script>
+<script src="/static/conflict-compare.js"></script>
 <script src="/static/export-review.js"></script>
 <script src="/static/job-tools.js"></script>
 <script src="/static/mod-repair.js"></script>
@@ -1373,6 +1378,7 @@
 <script src="/static/agent-setup.js"></script>
 <script src="/static/interface-scale.js" defer></script>
 <script src="/static/project-palette.js"></script>
+<script src="/static/linked-colours.js"></script>
 <script src="/static/tray-filters.js"></script>
 <script src="/static/edit-history.js"></script>
 <script src="/static/command-palette.js"></script>
@@ -1405,6 +1411,7 @@
 <script src="/static/vision-lens.js"></script>
 <script src="/static/workspace.js"></script>
 <script src="/static/workspace-dock.js"></script>
+<script src="/static/first-recolour.js"></script>
 <script src="/static/viewport-identity.js"></script>
 <script type="module" src="/static/viewport.js"></script>
 </body>

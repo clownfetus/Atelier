@@ -3119,6 +3119,7 @@ document.getElementById("usmap-update-dismiss").addEventListener("click", () => 
 
 // ── sidebar / export ──────────────────────────────────────────────────────────
 let _sidebarRequest = 0, _sidebarReadProject = null, _sidebarUnavailable = null;
+let _sidebarSettled = 0, _sidebarRefresh = null;
 function projectAssetsReady(project) {
   return project === _activeProjectName && project === _sidebarReadProject;
 }
@@ -3128,7 +3129,12 @@ async function _readSidebarItems(project) {
   return Array.isArray(data) ? data : null;
 }
 
-async function loadSidebar() {
+function loadSidebar() {
+  _sidebarRefresh = _loadSidebar();
+  return _sidebarRefresh;
+}
+
+async function _loadSidebar() {
   const requestId = ++_sidebarRequest, project = _activeProjectName;
   window.AtelierEmptyAssetsUI?.begin();
   const data = await _readSidebarItems(project);
@@ -3154,6 +3160,7 @@ async function loadSidebar() {
   const live = new Set(data.map(d => d.token));
   Object.keys(sidebarData).forEach(t => { if (!live.has(t)) delete sidebarData[t]; });
   window.AtelierEmptyAssetsUI?.confirmed(project, Object.keys(sidebarData).length);
+  _sidebarSettled = requestId;
   renderSidebar();
 }
 
@@ -3163,14 +3170,16 @@ function refreshSidebarEntry(game_rel, name, skin_id, imported) {
   if (imported?.token && imported.game_rel === game_rel) {
     const previous = sidebarData[imported.token];
     sidebarData[imported.token] = {...imported, selected: previous?.selected ?? imported.selected};
+    _sidebarSettled = requestId;
     window.AtelierEmptyAssetsUI?.confirmed(project, Object.keys(sidebarData).length);
     renderSidebar();
     window.AtelierPolish?.fly(game_rel);
     return Promise.resolve(sidebarData[imported.token]);
   }
-  return _readSidebarItems(project).then(data => {
+  _sidebarRefresh = _readSidebarItems(project).then(data => {
     if (!data || project !== _activeProjectName) return;
     if (requestId !== _sidebarRequest) return data.find(item=>item.game_rel===game_rel);
+    _sidebarSettled = requestId;
     data.forEach(item => {
       if (!sidebarData[item.token]) sidebarData[item.token] = { ...item };
       else {
@@ -3183,6 +3192,7 @@ function refreshSidebarEntry(game_rel, name, skin_id, imported) {
     window.AtelierPolish?.fly(game_rel);
     return data.find(item=>item.game_rel===game_rel);
   });
+  return _sidebarRefresh;
 }
 
 function sbSubLabel(item) {
@@ -3745,9 +3755,11 @@ function _persistSelection(project, pending) {
   return pending.promise;
 }
 
-function _flushSelection(project) {
-  const pending = _selectionSaves.get(project);
-  return pending ? _persistSelection(project, pending) : Promise.resolve();
+async function _flushSelection(project) {
+  // A later tray change may supersede an in-flight write while we wait.
+  while (_selectionSaves.has(project)) {
+    await _persistSelection(project, _selectionSaves.get(project));
+  }
 }
 
 let _exportRunningCount = 0;
@@ -3900,7 +3912,6 @@ function _captureExportReview() {
   // Compare the editable filename separately so a rename cannot refresh stale edits or settings.
   const fingerprint = JSON.stringify({
     project: _activeProjectName, modsPath,
-    revision: _sidebarRequest,
     items: items.sort((a,b) => String(a.game_rel).localeCompare(String(b.game_rel))),
   });
   return Object.freeze({project: _activeProjectName, modName, included: Object.freeze(included),
@@ -3909,8 +3920,11 @@ function _captureExportReview() {
 }
 
 function _exportReviewCurrent(snapshot) {
+  // A pending or failed read blocks export. Once it succeeds, compare the
+  // actual edits even if the review opened while the watcher was reading.
   const current = _captureExportReview();
-  return snapshot.fingerprint === current.fingerprint && snapshot.modName === current.modName;
+  return _sidebarRequest === _sidebarSettled &&
+    snapshot.fingerprint === current.fingerprint && snapshot.modName === current.modName;
 }
 
 function _includeLinkedTextures(snapshot) {
@@ -4013,7 +4027,10 @@ async function _confirmExportReview(snapshot, extra = null) {
       if (conflict.default) locs.push("the export folder");
       if (conflict.mods) locs.push("your mods folder");
       document.getElementById("confirm-overwrite-msg").textContent =
-        `A mod named "${snapshot.modName}" already exists in ${locs.join(" and ")}. Replace will overwrite the matching files.`;
+        `A mod named "${snapshot.modName}" already exists in ${locs.join(" and ")}. Replace will overwrite the matching files.`
+        + (audio && conflict.companions?.length
+          ? ` An audio-only PAK will remove obsolete companion files from the same set. Check ${conflict.companions.join(", ")}.`
+          : "");
       const suggestion = window.AtelierExportReview && conflict.suggested_name;
       document.getElementById("confirm-overwrite-both").hidden = !suggestion;
       document.getElementById("confirm-overwrite-cancel").classList.toggle("primary", !suggestion);
@@ -4072,13 +4089,25 @@ async function _skinSwapperOffer(snapshot) {
            defaults: { skinName: snapshot.modName, author } };
 }
 
+function _batchProfileItems(snapshot) {
+  return [...snapshot.included, ...snapshot.excluded.filter(i => !i.selected && !_exportBlockReason(i))];
+}
+
+async function _compareProfiles(snapshot) {
+  const res = await window.atelierFetch('/api/project/profiles/compare', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({mod_name:snapshot.modName, items:_batchProfileItems(snapshot).map(i => i.game_rel)}),
+  }, snapshot.project);
+  return res.json();
+}
+
 async function _runBatchProfileExport(snapshot) {
   if (_exportRunningCount || _exportReviewChecking || _blockExportForDrafts(snapshot)) return;
   if (!_exportReviewCurrent(snapshot)) {
     window.AtelierExportReview?.notice("The project or its edits changed. Refresh the review before exporting.");
     return;
   }
-  const allExportable = [...snapshot.included, ...snapshot.excluded.filter(i => !i.selected && !_exportBlockReason(i))];
+  const allExportable = _batchProfileItems(snapshot);
   if (!allExportable.length) {
     window.AtelierExportReview?.notice("No exportable project edits are available.");
     return;
@@ -4092,7 +4121,7 @@ async function _runBatchProfileExport(snapshot) {
     snapshot,
     {
       endpoint: "/api/project/export_batch",
-      body: { release_kit: !!snapshot.releaseKit },
+      body: { release_kit: !!snapshot.releaseKit, profile_revision: snapshot.profileRevision },
     },
   );
 }
@@ -4140,6 +4169,18 @@ async function doInstallMod({linkedFrom, returnToActivity} = {}) {
     confirm: reviewed => _confirmExportReview(reviewed),
     includeLinkedTextures: _includeLinkedTextures,
     batchExport: reviewed => _runBatchProfileExport(reviewed),
+    compareProfiles: _compareProfiles,
+    coverage: async (skin, onUpdate) => {
+      const result = await window.AtelierJobs.run('/api/project/coverage', {
+        method:'POST', project:snapshot.project, headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({skin_id:skin}), onUpdate,
+      });
+      // An identical tray refresh can finish after the read-only binding check.
+      // Let it settle before the coverage table checks the review again.
+      if (result?.ok && _sidebarRequest !== _sidebarSettled) await _sidebarRefresh;
+      return result;
+    },
+    reviewCurrent: _exportReviewCurrent,
     refresh: doInstallMod, settings: openPaths,
     locateTexture: item => locateExportTexture(snapshot.project, item),
     editFilename: (input, changed) => {
@@ -4328,6 +4369,7 @@ window.applySelectionProfile = function applySelectionProfile(name, entry) {
 document.getElementById("tray-menu-btn").addEventListener("click", e => {
   const items = [
     { icon: "palette", label: "Look presets & Hero theme…", action: () => window.AtelierHeroThemes?.open() },
+    { icon: "link-2", label: "Linked colours…", action: () => window.AtelierLinkedColours.open() },
     { icon: "layers", label: "Selection profiles…", action: () => window.AtelierTrayFilters?.openProfiles() },
     { icon: "rotate-ccw", label: "Recently deleted…", action: () => window.AtelierTrash?.open() },
   ];
@@ -4870,8 +4912,11 @@ function _renderProjectPicker(projects, keepQuery) {
     const thumbUrl  = `/api/project/thumb?project=${encodeURIComponent(proj.name)}&_t=${proj.mtime}`;
     const check = `<div class="proj-check" title="Select"><input type="checkbox" aria-label="Select ${_esc(proj.name)}" ${sel ? "checked" : ""}></div>`;
     const activeBadge = active ? '<span class="proj-active-badge">Active</span>' : '';
+    const recent = String(proj.recent_costume || proj.recent_edit?.split('/').pop() || '');
+    const fallback = recent || (proj.asset_count ? 'Project edits' : 'No edits yet');
     const thumb = `<div class="proj-thumb">
       <i data-lucide="folder" size="${_projView === 'list' ? 18 : 40}" class="proj-thumb-icon folder-icon"></i>
+      ${_projView === "list" ? "" : `<span class="proj-recent" title="${_esc(recent)}">${_esc(fallback)}</span>`}
       ${_projView === "list" ? "" : activeBadge}
     </div>`;
     const actions = `
@@ -4893,11 +4938,15 @@ function _renderProjectPicker(projects, keepQuery) {
       : `${check}${thumb}
          <div class="proj-body">
            ${name}
-           <div class="proj-meta">${assetTxt} &middot; ${_relTime(proj.mtime)}</div>
+           <div class="proj-meta">${proj.asset_count === 1 ? "1 edit" : `${proj.asset_count} edits`} &middot; ${_relTime(proj.mtime)}</div>
          </div>
          ${actions}`;
     const thumbHost = card.querySelector('.proj-thumb');
     const folderIcon = thumbHost?.querySelector('.proj-thumb-icon');
+    const showArt = () => {
+      thumbHost.classList.add('has-art');
+      if (folderIcon) folderIcon.style.display = 'none';
+    };
     const attachCoverArt = () => {
       if (!thumbHost || !cardMeta?.targets?.length) return;
       const targets = cardMeta.targets;
@@ -4906,7 +4955,7 @@ function _renderProjectPicker(projects, keepQuery) {
         const cover = document.createElement('img');
         cover.className = 'proj-cover-single'; cover.alt = ''; cover.loading = 'lazy'; cover.decoding = 'async';
         const urls = [first.skin && `/api/catalogue/icon/${encodeURIComponent(first.skin)}`, `/api/catalogue/hero/${encodeURIComponent(first.hero)}/avatar`, `/api/catalogue/thumbnail/${encodeURIComponent(first.skin || first.hero)}`].filter(Boolean);
-        cover.onload = () => { if (folderIcon) folderIcon.style.display = 'none'; };
+        cover.onload = showArt;
         cover.onerror = () => { if (urls.length) cover.src = urls.shift(); else cover.remove(); };
         cover.src = urls.shift();
         thumbHost.prepend(cover);
@@ -4924,7 +4973,7 @@ function _renderProjectPicker(projects, keepQuery) {
           `/api/catalogue/thumbnail/${encodeURIComponent(target.hero)}`,
           `/api/catalogue/hero/${encodeURIComponent(target.hero)}/avatar`,
         ].filter(Boolean);
-        img.onload = () => { loadedCount++; if (folderIcon) folderIcon.style.display = 'none'; };
+        img.onload = () => { loadedCount++; showArt(); };
         img.onerror = () => { if (urls.length) img.src = urls.shift(); else { img.remove(); if (!coverWrap.childElementCount) coverWrap.remove(); } };
         img.src = urls.shift();
         coverWrap.append(img);
@@ -4934,7 +4983,7 @@ function _renderProjectPicker(projects, keepQuery) {
     if (proj.asset_count && thumbHost) {
       const texImg = document.createElement('img');
       texImg.className = 'proj-tex-thumb'; texImg.alt = ''; texImg.loading = 'lazy';
-      texImg.onload = () => { if (folderIcon) folderIcon.style.display = 'none'; };
+      texImg.onload = showArt;
       texImg.onerror = () => { texImg.remove(); attachCoverArt(); };
       texImg.src = thumbUrl;
       thumbHost.prepend(texImg);
@@ -5061,6 +5110,7 @@ function _projExportConfirm(names) {
 async function _projExportRun(names) {
   const t = toastSpinner(`Packing ${names.length === 1 ? `"${names[0]}"` : names.length + " projects"}…`);
   try {
+    await Promise.all([...new Set(names)].map(_flushSelection));
     const r = await projectFetch("/api/project/export", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ names }),
@@ -5389,6 +5439,7 @@ document.getElementById("menu-btn").addEventListener("click", e => {
       "sep",
       { heading: "Setup and help" },
       { icon: "folder-search", label: "Game setup…", action: () => openPaths({field: 'setup-path'}) },
+      { icon: "list-checks", label: "First recolour checklist", action: () => window.AtelierFirstRecolour.open() },
       { icon: "compass", label: "First recolour guide", title: "Opens the tutorial in your browser",
         action: () => window.open("https://github.com/clownfetus/Atelier/blob/main/docs/tutorials/first-recolour.md", "_blank", "noopener") },
       { icon: "sliders-horizontal", label: "Settings…", action: () => openPaths() },

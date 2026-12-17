@@ -23,9 +23,10 @@
    "./$appimage"
    ```
 
-4. Follow **Find the game → Unlock the paks → Make it yours**. Choose the game
-   installation, then follow the [first-run setup guide](USER_GUIDE.md#first-run-setup)
-   for paths, mods and the manual key and mapping steps.
+4. Atelier checks for the game, key and mapping file. Supply any missing items
+   using the [first-run setup guide](USER_GUIDE.md#first-run-setup). When the
+   wizard shows **Ready to open Atelier**, finish setup and let the Library index
+   the game files.
 
 To update a build with the in-app updater, choose **Download Update**, then
 **Restart and Update** when ready. Atelier replaces the writable AppImage and
@@ -102,8 +103,7 @@ readback does not establish Linux game rendering.
 `io_lib` decodes pak chunks **in-process** via `ctypes`, and a Linux Python process cannot load a
 Windows DLL. Oodle has no redistributable Linux build, so the toolchain builds
 [powzix/ooz](https://github.com/powzix/ooz), an open-source decoder for the
-Kraken/Mermaid/Selkie/Leviathan codecs UE5 containers use. It is decode-only, which is all that is
-needed: `container_merge` writes uncompressed blocks. A real `liboo2corelinux64.so.9` in `Tools/`
+Kraken/Mermaid/Selkie/Leviathan codecs UE5 containers use. Atelier uses it to decode IoStore data. A real `liboo2corelinux64.so.9` in `Tools/`
 (or `ATELIER_OODLE`) takes precedence.
 
 ## Run from source

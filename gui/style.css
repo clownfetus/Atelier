@@ -519,6 +519,7 @@ svg.card-icon.folder-icon { display: block; }
 .file-label-start { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .file-label-end { display: flex; justify-content: flex-end; flex: 0 0 auto; min-width: 0; max-width: 65%; overflow: hidden; }
 .file-label-end > bdi { flex: none; }
+.file-label-start, .file-label-end > bdi { white-space: pre; }
 /* A filename can use both reserved title lines. Long names keep their map suffix. */
 .card-name.file-label { display:flex; flex-wrap:wrap; align-content:flex-start; }
 .card-name.file-label > bdi { max-width:100%; }
@@ -1961,7 +1962,18 @@ select:focus-visible { border-color: var(--acc); }
 #ctx-menu { border-radius: var(--studio-shape-medium); padding: 8px; }
 .mat-num, .mat-hex, .sh-pval { min-height: 28px; }
 .mat-row input[type=range] { min-height: 28px; }
-.proj-thumb-icon { width: 76%; height: 76%; color: var(--studio-emblem-neutral); }
+.proj-thumb-icon { width: 62%; height: 62%; color: var(--studio-emblem-neutral); }
+.proj-card .proj-thumb:not(.has-art) {
+  aspect-ratio:auto; min-height:132px; flex-direction:column; gap:8px;
+  background:var(--md-sys-color-surface-container-low); padding:28px 12px;
+}
+.proj-card .proj-thumb-icon { width:34px; height:34px; flex:none; }
+.proj-card.is-active .proj-thumb-icon { color:var(--acc); }
+.proj-recent {
+  max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  font:var(--studio-type-detail); color:var(--muted);
+}
+.proj-thumb.has-art .proj-recent { display:none; }
 .proj-card:focus-within .proj-actions, .proj-card:focus-within .proj-check { display: flex; }
 .proj-row:focus-within .proj-actions { visibility: visible; }
 #viewport-box { border-radius: var(--studio-shape-dialog); }

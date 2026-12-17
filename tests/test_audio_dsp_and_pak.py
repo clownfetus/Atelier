@@ -142,6 +142,12 @@ class AudioDspPakSubtitleTests(unittest.TestCase):
             for rel, expected in files.items():
                 self.assertEqual(reader.read_file(rel), expected)
 
+    def test_unencoded_entry_still_refuses_to_guess_the_layout(self):
+        reader = wwise_pak.PakReader.__new__(wwise_pak.PakReader)
+        reader.entries = {"Audio/unknown.wem": -1}
+        with self.assertRaisesRegex(legacy_pak.PakError, "Unencoded pak directory entries"):
+            reader.read_file("Audio/unknown.wem")
+
     def test_ue5_v11_path_hash_uses_additive_seed_and_serialised_trailer(self):
         with tempfile.TemporaryDirectory() as tmp:
             pak_path = Path(tmp) / "AudioMod_P.pak"

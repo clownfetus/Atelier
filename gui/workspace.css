@@ -101,10 +101,16 @@ body[data-page=workspace] .topbar-navigation { margin-right:auto; }
 #workspace #viewport-playback:has(#viewport-play:disabled) { display:none; }
 #workspace #viewport-status { margin-left:auto; }
 #workspace #viewport-save-feedback { display:flex; align-items:flex-start; gap:8px; flex:none; font:var(--type-body); overflow-wrap:anywhere; }
-#workspace #viewport-save-feedback:has(#viewport-save-message:not(:empty)) {
+#workspace #viewport-save-feedback:has(#viewport-save-message:not(:empty)),
+#workspace #viewport-recolour-error:not(:empty) {
   margin:0 16px 8px; padding:8px 12px; background:var(--surface-sunk);
   border-inline-start:3px solid currentColor; border-radius:var(--studio-shape-small);
   color:var(--status-warning-text);
+}
+#viewport-recolour-error:empty { display:none; }
+#workspace #viewport-recolour-error:not(:empty) {
+  color:var(--status-error-text); font:var(--type-body); overflow-wrap:anywhere;
+  max-height:5lh; overflow:auto; flex:none;
 }
 #workspace #viewport-save-feedback[data-kind=error]:has(#viewport-save-message:not(:empty)) { color:var(--status-error-text); }
 #viewport-save-feedback[data-kind=error]:has(#viewport-save-message:not(:empty)) [data-outcome=error],

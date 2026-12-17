@@ -105,6 +105,10 @@ def register(app, R):
         """Decode (cached) a mesh game_rel to a .glb and return its path, or raise saying why there is
         no model. The decoder's failure used to be dropped and the route answered a bare 404, which
         the viewer could only show as 'fetch ... responded with 404: Not Found'."""
+        if not original and os.path.isfile(R.project_base(game_rel)+'.mesh.json'):
+            from atelier.handlers import hair_swap
+            if record := hair_swap.saved(game_rel):
+                return hair_swap.preview(game_rel, record)
         if not original and (os.path.isfile(R.project_base(game_rel)+'.blend') or os.path.isfile(R.project_base(game_rel)+'.asset.json')):
             from atelier.handlers.meshreplace import preview as edited_mesh_preview
             return edited_mesh_preview(game_rel)
@@ -184,6 +188,8 @@ def register(app, R):
             from atelier.handlers.meshstudio import material_bindings
             from atelier.handlers.texture import prefetch_exact
             bindings = list(material_bindings(skin_id, body['meshes']))
+            from atelier.handlers.hair_swap import preview_bindings
+            preview_bindings(bindings)
             sources = [binding.get('preview_game_rel') or binding.get('game_rel') for binding in bindings]
             # A cold character preview can reference dozens of materials. Extract
             # them together instead of rescanning the game containers for each one.
@@ -611,7 +617,7 @@ def register(app, R):
         png = base + ".png"
         saved = R._project_meta.get_recolour(R.get_import_root(), gr)
         edited = os.path.isfile(png)
-        current = edited and saved and saved.get("stamp") == texture_recolour.stamp(png)
+        current = edited and saved and texture_recolour.is_current(png, saved)
         return {"recipe": {k: saved[k] for k in ("colour", "mode", "strength", "curve", "regions") if k in saved} if current else None,
                 "edited": edited, "hand_edited": bool(edited and not current), "token": R.token(gr),
                 "hdr": bool(hdr_texture.project_info(base))}

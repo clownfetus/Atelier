@@ -349,6 +349,25 @@ export function createViewportAnimation(api) {
     register,
     discover,
     seek,
+    snapshot: () => ({clip:loaded || '', time:currentTime || 0,
+      label:loaded ? $('viewport-animation').selectedOptions[0]?.text || loaded.split('/').at(-1) : 'Rest pose'}),
+    async restorePose({clip, time}) {
+      if (loading || discovering) return false;
+      const select = $('viewport-animation');
+      if (!clip) {
+        restore(); loaded = selected = select.value = ''; sync();
+        return true;
+      }
+      if (!Array.from(select.options).some(option => option.value === clip)) return false;
+      if (loaded !== clip || !mixers.length) {
+        select.value = clip;
+        const failure = await play({quiet:true});
+        if (failure || loaded !== clip || !mixers.length) return false;
+      }
+      seek(time);
+      playing = false; sync();
+      return time <= clipDuration + .001;
+    },
     loading: () => loading || discovering,
     playing: () => playing && mixers.length > 0,
     update: delta => {

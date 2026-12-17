@@ -353,18 +353,6 @@
         }
       });
     });
-    const texSignalRow = document.querySelector('#viewport-signal [data-asset-type="texture"]');
-    if (texSignalRow) {
-      let prevLabel = texSignalRow.hidden ? '' : (texSignalRow.querySelector('span')?.textContent || '');
-      new MutationObserver(() => {
-        const label = texSignalRow.hidden ? '' : (texSignalRow.querySelector('span')?.textContent || '');
-        if (!texSignalRow.hidden && label && label !== prevLabel && /^(Saved to mod|Preview only|Material image)$/i.test(label)) {
-          pulseClass(texSignalRow, 'is-signal-glint', 520);
-        }
-        prevLabel = label;
-      }).observe(texSignalRow, { attributes: true, attributeFilter: ['hidden'], childList: true, characterData: true, subtree: true });
-    }
-
     // S-Map pairing confirmation sweep on #sidebar-footer & #process-s-maps
     window.addEventListener('atelier-s-maps-processed', event => {
       if (!isFull() || !event.detail?.processed?.length) return;

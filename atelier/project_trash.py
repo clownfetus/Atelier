@@ -15,10 +15,11 @@ import time
 import uuid
 
 from atelier import asset_cache, config, project_meta
-from atelier.storage import atomic_json
+from atelier.storage import atomic_json, project_transaction
 
 DIRECTORY = '.atelier-trash'
-EDIT_EXTS = ('.png', '.json', '.blend', '.blend.mat.json', '.blend1', '.mesh.json', '.mesh.glb', '.asset.json')
+EDIT_EXTS = ('.png', '.json', '.blend', '.blend.mat.json', '.blend1', '.mesh.json', '.mesh.glb',
+             '.asset.json', '.graft.json', '.dds')
 AUDIO_EXTS = ('.audio.json', '.wav')
 MAX_AGE = 7 * 24 * 3600
 MAX_ENTRIES = 20
@@ -82,27 +83,49 @@ def _files(root, game_rel):
     except (ValueError, OSError):
         originals = []  # A damaged source record must still be removable/recoverable as an edit.
     exts = EDIT_EXTS + (AUDIO_EXTS if (game_rel or '').replace('\\', '/').lower().startswith('audio/') else ())
-    found = {Path(base + ext) for base in
-             (config.project_base(game_rel, root), config.project_base_legacy(game_rel, root))
-             for ext in exts if Path(base + ext).is_file()}
-    for base in (config.project_base(game_rel, root), config.project_base_legacy(game_rel, root)):
-        if Path(base + '.audio.json').is_file():
-            for ext in AUDIO_EXTS:
-                if Path(base + ext).is_file():
-                    found.add(Path(base + ext))
-    return sorted(found | set(originals))
+    exact = config.project_base(game_rel, root)
+    for base in dict.fromkeys((exact, config.project_base_legacy(game_rel, root))):
+        # A root-level file with no marker or known legacy owner is listed
+        # under its own name. Never claim it on a speculative nested delete.
+        if base != exact and not asset_cache.by_name(os.path.basename(base)):
+            continue
+        suffixes = exts + AUDIO_EXTS if Path(base + '.audio.json').is_file() else exts
+        found = {Path(base + ext) for ext in suffixes if Path(base + ext).is_file()}
+        if found:
+            return sorted(found | set(originals))
+    return sorted(originals)
 
 
+def retained_options(root):
+    """Yield asset options that still own project data, including interrupted moves."""
+    for _, manifest in _entries(root):
+        if manifest.get('state') not in (*_RECOVERABLE, 'moving'):
+            continue
+        for asset in manifest['assets']:
+            metadata = asset.get('project_meta') if isinstance(asset, dict) else None
+            if isinstance(metadata, dict) and isinstance(metadata.get('opts'), dict):
+                yield metadata['opts']
+
+
+@project_transaction()
 def remove(root, game_rels):
     root = str(Path(root).resolve())
     purge(root)
     metadata = project_meta.load(root)
     assets = []
+    claimed = set()
     for gr in dict.fromkeys(game_rels):
-        config.validate_game_rel(gr)
+        if config.validate_game_rel(gr)[0].casefold() in ('.atelier', DIRECTORY):
+            raise ValueError('Choose an edit in the project tray.')
         files = _files(root, gr)
         if not files:
             continue
+        paths = {p.resolve() for p in files}
+        if paths <= claimed:
+            continue
+        if paths & claimed:
+            raise ValueError('These edits share source files. Resolve their ownership before removing them.')
+        claimed.update(paths)
         assets.append({'game_rel': gr, 'files': [p.relative_to(root).as_posix() for p in files],
                        'project_meta': {'opts': metadata['asset_opts'].get(gr, {}),
                                         'recolour': metadata['recolours'].get(gr),
@@ -150,7 +173,9 @@ def remove(root, game_rels):
     return {'ok': True, 'deleted': len(assets), 'entry': entry}
 
 
+@project_transaction()
 def restore(root, entry):
+    from atelier.handlers import custom_texture
     folder = _entry(root, entry)
     manifest = _read_manifest(folder)
     if manifest is None or manifest.get('state') not in _RECOVERABLE:
@@ -162,13 +187,15 @@ def restore(root, entry):
         config.validate_game_rel(gr)
         pairs = [(_inside(folder / 'files', rel), _inside(root, rel)) for rel in asset['files']]
         # Interrupted deletes may have saved only part of an asset.
-        if kept:
+        if kept and not any(target.suffix == '.dds' for _, target in pairs):
             pairs = [(source, target) for source, target in pairs if source.is_file()]
         # Check every layout and sidecar so a fresh import stays untouched.
         if _files(root, gr) or any(target.exists() for _, target in pairs):
             conflicts.append(gr)
             continue
-        if not pairs or any(not source.is_file() for source, _ in pairs):
+        images = custom_texture.stored_images([asset['project_meta'].get('opts')])
+        if (not pairs or any(not source.is_file() for source, _ in pairs)
+                or any(not Path(custom_texture.store_dir(root), name).is_file() for name in images)):
             missing.append(gr)
             continue
         moved = []
@@ -198,11 +225,12 @@ def restore(root, entry):
     if conflicts:
         errors.append('New edits already exist. Those assets remain in the project trash.')
     if missing:
-        errors.append('Some edit files are missing from the project trash.')
+        errors.append('Some edit files or linked images are missing. The affected edits remain in the project trash.')
     return {'ok': not errors, 'game_rels': restored, 'conflicts': conflicts + missing,
             'error': ' '.join(errors) or None}
 
 
+@project_transaction()
 def purge(root, now=None):
     now = time.time() if now is None else now
     entries = []
@@ -288,6 +316,7 @@ def list_entries(root):
     return entries
 
 
+@project_transaction()
 def discard(root, entry=None):
     """Permanently delete one trash entry, or all ready entries when entry is None."""
     root = str(Path(root).resolve())

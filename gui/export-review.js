@@ -123,7 +123,11 @@
         current = lastResult; renderResult(); show();
       }
     });
-    anchor.insertAdjacentElement('afterend', receipt);
+    if (id === 'workspace-export-result') {
+      // Review moves into the editor as the next action. Its earlier receipt
+      // belongs to the project and must stay available in the Mod tray.
+      document.querySelector('.workspace-dock-head').append(receipt);
+    } else anchor.insertAdjacentElement('afterend', receipt);
     receiptButtons.push(receipt);
   }
   function updateReceipt(label) {
@@ -136,7 +140,7 @@
   function resultLabel(result) {
     if (!result) return '';
     if (result.install_token) return 'Review install warnings';
-    return result.ok ? 'View export result' : 'Review export issue';
+    return result.ok ? 'Previous export' : 'Review export issue';
   }
   function show() {
     const opening = !overlay.classList.contains('active');
@@ -154,6 +158,7 @@
   }
   function closeDialog(restoreFocus = true) {
     if (!overlay.classList.contains('active')) return;
+    window.AtelierConflictCompare?.close();
     settleNorthStar();
     overlay.classList.remove('active');
     panel.removeAttribute('data-worklight');
@@ -283,6 +288,8 @@
     }
   }
   const exportLabel = copyToMods => copyToMods ? 'Export and install' : 'Export mod';
+  const destinationSummary = snapshot => snapshot.copyToMods
+    ? `Export folder and ${snapshot.modsPath}` : 'Export folder only · Installed mods stay unchanged';
 
   function destinationChoice(snapshot) {
     const field = el('div', undefined, 'export-review-destination');
@@ -300,6 +307,8 @@
       current.callbacks.rememberDestination?.(copyToMods);
       path.hidden = !copyToMods;
       actions.querySelector('#export-review-confirm').textContent = exportLabel(copyToMods);
+      const scope = actions.querySelector('.export-review-action-scope:not(#export-review-link-scope)');
+      if (scope) scope.textContent = destinationSummary(current.snapshot);
     });
     field.append(select, path);
     if (!snapshot.modsPath) {
@@ -327,6 +336,7 @@
     review.callbacks.editFilename(input, modName => {
       if (current === review) {
         review.snapshot = Object.freeze({...review.snapshot, modName});
+        review.renameProfilePreview?.();
         updateContext();
       }
     });
@@ -383,12 +393,15 @@
   }
   function list(heading, items, getContent, open = false, parent = body) {
     if (!items.length) return;
-    const details = el('details', undefined, 'export-review-list'); details.open = open;
-    details.append(el('summary', heading + ' · ' + items.length));
-    const ul = el('ul');
-    for (const item of items) {
-      const row = el('li'); row.append(getContent(item)); ul.append(row);
+    const details = el(heading ? 'details' : 'div', undefined, 'export-review-list');
+    if (heading) {
+      details.open = open;
+      details.append(el('summary', heading + ' · ' + items.length));
     }
+    const ul = el('ul');
+    items.forEach((item, index) => {
+      const row = el('li'); row.append(getContent(item, index)); ul.append(row);
+    });
     details.append(ul); parent.append(details);
   }
   const fileName = (path = '') => path.split(/[\\/]/).pop();
@@ -469,11 +482,15 @@
     const heading = el('h3', 'Package contents');
     heading.id = 'export-review-package-contents';
     slip.setAttribute('aria-labelledby', heading.id);
-    slip.append(heading, el('p', current.history ? 'Saved edits at the time of this review.' : snapshot.included.length
-      ? 'Check the saved edits and any materials included with models.'
-      : 'No saved edits can be exported with this selection.', 'export-review-summary'));
-    list('Included changes', snapshot.included, item => assetRow(item, linked?.has(item)), true, slip);
-    list('Excluded changes', snapshot.excluded, assetRow, true, slip);
+    slip.append(heading);
+    if (current.history || !snapshot.included.length || snapshot.included.some(item => item.includedWithModel)) {
+      slip.append(el('p', current.history ? 'Saved edits at the time of this review.' : snapshot.included.length
+        ? 'Check the saved edits and any materials included with models.'
+        : 'No saved edits can be exported with this selection.', 'export-review-summary'));
+    }
+    const solo = snapshot.included.length === 1 && !snapshot.excluded.length;
+    list(solo ? '' : 'Included changes', snapshot.included, item => assetRow(item, linked?.has(item)), true, slip);
+    list('Excluded changes', snapshot.excluded, item => assetRow(item), true, slip);
     current.slip = slip;
     body.append(slip);
   }
@@ -598,6 +615,7 @@
       if (batch === document.activeElement) actions.querySelector('#export-review-refresh')?.focus();
       batch?.remove();
       body.querySelector('#export-review-batch-note')?.remove();
+      body.querySelector('#export-review-profiles')?.remove();
       return;
     }
     const label = `Build all profiles (${profileCount})`;
@@ -605,15 +623,17 @@
       batch.textContent = label;
       return;
     }
-    const note = el('p', 'Build all profiles uses each profile’s saved selection. Variants are saved separately in the export folder.', 'export-review-summary');
+    const note = el('p', 'Build all profiles exports each saved selection separately. No variants are installed.', 'export-review-summary');
     note.id = 'export-review-batch-note';
     body.append(note);
     batch = button(label, () => {
-      const reviewed = Object.freeze({...current.snapshot, releaseKit: includeReleaseKit, copyToMods: false, batch: true});
+      const reviewed = Object.freeze({...current.snapshot, releaseKit: includeReleaseKit, copyToMods: false,
+        batch: true, profileRevision:current.profileRevision});
       current.snapshot = reviewed;
       current.retry = () => callbacks.batchExport(reviewed); current.retry();
     });
     batch.id = 'export-review-batch';
+    if (callbacks.compareProfiles) note.before(window.AtelierReviewTables.profiles(current, batch));
     actions.insertBefore(batch, actions.querySelector('#export-review-confirm'));
   }
 
@@ -630,15 +650,25 @@
     if (offer) formatChoice(offer);
     if (swapper) { renderSkinSwapper(offer, note); return; }
     if (snapshot.missingLinks?.length) linkedTextureWarning(snapshot.missingLinks);
-    count.textContent = snapshot.included.length + ' of ' + (snapshot.included.length + snapshot.excluded.length) + ' included';
+    const types = new Set(snapshot.included.map(item => item.file_type));
+    const n = snapshot.included.length;
+    const singular = {mesh:'mesh', texture:'texture', material:'material', curve:'curve',
+      audio:'audio edit', vfx:'effect', widget:'widget', world:'world edit', text:'text edit'};
+    count.textContent = n === 1 && !snapshot.excluded.length
+      ? '1 ' + (singular[snapshot.included[0].file_type] || 'edit')
+      : n + ' of ' + (n + snapshot.excluded.length) + ' included';
     count.hidden = false;
-    if (snapshot.included.length && window.AtelierMotion?.compositionStrip) {
+    if (types.size > 1 && window.AtelierMotion?.compositionStrip) {
       const comp = el('div', undefined, 'export-review-comp');
       comp.setAttribute('role', 'group');
       window.AtelierMotion.compositionStrip(comp, snapshot.included);
       body.append(comp);
     }
     packingSlip(snapshot, linked);
+    if (callbacks.coverage && [...snapshot.included, ...snapshot.excluded].some(
+        row => ['texture','material'].includes(row.file_type))) {
+      body.append(window.AtelierReviewTables.coverage(current, hide));
+    }
     const kitRow = el('label', undefined, 'export-kit-option');
     const kitCheck = document.createElement('input');
     kitCheck.type = 'checkbox'; kitCheck.id = 'export-review-kit'; kitCheck.checked = includeReleaseKit;
@@ -660,8 +690,7 @@
     build.id = 'export-review-confirm';
     build.disabled = !snapshot.included.length || !!links.length;
     build.hidden = !!links.length;
-    const n = snapshot.included.length, omitted = snapshot.excluded.length;
-    const scope = el('p', `${n} saved edit${n === 1 ? '' : 's'} to export${omitted ? ` · ${omitted} excluded` : ''}`, 'export-review-action-scope');
+    const scope = el('p', n ? destinationSummary(snapshot) : 'Include an edit to export this mod.', 'export-review-action-scope');
     if (links.length) {
       // Keep the next usable action in the same footer slot, even with a long package list.
       scope.id = 'export-review-link-scope';
@@ -752,6 +781,7 @@
     const sections = [
       ['Skin Swapper checks that failed', result.problems || []],
       ['Applied operations', applied],
+      ['Game Patch Radar', result.radar_warning ? [result.radar_warning] : []],
       ['Skipped or warnings', skipped],
       ['Excluded before export', snapshot.excluded.map(excludedText)],
       ...installSections,
@@ -826,7 +856,7 @@
     const installWarning = result.install_warning;
     const skipped = result.skipped || [];
     const buildWarnings = snapshot.skipped || skipped.length;
-    const warning = built && (!result.ok || result.kit_failed || buildWarnings || pending || current.awaitedDecision ||
+    const warning = built && (!result.ok || result.kit_failed || result.radar_warning || buildWarnings || pending || current.awaitedDecision ||
       Object.values(installWarning || {}).some(items => items.length));
     const suffix = warning && result.ok ? ' with warnings' : '';
     const builtHeading = result.batch
@@ -839,6 +869,7 @@
       count.textContent = 'Recorded result';
       count.hidden = false;
     }
+    if (result.radar_warning) body.append(el('p', result.radar_warning, 'export-review-notice'));
     if (current.awaitedDecision) {
       body.append(resultMessage('This build paused for an install decision. The build record does not confirm a later installation.'));
     } else if (pending) {
@@ -905,7 +936,20 @@
         (item.source === 'export' ? 'Built export · ' : '') + item.file + '\n' + item.reason)],
       ['Matching filenames in your mods folder', installWarning?.replacements || []],
     ];
-    for (const [heading, items] of installSections) list(heading, items, String, true);
+    installSections.forEach(([heading, items], conflict) => {
+      const compare = pending && conflict < (installWarning?.conflicts?.length || 0);
+      list(heading, items, compare ? (path, path_index) => {
+        if (!/\.uasset$/i.test(path) || /^(?:MI|M|SK|SM|A|BP|NS|PS)_/i.test(fileName(path))) return path;
+        const row = el('div', undefined, 'export-review-asset');
+        const action = el('button', 'Compare texture', 'btn');
+        action.type = 'button';
+        action.setAttribute('aria-label', 'Compare texture · ' + fileName(path));
+        action.onclick = () => window.AtelierConflictCompare.open(snapshot.project, heading, path,
+          {token:result.install_token, conflict, path_index});
+        row.append(el('span', path), action);
+        return row;
+      } : String, true);
+    });
     list('Skin Swapper checks that failed', result.problems || [], String, true);
     const reportSnapshot = {...snapshot, included, copyToMods: snapshot.copyToMods && !result.kept_export,
       excluded: [...snapshot.excluded, ...leftOut.map(item => ({...item, reason: 'Outside the Skin Swapper mesh export'}))]};

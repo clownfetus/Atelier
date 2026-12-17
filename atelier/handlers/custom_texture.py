@@ -34,7 +34,6 @@ locations are validated against the game, project assets and other slot assignme
 export. Each slot has its own texture package.
 """
 import hashlib
-import base64
 import io
 import json
 import os
@@ -47,6 +46,7 @@ from pathlib import Path
 
 from atelier import project_meta
 from atelier.config import USMAP, get_import_root
+from atelier.storage import project_transaction
 from atelier.tools import uat
 from atelier.unreal_names import is_windows_device_name
 
@@ -182,18 +182,30 @@ def _write(project_dir, material_game_rel, slots):
     project_meta.set_asset_opts(project_dir, material_game_rel, {_OPT: slots or None})
 
 
+def stored_images(options):
+    """Names of validated image blobs owned by this collection of asset options."""
+    used = set()
+    for opts in options:
+        slots = opts.get(_OPT) if isinstance(opts, dict) else None
+        for rec in slots.values() if isinstance(slots, dict) else ():
+            if isinstance(rec, dict):
+                for key, pattern in (('file', _FILE_RE), ('hdr_file', _HDR_FILE_RE)):
+                    name = rec.get(key)
+                    if isinstance(name, str) and pattern.fullmatch(name):
+                        used.add(name)
+    return used
+
+
+@project_transaction()
 def prune(project_dir=None):
-    """Delete stored images no material in the project uses any more. Returns how many."""
+    """Delete images unreferenced by both current and recoverable materials."""
+    from atelier import project_trash
     project_dir = project_dir or get_import_root()
     folder = store_dir(project_dir)
     if not os.path.isdir(folder):
         return 0
-    used = set()
-    for opts in project_meta.get_asset_opts(project_dir).values():
-        for rec in (opts.get(_OPT) or {}).values() if isinstance(opts.get(_OPT), dict) else ():
-            if isinstance(rec, dict):
-                used.add(rec.get("file"))
-                used.add(rec.get('hdr_file'))
+    used = stored_images(project_meta.get_asset_opts(project_dir).values())
+    used.update(stored_images(project_trash.retained_options(project_dir)))
     removed = 0
     for name in os.listdir(folder):
         if (_FILE_RE.fullmatch(name) or _HDR_FILE_RE.fullmatch(name)) and name not in used:
@@ -275,7 +287,7 @@ def assign(material_game_rel, slot, filename, data, template_game_rel, project_d
     target = os.path.join(image_folder, file)
     # Written under the lock: another assignment's prune must never see this file before the
     # record that uses it exists.
-    with _lock:
+    with _lock, project_transaction():
         slots = assignments(material_game_rel, project_dir)
         previous = slots.get(slot, {})
         name = _name(name) if name is not None else previous.get('name', texture_name(filename))
@@ -481,24 +493,8 @@ def _preserve_export_bytes(doc, injected, *, trim_tail=0):
         return False
     if trim_tail and (trim_tail != 8 or _duplicate_none_bytes(doc, injected) != trim_tail):
         raise RuntimeError('The texture export trailer could not be validated')
-    header=Path(injected).stat().st_size
-    payload=Path(injected[:-7]+'.uexp').read_bytes()
-    ranges=[]
-    for export in doc.get('Exports',[]):
-        offset,size=export.get('SerialOffset'),export.get('SerialSize')
-        if type(offset) is not int or type(size) is not int or size<=0 or not 0<=offset-header<=len(payload)-size:
-            raise RuntimeError('The encoded texture export range could not be validated')
-        start=offset-header;ranges.append((start,start+size))
-        export['$type']='UAssetAPI.ExportTypes.RawExport, UAssetAPI'
-        export['Data']=base64.b64encode(payload[start:start+size-trim_tail]).decode('ascii')
-        export['Extras']=''
-    cursor=0
-    for start,end in sorted(ranges):
-        if start!=cursor:raise RuntimeError('The encoded texture has an unsupported export layout')
-        cursor=end
-    if cursor!=len(payload)-4 or payload[-4:]!=b'\xc1\x83\x2a\x9e':
-        raise RuntimeError('The encoded texture payload could not be preserved completely')
-    return True
+    from atelier.unreal_exports import preserve_export_bytes
+    return preserve_export_bytes(doc, injected, trim_tail=trim_tail)
 
 
 def repair_export_tail(uasset, scratch):

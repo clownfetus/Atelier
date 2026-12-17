@@ -430,11 +430,65 @@ def char_skin_ids(cid):
 _HERO_LABEL_RES = [re.compile(rf"^{re.escape(hp)}/(\d{{4}})/(\d{{7}})/", re.IGNORECASE)
                    for hp in CHAR_LABEL_PATHS]
 
+def project_edits_in_folder(import_root, dirpath, files, game_rel=None):
+    """Classify one folder without loading previews, catalogue labels or editor values."""
+    import atelier.asset_cache as _ac
+    filenames = set(files)
+    for fname in sorted(files):
+        fpath = os.path.join(dirpath, fname)
+        if fname.endswith(('.asset.json', '.graft.json')):
+            continue
+        if fname.endswith('.audio.json'):
+            gr = project_game_rel(fpath[:-len('.audio.json')] + '.wav', import_root)
+            ext = '.audio.json'
+        elif fname.endswith('.mesh.json'):
+            gr=project_game_rel(fpath[:-len('.mesh.json')]+'.blend',import_root)
+            ext='.blend'
+        elif fname.endswith('.blend') and fname[:-len('.blend')]+'.mesh.json' in filenames:
+            continue
+        elif fname.endswith('.wav') and fname[:-len('.wav')]+'.audio.json' in filenames:
+            continue
+        elif fname.endswith(".png"):
+            ext = ".png"
+        elif fname.endswith(".blend.mat.json"):
+            continue                                # meshedit's texture manifest, not an edit
+        elif fname.endswith(".json"):
+            ext = ".json"
+        elif fname.endswith(".blend"):
+            ext = ".blend"
+        else:
+            continue
+        if not fname.endswith(('.mesh.json', '.audio.json')):gr = project_game_rel(fpath, import_root)
+        added = os.path.basename(gr) + '.asset.json' in filenames
+        if "/" not in gr and not added:
+            gr = _ac.by_name(gr) or gr
+        if game_rel is not None and gr != game_rel:
+            continue
+        name = os.path.basename(gr)
+        added_type = recorded_file_type(gr, import_root) if added else None
+        if ext == ".audio.json":
+            ft = "audio"
+        elif added_type:
+            if ext != {'texture': '.png', 'material': '.json', 'mesh': '.blend'}[added_type]:
+                continue
+            ft = added_type
+        elif ext == ".png":
+            ft = "texture"
+        elif ext == ".blend":
+            ft = "mesh"                             # a Blender mesh edit awaiting build
+            if _classify_file(name) != "mesh":
+                continue
+        else:
+            ft = _classify_file(name)               # material | curve | vfx
+            if ft not in JSON_EDIT_TYPES:
+                continue
+        yield gr, ft, fpath, ext
+
+
 def all_imported(game_rel=None):
     """Walk the active project dir (subfolder-mirrored by game_rel) and return all imported assets.
     Files stored under a subfolder path carry their own game_rel; legacy flat files (no subfolder)
     are resolved through asset_cache by basename."""
-    import atelier.asset_cache as _ac
     import atelier.project_meta as _pm
     from atelier.handlers.hdr_texture import project_info as hdr_project_info
     if game_rel is not None:
@@ -458,55 +512,8 @@ def all_imported(game_rel=None):
         # Atelier's own per-project bookkeeping, not user edits. Pruned by name rather than left
         # to _classify_file, which rejects "manifest"/"project" only by accident of prefix.
         _dirs[:] = [d for d in _dirs if d not in ('.atelier', '.atelier-trash')]
-        filenames = set(files)
-        for fname in sorted(files):
-            fpath = os.path.join(dirpath, fname)
-            if fname.endswith('.asset.json'):
-                continue
-            if fname.endswith('.audio.json'):
-                gr = project_game_rel(fpath[:-len('.audio.json')] + '.wav', import_root)
-                ext = '.audio.json'
-            elif fname.endswith('.mesh.json'):
-                gr=project_game_rel(fpath[:-len('.mesh.json')]+'.blend',import_root)
-                ext='.blend'
-            elif fname.endswith('.blend') and fname[:-len('.blend')]+'.mesh.json' in filenames:
-                continue
-            elif fname.endswith('.wav') and fname[:-len('.wav')]+'.audio.json' in filenames:
-                continue
-            elif fname.endswith(".png"):
-                ext = ".png"
-            elif fname.endswith(".blend.mat.json"):
-                continue                                # meshedit's texture manifest, not an edit
-            elif fname.endswith(".json"):
-                ext = ".json"
-            elif fname.endswith(".blend"):
-                ext = ".blend"
-            else:
-                continue
-            if not fname.endswith(('.mesh.json', '.audio.json')):gr = project_game_rel(fpath, import_root)
-            added = os.path.basename(gr) + '.asset.json' in filenames
-            if "/" not in gr and not added:
-                gr = _ac.by_name(gr) or gr
-            if game_rel is not None and gr != game_rel:
-                continue
+        for gr, ft, fpath, ext in project_edits_in_folder(import_root, dirpath, files, game_rel):
             name = os.path.basename(gr)
-            added_type = recorded_file_type(gr, import_root) if added else None
-            if ext == ".audio.json":
-                ft = "audio"
-            elif added_type:
-                if ext != {'texture': '.png', 'material': '.json', 'mesh': '.blend'}[added_type]:
-                    continue
-                ft = added_type
-            elif ext == ".png":
-                ft = "texture"
-            elif ext == ".blend":
-                ft = "mesh"                             # a Blender mesh edit awaiting build
-                if _classify_file(name) != "mesh":
-                    continue
-            else:
-                ft = _classify_file(name)               # material | curve | vfx
-                if ft not in JSON_EDIT_TYPES:
-                    continue
             cid = sid = None
             audio_extra = {}
             if ext == ".audio.json":
@@ -546,6 +553,7 @@ def all_imported(game_rel=None):
                 "char_name": char_name(cid) if cid else "",
                 "skin_name": skin_name(sid) if sid else "",
                 "mtime": int(stat.st_mtime),
+                "edit_version": f"{stat.st_mtime_ns}-{stat.st_size}",
                 **({"preview_version": str(stat.st_mtime_ns)} if ext == ".png" else {}),
                 # Default ON: only an asset the user explicitly switched off is deselected, so
                 # anything new to the project arrives included in the next export.

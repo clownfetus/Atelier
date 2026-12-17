@@ -239,7 +239,7 @@ def _available(target):
         raise ValueError('An added asset already uses this name and folder.')
 
 
-def add(file_type, folder, name, source='', files=(), *, exact_name=False):
+def add(file_type, folder, name, source='', files=(), *, exact_name=False, prepare_link=None):
     """Prepare and verify privately; publish the package, editor files and record together."""
     from atelier.handlers import texture, custom_texture
     from atelier.web.browse import token
@@ -374,6 +374,8 @@ def add(file_type, folder, name, source='', files=(), *, exact_name=False):
         if is_cube:
             dds = work/'image.dds'; dds.write_bytes(hdr_texture.write_dds(hdr_cube))
             changes.append({'path': target+'.dds', 'before': None, 'source': str(dds)})
+        if prepare_link:
+            changes.extend(prepare_link(work, target))
         jobs.checkpoint()
         _available(target)
         custom_texture.check_slot_collision(target, root)

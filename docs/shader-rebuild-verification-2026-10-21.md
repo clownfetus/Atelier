@@ -1,4 +1,4 @@
-# Shader reconstruction and verification â€” 21 October 2026
+# Shader reconstruction and verification — 21 October 2026
 
 Atelier now has a maintained shader-tool reconstruction from pinned upstream
 source. The original custom fork remains unavailable; its executable and search
@@ -8,7 +8,7 @@ seed as a source build.
 
 ## Source and build inputs
 
-- [AtelierShader](../tools-src/AtelierShader) contains the CLI, shader extension
+- [AtelierShader](https://github.com/clownfetus/Atelier/tree/a81fde8e4beae400e0b88e7045a4b0d4ca7034fd/tools-src/AtelierShader) contains the CLI, shader extension
   and complete Cargo lock. It implements the six interfaces Atelier calls:
   `dump-shaders --index-only`, `extract-shader`, `patch-shader`, `pack`, `unpack`
   and `info`. Repeated unpack filters and game dependency containers are supported.
@@ -16,7 +16,7 @@ seed as a source build.
   and its [retoc-rivals e6c985e submodule](https://github.com/natimerry/retoc-rivals/tree/e6c985eac480275348976dcc6e8729c1de1bef40)
   provide the Unreal serializers, group decompression and container conversion.
   Their source archives have explicit SHA-256 pins.
-- [The shader build lock](../tools-src/AtelierShader/build.lock.json) pins Rust
+- [The shader build lock](https://github.com/clownfetus/Atelier/blob/a81fde8e4beae400e0b88e7045a4b0d4ca7034fd/tools-src/AtelierShader/build.lock.json) pins Rust
   **1.96.0**, compiler revision `ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96`, its
   Cargo/standard-library/MinGW archives, and **LLVM-MinGW 20261020** with its
   compiler, linker and Windows development libraries. It pins both git
@@ -36,7 +36,7 @@ seed as a source build.
 - Repak's MIT/Apache notices and retoc's MIT notice ship with the tool. The
   upstream GUI and managed physics porter are not built. The existing managed
   animation/import source and .NET pins remain in the
-  [native input lock](../tools-src/native-tools.lock.json).
+  [native input lock](https://github.com/clownfetus/Atelier/blob/a81fde8e4beae400e0b88e7045a4b0d4ca7034fd/tools-src/native-tools.lock.json).
 
 ## Implementation and regression checks
 
@@ -68,7 +68,7 @@ the verified build target; Linux retains its existing release inputs. The full
 large shader library is indexed; edit/repack checks use the Global library.
 In-game rendering and a new full installer are outside this verification.
 
-Build commands are in [tools-src/README.md](../tools-src/README.md). The prior
+Build commands are in [tools-src/README.md](https://github.com/clownfetus/Atelier/blob/a81fde8e4beae400e0b88e7045a4b0d4ca7034fd/tools-src/README.md). The prior
 [native-tool report](native-tool-inputs-verification-2026-10-21.md) records the
 animation/import rebuilds and historical shader baseline.
 

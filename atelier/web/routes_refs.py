@@ -6,6 +6,27 @@ from atelier import asset_refs
 
 
 def register(app):
+    @app.post('/api/project/coverage')
+    def api_form_coverage():
+        from atelier.handlers.form_coverage import coverage
+        from atelier.web.routes import _submit_job
+        skin = (request.json or {}).get('skin_id')
+        return _submit_job('bulk-preview', 'Check Gameplay and Lobby', lambda job: coverage(skin))
+
+    @app.post('/api/private_texture/review')
+    def api_private_review():
+        from atelier import private_texture
+        from atelier.web.routes import _submit_job
+        data = request.json or {}
+        return _submit_job('bulk-preview', 'Check private texture', lambda job: private_texture.review(data))
+
+    @app.post('/api/private_texture/create')
+    def api_private_create():
+        from atelier import private_texture
+        from atelier.web.routes import _submit_job
+        data = request.json or {}
+        return _submit_job('asset-add', 'Create private texture', lambda job: private_texture.create(data))
+
     @app.get('/api/costume_textures')
     def api_costume_textures():
         from atelier.handlers import costume_textures

@@ -143,6 +143,10 @@ def extract_blend(game_rel, base_path=None, blend_path=None, force=False, with_m
     that the asset was never packable wastes all of it. `force` extracts anyway, which is
     useful for inspecting an unsupported asset without intending to ship it.
     """
+    if blend_path is None and os.path.isfile(project_base(game_rel)+'.mesh.json'):
+        from atelier.handlers import hair_swap
+        if hair_swap.saved(game_rel):
+            raise ValueError('This body has a hair swap. Use Export portable .blend to keep the swap, or restore the original model first.')
     base = base_path or _resolve_base(game_rel)
     report = _survey.probe(base)
     if report["status"] != "ok" and not force:
@@ -224,6 +228,9 @@ def stage_mesh(game_rel, stage, blend_path=None, base_path=None, preserve_parts=
     mod that competes with the first.
     """
     if blend_path is None:
+        from atelier.handlers import hair_swap
+        if record := hair_swap.saved(game_rel):
+            return hair_swap.stage_saved(game_rel, stage, record)
         from atelier.handlers.meshreplace import is_original, stage_original
         if is_original(game_rel):
             info = stage_original(game_rel,stage)
@@ -354,8 +361,13 @@ def stage_mesh(game_rel, stage, blend_path=None, base_path=None, preserve_parts=
                 entry['method'] = 'authored_lod_replacement'
             applied.append(entry)
 
+    return finish_mesh(game_rel, stage, m, applied, repoints, material_donors, base=base)
+
+
+def finish_mesh(game_rel, stage, m, applied, repoints, material_donors, *, base=None, apply_visibility=True):
+    """Publish only to private staging and verify donor material imports after size repair."""
     target = os.path.join(stage, *_pak_dir(game_rel).split("/"))
-    asset_name = os.path.basename(base)
+    asset_name = os.path.basename(base or m.base)
     m.save(target, asset_name)
 
     # Cross-character grafts: point a slot at ANOTHER character's material. Adds imports to
@@ -374,7 +386,7 @@ def stage_mesh(game_rel, stage, blend_path=None, base_path=None, preserve_parts=
     if material_donors:
         _meshgraft.verify_repoints(uasset, material_donors, USMAP)
     from atelier.handlers.meshvisibility import apply_to_staged
-    visibility = apply_to_staged(game_rel, uasset)
+    visibility = apply_to_staged(game_rel, uasset) if apply_visibility else []
     return {"applied": applied, "stage": stage, "uasset": uasset, "grafted": grafted, "visibility": visibility}
 
 

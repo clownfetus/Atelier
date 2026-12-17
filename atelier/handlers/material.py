@@ -16,6 +16,7 @@ _PARENT_KEY = "_atelier_material_parent"
 _DIFFUSE_KEY = "_atelier_replacement_diffuse"
 _MOD_TEXTURES_KEY = "_atelier_mod_textures"
 _MOD_LAYOUT_KEY = "_atelier_mod_layout"
+_PRIVATE_KEY = "_atelier_private_texture_owners"
 
 def is_material(path_or_name):
     name = os.path.basename(path_or_name)
@@ -927,7 +928,7 @@ def _publish_material(compiled, destination):
     publish_files(sources, destination)
 
 
-def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
+def stage_material(stage, game_rel, colors, scalars, *, use_project=True, dependency_stage=None):
     """Rebase saved values onto current vanilla or validate an imported custom layout.
 
     Custom textures assigned to the material's slots are built and staged alongside it.
@@ -942,6 +943,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
     edits = {}
     source, parent, diffuse = game_rel, None, None
     mod_textures, layout = {}, None
+    private = {}
     project_bases = (project_base(game_rel), project_base_legacy(game_rel)) if use_project else ()
     for base in project_bases:
         if os.path.isfile(base + ".json"):
@@ -950,6 +952,7 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
             if not _holds_nothing(saved):
                 _require_decoded(saved, game_rel)
                 mod_textures = saved.pop(_MOD_TEXTURES_KEY, {})
+                private = saved.pop(_PRIVATE_KEY, {})
                 if saved.pop(_MOD_LAYOUT_KEY, False):
                     _check_mod_layout(saved, game_rel, mod_textures)
                     layout = saved
@@ -1008,11 +1011,14 @@ def stage_material(stage, game_rel, colors, scalars, *, use_project=True):
         if missing:
             raise RuntimeError("Current material no longer has saved parameters: " + ", ".join(missing))
         _apply_mat_edits(d, colors, scalars)
-        _link_mod_textures(d, game_rel, mod_textures, stage=stage, custom=custom)
+        if private:
+            from atelier.private_texture import verify_export
+            verify_export(game_rel, d, private, mod_textures, custom)
+        _link_mod_textures(d, game_rel, mod_textures, stage=dependency_stage or stage, custom=custom)
         textures = custom_texture.apply(d, game_rel, custom, os.path.join(temporary, "custom"))
         compiled = os.path.join(temporary, "compiled", os.path.basename(out_ua))
         _compile_material(d, jp, compiled, USMAP)
-        if layout is not None:
+        if layout is not None or private:
             from atelier.handlers.material_rebuild import _decode
             rebuilt, _ = _decode(compiled, game_rel, USMAP, temporary, uat)
             if _instance_parent(rebuilt) != _instance_parent(d) or _mat_textures(rebuilt) != _mat_textures(d):

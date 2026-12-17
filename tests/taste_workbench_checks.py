@@ -146,6 +146,16 @@ def run_taste_workbench_checks(context, url, report, checks):
         expect(proof).to_be_hidden()
         expect(rail).to_be_hidden()
         checks.append('Idle selection hides Signal Rail; pin controls appear only for verified saved values')
+        tab.evaluate("""() => {
+          window.__glints = [];
+          const row = document.querySelector('#viewport-signal [data-asset-type="texture"]');
+          new MutationObserver(records => {
+            if (row.classList.contains('is-signal-glint') && records.some(r=>!(r.oldValue||'').includes('is-signal-glint')))
+              __glints.push(row.dataset.editState);
+          }).observe(row,{attributes:true,attributeOldValue:true,attributeFilter:['class']});
+        }""")
+        tab.emulate_media(reduced_motion='no-preference')
+        tab.locator('#settings-motion').select_option('full', force=True)
         tab.get_by_role('tab', name='Whole texture').click()
         target = tab.get_by_label('Target hex colour', exact=True)
         target.fill('#BB4466')
@@ -155,10 +165,25 @@ def run_taste_workbench_checks(context, url, report, checks):
         expect(texture_state).to_have_text('Preview only')
         apply.click()
         expect(texture_state).to_have_text('Not saved')
+        assert tab.evaluate('__glints') == ['preview']
         apply.click()
         expect(texture_state).to_have_text('Applied to project')
+        tab.wait_for_function("__glints.includes('saved')")
         assert edits == ['/api/texture_recolour', '/api/texture_recolour'], edits
         checks.append('Signal Rail keeps a failed texture preview distinct from a successful retry and confirmed save')
+        tab.evaluate("__taste.select('MI_Trim'); __taste.select('MI_Body')")
+        expect(texture_state).to_have_text('Applied to project')
+        for mode, reduced, colour in [('calm', False, '#773333'), ('off', False, '#665555'), ('full', True, '#66CC33')]:
+            tab.emulate_media(reduced_motion='reduce' if reduced else 'no-preference')
+            tab.locator('#settings-motion').select_option(mode, force=True)
+            tab.get_by_role('tab', name='Whole texture').click()
+            target.fill(colour)
+            target.press('Tab')
+            expect(texture_state).to_have_text('Preview only')
+            apply.click()
+            expect(texture_state).to_have_text('Applied to project')
+        assert tab.evaluate('__glints') == ['preview', 'saved']
+        checks.append('Only a confirmed new save earns the Full glint. Reselection, Calm, Off and reduced motion stay still')
         assert not errors, errors
     finally:
         tab.close()

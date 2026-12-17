@@ -4,9 +4,6 @@ and the Atelier version that authored the project.
 Stored at <project_dir>/.atelier/project.json — nested inside the project folder so it travels
 for free with the os.rename / shutil.copytree / shutil.rmtree project operations in
 atelier/web/routes.py (a duplicated project correctly inherits the source's selection).
-(.atelier/ is the subdir atelier/manifest.py reserved for the same purpose; that module is
-currently unreferenced, so project.json is in practice the only file there.)
-
 TWO DELIBERATE CHOICES HERE:
 
 1. Selection is stored as the DESELECTED set, not the selected one. Everything in a project
@@ -247,7 +244,7 @@ def get_profiles(project_dir):
     return dict(load(project_dir)["profiles"])
 
 
-def save_profile(project_dir, name, deselected, mod_name=""):
+def save_profile(project_dir, name, deselected, mod_name="", *, paths_at_save=None):
     label = (name or "").strip()[:48]
     if not label:
         raise ValueError("Profile name is required.")
@@ -255,6 +252,10 @@ def save_profile(project_dir, name, deselected, mod_name=""):
         "deselected": sorted({g for g in (deselected or []) if isinstance(g, str) and g}),
         "mod_name": (mod_name or "").strip()[:80],
     }
+    # A snapshot is only for comparison. New edits still default to included.
+    # Absence means an older profile with no history. An empty list is meaningful.
+    if paths_at_save is not None:
+        entry["paths_at_save"] = sorted(set(paths_at_save))
     with _edit(project_dir):
         d = load(project_dir)
         profiles = dict(d.get("profiles") or {})
