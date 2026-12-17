@@ -59,9 +59,9 @@
       'body:not([data-page="workspace"]) #search-input, #workspace-choice:not([hidden]) #workspace-search, #viewport-overlay.mounted.active #viewport-material-search',
     );
     const cmds = [
-      { group: 'Navigation', icon: 'grid-2x2', label: 'Open Library', keywords: 'assets home browse', action: () => document.getElementById('page-library')?.click() },
+      { group: 'Navigation', icon: 'layout-grid', label: 'Open Library', keywords: 'assets home browse', action: () => document.getElementById('page-library')?.click() },
       { group: 'Navigation', icon: 'palette', label: 'Open Recolour costume workspace', keywords: 'workspace skin studio', action: () => document.getElementById('page-workspace')?.click() },
-      { group: 'Navigation', icon: 'folder-kanban', label: 'Switch project…', keywords: 'projects open create', action: () => window.openProjectPicker?.() },
+      { group: 'Navigation', icon: 'folder-open', label: 'Switch project…', keywords: 'projects open create', action: () => window.openProjectPicker?.() },
       { group: 'Navigation', icon: 'search', label: 'Focus search', shortcut: document.body.dataset.page === 'workspace' ? '' : 'Ctrl+F', keywords: 'find filter', disabled: () => !search || search.disabled, action: () => {
         const advanced = search.closest('details#viewport-guided-advanced');
         if (advanced) advanced.open = true;

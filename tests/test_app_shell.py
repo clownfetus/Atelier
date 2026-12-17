@@ -30,6 +30,17 @@ class AppShellBrowserTest(unittest.TestCase):
     def script(self, filename):
         self.page.add_script_tag(path=GUI / filename)
 
+    def test_menu_and_palette_icons_are_available_offline(self):
+        self.script('vendor/material-symbols/symbols.js')
+        self.script('icons.js')
+        names = set()
+        for source in ('app.js', 'command-palette.js', 'context-menu-texopts.js'):
+            text = (GUI / source).read_text(encoding='utf-8')
+            names.update(re.findall(r'''(?:data-lucide=|\bicon:\s*)["']([a-z0-9-]+)["']''', text))
+        self.assertIn('folder-search', names)
+        self.assertEqual(self.page.evaluate(
+            'names => names.filter(name => !AtelierIcons.hasSymbol(name))', sorted(names)), [])
+
     def test_command_palette_enter_runs_the_focused_result(self):
         self.page.set_content('''
             <style>.overlay:not(.active) { display: none }</style>
