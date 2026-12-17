@@ -1052,6 +1052,7 @@ def build_audio_pak(
 ) -> dict:
     """Process, encode, repack SoundBanks, and package all selected audio edits into one UE5 v11 ``.pak``."""
     applied: list[str] = []
+    applied_paths: list[str] = []
     skipped: list[str] = []
     bank_groups: dict[str, dict] = {}
     pak_payloads: dict[str, bytes] = {}
@@ -1086,12 +1087,15 @@ def build_audio_pak(
                     "payload_path": payload_path,
                     "replacements": {},
                     "labels": {},
+                    "paths": {},
                 })
                 media_id = int(src["media_id"])
                 grp["replacements"][media_id] = wem_out
+                grp["paths"][media_id] = gr
                 grp["labels"][media_id] = f"audio:{src['bank_stem']}/{src['media_id']} ({codec_used})"
             else:
                 pak_payloads[payload_path] = wem_out
+                applied_paths.append(gr)
                 applied.append(f"audio:{src['media_id']} ({codec_used})")
         except Exception as exc:
             skipped.append(f"{os.path.basename(gr)}: {exc}")
@@ -1109,6 +1113,7 @@ def build_audio_pak(
             repacked = wwise_bnk.repack_bnk(orig_bnk, grp["replacements"], hirc_payload=hirc)
             pak_payloads[grp["payload_path"]] = repacked
             applied.extend(grp["labels"].values())
+            applied_paths.extend(grp["paths"].values())
         except Exception as exc:
             skipped.append(f"{grp['bank_rel']}: repack failed ({exc})")
 
@@ -1116,4 +1121,4 @@ def build_audio_pak(
         return {"ok": False, "pak": None, "applied": applied, "skipped": skipped, "error": "No audio files staged."}
 
     pak_path = wwise_pak.write_loose_pak(out_pak_path, pak_payloads, mount=mount)
-    return {"ok": True, "pak": pak_path, "applied": applied, "skipped": skipped}
+    return {"ok": True, "pak": pak_path, "applied": applied, "applied_paths": applied_paths, "skipped": skipped}

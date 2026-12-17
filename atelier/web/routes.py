@@ -78,6 +78,7 @@ from atelier.paths import game_rel_for_skin, pak_game_path
 from atelier.web.browse import (browse_dispatch, token, game_rel_from_token, all_imported)
 import atelier.project_meta as _project_meta
 from atelier import project_trash
+from atelier.mod_inputs import publish_mod, replacement_names
 import atelier.web.browse as _browse_mod
 
 
@@ -1869,7 +1870,7 @@ def _install_to_mods(mod_name, export_dir, artifacts=None, *, destination=None, 
         def verify_install():
             if reviewed is not None and _replacement_stamps(mods, map(os.path.basename, sources)) != reviewed:
                 raise ValueError("The files in your mods folder changed. Review the installation again.")
-        publish_files(sources, mods, recover_mod_only=True, before_replace=verify_install)
+        publish_mod(sources, mods, install=True, before_replace=verify_install if reviewed is not None else None)
         return True, None, mods
     except Exception as e:
         return False, f"Could not install mod: {e}", None
@@ -1899,7 +1900,7 @@ def _file_stamp(path):
 
 def _replacement_stamps(destination, names):
     stamps = {}
-    for name in names:
+    for name in replacement_names(destination, names):
         try:
             stamps[name] = _file_stamp(os.path.join(destination, name))
         except FileNotFoundError:
@@ -1933,7 +1934,7 @@ def _review_built_install(result, mod_name, out_dir, destination, replacement_ch
             jobs.progress("Checking installed mods for overlapping packages…")
             stamps = {path: _file_stamp(path) for path in sources}
             replacements = _replacement_stamps(destination, map(os.path.basename, sources))
-            expected = set(_export_names(_mod_stem(mod_name), mixed_audio=True))
+            expected = set(replacement_names(destination, _export_names(_mod_stem(mod_name), mixed_audio=True)))
             checked = {name: stamp for name, stamp in replacements.items() if name in expected}
             approved = checked and replacement_check == _replacement_check(destination, checked)
             warning = install_conflicts.scan(sources, destination)
@@ -2038,7 +2039,7 @@ def _write_export_kit(out_dir, mod_name, reviewed, **details):
 def _export_names(mod_name, *, mixed_audio=False, release_kit=False):
     names = [f"{mod_name}_9999999_P{ext}" for ext in _MOD_EXTENSIONS]
     if mixed_audio:
-        names.append(f"{mod_name}_Audio_9999999_P.pak")
+        names.extend(f"{mod_name}_Audio_9999999_P{ext}" for ext in _MOD_EXTENSIONS)
     if release_kit:
         names.extend(_kit_names(mod_name))
     return names
@@ -2053,7 +2054,7 @@ def _available_mod_name(mod_name, mods, *, skin_swapper, mixed_audio, release_ki
         try:
             for name in os.listdir(folder):
                 # An orphaned numbered IoStore companion still belongs to this stem.
-                occupied.add(re.sub(r"_s\d+\.ucas$", ".ucas", name.casefold()))
+                occupied.add(re.sub(r"(?:_s\d+\.ucas|\.sig)$", ".ucas", name.casefold()))
         except FileNotFoundError:
             pass
     suffix = re.search(r"_([1-9][0-9]{0,6})$", mod_name)
@@ -2104,6 +2105,8 @@ def api_check_mod_conflict():
               "export_check": _replacement_check(ASSETS_MODS, exported) or "new",
               "replacement_check": _replacement_check(mods, replacements) if replacements else None}
     if exported or replacements:
+        result["companions"] = sorted(name for name in set(exported) | set(replacements)
+                                      if name.lower().endswith(('.utoc', '.ucas', '.sig')))
         result["suggested_name"] = _available_mod_name(mod_name, mods, skin_swapper=skin_swapper,
                                                        mixed_audio=mixed_audio, release_kit=release_kit)
     response.content_type = "application/json"

@@ -4013,7 +4013,10 @@ async function _confirmExportReview(snapshot, extra = null) {
       if (conflict.default) locs.push("the export folder");
       if (conflict.mods) locs.push("your mods folder");
       document.getElementById("confirm-overwrite-msg").textContent =
-        `A mod named "${snapshot.modName}" already exists in ${locs.join(" and ")}. Replace will overwrite the matching files.`;
+        `A mod named "${snapshot.modName}" already exists in ${locs.join(" and ")}. Replace will overwrite the matching files.`
+        + (audio && conflict.companions?.length
+          ? ` An audio-only PAK will remove obsolete companion files from the same set. Check ${conflict.companions.join(", ")}.`
+          : "");
       const suggestion = window.AtelierExportReview && conflict.suggested_name;
       document.getElementById("confirm-overwrite-both").hidden = !suggestion;
       document.getElementById("confirm-overwrite-cancel").classList.toggle("primary", !suggestion);

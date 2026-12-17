@@ -1,5 +1,6 @@
 import os, sys, re, shutil, struct, concurrent.futures, tempfile, threading
 from contextlib import nullcontext
+from pathlib import Path
 from atelier.storage import (PUBLICATION_PREFIX, PublicationRecoveryError, container_files,
                              publication_scope, publish_files)
 from atelier.config import (IMPORT_ROOT, WORK_IMPORT_ROOT, ASSETS_MODS, PAKS, USMAP, _CACHE,
@@ -1171,7 +1172,7 @@ def stage_inject(stage, game_rel, opts=None):
     if opts.get("no_mips"):
         args.append("--no-mips")
     r = uat(args)
-    if not os.path.exists(out_ua):
+    if r.returncode or not os.path.isfile(out_ua) or not os.path.getsize(out_ua):
         raise RuntimeError("inject failed: " + (((r.stderr or "") + (r.stdout or "")).strip()[-200:] or "unknown"))
     notes = []
     group_changed = False
@@ -1267,7 +1268,8 @@ def build_mod(mod_name, tex_items, mat_items, out_dir, force=True, curve_items=N
         jobs.checkpoint()
         if not private_output:
             jobs.begin_publication()
-        result["artifacts"] = publish_files(sources, out_dir, before_replace=before_replace)
+        from atelier.mod_inputs import publish_mod
+        result["artifacts"] = publish_mod(sources, out_dir, before_replace=before_replace)
         result["pak"] = os.path.join(os.path.abspath(out_dir), os.path.basename(result["pak"]))
         result["audio_mods"] = [os.path.join(os.path.abspath(out_dir), os.path.basename(p))
                                 for p in result.get("audio_mods", [])]
@@ -1311,49 +1313,61 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
     # still-modified image datablock onto the project PNGs stage_inject then reads. Injecting
     # first would ship the pre-flush version -- one build behind, looking exactly like "my
     # texture edit didn't apply".
+    applied_paths = []
+
+    def stage_one(gr, kind, encode, *args, failure=''):
+        # A converter can write a package, sidecars and LQ copies before failing
+        # validation. Nothing in this directory is visible to the packer yet.
+        with tempfile.TemporaryDirectory(prefix='item-', dir=os.path.dirname(stage)) as private:
+            try:
+                label = encode(private, gr, *args)
+                files = [(path, Path(stage)/path.relative_to(private)) for path in Path(private).rglob('*')
+                         if path.is_file() and path.suffix.lower() in _WORK_EXTS]
+                if not any(path.suffix.lower() == '.uasset' and path.stat().st_size for path, _ in files):
+                    raise RuntimeError('No package was produced.')
+                if any(target.exists() for _, target in files):
+                    raise RuntimeError('Another selected edit already writes this package.')
+            except Exception as error:
+                skipped.append(f"{os.path.basename(gr)}: {failure}{error}")
+                return False
+            jobs.checkpoint()
+            # A failed promotion aborts the whole private build. It must never
+            # be downgraded to a skip after part of the package has moved.
+            for path, target in files:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(path, target)
+            applied.append(kind + ' ' + label)
+            if gr not in applied_paths:
+                applied_paths.append(gr)
+            return True
+
+    def encode_mesh(private, gr):
+        from atelier.handlers.meshedit import stage_mesh
+        info = stage_mesh(gr, private)
+        lods = len(info.get('visibility') or info['applied'])
+        detail = 'unchanged' if info.get('unchanged') and not info.get('visibility') else f'{lods} LODs'
+        return f"{os.path.basename(gr)} ({detail}" + ('; hidden sections' if info.get('visibility') else '') + ')'
+
     for gr in (mesh_items or []):
         jobs.progress("Building mesh " + os.path.basename(gr))
-        try:
-            from atelier.handlers.meshedit import stage_mesh
-            info = stage_mesh(gr, stage)
-            lods = len(info.get('visibility') or info['applied'])
-            detail = 'unchanged' if info.get('unchanged') and not info.get('visibility') else f'{lods} LODs'
-            applied.append(f"mesh {os.path.basename(gr)} ({detail}" + ('; hidden sections' if info.get('visibility') else '') + ')')
-        except Exception as e:
-            # A failed mesh must not leave a partial or unhidden package to be
-            # packed alongside successful edits after being reported as skipped.
-            failed_base = os.path.join(stage, *pak_game_path(gr).split('/'))
-            for extension in ('.uasset', '.uexp', '.ubulk'):
-                try: os.remove(failed_base + extension)
-                except FileNotFoundError: pass
-            skipped.append(f"{os.path.basename(gr)}: {e}")
+        stage_one(gr, 'mesh', encode_mesh)
     for game_rel in tex_items:
         jobs.progress("Encoding texture " + os.path.basename(game_rel))
-        try: applied.append("tex " + stage_inject(stage, game_rel, asset_opts.get(game_rel)))
-        except Exception as e: skipped.append(f"{os.path.basename(game_rel)}: {e}")
+        stage_one(game_rel, 'tex', stage_inject, asset_opts.get(game_rel))
     for m in mat_items:
         gr = m["game_rel"]
         jobs.progress("Building material " + os.path.basename(gr))
-        try: applied.append("mat " + stage_material(stage, gr,
-                                                    m.get("colors", {}), m.get("scalars", {})))
-        except Exception as e: skipped.append(f"{os.path.basename(gr)}: {e}"); continue
-        # "Turn the dye overlay off" ships a NEUTRAL ColorID mask beside the material, so it is a
-        # second staged asset rather than a parameter on this one — see dye.stage_dye_off for why
-        # there is no material parameter that does this.
+        if not stage_one(gr, 'mat', stage_material, m.get("colors", {}), m.get("scalars", {})):
+            continue
         if (asset_opts.get(gr) or {}).get("dye_off"):
-            try:
-                from atelier.handlers.dye import stage_dye_off
-                applied.append("dye-off " + stage_dye_off(stage, gr))
-            except Exception as e:
-                skipped.append(f"{os.path.basename(gr)}: dye overlay not disabled: {e}")
+            from atelier.handlers.dye import stage_dye_off
+            stage_one(gr, 'dye-off', stage_dye_off, failure='dye overlay not disabled: ')
     for c in (curve_items or []):
         jobs.progress("Building curve " + os.path.basename(c["game_rel"]))
-        try: applied.append("curve " + stage_curve(stage, c["game_rel"], c.get("edits", {})))
-        except Exception as e: skipped.append(f"{os.path.basename(c.get('game_rel',''))}: {e}")
+        stage_one(c["game_rel"], 'curve', stage_curve, c.get("edits", {}))
     for gr in (vfx_items or []):
         jobs.progress("Building VFX " + os.path.basename(gr))
-        try: applied.append("vfx " + stage_vfx(stage, gr))
-        except Exception as e: skipped.append(f"{os.path.basename(gr)}: {e}")
+        stage_one(gr, 'vfx', stage_vfx)
     staged_any = bool(applied)   # anything that must go through create_mod_iostore (small assets)
     audio_out = []
     if audio_items:
@@ -1361,20 +1375,22 @@ def _build_mod_staged(mod_name, tex_items, mat_items, out_dir, force=True, curve
         from atelier.handlers.audio import build_audio_pak
         audio_pak_name = f"{mod_name}_Audio_9999999_P.pak" if staged_any else f"{mod_name}_9999999_P.pak"
         ares = build_audio_pak(audio_items, os.path.join(out_dir, audio_pak_name))
-        applied.extend(ares.get("applied") or [])
         skipped.extend(ares.get("skipped") or [])
         if ares.get("ok") and ares.get("pak"):
             audio_out.append(ares["pak"])
+            applied.extend(ares.get("applied") or [])
+            applied_paths.extend(ares.get("applied_paths") or (audio_items if not ares.get("skipped") else []))
     if not applied:
         return {"ok": False, "error": "nothing staged: " + "; ".join(skipped), "skipped": skipped}
     os.makedirs(out_dir, exist_ok=True)
     if staged_any:
         jobs.progress("Packing mod containers…")
-        uat(["create_mod_iostore", os.path.abspath(base), os.path.abspath(stage), "--usmap", USMAP])
-        if not os.path.exists(base + ".utoc"):
+        packed = uat(["create_mod_iostore", os.path.abspath(base), os.path.abspath(stage), "--usmap", USMAP])
+        if not packed or packed.returncode or not os.path.isfile(base + ".utoc"):
             return {"ok": False, "error": "create_mod_iostore failed", "skipped": skipped}
     pak = (base + ".pak") if staged_any else (audio_out[0] if audio_out else base + ".pak")
-    return {"ok": True, "applied": applied, "skipped": skipped, "pak": pak, "audio_mods": audio_out}
+    return {"ok": True, "applied": applied, "applied_paths": applied_paths,
+            "skipped": skipped, "pak": pak, "audio_mods": audio_out}
 
 # ── CLI commands ───────────────────────────────────────────────────────────────
 

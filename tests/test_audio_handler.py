@@ -354,6 +354,7 @@ class AudioHandlerEndToEndTests(unittest.TestCase):
             result = audio.build_audio_pak([i["game_rel"] for i in [*clips.values(), *cat["streams"]]], output, **options)
             self.assertTrue(result["ok"], result)
             self.assertEqual(len(result["applied"]), 4)
+            self.assertEqual(set(result["applied_paths"]), {i["game_rel"] for i in [*clips.values(), *cat["streams"]]})
             reader = wwise_pak.PakReader(output)
             self.assertEqual(set(reader.names), set(edits))
             for path, edited_wav in edits.items():

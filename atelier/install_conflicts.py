@@ -125,7 +125,8 @@ def scan(artifacts, destination):
         dirs[:] = sorted((name for name in dirs if not name.startswith('.atelier-publish-')), key=str.casefold)
         candidates.extend(Path(folder) / name for name in sorted(names, key=str.casefold))
     groups = _groups(candidates)
-    replacements = {mods / path.name for path in sources}
+    from atelier.mod_inputs import replacement_names
+    replacements = {mods / name for name in replacement_names(mods, (path.name for path in sources))}
     for (folder, stem), bundle in groups.items():
         jobs.checkpoint()
         if '.pak' not in bundle and any(suffix in bundle for suffix in _DISABLED):
